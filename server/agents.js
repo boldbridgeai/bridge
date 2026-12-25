@@ -50,6 +50,8 @@
 //               command typed into it; dflt: the name that goes back to its default }. Without it,
 //               an agent with model() and resume() restarts on the new model, same conversation.
 //   install     how to install it ({ npm } package, or a { unix, win } shell command)
+//   madeBy      who makes what install brings, where its name would have you think someone else does:
+//               { name, not }, said on its Set up row
 //   effort(lvl) arguments that set how hard it thinks, for that session only (low … max, as
 //               src/recommended.js lists them); Recommended Settings passes them
 //   access(lvl, { dirs })  arguments for how much it may do without asking: 'ask' (its default:
@@ -412,7 +414,8 @@ export const AGENTS = [
   //   Ask first: nothing, so its own default mode, as each agent's Ask first is (Auto since 1.5.7,
   //     where it's offered; Default elsewhere, or as your /config says).
   { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: AGY_MODELS, modelLabels: AGY_MODEL_LABELS, modelList: { args: ['models'], parse: parseAgyModels, cache: 'agy-models.json' }, effort: (lvl) => ['--effort', lvl], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /(?:ctrl\+k|\^k|⌃k)\b[^\n]{0,30}\b(?:approve|allow|confirm|accept)|(?:alt\+j|⌥j)\b[^\n]{0,30}\b(?:jump|approve|review|next)|waiting for (?:your )?approval|pending approval/i, prompt: 'screen', status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: agyAccess, versioned: true, login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true, carryOn: true }, submit: { bracketed: true, enterAfter: 300 } },
-  { kind: 'grok', label: 'Grok', model: (m) => ['--model', m], models: GROK_MODELS, install: { npm: '@vibe-kit/grok-cli' }, bin: ['grok'], herdr: 'grok', start: () => [], busy: ESC_INTERRUPT, caps: { commands: true } },
+  // (This package is Vibe Kit's. xAI's own is Grok Build, x.ai/cli, whose command is grok as well.)
+  { kind: 'grok', label: 'Grok', madeBy: { name: 'Vibe Kit', not: 'xAI' }, model: (m) => ['--model', m], models: GROK_MODELS, install: { npm: '@vibe-kit/grok-cli' }, bin: ['grok'], herdr: 'grok', start: () => [], busy: ESC_INTERRUPT, caps: { commands: true } },
   // Cursor Agent: Ctrl+C stops a turn (its prompt's "ctrl+c to stop"); Esc never does: stop.
   { kind: 'cursor', label: 'Cursor Agent', model: (m) => ['--model', m], models: [], install: { unix: 'curl https://cursor.com/install -fsS | bash' }, bin: ['cursor-agent'], herdr: 'cursor', start: () => [], busy: ESC_INTERRUPT, stop: ['ctrl+c'], sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true, commands: true } },
   // Copilot CLI takes a message sent while it works as steering, at its next step, without stopping
@@ -673,7 +676,7 @@ export async function catalog() {
   const have = new Map(list.map((x) => [x.kind, x]))
   return AGENTS.filter((a) => !hiddenAgent(a.kind)).map((a) => ({
     kind: a.kind, label: a.label, installed: have.has(a.kind), path: have.get(a.kind)?.path || null,
-    caps: a.caps || {}, install: installCommand(a.kind, tools), needs: installNeeds(a.kind, tools), modelFlag: !!a.model, models: a.models || [], access: !!a.access, effort: !!a.effort,
+    caps: a.caps || {}, install: installCommand(a.kind, tools), needs: installNeeds(a.kind, tools), ...(a.madeBy ? { madeBy: a.madeBy } : {}), modelFlag: !!a.model, models: a.models || [], access: !!a.access, effort: !!a.effort,
     ...(a.own ? { own: { ...a.own }, why: have.has(a.kind) ? null : whyMissing(a.kind) } : {}),
   }))
 }

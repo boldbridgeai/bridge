@@ -142,6 +142,8 @@ try {
   if (IS_WIN) skip('a sign-in that asks a question of its own', 'its stand-in is run by a .cmd here, which has no terminal of its own to answer in')
   else {
     if (!(await cursor.isVisible())) await p.locator('.modal.settings .as-fold > summary').first().click()
+    const grok = await rowIn(p, 'grok').innerText().catch(() => '')
+    ok(/Made by Vibe Kit, not xAI/.test(grok) && !/Made by/.test(await cursor.innerText()), 'More agents: one that isn\'t made by who its name says, says who makes it before it\'s set up', grok)
     await press(cursor, 'Set up')
     ok(await stateIs(cursor, 'signin'), 'another agent, from More agents: installed the same way', await cursor.innerText())
     await steps(cursor)

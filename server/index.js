@@ -8325,7 +8325,7 @@ app.get('/api/setup/agents', wrap(async (req) => {
       const signedIn = !a.installed ? null : own?.signedIn ?? s.signedIn ?? null
       if (signedIn) agentSetup.done(a.kind)
       return {
-        kind: a.kind, label: a.label, installed: a.installed, canInstall: !!a.install, needsNode: a.needs === 'Node.js', chat: !!a.caps?.chat,
+        kind: a.kind, label: a.label, installed: a.installed, canInstall: !!a.install, ...(a.madeBy ? { madeBy: a.madeBy } : {}), needsNode: a.needs === 'Node.js', chat: !!a.caps?.chat,
         signedIn, plan: signedIn ? own?.plan || null : null, method: signedIn ? s.method || null : null,
         canSignIn: !!adapter(a.kind).login || accounts.supports(a.kind), hint: s.hint || null, job: agentSetup.of(a.kind), signing: signing.has(a.kind),
       }

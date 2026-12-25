@@ -237,7 +237,7 @@ export default function AgentSetup({ kind, onReady, folded = false, onOpen, anch
       : job?.error ? null
         : ready ? (a.signedIn ? planWords(a) : t('Installed'))
           : a.installed ? (waiting ? withWhat(kind) : null) || t('Not signed in')
-            : a.canInstall ? withWhat(kind) || t('Not installed') : t('Bridge AI can\'t install it on this computer. Its own website says how.')
+            : a.canInstall ? (a.madeBy ? t('Made by {name}, not {other}', { name: a.madeBy.name, other: a.madeBy.not }) : withWhat(kind)) || t('Not installed') : t('Bridge AI can\'t install it on this computer. Its own website says how.')
   return (
     <div className="as-row" data-setting={anchor ? `agent-${kind}` : undefined} data-agent={kind} data-state={!a ? 'looking' : ready ? 'ready' : job?.error ? 'failed' : installing ? job.step : waiting ? 'signin' : a.installed ? 'signedout' : 'none'}>
       <div className="as-head">
