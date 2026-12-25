@@ -9,6 +9,7 @@ import Console, { carryAgentView } from './Console.jsx'
 import { carryDraft } from './Composer.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import Icon from './Icon.jsx'
+import SignInHost from './SignInSheet.jsx'
 import { useFleet, usePoll, machineId, embedded } from '../api.js'
 import Dictation from '../dictation/Dictation.jsx'
 import { t } from '../i18n/index.js'
@@ -97,6 +98,7 @@ export default function Solo({ paneId: initialPaneId }) {
   return (
     <div className="solo">
       <SettleHost />
+      <SignInHost solo />
       <Dictation conf={conf?.dictation} onScreen={() => paneId} looking={agent && !embedded ? { machine: machineId, pane: paneId, name: nameOf(agent) } : null} />
       {!fleet ? <div className="pad"><div className="skeleton-rows"><div /><div /></div></div>
         : agent

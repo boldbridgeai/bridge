@@ -431,11 +431,11 @@ function AccountUsage({ a, auto, open, onToggle, inUse, only, slots, others }) {
           <Icon name="chevron" size={12} className={`caret ${open ? 'rot90' : ''}`} />
         </button>
       </div>
-      {!a.allow && !a.usable && a.signedIn === false && <div className="acct-u-signin"><SignInButton kind={kind} account={a.id} onCheck={() => refetch('/quota')} /></div>}
+      {!a.allow && !a.usable && a.signedIn === false && <div className="acct-u-signin"><SignInButton kind={kind} account={{ id: a.id, kind, label: name }} /></div>}
       {/* Why it asks is in the button's tooltip: the row already says in use or sign-in expired. */}
       {!a.allow && a.signedIn !== false && lapsed(a) && (
         <div className="acct-u-signin">
-          <SignInButton kind={kind} account={a.id} label={t('Sign in again')} onCheck={() => refetch('/quota')}
+          <SignInButton kind={kind} account={{ id: a.id, kind, label: name }} label={t('Sign in again')}
             title={inUse ? t('An agent is using it, so it still works, but its usage can\'t be read until it signs in again.') : t('Its sign-in has expired, so its usage can\'t be read. Sign in again, or start an agent on this account: it renews the sign-in when it runs.')} />
         </div>
       )}
@@ -454,7 +454,7 @@ function AccountUsage({ a, auto, open, onToggle, inUse, only, slots, others }) {
           {a.usable && main && <div className="w-list"><WindowRow w={main} />{rest.map((w) => <WindowRow key={w.id} w={w} />)}</div>}
           <div className="acct-acts" aria-busy={busy}>
             {!isDefault && <button type="button" className="btn small" disabled={busy} onClick={() => act(() => makeDefault(kind, a.id))} title={t('New agents start on {name}', { name })}><Icon name="star" size={11} /> {t('Make default')}</button>}
-            {!rowSignIn && a.signedIn !== false && <SignInButton kind={kind} account={a.id} label={t('Sign in again')} className="btn small" onCheck={() => refetch('/quota')} />}
+            {!rowSignIn && a.signedIn !== false && <SignInButton kind={kind} account={{ id: a.id, kind, label: name }} label={t('Sign in again')} className="btn small" />}
             {a.signedIn !== false && <button type="button" className="ghost-btn" disabled={busy} onClick={() => act(() => signOut(kind, a))}>{t('Sign out')}</button>}
             <button type="button" className="ghost-btn" disabled={busy || only} onClick={() => act(() => removeAccount(kind, a))}
               title={only ? t("It's your only account here, so it stays. Add another one first.") : a.isDefault ? t("Takes it off Bridge AI's list. Nothing is signed out.") : t('Signs it out and removes it')}><Icon name="trash" size={11} /> {t('Remove')}</button>

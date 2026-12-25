@@ -99,37 +99,31 @@ export function RecommendLine({ r, onAnswer }) {
   )
 }
 
-// What it starts with now, and where that came from, changed right here (Settings › Agents).
-// herdr starts Claude Code with the model from its own settings, so only the effort applies there.
+// What a new one starts with now, as the field that changes it, and where that comes from: what's
+// recommended for your plan, your own choice here, or the agent's own (set in it, or its default)
+// (Settings › Agents). herdr starts Claude Code with the model from its own settings, so only the effort
+// applies there.
 export function StartsWith({ r, runtime, onSave }) {
   const [err, setErr] = useState(null)
   const [saved, setSaved] = useState(false)
   if (!r) return null
+  const own = t("{agent}'s default", { agent: r.label })
+  const known = r.stands?.default
   const fromRec = r.rec && !r.rec.none && r.answered === 'use' && r.model === r.rec.model && r.effort === r.rec.effort
-  const where = fromRec ? t('recommended for {to}', { to: t(r.rec.to) }) : r.model || r.effort ? t('as you set it') : t('whatever its own settings say')
-  const now = r.model || r.effort
-    ? [r.model ? modelLabel(r.model, r.labels) : t("{agent}'s model", { agent: r.label }), r.effort ? t('{effort} effort', { effort: effortName(r.effort) }) : t('its own effort')].join(' · ')
-    : t("{agent}'s defaults", { agent: r.label })
+  const from = fromRec ? t('Recommended for {to}', { to: t(r.rec.to) }) : r.model || r.effort ? t('Your choice') : r.saved ? t('Set in {agent}', { agent: r.label }) : known ? own : null
   const save = async (patch) => {
     setErr(null); setSaved(false)
     try { await onSave(r.kind, patch); setSaved(true) } catch (e) { setErr(e.message) }
   }
   return (
     <div className="rec-starts" data-starts={r.kind}>
-      <p className="rec-now small"><span className="muted">{t('Starts with')}</span> <b>{now}</b> <span className="muted">({where})</span>{saved && <span className="rec-saved"><Icon name="check" size={11} /> {t('Saved')}</span>}</p>
-      <div className="rec-pick">
-        <span className="rec-field">
-          <span className="muted small">{t('Model')}</span>
-          <ModelSelect className="st-input" label={t('{agent} model', { agent: r.label })} kind={r.kind} info={r} value={r.model || ''} onChange={(id) => save({ model: id || null })} typed
-            tops={[{ id: '', name: r.stands?.default ? modelLabel(r.stands.default, r.labels) : r.label, sub: t("{agent}'s default", { agent: r.label }) }]} />
-        </span>
-        <label className="rec-field">
-          <span className="muted small">{t('Effort')}</span>
-          <select className="st-input" value={r.effort || ''} onChange={(e) => save({ effort: e.target.value || null })} aria-label={t('{agent} effort', { agent: r.label })}>
-            <option value="">{t("{agent}'s default", { agent: r.label })}</option>
-            {effortsFor(r.kind, r.model).map((e) => <option key={e} value={e}>{effortName(e)}</option>)}
-          </select>
-        </label>
+      <div className="rec-now">
+        <span>{t('Starts with')}</span>
+        <ModelSelect className="st-input" label={t('{agent} model', { agent: r.label })} kind={r.kind} info={r} value={r.model || ''} onChange={(id) => save({ model: id || null })} typed
+          effort={{ levels: effortsFor(r.kind, r.model), value: r.effort || '', onChange: (e) => save({ effort: e || null }), own }}
+          tops={[{ id: '', name: known ? modelLabel(known, r.labels) : own, sub: r.saved ? t('Set in {agent}', { agent: r.label }) : known ? own : undefined }]} />
+        {from && <span className="rec-from">{from}</span>}
+        {saved && <span className="rec-saved" role="status"><Icon name="check" size={12} /> {t('Saved')}</span>}
       </div>
       {runtime === 'herdr' && r.model && <p className="muted small">{t('With herdr, {agent} takes its model from its own settings; the effort applies.', { agent: r.label })}</p>}
       {err && <p className="rec-err small" role="alert">{err}</p>}

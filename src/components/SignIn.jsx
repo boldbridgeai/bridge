@@ -1,122 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
-import { api, viaRelay, usePoll } from '../api.js'
+import { api, usePoll } from '../api.js'
 import { useRecheck } from './PermissionFix.jsx'
 import { t } from '../i18n/index.js'
 
-// Sign in to an agent from wherever it's asked for: its own login, in a terminal tab you can watch;
-// the browser opens on this computer. Claude Code and Codex sign in per account (Settings ›
-// Accounts); the others with a login (agents.js) once. The rest: Settings › Model Providers, which
-// says how. onCheck runs while the sign-in is going and when you come back to the window, so what
-// asked for it recovers by itself. While it waits, SignInWait says for what, with the way through
-// when the browser can't come back to the agent. auto: it starts by itself (the agent was just
-// installed for this).
+// Sign in to an agent from wherever it's asked for: a button that opens its sign-in in a sheet, the same
+// steps as setup's first page and Settings (SignInSheet.jsx; an account's of Claude Code or Codex,
+// AddAccount.jsx). One that isn't installed is installed there first; one Bridge AI can't sign in to
+// opens Settings › Model Providers, which says how. account: { id, kind, label }, one listed beside the
+// usual login. onCheck runs once it's signed in and when you come back to the window, so what asked for
+// it recovers by itself.
 const OWN_LOGIN = new Set(['claude', 'codex'])
 const LOGIN = new Set(['gemini', 'agy', 'copilot', 'cursor', 'opencode', 'amp', 'goose', 'crush'])
 export const canSignIn = (kind) => OWN_LOGIN.has(kind) || LOGIN.has(kind)
 export const openSettings = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
-const pause = (ms) => new Promise((r) => setTimeout(r, ms))
+export const openSignIn = (detail) => window.dispatchEvent(new CustomEvent(detail.account ? 'bridge-add-account' : 'bridge-sign-in', { detail }))
 
-export default function SignInButton({ kind, label = t('Sign in'), account, onCheck, className = 'btn small primary', terminalLink = true, title, auto = false }) {
-  const [state, setState] = useState(null) // { busy } | { openId, paneId, tabId, device } | { renewed } | { error, code }
-  useRecheck(() => onCheck?.(), state?.openId ? 8000 : 0, !!onCheck)
-  const going = useRef(false)
-  const go = async ({ device = false } = {}) => {
-    if (!canSignIn(kind)) return openSettings('providers')
-    if (going.current) return
-    going.current = true
-    // Again: the last one's tab goes first (an account's, the server closes itself).
-    if (state?.tabId && !OWN_LOGIN.has(kind)) api(`/tabs/${encodeURIComponent(state.tabId)}/close`, { method: 'POST' }).catch(() => {})
-    setState({ busy: true })
-    const url = OWN_LOGIN.has(kind) ? `/accounts/${encodeURIComponent(account || `${kind}-default`)}/login` : `/signin/${encodeURIComponent(kind)}`
-    // renewed: an account whose sign-in ran out was renewed without the browser.
-    try {
-      const r = await api(url, { method: 'POST', body: device ? { device: true } : undefined })
-      setState(r.renewed ? { renewed: true } : { openId: r.openId, paneId: r.paneId, tabId: r.tabId, device })
-      if (r.renewed) onCheck?.()
-    } catch (e) { setState({ error: e.message, code: e.code }) } finally { going.current = false }
-  }
-  useEffect(() => { if (auto) go() }, [auto]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Not installed here: install it first, and the sign-in starts by itself once it's in.
-  const installedNow = useRef(false)
-  if (state?.code?.startsWith('install:')) return <InstallAgentButton kind={kind} label={t('Install {name}', { name: state.error.replace(/ isn.t installed.*/, '') })} onCheck={() => api('/agent-kinds').then((ks) => { if (ks.some((k) => k.kind === kind) && !installedNow.current) { installedNow.current = true; onCheck?.(); go() } }).catch(() => {})} />
-  const show = () => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: state.openId } }))
-  if (state?.paneId) {
-    return (
-      <span className="signin waiting">
-        <SignInWait key={state.paneId} kind={kind} paneId={state.paneId} device={state.device} onDone={() => onCheck?.()} onAgain={go} onShow={terminalLink ? show : null} />
-      </span>
-    )
-  }
-  return (
-    <span className="signin">
-      <button type="button" className={className} onClick={() => go()} disabled={!!state?.busy} title={title}>{state?.busy ? <><Icon name="refresh" size={12} className="spin" /> {t('Signing in…')}</> : <><Icon name="users" size={12} /> {label}</>}</button>
-      {state?.renewed && <span className="muted small">{t('Signed in again.')}</span>}
-      {state?.error && <span className="error-text">{state.error}</span>}
-    </span>
-  )
-}
-
-// A sign-in under way in its terminal tab (server: GET /api/signins/:pane), followed here: what it's
-// waiting for, in plain words; the way through when the browser can't come back to the agent on
-// this computer (the browser says it can't connect to localhost: a work VPN or proxy, an account
-// made on a phone, the agent stopped waiting while you made one): Claude Code's page that shows a
-// code, pasted here and typed into its prompt, or Codex's one-time code; and when it ended without
-// signing in, or its tab was closed, that it did, with Try again. onDone: signed in.
-// onAgain({ device }): start it again (device: Codex with a one-time code).
-function SignInWait({ kind, paneId, device, onDone, onAgain, onShow }) {
-  const { data: s, error } = usePoll(`/signins/${encodeURIComponent(paneId)}`, 2000)
-  const [sent, setSent] = useState(false) // a code went in: it's being checked
-  const done = !!s?.done
-  useEffect(() => { if (done) onDone?.() }, [done]) // eslint-disable-line react-hooks/exhaustive-deps
-  // A code typed at the agent's prompt, then Enter once it has taken it in.
-  const typeCode = async (code) => {
-    const at = `/panes/${encodeURIComponent(paneId)}/input`
-    // (A code has no spaces or lines: whatever came with it in a paste stays out of the terminal.)
-    await api(at, { method: 'POST', body: { steps: [{ text: String(code).replace(/\s+/g, '') }] } })
-    await pause(150)
-    await api(at, { method: 'POST', body: { steps: [{ keys: ['enter'] }] } })
-    setSent(true)
-  }
-  const terminal = onShow && <button type="button" className="link-btn small" onClick={onShow}>{t('Show the terminal')}</button>
-  if (done) return <p className="signin-ok" role="status"><Icon name="check" size={12} /> {t('Signed in.')}</p>
-  // Over without signing in: its tab closed, or the login ended (and why, when it said).
-  const over = error && !s ? error : s && !s.open ? t('The sign-in was closed before you signed in.')
-    : s?.ended ? (s.problem ? t('The sign-in ended before you signed in: {why}', { why: s.problem }) : t('The sign-in ended before you signed in.')) : null
-  if (over) {
-    return (
-      <div className="signin-wait bad" role="status" aria-live="polite">
-        <p className="signin-say"><Icon name="alert" size={13} /><span>{over}</span></p>
-        <div className="signin-acts">
-          <button type="button" className="btn small primary" onClick={() => onAgain({ device })}><Icon name="refresh" size={12} /> {t('Try again')}</button>
-          {s?.open && terminal}
-        </div>
-      </div>
-    )
-  }
-  // Codex with a one-time code: its page, and the code to enter there.
-  if (device || s?.device) {
-    return (
-      <div className="signin-wait" role="status" aria-live="polite">
-        <p className="signin-say"><span className="aa-spin" aria-hidden="true" /><span>{s?.device ? t('Open the sign-in page, sign in, then enter this code there. This moves on by itself once you have.') : t('Getting a one-time code…')}</span></p>
-        {s?.device && <DeviceCode url={s.device.url} code={s.device.code} />}
-        {terminal && <div className="signin-acts">{terminal}</div>}
-      </div>
-    )
-  }
-  const account = kind === 'claude' ? 'Claude' : kind === 'codex' ? 'ChatGPT' : null
-  return (
-    <div className="signin-wait" role="status" aria-live="polite">
-      <p className="signin-say"><span className="aa-spin" aria-hidden="true" /><span>{sent ? t('Checking the code…')
-        : viaRelay ? t('The browser on your computer opened to sign in. This moves on by itself once you have.')
-          : account ? t('Your browser opened to sign in with your {name} account. This moves on by itself once you have.', { name: account }) : t('Your browser opened to sign in. This moves on by itself once you have.')}</span></p>
-      {!sent && kind === 'claude' && s?.codeUrl && <CodeSignIn url={s.codeUrl} onCode={typeCode} open={viaRelay} />}
-      {kind === 'codex' && (
-        <p className="muted small signin-out">{viaRelay ? t('Not at your computer?') : t('Browser says it can\'t connect to localhost, or nothing opened?')} <button type="button" className="link-btn small" onClick={() => onAgain({ device: true })}>{t('Sign in with a code instead')}</button></p>
-      )}
-      {terminal && <div className="signin-acts">{terminal}</div>}
-    </div>
-  )
+export default function SignInButton({ kind, label = t('Sign in'), account = null, onCheck, className = 'btn small primary', title }) {
+  const check = useRef(onCheck)
+  check.current = onCheck
+  useRecheck(() => onCheck?.(), 0, !!onCheck)
+  const go = () => (canSignIn(kind) ? openSignIn({ kind, account, onDone: () => check.current?.() }) : openSettings('providers'))
+  return <button type="button" className={className} onClick={go} title={title} aria-haspopup="dialog"><Icon name="users" size={12} /> {label}</button>
 }
 
 // Claude Code's way through when the browser can't come back to it: its other sign-in page (the

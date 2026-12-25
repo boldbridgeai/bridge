@@ -35,6 +35,7 @@ import { openModels } from './components/models/open.js'
 import { openLink } from './pwa.js'
 import NewAgent from './components/NewAgent.jsx'
 import AddAccount from './components/AddAccount.jsx'
+import SignInHost from './components/SignInSheet.jsx'
 import { SpaceAccounts } from './components/SpaceAccounts.jsx'
 import { warm } from './known.js'
 import { RoutineDialog } from './components/Routines.jsx'
@@ -1389,6 +1390,7 @@ function App() {
       {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpenOn={openOn} commands={routinesOn} />}
       {routineDraft && routinesOn && <RoutineDialog initial={routineDraft} onClose={() => setRoutineDraft(null)} onShow={() => { setHistory(false); showCard('repeat') }} />}
       {spaceAccts && <SpaceAccounts {...spaceAccts} fleet={fleet} onClose={() => setSpaceAccts(null)} />}
+      <SignInHost />
       {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)}
         onStart={(kind, account) => { setAddAcct(null); setSettings(null); if (!newAgent) setNewAgent({ mode: 'project', kind, account }) }} />}
       {tour && !covered && <Tour key={device} phone={!wide} simple={simple} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}

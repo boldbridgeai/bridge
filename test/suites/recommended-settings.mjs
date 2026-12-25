@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, solid, TEST } from '../lib/harness.mjs'
-import { openPicker, pickerLevels } from '../lib/picker.mjs'
+import { openPicker, pickerLevels, pickModel } from '../lib/picker.mjs'
 import { suggestEffort, filesIn } from '../../src/recommended.js'
 
 const { ok, done } = checks('recommended-settings')
@@ -172,14 +172,33 @@ try {
     const row = p.locator('.modal.settings [data-setting="agent-claude"]')
     const card = row.locator('.rec-card')
     ok(!!(await card.waitFor({ timeout: 15000 }).then(() => true, () => false)), `${t}: Settings › Agents & Models › Agents: the recommendation under Claude Code`)
-    ok(/Recommended for your Max plan: Opus \d[\d.]*, high effort/.test(await card.innerText()) && /Starts with\s+Claude Code's defaults/.test(await row.locator('.rec-starts').innerText()), `${t}: with what it starts with now: Claude Code's defaults`, await row.innerText())
+    ok(/Recommended for your Max plan: Opus \d[\d.]*, high effort/.test(await card.innerText()) && /^Starts with\s+Opus \d[\d.]*(\s+Medium)?\s+Claude Code's default$/.test((await row.locator('.rec-starts').innerText()).trim()), `${t}: with what it starts with now, once: the model, Claude Code's default`, await row.innerText())
     await shot(p, `${tag}recommended-agents-${t}`)
     await card.locator('button', { hasText: 'Use these' }).click()
-    ok(!!(await until(async () => (await card.count()) === 0 && /Starts with\s+Opus \d[\d.]* · High effort\s+\(recommended for your Max plan\)/.test(await row.locator('.rec-starts').innerText().catch(() => '')), 10000)), `${t}: Use these: the card goes, and it starts with Opus at high effort, recommended for the plan`, await row.innerText().catch(() => ''))
+    ok(!!(await until(async () => (await card.count()) === 0 && /^Starts with\s+Opus \d[\d.]*\s+High\s+Recommended for your Max plan/.test((await row.locator('.rec-starts').innerText().catch(() => '')).trim()), 10000)), `${t}: Use these: the card goes, and it starts with Opus at high effort, recommended for the plan`, await row.innerText().catch(() => ''))
     ok(userConfig().agents?.claude?.effort === 'high', `${t}: saved`)
-    await row.locator('select[aria-label="Claude Code effort"]').selectOption('xhigh')
-    ok(!!(await until(async () => /Opus \d[\d.]* · Extra high effort\s+\(as you set it\)/.test(await row.locator('.rec-starts').innerText()) && userConfig().agents?.claude?.effort === 'xhigh', 10000)), `${t}: the effort changed there is saved and said`, await row.locator('.rec-starts').innerText())
+    // (The default agent's model, further down, is the same setting: it says the same.)
+    ok(!!(await until(async () => (await p.locator('.modal.settings [data-setting="default-model"] .ms-btn').getAttribute('data-value')) === userConfig().agents?.claude?.model, 5000)), `${t}: and Default agent's model follows`, await p.locator('.modal.settings [data-setting="default-model"]').innerText().catch(() => ''))
+    await openPicker(p, row.locator('.rec-starts .ms-btn'))
+    ok((await pickerLevels(p)).includes('high+'), `${t}: its field has the models and the effort it's on`, await pickerLevels(p))
+    await p.locator('.mpk [data-level="xhigh"]').click()
+    await p.keyboard.press('Escape')
+    ok(!!(await until(async () => /^Starts with\s+Opus \d[\d.]*\s+XHigh\s+Your choice/.test((await row.locator('.rec-starts').innerText()).trim()) && userConfig().agents?.claude?.effort === 'xhigh', 10000)), `${t}: the effort changed there is saved and said`, await row.locator('.rec-starts').innerText())
     await shot(p, `${tag}recommended-agents-used-${t}`)
+    // Back to its own effort, and to its own model: what it starts with is Claude Code's again.
+    await openPicker(p, row.locator('.rec-starts .ms-btn'))
+    await p.locator('.mpk button', { hasText: 'Use the usual one' }).click()
+    ok(!!(await until(() => userConfig().agents?.claude && !userConfig().agents.claude.effort, 10000)), `${t}: Use the usual one: its own effort again`, userConfig().agents?.claude)
+    await p.keyboard.press('Escape')
+    await pickModel(p, row.locator('.rec-starts .ms-btn'), '')
+    ok(!!(await until(async () => /^Starts with\s+Opus \d[\d.]*\s+Claude Code's default/.test((await row.locator('.rec-starts').innerText()).trim()) && !userConfig().agents?.claude?.model, 10000)), `${t}: and its own model: Claude Code's default, in the same words`, await row.locator('.rec-starts').innerText())
+    // A model set in Claude Code itself: that one, and where it was set.
+    const mineIn = path.join(kit.home, '.claude', 'settings.json')
+    const had = fs.existsSync(mineIn) ? fs.readFileSync(mineIn, 'utf8') : null
+    fs.writeFileSync(mineIn, JSON.stringify({ ...(had ? JSON.parse(had) : {}), model: 'sonnet' }))
+    await row.page().locator('.modal.settings .st-agents-sec button', { hasText: 'Refresh' }).click()
+    ok(!!(await until(async () => /^Starts with\s+Sonnet \d[\d.]*\s+Set in Claude Code/.test((await row.locator('.rec-starts').innerText()).trim()), 10000)), `${t}: a model set in Claude Code itself: named, and said to be set there`, await row.locator('.rec-starts').innerText())
+    if (had == null) fs.rmSync(mineIn); else fs.writeFileSync(mineIn, had)
     ok(errors.length === 0, `${t}: Settings › Agents & Models › Agents: no page errors`, errors)
     await ctx.close()
   }
