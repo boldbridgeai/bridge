@@ -3,7 +3,7 @@ import Icon from '../Icon.jsx'
 import CopyButton from '../CopyButton.jsx'
 import { api } from '../../api.js'
 import { AgentSetupList } from '../AgentSetup.jsx'
-import { useAgentGroups, loadAgents, isReady } from '../../agentSetup.js'
+import { useAgentGroups, useAgents, loadAgents, isReady } from '../../agentSetup.js'
 import { useRecheck } from '../PermissionFix.jsx'
 import { More, reveal } from './Advanced.jsx'
 import { useSettings, useSwitch, SaveNote, DefaultAgent, ChiefOfStaff, AgentsAdvanced } from './General.jsx'
@@ -32,11 +32,12 @@ export default function Agents({ onOpenAgent }) {
   const [msg, setMsg] = useState(null)
   const [own, setOwn] = useState({ problems: [] })
   const rec = useRecommended()
-  // (The default agent's model is in its row and under Default agent: changed in one, the other follows.)
+  // (What an agent starts with, changed in its row: the rest of the page follows.)
   const save = async (patch) => { const r = await saveSettings(patch); if (patch.agents) rec.reload(); return r }
   const saveStart = async (...x) => { const r = await rec.save(...x); reload(); return r }
   const answer = async (...x) => { const r = await rec.answer(...x); reload(); return r }
   const groups = useAgentGroups()
+  const { byKind } = useAgents()
   const [routinesOn, setRoutines] = useSwitch(s?.effective?.routines?.on !== false, (on) => save({ routines: { on } }))
   const loadOwn = () => api('/agents/own').then(setOwn).catch(() => setOwn({ problems: [] }))
   const load = () => {
@@ -65,14 +66,18 @@ export default function Agents({ onOpenAgent }) {
     if (a.installed) return !a.job && a.signedIn !== false && <button type="button" className="btn small" disabled={busy === a.kind} onClick={() => start(a)}>{t('New chat')}</button>
     return !a.job && c?.install ? <CopyButton text={c.install} label={null} title={t('Copy the install command: {command}', { command: c.install })} /> : null
   }
+  // What it starts with is in its row: where that's so for the default agent, search's Default model goes there.
+  const startsOf = (a) => isReady(a) && rec.data?.agents.find((x) => x.kind === a.kind)
+  const def = s.effective.defaultAgent || 'claude'
+  const inRow = (kind) => !!groups.first?.includes(kind) && !!startsOf(byKind(kind))
   const below = (a) => {
-    const r = isReady(a) && rec.data?.agents.find((x) => x.kind === a.kind)
+    const r = startsOf(a)
     const opens = a.installed && a.signedIn === false && !a.canSignIn
     return <>
       {opens && <div className="as-more"><p className="as-hint">{a.hint || t('It signs in as it starts.')} <button type="button" className="link-btn" disabled={busy === a.kind} onClick={() => start(a)}>{t('Open to sign in')}</button></p></div>}
       {r && <div className="rec-below">
         <RecommendCard r={r} onAnswer={answer} />
-        <StartsWith r={r} runtime={rec.data.runtime} onSave={saveStart} />
+        <StartsWith r={r} runtime={rec.data.runtime} onSave={saveStart} anchor={a.kind === def && inRow(def) ? 'default-model' : undefined} />
       </div>}
     </>
   }
@@ -97,7 +102,7 @@ export default function Agents({ onOpenAgent }) {
         )}
       </div>
       </section>
-      <DefaultAgent s={s} save={save} agents={list} onMore={() => reveal('agent-list')} />
+      <DefaultAgent s={s} save={save} agents={list} onMore={() => reveal('agent-list')} modelAbove={inRow} />
       <ChiefOfStaff s={s} save={save} agents={list}>
         {consult && consult.length > 0 && (
           <div className="st-consult" data-setting="consult">

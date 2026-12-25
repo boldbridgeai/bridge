@@ -101,13 +101,13 @@ export function RecommendLine({ r, onAnswer }) {
 
 // What a new one starts with now, as the field that changes it, and where that comes from: what's
 // recommended for your plan, your own choice here, or the agent's own (set in it, or its default)
-// (Settings › Agents). herdr starts Claude Code with the model from its own settings, so only the effort
+// (Settings › Agents; anchor: Settings' id for it, search.js). herdr starts Claude Code with the model from its own settings, so only the effort
 // applies there.
-export function StartsWith({ r, runtime, onSave }) {
+export function StartsWith({ r, runtime, onSave, anchor }) {
   const [err, setErr] = useState(null)
   const [saved, setSaved] = useState(false)
   if (!r) return null
-  const own = t("{agent}'s default", { agent: r.label })
+  const own = t("{agent}'s own default", { agent: r.label })
   const known = r.stands?.default
   const fromRec = r.rec && !r.rec.none && r.answered === 'use' && r.model === r.rec.model && r.effort === r.rec.effort
   const from = fromRec ? t('Recommended for {to}', { to: t(r.rec.to) }) : r.model || r.effort ? t('Your choice') : r.saved ? t('Set in {agent}', { agent: r.label }) : known ? own : null
@@ -116,12 +116,12 @@ export function StartsWith({ r, runtime, onSave }) {
     try { await onSave(r.kind, patch); setSaved(true) } catch (e) { setErr(e.message) }
   }
   return (
-    <div className="rec-starts" data-starts={r.kind}>
+    <div className="rec-starts" data-starts={r.kind} data-setting={anchor}>
       <div className="rec-now">
         <span>{t('Starts with')}</span>
         <ModelSelect className="st-input" label={t('{agent} model', { agent: r.label })} kind={r.kind} info={r} value={r.model || ''} onChange={(id) => save({ model: id || null })} typed
           effort={{ levels: effortsFor(r.kind, r.model), value: r.effort || '', onChange: (e) => save({ effort: e || null }), own }}
-          tops={[{ id: '', name: known ? modelLabel(known, r.labels) : own, sub: r.saved ? t('Set in {agent}', { agent: r.label }) : known ? own : undefined }]} />
+          name={!r.model && known ? modelLabel(known, r.labels) : null} tops={[{ id: '', name: r.saved ? t('Set in {agent}', { agent: r.label }) : own, sub: known ? t('{model} now', { model: modelLabel(known, r.labels) }) : null }]} />
         {from && <span className="rec-from">{from}</span>}
         {saved && <span className="rec-saved" role="status"><Icon name="check" size={12} /> {t('Saved')}</span>}
       </div>
