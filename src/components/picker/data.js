@@ -29,7 +29,8 @@ export function usePickerData({ open, kind = null, chat = false, enabled = true 
   const flag = !!kinds?.find((k) => k.kind === kind)?.modelFlag
   useEffect(() => { if (enabled && kind && kind !== 'chat' && flag && !infos[kind]) loadModels(kind) }, [enabled, kind, flag]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (enabled && (open || chat)) loadChat() }, [enabled, open, chat]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (open) { loadKinds(); loadSubs() } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened: the accounts too, as one may have been added on your phone or in another window since.
+  useEffect(() => { if (open) { loadKinds(); loadSubs(); quota.refresh() } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   // Installed, signed in or out, or an account added, from anywhere: looked at again.
   useEffect(() => {
     if (!enabled) return undefined

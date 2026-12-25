@@ -65,7 +65,6 @@ try {
     ok((await p.locator('.pane-head .acct-tag, .pane-head .acct-chip, .pane-sub .acct-chip').count()) === 0, `${t}: the agent's header has no switcher of its own`)
     const draft = `Then the ${t} invoices`
     await typeDraft(p, one.paneId, draft)
-    await chip.click()
     await openPicker(p, chip)
     ok(await solid(p, '.mpk'), `${t}: its picker is solid`)
     const sides = (await pickerSides(p)).filter((x) => /Claude Code|Continue on/.test(x.name))
