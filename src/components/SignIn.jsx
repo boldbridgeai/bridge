@@ -14,7 +14,7 @@ const OWN_LOGIN = new Set(['claude', 'codex'])
 const LOGIN = new Set(['gemini', 'agy', 'copilot', 'cursor', 'opencode', 'amp', 'goose', 'crush'])
 export const canSignIn = (kind) => OWN_LOGIN.has(kind) || LOGIN.has(kind)
 export const openSettings = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
-const openSignIn = (detail) => window.dispatchEvent(new CustomEvent(detail.account ? 'bridge-add-account' : 'bridge-sign-in', { detail }))
+export const openSignIn = (detail) => window.dispatchEvent(new CustomEvent(detail.account ? 'bridge-add-account' : 'bridge-sign-in', { detail }))
 
 export default function SignInButton({ kind, label = t('Sign in'), account = null, onCheck, className = 'btn small primary', title }) {
   const check = useRef(onCheck)

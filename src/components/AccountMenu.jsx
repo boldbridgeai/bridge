@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from './Icon.jsx'
 import { AgentIcon } from './settings/ProviderIcon.jsx'
-import { api, refetch, viaRelay, useFleet } from '../api.js'
+import { api, refetch, useFleet } from '../api.js'
+import { openSignIn } from './SignIn.jsx'
 import { t, tx, locale, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
 
@@ -371,12 +372,8 @@ export default function AccountMenu({ groups = [], providers = [], primary = nul
     setBusy(true); setErr(null); setAllowing(a.id)
     try { await api(`/quota/allow/${encodeURIComponent(a.id)}`, { method: 'POST' }); refetch('/quota') } catch (x) { setErr(x.message) } finally { setBusy(false); setAllowing(null) }
   }
-  // An account whose sign-in ran out: its own login in a terminal tab, as Usage's Sign in again.
-  const [signing, setSigning] = useState(null)
-  const signIn = async (a) => {
-    setBusy(true); setErr(null); setSigning(a.id)
-    try { const r = await api(`/accounts/${encodeURIComponent(a.id)}/login`, { method: 'POST' }); if (r.renewed) refetch('/quota'); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false); setSigning(null) }
-  }
+  // An account whose sign-in ran out: the same steps as every Sign in, in their sheet.
+  const signIn = (kind, a) => run(() => openSignIn({ kind, account: { id: a.id, kind, label: nameOf(a) } }))
   // Two rows that are one account: the extra one off the list.
   const removeExtra = async (g, s) => {
     setBusy(true); setErr(null)
@@ -447,9 +444,9 @@ export default function AccountMenu({ groups = [], providers = [], primary = nul
                   </button>
                 )}
                 {needs === 'signin' && (
-                  <button type="button" data-item role="menuitem" className="btn small acct-act" onClick={() => signIn(a)} disabled={busy} aria-label={t('Sign in to {name} again', { name: nameOf(a) })}
-                    title={`${inUse ? t('An agent is using it, so it still works, but its usage can\'t be read until it signs in again.') : t('Its sign-in expired.')} ${viaRelay ? t('It signs in again in a terminal tab on your computer') : t('Your browser opens to sign in')}`}>
-                    {signing === a.id && <Icon name="refresh" size={12} className="spin" />}{t('Sign in')}
+                  <button type="button" data-item role="menuitem" className="btn small acct-act" onClick={() => signIn(g.kind, a)} disabled={busy} aria-haspopup="dialog" aria-label={t('Sign in to {name} again', { name: nameOf(a) })}
+                    title={inUse ? t('An agent is using it, so it still works, but its usage can\'t be read until it signs in again.') : t('Its sign-in expired.')}>
+                    {t('Sign in')}
                   </button>
                 )}
                 {twin && (

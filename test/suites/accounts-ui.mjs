@@ -159,6 +159,14 @@ try {
     await shot(p, `${tag}accounts-menu-${t}`)
     await p.keyboard.press('Escape')
 
+    // Its Sign in: the same steps as every other, in their sheet, for that account.
+    await chip.click()
+    await signIn.click()
+    const steps = p.locator('.modal.add-acct')
+    ok(!!(await until(async () => await steps.locator('.as-signin').count() === 1 || /Signed in as Work Secondary/.test(await steps.innerText()), 10000)) && /Sign in to Work Secondary/.test(await steps.innerText()) && !(await menu.isVisible()), `${t}: Sign in there opens the sign-in steps for Work Secondary`, await steps.innerText().catch(() => ''))
+    await p.keyboard.press('Escape')
+    await until(async () => !(await steps.count()), 5000)
+
     // Usage details: the Today panel's Usage card.
     await chip.click()
     await menu.locator('.acct-item', { hasText: 'Usage details' }).click()
