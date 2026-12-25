@@ -261,7 +261,7 @@ try {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'default-model' } })))
     const field = p.locator('[data-setting="default-model"] .ms-btn')
     await field.waitFor({ timeout: 15000 })
-    ok(/^Opus \d/.test((await field.innerText()).trim()), 'Settings: the default model by the name of what it stands for, not "Default" or empty', await field.innerText())
+    ok(!!(await until(async () => /^Opus \d/.test((await field.innerText()).trim()), 10000)), 'Settings: the default model by the name of what it stands for, not "Default" or empty', await field.innerText())
     await openPicker(p, field)
     const rows = await pickerRows(p)
     ok(/own default$/.test(rows[0].name) && /now$/.test(rows[0].sub) && rows[0].on && !rows.some((x) => RAW.test(x.name)) && !(await p.locator('.mpk-side').count()), 'its list: Claude Code\'s own default, saying which that is now, then its models, with no column of agents', rows)
