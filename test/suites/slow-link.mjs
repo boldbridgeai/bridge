@@ -18,7 +18,7 @@
 // whole and keeps it up to date, and the page looks at your devices as often as it did there.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page as openPage, sleep, shot, TEST, browserNotice } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page as openPage, sleep, shot, TEST, browserNotice, screensLoaded } from '../lib/harness.mjs'
 import { applyObj } from '../../shared/listdelta.js'
 
 const { ok, done } = checks('slow-link')
@@ -253,6 +253,9 @@ try {
     took[`looking at ${where}`] = out
     return out
   }
+  // (The other screens' code, fetched once behind this one a few at a time, isn't what looking costs.)
+  t0 = Date.now()
+  ok(await screensLoaded(view(), 40000), `the other screens' code has come too, ${s(Date.now() - t0)} later (limit 40 s)`)
   const atChat = await quietly('its chat')
   ok(atChat.down < 200, `looking at an agent's chat: ${atChat.down} KB a minute comes over the link (limit 200), ${atChat.asks} requests`, atChat)
   // What counts against a hosted relay's allowance is the messages: an idle chat asked 36 times a
