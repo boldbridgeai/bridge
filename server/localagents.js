@@ -134,7 +134,8 @@ function claudeFolder(cwd) {
   const s = readJson(path.join(yours, 'settings.json')) || {}
   const { defaultMode: _mode, ...permissions } = s.permissions && typeof s.permissions === 'object' ? s.permissions : {}
   const env = Object.fromEntries(Object.entries(s.env && typeof s.env === 'object' ? s.env : {}).filter(([k, v]) => !STEERS.test(k) && ['string', 'number', 'boolean'].includes(typeof v)))
-  const mine = { ...Object.fromEntries(KEEP.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])), ...(Object.keys(permissions).length ? { permissions } : {}), ...(Object.keys(env).length ? { env } : {}), autoCompactEnabled: true }
+  // (Not its auto mode, which asks the model itself whether a command is safe to run.)
+  const mine = { ...Object.fromEntries(KEEP.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])), permissions: { ...permissions, disableAutoMode: 'disable' }, ...(Object.keys(env).length ? { env } : {}), autoCompactEnabled: true }
   writeFileAtomic(path.join(dir, 'settings.json'), `${JSON.stringify(mine, null, 2)}\n`, { mode: 0o600 })
   // Its first-run questions are answered (you've had them), and a folder you've told Claude Code you
   // trust is trusted here; one you haven't, it asks about, as it would have.

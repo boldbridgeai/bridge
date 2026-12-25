@@ -15,8 +15,9 @@
 //     slots, its settings), and never the key llama-server itself has.
 // A key buys an answer from a model on this computer, and nothing else of Bridge AI's. Another
 // program of yours could read it from the agent's environment, as it could anything else of yours.
-// Nothing shares it: previews on your other devices and Share Links refuse the port (ports). While Bridge AI is closed another program could take the port, and an agent still
-// running would talk to it: its key would open nothing, but it'd be told what the agent asks.
+// Nothing shares it: previews on your other devices and Share Links refuse the port (ports). While
+// Bridge AI is closed another program of yours could take the port, and an agent still running would
+// talk to it: its key would open nothing there, but that program would be told what the agent asks.
 //
 // One model at a time (llm.js: two could take more memory than there is). An agent keeps its model
 // while its turn goes on, between its requests too, since another in its place would have to be
@@ -315,9 +316,11 @@ async function pass(a, req, res, how, body, raw) {
             if (long) { a.problem = { code: 'long', need: long.need, ctx: a.ctx, at: Date.now() }; tooLong(res, how, long.need, long.ctx || a.ctx); return resolve() }
             let why = ''
             try { const j = JSON.parse(text); why = j.error?.message || j.message || '' } catch { why = text }
-            why = String(why || `it answered ${r.statusCode}`).slice(0, 400)
-            a.problem = { code: 'refused', why: `${label}: ${why}`, at: Date.now() }
-            refuse(res, how, r.statusCode, `${label}: ${why}`, r.statusCode >= 500 ? 'api_error' : 'invalid_request_error')
+            why = String(why || `it answered ${r.statusCode}`).slice(0, 400).replace(/[.\s]+$/, '')
+            // (Said once, not as a server's error: each agent would ask ten times more, for the same.)
+            const said = /memory/i.test(why) ? `${label} ran out of memory. Close apps you don't need and ask again, or choose a smaller model.` : `${label} couldn't answer: ${why}. Ask again, or choose another model.`
+            a.problem = { code: /memory/i.test(why) ? 'memory' : 'refused', why: said, at: Date.now() }
+            refuse(res, how, 400, said, r.statusCode >= 500 ? 'api_error' : 'invalid_request_error')
             resolve()
           })
           return
