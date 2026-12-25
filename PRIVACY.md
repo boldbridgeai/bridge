@@ -1215,10 +1215,10 @@ protects what it receives:
 
 A model that runs on your computer (Ollama, LM Studio, the local model built into Bridge AI, the
 Mac's own speech) isn't a third party: what it reads stays on your computer, and nothing is asked.
-That's so for Claude Code, Codex or OpenCode started on an open model too: what you ask it goes to
-the model on your computer, not to the agent's maker. The agent is still that maker's own program
-(Codex reads its maker's announcements from GitHub as it starts), and a command it runs can use the
-internet, as any agent's can.
+That's so for Codex or Claude Code started on an open model too: what you ask it goes to the model
+on your computer, not to the agent's maker. The agent is still that maker's own program (Codex reads
+its maker's announcements from GitHub as it starts), and a command it runs can use the internet, as
+any agent's can.
 
 **The same protection.** Bridge AI connects only to the providers listed here, and only into your
 own account with each, with your own sign-in or key. The project lists a provider only when its

@@ -60,7 +60,8 @@ import { PACE, allOnCard, bytesOf, fitOf, gpuKind, inWords, isSlow, largestGB, m
 //   best with first, and only those it's been tried with, started by Bridge AI on small tasks with
 //   tests of their own it hadn't seen, on an M4 with 24 GB (24 December 2026). GPT-OSS 20B with Codex
 //   did 3 of 3, in 3 to 4 minutes each; with Claude Code 6 of 6, in 1 to 2 and a half, two of them
-//   with a mistake those tests don't look for.
+//   with a mistake those tests don't look for. OpenCode did 4 of 7 on it, so it isn't marked, and
+//   Gemma 4 12B, Gemma 4 E4B and Granite 4.2 8B failed the first task with both the others.
 //   reasoningEffort: true for models (OpenAI GPT-OSS) whose Jinja template takes reasoning_effort.
 export const MODELS = [
   // ---------- 8 GB tier (runs on CPU or GPU) ----------

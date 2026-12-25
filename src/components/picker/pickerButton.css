@@ -18,4 +18,5 @@
 .na-pick-btn .mpk-caret { margin-left: auto; }
 .app.narrow .na-pick-btn { height: 46px; font-size: 15px; }
 .app.narrow .home-chip.mpk-btn { max-width: 100%; height: 36px; }
-@media (max-width: 420px) { .na-pick-btn .mpk-btn-agent { display: none; } }
+/* On a phone the model says whose agent it is, but for one on this computer, which runs under several. */
+@media (max-width: 420px) { .na-pick-btn .mpk-btn-agent:not(.keep) { display: none; } }

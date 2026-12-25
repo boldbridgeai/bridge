@@ -168,6 +168,7 @@ try {
   await sleep(700)
   await shot(ph, `${which}-localagents-phone-new`)
   const nw = await spills(ph, '.new-agent')
+  ok(/Codex\s*GPT-OSS 20B/.test(await ph.locator('.new-agent .mpk-btn').innerText()), 'and which agent runs it, as the same model runs under several', await ph.locator('.new-agent .mpk-btn').innerText())
   ok(SAID.test(await ph.locator('.new-agent [data-local-note]').innerText()) && !nw.length, 'New Agent there says the same, with nothing past its box', nw)
   const n = kit.asked().length
   await ph.locator('.new-agent button[type=submit]').tap()
