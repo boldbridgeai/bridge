@@ -411,6 +411,21 @@ try {
     ok(real(errors).length === 0, `${mode}: no page errors`, errors)
     await p.context().close()
   }
+  // The same with Meetings' code coming just as they're clicked, as in the app's first seconds: React
+  // draws Meetings twice then and keeps the second, which showed the list of people (src/handed.js).
+  {
+    let letGo = null
+    const held = new Promise((r) => { letGo = r })
+    const { p, errors } = await open({ before: (c) => c.route(/\/assets\/Meetings-[^/]*\.js$/, async (r) => { await held; await r.continue().catch(() => {}) }) })
+    await openEvent(p, KICKOFF)
+    const met = p.locator('.cal-detail .cal-guests .gu-row', { hasText: 'Maya Okafor' }).locator('button.gu-met')
+    await until(() => met.count(), 15000)
+    letGo()
+    await met.click()
+    ok(!!(await until(async () => (await p.locator('.mi-person h3').innerText().catch(() => '')) === 'Maya Okafor', 10000)), "who you've met opens their page though Meetings' code comes just then")
+    ok(real(errors).length === 0, "Meetings' code just come: no page errors", errors)
+    await p.context().close()
+  }
   // The Schedule: a meeting opens to who's invited, with their replies, and View Calendar.
   {
     const { p, errors } = await open({ store: { 'cc-today-tab': 'overview' } })

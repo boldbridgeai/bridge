@@ -6,7 +6,8 @@ import { Guide, guideDone, UpdateApp, Connect, DiscordSetup, TeamsSetup, PLATFOR
 import { STATE, asD, said, MakeShared, Defaults, Routed } from './Connections.jsx'
 import TestConnection from './TestConnection.jsx'
 import { guessSaid, mayAskSaid } from './access.js'
-import { openBot, refreshBots, chiefIdOf, takeFocus, useBots } from './bots.js'
+import { openBot, refreshBots, chiefIdOf, peekFocus, takeFocus, useBots } from './bots.js'
+import { useHanded } from '../../handed.js'
 import { t } from '../../i18n/index.js'
 import './bots-home.css'
 
@@ -384,7 +385,7 @@ export function ConnectionsList({ phone = false }) {
   const [r, setR] = useState(null)
   const [error, setError] = useState(null)
   const [done, setDone] = useState(null)
-  const [focus, setFocus] = useState(() => takeFocus())
+  const [focus, setFocus] = useHanded(peekFocus, takeFocus)
   const { list: bots } = useBots()
   const root = useRef(null)
   const load = () => api('/connections').then((x) => { setR(x); setError(null) }, (e) => setError(e.message))

@@ -453,7 +453,13 @@ function App() {
   // screen (how Bridge AI works) isn't swept away the moment setup is saved.
   const [onboarding, setOnboarding] = useState(false)
   useEffect(() => { if (conf && !conf.setupDone) setOnboarding(true) }, [conf])
-  useEffect(() => { preloadViews() }, [])
+  // The other screens' code, a second after this one has its data (or once 10 s have gone by): on a
+  // phone away from the computer they'd share the link, and what you're waiting for would come later.
+  const firstData = !!conf && !!fleet
+  useEffect(() => {
+    const t = setTimeout(preloadViews, firstData ? 1000 : 10000)
+    return () => clearTimeout(t)
+  }, [firstData])
   const liveView = !!conf?.runtime?.liveView
   const simple = !!conf?.simple // the simple layout, which new installs start on
   // Set up since setup asked what it's for (3.29): the top bar starts without its extras (src/pins.js).

@@ -78,6 +78,7 @@ export const openSession = (sid) => window.dispatchEvent(new CustomEvent('bridge
 // Bots › Connections at one connection's card (a bot's page's Open in Connections): the card is
 // scrolled to once the list has it, whether the list is there already or opens now.
 let focusWanted = null
+export const peekFocus = () => focusWanted
 export const takeFocus = () => { const x = focusWanted; focusWanted = null; return x }
 export function openConnection(id = null) {
   focusWanted = id
