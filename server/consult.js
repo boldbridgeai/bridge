@@ -197,7 +197,7 @@ export async function options() {
       const a = API[c.api]
       if (a.local ? local : keyFor(a)) return { ...c, available: true, via: 'api', route: a.local ? localRoute(local) : `${a.label} key`, ...(a.local ? { model: local.id } : {}) }
     }
-    const need = [c.cli && (have.has(c.cli) ? `sign in to ${adapter(c.cli).label}` : `install ${adapter(c.cli).label}`), c.api && (API[c.api].local ? `run Ollama or LM Studio, or download the local model in ${placeEn('providers')}` : `add your ${API[c.api].label} key in ${placeEn('providers')}`)].filter(Boolean).join(' or ')
+    const need = [c.cli && (have.has(c.cli) ? `sign in to ${adapter(c.cli).label}` : `install ${adapter(c.cli).label}`), c.api && (API[c.api].local ? `run Ollama or LM Studio, or download a model in ${placeEn('openModels')}` : `add your ${API[c.api].label} key in ${placeEn('providers')}`)].filter(Boolean).join(' or ')
     return { ...c, available: false, via: null, route: need }
   })
 }
@@ -302,7 +302,7 @@ async function runApi(id, prompt, model, feature, ms = TIMEOUT) {
   if (!a.local) aiConsent.needModel(`${id}:${model || a.model || ''}`, feature)
   if (a.local) {
     const m = await localModel(model)
-    if (!m) throw new Error(`No model is running on this computer. Start Ollama or LM Studio, download the local model in ${placeEn('providers')}, or pick another consultant.`)
+    if (!m) throw new Error(`No model is running on this computer. Start Ollama or LM Studio, download a model in ${placeEn('openModels')}, or pick another consultant.`)
     const r = await (await chat()).reply(m.id, [{ role: 'user', text: prompt }], { system: 'You answer a one-off question directly and accurately. Say so when you are not sure.', feature })
     return { text: r.text, model: m.id, route: localRoute(m) }
   }
