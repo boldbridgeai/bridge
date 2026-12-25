@@ -169,7 +169,9 @@ const toDictations = async (p) => {
 }
 const meetView = (p) => p.locator('.mt-view .pane-head .seg button[aria-selected="true"]').first().getAttribute('data-view', { timeout: 1000 }).catch(() => null)
 const picked = (p) => p.locator('.mm-colls button[aria-selected="true"]').first().getAttribute('data-coll', { timeout: 1000 }).catch(() => null)
-const scope = (where) => where.locator('.mm-scope button[aria-selected="true"]').first().getAttribute('data-scope', { timeout: 1000 }).catch(() => null)
+const scopeIn = (where) => where.locator('.mm-scope button[aria-selected="true"]').first().getAttribute('data-scope', { timeout: 1000 }).catch(() => null)
+// 'here' (from meetings, or from dictations: whichever it was gone to from) or 'all'.
+const scope = async (where) => { const x = await scopeIn(where); return x && (x === 'all' ? 'all' : 'here') }
 const countsIn = (where) => where.locator('.mm-colls button').evaluateAll((bs) => Object.fromEntries(bs.map((x) => [x.dataset.coll, Number(x.querySelector('.num').textContent)])))
 const termsIn = (where) => where.locator('.mm-item').evaluateAll((xs) => xs.map((x) => x.dataset.term))
 
@@ -245,7 +247,7 @@ try {
   ok(!!(await until(() => home.locator('.mm-you .mm-you-text').count(), 10000)) && (await home.locator('.mm-you .mm-you-text').innerText()).includes('Priya Shah (head of data at Northwind)'), 'Meetings\' Memory, with About You as it was made')
   ok(await front(p) === 'view:meetings' && await meetView(p) === 'memory' && !(await p.locator('.mt-dialog').count()), 'a page in Meetings, not a dialog', { front: await front(p), view: await meetView(p) })
   // What came up in meetings, and yours: not the one only said in a dictation.
-  ok(await scope(home) === 'here' && /From meetings/.test(await home.locator('.mm-scope button[data-scope="here"]').innerText()), 'from meetings to start with', await home.locator('.mm-bar').innerText().catch(() => ''))
+  ok(await scope(home) === 'here' && /From meetings/.test(await home.locator('.mm-scope button.on').innerText()), 'from meetings to start with', await home.locator('.mm-bar').innerText().catch(() => ''))
   let shownNow = await termsIn(home)
   ok(!shownNow.includes('Tailspin') && shownNow.includes('SKU sync') && shownNow.includes('Kanban board'), 'what came up in meetings and the names you added; not one only said in a dictation', shownNow)
   ok((await home.locator('.mm-bar .mm-count').innerText()).trim() === `${FROM_MEETINGS} of ${TERMS.length} names · On this computer`, 'how many of all of them, and whose', await home.locator('.mm-bar .mm-count').innerText())
@@ -267,7 +269,7 @@ try {
   counts = await countsIn(home)
   ok(counts.all === TERMS.length && counts.org === 3 && counts.person === 3 && (await home.locator('.mm-bar .mm-count').innerText()).trim() === `${TERMS.length} names · On this computer` && /Made from memory/.test(await home.locator('.mm-you').innerText()), 'and the counts follow', counts)
   await shot(p, `${tag}memory-light-all`)
-  await home.locator('.mm-scope button[data-scope="here"]').click()
+  await home.locator('.mm-scope button[data-scope="meetings"]').click()
   ok(!!(await until(async () => (await countsIn(home)).all === FROM_MEETINGS && !(await termsIn(home)).includes('Tailspin'), 5000)), 'and back to what came up in meetings')
   // A search that finds nothing here: said, with all of memory having it and the way there.
   await home.locator('.mm-find input').fill('tailspin')
@@ -275,7 +277,7 @@ try {
   await home.locator('.mm-none button', { hasText: 'Show all memory' }).click()
   ok(!!(await until(async () => (await scope(home)) === 'all' && (await termsIn(home)).join() === 'Tailspin', 5000)), 'and Show all memory finds it')
   await home.locator('.mm-find input').fill('')
-  await home.locator('.mm-scope button[data-scope="here"]').click()
+  await home.locator('.mm-scope button[data-scope="meetings"]').click()
   // The tidy-up: German kept, the rest out.
   await home.locator('.mm-tidy button', { hasText: 'Review' }).click()
   ok((await home.locator('.mm-tidy-row').count()) === 5 && /A place/.test(await home.locator('.mm-tidy-row[data-term="India"]').innerText()), 'the tidy-up: each with why', await home.locator('.mm-tidy').innerText())
@@ -362,14 +364,14 @@ try {
   v = await api('/memory')
   const inDicts = v.terms.filter((x) => x.dictations.length || x.source === 'you')
   await toDictations(p)
-  await p.locator('.dc-view .pane-head .seg button[data-view="memory"]').click()
-  const dm = p.locator('.dc-view .mm-page')
-  ok(!!(await until(() => dm.locator('.mm-item').count(), 10000)) && await front(p) === 'view:meetings', 'Dictations\' Memory: a page in Dictations, Meetings\' tab')
+  await p.locator('.mt-view .pane-head .seg button[data-view="memory"]').click()
+  const dm = p.locator('.mt-view .mm-page')
+  ok(!!(await until(() => dm.locator('.mm-item').count(), 10000)) && await front(p) === 'view:meetings', 'Memory, gone to from Dictations: the same page and the same tab')
   // (At People, as Meetings' was: the collection is the same in both.)
   ok(await picked(p) === 'person', 'at the collection Meetings\' was at', await picked(p))
   await dm.locator('.mm-colls button[data-coll="all"]').click()
   shownNow = await termsIn(dm)
-  ok(await scope(dm) === 'here' && /From dictations/.test(await dm.locator('.mm-scope button[data-scope="here"]').innerText()) && shownNow.includes('Tailspin') && shownNow.includes('SKU sync') && shownNow.includes('Atlas') && !shownNow.includes('Mia Chen') && !shownNow.includes('Jordan'),
+  ok(await scope(dm) === 'here' && /From dictations/.test(await dm.locator('.mm-scope button.on').innerText()) && shownNow.includes('Tailspin') && shownNow.includes('SKU sync') && shownNow.includes('Atlas') && !shownNow.includes('Mia Chen') && !shownNow.includes('Jordan'),
     'from dictations to start with: what came up in them and the names you added, not what only came up in meetings', shownNow)
   counts = await countsIn(dm)
   ok(counts.all === inDicts.length && counts.person === inDicts.filter((x) => x.kind === 'person').length && counts.org === inDicts.filter((x) => x.kind === 'org').length, 'the counts, of what came up in dictations', { counts, inDicts: inDicts.map((x) => x.term) })
@@ -379,11 +381,11 @@ try {
   await shot(p, `${tag}memory-dictations`)
   await dm.locator('.mm-scope button[data-scope="all"]').click()
   ok(!!(await until(async () => (await termsIn(dm)).includes('Mia Chen') && (await dm.locator('.mm-met-row[data-person="Dan Ruiz"]').count()) === 1, 5000)), 'All memory: theirs too, and the people you meet')
-  await p.locator('.dc-view .pane-head .seg button[data-view="list"]').click()
-  await p.locator('.dc-view .pane-head .seg button[data-view="memory"]').click()
+  await p.locator('.mt-view .pane-head .seg button[data-kind="dictations"]').click()
+  await p.locator('.mt-view .pane-head .seg button[data-view="memory"]').click()
   ok(!!(await until(async () => (await scope(dm)) === 'here' && !(await termsIn(dm)).includes('Mia Chen'), 5000)), 'gone to from its tab again: from dictations')
-  await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).first().click()
-  ok(!!(await until(async () => await meetView(p) === 'memory' && await picked(p) === 'person' && (await scope(home)) === 'here', 5000)), 'Meetings\' Memory as it was, from meetings')
+  await dm.locator('.mm-scope button[data-scope="meetings"]').click()
+  ok(!!(await until(async () => await meetView(p) === 'memory' && await picked(p) === 'person' && (await scopeIn(home)) === 'meetings', 5000)), 'From meetings, beside it: what came up in meetings, at the same collection')
 
   await home.locator('.mm-met-row[data-person="Dan Ruiz"] button').click()
   ok(!!(await until(async () => (await home.locator('.mm-item[data-term="Dan Ruiz"]').count()) && !(await home.locator('.mm-met-row[data-person="Dan Ruiz"]').count()), 8000)), 'one kept in memory, as a person')
@@ -457,7 +459,7 @@ try {
   ok(!(await mm.locator('.mm-item[data-term="Fabrikam"]').count()) && /^1 of 2 names · On Desk$/.test((await mm.locator('.mm-bar .mm-count').innerText()).trim()), 'from Desk\'s meetings and yours: not a name from neither', await mm.locator('.mm-bar .mm-count').innerText())
   // (Desk has no dictations, so its Meetings has no Dictations tab yet.)
   await q.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-dictations')))
-  ok(!!(await until(async () => /On Desk/.test(await q.locator('.dc-view .pane-sub').innerText().catch(() => '')), 8000)), 'and Desk\'s Dictations say they\'re Desk\'s', await q.locator('.dc-view .pane-sub').innerText().catch(() => ''))
+  ok(!!(await until(async () => /On Desk/.test(await q.locator('.mt-view .pane-head .dc-count').innerText().catch(() => '')), 8000)), 'and Desk\'s Dictations say they\'re Desk\'s', await q.locator('.mt-view .pane-head .dc-count').innerText().catch(() => ''))
   await meetMemory()
   await mm.locator('.mm-colls button[data-coll="project"]').click()
   await until(async () => await picked(q) === 'project', 5000)
@@ -490,8 +492,8 @@ try {
   ok(tabsNow.filter((x) => x === 'view:meetings').length === 1 && !tabsNow.includes('view:memory'), 'with one Meetings tab, and none for Memory', tabsNow)
   await shot(dark.p, `${tag}memory-dark`)
   await toDictations(dark.p)
-  await dark.p.locator('.dc-view .pane-head .seg button[data-view="memory"]').click()
-  await until(() => dark.p.locator('.dc-view .mm-page .mm-item').count(), 10000)
+  await dark.p.locator('.mt-view .pane-head .seg button[data-view="memory"]').click()
+  await until(() => dark.p.locator('.mt-view .mm-page .mm-item').count(), 10000)
   await shot(dark.p, `${tag}memory-dictations-dark`)
   ok(!real(dark.errors).length, 'dark: no page errors', dark.errors)
   // Nothing in memory from a dictation yet (none said, none yours): said, with the way to all of it.
@@ -499,8 +501,8 @@ try {
   pages.push(none)
   await none.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
   await toDictations(none.p)
-  await none.p.locator('.dc-view .pane-head .seg button[data-view="memory"]').click()
-  const nm = none.p.locator('.dc-view .mm-page')
+  await none.p.locator('.mt-view .pane-head .seg button[data-view="memory"]').click()
+  const nm = none.p.locator('.mt-view .mm-page')
   ok(!!(await until(async () => /Nothing in memory has come up in a dictation yet\.[\s\S]*Show all memory/.test(await nm.locator('.mm-none-here').innerText().catch(() => '')) && !(await nm.locator('.mm-tools').count()) && (await nm.locator('.mm-you').count()) === 1, 10000)),
     'none from dictations yet: said, with About You, and the way to all of memory', await nm.innerText().catch(() => ''))
   await shot(none.p, `${tag}memory-dictations-none`)
@@ -551,11 +553,14 @@ try {
     ok(!!(await until(() => ph.p.locator('.m-meetings .mt-view .mm-page').isVisible(), 10000)) && (await ph.p.locator('.tabbar button.on').innerText()).trim() === 'Meetings', `${w} px: still Memory after a reload`)
     // Dictations' Memory.
     await ph.p.locator('.m-meetings .mt-view .pane-head .seg button[data-kind="dictations"]').click()
-    await ph.p.locator('.m-meetings .dc-view .pane-head .seg button[data-view="memory"]').click()
-    const pd = ph.p.locator('.m-meetings .dc-view .mm-page')
+    await ph.p.locator('.m-meetings .mt-view .pane-head .seg button[data-view="memory"]').click()
+    const pd = ph.p.locator('.m-meetings .mt-view .mm-page')
     ok(!!(await until(() => pd.locator('.mm-item[data-term="Tailspin"]').count(), 10000)) && (await scope(pd)) === 'here', `${w} px: Dictations' Memory, from dictations`)
+    // (Read as drawn: a phone's segments hide their words, which these are.)
+    const words = await pd.locator('.mm-scope button').evaluateAll((bs) => bs.map((x) => { const e = x.querySelector('span'); const r = e.getBoundingClientRect(); return { says: e.textContent, size: parseFloat(getComputedStyle(e).fontSize), shown: r.width > 20 && r.height > 8 && e.scrollWidth <= Math.ceil(r.width) + 1 } }))
+    ok(words.map((x) => x.says).join('|') === 'From meetings|From dictations|All memory' && words.every((x) => x.shown && x.size >= 11), `${w} px: From meetings, From dictations and All memory, each in full`, words)
     await shot(ph.p, `${tag}memory-phone-${w}-${mode}-dictations`)
-    faults = await phoneFaults(ph.p, '.m-meetings .dc-view')
+    faults = await phoneFaults(ph.p, '.m-meetings .mt-view')
     ok(!Object.keys(faults).length, `${w} px: it fits too, Dictations' header with it`, faults)
     ok(!real(ph.errors).length, `${w} px: no page errors`, ph.errors)
   }

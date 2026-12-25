@@ -51,8 +51,9 @@ export function useElsewhere() {
   return machineId ? data?.machines?.find((m) => m.id === machineId)?.name || t('that computer') : null
 }
 
-// from: where it is, 'meetings' or 'dictations'.
-export default function Memory({ from = 'meetings' }) {
+// from: whose names it shows until All memory, 'meetings' or 'dictations'. onFrom: to change it, once
+// there are dictations (Meetings.jsx draws it anew at the other).
+export default function Memory({ from = 'meetings', onFrom = null }) {
   const { data, error, refresh } = usePoll('/memory', 60000)
   const elsewhere = useElsewhere()
   const [q, setQ] = useState('')
@@ -140,8 +141,10 @@ export default function Memory({ from = 'meetings' }) {
         <div className="mm-bar">
           {data && any && (
             <div className="seg small-seg mm-scope" role="tablist" aria-label={t('Which memory')}>
-              <button type="button" role="tab" data-scope="here" aria-selected={!all} className={all ? '' : 'on'} onClick={() => showAll(false)}><Icon name={at.icon} size={12} /> {t(at.label)}</button>
-              <button type="button" role="tab" data-scope="all" aria-selected={all} className={all ? 'on' : ''} onClick={() => showAll(true)}><Icon name="book" size={12} /> {t('All memory')}</button>
+              {(onFrom ? Object.keys(HERE) : [from]).map((f) => (
+                <button key={f} type="button" role="tab" data-scope={f} aria-selected={!all && f === from} className={!all && f === from ? 'on' : ''} onClick={() => { setMemoryAll(f, false); if (f !== from) onFrom(f) }}><Icon name={HERE[f].icon} size={12} /> <span>{t(HERE[f].label)}</span></button>
+              ))}
+              <button type="button" role="tab" data-scope="all" aria-selected={all} className={all ? 'on' : ''} onClick={() => showAll(true)}><Icon name="book" size={12} /> <span>{t('All memory')}</span></button>
             </div>
           )}
           <span className="muted small mm-count">{data ? names : t('Memory')} · {elsewhere ? t('On {name}', { name: elsewhere }) : t('On this computer')}</span>
