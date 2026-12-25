@@ -458,14 +458,14 @@ export const unthink = (s) => String(s || '')
 // onStats: told how fast it read and wrote, when the server says (llama-server's timings).
 // stream (with onPartial): the answer as it's written, each tool call's arguments so far handed on as
 // they grow (Computer Use runs each line as it comes); the same answer at the end.
-async function openaiStyle(who, url, headers, model, messages, { signal, tools, system, json, strict = false, ms, extra, onStats, stream = false, onPartial = null }) {
+async function openaiStyle(who, url, headers, model, messages, { signal, tools, system, json, strict = false, ms, extra, onStats, stream = false, onPartial = null, fetch = globalThis.fetch }) {
   const body = { model, messages: openaiMessages(messages, system), ...extra }
   if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (json) body.response_format = { type: 'json_schema', json_schema: { name: 'answer', ...(strict ? { strict: true } : {}), schema: json } }
   if (stream && !json) Object.assign(body, { stream: true, stream_options: { include_usage: true } })
   const r = await fetch(url, { method: 'POST', signal: until(signal, ms), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
   const j = body.stream && r.ok ? await openaiStream(r, onPartial) : await r.json().catch(() => ({}))
-  if (!r.ok && json && (r.status === 400 || r.status === 422) && !tooLongSaid(j)) return openaiStyle(who, url, headers, model, messages, { signal, tools, system, ms, extra, onStats })
+  if (!r.ok && json && (r.status === 400 || r.status === 422) && !tooLongSaid(j)) return openaiStyle(who, url, headers, model, messages, { signal, tools, system, ms, extra, onStats, fetch })
   if (!r.ok) throw Object.assign(failed(who, r.status, j), { body: j })
   if (j.timings && onStats) onStats(j.timings)
   const msg = j.choices?.[0]?.message || {}
@@ -825,6 +825,8 @@ async function lmsChat(model, messages, o) {
 // model if it isn't running it, thinking off unless a chat lets it (chat_template_kwargs, as Gemma's
 // and Qwen's templates read it), and how fast it read and wrote noted from its timings.
 // While a coding agent works on another model here, its model answers instead (llm.js heldBy).
+// In a chat, a process of its own, it's the server's that's asked (localchat.js), which says itself
+// what went wrong; there's no saying how long an agent's turn before it takes, so it waits (Esc stops).
 async function builtinChat(model, messages, o) {
   const id = llm.held() || `bridge:${model}`
   const mod = llm.findModel(id)
@@ -837,12 +839,13 @@ async function builtinChat(model, messages, o) {
   // background jobs snappy on low effort while preserving enable_thinking for Gemma / Qwen templates.
   const chatTemplateKwargs = { enable_thinking: !!o.think, ...(mod?.reasoningEffort && !o.think ? { reasoning_effort: 'low' } : {}) }
   try {
-    return await llm.use(({ url, key }) => openaiStyle(llm.labelOf(id) || 'The local model', `${url}/v1/chat/completions`, bearer(key), 'bridge', messages, {
-      ...o, ms, extra: { chat_template_kwargs: chatTemplateKwargs },
+    return await llm.use(({ url, key, name = 'bridge', fetch }) => openaiStyle(llm.labelOf(id) || 'The local model', `${url}/v1/chat/completions`, bearer(key), name, messages, {
+      ...o, ...(fetch ? { fetch, ms: 12 * 60 * 60_000 } : { ms }), extra: { chat_template_kwargs: chatTemplateKwargs },
       onStats: (t) => measured(id, t.prompt_n > 200 ? t.prompt_per_second : null, t.predicted_n > 50 ? t.predicted_per_second : null),
-    }), id)
+    }), id, { signal: o.signal })
   } catch (e) {
-    if (tooLongSaid(e.body)) throw tooLong(id, cap, need)
+    if (tooLongSaid(e.body)) throw tooLong(id, e.body.error.n_ctx || cap, e.body.error.n_prompt_tokens || need)
+    if (e.body?.error?.bridge) throw Object.assign(new Error(e.body.error.message), { status: e.status, detail: e.detail, failure: 'fail.model.other' })
     throw e
   }
 }

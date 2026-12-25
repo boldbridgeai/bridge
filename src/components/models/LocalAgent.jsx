@@ -54,6 +54,7 @@ export function localDoing(l) {
   if (!l) return null
   const model = l.label || t('the model')
   if (l.phase === 'loading') return t('Loading {model}…', { model })
+  if (l.phase === 'waiting' && l.waits?.same) return l.waits.name ? t('Waiting for {name}: {model} answers one at a time', { name: l.waits.name, model }) : t('Waiting: {model} answers one at a time', { model })
   if (l.phase === 'waiting') return l.waits?.name ? t('Waiting for {name}, which is working on {model}: one model runs at a time', { name: l.waits.name, model: l.waits.model }) : t('Waiting for another agent: one model runs at a time')
   if (l.phase === 'reading') return [l.percent ? t('{model} is reading, {n}%', { model, n: l.percent }) : t('{model} is reading', { model }), left(l.seconds)].filter(Boolean).join(' · ')
   return null

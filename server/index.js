@@ -1072,6 +1072,8 @@ async function fleetView() {
   cloud.addTo(f, { isMuted: notify.isMuted })
   // When something last happened on each, and whether it's under Earlier (settled.js).
   if (!f.down) settled.decorate(f.agents)
+  // Each open chat's way to the models on this computer (localgate.js chats).
+  if (!f.down) localGate.chats(f.agents.filter((a) => a.kind === 'chat' && a.sessionId && !a.gone).map((a) => ({ pane: a.paneId, session: a.sessionId }))).catch((e) => console.log(`A chat can't reach this computer's models: ${e.code || e.message}`))
   // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
   for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
@@ -3569,7 +3571,7 @@ async function pollFleet() {
         // Another session's agents are new to the notifications, not news (see notify.forget).
         if (f.session !== notifiedSession) { notifiedSession = f.session; notify.forget() }
         if (!f.down) notify.onFleet(f, cfg)
-        if (!f.down) localGate.keep(new Set(f.agents.filter((a) => a.local && !a.gone).map((a) => a.paneId)))
+        if (!f.down) localGate.keep(new Set(f.agents.filter((a) => (a.local || a.kind === 'chat') && !a.gone).map((a) => a.paneId)))
         if (key !== lastFleetKey) {
           lastFleetKey = key
           fleetChangedAt = Date.now()
@@ -10591,6 +10593,9 @@ server.listen(cfg.port, cfg.host, () => {
   subscriptions().catch(() => {})
   quota().catch(() => {})
   localGate.resume().catch((e) => console.log(`The agents on this computer's model can't reach it: ${e.code || e.message}`))
+  // (A look at the agents once their terminals are found again: a chat left open is given its way to
+  // the model anew, window open or not.)
+  setTimeout(() => fleetView().catch(() => {}), 2000).unref()
   relay.start(`http://127.0.0.1:${cfg.port}`)
   relaycheck.start()
   account.start()

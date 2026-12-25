@@ -93,13 +93,15 @@ http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/v1/chat/completions') {
       const user = [...(b.messages || [])].reverse().find((m) => m.role === 'user')?.content || ''
       const system = dictated(user) != null ? (b.messages || []).find((m) => m.role === 'system')?.content || '' : undefined
-      log({ chat: true, user, system, chat_template_kwargs: b.chat_template_kwargs ?? null, response_format: b.response_format ?? null })
+      log({ chat: true, model: b.model, ctx, user, system, chat_template_kwargs: b.chat_template_kwargs ?? null, response_format: b.response_format ?? null })
       if (/CRASH ONCE/.test(user) && !fs.existsSync(crashMark)) { fs.writeFileSync(crashMark, '1'); process.exit(1) }
       if (/fail on purpose/i.test(dictated(user) || '')) return j(500, { error: { code: 500, message: 'Context shift is disabled (stand-in)', type: 'server_error' } })
       if (/LOCAL FAILS/.test(user)) return j(500, { error: { code: 500, message: 'failed to allocate buffer: out of memory (stand-in)', type: 'server_error' } })
       const content = answer(user, b.response_format?.type === 'json_schema')
       const reply = () => j(200, { choices: [{ message: { role: 'assistant', content } }], timings: { prompt_n: 300, prompt_per_second: 500, predicted_n: 80, predicted_per_second: 48 } })
-      return /take your time/i.test(dictated(user) || '') ? setTimeout(reply, 8000) : reply()
+      // ("write for <n> s", in a chat: it answers after that long.)
+      const slow = /take your time/i.test(dictated(user) || '') ? 8 : Number(/write for ([\d.]+) s/.exec(user)?.[1] || 0)
+      return slow ? setTimeout(reply, slow * 1000) : reply()
     }
     j(404, { error: { code: 404, message: 'File Not Found' } })
   })

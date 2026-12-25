@@ -223,6 +223,7 @@ const dirOf = (m) => path.join(DIR(), m.id)
 const urlOf = (m, f) => (process.env.BRIDGE_MODELS_URL && !m.custom ? `${hub.hub()}/${m.id}/${f.name}` : hub.fileUrl(m.repo, m.rev, f.path || f.name))
 const size = (f) => { try { return fs.statSync(f).size } catch { return -1 } }
 // Downloaded: every file there at its full size (each was checked against its SHA-256 before it got its name).
+export const any = () => allModels().some((m) => have(m.id)) // one is downloaded
 export const have = (id = DEFAULT) => { const m = model(id); return !!m && filesOf(m).every((f) => size(path.join(dirOf(m), f.name)) === f.bytes) }
 
 // ---------- What this computer can run ----------
@@ -875,8 +876,13 @@ async function wanted(id) {
 // or another model is asked for). Neither: as Settings › What Bridge AI Uses says, and as much as
 // fits this computer well. It's kept loaded while fn runs.
 const dropped = (e) => /fetch failed|ECONNRESET|ECONNREFUSED|socket hang up|other side closed|terminated|UND_ERR_SOCKET/i.test(`${e?.message} ${e?.cause?.code || ''} ${e?.cause?.message || ''}`)
+// A chat is a process of its own (chatagent.js) and never runs llama-server itself, which could load
+// a model beside the one an agent is on: more memory than there is. It asks the server's (localchat.js).
+let through = null
+export const askThrough = (ask) => { through = ask }
 export async function use(fn, id, o = {}) {
   const m = await wanted(id)
+  if (through) return through(fn, idOf(m.id), o)
   for (let tries = 0; ; tries++) {
     const s = await running(m, o)
     s.busy++
@@ -901,7 +907,7 @@ export async function use(fn, id, o = {}) {
 // downloaded and can run here, and nothing if it's running or starting already.
 export async function warm(id) {
   const m = id ? model(id) : await inUse()
-  if (!m || (live(server) && server.model === m.id) || starting || !have(m.id) || !runsHere(await fit(), m.id).ok) return false
+  if (!m || through || (live(server) && server.model === m.id) || starting || !have(m.id) || !runsHere(await fit(), m.id).ok) return false
   running(m).then((s) => { if (!s.busy) idleLater(s) }, () => {})
   return true
 }
@@ -926,7 +932,7 @@ export const shortNow = () => (live(server) && server.short ? { model: server.mo
 const SPEEDS = () => path.join(DIR(), 'speeds.json')
 let speeds = null
 let speedsAt = 0
-// (A chat runs in a process of its own, and notes what it measured there.)
+// (A chat is a process of its own, and notes what it measured there.)
 const readSpeeds = () => {
   let at = 0
   try { at = fs.statSync(SPEEDS()).mtimeMs } catch { /* none yet */ }
