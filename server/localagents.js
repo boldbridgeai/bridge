@@ -43,7 +43,8 @@ const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } 
 // The most of these that fits this computer well and the memory that's free now (what's loaded gives
 // its own back): one that doesn't would push other apps out to the disk, and be slow itself. Never
 // under 32K tokens, which an agent's own instructions and one file fill: with too little free for that
-// too, it's said before it starts (check: short). One that's loaded goes on as it is.
+// too, it's said before it starts (check: short). One another agent is on goes on as it is: loading it
+// again to read more would put out what that one has read.
 // { ctx, tight } or { no, code }.
 const SIZES = [65536, 49152, 32768]
 const LEAST = SIZES.at(-1)
@@ -51,7 +52,7 @@ export async function sizeFor(id) {
   const m = llm.findModel(id)
   if (!m) return { no: 'That model isn\'t on this computer any more. Choose another.', code: 'not_downloaded' }
   if (m.context < LEAST) return { no: `${m.label} reads too little at a time for a coding agent. Choose another model.`, code: 'small' }
-  const now = SIZES.find((c) => c === llm.readsNow(id))
+  const now = gate.isOn(llm.idOf(m.id)) ? SIZES.find((c) => c === llm.readsNow(id)) : null
   let last = null
   let least = null
   for (const ctx of now ? [now] : SIZES) {

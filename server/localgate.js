@@ -147,6 +147,8 @@ export const busy = () => { load(); return line.length > 0 || [...agents.values(
 // The model an agent's turn has now, for Bridge AI's own jobs to use rather than put another in its place.
 export const heldModel = () => { load(); for (const a of agents.values()) if (inTurn(a)) return a.model; return null }
 llm.heldBy(heldModel)
+// Whether an agent is on this model, in its turn or not.
+export const isOn = (id) => { load(); return [...agents.values()].some((a) => a.model === id) }
 // Whoever's turn an agent on this model would wait for now: { name, model }, or null.
 export function inWayOf(id) {
   load()
