@@ -99,7 +99,7 @@ function save() {
   // version and at: whether what ends up reopening them was an update or the computer restarting.
   const out = {
     nextId, spaces, tabs, version: VERSION, at: Date.now(),
-    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}), ...stateOf(p) })),
+    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}), ...(knows(p.kind) ? { pastSetup: !!p.pastSetup } : {}), ...stateOf(p) })),
   }
   // Whole or not at all: which agents to reopen, and which were mid-task, survive a crash mid-save.
   try { writeFileAtomic(STATE, JSON.stringify(out, null, 2)) } catch { /* read-only disk: keep going */ }
@@ -387,12 +387,16 @@ async function wire(p, from) {
 
 // A terminal still running in the host (Bridge AI quit, restarted or updated meanwhile): picked
 // up as it is, the same program with its screen and scrollback. s: what's saved about it.
+const logged = (kind, sessionId, cwd) => { try { return !!(sessionId && locate(kind, sessionId, cwd)) } catch { return false } }
 async function adopt(t, s) {
   const { term: proc, screen, cols, rows } = await link.attach(t.id)
   proc.pid = t.pid
   const kind = s.kind || 'shell'
   const p = {
     paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true, left: s.left || null, given: s.given === true,
+    // (Past its first-run screens unless it was saved as still at them: one saved before that was
+    // kept, or not in the saved layout, is taken to be past them, and shows its question as it is.)
+    pastSetup: s.pastSetup !== false || logged(kind, s.sessionId, s.cwd),
     // (As it was: the next look at its screen says what came of it, so work that ended meanwhile is Done.)
     title: t.title || '', status: kind === 'shell' ? null : ['working', 'blocked', 'done'].includes(s.status) ? s.status : 'idle', seq: s.seq || 0, seen: s.seen !== false, setupPending: false,
     startedAt: t.startedAt || Date.now(), lastOutput: t.lastOutput || 0, lastInput: 0, clients: new Set(),
@@ -696,6 +700,7 @@ function statusOf(p) {
   if (setup?.step === 'login' && !p.signInCounted) { p.signInCounted = true; failures.failed('fail.agent.signIn', `${adapter(p.kind).label} started at its sign-in screen`) }
   p.setup = setup // its keys follow the pointer, if you move it in the terminal
   let s = 'idle'
+  let past = false // its first work: past its first-run screens for good, kept over a restart
   // What it says itself (OSC 7501), past its first-run screens: working, waiting on you, or done.
   let said = !setup && p.said?.state
   // (Antigravity CLI says it's blocked on "Approve plan" after a turn that wrote a plan or a task
@@ -704,12 +709,12 @@ function statusOf(p) {
   // Only that exact shape: its idle box at the foot of its screen, and no question or prompt on it.
   if (said === 'blocked' && p.said.plan && p.planReviewOff && !asks && !ASKING.test(tail) && idleFoot(screenRows(p).join('\n'))) said = 'done'
   if (setup || asks || (said ? said === 'blocked' : ASKING.test(tail) && !boxUp(p.kind, screenAnsi(p)))) s = 'blocked'
-  else if (said ? said === 'working' : busy) { s = 'working'; p.pastSetup = true }
+  else if (said ? said === 'working' : busy) { s = 'working'; if (!p.pastSetup) { p.pastSetup = true; past = true } }
   // No busy indicator to read: fall back to "output is streaming that you didn't type".
   else if (a.busyFromOutput && Date.now() - p.lastOutput < 1200 && Date.now() - p.lastInput > 1500 && Date.now() - p.startedAt > 4000) s = 'working'
   // In the middle of something (working, or waiting on you mid-turn): kept, for carryOn after a crash.
   const mid = s === 'working' || (s === 'blocked' && !setup)
-  let moved = false
+  let moved = past
   if (mid !== !!p.midTask && !stopping) { p.midTask = mid; moved = true } // stopping: as it was, not as it ends
   if (s === 'working' && p.status !== 'working') p.seen = false
   if (s === 'idle' && !p.seen && (p.status === 'working' || p.status === 'done')) s = 'done'

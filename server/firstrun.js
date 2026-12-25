@@ -5,22 +5,37 @@
 // a sign-in run in a terminal tab of its own (signInScreen: Sign in buttons, server/index.js).
 import { parseScreen } from '../src/components/questionParse.js'
 
+// Some of these screens are answered with nobody pressing anything (FirstRun.jsx, delegate.js), so a
+// screen counts only when it's all there and nothing comes after it: its own words, then what it ends
+// with, then the end of the screen. Its words alone prove nothing: an agent can have read them in a
+// file or on a page and have a permission question under them, and answering that is yours. at: its
+// own words; ok(rows): the rows from there to the last with anything on it are that screen's.
+const last = (rows) => rows.at(-1).trim()
+const has = (rows, re) => rows.some((l) => re.test(l))
+// A menu's row: its pointer, number and tick, if it has them, then its words.
+const option = (words, after = '\\s*$') => new RegExp(`^\\s*(?:[❯›>]\\s*)?(?:\\d+\\.\\s*)?(?:✔\\s*)?(?:${words})${after}`, 'i')
+const CONFIRM = /^enter to confirm\b.*\besc to (?:cancel|exit)$/i
+const GO_ON = /^press enter to (?:continue|confirm)\b[^?]*$/i
 const STEPS = {
   claude: [
-    ['trust', /Quick safety check: Is this a project you created|Do you trust the files in this folder/],
-    ['terminal', /Use Claude Code's terminal setup\?/],
-    ['continue', /Security notes:|Login successful\. Press/],
-    ['browser', /Browser didn't open\? (?:Use the url below|Visit)|Paste code here if prompted/],
-    ['login', /Select login method:/],
-    ['theme', /Choose the text style that looks best with your terminal/],
+    { step: 'trust', at: /Quick safety check: Is this a project you created|Do you trust the files in this folder|^\s*Trust this folder\?\s*$/, ok: (r) => CONFIRM.test(last(r)) && has(r, option('No, exit')) && !!trustKeys(r) },
+    { step: 'terminal', at: /Use Claude Code's terminal setup\?/, ok: (r) => has(r, option('No, .*', '')) },
+    { step: 'continue', at: /^\s*Security notes:\s*$|^\s*Login successful\. Press/, ok: (r) => /^(?:Login successful\. )?Press Enter to continue…?$/.test(last(r)) },
+    { step: 'browser', at: /Browser didn't open\? (?:Use the url below|Visit)|Paste code here if prompted/, ok: (r) => r.slice(1).every((l) => !l.trim() || URL_CHARS.test(l.trim()) || /^\s*Paste code here if prompted|^\s*esc to (?:cancel|go back)\s*$/i.test(l)) },
+    { step: 'login', at: /^\s*Select login method:\s*$/, ok: (r) => has(r, option('Claude account with subscription', '')) && has(r, option('Anthropic Console account', '')) },
+    { step: 'theme', at: /Choose the text style that looks best with your terminal/, ok: (r) => !!themeKeys(r) },
   ],
   codex: [
-    ['trust', /allow Codex to work in this folder|Do you trust the contents of this directory/i],
-    ['browser', /Finish signing in via your browser/],
-    ['login', /Sign in with ChatGPT to use Codex as part of your paid plan/],
-    ['continue', /Welcome to Codex[\s\S]*Press Enter to continue/],
+    { step: 'trust', at: /allow Codex to work in this folder|Do you trust the contents of this directory/i, ok: (r) => GO_ON.test(last(r)) && has(r, option('No, (?:quit|exit|ask me to approve)', '')) && !!trustKeys(r) },
+    { step: 'browser', at: /^\s*Finish signing in via your browser\s*$/, ok: (r) => /^press esc to cancel$/i.test(last(r)) },
+    { step: 'login', at: /Sign in with ChatGPT to use Codex as part of your paid plan|^\s*Choose how you want to use Codex\.\s*$/, ok: (r) => GO_ON.test(last(r)) && has(r, option('Sign in with ChatGPT')) },
+    { step: 'continue', at: /^\s*Welcome to Codex\b/, ok: (r) => GO_ON.test(last(r)) && !has(r, /^\s*(?:[❯›>]\s*)?\d+\.\s/) },
   ],
 }
+// What none of them has under its own words, and a conversation does: a rule across the terminal (an
+// input box, a permission question's panel), a message's or a command's mark, an empty input box, a
+// question about doing something.
+const TALK = /^\s*(?:[─━]{8,}|[⏺●⎿✻✽✶]|[❯›>]\s*$|(?:Do you want to|Would you like to|Allow)\b)/
 // Only these, as a link the card may show: the agents' own sign-in pages (Claude Code 2.1.311
 // signs in at claude.com/cai/oauth/authorize).
 const SIGN_IN_URL = /^https:\/\/(?:claude\.ai|claude\.com|console\.anthropic\.com|platform\.claude\.com|auth\.openai\.com)\/\S+$/
@@ -30,25 +45,43 @@ export const knows = (kind) => !!STEPS[kind]
 
 // lines: the screen, one string per row. Returns { step, url, keys, code } or null. keys: what
 // answers yes to trusting the folder, wherever that answer is: Claude Code 2.1 put "Yes, proceed"
-// first, later versions put "No, exit" first and drop the numbers. code: Codex's one-time code, when
-// it signs in with one (Sign in with Device Code), to enter on the page at url.
+// first, later versions put "No, exit" first and drop the numbers; for its look, { dark, light }, as
+// 2.1.354 put "Auto" first. code: Codex's one-time code, when it signs in with one (Sign in with
+// Device Code), to enter on the page at url.
 export function firstRun(kind, lines) {
   const steps = STEPS[kind]
   if (!steps) return null
-  const text = lines.join('\n')
-  const hit = steps.find(([, re]) => re.test(text))
-  if (!hit) return null
-  const code = hit[0] === 'browser' ? deviceCode(lines) : null
-  return { step: hit[0], url: hit[0] === 'browser' ? signInUrl(lines, code ? /Open this link/ : null) : null, keys: hit[0] === 'trust' ? trustKeys(text) : null, code }
+  const end = lines.findLastIndex((l) => l.trim())
+  for (const { step, at, ok } of steps) {
+    for (let from = 0; from <= end; from++) {
+      if (!at.test(lines[from])) continue
+      const rows = lines.slice(from, end + 1)
+      if (rows.slice(1).some((l) => TALK.test(l)) || !ok(rows)) continue
+      const code = step === 'browser' ? deviceCode(rows) : null
+      return { step, url: step === 'browser' ? signInUrl(rows, code ? /Open this link/ : null) : null, keys: step === 'trust' ? trustKeys(rows) : step === 'theme' ? themeKeys(rows) : null, code }
+    }
+  }
+  return null
 }
 
-function trustKeys(text) {
-  const q = parseScreen(text)
-  const yes = q?.options.find((o) => /^yes\b/i.test(o.label))
+// Down or up to a row of the menu, then Enter.
+const moves = (d) => [...Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up'), 'enter']
+
+function trustKeys(rows) {
+  const q = parseScreen(rows.join('\n'))
+  const yes = q?.options.find((o) => /^yes,? (?:i trust|proceed|continue|allow codex to work)\b/i.test(o.label))
   if (!yes) return null
   if (!q.arrows) return yes.selected ? ['enter'] : [yes.n]
-  const d = yes.i - Math.max(0, q.at)
-  return [...Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up'), 'enter']
+  return moves(yes.i - Math.max(0, q.at))
+}
+
+// Its look: the plain dark and light ones, from the one the pointer is on.
+function themeKeys(rows) {
+  const menu = rows.filter((l) => option('Auto|Dark mode|Light mode', '').test(l))
+  const on = Math.max(0, menu.findIndex((l) => /^\s*[❯›>]/.test(l)))
+  const to = (words) => menu.findIndex((l) => option(words, '\\s*✔?\\s*$').test(l))
+  const dark = to('Dark mode'), light = to('Light mode')
+  return dark < 0 || light < 0 ? null : { dark: moves(dark - on), light: moves(light - on) }
 }
 
 // The sign-in link, which the agent wraps across rows: its first row, then rows that carry on with

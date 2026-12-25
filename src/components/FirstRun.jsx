@@ -23,10 +23,10 @@ const darkNow = () => {
 // Bridge AI), the offer to change your terminal app (no), the notes after signing in, and trusting
 // a folder Bridge AI made itself. Signing in, and trusting your own folders, stay yours.
 const AUTO = {
-  theme: () => (darkNow() ? ['enter'] : ['down', 'enter']),
+  theme: (a) => a.setupKeys?.[darkNow() ? 'dark' : 'light'] || null,
   terminal: () => ['esc'],
   continue: () => ['enter'],
-  trust: (a) => (a.chief || a.plainChat ? a.setupKeys || ['enter'] : null),
+  trust: (a) => (a.chief || a.plainChat ? a.setupKeys : null),
 }
 
 // Those answers, whether or not the card is on screen: the chief of staff starts in the background
@@ -83,7 +83,7 @@ export default function FirstRunCard({ agent, onOpenTerminal }) {
   switch (agent.setup) {
     case 'theme':
       text = t('First, how its terminal looks. Continue picks the one that matches Bridge AI.')
-      acts = btn(t('Continue'), darkNow() ? ['enter'] : ['down', 'enter'])
+      acts = btn(t('Continue'), agent.setupKeys?.[darkNow() ? 'dark' : 'light'] || ['enter'])
       break
     case 'login':
       text = claude
