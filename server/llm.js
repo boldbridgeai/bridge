@@ -759,14 +759,15 @@ async function plan(m, o = {}) {
 // The memory a model would take (roomToStart) against what's free now: { need, free, smaller } (GB)
 // when that's too little (it would take what other apps have open, and the computer would slow down),
 // else null.
-// smaller: the largest other one that's downloaded and fits in what's free, to offer instead.
-async function shortOf(m, need, back = 0) {
+// smaller: the largest other one that's downloaded and fits in what's free, to offer instead. agent:
+// { kind, ctx }, for one that's marked for that agent, reading that much at a time.
+async function shortOf(m, need, back = 0, agent = null) {
   const now = need ? await freeMemory().catch(() => null) : null
   const free = now == null ? null : now + back
   if (free == null || roomToStart(need) <= free) return null
   const f = await fit()
-  const less = allModels()
-    .map((x) => ({ x, here: x.id !== m.id && have(x.id) ? runsHere(f, x.id) : null }))
+  const others = allModels().filter((x) => x.id !== m.id && have(x.id) && (!agent || (x.agents?.includes(agent.kind) && x.context >= agent.ctx)))
+  const less = (await Promise.all(others.map(async (x) => ({ x, here: agent ? await fitsAt(x.id, agent.ctx) : runsHere(f, x.id) }))))
     .filter((y) => y.here?.ok && y.here.need < need && roomToStart(y.here.need) <= free)
     .sort((a, b) => b.here.need - a.here.need)[0]?.x
   return { need: roomToStart(need), free, smaller: less ? { id: less.id, label: less.label } : null }
@@ -972,13 +973,13 @@ export async function fitsAt(id, ctx) {
 export const readsNow = (id) => { const m = model(id); return m && live(server) && server.model === m.id ? server.ctx : null }
 // The memory it would take with that against what's free now (shortOf), or null when there's enough,
 // or it's loaded already.
-export async function shortFor(id, ctx) {
+export async function shortFor(id, ctx, agent = null) {
   const m = model(id)
   if (!m || isUp(id, ctx)) return null
   const here = await fitsAt(id, ctx)
   // (Another model that's loaded makes way first, and gives its memory back.)
   const back = live(server) && server.need ? server.need : 0
-  return here.need ? shortOf(m, here.need, back) : null
+  return here.need ? shortOf(m, here.need, back, agent) : null
 }
 export const pagesFor = pagesOf
 // The model an agent's turn has now (localgate.js says): Bridge AI's own jobs use it while it does,

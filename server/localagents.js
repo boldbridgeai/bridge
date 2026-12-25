@@ -69,7 +69,8 @@ export async function sizeFor(id) {
 // (herdr is handed an agent's environment on its own command line, where any program could read the key.)
 const NO_HERDR = () => 'Agents run in herdr here, which can\'t start one on a model on this computer. Turn herdr off (runtime in config.json) to use one.'
 // Whether this kind of agent can start on this model now: { ok, ctx, pages, tight, short, waits } or
-// { ok: false, why, code }. short: the memory it takes against what's free (llm.js); waits: another
+// { ok: false, why, code }. short: the memory it takes against what's free (llm.js), asked about before
+// it starts, with a smaller one marked for this kind of agent if there is one; waits: another
 // agent is working on another model, which it would wait for.
 export async function check(kind, id, { runtime = 'builtin' } = {}) {
   const m = llm.findModel(id)
@@ -79,7 +80,7 @@ export async function check(kind, id, { runtime = 'builtin' } = {}) {
   if (!llm.have(id)) return { ok: false, code: 'not_downloaded', why: `${m.label} isn't downloaded. Download it in ${placeEn('openModels')}.` }
   const size = await sizeFor(id)
   if (size.no) return { ok: false, code: size.code, why: size.no }
-  return { ok: true, model: llm.idOf(m.id), label: m.label, ctx: size.ctx, pages: llm.pagesFor(size.ctx), tight: size.tight, short: await llm.shortFor(id, size.ctx), waits: gate.inWayOf(id) }
+  return { ok: true, model: llm.idOf(m.id), label: m.label, ctx: size.ctx, pages: llm.pagesFor(size.ctx), tight: size.tight, short: await llm.shortFor(id, size.ctx, { kind, ctx: LEAST }), waits: gate.inWayOf(id) }
 }
 
 // Whether a conversation is one of these agents': its log is in their own folder, or it was last seen

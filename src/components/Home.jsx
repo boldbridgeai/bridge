@@ -6,7 +6,7 @@ import { api, usePoll } from '../api.js'
 import { notHere } from './NewAgent.jsx'
 import { ask, known } from '../known.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
-import { LocalNote } from './models/LocalAgent.jsx'
+import { AskMemory, LocalNote, useMemoryAsk } from './models/LocalAgent.jsx'
 import LaunchPicker, { useLaunch } from './picker/LaunchPicker.jsx'
 import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -184,8 +184,10 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const addProject = async (dir) => {
     try { await api('/projects', { method: 'POST', body: { path: dir } }); reloadProjects(); setPref((p) => ({ ...p, project: dir })); setNoProject(false) } catch (e) { setErr(e.message) }
   }
-  const go = async (e) => {
-    e?.preventDefault()
+  const memory = useMemoryAsk(kind, pick.localPick?.id)
+  // on: started all the same with little memory free (a model: on that one instead).
+  const go = async (e, on) => {
+    e?.preventDefault?.()
     const prompt = text.trim()
     if (!prompt || busy) return
     // Sent before your projects or the agents here are known (just opened): it goes once they are,
@@ -203,13 +205,15 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     }
     setBusy(true); setErr(null)
     try {
+      if (on === undefined && !await memory.enough()) return
+      const send = { ...pick.send, ...(on && { model: on }) }
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
-          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...pick.send,
+          kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...send,
           workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo ? { remember: true, ownBranch: own } : {}),
         } })
-        : await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...pick.send } })
+        : await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...send } })
       setText('')
       setEffort(null)
       setAccounts({})
@@ -302,7 +306,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
           <button type="button" className="link-btn home-more" onClick={() => onMore?.(project ? { mode: 'project', cwd: project.short, kind: kind === 'chat' ? undefined : kind } : { mode: 'chat' })}>{t('More options')}</button>
         </div>
         {/* (In Home's tile, one line: the sign-in, saying it.) */}
-        {pick.localPick && <p className="small muted home-cd"><LocalNote kind={kind} model={pick.localPick.id} className="" /></p>}
+        {memory.short ? <AskMemory memory={memory} busy={busy} start={(on) => go(null, on)} />
+          : pick.localPick && <p className="small muted home-cd"><LocalNote kind={kind} model={pick.localPick.id} className="" /></p>}
         {kind !== 'chat' && !pick.localPick && signedOut(kind) && (
           <div className="small muted home-signin" role="note">
             {!tile && <span>{t('Sign in first: {agent} isn\'t signed in on this computer yet.', { agent: agent.label })}</span>}

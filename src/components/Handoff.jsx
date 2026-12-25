@@ -5,7 +5,7 @@ import { api } from '../api.js'
 import ModelSelect from './picker/ModelSelect.jsx'
 import { nameOf } from './AccountMenu.jsx'
 import { carryDraft } from './Composer.jsx'
-import { LocalNote } from './models/LocalAgent.jsx'
+import { AskMemory, LocalNote, useMemoryAsk } from './models/LocalAgent.jsx'
 import { t } from '../i18n/index.js'
 import './handoff.css'
 
@@ -126,13 +126,16 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
   const waiting = own && asked?.state === 'asking'
   const can = !sending && !blocked && (local || (!(target.accounts && !account) && !(account && target.accounts?.find((x) => x.id === account)?.signedIn === false))) && !waiting && !(own && !ready)
 
-  const submit = async (e) => {
+  const memory = useMemoryAsk(target.kind, local ? model : null)
+  // on: started all the same with little memory free (a model: on that one instead).
+  const submit = async (e, on) => {
     e?.preventDefault()
     if (!can) return
     setSending(true)
     setErr(null)
     try {
-      const r = await api(`/agents/${pid}/handoff`, { method: 'POST', body: { to: target.kind, account: (!local && picked) || undefined, model: model || undefined, keep, note: note.trim() || undefined, summary: ready || undefined } })
+      if (on === undefined && !await memory.enough()) { setSending(false); return }
+      const r = await api(`/agents/${pid}/handoff`, { method: 'POST', body: { to: target.kind, account: (!local && picked) || undefined, model: on || model || undefined, keep, note: note.trim() || undefined, summary: ready || undefined } })
       onClose()
       onNote?.(t('Handing over to {name}…', { name: toName }))
       carryDraft(agent.paneId, r.paneId)
@@ -232,8 +235,10 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
       {blocked && <p className="ho-warn" role="status">{blocked}</p>}
       {err && <p className="ho-warn" role="alert">{err}</p>}
       <div className="ho-foot">
+        {memory.short ? <AskMemory memory={memory} busy={!can} start={(on) => submit(null, on)} /> : <>
         <button type="button" className="btn small ghost" onClick={onBack}>{t('Cancel')}</button>
         <button type="submit" className="btn small primary" disabled={!can}>{sending ? t('Starting {name}…', { name: target.label }) : chief ? t('Switch to {name}', { name: target.label }) : t('Hand off to {name}', { name: target.label })}</button>
+        </>}
       </div>
     </form>
   )

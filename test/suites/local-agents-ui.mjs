@@ -5,7 +5,7 @@
 //     isn't doesn't; and New Agent opens with it picked.
 //   The picker: "On this computer" under each agent that can run on one, with no sign-in asked for.
 //   Once, in few words, before it starts: that it runs here, free, slower, and likelier to be wrong;
-//     and what it would wait for, or that memory's short.
+//     and what it would wait for. (With too little memory it asks: local-agents-memory.mjs.)
 //   The running agent: what it runs on; loading, reading (how far, how long) and writing; what to do
 //     when the conversation is longer than the model reads.
 //   Hand Off to one, from its summary, with how much it reads; and the phone, for the same computer.
