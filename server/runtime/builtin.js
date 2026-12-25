@@ -221,7 +221,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     const tick = setInterval(() => {
       if (!panes.has(paneId)) return clearInterval(tick)
       if (p.setupPending && Date.now() - p.startedAt < 15 * 60000) { begun = Date.now(); return }
-      const quiet = Date.now() - p.lastOutput > 1500 && Date.now() - begun > 2500
+      const quiet = p.lastOutput && Date.now() - p.lastOutput > 1500 && Date.now() - begun > 2500
       if (quiet || Date.now() - begun > 25000) { clearInterval(tick); prompt(paneId, opening, a.submit).catch(() => {}) }
     }, 500)
   }
@@ -668,6 +668,9 @@ export async function agentUp(paneId) {
   if (await lookGone(p)) return 'gone'
   const age = Date.now() - p.startedAt
   if (age < 3000 || (p.setupPending && age < 15 * 60000)) return 'starting'
+  // (Its box not drawn yet, where its screen says so: agents.js drawn. For half a minute at most.)
+  const { drawn } = adapter(p.kind)
+  if (drawn && !p.drawn && age < 30_000 && !(p.drawn = drawn.test(screenText(p)))) return 'starting'
   const pid = p.proc?.pid
   if (process.platform === 'win32' || !pid) return 'up'
   const [own, all] = await Promise.all([ps(['-ww', '-o', 'args=', '-p', String(pid)]), ps(['-A', '-o', 'ppid='])])

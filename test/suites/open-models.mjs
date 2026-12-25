@@ -80,7 +80,7 @@ const PC = (gb) => ({ platform: 'win32', arch: 'x64', memGB: gb * 1.0737 })
   ok(up.every((n, i) => !i || n > up[i - 1]) && up[2] === 14, '"Runs models up to about": 14 GB with 24 GB of memory, more with more', up)
   // Only what's been tried is marked as good enough for a coding agent.
   const marked = llm.MODELS.filter((m) => m.agents).map((m) => [m.id, ...m.agents].join(' '))
-  ok(marked.join() === 'gpt-oss-20b codex', 'the models said to be good enough for a coding agent are the ones tried with it', marked)
+  ok(marked.join() === 'gpt-oss-20b codex claude', 'the models said to be good enough for a coding agent are the ones tried with it', marked)
   // The measured ones (1 November, an M4 with 24 GB): tokens a second.
   const M4 = [MAC(24), { gpu: 'Apple M4', gpuMB: 16384 }]
   const MEASURED = [['Gemma 4 E2B', of('gemma-4-e2b'), 48], ['Qwen3.5 4B', { bytes: 2.74e9 }, 27], ['Qwen3.5 2B', { bytes: 1.28e9 }, 54.5], ['GPT-OSS 20B', of('gpt-oss-20b'), 28]]
@@ -257,6 +257,7 @@ try {
     const rec = p.locator('#om-fit .om-row').first()
     ok((await rec.getAttribute('data-om-model')) === 'gpt-oss-20b' && /Recommended[\s\S]*OpenAI · Apache-2\.0 · 12 GB[\s\S]*Good fit[\s\S]*about \d+ to \d+ words a second[\s\S]*Good at working through problems and coding/.test(await rec.innerText()), 'Good for this computer: the recommended one first, with its maker, licence, size, fit, speed and what it\'s good at', await rec.innerText())
     ok((await primaries(p)) === 1 && /GPT-OSS 20B, just below, is the one to start with/.test(top), 'and it\'s the one main button on the page')
+    ok(/Good enough to run Codex and Claude Code/.test(await rec.innerText()) && !(await p.locator('[data-om-agents-need]').count()), 'and which coding agents it\'s good enough for, before it\'s downloaded', await rec.innerText())
     await shot(p, `${which}-openmodels-new`)
     // Gemma 4 E2B: more of the list, its download, and Chat.
     await p.locator('#om-fit .om-all').click()
@@ -410,6 +411,8 @@ try {
     await opened(p4)
     const text = await p4.locator('.om').innerText()
     ok(/Intel Core i5-1335U · 16 GB of memory/.test(text) && /there's no graphics card it can use, so they run on its processor/.test(text) && /Too slow without a graphics card/.test(text), 'a PC with no graphics card: small models, and why the rest aren\'t for it', text.slice(0, 260))
+    ok(/^A coding agent needs a larger model than runs well here: GPT-OSS 20B, on a computer with 24 GB of memory and a graphics card it can use\.$/.test((await p4.locator('[data-om-agents-need]').innerText()).trim()), 'none that fits is good enough for a coding agent: what a computer needs for one', text.slice(0, 400))
+    await shot(p4, `${which}-openmodels-needs`)
     await c4.close()
   }
 

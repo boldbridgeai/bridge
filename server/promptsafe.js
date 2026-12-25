@@ -191,8 +191,9 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false, held =
     if (cleared && codexBox(await rt.read(paneId, 40).catch(() => ''))) throw new Error(`Codex's input box already has text in it ("${cleared.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`)
   }
   // held: it waited for the agent, which may have ended as it started since. One whose box can't be
-  // read is typed into blind, so its program is looked at right before.
-  if (held && agent && !readsBox(agent.kind) && rt.agentUp) {
+  // read is typed into blind, so its program is looked at right before. (Always, for one whose screen
+  // says when its box is up: agents.js drawn.)
+  if ((held || adapter(agent?.kind).drawn) && agent && !readsBox(agent.kind) && rt.agentUp) {
     const up = await rt.agentUp(paneId)
     if (up === 'gone') throw new AgentGone(adapter(agent.kind).label)
     if (up === 'starting') throw new NotAtPrompt('it\'s still starting')

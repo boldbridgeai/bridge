@@ -127,6 +127,20 @@ try {
   await kit.api(`/agents/${encodeURIComponent(pane.opencode)}/keys`, { keys: ['enter'] })
   ok(await until(async () => /TOOL-OC/.test(await kit.screen(pane.opencode)) && (await kit.agent(pane.opencode))?.status !== 'blocked', 15000, 200), 'and answered, it goes on')
   await kit.rested(pane.opencode)
+  // A busy computer: its box takes seconds to come up, and what's typed before then is lost.
+  {
+    fs.writeFileSync(path.join(kit.home, 'opencode-slow'), '')
+    const slow = await kit.start('opencode', E4B, { cwd: shop, prompt: '' }).catch((e) => e)
+    const early = await kit.api(`/agents/${encodeURIComponent(slow)}/prompt`, { text: 'sent too early' }).catch((e) => e)
+    ok(early.queued && await until(() => kit.asked().some((x) => x.said === 'sent too early'), 25000, 200), 'OpenCode, still starting: a message sent before its box is up is held, and goes in once it is', early)
+    await kit.rested(slow)
+    await kit.close(slow)
+    const n = kit.asked().length
+    const first = await kit.start('opencode', E4B, { cwd: shop, prompt: 'its first message' })
+    ok(kit.asked().slice(n).some((x) => x.said === 'its first message'), 'and its first message, too', kit.asked().slice(n).map((x) => x.said))
+    await kit.close(first)
+    fs.rmSync(path.join(kit.home, 'opencode-slow'))
+  }
 
   // ---------- From a phone ----------
   // What a phone sends to an AI provider waits for its OK: nothing here goes to one.

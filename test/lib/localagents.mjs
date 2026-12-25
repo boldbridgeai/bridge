@@ -16,7 +16,7 @@ const { MODELS } = await import('../../server/llm.js')
 
 // marks: { model id: the agents it's marked for }, each downloaded. machine: what the computer has.
 // agents: which of the three are installed.
-export async function localKit(name, { marks = { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['claude', 'codex'] }, machine = {}, agents = ['claude', 'codex', 'opencode'], config = {}, env = {}, profile = '', relay = null, ...more } = {}) {
+export async function localKit(name, { marks = { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['codex', 'claude'] }, machine = {}, agents = ['claude', 'codex', 'opencode'], config = {}, env = {}, profile = '', relay = null, ...more } = {}) {
   const kit = await startKit(name, { ...more, config: { setupDone: true, ...config }, env: (at) => {
     const own = {}
     for (const [id, for_] of Object.entries(marks)) {

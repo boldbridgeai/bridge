@@ -69,7 +69,7 @@ const P = {
   qwen: { look: 'ink', paste: { lost: 500 }, busy: 'steer', log: 'qwen', first: 'i' },
   copilot: { look: 'plain', busy: 'steer', log: 'copilot', stop: 'esc2' },
   cursor: { look: 'plain', busy: 'interrupt', log: 'cursor', stop: 'ctrlc' },
-  opencode: { look: 'plain', paste: { lost: 250 }, busy: 'steer', stop: 'esc2' },
+  opencode: { look: 'plain', paste: { lost: 250 }, busy: 'steer', stop: 'esc2', first: '--prompt', foot: 'ctrl+p commands' },
   amp: { look: 'plain', busy: 'steer', stop: 'esc2' },
   crush: { look: 'plain', paste: { lost: 250 }, busy: 'steer', stop: 'esc2' },
   kiro: { look: 'plain', busy: 'steer', first: 'last' },
@@ -108,7 +108,7 @@ note('tui-started.log', { args, cwd: CWD })
 // Its first message, where it takes one on its command line.
 const argAt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : null)
 let agyModel = (() => { const m = argAt('--model') || 'gemini-4-neon-high'; const e = argAt('--effort'); return e ? `${m.replace(/-(low|medium|high|xhigh|max)$/, '')}-${e}` : m })()
-const opening = P.first === 'i' ? (args.includes('-i') ? args[args.indexOf('-i') + 1] : null)
+const opening = P.first?.startsWith('--') ? argAt(P.first) : P.first === 'i' ? (args.includes('-i') ? args[args.indexOf('-i') + 1] : null)
   : P.first === 'last' ? (args.filter((a, i) => !a.startsWith('-') && a !== 'chat' && !['--model', '--mode'].includes(args[i - 1])).pop() || null) : null
 
 // ---------- its logs ----------
@@ -211,7 +211,7 @@ function draw() {
     if (P.look === 'agy' && working) lines.push('esc to cancel')
     const typed = box.split('\n')
     if (P.look === 'plain') {
-      lines.push('', '─'.repeat(W), ...typed.map((l, i) => `${i ? '  ' : '> '}${l}`), '─'.repeat(W), '  ? for shortcuts')
+      lines.push('', '─'.repeat(W), ...typed.map((l, i) => `${i ? '  ' : '> '}${l}`), '─'.repeat(W), `  ${P.foot || '? for shortcuts'}`)
     } else {
       const hint = P.look === 'agy' ? 'Ask anything, @ for files, / for commands' : 'Type your message or @path/to/file'
       lines.push(`╭${'─'.repeat(W - 2)}╮`, ...(box ? typed.map((l, i) => `│ ${pad(`${i ? '  ' : '> '}${l}`, W - 4)} │`) : [`│ ${pad(`>   ${hint}`, W - 4)} │`]), `╰${'─'.repeat(W - 2)}╯`)

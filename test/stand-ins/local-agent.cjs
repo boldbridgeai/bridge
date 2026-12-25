@@ -202,7 +202,11 @@ let pasting = false
 const submit = () => { const t = [...pastes].reduce((x, [k, v]) => x.split(k).join(v), box).trim(); box = ''; pastes.clear(); if (t) turn(t) }
 let from = 0
 const pasted = () => { const p = box.slice(from); if (KIND !== 'codex' || p.length <= 1000) return; const k = `[Pasted Content ${[...p].length} chars]`; pastes.set(k, p); box = box.slice(0, from) + k }
+// (~/opencode-slow: its box takes 6 s to come up, and what's typed before is lost, as the real one's
+// is on a busy computer. Its first message waits for it.)
+let up = !(KIND === 'opencode' && has('opencode-slow'))
 process.stdin.on('data', (s) => {
+  if (!up) return
   while (s.length) {
     if (asking && !pasting) { const { go } = asking; const c = s[0]; s = ''; if (c === '\r' || c === '1' || c === 'y') go(true); else if (c === '\x1b' || c === '2') go(false); break }
     if (pasting) { const e = s.indexOf('\x1b[201~'); if (e < 0) { box += s; s = '' } else { box += s.slice(0, e); s = s.slice(e + 6); pasting = false; pasted() } } else if (s.startsWith('\x1b[200~')) { pasting = true; from = box.length; s = s.slice(6) } else if (s.startsWith('\x1b\r')) { box += '\n'; s = s.slice(2) } else if (/^\x1b[[O]/.test(s)) { const k = /^\x1b[[O][0-9;?]*[A-Za-z~]/.exec(s); s = s.slice(k ? k[0].length : 2) } else if (s[0] === '\x1b') { if (working) stopped = true; s = s.slice(1) } else {
@@ -214,5 +218,5 @@ process.stdin.on('data', (s) => {
   draw()
 })
 if (going) { for (const l of (() => { openLog(); try { return fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) } catch { return [] } })()) { const j = JSON.parse(l); const m = j.message || (j.type === 'response_item' ? j.payload : null); const t = typeof m?.content === 'string' ? m.content : m?.content?.map?.((c) => c.text || '').join('') || ''; if (m?.role && t) talk.push(words2(m.role, t)) } shown = ['(gone on with)', ''] }
-draw()
-if (first) turn(first)
+const open = () => { up = true; draw(); if (first) turn(first) }
+if (up) open(); else { process.stdout.write('\x1b[2J\x1b[H'); setTimeout(open, 6000) }

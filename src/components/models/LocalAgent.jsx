@@ -8,7 +8,7 @@ import { openModels } from './open.js'
 // (localTitle), and while it works (localDoing), where a wait is never a silent one.
 
 // Once, in few words, wherever one is picked.
-export const localTitle = () => t('Runs on your computer: free, slower, and more likely to get things wrong than the big hosted models.')
+export const localTitle = () => t('Runs on your computer: free, but slower, and it makes more mistakes than the big hosted models, so check its work.')
 
 // Whether it can start on that model now (/local-agents/check), or null until it's known. Something in
 // its way that passes (another agent's turn, too little memory free) is looked at again.

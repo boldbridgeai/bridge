@@ -18,10 +18,10 @@ import { localKit, E4B, OSS } from '../lib/localagents.mjs'
 const { ok, skip, done } = checks('local-agents-ui')
 if (process.platform === 'win32') { skip('agents on a model on this computer', 'their stand-ins are shell scripts'); done(); process.exit(0) }
 const LONG = 'reads and writes everything in this folder and says what it found, then does it again '.repeat(2).trim()
-const kit = await localKit('local-agents-ui', { marks: { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['claude', 'codex'], 'gemma-4-e2b': [] }, env: { BRIDGE_LLM_IDLE_MS: '20000', BRIDGE_LLAMA_LOAD_MS: '1500' } })
+const kit = await localKit('local-agents-ui', { marks: { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['codex', 'claude'], 'gemma-4-e2b': [] }, env: { BRIDGE_LLM_IDLE_MS: '20000', BRIDGE_LLAMA_LOAD_MS: '1500' } })
 const { b, which } = await browser()
 const openAgent = (p, id) => p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), id)
-const SAID = /free, slower, and more likely to get things wrong/
+const SAID = /free, but slower, and it makes more mistakes than the big hosted models, so check its work/
 try {
   const shop = kit.project('shop')
   fs.writeFileSync(path.join(kit.home, '.claude.json'), JSON.stringify({ projects: { [shop]: { hasTrustDialogAccepted: true } } }))
@@ -40,7 +40,7 @@ try {
   await na.waitFor({ timeout: 10000 })
   const note = p.locator('.new-agent [data-local-note]')
   await note.waitFor({ timeout: 10000 })
-  ok((await p.locator('[data-local-note]').count()) === 1 && SAID.test(await note.innerText()), 'New Agent opens with it picked, and says once what to expect', await note.innerText())
+  ok((await p.locator('[data-local-note]').count()) === 1 && SAID.test(await note.innerText()) && /Codex\s*GPT-OSS 20B/.test(await na.locator('.mpk-btn').innerText()), 'New Agent opens with it picked, in the agent it does best with, and says once what to expect and to check its work', [await note.innerText(), await na.locator('.mpk-btn').innerText()])
 
   // ---------- The picker ----------
   await openPicker(p, na.locator('.mpk-btn'))
@@ -79,7 +79,7 @@ try {
     await h.locator(`.mpk-item[data-model="${OSS}"]`).first().click({ timeout: 8000 })
     await openPicker(h, box.locator('.home-chip-model'))
     const runs = await until(async () => { const l = await pickerLevels(h, 'Run with'); return l.length ? l : null }, 8000)
-    ok(runs?.join(' ') === 'chat+ claude codex' && /What you ask stays here/.test(await foot()), 'Home, a model on this computer: Bridge AI, or an agent it\'s good enough for', [runs, await foot()])
+    ok(runs?.join(' ') === 'chat+ codex claude' && /What you ask stays here/.test(await foot()), 'Home, a model on this computer: Bridge AI, or an agent it\'s good enough for', [runs, await foot()])
     await h.locator('.mpk .mc-levels[aria-label="Run with"] [data-level="claude"]').click()
     ok(await until(async () => /Commands Claude Code runs can use the internet/.test(await foot()), 5000), 'in an agent: that its commands can use the internet', await foot())
     await h.keyboard.press('Escape')

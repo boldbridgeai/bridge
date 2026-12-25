@@ -56,9 +56,11 @@ import { PACE, allOnCard, bytesOf, fitOf, gpuKind, inWords, isSlow, largestGB, m
 //   reasoning, coding, long (documents). Open Models words them.
 //   cache: what it keeps of what it reads (gguf.js cacheBytes), from the file's own first bytes.
 //   hosted: its name at Hugging Face's own service (Run on Hugging Face), where it's there.
-//   agents: the coding agents it's good enough for (['claude', 'codex', 'opencode']), and only those
-//   it's been tried with, on small tasks with tests of their own it hadn't seen, on an M4 with 24 GB
-//   (24 December 2026): GPT-OSS 20B with Codex did all three, each in about 3 minutes.
+//   agents: the coding agents it's good enough for ('claude', 'codex', 'opencode'), the one it does
+//   best with first, and only those it's been tried with, started by Bridge AI on small tasks with
+//   tests of their own it hadn't seen, on an M4 with 24 GB (24 December 2026). GPT-OSS 20B with Codex
+//   did 3 of 3, in 3 to 4 minutes each; with Claude Code 6 of 6, in 1 to 2 and a half, two of them
+//   with a mistake those tests don't look for.
 //   reasoningEffort: true for models (OpenAI GPT-OSS) whose Jinja template takes reasoning_effort.
 export const MODELS = [
   // ---------- 8 GB tier (runs on CPU or GPU) ----------
@@ -121,7 +123,7 @@ export const MODELS = [
     files: [{ name: 'phi-4-Q4_0.gguf', bytes: 8383418560, sha256: '367a3576b66530fac1cee6c3f47b52e7bbfb003de6cc18e2e2c9a2cc2ad89fe6' }],
   },
   {
-    id: 'gpt-oss-20b', label: 'GPT-OSS 20B', by: 'OpenAI', license: 'Apache-2.0', mb: 12110, billions: 20.9, active: 3.6, mix: true, context: 131072, memGB: 24, gpu: true, pick: true, reasoningEffort: true, agents: ['codex'],
+    id: 'gpt-oss-20b', label: 'GPT-OSS 20B', by: 'OpenAI', license: 'Apache-2.0', mb: 12110, billions: 20.9, active: 3.6, mix: true, context: 131072, memGB: 24, gpu: true, pick: true, reasoningEffort: true, agents: ['codex', 'claude'],
     good: ['reasoning', 'coding'], cache: { per: 24576, slide: 24576, window: 128 }, hosted: 'openai/gpt-oss-20b',
     repo: 'ggml-org/gpt-oss-20b-GGUF', rev: '41e8a94d15d62070b36cf4553a0250717ecf46b8',
     files: [{ name: 'gpt-oss-20b-MXFP4.gguf', bytes: 12109566624, sha256: '27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901' }],

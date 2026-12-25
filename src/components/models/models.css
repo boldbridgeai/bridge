@@ -32,7 +32,7 @@
 .om-how { display: flex; flex-wrap: wrap; gap: 2px 0; color: var(--ink-2); }
 .om-how > span:not(:last-child)::after { content: '·'; margin: 0 7px; color: var(--ink-3); }
 .om-how > .om-good { flex-basis: 100%; }
-.om-how > span:nth-last-child(2):has(+ .om-good)::after { content: none; }
+.om-how > span:has(+ .om-good)::after { content: none; }
 .om-fit { display: inline-flex; align-items: center; }
 .om-fit svg { margin-right: 5px; color: var(--good); }
 .om-fit i { width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--ink-3); }

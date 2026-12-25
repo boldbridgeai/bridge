@@ -41,6 +41,9 @@ const goodAt = (codes) => {
   const said = (codes || []).filter((c) => GOOD[c]).map((c) => t(GOOD[c]))
   return said.length ? t('Good at {list}', { list: new Intl.ListFormat(locale(), { type: 'conjunction' }).format(said) }) : null
 }
+// The coding agents a model has been found good enough for (server/llm.js agents), by name.
+const AGENTS = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' }
+const agentsOf = (m) => new Intl.ListFormat(locale(), { type: 'conjunction' }).format((m.agents || []).map((k) => AGENTS[k]).filter(Boolean))
 const speedSaid = (w) => (!w ? null : w.high <= 1 ? t('about a word a second') : w.measured ? t('{n} words a second here', { n: w.low }) : w.low === w.high ? t('about {n} words a second', { n: w.low }) : t('about {low} to {high} words a second', { low: w.low, high: w.high }))
 const leftSaid = (s) => (s == null || !Number.isFinite(s) ? null : s < 60 ? t('less than a minute left') : s < 5400 ? t('about {n} min left', { n: Math.round(s / 60) }) : t('about {n} hours left', { n: Math.round(s / 3600) }))
 const byline = (m) => joined([m.packager ? t('{maker}, packaged by {packager}', { maker: m.by, packager: m.packager }) : m.basedOn ? t('{maker}, from a model by {other}', { maker: m.by, other: m.basedOn }) : m.by, m.license])
@@ -57,6 +60,7 @@ function How({ m, plain }) {
       {big && !plain && m.code !== 'gpu' && <span>{needs}</span>}
       {m.words && <span title={m.words.measured ? t('Measured here, as it answered') : t('An estimate, until it has answered here once')}>{speedSaid(m.words)}</span>}
       {goodAt(m.good) && <span className="om-good">{goodAt(m.good)}</span>}
+      {agentsOf(m) && <span className="om-good">{t('Good enough to run {list}', { list: agentsOf(m) })}</span>}
     </p>
   )
 }
@@ -304,13 +308,9 @@ export default function OpenModels({ phone = false, onOpenAgent, onNewAgent = nu
     try { onOpenAgent?.((await api('/chats', { method: 'POST', body: { kind: 'chat', model } })).paneId) } catch (e) { setErr({ id, message: e.message, code: e.code }) } finally { setBusy(false) }
   }
 
-  // The coding agents here that a model is good enough for (its agents, in server/llm.js), the one you
-  // last started first.
-  const runs = (m) => {
-    let last = null
-    try { last = JSON.parse(localStorage.getItem('cc-new-kind')) } catch { /* none yet */ }
-    return (kinds || []).filter((k) => m.agents?.includes(k.kind)).sort((a, b) => (b.kind === last) - (a.kind === last))
-  }
+  // The coding agents here that a model is good enough for, the one it does best with first (its
+  // agents, in server/llm.js).
+  const runs = (m) => (m.agents || []).map((a) => (kinds || []).find((k) => k.kind === a)).filter(Boolean)
 
   const head = (
     <header className="om-head">
@@ -340,6 +340,9 @@ export default function OpenModels({ phone = false, onOpenAgent, onNewAgent = nu
   // (The largest one that's here and fits in what's free, to offer instead of one that doesn't.)
   const lighter = (m) => s.models.filter((x) => x.have && x.room && x.room < m.room && x.room <= c.freeMemGB).sort((a, b) => b.room - a.room)[0]
   const talk = (m) => (short(m) && asked !== `chat:${m.id}` ? setAsked(`chat:${m.id}`) : chat(m.id, `bridge:${m.id}`))
+  // None that fits is good enough for a coding agent: which is, and what it takes.
+  const able = [...s.models, ...s.hidden].filter((m) => m.agents?.length && !m.custom).sort((a, b) => a.memGB - b.memGB)
+  const least = !cant && !able.some((m) => m.level !== 'no') ? able[0] : null
   const list = all ? good : good.slice(0, FIRST)
   const bigList = allBig ? big : big.slice(0, 3)
   const canHost = big.some((m) => m.hosted)
@@ -352,6 +355,7 @@ export default function OpenModels({ phone = false, onOpenAgent, onNewAgent = nu
         <p>{!s.offered ? <span title={s.detail || undefined}><Icon name="alert" size={13} /> {s.why || t('None can run on this computer')}.</span>
           : c.processorOnly ? t("Runs small models well, up to about {n} GB: there's no graphics card it can use, so they run on its processor.", { n: c.upToGB.toLocaleString(locale()) })
             : t('Runs models up to about {n} GB well.', { n: c.upToGB.toLocaleString(locale()) })}</p>
+        {least && <p data-om-agents-need>{least.code === 'gpu' ? t('A coding agent needs a larger model than runs well here: {model}, on a computer with {n} GB of memory and a graphics card it can use.', { model: least.label, n: least.memGB }) : t('A coding agent needs a larger model than runs well here: {model}, on a computer with {n} GB of memory.', { model: least.label, n: least.memGB })}</p>}
         {s.short && <p className="om-problem"><Icon name="alert" size={13} /> <span>{t("{model} is loaded with little memory free, so the computer may be slow until it lets go. Closing apps you don't need helps.", { model: s.models.find((m) => m.id === s.short.model)?.label || t('A model') })}</span></p>}
       </section>
 
@@ -372,7 +376,7 @@ export default function OpenModels({ phone = false, onOpenAgent, onNewAgent = nu
                   )) : (
                     <>
                       {m.level !== 'no' && <button type="button" className={`btn small${m.using ? ' primary' : ''}`} disabled={busy} onClick={() => talk(m)}><Icon name="chat" size={12} /> {t('Chat')}</button>}
-                      {m.level !== 'no' && onNewAgent && runs(m).length > 0 && <button type="button" className="btn small" disabled={busy} data-om-agent title={t('Good enough to run {list}', { list: runs(m).map((k) => k.label).join(', ') })} onClick={() => onNewAgent({ mode: 'project', kind: runs(m)[0].kind, model: `bridge:${m.id}` })}><Icon name="bot" size={12} /> {runs(m).length > 1 ? t('Start an Agent') : t('Start {agent}', { agent: runs(m)[0].label })}</button>}
+                      {m.level !== 'no' && onNewAgent && runs(m).length > 0 && <button type="button" className="btn small" disabled={busy} data-om-agent onClick={() => onNewAgent({ mode: 'project', kind: runs(m)[0].kind, model: `bridge:${m.id}` })}><Icon name="bot" size={12} /> {runs(m).length > 1 ? t('Start an Agent') : t('Start {agent}', { agent: runs(m)[0].label })}</button>}
                       {m.level !== 'no' && !m.using && <button type="button" className="btn small" disabled={busy} title={jobs} onClick={() => act(m.id, async () => { await api('/settings', { method: 'PATCH', body: { llmModel: m.id } }); return api('/llm') })}>{t("Use for Bridge AI's Jobs")}</button>}
                       <button type="button" className="ghost-btn" disabled={busy} aria-label={t('Remove {name}', { name: m.label })} onClick={() => setAsked(`remove:${m.id}`)}>{t('Remove')}</button>
                     </>

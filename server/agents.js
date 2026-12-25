@@ -39,6 +39,8 @@
 //   status      'osc7501': it says itself whether it works, waits on you or is done, in OSC 7501
 //               (runtime/builtin.js), which then goes before what its screen says
 //   env         variables it's started with, besides yours (Antigravity CLI's, to say its status)
+//   drawn       text on its screen once its box is up, for one whose box Bridge AI can't read: a message
+//               sent before then is held, not typed where nothing takes it (runtime/builtin.js agentUp)
 //   busyFromOutput  no such text: treat steady output you didn't type as working (built-in runtime)
 //   herdr       herdr's own name for this agent, when herdr can start and track it natively
 //   model(m)    arguments that pick a model (from your settings: agents.<kind>.model)
@@ -424,8 +426,10 @@ export const AGENTS = [
   // packages/schema/src/session-inbox.ts): typeAhead.
   // Esc twice within 5 s stops a turn (its docs, cli/keybinds): stop.
   // While it works its last line has "esc interrupt"; a permission it asks for (Allow once, Allow
-  // always, Reject) and a question have their keys there instead (1.19.6): busy, asks.
-  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], modelList: { args: ['models'], parse: parseCliModels, cache: 'opencode-models.json' }, install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: /\besc (?:again )?(?:to )?interrupt/i, asks: /⇆ select\s+enter confirm|enter (?:confirm|submit|toggle)\s+esc dismiss/, stop: ['esc', 'esc'], login: ['auth', 'login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  // always, Reject) and a question have their keys there instead (1.19.6): busy, asks. Its first
+  // message goes on its command line (--prompt, sent once it's ready); what's typed before its box is
+  // drawn, seconds on a busy computer, is lost without a word: drawn ("ctrl+p commands", at its foot).
+  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], modelList: { args: ['models'], parse: parseCliModels, cache: 'opencode-models.json' }, install: { npm: 'opencode-ai' }, bin: ['opencode'], start: ({ prompt }) => (prompt ? ['--prompt', prompt] : []), promptArg: true, drawn: /\bctrl\+p\b/, busy: /\besc (?:again )?(?:to )?interrupt/i, asks: /⇆ select\s+enter confirm|enter (?:confirm|submit|toggle)\s+esc dismiss/, stop: ['esc', 'esc'], login: ['auth', 'login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // Amp: Enter while it works steers it after its current step; Esc twice stops it
   // (ampcode.com/docs/cli/keybindings): typeAhead, stop. Its model selector is Ctrl+S, not a command
   // (ampcode.com/docs/model-selector): pickModel.
