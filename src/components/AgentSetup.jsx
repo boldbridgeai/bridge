@@ -51,7 +51,8 @@ const Term = ({ paneId }) => <div className="as-term"><LiveShell key={paneId} pa
 //   auto          start now, rather than at Open sign-in page (you've pressed Sign in already)
 //   before        what's done already, said as the first step ('Installed', 'Named Personal')
 //   closeOnLeave  its login stops when this goes away unfinished (an added account's does)
-//   onDone({ plan }), onCancel (a Cancel, when given), onKey: With an API key (Settings › Model Providers)
+//   onDone({ plan }), onCancel (a Cancel, when given), onKey: With an API key (Settings › Model Providers;
+//                 null: not offered)
 export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null, auto = false, before = null, closeOnLeave = !!account, onDone, onCancel, onKey = () => openSettings('providers') }) {
   const [sess, setSess] = useState(undefined) // undefined: looking for one under way; { paneId, device }
   const [busy, setBusy] = useState(false)
@@ -158,7 +159,7 @@ export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null,
     kind === 'claude' && { id: 'console', label: t('With an Anthropic Console account'), why: t('Billed by use, not by a plan.'), go: () => go({ console: true }) },
     device && { id: 'browser', label: t('In the browser'), go: () => go() },
     // (Instead of the sign-in: one under way stops.)
-    !account && { id: 'key', label: t('With an API key'), why: t('Billed by use, by the provider.'), go: () => { cancel?.(); onKey() } },
+    !account && onKey && { id: 'key', label: t('With an API key'), why: t('Billed by use, by the provider.'), go: () => { cancel?.(); onKey() } },
   ].filter(Boolean)
 
   return (

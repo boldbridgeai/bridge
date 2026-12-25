@@ -304,7 +304,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
         {kind !== 'chat' && signedOut(kind) && (
           <div className="small muted home-signin" role="note">
             {!tile && <span>{t('Sign in first: {agent} isn\'t signed in on this computer yet.', { agent: agent.label })}</span>}
-            <SignInButton kind={kind} onCheck={recheck} terminalLink={false} className={tile ? 'link-btn small' : 'btn small'} label={tile ? t('Sign in to {agent} first', { agent: agent.label }) : undefined} />
+            <SignInButton kind={kind} onCheck={recheck} className={tile ? 'link-btn small' : 'btn small'} label={tile ? t('Sign in to {agent} first', { agent: agent.label }) : undefined} />
           </div>
         )}
         {/* Its own branch in a repository with Conductor scripts nobody has OK'd: nothing of them runs until they are. */}

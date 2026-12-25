@@ -10,6 +10,9 @@
 //   Providers), cancelled with its tab gone; one that asks something the steps can't answer showing
 //   its own terminal by itself, answered there, then Ready.
 //   Every row with a name that fits on a phone, its buttons 40 px.
+//   Sign in from anywhere else (New, Today's brief, Usage): the same steps in a sheet over it, stopped
+//   when it's closed, gone by itself once signed in with what asked for it; an agent that isn't here set
+//   up in the sheet first; on a phone, whole and in reach.
 //   From a phone paired through the relay (stand-ins/relay.mjs): Set up installs on the computer, and
 //   the sign-in's page opens on the phone, its code pasted there.
 // And where the first run's old questions went:
@@ -170,6 +173,70 @@ try {
     await shot(q, `${tag}agent-setup-phone`)
     ok(errs.length === 0, 'a phone\'s width: no page errors', errs)
     await c2.close()
+  }
+
+  // ---------- Sign in from anywhere else: the same steps, in a sheet ----------
+  {
+    const k = await kitOf('agent-setup-sheet')
+    k.program('open', standIn('open'))
+    k.program('claude', standIn('claude'))
+    k.program('npm', "console.log(process.argv[2] === 'prefix' ? process.env.HOME + '/npm-global' : '10.0.0')\n")
+    k.program('node', "console.log('v22.0.0')\n")
+    fs.writeFileSync(path.join(k.bin, 'codex.standin.cjs'), standIn('codex'))
+    fs.mkdirSync(path.join(k.home, '.claude'), { recursive: true })
+    fs.writeFileSync(path.join(k.home, 'claude-login.json'), '{}')
+    fs.writeFileSync(path.join(k.home, '.claude', 'stand-in-signed-out'), '')
+    await k.api('/setup', { name: 'Tester', use: 'both' })
+    await k.api('/setup/agents?fresh=1')
+    const signIns = async () => ((await k.api('/fleet')).tabs || []).filter((x) => /^Sign in: /.test(x.label)).length
+    // (Today's brief and Usage as they say it when the plan usage reads an agent as signed out.)
+    const before = async (c) => {
+      await c.route(/\/api\/brief\?/, async (r) => { const j = await (await r.fetch()).json(); return r.fulfill({ json: { ...j, lines: [{ key: 'quota', text: 'Claude Code is signed out.', signIn: [{ kind: 'claude', label: 'Claude Code' }] }] } }) })
+      await c.route(/\/api\/quota(\?|$)/, async (r) => { const j = await (await r.fetch()).json(); const at = new Date().toISOString(); return r.fulfill({ json: { ...j, off: false, generatedAt: at, fetchedAt: at, accounts: [], providers: [{ provider: 'codex', usable: false, status: 'auth_required', plan: null, percentRemaining: null, windows: [], account: null }] } }) })
+    }
+    const { ctx: cs, p: q, errors: errs } = await page(b, k.url, { mode: 'light', theme: 'sky', before })
+    const sheet = q.locator('.modal.add-acct')
+    const gone = () => until(async () => !(await sheet.count()), 8000)
+    await q.locator('[data-tour="new-agent"]:visible').first().click({ timeout: 20000 })
+    const line = q.locator('section.pane.home .home-signin')
+    await line.locator('button', { hasText: 'Sign in' }).click({ timeout: 15000 })
+    ok(!!(await until(async () => /Your browser opened\. Sign in there/.test(await sheet.innerText()), 15000)) && /Sign in to Claude Code/.test(await sheet.innerText()) && /Paste the code, if the page shows one/.test(await sheet.innerText()) && !(await sheet.locator('.as-term').count()), 'Sign in, in New: the steps in a sheet, started at once, with no terminal', await sheet.innerText().catch(() => ''))
+    await shot(q, `${tag}agent-setup-sheet`)
+    await q.keyboard.press('Escape')
+    ok(!!(await gone()) && !!(await until(async () => !(await signIns()), 8000)) && await line.count() === 1, 'closed: its login stops, and New still says to sign in', await signIns())
+    // The same from Today's brief, finished this time.
+    await q.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-card', { detail: { id: 'today' } })))
+    const chip = q.locator('.brief .brief-items button', { hasText: 'Sign in to Claude Code' })
+    await chip.click({ timeout: 15000 })
+    await sheet.locator('input[aria-label="Sign-in code"]').fill('good-code', { timeout: 15000 })
+    await sheet.locator('button', { hasText: /^Sign in$/ }).click()
+    ok(!!(await until(async () => /Claude Code is ready/.test(await sheet.innerText()), 20000)), "Today's brief: the same sheet; its code pasted, it says Claude Code is ready", await sheet.innerText().catch(() => ''))
+    ok(!!(await gone()) && !!(await until(async () => !(await line.count()), 10000)), 'and closes by itself, with what asked for it done')
+    // Usage, for one that isn't on this computer: set up in the sheet, then signed in.
+    const use = q.locator('.usage-card .prov-signin button').first()
+    await q.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-card', { detail: { id: 'gauge' } })))
+    await use.click({ timeout: 15000 })
+    const row = sheet.locator('.as-row[data-agent="codex"]')
+    await row.waitFor({ timeout: 15000 }).catch(() => {})
+    ok(/Set up Codex/.test(await sheet.innerText().catch(() => '')) && await row.locator('button', { hasText: 'Set up' }).count() === 1, "Usage, for an agent that isn't here: its Set up, in the sheet", await sheet.innerText().catch(() => ''))
+    await press(row, 'Set up')
+    ok(await stateIs(row, 'signin', 40000) && /Sign in with ChatGPT/.test(await row.innerText()), 'installed there, and on to its sign-in', await row.innerText().catch(() => ''))
+    await sheet.locator('button', { hasText: /^Close$/ }).click()
+    await gone()
+    ok(errs.length === 0, 'the sheet: no page errors', errs)
+    await cs.close()
+    fs.writeFileSync(path.join(k.home, '.claude', 'stand-in-signed-out'), '')
+    await k.api('/setup/agents?fresh=1')
+    const ph = await page(b, k.url, { mode: 'dark', theme: 'midnight', phone: true, before })
+    await listening(ph.p, 'bridge-sign-in').catch(() => {})
+    await ph.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-sign-in', { detail: { kind: 'claude' } })))
+    await until(async () => /Your browser opened/.test(await ph.p.locator('.modal.add-acct').innerText()), 15000)
+    const faults = await phoneFaults(ph.p, '.modal.add-acct')
+    ok(!faults.length, 'on a phone it fits, every button a whole target', faults)
+    await shot(ph.p, `${tag}agent-setup-sheet-phone`)
+    await ph.p.locator('.modal.add-acct button', { hasText: 'Cancel' }).click()
+    ok(!!(await until(async () => !(await signIns()), 8000)) && ph.errors.length === 0, 'Cancel there stops it too; no page errors', ph.errors)
+    await ph.ctx.close()
   }
 
   // ---------- What you use Bridge AI for ----------

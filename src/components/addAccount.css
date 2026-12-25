@@ -1,5 +1,8 @@
 /* Add another account (AddAccount.jsx): name it, sign in (agentSetup.css), start an agent on it. */
 .modal.add-acct { width: min(520px, 100%); gap: 12px; align-content: start; }
+/* (Over Computer Use's box too, which asks for it as well: SignInSheet.jsx.) */
+.modal-backdrop.si-backdrop { z-index: 160; }
+.modal.add-acct:focus { outline: none; }
 .aa-body { display: grid; gap: 12px; min-width: 0; }
 .aa-lead { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
 
@@ -16,3 +19,5 @@
 .aa-spin { flex: none; width: 15px; height: 15px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: aa-spin .9s linear infinite; }
 @keyframes aa-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .aa-spin { animation-duration: 3s; } }
+.app.narrow .add-acct .modal-foot .btn { min-height: 40px; }
+.app.narrow .add-acct .modal-head .win-btn { width: 40px; height: 40px; }

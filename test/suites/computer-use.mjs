@@ -739,6 +739,7 @@ try {
     let none = true
     await p.route('**/api/screen-pilot/models*', async (r) => { const res = await r.fetch(); const j = await res.json(); if (none) { j.models = j.models.filter((m) => m.id === 'demo'); if (j.choice) Object.assign(j.choice, { auto: null, signIn: { kind: 'claude', label: 'Claude Code' } }) } return r.fulfill({ json: j }) })
     const n = starts.length
+    fs.writeFileSync(path.join(kit.home, 'claude-login.json'), '{}') // (its login waits for the browser)
     said.push('open the calendar')
     const t0 = Date.now()
     await keyDown(p, t0)
@@ -755,6 +756,13 @@ try {
     ok(told.some((x) => x.phase === 'missing' && x.what === 'model'), 'the app told what it waits on (its log, and the box forward)', told)
     await shot(p, `${tag}computer-use-key-no-model`)
     await keep(p, 'key-1280-dark-no-model')
+    // Sign in to Claude Code: the same steps as everywhere, over the box; closed, the task's still kept in it.
+    await wait.locator('button', { hasText: 'Sign in to Claude Code' }).click()
+    const sheet = p.locator('.modal.add-acct')
+    ok(!!(await until(() => sheet.locator('.as-signin').count(), 10000)) && /Sign in to Claude Code/.test(await sheet.innerText()) && await sheet.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 20)) }), 'Sign in to Claude Code: its steps, in a sheet over the box', await sheet.innerText().catch(() => ''))
+    await shot(p, `${tag}computer-use-key-signin`)
+    await sheet.locator('button', { hasText: 'Cancel' }).click()
+    ok(!!(await until(async () => !(await sheet.count()), 5000)) && await wait.isVisible(), 'cancelled: the box as it was, the task still kept')
     // Add a Model: Settings at Model Providers, the box stepping aside meanwhile, the task still kept in it.
     await listening(p, 'bridge-open-settings')
     await wait.locator('button', { hasText: 'Add a Model' }).click()
