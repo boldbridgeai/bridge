@@ -22,6 +22,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, testClock, TEST } from '../lib/harness.mjs'
+import { openPicker, pickerRows, fieldValue } from '../lib/picker.mjs'
 import { lastDue } from '../../shared/schedule.js'
 
 const { ok, done } = checks('routines-ui')
@@ -165,7 +166,9 @@ try {
     const says = form.locator('.r-sched-says')
     ok((await form.locator('.r-sched-text').inputValue()) === 'every weekday at 9:00' && /^Every weekday at 9:00 AM/.test(await text(says)) && (await text(says.locator('.r-next'))).split('·').length === 3, 'a new one starts as every weekday at 9:00, saying so, with its next three runs', await text(says))
     ok((await text(form.locator('.r-check'))).startsWith(`Runs by itself on ${computer}`), 'it says which computer runs it', await text(form.locator('.r-check')))
-    const agents = await until(async () => { const o = await options(field(form, 'Agent', 'select')); return o.includes('Claude Code') && o }, 8000)
+    await openPicker(p, field(form, 'Agent', '.ms-btn'))
+    const agents = await until(async () => { const o = (await pickerRows(p)).map((x) => x.name); return o.includes('Claude Code') && o }, 8000)
+    await p.keyboard.press('Escape')
     ok(same(await options(field(form, 'Goes to', 'select')), ['A new agent', 'Chief of Staff']) && agents && agents[0] === 'Your default agent', 'who it goes to (an agent or the Chief of Staff) and which agent', { to: await options(field(form, 'Goes to', 'select')), agents })
     await field(form, 'Name').fill('Dependency audit')
     await field(form, 'Command', 'textarea').fill('Check for outdated dependencies and list what to upgrade')
@@ -231,8 +234,8 @@ try {
     await msg.locator('.msg-routine-btn').click()
     await dlg.waitFor({ timeout: 5000 })
     const sent = new Date()
-    await until(async () => (await df('Agent', 'select').inputValue()) === 'claude', 8000)
-    ok((await df('Command', 'textarea').inputValue()) === said && sameDir(await df('Folder').inputValue(), shopDir) && (await df('Agent', 'select').inputValue()) === 'claude' && (await df('Space').inputValue()) === 'Shop' && /^every (weekday|sunday|saturday) at \d\d:\d\d$/.test(await dlg.locator('.r-sched-text').inputValue()), 'Routine on a message: its words, its folder, agent and space, and about the time it was sent (to the quarter hour)', { folder: await df('Folder').inputValue(), when: await dlg.locator('.r-sched-text').inputValue(), sent: sent.toString() })
+    await until(async () => (await fieldValue(df('Agent', '.ms-btn'))) === 'claude', 8000)
+    ok((await df('Command', 'textarea').inputValue()) === said && sameDir(await df('Folder').inputValue(), shopDir) && (await fieldValue(df('Agent', '.ms-btn'))) === 'claude' && (await df('Space').inputValue()) === 'Shop' && /^every (weekday|sunday|saturday) at \d\d:\d\d$/.test(await dlg.locator('.r-sched-text').inputValue()), 'Routine on a message: its words, its folder, agent and space, and about the time it was sent (to the quarter hour)', { folder: await df('Folder').inputValue(), when: await dlg.locator('.r-sched-text').inputValue(), sent: sent.toString() })
     await dlg.locator('button[type=submit]').click()
     await dlg.locator('.r-made').waitFor({ timeout: 5000 })
     await dlg.locator('button', { hasText: 'Done' }).click()
