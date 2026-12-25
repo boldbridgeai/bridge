@@ -6491,6 +6491,7 @@ const whoProven = (req, from) => whoAsks(req, from, provenDevice(req))
 // Auto: every provider it may go to, in its order (a phone OKs each before any of it is sent).
 async function kindGoes(kind, model, feature = 'agent', cwd = null) {
   if (!kind || kind === 'shell') return null
+  if (kind !== 'chat' && llm.isOurs(model)) return { provider: null, feature } // an agent on a model on this computer: its maker is sent nothing
   if (kind === 'chat' && model === AUTO) { const a = await chatAuto({ project: chatInFolder(cwd) }); return [...(a.short ? [a.short] : []), ...a.order].map((m) => ({ provider: aiConsent.ofModel(m.id), feature: 'chat' })) }
   if (kind === 'chat') return { provider: aiConsent.ofModel(model || (await chatModels.models().catch(() => []))[0]?.id), feature: 'chat' }
   return { provider: aiConsent.ofAgent(kind, adapter(kind).label), feature }

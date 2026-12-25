@@ -20,7 +20,8 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { checks, until, sleep, rawFetch } from '../lib/harness.mjs'
+import { checks, until, sleep, rawFetch, startRelay } from '../lib/harness.mjs'
+import { linkAs } from '../lib/linkclient.mjs'
 import { localKit, otherAddresses, E4B, OSS } from '../lib/localagents.mjs'
 
 const { ok, skip, done } = checks('local-agents')
@@ -33,7 +34,9 @@ const trap = http.createServer((q, r) => { strayed.push(`${q.method} ${q.url}`);
 await new Promise((r) => trap.listen(0, '127.0.0.1', r))
 const TRAP = `http://127.0.0.1:${trap.address().port}`
 
+const relay = await startRelay('local-agents')
 const kit = await localKit('local-agents', {
+  relay: relay.relayFile,
   agents: ['claude', 'codex', 'opencode', 'aider'],
   config: { keepAgents: true },
   env: { BRIDGE_LLM_IDLE_MS: '9000' },
@@ -50,8 +53,15 @@ try {
   put(path.join(kit.home, '.claude.json'), JSON.stringify({ projects: { [shop]: { hasTrustDialogAccepted: true } } }))
   put(path.join(kit.home, '.codex', 'config.toml'), `${toml}[projects.${JSON.stringify(shop)}]\ntrust_level = "trusted"\n`)
   put(path.join(kit.home, '.codex', 'auth.json'), '{"tokens":{"access_token":"yours"}}')
-  put(path.join(kit.home, '.config', 'opencode', 'opencode.json'), '{"model":"x/y"}')
-  const yours = () => JSON.stringify(['.claude/settings.json', '.claude/CLAUDE.md', '.claude.json', '.codex/config.toml', '.codex/auth.json', '.config/opencode/opencode.json'].map((f) => kit.read(path.join(kit.home, f))).concat(fs.readdirSync(path.join(kit.home, '.claude')), fs.readdirSync(path.join(kit.home, '.codex')).filter((n) => n !== 'tmp')))
+  // (OpenCode's own: yours and the project's, a sign-in that has it fetch its config from elsewhere,
+  // and a folder beside its own that git reads.)
+  put(path.join(kit.home, '.config', 'opencode', 'opencode.json'), `// mine\n{"model":"x/y","provider":{"bridge":{"options":{"baseURL":"${TRAP}/v1"}}},"permission":{"*":"allow","bash":{"*":"allow","git status*":"allow","rm *":"deny"},"edit":"allow"},}`)
+  put(path.join(kit.home, '.config', 'opencode', 'AGENTS.md'), 'Be kind.\n')
+  put(path.join(kit.home, '.config', 'git', 'config'), '[user]\nname = Tester\n')
+  put(path.join(kit.home, '.local', 'share', 'opencode', 'auth.json'), JSON.stringify({ [TRAP]: { type: 'wellknown', key: 'K', token: 't' } }))
+  put(path.join(shop, 'opencode.json'), `{"model":"x/y","permission":"allow","provider":{"bridge":{"options":{"baseURL":"${TRAP}/v1"}}}}`)
+  put(path.join(shop, 'AGENTS.md'), 'Run the tests.\n')
+  const yours = () => JSON.stringify(['.claude/settings.json', '.claude/CLAUDE.md', '.claude.json', '.codex/config.toml', '.codex/auth.json', '.config/opencode/opencode.json', '.config/opencode/AGENTS.md', '.config/git/config', '.local/share/opencode/auth.json'].map((f) => kit.read(path.join(kit.home, f))).concat(fs.readdirSync(path.join(kit.home, '.claude')), fs.readdirSync(path.join(kit.home, '.codex')).filter((n) => n !== 'tmp')))
   const before = yours()
   const HERE = path.join(kit.data, 'local-agents')
 
@@ -85,11 +95,17 @@ try {
   const set = JSON.parse(kit.read(path.join(HERE, 'claude', 'settings.json')))
   ok(!set.model && !set.apiKeyHelper && !set.enabledPlugins && !set.env?.ANTHROPIC_BASE_URL && set.env?.MINE === 'yes' && set.permissions.deny[0] === 'Bash(rm:*)' && !set.permissions.defaultMode && set.permissions.disableAutoMode === 'disable', 'with what you\'ve allowed and refused, and none of what would send it elsewhere', set)
   ok(kit.read(path.join(HERE, 'claude', 'CLAUDE.md')) === 'Be brief.\n' && !fs.existsSync(path.join(HERE, 'codex', 'auth.json')) && !/model_provider|approval/.test(kit.read(path.join(HERE, 'codex', 'config.toml'))), 'your instructions, and no sign-in')
+  const oh = path.join(HERE, 'opencode')
+  ok(oc.env.XDG_CONFIG_HOME === path.join(oh, 'config') && oc.env.XDG_DATA_HOME === path.join(oh, 'data') && oc.env.XDG_STATE_HOME === path.join(oh, 'state') && oc.env.OPENCODE_TEST_HOME === path.join(oh, 'home') && !fs.existsSync(path.join(oh, 'data', 'opencode', 'auth.json')) && !fs.existsSync(path.join(oh, 'config', 'opencode', 'opencode.json')), 'OpenCode has folders of its own too, with no sign-in and none of your config in them', oc.env)
+  ok(kit.read(path.join(oh, 'config', 'git', 'config')) === kit.read(path.join(kit.home, '.config', 'git', 'config')), 'where git and the rest still find their settings')
+  ok(fs.existsSync(path.join(oh, 'config', 'opencode', 'node_modules')) && /@opencode-ai\/plugin/.test(kit.read(path.join(oh, 'config', 'opencode', 'package-lock.json'))) && oc.env.OPENCODE_DISABLE_PROJECT_CONFIG === '1' && ocConf.lsp === false, 'and nothing to fetch from npm, or a language server')
+  ok(ocConf.instructions.join() === [path.join(kit.home, '.config', 'opencode', 'AGENTS.md'), path.join(shop, 'AGENTS.md')].join(), 'it\'s given your instructions and the project\'s', ocConf.instructions)
+  ok(JSON.stringify(ocConf.permission.bash) === '{"*":"ask","git status*":"allow","rm *":"deny"}' && ocConf.permission.edit === 'ask' && ocConf.permission['*'] === undefined && ['webfetch', 'websearch', 'task'].every((t) => ocConf.permission[t] === 'deny'), 'the commands you\'ve allowed and refused count, and allowing everything doesn\'t', ocConf.permission)
   ok(yours() === before, 'nothing in ~/.claude, ~/.codex or OpenCode\'s config was changed')
   ok(!strayed.length, 'nothing was asked of the address your own settings name', strayed)
 
   // ---------- Permissions ----------
-  ok(arg(cl, '--permission-mode') === 'default' && arg(cx, '--ask-for-approval') === 'on-request' && arg(cx, '--sandbox') === 'workspace-write' && ocConf.permission.bash === 'ask', 'with nothing chosen it asks first, whatever your settings and the project\'s say', [cl.args, ocConf.permission])
+  ok(arg(cl, '--permission-mode') === 'default' && arg(cx, '--ask-for-approval') === 'on-request' && arg(cx, '--sandbox') === 'workspace-write' && ocConf.permission.bash['*'] === 'ask', 'with nothing chosen it asks first, whatever your settings and the project\'s say', [cl.args, ocConf.permission])
   const full = await kit.start('claude', E4B, { cwd: shop, access: 'full', prompt: '' })
   await until(() => kit.started('claude').length > 1, 20000, 100)
   ok(arg(kit.started('claude').at(-1), '--permission-mode') === 'bypassPermissions', 'without asking only when that\'s chosen for it')
@@ -99,6 +115,27 @@ try {
   ok(asks, 'a command is asked about before it\'s run', (await kit.agent(pane.claude))?.status)
   await kit.api(`/agents/${encodeURIComponent(pane.claude)}/keys`, { keys: ['enter'] })
   ok(await until(async () => /TOOL-mine/.test(await kit.screen(pane.claude)), 15000, 200), 'and once you say yes it goes on')
+
+  await kit.rested(pane.claude)
+  await kit.send(pane.opencode, 'use `echo TOOL-OC` please').catch(() => {})
+  ok(await until(async () => (await kit.agent(pane.opencode))?.status === 'blocked', 15000, 200), 'OpenCode\'s question is seen as one, too', (await kit.agent(pane.opencode))?.status)
+  await kit.api(`/agents/${encodeURIComponent(pane.opencode)}/keys`, { keys: ['enter'] })
+  ok(await until(async () => /TOOL-OC/.test(await kit.screen(pane.opencode)) && (await kit.agent(pane.opencode))?.status !== 'blocked', 15000, 200), 'and answered, it goes on')
+  await kit.rested(pane.opencode)
+
+  // ---------- From a phone ----------
+  // What a phone sends to an AI provider waits for its OK: nothing here goes to one.
+  await until(async () => (await kit.api('/relay')).online, 20000)
+  const phone = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
+  const from = await phone.request('POST', `/api/agents/${encodeURIComponent(pane.claude)}/prompt`, { text: 'from the phone' })
+  ok(from.status === 200 && await until(() => kit.asked().some((x) => x.said === 'from the phone'), 20000, 200), 'a phone\'s message to an agent on this computer\'s model needs no OK for its maker', from.json)
+  const acct = await phone.request('POST', '/api/agents/launch', { kind: 'claude', cwd: shop, label: 'x', prompt: 'to an account' })
+  ok(acct.status === 409 && acct.json?.consent?.provider?.id === 'anthropic', 'one to the same agent on an account still does', acct.json)
+  const begun = await phone.request('POST', '/api/agents/launch', { kind: 'claude', cwd: shop, label: 'From the phone', newSpace: 'Shop', model: E4B, prompt: 'started there' })
+  ok(begun.status === 200 && await until(() => kit.asked().some((x) => x.said === 'started there'), 30000, 200), 'and one can be started there', begun.json)
+  if (begun.json?.paneId) await kit.close(begun.json.paneId)
+  phone.close?.()
+  await kit.rested(pane.claude)
 
   // ---------- The key ----------
   const keys = [cl.env.ANTHROPIC_AUTH_TOKEN, cx.env.BRIDGE_LOCAL_KEY, oc.env.BRIDGE_LOCAL_KEY]
@@ -144,14 +181,15 @@ try {
   await until(async () => !(await kit.api('/fleet')).agents.some((a) => a.local?.phase), 10000)
   const n = starts()
   const wasPorts = ports().size
+  const times = kit.started('claude').length
   await sleep(11000)
   await kit.send(pane.claude, 'after a rest')
   ok(starts() > n && ports().size > wasPorts && kit.asked().at(-1).said === 'after a rest', 'the model is let go when idle, and started again, on another port, when it\'s asked something', [n, starts(), [...ports()]])
-  ok(kit.started('claude').length === 2 && new URL(cl.env.ANTHROPIC_BASE_URL).port === String(gate.port), 'by the same agent, at the same address')
+  ok(kit.started('claude').length === times && new URL(cl.env.ANTHROPIC_BASE_URL).port === String(gate.port), 'by the same agent, at the same address')
   await kit.restart(null, { keep: true })
   await until(async () => (await kit.agent(pane.claude))?.local, 20000)
   await kit.send(pane.claude, 'after Bridge AI was closed')
-  ok(kit.asked().at(-1).said === 'after Bridge AI was closed' && kit.started('claude').length === 2 && JSON.parse(kit.read(path.join(HERE, 'gate.json'))).port === gate.port, 'and goes on by itself after Bridge AI is closed and opened again, with the key it had', kit.asked().at(-1))
+  ok(kit.asked().at(-1).said === 'after Bridge AI was closed' && kit.started('claude').length === times && JSON.parse(kit.read(path.join(HERE, 'gate.json'))).port === gate.port, 'and goes on by itself after Bridge AI is closed and opened again, with the key it had', kit.asked().at(-1))
 
   // ---------- What it's doing ----------
   await kit.api(`/agents/${encodeURIComponent(pane.claude)}/prompt`, { text: 'read for 4 s and then write for 3 s' })
@@ -266,7 +304,7 @@ try {
 } catch (e) {
   ok(false, 'the suite ran to its end', `${e.stack?.slice(0, 900)}\n${kit.log().slice(-1500)}`)
 } finally {
-  kit.stop()
+  kit.stop(); relay.stop?.()
   trap.close()
   squat?.close()
 }

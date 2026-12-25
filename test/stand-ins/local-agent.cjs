@@ -35,7 +35,7 @@ const TAKES = new Set(['--session-id', '--resume', '--model', '-m', '--permissio
 const words = args.filter((a, i) => !a.startsWith('-') && !TAKES.has(args[i - 1]) && a !== 'resume' && args[i - 1] !== 'resume' && a !== 'fork' && args[i - 1] !== 'fork')
 const first = opt('--prompt') || words.pop() || ''
 const over = Object.fromEntries(args.flatMap((a, i) => (args[i - 1] === '-c' ? [[a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]] : [])))
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ANTHROPIC|CLAUDE|CODEX|OPENAI|OPENCODE|BRIDGE|AWS|DISABLE|BASH)_|^(API_TIMEOUT_MS|MINE|KEEP)$|_proxy$/i.test(k)))
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ANTHROPIC|CLAUDE|CODEX|OPENAI|OPENCODE|BRIDGE|AWS|DISABLE|BASH|XDG)_|^(API_TIMEOUT_MS|MINE|KEEP)$|_proxy$/i.test(k)))
 fs.appendFileSync(at(`${KIND}-started.jsonl`), JSON.stringify({ args, env, cwd: process.cwd(), pid: process.pid }) + '\n')
 
 // ---------- Its log ----------
@@ -129,8 +129,10 @@ function draw() {
   const secs = Math.round((Date.now() - working) / 1000)
   let lines
   if (asking && KIND === 'claude') lines = [...shown.slice(-8), '', rule, ' Bash command', '', `   ${asking.run}`, '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend']
+  else if (asking && KIND === 'opencode') lines = [...shown.slice(-8), '', '  ┃  △ Permission required', '  ┃    # Shell command', '  ┃', `  ┃  $ ${asking.run}`, '  ┃', '  ┃   Allow once   Allow always   Reject          ctrl+f fullscreen  ⇆ select  enter confirm', '  ┃']
   else if (asking) lines = [...shown.slice(-8), '', '  Would you like to run the following command?', '', `  $ ${asking.run}`, '', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']
   else if (KIND === 'codex') lines = [...shown.slice(-12), '', working ? `• Working (${secs}s • esc to interrupt)` : '', '', box ? `\x1b[1m›\x1b[0m ${box.replace(/\[Pasted Content \d+ chars\]/g, (x) => `\x1b[36m${x}\x1b[0m`)}` : '\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m', '', `\x1b[2m  ${model} · ${process.cwd().replace(HOME, '~')}\x1b[0m`]
+  else if (KIND === 'opencode') lines = [...shown.slice(-12), '', '  ┃', `  ┃  ${box || 'Ask anything… "Fix a TODO in the codebase"'}`, '  ┃', '  ┃  Build · On this computer', '  ╹▀▀▀▀▀▀▀▀', working ? '   ■■■⬝⬝⬝⬝⬝  esc interrupt                 tab agents  ctrl+p commands' : '   6.0K (9%)                             ctrl+p commands']
   else lines = [...shown.slice(-12), '', working ? `✻ Pondering… (${secs}s · ↓ 1.2k tokens)` : shown.length ? '✻ Brewed for 6s' : '', '', rule, `❯ ${box || '\x1b[7m \x1b[27m'}`, rule, '  ⏵⏵ accept edits on (shift+tab to cycle)']
   process.stdout.write(`\x1b[2J\x1b[H${'\r\n'.repeat(Math.max(0, (process.stdout.rows || 24) - lines.length - 1))}${lines.join('\r\n')}`)
 }
@@ -161,7 +163,7 @@ async function turn(text) {
     if (r.error || r.cut || r.down) { talk.pop(); return end(KIND === 'claude' ? `API Error: ${r.status || ''} ${r.error || r.down || 'cut off'}` : /exceeds the context window/.test(r.error || '') ? 'Codex ran out of room in the model\'s context window. Start a new thread or clear earlier history before retrying.' : `${r.error || r.down || 'cut off'}`, null, true) }
     if (!r.run) { talk.push(words2('assistant', r.said)); return end(r.said, r.usage) }
     steps++
-    const asks = KIND === 'claude' ? opt('--permission-mode') !== 'bypassPermissions' : KIND === 'codex' ? !args.includes('--dangerously-bypass-approvals-and-sandbox') && /outside/.test(r.run) : oc?.permission?.bash === 'ask'
+    const asks = KIND === 'claude' ? opt('--permission-mode') !== 'bypassPermissions' : KIND === 'codex' ? !args.includes('--dangerously-bypass-approvals-and-sandbox') && /outside/.test(r.run) : (oc?.permission?.bash?.['*'] || oc?.permission?.bash) === 'ask'
     const ok = !asks || await new Promise((go) => { asking = { run: r.run, go }; draw() })
     asking = null
     const got = ok ? spawnSync('/bin/sh', ['-c', r.run], { encoding: 'utf8' }) : null

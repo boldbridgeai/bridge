@@ -16,7 +16,7 @@ const { MODELS } = await import('../../server/llm.js')
 
 // marks: { model id: the agents it's marked for }, each downloaded. machine: what the computer has.
 // agents: which of the three are installed.
-export async function localKit(name, { marks = { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['claude', 'codex'] }, machine = {}, agents = ['claude', 'codex', 'opencode'], config = {}, env = {}, profile = '', ...more } = {}) {
+export async function localKit(name, { marks = { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['claude', 'codex'] }, machine = {}, agents = ['claude', 'codex', 'opencode'], config = {}, env = {}, profile = '', relay = null, ...more } = {}) {
   const kit = await startKit(name, { ...more, config: { setupDone: true, ...config }, env: (at) => {
     const own = {}
     for (const [id, for_] of Object.entries(marks)) {
@@ -26,6 +26,7 @@ export async function localKit(name, { marks = { 'gemma-4-e4b': ['claude', 'code
       fs.writeFileSync(path.join(at.data, 'models', 'llm', id, file), BYTES)
     }
     fs.writeFileSync(path.join(at.data, 'catalog.json'), JSON.stringify(own))
+    if (relay) fs.writeFileSync(path.join(at.data, 'relay.json'), JSON.stringify(relay))
     for (const a of agents) fs.writeFileSync(path.join(at.bin, a), `#!/bin/sh\nLOCAL_AGENT=${a} exec "${process.execPath}" "${path.join(TEST, 'stand-ins', 'local-agent.cjs')}" "$@"\n`, { mode: 0o755 })
     return {
       BRIDGE_MACHINE: JSON.stringify({ memGB: 25.8, freeMB: 312000, freeMemGB: 20, ...machine }), BRIDGE_LLM_MODELS: path.join(at.data, 'catalog.json'),

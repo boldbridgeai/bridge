@@ -265,12 +265,13 @@ function opencodeStart({ url, key, model, ctx, dir, access, version }) {
   const permission = opencodeRules(access, dir.rules)
   const conf = {
     $schema: 'https://opencode.ai/config.json', model: at, small_model: at, enabled_providers: ['bridge'], autoupdate: false, share: 'disabled', lsp: false, permission, instructions: dir.instructions,
-    // (No title: it would be a question to the model, and put out what it has read.)
+    // (No title: it would be a question to the model, and put out what it has read. And low effort, as
+    // Claude Code's: Ctrl+T in it changes that.)
     agent: { build: { model: at }, plan: { model: at }, title: { disable: true } },
     // It makes room once an answer has gone past what's left of input less reserved. Without input,
     // reserved counts for nothing and it waits until it's nearly full.
     compaction: { auto: true, prune: false, reserved: Math.round(ctx * 0.34) }, tool_output: { max_bytes: Math.round(ctx / 3) },
-    provider: { bridge: { npm: '@ai-sdk/openai-compatible', name: 'On this computer', options: { baseURL: `${url}/v1`, apiKey: '{env:BRIDGE_LOCAL_KEY}', timeout: false }, models: { [id]: { name: llm.labelOf(model) || id, tool_call: true, limit: { context: ctx, input: ctx, output: out } } } } },
+    provider: { bridge: { npm: '@ai-sdk/openai-compatible', name: 'On this computer', options: { baseURL: `${url}/v1`, apiKey: '{env:BRIDGE_LOCAL_KEY}', timeout: false }, models: { [id]: { name: llm.labelOf(model) || id, tool_call: true, ...(llm.thinksAs(model) ? { reasoning: true, options: { reasoningEffort: 'low' } } : {}), limit: { context: ctx, input: ctx, output: out } } } } },
   }
   return {
     env: {

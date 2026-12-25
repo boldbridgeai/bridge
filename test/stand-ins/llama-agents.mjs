@@ -33,7 +33,7 @@ export async function answer(req, res, body, { ctx, log, mark }) {
   let same = 0
   while (same < all.length && same < slot.text.length && all[same] === slot.text[same]) same++
   const cached = Math.floor(same / 4)
-  log({ agent: how, model: body.model, class: req.headers['x-claude-code-request-class'] || null, in: total, cached, tools: body.tools?.length || 0, choice: body.tool_choice || null, effort: body.chat_template_kwargs?.reasoning_effort || null, stream: !!body.stream, said: said.slice(0, 300) })
+  log({ agent: how, model: body.model, class: req.headers['x-claude-code-request-class'] || null, in: total, cached, tools: body.tools?.length || 0, choice: body.tool_choice || null, effort: body.chat_template_kwargs?.reasoning_effort || body.reasoning_effort || body.reasoning?.effort || null, stream: !!body.stream, said: said.slice(0, 300) })
   if (total > ctx) return json(400, { error: { code: 400, message: `request (${total} tokens) exceeds the available context size (${ctx} tokens), try increasing it`, type: 'exceed_context_size_error', n_prompt_tokens: total, n_ctx: ctx } })
   if (/^out of memory/.test(said)) return json(500, { error: { code: 500, message: 'failed to allocate buffer: out of memory (stand-in)', type: 'server_error' } })
   const once = (name) => { const f = `${mark}.${name}`; if (fs.existsSync(f)) return false; fs.writeFileSync(f, '1'); return true }
