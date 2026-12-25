@@ -91,16 +91,16 @@ export function localDoing(l) {
 }
 
 // What stopped it that it can't say itself, or not what to do about it: more to read than the model
-// takes in Codex (Claude Code makes room by itself), and the way to the model gone (server/
-// localgate.js open). Anything else that goes wrong is in the chat, in the agent's own answer.
+// takes in Codex (Claude Code makes room by itself), and no way to the model any more (server/
+// localagents.js cutOff). Anything else that goes wrong is in the chat, in the agent's own answer.
 export function LocalTrouble({ agent, send, note }) {
   const p = agent.local?.problem
-  if (!p || agent.status === 'working' || (p.code !== 'moved' && !(p.code === 'long' && agent.kind !== 'claude'))) return null
+  if (!p || agent.status === 'working' || (p.code !== 'restart' && !(p.code === 'long' && agent.kind !== 'claude'))) return null
   const restart = () => api(`/agents/${encodeURIComponent(agent.paneId)}/restart`, { method: 'POST' }).catch((e) => note?.(e.message))
   return (
     <div className="comp-note" role="status" data-local-trouble={p.code}>
-      {p.code === 'moved'
-        ? <>{t('Another program took the address this agent asks the model at. Start it again to go on.')} <button type="button" className="link-btn" onClick={restart}>{t('Restart')}</button></>
+      {p.code === 'restart'
+        ? <>{t('This agent has to be started again to go on.')} <button type="button" className="link-btn" onClick={restart}>{t('Restart')}</button></>
         : <>{agent.local.pages ? t('This conversation is longer than {model} reads at a time, about {n} pages. Sum it up to go on, or hand it off.', { model: agent.local.label, n: agent.local.pages }) : t('This conversation is longer than {model} reads at a time. Sum it up to go on, or hand it off.', { model: agent.local.label })} <button type="button" className="link-btn" onClick={() => send('/compact')}>{t('Sum It Up')}</button></>}
     </div>
   )

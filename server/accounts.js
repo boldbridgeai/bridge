@@ -189,7 +189,7 @@ export const colorOf = (kind, id) => (KINDS[kind] ? colorsOf(kind, load()).get(i
 // that had the color picked: two can share one if you want them to.
 export function setColor(id, color) {
   const kind = String(id || '').replace(/-[^-]+$/, '')
-  if (!known(kind, id)) throw new Error('No such account')
+  must(kind, id)
   const d = load()
   keepColors(kind, d)
   if (color == null || color === '') {
@@ -262,6 +262,12 @@ export const has = (kind, id) => !!KINDS[kind] && !!id && listed(kind, id, load(
 const known = (kind, id) => !!KINDS[kind] && (id === defaultId(kind) || id === localHome.accountId(kind) || find(load(), id)?.kind === kind)
 
 export const there = known
+// Where an account is asked for to do something with: never those agents', which have none. (A sign-in
+// for one would put a real account in their folder.)
+const must = (kind, id) => {
+  if (localHome.isLocal(id)) throw Object.assign(new Error('An agent on a model on this computer has no account, so there\'s nothing to sign in to. Restart it instead.'), { status: 409 })
+  if (!known(kind, id)) throw new Error('No such account')
+}
 // Environment for an agent started with this account: its config folder, or nothing for your usual
 // login. None given, or one since removed: your usual login, unless you took it off the list, then
 // the account new agents start with.
@@ -645,7 +651,7 @@ export async function signInOf(kind, { fresh = false } = {}) {
 // check gave no answer it could read, so signedIn is only what's likeliest.
 export async function check(id) {
   const kind = String(id || '').replace(/-[^-]+$/, '')
-  if (!known(kind, id)) throw new Error('No such account')
+  must(kind, id)
   statusCache.delete(id)
   const bin = (await installed().catch(() => [])).find((x) => x.kind === kind)?.path || null
   const s = await statusOf(kind, id, bin, await loginPath())
@@ -714,7 +720,7 @@ async function logoutOf(kind, id, bin) {
 // in the terminal signs out too: the app asks first). The account stays on the list, to sign in again.
 export async function logout(id) {
   const kind = String(id || '').replace(/-[^-]+$/, '')
-  if (!known(kind, id)) throw new Error('No such account')
+  must(kind, id)
   const bin = (await installed().catch(() => [])).find((x) => x.kind === kind)?.path
   if (!bin) throw Object.assign(new Error(`${adapter(kind).label} isn't installed`), { code: `install:${kind}` })
   const r = await logoutOf(kind, id, bin)
@@ -794,7 +800,7 @@ export async function remove(id) {
 export function loginCommand(id, { bin = null, device = false, console: billed = false } = {}) {
   const kind = id.replace(/-[^-]+$/, '')
   const k = KINDS[kind]
-  if (!k || !known(kind, id)) throw new Error('No such account')
+  must(kind, id)
   statusCache.delete(id)
   const cmd = quoteCommand(bin || adapter(kind).bin[0], (device && k.device) || (billed && k.console) || k.login)
   const env = envFor(kind, id)

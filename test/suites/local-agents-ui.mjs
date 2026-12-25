@@ -80,6 +80,16 @@ try {
     await openPicker(h, box.locator('.home-chip-model'))
     const runs = await until(async () => { const l = await pickerLevels(h, 'Run with'); return l.length ? l : null }, 8000)
     ok(runs?.join(' ') === 'chat+ codex claude' && /What you ask stays here/.test(await foot()), 'Home, a model on this computer: Bridge AI, or an agent it\'s good enough for', [runs, await foot()])
+    // What Codex does without asking, as Home says it (its sandbox runs commands in either).
+    await h.locator('.mpk .mc-levels[aria-label="Run with"] [data-level="codex"]').click()
+    await h.keyboard.press('Escape')
+    await box.locator('.home-chip[aria-haspopup="menu"]').filter({ hasText: /Ask first|Edit freely/ }).first().click()
+    const may = await until(async () => { const l = await h.locator('[role=menuitemradio] small').allInnerTexts(); return l.length === 3 ? l : null }, 5000)
+    ok(/runs commands in its sandbox without asking, unless your Codex settings are stricter/.test(may?.[0] || '') && /runs commands in its sandbox without asking\. Asks before anything else/.test(may?.[1] || ''), 'what it may do says what Codex does without asking', may)
+    await shot(h, `${which}-localagents-access`)
+    await h.keyboard.press('Escape')
+    await openPicker(h, box.locator('.home-chip-model'))
+    await until(async () => (await pickerLevels(h, 'Run with')).length, 8000)
     await h.locator('.mpk .mc-levels[aria-label="Run with"] [data-level="claude"]').click()
     ok(await until(async () => /Commands Claude Code runs can use the internet/.test(await foot()), 5000), 'in an agent: that its commands can use the internet', await foot())
     await h.keyboard.press('Escape')
@@ -135,6 +145,25 @@ try {
   await trouble.locator('button').click().catch(() => {})
   ok(await until(() => fs.existsSync(path.join(kit.home, 'codex-compacted')), 10000), 'Sum It Up does it')
   ok(!errors.length, 'no page errors', errors)
+
+  // ---------- No way to the model any more (server: localagents.js cutOff) ----------
+  {
+    await kit.rested(cx.paneId)
+    const { p: q, ctx: cq } = await page(b, kit.url, {})
+    // (What local-agents-security.mjs sees the server say of one, in a window told so of this one.)
+    await q.route('**/api/events*', (r) => r.abort())
+    await q.route('**/api/fleet', async (r) => { const x = await r.fetch(); const f = await x.json(); for (const y of f.agents) if (y.paneId === cx.paneId) { y.status = 'idle'; y.local = { ...y.local, problem: { code: 'restart' } } } await r.fulfill({ response: x, json: f }) })
+    await q.reload()
+    await openAgent(q, cx.paneId)
+    const cut = q.locator('[data-local-trouble="restart"]')
+    ok(await until(async () => cut.count(), 15000) && /has to be started again to go on/.test(await cut.innerText()) && !(await q.locator('button').filter({ hasText: /^Sign in$/i }).count()), 'one with no way to the model: it says to start it again, and offers no sign-in', await cut.innerText().catch(() => null))
+    await shot(q, `${which}-localagents-restart`)
+    const asked = []
+    await q.route('**/api/agents/*/restart', (r) => { asked.push(decodeURIComponent(r.request().url())); return r.fulfill({ json: { ok: true, paneId: cx.paneId } }) })
+    await cut.locator('button').click()
+    ok(await until(() => asked.length, 5000) && asked[0].includes(`/agents/${cx.paneId}/restart`), 'and Restart asks for it', asked)
+    await cq.close()
+  }
 
   // ---------- Another model, while one works ----------
   await kit.api(`/agents/${encodeURIComponent(cx.paneId)}/prompt`, { text: 'write for 14 s' })
