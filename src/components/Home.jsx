@@ -28,10 +28,16 @@ const ACCESS = [
   { id: 'edits', label: tx('Edit freely'), icon: 'edit', note: tx('Changes files without asking; asks before commands.') },
   { id: 'full', label: tx('Full access'), icon: 'unlock', note: tx('Changes files and runs commands without asking.') },
 ]
-// Where an agent's Edit freely allows more than that (server: agents.js agyAccess): Antigravity
-// CLI runs commands in its sandbox without asking.
-const NOTES = { agy: { edits: tx('Changes files, and runs commands in its sandbox without asking: this project, temporary files, build caches and the sites you allow. Asks before anything else.') } }
-const noteOf = (a, kind) => NOTES[kind]?.[a.id] || a.note
+// Where an agent does more without asking than that (server: agents.js access(), agyAccess):
+// Antigravity CLI and Codex run commands in their sandbox. -local: on a model on this computer, which
+// goes by your own settings only where they're stricter (localagents.js accessArgs).
+const CODEX_EDITS = tx('Changes files in this project and runs commands in its sandbox without asking. Asks before anything else.')
+const NOTES = {
+  codex: { ask: tx('Goes by your Codex settings. With none, it changes files in this project and runs commands in its sandbox without asking.'), edits: CODEX_EDITS },
+  'codex-local': { ask: tx('Changes files in this project and runs commands in its sandbox without asking, unless your Codex settings are stricter. Asks before anything else.'), edits: CODEX_EDITS },
+  agy: { edits: tx('Changes files, and runs commands in its sandbox without asking: this project, temporary files, build caches and the sites you allow. Asks before anything else.') },
+}
+const noteOf = (a, kind, local) => (local && NOTES[`${kind}-local`]?.[a.id]) || NOTES[kind]?.[a.id] || a.note
 const ANY = { kind: 'chat', label: tx('Any model'), access: true }
 
 // A small menu under a chip: Escape or a click outside closes it.
@@ -266,13 +272,13 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             <LaunchPicker pick={pick} onPick={setPick} open={open === 'pick'} setOpen={(on) => setOpen(on ? 'pick' : null)} className="home-chip home-chip-model" />
             {project && (
               <span className="home-chip-wrap">
-                <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(noteOf(access, agent.kind)) : t('{agent} asks before it acts', { agent: agent.label })}>
+                <button type="button" className="home-chip" onClick={() => agent.access && setOpen(open === 'access' ? null : 'access')} aria-haspopup="menu" aria-expanded={open === 'access'} disabled={!agent.access} title={agent.access ? t(noteOf(access, agent.kind, !!pick.localPick)) : t('{agent} asks before it acts', { agent: agent.label })}>
                   <Icon name={access.icon} size={13} /><span>{t(access.label)}</span>{agent.access && <Icon name="down" size={11} />}
                 </button>
                 <Pop open={open === 'access'} onClose={() => setOpen(null)} portal={tile}>
                   {ACCESS.map((a) => (
                     <button type="button" key={a.id} role="menuitemradio" aria-checked={access.id === a.id} className={access.id === a.id ? 'on' : ''} onClick={() => { setPref((x) => ({ ...x, access: a.id })); setOpen(null) }}>
-                      <Icon name={a.icon} size={13} /><span className="home-pop-main"><b>{t(a.label)}</b><small>{t(noteOf(a, agent.kind))}</small></span>
+                      <Icon name={a.icon} size={13} /><span className="home-pop-main"><b>{t(a.label)}</b><small>{t(noteOf(a, agent.kind, !!pick.localPick))}</small></span>
                     </button>
                   ))}
                 </Pop>

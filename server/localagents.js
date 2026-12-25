@@ -24,8 +24,9 @@
 // The commands an agent runs, and a hook of yours, can use the network, as for any agent.
 import fs from 'node:fs'
 import path from 'node:path'
+import { parse as parseToml } from 'smol-toml'
 import { HOME, IS_WIN, ensureDir, writeFileAtomic } from './paths.js'
-import { KINDS, accountId, homeOf, isLocal, isLocalLog } from './localhome.js'
+import { DIR, KINDS, accountId, homeOf, isLocal, isLocalLog } from './localhome.js'
 import { placeEn } from '../shared/places.js'
 import { locate } from './transcripts.js'
 import * as accounts from './accounts.js'
@@ -78,6 +79,8 @@ export async function check(kind, id, { runtime = 'builtin' } = {}) {
   if (runtime !== 'builtin') return { ok: false, code: 'runtime', why: NO_HERDR() }
   if (!m) return { ok: false, code: 'not_downloaded', why: 'That model isn\'t on this computer any more. Choose another.' }
   if (!llm.have(id)) return { ok: false, code: 'not_downloaded', why: `${m.label} isn't downloaded. Download it in ${placeEn('openModels')}.` }
+  // (BRIDGE_LOCAL_AGENTS_ANY=1, which Bridge AI never sets: for trying one that isn't marked.)
+  if (!m.agents?.includes(kind) && process.env.BRIDGE_LOCAL_AGENTS_ANY !== '1') return { ok: false, code: 'unmarked', why: `${m.label} hasn't shown it can work in ${NAMES[kind]}. Choose a model that's offered for it.` }
   const size = await sizeFor(id)
   if (size.no) return { ok: false, code: size.code, why: size.no }
   return { ok: true, model: llm.idOf(m.id), label: m.label, ctx: size.ctx, pages: llm.pagesFor(size.ctx), tight: size.tight, short: await llm.shortFor(id, size.ctx, { kind, ctx: LEAST }), waits: gate.inWayOf(id) }
@@ -115,14 +118,16 @@ export function modelFor(kind, o, { dflt = null, last = null, runtime = 'builtin
 // One of these agents as it's shown: its model, how much it reads at a time, and what it's doing with
 // it. phase: 'waiting' (for another agent's turn on another model: waits), 'loading', 'reading' (with
 // percent and seconds left, once there's enough to go by), 'writing', or null. problem: what went
-// wrong with the last thing it asked, until it asks again.
+// wrong with the last thing it asked, until it asks again; or 'restart': it has no way to the model
+// any more (its key is gone), so it has to be started again, and nothing's sent to it meanwhile.
+export const cutOff = (a) => isLocal(a.accountId) && !a.gone && !a.reopening && !a.cantReopen && !gate.stateOf(a.paneId)
 export function view(a) {
   const s = gate.stateOf(a.paneId)
   return {
     model: a.model || s?.model || null, label: llm.labelOf(a.model || s?.model) || null, ...(s?.ctx ? { pages: llm.pagesFor(s.ctx) } : {}),
     phase: s?.phase || null, ...(s?.phase ? { since: s.since } : {}), ...(s?.read ? { percent: s.read.percent, seconds: s.read.seconds } : {}), ...(s?.waits ? { waits: s.waits } : {}),
     size: s?.size || 0,
-    problem: s?.problem ? { code: s.problem.code, why: s.problem.why || null, at: s.problem.at } : null,
+    problem: cutOff(a) ? { code: 'restart', why: null, at: null } : s?.problem ? { code: s.problem.code, why: s.problem.why || null, at: s.problem.at } : null,
   }
 }
 
@@ -137,27 +142,41 @@ const folder = (kind) => { const d = ensureDir(homeOf(kind)); try { fs.chmodSync
 
 // A variable that would send an agent elsewhere, or as someone, or change what it's told here.
 const STEERS = /^(ANTHROPIC|CLAUDE|CODEX|OPENAI|OPENCODE|AWS|GOOGLE|AZURE|VERTEX|BRIDGE)_|^(DISABLE_(AUTO_)?COMPACT|MAX_THINKING_TOKENS|API_TIMEOUT_MS|MAX_MCP_OUTPUT_TOKENS|BASH_MAX_OUTPUT_LENGTH)$|_PROXY$|_proxy$/
-// Your Claude Code settings it goes by too: what's allowed and refused, your hooks, how it talks.
-const KEEP = ['hooks', 'disableAllHooks', 'outputStyle', 'language', 'attribution', 'includeCoAuthoredBy', 'includeGitInstructions', 'respectGitignore', 'cleanupPeriodDays', 'editorMode', 'theme', 'spinnerTipsEnabled', 'syntaxHighlightingDisabled', 'prefersReducedMotion', 'defaultShell', 'plansDirectory']
+// What of yours was copied into its folder (the folders you trust), so what you've taken back since is
+// taken out again, and what you've answered in one of these agents themselves stays.
+const COPIED = path.join(DIR, 'copied.json')
+const copied = (kind) => { const c = readJson(COPIED)?.[kind]; return Array.isArray(c) ? c.filter((p) => typeof p === 'string') : [] }
+const noteCopied = (kind, list) => writeFileAtomic(COPIED, `${JSON.stringify({ ...readJson(COPIED), [kind]: list }, null, 2)}\n`, { mode: 0o600 })
+// A folder and all it's in, itself first.
+const upFrom = (dir) => { const out = []; for (let d = dir; ; d = path.dirname(d)) { out.push(d); if (path.dirname(d) === d) return out } }
+// Your Claude Code settings it goes by too: what's allowed and refused, its sandbox, your hooks, how
+// it talks.
+const KEEP = ['sandbox', 'disableSkillShellExecution', 'hooks', 'disableAllHooks', 'outputStyle', 'language', 'attribution', 'includeCoAuthoredBy', 'includeGitInstructions', 'respectGitignore', 'cleanupPeriodDays', 'editorMode', 'theme', 'spinnerTipsEnabled', 'syntaxHighlightingDisabled', 'prefersReducedMotion', 'defaultShell', 'plansDirectory']
+const claudeSettings = () => { const s = readJson(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json')); return s && typeof s === 'object' ? s : {} }
 function claudeFolder(cwd) {
   const dir = folder('claude')
   const yours = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude')
   for (const n of ['CLAUDE.md', 'rules', 'agents', 'commands', 'skills', 'hooks', 'output-styles', 'keybindings.json']) link(path.join(yours, n), path.join(dir, n))
-  const s = readJson(path.join(yours, 'settings.json')) || {}
+  const s = claudeSettings()
   const { defaultMode: _mode, ...permissions } = s.permissions && typeof s.permissions === 'object' ? s.permissions : {}
   const env = Object.fromEntries(Object.entries(s.env && typeof s.env === 'object' ? s.env : {}).filter(([k, v]) => !STEERS.test(k) && ['string', 'number', 'boolean'].includes(typeof v)))
   // (Not its auto mode, which asks the model itself whether a command is safe to run.)
   const mine = { ...Object.fromEntries(KEEP.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])), permissions: { ...permissions, disableAutoMode: 'disable' }, ...(Object.keys(env).length ? { env } : {}), autoCompactEnabled: true }
   writeFileAtomic(path.join(dir, 'settings.json'), `${JSON.stringify(mine, null, 2)}\n`, { mode: 0o600 })
-  // Its first-run questions are answered (you've had them), and a folder you've told Claude Code you
-  // trust is trusted here; one you haven't, it asks about, as it would have.
+  // Its first-run questions are answered (you've had them). The folders you've told Claude Code you
+  // trust are trusted here too, each under its own path: whether that's enough for this one (a
+  // repository cloned into one of them isn't) is Claude Code's to say, and it asks as it would have.
   const at = path.join(dir, '.claude.json')
   const was = readJson(at) || {}
   const you = readJson(process.env.CLAUDE_CONFIG_DIR ? path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(HOME, '.claude.json')) || {}
-  const here = real(cwd)
-  let trusted = false
-  for (let d = here; ; d = path.dirname(d)) { if (you.projects?.[d]?.hasTrustDialogAccepted) { trusted = true; break } if (path.dirname(d) === d) break }
-  const next = { ...was, hasCompletedOnboarding: true, ...(was.theme || !you.theme ? {} : { theme: you.theme }), ...(trusted && !was.projects?.[here]?.hasTrustDialogAccepted ? { projects: { ...was.projects, [here]: { ...was.projects?.[here], hasTrustDialogAccepted: true } } } : {}) }
+  const trusts = (x, d) => x.projects?.[d]?.hasTrustDialogAccepted === true
+  const projects = { ...was.projects }
+  const mine0 = copied('claude')
+  const kept = mine0.filter((d) => trusts(you, d))
+  for (const d of mine0) if (!kept.includes(d) && projects[d]) projects[d] = { ...projects[d], hasTrustDialogAccepted: false }
+  for (const d of upFrom(real(cwd))) if (trusts(you, d) && !trusts({ projects }, d)) { projects[d] = { ...projects[d], hasTrustDialogAccepted: true }; if (!kept.includes(d)) kept.push(d) }
+  if (JSON.stringify(kept) !== JSON.stringify(mine0)) noteCopied('claude', kept)
+  const next = { ...was, hasCompletedOnboarding: true, ...(was.theme || !you.theme ? {} : { theme: you.theme }), ...(Object.keys(projects).length ? { projects } : {}) }
   if (!next.theme) next.theme = 'dark'
   if (JSON.stringify(next) !== JSON.stringify(was)) writeFileAtomic(at, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
   return dir
@@ -166,25 +185,56 @@ function codexFolder(cwd) {
   const dir = folder('codex')
   const yours = process.env.CODEX_HOME || path.join(HOME, '.codex')
   for (const n of ['AGENTS.md', 'AGENTS.override.md', 'prompts']) link(path.join(yours, n), path.join(dir, n))
-  // What you've allowed it to run, beside what you allow here (default.rules, which Codex writes).
+  // What you've allowed it to run, beside what you allow here (default.rules, which Codex writes): as
+  // it is now, so a rule you've taken away is gone here too.
+  const rules = path.join(dir, 'rules')
+  try { for (const n of fs.readdirSync(rules)) if (n.startsWith('yours-')) fs.rmSync(path.join(rules, n), { force: true }) } catch { /* none */ }
   try {
     const from = path.join(yours, 'rules')
-    for (const n of fs.readdirSync(from).filter((x) => x.endsWith('.rules'))) { ensureDir(path.join(dir, 'rules')); fs.copyFileSync(path.join(from, n), path.join(dir, 'rules', `yours-${n}`)) }
+    for (const n of fs.readdirSync(from).filter((x) => x.endsWith('.rules'))) { ensureDir(rules); fs.copyFileSync(path.join(from, n), path.join(rules, `yours-${n}`)) }
   } catch { /* none */ }
-  // The folders you've told Codex you trust, and nothing else of your config.toml.
+  // The folders you've told Codex you trust, or don't, and nothing else of your config.toml.
   const at = path.join(dir, 'config.toml')
   let text = ''
   try { text = fs.readFileSync(at, 'utf8') } catch { /* none yet */ }
-  let theirs = ''
-  try { theirs = fs.readFileSync(path.join(yours, 'config.toml'), 'utf8') } catch { /* none */ }
-  const here = real(cwd)
-  const trust = /^\[projects\.("(?:[^"\\]|\\.)*"|'[^']*')\]\s*\n(?:(?!\[)[^\n]*\n)*?\s*trust_level\s*=\s*"trusted"/gm
-  const said = (s) => [...`${s}\n`.matchAll(trust)].map((m) => { try { return m[1][0] === '"' ? JSON.parse(m[1]) : m[1].slice(1, -1) } catch { return null } }).filter(Boolean)
-  const mine = new Set(said(text))
-  const add = said(theirs).filter((p) => !mine.has(p) && (here === p || here.startsWith(p + path.sep)))
-  if (add.length) writeFileAtomic(at, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${add.map((p) => `\n[projects.${JSON.stringify(p)}]\ntrust_level = "trusted"\n`).join('')}`, { mode: 0o600 })
+  const level = (c, d) => { const l = c.projects?.[d]?.trust_level; return l === 'trusted' || l === 'untrusted' ? l : null }
+  const theirs = codexConf()
+  const had = copied('codex')
+  const kept = had.filter((d) => level(theirs, d))
+  const lines = (t) => t.split('\n')
+  // (A folder's own part of it: its heading, to the next one.)
+  const without = (t, d) => {
+    const out = []
+    let skip = false
+    for (const l of lines(t)) {
+      if (/^\s*\[/.test(l)) { let p = null; try { p = parseToml(l).projects } catch { /* not one */ } skip = !!p && Object.keys(p)[0] === d }
+      if (!skip) out.push(l)
+    }
+    return out.join('\n')
+  }
+  let next = text
+  for (const d of had) if (!kept.includes(d)) next = without(next, d)
+  for (const d of upFrom(real(cwd))) {
+    const l = level(theirs, d)
+    let mine = {}
+    try { mine = parseToml(next) } catch { /* none that can be read */ }
+    if (!l || level(mine, d) === l || (level(mine, d) === 'untrusted' && !kept.includes(d))) continue
+    next = `${without(next, d).trimEnd()}\n\n[projects.${JSON.stringify(d)}]\ntrust_level = "${l}"\n`.replace(/^\n+/, '')
+    if (!kept.includes(d)) kept.push(d)
+  }
+  if (next !== text) writeFileAtomic(at, next, { mode: 0o600 })
+  if (JSON.stringify(kept) !== JSON.stringify(had)) noteCopied('codex', kept)
   return dir
 }
+// Your Codex settings, as its config.toml has them, with the profile it's set to.
+function codexConf() {
+  try {
+    const c = parseToml(fs.readFileSync(path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml'), 'utf8'))
+    return { ...c, ...(typeof c.profile === 'string' ? c.profiles?.[c.profile] : null) }
+  } catch { return {} }
+}
+// Whether yours let it change nothing without asking ("untrusted": what older ones called asking first).
+const codexReads = () => { const c = codexConf(); return c.sandbox_mode === 'read-only' || c.approval_policy === 'untrusted' }
 
 // OpenCode takes its folders from the XDG ones, so it's given those, each with its own opencode folder
 // and links to all that's in yours beside it: git, gh and whatever else it runs find their settings.
@@ -192,7 +242,7 @@ function codexFolder(cwd) {
 // that can send it to another config: neither is in here.)
 function opencodeFolder(cwd) {
   const root = folder('opencode')
-  const dir = { home: ensureDir(path.join(root, 'home')), instructions: [], rules: {} }
+  const dir = { home: ensureDir(path.join(root, 'home')), instructions: [], rules: {}, project: [] }
   const yours = {}
   for (const [name, env, at] of [['config', 'XDG_CONFIG_HOME', ['.config']], ['data', 'XDG_DATA_HOME', ['.local', 'share']], ['state', 'XDG_STATE_HOME', ['.local', 'state']]]) {
     const from = yours[name] = path.isAbsolute(process.env[env] || '') ? process.env[env] : path.join(HOME, ...at)
@@ -213,9 +263,10 @@ function opencodeFolder(cwd) {
   for (let d = real(cwd); ; d = path.dirname(d)) { up.push(d); if (fs.existsSync(path.join(d, '.git'))) break; if (path.dirname(d) === d) { up.length = 1; break } }
   const name = ['AGENTS.md', 'CLAUDE.md', 'CONTEXT.md'].find((n) => up.some((d) => fs.existsSync(path.join(d, n))))
   dir.instructions = [mine, ...(name ? up.map((d) => path.join(d, name)).filter((f) => fs.existsSync(f)) : [])].filter(Boolean)
-  for (const n of ['config.json', 'opencode.json', 'opencode.jsonc']) {
-    try { const p = JSON.parse(stripJsonComments(fs.readFileSync(path.join(yours.config, 'opencode', n), 'utf8'))).permission; if (p && typeof p === 'object') dir.rules = { ...dir.rules, ...p } } catch { /* none, or not one it could read either */ }
-  }
+  const ruled = (f) => { try { const p = JSON.parse(stripJsonComments(fs.readFileSync(f, 'utf8'))).permission; return typeof p === 'string' ? { '*': p } : p && typeof p === 'object' ? p : {} } catch { return {} /* none, or not one it could read either */ } }
+  for (const n of ['config.json', 'opencode.json', 'opencode.jsonc']) dir.rules = { ...dir.rules, ...ruled(path.join(yours.config, 'opencode', n)) }
+  // (The project's own config isn't read by it here. What that refuses or asks about still counts.)
+  dir.project = [...up].reverse().flatMap((d) => [path.join(d, 'opencode.json'), path.join(d, 'opencode.jsonc'), path.join(d, '.opencode', 'opencode.json'), path.join(d, '.opencode', 'opencode.jsonc')]).map(ruled)
   return dir
 }
 
@@ -248,8 +299,9 @@ function claudeStart({ url, key, model, ctx, dir }) {
     args: ['--model', model, '--effort', 'low', '--tools', 'Bash,Read,Edit,Write,Grep,Glob', '--strict-mcp-config'],
   }
 }
-// Codex's own extras that need its service, or that a small model reads for nothing.
-const CODEX_OFF = ['apps', 'plugins', 'multi_agent', 'goals', 'image_generation', 'view_image', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'tool_suggest', 'remote_plugin', 'plugin_sharing', 'skill_mcp_dependency_install', 'workspace_dependencies', 'mentions_v2', 'daemon_auto_start', 'daemon_updates', 'memories', 'tui_workspace', 'guardian_approval']
+// Codex's own extras that need its service, or that a small model reads for nothing; and its copy of
+// your shell's environment, a file that would have the key in it.
+const CODEX_OFF = ['shell_snapshot', 'apps', 'plugins', 'multi_agent', 'goals', 'image_generation', 'view_image', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'tool_suggest', 'remote_plugin', 'plugin_sharing', 'skill_mcp_dependency_install', 'workspace_dependencies', 'mentions_v2', 'daemon_auto_start', 'daemon_updates', 'memories', 'tui_workspace', 'guardian_approval']
 function codexStart({ url, key, model, ctx, dir }) {
   const set = {
     model_provider: 'bridge_local',
@@ -260,10 +312,15 @@ function codexStart({ url, key, model, ctx, dir }) {
     model_context_window: ctx, model_auto_compact_token_limit: Math.round(ctx * 0.66), tool_output_token_limit: Math.round(ctx / 8),
     web_search: 'disabled', 'analytics.enabled': false, 'feedback.enabled': false, check_for_update_on_startup: false, 'tui.show_tooltips': false, 'tui.auto_recap': false,
     'skills.include_instructions': false, 'skills.bundled.enabled': false,
+    // A project's own config.toml, once the folder's trusted, could give its sandbox the network and
+    // more folders to write in: not here.
+    'sandbox_workspace_write.network_access': false, 'sandbox_workspace_write.writable_roots': [],
+    // The key is Codex's, not the commands' it runs.
+    'shell_environment_policy.exclude': ['BRIDGE_LOCAL_KEY'],
     // (Set, not --disable: a name an older or newer Codex doesn't know stops neither.)
     ...Object.fromEntries(CODEX_OFF.map((f) => [`features.${f}`, false])),
   }
-  return { env: { CODEX_HOME: dir, BRIDGE_LOCAL_KEY: key }, args: ['--model', model, ...Object.entries(set).flatMap(([k, v]) => ['-c', `${k}=${typeof v === 'string' ? JSON.stringify(v) : v}`])] }
+  return { env: { CODEX_HOME: dir, BRIDGE_LOCAL_KEY: key }, args: ['--model', model, ...Object.entries(set).flatMap(([k, v]) => ['-c', `${k}=${JSON.stringify(v)}`])] }
 }
 // OpenCode's config, handed over whole in its environment, which counts over the others it reads
 // (opencode.ai/docs/config, Precedence order; checked with 1.19.6). Only this one provider, so a model
@@ -273,7 +330,7 @@ function opencodeStart({ url, key, model, ctx, dir, access, version }) {
   const id = model.replace(/^bridge:/, '')
   const at = `bridge/${id}`
   const out = ctx > 32768 ? 8192 : 4096
-  const permission = opencodeRules(access, dir.rules)
+  const permission = opencodeRules(access, dir.rules, dir.project)
   const conf = {
     $schema: 'https://opencode.ai/config.json', model: at, small_model: at, enabled_providers: ['bridge'], autoupdate: false, share: 'disabled', lsp: false, permission, instructions: dir.instructions,
     // (No title: it would be a question to the model, and put out what it has read. And low effort, as
@@ -295,28 +352,51 @@ function opencodeStart({ url, key, model, ctx, dir, access, version }) {
     args: ['--model', at, ...(Number.parseInt(version, 10) >= 2 ? ['--standalone'] : [])],
   }
 }
-// What OpenCode may do: it goes by the last rule that fits. Yours for single commands and files count,
-// after what you chose here; one that allows or asks everything doesn't. No tools that need the network,
-// or that a small model reads about for nothing.
-function opencodeRules(access, yours) {
+// What OpenCode may do: it goes by the last rule that fits. Yours count after what you chose here,
+// but one that allows everything; so does what the project's own refuses or asks about, never what it
+// allows. Full access asks nothing, and edits chosen aren't asked about; what's refused stays so.
+// What yours or the project's says of every tool ("*") goes for each it doesn't name.
+// No tools that need the network, or that a small model reads about for nothing.
+const STRICT = ['allow', 'ask', 'deny']
+export function opencodeRules(access, yours, project = []) {
   const how = access === 'full' ? { edit: 'allow', bash: 'allow', external_directory: 'allow', doom_loop: 'allow' } : { edit: access === 'edits' ? 'allow' : 'ask', bash: 'ask' }
-  const rules = { ...how }
-  for (const [tool, r] of Object.entries(yours)) {
-    if (r === 'deny') { rules[tool] = 'deny'; continue }
-    if (!r || typeof r !== 'object') continue
-    const single = Object.entries(r).filter(([p, a]) => ['allow', 'ask', 'deny'].includes(a) && (a === 'deny' || (p !== '*' && access !== 'full')))
-    if (single.length && rules[tool] !== 'deny') rules[tool] = { ...(how[tool] ? { '*': how[tool] } : {}), ...Object.fromEntries(single) }
-  }
-  return { ...rules, ...Object.fromEntries(['webfetch', 'websearch', 'task', 'skill', 'todowrite'].map((t) => [t, 'deny'])) }
+  const list = (r) => (typeof r === 'string' ? [['*', r]] : r && typeof r === 'object' ? Object.entries(r) : []).filter(([, a]) => STRICT.includes(a))
+  const whole = (x, tool) => list(x[tool]).filter(([p]) => p === '*').at(-1)?.[1] || null
+  const counts = (tool, p, a) => a === 'deny' || (a === 'ask' && access !== 'full' && !(tool === 'edit' && p === '*' && access === 'edits'))
+  const every = (x) => { const a = whole(x, '*'); return a && counts('*', '*', a) ? a : null }
+  const rules = {}
+  // (Put last, whatever was said of it before.)
+  const last = (tool, p, a) => { rules[tool] ||= {}; delete rules[tool][p]; rules[tool][p] = a }
+  const strictest = (l) => l.sort((x, y) => STRICT.indexOf(y) - STRICT.indexOf(x))[0]
+  const from = [yours, ...project]
+  if (from.some(every)) last('*', '*', strictest(from.map(every).filter(Boolean)))
+  for (const [tool, a] of Object.entries(how)) last(tool, '*', strictest([a, ...from.filter((x) => !whole(x, tool)).map(every).filter((e) => e && counts(tool, '*', e))]))
+  const ours = ['edit', 'bash', 'external_directory', 'doom_loop']
+  for (const [tool, r] of Object.entries(yours)) if (tool !== '*') for (const [p, a] of list(r)) if (counts(tool, p, a) || (a === 'allow' && (ours.includes(tool) ? p !== '*' && access !== 'full' : true))) last(tool, p, a)
+  for (const x of project) if (every(x)) for (const tool of Object.keys(x)) if (tool !== '*' && !ours.includes(tool) && !rules[tool] && whole(x, tool) === 'allow') last(tool, '*', 'allow')
+  const refused = Object.entries(rules).flatMap(([tool, r]) => Object.entries(r).filter(([p, a]) => a === 'deny' && p !== '*').map(([p]) => [tool, p, 'deny']))
+  const theirs = project.flatMap((x) => Object.entries(x).filter(([tool]) => tool !== '*').flatMap(([tool, r]) => list(r).filter(([p, a]) => counts(tool, p, a)).map(([p, a]) => [tool, p, a])))
+  for (const [tool, p, a] of theirs) if (a === 'ask' && !Object.entries(rules[tool] || {}).every(([, x]) => x === 'deny')) last(tool, p, a)
+  if (theirs.some(([, , a]) => a === 'ask')) for (const x of refused) last(...x)
+  for (const x of theirs) if (x[2] === 'deny') last(...x)
+  // (One rule for all of a tool, said last, is all there is to say of it.)
+  const said = Object.fromEntries(Object.entries(rules).map(([tool, r]) => { const e = Object.entries(r); return [tool, e.at(-1)[0] === '*' ? e.at(-1)[1] : r] }))
+  return { ...said, ...Object.fromEntries(['webfetch', 'websearch', 'task', 'skill', 'todowrite'].map((t) => [t, 'deny'])) }
 }
 
 // What it may do without asking, said outright each time: with nothing said Claude Code (2.1.354)
 // starts in its auto mode, and Codex goes by the project's own settings, which could ask nothing. Ask
 // first is what each does in a folder you trust with nothing changed: Codex's edits files there, and
-// asks before anything beyond it, or that needs the network.
+// asks before anything beyond it, or that needs the network. (What Home says of each: Home.jsx NOTES.)
+// Yours, when they're stricter than that, count while you've chosen nothing more for this one: Claude
+// Code's plan mode, or refusing what isn't allowed; Codex changing nothing without asking.
 function accessArgs(kind, access) {
-  if (kind === 'claude') return ['--permission-mode', access === 'full' ? 'bypassPermissions' : access === 'edits' ? 'acceptEdits' : 'default']
-  if (kind === 'codex') return access === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request']
+  const more = access === 'full' || access === 'edits'
+  if (kind === 'claude') {
+    const m = more ? null : claudeSettings().permissions?.defaultMode
+    return ['--permission-mode', access === 'full' ? 'bypassPermissions' : access === 'edits' ? 'acceptEdits' : m === 'plan' || m === 'dontAsk' ? m : 'default']
+  }
+  if (kind === 'codex') return access === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--sandbox', !more && codexReads() ? 'read-only' : 'workspace-write', '--ask-for-approval', 'on-request']
   return []
 }
 
