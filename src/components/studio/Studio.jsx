@@ -359,22 +359,22 @@ const MAC_APP = typeof window !== 'undefined' && !!window.bridgeApp?.desktop && 
 // Preview: a file in its own editor, or a whiteboard (root board, its name as the path) in the
 // whiteboard's own.
 export function StudioPage(props) {
-  return props.root === 'board' ? <BoardPreview id={props.path} onBack={props.onBack} onOpen={props.onOpen} /> : <FilePage {...props} />
+  return props.root === 'board' ? <BoardPreview id={props.path} onBack={props.onBack} backLabel={props.backLabel} onOpen={props.onOpen} /> : <FilePage {...props} />
 }
 
 // A whiteboard in Preview, with Studio's tabs in its header. Renamed, it stays in this tab under its
 // new name; deleted, Files is shown.
-function BoardPreview({ id, onBack, onOpen }) {
+function BoardPreview({ id, onBack, backLabel = t('Back to Studio'), onOpen }) {
   const wide = useMedia('(min-width: 900px)')
   useEffect(() => { keepLast({ root: 'board', path: id, name: id }) }, [id])
   if (!WhiteboardPage) return <div className="sd-file"><div className="sd-empty" role="alert"><Icon name="alert" size={20} /><b>{t('Whiteboards aren\'t in this version of Bridge AI')}</b></div></div>
   return (
-    <WhiteboardPage id={id} onBack={wide ? null : onBack} backLabel={t('Back to Studio')} tabs={wide ? <StudioTabs on="preview" onFiles={onBack} name={id} /> : null}
+    <WhiteboardPage id={id} onBack={wide ? null : onBack} backLabel={backLabel} tabs={wide ? <StudioTabs on="preview" onFiles={onBack} name={id} /> : null}
       onRenamed={(to) => onOpen?.({ root: 'board', path: to }, { replace: true })} onGone={onBack} />
   )
 }
 
-function FilePage({ root, path: rel, onBack, onOpen }) {
+function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), onOpen }) {
   const f = useMemo(() => ({ root, path: rel }), [root, rel])
   const wide = useMedia('(min-width: 900px)')
   const [meta, setMeta] = useState(null)
@@ -713,7 +713,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
   // Its kind's colour at the head, on a computer and with the way back on a phone (orange, Studio's,
   // while it opens).
   const kc = KIND_COLOR[kind] || 'orange'
-  const back = (icon, color) => (!wide && onBack ? <BackBtn onBack={onBack} icon={icon} color={color} /> : null)
+  const back = (icon, color) => (!wide && onBack ? <BackBtn onBack={onBack} label={backLabel} icon={icon} color={color} /> : null)
   const title = <MidName name={name} />
   if (err) {
     // Too big, or a lock file: Try again wouldn't change it; Download (and its app, on its computer) would.
@@ -729,7 +729,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
             {err?.code === 'too-big' && <a className="btn small" href={rawUrl(f)} download={name}><Icon name="download" size={12} /> {t('Download')}</a>}
             {err?.code === 'too-big' && HERE && <button type="button" className="btn small" onClick={() => fileOp(root, 'open', rel).catch((e) => window.alert(e.message))}><Icon name="external" size={12} /> {t('Open in its app')}</button>}
             {!stays && <button type="button" className="btn small" onClick={open}><Icon name="refresh" size={12} /> {t('Try again')}</button>}
-            {onBack && <button type="button" className="ghost-btn" onClick={onBack}>{t('Back to Studio')}</button>}
+            {onBack && <button type="button" className="ghost-btn" onClick={onBack}>{backLabel}</button>}
           </span>
         </div>
       </div>
@@ -869,7 +869,7 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
     </div>
   )
 }
-const BackBtn = ({ onBack, icon, color = 'orange' }) => <><button type="button" className="win-btn back" onClick={onBack} aria-label={t('Back to Studio')} title={t('Back to Studio')}><Icon name="chevron" size={16} className="flip" /></button><Gi icon={icon} color={color} size={14} className="pane-icon" /></>
+const BackBtn = ({ onBack, label, icon, color = 'orange' }) => <><button type="button" className="win-btn back" onClick={onBack} aria-label={label} title={label}><Icon name="chevron" size={16} className="flip" /></button><Gi icon={icon} color={color} size={14} className="pane-icon" /></>
 
 // keep: how many versions Studio keeps of this file (server/studio.js keepFor): fewer of a big one,
 // none of one too big to save; said at the top of the list.

@@ -41,6 +41,7 @@ import { useFeature } from '../trials.js'
 import { makeRoutine, fromMessage } from './routineDraft.js'
 import { sayPlace } from '../backForward.js'
 import { looksLikePath, hrefPath, BARE, tabPath, quickFind, ReplyPictures } from './FileLinks.jsx'
+import { STUDIO_FIRST, toStudio } from './files/fsapi.js'
 import { chatBlocks } from '../chatmd.js'
 import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
@@ -1012,7 +1013,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // conversation worked); else Files opens it as written and says what it finds (FindFile).
   const openFromChat = async (raw) => {
     const p = tabPath(raw, agent.cwd)
-    const one = await quickFind(agent.paneId, p.replace(/\/$/, ''))
+    // (An Office file opens in Studio, once it's known to be there: given longer to say, over a phone's link.)
+    const one = await quickFind(agent.paneId, p.replace(/\/$/, ''), STUDIO_FIRST.test(p) ? 3000 : 400)
+    if (one && !one.dir && toStudio(agent.paneId, one.path)) return
     setOpenPath(one ? `${one.path}${one.dir ? '/' : ''}` : p.replace(/\/$/, ''))
     setView('files')
   }
@@ -1398,10 +1401,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             <div className="term-wrap" hidden={view !== 'terminal'}>{!isAway(agent) && <Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
               onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}
-            {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={(p) => { setOpenPath(p); setView('files') }}
+            {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={openFromChat}
               onSendReview={async (t) => { const ok = await send(t, { review: true }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />}
             {view === 'preview' && <PreviewView agent={agent} onSendToAgent={({ text, files }) => { setView('chat'); setPrefill({ text, files, append: true, n: Date.now() }) }} />}
-            {view === 'tasks' && agent.chief && <ChiefBoard agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} />}
+            {view === 'tasks' && agent.chief && <ChiefBoard agent={agent} onOpenPath={openFromChat} />}
           </div>
 
           {agent.asking && view === 'chat' && <AskCard agent={agent} Rich={RichText} onNote={setFlash} onOpenTerminal={() => setView('terminal')} />}
@@ -1411,7 +1414,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               <>
                 {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
-                  {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} onBoard={() => setView('tasks')} />}
+                  {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={openFromChat} onBoard={() => setView('tasks')} />}
                   {agent.caps?.subagents && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
             {agent.asking && view === 'terminal' && (
               <div className="ask-strip" role="status">

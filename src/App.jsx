@@ -78,7 +78,7 @@ import { talkPress, talkRelease, setTalkChief } from './voice/talk.js'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
 import { start as phoneStart, stop as phoneStop, seen as phoneSeen, backward as phoneBackward } from './phoneBack.js'
-import { WHERE_KEY, SHELF } from './components/files/fsapi.js'
+import { WHERE_KEY, SHELF, toStudio } from './components/files/fsapi.js'
 import { t, tn, tx } from './i18n/index.js'
 import { where } from './components/settings/search.js'
 
@@ -955,11 +955,17 @@ function App() {
     window.addEventListener('bridge-open-board', on)
     return () => window.removeEventListener('bridge-open-board', on)
   }, [])
-  // A file opened in Studio from anywhere (Files, a chat's link), or Studio itself.
+  // A file opened in Studio from anywhere (Files, a chat's link), or Studio itself. On a phone, where
+  // Studio is a tab of its own, its Back goes to where it was opened: the agent's chat, a meeting.
+  const [studioFrom, setStudioFrom] = useState(null) // { id, tab }
+  const nowRef = useRef(null)
+  nowRef.current = { wide, tab: mtab }
   useEffect(() => {
     const on = (e) => {
       if (!StudioHome) return
       const d = e.detail || {}
+      const now = nowRef.current
+      setStudioFrom(d.root && d.path && !now.wide && now.tab !== 'studio' ? { id: studioId(d), tab: now.tab } : null)
       if (d.root && d.path) openAgentRef.current?.(studioId(d), { replace: wsRef.current?.tabs.includes('view:studio') ? 'view:studio' : null })
       else openAgentRef.current?.('view:studio')
     }
@@ -1166,6 +1172,7 @@ function App() {
 
   // Open an agent (or shell tab) straight into its Files view, optionally at a file.
   const openFiles = (id, filePath) => {
+    if (filePath && toStudio(id, filePath)) return // (Word, Excel, PowerPoint)
     if (id.startsWith('tab:')) store.set(`cc-shell-view-${id.slice(4)}`, 'files')
     else {
       try { const v = JSON.parse(localStorage.getItem('cc-agent-views') || '{}'); localStorage.setItem('cc-agent-views', JSON.stringify({ ...v, [id]: 'files' })) } catch { /* private mode */ }
@@ -1512,7 +1519,8 @@ function App() {
         : id === 'view:meetings' ? <section className="pane view-pane" data-area={viewArea(id)}><MeetingsHome onOpen={(mid) => openAgent(`view:meeting:${mid}`, wide ? { replace: 'view:meetings' } : {})} /></section>
         : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} icon="toolbox" setting="features" />}</section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>
-        : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={() => openAgent('view:studio', { replace: id })} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
+        : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={!wide && studioFrom?.id === id ? () => { phoneBackward(); setMtab(studioFrom.tab); showIn('studio', null); setStudioFrom(null) } : () => openAgent('view:studio', { replace: id })}
+            backLabel={!wide && studioFrom?.id === id ? t('Back') : t('Back to Studio')} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
         : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
         : id.startsWith(SESSION_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <SessionView key={id} sid={id.slice(SESSION_VIEW.length)} phone={!wide} fleet={fleet} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
         : id.startsWith(BOT_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotPage id={id.slice(BOT_VIEW.length)} phone={!wide} onOpen={(bid, o) => openAgent(botView(bid), o?.replace ? { replace: id } : {})} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} onGone={() => { if (wide) closeTab(id); else { phoneBackward(); showIn('bots', botsView('bots')) } }} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>

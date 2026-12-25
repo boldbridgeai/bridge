@@ -5,10 +5,22 @@ import { useEffect, useRef, useState } from 'react'
 import { BASE, machineId } from '../../api.js'
 import { locale, t, tx } from '../../i18n/index.js'
 import { plainError } from '../../../shared/failures.js'
+import { whiteboards as hasStudio } from '../whiteboard/links.js'
 
 export const enc = encodeURIComponent
 // The kinds of file Studio opens (server/studio.js).
 export const STUDIO_OPENS = /\.(docx|md|markdown|txt|xlsx|xlsm|csv|tsv|pptx|pdf|html?)$/i
+// The ones that open in Studio wherever they're clicked (an agent's chat and Files, ⌘K, Chief of
+// Staff's results): Word, Excel and PowerPoint, which Files can only show a picture or the text of.
+// The rest are read where they are, beside the agent, with Open in Studio on them.
+export const STUDIO_FIRST = /\.(docx|xlsx|xlsm|pptx)$/i
+// Opens such a file in Studio: root, an agent (or folder) as the file routes have it; path, in it.
+// False for any other file, or where there's no Studio (the demo, the phone apps' Cloud agents).
+export function toStudio(root, path) {
+  if (!hasStudio || !STUDIO_FIRST.test(path)) return false
+  window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root, path } }))
+  return true
+}
 
 // Where a computer's requests go. null: the computer this window shows. 'host': the one this page
 // comes from, while the window shows another. Anything else: another of your devices, by its id.

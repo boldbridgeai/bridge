@@ -7,6 +7,8 @@ import Icon from './Icon.jsx'
 import { api, BASE } from '../api.js'
 import { t, tn, tx } from '../i18n/index.js'
 import { plainError } from '../../shared/failures.js'
+import { STUDIO_FIRST } from './files/fsapi.js'
+import { whiteboards as hasStudio } from './whiteboard/links.js'
 
 const enc = encodeURIComponent
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/
@@ -161,6 +163,7 @@ export function menuItems(entry, act, { onMention, send = false, copyHere = null
     dir && { label: t('New folder…'), icon: 'folder', run: () => act('newFolder', entry) },
     dir && { label: t('Send files from this device…'), icon: 'upload', run: () => act('upload', entry) },
     dir && 'sep',
+    !dir && hasStudio && STUDIO_FIRST.test(entry.name) && { label: t('Preview'), icon: 'eye', run: () => act('preview', entry) },
     !dir && onComputer && OPENABLE.test(entry.name) && { label: t('Open in its app'), icon: 'external', run: () => act('open', entry) },
     onComputer && { label: t(REVEAL), icon: 'folder-open', run: () => act('reveal', entry) },
     onMention && !root && { label: t('Mention to the agent'), icon: 'chat', run: () => onMention(entry.path) },

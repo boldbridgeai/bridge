@@ -59,6 +59,9 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Fixed**: a Qwen, DeepSeek or other model downloaded from Hugging Face was missing from the model lists while More Models was off.
 - **Fixed**: an OpenCode agent's first message, and one sent while it's still starting, could be lost on a busy computer.
 - **Fixed**: on a phone, Chief's page was spread over the whole screen while the Chief of Staff wasn't running.
+- **Word, Excel and PowerPoint files open in Studio** wherever they're clicked: a name in a chat, an agent's Files, Go to file, ⌘K and the Chief of Staff's results. Files' own view of one is Preview in its menu. Markdown, text, CSV, web pages and PDFs open beside the agent as before, with Open in Studio.
+- **Back on a phone** from a file in Studio returns to the chat or list it was opened from.
+- **Go to file** finds the files of an agent's folder that another repository around it ignores. It said No matching files.
 
 ## 3.30.0-beta.6
 
