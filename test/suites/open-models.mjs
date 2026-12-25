@@ -399,7 +399,7 @@ try {
     await p6.locator('.rail [data-place="models"]').first().click()
     await opened(p6)
     const text = await p6.locator('.om').innerText()
-    ok(/Open models can't run here: .*isn't in the Docker image/.test(text) && /On Hugging Face instead/.test(text) && !/Too big for this computer|Good for this computer|Trending/.test(text) && (await primaries(p6)) === 0, 'in the Docker image: why none can run, and nothing to download', text.slice(0, 300))
+    ok(/The Docker version of Bridge AI can't run models itself/.test(text) && /On Hugging Face instead/.test(text) && !/Too big for this computer|Good for this computer|Trending/.test(text) && (await primaries(p6)) === 0, 'in the Docker image: why none can run, and nothing to download', text.slice(0, 300))
     await c6.close()
   }
   // No graphics card.

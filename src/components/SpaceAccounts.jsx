@@ -85,7 +85,7 @@ export function SpaceAccounts({ workspaceId, kind: first, fleet, onClose }) {
           {groups.map((g) => {
             const own = space.accounts?.[g.kind] || null
             const usual = g.accounts.find((x) => x.id === g.setting)
-            const others = own && !own.problem ? (fleet?.agents || []).filter((a) => a.workspaceId === workspaceId && a.kind === g.kind && !a.cloud && idOf(a) !== own.id) : []
+            const others = own && !own.problem ? (fleet?.agents || []).filter((a) => a.workspaceId === workspaceId && a.kind === g.kind && !a.cloud && !a.local && idOf(a) !== own.id) : []
             if (g.accounts.length < 2 && !own) return (
               <section key={g.kind} className="spa-kind">
                 <h4>{agentName(g.kind)}</h4>

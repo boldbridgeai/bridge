@@ -27,8 +27,8 @@
 // short jobs when it's downloaded; once it's downloaded, every model list offers it as "on this
 // computer".
 // BRIDGE_LLAMA_SERVER (tests, or a checkout's own build): the llama-server to run.
-// BRIDGE_LLM_MODELS (tests): a JSON file of { id: { files } } standing in for the real file's name,
-// size and checksum. BRIDGE_MODELS_URL (tests): where models and HF API calls go instead of Hugging Face.
+// BRIDGE_LLM_MODELS (tests): a JSON file of { id: { files, agents } } standing in for the real file's
+// name, size and checksum, and for the agents it's marked good enough for. BRIDGE_MODELS_URL (tests): where models and HF API calls go instead of Hugging Face.
 // BRIDGE_LLM_IDLE_MS (tests): how long it stays loaded after its last answer, whatever the setting.
 import fs from 'node:fs'
 import net from 'node:net'
@@ -212,6 +212,7 @@ export const configure = (c) => { conf = c || {} }
 const picked = () => (allModels().some((m) => m.id === conf.llmModel) ? conf.llmModel : null)
 
 const standIns = (() => { try { return JSON.parse(fs.readFileSync(process.env.BRIDGE_LLM_MODELS, 'utf8')) } catch { return {} } })()
+for (const m of MODELS) if (Array.isArray(standIns[m.id]?.agents)) m.agents = standIns[m.id].agents
 const filesOf = (m) => standIns[m.id]?.files || m.files
 const dirOf = (m) => path.join(DIR(), m.id)
 const urlOf = (m, f) => (process.env.BRIDGE_MODELS_URL && !m.custom ? `${hub.hub()}/${m.id}/${f.name}` : hub.fileUrl(m.repo, m.rev, f.path || f.name))
@@ -237,17 +238,18 @@ function builds(m) {
     return { key, bin: path.join(dir, exe(key)), needs: { ...NEEDS[key], ...(meta.macos ? { macos: meta.macos } : {}), ...(meta.glibc ? { glibc: meta.glibc } : {}) }, gpu: meta.gpu || null }
   }).filter((b) => fs.existsSync(b.bin))
 }
-// Whether a build can run on this computer (m: machine()), as { ok, why }. Pure, so tests can ask it
-// about any computer. build: what came with the app ({ key, needs }), or null; probe: whether it
+// Whether a build can run on this computer (m: machine()), as { ok, why, detail }: why, in words for
+// anyone, and the cause as it is, for Details and the log. Pure, so tests can ask it about any computer. build: what came with the app ({ key, needs }), or null; probe: whether it
 // loaded here ({ ok, error }), once it's been tried.
 export function fitRuntime(m, { build = null, probe = null } = {}) {
-  if (!NEEDS[`${m.platform}-${m.arch}`] && !(m.platform === 'win32' && m.emulated)) return { ok: false, why: `There's no llama.cpp build for ${m.platform} on ${m.arch}` }
-  if (!build) return { ok: false, why: m.docker ? 'llama.cpp isn\'t in the Docker image' : 'llama.cpp didn\'t come with this copy of Bridge AI (the desktop app has it)' }
+  const no = (why, detail) => ({ ok: false, why, detail })
+  if (!NEEDS[`${m.platform}-${m.arch}`] && !(m.platform === 'win32' && m.emulated)) return no('Models can\'t run on this kind of computer yet', `There's no llama.cpp build for ${m.platform} on ${m.arch}`)
+  if (!build) return m.docker ? no('The Docker version of Bridge AI can\'t run models itself', 'llama.cpp isn\'t in the Docker image') : no('This copy of Bridge AI can\'t run models. The desktop app can', 'llama.cpp didn\'t come with this copy of Bridge AI')
   const need = build.needs || {}
-  if (need.macos && m.platform === 'darwin' && m.os && !atLeast(m.os, need.macos)) return { ok: false, why: `llama.cpp needs macOS ${need.macos} or later; this Mac has ${m.os}` }
-  if (need.glibc && m.platform === 'linux' && !m.glibc) return { ok: false, why: 'llama.cpp needs a Linux with glibc (this one uses another C library)' }
-  if (need.glibc && m.platform === 'linux' && !atLeast(m.glibc, need.glibc)) return { ok: false, why: `llama.cpp needs glibc ${need.glibc} or later; this Linux has ${m.glibc}` }
-  if (probe && !probe.ok) return { ok: false, why: `llama.cpp doesn't load on this computer: ${probe.error}` }
+  if (need.macos && m.platform === 'darwin' && m.os && !atLeast(m.os, need.macos)) return no(`Running models needs macOS ${need.macos} or later, and this computer has ${m.os}`, `llama.cpp was built for macOS ${need.macos}`)
+  if (need.glibc && m.platform === 'linux' && !m.glibc) return no('This kind of Linux can\'t run models', 'llama.cpp needs a Linux with glibc (this one uses another C library)')
+  if (need.glibc && m.platform === 'linux' && !atLeast(m.glibc, need.glibc)) return no('This Linux is too old to run models', `llama.cpp needs glibc ${need.glibc} or later; this Linux has ${m.glibc}`)
+  if (probe && !probe.ok) return no('Models couldn\'t start on this computer', `llama.cpp doesn't load: ${probe.error}`)
   return { ok: true, why: null }
 }
 // A GPU llama.cpp can use here: Apple Silicon's (Metal), or one its device list names (Vulkan on
@@ -265,7 +267,7 @@ export function fitNeeds(mod, m, o = {}) {
     const has = sizeGB(m.memGB)
     return { ok: false, code: 'memory', ...f, why: needs && needs <= has ? `${mod.label} takes about ${Math.ceil(f.need)} GB of memory, more than this computer's ${has} GB leaves for it` : `${mod.label} needs ${needs ? `${needs} GB` : 'more than 512 GB'} of memory; this computer has ${has} GB` }
   }
-  if (mod.gpu && !gpuPath(m, o.gpu)) return { ok: false, code: 'gpu', ...f, why: `${mod.label} needs a GPU llama.cpp can use, and this computer would run it on its processor alone, where a meeting's notes would take many minutes` }
+  if (mod.gpu && !gpuPath(m, o.gpu)) return { ok: false, code: 'gpu', ...f, why: `${mod.label} needs a graphics chip Bridge AI can use. With this computer's processor alone, a meeting's notes would take many minutes`, detail: 'no GPU llama.cpp can use' }
   return { ok: true, why: null, ...f }
 }
 export function fitModel(mod, m, o = {}) {
@@ -351,7 +353,7 @@ export async function fit() {
   const { name: gpu = null, mb: gpuMB = null } = card || devices[0] || {}
   const each = Object.fromEntries(allModels().map((x) => [x.id, rt.ok ? fitModel(x, m, { build: use, gpu, gpuMB }) : rt]))
   const r = each[DEFAULT]
-  fitted = { at: Date.now(), ok: r.ok, why: r.why, runtime: { ok: rt.ok, why: rt.why }, bin: use?.bin || null, gpu, gpuMB, machine: m, models: each, recommended: rt.ok ? recommend(m, { gpu, gpuMB }) : null }
+  fitted = { at: Date.now(), ok: r.ok, why: r.why, detail: r.detail || null, runtime: { ok: rt.ok, why: rt.why, ...(rt.detail ? { detail: rt.detail } : {}) }, bin: use?.bin || null, gpu, gpuMB, machine: m, models: each, recommended: rt.ok ? recommend(m, { gpu, gpuMB }) : null }
   return fitted
 }
 // Whether the local model fits this computer, from what's known without starting anything: a build
@@ -1044,7 +1046,7 @@ export async function status() {
   const [free, freeMem] = await Promise.all([freeBytes(DIR()).catch(() => null), freeMemory().catch(() => null)])
   const kind = gpuKind(f.machine, f.gpu)
   return {
-    offered: f.ok, why: f.why, runtime: f.runtime, id: idOf((u || c).id),
+    offered: f.ok, why: f.why, detail: f.detail, runtime: f.runtime, id: idOf((u || c).id),
     model: shape(c), have: have(c.id), downloading: downloading(c.id),
     using: u ? shape(u) : null, picked: picked(), recommended: f.recommended,
     models: runnable,

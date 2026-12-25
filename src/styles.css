@@ -3717,6 +3717,8 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 /* The account the conversation is on, after its model, with the accounts icon: "Opus 5.5  [people] Work". */
 .model-chip:has(.mc-acct) { max-width: 260px; }
 .mc-acct { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 110px; margin-left: 2px; padding-left: 6px; border-left: 1px solid var(--line); color: var(--ink-3); }
+.here-tag { display: inline-flex; flex: none; color: var(--ink-3); }
+.mc-here { max-width: 160px; }
 .mc-acct .acct-dot { width: 7px; height: 7px; margin-right: 2px; }
 .mc-acct span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .model-pop { right: auto; left: 0; top: auto; bottom: calc(100% + 8px); width: min(320px, calc(100vw - 24px)); max-height: min(60vh, 460px); }

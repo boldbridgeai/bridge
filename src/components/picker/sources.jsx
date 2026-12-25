@@ -6,7 +6,7 @@ import { openSettings } from '../SignIn.jsx'
 import { asList, level, nameOf, windowsOf, limitWords, statusText } from '../AccountMenu.jsx'
 import { addAccount } from '../AddAccount.jsx'
 import { openModels } from '../models/open.js'
-import { t } from '../../i18n/index.js'
+import { t, tx } from '../../i18n/index.js'
 
 // What the picker's column is made of, for Home and New Agent (LaunchPicker.jsx) and for a chat
 // (ModelChip.jsx): the agents here with each one's accounts, your other models, the ones on this
@@ -55,6 +55,10 @@ export function LimitLine({ a, off, auto = null, onAuto = null, note = null }) {
     </>
   )
 }
+
+// The models on this computer a kind of agent can run on, as the last group of its list: no account
+// needed, so they're there when it's signed out too. Picking one starts that agent on it.
+export const hereRows = (data, kind) => (data.chatRows || []).filter((r) => r.local && r.agents?.includes(kind)).map((r) => ({ ...r, group: { id: 'here', label: tx('On this computer') } }))
 
 // What can be added, under +.
 function AddHere({ data, onDone }) {

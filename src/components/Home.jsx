@@ -6,6 +6,7 @@ import { api, usePoll } from '../api.js'
 import { notHere } from './NewAgent.jsx'
 import { ask, known } from '../known.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
+import { LocalNote } from './models/LocalAgent.jsx'
 import LaunchPicker, { useLaunch } from './picker/LaunchPicker.jsx'
 import { t, tn, tx } from '../i18n/index.js'
 import { where } from './settings/search.js'
@@ -301,7 +302,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
           <button type="button" className="link-btn home-more" onClick={() => onMore?.(project ? { mode: 'project', cwd: project.short, kind: kind === 'chat' ? undefined : kind } : { mode: 'chat' })}>{t('More options')}</button>
         </div>
         {/* (In Home's tile, one line: the sign-in, saying it.) */}
-        {kind !== 'chat' && signedOut(kind) && (
+        {pick.localPick && <p className="small muted home-cd"><LocalNote kind={kind} model={pick.localPick.id} className="" /></p>}
+        {kind !== 'chat' && !pick.localPick && signedOut(kind) && (
           <div className="small muted home-signin" role="note">
             {!tile && <span>{t('Sign in first: {agent} isn\'t signed in on this computer yet.', { agent: agent.label })}</span>}
             <SignInButton kind={kind} onCheck={recheck} terminalLink={false} className={tile ? 'link-btn small' : 'btn small'} label={tile ? t('Sign in to {agent} first', { agent: agent.label }) : undefined} />

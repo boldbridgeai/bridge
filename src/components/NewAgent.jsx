@@ -9,6 +9,7 @@ import PermissionFix, { protectedFolder } from './PermissionFix.jsx'
 import { InstallAgentButton, openSettings } from './SignIn.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import NewCloudAgent from './NewCloudAgent.jsx'
+import { LocalNote } from './models/LocalAgent.jsx'
 import LaunchPicker, { autoSays, useLaunch } from './picker/LaunchPicker.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { t, tn } from '../i18n/index.js'
@@ -100,7 +101,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   // only a pick is sent, so what a space is on is always as the computer has it now.
   const spaces = (mode === 'project' && space !== '__new' && fleet?.workspaces?.find((w) => w.id === space)?.accounts) || null
   const spaceAcct = spaces?.[kind] || null
-  const [cliModel, setCliModel] = useState({}) // kind -> '' (what it starts with anyway) | model id
+  const [cliModel, setCliModel] = useState(initial.kind && initial.model ? { [initial.kind]: initial.model } : {}) // kind -> '' (what it starts with anyway) | model id
   const pick = useLaunch({
     text: prompt, files: mode !== 'chat', enabled: !cloudOnly && mode !== 'cloud', open: picking, spaces,
     value: { kind, model: kind === 'chat' ? chatModel : cliModel[kind] || '', account: account[kind] || null, effort, models: { ...cliModel, chat: chatModel } },
@@ -237,7 +238,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
           ) : (
             <LaunchPicker pick={pick} onPick={setPick} open={picking} setOpen={setPicking} className="na-pick-btn" long />
           )}
-          {!none && (spaceAcct?.problem && !account[kind] ? <span className="na-warn">{spaceAcct.problem} <button type="button" className="link-btn" onClick={() => spaceAccounts(space, kind)}>{t('Choose…')}</button></span>
+          {!none && pick.localPick && <LocalNote kind={kind} model={pick.localPick.id} />}
+          {!none && !pick.localPick && (spaceAcct?.problem && !account[kind] ? <span className="na-warn">{spaceAcct.problem} <button type="button" className="link-btn" onClick={() => spaceAccounts(space, kind)}>{t('Choose…')}</button></span>
             : spaceAcct && <span className="muted small na-sub">{account[kind] && account[kind] !== spaceAcct.id ? t('For this agent only. The space stays on {name}.', { name: spaceAcct.label }) : t('On {name}, the account this space uses.', { name: spaceAcct.label })}</span>)}
           {kind === 'chat' && pick.picked === 'auto' && <span className="muted small na-sub">{autoSays(pick.data.chat?.auto?.[mode === 'chat' ? 'chat' : 'project'])}</span>}
           {kind === 'chat' && mode !== 'chat' && pick.usable.length > 0 && <span className="muted small na-sub">{t('It reads and changes files in this folder and runs commands. It asks you before it changes a file or runs anything.')}</span>}

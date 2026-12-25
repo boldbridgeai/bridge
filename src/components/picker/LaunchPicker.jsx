@@ -51,7 +51,7 @@ export function useLaunch({ value, text = '', files = true, spaces = null, enabl
   const full = row?.id || model
   const list = models?.models || info?.models || null
   // Its effort: picked, else suggested from the message, else the usual, else where the model starts.
-  const takes = !!info?.effort
+  const takes = !!info?.effort && !localPick
   const levels = takes ? effortsFor(kind, full || null, list) : []
   const effort = takes ? launchEffort(text, value.effort, kind, full || null) : undefined
   const suggested = takes && !value.effort ? suggestEffort(text) : null

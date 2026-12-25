@@ -5,6 +5,7 @@ import { api } from '../api.js'
 import ModelSelect from './picker/ModelSelect.jsx'
 import { nameOf } from './AccountMenu.jsx'
 import { carryDraft } from './Composer.jsx'
+import { LocalNote } from './models/LocalAgent.jsx'
 import { t } from '../i18n/index.js'
 import './handoff.css'
 
@@ -59,7 +60,13 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
   const account = picked ?? (!target.accounts ? '' : target.space ? (target.space.problem ? '' : target.space.id) : target.setting || 'auto')
   // '': the one it starts with anyway, named (target.defaultModel: yours in Settings; stands: its own).
   const [model, setModel] = useState(initialModel)
-  const usual = target.defaultModel || target.stands?.default || ''
+  const usual = target.hereOnly ? '' : target.defaultModel || target.stands?.default || ''
+  // On a model of this computer's (server/localagents.js): no account. Where it's the same agent, the
+  // name says which of the two it is.
+  const here = target.here || []
+  const local = here.some((m) => m.id === model)
+  const same = target.kind === from.kind && !chief
+  const toName = local ? t('{agent} on this computer', { agent: target.label }) : same ? t('{agent} on an account', { agent: target.label }) : target.label
   const [keep, setKeep] = useState(!chief && !from.resumable)
   const [note, setNote] = useState('')
   const [own, setOwn] = useState(view.asked?.to === target.kind && view.asked.state !== 'failed')
@@ -117,7 +124,7 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
     : view.busy === 'blocked' ? t('{name} is waiting on you. Answer it first, or keep it open too.', { name: from.label })
     : view.tabMates ? t('This tab has other panes. Close them first, or keep it open too.') : null)
   const waiting = own && asked?.state === 'asking'
-  const can = !sending && !blocked && !(target.accounts && !account) && !waiting && !(own && !ready) && !(account && target.accounts?.find((x) => x.id === account)?.signedIn === false)
+  const can = !sending && !blocked && (local || (!(target.accounts && !account) && !(account && target.accounts?.find((x) => x.id === account)?.signedIn === false))) && !waiting && !(own && !ready)
 
   const submit = async (e) => {
     e?.preventDefault()
@@ -125,9 +132,9 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
     setSending(true)
     setErr(null)
     try {
-      const r = await api(`/agents/${pid}/handoff`, { method: 'POST', body: { to: target.kind, account: picked || undefined, model: model || undefined, keep, note: note.trim() || undefined, summary: ready || undefined } })
+      const r = await api(`/agents/${pid}/handoff`, { method: 'POST', body: { to: target.kind, account: (!local && picked) || undefined, model: model || undefined, keep, note: note.trim() || undefined, summary: ready || undefined } })
       onClose()
-      onNote?.(t('Handing over to {name}…', { name: target.label }))
+      onNote?.(t('Handing over to {name}…', { name: toName }))
       carryDraft(agent.paneId, r.paneId)
       setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId } })), 1200)
     } catch (x) { setErr(x.message); setSending(false) }
@@ -149,10 +156,11 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
       <div className="ho-head">
         <button type="button" className="win-btn ho-back" onClick={onBack} aria-label={t('Back to the menu')} title={t('Back')}><Icon name="chevron" size={14} className="flip" /></button>
         <AgentIcon kind={target.kind} size={18} name={target.label} />
-        <h4 id="ho-title">{chief ? t('Chief of Staff on {name}', { name: target.label }) : t('Hand off to {name}', { name: target.label })}</h4>
+        <h4 id="ho-title">{chief ? t('Chief of Staff on {name}', { name: target.label }) : t('Hand off to {name}', { name: toName })}</h4>
       </div>
       <p className="ho-lead">{chief
         ? t('Your chief of staff restarts on {name}. It reads its playbook, ledger and task list as usual, and starts with a summary of your recent conversation.', { name: target.label })
+        : same ? t("This conversation can't move there as it is. {name} starts in this folder with a summary of it.", { name: target.label })
         : p?.branch ? t("{name} can't open this conversation. It starts in this folder on {branch} with a summary of it.", { name: target.label, branch: p.branch })
           : t("{name} can't open this conversation. It starts in this folder with a summary of it.", { name: target.label })}</p>
 
@@ -182,8 +190,8 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
       </div>
 
       {(target.accounts || target.modelFlag) && (
-        <div className={`ho-pick ${target.accounts && target.modelFlag ? 'two' : ''}`}>
-          {target.accounts && (
+        <div className={`ho-pick ${target.accounts && !local && target.modelFlag ? 'two' : ''}`}>
+          {target.accounts && !local && (
             <label className="na-field">
               <span className="na-label">{t('Account')}</span>
               <select value={account} onChange={(e) => setPicked(e.target.value)}>
@@ -197,7 +205,8 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
           {target.modelFlag && (
             <div className="na-field">
               <label className="na-label" htmlFor="ho-model">{t('Model')}</label>
-              <ModelSelect id="ho-model" label={t('Model')} kind={target.kind} info={{ models: target.models, labels: target.modelLabels, stands: target.stands }} value={model || usual} onChange={setModel} typed tops={usual ? [] : [{ id: '', name: target.label, sub: t('Picks its own model') }]} />
+              <ModelSelect id="ho-model" label={t('Model')} kind={target.kind} info={{ models: [...(target.hereOnly ? [] : target.models), ...here.map((m) => m.id)], labels: { ...target.modelLabels, ...Object.fromEntries(here.map((m) => [m.id, m.label])) }, stands: target.stands }} value={model || usual} onChange={setModel} typed={!target.hereOnly} tops={usual || target.hereOnly ? [] : [{ id: '', name: target.label, sub: t('Picks its own model') }]} />
+              {local && <LocalNote kind={target.kind} model={model} summary />}
             </div>
           )}
         </div>

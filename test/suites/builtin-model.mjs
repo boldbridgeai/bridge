@@ -51,25 +51,25 @@ const COMPUTERS = [
   ['macOS 14 on Apple Silicon, 16 GB', { platform: 'darwin', arch: 'arm64', os: '14.6' }, true],
   ['macOS 26 on Apple Silicon, 8 GB', { platform: 'darwin', arch: 'arm64', os: '26.1', memGB: 8.6 }, true],
   ['an Intel Mac on macOS 14', { platform: 'darwin', arch: 'x64', os: '14.7' }, true],
-  ['a Mac older than llama.cpp\'s build (macOS 13.0)', { platform: 'darwin', arch: 'arm64', os: '13.0' }, false, /needs macOS 13\.3 or later; this Mac has 13\.0/],
+  ['a Mac older than llama.cpp\'s build (macOS 13.0)', { platform: 'darwin', arch: 'arm64', os: '13.0' }, false, /needs macOS 13\.3 or later, and this computer has 13\.0/],
   ['a computer with 4 GB of memory', { platform: 'darwin', arch: 'arm64', os: '15.4', memGB: 4 }, false, /needs 8 GB of memory; this computer has 4 GB/],
   ['Windows x64', { platform: 'win32', arch: 'x64', os: '10.0.22631' }, true],
   ['Windows on Arm, the x64 app emulated (its Arm build)', { platform: 'win32', arch: 'x64', os: '10.0.26100', emulated: true }, true],
   ['Linux x64 with glibc 2.35 (Ubuntu 22.04)', { platform: 'linux', arch: 'x64', glibc: '2.35' }, true],
   ['Linux x64 with glibc 2.34', { platform: 'linux', arch: 'x64', glibc: '2.34' }, true],
-  ['Linux x64 with glibc 2.31 (Ubuntu 20.04)', { platform: 'linux', arch: 'x64', glibc: '2.31' }, false, /glibc 2\.34 or later; this Linux has 2\.31/],
-  ['Linux x64 with musl (Alpine)', { platform: 'linux', arch: 'x64', glibc: null }, false, /needs a Linux with glibc/],
-  ['Linux on Arm with glibc 2.36 (Debian 12)', { platform: 'linux', arch: 'arm64', glibc: '2.36' }, false, /glibc 2\.38 or later; this Linux has 2\.36/],
+  ['Linux x64 with glibc 2.31 (Ubuntu 20.04)', { platform: 'linux', arch: 'x64', glibc: '2.31' }, false, /This Linux is too old to run models/],
+  ['Linux x64 with musl (Alpine)', { platform: 'linux', arch: 'x64', glibc: null }, false, /This kind of Linux can't run models/],
+  ['Linux on Arm with glibc 2.36 (Debian 12)', { platform: 'linux', arch: 'arm64', glibc: '2.36' }, false, /This Linux is too old to run models/],
   ['Linux on Arm with glibc 2.39 (Ubuntu 24.04)', { platform: 'linux', arch: 'arm64', glibc: '2.39' }, true],
-  ['32-bit Arm Linux', { platform: 'linux', arch: 'arm', glibc: '2.36' }, false, /no llama\.cpp build for linux on arm/],
-  ['FreeBSD', { platform: 'freebsd', arch: 'x64' }, false, /no llama\.cpp build for freebsd/],
+  ['32-bit Arm Linux', { platform: 'linux', arch: 'arm', glibc: '2.36' }, false, /Models can't run on this kind of computer yet/],
+  ['FreeBSD', { platform: 'freebsd', arch: 'x64' }, false, /Models can't run on this kind of computer yet/],
 ]
 for (const [what, m, shown, why] of COMPUTERS) {
   const r = fit(m)
   ok(r.ok === shown && (shown ? r.why === null : why.test(r.why || '')), `${what}: the local model ${shown ? 'is offered' : 'isn\'t offered, and the diagnostics say why'}`, r)
 }
-ok(/isn't in the Docker image/.test(fit({ platform: 'linux', arch: 'x64', glibc: '2.36', docker: true }, { build: null }).why || ''), 'the Docker image (no llama.cpp in it): not offered, saying why')
-ok(/didn't come with this copy/.test(fit({ platform: 'linux', arch: 'x64', glibc: '2.39' }, { build: null }).why || ''), 'a server run from a checkout without a build: not offered, saying why')
+ok(/The Docker version of Bridge AI can't run models itself/.test(fit({ platform: 'linux', arch: 'x64', glibc: '2.36', docker: true }, { build: null }).why || ''), 'the Docker image (no llama.cpp in it): not offered, saying why')
+ok(/This copy of Bridge AI can't run models\. The desktop app can/.test(fit({ platform: 'linux', arch: 'x64', glibc: '2.39' }, { build: null }).why || ''), 'a server run from a checkout without a build: not offered, saying why')
 const broken = fit({ platform: 'darwin', arch: 'arm64', os: '14.6' }, { probe: { ok: false, error: 'Library not loaded: @rpath/libggml-metal.0.dylib' } })
 ok(!broken.ok && /doesn't load on this computer: Library not loaded/.test(broken.why || ''), 'a build that doesn\'t load here (tried in a process of its own): not offered, with what the loader said', broken)
 
@@ -116,7 +116,7 @@ ok(llm.recommend({ platform: 'darwin', arch: 'arm64', memGB: 4.3 }, { gpu: 'Appl
 const onCpu = llm.fitModel(e4b, { platform: 'win32', arch: 'x64', memGB: 34.3 }, { build: buildFor({ platform: 'win32', arch: 'x64' }), gpu: null })
 ok(!onCpu.ok && /Gemma 4 E4B needs a GPU llama\.cpp can use/.test(onCpu.why || ''), 'Gemma 4 E4B on a PC without a GPU: hidden, saying why', onCpu)
 const intelMac = llm.fitModel(e4b, { platform: 'darwin', arch: 'x64', os: '14.7', memGB: 34.4 }, { build: buildFor({ platform: 'darwin', arch: 'x64' }), gpu: 'AMD Radeon Pro 5500M' })
-ok(!intelMac.ok && /needs a GPU/.test(intelMac.why || ''), 'and on an Intel Mac, whose GPU llama.cpp doesn\'t use', intelMac)
+ok(!intelMac.ok && /needs a graphics chip Bridge AI can use/.test(intelMac.why || ''), 'and on an Intel Mac, whose GPU llama.cpp doesn\'t use', intelMac)
 const onMac = (m, memGB) => llm.fitModel(m, { platform: 'darwin', arch: 'arm64', os: '15.4', memGB }, { build: buildFor({ platform: 'darwin', arch: 'arm64' }), gpu: 'Apple M4' })
 const tooSmall = onMac(big, 17.2)
 ok(!tooSmall.ok && tooSmall.level === 'no' && /^Gemma 4 26B-A4B needs 32 GB of memory; this computer has 16 GB$/.test(tooSmall.why || ''), 'Gemma 4 26B-A4B on a 16 GB Mac: hidden, saying why', tooSmall)
@@ -217,15 +217,15 @@ const consult = (kit) => kit.api('/consult', { who: 'local', prompt: 'What is tw
 const edit = (kit) => kit.api('/dictation/edit', { text: 'teh plan is fine', instruction: 'make it louder' }).catch((e) => ({ error: e.message }))
 
 // ---------- Computers where it can't run ----------
-for (const [what, more, why] of [
+for (const [what, more, why, cause] of [
   ['4 GB of memory', { machine: { memGB: 4 } }, /needs 8 GB of memory/],
-  ['Linux with glibc 2.31', { machine: { platform: 'linux', arch: 'x64', glibc: '2.31', docker: false } }, /glibc 2\.34 or later/],
-  ['a llama.cpp build that doesn\'t load', { BRIDGE_LLAMA_FAIL: 'load' }, /doesn't load on this computer: dyld: Library not loaded/],
+  ['Linux with glibc 2.31', { machine: { platform: 'linux', arch: 'x64', glibc: '2.31', docker: false } }, /This Linux is too old to run models/, /glibc 2\.34 or later; this Linux has 2\.31/],
+  ['a llama.cpp build that doesn\'t load', { BRIDGE_LLAMA_FAIL: 'load' }, /Models couldn't start on this computer/, /dyld: Library not loaded/],
 ]) {
   const k = await startKit(`builtin-${what.replace(/\W+/g, '-').slice(0, 20)}`, { env: kitEnv(more) })
   try {
     const s = await k.api('/llm')
-    ok(s.offered === false && why.test(s.why || ''), `${what}: not offered, and the diagnostics say why`, s)
+    ok(s.offered === false && why.test(s.why || '') && (!cause || (cause.test(s.detail || '') && !cause.test(s.why))), `${what}: not offered, and why in plain words${cause ? ', with the cause for Details' : ''}`, s)
     ok(/./.test(await err(k, '/llm/download', {}) || '') && !files.asked.some((a) => a.id === 'gemma-4-e2b'), 'and it can\'t be downloaded there')
   } finally { k.stop() }
 }
@@ -522,7 +522,7 @@ try {
   await tab(s2.p, 'models')
   await s2.p.locator('[data-model-jobs] li[data-job]').first().waitFor({ timeout: 10000 }).catch(() => {})
   await sleep(800)
-  ok(/They can't run on this computer: .*needs 8 GB of memory/.test(says) && (await s2.p.locator('[data-model-jobs] li[data-job]').count()) === (IS_MAC ? 6 : 5) && (await s2.p.locator('[data-model-jobs] select').count()) === 0, 'a computer with 4 GB of memory: the row says why they can\'t run, and the tasks have no On this computer to put them on', says)
+  ok(/needs 8 GB of memory/.test(says) && (await s2.p.locator('[data-model-jobs] li[data-job]').count()) === (IS_MAC ? 6 : 5) && (await s2.p.locator('[data-model-jobs] select').count()) === 0, 'a computer with 4 GB of memory: the row says why they can\'t run, and the tasks have no On this computer to put them on', says)
   await s2.ctx.close()
 } finally {
   await b.close()

@@ -33,6 +33,7 @@ import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
 import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
+import { localDoing } from './models/LocalAgent.jsx'
 import { pageFinder, openFind } from '../find.js'
 import { t, tx } from '../i18n/index.js'
 import { whiteboards, isMermaid, boardFromMermaid } from './whiteboard/links.js'
@@ -442,9 +443,10 @@ function activityFrom(ansi) {
     .replace(/\(([^()]*)$/, '($1)') // Codex: "Working (4s • esc to interrupt)"
     .trim()
 }
-function LiveActivity({ paneId }) {
+function LiveActivity({ paneId, local = null }) {
   const { data } = usePoll(`/agents/${encodeURIComponent(paneId)}/screen?lines=24`, 700)
-  const text = activityFrom(data?.ansi)
+  // (On a model of this computer's: loading it, or how far it is with reading, which its terminal can't say.)
+  const text = localDoing(local) || activityFrom(data?.ansi)
   return (
     <div className="live-activity" aria-live="polite" aria-label={t('Agent is working')}>
       <span className="typing"><span /><span /><span /></span>
@@ -842,7 +844,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
         <SignInCard agent={agent} held={held.length + shownPending.length + sentNow.length} onContinue={onCarryOn} />
         {livePlan && !data?.limit && <LivePlan plan={livePlan} />}
-        {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
+        {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} local={agent.local} />}
         {/* Under its replies: the project memory this conversation used (Bridge AI's own chat keeps
             what it was given by its session). Nothing while there's none. */}
         {!isWorking(agent) && <UsedMemories pane={agent.paneId} thread={agent.kind === 'chat' && agent.sessionId ? agent.sessionId : null} />}
@@ -1039,7 +1041,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const outbox = useOutbox(agent?.paneId)
   const places = usePoll('/places', 15000, { quiet: 60000 })
   // Continue on another account: Claude Code and Codex, once there's a conversation to resume.
-  const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId
+  // (Not one on a model of this computer's, which has no account: Hand Off takes it to one.)
+  const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId && !agent.local
   const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: movable })
   const grp = quota.data?.accounts?.find((g) => g.kind === agent?.kind)
   const accts = grp?.accounts || []
@@ -1307,7 +1310,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // On your usual login after you took it off the list, and not one you listed: still the one
   // ticked, above the listed ones, by who it's signed in as.
   const listWith = accts.some((x) => x.id === curId) ? accts : [usual || { id: curId, label: curAcct || t('Your usual login'), isDefault: true, named: false, usable: false, status: 'pending', signedIn: true, windows: [] }, ...accts]
-  const account = (onAccount || usual?.sameAs || others.length > 0) ? { label: curAcct || t('Your usual login'), current: curId, list: others.length ? listWith : [], atLimit, onContinue: (x, o = {}) => continueOn(x, { ...o, ...(atLimit ? { nudge: true } : {}) }) } : null
+  const account = !agent.local && (onAccount || usual?.sameAs || others.length > 0) ? { label: curAcct || t('Your usual login'), current: curId, list: others.length ? listWith : [], atLimit, onContinue: (x, o = {}) => continueOn(x, { ...o, ...(atLimit ? { nudge: true } : {}) }) } : null
   const subtitle = (
     <>
       <span className="sub-where">{where}</span>

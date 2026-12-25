@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, settingsChanged, usePoll } from '../../api.js'
+import { ask, known } from '../../known.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { askedModels, takeModels } from './open.js'
 import './models.css'
@@ -10,8 +11,8 @@ import './models.css'
 // (server/llm.js, on llama.cpp; Settings held them until 3.31). On a phone, those of the computer
 // it's paired with, which are downloaded and run there.
 //   This computer, in words: its chip and memory, and how large a model it runs well.
-//   On this computer: what's downloaded or on its way, the one Bridge AI's own jobs use, Chat,
-//     Remove, and the room left on the disk; the ones Ollama and LM Studio have, to chat with too.
+//   On this computer: what's downloaded or on its way, the one Bridge AI's own jobs use, Chat, a
+//     coding agent on it where it's good enough for one that's installed (New Agent, set to it), Remove, and the room left on the disk; the ones Ollama and LM Studio have, to chat with too.
 //   Good for this computer: the models Bridge AI knows that run here, the recommended one first,
 //     each with who made it, how it fits, how fast it should be and what it's good at.
 //   From Hugging Face: a search, and what's trending. Nothing is asked of Hugging Face before you
@@ -242,7 +243,9 @@ function Hub({ s, act, busy, err, chat, asked, setAsked, phone }) {
 
 // ---------- The page ----------
 const FIRST = 4
-export default function OpenModels({ phone = false, onOpenAgent }) {
+export default function OpenModels({ phone = false, onOpenAgent, onNewAgent = null }) {
+  const [kinds, setKinds] = useState(() => known('/agent-kinds'))
+  useEffect(() => { ask('/agent-kinds').then(setKinds, () => {}) }, [])
   const [going, setGoing] = useState(false)
   const poll = usePoll('/llm', going ? 1000 : 15_000)
   const others = usePoll('/local-models', 60_000)
@@ -301,6 +304,14 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
     try { onOpenAgent?.((await api('/chats', { method: 'POST', body: { kind: 'chat', model } })).paneId) } catch (e) { setErr({ id, message: e.message, code: e.code }) } finally { setBusy(false) }
   }
 
+  // The coding agents here that a model is good enough for (its agents, in server/llm.js), the one you
+  // last started first.
+  const runs = (m) => {
+    let last = null
+    try { last = JSON.parse(localStorage.getItem('cc-new-kind')) } catch { /* none yet */ }
+    return (kinds || []).filter((k) => m.agents?.includes(k.kind)).sort((a, b) => (b.kind === last) - (a.kind === last))
+  }
+
   const head = (
     <header className="om-head">
       <div className="om-titles">
@@ -338,7 +349,7 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
     <>
       <section className="om-this" aria-label={phone ? t('Your computer') : t('This computer')}>
         <h3>{joined([c.chip, c.card && (c.cardGB ? t('{card} with {n} GB', { card: c.card, n: c.cardGB }) : c.card), t('{n} GB of memory', { n: c.memGB })])}</h3>
-        <p>{!s.offered ? <><Icon name="alert" size={13} /> {t("Open models can't run here: {why}.", { why: s.why })}</>
+        <p>{!s.offered ? <span title={s.detail || undefined}><Icon name="alert" size={13} /> {s.why || t('None can run on this computer')}.</span>
           : c.processorOnly ? t("Runs small models well, up to about {n} GB: there's no graphics card it can use, so they run on its processor.", { n: c.upToGB.toLocaleString(locale()) })
             : t('Runs models up to about {n} GB well.', { n: c.upToGB.toLocaleString(locale()) })}</p>
         {s.short && <p className="om-problem"><Icon name="alert" size={13} /> <span>{t("{model} is loaded with little memory free, so the computer may be slow until it lets go. Closing apps you don't need helps.", { model: s.models.find((m) => m.id === s.short.model)?.label || t('A model') })}</span></p>}
@@ -361,6 +372,7 @@ export default function OpenModels({ phone = false, onOpenAgent }) {
                   )) : (
                     <>
                       {m.level !== 'no' && <button type="button" className={`btn small${m.using ? ' primary' : ''}`} disabled={busy} onClick={() => talk(m)}><Icon name="chat" size={12} /> {t('Chat')}</button>}
+                      {m.level !== 'no' && onNewAgent && runs(m).length > 0 && <button type="button" className="btn small" disabled={busy} data-om-agent title={t('Good enough to run {list}', { list: runs(m).map((k) => k.label).join(', ') })} onClick={() => onNewAgent({ mode: 'project', kind: runs(m)[0].kind, model: `bridge:${m.id}` })}><Icon name="bot" size={12} /> {runs(m).length > 1 ? t('Start an Agent') : t('Start {agent}', { agent: runs(m)[0].label })}</button>}
                       {m.level !== 'no' && !m.using && <button type="button" className="btn small" disabled={busy} title={jobs} onClick={() => act(m.id, async () => { await api('/settings', { method: 'PATCH', body: { llmModel: m.id } }); return api('/llm') })}>{t("Use for Bridge AI's Jobs")}</button>}
                       <button type="button" className="ghost-btn" disabled={busy} aria-label={t('Remove {name}', { name: m.label })} onClick={() => setAsked(`remove:${m.id}`)}>{t('Remove')}</button>
                     </>

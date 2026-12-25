@@ -7,7 +7,7 @@ import { levelName, nameIn, SPEED } from '../ModelChip.jsx'
 import { nameOf } from '../AccountMenu.jsx'
 import { effortNote } from '../../recommended.js'
 import { agentRows, chatRows, modelToStart, rowOf } from '../../models.js'
-import { t } from '../../i18n/index.js'
+import { t, tx } from '../../i18n/index.js'
 
 // The picker behind a chat's model button (ModelChip.jsx): this agent's models, effort and speed; its
 // other accounts, to continue the conversation on; and the other agents, to hand the work to
@@ -65,8 +65,15 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
       <p>{t('{agent} switches its model with its own list, in its Terminal tab. Bridge AI can\'t switch it from here.', vars)}</p>
     </> : <p className="mc-cant">{t('{agent} picks its own model. Bridge AI can\'t change it from here.', vars)}</p>}
   </>
+  // The models on this computer an agent could run on instead (target.here), as the last group of its
+  // list: no account for those. For this same agent it's a hand-off too: a conversation can't move
+  // between an account and one of those (server/localagents.js), so it starts from a summary.
+  const targets = ho.view?.targets || null
+  const handHere = (target, label = tx('On this computer')) => (target?.here || []).map((m) => ({ id: m.id, name: m.label, ids: [m.id], local: true, search: m.label.toLowerCase(), group: { id: 'here', label } }))
+  const across = data.local ? null : targets?.find((x) => x.kind === own && x.hereOnly) || null
   const mine = (a) => ({
-    usual: true, rows, on: switches ? on || '' : '', like: on, pick, typed: true, blocked, none: cant, dim: null, setup: null, effort, speed, more: switches ? tail(back) : null,
+    usual: true, rows: across ? [...rows, ...handHere(across, tx('Hand off to one on this computer'))] : rows, on: switches ? on || '' : '', like: on,
+    pick: (row) => (row.local && across ? onHandoff({ target: across, model: row.id, account: null }) : pick(row)), typed: !data.local, blocked, none: cant, dim: null, setup: null, effort, speed, more: switches ? tail(back) : null,
     foot: a ? <LimitLine a={a} off={more.quotaOff} /> : null,
   })
   // Another account of it: the conversation goes on there, on a model you pick or the one it's on.
@@ -83,26 +90,27 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
     foot: <LimitLine a={a} off={more.quotaOff} />,
   })
   // Another agent: it starts here with a summary of this conversation, once you've seen what goes.
-  const targets = ho.view?.targets || null
   const hand = (k, a, group, several) => {
     const target = targets?.find((x) => x.kind === k.kind) || null
     const start = target?.defaultModel || more.infos[k.kind]?.stands?.default || target?.stands?.default || ''
-    const list = k.modelFlag ? rowsFor(more, k.kind, [target?.defaultModel]) : []
+    const theirs = k.modelFlag ? rowsFor(more, k.kind, [target?.defaultModel]) : []
     const from = !several ? null : target?.space?.id || (group.setting === 'auto' ? group.pick : group.setting)
     const out = several ? a.signedIn === false : more.signedOut(k.kind)
+    // (Signed out, only what needs no account can be picked.)
+    const list = theirs && [...(out ? theirs.map((r) => ({ ...r, off: true })) : theirs), ...(several && a.id !== from ? [] : handHere(target))]
     const name = several ? `${k.label}, ${nameOf(a)}` : k.label
     return {
-      usual: !several || a.id === from, rows: list, on: null, like: start, typed: !!k.modelFlag, off: out || !target, where: t('Hand off to {name}', { name }), tip: t('Hand off to {name}', { name }),
+      usual: !several || a.id === from, rows: list, on: null, like: start, typed: !!k.modelFlag && !out, off: !target, where: t('Hand off to {name}', { name }), tip: t('Hand off to {name}', { name }),
       note: out ? null : ho.error && !target ? ho.error : <p>{t('Hand this work to {name}. It starts here with a summary of this conversation.', { name: k.label })}</p>,
-      top: list && !start ? { id: '', name: k.label, sub: t('Picks its own model'), ids: [''] } : null,
-      pick: (row) => onHandoff({ target, model: modelToStart(k.kind, row.id, null, more.infos[k.kind]?.models), account: several && a.id !== from ? a.id : null }),
+      top: theirs && !start && !out ? { id: '', name: k.label, sub: t('Picks its own model'), ids: [''] } : null,
+      pick: (row) => onHandoff(row.local ? { target, model: row.id, account: null } : { target, model: modelToStart(k.kind, row.id, null, more.infos[k.kind]?.models), account: several && a.id !== from ? a.id : null }),
       foot: a && (several || a.usable) ? <LimitLine a={a} off={more.quotaOff} /> : null,
     }
   }
   const agents = agentSources(more, {
     only: (k) => k.kind === own || !targets || targets.some((x) => x.kind === k.kind) || !more.kinds?.some((x) => x.kind === k.kind),
     onReady: () => { more.reload(); ho.reload() },
-    make: (k, a, group, several) => (k.kind !== own ? hand(k, a, group, several) : !several || a.id === account?.current ? { ...mine(a), isOwn: true } : other(a)),
+    make: (k, a, group, several) => (k.kind !== own || data.local ? hand(k, a, group, several) : !several || a.id === account?.current ? { ...mine(a), isOwn: true } : other(a)),
   })
   const list = []
   if (own === 'chat') {
@@ -110,7 +118,8 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
     list.push(...chat.map((s, i) => ({ ...s, usual: true, gap: i === 0, more: chat[i].key === 'local' ? s.more : tail(null) })), ...agents.map((s, i) => ({ ...s, gap: i === 0 })))
   } else {
     // (On a login that isn't in the list, or an agent that's no longer installed: its own row all the same.)
-    if (!agents.some((s) => s.isOwn)) list.push({ key: own, kind: own, kindLabel: data.label, label: data.label, sub: account?.label || null, fav: own, ...mine(null) })
+    // (On a model of this computer's: a row of its own, over the same agent on your accounts, to hand off to.)
+    if (!agents.some((s) => s.isOwn)) list.push({ key: data.local ? `${own}:here` : own, kind: own, kindLabel: data.label, label: data.label, sub: data.local ? t('On this computer') : account?.label || null, fav: own, ...mine(null) })
     list.push(...agents)
   }
   list.push(addSource(more, onClose))

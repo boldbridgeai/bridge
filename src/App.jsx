@@ -1502,7 +1502,7 @@ function App() {
           controls={wide ? { maximized: !!L.max, onMaximize: () => set({ max: L.max ? null : 'main' }) } : null} /></section>
         : id === 'view:issues' ? <section className="pane view-pane" data-area={viewArea(id)}><IssuesView phone={!wide} onOpenAgent={(p) => openAgent(p)} /></section>
         : id === 'view:insights' ? <section className="pane view-pane" data-area={viewArea(id)}><InsightsPage phone={!wide} /></section>
-        : id === 'view:models' ? <section className="pane view-pane" data-area={viewArea(id)}><OpenModels phone={!wide} onOpenAgent={(p) => openAgent(p)} /></section>
+        : id === 'view:models' ? <section className="pane view-pane" data-area={viewArea(id)}><OpenModels phone={!wide} onOpenAgent={(p) => openAgent(p)} onNewAgent={(init) => setNewAgent(init)} /></section>
         : id === 'view:meetings' ? <section className="pane view-pane" data-area={viewArea(id)}><MeetingsHome onOpen={(mid) => openAgent(`view:meeting:${mid}`, wide ? { replace: 'view:meetings' } : {})} /></section>
         : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} icon="toolbox" setting="features" />}</section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>

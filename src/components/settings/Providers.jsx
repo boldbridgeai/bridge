@@ -315,7 +315,7 @@ function OpenModelsRow({ onChange }) {
       <span className="pv-builtin-icon" aria-hidden="true"><Icon name="cube" size={16} /></span>
       <span className="pv-builtin-name">
         <b>{t('Open Models')}</b>
-        <span className="muted small" data-builtin-now>{!s.offered ? t("They can't run on this computer: {why}.", { why: s.why })
+        <span className="muted small" data-builtin-now>{!s.offered ? <span title={s.detail || undefined}>{`${s.why || t('None can run on this computer')}.`}</span>
           : going ? t('Downloading {model}: {n}%', { model: going.label, n: going.downloading.percent })
             : s.using ? (more ? t("{model} is in use for Bridge AI's jobs. Also downloaded: {n}.", { model: s.using.label, n: more }) : t("{model} is in use for Bridge AI's jobs.", { model: s.using.label }))
               : t('Free, private and offline, on this computer. None downloaded yet.')}</span>

@@ -1,5 +1,5 @@
 import ModelPicker from './ModelPicker.jsx'
-import { addSource, agentSources, LimitLine, modelSources } from './sources.jsx'
+import { addSource, agentSources, hereRows, LimitLine, modelSources } from './sources.jsx'
 import { rowsFor } from './data.js'
 import { autoSays, levelName, levelShort } from './LaunchPicker.jsx'
 import { effortNote, suggestEffort } from '../../recommended.js'
@@ -28,13 +28,16 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
       const usual = data.config?.models?.[k.kind] || info?.stands?.default || ''
       const rows = k.modelFlag ? rowsFor(data, k.kind, [p.kind === k.kind && !p.localPick ? p.picked : null, start, data.config?.models?.[k.kind]]) : []
       const known = rows && usual ? rowOf(rows, usual) : null
-      const pickRow = (row) => { onPick({ kind: k.kind, model: row.id, account: accountFor(k.kind, a, group) }); done() }
+      // And the ones on this computer it can run on, under its own: no account for those, so only once.
+      const mainOne = !several || a.id === usualOf(k.kind, group)
+      const here = mainOne ? hereRows(data, k.kind) : []
+      const pickRow = (row) => { onPick({ kind: k.kind, model: row.id, account: row.local ? null : accountFor(k.kind, a, group) }); done() }
       // The one it starts with anyway: named, and a way back to it. Not known: the agent itself.
       const itself = { id: '', name: k.label, sub: t('Picks its own model'), ids: [''] }
       const isAuto = several && (k.kind === p.kind ? p.auto : !p.spaces?.[k.kind] && group.setting === 'auto') && a.id === group.pick
       return {
         usual: !several || a.id === (k.kind === p.kind ? p.account?.id : usualOf(k.kind, group)),
-        rows, on: mine ? p.model || '' : null, like: k.kind === p.kind ? p.model : start || usual, pick: pickRow, typed: !!k.modelFlag,
+        rows: rows && here.length ? [...rows, ...here] : rows, on: mine || (p.localPick && k.kind === p.kind && mainOne) ? p.model || '' : null, like: k.kind === p.kind ? p.model : start || usual, pick: pickRow, typed: !!k.modelFlag,
         top: rows && !usual ? itself : null,
         more: k.modelFlag && mine && p.picked && known && !known.ids.includes(p.picked) ? <button type="button" className="link-btn small" onClick={() => { onPick({ kind: k.kind, model: '' }); done() }}>{t('Back to the usual one, {model}', { model: known.name })}</button> : null,
         effort: k.effort ? effortOf(p, k, mine, onPick) : null,

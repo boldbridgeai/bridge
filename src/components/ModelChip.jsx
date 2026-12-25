@@ -8,6 +8,7 @@ import { AcctDot } from './AccountMenu.jsx'
 import { carryDraft } from './Composer.jsx'
 import { EFFORT_LABEL } from '../recommended.js'
 import { chatRows, learnNames, modelLabel, rowOf } from '../models.js'
+import { localTitle } from './models/LocalAgent.jsx'
 import { t, tx } from '../i18n/index.js'
 import './modellevels.css'
 
@@ -164,7 +165,7 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
         aria-label={plainKind ? (account ? t('{agent}, on {account}. Hand off to another agent', { agent: data.label, account: account.label }) : t('{agent}. Hand off to another agent', { agent: data.label }))
           : !account ? t('{agent}, model: {model}. Change model, or hand off', { agent: data.label, model: label })
           : account.list.length > 1 ? t('{agent}, model: {model}, on {account}. Change model or account, or hand off', { agent: data.label, model: label, account: account.label })
-          : t('{agent}, model: {model}, on {account}. Change model, or hand off', { agent: data.label, model: label, account: account.label })} title={account ? t('{title}. On the {account} account', { title, account: account.label }) : title}
+          : t('{agent}, model: {model}, on {account}. Change model, or hand off', { agent: data.label, model: label, account: account.label })} title={agent.local ? `${title}. ${localTitle()}` : account ? t('{title}. On the {account} account', { title, account: account.label }) : title}
         onClick={() => (open ? close() : setOpen(true))} onKeyDown={(e) => {
           if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !open) { e.preventDefault(); setOpen(true) }
           if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close() }
@@ -172,6 +173,8 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
         {switching ? <Icon name="refresh" size={12} className="spin" /> : <AgentIcon kind={agent.kind} size={14} name={data.label} className="mc-mark" />}
         <span className="mc-name">{label}</span>
         {levelTag && <span className="mc-level">{levelTag}</span>}
+        {/* (On a model of this computer's: that, in place of an account.) */}
+        {agent.local && <span className="mc-acct mc-here"><Icon name="laptop" size={11} /><span>{t('On this computer')}</span></span>}
         {account && <span className="mc-acct">{onIt ? <AcctDot a={onIt} /> : <Icon name="users" size={11} />}<span>{account.label}</span></span>}
         <Icon name="down" size={11} className="mc-caret" />
       </button>
