@@ -21,7 +21,7 @@ const CODE = /\.(?:m?js|cjs|jsx)$/
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
-    if (e.name === 'node_modules' || e.name.startsWith('.')) continue
+    if (e.name === 'node_modules' || e.name.startsWith('.') || (dir === 'desktop' && e.name === 'build')) continue // (desktop/build: what a build of the app leaves, not its source)
     const rel = `${dir}/${e.name}`
     if (e.isDirectory()) walk(rel, out)
     else if (CODE.test(e.name)) out.push(rel)
