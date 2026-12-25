@@ -9,6 +9,7 @@ import { searchRows, VALID_MODEL } from '../../models.js'
 import { useFavorites } from './favorites.js'
 import { t } from '../../i18n/index.js'
 import './picker.css'
+import { hereSaid } from '../models/says.js'
 
 // The model picker: one place for the agent, its account, its model and its effort, in Home's
 // message box, New Agent and a chat's message box (LaunchPicker.jsx, ModelChip.jsx), and as a plain
@@ -232,7 +233,7 @@ export default function ModelPicker({ sources, start, settled = true, anchor, on
           title={r.id && r.id !== r.name && !x.top ? `${r.name} (${r.id})` : r.name}>
           <span className="mpk-check">{on && <Icon name="check" size={13} />}</span>
           {x.from ? <SourceMark s={x.s} size={16} /> : r.mark && <SourceMark s={r.mark} size={16} />}
-          <span className="mpk-text"><span className="mpk-name">{r.name}</span>{(sub || r.note) && <span className="mpk-sub">{[sub, r.note].filter(Boolean).join(' · ')}</span>}</span>
+          <span className="mpk-text"><span className="mpk-name">{r.name}</span>{(sub || r.note || r.here) && <span className="mpk-sub">{[sub, r.note, hereSaid(r.here)].filter(Boolean).join(' · ')}</span>}</span>
         </button>
         {star && <button type="button" tabIndex={-1} className={`mpk-star ${isFav ? 'on' : ''}`} aria-pressed={!!isFav} aria-label={isFav ? t('Take {name} out of Favorites', { name: r.name }) : t('Add {name} to Favorites', { name: r.name })} title={isFav ? t('Take out of Favorites') : t('Add to Favorites')} onClick={() => fav.toggle(x.s.fav, r)}><Icon name="star" size={13} /></button>}
         {i < 9 && !touch() && <kbd className="mpk-key" aria-hidden="true">{modKey() === '⌘' ? `⌘${i + 1}` : i + 1}</kbd>}
@@ -268,7 +269,7 @@ export default function ModelPicker({ sources, start, settled = true, anchor, on
             {s?.note && !query && <div className="mpk-says-over">{s.note}</div>}
             {s?.none && !query && <div className="mpk-none">{s.none}</div>}
             {s && !s.none && !s.setup && s.rows === null && <p className="model-note muted" role="status">{t('Looking for its models…')}</p>}
-            <div className="mpk-list" ref={listRef} id={`${id}-list`} role="listbox" aria-label={s ? t('{name} models', { name: fullName(s) }) : t('Models')}>
+            <div className="mpk-list" ref={listRef} id={`${id}-list`} role="listbox" aria-label={s ? t('Models: {name}', { name: fullName(s) }) : t('Models')}>
               {items.map((x, i) => [x.head && <div key={`h-${x.s.key}-${x.head}`} className="mpk-group" role="presentation">{x.head}</div>, row(x, i)])}
             </div>
             {searching && <p className="model-note muted" role="status">{t('Searching models…')}</p>}

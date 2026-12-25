@@ -215,7 +215,7 @@ export function chatRows(items = []) {
     const local = x.via === 'local' || x.local === true
     const group = signIn ? { id: 'cli', label: tx('Your sign-ins'), icon: null } : { id: route, label: String(x.provider || route).replace(/, on this computer$/, ''), icon: route }
     if (!first.has(group.id)) first.set(group.id, first.size)
-    const r = { id: x.id, name: chatModelName(x), ids: [x.id], group, local, via: x.via || null, note: x.note || null, agents: Array.isArray(x.agents) && x.agents.length ? x.agents : null, off: !!x.off, sub: signIn ? String(x.provider || '') || null : null }
+    const r = { id: x.id, name: chatModelName(x), ids: [x.id], group, local, via: x.via || null, here: x.here || null, agents: Array.isArray(x.agents) && x.agents.length ? x.agents : null, off: !!x.off, sub: signIn ? String(x.provider || '') || null : null }
     return { ...r, search: searchOf(r, x.provider, x.label) }
   })
   rows.sort((a, b) => first.get(a.group.id) - first.get(b.group.id))

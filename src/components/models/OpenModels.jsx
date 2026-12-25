@@ -6,6 +6,7 @@ import { t, tx, locale } from '../../i18n/index.js'
 import { askedModels, takeModels } from './open.js'
 import { Ask, shortSaid } from './Ask.jsx'
 import './models.css'
+import { speedSaid } from './says.js'
 
 // Open Models, a place of its own (the sidebar's row, More's on a phone, ⌘K, the model picker's More
 // open models, Settings › Model Providers): the open models this computer can run, free and offline
@@ -45,7 +46,6 @@ const goodAt = (codes) => {
 // The coding agents a model has been found good enough for (server/llm.js agents), by name.
 const AGENTS = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' }
 const agentsOf = (m) => new Intl.ListFormat(locale(), { type: 'conjunction' }).format((m.agents || []).map((k) => AGENTS[k]).filter(Boolean))
-const speedSaid = (w) => (!w ? null : w.high <= 1 ? t('about a word a second') : w.measured ? t('{n} words a second here', { n: w.low }) : w.low === w.high ? t('about {n} words a second', { n: w.low }) : t('about {low} to {high} words a second', { low: w.low, high: w.high }))
 const leftSaid = (s) => (s == null || !Number.isFinite(s) ? null : s < 60 ? t('less than a minute left') : s < 5400 ? t('about {n} min left', { n: Math.round(s / 60) }) : t('about {n} hours left', { n: Math.round(s / 3600) }))
 const byline = (m) => joined([m.packager ? t('{maker}, packaged by {packager}', { maker: m.by, packager: m.packager }) : m.basedOn ? t('{maker}, from a model by {other}', { maker: m.by, other: m.basedOn }) : m.by, m.license])
 

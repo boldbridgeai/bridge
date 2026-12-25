@@ -33,6 +33,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, spills, tapPlace, withoutCutOff, OUT, TEST } from '../lib/harness.mjs'
+import { openPicker, pickerSide, pickerRows } from '../lib/picker.mjs'
 import { startHub, ggufHead, llamaMeta, REPOS } from '../stand-ins/huggingface.mjs'
 
 const { ok, done } = checks('open-models')
@@ -478,6 +479,17 @@ try {
     const now = await until(async () => { const x = await two.api('/llm'); return x.short && x }, 15000, 200)
     ok(now?.short?.model === 'gemma-4-26b-a4b' && now.short.smaller?.id === 'gemma-4-e2b' && now.short.need > now.short.free, 'and a job\'s model says so while it\'s loaded', now?.short)
     await c4.close()
+    // The model picker says how each is here too, in the app's language.
+    const { ctx: c5, p: p5 } = await page(b, two.url, { store: { 'cc-lang': 'de' } })
+    await p5.locator('[data-tour="new-agent"]:visible').first().click({ timeout: 20000 })
+    await p5.locator('.home-box textarea').waitFor({ timeout: 10000 })
+    await openPicker(p5, p5.locator('.home-chips .home-chip-model'))
+    await pickerSide(p5, 'local')
+    const rows = await until(async () => { const x = await pickerRows(p5); return x.length > 1 && x }, 8000, 100) || []
+    const sub = (id) => rows.find((x) => x.id === `bridge:${id}`)?.sub || ''
+    ok(sub('gemma-4-26b-a4b') === 'Knapp' && /^(etwa \d+ bis \d+|etwa \d+|\d+) Wörter pro Sekunde/.test(sub('gemma-4-e2b')), 'in German, the model picker says each one\'s fit or speed in German', rows)
+    await shot(p5, `${which}-openmodels-picker-de`)
+    await c5.close()
   }
   // Where llama.cpp isn't (the Docker image): why, and only what could run at Hugging Face instead.
   {

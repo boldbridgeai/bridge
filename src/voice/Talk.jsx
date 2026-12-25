@@ -100,7 +100,7 @@ function doingLine(d) {
   if (!d) return null
   if (d.kind === 'look') return t('Looking at your agents…')
   if (d.kind === 'read') return d.name ? t('Reading {name}…', { name: d.name }) : t('Reading an agent…')
-  if (d.kind === 'send') return d.name ? t('Sending {name}…', { name: d.name }) : t('Sending it on…')
+  if (d.kind === 'send') return d.name ? t('Sending to {name}…', { name: d.name }) : t('Sending it on…')
   if (d.kind === 'start') return t('Starting an agent…')
   if (d.kind === 'delegate') return t('Handing it to a helper…')
   if (d.kind === 'wait') return t('Waiting on an agent…')
@@ -115,7 +115,7 @@ function Sends({ sends }) {
       {sends.map((s) => (
         <li key={s.id} className="talk-send">
           <Icon name="send" size={13} />
-          <span className="talk-send-what">{t('Sending {to}: {brief}', { to: s.to, brief: s.brief })}</span>
+          <span className="talk-send-what">{t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })}</span>
           <span className="talk-send-acts">
             <button type="button" className="btn small" onClick={() => stopSends(s.id)}><Icon name="stop" size={11} /> {t('Stop')}</button>
             <button type="button" className="btn small primary" onClick={() => talkSend(s.id, 'now')}>{t('Send now')}</button>

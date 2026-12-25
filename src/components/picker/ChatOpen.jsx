@@ -72,7 +72,7 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
   const handHere = (target, label = tx('On this computer')) => (target?.here || []).map((m) => ({ id: m.id, name: m.label, ids: [m.id], local: true, search: m.label.toLowerCase(), group: { id: 'here', label } }))
   const across = data.local ? null : targets?.find((x) => x.kind === own && x.hereOnly) || null
   const mine = (a) => ({
-    usual: true, rows: across ? [...rows, ...handHere(across, tx('Hand off to one on this computer'))] : rows, on: switches ? on || '' : '', like: on,
+    usual: true, rows: across ? [...rows, ...handHere(across, tx('Hand off to a model on this computer'))] : rows, on: switches ? on || '' : '', like: on,
     pick: (row) => (row.local && across ? onHandoff({ target: across, model: row.id, account: null }) : pick(row)), typed: !data.local, blocked, none: cant, dim: null, setup: null, effort, speed, more: switches ? tail(back) : null,
     foot: a ? <LimitLine a={a} off={more.quotaOff} /> : null,
   })

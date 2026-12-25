@@ -38,6 +38,28 @@ import { startKit, startRelay, checks, until, sleep, browser, page, shot, noServ
 const { ok, done } = checks('talk-chief')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 
+// ---------- src/voice/talkwords.js on its own ----------
+const { saysEnd, saysStop } = await import('../../src/voice/talkwords.js')
+await part('the words that stop and end it', async () => {
+  const stop = ['Stop.', 'No, stop!', 'Don’t send it', 'hold on', 'Stopp!', 'Nein, stopp', 'Nicht senden', 'Para', '¡Espera!', 'No lo envíes', 'Arrêtez', 'Annule.', 'रुको', 'रद्द करो।', 'ストップ', '待ってください。', 'Pare', 'Não envie', '停', '取消。', '不，停']
+  const end = ['That’s all, thanks'.split(',')[0], 'Thanks!', 'No, thank you', 'OK, danke', 'Das war\'s', 'Eso es todo.', 'Muchas gracias', 'C’est tout', 'Merci beaucoup', 'बस इतना ही', 'धन्यवाद।', '以上です。', 'はい、ありがとうございます', 'É só isso', 'Obrigada!', '就这些', '好的，谢谢']
+  ok(stop.every(saysStop), 'stop, in each of the app\'s languages, however it\'s punctuated', stop.filter((x) => !saysStop(x)))
+  ok(end.every(saysEnd), 'and what ends the conversation', end.filter((x) => !saysEnd(x)))
+  const work = ['Stop the server', 'Cancel my meeting at three', 'Thanks, now run the tests', 'Stopp den Server', 'Danke, starte jetzt den Test', 'Para el servidor', 'Merci de lancer les tests', 'サーバーを止めて', '停止服务器', 'Para que serve isso?', 'सर्वर रोको', '', '…']
+  ok(!work.some((x) => saysStop(x) || saysEnd(x)), 'but only on their own: work that starts or ends with them goes to the Chief of Staff', work.filter((x) => saysStop(x) || saysEnd(x)))
+  // What each language's screen tells you to say has to work.
+  const quoted = (x) => [...String(x).matchAll(/["“„«「]\s*(.+?)\s*["”“»」]/g)].map((m) => m[1])
+  const wrong = []
+  for (const l of ['de', 'es', 'fr', 'hi', 'ja', 'pt-BR', 'zh-CN']) {
+    const pack = JSON.parse(fs.readFileSync(new URL(`../../src/i18n/${l}.json`, import.meta.url), 'utf8'))
+    const s1 = quoted(pack['About to send. Say "stop" to cancel it.'])
+    const e1 = quoted(pack['After an answer, it listens a few seconds more, so you can just keep talking. Say "that\'s all" or "thanks" to end.'])
+    if (s1.length !== 1 || !s1.every(saysStop)) wrong.push([l, 'stop', s1])
+    if (e1.length !== 2 || !e1.every(saysEnd)) wrong.push([l, 'end', e1])
+  }
+  ok(!wrong.length, 'the words each language\'s own screen tells you to say are the ones it knows', wrong)
+})
+
 // ---------- server/talk.js on its own ----------
 process.env.BRIDGE_HOME = path.join(OUT, 'kits', 'talk-chief-unit')
 const T = await import('../../server/talk.js')
@@ -421,8 +443,8 @@ try {
     const c1 = bridge('send', pay, 'Run the refund test now')
     const row = p.locator('.talk-card .talk-send')
     await row.first().waitFor({ timeout: 8000 })
-    ok(/Sending payments: Run the refund test now/.test(await row.first().innerText()) && await row.first().locator('button', { hasText: 'Stop' }).isVisible() && await row.first().locator('button', { hasText: 'Send now' }).isVisible(), 'held: the card says who to and what, with Stop and Send now', await row.first().innerText())
-    ok(!!(await until(async () => (await spoken(p)).includes('Sending payments: Run the refund test now'), 4000, 100)), 'and it\'s said aloud', await spoken(p))
+    ok(/Sending to payments: Run the refund test now/.test(await row.first().innerText()) && await row.first().locator('button', { hasText: 'Stop' }).isVisible() && await row.first().locator('button', { hasText: 'Send now' }).isVisible(), 'held: the card says who to and what, with Stop and Send now', await row.first().innerText())
+    ok(!!(await until(async () => (await spoken(p)).includes('Sending to payments: Run the refund test now'), 4000, 100)), 'and it\'s said aloud', await spoken(p))
     const elsewhere = other.p.locator('.talk-only-sends .talk-send')
     ok(!!(await until(() => elsewhere.count(), 4000, 100)), 'another window shows it too, with Stop and Send now')
     ok(/^About to send\. (Press Stop|Say "stop") to cancel it\.$/.test((await lineOf(p)).trim()), 'and how to stop it', await lineOf(p))
@@ -577,7 +599,7 @@ try {
     const row = f.locator('.talk-card .talk-send')
     await row.first().waitFor({ timeout: 10000 })
     const fits = await f.evaluate(() => { const c = document.querySelector('.talk-card'); const r = c.getBoundingClientRect(); return { inside: r.left >= 0 && r.right <= innerWidth + 1, wide: document.documentElement.scrollWidth - innerWidth } })
-    ok(fits.inside && fits.wide <= 1 && /Sending The quarterly reconciliation[^:]*…: /.test(await row.first().innerText()), 'the card fits the phone, a long name wrapping in it and ending in "…"', { ...fits, row: await row.first().innerText() })
+    ok(fits.inside && fits.wide <= 1 && /Sending to The quarterly reconciliation[^:]*…: /.test(await row.first().innerText()), 'the card fits the phone, a long name wrapping in it and ending in "…"', { ...fits, row: await row.first().innerText() })
     await shot(p, `${tag}talk-chief-phone`)
     await row.first().locator('button', { hasText: 'Stop' }).tap()
     const o = await c

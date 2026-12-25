@@ -13,7 +13,7 @@ export async function openPicker(p, button) {
 // Every row listed: { id, name, sub, on, off }.
 export const pickerRows = (p) => p.locator('.mpk .mpk-item').evaluateAll((els) => els.map((e) => ({
   id: e.dataset.model, source: e.dataset.source, name: e.querySelector('.mpk-name')?.innerText.trim(), sub: e.querySelector('.mpk-sub')?.innerText.trim() || '',
-  note: e.querySelector('.mpk-note')?.innerText.trim() || '', on: e.getAttribute('aria-selected') === 'true', off: e.disabled,
+  on: e.getAttribute('aria-selected') === 'true', off: e.disabled,
 })))
 export async function pickModel(p, button, id, { search = null } = {}) {
   const mp = await openPicker(p, button)

@@ -1106,15 +1106,16 @@ const shape = (m) => ({
   ...(m.packager ? { packager: m.packager } : {}), ...(m.basedOn ? { basedOn: m.basedOn } : {}), ...(m.repo ? { repo: m.repo, url: hub.repoUrl(m.repo) } : {}), ...(m.gated ? { gated: true } : {}), ...(m.custom ? { custom: true } : {}),
   hosted: m.hosted || (m.custom ? m.from || null : null),
 })
-// A few words on how one is here, for the model picker: "Tight", "about 35 words a second".
-export async function noteFor(id) {
+// How one is here, for the model picker, which says it in your language (src/components/models/says.js):
+// { tight } | { slow } | { words: { low, high, measured } }, or null.
+export async function hereFor(id) {
   const m = model(id)
   const f = await fit()
   if (!m || !f.runtime.ok) return null
   const x = fitShape(m, runsHere(f, m.id), f)
-  if (x.level === 'tight') return 'Tight'
-  if (x.slow) return 'Slow'
-  return x.words ? `about ${x.words.low}${x.words.high > x.words.low ? ` to ${x.words.high}` : ''} words a second` : null
+  if (x.level === 'tight') return { tight: true }
+  if (x.slow) return { slow: true }
+  return x.words ? { words: x.words } : null
 }
 // Hidden (offered: false) where none can run; why says why, for diagnostics. model: the one
 // Bridge AI acts on (the chosen one), have and downloading its; using: the one jobs run on now;

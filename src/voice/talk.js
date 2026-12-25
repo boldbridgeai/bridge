@@ -24,15 +24,12 @@ import { api } from '../api.js'
 import { press as listen, release as letGo, cancel as dropMic, getState as micState, subscribe as onMic, registerTalk, screenNow, amend } from '../dictation/controller.js'
 import { speaker, unlock, forEar, sentenceEnd, how, onVoices } from './speak.js'
 import { t } from '../i18n/index.js'
+import { saysEnd, saysStop } from './talkwords.js'
 
 const FOLLOW_MS = 8000 // listening for a follow-up, nothing said yet
 const SAY_MAX = 700 // characters of one answer said aloud; the rest is in the card and the chat
 const REPORTS_MS = 5 * 60_000 // reports said aloud this long after a conversation ends
 const WAIT_MS = 10 * 60_000 // the most an answer is waited for
-// Said on their own: what ends a conversation, and what stops a send held for a moment.
-const END = /^(ok(ay)?,? )?(that'?s (all|it|everything)( for now)?|thanks?( you)?( so much| very much)?|thank you|bye|goodbye|good ?bye|no,? that'?s (all|it)|nothing else|i'?m done|we'?re done)$/i
-const STOP = /^(stop|cancel|don'?t( send it)?|no,? (stop|don'?t)|wait|hold on|hold it)( it)?$/i
-const plain = (s) => String(s || '').toLowerCase().replace(/[.!?…,]+/g, '').replace(/\s+/g, ' ').trim()
 
 // open: the card is up. phase: ready | asking (on its way) | answering | answered | error. heard:
 // what you said last. answer: its answer so far, as it's written. doing: what it's doing now ({ kind,
@@ -131,16 +128,15 @@ export function sayAgain() {
 // The words, once they're in (dictation/controller.js deliver).
 registerTalk((text, said) => { heard(text, said) })
 async function heard(text, said) {
-  const w = plain(text)
   set({ heard: text, follow: false, error: null, note: null, report: null })
   // "Stop" while something waits to go: it doesn't.
-  if (st.sends.length && STOP.test(w)) {
+  if (st.sends.length && saysStop(text)) {
     const ids = st.sends.map((s) => s.id)
     await Promise.all(ids.map((id) => talkSend(id, 'stop')))
     voice.add(t('Stopped.'), { first: true })
     return
   }
-  if (END.test(w)) { endTalk(); return }
+  if (saysEnd(text)) { endTalk(); return }
   const me = ++run
   voice.stop()
   turn = null
@@ -263,7 +259,7 @@ function sendsNow(list) {
     if (announced.has(s.id)) continue
     announced.add(s.id)
     // (Said over any listening for a follow-up, which starts again once it's been heard: afterSpeaking.)
-    if (st.open && st.voice) { dropFollow(); voice.add(t('Sending {to}: {brief}', { to: s.to, brief: s.brief }), { first: true }) }
+    if (st.open && st.voice) { dropFollow(); voice.add(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), { first: true }) }
   }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle' && !m.target.auto) {
