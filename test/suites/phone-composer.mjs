@@ -17,7 +17,8 @@ import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, TEST,
 import { pickerSides } from '../lib/picker.mjs'
 
 const { ok, done } = checks('phone-composer')
-const MODEL = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
+const MODEL = 'us.anthropic.claude-evaluation-for-storefront-teams-v1:0'
+const NAME = 'Claude Evaluation For Storefront Teams' // (what it's called everywhere: src/models.js)
 const ACCOUNT = 'Payments team work laptop'
 const kit = await startKit('phone-composer', { config: { agents: { claude: { model: MODEL } } } })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
@@ -84,13 +85,13 @@ try {
       if (who === 'agent') await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), busy.paneId)
       await p.locator('.composer textarea').waitFor({ timeout: 20000 })
       if (who === 'agent') await until(async () => (await p.locator('.composer textarea').getAttribute('placeholder')) === 'Message Billing…', 10000)
-      await until(async () => (await p.locator('.model-chip .mc-name').innerText().catch(() => '')) === MODEL, 15000)
+      await until(async () => (await p.locator('.model-chip .mc-name').innerText().catch(() => '')) === NAME, 15000)
       await until(() => p.locator('.comp-busy .stop-btn').isVisible(), 10000)
       const empty = await state()
       ok(rowIs(empty) && !/Working|Stop|Send now/.test(empty.words), `${at}, ${name}'s box: the row under what you write is +, the mic, the model and send, each a whole 40 px target, on one line inside the box`, empty)
       ok(empty.line && /^Working/.test(empty.line.text) && empty.line.buttons.length === 1 && empty.line.buttons[0].text === 'Stop' && empty.line.buttons[0].h >= 40 && empty.line.bottom <= empty.boxTop,
         `${at}, ${name}'s box: the line over it says Working, with Stop, a whole 40 px`, empty.line)
-      ok(empty.model?.text === MODEL && empty.model.whole, `${at}, ${name}'s box: the model's long name is on it whole`, empty.model)
+      ok(empty.model?.text === NAME && empty.model.whole, `${at}, ${name}'s box: the model's long name is on it whole`, empty.model)
       await fits(`${name}'s box, working`, '.composer-stack', `composer-${who}`)
       await p.locator('.composer textarea').fill('Check the retry on the webhook')
       await until(() => p.locator('.comp-busy .now-btn').isVisible(), 4000)
@@ -115,7 +116,7 @@ try {
       await p.locator('.mpk').waitFor({ timeout: 4000 })
       await p.waitForTimeout(300)
       const menu = await p.evaluate(() => { const r = document.querySelector('.mpk').getBoundingClientRect(); return { sheet: Math.abs(r.left) <= 1 && Math.abs(r.right - innerWidth) <= 1 && Math.abs(r.bottom - innerHeight) <= 1, rows: [...document.querySelectorAll('.mpk-item')].map((e) => ({ text: e.innerText.replace(/\s+/g, ' ').trim().slice(0, 40), h: Math.round(e.getBoundingClientRect().height) })) } })
-      const whole = await p.evaluate((n) => { const e = [...document.querySelectorAll('.mpk-name')].find((x) => x.innerText.includes(n)); return !!e && e.scrollWidth <= e.clientWidth + 1 }, MODEL)
+      const whole = await p.evaluate((n) => { const e = [...document.querySelectorAll('.mpk-name')].find((x) => x.innerText.includes(n)); return !!e && e.scrollWidth <= e.clientWidth + 1 }, NAME)
       ok(menu.sheet && menu.rows.length >= 4 && menu.rows.every((x) => x.h >= 44) && whole && (who !== 'agent' || (await pickerSides(p)).some((x) => x.name.includes(ACCOUNT))),
         `${at}, ${name}'s model picker: a sheet from the bottom, whole rows (44 px or more), ${who === 'agent' ? 'the model named whole, and the account at its side' : 'the model named whole'}`, { menu, whole })
       await fits(`${name}'s model menu`, '.mpk', `composer-${who}-model`)
@@ -135,7 +136,7 @@ try {
     // An agent that's done: no line over the box, the same row, send once something's written.
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), idle.paneId)
     await until(async () => (await p.locator('.composer textarea').getAttribute('placeholder').catch(() => '')) === 'Message Billing idle…', 10000)
-    await until(async () => (await p.locator('.model-chip .mc-name').innerText().catch(() => '')) === MODEL, 15000)
+    await until(async () => (await p.locator('.model-chip .mc-name').innerText().catch(() => '')) === NAME, 15000)
     await p.locator('.composer textarea').fill('Run the billing tests again')
     const quiet = await state()
     ok(!quiet.line && rowIs(quiet) && quiet.sendOn, `${at}, an agent that's done: no line over the box, and the same row, send ready`, quiet)

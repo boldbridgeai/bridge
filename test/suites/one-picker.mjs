@@ -20,7 +20,7 @@ const { ok, done } = checks('one-picker')
 
 // ---------- 1: names ----------
 {
-  const said = { 'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-4-5-20250929': 'Sonnet 4.5', 'gpt-6.3-astra': 'GPT-6.3 Astra', 'gpt-5-mini': 'GPT-5 Mini', 'o3-pro': 'o3-pro', 'gemini-4-neon': 'Gemini 4 Neon', 'llama3.2:3b': 'Llama 3.2 3B', 'gemma3:4b': 'Gemma 3 4B', 'gpt-oss:20b': 'GPT-OSS 20B' }
+  const said = { 'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-4-5-20250929': 'Sonnet 4.5', 'gpt-6.3-astra': 'GPT-6.3 Astra', 'gpt-5-mini': 'GPT-5 Mini', 'o3-pro': 'o3-pro', 'us.meta.llama4-maverick-17b-instruct-v1:0': 'Llama 4 Maverick 17B Instruct', 'us.anthropic.claude-sonnet-4-5-20250929-v1:0': 'Sonnet 4.5', 'gemini-4-neon': 'Gemini 4 Neon', 'llama3.2:3b': 'Llama 3.2 3B', 'gemma3:4b': 'Gemma 3 4B', 'gpt-oss:20b': 'GPT-OSS 20B' }
   const got = Object.fromEntries(Object.keys(said).map((id) => [id, names.modelLabel(id)]))
   ok(JSON.stringify(got) === JSON.stringify(said), 'a model\'s id read as its name, the same everywhere', got)
   ok(names.nameOfId('openai:gpt-5') === 'GPT-5' && names.chatModelName({ id: 'anthropic:claude-opus-5-5', label: 'Claude Opus 5.5' }) === 'Opus 5.5', 'with its provider before it, or the name its provider gives, too', [names.nameOfId('openai:gpt-5'), names.chatModelName({ id: 'anthropic:claude-opus-5-5', label: 'Claude Opus 5.5' })])

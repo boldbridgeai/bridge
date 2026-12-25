@@ -38,11 +38,16 @@ const word = (w) => {
   return cap(w)
 }
 // A name from an id, for a model nobody has named: "llama3.2:3b" is Llama 3.2 3B.
+// Amazon Bedrock's ids: where it runs and who made it before the name, its version after it
+// ("us.meta.llama4-maverick-17b-instruct-v1:0").
+const BEDROCK = /^(?:(?:us|us-gov|eu|apac|ap|ca|jp|au|global)\.)?(ai21|amazon|anthropic|cohere|deepseek|google|meta|minimax|mistral|moonshot|moonshotai|nvidia|openai|qwen|writer|zai)\.(?=[a-z])/i
 export function prettyModel(id) {
   const all = String(id || '')
   const segs = all.split('/')
   let tail = segs[segs.length - 1]
   if (/^auto$/i.test(tail) && segs.length > 1) return `${word(segs[segs.length - 2])} Auto`
+  const maker = BEDROCK.exec(tail)
+  if (maker) tail = (/^deepseek$/i.test(maker[1]) ? 'deepseek-' : '') + tail.slice(maker[0].length).replace(/(?:-v?\d+)?:\d+$/i, '')
   const free = /:free$/i.test(tail)
   tail = tail.replace(/:free$/i, '').replace(/[-:._]i?q\d+(_[a-z0-9]+)+$/i, '') // (and how it was made smaller: Q4_K_M)
   let parts = tail.split(/[-:\s]+|_(?=[a-z])/i).filter(Boolean).filter((p) => !NOISE.test(p))
