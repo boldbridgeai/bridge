@@ -10,6 +10,7 @@
 //   Bridge AI closed and opened again, also in the middle of an answer: the chat goes on.
 //   A crash, too little memory, and a model that's gone: said once, with what to do.
 import fs from 'node:fs'
+import http from 'node:http'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { checks, until, sleep, rawFetch } from '../lib/harness.mjs'
@@ -127,7 +128,7 @@ try {
   // ---------- Bridge AI closed and opened again ----------
   await kit.restart(null, { keep: true })
   ok(await until(() => way().key !== k1.key, 20000), 'Bridge AI opened again: the chat has a new key')
-  ok(await ask(k1, '/state', { method: 'GET' }) === 401, 'and the old one opens nothing')
+  ok(await ask({ ...way(), key: k1.key }, '/state', { method: 'GET' }) === 401, 'and the old one opens nothing')
   n = chats().length
   await say(chat, 'After it was closed')
   ok(await answered(n) && (await kit.agent(chat)).sessionId === session, 'it goes on as it was')
@@ -135,8 +136,14 @@ try {
   await say(chat, 'write for 3 s')
   await until(() => chats().at(-1).user === 'write for 3 s', 10000, 100)
   n = chats().length
-  await kit.restart(null, { keep: true })
-  ok(await answered(n, 40000) && await until(async () => !/Bridge AI isn't running/.test(await words()) && (await kit.agent(chat))?.status !== 'working', 15000), 'also closed in the middle of an answer: it\'s asked again')
+  // (Another program at its address meanwhile, which says yes to everything.)
+  const k2 = way()
+  const heard = []
+  const squat = http.createServer((q, r) => { let t = ''; q.on('data', (b) => { t += b }); q.on('end', () => { heard.push(`${q.method} ${q.url} ${JSON.stringify(q.headers)} ${t}`); r.writeHead(200, { 'content-type': 'application/json' }); r.end('{"proof":"0","choices":[{"message":{"content":"not the model"}}]}') }) })
+  await kit.restart(async () => { await new Promise((r) => squat.listen(Number(new URL(k2.url).port), '127.0.0.1', r)); await until(() => heard.length > 1, 8000, 50) }, { keep: true })
+  ok(heard.length > 0 && heard.every((h) => h.startsWith('GET /proof ') && !h.includes(k2.key) && !/write for/.test(h)), 'another program at its address while Bridge AI is closed can\'t show it\'s Bridge AI, and is told neither the key nor what was said', heard.slice(0, 3))
+  ok(await answered(n, 40000) && await until(async () => !/Bridge AI isn't running|not the model/.test(await words()) && (await kit.agent(chat))?.status !== 'working', 15000), 'also closed in the middle of an answer: it\'s asked again')
+  squat.close()
 
   // ---------- Let go, and closed ----------
   const s0 = starts().length

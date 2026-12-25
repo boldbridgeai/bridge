@@ -202,7 +202,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...a.env, ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
     : own ? (IS_WIN ? localAgents.cleanEnv(agentEnv(PATH, env || {}), own.env) : agentEnv(PATH, { ...a.env, ...env }))
     : agentEnv(PATH, { ...providerEnv(), ...(kind !== 'shell' ? a.env : null), ...accounts.envFor(kind, account), ...typed, ...env })
-  const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...(kept ? {} : { BRIDGE_PANE: paneId }), ...runEnv } }, meta) // (BRIDGE_PANE: which it is, for `bridge ask`)
+  const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...(kept ? {} : { BRIDGE_PANE: paneId }), ...runEnv } }, meta, { ends: !!own }) // (BRIDGE_PANE: which it is, for `bridge ask`)
   const p = {
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
     // (unseen: back in its conversation, with finished work you hadn't seen: still Done.)
@@ -339,10 +339,12 @@ function hostLink() {
   return opening
 }
 
-// A new terminal: in the host when there is one, else in this process.
-async function openTerm(paneId, file, argv, opts, meta) {
+// A new terminal: in the host when there is one, else in this process. ends: one that must be over when
+// this server is, whatever Settings says (an agent on a model of this computer's, localgate.js): the
+// host sees to it, or it runs in this process while an older version's host is still the one running.
+async function openTerm(paneId, file, argv, opts, meta, { ends = false } = {}) {
   const l = await hostLink()
-  if (l) return { proc: await l.spawn(paneId, { file, args: argv, ...opts, meta }), remote: true }
+  if (l && (!ends || l.info.ends)) return { proc: await l.spawn(paneId, { file, args: argv, ...opts, meta, ...(ends ? { ends: true } : {}) }), remote: true }
   return { proc: pty.spawn(file, argv, { name: 'xterm-256color', ...opts }), remote: false }
 }
 
@@ -1107,7 +1109,8 @@ export function setKeep(on) {
 
 // The server is stopping. With Keep agents running on, the terminals carry on in the host for the
 // next server to pick up. Off (or without a host), they end now; the layout is saved, and they
-// come back next time, resuming their sessions.
+// come back next time, resuming their sessions. Resolves, when it has to be waited for, once it's safe
+// to be gone; null when there's nothing to wait for.
 export function shutdown({ keep = keepOn } = {}) {
   // What each is doing right now, not at the last look, so one quit mid-task carries on next time
   // (already kept, if the computer is shutting down).
@@ -1115,6 +1118,22 @@ export function shutdown({ keep = keepOn } = {}) {
   clearTimeout(frozen)
   save()
   stopping = true
-  if (link && !link.closed) { if (keep) link.detach(true); else link.quit() }
-  for (const p of panes.values()) if (!p.remote) { try { p.proc.kill() } catch { /* gone */ } }
+  const here = [...panes.values()].filter((p) => p.kind !== 'shell' && localAgents.isLocal(p.account) && p.proc?.pid > 1)
+  const go = () => {
+    if (link && !link.closed) { if (keep) link.detach(true); else link.quit() }
+    for (const p of panes.values()) if (!p.remote) { try { p.proc.kill() } catch { /* gone */ } }
+  }
+  if (!here.length) { go(); return null }
+  // Agents on a model of this computer's go first, while the address they ask it at is still held
+  // (localgate.js): asked to end, so each leaves its conversation whole, and after a moment made to.
+  // They start again in it next time. The promise: when they're over.
+  const up = (p) => { try { process.kill(IS_WIN ? p.proc.pid : -p.proc.pid, 0); return true } catch { return false } }
+  const over = async (ms) => { for (const end = Date.now() + ms; Date.now() < end && here.some(up);) await new Promise((r) => setTimeout(r, 20)) }
+  return (async () => {
+    for (const p of here) try { p.proc.kill() } catch { /* gone */ }
+    await over(500)
+    go()
+    if (!IS_WIN) for (const p of here) if (!p.remote && up(p)) try { process.kill(-p.proc.pid, 'SIGKILL') } catch { /* gone */ }
+    await over(1000)
+  })()
 }

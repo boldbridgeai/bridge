@@ -357,13 +357,16 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
   // Bridge AI killed where it stands (a crash, a force-quit), then opened again on the same folders:
   // its server, the test's own child, gets SIGKILL with no chance to save anything; what it had
   // started (found from that pid alone, as stopTree does) is stopped after. between(): as restart's.
-  const crash = async (between) => {
+  // keep: but for its agents' terminals' own program, which a real crash leaves running; 'all': none
+  // of it, as a real crash.
+  const crash = async (between, { keep = false } = {}) => {
     const was = server
     const gone = new Promise((r) => (was.exitCode != null || was.signalCode != null ? r() : was.once('exit', r)))
     const kids = IS_WIN ? [] : (spawnSync('pgrep', ['-P', String(was.pid)], { encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean).map(Number)
     try { process.kill(was.pid, 'SIGKILL') } catch { /* gone */ }
     await gone
-    for (const p of kids) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
+    const host = (p) => keep === 'all' || keep && /terminal host|ptyhost\.js/.test(spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(p)], { encoding: 'utf8' }).stdout || '')
+    for (const p of kids) if (!host(p)) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
     await until(async () => !(await fetch(`${url}/api/config`).then(() => true, () => false)), 10000, 100)
     await between?.()
     await run()

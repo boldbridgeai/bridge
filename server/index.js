@@ -2734,7 +2734,8 @@ handoff.routes(app, wrap)
 localGate.configure({
   working: (pane) => lastFleet?.agents?.find((a) => a.paneId === pane)?.status === 'working',
   nameOf: (pane) => { const a = lastFleet?.agents?.find((x) => x.paneId === pane); return a ? (a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title) || a.kindLabel : null },
-  open: async (pane) => { const f = await rt.fleet().catch(() => null); return !f?.panes || f.down || f.panes.some((p) => p.paneId === pane) },
+  // (Its terminal there, and the agent itself still running in it: what it leaves behind has no key.)
+  open: async (pane) => { const f = await rt.fleet().catch(() => null); return (!f?.panes || f.down || f.panes.some((p) => p.paneId === pane)) && !(await rt.agentGone?.(pane)) },
 })
 localGate.onChange(() => pushFleet())
 app.get('/api/local-agents/check', wrap((req) => localAgents.check(String(req.query.kind || ''), String(req.query.model || ''), { runtime: rt.name })))
@@ -3078,8 +3079,8 @@ app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane
   if ((await rt.fleet()).panes?.some((p) => p.paneId === pane && p.cantReopen)) { try { await rt.reopen(pane) } finally { pushFleet() } return { ok: true, paneId: pane } }
   const a = await findAgent(pane)
   if (a.reopening) throw new Error('It\'s being reopened already')
-  // (Or one whose way to the model on this computer is gone: localgate.js open.)
-  if (!(await rt.agentGone?.(a.paneId)) && localGate.stateOf(a.paneId)?.problem?.code !== 'moved') throw new Error(`${adapter(a.kind).label} is still running`)
+  // (Or one with no way to the model on this computer any more: localagents.js cutOff.)
+  if (!(await rt.agentGone?.(a.paneId)) && !localAgents.cutOff(a)) throw new Error(`${adapter(a.kind).label} is still running`)
   // (again: it isn't running, so it's a new start: on its space's account, as any other there.)
   const out = await restartAgent(a, { again: true, ...(a.sessionId && written(a) !== false ? {} : { fresh: true }) })
   pushFleet()
@@ -10592,7 +10593,7 @@ server.listen(cfg.port, cfg.host, () => {
   // quotas) now, so they're ready or nearly ready when the page asks.
   subscriptions().catch(() => {})
   quota().catch(() => {})
-  localGate.resume().catch((e) => console.log(`The agents on this computer's model can't reach it: ${e.code || e.message}`))
+  llm.leftBehind().catch((e) => console.log(`A model left loaded couldn't be let go: ${e.message}`))
   // (A look at the agents once their terminals are found again: a chat left open is given its way to
   // the model anew, window open or not.)
   setTimeout(() => fleetView().catch(() => {}), 2000).unref()
@@ -10616,11 +10617,12 @@ server.listen(cfg.port, cfg.host, () => {
 // in a moment; otherwise it stops at once, as it always did.)
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
   meetShrink.stopAll() // (an encoder making a video smaller: stopped, the original as it was)
-  rt.shutdown?.({ keep: cfg.keepAgents !== false })
+  const over = rt.shutdown?.({ keep: cfg.keepAgents !== false })
   const live = botsStore.list().map((b) => desk.channel(b.id)).filter((ch) => ch?.state().state === 'connected')
   const shared = conns.list().some((c) => c.shared && hubs.connectorOf(c.id)?.state().state === 'connected')
-  if (!live.length && !shared) process.exit(0)
+  if (!live.length && !shared && !over) process.exit(0)
   for (const ch of live) { try { ch.stop() } catch { /* going anyway */ } }
-  hubs.stopAll()
-  setTimeout(() => process.exit(0), 300)
+  if (live.length || shared) hubs.stopAll()
+  // (The agents on a model of this computer's are over before the address they ask it at is let go.)
+  Promise.all([over, new Promise((r) => setTimeout(r, live.length || shared ? 300 : 0))]).finally(() => process.exit(0))
 })
