@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState } from 'react'
+import { useHanded } from '../../handed.js'
 import Icon from '../Icon.jsx'
 import CopyButton from '../CopyButton.jsx'
 import { api, viaRelay } from '../../api.js'
-import Relay, { KeepAwake, takeWay } from './Relay.jsx'
+import Relay, { KeepAwake, peekWay, takeWay } from './Relay.jsx'
 import { MachinesSettings } from '../Machines.jsx'
 import { where } from './search.js'
 import { t, tn } from '../../i18n/index.js'
@@ -20,7 +21,7 @@ import { Failure } from '../ReportThis.jsx'
 export default function Phone({ tab = 'phone', focus = null }) {
   // With Bridge AI's relay offered, Relay starts with a choice of three ways; Tailscale's section
   // shows when it's the one picked (or already on). (One picked on the Account tab comes with it.)
-  const [way, setWay] = useState(() => takeWay())
+  const [way, setWay] = useHanded(peekWay, takeWay)
   const [offer, setOffer] = useState(false)
   return (
     <div className="st-sections">

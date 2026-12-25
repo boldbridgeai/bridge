@@ -16,6 +16,7 @@ const BY = { you: tx('Added by you'), invite: tx('From the invite'), title: tx("
 // The list asked for with a tag picked (a tag on a meeting's page, then back to the list).
 let pendingTag = null
 export const askTag = (name) => { pendingTag = name; window.dispatchEvent(new CustomEvent('bridge-meetings-tag')) }
+export const peekTag = () => pendingTag
 export const takeTag = () => { const x = pendingTag; pendingTag = null; return x }
 
 // adding: start with the box to add one open (⋯'s Add a tag…); onDone once it's closed.

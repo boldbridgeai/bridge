@@ -47,7 +47,8 @@ import { useFeature } from '../../trials.js'
 import { openInsights } from '../insights/open.js'
 import { PeopleView } from './people.jsx'
 import Memory from '../memory/Memory.jsx'
-import { setMemoryAll, takePerson } from '../memory/open.js'
+import { setMemoryAll, peekPerson, takePerson } from '../memory/open.js'
+import { useHanded } from '../../handed.js'
 import { ANY as ANY_DICTATION } from '../dictations/shared.jsx'
 import { Dictations } from '../../lazy.jsx'
 import { sayPlace } from '../../backForward.js'
@@ -56,7 +57,7 @@ import { TemplatePick, FilledNotes, FilledState, HistoryDialog, useTemplates, te
 import { FollowUp } from './followup.jsx'
 import { EarlyNotes } from './early.jsx'
 import { TodosView } from './todos.jsx'
-import { TagChips, TagFilter, askTag, takeTag } from './tags.jsx'
+import { TagChips, TagFilter, askTag, peekTag, takeTag } from './tags.jsx'
 import { GranolaPanel, useGranolaOpen, openGranola, ImportedFrom } from './granola.jsx'
 import { SmartView, SmartMany } from './smart.jsx'
 import ObsidianOffer from './obsidianoffer.jsx'
@@ -413,9 +414,9 @@ export function MeetingsHome({ onOpen }) {
   const anyDictation = usePoll(ANY_DICTATION, 60000).data?.total > 0 || dictations
   const tabs = HOME_TABS.filter(([v]) => insightsOn || v === 'list' || v === 'memory' || v === 'todos')
   // Someone's page asked for from elsewhere (a meeting's guests) before Meetings was open.
-  const [person, setPerson] = useState(takePerson)
+  const [person, setPerson] = useHanded(peekPerson, takePerson)
   // Only the meetings with a tag (tags.jsx): one picked here, or on a meeting's page.
-  const [tag, setTag] = useState(takeTag)
+  const [tag, setTag] = useHanded(peekTag, takeTag)
   useEffect(() => {
     if (tag) { setTab('list'); setKind('meetings') }
     const on = () => { const x = takeTag(); if (x) { setTag(x); setTab('list'); setKind('meetings'); setPerson(null) } }
