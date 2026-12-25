@@ -272,9 +272,24 @@ try {
   for (const a of ALL) {
     if (!a.paneId) continue
     const n = a.own ? 'your own agent' : a.kind
-    await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), a.paneId)
+    // (Its views as they're drawn, from the first: one that keeps no log Bridge AI reads opens on Terminal.)
+    await p.evaluate((paneId) => {
+      window.__views = []
+      const seen = () => {
+        const v = document.querySelector(`textarea[data-composer="${CSS.escape(paneId)}"]`)?.closest('section.console')?.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim()
+        if (v && window.__views.at(-1) !== v) window.__views.push(v)
+      }
+      window.__watching?.disconnect()
+      window.__watching = new MutationObserver(seen)
+      window.__watching.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected'] })
+      window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
+    }, a.paneId)
     const box = p.locator(`textarea[data-composer="${a.paneId}"]`)
     await box.waitFor({ timeout: 20000 })
+    if (!a.log) {
+      const drawn = await p.evaluate(() => new Promise((r) => setTimeout(() => { window.__watching.disconnect(); r(window.__views) }, 300)))
+      ok(drawn.join() === 'Terminal', `${n}: opens on its Terminal, with no other view drawn first`, drawn)
+    }
     await showView(p, a.paneId, 'chat')
     if (a.log) {
       const seen = await until(async () => { const t = await p.locator('.chat .msg.user .msg-text').allInnerTexts(); return t.some((x) => x.trim() === `hello ${short(a.kind)}`) && (await p.locator('.chat .msg.assistant').count()) > 0 }, 15000, 200)
