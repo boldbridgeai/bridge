@@ -177,6 +177,8 @@ async function turn(text) {
   end('That took too many steps.', null, true)
 }
 async function compact(last) {
+  // (Codex asks for the summary with no tools, 0.174.0; what comes back is a stand-in's.)
+  if (KIND === 'codex') await ask({ tools: [], input: [...talk, words2('user', 'You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary.')] })
   talk.splice(0, talk.length, words2('user', `A summary of what came before.${last ? `\n\n${last.slice(0, 2000)}` : ''}`))
   fs.appendFileSync(at(`${KIND}-compacted`), 'x')
 }

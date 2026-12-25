@@ -2,7 +2,7 @@
 // AI's gate (server/localgate.js), in llama-server b11960's own shapes: POST /v1/messages and
 // /v1/messages/count_tokens (Claude Code), /v1/responses (Codex), /v1/chat/completions streamed
 // (OpenCode), and GET /slots, how far it is with reading. Each request is noted in BRIDGE_LLAMA_LOG:
-// { agent, model, class, in, cached, tools, effort, stream, said }. Four letters count as a token. What it
+// { agent, model, class, in, cached, tools, choice, effort, stream, said }. Four letters count as a token. What it
 // read last stays read (one slot): only what comes after it counts as new (cached).
 // What the last message says decides how it goes:
 //   "read for <n> s"   reads that long first, counted in /slots, with comments sent meanwhile
@@ -33,7 +33,7 @@ export async function answer(req, res, body, { ctx, log, mark }) {
   let same = 0
   while (same < all.length && same < slot.text.length && all[same] === slot.text[same]) same++
   const cached = Math.floor(same / 4)
-  log({ agent: how, model: body.model, class: req.headers['x-claude-code-request-class'] || null, in: total, cached, tools: body.tools?.length || 0, effort: body.chat_template_kwargs?.reasoning_effort || null, stream: !!body.stream, said: said.slice(0, 300) })
+  log({ agent: how, model: body.model, class: req.headers['x-claude-code-request-class'] || null, in: total, cached, tools: body.tools?.length || 0, choice: body.tool_choice || null, effort: body.chat_template_kwargs?.reasoning_effort || null, stream: !!body.stream, said: said.slice(0, 300) })
   if (total > ctx) return json(400, { error: { code: 400, message: `request (${total} tokens) exceeds the available context size (${ctx} tokens), try increasing it`, type: 'exceed_context_size_error', n_prompt_tokens: total, n_ctx: ctx } })
   if (/^out of memory/.test(said)) return json(500, { error: { code: 500, message: 'failed to allocate buffer: out of memory (stand-in)', type: 'server_error' } })
   const once = (name) => { const f = `${mark}.${name}`; if (fs.existsSync(f)) return false; fs.writeFileSync(f, '1'); return true }

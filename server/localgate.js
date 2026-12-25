@@ -284,6 +284,13 @@ async function pass(a, req, res, how, body, raw) {
   // drops, tools/server/server-chat.cpp. GPT-OSS reads its own, and with none thinks for minutes.)
   const effort = how === 'messages' && llm.thinksAs(a.model) && body.output_config?.effort
   if (effort) raw = Buffer.from(JSON.stringify({ ...body, chat_template_kwargs: { ...body.chat_template_kwargs, reasoning_effort: ['low', 'medium'].includes(effort) ? effort : 'high' } }))
+  // Codex sums a conversation up in a request with no tools, which come first in what the model reads:
+  // all of it would be read again, for minutes. The same tools, not to be used, and it goes on from
+  // what it has read.
+  if (how === 'responses') {
+    if (body.tools?.length) a.tools = { tools: body.tools, parallel_tool_calls: body.parallel_tool_calls }
+    else if (a.tools && body.input?.length > 2) raw = Buffer.from(JSON.stringify({ ...body, ...a.tools, tool_choice: 'none' }))
+  }
   let over = false
   const upstreams = new Set()
   res.on('close', () => { over = true; for (const u of upstreams) u.destroy() })

@@ -195,6 +195,11 @@ try {
   const warm = await kit.send(pane.claude, 'and another').then(() => kit.asked().at(-1))
   ok(warm.cached > warm.in * 0.95, 'from one message to the next it reads only what\'s new', warm)
 
+  await kit.rested(pane.codex)
+  await kit.send(pane.codex, 'before the summary')
+  const sum = await kit.send(pane.codex, '/compact').then(() => kit.asked().filter((x) => /CHECKPOINT/.test(x.said)).at(-1))
+  ok(sum?.cached > sum?.in * 0.9 && sum.choice === 'none' && sum.tools > 0, 'Codex summing up goes on from what was read too, and can\'t use a tool in it', sum)
+
   // ---------- Two at once ----------
   await kit.api(`/agents/${encodeURIComponent(pane.claude)}/prompt`, { text: 'write for 4 s' })
   await until(async () => (await kit.agent(pane.claude))?.local?.phase === 'writing', 10000, 100)
