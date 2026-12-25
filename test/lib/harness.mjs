@@ -689,6 +689,18 @@ export async function browser() {
 export async function listening(p, type, ms = 15000) {
   await p.waitForFunction((t) => !window.__listening || window.__listening.has(t), type, { timeout: ms, polling: 100 }).catch(() => {})
 }
+// Once the page has the other screens' code, which it fetches a second after its first data (App.jsx,
+// src/lazy.jsx preloadViews): before a test stops the server under it. WebKit reports each of its
+// downloads cut off then as a page error, though the app only asks for them again.
+export async function screensLoaded(p, ms = 20000) {
+  let was = -1
+  return until(async () => {
+    const [n, all] = await p.evaluate(() => { const l = performance.getEntriesByType('resource').map((r) => r.name).filter((x) => /\/assets\//.test(x)); return [l.length, l.some((x) => /\/assets\/Tour-[^/]*\.js/.test(x))] })
+    const still = all && n === was
+    was = n
+    return still
+  }, ms, 700)
+}
 // An open agent's view (chat, terminal, files, changes, preview, tasks) picked as the app's own links
 // pick it (cc-set-view, Console.jsx), sent again until its console shows it. Its console listens a
 // moment after it first shows (its message box), and one sent between the two is lost, so a test

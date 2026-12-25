@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { startKit, checks, until, sleep, browser, page, shot, showView, TEST, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, showView, screensLoaded, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('agents-reopen')
 if (IS_WIN) { skip('agents-reopen', 'the stand-in Codex draws and reads as a POSIX terminal does'); process.exit(done().fail ? 1 : 0) }
@@ -69,6 +69,7 @@ try {
   await p.locator('.ws-tabs button[aria-label="Split"]').click()
   await until(async () => (await layout(p)).split, 5000, 100)
   await showView(p, A, 'chat')
+  ok(!!(await screensLoaded(p)), 'the page has its other screens before Bridge AI stops under it')
   await box(p, A).fill('half a thought')
   await sleep(600)
   const was = await layout(p)

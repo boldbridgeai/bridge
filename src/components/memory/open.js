@@ -38,6 +38,7 @@ export function openPerson(id) {
   meetingsAt('people', { person: id })
   window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 }
+export const peekPerson = () => pendingPerson
 export const takePerson = () => { const p = pendingPerson; pendingPerson = null; return p }
 // Memory's To Keep (BR-299 shows it), from a meeting's line saying what it proposed: Memory, with
 // To Keep open at that project (takeToKeep, as openPerson's person is taken).
