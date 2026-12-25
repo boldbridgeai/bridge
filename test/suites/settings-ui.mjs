@@ -173,7 +173,7 @@ const settled = async (p) => {
   let same = 0
   await until(async () => {
     const now = await p.locator('.modal.settings .st-scroll').innerText().catch(() => '')
-    same = now && now === last && !(await p.locator('.modal.settings .st-scroll .skeleton-rows').count()) ? same + 1 : 0
+    same = now && now === last && !(await p.locator('.modal.settings .st-scroll .skeleton-rows, .modal.settings .st-scroll [aria-busy="true"]').count()) ? same + 1 : 0
     last = now
     return same >= 3
   }, 10000, 250)

@@ -17,10 +17,13 @@ import { countActiveTime } from './activeTime.js'
 import { answerBusy } from './busy.js'
 import { resume as resumeSending } from './sendbox.js'
 import { watchScrolling } from './scrolling.js'
+import { steadyClicks } from './steadyclick.js'
 
 apply()
 // A scroll bar's thumb while you scroll that area from the keys too, not only while you're over it.
 watchScrolling()
+// A click lands on what was pressed, though the page moved it meanwhile.
+steadyClicks()
 // ?window=<pane>: one agent in a window of its own. ?float=1: the desktop app's floating card.
 // ?dictate=1: its dictation window (dictation/Hud.jsx). ?anywhere=1: Ask From Any App's window over other
 // apps (ask/Ask.jsx). ?remote=capture and ?remote=badge: Remote
