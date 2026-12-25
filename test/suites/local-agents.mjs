@@ -311,6 +311,7 @@ try {
 } catch (e) {
   ok(false, 'the suite ran to its end', `${e.stack?.slice(0, 900)}\n${kit.log().slice(-1500)}`)
 } finally {
+  await kit.api('/settings', { keepAgents: false }, 'PATCH').catch(() => {}) // its agents end with it
   kit.stop(); relay.stop?.()
   trap.close()
   squat?.close()
