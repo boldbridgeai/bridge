@@ -100,6 +100,7 @@ import { makeThreads, isChiefName } from './threads.js'
 import { makeDelegate } from './delegate.js'
 import { providerRoutes, providerEnv, subscriptions, signedInNow, agySignedIn } from './providers.js'
 import { signInScreen, SIGN_IN_ENDED, INSTALL_ENDED, firstRun, knows } from './firstrun.js'
+import { codeIn, waitsForCode } from './signincode.js'
 import * as settings from './settings.js'
 import * as aiConsent from './aiconsent.js'
 import * as consult from './consult.js'
@@ -8604,6 +8605,37 @@ app.get('/api/signins', wrap(async () => ({ signins: await openSignIns() })))
 app.post('/api/signins/:pane/stop', wrap(async (req) => {
   if (!forgetSignIn(req.params.pane)) return { ok: true }
   await closeTabOf(req.params.pane)
+  return { ok: true }
+}))
+
+// The code its page showed, typed at Claude Code's prompt for one, then Enter once it has taken it in
+// (signincode.js): in a sign-in's tab, or a new Claude Code's own first sign-in (:pane is its agent's).
+const codeGoing = new Set() // the panes one is being typed in
+const noCodeAsked = () => Object.assign(new Error('This sign-in isn\'t asking for a code any more. If you aren\'t signed in yet, start it again.'), { status: 409, code: 'signInOver' })
+app.post('/api/signins/:pane/code', wrap(async (req) => {
+  const pane = req.params.pane
+  const code = codeIn(req.body?.code)
+  if (!code) throw Object.assign(new Error('That isn\'t a sign-in code. Copy the whole code from the sign-in page, then paste it again.'), { status: 400 })
+  agentHold(req)
+  const tab = signIns.get(pane)
+  const waits = async (typed) => {
+    const a = tab ? null : await findAgent(pane).catch(() => null)
+    if (tab ? tab.kind !== 'claude' : a?.kind !== 'claude' || a.setup !== 'browser' || a.gone) return false
+    // (An agent's own screen, once typed in: it's still at that step, however it draws the code.)
+    return (!tab && !!typed) || waitsForCode(plainScreen(await rt.read(pane, 60).catch(() => '')), typed)
+  }
+  if (codeGoing.has(pane)) throw noCodeAsked()
+  codeGoing.add(pane)
+  try {
+    if (!(await waits(''))) throw noCodeAsked()
+    await rt.input(pane, [{ text: code }])
+    await new Promise((r) => setTimeout(r, 150))
+    // (Over as it was typed: it's on the shell's line now, taken off it unsent.)
+    if (!(await waits(code))) { if (tab) await rt.input(pane, [{ keys: ['ctrl+c'] }]).catch(() => {}); throw noCodeAsked() }
+    await rt.input(pane, [{ keys: ['enter'] }])
+  } finally { codeGoing.delete(pane) }
+  answeredFrom(req, pane)
+  touched(pane)
   return { ok: true }
 }))
 

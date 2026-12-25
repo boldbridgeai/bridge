@@ -28,7 +28,6 @@ const READ = new Set(['claude', 'codex', 'gemini', 'agy', 'copilot', 'cursor', '
 const OWN_LOGIN = new Set(['claude', 'codex'])
 const QUIET_MS = 20_000
 const stopLogin = (paneId) => api(`/signins/${encodeURIComponent(paneId)}/stop`, { method: 'POST' }).catch(() => {})
-const pause = (ms) => new Promise((r) => { setTimeout(r, ms) })
 
 // a's plan in words, once signed in.
 const planWords = (a) => (!a.plan ? t('Signed in') : /key/i.test(a.plan) ? t('Signed in with an API key') : / /.test(a.plan) ? t('Signed in · {plan}', { plan: a.plan }) : t('Signed in · {plan} plan', { plan: a.plan }))
@@ -186,22 +185,17 @@ export function SignInSteps({ kind, label = LABEL[kind] || kind, account = null,
   )
 }
 
-// Claude Code's code, typed at its prompt, then Enter once it has taken it in.
+// Claude Code's code: the server types it at its prompt, while it still asks for one (/api/signins/:pane/code).
 function PasteCode({ paneId }) {
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
   const [err, setErr] = useState(null)
   const submit = async (e) => {
     e.preventDefault()
-    // (A code has no spaces or lines: whatever came with it in a paste stays out of the terminal.)
-    const c = code.replace(/\s+/g, '')
-    if (!c) return
-    const to = `/panes/${encodeURIComponent(paneId)}/input`
+    if (!code.trim()) return
     setErr(null); setSent(true)
     try {
-      await api(to, { method: 'POST', body: { steps: [{ text: c }] } })
-      await pause(150)
-      await api(to, { method: 'POST', body: { steps: [{ keys: ['enter'] }] } })
+      await api(`/signins/${encodeURIComponent(paneId)}/code`, { method: 'POST', body: { code } })
       setCode('')
     } catch (x) { setErr(x); setSent(false) }
   }

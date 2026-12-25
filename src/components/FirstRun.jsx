@@ -58,13 +58,8 @@ export default function FirstRunCard({ agent, onOpenTerminal }) {
   const auto = AUTO[agent.setup]?.(agent)
   const btn = (label, k, primary = true) => <button type="button" className={primary ? 'btn small primary' : 'ghost-btn'} disabled={busy} onClick={() => keys(k)}>{label}</button>
   const claude = agent.kind === 'claude'
-  // A code pasted at Claude Code's "Paste code here if prompted >", then Enter once it has it.
-  const typeCode = async (code) => {
-    // (A code has no spaces or lines: whatever came with it in a paste stays out of the terminal.)
-    await api(`/panes/${pane}/input`, { method: 'POST', body: { steps: [{ text: String(code).replace(/\s+/g, '') }] } })
-    await pause(150)
-    await api(`/panes/${pane}/input`, { method: 'POST', body: { steps: [{ keys: ['enter'] }] } })
-  }
+  // A code pasted: the server types it at Claude Code's prompt, while it still asks for one.
+  const typeCode = (code) => api(`/signins/${pane}/code`, { method: 'POST', body: { code } })
   // Codex's way with a one-time code, from its browser screen: Esc back to how to sign in, then
   // its second way, Sign in with Device Code, once that screen is up.
   const withCode = async () => {
