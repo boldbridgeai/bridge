@@ -5,7 +5,8 @@ import { until } from './harness.mjs'
 export const fieldValue = (field) => field.getAttribute('data-value').catch(() => null)
 export async function openPicker(p, button) {
   const mp = p.locator('.mpk')
-  if (!(await mp.count())) await button.click()
+  // (Opened already, its panel still loading: a second press would close it.)
+  if (!(await mp.count()) && (await button.getAttribute('aria-expanded')) !== 'true') await button.click()
   await mp.waitFor({ timeout: 8000 })
   return mp
 }

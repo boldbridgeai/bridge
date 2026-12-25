@@ -149,6 +149,24 @@ try {
     await ctx.close()
   }
 
+  // An account added somewhere else (your phone, another window) while this one was open.
+  {
+    const { ctx, p, errors } = await page(b, kit.url, LOOKS[0])
+    const btn = await home(p)
+    await openPicker(p, btn)
+    const codexes = async () => (await pickerSides(p)).filter((x) => /^Codex/.test(x.name)).map((x) => x.name)
+    await until(async () => (await codexes()).length === 1 && (await pickerRows(p)).length >= 3, 8000)
+    const one = await codexes()
+    await p.keyboard.press('Escape')
+    const added = await kit.api('/accounts', { kind: 'codex', label: 'Studio' })
+    await openPicker(p, btn)
+    const two = await until(async () => { const x = await codexes(); return x.length === 2 && x }, 8000) || await codexes()
+    ok(one.length === 1 && two.length === 2 && two.some((x) => /Studio/.test(x)), 'an account added somewhere else is there the next time it opens', { one, two })
+    await kit.api(`/accounts/${added.id}`, undefined, 'DELETE').catch(() => {})
+    ok(errors.length === 0, 'an account added somewhere else: no page errors', errors)
+    await ctx.close()
+  }
+
   // ---------- 3 and 4 ----------
   {
     fs.rmSync(path.join(kit.data, 'accounts', personal.id, '.credentials.json'), { force: true })

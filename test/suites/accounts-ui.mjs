@@ -446,7 +446,11 @@ try {
     ok(!!(await until(async () => /Main/.test(await sec.innerText()) && /your usual login/.test(await sec.innerText()), 10000)), `${t}: Main, said to be your usual login`, await sec.innerText().catch(() => ''))
     await sec.scrollIntoViewIfNeeded()
     await p.waitForTimeout(300)
-    if (look.phone) ok((await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, `${t}: nothing wider than the phone`)
+    if (look.phone) {
+      ok((await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, `${t}: nothing wider than the phone`)
+      const small = await p.locator('.pv-accts button, .pv-acct-more button, .pv-acct-auto-toggle').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { is: e.getAttribute('aria-label') || e.innerText.trim(), w: Math.round(r.width), h: Math.round(r.height) } }).filter((x) => x.w && (x.h < 40 || x.w < 40)))
+      ok(!small.length, `${t}: every button of an account is big enough to tap (40 px)`, small)
+    }
     await shot(p, `${tag}accounts-settings-${look.theme}${look.phone ? '-phone' : ''}`)
     ok(errors.length === 0, `${t}: no page errors`, errors)
     await ctx.close()

@@ -1,15 +1,29 @@
 // The server on its own, on any platform: it starts on an empty data folder, setup and settings
 // stick, a model provider can be added and used, a terminal runs a command, only Bridge AI's own
-// pages can reach it (guard.js), and a question for another agent is only ever text.
+// pages can reach it (guard.js), and a question for another agent is only ever text. And every file
+// it loads is one the desktop app is built with (desktop/stage.js), or the built app's wouldn't start.
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import http from 'node:http'
 import path from 'node:path'
-import { startKit, startModel, checks, until, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, IS_WIN, ROOT } from '../lib/harness.mjs'
 import { draftIn, codexBox } from '../../server/promptsafe.js'
 import { forCommandLine, shellCommand, LAUNCH } from '../../server/runtime/spawn.js'
 
 const { ok, skip, done } = checks('server')
+{
+  const copied = [...fs.readFileSync(path.join(ROOT, 'desktop', 'stage.js'), 'utf8').match(/const COPY = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1])
+  const seen = new Set(), missing = []
+  const load = (file, from) => {
+    const rel = path.relative(ROOT, file).split(path.sep).join('/')
+    if (seen.has(rel) || !/\.m?js$/.test(rel) || !fs.existsSync(file)) return
+    seen.add(rel)
+    if (!copied.some((c) => rel === c || rel.startsWith(`${c}/`))) missing.push(`${rel} (from ${from})`)
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) load(path.resolve(path.dirname(file), m[1]), rel)
+  }
+  load(path.join(ROOT, 'server', 'index.js'), 'the app')
+  ok(seen.size > 50 && seen.has('src/recommended.js') && !missing.length, 'every file it loads is one the desktop app is built with', missing.length ? missing : seen.size)
+}
 const kit = await startKit('server', { env: { BRIDGE_TAILNET_OWNER: 'me@example.com' } }) // who this computer is on Tailscale
 // The data folder (recordings, transcripts, notes, logs) is readable by you only, whatever the umask.
 if (process.platform !== 'win32') ok((fs.statSync(kit.data).mode & 0o077) === 0, 'the data folder is readable by you only (700)', (fs.statSync(kit.data).mode & 0o777).toString(8))

@@ -334,7 +334,7 @@ try {
   // Auto, with a key and the local model: a short meeting here, saying so; a long one on the key.
   await kit.api('/settings', { modelJobs: AUTO }, 'PATCH')
   const by = await notesBy(kit)
-  ok(by.model === 'bridge:gemma-4-e2b' && /^Written on this computer by bridge:gemma-4-e2b: with Auto, a meeting this short stays here/.test(by.note || ''), 'with an API key too: a short meeting\'s notes by the local model (Auto), saying so under them', by)
+  ok(by.model === 'bridge:gemma-4-e2b' && /^Written on this computer by Gemma 4 E2B: with Auto, a meeting this short stays here/.test(by.note || ''), 'with an API key too: a short meeting\'s notes by the local model (Auto), saying so under them', by)
   const longOne = await meeting(kit, 'A long one')
   // (About 18,000 tokens, all said into your microphone: an hour and a quarter.)
   fs.appendFileSync(path.join(kit.data, 'meetings', longOne, 'transcript.jsonl'), Array.from({ length: 600 }, (_, i) => JSON.stringify({ src: 'you', t0: 10 + i * 8, t1: 17 + i * 8, text: `Point ${i}: we went over the rollout plan, the budget for the quarter and who follows up with the customer.`, engine: 'test' })).join('\n') + '\n')
@@ -347,12 +347,12 @@ try {
   fs.appendFileSync(path.join(kit.data, 'meetings', failing, 'transcript.jsonl'), `${JSON.stringify({ src: 'you', t0: 6, t1: 9, text: 'LOCAL FAILS on this one.', engine: 'test' })}\n`)
   await kit.api(`/meetings/${failing}/summary`, {})
   const fb = await until(async () => { const x = await kit.api(`/meetings/${failing}`); return !x.summarizing && (x.summary || x.summaryError) && x }, 30000)
-  ok(/^openai:/.test(fb?.summaryModel || '') && /^bridge:gemma-4-e2b couldn't write it here \(Gemma 4 E2B had a problem of its own: failed to allocate buffer: out of memory \(stand-in\)\), so openai:\S+ wrote it\.$/.test(fb.summaryNote || ''), 'Auto, and the local model can\'t run it here: the key\'s model writes it, and the note says why', { model: fb?.summaryModel, note: fb?.summaryNote, error: fb?.summaryError })
+  ok(/^openai:/.test(fb?.summaryModel || '') && /^Gemma 4 E2B couldn't write it here \(Gemma 4 E2B had a problem of its own: failed to allocate buffer: out of memory \(stand-in\)\), so GPT-5 wrote it\.$/.test(fb.summaryNote || ''), 'Auto, and the local model can\'t run it here: the key\'s model writes it, and the note says why', { model: fb?.summaryModel, note: fb?.summaryNote, error: fb?.summaryError })
   await kit.api('/settings', { modelJobs: { notes: 'local' } }, 'PATCH')
   const toKey = cloud.asked(/LOCAL FAILS/).length
   await kit.api(`/meetings/${failing}/summary`, {})
   const keptFb = await until(async () => { const x = await kit.api(`/meetings/${failing}`); return !x.summarizing && x.summarizedAt !== fb.summarizedAt && x }, 30000)
-  ok(keptFb?.summaryModel === 'ollama:llama3.2:3b' && /^bridge:gemma-4-e2b couldn't write it here \(.*out of memory \(stand-in\)\), so ollama:llama3\.2:3b wrote it\.$/.test(keptFb.summaryNote || '') && cloud.asked(/LOCAL FAILS/).length === toKey, 'set to On this computer: your Ollama, also here, writes it, saying why, and nothing goes to the key\'s model', { model: keptFb?.summaryModel, note: keptFb?.summaryNote })
+  ok(keptFb?.summaryModel === 'ollama:llama3.2:3b' && /^Gemma 4 E2B couldn't write it here \(.*out of memory \(stand-in\)\), so Llama 3\.2 3B wrote it\.$/.test(keptFb.summaryNote || '') && cloud.asked(/LOCAL FAILS/).length === toKey, 'set to On this computer: your Ollama, also here, writes it, saying why, and nothing goes to the key\'s model', { model: keptFb?.summaryModel, note: keptFb?.summaryNote })
   await kit.api('/settings', { modelJobs: AUTO }, 'PATCH')
   const jobsNow = await kit.api('/model-jobs')
   ok(jobsNow.local?.id === 'bridge:gemma-4-e2b' && /^openai:/.test(jobsNow.cloud?.id || '') && jobsNow.limit?.minutes === 50, 'Settings is told what Auto does here: the local model up to about 50 minutes, the key\'s model after', jobsNow)
