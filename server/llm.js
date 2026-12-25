@@ -959,6 +959,8 @@ export async function fitsAt(id, ctx) {
   if (!f.runtime.ok) return f.runtime
   return fitNeeds(m, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB, ctx })
 }
+// How much it's reading at a time as it runs now, or null when it isn't loaded.
+export const readsNow = (id) => { const m = model(id); return m && live(server) && server.model === m.id ? server.ctx : null }
 // The memory it would take with that against what's free now (shortOf), or null when there's enough,
 // or it's loaded already.
 export async function shortFor(id, ctx) {

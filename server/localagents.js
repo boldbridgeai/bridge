@@ -19,7 +19,8 @@
 //   Claude Code 2.1.354  nothing.
 //   Codex 0.174.0        raw.githubusercontent.com, for its maker's announcements, as it starts: a
 //                        file read, nothing sent. No setting turns it off.
-//   OpenCode             not watched. Its config is as its documentation gives it.
+//   OpenCode 1.19.6      nothing. (With no ripgrep here it gets one from github.com the first time it
+//                        searches files. Left to its own folders it also asks npm for a package.)
 // The commands an agent runs, and a hook of yours, can use the network, as for any agent.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,20 +40,28 @@ const real = (p) => { try { return fs.realpathSync(p) } catch { return path.reso
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return null } }
 
 // ---------- How much it reads at a time ----------
-// The most that still fits this computer well, of these: under 32K tokens an agent's own
-// instructions and one file fill it. { ctx, tight } or { no, code }.
+// The most of these that fits this computer well and the memory that's free now (what's loaded gives
+// its own back): one that doesn't would push other apps out to the disk, and be slow itself. Never
+// under 32K tokens, which an agent's own instructions and one file fill: with too little free for that
+// too, it's said before it starts (check: short). One that's loaded goes on as it is.
+// { ctx, tight } or { no, code }.
 const SIZES = [65536, 49152, 32768]
 const LEAST = SIZES.at(-1)
 export async function sizeFor(id) {
   const m = llm.findModel(id)
   if (!m) return { no: 'That model isn\'t on this computer any more. Choose another.', code: 'not_downloaded' }
   if (m.context < LEAST) return { no: `${m.label} reads too little at a time for a coding agent. Choose another model.`, code: 'small' }
+  const now = SIZES.find((c) => c === llm.readsNow(id))
   let last = null
-  for (const ctx of SIZES) {
+  let least = null
+  for (const ctx of now ? [now] : SIZES) {
     if (ctx > m.context) continue
     last = await llm.fitsAt(id, ctx)
-    if (last.ok && last.level === 'good') return { ctx, tight: false, need: last.need }
+    if (!last.ok || last.level !== 'good') continue
+    least = { ctx, tight: false, need: last.need }
+    if (!await llm.shortFor(id, ctx)) return least
   }
+  if (least) return least
   if (last?.ok) return { ctx: LEAST, tight: true, need: last.need }
   return { no: last?.code === 'memory' ? `${m.label} needs more memory than this computer has to read as much at a time as a coding agent does.` : last?.why || 'It can\'t run on this computer', code: last?.code || 'not_here' }
 }

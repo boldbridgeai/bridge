@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { checks, until, sleep, browser, page, shot, phoneFaults, spills, withoutCutOff } from '../lib/harness.mjs'
-import { openPicker, pickerRows, pickerSides, pickerSide } from '../lib/picker.mjs'
+import { openPicker, pickerRows, pickerLevels, pickerSides, pickerSide } from '../lib/picker.mjs'
 import { localKit, E4B, OSS } from '../lib/localagents.mjs'
 
 const { ok, skip, done } = checks('local-agents-ui')
@@ -67,12 +67,35 @@ try {
   await shot(p, `${which}-localagents-new`)
   await na.locator('button[type=submit]').click()
 
+  // ---------- Home, in another window ----------
+  {
+    const { p: h, ctx: ch, errors: eh } = await page(b, kit.url, {})
+    await h.locator('[data-tour="new-agent"]:visible').first().click({ timeout: 20000 })
+    const box = h.locator('.home-box').first()
+    await box.locator('textarea').waitFor({ timeout: 15000 })
+    const foot = () => h.locator('.mpk-foot').innerText()
+    await openPicker(h, box.locator('.home-chip-model'))
+    await pickerSide(h, 'local')
+    await h.locator(`.mpk-item[data-model="${OSS}"]`).first().click({ timeout: 8000 })
+    await openPicker(h, box.locator('.home-chip-model'))
+    const runs = await until(async () => { const l = await pickerLevels(h, 'Run with'); return l.length ? l : null }, 8000)
+    ok(runs?.join(' ') === 'chat+ claude codex' && /What you ask stays here/.test(await foot()), 'Home, a model on this computer: Bridge AI, or an agent it\'s good enough for', [runs, await foot()])
+    await h.locator('.mpk .mc-levels[aria-label="Run with"] [data-level="claude"]').click()
+    ok(await until(async () => /Commands Claude Code runs can use the internet/.test(await foot()), 5000), 'in an agent: that its commands can use the internet', await foot())
+    await h.keyboard.press('Escape')
+    const under = await until(async () => { const t = await h.locator('body').innerText(); return SAID.test(t) ? t : null }, 8000)
+    ok(under && !/Sign in first|isn.t signed in/.test(under), 'and nobody\'s asked to sign in for it', under || await h.locator('body').innerText())
+    await shot(h, `${which}-localagents-home`)
+    ok(!eh.length, 'no page errors in Home', eh)
+    await ch.close()
+  }
+
   // ---------- The running agent ----------
   const a = await until(async () => (await kit.api('/fleet')).agents[0], 20000)
   await p.locator('.console').first().waitFor({ timeout: 15000 })
   const doing = []
   const live = p.locator('.live-text').first()
-  await until(async () => { const t = (await live.count()) ? (await live.innerText().catch(() => '')).trim() : ''; if (t && doing.at(-1) !== t) { doing.push(t); if (/reading, \d+%/.test(t) && doing.filter((d) => /reading/.test(d)).length === 1) await shot(p, `${which}-localagents-reading`) } return doing.some((d) => /reading, \d+%/.test(d)) && (await kit.agent(a.paneId))?.status !== 'working' }, 40000, 200)
+  await until(async () => { const t = (await live.count()) ? (await live.innerText({ timeout: 1000 }).catch(() => '')).trim() : ''; if (t && doing.at(-1) !== t) { doing.push(t); if (/reading, \d+%/.test(t) && doing.filter((d) => /reading/.test(d)).length === 1) await shot(p, `${which}-localagents-reading`) } return doing.some((d) => /reading, \d+%/.test(d)) && (await kit.agent(a.paneId))?.status !== 'working' }, 40000, 200)
   ok(doing.some((d) => /Loading Gemma 4 E4B/.test(d)) && doing.some((d) => /^Gemma 4 E4B is reading, \d+%/.test(d)), 'the agent says it\'s loading the model, then reading and how far it is', doing)
   const chip = p.locator('.model-chip').first()
   ok(/Gemma 4 E4B/.test(await chip.innerText()) && /On this computer/.test(await chip.innerText()) && await chip.locator('.mc-here').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'its chip names the model and "On this computer", in full', await chip.innerText())

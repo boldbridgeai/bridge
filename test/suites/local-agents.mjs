@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { checks, until, sleep, rawFetch, startRelay } from '../lib/harness.mjs'
+import { checks, until, sleep, rawFetch, startRelay, TEST } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { localKit, otherAddresses, E4B, OSS } from '../lib/localagents.mjs'
 
@@ -68,6 +68,11 @@ try {
   // ---------- Before it starts ----------
   const can = await kit.api(`/local-agents/check?kind=claude&model=${E4B}`)
   ok(can.ok && can.ctx === 65536 && can.pages === 90 && !can.tight && !can.short && !can.waits, 'before it starts: it can, and how much it reads at a time', can)
+  // How much it reads goes by the memory free as it starts, on a computer like this with that much free.
+  const sizes = async (id, free) => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const a = await import(${JSON.stringify(new URL('../../server/localagents.js', import.meta.url).href)}); const l = await import(${JSON.stringify(new URL('../../server/llm.js', import.meta.url).href)}); const s = await a.sizeFor('${id}'); console.log(JSON.stringify({ ctx: s.ctx, short: await l.shortFor('${id}', s.ctx) })); process.exit(0)`], {
+    env: { ...process.env, HOME: kit.home, BRIDGE_HOME: fs.mkdtempSync(path.join(kit.data, 'size-')), BRIDGE_LLAMA_SERVER: path.join(TEST, 'stand-ins', 'llama-server.mjs'), BRIDGE_MACHINE: JSON.stringify({ memGB: 25.8, freeMB: 312000, freeMemGB: free }) }, encoding: 'utf8' }).trim().split('\n').at(-1))
+  const by = await Promise.all([18, 15.5, 15, 9].map((g) => sizes('gpt-oss-20b', g)))
+  ok(by.map((x) => x.ctx).join() === '65536,49152,32768,32768' && by.slice(0, 3).every((x) => !x.short) && by[3].short?.need > 9, 'how much it reads goes by the memory free as it starts, 32K at the least, and too little for that is said', by)
   ok((await kit.api('/local-agents/check?kind=claude&model=bridge:llama-3.1-8b')).code === 'not_downloaded', 'one that isn\'t downloaded: that, and where to')
   const other = await kit.api('/agents/launch', { kind: 'aider', cwd: shop, model: E4B, prompt: 'hi' }).catch((e) => e)
   ok(/Only Claude Code, Codex and OpenCode/.test(other.message || ''), 'no other agent is started on one', other.message)
