@@ -364,7 +364,7 @@ const bundled = catalogMod.BUNDLED_CATALOG
   const was = process.env.BRIDGE_TEST_RETIRED_ON
   process.env.BRIDGE_TEST_RETIRED_ON = '2026-12-19'
   const sonnet = cm.retiredInfo('anthropic:claude-sonnet-4-5-20250929')
-  ok(sonnet?.instead === 'anthropic:claude-sonnet-5-6' && sonnet.successor === true && sonnet.insteadLabel === 'Claude Sonnet 5.6', 'a retired Sonnet 4.5 pick answers with Sonnet 5.6, its successor', sonnet)
+  ok(sonnet?.instead === 'anthropic:claude-sonnet-5-6' && sonnet.successor === true && sonnet.insteadLabel === 'Sonnet 5.6', 'a retired Sonnet 4.5 pick answers with Sonnet 5.6, its successor', sonnet)
   const haiku = cm.retiredInfo('anthropic:claude-3-5-haiku-20241022')
   ok(haiku?.instead === 'anthropic:claude-haiku-5-5', 'a retired Haiku 3.5 pick answers with Haiku 5.5', haiku)
   ok(!cm.retiredInfo('anthropic:claude-opus-4-5'), 'Opus 4.5 is still served until its date (22 January 2027)')
