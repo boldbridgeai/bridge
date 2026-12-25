@@ -184,7 +184,8 @@ try {
     const body = document.querySelector('.m-body')
     const board = document.querySelector('.m-body .pane.board')
     const head = board?.querySelector('.pane-head')
-    const tiles = [...document.querySelectorAll('.m-body .tile')]
+    // (A card, or one line once it's idle: which one depends on how long the test has taken.)
+    const tiles = [...document.querySelectorAll('.m-body .tile, .m-body .aline')]
     const tab = document.querySelector('.tabbar [role="tab"][aria-selected="true"]')?.dataset?.tab || ''
     const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) } }
     const br = r(board), hr = r(head), tr = r(tiles[0])
@@ -214,7 +215,7 @@ try {
   ok(!!(await waitBoard(3)), 'Agents board shows all launched agents inside the viewport', await agentsVisible(3))
 
   // 1. From Agents -> open Alpha -> scroll Chat -> tap ‹ -> board visible, scroll reset.
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await frame().locator('.console .chat').waitFor({ timeout: 10000 })
   await settle()
   await frame().locator('.console .chat').evaluate((el) => { el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight) }).catch(() => {})
@@ -223,25 +224,25 @@ try {
   ok(!!(await waitBoard(3)), 'Agents -> Alpha (scrolled chat) -> ‹: Agents board visibly rendered with scroll reset', await agentsVisible(3))
 
   // 2. Open Alpha -> switch to Terminal -> bridgeBack() AND browser p.goBack() -> board visible.
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await frame().locator('.console').waitFor({ timeout: 10000 })
   await frame().locator('.console .seg button[title="Terminal"]').click()
   await settle()
   ok((await appBack()) === true && !!(await waitBoard(3)), 'Agents -> Alpha (Terminal) -> bridgeBack: Agents board visibly rendered', await agentsVisible(3))
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await frame().locator('.console').waitFor({ timeout: 10000 })
   await settle()
   await p.goBack({ timeout: 5000 }).catch(() => null)
   ok(!!(await waitBoard(3)), 'Agents -> Alpha -> browser Back: Agents board visibly rendered', await agentsVisible(3))
 
   // 3. Rapid Back within SETTLE (<200ms): ‹ cancels pending push (no history desync), bridgeBack cancels pending push.
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await sleep(40)
   await frame().locator('.console .back').click().catch(() => {})
   await sleep(550)
   const fastChevron = await agentsVisible(3)
   ok(!!fastChevron?.ok && fastChevron.histAgent === null, 'rapid open + ‹ (<200ms): stays on Agents board with history synchronized', fastChevron)
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await sleep(40)
   const fastSwipe = await appBack()
   await sleep(550)
@@ -250,7 +251,7 @@ try {
   // ‹, then another agent tapped while the page's own Back is on its way (held 700 ms here, as a
   // busy phone can take): the one tapped stays open, a step of its own, and Back from it is the
   // board. (The Back getting there showed the board over it.)
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await frame().locator('.console').waitFor({ timeout: 10000 })
   await settle()
   await frame().evaluate(() => {
@@ -263,7 +264,7 @@ try {
   })
   await frame().locator('.console .back').click()
   await until(() => frame().evaluate(() => window.__asked > 0), 5000, 20)
-  await frame().locator('.tile-main', { hasText: 'Beta' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Beta' }).click()
   await until(() => frame().evaluate(() => window.__landed), 5000, 50)
   const lateStep = await until(() => frame().evaluate((pane) => history.state?.bridgePhone?.place?.agent === pane, a2.paneId), 3000, 50)
   const late = await frame().evaluate(() => ({ open: !!document.querySelector('.m-body .console'), agent: document.querySelector('.m-body .composer textarea')?.placeholder || '', step: history.state?.bridgePhone?.place?.agent ?? null }))
@@ -276,7 +277,7 @@ try {
   ok(!!(await opened()), 'fresh load on Agents for rapid double Back')
   await sleep(1700)
   await frame().evaluate(() => { window.__same = true })
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await frame().locator('.console').waitFor({ timeout: 10000 })
   await settle()
   const dbl = await p.evaluate(() => [window.bridgeBack?.(), window.bridgeBack?.()])
@@ -290,7 +291,7 @@ try {
   ok(!!(await opened()), 'reload-in-place on Agents opens Bridge AI')
   await sleep(1700)
   await frame().evaluate(() => { window.__same = true })
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await frame().locator('.console').waitFor({ timeout: 10000 })
   await settle()
   await frame().locator('.console .back').click()
@@ -298,7 +299,7 @@ try {
   const repChev = await waitBoard(3)
   const repChevSame = !!(await frame()?.evaluate(() => window.__same === true).catch(() => false))
   ok(!!repChev && repChevSame, 'after reload-in-place on Agents -> Alpha -> ‹: Agents board stays live (never about:blank)', { repChev, repChevSame })
-  await frame().locator('.tile-main', { hasText: 'Alpha' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Alpha' }).click()
   await frame().locator('.console').waitFor({ timeout: 10000 })
   await settle()
   const repSwipe = await appBack()
@@ -370,7 +371,7 @@ try {
 
   // 8. Returning via Back after an agent was closed/removed lands cleanly on the Agents board.
   const betaInfo = (await kit.api('/fleet')).agents.find((a) => a.paneId === a2.paneId)
-  await frame().locator('.tile-main', { hasText: 'Beta' }).click()
+  await frame().locator('.tile-main, .aline-main', { hasText: 'Beta' }).click()
   await frame().locator('.console').waitFor({ timeout: 10000 })
   await settle()
   await go('Meetings')

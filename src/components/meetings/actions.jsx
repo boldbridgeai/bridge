@@ -4,10 +4,8 @@ import { Menu } from '../FileExtras.jsx'
 import { api, refetch, onThisComputer, usePoll } from '../../api.js'
 import { Dialog, FixWord, TranscribeAgain, openMemory } from './tools.jsx'
 import { exportAndSay } from './exporting.js'
-import ShareMeeting from './share.jsx'
 import { canShareOut } from '../../share/out.js'
-import { MergePick } from './merge.jsx'
-import { ExportDialog } from '../../lazy.jsx'
+import { ExportDialog, MergePick, ShareMeeting } from '../../lazy.jsx'
 import { t } from '../../i18n/index.js'
 
 // What can be done to a meeting from a list (right-click a meeting in the sidebar or on the

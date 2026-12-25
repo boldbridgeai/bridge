@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { AcctDot, nameOf } from './AccountMenu.jsx'
-import { addAccount } from './AddAccount.jsx'
+import { addAccount } from '../addaccount.js'
 import { Dialog } from './meetings/tools.jsx'
 import SignInButton from './SignIn.jsx'
 import { carryDraft } from './Composer.jsx'

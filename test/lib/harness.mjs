@@ -766,9 +766,11 @@ function socketsNow() {
 // A page's errors besides what WebKit reports for requests it couldn't make (offline, a reload, the
 // server starting again): each call to the API ("… due to access control checks"), and each of the
 // app's own files it was fetching ahead, as "Load failed" and then the file (the app fetches those
-// again once it's back: src/lazy.jsx).
+// again once it's back: src/lazy.jsx). One whose answer had begun is "Load failed" and then
+// "Cannot load .": what was cut off has no address of its own to name.
+const CUT_MIDWAY = /^Cannot load \.(?: @ |$)/
 const OWN_FILE = /\/assets\/[\w.-]+\.(js|css)\.$/
-export const withoutCutOff = (errors) => errors.filter((e, i) => !/\/api\/\S+ due to access control checks/.test(e) && !OWN_FILE.test(e) && !(e === 'TypeError: Load failed' && OWN_FILE.test(errors[i + 1] || '')))
+export const withoutCutOff = (errors) => errors.filter((e, i) => !/\/api\/\S+ due to access control checks/.test(e) && !OWN_FILE.test(e) && !(e === 'TypeError: Load failed' && (OWN_FILE.test(errors[i + 1] || '') || CUT_MIDWAY.test(errors[i + 1] || ''))) && !(CUT_MIDWAY.test(e) && errors[i - 1] === 'TypeError: Load failed'))
 // A phone page's errors besides what its link dropping reports (a computer moving to another relay,
 // going offline, the page reconnecting). The relay page's service worker answers the app's requests
 // through the link (relay/web/sw.js); what was on its way then fails with the page's own words for

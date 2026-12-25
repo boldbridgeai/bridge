@@ -107,7 +107,7 @@ try {
   const g = await fleet()
   ok(!g.agents.some((a) => a.paneId === C) && !g.tabs.some((t) => t.tabId === tabOf[C]) && g.tabs.some((t) => t.tabId === tabOf[S] && t.panes.length), 'the closed one isn\'t; the terminal is', g.agents.map((a) => a.paneId))
   ok((await kit.api('/archive')).items.some((x) => x.sessionId === wasSession[C]), 'and its conversation is in Closed agents')
-  ok(await until(async () => (await mine(A)).includes('sent while away'), 25000, 250) && await until(async () => (await mine(B)).includes('now, while away'), 25000, 250), 'what was sent meanwhile went in')
+  ok(await until(async () => (await mine(A)).includes('sent while away'), 25000, 250) && await until(async () => (await mine(B)).includes('now, while away'), 25000, 250), 'what was sent meanwhile went in', await (async () => { const f = await fleet(); return { a: await mine(A), b: await mine(B), queue: f.queue, agents: f.agents.map((x) => [x.paneId, x.status, !!x.reopening, x.cantReopen || null]) } })())
   await sleep(2500)
   ok((await mine(A)).filter((t) => t === 'sent while away').length === 1 && same([(await mine(A))[0], (await mine(B))[0]], ['busy 1 1', 'remember beta']), 'once, in the conversation it was in', [await mine(A), await mine(B)])
   ok(same((await layout(p)).tabs, was.tabs.filter((x) => x !== C)) && (await layout(p)).active === was.active && (await note(p, A).count()) === 0, 'the window as it was, with nothing left saying it\'s reopening', await layout(p))
