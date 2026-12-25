@@ -15,18 +15,18 @@ const has = (rows, re) => rows.some((l) => re.test(l))
 // A menu's row: its pointer, number and tick, if it has them, then its words.
 const option = (words, after = '\\s*$') => new RegExp(`^\\s*(?:[❯›>]\\s*)?(?:\\d+\\.\\s*)?(?:✔\\s*)?(?:${words})${after}`, 'i')
 const CONFIRM = /^enter to confirm\b.*\besc to (?:cancel|exit)$/i
-const GO_ON = /^press enter to (?:continue|confirm)\b[^?]*$/i
+const GO_ON = /^press enter to (?:continue|confirm)\b(?!.*\besc\b)[^?]*$/i // ("or esc to cancel" is how its approvals end)
 const STEPS = {
   claude: [
-    { step: 'trust', at: /Quick safety check: Is this a project you created|Do you trust the files in this folder|^\s*Trust this folder\?\s*$/, ok: (r) => CONFIRM.test(last(r)) && has(r, option('No, exit')) && !!trustKeys(r) },
-    { step: 'terminal', at: /Use Claude Code's terminal setup\?/, ok: (r) => has(r, option('No, .*', '')) },
+    { step: 'trust', at: /Quick safety check: Is this a project you created|Do you trust the files in this folder|^\s*Trust this folder\?\s*$/, ok: (r) => CONFIRM.test(last(r)) && !!trustKeys(r, 'claude') },
+    { step: 'terminal', at: /^\s*Use Claude Code's terminal setup\?/, ok: (r) => has(r, option('No, maybe later', '')) },
     { step: 'continue', at: /^\s*Security notes:\s*$|^\s*Login successful\. Press/, ok: (r) => /^(?:Login successful\. )?Press Enter to continue…?$/.test(last(r)) },
     { step: 'browser', at: /Browser didn't open\? (?:Use the url below|Visit)|Paste code here if prompted/, ok: (r) => r.slice(1).every((l) => !l.trim() || URL_CHARS.test(l.trim()) || /^\s*Paste code here if prompted|^\s*esc to (?:cancel|go back)\s*$/i.test(l)) },
-    { step: 'login', at: /^\s*Select login method:\s*$/, ok: (r) => has(r, option('Claude account with subscription', '')) && has(r, option('Anthropic Console account', '')) },
+    { step: 'login', at: /^\s*Select login method:\s*$/, ok: (r) => has(r, option('Claude account with subscription', '')) && has(r, option('Anthropic Console account', '')) && loginMenu(r) },
     { step: 'theme', at: /Choose the text style that looks best with your terminal/, ok: (r) => !!themeKeys(r) },
   ],
   codex: [
-    { step: 'trust', at: /allow Codex to work in this folder|Do you trust the contents of this directory/i, ok: (r) => GO_ON.test(last(r)) && has(r, option('No, (?:quit|exit|ask me to approve)', '')) && !!trustKeys(r) },
+    { step: 'trust', at: /allow Codex to work in this folder|Do you trust the contents of this directory/i, ok: (r) => GO_ON.test(last(r)) && !!trustKeys(r, 'codex') },
     { step: 'browser', at: /^\s*Finish signing in via your browser\s*$/, ok: (r) => /^press esc to cancel$/i.test(last(r)) },
     { step: 'login', at: /Sign in with ChatGPT to use Codex as part of your paid plan|^\s*Choose how you want to use Codex\.\s*$/, ok: (r) => GO_ON.test(last(r)) && has(r, option('Sign in with ChatGPT')) },
     { step: 'continue', at: /^\s*Welcome to Codex\b/, ok: (r) => GO_ON.test(last(r)) && !has(r, /^\s*(?:[❯›>]\s*)?\d+\.\s/) },
@@ -36,6 +36,9 @@ const STEPS = {
 // input box, a permission question's panel), a message's or a command's mark, an empty input box, a
 // question about doing something.
 const TALK = /^\s*(?:[─━]{8,}|[⏺●⎿✻✽✶]|[❯›>]\s*$|(?:Do you want to|Would you like to|Allow)\b)/
+// Asking to do something, anywhere on the screen: over its own words too, as a command being asked
+// about is printed under the question, and can have any words in it.
+const ASKED = /\b(?:Do you want to|Would you like to)\b/i
 // Only these, as a link the card may show: the agents' own sign-in pages (Claude Code 2.1.311
 // signs in at claude.com/cai/oauth/authorize).
 const SIGN_IN_URL = /^https:\/\/(?:claude\.ai|claude\.com|console\.anthropic\.com|platform\.claude\.com|auth\.openai\.com)\/\S+$/
@@ -52,33 +55,53 @@ export function firstRun(kind, lines) {
   const steps = STEPS[kind]
   if (!steps) return null
   const end = lines.findLastIndex((l) => l.trim())
+  if (ASKED.test(lines.join(' ').replace(/\s+/g, ' '))) return null // (joined: a narrow terminal wraps it)
   for (const { step, at, ok } of steps) {
     for (let from = 0; from <= end; from++) {
       if (!at.test(lines[from])) continue
       const rows = lines.slice(from, end + 1)
       if (rows.slice(1).some((l) => TALK.test(l)) || !ok(rows)) continue
       const code = step === 'browser' ? deviceCode(rows) : null
-      return { step, url: step === 'browser' ? signInUrl(rows, code ? /Open this link/ : null) : null, keys: step === 'trust' ? trustKeys(rows) : step === 'theme' ? themeKeys(rows) : null, code }
+      return { step, url: step === 'browser' ? signInUrl(rows, code ? /Open this link/ : null) : null, keys: step === 'trust' ? trustKeys(rows, kind) : step === 'theme' ? themeKeys(rows) : null, code }
     }
   }
   return null
 }
 
+// Claude Code's ways to sign in: the pointer on one of them, and no answer of another kind of question
+// (a yes or no, or the rows it adds to choices of its own).
+const loginMenu = (rows) => {
+  const on = rows.filter((l) => /^\s*[❯›>]/.test(l))
+  return on.length === 1 && option('Claude account|Anthropic Console|3rd-party platform', '').test(on[0]) && !has(rows, option('Yes\\b|No\\b|Type something|Chat about this', ''))
+}
+
 // Down or up to a row of the menu, then Enter.
 const moves = (d) => [...Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up'), 'enter']
 
-function trustKeys(rows) {
+// Trusting a folder: a menu of two, its yes and its no in the agent's own words, and nothing else. (An
+// approval's has more, or says it another way: Codex's yes to a command is "Yes, proceed (y)".)
+const TRUST = {
+  claude: { yes: /^yes,? (?:i trust this folder|proceed)$/i, no: /^no,? exit$/i },
+  codex: { yes: /^yes,? (?:continue$|allow codex to work in this folder\b)/i, no: /^no,? (?:quit$|exit$|ask me to approve\b)/i },
+}
+function trustKeys(rows, kind) {
   const q = parseScreen(rows.join('\n'))
-  const yes = q?.options.find((o) => /^yes,? (?:i trust|proceed|continue|allow codex to work)\b/i.test(o.label))
-  if (!yes) return null
+  const yes = q?.options?.find((o) => TRUST[kind].yes.test(o.label))
+  // (Counted on the screen as well: parseScreen leaves out the rows Claude Code adds to choices of its own.)
+  const numbered = rows.filter((l) => /^\s*(?:[❯›>]\s*)?\d+\.\s/.test(l)).length
+  if (!yes || (numbered && numbered !== 2) || q.options.length !== 2 || !q.options.some((o) => TRUST[kind].no.test(o.label))) return null
   if (!q.arrows) return yes.selected ? ['enter'] : [yes.n]
   return moves(yes.i - Math.max(0, q.at))
 }
 
-// Its look: the plain dark and light ones, from the one the pointer is on.
+// Its look: the plain dark and light ones, from the one the pointer is on. Its menu is the only one
+// there, all of it looks: a pointer or a number on any other row is another question's.
+const LOOK = option('Auto(?: \\(match terminal\\))?|(?:Dark|Light) mode(?: \\((?:colorblind-friendly|ANSI colors only)\\))?', '\\s*✔?\\s*$')
 function themeKeys(rows) {
-  const menu = rows.filter((l) => option('Auto|Dark mode|Light mode', '').test(l))
-  const on = Math.max(0, menu.findIndex((l) => /^\s*[❯›>]/.test(l)))
+  const menu = rows.filter((l) => LOOK.test(l))
+  if (rows.some((l) => /^\s*(?:[❯›>]|\d+\.\s)/.test(l) && !LOOK.test(l))) return null
+  const on = menu.findIndex((l) => /^\s*[❯›>]/.test(l))
+  if (on < 0 || !menu.some((l) => /colorblind-friendly/.test(l))) return null
   const to = (words) => menu.findIndex((l) => option(words, '\\s*✔?\\s*$').test(l))
   const dark = to('Dark mode'), light = to('Light mode')
   return dark < 0 || light < 0 ? null : { dark: moves(dark - on), light: moves(light - on) }

@@ -99,7 +99,7 @@ function save() {
   // version and at: whether what ends up reopening them was an update or the computer restarting.
   const out = {
     nextId, spaces, tabs, version: VERSION, at: Date.now(),
-    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}), ...(knows(p.kind) ? { pastSetup: !!p.pastSetup } : {}), ...stateOf(p) })),
+    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}), ...(knows(p.kind) && p.pastSetup !== undefined ? { pastSetup: !!p.pastSetup } : {}), ...stateOf(p) })),
   }
   // Whole or not at all: which agents to reopen, and which were mid-task, survive a crash mid-save.
   try { writeFileAtomic(STATE, JSON.stringify(out, null, 2)) } catch { /* read-only disk: keep going */ }
@@ -111,7 +111,7 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0 }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0, pastSetup = false }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // A terminal gets its space's accounts, as they are now, so an agent typed in it runs on them. An
@@ -195,7 +195,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const p = {
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
     // (unseen: back in its conversation, with finished work you hadn't seen: still Done.)
-    title: '', status: kind === 'shell' ? null : unseen && reopened ? 'done' : 'idle', seq, seen: !(unseen && reopened), setupPending: !!setup && !IS_WIN,
+    title: '', status: kind === 'shell' ? null : unseen && reopened ? 'done' : 'idle', seq, seen: !(unseen && reopened), setupPending: !!setup && !IS_WIN, pastSetup: pastSetup === true,
     startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(), terminal,
     reopened, continuedAt: continuedAt || null, screenTools: screen, given: !!sessionId, left: left || null,
     bootOut: '', modelFallbackTried: !!modelFallbackTried,
@@ -387,7 +387,17 @@ async function wire(p, from) {
 
 // A terminal still running in the host (Bridge AI quit, restarted or updated meanwhile): picked
 // up as it is, the same program with its screen and scrollback. s: what's saved about it.
-const logged = (kind, sessionId, cwd) => { try { return !!(sessionId && locate(kind, sessionId, cwd)) } catch { return false } }
+// Whether its conversation has a message: it has worked. (Its file alone doesn't say so: it can be
+// there, empty, while the folder's trust is still asked about.) One that can't be read counts.
+function logged(kind, sessionId, cwd) {
+  let f = null
+  try { f = sessionId && locate(kind, sessionId, cwd) } catch { /* none */ }
+  if (!f) return false
+  try {
+    const fd = fs.openSync(f, 'r')
+    try { const b = Buffer.alloc(256 * 1024); return /"(?:type|role)":\s*"(?:user|assistant)"/.test(b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0))) } finally { fs.closeSync(fd) }
+  } catch { return true }
+}
 async function adopt(t, s) {
   const { term: proc, screen, cols, rows } = await link.attach(t.id)
   proc.pid = t.pid
@@ -395,8 +405,9 @@ async function adopt(t, s) {
   const p = {
     paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true, left: s.left || null, given: s.given === true,
     // (Past its first-run screens unless it was saved as still at them: one saved before that was
-    // kept, or not in the saved layout, is taken to be past them, and shows its question as it is.)
-    pastSetup: s.pastSetup !== false || logged(kind, s.sessionId, s.cwd),
+    // kept, or not in the saved layout, is taken to be past them, and shows its question as it is. So
+    // is one whose conversation isn't known yet: Codex can have worked since, with nobody looking.)
+    pastSetup: s.pastSetup !== false || !s.sessionId || logged(kind, s.sessionId, s.cwd),
     // (As it was: the next look at its screen says what came of it, so work that ended meanwhile is Done.)
     title: t.title || '', status: kind === 'shell' ? null : ['working', 'blocked', 'done'].includes(s.status) ? s.status : 'idle', seq: s.seq || 0, seen: s.seen !== false, setupPending: false,
     startedAt: t.startedAt || Date.now(), lastOutput: t.lastOutput || 0, lastInput: 0, clients: new Set(),
@@ -461,7 +472,7 @@ async function bringBack(p, why) {
   reopening.set(paneId, p)
   const still = () => reopening.get(paneId) === p
   try {
-    const back = await spawnPane({ ...p, resume: true, unseen: unread(p) })
+    const back = await spawnPane({ ...p, resume: true, unseen: unread(p), pastSetup: p.pastSetup === true || logged(p.kind, p.sessionId, p.cwd) })
     if (!still()) { try { back.proc.kill() } catch { /* gone */ } if (panes.get(paneId) === back) panes.delete(paneId) } else {
       back.workspaceId = tabs.find((t) => t.tabId === p.tabId)?.workspaceId || back.workspaceId
       if (p.midTask) carryOn(back, why)
@@ -693,11 +704,16 @@ function statusOf(p) {
   const prompt = a.prompt === 'screen' && !!p.term && promptUp(screenRows(p).join('\n'))
   const asks = prompt || (!!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
-  const setup = knows(p.kind) && !p.pastSetup ? firstRun(p.kind, screenRows(p)) : null
+  let setup = knows(p.kind) ? firstRun(p.kind, screenRows(p)) : null
+  // (Started new, not from an earlier conversation, and with one already: it has worked, though nobody
+  // looked while it did.)
+  if (setup && !p.pastSetup && !p.reopened && !p.launchOpts?.resume && !p.launchOpts?.fork && logged(p.kind, p.sessionId, p.cwd)) p.pastSetup = true
+  // (Signing in can come up again later, and is never answered by itself. The others can't.)
+  if (setup && p.pastSetup && setup.step !== 'login' && setup.step !== 'browser') setup = null
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
   if (key !== (p.setupKey ?? null)) { p.setupKey = key; p.seq++ }
   // Usage stats: an agent that started at its sign-in screen, once.
-  if (setup?.step === 'login' && !p.signInCounted) { p.signInCounted = true; failures.failed('fail.agent.signIn', `${adapter(p.kind).label} started at its sign-in screen`) }
+  if (setup?.step === 'login' && !p.pastSetup && !p.signInCounted) { p.signInCounted = true; failures.failed('fail.agent.signIn', `${adapter(p.kind).label} started at its sign-in screen`) }
   p.setup = setup // its keys follow the pointer, if you move it in the terminal
   let s = 'idle'
   let past = false // its first work: past its first-run screens for good, kept over a restart
