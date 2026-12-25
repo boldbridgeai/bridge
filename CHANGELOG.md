@@ -60,7 +60,7 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Fixed**: an OpenCode agent's first message, and one sent while it's still starting, could be lost on a busy computer.
 - **Fixed**: on a phone, Chief's page was spread over the whole screen while the Chief of Staff wasn't running.
 
-## 3.30.0-beta.5
+## 3.30.0-beta.6
 
 Quiet agents move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
