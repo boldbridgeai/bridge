@@ -1249,8 +1249,10 @@ try {
     await p.locator('.mention-menu .slash-item.k-screen').click()
     const back = await until(async () => ((await studio.api('/fleet?all=1')).agents || []).find((a) => a.title !== undefined && a.paneId !== C.pane && a.tab === 'Older' && a.screenTools), 30000, 400)
     ok(!!back, 'picked: started again in its conversation, with the screen tools', back && { paneId: back.paneId, screenTools: back.screenTools })
-    // (Its stand-in writes what it was started with once it runs, a moment after the fleet lists it.)
-    const backArgs = await until(() => { const l = lines(started).at(-1); return l?.includes('--resume') && l }, 10000, 200) || lines(started).at(-1) || []
+    // (Its stand-in writes what it was started with once it runs, a moment after the fleet lists it.
+    // The app's page asks it for its sign-in as well, at any moment: that isn't a start.)
+    const last = () => lines(started).findLast((l) => l[0] !== 'auth')
+    const backArgs = await until(() => { const l = last(); return l?.includes('--resume') && l }, 10000, 200) || last() || []
     ok(backArgs.includes('--resume') && backArgs.includes('acceptEdits'), 'as it was started: Edit freely', backArgs)
     // Hand to an agent, from another of your devices, opens it here so: ?agent=<pane>&screen=1.
     await p.goto(`${studio.url}/?agent=${enc(A.pane)}&screen=1`)
