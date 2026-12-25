@@ -119,17 +119,23 @@ export const SecurityCheck = wrap(securityCheck)
 const screenshotStudio = () => import('./components/tools/ScreenshotStudio.jsx')
 export const ScreenshotStudio = wrap(screenshotStudio)
 
-// Not while the page is offline (it waits until it's back on); if some didn't come (the computer out
-// of reach for a moment), they're fetched again a little later.
+// Not while the page is offline (it waits until it's back on). A few at a time: if one doesn't come
+// (the computer out of reach for a moment), the rest wait and are fetched a little later. Asked for all
+// at once, a link that dropped then failed every one, and WebKit can keep a download that failed until
+// the page loads again (lazyRetry.js).
 const AGAIN_MS = 30000
+const AT_ONCE = 3
 let preloaded = false
 export function preloadViews() {
   if (preloaded) return
   preloaded = true
   const go = () => {
     if (!navigator.onLine) { preloaded = false; window.addEventListener('online', preloadViews, { once: true }); return }
-    Promise.allSettled(Object.values(LOADERS).map((load) => ensure(load))).then((r) => {
-      if (r.some((x) => x.status === 'rejected')) { preloaded = false; setTimeout(preloadViews, AGAIN_MS) }
+    const left = Object.values(LOADERS)
+    let failed = false
+    const next = async () => { while (left.length && !failed) await ensure(left.shift()).catch(() => { failed = true }) }
+    Promise.all(Array.from({ length: AT_ONCE }, next)).then(() => {
+      if (failed) { preloaded = false; setTimeout(preloadViews, AGAIN_MS) }
     })
   }
   if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 2500 })

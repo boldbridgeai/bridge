@@ -10,10 +10,11 @@
 //   a layout saved before pastSetup was kept, as an update from 3.29.3 finds it.
 //   A helper of the Chief of Staff's, waiting for permission under those words: nothing typed.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { startKit, checks, until, sleep, browser, page, ROOT, IS_WIN } from '../lib/harness.mjs'
-import { firstRun } from '../../server/firstrun.js'
+import { firstRun, worked } from '../../server/firstrun.js'
 
 const { ok, done } = checks('first-run')
 const RULE = '─'.repeat(100)
@@ -86,6 +87,37 @@ const CODEX_BOX = ['', '› Ask Codex to do anything', '', '  gpt-5.6 · ~/proje
   }
   for (const [n, [kind, rows]] of Object.entries(inside)) { const r = at(kind, rows); if (r) wrong.push(`${n}: ${r.step} ${JSON.stringify(r.keys)}`) }
   ok(!wrong.length, "none of them in a conversation: over a permission question, the input box or more of the answer, or inside a question, it isn't setup", wrong)
+}
+
+// ---------- Whether its conversation says it has worked ----------
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'first-run-logs-'))
+  const T = Date.now() - 60000
+  const said = (ms, role = 'user') => JSON.stringify({ type: role, timestamp: new Date(ms).toISOString(), message: { role, content: 'hello' } })
+  const codex = (ms) => JSON.stringify({ timestamp: new Date(ms).toISOString(), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [] } })
+  const meta = JSON.stringify({ timestamp: new Date(T).toISOString(), type: 'session_meta', payload: { id: 'x' } })
+  const log = (name, ...lines) => { const f = path.join(dir, name); fs.writeFileSync(f, lines.map((l) => `${l}\n`).join('')); return f }
+  const big = JSON.stringify({ type: 'system', content: 'x'.repeat(300 * 1024) })
+  const wrong = []
+  const is = (want, name, f, since) => { if (worked(f, since) !== want) wrong.push(name) }
+  is(false, 'no log', null)
+  is(false, 'an empty one', log('empty.jsonl'))
+  is(false, 'only how it was started', log('meta.jsonl', meta))
+  is(true, 'a message', log('said.jsonl', meta, said(T)))
+  is(true, "Codex's", log('codex.jsonl', meta, codex(T)))
+  is(true, 'its first message further in than is read', log('far.jsonl', big, said(T)))
+  is(true, 'packed away', log('packed.jsonl.zst', 'not read'))
+  is(true, "one that can't be read", path.join(dir, 'gone.jsonl'))
+  is(false, "a copy with only the earlier conversation's messages", log('copy.jsonl', said(T - 5000), said(T - 4000, 'assistant')), T)
+  is(true, 'a copy with one of its own', log('copied.jsonl', said(T - 5000), said(T + 1000)), T)
+  is(true, "Codex's copy with one of its own", log('codex-copied.jsonl', codex(T - 5000), codex(T + 1000)), T)
+  is(true, 'a copy whose last message is longer than is read', log('long.jsonl', said(T - 5000), JSON.stringify({ type: 'user', timestamp: new Date(T + 1000).toISOString(), message: { content: 'x'.repeat(300 * 1024) } })), T)
+  const out = (ms, n) => JSON.stringify({ timestamp: new Date(ms).toISOString(), type: 'response_item', payload: { type: 'function_call_output', output: 'x'.repeat(n) } })
+  is(true, 'a copy with one of its own, further back than is read', log('outputs.jsonl', codex(T - 5000), codex(T + 1000), ...Array.from({ length: 7 }, (_, i) => out(T + 2000 + i, 40 * 1024))), T)
+  is(false, 'a long earlier conversation, with only how it was started again after it', log('earlier.jsonl', codex(T - 9000), ...Array.from({ length: 7 }, (_, i) => out(T - 8000 + i, 40 * 1024)), JSON.stringify({ timestamp: new Date(T + 1000).toISOString(), type: 'session_meta', payload: { id: 'y' } })), T)
+  is(false, 'an earlier conversation, packed away', log('old.jsonl.zst', 'not read'), T)
+  ok(!wrong.length, 'its conversation says whether it has worked: a message in it, or since it started when it began with an earlier one; what it can\'t tell counts as worked', wrong)
+  fs.rmSync(dir, { recursive: true, force: true })
 }
 
 // ---------- In the app ----------

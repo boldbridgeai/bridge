@@ -23,7 +23,7 @@ import { shellCommand, agentEnv, forCommandLine, SETUP_DONE, AGENT_EXIT_OSC, use
 import { providerEnv } from '../providers.js'
 import * as accounts from '../accounts.js'
 import * as spaceAccounts from '../spaceaccounts.js'
-import { firstRun, knows } from '../firstrun.js'
+import { firstRun, knows, worked } from '../firstrun.js'
 import { promptUp, idleFoot } from '../../src/components/questionParse.js'
 import { lineAnsi, SCROLLBACK, watchModes, wheelBytes } from './screen.js'
 import * as host from './hostlink.js'
@@ -387,16 +387,11 @@ async function wire(p, from) {
 
 // A terminal still running in the host (Bridge AI quit, restarted or updated meanwhile): picked
 // up as it is, the same program with its screen and scrollback. s: what's saved about it.
-// Whether its conversation has a message: it has worked. (Its file alone doesn't say so: it can be
-// there, empty, while the folder's trust is still asked about.) One that can't be read counts.
-function logged(kind, sessionId, cwd) {
+// Whether its conversation says it has worked (firstrun.js). since: since then.
+function logged(kind, sessionId, cwd, since) {
   let f = null
   try { f = sessionId && locate(kind, sessionId, cwd) } catch { /* none */ }
-  if (!f) return false
-  try {
-    const fd = fs.openSync(f, 'r')
-    try { const b = Buffer.alloc(256 * 1024); return /"(?:type|role)":\s*"(?:user|assistant)"/.test(b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0))) } finally { fs.closeSync(fd) }
-  } catch { return true }
+  return worked(f, since)
 }
 async function adopt(t, s) {
   const { term: proc, screen, cols, rows } = await link.attach(t.id)
@@ -472,7 +467,7 @@ async function bringBack(p, why) {
   reopening.set(paneId, p)
   const still = () => reopening.get(paneId) === p
   try {
-    const back = await spawnPane({ ...p, resume: true, unseen: unread(p), pastSetup: p.pastSetup === true || logged(p.kind, p.sessionId, p.cwd) })
+    const back = await spawnPane({ ...p, resume: true, unseen: unread(p), pastSetup: p.pastSetup !== false || logged(p.kind, p.sessionId, p.cwd) }) // (saved before that was kept: past them, as in adopt)
     if (!still()) { try { back.proc.kill() } catch { /* gone */ } if (panes.get(paneId) === back) panes.delete(paneId) } else {
       back.workspaceId = tabs.find((t) => t.tabId === p.tabId)?.workspaceId || back.workspaceId
       if (p.midTask) carryOn(back, why)
@@ -705,9 +700,9 @@ function statusOf(p) {
   const asks = prompt || (!!a.asks?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   let setup = knows(p.kind) ? firstRun(p.kind, screenRows(p)) : null
-  // (Started new, not from an earlier conversation, and with one already: it has worked, though nobody
-  // looked while it did.)
-  if (setup && !p.pastSetup && !p.reopened && !p.launchOpts?.resume && !p.launchOpts?.fork && logged(p.kind, p.sessionId, p.cwd)) p.pastSetup = true
+  // (With a message in its conversation already: it has worked, though nobody looked while it did. In
+  // an earlier conversation, or a copy of one: a message since it started.)
+  if (setup && !p.pastSetup && logged(p.kind, p.sessionId, p.cwd, p.reopened || p.launchOpts?.resume || p.launchOpts?.fork ? p.startedAt : 0)) p.pastSetup = true
   // (Signing in can come up again later, and is never answered by itself. The others can't.)
   if (setup && p.pastSetup && setup.step !== 'login' && setup.step !== 'browser') setup = null
   const key = setup ? `${setup.step} ${setup.url || ''} ${setup.code || ''}` : null
