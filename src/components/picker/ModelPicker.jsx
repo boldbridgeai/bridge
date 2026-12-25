@@ -232,8 +232,7 @@ export default function ModelPicker({ sources, start, settled = true, anchor, on
           title={r.id && r.id !== r.name && !x.top ? `${r.name} (${r.id})` : r.name}>
           <span className="mpk-check">{on && <Icon name="check" size={13} />}</span>
           {x.from ? <SourceMark s={x.s} size={16} /> : r.mark && <SourceMark s={r.mark} size={16} />}
-          <span className="mpk-text"><span className="mpk-name">{r.name}</span>{sub && <span className="mpk-sub">{sub}</span>}</span>
-          {r.note && <span className="mpk-note">{r.note}</span>}
+          <span className="mpk-text"><span className="mpk-name">{r.name}</span>{(sub || r.note) && <span className="mpk-sub">{[sub, r.note].filter(Boolean).join(' · ')}</span>}</span>
         </button>
         {star && <button type="button" tabIndex={-1} className={`mpk-star ${isFav ? 'on' : ''}`} aria-pressed={!!isFav} aria-label={isFav ? t('Take {name} out of Favorites', { name: r.name }) : t('Add {name} to Favorites', { name: r.name })} title={isFav ? t('Take out of Favorites') : t('Add to Favorites')} onClick={() => fav.toggle(x.s.fav, r)}><Icon name="star" size={13} /></button>}
         {i < 9 && !touch() && <kbd className="mpk-key" aria-hidden="true">{modKey() === '⌘' ? `⌘${i + 1}` : i + 1}</kbd>}
