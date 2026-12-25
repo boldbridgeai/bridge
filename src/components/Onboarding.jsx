@@ -73,7 +73,7 @@ function LocalModel({ running, onStart, busy }) {
   return (
     <div className="wiz-part">
       <b>{t('A model on this computer')}</b>
-      <p className="as-hint">{running.length > 0 ? t('{names} is running here: its models work in New, under Any model.', { names: running.join(', ') })
+      <p className="as-hint" title={(llm?.offered === false && llm.detail) || undefined}>{running.length > 0 ? t('{names} is running here: its models work in New, under Any model.', { names: running.join(', ') })
         : !llm ? t('Looking…')
           : llm.offered === false ? `${llm.why || t('None can run on this computer')}.`.replace(/\.\.$/, '.')
             : best ? t('Free, private and works offline. {model} suits this computer.', { model: best }) : t('Free, private and works offline.')}</p>

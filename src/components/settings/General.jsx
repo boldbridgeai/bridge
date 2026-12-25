@@ -54,8 +54,9 @@ export function SaveNote({ note }) {
   return <p className="st-note ok"><Icon name="check" size={13} /> {t('Saved')}</p>
 }
 
-// The default agent, and the model it starts with: Settings › Agents & Models › Agents, first.
-export function DefaultAgent({ s, save, agents, onMore }) {
+// The default agent, and the model it starts with: Settings › Agents & Models › Agents. modelAbove: that
+// agent's own row above has its model already (what it Starts with), so it isn't here a second time.
+export function DefaultAgent({ s, save, agents, onMore, modelAbove }) {
   const eff = s.effective
   const installed = (agents || []).filter((a) => a.installed)
   const def = eff.defaultAgent || 'claude'
@@ -75,7 +76,7 @@ export function DefaultAgent({ s, save, agents, onMore }) {
         ))}
         <button type="button" className="st-agent ghost" onClick={onMore}><Icon name="plus" size={14} /><span>{t('More agents')}</span></button>
       </div>
-      {defAgent && (defAgent.modelFlag
+      {defAgent && !modelAbove?.(def) && (defAgent.modelFlag
         ? <Line setting="default-model" label={t('Default model for {agent}', { agent: defAgent.label })} hint={t("What new ones start on, unless you pick another.")}
             title={eff.runtime === 'herdr' ? t("Any model name the CLI accepts works. With herdr, agents herdr starts itself (Claude, Codex, Gemini, Grok, Cursor) use the model set in the agent's own settings.") : t('Any model name the CLI accepts works.')}>
             <ModelField key={def} kind={def} label={defAgent.label} value={model} models={defAgent.models} onSave={(v) => save({ agents: { ...(eff.agents || {}), [def]: { ...(eff.agents?.[def] || {}), model: v || undefined } } })} />

@@ -25,7 +25,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startHub } from '../stand-ins/huggingface.mjs'
-import { startKit, startRelay, checks, until, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, noServiceWorker, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('agent-setup')
 const { b, which } = await browser()
@@ -191,6 +191,7 @@ try {
     const signIns = async () => ((await k.api('/fleet')).tabs || []).filter((x) => /^Sign in: /.test(x.label)).length
     // (Today's brief and Usage as they say it when the plan usage reads an agent as signed out.)
     const before = async (c) => {
+      await noServiceWorker(c)
       await c.route(/\/api\/brief\?/, async (r) => { const j = await (await r.fetch()).json(); return r.fulfill({ json: { ...j, lines: [{ key: 'quota', text: 'Claude Code is signed out.', signIn: [{ kind: 'claude', label: 'Claude Code' }] }] } }) })
       await c.route(/\/api\/quota(\?|$)/, async (r) => { const j = await (await r.fetch()).json(); const at = new Date().toISOString(); return r.fulfill({ json: { ...j, off: false, generatedAt: at, fetchedAt: at, accounts: [], providers: [{ provider: 'codex', usable: false, status: 'auth_required', plan: null, percentRemaining: null, windows: [], account: null }] } }) })
     }
