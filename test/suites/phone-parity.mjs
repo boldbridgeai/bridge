@@ -6,7 +6,7 @@
 // PhoneTabs.jsx, or a place reached from one, or Search) and add it here. Each path is then followed
 // on a phone, 375 and 430 px wide: every tap is there, and the place opens. The tabs are Today (Home
 // turned off; Home with it on), Chief, Agents, Meetings and More, and More's sheet has Tools, Computer
-// Use, Studio, Devices, Insights, Usage and Settings (and Bots with it on); Computer Use opens its box over the
+// Use, Studio, Devices, Insights, Open Models, Usage and Settings (and Bots with it on); Computer Use opens its box over the
 // page, so it's tapped once. Usage opens from More straight away, not through
 // Today, and ⌘K's Show usage and Usage stats and history open it on a phone. Then Whiteboards on the
 // phone, in Studio (no Whiteboards place, nor a Dictations one: Dictations is a tab of Meetings; nor
@@ -164,6 +164,7 @@ const PATHS = {
   'rail:Tools': { phone: 'More › Tools', shows: '.tl-page .tl-tile' },
   'rail:Computer Use': { phone: 'More › Computer Use', shows: '.sp-panel' },
   'rail:Insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
+  'rail:Open Models': { phone: 'More › Open Models', shows: '.om.phone .om-body' },
   // More's Devices: Settings at Devices & Access, at Computers.
   'rail:Devices': { phone: 'More › Devices', shows: '.modal.settings .st-tabs [role="tab"][data-tab="machines"][aria-selected="true"]' },
   'rail:New Space': { phone: 'Agents › New Space' },
@@ -236,7 +237,7 @@ try {
 
   // ---------- each path, followed on a phone ----------
   const TABS = ['Today', 'Chief', 'Agents', 'Meetings', 'More']
-  const MORE = ['Tools', 'Computer Use', 'Studio', 'Devices', 'Bots', 'Insights', 'Usage', 'Settings']
+  const MORE = ['Tools', 'Computer Use', 'Studio', 'Devices', 'Bots', 'Insights', 'Open Models', 'Usage', 'Settings']
   // (Opened over the page, not a place: tapped once, as a second tap would land on its box.)
   const OVER = new Set(['Computer Use'])
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -306,7 +307,7 @@ try {
     const tabs = await tabNames(ph.p)
     ok(tabs.join('|') === TABS.join('|'), `${width}: five tabs, Today (Home turned off), Chief, Agents, Meetings and More`, tabs)
     const more = await moreNames(ph.p)
-    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Computer Use, Studio, Devices, Bots, Insights, Usage and Settings`, more)
+    ok(more.join('|') === MORE.join('|'), `${width}: More has Tools, Computer Use, Studio, Devices, Bots, Insights, Open Models, Usage and Settings`, more)
     const routes = [...new Map(Object.values(PATHS).filter((x) => x.phone && !x.trial && !x.accounts && (!x.mac || IS_MAC)).map((x) => [`${x.phone}|${x.shows || ''}`, x])).values()]
     const bad = []
     for (const r of routes) {
