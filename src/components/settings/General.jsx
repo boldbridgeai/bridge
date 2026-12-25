@@ -192,7 +192,7 @@ export function AgentsAdvanced({ s, save }) {
           {eff.runtime !== 'herdr' && (
             <label className="st-check" data-setting="keep-agents">
               <input type="checkbox" checked={eff.keepAgents !== false} onChange={(e) => save({ keepAgents: e.target.checked })} />
-              <span><b>{t('Keep agents running when Bridge AI quits')}</b> <span className="muted small">{t('Off: they stop with it, and resume next time.')} <More>{t('They carry on through updates and restarts, and Bridge AI picks them up as they are when it starts. Off: they stop with it, and Claude Code and Codex resume their conversations next time.')}</More></span></span>
+              <span><b>{t('Keep agents running when Bridge AI quits')}</b> <span className="muted small">{t('Off: they stop with it, and resume next time.')} <More>{t('They carry on through updates and restarts, and Bridge AI picks them up as they are when it starts. Off: they stop with it, and Claude Code and Codex resume their conversations next time.')} {t('Agents on a model on this computer stop with it either way, and go on in their conversations next time.')}</More></span></span>
             </label>
           )}
         </section>

@@ -185,6 +185,30 @@ try {
     const asked = await until(async () => { const l = await q.evaluate(() => window.asked); return l.length ? l : null }, 5000)
     ok(asked?.[0].includes(`/agents/${cx.paneId}/restart`), 'and Restart asks for it', asked)
     await cq.close()
+    // Bridge AI to be started again while one works: said that it's interrupted.
+    const { p: r, ctx: cr } = await page(b, kit.url, {})
+    await r.addInitScript((pane) => {
+      const [Real, ask] = [window.EventSource, window.fetch]
+      window.EventSource = function (url, o) { return /\/api\/events/.test(url) ? { readyState: 0, addEventListener() {}, close() {} } : new Real(url, o) }
+      Object.assign(window.EventSource, { CONNECTING: 0, OPEN: 1, CLOSED: 2 })
+      window.fetch = async (url, o) => {
+        const u = String(url?.url || url)
+        const x = await ask(url, o)
+        if (!/\/api\/(fleet|fix|config)$/.test(u)) return x
+        const f = await x.json()
+        if (/fix$/.test(u)) f.restart = [{ label: 'Full Disk Access' }]
+        else if (/config$/.test(u)) f.runtime = { ...f.runtime, keep: true } // (Keep Agents Running, off in a kit)
+        else for (const y of f.agents) if (y.paneId === pane) y.status = 'working'
+        return Response.json(f)
+      }
+    }, cx.paneId)
+    await r.reload()
+    await r.locator('.update-chip').filter({ hasText: 'Restart to apply' }).first().click({ timeout: 15000 })
+    const says = await until(async () => { const t = await r.locator('.update-pop').innerText(); return /interrupted/.test(t) ? t : null }, 5000)
+    ok(/Your agents keep running meanwhile\. Those on a model on this computer are interrupted, and go on in their conversations after\./.test(says || ''), 'before Bridge AI restarts: it says these are interrupted', says)
+    await sleep(400)
+    await shot(r, `${which}-localagents-restarting`)
+    await cr.close()
   }
 
   // ---------- Another model, while one works ----------

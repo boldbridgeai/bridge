@@ -7674,7 +7674,9 @@ app.get('/api/updates/auto', wrap(() => updates.autoView()))
 // pipe (desktop/main.js replacePipeless), and leaves it running while anything here would be cut.
 app.get('/api/system/busy', wrap(async () => {
   const f = await fleetView().catch(() => null)
-  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow() }
+  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow(),
+    // (Agents on a model of this computer's end with the server, whatever Keep Agents Running says: runtime/builtin.js shutdown.)
+    localAgents: f ? f.agents.filter((a) => !a.cloud && localAgents.isLocal(a.accountId) && (a.status === 'working' || a.status === 'blocked')).length : 0 }
   const agents = f ? f.agents.filter((a) => !a.cloud && (a.status === 'working' || a.status === 'blocked')).length : null
   const meeting = !!meetings.busy()
   const dictation = hearing > 0 || !!livewords.active()

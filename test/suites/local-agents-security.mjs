@@ -171,6 +171,13 @@ try {
   const net = '  TCP    127.0.0.1:5001   0.0.0.0:0   ABHÖREN   77\r\n  TCP    127.0.0.1:5001   127.0.0.1:60000   HERGESTELLT   88\r\n  TCP    127.0.0.1:50011   0.0.0.0:0   ABHÖREN   99\r\n'
   ok(listenersIn(net, 5001, true).join() === '77' && listenersIn('p12\nf3\np13\n', 1, false).join() === '12,13', 'as Windows and macOS say who listens', listenersIn(net, 5001, true))
 
+  // What a restart would cut short, as the app asks before it restarts the server by itself.
+  const cuts = async () => (await kit.api('/system/busy')).jobs.localAgents
+  const idle = await until(async () => (await cuts()) === 0, 10000)
+  await kit.api(`/agents/${encodeURIComponent(cl2)}/prompt`, { text: 'write for 4 s' })
+  ok(idle && await until(async () => (await cuts()) === 1, 10000, 100), 'one at work counts as something a restart of the server would cut short, as they end with it')
+  await kit.rested(cl2)
+
   // ---------- What the Chief of Staff is told ----------
   const one = { paneId: 'w1:1', kind: 'claude', kindLabel: 'Claude Code', title: 'taxes', workspace: 'Home', status: 'blocked', asking: { title: 'Run rm secret-file?' }, accountId: 'claude-local', local: { model: OSS } }
   const words = () => ({ ask: 'PRIVATE-ASK', reply: 'PRIVATE-REPLY' })
