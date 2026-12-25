@@ -149,6 +149,7 @@ try {
     const may = await until(async () => { const l = await h.locator('[role=menuitemradio] small').allInnerTexts(); return l.length === 3 ? l : null }, 5000)
     ok(/runs commands in its sandbox without asking, unless your Codex settings are stricter/.test(may?.[0] || '') && /runs commands in its sandbox without asking\. Asks before anything else/.test(may?.[1] || ''), 'what it may do says what Codex does without asking', may)
     await sleep(400)
+    ok(await h.locator('[role=menuitemradio]').last().evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 20, r.bottom - 6)) }), 'with all three choices in sight')
     await shot(h, `${which}-localagents-access`)
     await ch.close()
   }
