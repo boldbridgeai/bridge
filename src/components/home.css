@@ -1,7 +1,7 @@
 /* Home (Home.jsx): "What should we build in <project>?" and one message box with its chips. */
 .pane.home { display: grid; place-items: center; overflow: auto; padding: 32px 20px; background: var(--pane); }
 .home-center { width: min(720px, 100%); display: grid; gap: 10px; margin-top: -6vh; }
-.home-title { margin: 0; text-align: center; font: 600 clamp(22px, 2.6vw, 30px)/1.25 var(--font); letter-spacing: -.01em; color: var(--ink); }
+.home-title { margin: 0; text-align: center; font: 600 clamp(22px, 2.6vw, 30px)/1.25 var(--font); letter-spacing: -.01em; color: var(--ink); text-wrap: balance; }
 .home-proj { position: relative; display: inline-block; }
 .home-proj-btn { font: inherit; color: var(--accent); background: none; border: 0; padding: 0 2px; cursor: pointer; border-bottom: 2px dotted color-mix(in srgb, var(--accent) 45%, transparent); }
 .home-proj-btn:hover, .home-proj-btn[aria-expanded="true"] { border-bottom-style: solid; }
