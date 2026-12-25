@@ -62,6 +62,12 @@ Quiet agents move to Earlier and come back when something happens, any thread ca
 - **The floating meeting card** opens when you move the pointer on it, also when it closed with the pointer already there.
 - **First-run screens**: Bridge AI answers an agent's first-run screen only when the whole screen is one, and never once the agent has started work. Before, a permission question with the same words above it could be answered without you, after a restart or in a Chief of Staff's helper or a bot.
 
+## 3.29.4
+
+### Fixes
+
+- **Permission questions wait for you**: after a restart or an update, and in a Chief of Staff's helper or a bot, Bridge AI could take an agent's permission question for one of its first-run screens and answer it without you. It now answers a first-run screen only when the whole screen is one, and never once the agent has started work.
+
 ## 3.29.3
 
 ### Fixes
