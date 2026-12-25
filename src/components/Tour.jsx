@@ -55,7 +55,6 @@ const STEPS = {
 }
 
 // Ask the app to show the tour again.
-export const startTour = () => window.dispatchEvent(new CustomEvent('bridge-tour'))
 
 // The first element marked for a step that's actually laid out (not hidden, not zero size).
 function find(at) {

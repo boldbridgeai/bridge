@@ -12,7 +12,6 @@ import './addAccount.css'
 // account's folder in a terminal tab, followed here as it goes), then start an agent on it.
 // Also signs in an account you already have (Settings' Sign in): account { id, kind, label }.
 // Opened from anywhere with addAccount(); App shows it.
-export const addAccount = (kind, account) => window.dispatchEvent(new CustomEvent('bridge-add-account', { detail: { kind, account } }))
 // What lists accounts (New agent, Settings, the top bar) looks again.
 const changed = (detail = {}) => { refetch('/quota'); window.dispatchEvent(new CustomEvent('bridge-accounts-changed', { detail })) }
 

@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0-beta.3
+## 3.30.0-beta.4
 
 Quiet agents move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
@@ -46,6 +46,9 @@ Quiet agents move to Earlier and come back when something happens, any thread ca
 
 ### Fixes
 
+- **A live connection gone quiet**, as after sleep or a change of network, is noticed and opened again by itself, so Chat, the agents' states and queued messages carry on without a reload. A request that never gets an answer is asked again.
+- **A click or tap while the page is still loading** opens what was pressed, also when the list moved under the pointer.
+- **The first opening on a phone** downloads less: History, the file map, the meeting export screens, Add another account and the tour load after the first screen.
 - **An empty page on opening**: when the app's first files don't arrive, because the link to the computer dropped just then or it was starting, the page loads again by itself and says so, with Reload.
 - **Codex in Chat**: each command, edit, diff and plan of its code mode is shown, and why a turn stopped, including usage limits and an ended sign-in.
 - **Antigravity CLI in Chat**: it follows `/clear` and `/new`, says when a turn stopped with an error, and shows Sign In when it's signed out.
