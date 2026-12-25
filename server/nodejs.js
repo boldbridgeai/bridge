@@ -8,6 +8,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { OWN_NODE, dataFile, ensureDir } from './paths.js'
+import { freeBytes } from './machine.js'
 import * as failures from './failures.js'
 import { rawIn, plainError } from '../shared/failures.js'
 
@@ -16,6 +17,9 @@ const OS = { darwin: 'darwin', linux: 'linux', win32: 'win' }[process.platform]
 const CPU = { arm64: 'arm64', x64: 'x64' }[process.arch]
 // Anything else (32-bit Windows, say): the app links to nodejs.org instead.
 export const canInstall = !!(OS && CPU)
+// What it takes on the disk: the download (about 50 MB), what it unpacks to (about 200 MB), and a
+// little over.
+const ROOM = 350e6
 
 let job = null // { step: 'download' | 'check' | 'unpack', got, total, error, stop: its AbortController }
 
@@ -26,13 +30,28 @@ export function ours() {
 
 export const progress = () => job && { step: job.step, percent: job.total ? Math.floor((job.got / job.total) * 100) : 0, error: job.error, ...(job.cause ? { cause: job.cause } : {}) }
 
+// (A full disk is told apart by its code: tar says so on one line and only "exiting" on its last.)
 const run = (cmd, args) => new Promise((resolve, reject) => {
-  execFile(cmd, args, { timeout: 120_000, windowsHide: true }, (err, out, errOut) => (err ? reject(new Error(String(errOut || err.message).trim().split('\n').pop())) : resolve(String(out).trim())))
+  execFile(cmd, args, { timeout: 120_000, windowsHide: true }, (err, out, errOut) => {
+    if (!err) return resolve(String(out).trim())
+    const said = String(errOut || err.message).trim()
+    reject(Object.assign(new Error(said.split('\n').pop()), /no space left/i.test(said) ? { code: 'ENOSPC' } : {}))
+  })
 })
 const get = async (url, signal, ms = 30_000) => {
   const res = await fetch(url, { signal: AbortSignal.any([AbortSignal.timeout(ms), signal]) })
   if (!res.ok) throw new Error(`nodejs.org answered ${res.status}`)
   return res
+}
+
+// The folder one was unpacked in, left behind when Bridge AI stopped half way: taken away as Bridge AI
+// starts (index.js), and before the next one. Never while one is going: it works in its own.
+export function clearOld() {
+  if (job && !job.error) return
+  const tools = dataFile('tools')
+  let names = []
+  try { names = fs.readdirSync(tools) } catch { return } // nothing installed here yet
+  for (const n of names) if (/^node-[A-Za-z0-9]{6}$/.test(n)) try { fs.rmSync(path.join(tools, n), { recursive: true, force: true }) } catch { /* in use: next time */ }
 }
 
 // Stops one that's downloading; what it had is thrown away. Nothing once it's in place.
@@ -46,12 +65,17 @@ export function cancel() {
 export function install(onDone) {
   if (!canInstall) throw new Error('Install Node.js from nodejs.org on this computer, then try again.')
   if (job && !job.error) return
+  clearOld()
   const j = job = { step: 'download', got: 0, total: 0, error: null, stop: new AbortController() }
   const { signal } = j.stop
-  const tools = ensureDir(dataFile('tools'))
-  const tmp = fs.mkdtempSync(path.join(tools, 'node-'))
+  let tmp = null
   ;(async () => {
     try {
+      const tools = ensureDir(dataFile('tools'))
+      const free = await freeBytes(tools)
+      if (free != null && free < ROOM) throw Object.assign(new Error('not enough room'), { code: 'ENOSPC' })
+      if (signal.aborted) return
+      tmp = fs.mkdtempSync(path.join(tools, 'node-'))
       // The newest long-term-support release with a build for this computer.
       const list = await (await get(`${DIST}/index.json`, signal)).json()
       const want = OS === 'darwin' ? `osx-${CPU}-tar` : OS === 'win' ? `win-${CPU}-zip` : `linux-${CPU}`
@@ -67,12 +91,19 @@ export function install(onDone) {
       const file = path.join(tmp, name)
       const out = fs.createWriteStream(file)
       const hash = crypto.createHash('sha256')
-      for await (const chunk of res.body) {
-        j.got += chunk.length
-        hash.update(chunk)
-        if (!out.write(chunk)) await new Promise((r) => out.once('drain', r))
-      }
-      await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())))
+      // (Heard from the start: a file that can't be written to, on a full disk say, fails this
+      // install. With nobody listening it would end the whole server.)
+      let failed = null
+      out.on('error', (e) => { failed ||= e })
+      try {
+        for await (const chunk of res.body) {
+          if (failed) throw failed
+          j.got += chunk.length
+          hash.update(chunk)
+          if (!out.write(chunk)) await new Promise((r) => { const go = () => { out.off('drain', go); out.off('error', go); r() }; out.once('drain', go); out.once('error', go) })
+        }
+      } finally { await new Promise((r) => { if (out.destroyed || failed) r(); else out.end((e) => { failed ||= e; r() }) }) }
+      if (failed ||= out.errored) throw failed
       if (signal.aborted) throw new Error('cancelled')
       j.step = 'check'
       if (hash.digest('hex') !== sum) throw new Error('The download doesn\'t match the checksum nodejs.org publishes. Try again.')
@@ -91,10 +122,11 @@ export function install(onDone) {
       onDone?.()
     } catch (e) {
       if (signal.aborted) return
-      j.error = e.name === 'TimeoutError' ? 'nodejs.org didn\'t answer in time. Try again.' : /fetch failed|ENOTFOUND|ECONNREFUSED/.test(e.message) ? 'Can\'t reach nodejs.org. Check your internet connection and try again.' : `Couldn't install Node.js${e.message && !rawIn(e.message) ? `: ${e.message}` : `: ${plainError(e.message).replace(/^./, (c) => c.toLowerCase())}`}`
+      j.error = e.code === 'ENOSPC' ? `Couldn't install Node.js: the disk is full, or nearly. It needs about ${Math.round(ROOM / 1e6)} MB. Free up some space and try again.`
+        : e.name === 'TimeoutError' ? 'nodejs.org didn\'t answer in time. Try again.' : /fetch failed|ENOTFOUND|ECONNREFUSED/.test(e.message) ? 'Can\'t reach nodejs.org. Check your internet connection and try again.' : `Couldn't install Node.js${e.message && !rawIn(e.message) ? `: ${e.message}` : `: ${plainError(e.message).replace(/^./, (c) => c.toLowerCase())}`}`
       j.cause = failures.failed('fail.agent.node', e)
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true })
+      if (tmp) fs.rmSync(tmp, { recursive: true, force: true })
     }
   })()
 }

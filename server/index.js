@@ -10601,6 +10601,7 @@ server.listen(cfg.port, cfg.host, () => {
   desk.sync() // the bots, while their beta feature is on
   pages.start(app, onUpgrade) // each linked computer's port, for its pages
   transfers.resume() // copies that were going carry on
+  nodejs.clearOld() // what a Node.js download cut off by a stop left behind
   passit.start() // what waits for one of your devices is passed once it's back
   counts.start()
   crashes.started().catch(() => {})
