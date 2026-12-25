@@ -72,7 +72,7 @@ function withLock(file, fn) {
 }
 
 // JSON with comments (OpenCode allows .jsonc): strip // and /* */ outside strings, then trailing commas.
-function stripJsonComments(text) {
+export function stripJsonComments(text) {
   let out = ''
   let inStr = false
   for (let i = 0; i < text.length; i++) {

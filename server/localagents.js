@@ -30,6 +30,7 @@ import { locate } from './transcripts.js'
 import * as accounts from './accounts.js'
 import * as llm from './llm.js'
 import * as gate from './localgate.js'
+import { stripJsonComments } from './mcp.js'
 
 export { KINDS, accountId, isLocal }
 export const can = (kind) => KINDS.includes(kind)
@@ -174,6 +175,39 @@ function codexFolder(cwd) {
   return dir
 }
 
+// OpenCode takes its folders from the XDG ones, so it's given those, each with its own opencode folder
+// and links to all that's in yours beside it: git, gh and whatever else it runs find their settings.
+// (It also installs a package into every folder it has a config in, from npm, and looks for a sign-in
+// that can send it to another config: neither is in here.)
+function opencodeFolder(cwd) {
+  const root = folder('opencode')
+  const dir = { home: ensureDir(path.join(root, 'home')), instructions: [], rules: {} }
+  const yours = {}
+  for (const [name, env, at] of [['config', 'XDG_CONFIG_HOME', ['.config']], ['data', 'XDG_DATA_HOME', ['.local', 'share']], ['state', 'XDG_STATE_HOME', ['.local', 'state']]]) {
+    const from = yours[name] = path.isAbsolute(process.env[env] || '') ? process.env[env] : path.join(HOME, ...at)
+    const to = dir[name] = path.join(root, name)
+    ensureDir(path.join(to, 'opencode'))
+    let has = []
+    try { has = fs.readdirSync(from).filter((n) => n !== 'opencode') } catch { /* none */ }
+    for (const n of fs.readdirSync(to)) { const f = path.join(to, n); try { if (fs.lstatSync(f).isSymbolicLink() && !fs.existsSync(f)) fs.unlinkSync(f) } catch { /* it stays */ } }
+    for (const n of has) link(path.join(from, n), path.join(to, n))
+  }
+  // Its package, for plugins written in a config folder: said to be here, as there are none.
+  const own = path.join(dir.config, 'opencode')
+  ensureDir(path.join(own, 'node_modules'))
+  if (!fs.existsSync(path.join(own, 'package-lock.json'))) writeFileAtomic(path.join(own, 'package-lock.json'), '{"lockfileVersion":3,"packages":{"":{"dependencies":{"@opencode-ai/plugin":"*"}}}}\n')
+  // Your instructions and the project's, as it finds them itself: the first of these names there is.
+  const mine = [path.join(yours.config, 'opencode', 'AGENTS.md'), path.join(HOME, '.claude', 'CLAUDE.md')].find((f) => fs.existsSync(f))
+  const up = []
+  for (let d = real(cwd); ; d = path.dirname(d)) { up.push(d); if (fs.existsSync(path.join(d, '.git'))) break; if (path.dirname(d) === d) { up.length = 1; break } }
+  const name = ['AGENTS.md', 'CLAUDE.md', 'CONTEXT.md'].find((n) => up.some((d) => fs.existsSync(path.join(d, n))))
+  dir.instructions = [mine, ...(name ? up.map((d) => path.join(d, name)).filter((f) => fs.existsSync(f)) : [])].filter(Boolean)
+  for (const n of ['config.json', 'opencode.json', 'opencode.jsonc']) {
+    try { const p = JSON.parse(stripJsonComments(fs.readFileSync(path.join(yours.config, 'opencode', n), 'utf8'))).permission; if (p && typeof p === 'object') dir.rules = { ...dir.rules, ...p } } catch { /* none, or not one it could read either */ }
+  }
+  return dir
+}
+
 // ---------- What each is started with ----------
 // Its environment, on top of yours with every variable that would steer it elsewhere taken out
 // (envLines). The key is only ever here, never in an argument.
@@ -220,24 +254,48 @@ function codexStart({ url, key, model, ctx, dir }) {
   }
   return { env: { CODEX_HOME: dir, BRIDGE_LOCAL_KEY: key }, args: ['--model', model, ...Object.entries(set).flatMap(([k, v]) => ['-c', `${k}=${typeof v === 'string' ? JSON.stringify(v) : v}`])] }
 }
-// OpenCode's config, handed over whole in its environment, which counts over the project's and
-// yours (opencode.ai/docs/config, Precedence order). Only this one provider, so a model named
-// anywhere else isn't there to be used. Version 2 runs in a server shared by every OpenCode:
+// OpenCode's config, handed over whole in its environment, which counts over the others it reads
+// (opencode.ai/docs/config, Precedence order; checked with 1.19.6). Only this one provider, so a model
+// named anywhere else isn't there to be used. Version 2 runs in a server shared by every OpenCode:
 // --standalone gives it one of its own.
 function opencodeStart({ url, key, model, ctx, dir, access, version }) {
   const id = model.replace(/^bridge:/, '')
   const at = `bridge/${id}`
   const out = ctx > 32768 ? 8192 : 4096
-  const permission = access === 'full' ? { edit: 'allow', bash: 'allow', webfetch: 'allow' } : access === 'edits' ? { edit: 'allow', bash: 'ask', webfetch: 'ask' } : { edit: 'ask', bash: 'ask', webfetch: 'ask' }
+  const permission = opencodeRules(access, dir.rules)
   const conf = {
-    $schema: 'https://opencode.ai/config.json', model: at, small_model: at, enabled_providers: ['bridge'], autoupdate: false, share: 'disabled', permission,
-    agent: { build: { model: at }, plan: { model: at }, title: { disable: true } }, compaction: { auto: true, reserved: out + 4096 },
-    provider: { bridge: { npm: '@ai-sdk/openai-compatible', name: 'On this computer', options: { baseURL: `${url}/v1`, apiKey: '{env:BRIDGE_LOCAL_KEY}', timeout: false }, models: { [id]: { name: llm.labelOf(model) || id, limit: { context: ctx, output: out } } } } },
+    $schema: 'https://opencode.ai/config.json', model: at, small_model: at, enabled_providers: ['bridge'], autoupdate: false, share: 'disabled', lsp: false, permission, instructions: dir.instructions,
+    // (No title: it would be a question to the model, and put out what it has read.)
+    agent: { build: { model: at }, plan: { model: at }, title: { disable: true } },
+    // It makes room once an answer has gone past what's left of input less reserved. Without input,
+    // reserved counts for nothing and it waits until it's nearly full.
+    compaction: { auto: true, prune: false, reserved: Math.round(ctx * 0.34) }, tool_output: { max_bytes: Math.round(ctx / 3) },
+    provider: { bridge: { npm: '@ai-sdk/openai-compatible', name: 'On this computer', options: { baseURL: `${url}/v1`, apiKey: '{env:BRIDGE_LOCAL_KEY}', timeout: false }, models: { [id]: { name: llm.labelOf(model) || id, tool_call: true, limit: { context: ctx, input: ctx, output: out } } } } },
   }
   return {
-    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(conf), OPENCODE_DB: path.join(dir, 'opencode.db'), OPENCODE_DISABLE_AUTOUPDATE: 'true', OPENCODE_DISABLE_MODELS_FETCH: 'true', BRIDGE_LOCAL_KEY: key },
+    env: {
+      XDG_CONFIG_HOME: dir.config, XDG_DATA_HOME: dir.data, XDG_STATE_HOME: dir.state,
+      // (Its name for the folder it looks for a .opencode of yours in, which it also installs into.)
+      OPENCODE_TEST_HOME: dir.home,
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(conf), OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_DEFAULT_PLUGINS: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1', OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_MODELS_FETCH: '1',
+      BRIDGE_LOCAL_KEY: key,
+    },
     args: ['--model', at, ...(Number.parseInt(version, 10) >= 2 ? ['--standalone'] : [])],
   }
+}
+// What OpenCode may do: it goes by the last rule that fits. Yours for single commands and files count,
+// after what you chose here; one that allows or asks everything doesn't. No tools that need the network,
+// or that a small model reads about for nothing.
+function opencodeRules(access, yours) {
+  const how = access === 'full' ? { edit: 'allow', bash: 'allow', external_directory: 'allow', doom_loop: 'allow' } : { edit: access === 'edits' ? 'allow' : 'ask', bash: 'ask' }
+  const rules = { ...how }
+  for (const [tool, r] of Object.entries(yours)) {
+    if (r === 'deny') { rules[tool] = 'deny'; continue }
+    if (!r || typeof r !== 'object') continue
+    const single = Object.entries(r).filter(([p, a]) => ['allow', 'ask', 'deny'].includes(a) && (a === 'deny' || (p !== '*' && access !== 'full')))
+    if (single.length && rules[tool] !== 'deny') rules[tool] = { ...(how[tool] ? { '*': how[tool] } : {}), ...Object.fromEntries(single) }
+  }
+  return { ...rules, ...Object.fromEntries(['webfetch', 'websearch', 'task', 'skill', 'todowrite'].map((t) => [t, 'deny'])) }
 }
 
 // What it may do without asking, said outright each time: with nothing said Claude Code (2.1.354)
@@ -258,7 +316,7 @@ export async function prepare({ kind, pane, model, cwd, access, version }) {
   await gate.open()
   const url = gate.address()
   if (!url) throw new Error(`${NAMES[kind]} couldn't be given a way to the model: no address on this computer was free. Try again.`)
-  const dir = kind === 'claude' ? claudeFolder(cwd) : kind === 'codex' ? codexFolder(cwd) : folder(kind)
+  const dir = kind === 'claude' ? claudeFolder(cwd) : kind === 'codex' ? codexFolder(cwd) : opencodeFolder(cwd)
   const key = gate.give({ pane, kind, model: ok.model, ctx: ok.ctx })
   const how = { claude: claudeStart, codex: codexStart, opencode: opencodeStart }[kind]({ url, key, model: ok.model, ctx: ok.ctx, dir, access, version })
   return { args: [...how.args, ...accessArgs(kind, access)], env: how.env, ctx: ok.ctx, model: ok.model }

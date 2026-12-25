@@ -423,7 +423,9 @@ export const AGENTS = [
   // message sent while it works goes in before its next call to the model (its session inbox,
   // packages/schema/src/session-inbox.ts): typeAhead.
   // Esc twice within 5 s stops a turn (its docs, cli/keybinds): stop.
-  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], modelList: { args: ['models'], parse: parseCliModels, cache: 'opencode-models.json' }, install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], login: ['auth', 'login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  // While it works its last line has "esc interrupt"; a permission it asks for (Allow once, Allow
+  // always, Reject) and a question have their keys there instead (1.19.6): busy, asks.
+  { kind: 'opencode', label: 'OpenCode', model: (m) => ['--model', m], models: [], modelList: { args: ['models'], parse: parseCliModels, cache: 'opencode-models.json' }, install: { npm: 'opencode-ai' }, bin: ['opencode'], start: () => [], busy: /\besc (?:again )?(?:to )?interrupt/i, asks: /⇆ select\s+enter confirm|enter (?:confirm|submit|toggle)\s+esc dismiss/, stop: ['esc', 'esc'], login: ['auth', 'login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // Amp: Enter while it works steers it after its current step; Esc twice stops it
   // (ampcode.com/docs/cli/keybindings): typeAhead, stop. Its model selector is Ctrl+S, not a command
   // (ampcode.com/docs/model-selector): pickModel.
