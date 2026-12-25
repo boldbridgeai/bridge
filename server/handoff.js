@@ -34,8 +34,9 @@ import { promptSafe } from './promptsafe.js'
 import { gitReady } from './gitready.js'
 import { git as gitSafe, withFiles, SKIPPED_WHY } from './gitsafe.js'
 import { validModel, remember, standsFor } from './models.js'
-import { isLocal } from './localhome.js'
-import { isOurs } from './llm.js'
+import { isLocal, KINDS as LOCAL_KINDS } from './localhome.js'
+import * as llm from './llm.js'
+import * as localAgents from './localagents.js'
 
 const HOME = os.homedir()
 const MAX = 9000 // the whole handover, in characters (about 2,000 tokens)
@@ -268,8 +269,12 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
 
   // ---------- Which agents can take over ----------
   async function targets(a) {
-    // (Its own kind too for one on a model of this computer's: the same agent, on an account.)
-    const list = (await installed()).filter((k) => (k.kind !== a.kind || isLocal(a.accountId)) && k.kind !== 'shell')
+    // The models on this computer each could run on instead (here: localagents.js). Its own kind is
+    // here too between an account and one of those, which a conversation can't move between: for one
+    // on an account, only for those (hereOnly); for one on a model here, only for an account.
+    const local = isLocal(a.accountId)
+    const here = a.chief || rt.name !== 'builtin' ? {} : await modelsHere()
+    const list = (await installed()).filter((k) => (k.kind !== a.kind || local || here[k.kind]) && k.kind !== 'shell')
     const [subs, groups, modelLists] = await Promise.all([
       subscriptions().catch(() => []),
       accounts.list().catch(() => []),
@@ -292,8 +297,21 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
         // (What its short names and its own default stand for, and the model your settings start it with.)
         stands: standsFor(k.kind), ...(cfg.agents?.[k.kind]?.model ? { defaultModel: cfg.agents[k.kind].model } : {}),
         ...(ml.labels && Object.keys(ml.labels).length ? { modelLabels: ml.labels } : {}),
+        ...(here[k.kind] && !(local && k.kind === a.kind) ? { here: here[k.kind] } : {}), ...(k.kind === a.kind && !local ? { hereOnly: true } : {}),
       }
     })
+  }
+  // The downloaded models good enough for each kind of agent, with how much each reads at a time here:
+  // { claude: [{ id, label, pages }] }.
+  async function modelsHere() {
+    const out = {}
+    for (const m of await llm.usable().catch(() => [])) {
+      const kinds = LOCAL_KINDS.filter((k) => m.agents?.includes(k))
+      if (!kinds.length) continue
+      const size = await localAgents.sizeFor(m.id)
+      if (!size.no) for (const k of kinds) (out[k] ||= []).push({ id: llm.idOf(m.id), label: m.label, pages: llm.pagesFor(size.ctx) })
+    }
+    return out
   }
 
   // Why it can't hand off and close now (it can still hand off and stay open), or null.
@@ -375,7 +393,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     const sameChatModel = to === 'chat' && a.kind === 'chat' && model && model !== a.model
     // (The same agent, between an account and a model on this computer: its conversation can't be
     // carried across, so it starts from this too. localagents.js)
-    const across = to === a.kind && to !== 'chat' && isLocal(a.accountId) !== isOurs(model)
+    const across = to === a.kind && to !== 'chat' && isLocal(a.accountId) !== llm.isOurs(model)
     if ((to !== 'chat' && !AGENTS.some((x) => x.kind === to)) || (to === a.kind && !sameChatModel && !across)) throw new Error('Pick another agent to hand off to')
     if (to !== 'chat' && !(await installed()).some((k) => k.kind === to)) throw new Error(`${adapter(to).label} isn't installed`)
     const keep = body.close === true ? false : !!body.keep && !a.chief
@@ -394,7 +412,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     const at = (f.tabs || []).filter((t) => t.workspaceId === a.workspaceId).findIndex((t) => t.tabId === a.tabId)
     const out = await launchAgent({
       kind: to, cwd: a.cwd, label: nameFor(a, to, keep), workspaceId: a.workspaceId, prompt: text, account,
-      model: model || undefined, pinModel: !!model && model !== 'default',
+      model: model || (across ? 'default' : undefined), pinModel: !!model && model !== 'default',
       ...(to === 'chat' && model && model !== 'default' ? { env: { BRIDGE_CHAT_MODEL: model } } : {}),
     })
     handed.set(out.paneId, { from: a.kind, label: from, at: new Date().toISOString() })
