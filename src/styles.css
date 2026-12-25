@@ -3725,10 +3725,11 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 .model-pop:focus { outline: none; }
 .model-note { margin: 2px 8px 4px; font-size: 11.5px; line-height: 1.45; color: var(--ink-2); }
 .model-note.muted { color: var(--ink-3); }
-/* Phone: no caret or account on the chip (its menu says which); the menu spans the message box. */
+/* Phone: no caret or account on the chip (its menu says which), but for a model on the computer, by its icon; the menu spans the message box. */
 .app.narrow .model-wrap { position: static; }
 .app.narrow .model-chip .mc-caret { display: none; }
-.app.narrow .mc-acct { display: none; }
+.app.narrow .mc-acct:not(.mc-here) { display: none; }
+.app.narrow .mc-here span { display: none; }
 .app.narrow .model-pop { left: 0; right: 0; width: auto; }
 
 

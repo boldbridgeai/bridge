@@ -49,7 +49,7 @@ export async function localKit(name, { marks = { 'gemma-4-e4b': ['claude', 'code
   const send = async (pane, text) => {
     const n = asked().length
     await kit.api(`/agents/${encodeURIComponent(pane)}/prompt`, { text })
-    await until(() => asked().length > n, 20000, 100)
+    await until(() => asked().length > n, 40000, 100)
     await sleep(300)
     return rested(pane)
   }

@@ -30,7 +30,7 @@ export function LocalNote({ kind, model, summary = false, className = 'muted sma
   const c = useLocalCheck(kind, model)
   if (c && !c.ok) return <span className="na-warn" role="status">{c.why} {(c.code === 'not_downloaded' || c.code === 'memory' || c.code === 'small') && <button type="button" className="link-btn" onClick={() => openModels('here')}>{t('Open Models')}</button>}</span>
   const more = !c ? null
-    : c.waits ? (c.waits.name ? t('{name} is working on {model} now. One model runs at a time, so this one starts when that turn ends.', { name: c.waits.name, model: c.waits.model }) : t('Another agent is working on {model} now. One model runs at a time, so this one starts when that turn ends.', { model: c.waits.model }))
+    : c.waits ? (c.waits.name ? t('Another agent, {name}, is working on {model} now. One model runs at a time, so this one starts when that turn ends.', { name: c.waits.name, model: c.waits.model }) : t('Another agent is working on {model} now. One model runs at a time, so this one starts when that turn ends.', { model: c.waits.model }))
       : c.short ? (c.short.smaller ? t('It takes about {n} GB of memory and about {free} GB is free, so the computer may slow down. {model}, which you have too, takes less.', { n: Math.ceil(c.short.need), free: Math.floor(c.short.free), model: c.short.smaller.label })
         : t("It takes about {n} GB of memory and about {free} GB is free, so the computer may slow down. Closing apps you don't need helps.", { n: Math.ceil(c.short.need), free: Math.floor(c.short.free) }))
         : null
