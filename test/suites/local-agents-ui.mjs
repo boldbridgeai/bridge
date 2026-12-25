@@ -119,6 +119,7 @@ try {
   await ho.waitFor({ timeout: 10000 })
   const words = await until(async () => { const t = await ho.innerText(); return /starts from the summary/.test(t) ? t : null }, 10000)
   ok(/Codex on this computer/.test(words || '') && SAID.test(words) && /reads about \d+ pages at a time/.test(words) && !/ACCOUNT/i.test(words), 'handing off to one: it starts from the summary, how much it reads, and no account', words || await ho.innerText())
+  await sleep(400)
   await shot(p, `${which}-localagents-handoff`)
   await ho.locator('.ho-foot .primary').click()
   const cx = await until(async () => (await kit.api('/fleet')).agents.find((x) => x.kind === 'codex' && x.accountId === 'codex-local'), 25000)

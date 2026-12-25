@@ -71,7 +71,7 @@ for (const [what, m, shown, why] of COMPUTERS) {
 ok(/The Docker version of Bridge AI can't run models itself/.test(fit({ platform: 'linux', arch: 'x64', glibc: '2.36', docker: true }, { build: null }).why || ''), 'the Docker image (no llama.cpp in it): not offered, saying why')
 ok(/This copy of Bridge AI can't run models\. The desktop app can/.test(fit({ platform: 'linux', arch: 'x64', glibc: '2.39' }, { build: null }).why || ''), 'a server run from a checkout without a build: not offered, saying why')
 const broken = fit({ platform: 'darwin', arch: 'arm64', os: '14.6' }, { probe: { ok: false, error: 'Library not loaded: @rpath/libggml-metal.0.dylib' } })
-ok(!broken.ok && /doesn't load on this computer: Library not loaded/.test(broken.why || ''), 'a build that doesn\'t load here (tried in a process of its own): not offered, with what the loader said', broken)
+ok(!broken.ok && /^Models couldn't start on this computer$/.test(broken.why || '') && /doesn't load: Library not loaded/.test(broken.detail || ''), 'a build that doesn\'t load here (tried in a process of its own): not offered, in plain words, with what the loader said kept beside them', broken)
 
 // ---------- Which model, for each kind of computer ----------
 // Curated US open-source models across hardware tiers (each pinned to a revision, exact size and SHA-256).
@@ -114,7 +114,7 @@ for (const [what, m, gpu, id, why] of RECOMMEND) {
 ok(llm.recommend({ platform: 'darwin', arch: 'arm64', memGB: 4.3 }, { gpu: 'Apple M1' }) === null, 'a computer with 4 GB: none recommended')
 // Hidden where it can't run, saying why.
 const onCpu = llm.fitModel(e4b, { platform: 'win32', arch: 'x64', memGB: 34.3 }, { build: buildFor({ platform: 'win32', arch: 'x64' }), gpu: null })
-ok(!onCpu.ok && /Gemma 4 E4B needs a GPU llama\.cpp can use/.test(onCpu.why || ''), 'Gemma 4 E4B on a PC without a GPU: hidden, saying why', onCpu)
+ok(!onCpu.ok && /Gemma 4 E4B needs a graphics chip Bridge AI can use/.test(onCpu.why || '') && /GPU/.test(onCpu.detail || ''), 'Gemma 4 E4B on a PC without a GPU: hidden, saying why', onCpu)
 const intelMac = llm.fitModel(e4b, { platform: 'darwin', arch: 'x64', os: '14.7', memGB: 34.4 }, { build: buildFor({ platform: 'darwin', arch: 'x64' }), gpu: 'AMD Radeon Pro 5500M' })
 ok(!intelMac.ok && /needs a graphics chip Bridge AI can use/.test(intelMac.why || ''), 'and on an Intel Mac, whose GPU llama.cpp doesn\'t use', intelMac)
 const onMac = (m, memGB) => llm.fitModel(m, { platform: 'darwin', arch: 'arm64', os: '15.4', memGB }, { build: buildFor({ platform: 'darwin', arch: 'arm64' }), gpu: 'Apple M4' })
@@ -236,7 +236,7 @@ for (const [what, more, why, cause] of [
   const k = await startKit('builtin-slow-probe', { env: kitEnv({ BRIDGE_LLAMA_FAIL: 'slow-once', BRIDGE_LLAMA_PROBE_MS: '1500' }) })
   try {
     const first = await k.api('/llm')
-    ok(first.offered === false && /doesn't load on this computer: it took more than 2 seconds to start/.test(first.why || ''), 'a build that takes longer to start than it\'s given: not offered for now, saying why', first)
+    ok(first.offered === false && /couldn't start/.test(first.why || '') && /took more than 2 seconds to start/.test(first.detail || ''), 'a build that takes longer to start than it\'s given: not offered for now, saying why', first)
     const later = await until(async () => { const s = await k.api('/llm'); return s.offered ? s : null }, 20000, 500)
     ok(!!later && llamaLog(k).filter((x) => x.probe).length === 2, 'and asked again the next time: offered once it answers in time, and remembered', { later, probes: llamaLog(k).filter((x) => x.probe).length })
   } finally { k.stop() }
