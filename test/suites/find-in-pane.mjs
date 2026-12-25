@@ -114,7 +114,9 @@ try {
     ok(m0.all.length === 5 && m0.all.every((x) => /^ledger$/i.test(x)) && /^ledger$/i.test(m0.now || '') && m0.shown, 'every match is marked, the current one more strongly, in view', m0)
     // As drawn: the current match orange, here a match in a reply beside a code block (which Safari
     // leaves unmarked in text straight in its box).
-    const c = await nowColour(p)
+    // (Looked at until it's still: it's scrolled into view first.)
+    let c = null
+    await until(async () => { c = await nowColour(p); return c && c.r - c.b > 60 }, 5000, 200)
     ok(!!c && c.r - c.b > 60, 'the current match is drawn in its colour', c)
   }
   const n0 = Number(first?.split(' ')[0] || 0)
