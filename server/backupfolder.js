@@ -41,6 +41,7 @@
 // it has (what the backup has that it hasn't is added), and anything replaced is moved to
 // restore-kept/<when>/ in the data folder first. Dictations are added by their id, never over one
 // here; meeting memory, the people and templates are added to, never replaced.
+import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -140,6 +141,10 @@ async function mineIn(folder) {
 const user = () => { try { return os.userInfo().username } catch { return '' } }
 const volumeRoots = () => (process.env.BRIDGE_VOLUMES ? [process.env.BRIDGE_VOLUMES] : IS_MAC ? ['/Volumes'] : IS_WIN ? [] : [`/media/${user()}`, `/run/media/${user()}`, '/mnt'])
 const SYSTEM_VOLUMES = ['Recovery', 'Preboot', 'VM', 'Update', 'xarts', 'iSCPreboot', 'Hardware', 'Macintosh HD', 'Macintosh HD - Data']
+// The disks macOS keeps out of Finder (nobrowse in what mount prints), such as its own system parts,
+// which can have any name: never a place to back up to. None known when it can't be asked.
+export const hiddenDisks = (said) => new Set([...String(said).matchAll(/^.+? on (\/Volumes\/.+) \(([^()]*)\)$/gm)].filter((m) => m[2].split(', ').includes('nobrowse')).map((m) => m[1]))
+const hiddenHere = () => (IS_MAC && !process.env.BRIDGE_VOLUMES ? new Promise((done) => { execFile('/sbin/mount', { timeout: 5000 }, (e, out) => done(hiddenDisks(e ? '' : out))) }) : Promise.resolve(new Set()))
 const CLOUD = /(^|[\\/])(Library[\\/]Mobile Documents|Library[\\/]CloudStorage|iCloudDrive|Dropbox|OneDrive|Google Drive|My Drive)([\\/]|$)/i
 function kindOf(folder) {
   if (!folder) return null
@@ -188,11 +193,12 @@ export async function places() {
   } else {
     // (Not the Mac's own: the disk it starts from, its Recovery and the like; nor one that can't be
     // written to, such as an installer's disk image.)
+    const hidden = await hiddenHere()
     for (const r of volumeRoots()) {
       for (const n of await names(r)) {
         if (n.startsWith('.') || /^com\.apple\./.test(n) || (IS_MAC && SYSTEM_VOLUMES.includes(n))) continue
         const p = path.join(r, n)
-        if (IS_MAC && real(p) === '/') continue
+        if (hidden.has(p) || (IS_MAC && real(p) === '/')) continue
         found.push(fs.promises.access(p, fs.constants.W_OK).then(() => isDir(p), () => false).then((ok) => (ok ? { label: n, path: p, kind: 'drive' } : null)))
       }
     }

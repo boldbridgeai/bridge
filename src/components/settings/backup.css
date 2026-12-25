@@ -22,8 +22,10 @@
 .bkf .bk-plan p { margin: 0; }
 .bkf-where { flex-wrap: wrap; }
 .bkf-where .st-input { flex: 1 1 220px; min-width: 0; }
-.bkf-places { display: flex; flex-wrap: wrap; gap: 6px; }
-.bkf-place { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--pane-2); color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bkf-places { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.bkf-place { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--pane-2); color: var(--ink-2); font-size: 12px; }
+.bkf-place > .icon { flex: none; }
+.bkf-place > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bkf-place:hover:not(:disabled) { color: var(--ink); border-color: var(--line-3, var(--line-2)); }
 .bkf-place.is-on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .bkf-parts { display: grid; gap: 6px; margin: 4px 0 2px; }

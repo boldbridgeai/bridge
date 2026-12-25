@@ -24,6 +24,7 @@ const FILE = 'Regional_Centre_Stock_Count_Reconciliation_Final_Draft_With_Every_
 const MEETING = 'Weekly_Cross_Team_Inventory_Planning_And_Supplier_Delivery_Schedule_Review_Call'
 // (A person's name is a first name and one long one: People leaves out a name of more than five words.)
 const PERSON = 'Rosalind Quillberrywhistletonmarchbankfernsworthlemonbridgeoakhavenstoneleigh'
+const DRIVE = 'Seasonal_Inventory_Archive_Drive_For_Every_Region_And_Warehouse'
 const HERE = 'Workstation_In_The_Back_Office_With_A_Long_Name_That_Runs_On' // (60, the most it keeps)
 const OTHER = 'Second_Computer_With_A_Name_Far_Too_Long_For_A_Phone_Screen_To_Show_In_Full'
 const BOT = 'Front_Desk_Helper_Bot_That_Answers_Questions_About_Deliveries_And_Opening_Hours'
@@ -129,7 +130,11 @@ const fits = (p, scopes) => p.evaluate((scopes) => {
 
 const kit = await startKit('phone-long-names', {
   config: { meetings: { insights: true } },
-  env: { BRIDGE_COMPUTER_NAME: HERE },
+  env: ({ data }) => { // (and a drive to back up to, with a long name)
+    const vols = path.join(path.dirname(data), 'Volumes')
+    fs.mkdirSync(path.join(vols, DRIVE), { recursive: true })
+    return { BRIDGE_COMPUTER_NAME: HERE, BRIDGE_VOLUMES: vols }
+  },
 })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const { b, which } = await browser()
@@ -270,6 +275,7 @@ try {
       await reachPlace(p, 'settings')
       await reachPlace(p, 'settings')
       await tap(p.locator('.m-body .modal.settings .st-list-row', { has: p.locator('b', { hasText: name }) }))
+      if (name === 'Back Up & Move') ok(await shows(p.locator('.bkf-place', { hasText: DRIVE.slice(0, 30) })), `${t}: Back Up & Move offers the drive with a long name`)
       await screen(`Settings ${name}`)
     }
     // More's list.
