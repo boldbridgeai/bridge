@@ -5,9 +5,12 @@
 //   startHub({ repos })  →  { url, cdn, repos, asked, sent, set, stop }
 //   asked: each request it had: { host: 'hub' or 'cdn', path, query, range, auth }.
 //   set: how it behaves now: { slow: ms between 100 KB pieces, cut: bytes after which one download
-//   is cut off, limit: seconds of "too many requests", down: true to answer 500 }.
+//   is cut off, limit: seconds of "too many requests", down: true to answer 500, signIn: true to turn
+//   a search away unless it comes with a key }.
 //   repos: REPOS below unless given. A repo: { id, base, kind, license, gated, tags, arch, meta,
-//   chat, files: [{ path, size (what its page says), real (bytes it really sends) }] }.
+//   chat, page (more for its page, over what's made of the rest;
+//   "@@nested@@" there is sent as a list in a list, 20,000 deep), files: [{ path, size (what its page
+//   says), real (bytes it really sends), noSum: true for one listed without a checksum }] }.
 import http from 'node:http'
 import crypto from 'node:crypto'
 
@@ -45,7 +48,7 @@ export const REPOS = [
 const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${srv.address().port}`)))
 export async function startHub({ repos = REPOS, key = 'hf_let-me-in' } = {}) {
   const asked = []
-  const set = { slow: 0, cut: 0, limit: 0, down: false }
+  const set = { slow: 0, cut: 0, limit: 0, down: false, signIn: false }
   const by = new Map(repos.map((r) => [r.id, r]))
   // Each file's bytes: its header, then what fills it up to `real` (or 200 KB); its size and
   // checksum as its page says them: for a file with `real`, the true ones.
@@ -67,6 +70,7 @@ export async function startHub({ repos = REPOS, key = 'hf_let-me-in' } = {}) {
     id: r.id, sha: REV, downloads: r.downloads, likes: 10, gated: r.gated || false, lastModified: '2026-12-01T00:00:00.000Z', pipeline_tag: r.kind || 'text-generation',
     tags: ['gguf', `license:${r.license}`, ...(r.base ? [`base_model:${r.base}`, `base_model:quantized:${r.base}`] : []), ...(r.tags || [])],
     gguf: { total: r.params, architecture: r.arch || r.meta['general.architecture'], context_length: 131072, ...(r.chat === false ? {} : { chat_template: '{{ messages }}' }) },
+    ...r.page,
   })
   const note = (host, req, u) => asked.push({ host, path: decodeURIComponent(u.pathname), query: u.searchParams.toString(), range: req.headers.range || null, auth: req.headers.authorization || null })
   const cdn = http.createServer(async (req, res) => {
@@ -95,16 +99,17 @@ export async function startHub({ repos = REPOS, key = 'hf_let-me-in' } = {}) {
     const u = new URL(req.url, 'http://127.0.0.1')
     note('hub', req, u)
     const p = decodeURIComponent(u.pathname)
-    const json = (o, status = 200, h = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...h }); res.end(JSON.stringify(o)) }
+    const json = (o, status = 200, h = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...h }); res.end(JSON.stringify(o).replaceAll('"@@nested@@"', '['.repeat(20_000) + ']'.repeat(20_000))) }
     if (set.down) return json({ error: 'Internal Error - We are working hard to fix this as soon as possible!' }, 500)
     if (set.limit) return json({ error: 'We had to rate limit you' }, 429, { ratelimit: `"api";r=0;t=${set.limit}` })
     if (p === '/api/models') {
+      if (set.signIn && !req.headers.authorization) return json({ error: 'Invalid username or password.' }, 401)
       const q = (u.searchParams.get('search') || '').toLowerCase()
       const found = repos.filter((r) => (q ? q.split(/\s+/).every((w) => r.id.toLowerCase().includes(w)) : true))
       return json(found.map(page))
     }
     const tree = /^\/api\/models\/([^/]+\/[^/]+)\/tree\/[^/]+$/.exec(p)
-    if (tree) { const r = by.get(tree[1]); return r ? json(r.files.map((f) => ({ type: 'file', path: f.path, size: sizeOf(r, f), lfs: { oid: shaOf(r, f) } }))) : json({ error: 'Repository not found' }, 404) }
+    if (tree) { const r = by.get(tree[1]); return r ? json(r.files.map((f) => ({ type: 'file', path: f.path, size: sizeOf(r, f), ...(f.noSum ? {} : { lfs: { oid: shaOf(r, f) } }) }))) : json({ error: 'Repository not found' }, 404) }
     const one = /^\/api\/models\/([^/]+\/[^/]+)$/.exec(p)
     if (one) { const r = by.get(one[1]); return r ? json(page(r)) : json({ error: 'Repository not found' }, 404) }
     const file = /^\/([^/]+\/[^/]+)\/resolve\/[^/]+\/(.+)$/.exec(p)

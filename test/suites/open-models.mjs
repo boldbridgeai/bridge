@@ -14,6 +14,11 @@
 //     named; the file picked by itself; what isn't for chatting left out, and a kind that can't run
 //     said; names, paths and sizes held to what they can be; a busy or broken Hugging Face said, with
 //     what to do.
+//   What can't be checked isn't downloaded: a file listed without its SHA-256, a model whose page
+//     doesn't say its version, a branch asked for in its place, and one put on the list before that
+//     was asked for. A listing with something odd in it is left out or read without it, and the rest
+//     of the search stands. A search turned away isn't sent again with your key.
+//   The disk full half way through a download: that's what it says.
 //   A model that asks you to agree first: what to do without a key, and with one that hasn't been let
 //     in; your key goes to Hugging Face alone, never to the address its files come from.
 //   A download: Pause keeps what came and Resume goes on from there; Cancel takes it away; another
@@ -26,6 +31,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { pathToFileURL } from 'node:url'
 import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, spills, tapPlace, withoutCutOff, OUT, TEST } from '../lib/harness.mjs'
 import { startHub, ggufHead, llamaMeta, REPOS } from '../stand-ins/huggingface.mjs'
 
@@ -228,6 +234,81 @@ try {
   ok(site.asked.filter((a) => a.host === 'hub' && a.auth).every((a) => a.path.includes(GATED)), 'and only for the model that asked for it')
   ok(!kit.log().includes(KEY), 'nor is it in the log')
 } catch (e) { ok(false, `crashed: ${e.stack}`); console.log(kit.log().slice(-1500)) } finally { kit.stop() }
+
+// ---------- What can't be checked, odd listings, and a disk that fills ----------
+{
+  const MB = 1e6
+  const file = (path, more) => ({ path, size: 2 * MB, real: 2 * MB, ...more })
+  const plain = (id, more) => ({ id, license: 'mit', downloads: 9, params: 4e9, meta: llamaMeta({ wide: 2560, heads: 20 }), files: [file(`${id.split('/')[1]}-Q4_K_M.gguf`)], ...more })
+  const odd = ['@@nested@@', { a: 1 }]
+  const hf = await startHub({ key: KEY, repos: [
+    plain('good/Fine-4B-GGUF', { files: [file('Fine-4B-Q4_K_M.gguf', { real: 30 * MB })] }),
+    plain('nosum/Bare-4B-GGUF', { files: [file('Bare-4B-Q4_K_M.gguf', { noSum: true })] }),
+    plain('nosum/Half-4B-GGUF', { files: [file('Half-4B-Q4_K_M.gguf', { noSum: true }), file('Half-4B-Q5_K_M.gguf')] }),
+    plain('norev/Unsaid-4B-GGUF', { page: { sha: 'main' } }),
+    plain('odd/Words-4B-GGUF', { page: { tags: odd, cardData: { license_name: odd, base_model: odd }, gguf: { total: odd, architecture: odd, context_length: odd, chat_template: 'x' }, downloads: odd, lastModified: odd } }),
+    plain('constructor/Name-4B-GGUF'),
+  ] })
+  const BARE = 'nosum/Bare-4B-GGUF'
+  const OLD = { id: 'hf-old-4b', label: 'Old 4B', by: 'nosum', license: 'MIT', mb: 2, memGB: 4, context: 4096, custom: true, repo: BARE, rev: 'main', files: [{ name: 'Bare-4B-Q4_K_M.gguf', bytes: 2 * MB }] }
+  let disk
+  const k = await startKit('open-models-checked', { env: (at) => {
+    const env = kitEnv(hf)(at)
+    fs.writeFileSync(path.join(at.data, 'models', 'llm', 'custom.json'), JSON.stringify([OLD]))
+    disk = path.join(path.dirname(at.bin), 'disk')
+    fs.writeFileSync(disk, '300000000000')
+    return { ...env, HF_TOKEN: KEY, BRIDGE_TEST_DISK: disk, BRIDGE_TEST_DISK_ROOTS: at.data, NODE_OPTIONS: `--import ${pathToFileURL(path.join(TEST, 'stand-ins', 'disk.mjs')).href}` }
+  } })
+  try {
+    await k.api('/setup', { name: 'Tester' })
+    const r = await search(k, '4b')
+    const fine = found(r, 'good/Fine-4B-GGUF')
+    const bare = found(r, BARE)
+    ok(fine?.pick?.fits && fine.rev === 'a'.repeat(40) && found(r, 'constructor/Name-4B-GGUF')?.by === 'constructor', 'one with its version and checksum is offered, by its own maker whatever they\'re called', r.results.map((x) => [x.repo, x.by, x.code]))
+    const words = found(r, 'odd/Words-4B-GGUF')
+    ok(r.results.length === 6 && words?.name === 'Words 4B' && words.license === 'Open weights' && words.downloads === 0 && words.updated === null, 'a listing with lists and objects where words and numbers go is read without them, and the rest of the search stands', words)
+    ok(!bare?.pick && bare?.code === 'nosum' && /^Hugging Face lists no checksum for Bare-4B-Q4_K_M\.gguf, so there's no way to check/.test(bare.why || ''), 'one whose file is listed without a checksum isn\'t offered, and says why', bare)
+    ok(found(r, 'nosum/Half-4B-GGUF')?.pick?.file === 'Half-4B-Q5_K_M.gguf', 'where another of its files has one, that one is picked', found(r, 'nosum/Half-4B-GGUF'))
+    const unsaid = found(r, 'norev/Unsaid-4B-GGUF')
+    ok(!unsaid?.pick && unsaid?.code === 'norev' && /doesn't say which version of Unsaid 4B this is/.test(unsaid.why || ''), 'nor one whose page doesn\'t say its version', unsaid)
+    const list = await k.api(`/llm/hf/files?repo=${encodeURIComponent(BARE)}`)
+    ok(list.files.length === 1 && !list.files[0].fits && list.files[0].noSum, 'among its files it\'s there, not to be downloaded', list.files)
+
+    const at = 'a'.repeat(40)
+    const one = [{ name: 'Bare-4B-Q4_K_M.gguf', bytes: 2 * MB }]
+    const asks = [
+      await err(k, '/llm/download', { hf: { repo: BARE, rev: at, files: one } }),
+      await err(k, '/llm/download', { hf: { repo: BARE, rev: at, files: [{ ...one[0], sha256: '1'.repeat(64) }] } }),
+      await err(k, '/llm/download', { hf: { ...want(fine).hf, rev: 'main' } }),
+      await err(k, '/llm/download', { hf: { ...want(fine).hf, rev: undefined } }),
+      await err(k, '/llm/download', { model: OLD.id }),
+    ]
+    ok(/lists no checksum/.test(asks[0] || '') && /lists no checksum/.test(asks[1] || '') && /doesn't say which version/.test(asks[2] || '') && /doesn't say which version/.test(asks[3] || '') && /^Old 4B was added without its checksums/.test(asks[4] || ''), 'asked for all the same: a file without a checksum (or with one of the asker\'s own), a branch, no version, and one on the list from before: each refused, in words', asks)
+    await sleep(400)
+    const llmDir = path.join(k.data, 'models', 'llm')
+    ok(!hf.asked.some((a) => a.host === 'cdn' && a.range !== 'bytes=0-65535') && !fs.readdirSync(llmDir).some((d) => /bare|old/i.test(d)), 'and nothing of them came', hf.asked.filter((a) => a.host === 'cdn'))
+
+    // (With your key saved: it goes only for a model you picked that asks for it.)
+    hf.asked.length = 0
+    hf.set.signIn = true
+    const away = await err(k, '/llm/hf/search?q=my+private+words')
+    hf.set.signIn = false
+    ok(/^Hugging Face didn't answer the search\. Try again in a minute\.$/.test(away || '') && hf.asked.length === 1 && !hf.asked[0].auth, 'a search turned away without your key isn\'t sent again with it, and says nothing about your key', { away, asked: hf.asked })
+
+    hf.set.slow = 60
+    await k.api('/llm/download', want(fine))
+    await until(async () => (await row(k, fine.pick.id))?.downloading?.got > 0, 15000, 60)
+    fs.writeFileSync(disk, '0')
+    const fullOf = await until(async () => { const d = (await row(k, fine.pick.id))?.downloading; return d?.error && d }, 15000, 100)
+    ok(/^The disk filled up before the download was done\./.test(fullOf?.error || '') && fullOf.code === 'space', 'the disk full half way: that\'s what it says', fullOf)
+    fs.writeFileSync(disk, '300000000000')
+    hf.set.slow = 0
+    await sleep(300) // (The stand-in disk is looked at every tenth of a second.)
+    await k.api('/llm/download', { model: fine.pick.id })
+    ok(!!(await until(async () => (await row(k, fine.pick.id))?.have, 20000, 100)), 'and with room again it goes on and is checked')
+    ok(!/\d+ (drain|error) listeners added/.test(k.log()), 'with nothing left listening behind it')
+  } catch (e) { ok(false, `crashed: ${e.stack}`); console.log(k.log().slice(-1500)) } finally { k.stop(); hf.stop() }
+}
 
 // ---------- The page ----------
 const ui = await startKit('open-models-ui', { env: kitEnv(site, { hosted: true }) })

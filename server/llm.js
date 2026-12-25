@@ -431,8 +431,12 @@ function once(k, fn) {
   while (seen.size > 400) seen.delete(seen.keys().next().value)
   return p
 }
-const filesAt = (repo, rev) => once(`${repo}@${rev}`, () => hub.files(repo, rev))
-const headOf = (repo, rev, f) => once(`${repo}@${rev}/${f}`, () => hub.readHead(repo, rev, f))
+const filesAt = (repo, rev, o) => once(`${repo}@${rev}`, () => hub.files(repo, rev, o))
+const headOf = (repo, rev, f, o) => once(`${repo}@${rev}/${f}`, () => hub.readHead(repo, rev, f, o))
+// Why a file can't be had however well it fits: what comes couldn't be checked against what was
+// looked at (its SHA-256, at one commit), so it's never downloaded.
+const NO_SUM = (name) => `Hugging Face lists no checksum for ${name}, so there's no way to check that the file that comes is the right one. Bridge AI doesn't download it. Pick another file, or the same model from someone else.`
+const NO_REV = (name) => `Hugging Face doesn't say which version of ${name} this is, so there's no way to check that the file that comes is the right one. Bridge AI doesn't download it. Try the same model from someone else.`
 // A model's own numbers, from its file's size, how many it says it has (params) and what the file
 // says (gguf.js factsOf): billions, and how many are at work for each word.
 function sized(bytes, params, facts) {
@@ -472,9 +476,10 @@ function entriesOf(info, tree, f, facts) {
       ...(facts?.cache ? { cache: facts.cache } : {}), ...sized(bytes, info.params, facts),
     }
     const check = f.runtime.ok ? fitNeeds(mod, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB }) : f.runtime
+    const unsure = parts.find((p) => !p.sha256)
     entries.push({
       id: mod.id, label: info.name, quant: quant || 'GGUF', file: first, parts: parts.length, bytes, mb: Math.round(bytes / 1e6), gpu: mod.gpu,
-      fits: check.ok, why: check.why, ...(ROUGH.test(quant) ? { rough: true } : {}), ...fitShape(mod, check, f), have: existing.has(`${info.repo}:${first}`),
+      fits: check.ok && !unsure, why: unsure ? NO_SUM(unsure.name) : check.why, ...(unsure ? { noSum: true } : {}), ...(ROUGH.test(quant) ? { rough: true } : {}), ...fitShape(mod, check, f), have: existing.has(`${info.repo}:${first}`),
       files: parts.map(({ name, path: p, bytes: b, sha256 }) => ({ name, ...(p !== name ? { path: p } : {}), bytes: b, ...(sha256 ? { sha256 } : {}) })),
     })
   }
@@ -484,7 +489,7 @@ function entriesOf(info, tree, f, facts) {
   return entries
 }
 // The file to show for one that's too big here: the one it would be if it weren't.
-const pickOf = (entries) => entries.find((e) => e.recommended) || [...entries].sort((a, b) => ROUGH.test(a.quant) - ROUGH.test(b.quant) || qRank(a.quant) - qRank(b.quant) || a.bytes - b.bytes)[0] || null
+const pickOf = (entries) => entries.find((e) => e.recommended) || [...entries].sort((a, b) => !!a.noSum - !!b.noSum || ROUGH.test(a.quant) - ROUGH.test(b.quant) || qRank(a.quant) - qRank(b.quant) || a.bytes - b.bytes)[0] || null
 
 // What a search finds, or what's trending (Trending): each model with who made it, whether it runs
 // here and how well, and the file picked for this computer by itself. Models that aren't for
@@ -501,12 +506,15 @@ export async function searchHub({ q = '', trending = false } = {}) {
     const out = { ...m, talks: undefined, params: undefined, url: hub.repoUrl(m.repo) }
     const no = notHere(m.arch, m.talks, m.name)
     if (no) return { ...out, ...no }
+    if (!m.rev) return { ...out, code: 'norev', why: NO_REV(m.name) }
     try {
-      const tree = await filesAt(m.repo, m.rev)
+      // (None of this with your key: a search never has it.)
+      const tree = await filesAt(m.repo, m.rev, { noKey: true })
       const rough = pickOf(entriesOf(m, tree, f, null))
       if (!rough) return { ...out, code: 'nofile', why: `${m.name} has no file Bridge AI can run.` }
+      if (rough.noSum) return { ...out, code: 'nosum', why: rough.why }
       // (A model you have to be let in to doesn't say more until you are: its size says enough.)
-      const facts = await headOf(m.repo, m.rev, rough.files[0].path || rough.files[0].name).catch(() => null)
+      const facts = await headOf(m.repo, m.rev, rough.files[0].path || rough.files[0].name, { noKey: true }).catch(() => null)
       const no2 = notHere(facts?.arch, facts?.chat, m.name)
       if (no2) return { ...out, ...no2 }
       return { ...out, pick: facts?.cache ? pickOf(entriesOf(m, tree, f, facts)) : rough }
@@ -524,6 +532,7 @@ export async function listHfFiles(rawRepo) {
   if (!hub.REPO.test(repo)) throw new Error('Enter a Hugging Face repository as owner/model-name')
   const f = await fit()
   const info = await hub.repoInfo(repo)
+  if (!info.rev) throw Object.assign(new Error(NO_REV(info.name)), { code: 'norev' })
   const tree = await filesAt(repo, info.rev)
   const first = pickOf(entriesOf(info, tree, f, null))
   const facts = first ? await headOf(repo, info.rev, first.files[0].path || first.files[0].name).catch(() => null) : null
@@ -543,15 +552,16 @@ function customId(repo, fileName) {
 
 // A model from Hugging Face put among this computer's (custom.json), so it's downloaded, listed,
 // used and removed as the curated ones are. spec: { repo, rev, files: [{ name, path, bytes, sha256 }] },
-// as listHfFiles gave it, held to what it can be all the same. What's shown of it (its name, maker,
-// licence) and what decides whether it fits come from Hugging Face and the file itself, asked here,
-// not from who's asking.
+// as listHfFiles gave it, held to what it can be all the same: a commit (never a branch, which can
+// change as it downloads) and, for each file, the SHA-256 Hugging Face lists for it there. What's
+// shown of it (its name, maker, licence) and what decides whether it fits come from Hugging Face and
+// the file itself, asked here, not from who's asking.
 export async function registerHfModel(spec) {
   if (!spec || typeof spec !== 'object') throw new Error('Missing Hugging Face model details')
   const repo = String(spec.repo || '').trim()
   if (!hub.REPO.test(repo)) throw new Error('Invalid Hugging Face repository')
-  const rev = String(spec.rev || 'main').trim()
-  if (!hub.REV.test(rev)) throw new Error('Invalid Hugging Face revision')
+  const rev = String(spec.rev || '').trim()
+  if (!hub.REV.test(rev)) throw Object.assign(new Error(NO_REV(hub.nameOf(repo))), { code: 'norev' })
   if (!Array.isArray(spec.files) || !spec.files.length || spec.files.length > 32) throw new Error('Invalid model file list')
   const files = []
   const names = new Set()
@@ -569,14 +579,15 @@ export async function registerHfModel(spec) {
   const bytes = files.reduce((n, x) => n + x.bytes, 0)
   const id = customId(repo, files[0].name)
   const existing = allModels().find((m) => m.id === id)
-  if (existing) return existing
+  if (existing && (have(id) || checkable(existing))) return existing
   const info = await hub.repoInfo(repo)
   // Its files as Hugging Face has them at that version: one it doesn't have, or of another size, isn't taken.
   const tree = await filesAt(repo, rev)
   for (const x of files) {
     const at = tree.find((y) => y.path === (x.path || x.name))
     if (!at || at.bytes !== x.bytes || (at.sha256 && x.sha256 && at.sha256 !== x.sha256)) throw new Error(`${info.name} has changed on Hugging Face since you looked. Search for it again.`)
-    if (at.sha256) x.sha256 = at.sha256
+    if (!at.sha256) throw Object.assign(new Error(NO_SUM(x.name)), { code: 'nosum' })
+    x.sha256 = at.sha256
   }
   const facts = await headOf(repo, rev, files[0].path || files[0].name)
   if (!facts.gguf) throw new Error(`${files[0].name} isn't a model file Bridge AI can run`)
@@ -609,8 +620,10 @@ const hashOf = (file) => new Promise((resolve, reject) => {
 // Nothing for this long is a download that's stopped coming. (However long the whole of it takes:
 // 60 GB on a slow line is most of a day.)
 const STALL_MS = Number(process.env.BRIDGE_LLM_STALL_MS) || 60_000
+// Whether what comes of a model can be checked: each of its files with its SHA-256, at one commit.
+const checkable = (m) => hub.REV.test(m.rev || '') && filesOf(m).every((f) => hub.SHA.test(f.sha256 || ''))
 // One file: picked up where an earlier try stopped (its .part, asked for the rest), checked against
-// its SHA-256 as a whole when pinned/LFS-hashed, and thrown away when it doesn't match.
+// its SHA-256 as a whole, and thrown away when it doesn't match.
 async function fetchFile(m, f, d) {
   const dest = path.join(dirOf(m), f.name)
   if (size(dest) === f.bytes) { d.got += f.bytes; return }
@@ -618,7 +631,7 @@ async function fetchFile(m, f, d) {
   let at = Math.max(0, size(tmp))
   if (at > f.bytes) { fs.rmSync(tmp, { force: true }); at = 0 }
   d.got += at
-  let h = f.sha256 ? (at ? await hashOf(tmp) : crypto.createHash('sha256')) : null
+  let h = at ? await hashOf(tmp) : crypto.createHash('sha256')
   if (d.stop.signal.aborted) throw new Error('stopped')
   if (at < f.bytes) {
     const still = new AbortController()
@@ -626,13 +639,13 @@ async function fetchFile(m, f, d) {
     const alive = () => { clearTimeout(timer); timer = setTimeout(() => still.abort(), STALL_MS) }
     alive()
     let out = null
+    let failed = null // why the file couldn't be written to: a full disk, say
     try {
       const res = await hub.get(urlOf(m, f), { headers: at ? { range: `bytes=${at}-` } : {}, signal: AbortSignal.any([d.stop.signal, still.signal]) })
       if (!res.ok || !res.body) { await res.body?.cancel().catch(() => {}); throw hub.refused(res, { repo: m.repo, name: m.label }) }
-      if (at && res.status !== 206) { d.got -= at; at = 0; h = f.sha256 ? crypto.createHash('sha256') : null }
+      if (at && res.status !== 206) { d.got -= at; at = 0; h = crypto.createHash('sha256') }
       out = fs.createWriteStream(tmp, { flags: at ? 'a' : 'w' })
-      let failed = null
-      out.on('error', (e) => { failed = e; d.stop.signal.aborted || still.abort() })
+      out.on('error', (e) => { failed ||= e; d.stop.signal.aborted || still.abort() })
       let tick = { at: Date.now(), got: d.got }
       for await (const chunk of res.body) {
         alive()
@@ -641,22 +654,24 @@ async function fetchFile(m, f, d) {
         if (at + chunk.length > f.bytes) throw new Error(`The download of ${f.name} was larger than Hugging Face says it is, so it was stopped. Try again.`)
         at += chunk.length
         d.got += chunk.length
-        h?.update(chunk)
+        h.update(chunk)
         const t = Date.now()
         if (t - tick.at >= 1000) { const now = ((d.got - tick.got) / (t - tick.at)) * 1000; d.rate = d.rate ? d.rate * 0.7 + now * 0.3 : now; tick = { at: t, got: d.got } }
-        if (!out.write(chunk)) await new Promise((r) => { out.once('drain', r); out.once('error', r) })
+        if (!out.write(chunk)) await new Promise((r) => { const go = () => { out.off('drain', go); out.off('error', go); r() }; out.once('drain', go); out.once('error', go) })
       }
-      if (failed) throw failed
     } catch (e) {
+      // (The file first: it stops what's coming, which then reads as Hugging Face going quiet.)
+      if (failed && !d.stop.signal.aborted) throw failed
       if (still.signal.aborted && !d.stop.signal.aborted) throw e.code && e.code !== 'ABORT_ERR' && e.name !== 'AbortError' ? e : new Error('Nothing has come from Hugging Face for a minute, so the download stopped. Try again, and it carries on from there.')
       throw e
     } finally {
       clearTimeout(timer)
-      if (out) await new Promise((resolve) => { if (out.destroyed) resolve(); else out.end(resolve) })
+      if (out) await new Promise((resolve) => { if (out.destroyed) resolve(); else out.end((e) => { failed ||= e; resolve() }) })
     }
+    if (failed ||= out.errored) throw failed
     if (size(tmp) !== f.bytes) throw new Error('The download was cut short; try again')
   }
-  if (f.sha256 && h.digest('hex') !== f.sha256) {
+  if (h.digest('hex') !== f.sha256) {
     fs.rmSync(tmp, { force: true })
     throw new Error(`The download of ${f.name} didn't match its checksum, so it was thrown away. Try again.`)
   }
@@ -672,6 +687,8 @@ export async function fetchModel(mid) {
   if (!m) throw new Error('No such model')
   const id = m.id
   if (have(id) || (downloads.has(id) && !downloads.get(id).error)) return id
+  // (One put on the list before that was asked for: from its page again, with its checksums.)
+  if (!checkable(m)) throw Object.assign(new Error(`${m.label} was added without its checksums, so there's no way to check that the file that comes is the right one. Remove it, then search for it again.`), { code: 'nosum' })
   const f = await fit()
   const here = runsHere(f, id)
   if (!here.ok) throw new Error(here.why || 'The local model can\'t run on this computer')
@@ -691,7 +708,7 @@ export async function fetchModel(mid) {
       downloads.delete(id)
       changed()
     } catch (e) {
-      if (d.stop.signal.aborted) { if (downloads.get(id) === d) downloads.delete(id) } else { d.error = downloadError(e, url); d.code = e.code || null; d.url = e.url || null }
+      if (d.stop.signal.aborted) { if (downloads.get(id) === d) downloads.delete(id) } else { d.error = downloadError(e, url); d.code = e.code === 'ENOSPC' ? 'space' : e.code || null; d.url = e.url || null }
     }
   })()
   return id

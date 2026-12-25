@@ -170,7 +170,7 @@ function Files({ repo, act, busy, models }) {
         const mine = models.find((x) => x.id === f.id)
         return (
           <li key={f.id} data-om-file={f.file}>
-            <span className="om-file-name"><b>{f.quant}</b> <span title={f.file}>{joined([gb(f.bytes), fitSaid(f.level, phone, f.slow), f.fits ? speedSaid(f.words) : f.needs ? t('Runs well with {n} GB of memory', { n: f.needs }) : null, f.recommended ? t('The one picked') : null])}</span></span>
+            <span className="om-file-name"><b>{f.quant}</b> <span title={f.file}>{f.noSum ? joined([gb(f.bytes), t('Hugging Face gives no way to check it, so it can\'t be downloaded here')]) : joined([gb(f.bytes), fitSaid(f.level, phone, f.slow), f.fits ? speedSaid(f.words) : f.needs ? t('Runs well with {n} GB of memory', { n: f.needs }) : null, f.recommended ? t('The one picked') : null])}</span></span>
             {f.fits && (mine && (mine.have || mine.downloading || mine.paused)
               ? <span className="om-done"><Icon name="check" size={13} /> {mine.have ? t('Downloaded') : t('On its way')}</span>
               : <button type="button" className="ghost-btn" disabled={busy} aria-label={t('Download {name}', { name: f.file })} onClick={() => act(repo, () => api('/llm/download', { method: 'POST', body: { hf: { repo: s.repo, rev: s.rev, files: f.files } } }))}><Icon name="download" size={12} /> {t('Download')}</button>)}
