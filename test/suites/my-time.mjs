@@ -730,8 +730,12 @@ try {
     const far = asWindow(desk)
     const acts = [await far(`${via}/api/insights/you/record`, undefined, 'DELETE'), await far(`${via}/api/insights/you/record`, { on: false }), await far(`${via}/api/insights/you/focus`, { id: 'waiting' }), await far(`${via}/api/insights/you/remember`, { id: 'waiting', text: 'x' })]
     ok(acts.every((x) => x.status === 403 && x.json.code === 'person' && /app on Studio/.test(x.json.error)) && (await far(`${via}/api/insights/you`)).json.may.change === false && (await page('/api/insights/you')).json.record.on === true, `but turning it off, deleting it, a focus and Remember This are this computer's own (${acts.map((x) => x.status)})`)
+    // The write-up made with your weeks, asked for and read on that computer's page of this one.
+    const asked = await asPage(desk)(`${via}/api/insights/run`, { who: 'claude' })
+    const own = await until(async () => { const x = (await asPage(desk)(`${via}/api/insights`)).json; return x && !x.running && x.report ? x : null }, 30000, 300)
+    ok(asked.status === 200 && own?.report.summary === 'WITH your weeks' && fs.existsSync(path.join(studio.data, 'insights', 'report-you.json')), `its page has a write-up made with your weeks (${asked.status}, ${own?.report?.summary || own?.error})`)
     const pr = await rawFetch(`${desk.url}${via}/api/insights`, { headers: { authorization: `Bearer ${key}`, 'x-bridge-person': 'page' } }).then((x) => x.json())
-    ok(!!pr.stats && !JSON.stringify(pr).includes('WITH your weeks'), 'a program there gets the 30 days, and no write-up made with your weeks')
+    ok(!!pr.stats && pr.reportApart === true && !JSON.stringify(pr).includes('WITH your weeks'), 'a program there gets the 30 days, and no write-up made with your weeks')
     const r = await until(async () => { const x = await asPage(desk)(`${via}/api/insights/here`, { area: 'studio' }); return x.json?.counted ? x : null }, 70000, 1000)
     ok(!!r && !!(await until(() => froms(studio).has(2), 5000, 50)), 'and its minutes are another computer\'s, on the one it shows')
     ok(!Object.keys(kept(desk)?.slots || {}).length, 'not on its own')
