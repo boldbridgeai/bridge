@@ -668,8 +668,20 @@ const openOutside = (u) => { try { if (senders.OUTSIDE.has(new URL(u).protocol))
 // (Files' and a picture's Open in a new tab, a chat's attachment) in the browser, which shows it as
 // a tab would; it did nothing here, as only the app's own pages were kept from going out
 // (senders.js opens: from another computer's window, only that computer's). Never in a window of
-// the app's. w: the window it's for.
-const openLink = (w) => ({ url }) => { if (pages.opens(url, w.webContents.getURL())) shell.openExternal(url); return { action: 'deny' } }
+// the app's. w: the window it's for. A browser this computer's Bridge AI hasn't let in is turned away
+// at such a file's address, so it's given a link to that one file (server/openfile.js).
+const openLink = (w) => ({ url }) => {
+  const how = pages.opens(url, w.webContents.getURL())
+  if (how === 'browser') openFile(url)
+  else if (how) shell.openExternal(url)
+  return { action: 'deny' }
+}
+// (With no link to be had, its address: the browser then says how to open it.)
+async function openFile(url) {
+  const { pathname, search } = new URL(url)
+  const r = await local('/open-link', { to: `${pathname}${search}` }).catch(() => null)
+  shell.openExternal(r?.url || url)
+}
 // Back and Forward from the mouse's side buttons, which Windows hands the app as commands, and from
 // a swipe on a Mac's trackpad (with Swipe between pages set to two or three fingers): to the page, as
 // its own ‹ and › (src/backForward.js; the page takes the buttons themselves on a Mac and Linux).

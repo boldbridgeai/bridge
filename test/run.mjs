@@ -202,6 +202,7 @@ const SUITES = [
   { name: 'insights-ui', build: 'dist', browser: true, covers: [/^server\/insights\.js$/, /^src\/components\/insights\//, /^src\/components\/(Rail|Dock|NeedsHome)\.jsx$/, /^src\/components\/settings\/Notifications\.jsx$/, /^src\/components\/tiles\/tiles\.js$/, /^shared\/homelayout\.js$/, /^src\/(App|lazy)\.jsx$/, /^src\/pwa\.js$/, /^desktop\/main\.js$/] },
   // Insights › You: your own time, the numbers, the weeks, the suggestions and who may read any of it; then the page.
   { name: 'my-time', build: null, covers: [/^server\/(mytime|mynumbers|myweeks|mycoach|insightsyou|insights|machines|memoryview|meetmemory)\.js$/] },
+  { name: 'open-file', build: 'dist', browser: true, minutes: 4, covers: [/^server\/(openfile|apiauth|machinepages|machines|index)\.js$/, /^desktop\/(main|senders)\.js$/] },
   { name: 'lean-runs', build: null, covers: [/^server\/(consult|chatmodels)\.js$/] },
   { name: 'insights-ready', build: null, covers: [/^server\/(kept|insights|usagestats|usage|myweeks|insightsyou)\.js$/] },
   { name: 'insights-you', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(mytime|mynumbers|myweeks|mycoach|insightsyou)\.js$/, /^src\/components\/insights\//, /^src\/components\/(UsageNow|UsageStats|Dock|Trackers)\.jsx$/, /^src\/(activeTime|pwa)\.js$/, /^src\/App\.jsx$/] },

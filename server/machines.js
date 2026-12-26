@@ -28,6 +28,7 @@ import * as power from './power.js'
 import * as failures from './failures.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import { hostedBase } from './hosted.js'
+import { pageFor, PAGE_HEADERS } from './openfile.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
 
 const FILE = dataFile('machines.json')
@@ -1370,6 +1371,11 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
     const at = tries
     r = l.request({ m: req.method, u, h, body: hasBody, w: WINDOW }, {
       onHead: ({ s, h: hs }) => {
+        if (req.asTab && s >= 400 && (hs || []).some(([k, v]) => /^content-type$/i.test(k) && /json/i.test(v))) {
+          done = true
+          r?.cancel()
+          return res.status(s).set(PAGE_HEADERS).send(pageFor(s))
+        }
         res.status(s)
         for (const [k, v] of hs || []) {
           if (HOP.has(k.toLowerCase())) continue

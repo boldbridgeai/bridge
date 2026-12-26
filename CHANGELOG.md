@@ -65,6 +65,9 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 
 ### Fixes
 
+- **Open in your browser shows the file**, also from a linked computer, in a browser that isn't signed in to Bridge AI: it showed an error in code. The browser gets a link to that one file, to read only, which works for 12 hours after it was last used and until Bridge AI restarts. It lets the browser into nothing else. This covers Files, pictures and attachments in Chat, Studio's Open on its own and Claude Code's /insights report.
+- **What goes wrong in a browser tab is said in words**: a file that was moved, a link that ended or an address opened without signing in shows a short page with what to do, never code.
+- **PDFs in Files show their name** in the viewer's bar, where it said "raw".
 - **A live connection gone quiet**, as after sleep or a change of network, is noticed and opened again by itself, so Chat, the agents' states and queued messages carry on without a reload. A request that never gets an answer is asked again.
 - **A click or tap while the page is still loading** opens what was pressed, also when the list moved under the pointer.
 - **The first opening on a phone** downloads less: History, the file map, the meeting export screens, Add another account and the tour load after the first screen.

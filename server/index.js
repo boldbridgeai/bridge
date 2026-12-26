@@ -25,6 +25,7 @@ import { makeGuard } from './guard.js'
 import { makeAuth } from './apiauth.js'
 import { localKey, agentKeyOf, helperKeyOf } from './apitoken.js'
 import * as machinePages from './machinepages.js'
+import { errorPages } from './openfile.js'
 import { makeRemote } from './remote.js'
 import { makeLetIn } from './letin.js'
 import { makeTell } from './screentell.js'
@@ -561,6 +562,7 @@ const app = express()
 // Every failed answer in plain words, and a failure in one of the areas people stay or go by counted
 // by its cause (failures.js), from the first thing that can answer.
 failures.plainAnswers(app, { areaOf: (p) => AREAS.find(([re]) => re.test(p))?.[1] || null })
+app.use(errorPages)
 app.use(guard.http)
 app.use(auth.http)
 // Which Devices May Connect, for everything after this (letin.js).
@@ -1858,7 +1860,8 @@ app.post('/api/studio/sheet/comment', wrap((req) => sheetAi(req, Array.isArray(r
 // A picture put on a slide, saved beside the deck.
 app.post('/api/studio/picture', wrap(async (req) => { const q = sq(req); return studio.savePicture(await rootOf(q.root), q.path, req.body?.name, Buffer.from(String(req.body?.data || ''), 'base64')) }))
 app.get('/api/agents/:pane/files', wrap(async (req) => files.listDir(await rootOf(req.params.pane), String(req.query.path || ''), { showHidden: req.query.hidden === '1' })))
-app.get('/api/agents/:pane/file', wrap(async (req) => files.readFile(await rootOf(req.params.pane), String(req.query.path || ''))))
+// (named: raw/<name> is here, for a page of a newer or an older Bridge AI to know.)
+app.get('/api/agents/:pane/file', wrap(async (req) => ({ ...await files.readFile(await rootOf(req.params.pane), String(req.query.path || '')), named: true })))
 app.put('/api/agents/:pane/file', async (req, res) => {
   try {
     const { path: rel, text, mtime, force } = req.body || {}
@@ -1893,7 +1896,8 @@ app.post('/api/agents/:pane/pr', wrap(async (req) => { const out = await pr.crea
 app.get('/api/agents/:pane/diff', wrap(async (req) => files.gitDiff(await rootOf(req.params.pane), String(req.query.path || ''))))
 // A file in the agent's folder as it is: in parts when asked (Range: a video's player asks for the
 // part it's at, and a seek is one more ask), read from disk as it goes. ?download=1 saves it.
-app.get('/api/agents/:pane/raw', async (req, res) => {
+// (raw/<name>: the same, with the file's name in its address, which a browser's PDF viewer shows as its title.)
+app.get(['/api/agents/:pane/raw', '/api/agents/:pane/raw/:name'], async (req, res) => {
   try {
     const { file, name, type, media } = await files.rawFile(await rootOf(req.params.pane), String(req.query.path || ''))
     // SVG can carry script; serve it sandboxed. A video or a sound can't, and opened on its own (in a
@@ -7730,6 +7734,14 @@ app.get('/api/health', (req, res) => res.json({
 app.post('/api/browser-link', (req, res) => {
   if (!fromHere(req)) return res.status(403).json({ error: 'Open Bridge AI in a browser from Bridge AI on your computer' })
   res.json(auth.link({ to: req.body?.to, base: `http://127.0.0.1:${cfg.port}` }))
+})
+// A file's link for the browser (openfile.js), as the app asks for before it opens one there. to: the
+// file's own address on this server ("/api/agents/<pane>/raw?path=…", or a linked computer's).
+app.post('/api/open-link', (req, res) => {
+  if (!fromHere(req)) return res.status(403).json({ error: 'Open it in a browser from Bridge AI on your computer' })
+  const url = auth.fileLink(req.body?.to, `http://127.0.0.1:${cfg.port}`)
+  if (!url) return res.status(400).json({ error: 'That isn\'t a file Bridge AI shows' })
+  res.json({ url })
 })
 // The key an HTML preview's files load with from its sandbox (apiauth.js, Files.jsx).
 app.get('/api/agents/:pane/site-key', (req, res) => res.json({ key: auth.siteKey(req.params.pane) }))

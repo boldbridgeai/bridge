@@ -93,7 +93,7 @@ export function make({ port: mainPort, host, thisName, linked, nameOf, portOf, k
   const http_ = async (req, res, next) => {
     const id = at(req)
     const m = MPATH.exec(req.path)
-    const to = (p) => `http://${hostname(req) || '127.0.0.1'}:${p}${req.originalUrl}`
+    const to = (p) => `http://${hostname(req) || '127.0.0.1'}:${p}${req.openAt || req.originalUrl}`
     if (id === '') return res.status(404).json({ error: 'Not found' })
     if (id === null) {
       if (!m || !page(req) || !splits(req) || !linked().some((x) => x.id === m[1])) return next()
