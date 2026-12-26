@@ -682,6 +682,18 @@ try {
     ok(!!(await until(async () => !(await focused()) && !(await isFull()), 3000, 100)), 'Exit Full Screen: out of Focus and full screen')
     await intoFocus()
     ok(!!(await until(async () => (await focused()) && await isFull(), 3000, 100)), 'the next Focus full screen as well, as it was left')
+    // Straight back in, before the browser has said it left (it says so a moment after it has): that
+    // was taken for being full screen still, or for leaving again.
+    const back = []
+    for (const ms of [0, 0, 5, 20, 60]) {
+      await p.locator('.sd-focus-leave').click()
+      if (back.length) await until(async () => !(await isFull()), 3000, 5)
+      await sleep(ms)
+      await intoFocus()
+      back.push(!!(await until(async () => (await focused()) && await isFull(), 3000, 50)) && (await sleep(250), (await focused()) && await isFull()))
+      if (!back.at(-1)) break
+    }
+    ok(back.length === 5 && back.every(Boolean), 'out and straight back in: full screen again, and stays so', back)
     await p.evaluate(() => document.exitFullscreen())
     ok(!!(await until(async () => !(await focused()) && !(await isFull()), 3000, 100)), 'out of full screen another way (Esc, in a browser): out of Focus too')
   } else ok(!!(await until(async () => /didn't let the page go full screen/.test(await p.locator('.sd-note-bar').innerText().catch(() => '')), 3000, 100)) && await focused(), `this ${which} build keeps a page out of full screen: it says so, still in Focus`)

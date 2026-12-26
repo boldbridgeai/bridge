@@ -34,6 +34,8 @@ export function useFocus(kind, { onRefused } = {}) {
   const [full, setFull] = useState(() => !!fsElement())
   const made = useRef(false) // Focus made the window full screen (so leaving it ends that too)
   const seen = useRef(false) // ...and it's been seen full screen since (the desktop's goes in a moment later)
+  const going = useRef(0) // asked the browser for full screen, its answer not here yet
+  const leaving = useRef(null) // the browser on its way out of full screen (a promise)
   const onRef = useRef(false)
   onRef.current = on
   useEffect(() => { setOn(false); store.drop('cc-studio-focus') }, [kind])
@@ -42,24 +44,35 @@ export function useFocus(kind, { onRefused } = {}) {
     const a = app()
     if (a?.fullScreen) { const r = await a.fullScreen(v); setFull(r === true); return r === v }
     if (!doc) return false
-    // Granted once its promise is (WebKit says so a moment before the page is full screen).
+    // Granted once its promise is (WebKit says so a moment before the page is full screen). Back in
+    // while it's still on its way out: once it's out.
+    if (v) going.current++
     try {
+      if (v && leaving.current) await leaving.current
       if (v && !fsElement()) await (doc.documentElement.requestFullscreen?.() || doc.documentElement.webkitRequestFullscreen?.())
-      else if (!v && fsElement()) await (doc.exitFullscreen?.() || doc.webkitExitFullscreen?.())
-    } catch { return false }
+      else if (!v && fsElement()) {
+        const out = Promise.resolve(doc.exitFullscreen?.() || doc.webkitExitFullscreen?.()).catch(() => {})
+        leaving.current = out
+        await out
+        if (leaving.current === out) leaving.current = null
+      }
+    } catch { return false } finally { if (v) going.current-- }
     return true
   }, [])
+  // Full screen now, and staying so: asked of the browser, whose word that it left (full) comes a
+  // moment after it has.
+  const isFull = useCallback(() => (app()?.fullScreen ? full : !!fsElement() && !leaving.current), [full])
   const endFull = useCallback(() => { if (made.current) { made.current = false; seen.current = false; goFull(false) } }, [goFull])
   const enter = useCallback(() => {
     setOn(true)
-    if (store.get('cc-studio-full', fullToStart()) && canFullScreen() && !full) { made.current = true; seen.current = false; goFull(true).then((ok) => { if (!ok) made.current = false }) }
-  }, [goFull, full])
+    if (store.get('cc-studio-full', fullToStart()) && canFullScreen() && !isFull()) { made.current = true; seen.current = false; goFull(true).then((ok) => { if (!ok) made.current = false }) }
+  }, [goFull, isFull])
   const enterFull = useCallback(async () => {
     setOn(true)
-    if (full || !canFullScreen()) return
+    if (isFull() || !canFullScreen()) return
     made.current = true; seen.current = false
     if (!(await goFull(true))) { made.current = false; onRefused?.() }
-  }, [goFull, full, onRefused])
+  }, [goFull, isFull, onRefused])
   const leave = useCallback(() => { setOn(false); endFull() }, [endFull])
   const toggle = useCallback(() => (onRef.current ? leave() : enter()), [enter, leave])
   const toggleFull = useCallback(async () => {
@@ -75,7 +88,8 @@ export function useFocus(kind, { onRefused } = {}) {
 
   // Full screen as it is now, and left another way. The desktop app's window says it isn't while
   // it's still going full screen, so there only a window seen full screen has left it; a browser
-  // says so only once it's done (sure), when the two can come as one.
+  // says so only once it's done (sure), when the two can come as one. (Not while it's being asked for
+  // again: what it says then is of the time before, and took you out of Focus as you came back.)
   useEffect(() => {
     const left = (now, sure = false) => {
       setFull(now)
@@ -90,7 +104,7 @@ export function useFocus(kind, { onRefused } = {}) {
       window.addEventListener('resize', ask)
       return () => { clearTimeout(id); window.removeEventListener('resize', ask) }
     }
-    const change = () => left(!!fsElement(), true)
+    const change = () => left(!!fsElement(), !going.current)
     doc?.addEventListener('fullscreenchange', change)
     doc?.addEventListener('webkitfullscreenchange', change)
     return () => { doc?.removeEventListener('fullscreenchange', change); doc?.removeEventListener('webkitfullscreenchange', change) }
