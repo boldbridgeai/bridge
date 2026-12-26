@@ -200,18 +200,21 @@ const blankDay = (date) => ({ date, cost: 0, tokens: 0, input: 0, output: 0, cac
 // behind: these are from fetchedAt, as reading them again failed since (its code, as the page has words for).
 async function one(provider, force) {
   const { value, at, updating, behind } = await boxes[provider].get({ force })
-  const days = [...value.days]
-  // (Kept on another day: each since, with nothing yet.)
+  // (Kept on another day: each since, with nothing yet. In a time zone ahead of this one: not tomorrow.)
   const today = ymd(new Date())
+  const days = value.days.filter((d) => d.date <= today)
   for (let d = new Date(`${days.at(-1).date}T12:00`); days.at(-1).date < today;) { d = new Date(d.getTime() + 864e5); days.push(blankDay(ymd(d))) }
   return { ...value, days, fetchedAt: new Date(at).toISOString(), updating, behind: behind ? behind.code || 'usageStopped' : null }
 }
 
 // The days whose logs have been cleared since they were kept: put back from what was kept. (Not the
-// last week's, whose logs are still there: those are as they're read now.)
-function withCleared(next, last) {
+// last week's, whose logs are still there: those are as they're read now. moved: kept in another time
+// zone, whose days hold other hours, so only those over a day before anything there is now: a zone moves a day by one at most.)
+function withCleared(next, last, moved) {
   if (!last?.days) return next
-  const from = ymd(new Date(Date.now() - 365 * 864e5)), to = ymd(new Date(Date.now() - 7 * 864e5))
+  const from = ymd(new Date(Date.now() - 365 * 864e5)), week = ymd(new Date(Date.now() - 7 * 864e5))
+  const has = moved && next.days.find((d) => d.tokens) ? ymd(new Date(Date.parse(`${next.days.find((d) => d.tokens).date}T12:00`) - 864e5)) : null
+  const to = has && has < week ? has : week
   const now = new Map(next.days.map((d) => [d.date, d]))
   const gone = new Map(last.days.filter((d) => d.date >= from && d.date < to && d.tokens > (now.get(d.date)?.tokens || 0)).map((d) => [d.date, d]))
   if (!gone.size) return next
@@ -227,7 +230,7 @@ function withCleared(next, last) {
   return { ...next, days: all, models, projects, cells, tokensFrom: all.find((d) => d.tokens)?.date || null }
 }
 
-async function workOut(provider, { quiet, last }) {
+async function workOut(provider, { quiet, last, moved }) {
   const sc = provider === 'claude' ? readStatsCache() : null
   const first = sc?.firstSessionDate ? new Date(sc.firstSessionDate) : new Date(Date.now() - 365 * 864e5)
   const since = ymd(first).replaceAll('-', '')
@@ -295,5 +298,5 @@ async function workOut(provider, { quiet, last }) {
     totals: sc ? { sessions: sc.totalSessions, messages: sc.totalMessages, firstSessionDate: sc.firstSessionDate, longestSession: sc.longestSession, countsThrough: sc.lastComputedDate } : null,
     source: provider === 'claude' ? 'ccusage over ~/.claude logs; messages and sessions from Claude Code\'s stats' : 'ccusage over ~/.codex logs',
   }
-  return withCleared(value, last)
+  return withCleared(value, last, moved)
 }

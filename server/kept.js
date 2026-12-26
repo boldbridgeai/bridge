@@ -10,10 +10,13 @@
 // v: how it's worked out, one more when that changes, so what's kept from before isn't shown. behind:
 // why it couldn't be worked out again last time (the error), while an older one is still shown: the
 // page says so. still(value): whether what's kept can still be shown (another day's "today" can't).
+// Its days are this computer's time zone's: kept in another (moved), it's shown while it's worked out
+// again, however new it is, and work is told so.
 import fs from 'node:fs'
 import path from 'node:path'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 
+export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 const AGAIN = 60 * 1000 // after one that failed, not tried again behind a page before this
 
 export function kept(name, work, { ttl = 10 * 60 * 1000, v = 1, still = () => true } = {}) {
@@ -24,17 +27,19 @@ export function kept(name, work, { ttl = 10 * 60 * 1000, v = 1, still = () => tr
   const look = () => {
     if (hit !== undefined) return hit
     hit = null
-    try { const j = JSON.parse(fs.readFileSync(file(), 'utf8')); if (j && j.v === v && Number.isFinite(j.at) && j.value && typeof j.value === 'object') hit = { at: Math.min(j.at, Date.now()), value: j.value } } catch { /* none, or not one of ours: worked out afresh */ }
+    try { const j = JSON.parse(fs.readFileSync(file(), 'utf8')); if (j && j.v === v && Number.isFinite(j.at) && j.value && typeof j.value === 'object') hit = { at: Math.min(j.at, Date.now()), value: j.value, moved: j.zone !== zone() } } catch { /* none, or not one of ours: worked out afresh */ }
     return hit
   }
+  const old = (is, age) => is.moved || Date.now() - is.at >= age
   // (One at a time: asked for again meanwhile, it's the same one.)
   const run = (quiet) => {
     going ||= (async () => {
       try {
-        const value = await work({ quiet, last: look()?.value || null })
-        hit = { at: Date.now(), value }
+        const is = look()
+        const value = await work({ quiet, last: is?.value || null, moved: !!is?.moved })
+        hit = { at: Date.now(), value, moved: false }
         behind = null
-        try { ensureDir(path.dirname(file())); writeFileAtomic(file(), JSON.stringify({ v, ...hit }), { mode: 0o600 }) } catch { /* shown from memory until the disk takes it */ }
+        try { ensureDir(path.dirname(file())); writeFileAtomic(file(), JSON.stringify({ v, zone: zone(), at: hit.at, value }), { mode: 0o600 }) } catch { /* shown from memory until the disk takes it */ }
         return hit
       } catch (error) { behind = { error, at: Date.now() }; throw error } finally { going = null }
     })()
@@ -44,17 +49,17 @@ export function kept(name, work, { ttl = 10 * 60 * 1000, v = 1, still = () => tr
     async get({ force = false } = {}) {
       const is = look()
       if (force || !is || !still(is.value)) return { ...(await run(false)), updating: false, behind: null }
-      if (Date.now() - is.at >= ttl && !going && !(behind && Date.now() - behind.at < AGAIN)) run(true).catch(() => {})
+      if (old(is, ttl) && !going && !(behind && Date.now() - behind.at < AGAIN)) run(true).catch(() => {})
       return { ...is, updating: !!going, behind: behind?.error || null }
     },
     // Whatever there is, never waited for (null: none yet, and it's being worked out).
     now() {
       const is = look()
-      if ((!is || Date.now() - is.at >= ttl) && !going && !(behind && Date.now() - behind.at < AGAIN)) run(true).catch(() => {})
+      if ((!is || old(is, ttl)) && !going && !(behind && Date.now() - behind.at < AGAIN)) run(true).catch(() => {})
       return { value: is?.value || null, updating: !!going }
     },
     // Ahead of time, with nobody looking: when it's older than this.
-    renew: async (age = ttl) => { const is = look(); if (!is || Date.now() - is.at >= age) await run(true) },
-    at: () => look()?.at || 0,
+    renew: async (age = ttl) => { const is = look(); if (!is || old(is, age)) await run(true) },
+    at: () => { const is = look(); return is && !is.moved ? is.at : 0 },
   }
 }
