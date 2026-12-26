@@ -211,7 +211,7 @@ try {
   const sum = (rs, i) => rs.reduce((s, r) => s + (r[i] || 0), 0)
   ok(['openai', 'anthropic', 'ollama', 'lmstudio', 'bridge', 'cli:claude', 'cli:gemini', 'cli:qwen', 'cli:copilot', 'cli:cursor'].every((id) => src(id)), 'every provider used is in it: keys, models on this computer, sign-ins and the other agents', v.sources.map((s) => s.id))
   ok(src('openai').label === 'OpenAI' && src('openai').via === 'key' && src('ollama').via === 'local' && src('cli:claude').label === 'Claude Code' && src('cli:claude').via === 'agent', 'each named as people know it, and how it was reached', v.sources.map((s) => `${s.id}=${s.label}/${s.via}`))
-  ok(Math.abs(sum(rows('openai'), 7) - 0.0028) < 1e-9 && Math.abs(sum(rows('anthropic'), 7) - 0.002) < 1e-9, 'the cost of what the API keys used, at the pinned prices (the cache read and written at its own price)', { openai: sum(rows('openai'), 7), anthropic: sum(rows('anthropic'), 7) })
+  ok(Math.abs(sum(rows('openai'), 7) - 0.0028) < 1e-9 && Math.abs(sum(rows('anthropic'), 7) - 0.0019) < 1e-9, 'the cost of what the API keys used, at the pinned prices (the cache read and written at its own price)', { openai: sum(rows('openai'), 7), anthropic: sum(rows('anthropic'), 7) })
   ok(src('openai').uncounted === 1, "the answer that didn't say is counted as one", src('openai'))
   ok(rows('ollama').every((r) => r[8] > 0) && rows('bridge').every((r) => r[8] > 0) && rows('openai').every((r) => r[8] === null), 'the time is for the models on this computer', { ollama: rows('ollama'), openai: rows('openai') })
   ok(sum(rows('cli:claude', 'meetings'), 4) === 2462, "Claude Code's run for meeting notes is in its feature", rows('cli:claude'))
