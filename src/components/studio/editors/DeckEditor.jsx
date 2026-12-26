@@ -4,6 +4,7 @@ import { api, BASE } from '../../../api.js'
 import { t } from '../../../i18n/index.js'
 import { textOf, base64 } from '../files.js'
 import { keys, withKeys } from '../keys.js'
+import { placeOf, keepPlace } from '../place.js'
 import * as D from '../deck.js'
 import { slidesOf, pptxOf } from '../pptx.js'
 import { Slide, Menu, LayoutGallery, ThemeGallery, Present, AiPanel, deckAssist, DeckFind, LAYOUT_LABEL, sampleOf, useSize } from './DeckParts.jsx'
@@ -86,7 +87,7 @@ function Deck({ file, start, pptx, onDirty, onStats, handle, readOnly, packs, on
   const [md, setMd] = useState(start.md)
   const mdRef = useRef(start.md)
   const [view, setView] = useState(start.md) // what the slide in the middle is drawn from: the deck, but not while it's being typed in
-  const [cur, setCur] = useState(0)
+  const [cur, setCur] = useState(() => placeOf(file)?.slide || 0) // where it was left (place.js)
   const [show, setShow] = useState({ notes: true, md: false, ai: false })
   const [aiMode, setAiMode] = useState('deck')
   const [menu, setMenu] = useState(null) // which toolbar menu is open
@@ -173,6 +174,7 @@ function Deck({ file, start, pptx, onDirty, onStats, handle, readOnly, packs, on
   const notes = D.notesOf(slideMd)
   useEffect(() => { onStats?.({ text: t('Slide {n} of {count}', { n: at + 1, count }) }) }, [at, count, onStats])
   useEffect(() => { if (cur !== at) setCur(at) }, [cur, at])
+  useEffect(() => { keepPlace(file, { slide: at }) }, [file.root, file.path, at]) // eslint-disable-line react-hooks/exhaustive-deps
   curRef.current = at
   useEffect(() => { setPicked(false) }, [at])
   // An empty deck opens with AI ready to write it.

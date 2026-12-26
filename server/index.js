@@ -56,6 +56,7 @@ import * as fixes from './fixes.js'
 import * as servers from './servers.js'
 import * as archive from './archive.js'
 import { make as makeSettled, daysOf as settleDays } from './settled.js'
+import { asksYou } from '../shared/asksyou.js'
 import * as worktrees from './worktrees.js'
 import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
@@ -74,6 +75,7 @@ import * as places from './places.js'
 import { makeCalendar, viewOf as calendarView, viewPatch as calendarViewPatch } from './calendar.js'
 import { makeMail, setRule, setMark, keepMailCopy } from './mail.js'
 import { makeMailAssist, meetHint } from './mailassist.js'
+import { scheduleOf } from './freetimes.js'
 import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
@@ -937,6 +939,13 @@ const typedIn = new Map() // pane -> when you last typed something and sent it, 
 const looked = new Map() // pane -> when its terminal was last read, by a page showing it
 const LOOKING_MS = Number(process.env.BRIDGE_SETTLE_LOOKING_MS) || 60_000
 const upSince = Date.now()
+// Its turn is over and the next word is yours: it ended by asking you something, or with an error, or
+// what's typed in its box was never sent. (Its log is read again only once it has changed.)
+function waitsOnYou(a) {
+  if (!a.cloud && drafting(a.paneId)) return true
+  const p = a.cloud ? cloud.previews()[a.paneId] : preview(a, { raw: true })
+  return !!p && p.role === 'assistant' && (!!p.failed || asksYou(p.ends || p.said || p.text))
+}
 const settled = makeSettled({
   days: () => settleDays(cfg),
   said: (a) => (a.cloud ? cloud.previews()[a.paneId] : preview(a))?.ts,
@@ -951,6 +960,7 @@ const settled = makeSettled({
   front: (a) => Date.now() - upSince < LOOKING_MS || chatStreams.has(a.paneId) || Date.now() - (looked.get(a.paneId) || 0) < LOOKING_MS,
   needs: (a) => !!autoHandoff.exhaustedOf(a.paneId) && !waiting.isCleared(a),
   quiet: (a) => !!tidy?.busy(a.paneId) || !!tidy?.quiet(a.paneId),
+  waits: (a) => waitsOnYou(a),
   pr: async (a) => (a.cloud ? pr.byUrl(a.cloud.prUrl) : (await pr.status(a.cwd)).pr),
   agent: async (pane) => (await fleetView()).agents.find((x) => x.paneId === pane),
 })
@@ -3192,14 +3202,26 @@ app.post('/api/command-history/suggestions/:key/dismiss', wrap((req) => cmdHisto
 app.delete('/api/command-history/:id', wrap((req) => cmdHistory.remove(req.params.id)))
 setInterval(() => cmdHistory.tidy().catch(() => {}), 6 * 60 * 60 * 1000).unref()
 // Insights over every agent and account (insights.js), and Claude Code's own /insights report
-// when you've run one, as a link.
-insights.setup({ chiefDir: CHIEF_DIR })
+// when you've run one, as a link. With Meeting Insights on, the meetings too, as numbers only
+// (meetinsights.js spans), against your working week (Settings › Mail & Calendar, Find a Time).
+insights.setup({
+  chiefDir: CHIEF_DIR,
+  meetings: () => (featureOn('meeting-insights') ? meetInsights.spans() : null),
+  workWeek: () => { const w = scheduleOf(cfg); return (w.days.length * (w.end - w.start)) / 60 },
+})
 app.get('/api/insights', wrap(async (req) => {
   if (req.query.refresh) await insights.scan({ force: true })
   const file = await routines.insightsFile()
   return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null })
 }))
 app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || '')) }))
+// A Try next item of the write-up proposed to one of your projects' memory: from Bridge AI's own
+// page only (a person pressed it), and kept or dropped in To Keep as any proposal is.
+app.post('/api/insights/propose', wrap((req) => {
+  if (!req.viaPage) throw Object.assign(new Error('Only you can do that, in Bridge AI'), { status: 403 })
+  counts.add('insights.propose')
+  return insights.propose(req.body?.item, req.body?.to)
+}))
 // The week's recap alone (Home's Insights tile): last week and this week so far.
 app.get('/api/insights/week', wrap(() => insights.recap()))
 // On Monday, last week in a line (insights.weekNote): to your phones and, through the app's feed,

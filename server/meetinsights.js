@@ -171,6 +171,15 @@ function seriesIn(list) {
   return (d) => { const s = seriesKey(d); return s && n.get(s) >= 3 ? s : null }
 }
 
+// Each finished meeting as numbers only, for Insights' week and its write-up (insights.js): when it
+// started (ms), how long it was recorded and whether it's in a series. No title, people or words,
+// so nothing that names anyone can get from here to a share card or a model.
+export async function spans() {
+  const { list } = await digests()
+  const seriesOf = seriesIn(list)
+  return list.map((d) => ({ start: Date.parse(d.start), seconds: d.seconds, series: !!seriesOf(d) })).filter((x) => Number.isFinite(x.start))
+}
+
 // ---------- The kind of meeting ----------
 // One kind each, from the first thing that says: its name or the kind you picked (an interview, a
 // standup, a 1:1), someone invited from another company (an email domain that isn't yours, or a

@@ -9,11 +9,10 @@ import { Dialog } from './components/meetings/tools.jsx'
 import { api, apiOn, hostApi, cloudOnly, BASE } from './api.js'
 import { store } from './components/layout.jsx'
 import { t, locale } from './i18n/index.js'
+import { tucked, activityOf, split } from './earlier.js'
 import './settled.css'
 
-export const tucked = (a) => !!(a?.settled || a?.snoozed)
-// When something last happened on it (another computer's from before this says it as doing.at).
-export const activityOf = (a) => a?.activity || a?.doing?.at || null
+export { tucked, activityOf, split }
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -57,14 +56,6 @@ export function Since({ agent }) {
   return w ? <span className="since" title={t('Last activity: {when}', { when: full(at) })}>{w}</span> : null
 }
 
-// What's shown and what's under Earlier: those last touched first, snoozed ones by when they're back.
-export function split(list, of = (x) => x) {
-  const shown = [], earlier = []
-  for (const x of list) (tucked(of(x)) ? earlier : shown).push(x)
-  const key = (x) => { const a = of(x); return a.snoozed ? Date.parse(a.snoozed.until) : -Date.parse(activityOf(a) || 0) }
-  earlier.sort((x, y) => !!of(y).snoozed - !!of(x).snoozed || key(x) - key(y))
-  return { shown, earlier }
-}
 export function EarlierFold({ n, open, onToggle, className = '' }) {
   return (
     <button type="button" className={`earlier-fold ${className}`} aria-expanded={open} onClick={onToggle} title={t('Agents with nothing new. They are still open, and come back here when something happens.')}>

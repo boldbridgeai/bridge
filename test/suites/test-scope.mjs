@@ -70,9 +70,9 @@ ok(!!statements(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')) 
 // Studio: its tests, not the bots'; a Studio route in server/index.js the same, not the 92 that
 // list server/index.js.
 const studio = picked(['src/components/studio/Studio.jsx', 'server/studio.js'])
-ok(has(studio, ['studio', 'studio-docs', 'studio-pdf', 'studio-big', 'studio-gone', 'files-ui', 'dead-clicks']) && none(studio, botsOnes) && studio.length < 40, 'a change to Studio alone: the Studio tests and the ones opening it, none of the bots\'', studio)
+ok(has(studio, ['studio', 'studio-docs', 'studio-pdf', 'studio-big', 'studio-gone', 'files-ui', 'dead-clicks']) && none(studio, botsOnes) && studio.length < 45, 'a change to Studio alone: the Studio tests and the ones opening it, none of the bots\'', studio)
 const route = picked(['server/index.js'], lineAt('server/index.js', "app.get('/api/studio/recent'"))
-ok(has(route, ['studio', 'studio-docs']) && none(route, botsOnes) && route.length < 40, 'a Studio route in server/index.js: the Studio tests, none of the bots\'', route)
+ok(has(route, ['studio', 'studio-docs']) && none(route, botsOnes) && route.length < 45, 'a Studio route in server/index.js: the Studio tests, none of the bots\'', route)
 const botRoute = picked(['server/index.js'], lineAt('server/index.js', "app.get('/api/bots/:id/activity'"))
 ok(has(botRoute, ['bots-activity']) && none(botRoute, studios) && botRoute.length < 60, 'a bots route: the bots\' tests, none of Studio\'s', botRoute)
 // The same on a server/index.js made up here (each line a statement): an import, its file; a route,

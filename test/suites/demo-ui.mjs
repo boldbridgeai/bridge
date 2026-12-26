@@ -57,12 +57,13 @@ try {
   await p.waitForSelector('.mt-row', { timeout: 6000 }).catch(() => {})
   const titles = await p.$$eval('.mt-row b', (l) => l.map((x) => x.innerText))
   ok(titles[0] === 'Checkout launch sync' && titles.includes('1:1 with Dana') && titles.length > 50, 'Meetings lists the made-up meetings, the launch sync newest, and the weeks of them before', titles.slice(0, 4))
-  // Insights: the Studio Mac's meetings added up, the weeks, the series and who you meet most.
-  await p.click('.mt-view [role=tab][data-view="insights"]')
-  await p.waitForSelector('.mi-tiles', { timeout: 6000 }).catch(() => {})
+  // Insights' Meetings: the Studio Mac's meetings added up, the weeks, the series and who you meet most.
+  await p.click('.rail-nav .rail-nav-btn[data-place="insights"]')
+  await p.waitForSelector('.ip [data-section="meetings"] .mi-tiles', { timeout: 8000 }).catch(() => {})
   const mi = await p.locator('.mi').innerText().catch(() => '')
   ok(/Worked out on this computer from \d{2,} recorded meetings/.test(mi) && /Team standup/.test(mi) && /Priya Shah/.test(mi) && !(await p.locator('.mi-soon, .mi-soon-bar').count()), 'Insights adds up the Studio Mac\'s meetings: series, people, nothing still to come', mi.slice(0, 300))
   // People, and a person's page with the meetings together.
+  await p.click('.rail-nav-btn:has-text("Meetings")')
   await p.click('.mt-view [role=tab][data-view="people"]')
   await p.locator('.mi-prow', { hasText: 'Dana Kim' }).click({ timeout: 6000 })
   // (Many meetings: their groups folded, the biggest open.)
@@ -72,7 +73,7 @@ try {
   await p.waitForSelector('.dc-row', { timeout: 6000 }).catch(() => {})
   const dc = await p.locator('.dc-home').innerText().catch(() => '')
   ok(/Pasted into Slack/.test(dc) && /Pasted into Mail/.test(dc) && /Pasted into Terminal/.test(dc) && /Sent to Chief of Staff/.test(dc), 'Dictations lists what was said, and where it went', dc.slice(0, 300))
-  await p.click('.dc-view [role=tab][data-view="meetings"]')
+  await p.click('.mt-view [role=tab][data-view="list"]')
   await p.waitForSelector('.mt-row', { timeout: 6000 }).catch(() => {})
   await p.fill('.mt-search', 'redirect')
   ok(!!(await until(async () => (await p.locator('.mt-row').count()) === 1, 4000)), 'search finds the line that was said')

@@ -230,7 +230,7 @@ try {
     await d.p.locator('button[aria-label="Close settings"]').click()
     // A Studio document: no Share Link button while it's off, and it's back once it's on.
     await d.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root: 'home', path: 'Beta.md' } })))
-    await d.p.locator('.sd-focus-btn').waitFor({ timeout: 15000 })
+    await d.p.locator('.sd-window-btn').waitFor({ timeout: 15000 })
     ok(await d.p.locator('.sd-share-btn').count() === 0, 'off: a Studio document has no Share Link button')
     await d.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'sharing' } })))
     await sw.waitFor({ timeout: 10000 })

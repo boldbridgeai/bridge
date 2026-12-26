@@ -2,13 +2,13 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0-beta.7
+## 3.30.0-beta.8
 
-Quiet agents move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
+With many agents open, the quiet ones move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
 ### Changes
 
-- **Quiet agents move to Earlier**: an agent with nothing new for 3 days, or an idle one whose pull request was merged, moves under Earlier in its space, in the sidebar, on the Agents board, on the phone and in Devices. Nothing is stopped or deleted, and it comes back when something happens on it or you write to it. One that needs you never moves. Choose 1, 3 or 7 days, or Never, in Settings › General.
+- **Earlier, once there are many agents**: with more than 20 agents open on a computer, the quietest move under Earlier in their space until 15 are left in sight, in the sidebar, on the Agents board, on the phone and in Devices. One goes only after 7 days with nothing new, or when its pull request was merged. One that ended by asking you something or with an error, or that needs you in any other way, stays in sight however old it is. Nothing is stopped or deleted, and it comes back when something happens on it or you write to it. Choose 1, 3 or 7 days, or Never, in Settings › Agents & Models › Agents.
 - **Settle and Snooze** are in every agent's ⋯ menu. Snooze until later today, tomorrow, next week or a time you pick.
 - **Find a thread by what it was about**: type what you remember in ⌘K (Search on a phone) or History. It looks at names, spaces, folders, branches and what was said, in any order, in open and closed threads, on this computer and your linked ones. Each result says its computer and when it was last used, and a computer that couldn't be searched is named.
 - **More conversations are searched**: Claude Code, Codex, Gemini CLI, Cursor Agent, Copilot CLI, Qwen Code and Bridge AI's own chats, and Antigravity CLI's for agents open or closed in Bridge AI. Ones too long to read are counted as not read.
@@ -41,8 +41,17 @@ Quiet agents move to Earlier and come back when something happens, any thread ca
 - **To Keep**: everything proposed to memory waits in one list in Memory, by project and then by where it came from, with Keep, Edit then Keep, Drop, and Keep all for a group (with Undo for 10 seconds). Keeping, editing and dropping are taken only from Bridge AI's own window on the computer or a phone paired with it, never from a browser tab or a program with Bridge AI's key.
 - **Used N memories**: under an agent's or Chat's replies, a line says which project notes the conversation used, with Wrong and Past its date. A Chat started in a project's folder is given that project's kept notes as information.
 - **Memory on the phone**: To Keep as one card per proposal with Keep, Drop and Edit; a project's notes to read; Needs You shows one line, "Memory: N to keep".
+- **Meeting Insights is in Insights**: it's Insights' Meetings section, after your agents', on the computer and on the phone (More › Insights). Meetings keeps People as a tab; its Insights tab is gone, and a Meetings window left at it opens at its list. ⌘K's Meeting Insights, Home's Meeting Insights tile, Meetings' note when it turns itself on (Show Insights) and `?insights=meetings` open Insights at Meetings. Its switch, and turning on by itself after 5 meetings, are as they were.
+- **Your Week counts meetings**: with Meeting Insights on, Your Week has the week's hours in meetings beside your agents', in one line with what's left of your working week (the working days and hours of Find a Time, in Settings › Mail & Calendar). Monday's notification and Home's Insights tile say the hours in meetings too. Share Your Week can add them, once ticked, as a number: never a meeting's name or anyone in it.
+- **What You Learned**: a section of Insights listing the week's decisions kept, open items closed and rules added in project memory, by project. Each opens its note in Memory. Only kept notes are listed, never proposals; a week with none says so in a line.
+- **Write insights reads your meetings too**: with Meeting Insights on, the write-up is given your meeting time beside your sessions, as numbers only (how many, how long, by week and weekday, how much in a series), with no titles, names or transcripts.
+- **Propose to memory**: each Try next item of the write-up proposes itself, in one click, to the project it's about (or the one you pick) as an open item from Insights. It waits in To Keep, where only you keep it, from Bridge AI's window or a paired phone. Proposing is taken from Bridge AI's own page only.
+- **Meetings keeps one header and one row of tabs** on every tab. At Dictations, To-dos and People went away and the name, icon and buttons changed. Dictations' Settings is on its page, beside the search.
+- **Memory** has From meetings, From dictations and All memory in one place, and starts at From dictations when opened from Dictations.
 - **A space's Project memory**: a space whose agents work in a project with kept notes has Project memory in its ⋯ menu.
 - **Memory in your vault**: with Bridge AI Sync on, kept notes, each project's page, People, Organizations and a Decisions base are copied into the vault's Bridge AI/Memory folder (a switch under Bridge AI Sync for Obsidian, on with Sync). A change you make to Bridge AI's part of a note, or an open item you tick, comes back to To Keep as a proposal.
+- **Studio's files open in their own window**: ⧉ in a file's header on a computer opens it beside Bridge AI, with Full Screen and Bring back. What isn't saved is saved before it moves or its window closes.
+- **Full screen in Studio** has a bar at the top with the file's name and Exit Full Screen, and a file never opens in full screen or Focus by itself.
 
 ### Fixes
 
@@ -61,6 +70,8 @@ Quiet agents move to Earlier and come back when something happens, any thread ca
 - **New Agent's folder**: a folder under another home folder on this computer is found, where it said the folder didn't exist yet.
 - **The floating meeting card** opens when you move the pointer on it, also when it closed with the pointer already there.
 - **First-run screens**: Bridge AI answers an agent's first-run screen only when the whole screen is one, and never once the agent has started work. Before, a permission question with the same words above it could be answered without you, after a restart or in a Chief of Staff's helper or a bot.
+- **Studio keeps your place**: a PDF opens at the page, spot and zoom you left it at, a deck at its slide, a document or a page's code scrolled as it was, and a spreadsheet at its sheet and cells, after another tab, a restart or a change to the file.
+- **Back Up & Move**: a drive with a long name fits on a phone's screen, and disks macOS hides aren't offered.
 
 ## 3.29.4
 

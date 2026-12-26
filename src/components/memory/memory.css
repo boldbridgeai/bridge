@@ -142,6 +142,12 @@
   /* Which memory and Add on a line, how many and whose under them. */
   .mm-bar { padding-top: 0; }
   .mm-bar .mm-count { order: 3; flex-basis: 100%; }
+  /* From dictations too: the three on a row of their own, how many and Add under them. */
+  .mm-bar:has(.mm-scope > :nth-child(3)) .mm-scope { flex: 1 0 100%; min-width: 0; }
+  .mm-scope:has(> :nth-child(3)) button { flex: 1 1 auto; min-width: 0; justify-content: center; }
+  .mm-scope:has(> :nth-child(3)) button svg { display: none; }
+  .mm-scope:has(> :nth-child(3)) button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mm-bar:has(.mm-scope > :nth-child(3)) .mm-count { order: 0; flex-basis: 0; }
   .mm-main, .mm-side { display: contents; }
   .mm-main > *, .mm-side > * { order: 5; }
   .mm-main > .mm-add { order: 0; margin-top: 0; }
@@ -287,6 +293,8 @@
 .mp-note { display: grid; gap: 5px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); min-width: 0; }
 .mp-note p, .mp-note h4 { margin: 0; }
 .mp-note.past { opacity: .72; }
+.mp-note { transition: box-shadow .4s; }
+.mp-note.lit { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
 .mp-note.editing { padding: 0; border: 0; background: none; }
 .mp-note-line { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .mp-note-line h4 { flex: 1; min-width: 0; font: 600 13.5px/1.4 var(--font); overflow-wrap: anywhere; }
@@ -320,3 +328,5 @@
 .app.narrow :is(.mk-view, .mp-view, .mu-used) .mn-fields :is(input, select) { height: 44px; }
 .app.narrow .mm-view .mm-proj { min-height: 44px; }
 .app.narrow .mn-more-btn { min-width: 44px; justify-content: center; }
+/* (A phone's segments show icons alone, their words hidden: not these, which are words.) */
+.app.narrow .mm-view .mm-scope button span { font-size: 12.5px; padding: 0; }

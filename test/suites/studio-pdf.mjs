@@ -527,7 +527,7 @@ try {
   // In Focus: the whole window for its pages, still said to be read-only; Esc leaves.
   const viewW = () => p.locator('.sd-pdf-scroll').evaluate((e) => e.getBoundingClientRect().width)
   const vw0 = await viewW()
-  await p.locator('.sd-file .pane-head .sd-focus-btn').click()
+  await p.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+f`)
   const pdfFocus = () => p.locator('.sd-file.focus').count().then((n) => n === 1)
   ok(!!(await until(async () => (await pdfFocus()) && (await viewW()) > vw0 + 100, 5000, 100)) && /Read-only/.test(await p.locator('.sd-file.focus .sd-status').innerText()), 'a PDF in Focus: its pages have the whole window, and it still says read-only', { vw0, vw1: await viewW() })
   await shot(p, `${tag}studio-pdf-focus`)

@@ -812,9 +812,11 @@ async function replacePipeless() {
   await proveServer()
 }
 
-// An agent in a window of its own (the ⧉ button in its header), one window per agent. Only the
-// app's own pages can ask, and only for the app's own page.
+// An agent, or one of Studio's files (its id FILE_WINDOW and its folder and path), in a window of its
+// own (the ⧉ button in its header), one window each. Only the app's own pages can ask, and only for
+// the app's own page.
 const pops = new Map() // paneId -> BrowserWindow
+const FILE_WINDOW = 'view:studio:'
 const machineWins = new Map() // machine id ('' for this one) -> BrowserWindow
 // Where each device's window was, to open it there again (the main window's is in window.json).
 const DEVICE_STATE = path.join(app.getPath('userData'), 'device-windows.json')
@@ -839,7 +841,9 @@ function comesBack(w) {
   })
 }
 ipc.handle('bridge:popout', (e, { paneId, title, machine } = {}) => {
-  if (!fromAny(e) || typeof paneId !== 'string' || !paneId || paneId.length > 200) return false
+  if (!fromAny(e) || typeof paneId !== 'string' || !paneId) return false
+  const file = paneId.startsWith(FILE_WINDOW)
+  if (paneId.length > (file ? 8000 : 200)) return false
   // An agent on another of your devices (machines.js) opens through it too, at its own port. A
   // window showing that device pops out only its own.
   const sent = pages.from(e)
@@ -851,7 +855,7 @@ ipc.handle('bridge:popout', (e, { paneId, title, machine } = {}) => {
   const at = win && !win.isDestroyed() ? win.getBounds() : null
   const n = pops.size
   const w = new BrowserWindow({
-    ...onScreen({ width: 980, height: 840, ...(at ? { x: at.x + 60 + n * 28, y: at.y + 50 + n * 28 } : {}) }, { width: 420, height: 400 }),
+    ...onScreen({ ...(file ? { width: 1180, height: 880 } : { width: 980, height: 840 }), ...(at ? { x: at.x + 60 + n * 28, y: at.y + 50 + n * 28 } : {}) }, { width: 420, height: 400 }),
     title: `${String(title || 'Agent').slice(0, 80)} · Bridge AI`,
     ...(IS_MAC ? {} : { autoHideMenuBar: true }),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#eef0f3',
@@ -950,7 +954,7 @@ ipc.handle('bridge:watching', (e, on) => {
   floatLook?.()
   return true
 })
-// Studio's Focus: the window the page is in made full screen, or back (on: true or false), or
+// Studio's Focus and Full Screen: the window the page is in made full screen, or back (on: true or false), or
 // whether it is (no on). The app's own pages only, and only their own window.
 ipc.handle('bridge:full-screen', (e, on) => {
   const w = fromApp(e) ? BrowserWindow.fromWebContents(e.sender) : null

@@ -20,6 +20,7 @@ import { findPlugin } from '../search.js'
 import { suggestPlugin, changeAt, changes, resolve } from '../suggest.js'
 import { cleanPaste, listsOut } from '../paste.js'
 import { keys } from '../keys.js'
+import { useScrollPlace } from '../place.js'
 import { Tool, Drop, Item, Glyph, OneRow, Swatches, Markers, markerCss, FindBar, Outline, useHeadings, WordCount, Shortcuts, AskInPlace, askItems, countWords, fontHere, COMMON_FONTS, SIZES } from '../doctools.jsx'
 import { useThreads, useAuthor, Threads } from '../doccomments.jsx'
 import '../doc.css'
@@ -489,6 +490,7 @@ function WordDoc({ file, model, onDirty, onStats, handle, readOnly, onOpen }) {
   const fit = deskW > 0 ? Math.min(1, Math.max(0.5, (deskW - 48) / g.w)) : 1
   const scale = flow ? 1 : zoom === 'fit' ? fit : zoom
   useEffect(() => { again.current?.() }, [scale])
+  useScrollPlace(desk, file, !!editor && mainW > 0) // where it was left
   const [linking, setLinking] = useState(null)
   const [exporting, setExporting] = useState(false)
   const [settingUp, setSettingUp] = useState(false)
@@ -1328,6 +1330,7 @@ function MarkdownDoc({ file, text, onDirty, onStats, handle, readOnly, onOpen })
   const [main, mainW] = useWidth()
   const [outline, setOutline] = usePane('outline', true)
   const showOutline = outline && mainW > 1000
+  useScrollPlace(desk, file, !!editor && mainW > 0) // where it was left
   const [linking, setLinking] = useState(null)
   const [exporting, setExporting] = useState(false)
   const picker = useRef(null)

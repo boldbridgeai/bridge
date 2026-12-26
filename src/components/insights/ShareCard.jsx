@@ -10,7 +10,8 @@ import { range, hrs } from './week.js'
 // Share Your Week: the week's recap as a picture, for X and the like. It says the sessions, hours
 // and how many projects, the tools by name (Claude Code, Codex, Cursor…) and each day's hours; a
 // project's name only once you tick it here, so by default it names nothing of yours, and never an
-// account or a folder. It's drawn here, in the window, and goes nowhere until you copy, save or share
+// account or a folder. With Meeting Insights on, your hours in meetings once you tick them: a
+// number only, never a meeting's name or anyone in it. It's drawn here, in the window, and goes nowhere until you copy, save or share
 // it: Copy Picture and Save Picture on a computer, Share… on a phone (its share sheet, as Studio's
 // files go: src/share/out.js).
 
@@ -20,8 +21,9 @@ const MAX_PROJECTS = 5
 
 // What the card says, from the week and the projects picked: the words drawn, and the picture's
 // alt text (all of them), so what it says can be read and checked.
-export function cardWords(week, which, picked = []) {
+export function cardWords(week, which, picked = [], { meetings = false } = {}) {
   const on = new Set(picked)
+  const met = meetings && week.meetings?.n ? week.meetings : null
   const projects = week.top.filter((p) => on.has(p.name)).slice(0, MAX_PROJECTS)
   return {
     title: which === 'now' ? t('My week so far with AI coding agents') : t('My week with AI coding agents'),
@@ -30,6 +32,7 @@ export function cardWords(week, which, picked = []) {
       [String(week.sessions), week.sessions === 1 ? t('session') : t('sessions')],
       [`${hrs(week.hours)} h`, t('working')],
       [String(week.projects), week.projects === 1 ? t('project') : t('projects')],
+      ...(met ? [[`${hrs(met.hours)} h`, t('in meetings')]] : []),
     ],
     tools: week.tools.slice(0, 4).map((x) => ({ name: x.label, hours: x.hours })),
     projects: projects.map((p) => ({ name: p.name, hours: p.hours })),
@@ -86,7 +89,7 @@ export async function draw(w) {
   ctx.fillStyle = C.ink3
   ctx.font = `500 26px ${FONT}`
   ctx.fillText(w.range, 64, 146)
-  // The three numbers.
+  // The numbers (three, and the hours in meetings once ticked).
   w.numbers.forEach(([v, label], i) => {
     const x = 64 + i * 260
     ctx.fillStyle = C.ink
@@ -137,13 +140,14 @@ export async function draw(w) {
 
 export default function ShareCard({ week, which, phone = false, onClose }) {
   const [picked, setPicked] = useState([])
+  const [meetings, setMeetings] = useState(false) // the hours in meetings on it: off until ticked
   const [pic, setPic] = useState(null) // { blob, url }
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null)
   const [err, setErr] = useState(null)
   const [ready, setReady] = useState(null) // a phone browser's file, shared on the next tap
   const box = useRef(null)
-  const words = useMemo(() => cardWords(week, which, picked), [week, which, picked])
+  const words = useMemo(() => cardWords(week, which, picked, { meetings }), [week, which, picked, meetings])
   const name = `my-week-${week.from}.png`
   const onPhone = phone || canShareOut()
   const canCopy = !onPhone && typeof window.ClipboardItem === 'function' && !!navigator.clipboard?.write
@@ -209,6 +213,17 @@ export default function ShareCard({ week, which, phone = false, onClose }) {
                 <span className="muted small">{hrs(p.hours)} h</span>
               </label>
             ))}
+          </fieldset>
+        )}
+        {week.meetings?.n > 0 && (
+          <fieldset className="ip-pick ip-pick-meet">
+            <legend>{t('Meetings')}</legend>
+            <label className="ip-pick-row">
+              <input type="checkbox" checked={meetings} onChange={(e) => setMeetings(e.target.checked)} />
+              <span className="ip-pick-name">{t('Time in meetings')}</span>
+              <span className="muted small">{hrs(week.meetings.hours)} h</span>
+            </label>
+            <p className="muted small">{t('Only the hours: never a meeting\'s name or who was in it.')}</p>
           </fieldset>
         )}
         {err && <p className="error-text small" role="alert">{err}</p>}

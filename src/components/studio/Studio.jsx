@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { lazyRetry } from '../../lazyRetry.js'
 import Icon, { Gi } from '../Icon.jsx'
-import { api, refetch, usePoll, useFleet, onThisComputer } from '../../api.js'
+import { api, refetch, usePoll, useFleet, onThisComputer, embedded } from '../../api.js'
 import { PaneHeader, useMedia, store } from '../layout.jsx'
 import { WhiteboardPage } from '../../lazy.jsx'
 import { Menu, fileOp } from '../FileExtras.jsx'
@@ -13,6 +13,8 @@ import { lineDiff, textFor, comparable } from './diff.js'
 import { fontCss, lookOfPack } from './look.js'
 import { withKeys, keys } from './keys.js'
 import { useFocus, canFullScreen } from './focus.js'
+import { flushPlaces } from './place.js'
+import { openWindow, studioId } from '../windows.js'
 import { useBusy } from '../../busy.js'
 import { YourFiles, useYourFiles, kindsHere, KIND_ICON, KIND_COLOR } from './HomeFiles.jsx'
 import Explorer from '../files/Explorer.jsx'
@@ -352,8 +354,8 @@ function useApps() {
   useEffect(() => { if (data?.looked) setSoon(false) }, [data])
   return data?.apps || {}
 }
-// The desktop app on a Mac draws its window's buttons over the page's top left corner: in Focus,
-// out of full screen, a strip of its own for them, which moves the window as a title bar does.
+// The desktop app on a Mac draws its main window's buttons over the page's top left corner: in
+// Focus, out of full screen, the bar at the top leaves them room.
 const MAC_APP = typeof window !== 'undefined' && !!window.bridgeApp?.desktop && window.bridgeApp.platform === 'darwin'
 
 // Preview: a file in its own editor, or a whiteboard (root board, its name as the path) in the
@@ -374,7 +376,9 @@ function BoardPreview({ id, onBack, onOpen }) {
   )
 }
 
-function FilePage({ root, path: rel, onBack, onOpen }) {
+// own: in a window of its own (Solo.jsx), with back (Bring back, to the main window; null in a frame)
+// and leaving, set here to what saves it before the window goes.
+function FilePage({ root, path: rel, onBack, onOpen, own = null }) {
   const f = useMemo(() => ({ root, path: rel }), [root, rel])
   const wide = useMedia('(min-width: 900px)')
   const [meta, setMeta] = useState(null)
@@ -621,9 +625,34 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
   }, [save])
   // Leaving with unsaved changes asks first (the browser's own question), and the desktop app
   // doesn't update by itself meanwhile (busy.js).
-  useEffect(() => { if (!dirty) return; const q = (e) => { e.preventDefault(); e.returnValue = '' }; window.addEventListener('beforeunload', q); return () => window.removeEventListener('beforeunload', q) }, [dirty])
+  // In a window of its own in the desktop app, which asks nothing and just doesn't close: saved, then
+  // closed; what can't be saved is asked about.
+  const saveAll = useCallback(async () => {
+    clearTimeout(autoAt.current); autoAt.current = null
+    while (inFlight.current) await inFlight.current
+    if (goneRef.current) { if (dirtyRef.current) await keepRef.current?.(); return !dirtyRef.current || !!(goneRef.current?.draft && !goneRef.current.draftError) }
+    if (dirtyRef.current && !conflictRef.current) await saveRef.current?.({ ok: true })
+    return !dirtyRef.current
+  }, [])
+  if (own) own.leaving.current = saveAll
+  const letGo = useRef(false)
+  useEffect(() => {
+    if (!dirty) return undefined
+    const q = (e) => {
+      if (letGo.current || !dirtyRef.current) return
+      e.preventDefault(); e.returnValue = ''
+      if (!own || !window.bridgeApp) return
+      setTimeout(async () => {
+        if (!(await saveAll()) && !window.confirm(t('Your changes to {name} couldn\'t be saved. Close the window without them?', { name: metaRef.current?.name || rel.split('/').pop() }))) return
+        letGo.current = true
+        window.close()
+      }, 0)
+    }
+    window.addEventListener('beforeunload', q)
+    return () => window.removeEventListener('beforeunload', q)
+  }, [dirty, own, saveAll, rel])
   useBusy('studio', dirty)
-  // Focus (focus.js): the page alone in the whole window, kept for each kind of editor.
+  // Focus (focus.js): the page alone in the whole window, with the way out always in sight.
   const focus = useFocus(meta?.kind, { onRefused: () => setNote({ text: t("This browser didn't let the page go full screen. Focus still gives it the whole window."), info: true }) })
   const apps = useApps()
   const opener = meta ? apps[meta.ext] || null : null
@@ -748,7 +777,16 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
   const openName = opener ? t('Open in {app}', { app: opener.name }) : t('Open in app')
   const openTip = !HERE ? t("It opens on the computer it's on") : opener ? t('Open it in {app} on this computer. Studio keeps watching it and shows what you save there.', { app: opener.name }) : t('Open it in its usual app on this computer. Studio keeps watching it and shows what you save there.')
   const openBtn = (cls, size) => meta && !gone && (opener || usual) && <button type="button" className={cls} onClick={openIn} title={openTip} aria-label={opener ? openName : t('Open in its usual app')}><Icon name="external" size={size} /> <span className="sd-btn-label">{openName}</span></button>
-  const leaveTip = t('Leave Focus (Esc or {key})', { key: keys('mod', '.') })
+  const leaveTip = focus.full ? t('Exit Full Screen (Esc or {key})', { key: keys('mod', '.') }) : t('Exit Focus (Esc or {key})', { key: keys('mod', '.') })
+  // On a computer, in a window of its own rather than over this one: the app stays as it is, and
+  // that window has Full Screen, and closes as any does. What's unsaved is saved first, so both
+  // windows have the same file; what can't be keeps it here, saying why.
+  const canOwn = wide && !own && !embedded
+  const openOwn = async () => {
+    if (dirtyRef.current && !(await saveAll())) return
+    flushPlaces()
+    openWindow(studioId(f), name)
+  }
   const focusTip = withKeys(t('Focus: the page alone, in the whole window'), 'mod', 'alt', 'f')
   // Whether it's saved, said quietly in the header, as Google Docs does; Save itself only while
   // there's something to save that won't save itself (a document saves itself a moment after you
@@ -761,9 +799,13 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
       : <span className="sd-save-state" title={meta?.mtime && !dirty ? t('The file last changed {when}', { when: when(meta.mtime) }) : undefined}>{saving || dirty ? <Icon name="refresh" size={12} className="spin" /> : <Icon name="check" size={12} />}<span className="sd-btn-label">{saving || dirty ? t('Saving…') : t('Saved')}</span></span>)
   return (
     <div className={`sd-file${focus.on ? ' focus sd-focus' : ''}`} data-esc={focus.on ? '' : undefined}>
-      {/* In Focus, Studio's header folds away (on a Mac's desktop app, out of full screen, a strip
-          for the window's buttons instead). */}
-      {focus.on ? MAC_APP && !focus.full && <div className="sd-focus-title" title={name}><span>{name}</span></div> : (
+      {/* In Focus, Studio's header folds away, and a bar has the file's name and the way out. */}
+      {focus.on ? (
+        <div className={`sd-focus-title${MAC_APP && !focus.full && !own ? ' lights' : ''}`}>
+          <span title={name}>{name}</span>
+          <button type="button" className="btn small sd-focus-leave" onClick={focus.leave} title={leaveTip}><Icon name="shrink" size={13} /> {focus.full ? t('Exit Full Screen') : t('Exit Focus')}<kbd>Esc</kbd></button>
+        </div>
+      ) : (
         <PaneHeader icon={ICON[kind] || 'layers'} color={kc} title={title} leading={back(ICON[kind] || 'layers', kc)}
           subtitle={<>
             <span className="sd-sub-kind">{meta ? `${kindName(kind, meta.ext)} · ${sizeOf(meta.size)}` : t('Opening…')}</span>
@@ -777,10 +819,13 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
             <button type="button" className={`win-btn${panel === 'versions' ? ' on' : ''}`} onClick={() => setPanel(panel === 'versions' ? null : 'versions')} aria-pressed={panel === 'versions'} title={t('Versions: yours, your agents\' and changes from outside')} aria-label={t('Versions')} disabled={!meta}><Icon name="clock" size={15} /></button>
             <a className="win-btn sd-dl-btn" href={rawUrl(f)} download={name} title={t('Download {name}', { name })} aria-label={t('Download')}><Icon name="download" size={15} /></a>
             {f.root !== 'board' && canShareOut() && <button type="button" className="win-btn sd-shareout-btn" onClick={() => setSharingOut(true)} disabled={!meta} title={t('Share it from this phone, to another app or a person')} aria-label={t('Share…')}><Icon name="export" size={15} /></button>}
-            {f.root !== 'board' && toolsCat && toolsFor(toolsCat, [{ name }]).length > 0 && <button type="button" className="win-btn sd-tools-btn" onClick={() => offerTools([{ root, path: rel, name }], 'menu')} disabled={!meta} title={t('Tools for this file: compress, convert, translate and more')} aria-label={t('Tools')}><Icon name="toolbox" size={15} /></button>}
+            {!own && f.root !== 'board' && toolsCat && toolsFor(toolsCat, [{ name }]).length > 0 && <button type="button" className="win-btn sd-tools-btn" onClick={() => offerTools([{ root, path: rel, name }], 'menu')} disabled={!meta} title={t('Tools for this file: compress, convert, translate and more')} aria-label={t('Tools')}><Icon name="toolbox" size={15} /></button>}
             {f.root !== 'board' && shareOn && <button type="button" className="win-btn sd-share-btn" onClick={() => setSharing(true)} disabled={!meta} title={t('Share Link: view-only, always its latest, for people outside your devices')} aria-label={t('Share Link')}><Icon name="link" size={15} /></button>}
-            <button type="button" className="win-btn sd-focus-btn" onClick={focus.enter} disabled={!meta} title={focusTip} aria-label={t('Focus')}><Icon name="focus" size={15} /></button>
+            {canOwn ? <button type="button" className="win-btn sd-window-btn" onClick={openOwn} disabled={!meta} title={t('Open in a new window, where it can go full screen')} aria-label={t('Open in a new window')}><Icon name="popout" size={15} /></button>
+              : !own && <button type="button" className="win-btn sd-focus-btn" onClick={focus.enter} disabled={!meta} title={focusTip} aria-label={t('Focus')}><Icon name="focus" size={15} /></button>}
           </span>
+          {own && canFullScreen() && <button type="button" className="btn small sd-head-btn sd-full-btn" onClick={focus.enterFull} disabled={!meta} title={t('Full Screen: the page alone, Esc to exit')} aria-label={t('Full Screen')}><Icon name="maximize" size={12} /> <span className="sd-btn-label">{t('Full Screen')}</span></button>}
+          {own?.back && <button type="button" className="btn small sd-head-btn sd-back-btn" onClick={own.back} title={t('Close this window and show the file in Bridge AI again')} aria-label={t('Bring back')}><Icon name="popout" size={12} /> <span className="sd-btn-label">{t('Bring back')}</span></button>}
           {assist && assist('btn small sd-head-btn', { labelClass: 'sd-btn-label' })}
         </PaneHeader>
       )}
@@ -845,8 +890,8 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
       </div>
       {/* The status line: what the editor counts, what kind of file it is (tapped: what saving keeps),
           how many versions are kept, and whether it's saved. On a phone, Open in its app and Focus here
-          (the header has no room), and the kind as its icon (the header says it). In Focus, Save (for a kind that doesn't save itself), full screen and
-          the way out. */}
+          (the header has no room), and the kind as its icon (the header says it). In Focus, Save (for a kind that doesn't save itself) and full
+          screen; the way out is at the top. */}
       {meta && (
         <footer className="sd-status">
           {stats && (stats.open ? <button type="button" className="sd-status-btn sd-stat" title={stats.title || undefined} onClick={stats.open}>{stats.text}</button> : <span className="sd-stat" title={stats.title || undefined}>{stats.text}</span>)}
@@ -861,7 +906,6 @@ function FilePage({ root, path: rel, onBack, onOpen }) {
             {assist && assist('sd-status-btn sd-focus-ai', { compact: true, size: 12 })}
             {dirty && !readOnly && !SAVES_ITSELF.has(kind) && <button type="button" className="sd-status-btn sd-focus-save" onClick={() => save()} disabled={saving} title={withKeys(t('Save'), 'mod', 's')} aria-label={t('Save')}><Icon name="check" size={12} /> <span className="sd-btn-label">{t('Save')}</span></button>}
             {canFullScreen() && <button type="button" className={`sd-status-btn sd-focus-full${focus.full ? ' on' : ''}`} onClick={focus.toggleFull} aria-pressed={focus.full} title={focus.full ? t('Out of full screen, still in Focus') : t('Full screen')} aria-label={t('Full screen')}><Icon name={focus.full ? 'shrink' : 'maximize'} size={12} /> <span className="sd-btn-label">{t('Full screen')}</span></button>}
-            <button type="button" className="sd-status-btn sd-focus-leave" onClick={focus.leave} title={leaveTip} aria-label={t('Leave Focus')}><Icon name="focus" size={12} /> <span className="sd-btn-label">{t('Leave Focus')}</span></button>
           </>}
         </footer>
       )}

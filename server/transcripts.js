@@ -1149,7 +1149,8 @@ function askStep(s, e) {
 // Last thing the agent said, for board tiles, Home and Needs You, the Agent Map, History and
 // Routines: its excerpt in plain words (shared/excerpt.js: no Markdown's marks, a table or a code
 // block said in a few words). Reads a small tail only. raw: with what it said as it said it, up to
-// 4,000 characters (said), for what reads its words rather than shows them (a file it names).
+// 4,000 characters (said, and as many from its end: ends), for what reads its words rather than
+// shows them (a file it names, a question it ended on); failed: its last turn ended with an error.
 // (Kept while its log stays as it is: kept(), above.)
 // An agent whose log isn't read or found (Claude Code's and Codex's too, while theirs isn't): its
 // Chat made from its terminal says it instead (termchat.js preview, given by index.js).
@@ -1167,8 +1168,8 @@ export function preview(a, { raw = false } = {}) {
   let p
   if (OTHER[kind]) { try { p = previews(file, sessionId, kind, make) } catch { return other() } } else p = previews(file, sessionId, kind, make)
   if (!p) return other()
-  const { said, ...out } = p
-  return raw ? { ...out, said } : out
+  const { said, ends, failed, ...out } = p
+  return raw ? { ...out, said, ends, failed } : out
 }
 function previewOf(kind, sessionId, file) {
   let msgs
@@ -1188,6 +1189,8 @@ function previewOf(kind, sessionId, file) {
   return {
     text: words ? excerpt(words.text, 220) : '',
     said: words ? words.text.slice(0, 4000) : '',
+    ends: words ? words.text.slice(-4000) : '',
+    failed: !!last?.error,
     role: last?.error ? 'assistant' : last?.role || null,
     tool: lastTool ? `${lastTool.tool}${lastTool.hint ? `: ${lastTool.hint}` : ''}` : null,
     ts: msgs.at(-1)?.ts || null,
