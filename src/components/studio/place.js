@@ -3,7 +3,7 @@
 // cell. Another tab and back, the file in a window of its own and back (Solo.jsx), the app closed
 // and opened again, or the file changed by an agent and read again: each draws the editor anew.
 // Kept in this browser, for each computer, by the file; the last MAX files, the newest first.
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { store } from '../layout.jsx'
 
 const KEY = 'cc-studio-places'
@@ -43,6 +43,9 @@ const LOOK = 60
 const STILL = 1500
 const LONGEST = 10_000
 export function useScrollPlace(ref, f, ready = true, name = 'scroll') {
+  const last = useRef(null)
+  // As it goes, while it's still on the page: a scroll is told a moment after it's made.
+  useLayoutEffect(() => () => last.current?.(), [])
   useEffect(() => {
     const el = ref.current
     if (!el || !ready) return undefined
@@ -66,6 +69,7 @@ export function useScrollPlace(ref, f, ready = true, name = 'scroll') {
       for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) el.addEventListener(type, yours, { passive: true, signal: off.signal })
     }
     el.addEventListener('scroll', keep, { passive: true, signal: off.signal })
-    return () => { off.abort(); clearInterval(look) }
+    last.current = () => { if (el.isConnected && el.clientHeight) keep() }
+    return () => { last.current = null; off.abort(); clearInterval(look) }
   }, [f.root, f.path, ready, name]) // eslint-disable-line react-hooks/exhaustive-deps
 }

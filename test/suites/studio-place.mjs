@@ -65,6 +65,13 @@ try {
   // Away to another file's tab, and back.
   const away = async () => { await open('small.txt', '.sd-file'); await sleep(300) }
   put('small.txt', 'Something else.\n')
+  // Scrolled by so much and left in the same moment, before the page has been told of the scroll (a
+  // busy computer takes a while to).
+  const scrollAndGo = async (sel, by) => {
+    await p.evaluate(([q, n]) => { window.__hush = (e) => e.stopImmediatePropagation(); window.addEventListener('scroll', window.__hush, true); document.querySelector(q).scrollTop += n }, [sel, by])
+    await away()
+    await p.evaluate(() => window.removeEventListener('scroll', window.__hush, true))
+  }
   const PDF = '.sd-pdf .pdfViewer .page canvas'
   const pdfAt = (pg = p) => pg.evaluate(() => { const s = document.querySelector('.sd-pdf-scroll'); const n = Number(document.querySelector('.sd-pdf-page')?.value); const el = document.querySelector(`.pdfViewer .page[data-page-number="${n}"]`); return { page: n, into: el ? Math.round(s.getBoundingClientRect().top - el.getBoundingClientRect().top) : null, zoom: document.querySelector('.sd-pdf-zoomsel')?.value } })
   const goPage = async (n, pg = p) => { await pg.locator('.sd-pdf-page').fill(String(n)); await pg.locator('.sd-pdf-page').press('Enter'); await until(async () => (await pdfAt(pg)).page === n, 5000, 100) }
@@ -80,6 +87,9 @@ try {
     await open('talk.pdf', PDF)
     const at = await until(async () => { const x = await pdfAt(); return x.page === was.page && Math.abs(x.into - was.into) < 4 && x }, 8000, 150)
     ok(was.page === 12 && !!at, 'another tab and back: at page 12, as far down it as it was', { was, now: await pdfAt() })
+    await scrollAndGo('.sd-pdf-scroll', 60)
+    await open('talk.pdf', PDF)
+    ok(!!(await until(async () => { const x = await pdfAt(); return x.page === 12 && Math.abs(x.into - was.into - 60) < 4 }, 8000, 150)), 'left in the same moment as a scroll: where that left it', { was, now: await pdfAt() })
     ok(!!(await until(async () => (await p.locator('.sd-pdf-thumbs button.on').innerText().catch(() => '')) === '12', 5000, 100)), 'and its thumbnail marked')
     await shot(p, `${tag}studio-place-pdf`)
     await p.locator('.sd-pdf-zoomsel').selectOption('1.5')
@@ -143,6 +153,11 @@ try {
       await open(name, ready)
       const now = await until(async () => { const x = await top(); return Math.abs(x.top - was.top) < 12 && x }, 8000, 150)
       ok(was.top > 400 && !!now, `${name}: scrolled as it was`, { was, now: await top() })
+      if (name !== 'notes.md') continue
+      await sleep(2500)
+      await scrollAndGo(sel, -300)
+      await open(name, ready)
+      ok(!!(await until(async () => Math.abs((await top()).top - was.top + 300) < 12, 8000, 150)), `${name}: left in the same moment as a scroll, where that left it`, { was, now: await top() })
     }
   })
   await part('a spreadsheet', async () => {
