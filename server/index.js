@@ -461,7 +461,7 @@ const remote = makeRemote({
   onTick: (id) => relay.letBackIn(id),
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
   version: VERSION, openApp: (go) => fixes.openBridge(go), here: (req) => atThisComputer(req),
-  onAgentEnd: (x) => { screenUse.onRemoteEnd(x); screenPilot.onRemoteEnd(x) },
+  onAgentEnd: (x) => { mytime.ran(x.started, x.seconds); screenUse.onRemoteEnd(x); screenPilot.onRemoteEnd(x) },
 })
 // @screen (screenuse.js): an agent given this computer's screen for one task, by a person's message
 // with @screen in it: from one of the app's own windows here (windowkey.js), or from one of your
@@ -3215,11 +3215,12 @@ insights.setup({
   chiefDir: CHIEF_DIR,
   meetings: () => (featureOn('meeting-insights') ? meetInsights.spans() : null),
   workWeek: () => { const w = scheduleOf(cfg); return (w.days.length * (w.end - w.start)) / 60 },
-  you: async () => coach.digest(await myweeks.both(), await coachCan(), myweeks.yours()),
+  you: async () => { const can = await coachCan(); return coach.digest(await myweeks.both(Date.now(), { open: can.open }), can, myweeks.yours()) },
 })
 // Insights › You (insightsyou.js): your own time, kept on this computer, and what's counted beside it:
 // meetings (with Meeting Insights on) and those with written notes, your dictations while their history
-// is on (how long each took and how many words), and Computer Use's runs.
+// is on (how long each took and how many words), and Computer Use's runs from before they were counted
+// here (remote.js onAgentEnd).
 myweeks.setup({
   spans: () => (featureOn('meeting-insights') ? meetInsights.spans().catch(() => null) : null),
   notes: () => meetings.list().filter((m) => m.hasSummary && !m.parts).map((m) => Date.parse(m.startedAt)).filter(Number.isFinite),
@@ -3251,16 +3252,25 @@ function whereFrom(req, { page = false } = {}) {
   return guard.viaTailnet(req) ? 'phone' : 'computer'
 }
 // Something you did, by where from: a count (mytime.js did), never what. A long message (60 words or
-// more, and not a page pasted in) counts as that too.
+// more, and not a page pasted in) counts as that too. Not while an agent has this screen with nobody
+// at it lately: it could be the one typing and clicking here. -> whether it was you.
+const agentAtIt = (from) => from === 'computer' && remote.heldForAgent()
 function youDid(req, what, text = null) {
   const from = whereFrom(req)
-  if (!from) return
+  if (!from || agentAtIt(from)) return false
   mytime.did(from, what)
   const n = text ? wordsIn(text) : 0
   if (n >= 60 && n <= 400) mytime.did(from, 'long')
+  return true
 }
 insightsYou.routes(app, wrap, {
-  whereFrom,
+  whereFrom, agentAtIt,
+  // Turning the record on or off, deleting it, your focus and Remember This: a person's press only, as
+  // deleting a meeting is (personOf; while an agent has this screen, with someone at it).
+  person: personOf,
+  keepFirst: (req) => keepFirst(req),
+  thisName: () => relay.thisName(),
+  forget: () => insights.forget(),
   itself: (req) => computerItself(req),
   fromOlder: (req) => { const d = relay.deviceOf(provenDevice(req)); return d?.kind === 'computer' && !req.headers[ITSELF] ? plainName(d.name) : null },
   agentAt: (pane) => findAgent(pane),
@@ -3283,15 +3293,18 @@ setTimeout(() => { const keep = () => myweeks.keep().catch((e) => console.log(`I
 app.get('/api/insights', wrap(async (req) => {
   if (req.query.refresh) await insights.scan({ force: true })
   const file = await routines.insightsFile()
-  return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null })
+  return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null, you: ownPage(req) })
 }))
-app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || '')) }))
+// (Your own weeks go into the write-up, and one made with them comes back, for Bridge AI's own page
+// alone, as in Insights › You: a program with the key gets the write-up without them.)
+const ownPage = (req) => !!whereFrom(req, { page: true })
+app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || ''), { you: ownPage(req) }) }))
 // A Try next item of the write-up proposed to one of your projects' memory: from Bridge AI's own
 // page only (a person pressed it), and kept or dropped in To Keep as any proposal is.
 app.post('/api/insights/propose', wrap((req) => {
   if (!req.viaPage) throw Object.assign(new Error('Only you can do that, in Bridge AI'), { status: 403 })
   counts.add('insights.propose')
-  return insights.propose(req.body?.item, req.body?.to)
+  return insights.propose(req.body?.item, req.body?.to, { you: ownPage(req) })
 }))
 // The week's recap alone (Home's Insights tile): last week and this week so far.
 app.get('/api/insights/week', wrap(() => insights.recap()))
@@ -6392,7 +6405,7 @@ function watchNeeds(agents) {
 // An answer to an agent that needs you: from a phone, said once for that wait (phone.approvals).
 function answeredFrom(req, paneId) {
   const w = waits.get(paneId)
-  if (w && !w.you) { w.you = true; youDid(req, 'answers') }
+  if (w && !w.you) w.you = youDid(req, 'answers')
   if (w && !w.phone && isPhone(req)) { w.phone = true; counts.add('phone.approvals') }
 }
 // Who a Stop or Block came from, for the record: this computer, a device paired here, or one of

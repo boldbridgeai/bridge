@@ -26,7 +26,8 @@
 //     agent, for what, with Stop;
 //   while an agent has the screen, what widens access from Studio's windows (Allow, the password,
 //     another @screen, Pass It's settings) waits for someone at Studio, and so does deleting a
-//     meeting or its video;
+//     meeting or its video, and Insights' own-time record (off, deleted, a focus, Remember This),
+//     which counts nothing done there as yours meanwhile; how often and how long it's used there is;
 //   from the phone: control off at Studio, said; on, the password asked (a wrong one counted), Ask
 //     Here First (Deny, Allow), the nonce its ready gave carried by its message, good once (a wrong
 //     one refused), a session of its own that may control the screen enough only with that
@@ -52,7 +53,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import WebSocket from 'ws'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, windowHeader, rawFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
 import { captureSize, AGENT_SHOT } from '../../shared/remote.js'
@@ -228,7 +229,7 @@ try {
     env: ({ bin, data }) => {
       keys = appKeysFor(bin)
       fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rs.relayFile))
-      return { BRIDGE_TEST_WINDOW_FILE: keys.file, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_REMOTE_ASK_MS: '10000', BRIDGE_REMOTE_ICE: 'none', BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS), BRIDGE_REMOTE_NOBODY_MS: String(NOBODY_MS), BRIDGE_REMOTE_APPROVE_MS: '20000' }
+      return { BRIDGE_TEST_WINDOW_FILE: keys.file, BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inputs, BRIDGE_TEST_PUSH: pushed, BRIDGE_MYTIME_SAVE_MS: '100', BRIDGE_REMOTE_ASK_MS: '10000', BRIDGE_REMOTE_ICE: 'none', BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS), BRIDGE_REMOTE_NOBODY_MS: String(NOBODY_MS), BRIDGE_REMOTE_APPROVE_MS: '20000' }
     },
   })
   kits.push(studio)
@@ -242,6 +243,8 @@ try {
   }
   // The same, throwing as api does when refused.
   const appCall = async (p, body, method) => { const j = await asApp(p, body, method); if (j.status >= 400) throw Object.assign(new Error(j.error || `HTTP ${j.status}`), { status: j.status, j }); return j }
+  // How often and how long Computer Use was used here, as Insights keeps it: { day: [times, seconds] }.
+  const ranHere = () => { try { return JSON.parse(fs.readFileSync(path.join(studio.data, 'insights', 'mytime.json'), 'utf8')).runs } catch { return null } }
   // The stand-in Claude Code, writing down what it's started with (claude-args.jsonl, a line each).
   const started = path.join(studio.home, 'claude-args.jsonl')
   studio.program('claude', `require('node:fs').appendFileSync(${JSON.stringify(started)}, JSON.stringify(process.argv.slice(2)) + '\\n')\n${fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8')}`)
@@ -648,7 +651,23 @@ try {
     const mFile = path.join(studio.data, 'meetings', M.id, `video-${mv.id}.mp4`)
     const dels = [await asApp(`/meetings/${M.id}`, null, 'DELETE'), await asApp('/meetings/bulk', { ids: [M.id], action: 'delete' }), await asApp(`/meetings/${M.id}/videos/${mv.id}`, null, 'DELETE')]
     ok(dels.every((r) => r.status === 403 && r.code === 'agentScreen' && /An agent is using Studio's screen, so this is done only by someone at Studio itself/.test(r.error || '')) && (await studio.api('/meetings')).meetings.some((x) => x.id === M.id) && fs.existsSync(mFile), "deleting a meeting, several from the list or a meeting's video, from Studio's window with nobody there lately: refused while an agent has the screen, and nothing goes", dels)
+    // Your own time (server/insightsyou.js), as Studio's own window asks for it: its cookie and proof.
+    const mine = async (p, body, method = 'POST') => {
+      const url = `${studio.url}/api${p}`, text = body ? JSON.stringify(body) : null
+      const r = await rawFetch(url, { method, headers: { cookie: `${studio.cookie.name}=${studio.cookie.value}`, 'content-type': 'application/json', 'x-bridge-window': windowHeader(keys.window, method, url, text) }, ...(text ? { body: text } : {}) })
+      return { status: r.status, ...(await r.json().catch(() => ({}))) }
+    }
+    const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(studio.data, 'insights', 'mytime.json'), 'utf8')) } catch { return null } }
+    const didHere = () => Object.values(kept()?.did || {}).map((d) => d.computer?.messages || 0).reduce((a, n) => a + n, 0)
+    const YOU = [['/insights/you/record', null, 'DELETE'], ['/insights/you/record', { on: false }], ['/insights/you/focus', { id: 'waiting' }], ['/insights/you/focus/end', {}], ['/insights/you/remember', { id: 'waiting', text: 'x' }]]
+    const own = []
+    for (const [p, b, m] of YOU) own.push(await mine(p, b, m))
+    ok(own.every((r) => r.status === 403 && r.code === 'agentScreen') && (await mine('/insights/you', null, 'GET')).record?.on === true, 'your own-time record turned off or deleted, a focus and Remember This, from Studio\'s window: refused while an agent has the screen', own.map((r) => [r.status, r.code]))
     const B = await launch('Second')
+    const m0 = await mine('/insights/here', { area: 'agents', pane: B.pane })
+    const sent0 = await mine(`/agents/${enc(B.pane)}/prompt`, { text: 'tidy the notes', typed: true })
+    await sleep(600)
+    ok(m0.on === true && m0.counted === false && sent0.status === 200 && didHere() === 0 && !Object.keys(kept()?.slots || {}).length, 'nor is a minute or a message there counted as yours', [m0, sent0.status, kept()?.did])
     const g2 = await asApp(`/agents/${enc(B.pane)}/prompt`, { text: '@screen look too' })
     ok(g2.status !== 200 && g2.code === 'screenUse' && /An agent is using this screen now: only someone at Studio gives another one the screen/.test(g2.error || ''), 'another @screen from Studio\'s window, with nobody there lately: refused, saying why (an agent could type it there)', g2)
     ok(!(await grantedTo(B.pane)), 'and the second agent has nothing')
@@ -666,6 +685,14 @@ try {
     ok(pw2.password === true, 'someone at Studio: the password is set', pw2)
     const pass2 = await appCall('/passit/settings', { phonesTake: true }, 'PUT')
     ok(pass2.phonesTake === true, 'and Pass It\'s settings change', pass2)
+    const m1 = await mine('/insights/here', { area: 'agents', pane: B.pane })
+    const sent1 = await mine(`/agents/${enc(B.pane)}/prompt`, { text: 'and the drafts', typed: true })
+    await until(() => didHere() === 1, 5000, 100)
+    ok(m1.counted === true && sent1.status === 200 && didHere() === 1, 'a minute and a message are yours again', [m1, sent1.status, kept()?.did])
+    const off = await mine('/insights/you/record', { on: false })
+    const on = await mine('/insights/you/record', { on: true })
+    const gone = await mine('/insights/you/record', null, 'DELETE')
+    ok(off.on === false && on.on === true && gone.status === 200 && didHere() === 0, 'and the record is turned off, on and deleted', [off, on, gone])
     const delV = await asApp(`/meetings/${M.id}/videos/${mv.id}`, null, 'DELETE')
     const delM = await asApp(`/meetings/${M.id}`, null, 'DELETE')
     ok(delV.status === 200 && delM.status === 200 && !fs.existsSync(mFile) && !(await studio.api('/meetings')).meetings.some((x) => x.id === M.id), 'and the meeting\'s video and the meeting are deleted', [delV, delM])
@@ -682,6 +709,8 @@ try {
     holdNext(A)
     const e = (await logOf())[0]
     ok(e?.end === 'turn' && e.agent?.task === 'open the notes app and add a line' && e.here === true && e.controlled === true && e.shots >= 5 && e.pressed > 10, 'Screen Activity: the agent, for what, given here, what it did and how it ended', e)
+    await sleep(600)
+    ok(JSON.stringify(ranHere()) === '{}', 'not counted for Insights, having begun before the record was deleted', ranHere())
     const t = await T.call('screenshot')
     ok(t.error && /Your use of Studio's screen ended when your task did\. The person can give it to you again by writing @screen/.test(t.text), 'its tools then say it ended with its task, and how it\'s given again', t.text)
   })
@@ -696,6 +725,8 @@ try {
     const t = await T.call('click', { x: 1, y: 1 })
     ok(t.error && /stopped your use of Studio's screen\. Don't carry on with it unless the person gives it to you again/.test(t.text), 'the next thing it asks is refused: stopped, and by whom', t.text)
     ok((await logOf())[0]?.end === 'stopped', 'in Screen Activity: stopped', (await logOf())[0])
+    const ran = await until(() => Object.values(ranHere())[0], 5000, 100)
+    ok(ran?.[0] === 1 && ran[1] === (await logOf())[0].seconds, 'and counted for Insights: once, and how long', ran)
     release(A)
     await settle(A)
     holdNext(A)

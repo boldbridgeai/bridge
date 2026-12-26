@@ -72,6 +72,13 @@
 .iy-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; font-size: 13px; }
 .iy-list b, .iy-tools b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .iy-list .muted { text-align: right; }
+/* What another computer's hours are made of, under its name. */
+.iy-list li:has(.iy-with) { flex-wrap: wrap; row-gap: 0; padding-bottom: 4px; }
+.iy-list .iy-with { order: 1; flex: 0 0 100%; text-align: left; padding-left: 19px; overflow-wrap: anywhere; }
+.iy-trouble { display: grid; gap: 6px; margin: 0 0 4px; }
+.iy-trouble p { display: flex; gap: 8px; margin: 0; font-size: 13px; line-height: 1.45; }
+.iy-trouble svg { flex: none; margin-top: 3px; color: var(--warning); }
+.iy-keeps { margin: 8px 0 0; overflow-wrap: anywhere; }
 .iy-tools { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
 .iy-tools > span { display: inline-flex; align-items: center; gap: 6px; }
 .iy-from { display: grid; gap: 2px; }
@@ -125,6 +132,7 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .ip > .ustats { min-width: 0; padding: 18px max(24px, calc((100% - 1080px) / 2)) 48px; }
 .ip-month .ins-report { margin-top: 4px; }
 .ip-month .ins-actions, .ip-month .ins-claude { margin-top: 0; }
+.ip-month .ins-gives { margin: 8px 0 0; max-width: 62ch; }
 /* The phone's tabs: a row of their own, as Meetings' are. */
 .app.narrow .ip .pane-head { flex-wrap: wrap; height: auto; min-height: 52px; gap: 4px 6px; padding: 6px max(6px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); }
 .app.narrow .ip .pane-extras { display: contents; }

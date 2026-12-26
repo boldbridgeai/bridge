@@ -11,7 +11,7 @@ import { PaneHeader } from '../layout.jsx'
 import UsageStats from '../UsageStats.jsx'
 import ErrorBoundary from '../ErrorBoundary.jsx'
 import ShareCard from './ShareCard.jsx'
-import { bare, WeekTop, WhereTime, Away, FromWhere, Saved, Better, OverTime, Record, Range } from './You.jsx'
+import { bare, Trouble, WeekTop, WhereTime, Away, FromWhere, Saved, Better, OverTime, Record, Range } from './You.jsx'
 import { askedSection, takeSection, placeOf } from './open.js'
 import { defaultWeek, hrs, shortDay } from './week.js'
 import '../settings/settings.css'
@@ -34,7 +34,8 @@ import './insights.css'
 //   Usage: tokens, cost and activity over time (UsageStats.jsx, a tab of Today until 3.30). What's left
 //     of your plans stays in Today's Usage, the usage chip and a phone's Usage.
 // Everything is worked out on this computer and stays on your own; only a write-up you ask for goes
-// to the agent or key you pick, with your meetings and your time as numbers only.
+// to the agent or key you pick, with your meetings and your time as numbers only, as it says by the
+// button.
 
 const Loading = () => <div className="skeleton-rows"><div /><div /></div>
 
@@ -239,6 +240,7 @@ function ThirtyDays({ data, refresh, setFast }) {
             </div>
           )
       )}
+      {!empty && writers.length > 0 && !data.running && <p className="muted small ins-gives" data-gives>{t('{name} is given these sessions, with what you asked and the last reply, cut short. It also gets your meetings and your weeks from You as numbers, and what you\'re working on.', { name: writers.find((w) => w.id === pick)?.label || writers[0].label })}</p>}
       {data.claudeReport && <a className="ins-claude" href={`${BASE}/api/insights/report`} target="_blank" rel="noreferrer">{t("Claude Code's own /insights report, {date}", { date: shortDay(data.claudeReport.generatedAt) })} <Icon name="external" size={10} /></a>}
     </section>
   )
@@ -317,6 +319,7 @@ export default function InsightsPage({ phone = false }) {
             {!you && !mine.error && <Loading />}
             {!you && mine.error && <div className="ip-fail"><p className="error-text" role="alert">{mine.error === 'Not found' ? t('Bridge AI on this computer is older and doesn\'t have this yet. Update it to see your week here.') : mine.error}</p><button type="button" className="btn small" onClick={() => mine.refresh()}>{t('Try again')}</button></div>}
             {you && mine.error && <p className="muted small ip-none" role="status">{t('These are from a little earlier: this computer can\'t be asked just now.')}</p>}
+            {you && <Trouble list={you.trouble} />}
             {w && <>
               <WeekTop w={w} r={week?.[shown]} which={shown} setWhich={setWhich} onShare={() => setSharing(true)} />
               {!bare(w) && <WhereTime w={w} which={shown} record={you.record} />}
@@ -327,7 +330,7 @@ export default function InsightsPage({ phone = false }) {
             </>}
             {week && <Learned learned={data.learned?.[shown]} which={shown} w={week[shown]} />}
             {you && <OverTime weeks={you.weeks} record={you.record} />}
-            {you && <Record record={you.record} onChanged={changed} />}
+            {you && <Record record={you.record} may={you.may} trouble={you.trouble} onChanged={changed} />}
           </>}
           {tab === 'agents' && <>
             {!data && !error && <Loading />}

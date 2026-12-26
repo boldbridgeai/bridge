@@ -4,25 +4,35 @@
 //   The record: a minute counted once whichever window or device says it, by five minutes, with where
 //   from, the part, the project's folder and space; what you did as counts; nothing else in the file
 //   (0600); the last 45 days with something in them; a clock that jumps ahead or back, another time
-//   zone, the hours that change in spring and autumn; a file cut short; off, on and deleted.
+//   zone, the hours that change in spring and autumn; off, on and deleted. A file that can't be read
+//   just now is left as it is and tried again; a damaged one is put aside and never turns it back on.
 //   The numbers: a week made up by hand, each figure exact: your time by day, part, project, space and
 //   device; agents' time, waiting, how many at once; what ran while you were away, by the record, by
 //   your messages before it, and for a conversation run outside Bridge AI; the longest stretch;
-//   meetings, notes, dictation, Computer Use; the estimate and its lines, never below zero.
-//   The weeks: kept once, late, however often asked, not while off, and not again after Delete.
-//   The suggestions: each rule, what works here, Work On This better and worse, Not Now, Remember This.
+//   meetings, notes, dictation, Computer Use; the estimate and its lines, never below zero. Agents'
+//   days are this time zone's, whichever their logs were first read in.
+//   The weeks: kept once, late, however often asked, not while off nor one that ended then, and not
+//   again after Delete; one with parts missing; what's read for them, and how often.
+//   The suggestions: each rule, what works here, Work On This better and worse and begun in part of a
+//   week, Not Now, Remember This.
 //   The API: this computer's page, a phone and another computer's page, each counted as where it's
 //   from; never a program with the key, one saying it's a phone, a web page or an agent; wrong and huge
-//   bodies; another computer's agents, one that's off and one that's older, each saying so.
+//   bodies; another computer's agents, one that's off and one that's older, each saying so. Turned off,
+//   deleted, worked on and remembered only by a person at the computer's own window or a phone it keeps
+//   (while an agent has the screen: screen-use.mjs). The write-up made with your weeks: for the page
+//   alone, and gone with the record. The line remembered is the line shown.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, startRelay, checks, until, sleep, rawFetch, OUT, ROOT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, rawFetch, windowHeader, OUT, ROOT, TEST } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
+import { askers } from '../lib/askers.mjs'
 
-const { ok, done } = checks('my-time')
+const { ok, skip, done } = checks('my-time')
+// (A file made unreadable by its permissions: not on Windows, nor for root, who reads it anyway.)
+const LOCKS = process.platform !== 'win32' && process.getuid?.() !== 0
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.stack || e.message).split('\n').slice(0, 4).join(' | ')}`) } }
 const H = 3600000
 const MIN = 60000
@@ -84,7 +94,7 @@ await part('the record', async () => {
   ok(eq(mytime.read().did[day(t)], { phone: { answers: 2 }, computer: { messages: 1 } }), 'what you did is counts, by where from')
   mytime.flush()
   ok(process.platform === 'win32' || (fs.statSync(FILE).mode & 0o777) === 0o600, 'the file is readable by you only')
-  ok(eq(Object.keys(onDisk()).sort(), ['did', 'off', 'on', 'places', 'since', 'slots', 'spaces', 'v']) && eq(onDisk().places, ['/w/acme']), 'and has nothing else in it')
+  ok(eq(Object.keys(onDisk()).sort(), ['did', 'off', 'on', 'places', 'runs', 'since', 'slots', 'spaces', 'v']) && eq(onDisk().places, ['/w/acme']), 'and has nothing else in it')
   mytime._reset()
   ok(mytime.read().slots.size === 2, 'read again after a restart')
 
@@ -122,23 +132,74 @@ await part('the record', async () => {
   mytime.setOn(true, t + H)
   const c = mytime.read()
   ok(c.covers(t - 3 * H) === false && c.covers(t - H) && !c.covers(t + H / 2) && c.covers(t + 2 * H), 'when it was being kept is known: not before it began, nor while off')
-  fs.writeFileSync(FILE, '{"v":1,"slots":{"5')
+  // Damaged: put aside, and never on again by itself.
+  const cut = '{"v":1,"on":false,"slots":{"5'
+  fs.writeFileSync(FILE, cut)
   mytime._reset()
-  ok(mytime.read().slots.size === 0 && fs.existsSync(`${FILE}.unreadable`), 'a file cut short is put aside, and it begins again')
+  ok(mytime.read().slots.size === 0 && fs.readFileSync(`${FILE}.unreadable`, 'utf8') === cut, 'a file cut short is put aside, and it begins again')
+  ok(mytime.status().on === false && mytime.status().why === 'damaged' && mytime.here({ from: 'computer', area: 'home' }).counted === false && onDisk().on === false, 'off, as it may have been, and it says why')
+  mytime._reset()
+  ok(mytime.status().on === false && mytime.status().why === 'damaged', 'still after a restart')
+  fs.rmSync(FILE)
+  mytime._reset()
+  ok(mytime.status().on === false && mytime.status().why === 'damaged', 'and when Bridge AI stopped before the new file was written')
+  const back = mytime.setOn(true)
+  ok(back.on === true && back.why === null && mytime.read().covers(Date.now() - H) === false && mytime.here({ from: 'computer', area: 'home' }).counted === true, 'on once you turn it on, from then')
+  mytime.setOn(false)
   mytime.clear()
-  ok(!fs.existsSync(`${FILE}.unreadable`) && !Object.keys(onDisk().slots).length && !onDisk().places.length, 'deleted, it\'s gone from the disk, the copy put aside too')
-  fs.writeFileSync(FILE, JSON.stringify({ v: 1, on: 'yes', since: 'x', off: 7, places: { a: 1 }, spaces: [3], slots: { x: 1, 100: [[9, 'agents', 0, 0, 1], [0, 'agents', 5, 5, 3], [0, 'no', 0, 0, 1], [0, 'home', 0, 0, 99]] }, did: { today: {}, '2026-01-01': { phone: { messages: -4, answers: 1e12 } } } }))
+  ok(mytime.status().on === false && !fs.existsSync(`${FILE}.unreadable`) && !Object.keys(onDisk().slots).length && !onDisk().places.length, 'deleted, it\'s gone from the disk, the copy put aside too, and off is still off')
+  fs.writeFileSync(FILE, JSON.stringify({ v: 1, on: 'yes', slots: {} }))
+  mytime._reset()
+  ok(mytime.status().on === false && mytime.status().why === 'damaged', 'a file that doesn\'t say whether it\'s on is damaged too')
+  mytime.setOn(true)
+  mytime.clear()
+  // There, and not to be read just now: left as it is, and tried again.
+  if (!LOCKS) skip('a file that can\'t be read just now', 'its permissions stop nobody here')
+  else {
+    mytime.here({ from: 'computer', area: 'home' })
+    mytime.flush()
+    const text = fs.readFileSync(FILE, 'utf8')
+    fs.chmodSync(FILE, 0)
+    mytime._reset()
+    const is = mytime.status()
+    ok(is.on === false && is.why === 'unread' && is.code === 'EACCES' && is.since === null, `can't be read just now: it says so, and why (${JSON.stringify(is)})`)
+    ok(eq(mytime.here({ from: 'computer', area: 'home' }), { on: null, counted: false }) && mytime.read().slots.size === 0 && await myweeks.keep() === 0, 'nothing is counted or kept meanwhile')
+    let no = null
+    try { mytime.setOn(false) } catch (e) { no = e }
+    ok(no?.status === 503 && /can't be read just now \(EACCES\), so nothing was changed/.test(no.message), 'nor its switch changed, saying why')
+    mytime.did('computer', 'messages'); mytime.flush()
+    fs.chmodSync(FILE, 0o600)
+    ok(fs.readFileSync(FILE, 'utf8') === text && !fs.existsSync(`${FILE}.unreadable`), 'the file is as it was')
+    ok(mytime.status().on === true && mytime.status().why === null && mytime.read().slots.size === 1, 'and read once it can be, with no restart')
+    // Damaged, and it can't be put aside: not written over either.
+    fs.writeFileSync(FILE, cut)
+    fs.chmodSync(path.dirname(FILE), 0o500)
+    mytime._reset()
+    ok(mytime.status().why === 'unread' && fs.readFileSync(FILE, 'utf8') === cut, 'a damaged one that can\'t be put aside is left too')
+    fs.chmodSync(path.dirname(FILE), 0o700)
+    mytime._reset(); mytime.setOn(true); mytime.clear()
+  }
+  // Computer Use's runs, counted here: how many and how long.
+  const t1 = Date.now()
+  for (let i = 0; i < 230; i++) mytime.ran(t1, 2)
+  mytime.ran(t1 - 90 * 24 * H, 60)
+  mytime.flush(); mytime._reset()
+  ok(eq(mytime.read().runs, { [day(t1)]: [230, 460] }), `Computer Use's runs: every one of 230, by day, and none from before the record (${JSON.stringify(mytime.read().runs)})`)
+  mytime.setOn(false); mytime.ran(t1, 5); mytime.setOn(true)
+  ok(mytime.read().runs[day(t1)][0] === 230, 'nor while it\'s off')
+  fs.writeFileSync(FILE, JSON.stringify({ v: 1, on: true, runs: { today: [1, 1], '2026-01-02': [2, -4], '2026-01-03': 'x' }, since: 'x', off: 7, places: { a: 1 }, spaces: [3], slots: { x: 1, 100: [[9, 'agents', 0, 0, 1], [0, 'agents', 5, 5, 3], [0, 'no', 0, 0, 1], [0, 'home', 0, 0, 99]] }, did: { today: {}, '2026-01-01': { phone: { messages: -4, answers: 1e12 } } } }))
   mytime._reset()
   const odd = mytime.read()
+  ok(eq(odd.runs, { '2026-01-02': [2, 0] }), 'its runs too')
   ok(eq([...odd.slots], [[100, [{ from: 'computer', part: 'agents', place: null, space: null, min: 2 }]]]) && eq(odd.did, { '2026-01-01': { phone: { answers: 1000000 } } }), 'a file changed by hand is taken only as far as it makes sense')
   mytime.clear()
 })
 
 // A record made by hand: [from the week's first moment (ms), minutes, from, part, place, space].
-const mineOf = (mon, all, { since = 0, off = [], did = {} } = {}) => {
+const mineOf = (mon, all, { since = 0, off = [], did = {}, runs = {} } = {}) => {
   const slots = new Map()
   for (const [at, min, from, p, place = null, space = null] of all) for (let left = min, b = (mon.getTime() + at) / S5; left > 0; left -= 5, b++) slots.set(b, [...(slots.get(b) || []), { from, part: p, place, space, min: Math.min(5, left) }])
-  return { on: true, since, off, slots, did, covers: (t) => t >= since && !off.some(([a, b]) => t >= a && (b === null || t < b)) }
+  return { on: true, since, off, slots, did, runs, covers: (t) => t >= since && !off.some(([a, b]) => t >= a && (b === null || t < b)) }
 }
 // A conversation at work all of [from, minutes], by five minutes; wrote: at these.
 const session = (mon, o) => {
@@ -155,7 +216,7 @@ await part('the numbers', async () => {
   const end = plus(mon, 7).getTime() + H
   const mine = mineOf(mon, [
     [T(0, 9), 60, 'computer', 'agents', '/w/acme', 'w1'], [T(0, 10), 30, 'computer', 'meetings'], [T(1, 20), 15, 'phone', 'chief', null, 'w1'], [T(2, 9), 45, 'other', 'studio'], [T(3, 9, 10), 5, 'computer', 'home'],
-  ], { did: { [day(mon)]: { computer: { messages: 4, started: 2 }, phone: { answers: 3 } }, [day(plus(mon, 9))]: { computer: { messages: 50 } } } })
+  ], { did: { [day(mon)]: { computer: { messages: 4, started: 2 }, phone: { answers: 3 } }, [day(plus(mon, 9))]: { computer: { messages: 50 } } }, runs: { [day(plus(mon, 4))]: [1, 90], [day(plus(mon, 9))]: [7, 7] } })
   const sessions = [
     session(mon, { at: [[T(0, 9), 120], [T(3, 9), 60]], space: 'w1', waits: { [day(mon)]: 2 * H }, asked: { [day(mon)]: 6 }, wrote: [T(0, 9), T(3, 9)] }),
     session(mon, { kind: 'codex', cwd: '/w/launch', at: [[T(0, 10), 60]], wrote: [T(0, 10)] }),
@@ -180,10 +241,12 @@ await part('the numbers', async () => {
   ok(eq(w.away.longest, { ms: H, at: new Date(mon).toISOString() }), 'the longest stretch on their own: an hour, from midnight')
   ok(w.away.most === 2 && w.away.typical === 1 && w.away.busy === 4 * H && w.away.together === H, 'at once: two at most, one typically, side by side for an hour')
   ok(w.agents.with === 75 * MIN, 'your time with them: on agents and Chief of Staff')
-  ok(eq(w.meetings, { n: 1, seconds: 1800 }) && w.notes === 1 && eq(w.dictated, { n: 1, words: 400, ms: 60000 }) && eq(w.screens, { n: 1, seconds: 90 }) && w.open === 4, 'meetings, notes, dictation and Computer Use of that week')
+  ok(eq(w.meetings, { n: 1, seconds: 1800 }) && w.notes === 1 && eq(w.dictated, { n: 1, words: 400, ms: 60000 }) && eq(w.screens, { n: 1, seconds: 90 }) && w.open === 4, 'meetings, notes, dictation and Computer Use of that week, its runs counted once')
+  const since = numbers.week({ mine: mineOf(mon, [], { since: mon.getTime() + T(3, 0), runs: { [day(plus(mon, 4))]: [3, 30] } }), screens: [{ at: mon.getTime() + T(1, 9), seconds: 5 }, { at: mon.getTime() + T(4, 9), seconds: 10 }] }, mon, end)
+  ok(eq(since.screens, { n: 4, seconds: 35 }), `before the record, its runs are Screen Activity's; from then on, the record's own (${JSON.stringify(since.screens)})`)
 
   const s = numbers.saved(w)
-  ok(s.agents.saved === 5 * H - 75 * MIN && s.dictation.saved === 9 * MIN && s.notes.saved === 10 * MIN && s.ms === 5 * H - 75 * MIN + 19 * MIN && s.enough, 'time saved: 5 h of agents less 1 h 15 with them, 400 words at 40 a minute less the minute it took, and 10 minutes of notes')
+  ok(numbers.HOW.rate === 0.5 && s.agents.saved === 2.5 * H - 75 * MIN && s.dictation.saved === 9 * MIN && s.notes.saved === 10 * MIN && s.ms === 2.5 * H - 75 * MIN + 19 * MIN && s.enough, 'time saved: 5 h of agents at half an hour each less 1 h 15 with them, 400 words at 40 a minute less the minute it took, and 10 minutes of notes')
   ok(numbers.saved(w, { rate: 2, wpm: 80, note: 0 }).ms === 10 * H - 75 * MIN + 4 * MIN && numbers.saved(w, { rate: 0.5, wpm: 40, note: 10 }).agents.saved === 2.5 * H - 75 * MIN, 'as you set it')
   ok(numbers.saved({ ...w, agents: { ...w.agents, ms: H } }).agents.saved === 0 && numbers.saved({ ...w, dictated: { n: 1, words: 1, ms: H } }).dictation.saved === 0, 'never below zero')
   ok(eq(numbers.howOf({ rate: 99, wpm: 'x', note: -1 }), numbers.HOW) && eq(numbers.howOf(null), numbers.HOW), 'a setting that makes no sense is the one it starts with')
@@ -197,6 +260,18 @@ await part('the numbers', async () => {
   // Outside Bridge AI: a message to it says you were there.
   const out = numbers.week({ sessions: [session(mon, { seen: false, at: [[T(0, 9), 60]], wrote: [T(0, 9)] })], mine: mineOf(mon, []) }, mon, end)
   ok(out.away.ms === 50 * MIN, 'a conversation run outside Bridge AI: the ten minutes around your message aren\'t away')
+  ok(out.agents.with === 10 * MIN && numbers.saved(out).agents.saved === 20 * MIN, `and are your time with it (${out.agents.with / MIN} min)`)
+  const both = [session(mon, { seen: false, at: [[T(0, 9), 60]], wrote: [T(0, 9), T(0, 9, 5)] }), session(mon, { seen: false, kind: 'codex', at: [[T(0, 9), 60]], wrote: [T(0, 9)] }), session(mon, { at: [[T(0, 9), 60]], wrote: [T(0, 9, 30)] })]
+  ok(numbers.week({ sessions: both, mine: mineOf(mon, [[T(0, 9), 5, 'computer', 'agents']]) }, mon, end).agents.with === 15 * MIN, 'once for two of them at the same time, not again where the record has you, and not for one in Bridge AI, whose record says')
+  ok(numbers.week({ sessions: both.slice(0, 1), mine: mineOf(mon, [[T(0, 9), 15, 'computer', 'studio']]) }, mon, end).agents.with === 0, 'nor while you were elsewhere in Bridge AI')
+  // A kept week read back: whole again, whatever is missing or odd.
+  ok(eq(numbers.asWeek(JSON.parse(JSON.stringify(w))), JSON.parse(JSON.stringify(w))), 'a kept week reads back as it was')
+  const bits = ['you', 'did', 'agents.daily', 'agents.tools', 'agents.waitPlaces', 'agents.with', 'away.daily', 'away.longest', 'meetings', 'dictated', 'screens', 'notes', 'open', 'to']
+  const broken = bits.flatMap((k) => [undefined, 'x', [null], { ms: 'x' }].map((v) => { const c = JSON.parse(JSON.stringify(w)); const [a, b] = k.split('.'); if (b) c[a][b] = v; else c[a] = v; return [k, v, c] }))
+  const whole = (x) => x && Array.isArray(x.agents.daily) && x.agents.daily.length === 7 && x.away.daily.length === 7 && Number.isFinite(x.screens.n) && Number.isFinite(numbers.saved(x).ms) && Object.keys(numbers.FIGURES).every((f) => { const v = numbers.figure(x, f); return v === null || Number.isFinite(v) })
+  const bad = broken.filter(([, , c]) => !whole(numbers.asWeek(c)))
+  ok(!bad.length, `with any part missing or odd, the rest stands and every figure is a number or not known (${bad.map(([k, v]) => `${k}=${JSON.stringify(v)}`)})`)
+  ok([null, [], {}, { from: day(mon) }, { ...w, from: 'x' }, { ...w, agents: { ms: 'x' } }].every((x) => numbers.asWeek(x) === null), 'and what isn\'t a week isn\'t one')
   const none = numbers.week({ mine: mineOf(mon, []) }, mon, end)
   ok(numbers.empty(none) && none.away.longest === null && none.away.most === 0 && numbers.saved(none).enough === false && numbers.saved(none).ms === 0, 'an empty week is all zeros, and too little for an estimate')
   ok(numbers.wordsIn('one two  three') === 3 && numbers.wordsIn('') === 0 && numbers.wordsIn('これは日本語です') > 1, 'words are counted, in a language without spaces too')
@@ -221,12 +296,22 @@ await part('clock changes and time zones', async () => {
   const T0 = Date.UTC(2026, 5, 3, 1, 0)
   run('Asia/Tokyo', `const m = await import(${at('mytime.js')}); m.clear(${T0 - H}); for (let i = 0; i < 30; i++) m.here({ from: 'computer', area: 'home' }, ${T0} + i * 60000); m.flush(); console.log('1'); process.exit(0)`)
   const la = run('America/Los_Angeles', `const m = await import(${at('mytime.js')}); const again = m.here({ from: 'computer', area: 'home' }, ${T0} + 60000).counted; const r = m.read(); let n = 0; for (const x of r.slots.values()) for (const e of x) n += e.min; console.log(JSON.stringify([n, again, new Date([...r.slots.keys()][0] * 300000).toLocaleDateString('en-CA')])); process.exit(0)`)
+  // Agents' logs read in one zone, then in another: their days are that zone's, as their five minutes are.
+  const tz = path.join(dir, 'tz-home')
+  const from = Math.floor((Date.now() - 5 * 24 * H) / (24 * H)) * 24 * H + 3 * H // 03:00 UTC: noon in Tokyo, the evening before in Los Angeles
+  lines(path.join(tz, '.claude', 'projects', '-w-zone', 'cccccccc-0000-4000-8000-000000000001.jsonl'), claudeLog('cccccccc-0000-4000-8000-000000000001', '/w/zone', from, 60))
+  const scan = (zone) => { process.env.HOME = tz; try { return run(zone, `const i = await import(${at('insights.js')}); const s = (await i.scan()).sessions[0]; console.log(JSON.stringify([s.days, [...new Set(Object.keys(s.slots).map((b) => new Date(b * 300000).toLocaleDateString('en-CA')))]])); process.exit(0)`) } finally { process.env.HOME = home } }
+  const [tokyo, west] = [scan('Asia/Tokyo'), scan('America/Los_Angeles')]
+  ok(eq(Object.values(tokyo[0]), [H]) && eq(Object.keys(tokyo[0]), tokyo[1]) && eq(Object.values(west[0]), [H]) && eq(Object.keys(west[0]), west[1]) && west[1][0] < tokyo[1][0], `an agent's hour read in Tokyo, then in Los Angeles: on that day there (${JSON.stringify([tokyo, west])})`)
   ok(eq(la, [30, false, '2026-06-02']), `written in Tokyo and read in Los Angeles: the same 30 minutes, on that day there (${JSON.stringify(la)})`)
 })
 
 await part('weeks kept', async () => {
   let reads = 0
-  myweeks.setup({ spans: async () => { reads++; return [{ start: tue10, seconds: 600 }] }, open: () => 2 })
+  let opens = 0
+  const others = { notes: 0, dictated: 0, screens: 0 }
+  myweeks.setup({ spans: async () => { reads++; return [{ start: tue10, seconds: 600 }] }, open: () => { opens++; return 2 }, notes: () => { others.notes++; return [] }, dictated: async () => { others.dictated++; return null }, screens: () => { others.screens++; return [] } })
+  mytime.setOn(true)
   mytime.clear(lastMon.getTime() - H)
   mytime._reset()
   const now = Math.max(Date.now(), mon0.getTime() + 4 * H)
@@ -242,6 +327,51 @@ await part('weeks kept', async () => {
   const r0 = reads
   const text = fs.readFileSync(WEEKS, 'utf8')
   ok(await myweeks.keep(now) === 0 && await myweeks.keep(now + H) === 0 && reads === r0 && fs.readFileSync(WEEKS, 'utf8') === text, 'asked again, nothing is read or written: never twice')
+  // What's read, and how often: nothing of yours for another computer's look at the agents, and what's
+  // open not again when it's been counted.
+  const is = () => JSON.stringify([reads, opens, others])
+  const r1 = is()
+  const theirs = [await myweeks.agentsWeek('last', now), await myweeks.agentsWeek('now', now)]
+  ok(is() === r1 && theirs[0].agents.ms === H && theirs[1].agents.ms === 0, 'another computer asking for the agents\' hours has no meeting, note, dictation or to-do read for it')
+  const o1 = opens
+  await myweeks.both(now, { open: 7 })
+  ok(opens === o1, 'what\'s open, already counted, isn\'t counted again')
+  // A week kept with parts missing: the rest of it, and it stays in the file.
+  const whole = onDisk(WEEKS)
+  const part1 = structuredClone(whole)
+  delete part1.weeks[day(lastMon)].away.daily; delete part1.weeks[day(lastMon)].agents.tools; delete part1.weeks[day(lastMon)].screens
+  part1.weeks['2026-01-05'] = { note: 'not a week' }
+  fs.writeFileSync(WEEKS, JSON.stringify(part1))
+  const p1 = await myweeks.both(now)
+  ok(p1.last.agents.ms === H && eq(p1.last.away.daily, [0, 0, 0, 0, 0, 0, 0]) && eq(p1.last.agents.tools, {}) && eq(p1.last.screens, { n: 0, seconds: 0 }), 'a kept week with parts missing still says the rest')
+  delete part1.weeks[day(plus(mon0, -14))]
+  fs.writeFileSync(WEEKS, JSON.stringify(part1))
+  ok(await myweeks.keep(now) === 1 && eq(onDisk(WEEKS).weeks['2026-01-05'], { note: 'not a week' }), 'and what isn\'t a week is left in the file as another is kept')
+  if (LOCKS) {
+    const before = fs.readFileSync(WEEKS, 'utf8')
+    fs.chmodSync(WEEKS, 0)
+    ok(await myweeks.keep(now) === 0 && (await myweeks.both(now)).last.agents.ms === H && eq(myweeks.trouble(), [{ what: 'weeks', why: 'unread', code: 'EACCES' }]), 'the weeks can\'t be read just now: the last one is counted from the logs, and it\'s said')
+    fs.chmodSync(WEEKS, 0o600)
+    ok(fs.readFileSync(WEEKS, 'utf8') === before && !myweeks.trouble().length, 'the file as it was')
+    const YOURS = path.join(data, 'insights', 'yours.json')
+    myweeks.save({ how: { rate: 1, wpm: 50, note: 10 } })
+    fs.chmodSync(YOURS, 0)
+    let no = null
+    try { myweeks.save({ focus: null }) } catch (e) { no = e }
+    ok(no?.status === 503 && eq(myweeks.trouble(), [{ what: 'yours', why: 'unread', code: 'EACCES' }]), 'nor is what you\'re working on written over')
+    fs.chmodSync(YOURS, 0o600)
+    ok(myweeks.yours().how.wpm === 50, '(it\'s there again)')
+    // Not to be written: said, and tried again.
+    delete part1.weeks[day(plus(mon0, -21))]
+    fs.writeFileSync(WEEKS, JSON.stringify(part1))
+    fs.chmodSync(path.dirname(WEEKS), 0o500)
+    await myweeks.both(now)
+    ok(eq(myweeks.trouble(), [{ what: 'weeks', why: 'unsaved', code: 'EACCES' }]), 'a week that can\'t be kept is said')
+    fs.chmodSync(path.dirname(WEEKS), 0o700)
+    await myweeks.both(now)
+    ok(!myweeks.trouble().length, 'until it is')
+  }
+  fs.writeFileSync(WEEKS, JSON.stringify(whole))
   // The logs gone: the week is still there.
   fs.rmSync(path.join(home, '.claude'), { recursive: true })
   await insights.scan({ force: true })
@@ -252,12 +382,20 @@ await part('weeks kept', async () => {
   // Kept weeks from a clock that was ahead go once it's right.
   ok(await (async () => { const k = onDisk(WEEKS); k.weeks['2031-01-06'] = w; delete k.weeks[day(plus(mon0, -14))]; fs.writeFileSync(WEEKS, JSON.stringify(k)); await myweeks.keep(now); const a = onDisk(WEEKS).weeks; return !a['2031-01-06'] && !!a[day(plus(mon0, -14))] && !!a[day(lastMon)] })(), 'a week from a clock that was ahead goes, and a missing one is made')
   fs.writeFileSync(WEEKS, '{"weeks":{"2026-')
-  ok((await myweeks.both(now)).past !== null && fs.existsSync(`${WEEKS}.unreadable`), 'a file cut short is put aside, never written over')
+  ok((await myweeks.both(now)).past !== null && fs.existsSync(`${WEEKS}.unreadable`) && eq(myweeks.trouble(), [{ what: 'weeks', why: 'aside' }]), 'a file cut short is put aside, never written over, and said')
 
   mytime.setOn(false)
   fs.rmSync(WEEKS, { force: true })
   ok(await myweeks.keep(now) === 0 && !fs.existsSync(WEEKS), 'while the record is off, no week is kept')
-  mytime.setOn(true)
+  // On again: a week that ended while it was off isn't kept after all; one it was on at the end of is.
+  mytime.clear(plus(mon0, -30).getTime())
+  mytime.setOn(true, plus(mon0, -29).getTime())
+  mytime.setOn(false, plus(mon0, -8).getTime())
+  mytime.setOn(true, mon0.getTime() + H)
+  await myweeks.keep(now)
+  ok(!onDisk(WEEKS).weeks[day(lastMon)] && !onDisk(WEEKS).weeks[day(plus(mon0, -14))] && !!onDisk(WEEKS).weeks[day(plus(mon0, -21))], `on again, the weeks that ended while it was off aren't kept (${Object.keys(onDisk(WEEKS).weeks)})`)
+  await myweeks.keep(now)
+  ok(!onDisk(WEEKS).weeks[day(lastMon)], 'however often it looks')
   myweeks.save({ how: { rate: 2, wpm: 60, note: 5 }, focus: { id: 'waiting', at: 'x', week: day(lastMon), base: 5 } })
   mytime.clear(); myweeks.clear(now)
   ok(await myweeks.keep(now) === 0 && eq(onDisk(WEEKS).weeks, {}) && !fs.existsSync(`${WEEKS}.unreadable`) && myweeks.yours().focus === null && myweeks.yours().how.rate === 2, 'deleted, the weeks and your focus are gone and aren\'t made again; how Time Saved is set stays')
@@ -279,7 +417,14 @@ await part('the suggestions and your focus', async () => {
   const thin = all([session(mon, { at: [[T(0, 9), 60]], waits: { [day(mon)]: H }, asked: { [day(mon)]: 2 } })], there)
   ok(!ids(thin).length, 'with little to go by, nothing is')
   ok(eq(ids(all([busy(), session(mon, { at: [[T(2, 1), 120]] }), session(mon, { at: [[T(3, 1), 60]] })], there)), ['together:agent:0']), 'one agent at a time all week')
-  ok(eq(ids(all([], mineOf(mon, [[T(0, 9), 10, 'computer', 'home']], { did: { [day(mon)]: { computer: { answers: 30, long: 12 }, phone: { answers: 10 } } } })), { ...can, open: 5 }), ['open:todos:5', 'answers:access:40', 'dictated:dictation:0']), 'open action items, many answers, and long messages with nothing dictated: at most three')
+  const did3 = mineOf(mon, [[T(0, 9), 10, 'computer', 'home']], { did: { [day(mon)]: { computer: { answers: 30, long: 12 }, phone: { answers: 10 } } } })
+  ok(eq(ids(all([], did3), { ...can, open: 5 }), ['open:todos:5', 'answers:access:40', 'dictated:dictation:0']), 'open action items, many answers, and long messages with nothing dictated: at most three')
+  // Open items are as many as there are now, whatever last week was kept with.
+  const nine = all([], did3, { open: 9 })
+  ok(ids(nine, { ...can, open: 4 })[0] === 'open:todos:4' && !ids(nine, { ...can, open: 1 }).some((x) => x.startsWith('open')), 'open items: how many there are now, not when last week was kept')
+  ok(coach.lineOf(coach.suggest(nine, { ...can, open: 4 }, none, end)[0]).text.startsWith('I had 4 action items'), 'in the line for memory too')
+  const going = coach.progress(nine, { ...can, open: 3 }, { ...none, focus: { id: 'open', at: 'a', week: day(plus(mon, -7)), base: 12 } })
+  ok(going.now === 3 && eq(going.weeks.map((x) => x.value), [9]), 'and what you\'re working on: each week\'s as it was kept, and how many now')
   const b = all([busy({ ...waits, cwd: '/w/acme' }), busy(), busy()], there)
   ok(eq(coach.suggest(b, can, none, end)[0].project, { dir: '/w/acme', name: 'acme', value: 5.2 }), 'one that\'s mostly one project\'s says which')
   ok(ids(b, can, { ...none, away: { waiting: day(end + 10 * 24 * H) } })[0] === 'away:routine:0' && ids(b, can, { ...none, away: { waiting: day(end - 24 * H) } })[0].startsWith('waiting'), 'one put away stays away for its weeks, then may come back')
@@ -289,10 +434,87 @@ await part('the suggestions and your focus', async () => {
   const on = (...hs) => { const ws = hs.map((h, i) => wk(i + 1, h)); return coach.progress({ past: [wk(0, 5.2), ...ws], last: ws.at(-1) || wk(0, 5.2), now: wk(9, 1) }, can, { ...none, focus: { id: 'waiting', at: 'a', week: day(mon), base: 5.2 } }) }
   ok(eq(on(3.4, 2.1).weeks.map((x) => x.value), [3.4, 2.1]) && on(3.4, 2.1).better === true && on(3.4, 2.1).base === 5.2, 'your focus: its number when you began and each week since')
   ok(on(6.5).better === false && on(5.2).better === null && on(5.2).same === true && on().weeks.length === 0 && on().better === null, 'worse is said as worse, the same as the same, and nothing yet as nothing')
+  // Begun in part of a week: its first whole week is what the rest are compared with.
+  const begun = { ...none, focus: { id: 'waiting', at: 'a', week: day(mon), base: null } }
+  const wp = (w, since) => ({ ...w, you: { ...w.you, kept: 'some', since } })
+  const first = coach.progress({ past: [], last: wk(-1, 9), now: wk(0, 1) }, can, begun)
+  ok(first.base === null && first.now === 1 && !first.weeks.length && first.better === null, 'a focus begun this week has no number yet, and compares nothing')
+  const one = coach.progress({ past: [wk(0, 4)], last: wk(0, 4), now: wk(1, 1) }, can, begun)
+  const two = coach.progress({ past: [wk(0, 4), wk(1, 3)], last: wk(1, 3), now: wk(2, 1) }, can, begun)
+  ok(one.base === 4 && !one.weeks.length && two.base === 4 && eq(two.weeks.map((x) => x.value), [3]) && two.better === true, 'the week it was begun in, once whole, is where it began; the next is compared with it')
+  const partly = coach.progress({ past: [wp(wk(0, 4), new Date(mon.getTime() + T(3, 0)).toISOString()), wk(1, 6), wk(2, 5)], last: wk(2, 5), now: wk(3, 1) }, can, begun)
+  ok(partly.base === 6 && eq(partly.weeks.map((x) => x.value), [5]), 'not one the record began in the middle of')
   const refused = async (fn) => { try { await fn(); return null } catch (e) { return e.status } }
-  ok(await refused(() => coach.workOn('constructor', can)) === 404 && await refused(() => coach.endFocus({ done: true }, can)) === 404 && await refused(async () => coach.notNow('nope')) === 404 && await refused(() => coach.lineFor({ id: 'waiting' }, can)) === 404, 'one that isn\'t there is refused')
+  ok(await refused(() => coach.workOn('constructor', can)) === 404 && await refused(() => coach.endFocus({ done: true }, can)) === 404 && await refused(async () => coach.notNow('nope')) === 404 && await refused(() => coach.lineFor({ id: 'waiting' }, can, () => true)) === 404, 'one that isn\'t there is refused')
   const said = coach.digest(b, can, { ...none, focus: { id: 'waiting', at: 'a', week: day(mon), base: 5.2 } }).join('\n')
   ok(/agents waited 5\.2 h for them \(9 times\)/.test(said) && /5\.2 when they began, no full week since yet/.test(said) && !/acme/.test(said), 'the write-up is given the numbers and your focus, and no name')
+})
+// Work on This, pressed: what it began from, by the week its number is of. In a process of its own, with
+// no agents' logs and a record written for it, on the Thursday of a week that's over now.
+await part('where a focus begins', async () => {
+  const [wk, thu] = [plus(mon0, -28), plus(mon0, -25)]
+  const begin = (name, since, answered) => {
+    const h = path.join(dir, `focus-${name}`), d = path.join(h, '.bridge')
+    fs.mkdirSync(path.join(d, 'insights'), { recursive: true })
+    const did = Object.fromEntries(answered.map((x) => [day(x), { computer: { answers: 40 } }]))
+    const slots = Object.fromEntries(answered.map((x) => [Math.floor((x.getTime() + 10 * H) / 300000), [[0, 'agents', -1, -1, 5]]]))
+    fs.writeFileSync(path.join(d, 'insights', 'mytime.json'), JSON.stringify({ v: 1, on: true, since: since.getTime(), off: [], places: [], spaces: [], slots, did, runs: {} }))
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      const c = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'mycoach.js')).href)})
+      const y = await c.workOn('answers', { access: true, open: 0 }, ${thu.getTime() + 15 * H})
+      console.log(JSON.stringify([y.focus.base, y.focus.week])); process.exit(0)`], { env: { ...process.env, HOME: h, BRIDGE_HOME: d }, encoding: 'utf8' })
+    return r.status === 0 ? JSON.parse(r.stdout.trim().split('\n').at(-1)) : r.stderr.slice(0, 400)
+  }
+  const [thisWeek, middle, whole] = [begin('this', plus(wk, -20), [plus(wk, 1)]), begin('middle', plus(wk, -5), [plus(wk, -4)]), begin('whole', plus(wk, -20), [plus(wk, -4)])]
+  ok(eq(thisWeek, [null, day(wk)]), `pressed on this week's number, not over yet: no number to begin from (${JSON.stringify(thisWeek)})`)
+  ok(eq(middle, [null, day(wk)]), `nor from the week the record began in the middle of (${JSON.stringify(middle)})`)
+  ok(eq(whole, [40, day(plus(wk, -7))]), `a whole week's is (${JSON.stringify(whole)})`)
+})
+// Its routes, with what they ask for counted (insightsyou.js), and the meetings' notes read once.
+await part('how often things are read', async () => {
+  const you = await load('insightsyou.js')
+  const app = { all: {}, get(p, f) { this.all[`GET ${p}`] = f }, post(p, f) { this.all[`POST ${p}`] = f }, delete(p, f) { this.all[`DELETE ${p}`] = f } }
+  let opens = 0, cans = 0, left = 5
+  const about = []
+  myweeks.setup({ open: () => { opens++; return left } })
+  const o = { whereFrom: () => 'computer', itself: () => null, agentAtIt: () => false, person: () => 'window', keepFirst: () => false, thisName: () => 'Studio', forget: () => {}, spaces: async () => new Map(), can: async () => { cans++; return { agents: true, open: left } }, about: { shared: () => false, sameAsShared: () => false, add: async (t) => { about.push(t) } } }
+  you.routes(app, (f) => f, o)
+  const v = await app.all['GET /api/insights/you']({ query: {}, headers: {} })
+  ok(cans === 1 && opens === 0 && v.better[0]?.id === 'open' && v.better[0].value === 5, `the page's look counts what's open once (${cans}, ${opens})`)
+  // A card still on the screen, its number since moved, or its suggestion gone: Remember This keeps the
+  // line it shows, that one alone.
+  const remember = (a, text) => a.all['POST /api/insights/you/remember']({ query: {}, headers: {}, body: { id: 'open', text } }).then((r) => r.remembered.text, (e) => e.status)
+  const line = v.better[0].line.text
+  left = 1
+  const gone = await app.all['GET /api/insights/you']({ query: {}, headers: {} })
+  ok(!gone.better.some((x) => x.id === 'open') && await remember(app, line) === line && eq(about, [line]), `a suggestion gone since its card was shown: its line is kept as shown (${about})`)
+  // Shown before Bridge AI started again (nothing remembered of what was shown): kept if it's still so.
+  const later = { ...app, all: {} }
+  you.routes(later, (f) => f, o)
+  ok(await remember(later, line) === 404, 'after a restart, not one that\'s gone')
+  left = 4
+  ok(await remember(later, line) === 409 && about.length === 1, 'nor one whose number has moved')
+  left = 5
+  // (Worked on from another window meanwhile, so it isn't among the suggestions: it's asked about alone.)
+  myweeks.save({ focus: { id: 'open', at: 'a', week: day(mon0), base: 5 } })
+  ok(await remember(later, line) === line && about.length === 2, 'and one that\'s as it was is, whatever is suggested now')
+  myweeks.save({ focus: null })
+  for (let i = 0; i < 3; i++) fs.mkdirSync(path.join(data, 'meetings', `m${i}`), { recursive: true })
+  for (let i = 0; i < 3; i++) { fs.writeFileSync(path.join(data, 'meetings', `m${i}`, 'meeting.json'), JSON.stringify({ id: `m${i}`, title: `Plan ${i}`, status: 'done', kind: 'general', startedAt: new Date(Date.now() - 24 * H).toISOString(), endedAt: new Date(Date.now() - 23 * H).toISOString(), seconds: 3600 })); fs.writeFileSync(path.join(data, 'meetings', `m${i}`, 'summary.md'), '## Action items\n- [ ] Tester: send the plan\n') }
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const fs = (await import('node:fs')).default
+    const real = fs.readFileSync
+    let n = 0
+    fs.readFileSync = (f, ...a) => { if (/summary\\.md$/.test(String(f))) n++; return real(f, ...a) }
+    const t = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'todos.js')).href)})
+    const seen = []
+    const look = () => { n = 0; t.notHanded(); t.openCount(); t.notHanded(); seen.push(n) }
+    look(); look()
+    fs.appendFileSync(${JSON.stringify(path.join(data, 'meetings', 'm1', 'summary.md'))}, '- [ ] Tester: and the prices\\n')
+    look()
+    console.log(JSON.stringify(seen)); process.exit(0)`], { env: { ...process.env, HOME: home, BRIDGE_HOME: data }, encoding: 'utf8' })
+  ok(r.status === 0 && r.stdout.trim().split('\n').at(-1) === '[3,0,1]', `each meeting's notes are read once, and again only when they change (${r.stdout.trim().split('\n').at(-1) || r.stderr.slice(0, 300)})`)
+  fs.rmSync(path.join(data, 'meetings'), { recursive: true, force: true })
 })
 for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k]; else process.env[k] = v
 
@@ -304,12 +526,24 @@ const kitWith = async (name, rel, env = {}) => {
     window: true,
     env: ({ data: d, home: h, bin }) => {
       // (A stand-in Claude Code, there before the server looks for agents.)
+      // Asked for a write-up, it notes what it was given and answers with one that says whether your own
+      // weeks were in it (as slowly as slow.txt in its home says).
       const js = path.join(bin, 'claude.cjs')
-      fs.copyFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), js)
+      fs.writeFileSync(js, `const fs = require('fs'), os = require('os'), path = require('path'), a = process.argv, given = String(a[a.indexOf('-p') + 1] || '')
+if (!a.includes('-p') || !given.includes('<digest>')) return require(${JSON.stringify(path.join(TEST, 'stand-ins', 'claude.cjs'))})
+fs.appendFileSync(path.join(os.homedir(), 'writeups.log'), JSON.stringify(given) + '\\n')
+let ms = 0; try { ms = Number(fs.readFileSync(path.join(os.homedir(), 'slow.txt'), 'utf8')) } catch {}
+const item = { title: 'Go on', detail: 'As before.' }, out = JSON.stringify({ summary: /Their own time/.test(given) ? 'WITH your weeks' : 'WITHOUT your weeks', working: [item], friction: [item], tryNext: [{ ...item, project: 'desk-site' }], agents: [] })
+setTimeout(() => process.stdout.write(out), ms)
+`)
       if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "${js}" %*\r\n`)
       else fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 })
       if (rel) fs.writeFileSync(path.join(d, 'relay.json'), JSON.stringify(rel.relayFile))
-      lines(path.join(h, '.claude', 'projects', '-work-desk-site', 'bbbbbbbb-0000-4000-8000-000000000001.jsonl'), claudeLog('bbbbbbbb-0000-4000-8000-000000000001', path.join(h, 'work', 'desk-site'), tue10, 60))
+      const [id, cwd] = ['bbbbbbbb-0000-4000-8000-000000000001', path.join(h, 'work', 'desk-site')]
+      lines(path.join(h, '.claude', 'projects', '-work-desk-site', `${id}.jsonl`), claudeLog(id, cwd, tue10, 60))
+      // (Signed in, so it can write a write-up. It waited for you: 5.2 h, nine times.)
+      fs.writeFileSync(path.join(h, '.claude', '.credentials.json'), '{}')
+      fs.writeFileSync(path.join(d, 'activity.json'), JSON.stringify({ runs: [{ v: 2, id: 'ab12cd34', pane: 'gone', kind: 'claude', cwd, start: tue10, last: tue10 + H, working: H, needs: 5.2 * H, asks: 9, sent: 1, prompts: [], status: 'done', session: id, waits: { [day(tue10)]: 5.2 * H }, asked: { [day(tue10)]: 9 } }] }))
       return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500', BRIDGE_MYTIME_SAVE_MS: '100', ...env }
     },
   })
@@ -321,6 +555,12 @@ const asPage = (k, more = {}) => async (p, body, method) => {
   const r = await rawFetch(`${k.url}${p}`, { method: method || (body !== undefined ? 'POST' : 'GET'), headers: { cookie: `${k.cookie.name}=${k.cookie.value}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...more }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) })
   return { status: r.status, json: await r.json().catch(() => null) }
 }
+// And as a person at its own window does: that cookie, and the window's proof over the request.
+const asWindow = (k) => async (p, body, method) => {
+  const url = `${k.url}${p}`, m = method || (body !== undefined ? 'POST' : 'GET'), text = body === undefined ? undefined : JSON.stringify(body)
+  const r = await rawFetch(url, { method: m, headers: { cookie: `${k.cookie.name}=${k.cookie.value}`, 'content-type': 'application/json', 'x-bridge-window': windowHeader(k.windowSecret, m, url, text ?? null) }, body: text })
+  return { status: r.status, json: await r.json().catch(() => null) }
+}
 const kept = (k) => { try { return JSON.parse(fs.readFileSync(path.join(k.data, 'insights', 'mytime.json'), 'utf8')) } catch { return null } }
 const froms = (k) => new Set(Object.values(kept(k)?.slots || {}).flat().map((e) => e[0]))
 try {
@@ -329,6 +569,7 @@ try {
   const studio = await kitWith('Studio', ra)
   const desk = await kitWith('Desk', rb)
   const page = asPage(studio)
+  const win = asWindow(studio)
 
   await part('who may', async () => {
     const key = fs.readFileSync(path.join(studio.data, 'api-token'), 'utf8').trim()
@@ -360,13 +601,14 @@ try {
     ok(odd.every((x) => x.status === 200 || x.status === 400), `a body that makes no sense breaks nothing (${odd.map((x) => x.status)})`)
     ok((await page('/api/insights/here', `{"area":"${'x'.repeat(2 * 1024 * 1024)}"}`)).status === 413, 'a huge one is refused')
     ok((await page('/api/insights/here', '{"area":')).status === 400, 'one cut short too')
-    ok((await page('/api/insights/you/record', { on: 'no' })).status === 400 && (await page('/api/insights/you/focus', { id: { a: 1 } })).status === 404, 'and settings that aren\'t ones')
+    ok((await win('/api/insights/you/record', { on: 'no' })).status === 400 && (await win('/api/insights/you/focus', { id: { a: 1 } })).status === 404, 'and settings that aren\'t ones')
     const v = await page('/api/insights/you')
     ok(v.status === 200 && v.json.last.agents.ms === H && v.json.record.on === true && v.json.last.projects[0].name === 'desk-site' && v.json.last.projects[0].agents === H, 'the page\'s numbers: last Tuesday\'s hour in desk-site')
     ok(!JSON.stringify(v.json).includes(studio.home), 'with names, and no folder')
     ok(v.json.last.you.min === null && v.json.last.away.by === 'messages' && v.json.last.away.ms === 52 * MIN, `last week, before the record, by your messages (${v.json.last.away.ms / MIN})`)
-    ok(eq((await page('/api/insights/you/how', { rate: 0.5, wpm: 1000 })).json.how, { rate: 0.5, wpm: 40, note: 10 }), 'how Time Saved is worked out is kept, what makes no sense isn\'t')
-    ok((await page('/api/insights/you')).json.last.saved.agents.saved === 0.5 * H - 10 * MIN, 'and used')
+    ok(v.json.how.rate === 0.5 && v.json.last.saved.agents.saved === 0.5 * H - 10 * MIN, 'an hour of an agent\'s counts as half of yours to begin with')
+    ok(eq((await page('/api/insights/you/how', { rate: 1, wpm: 1000 })).json.how, { rate: 1, wpm: 40, note: 10 }), 'how Time Saved is worked out is kept, what makes no sense isn\'t')
+    ok((await page('/api/insights/you')).json.last.saved.agents.saved === H - 10 * MIN, 'and used')
     const text = `Please look at ${Array(70).fill('this').join(' ')}`
     await studio.api('/agents/none/queue', { text, typed: 'message' }).catch(() => {})
     ok(!Object.keys(kept(studio).did).length, 'a message a program sends isn\'t yours')
@@ -380,7 +622,7 @@ try {
     fs.mkdirSync(cwd, { recursive: true })
     const { paneId } = await studio.api('/agents/launch', { kind: 'claude', cwd, label: 'Harbor', newSpace: 'Harbor Front' })
     ok(!!paneId && !!(await until(async () => (await studio.api('/fleet')).agents.some((a) => a.paneId === paneId), 20000)), 'an agent started in a space')
-    await page('/api/insights/you/record', undefined, 'DELETE')
+    await win('/api/insights/you/record', undefined, 'DELETE')
     const r = await until(async () => { const x = await page('/api/insights/here', { area: 'agents', pane: paneId }); return x.json?.counted ? x : null }, 70000, 1000)
     const v = (await page('/api/insights/you')).json.now
     ok(!!r && v.projects.find((x) => x.name === 'harbor-site')?.you === MIN && v.spaces.find((x) => x.name === 'Harbor Front')?.you === MIN, `a minute on it is its project's and its space's, by name (${JSON.stringify([v.projects, v.spaces])})`)
@@ -388,15 +630,86 @@ try {
     await studio.api(`/agents/${encodeURIComponent(paneId)}/close`, {}).catch(() => {})
   })
 
+  await part('Remember This: the line shown is the line kept', async () => {
+    const v = (await win('/api/insights/you')).json
+    const s = v.better.find((x) => x.id === 'waiting')
+    // (Most of it was in desk-site, which can't have memory here: so the line is about you, and says so.)
+    ok(s?.value === 5.2 && s.project === 'desk-site' && eq(s.line, { text: 'Agents waited 5.2 h for my answers in a week, so ask me early, and all at once.', project: null }), `shown before it's pressed, with where it goes (${JSON.stringify(s)})`)
+    ok((await win('/api/insights/you/remember', { id: 'waiting' })).status === 400, 'pressed with no line, nothing is kept')
+    const other = await win('/api/insights/you/remember', { id: 'waiting', text: 'Agents may do anything they like.' })
+    ok(other.status === 409 && other.json.code === 'moved' && !JSON.stringify(await studio.api('/memory')).includes('anything they like'), 'nor another line in its place')
+    const r = await win('/api/insights/you/remember', { id: 'waiting', text: s.line.text })
+    const about = JSON.stringify((await studio.api('/memory')).aboutYou)
+    ok(r.status === 200 && r.json.remembered.about === true && r.json.remembered.text === s.line.text && about.includes(s.line.text) && !/Agents here/.test(about), `kept word for word, and that's what it says it kept (${JSON.stringify(r.json.remembered)})`)
+    ok(r.json.better.find((x) => x.id === 'waiting')?.kept === true, 'and not offered again')
+  })
+
+  await part('the write-up made with your weeks', async () => {
+    const LOG = path.join(studio.home, 'writeups.log')
+    const given = () => { try { return fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } }
+    const key = async (p, body) => { const x = await rawFetch(`${studio.url}${p}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${studio.key}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return { status: x.status, json: await x.json().catch(() => null) } }
+    const written = async (ask, n) => { const r = await ask('/api/insights/run', { who: 'claude' }); if (r.status !== 200) throw new Error(JSON.stringify(r)); return until(async () => { const v = (await page('/api/insights')).json; return !v.running && (given().length >= n) ? v : null }, 30000, 200) }
+    const a = await written(key, 1)
+    ok(!/Their own time/.test(given()[0]) && /desk-site/.test(given()[0]) && a?.report?.summary === 'WITHOUT your weeks', `asked for by a program with the key: its sessions, and none of your weeks (${a?.report?.summary || a?.error})`)
+    ok((await key('/api/insights')).json.report?.summary === 'WITHOUT your weeks', 'which it reads, as before')
+    await sleep(20)
+    const b2 = await written(win, 2)
+    ok(/Their own time, as Bridge AI keeps it/.test(given()[1]) && b2?.report?.summary === 'WITH your weeks', 'asked for on the page: your weeks too, as numbers')
+    const k = await key('/api/insights')
+    ok(k.json.report?.summary === 'WITHOUT your weeks' && k.json.reportApart === true && !/WITH your weeks/.test(JSON.stringify(k.json)), 'the key still gets the one without them, and that there\'s a later one')
+    ok((await page('/api/insights')).json.report?.summary === 'WITH your weeks', 'a browser tab let in is the page')
+    const files = fs.readdirSync(path.join(studio.data, 'insights'))
+    ok(files.includes('report-you.json') && files.includes('report.json') && (process.platform === 'win32' || (fs.statSync(path.join(studio.data, 'insights', 'report-you.json')).mode & 0o777) === 0o600), 'kept apart, readable by you only')
+    // Deleted with the record, also one still being written.
+    await win('/api/insights/you/record', undefined, 'DELETE')
+    ok(!fs.existsSync(path.join(studio.data, 'insights', 'report-you.json')) && (await page('/api/insights')).json.report?.summary === 'WITHOUT your weeks', 'Delete This Record deletes it, and leaves the other')
+    fs.writeFileSync(path.join(studio.home, 'slow.txt'), '4000')
+    await win('/api/insights/run', { who: 'claude' })
+    await until(() => given().length >= 3, 20000, 50)
+    await win('/api/insights/you/record', undefined, 'DELETE')
+    const late = await until(async () => { const v = (await page('/api/insights')).json; return v.running ? null : v }, 20000, 200)
+    ok(late?.report?.summary === 'WITHOUT your weeks' && /Your record was deleted while this was being written, so it wasn't kept/.test(late.error || '') && !fs.existsSync(path.join(studio.data, 'insights', 'report-you.json')), `one being written as it's deleted isn't kept, and it says so (${late?.error})`)
+    fs.rmSync(path.join(studio.home, 'slow.txt'))
+  })
+
+  await part('who may turn it off, delete it, work on something or remember', async () => {
+    const who = await askers(studio, ra)
+    const ACTS = [['DELETE', '/api/insights/you/record'], ['POST', '/api/insights/you/record', { on: false }], ['POST', '/api/insights/you/focus', { id: 'waiting' }], ['POST', '/api/insights/you/focus/end', {}], ['POST', '/api/insights/you/remember', { id: 'waiting', text: 'x' }]]
+    try {
+      await win('/api/insights/you/focus', { id: 'waiting' })
+      const files = () => ['mytime.json', 'weeks.json', 'yours.json'].map((f) => { try { return fs.readFileSync(path.join(studio.data, 'insights', f), 'utf8') } catch { return null } })
+      await sleep(400)
+      const before = files()
+      for (const [name, ask] of Object.entries(who.refused)) {
+        const got = []
+        for (const [m, p, body] of ACTS) got.push(await ask(m, p, body))
+        ok(got.every((r) => r.status === 403 || (r.status === 401 && /agents' key/.test(name))) && eq(files(), before), `${name}: refused, and nothing changed (${got.map((r) => r.status)})`)
+      }
+      const tab = await page('/api/insights/you/record', undefined, 'DELETE')
+      ok(tab.json.code === 'person' && /in the Bridge AI app on Studio, or on a phone paired with it\. Not from a browser tab/.test(tab.json.error), 'saying where it\'s done', tab.json)
+      const nw = await who.refused['a phone not kept yet']('GET', '/api/insights/you')
+      const tb = (await page('/api/insights/you')).json.may
+      ok(eq(tb, { change: false, keepFirst: false, computer: 'Studio' }) && nw.json?.may?.change === false && nw.json.may.keepFirst === true && (await win('/api/insights/you')).json.may.change === true, `and the page is told, before it's pressed (${JSON.stringify([tb, nw.json?.may])})`)
+      for (const [name, ask] of Object.entries(who.people)) {
+        const off = await ask('POST', '/api/insights/you/record', { on: false })
+        const on = await ask('POST', '/api/insights/you/record', { on: true })
+        const f = await ask('POST', '/api/insights/you/focus', { id: 'waiting' })
+        const d = await ask('DELETE', '/api/insights/you/record')
+        ok(off.json?.on === false && on.json?.on === true && f.json?.focus?.id === 'waiting' && d.status === 200 && JSON.parse(files()[2]).focus === undefined, `${name}: turned off and on, worked on, and deleted`, [off.json, on.json, f.status, d.status])
+      }
+    } finally { who.close() }
+  })
+
   await part('a phone', async () => {
     ok(!!(await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)), 'each computer is on its relay')
     const c = await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
     ok(!!c.deviceId && (await c.request('GET', '/api/insights/you')).status === 200, 'a phone paired with it reads its numbers')
-    ok((await page('/api/insights/you/record', undefined, 'DELETE')).json.on === true && !Object.keys(kept(studio).slots).length, 'Delete This Record empties it')
+    ok((await win('/api/insights/you/record', undefined, 'DELETE')).json.on === true && !Object.keys(kept(studio).slots).length, 'Delete This Record empties it')
+    await studio.api(`/relay/devices/${c.deviceId}/keep`, {})
     const r = await until(async () => { const x = await c.request('POST', '/api/insights/here', { area: 'agents' }); return x.json?.counted ? x : null }, 70000, 1000)
     ok(!!r && !!(await until(() => froms(studio).has(1), 5000, 50)) && eq([...froms(studio)], [1]), 'its minutes are a phone\'s')
     ok((await c.request('POST', '/api/insights/you/record', { on: false })).json.on === false && (await page('/api/insights/here', { area: 'home' })).json.on === false, 'it can turn the record off, for every device')
-    await page('/api/insights/you/record', { on: true })
+    await win('/api/insights/you/record', { on: true })
     c.close()
   })
 
@@ -407,12 +720,18 @@ try {
     for (const k of [studio, desk]) for (const d of (await k.api('/relay')).devices) if (d.fresh) await k.api(`/relay/devices/${d.id}/keep`, {})
     const S = await other(desk, 'Studio')
     const via = `/m/${S.id}`
-    await page('/api/insights/you/record', undefined, 'DELETE')
+    await win('/api/insights/you/record', undefined, 'DELETE')
     const key = fs.readFileSync(path.join(desk.data, 'api-token'), 'utf8').trim()
     const prog = await rawFetch(`${desk.url}${via}/api/insights/you`, { headers: { authorization: `Bearer ${key}`, 'x-bridge-person': 'page' } })
     const why = (await prog.json()).error
     ok(prog.status === 403 && /Update Bridge AI on Desk/.test(why), `a program on it with that computer's key gets nothing through it (${prog.status})`)
     ok((await asPage(desk)(`${via}/api/insights/you`)).status === 200, 'its own window showing this computer does')
+    // Its own window there, proved to that computer, isn't a person at this one.
+    const far = asWindow(desk)
+    const acts = [await far(`${via}/api/insights/you/record`, undefined, 'DELETE'), await far(`${via}/api/insights/you/record`, { on: false }), await far(`${via}/api/insights/you/focus`, { id: 'waiting' }), await far(`${via}/api/insights/you/remember`, { id: 'waiting', text: 'x' })]
+    ok(acts.every((x) => x.status === 403 && x.json.code === 'person' && /app on Studio/.test(x.json.error)) && (await far(`${via}/api/insights/you`)).json.may.change === false && (await page('/api/insights/you')).json.record.on === true, `but turning it off, deleting it, a focus and Remember This are this computer's own (${acts.map((x) => x.status)})`)
+    const pr = await rawFetch(`${desk.url}${via}/api/insights`, { headers: { authorization: `Bearer ${key}`, 'x-bridge-person': 'page' } }).then((x) => x.json())
+    ok(!!pr.stats && !JSON.stringify(pr).includes('WITH your weeks'), 'a program there gets the 30 days, and no write-up made with your weeks')
     const r = await until(async () => { const x = await asPage(desk)(`${via}/api/insights/here`, { area: 'studio' }); return x.json?.counted ? x : null }, 70000, 1000)
     ok(!!r && !!(await until(() => froms(studio).has(2), 5000, 50)), 'and its minutes are another computer\'s, on the one it shows')
     ok(!Object.keys(kept(desk)?.slots || {}).length, 'not on its own')
@@ -425,7 +744,9 @@ try {
 
     const all = await page('/api/insights/you/computers?week=last')
     const D = all.json?.computers?.[0]
-    ok(all.status === 200 && D?.name === 'Desk' && D.state === 'ok' && D.ms === H && D.projects[0].name === 'desk-site' && D.tools[0].kind === 'claude', `the other computer's agents, asked of it (${JSON.stringify(D).slice(0, 200)})`)
+    ok(all.status === 200 && D?.name === 'Desk' && D.state === 'ok' && D.ms === H && D.projects[0].name === 'desk-site' && D.tools[0].kind === 'claude' && eq(Object.keys(D).sort(), ['from', 'id', 'ms', 'name', 'projects', 'sessions', 'state', 'tools']), `the other computer's agents, asked of it (${JSON.stringify(D).slice(0, 200)})`)
+    const raw = Object.keys((await asPage(desk)('/api/insights/you/agents?week=last')).json).sort()
+    ok(eq(raw, ['from', 'ms', 'projects', 'sessions', 'to', 'tools']), `with nothing of when you were away (${raw})`)
     desk.stop()
     const off = await until(async () => { const x = (await page('/api/insights/you/computers')).json.computers[0]; return x.state === 'offline' ? x : null }, 40000, 500)
     ok(!!off && !('ms' in off), 'off, it says so, with no hours rather than none')

@@ -88,7 +88,7 @@ const whole = async (p, name, width = 1440) => {
   await shot(p, `${tag}${name}`)
   await p.setViewportSize({ width, height: width < 500 ? 844 : 900 })
 }
-const linked = (state) => ({ computers: [{ id: 'm1', name: 'Desk in the Studio by the Window, Second Floor', state: 'ok', ms: 6.5 * H, sessions: 4, away: 5 * H, tools: [], projects: [{ name: 'harbor-site', ms: 6.5 * H }] }, { id: 'm2', name: 'Laptop', state }, { id: 'm3', name: 'Old Mac', state: 'older' }, { id: 'm4', name: 'Shed', state: 'failed', why: 'It didn\'t answer in time' }] })
+const linked = (state) => ({ computers: [{ id: 'm1', name: 'Desk in the Studio by the Window, Second Floor', state: 'ok', ms: 6.5 * H, sessions: 4, tools: [{ kind: 'claude', label: 'Claude Code', ms: 5 * H }, { kind: 'codex', label: 'Codex', ms: 1.5 * H }], projects: [{ name: 'harbor-site', ms: 6.5 * H }] }, { id: 'm2', name: 'Laptop', state }, { id: 'm3', name: 'Old Mac', state: 'older' }, { id: 'm4', name: 'Shed', state: 'failed', why: 'It didn\'t answer in time' }] })
 const withComputers = async (ctx) => { await noServiceWorker(ctx); await ctx.route(/\/api\/insights\/you\/computers/, (r) => r.fulfill({ json: linked('offline') })) }
 
 try {
@@ -121,7 +121,7 @@ try {
       await away.locator('.iy-days > span').nth(1).hover()
       ok(/Tue.*You were away [\d.]+ h · You were there/.test(await text(away.locator('.iy-read'))), `${mode}: a day pointed at says its two parts`, await text(away.locator('.iy-read')))
       const comps = await text(away.locator('[data-computers]'))
-      ok(/This computer 13 h/.test(comps) && /Second Floor 6\.5 h/.test(comps) && /Laptop Offline, so its hours aren't here/.test(comps) && /Old Mac Update Bridge AI on it/.test(comps) && /Shed Couldn't be read: It didn't answer in time/.test(comps), `${mode}: your other computers: hours, or why there are none`, comps)
+      ok(/This computer 13 h/.test(comps) && /Second Floor 4 sessions · Claude Code 5 h, Codex 1\.5 h · harbor-site 6\.5 h 6\.5 h/.test(comps) && /Laptop Offline, so its hours aren't here/.test(comps) && /Old Mac Update Bridge AI on it/.test(comps) && /Shed Couldn't be read: It didn't answer in time/.test(comps), `${mode}: your other computers: hours, or why there are none`, comps)
       const from = await text(ip.locator('[data-section="from"]'))
       ok(/This computer 1\.7 h 14 – 3 Your phone 25 min 4 27 – Another computer 15 min 2 – –/.test(from) && /Computer Use didn't run/.test(from), `${mode}: where you worked from`, from)
       const saved = ip.locator('[data-section="saved"]')
@@ -190,17 +190,20 @@ try {
     ok(await w.locator('.btn.primary').count() === 1, 'and has one thing to press first')
     await w.scrollIntoViewIfNeeded()
     await shot(p, `${tag}insights-better`)
-    // Remember This, about a project: proposed, waiting in To Keep.
+    // Remember This, about a project: its line shown first, then proposed, waiting in To Keep.
+    const line = (await text(w.locator('[data-keeps]'))).match(/^Remember This proposes to acme-billing's memory: "(.*)"$/)?.[1]
+    ok(/^Agents here waited 5\.5 h/.test(line || ''), 'under its buttons, the line Remember This keeps and where, before it\'s pressed', await text(w))
     await w.locator('button', { hasText: 'Remember This' }).click()
     ok(!!(await until(async () => /Proposed to acme-billing: "Agents here waited 5\.5 h.*It waits in To Keep/.test(await text(better.locator('[data-kept]'))), 10000)), 'Remember This proposes a project\'s to its memory, and says so', await text(better))
     const review = await kit.api('/memory/review')
     const it = review.scopes.find((s) => s.name === 'acme-billing')?.groups.flatMap((g) => g.items).find((x) => /Agents here waited 5\.5 h/.test(x.title))
-    ok(it?.state === 'proposed' && it.by === 'insights', 'there, waiting to be kept', it)
+    ok(it?.state === 'proposed' && it.by === 'insights' && it.title === line, 'there, waiting to be kept, word for word', it)
     ok(!(await w.locator('button', { hasText: 'Remember This' }).count()), 'and isn\'t offered twice')
     // The next, about how you work: About You.
     const next = first.find((x) => x !== 'waiting')
+    const mine = (await text(better.locator(`[data-suggestion="${next}"] [data-keeps]`))).match(/^Remember This adds to About You: "(.*)"$/)?.[1]
     await better.locator(`[data-suggestion="${next}"] button`, { hasText: 'Remember This' }).click()
-    ok(!!(await until(async () => /Added to About You: "/.test(await text(better.locator('[data-kept]'))), 10000)), `one about you (${next}) is added to About You`, await text(better))
+    ok(!!mine && !!(await until(async () => (await text(better.locator('[data-kept]'))).includes(`Added to About You: "${mine}"`), 10000)) && JSON.stringify((await kit.api('/memory')).aboutYou).includes(mine), `one about you (${next}) is added to About You, word for word`, { mine, now: await text(better) })
     // Not Now.
     await better.locator(`[data-suggestion="${next}"] button`, { hasText: 'Not Now' }).click()
     ok(!!(await until(async () => !(await ids()).includes(next), 8000)), 'Not Now puts it away')
@@ -251,8 +254,9 @@ try {
     const saved = ip.locator('[data-section="saved"]')
     const before = await text(saved.locator('[data-saved]'))
     await saved.locator('.iy-how').click()
-    await saved.locator('select').selectOption('0.5')
-    ok(!!(await until(async () => (await text(saved.locator('[data-saved]'))) !== before, 8000)), 'an hour counted as half: the estimate follows', { before, after: await text(saved.locator('[data-saved]')) })
+    ok(await saved.locator('select').inputValue() === '0.5', 'an hour of an agent\'s is half of yours to begin with')
+    await saved.locator('select').selectOption('1')
+    ok(!!(await until(async () => (await text(saved.locator('[data-saved]'))) !== before, 8000)), 'an hour counted as a whole one: the estimate follows', { before, after: await text(saved.locator('[data-saved]')) })
     await saved.locator('.iy-num').nth(1).fill('30')
     await saved.locator('.iy-num').nth(1).press('Enter')
     ok(!!(await until(async () => /minutes each 1 h/.test(await text(saved)), 8000)), 'and thirty minutes a meeting', await text(saved))
@@ -279,6 +283,40 @@ try {
     const few = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => ({ ...j, weeks: j.weeks.slice(-1) })) })
     ok(!!(await until(async () => /After three, they show here side by side \(1 so far\)/.test(await text(few.ip.locator('[data-section="over"]'))), 25000)), 'one week kept: when the weeks will show')
     await few.ctx.close()
+    // A browser tab: it's all there to read, and what only you may do says where it's done.
+    const tab = await open({ window: undefined, before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => ({ ...j, better: [{ id: 'answers', value: 39, act: 'access', up: false, week: day(at(-1, 0, 0)), last: true, project: null, kept: false, line: { text: 'I answered 39 questions.', project: null } }], done: [] })) })
+    const tb = tab.ip.locator('[data-section="better"]')
+    await tb.waitFor({ timeout: 25000 })
+    ok(!(await tb.locator('button', { hasText: /Work on This|Remember This|Finish|Work on something else/ }).count()) && !(await tb.locator('[data-keeps]').count()) && await tb.locator('[data-suggestion="answers"] .btn.primary').count() === 1 && /Work on This and Remember This are pressed in the Bridge AI app on .+, or on a phone paired with it\./.test(await text(tb.locator('[data-not-here]'))), 'in a browser tab: the suggestion and its button, and where the rest is pressed', await text(tb))
+    const tr = tab.ip.locator('[data-section="record"]')
+    ok(await tr.locator('input[role="switch"]').isDisabled() && !(await tr.locator('button', { hasText: 'Delete This Record' }).count()) && /It's turned on or off, and deleted, in the Bridge AI app on .+, or on a phone paired with it\./.test(await text(tr)), 'nor is the record turned off or deleted there, and it says where', await text(tr))
+    ok(/it stays on this computer unless you press Write insights, which gives your weeks as numbers to the agent or key you pick/.test(await text(tr)), 'and when any of it leaves', await text(tr))
+    await tr.scrollIntoViewIfNeeded()
+    await shot(tab.p, `${tag}insights-tab-browser`)
+    ok(!withoutCutOff(tab.errors).length, 'no page errors', tab.errors)
+    await tab.ctx.close()
+    // A file that can't be read, or was damaged: said, and nothing guessed.
+    const bad = async (trouble, more = {}) => { const x = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => ({ ...j, trouble, record: { ...j.record, ...more } })) }); await x.ip.locator('.ip-week').waitFor({ timeout: 25000 }); return x }
+    const un = await bad([{ what: 'record', why: 'unread', code: 'EACCES' }, { what: 'weeks', why: 'unsaved', code: 'ENOSPC' }, { what: 'yours', why: 'unread', code: 'EIO' }], { on: false, why: 'unread', code: 'EACCES' })
+    const us = await text(un.ip.locator('.iy-trouble'))
+    ok(/The record of your time can't be read just now \(EACCES\).*The file is left as it is/.test(us) && /Last week couldn't be kept on this computer's disk \(ENOSPC\)/.test(us) && /What you're working on can't be read just now \(EIO\)/.test(us) && await un.ip.locator('[data-section="record"] input').isDisabled(), 'files that can\'t be read or written: said at the top, with why, and the switch waits', us)
+    await shot(un.p, `${tag}insights-trouble`)
+    await un.ctx.close()
+    const dm = await bad([{ what: 'record', why: 'damaged' }, { what: 'weeks', why: 'aside' }], { on: false, why: 'damaged' })
+    ok(/The record of your time was damaged, so it began again and is off\. Turn it on at the foot of this page/.test(await text(dm.ip.locator('.iy-trouble'))) && /weeks kept before were damaged/.test(await text(dm.ip.locator('[data-aside="weeks"]'))) && !(await dm.ip.locator('[data-section="record"] input').isDisabled()) && !(await dm.ip.locator('[data-section="record"] input').isChecked()), 'a damaged record: off, why, and yours to turn on', await text(dm.ip.locator('.iy-trouble')))
+    await dm.ctx.close()
+    // A focus begun in part of a week.
+    const part1 = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => ({ ...j, focus: { id: 'waiting', at: new Date().toISOString(), week: day(at(0, 0, 0)), base: null, now: 2, weeks: [], better: null, act: 'notifications', up: false } })) })
+    const pf = part1.ip.locator('[data-focus="waiting"]')
+    await pf.waitFor({ timeout: 25000 })
+    ok(/2 h this week so far\. Your first whole week is the number to compare with/.test(await text(pf)) && !/null|NaN|undefined|better than/.test(await text(pf)), 'a focus begun in part of a week: its number so far, compared with nothing yet', await text(pf))
+    await part1.ctx.close()
+    // Write insights says beside it what it gives.
+    const gives = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights$/, (j) => ({ ...j, writers: [{ id: 'claude', label: 'Claude Code', via: 'cli' }] })) }, '/?insights=agents')
+    ok(!!(await until(async () => /Claude Code is given these sessions, with what you asked and the last reply, cut short\. It also gets your meetings and your weeks from You as numbers, and what you're working on\./.test(await text(gives.ip.locator('[data-gives]'))), 15000)), 'beside Write insights: who gets what')
+    await gives.ip.locator('[data-gives]').scrollIntoViewIfNeeded()
+    await shot(gives.p, `${tag}insights-gives`)
+    await gives.ctx.close()
     // The record off, and too little for the estimate.
     const empty = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => {
       const w = (x) => ({ ...x, you: { min: null, kept: 'none' }, did: null, agents: { ...x.agents, waiting: 0, asks: 0 }, away: { ...x.away, longest: null, by: 'messages' }, projects: [], spaces: [], meetings: null, saved: { ...x.saved, enough: false, ms: 0 } })
@@ -291,7 +329,7 @@ try {
     ok(!withoutCutOff(empty.errors).length, 'no page errors', empty.errors)
     await empty.ctx.close()
     // Your other computers, each week asked for: never the other week's hours while they're asked.
-    const asked = await open({ before: async (c) => { await noServiceWorker(c); await c.route(/\/api\/insights\/you\/computers/, async (r) => { const now = /week=now/.test(r.request().url()); if (now) await new Promise((x) => setTimeout(x, 4000)); await r.fulfill({ json: { computers: [{ id: 'm1', name: 'Desk', state: 'ok', ms: (now ? 2 : 7) * H, sessions: 1, away: 0, tools: [], projects: [] }] } }).catch(() => {}) }) } })
+    const asked = await open({ before: async (c) => { await noServiceWorker(c); await c.route(/\/api\/insights\/you\/computers/, async (r) => { const now = /week=now/.test(r.request().url()); if (now) await new Promise((x) => setTimeout(x, 4000)); await r.fulfill({ json: { computers: [{ id: 'm1', name: 'Desk', state: 'ok', ms: (now ? 2 : 7) * H, sessions: 0, tools: [], projects: [] }] } }).catch(() => {}) }) } })
     await lastWeek(asked.ip)
     const comps = asked.ip.locator('[data-computers]')
     ok(!!(await until(async () => /Desk 7 h/.test(await text(comps)), 15000)), 'another computer\'s hours last week')
@@ -335,7 +373,7 @@ try {
   const more = { waiting: { asks: 9 }, away: { hours: 9 }, together: { hours: 9 }, dictated: { long: 12 } }
   const everyAct = async (o) => {
     for (const [id, act, sel] of OPENS) {
-      const one = { id, value: id === 'dictated' || id === 'together' ? 0 : 5, act, up: false, week: day(at(-1, 0, 0)), last: true, project: null, kept: false, ...(more[id] || {}) }
+      const one = { id, value: id === 'dictated' || id === 'together' ? 0 : 5, act, up: false, week: day(at(-1, 0, 0)), last: true, project: null, kept: false, line: { text: 'The line it would keep.', project: null }, ...(more[id] || {}) }
       const x = await page(b, `${kit.url}/?insights=better`, { window: kit.windowSecret, ...o, before: async (c) => { await noServiceWorker(c); await changeAnswer(c, /\/api\/insights\/you$/, (j) => ({ ...j, better: [one], focus: null, done: [] })) } })
       const card = x.p.locator(`[data-suggestion="${id}"]`)
       await card.waitFor({ timeout: 25000 })
@@ -397,7 +435,7 @@ try {
     ok(!!(await until(() => rec.locator('input').isChecked(), 10000)), 'and on again')
     await rec.locator('button', { hasText: 'Delete This Record' }).tap()
     const dlg = p.locator('.mt-dialog')
-    ok(/can't be undone/.test(await text(dlg)) && /Your agents' own conversations, your meetings and your dictations stay/.test(await text(dlg)), 'Delete This Record asks first, and says what goes and what stays', await text(dlg))
+    ok(/can't be undone/.test(await text(dlg)) && /and a write-up made with them go/.test(await text(dlg)) && /Your agents' own conversations, your meetings and your dictations stay/.test(await text(dlg)), 'Delete This Record asks first, and says what goes and what stays', await text(dlg))
     const df = await phoneFaults(p, '.mt-dialog')
     ok(!Object.keys(df).length, 'nothing in it too small or cut short', df)
     await shot(p, `${tag}insights-phone-delete`)

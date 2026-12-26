@@ -33,6 +33,26 @@ export const Range = ({ w, which }) => <span className="muted small ip-range">{r
 // Nothing of yours or your agents' in a week: its parts have nothing to say, so they're left out.
 export const bare = (w) => !w.you.min && !w.agents.ms
 
+// ---------- When a file of it can't be read ----------
+// A record that can't be read just now, or that was damaged, is said at the top: nothing of it is
+// guessed, and nothing written over it (server/mytime.js, myweeks.js). record: off since it was damaged,
+// until you turn it on. (A damaged file kept aside is said at the foot, by the record: ASIDE.)
+const TROUBLE = {
+  'record unread': (x) => t('The record of your time can\'t be read just now ({why}), so your own time isn\'t here and nothing is being kept. The file is left as it is, and tried again.', { why: x.code }),
+  'record damaged': () => t('The record of your time was damaged, so it began again and is off. Turn it on at the foot of this page to keep it from now.'),
+  'weeks unread': (x) => t('The weeks kept so far can\'t be read just now ({why}). They\'re left as they are, and tried again.', { why: x.code }),
+  'weeks unsaved': (x) => t('Last week couldn\'t be kept on this computer\'s disk ({why}). It\'s tried again every hour.', { why: x.code }),
+  'yours unread': (x) => t('What you\'re working on can\'t be read just now ({why}). It\'s left as it is, and tried again.', { why: x.code }),
+}
+export function Trouble({ list }) {
+  const say = (list || []).filter((x) => TROUBLE[`${x.what} ${x.why}`])
+  return say.length > 0 && <div className="iy-trouble" role="status" data-trouble={say.map((x) => `${x.what} ${x.why}`).join()}>{say.map((x) => <p key={`${x.what}${x.why}`}><Icon name="alert" size={13} /> <span>{TROUBLE[`${x.what} ${x.why}`](x)}</span></p>)}</div>
+}
+
+// What's done at the computer itself, or on a phone it keeps (server/insightsyou.js person): said
+// where, in place of a button that would be refused.
+const notHere = (may, what) => (may.keepFirst ? t('Keep this phone in Bridge AI on {computer} first. {what} here after that.', { computer: may.computer, what }) : t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what, computer: may.computer }))
+
 // ---------- The week ----------
 function change(r) {
   if (!r?.before?.hours || !r.hours) return null
@@ -112,7 +132,7 @@ export function WhereTime({ w, which, record }) {
     <section className="ip-sec iy-line" aria-labelledby="iy-where-h" data-section="where">
       <Head id="iy-where-h" title={t('Where Your Time Went')} />
       {own && w.you.min > 0 && <Days dates={daysOf(w)} today={w.today} label={t('Your time in Bridge AI, by day')} parts={[{ key: 'one', label: t('You'), values: w.you.daily.map((m) => m * MIN) }]} />}
-      {!own && <p className="muted small ip-none" data-unkept>{record.on ? t('Your own time is kept from {date} on. Before that, only your agents\' is known.', { date: shortDay(record.since) }) : t('The record of your time is off, so only your agents\' is here. Turn it on at the foot of this page.')}</p>}
+      {!own && record.why !== 'unread' && <p className="muted small ip-none" data-unkept>{record.on ? t('Your own time is kept from {date} on. Before that, only your agents\' is known.', { date: shortDay(record.since) }) : t('The record of your time is off, so only your agents\' is here. Turn it on at the foot of this page.')}</p>}
       <div className="seg small-seg iy-by" role="tablist" aria-label={t('By')}>
         {BY.filter(([k]) => own || k !== 'parts').map(([k, label]) => <button key={k} type="button" role="tab" data-by={k} aria-selected={by === k} className={by === k ? 'on' : ''} onClick={() => setBy(k)}>{t(label)}</button>)}
       </div>
@@ -144,7 +164,8 @@ function Computers({ which, mine }) {
         {data.computers.map((c) => (
           <li key={c.id} data-state={c.state}>
             <span className="iy-name" title={c.name}><Icon name="laptop" size={13} /> {c.name}</span>
-            {c.state === 'ok' ? <b className="num" title={c.projects.map((p) => `${p.name} ${time(p.ms)}`).join(', ')}>{time(c.ms)}</b>
+            {c.state === 'ok' && c.sessions > 0 && <span className="muted small iy-with" data-with>{[sessions(c.sessions), c.tools.map((x) => `${x.label} ${time(x.ms)}`).join(', '), c.projects.map((p) => `${p.name} ${time(p.ms)}`).join(', ')].filter(Boolean).join(' · ')}</span>}
+            {c.state === 'ok' ? <b className="num">{time(c.ms)}</b>
               : <span className="muted small">{c.state === 'offline' ? t('Offline, so its hours aren\'t here') : c.state === 'older' ? t('Update Bridge AI on it to see its hours') : t('Couldn\'t be read: {why}', { why: c.why })}</span>}
           </li>
         ))}
@@ -165,7 +186,7 @@ export function Away({ w, which, record }) {
           {' '}{a.most > 1 ? t('At most {most} worked at once, and {typical} typically.', { most: once(a.most), typical: once(a.typical) }) : t('Never two at once.')}
         </p>
         <Days dates={daysOf(w)} today={w.today} label={t('Agents\' time, by day')} parts={[{ key: 'away', label: t('You were away'), values: a.daily }, { key: 'there', label: t('You were there'), values: w.agents.daily.map((v, i) => Math.max(0, v - a.daily[i])) }]} />
-        {a.by !== 'record' && <p className="muted small ip-none" data-by-messages>{record.on ? t('For days before {date}, being there goes by when you wrote to an agent.', { date: shortDay(record.since) }) : t('With the record of your time off, being there goes by when you wrote to an agent.')}</p>}
+        {a.by !== 'record' && <p className="muted small ip-none" data-by-messages>{record.why === 'unread' ? t('While the record can\'t be read, being there goes by when you wrote to an agent.') : record.on ? t('For days before {date}, being there goes by when you wrote to an agent.', { date: shortDay(record.since) }) : t('With the record of your time off, being there goes by when you wrote to an agent.')}</p>}
         {w.agents.waiting > 0 && <p className="small ip-none" data-waiting>{t('They waited {time} for you, asking {n} times.', { time: time(w.agents.waiting), n: w.agents.asks })}</p>}
         <div className="iy-tools">{w.agents.tools.map((x) => <span key={x.kind}><AgentMark kind={x.kind} label={x.label} size={15} /> {x.label} <b className="num">{time(x.ms)}</b></span>)}</div>
       </>}
@@ -270,7 +291,7 @@ function Act({ act, primary = false }) {
   const a = actOf(act)
   return a && <button type="button" className={`btn small${primary ? ' primary' : ''}`} onClick={a[2]}><Icon name={a[1]} size={12} /> {t(a[0])}</button>
 }
-function Focus({ f, onData }) {
+function Focus({ f, may, onData }) {
   const { busy, err, run } = useDo(onData)
   const g = going(f)
   return (
@@ -281,14 +302,16 @@ function Focus({ f, onData }) {
       {f.weeks.length > 1 && <ol className="iy-steps" aria-label={t('Each week since')}>{f.weeks.map((x) => <li key={x.from}><span>{shortDay(x.from)}</span><b className="num">{unit(f.id, x.value)}</b></li>)}</ol>}
       <div className="iy-acts">
         <Act act={f.act} />
-        {f.weeks.length > 0 && <button type="button" className="btn small" disabled={busy} onClick={() => run('focus/end', { done: true })}><Icon name="check" size={12} /> {t('Finish')}</button>}
-        <button type="button" className="link-btn" disabled={busy} onClick={() => run('focus/end', {})}>{t('Work on something else')}</button>
+        {may.change && f.weeks.length > 0 && <button type="button" className="btn small" disabled={busy} onClick={() => run('focus/end', { done: true })}><Icon name="check" size={12} /> {t('Finish')}</button>}
+        {may.change && <button type="button" className="link-btn" disabled={busy} onClick={() => run('focus/end', {})}>{t('Work on something else')}</button>}
       </div>
       {err && <p className="error-text small" role="alert">{err}</p>}
     </div>
   )
 }
-function Suggestion({ s, focused, onData }) {
+// What Remember This keeps, word for word, and where: shown before it's pressed, and sent back with it.
+const Keeps = ({ line }) => <p className="muted small iy-keeps" data-keeps>{line.project ? t('Remember This proposes to {project}\'s memory: "{text}"', { project: line.project, text: line.text }) : t('Remember This adds to About You: "{text}"', { text: line.text })}</p>
+function Suggestion({ s, focused, may, onData }) {
   const { busy, err, run } = useDo(onData)
   const x = said(s)
   return (
@@ -297,21 +320,23 @@ function Suggestion({ s, focused, onData }) {
       <p>{x.why}</p>
       <div className="iy-acts">
         <Act act={s.act} primary />
-        <button type="button" className="btn small" disabled={busy} onClick={() => run('focus', { id: s.id })} title={focused ? t('In place of what you\'re working on now') : t('Keep an eye on this number, week by week')}><Icon name="flag" size={12} /> {t('Work on This')}</button>
-        {!s.kept && <button type="button" className="link-btn" disabled={busy} onClick={() => run('remember', { id: s.id })} title={s.project ? t('Proposes it to {project}\'s memory, in To Keep', { project: s.project }) : t('Adds a line to About You')}>{t('Remember This')}</button>}
+        {may.change && <button type="button" className="btn small" disabled={busy} onClick={() => run('focus', { id: s.id })} title={focused ? t('In place of what you\'re working on now') : t('Keep an eye on this number, week by week')}><Icon name="flag" size={12} /> {t('Work on This')}</button>}
+        {may.change && !s.kept && <button type="button" className="link-btn" disabled={busy} onClick={() => run('remember', { id: s.id, text: s.line.text })}>{t('Remember This')}</button>}
         <button type="button" className="link-btn" disabled={busy} onClick={() => run('not-now', { id: s.id })} title={t('Away for four weeks')}>{t('Not Now')}</button>
       </div>
+      {may.change && !s.kept && <Keeps line={s.line} />}
       {err && <p className="error-text small" role="alert">{err}</p>}
     </li>
   )
 }
-function Done({ d, onData }) {
+function Done({ d, may, onData }) {
   const { busy, err, run } = useDo(onData)
   return (
     <div className="iy-card" data-done={d.id}>
       <h4><Icon name="check" size={13} /> {t('Finished: {what}', { what: t(FOCUS[d.id]) })}</h4>
       <p>{t('{began} a week when you began, {last} by the end.', { began: unit(d.id, d.base), last: unit(d.id, d.last) })}</p>
-      <div className="iy-acts"><button type="button" className="btn small" disabled={busy} onClick={() => run('remember', { id: d.id, done: d.at })} title={t('Adds a line to About You')}><Icon name="book" size={12} /> {t('Remember This')}</button></div>
+      {may.change && <div className="iy-acts"><button type="button" className="btn small" disabled={busy} onClick={() => run('remember', { id: d.id, done: d.at, text: d.line.text })}><Icon name="book" size={12} /> {t('Remember This')}</button></div>}
+      {may.change && <Keeps line={d.line} />}
       {err && <p className="error-text small" role="alert">{err}</p>}
     </div>
   )
@@ -322,16 +347,17 @@ export function Better({ data, onData }) {
   return (
     <section className="ip-sec iy-line" aria-labelledby="iy-better-h" data-section="better">
       <Head id="iy-better-h" title={t('What You Can Do Better')} />
-      {data.focus && <Focus f={data.focus} onData={took} />}
-      {data.done.map((d) => <Done key={d.at} d={d} onData={took} />)}
+      {data.focus && <Focus f={data.focus} may={data.may} onData={took} />}
+      {data.done.map((d) => <Done key={d.at} d={d} may={data.may} onData={took} />)}
       {kept && (
         <p className="small ip-none" role="status" data-kept><Icon name="check" size={12} /> {kept.project ? t('Proposed to {project}: "{text}" It waits in To Keep.', { project: kept.project, text: kept.text }) : t('Added to About You: "{text}"', { text: kept.text })}{' '}
           <button type="button" className="link-btn" onClick={() => (kept.project ? openToKeep() : (memoryTab({ all: true }), openMeetings()))}>{kept.project ? t('To Keep') : t('Memory')}</button>
         </p>
       )}
       {data.better.length > 0
-        ? <ul className="iy-cards">{data.better.map((s) => <Suggestion key={s.id} s={s} focused={!!data.focus} onData={took} />)}</ul>
+        ? <ul className="iy-cards">{data.better.map((s) => <Suggestion key={s.id} s={s} focused={!!data.focus} may={data.may} onData={took} />)}</ul>
         : !data.focus && !data.done.length && <p className="muted small ip-none">{t('Nothing stands out. Suggestions come from a week\'s numbers, and only when there\'s enough to go by.')}</p>}
+      {!data.may.change && (data.better.length > 0 || data.focus || data.done.length > 0) && <p className="muted small ip-none" data-not-here>{notHere(data.may, t('Work on This and Remember This are pressed'))}</p>}
     </section>
   )
 }
@@ -356,7 +382,8 @@ export function OverTime({ weeks, record }) {
 }
 
 // ---------- The record ----------
-export function Record({ record, onChanged }) {
+const ASIDE = { weeks: tx('The weeks kept before were damaged, so they began again. The damaged file is kept beside the new one until you delete this record.'), yours: tx('What you were working on was damaged, so it began again. The damaged file is kept beside the new one until you delete this record.') }
+export function Record({ record, may, trouble = [], onChanged }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -365,16 +392,19 @@ export function Record({ record, onChanged }) {
     <section className="ip-sec iy-line iy-record" aria-labelledby="iy-record-h" data-section="record">
       <label className="iy-switch">
         <span><b id="iy-record-h">{t('Keep a Record of My Time')}</b>
-          <span className="muted small">{t('Which minutes you were in Bridge AI, from which device, and in which part, project and space, with counts of messages, answers and agents started. Never your words, titles or file names. It stays on this computer, and isn\'t part of usage statistics.')}</span></span>
-        <input type="checkbox" role="switch" className="tg" checked={record.on} disabled={busy} onChange={(e) => { const on = e.target.checked; go(() => api('/insights/you/record', { method: 'POST', body: { on } })) }} />
+          <span className="muted small">{t('Which minutes you were in Bridge AI, from which device, and in which part, project and space, with counts of messages, answers and agents started. Never your words, titles or file names. It isn\'t part of usage statistics, and it stays on this computer unless you press Write insights, which gives your weeks as numbers to the agent or key you pick.')}</span></span>
+        <input type="checkbox" role="switch" className="tg" checked={record.on} disabled={busy || !may.change || record.why === 'unread'} onChange={(e) => { const on = e.target.checked; go(() => api('/insights/you/record', { method: 'POST', body: { on } })) }} />
       </label>
       {record.failed && <p className="error-text small" role="alert">{t('The last minutes couldn\'t be saved to this computer\'s disk ({why}). They\'re tried again.', { why: record.failed })}</p>}
-      <p className="ip-none"><button type="button" className="link-btn danger" onClick={() => { setErr(null); setAsking(true) }}>{t('Delete This Record…')}</button></p>
+      {trouble.filter((x) => x.why === 'aside').map((x) => <p key={x.what} className="muted small ip-none" data-aside={x.what}>{t(ASIDE[x.what])}</p>)}
+      {may.change
+        ? <p className="ip-none"><button type="button" className="link-btn danger" onClick={() => { setErr(null); setAsking(true) }}>{t('Delete This Record…')}</button></p>
+        : <p className="muted small ip-none" data-not-here>{notHere(may, t('It\'s turned on or off, and deleted,'))}</p>}
       {err && !asking && <p className="error-text small" role="alert">{err}</p>}
       {asking && (
         <Dialog title={t('Delete this record?')} onClose={() => setAsking(false)}>
           <div className="mt-fix mt-confirm iy-del">
-            <p>{t('Your minutes, what you did, every week kept so far, and what you\'re working on go.')} {t("This can't be undone.")}</p>
+            <p>{t('Your minutes, what you did, every week kept so far, what you\'re working on, and a write-up made with them go.')} {t("This can't be undone.")}</p>
             <p className="muted small">{t('Your agents\' own conversations, your meetings and your dictations stay, and so do the hours they show. Lines you had remembered stay in Memory.')}</p>
             {err && <p className="error-text small" role="alert">{err}</p>}
             <div className="mt-dialog-acts">

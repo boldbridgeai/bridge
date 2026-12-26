@@ -41,6 +41,8 @@ const MEASURE = { waiting: tx('Waiting on you'), open: tx('With no agent'), away
 export function going(f) {
   const m = t(MEASURE[f.id])
   const end = f.weeks.at(-1)
+  // (Begun in a week that isn't a whole one: that's the first to go by.)
+  if (f.base == null) return { line: f.now == null ? `${m}.` : t('{what}: {now} this week so far.', { what: m, now: unit(f.id, f.now) }), then: t('Your first whole week is the number to compare with. It shows here on the Monday after it.') }
   if (!end) return { line: t('{what}: {began} a week when you began.', { what: m, began: unit(f.id, f.base) }), then: f.now == null ? t('The first full week since shows here on Monday.') : t('This week so far: {now}. The first full week since shows here on Monday.', { now: unit(f.id, f.now) }) }
   return {
     line: t('{what}: {began} a week when you began, {last} last week.', { what: m, began: unit(f.id, f.base), last: unit(f.id, end.value) }),

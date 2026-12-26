@@ -21,6 +21,9 @@
 // The write-up: a digest of those sessions, and of the meetings' numbers, sent to whichever agent
 // or API key you pick (consult.js). The numbers cost nothing; the write-up uses that agent's plan or
 // that key. Each of its Try next items can be proposed to a project's memory, one at a time, by you.
+// Asked for on Bridge AI's own page, it's given your weeks and what you're working on too (you), and is
+// then kept apart (report-you.json), for that page only: a program with the API key has neither them nor
+// it, but the last one written without them (report.json). Delete This Record deletes it (forget).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -125,8 +128,8 @@ export function observe(agents, now = Date.now()) {
     if (dt > 0 && dt <= STEP) {
       if (r.status === 'working') {
         r.working += dt
-        // (By day and by five minutes: for an agent with no log of its own to say so.)
-        if (!LOGGED.has(r.kind)) { more(r, 'days', d, dt); more(r, 'slots', Math.floor(now / STEP_MS), dt) }
+        // (By five minutes, for an agent with no log of its own to say when.)
+        if (!LOGGED.has(r.kind)) more(r, 'slots', Math.floor(now / STEP_MS), dt)
       } else if (r.status === 'blocked') { r.needs += dt; more(r, 'waits', d, dt) }
     }
     if (a.status === 'blocked' && r.status !== 'blocked') { r.asks++; more(r, 'asked', d, 1) }
@@ -158,19 +161,29 @@ export function noteSent(paneId, text) {
 // ---------- Reading the conversation logs ----------
 // One session, whatever the agent: when, where, how much, and what you asked.
 // slots: active time by five minutes (usagesplit.js STEP_MS), for which account it was on, and what
-// ran while you were away; wrote: the five minutes with a message to it, and how many.
+// ran while you were away; wrote: the five minutes with a message to it, and how many. Both of the
+// world's clock (UTC): its days are made from slots as they're asked for (daysOf), never kept, so in
+// another time zone they're that zone's.
 const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, wrote: {}, you: 0, prompts: [], reply: '', tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null })
 function tick(s, ts, prev) {
   const t = Date.parse(ts)
   if (!Number.isFinite(t)) return prev
   if (s.start == null || t < s.start) s.start = t
   if (s.end == null || t > s.end) s.end = t
-  if (prev != null && t > prev && t - prev <= GAP) {
-    const d = day(t), b = Math.floor(t / STEP_MS)
-    s.days[d] = (s.days[d] || 0) + (t - prev)
-    s.slots[b] = (s.slots[b] || 0) + (t - prev)
-  }
+  if (prev != null && t > prev && t - prev <= GAP) more(s, 'slots', Math.floor(t / STEP_MS), t - prev)
   return t
+}
+// Five minutes to the days they're in here. seen: days already worked out, by quarter of an hour (the
+// smallest step a time zone is off by).
+function daysOf(slots, seen = new Map()) {
+  const out = {}
+  for (const [k, ms] of Object.entries(slots || {})) {
+    const q = Math.floor(Number(k) / 3)
+    let d = seen.get(q)
+    if (!d) seen.set(q, d = day(q * 3 * STEP_MS))
+    out[d] = (out[d] || 0) + ms
+  }
+  return out
 }
 const ask = (s, text, ts) => {
   s.you++
@@ -359,7 +372,7 @@ function codexFiles(since) {
 
 // Each log is read once: what it said is kept until the file changes (or how it's read does: V).
 const CACHE = () => path.join(DIR(), 'sessions.json')
-const V = 5
+const V = 6
 async function readAll(since) {
   const kept = readJSON(CACHE(), {})
   const cache = kept.v === V && kept.files && typeof kept.files === 'object' ? kept.files : {}
@@ -414,7 +427,8 @@ const dayless = (s) => s.fromBridge && !Object.keys(s.days || {}).length
 // Every conversation touched since then, each with its days, five minutes, account, space and waiting.
 async function gather(since) {
   const from = day(since)
-  const all = (await readAll(since)).map((s) => ({ ...s, days: { ...s.days }, slots: { ...s.slots }, wrote: { ...s.wrote }, prompts: [...s.prompts] }))
+  const seen = new Map()
+  const all = (await readAll(since)).map((s) => ({ ...s, days: daysOf(s.slots, seen), slots: { ...s.slots }, wrote: { ...s.wrote }, prompts: [...s.prompts] }))
   // Each log's active time by account ('?': not known), from its own conversation's record.
   const who = Object.fromEntries(['claude', 'codex'].filter((k) => accounts.supports(k)).map((k) => [k, attributor(k)]))
   const fromMs = new Date(`${from}T00:00`).getTime()
@@ -468,7 +482,7 @@ async function gather(since) {
     if (!r.working && !r.sent && !r.prompts.length) continue
     // (A run begun before its days were noted: what isn't on one, on the day it began; none noted at
     // all, on the day it was last seen, as weekOf has it.)
-    const days = { ...r.days }
+    const days = daysOf(r.slots, seen)
     const rest = r.working - sum(days)
     if (Object.keys(days).length && rest > 60000) more({ days }, 'days', day(r.start), rest)
     sessions.push({ ...blank(r.kind, null), ...waitsOf(r, { waits: {}, asked: {} }), days, slots: { ...r.slots }, space: r.space || null, sessionId: r.id, cwd: r.cwd, start: r.start, end: r.last, active: r.working, you: r.sent, prompts: r.prompts.slice(0, 4), needs: r.needs, asks: r.asks, seen: true, fromBridge: true })
@@ -755,6 +769,20 @@ Answer with JSON only, no other text, in this shape:
 Two to four items in each list. Titles under 8 words, details under 45 words. "agents": one line for each agent they used, on what they use it for and how it's going.`
 
 const REPORT = () => path.join(DIR(), 'report.json')
+const REPORT_YOU = () => path.join(DIR(), 'report-you.json') // written with your own weeks: Bridge AI's page only
+// The write-up for who's asking (you: Bridge AI's own page): the latest of the two, or the latest without
+// your own weeks. apart: there's a later one only that page has.
+function reportFor(you) {
+  const [plain, own] = [readJSON(REPORT(), null), readJSON(REPORT_YOU(), null)].map((r) => (r?.generatedAt ? r : null))
+  const later = !!own && (!plain || own.generatedAt > plain.generatedAt)
+  return later && you ? { file: REPORT_YOU(), report: own } : { file: REPORT(), report: plain, apart: later }
+}
+// Delete This Record: the write-up made with your weeks, and one being written now, gone.
+let forgotten = 0
+export function forget() {
+  forgotten++
+  try { fs.rmSync(REPORT_YOU(), { force: true }) } catch (e) { throw fail(`The write-up made with your weeks couldn't be deleted from the disk just now (${e.code || e.message}). Try again.`, 500) }
+}
 const str = (v, n) => clip(String(v ?? '').replace(/\s*—\s*/g, ', '), n)
 const items = (v, more = () => ({})) => (Array.isArray(v) ? v : []).slice(0, 5).map((x) => ({ title: str(x?.title, 90), detail: str(x?.detail, 500), ...more(x) })).filter((x) => x.title || x.detail)
 export function parseReport(text) {
@@ -790,14 +818,16 @@ export async function writerOf(who) {
 
 let job = null // { who, label, since } while one is being written
 let lastError = null
-export async function run(who) {
+// you: asked for on Bridge AI's own page, so your weeks and what you're working on go with it.
+export async function run(who, { you: page = false } = {}) {
   if (job) return { running: job }
   const all = await writers()
   if (!all.length) throw new Error(`Nothing can write insights yet: sign in to an agent, or add an API key in ${placeEn('providers')}.`)
   const w = all.find((x) => x.id === who) || all[0]
   const s = await scan({ force: true })
   if (!s.sessions.length) throw new Error(`No sessions with your agents in the last ${DAYS} days yet. Insights fill in as you work.`)
-  const [spans, you] = await Promise.all([meetingSpans(), yourNumbers()])
+  const upTo = forgotten
+  const [spans, you] = await Promise.all([meetingSpans(), page ? yourNumbers() : []])
   if (job) return { running: job } // (another began while these were read)
   job = { who: w.id, label: w.label, since: new Date().toISOString() }
   lastError = null
@@ -811,7 +841,8 @@ export async function run(who) {
         const out = await consult.ask({ who: w.id, prompt: ASK(digest(s, spans, you)), via: w.via, env, feature: 'insights' })
         try { r = parseReport(out.text) } catch { if (tries) throw new Error(`${w.label} didn't answer with a report. Try again, or pick another agent to write it.`) }
       }
-      writeJSON(REPORT(), { ...r, generatedAt: new Date().toISOString(), by: w.label, who: w.id, from: s.value.from, to: s.value.to, sessions: s.value.totals.sessions })
+      if (you.length && forgotten !== upTo) throw new Error('Your record was deleted while this was being written, so it wasn\'t kept. Write it again.')
+      writeJSON(you.length ? REPORT_YOU() : REPORT(), { ...r, generatedAt: new Date().toISOString(), by: w.label, who: w.id, from: s.value.from, to: s.value.to, sessions: s.value.totals.sessions })
     } catch (e) { lastError = clip(e.message, 400) } finally { job = null }
   })()
   return { running: job }
@@ -839,8 +870,8 @@ function targetsOf(s) {
 // Insights: waiting in To Keep, where only you keep it (as it is, or as a rule or anything else you
 // make it). -> projmemory.js propose's { note, already }, with the project's name.
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
-export async function propose(i, to) {
-  const r = readJSON(REPORT(), null)
+export async function propose(i, to, { you = false } = {}) {
+  const { file, report: r } = reportFor(you)
   const it = r?.generatedAt && Array.isArray(r.tryNext) ? r.tryNext[Number(i)] : null
   if (!it) throw fail('That isn\'t in the write-up any more', 404)
   const t = targetsOf(await scan()).find((x) => x.name === String(to || ''))
@@ -850,22 +881,22 @@ export async function propose(i, to) {
   const res = projMemory.propose({ scope: `p.${p.id}`, type: 'open', title: it.title || clip(it.detail, 90), body: it.detail || '', source: `insights:${day(r.generatedAt)}`, why: 'Try next, from Insights\' write-up', by: { kind: 'insights', name: 'Insights' } })
   if (res.refused) throw fail(res.refused, 422)
   it.proposed = { to: p.name, at: new Date().toISOString() }
-  writeJSON(REPORT(), r)
+  writeJSON(file, r)
   return { ...res, project: p.name }
 }
 
 // Insights' page: the numbers (read again every 10 minutes at most), the week's recap with its
 // meetings (Meeting Insights on), what the week kept in project memory, the last write-up with where
 // each Try next item can be proposed, who could write the next one, and Claude Code's own /insights
-// report when there is one.
+// report when there is one. you: Bridge AI's own page is asking (reportFor).
 const learnedIn = (w) => { try { return projMemory.learned(w.from, w.to) } catch (e) { return { error: e.message } } }
-export async function view({ claudeReport } = {}) {
+export async function view({ claudeReport, you = false } = {}) {
   const [s, w, spans] = await Promise.all([scan(), writers().catch(() => []), meetingSpans()])
-  const report = readJSON(REPORT(), null)
+  const { report, apart } = reportFor(you)
   const week = recapOf(s.sessions, Date.now(), spans, workWeek())
   const targets = report?.tryNext?.length ? targetsOf(s).map(({ name }) => ({ name })) : []
   return {
     stats: s.value, week, meetingsOn: !!spans, learned: { last: learnedIn(week.last), now: learnedIn(week.now) },
-    report: report?.generatedAt ? report : null, targets, running: job, error: lastError, writers: w, claudeReport: claudeReport || null,
+    report, ...(apart ? { reportApart: true } : {}), targets, running: job, error: lastError, writers: w, claudeReport: claudeReport || null,
   }
 }

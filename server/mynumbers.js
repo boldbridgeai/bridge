@@ -11,8 +11,11 @@
 // being recorded, that's what the record says (and, for a conversation run outside Bridge AI, the ten
 // minutes around each message to it, as nothing else says you were there). Before that, the ten
 // minutes around each message to any agent: the logs have those.
+//
+// Your time with them (Time Saved takes it off): what's recorded on agents and Chief of Staff, and the
+// same ten minutes wherever the record has nothing of yours to say so.
 import { day, folderOf, plusDays } from './insights.js'
-import { FROM, STEP } from './mytime.js'
+import { DID, FROM, STEP } from './mytime.js'
 
 const H = 3600000
 const MOST = 40 // projects, and spaces, kept for a week: the rest go together
@@ -39,7 +42,8 @@ export function wordsIn(text) {
 
 // sessions: insights.sessionsFrom; mine: mytime.read(); spans: each meeting's { start, seconds }, or null
 // with Meeting Insights off; notes: when each meeting with written notes started (ms); dictated: each
-// { at, ms, words }, or null with their history off; screens: Computer Use's runs { at, seconds };
+// { at, ms, words }, or null with their history off; screens: Computer Use's runs { at, seconds } as
+// Screen Activity has them, for the days before the record counted them itself (mine.runs);
 // open: your open action items no agent has, now. monday: the week's first moment here.
 export function week({ sessions = [], mine, spans = null, notes = [], dictated = null, screens = [], open = null }, monday, now = Date.now()) {
   const t0 = monday.getTime()
@@ -81,7 +85,8 @@ export function week({ sessions = [], mine, spans = null, notes = [], dictated =
   // ---- Your agents ----
   const a = { ms: 0, daily: Array(7).fill(0), tools: {}, places: {}, spaces: {}, sessions: 0, messages: 0, waiting: 0, asks: 0, waitDaily: Array(7).fill(0), waitPlaces: {} }
   const wrote = new Set() // the five minutes around a message to any agent
-  for (const s of sessions) for (const b of Object.keys(s.wrote || {})) { wrote.add(Number(b)); wrote.add(Number(b) + 1) }
+  const outside = new Set() // and around one to a conversation run outside Bridge AI
+  for (const s of sessions) for (const k of Object.keys(s.wrote || {})) for (const b of [Number(k), Number(k) + 1]) { wrote.add(b); if (!s.seen) outside.add(b) }
   const slot = new Map() // five minutes -> { ms, away, n }
   for (const s of sessions) {
     const place = folderOf(s.cwd) || ''
@@ -140,16 +145,18 @@ export function week({ sessions = [], mine, spans = null, notes = [], dictated =
   away.most = counts.at(-1) || 0
   away.typical = counts.length ? counts[Math.floor((counts.length - 1) / 2)] : 0
   // Your time with them: on agents and Chief of Staff, as recorded; for what wasn't, the ten minutes
-  // around each message.
+  // around each message, and with the record on, around each to a conversation run outside Bridge AI
+  // when you weren't in Bridge AI then.
   let guess = 0
-  for (const b of wrote) if (inWeek(b) && b * STEP < t1 && !mine.covers(b * STEP)) guess++
+  for (const b of wrote) if (inWeek(b) && b * STEP < t1 && (mine.covers(b * STEP) ? outside.has(b) && !mine.slots.has(b) : true)) guess++
   const withMs = withAgents * 60000 + guess * STEP
 
   // ---- Meetings, what you said, Computer Use ----
   const within = (t) => t >= t0 && t < end
   const met = spans ? spans.filter((m) => within(m.start)) : null
   const said = dictated ? dictated.filter((x) => within(x.at)) : null
-  const seen = screens.filter((x) => within(x.at))
+  const seen = screens.filter((x) => within(x.at) && !mine.covers(x.at))
+  const runs = Object.entries(mine.runs || {}).filter(([d]) => at.has(d)).map(([, r]) => r)
   return {
     v: 1, from: dates[0], to: dates[6],
     you: you.kept === 'none' ? { min: null, kept: 'none' } : you,
@@ -159,8 +166,33 @@ export function week({ sessions = [], mine, spans = null, notes = [], dictated =
     meetings: met && { n: met.length, seconds: Math.round(met.reduce((x, m) => x + (m.seconds || 0), 0)) },
     notes: notes.filter(within).length,
     dictated: said && { n: said.length, words: said.reduce((x, d) => x + d.words, 0), ms: said.reduce((x, d) => x + d.ms, 0) },
-    screens: { n: seen.length, seconds: Math.round(seen.reduce((x, r) => x + (r.seconds || 0), 0)) },
+    screens: { n: seen.length + runs.reduce((x, r) => x + r[0], 0), seconds: Math.round(seen.reduce((x, r) => x + (r.seconds || 0), 0) + runs.reduce((x, r) => x + r[1], 0)) },
     open,
+  }
+}
+// A kept week as it's read back, whole: each part there and of its kind, what's missing none or not
+// known, so a file changed by hand or by another version never breaks the page. null: not a week.
+const plain = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
+const DATE = /^\d{4}-\d\d-\d\d$/
+export function asWeek(j, from = j?.from) {
+  if (!plain(j) || !DATE.test(from || '') || !plain(j.agents) || !Number.isFinite(j.agents.ms) || !plain(j.away) || !Number.isFinite(j.away.ms)) return null
+  const n = (x) => (Number.isFinite(x) && x > 0 ? x : 0)
+  const seven = (x) => Array.from({ length: 7 }, (_, i) => n(Array.isArray(x) ? x[i] : 0))
+  const each = (o) => Object.fromEntries(Object.entries(plain(o) ? o : {}).filter(([, v]) => n(v)))
+  const both = (o, ...ks) => (plain(o) && ks.every((k) => Number.isFinite(o[k])) ? Object.fromEntries(ks.map((k) => [k, n(o[k])])) : null)
+  const time = (x) => (typeof x === 'string' && Number.isFinite(Date.parse(x)) ? x : null)
+  const y = plain(j.you) ? j.you : {}
+  const known = ['all', 'some'].includes(y.kept) && Number.isFinite(y.min)
+  const a = j.agents, w = j.away
+  const longest = both(w.longest, 'ms')
+  return {
+    v: 1, from, to: day(plusDays(new Date(`${from}T00:00`), 6)),
+    you: known ? { min: n(y.min), daily: seven(y.daily), parts: each(y.parts), places: each(y.places), spaces: each(y.spaces), from: each(y.from), kept: y.kept, since: time(y.since) } : { min: null, kept: 'none' },
+    did: known && plain(j.did) ? Object.fromEntries(FROM.filter((f) => plain(j.did[f])).map((f) => [f, Object.fromEntries(DID.map((k) => [k, n(j.did[f][k])]).filter(([, v]) => v))])) : null,
+    agents: { ms: n(a.ms), daily: seven(a.daily), tools: each(a.tools), places: each(a.places), spaces: each(a.spaces), sessions: n(a.sessions), messages: n(a.messages), waiting: n(a.waiting), asks: n(a.asks), waitDaily: seven(a.waitDaily), waitPlaces: each(a.waitPlaces), with: n(a.with) },
+    away: { ms: n(w.ms), daily: seven(w.daily), longest: longest && time(w.longest.at) ? { ...longest, at: w.longest.at } : null, most: n(w.most), typical: n(w.typical), busy: n(w.busy), together: n(w.together), by: ['record', 'both', 'messages'].includes(w.by) ? w.by : 'messages' },
+    meetings: both(j.meetings, 'n', 'seconds'), notes: n(j.notes), dictated: both(j.dictated, 'n', 'words', 'ms'), screens: both(j.screens, 'n', 'seconds') || { n: 0, seconds: 0 },
+    open: Number.isFinite(j.open) ? n(j.open) : null,
   }
 }
 // Whether anything at all was in it.
@@ -169,8 +201,10 @@ export const empty = (w) => !w || !(w.you?.min || w.agents?.ms || w.agents?.sess
 // ---------- Time saved, an estimate ----------
 // How it's worked out, changeable by you: what an hour an agent worked counts for (half an hour of
 // yours, the same, or twice), how fast you type, and the minutes notes written for a meeting save.
+// (Half to begin with: agents working side by side each count, so a whole hour of yours for each of
+// theirs would say more than the week had in it.)
 export const RATES = [0.5, 1, 2]
-export const HOW = { rate: 1, wpm: 40, note: 10 }
+export const HOW = { rate: 0.5, wpm: 40, note: 10 }
 export const howOf = (x) => ({
   rate: RATES.includes(x?.rate) ? x.rate : HOW.rate,
   wpm: Number.isInteger(x?.wpm) && x.wpm >= 10 && x.wpm <= 150 ? x.wpm : HOW.wpm,

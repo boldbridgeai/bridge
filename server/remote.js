@@ -1482,7 +1482,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     toBadge()
     onChange()
     // (An agent's: its grant goes with it, so the next thing it asks is refused: screenuse.js.)
-    if (s.kind === 'agent') { try { onAgentEnd({ id: s.id, pane: s.agent.pane, why, by: s.stoppedBy || null }) } catch { /* said in the record */ } }
+    if (s.kind === 'agent') { try { onAgentEnd({ id: s.id, pane: s.agent.pane, why, by: s.stoppedBy || null, started: s.started, seconds: s.entry.seconds }) } catch { /* said in the record */ } }
   }
   const waitingOne = (id) => [...opening].find((x) => x.id === id) || null
   const stopWaiting = (s, by = thisName()) => { s.stoppedBy = by; refuse(s, 'stopped', { stoppedBy: by }); endWaiting(s, 'stopped', `Stopped from ${by}.`, { by }) }
@@ -1852,7 +1852,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   }
 
   // What you've seen of who looked while you were away.
-  // Computer Use's runs here (Insights › You): when each began and how long it took, nothing else of them.
+  // Computer Use's runs here (Insights › You): when each began and how long it took, nothing else of
+  // them. The latest LOG_MAX of everything Screen Activity has, so only for before Insights counted
+  // them itself (onAgentEnd, mytime.js ran).
   const agentRuns = () => conf.log.filter((e) => e.kind === 'agent' && e.started).map((e) => ({ at: Date.parse(e.started), seconds: Number(e.seconds) || 0 })).filter((e) => Number.isFinite(e.at))
   function seen() { for (const e of [...conf.log, ...conf.refused]) e.seen = true; save(); onChange(); return { ok: true } }
 

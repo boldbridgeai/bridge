@@ -1284,11 +1284,11 @@ const heldWhy = (req) => { try { hold(req); return null } catch (e) { return e.m
 // (Stopping something there is never held.)
 const NOT_HELD = /^\/api\/(screen-use\/stop|remote\/live\/end)$/
 const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|remote\/countdown-approve|screen-pilot\/(models|start|sessions(\/[^/]+(\/(steer|listening|confirm|resume|cancel|stop|approve-step))?)?)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
-// Your own time and what Insights makes of it (index.js /api/insights/you): a computer says and
-// answers it only for a Bridge AI page, so one of this computer's going there is marked as that
-// (x-bridge-person: page, for a window, a browser tab let in or a phone of its). A program holding this
-// computer's key isn't, and gets nothing.
-const PAGE_ROUTES = /^\/api\/insights\/(you|here)(\/|$)/
+// Your own time and what Insights makes of it (index.js /api/insights/you), and the write-up made with
+// it (/api/insights, /run): a computer says and answers it only for a Bridge AI page, so one of this
+// computer's going there is marked as that (x-bridge-person: page, for a window, a browser tab let in
+// or a phone of its). A program holding this computer's key isn't, and gets nothing of it.
+const PAGE_ROUTES = /^\/api\/insights(\/(you|here|run)(\/|$)|$)/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
 const bodyOf = async (req) => {

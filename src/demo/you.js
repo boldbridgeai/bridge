@@ -17,8 +17,11 @@ const PROJECTS = [['acme-shop', 0.46], ['billing-api', 0.31], ['docs-site', 0.15
 const SPACES = [['Acme Shop', 0.5], ['Billing', 0.33], ['Docs', 0.17]]
 const TREND = [[14, 8.2, 9.1, 6.2], [17.5, 10.1, 8.4, 5.8], [16, 9.4, 9.8, 5.1], [21, 13.2, 8.9, 4.6], [19.5, 12, 10.2, 4.9], [24, 16.1, 9.5, 3.8], [26.5, 18.4, 9.9, 3.4], [29.8, 21.5, 9.8, 2.6]]
 
+const LINES = { waiting: 'Agents here waited 2.6 h for answers: ask early, and all at once.', answers: 'I answered 39 questions from agents in a week: ask only when it matters.', open: 'I had 4 action items from meetings that no agent had: offer to take them on.' }
+const doneLine = (d) => `I worked on this: ${d.base} a week when I began, and ${d.last} by the end.`
+
 export function createYou({ all }) {
-  const S = { on: true, since: monday(-9), how: { rate: 1, wpm: 40, note: 10 }, kept: all, focus: all ? { id: 'waiting', at: monday(-4), week: pad(monday(-4)), base: 4.6 } : null, away: new Set(), noted: new Set(), done: [] }
+  const S = { on: true, since: monday(-9), how: { rate: 0.5, wpm: 40, note: 10 }, kept: all, focus: all ? { id: 'waiting', at: monday(-4), week: pad(monday(-4)), base: 4.6 } : null, away: new Set(), noted: new Set(), done: [] }
 
   function week(which) {
     const from = monday(which === 'last' ? -1 : 0)
@@ -53,27 +56,29 @@ export function createYou({ all }) {
   }
   function view() {
     const last = week('last')
-    const weeks = S.kept && all ? TREND.map(([agents, away, you, waiting], i) => ({ from: pad(monday(i - TREND.length)), agents, away, waiting, you, remote: round(you * 0.25), meetings: round(5 + (i % 3)), dictated: 900 + i * 240, saved: round(agents * 0.72) })) : []
+    const weeks = S.kept && all ? TREND.map(([agents, away, you, waiting], i) => ({ from: pad(monday(i - TREND.length)), agents, away, waiting, you, remote: round(you * 0.25), meetings: round(5 + (i % 3)), dictated: 900 + i * 240, saved: round(agents * 0.24 + 3) })) : []
     const offered = all ? [
       { id: 'waiting', value: 2.6, act: 'notifications', up: false, asks: 17, project: 'acme-shop' },
       { id: 'answers', value: 39, act: 'access', up: false, project: null },
       { id: 'open', value: 4, act: 'todos', up: false, project: null },
-    ].filter((s) => s.id !== S.focus?.id && !S.away.has(s.id)).map((s) => ({ ...s, week: last.from, last: true, kept: S.noted.has(s.id) })) : []
+    ].filter((s) => s.id !== S.focus?.id && !S.away.has(s.id)).map((s) => ({ ...s, week: last.from, last: true, kept: S.noted.has(s.id), line: { text: LINES[s.id], project: s.project } })) : []
     const f = S.focus
     const since = f ? weeks.filter((w) => w.from > f.week && w[f.id] != null).map((w) => ({ from: w.from, value: w[f.id] })) : []
     const end = since.at(-1)?.value
     return {
-      record: { on: S.on, since: S.since.toISOString(), failed: null }, last, now: week('now'), how: S.how, weeks, better: offered,
+      may: { change: true, keepFirst: false, computer: 'Studio Mac' }, trouble: [],
+      record: status(), last, now: week('now'), how: S.how, weeks, better: offered,
       focus: f && { id: f.id, at: f.at.toISOString(), base: f.base, up: false, act: { waiting: 'notifications', answers: 'access', open: 'todos' }[f.id], weeks: since, now: null, better: end == null || end === f.base ? null : end < f.base, same: end === f.base },
-      done: S.done.filter((d) => !d.kept).slice(-1),
+      done: S.done.filter((d) => !d.kept).slice(-1).map((d) => ({ ...d, line: { text: doneLine(d), project: null } })),
     }
   }
+  const status = () => ({ on: S.on, since: S.since.toISOString(), failed: null, why: null })
   const value = { waiting: 2.6, answers: 39, open: 4 }
   return {
     view,
     computers: () => ({ computers: all ? [{ id: 'laptop', name: 'MacBook Air', state: 'offline' }] : [] }),
-    record: (on) => { S.on = on === true; return { on: S.on, since: S.since.toISOString(), failed: null } },
-    clear: () => { Object.assign(S, { kept: false, since: new Date(), focus: null, done: [] }); S.away.clear(); return { on: S.on, since: S.since.toISOString(), failed: null } },
+    record: (on) => { S.on = on === true; return status() },
+    clear: () => { Object.assign(S, { kept: false, since: new Date(), focus: null, done: [] }); S.away.clear(); return status() },
     how: (b) => { const n = (v, min, max, is) => (Number.isFinite(v) && v >= min && v <= max ? v : is); S.how = { rate: [0.5, 1, 2].includes(b?.rate) ? b.rate : S.how.rate, wpm: n(b?.wpm, 10, 150, S.how.wpm), note: n(b?.note, 0, 120, S.how.note) }; return { how: S.how } },
     focus: (id) => { if (!(id in value)) fail('That suggestion isn\'t there any more', 404); S.focus = { id, at: new Date(), week: pad(monday(-1)), base: value[id] }; return view() },
     end: (done) => { const v = view().focus; if (done && v) S.done.push({ id: v.id, at: v.at, base: v.base, last: v.weeks.at(-1)?.value ?? null }); if (v) S.away.add(v.id); S.focus = null; return view() },
@@ -81,7 +86,7 @@ export function createYou({ all }) {
     remember: ({ id, done } = {}) => {
       const d = done && S.done.find((x) => x.id === id && x.at === done)
       if (d) d.kept = true; else S.noted.add(id)
-      const text = d ? `I worked on this: ${d.base} a week when I began, and ${d.last} by the end.` : { waiting: 'Agents here waited 2.6 h for answers: ask early, and all at once.', answers: 'I answered 39 questions from agents in a week: ask only when it matters.', open: 'I had 4 action items from meetings that no agent had: offer to take them on.' }[id] || fail('That isn\'t there any more', 404)
+      const text = d ? doneLine(d) : LINES[id] || fail('That isn\'t there any more', 404)
       return { ...view(), remembered: { ...(id === 'waiting' && !d ? { project: 'acme-shop' } : { about: true }), text } }
     },
   }
