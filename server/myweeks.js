@@ -66,16 +66,18 @@ export function trouble() {
 
 // What a week is counted from, read once for however many weeks are asked for. open: how many action
 // items no agent has, when that's been counted already (each count reads the meetings' notes).
-async function material(since, { open } = {}) {
+async function material(since, { open, quiet } = {}) {
   const [sessions, spans, notes, dictated, screens, count] = await Promise.all([
-    insights.sessionsFrom(since), from.spans(), from.notes(), from.dictated(since), from.screens(), open === undefined ? from.open() : open,
+    insights.sessionsFrom(since, { quiet }), from.spans(), from.notes(), from.dictated(since), from.screens(), open === undefined ? from.open() : open,
   ])
   return { sessions, spans, notes, dictated, screens, open: count, mine: mytime.read() }
 }
 
 let keeping = null
-// The weeks that are over and not kept yet, kept. -> how many were.
-export function keep(now = Date.now(), { open } = {}) {
+// The weeks that are over and not kept yet, kept. -> how many were. quiet: ahead of time, with nobody
+// waiting for them (insights.js reading); one who then asks waits for the same, at full speed.
+export const keep = (now = Date.now(), { open, quiet = false } = {}) => insights.reading(quiet, () => keepOnce(now, { open, quiet }))
+function keepOnce(now, { open, quiet }) {
   keeping ||= (async () => {
     if (!mytime.status().on) return 0
     const k = kept()
@@ -91,7 +93,7 @@ export function keep(now = Date.now(), { open } = {}) {
       want.push(m)
     }
     if (!want.length) return 0
-    const all = await material(want.at(-1).getTime(), { open })
+    const all = await material(want.at(-1).getTime(), { open, quiet })
     // (Read again: deleted, or turned off, while the logs were read.)
     const k2 = kept()
     if (!mytime.status().on || k2.why || k2.begun !== k.begun) return 0

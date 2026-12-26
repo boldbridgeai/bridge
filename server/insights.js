@@ -199,17 +199,30 @@ const ask = (s, text, ts) => {
 // 2 MB conversation held the server up for 76 ms, and a slow Mac for 300 ms); a read of 64 KB at a
 // time gave the server a turn per 64 KB, and on a busy server each turn waits for all else: 12 MB
 // of logs took 6 s on CI's Mac while two windows opened.
+//
+// Read ahead of time, with nobody waiting for it (a week's totals after Bridge AI starts, Monday's note:
+// quiet), each slice is followed by a rest, so it takes a fortieth of a core however many logs there
+// are: reading them all in one go took a fifth of one, just as you'd got going. The moment someone asks
+// for what's being read, the rest of it is read at full speed.
 const PIECE = 1024 * 1024
 const SLICE = 10
+const REST = 400
+let waited = 0 // how many are waiting for the logs
+let spent = 0 // of this slice, by the logs before: most are small, and many of them are a long read too
+export async function reading(quiet, fn) {
+  if (quiet) return fn()
+  waited++
+  try { return await fn() } finally { waited-- }
+}
 async function lines(file, each) {
   const fh = await fs.promises.open(file, 'r')
   try {
     const text = new StringDecoder('utf8')
     const buf = Buffer.alloc(PIECE)
     let part = [] // a line longer than a piece, until its end comes
-    let from = performance.now()
+    let from = performance.now() - spent
     const line = (l) => { if (l.endsWith('\r')) l = l.slice(0, -1); if (l) each(l); return performance.now() - from > SLICE }
-    const turn = async () => { await new Promise(setImmediate); from = performance.now() }
+    const turn = async () => { await new Promise((go) => { if (waited) setImmediate(go); else setTimeout(go, REST) }); from = performance.now() }
     for (;;) {
       const { bytesRead } = await fh.read(buf, 0, PIECE, null)
       const got = bytesRead ? text.write(buf.subarray(0, bytesRead)) : text.end()
@@ -223,6 +236,7 @@ async function lines(file, each) {
       if (!bytesRead) break
     }
     line(part.join(''))
+    spent = performance.now() - from
   } finally { await fh.close() }
 }
 
@@ -378,12 +392,15 @@ async function readAll(since) {
   const cache = kept.v === V && kept.files && typeof kept.files === 'object' ? kept.files : {}
   const next = {}
   const out = []
+  let saved = Date.now()
   const read = async ({ f, size, mtime }, how) => {
     const hit = cache[f]
     const s = hit && hit.size === size && hit.mtime === mtime ? hit.s : await how().catch(() => null)
     if (!s) return null
     next[f] = { size, mtime, s }
     out.push(s)
+    // (A long read is kept as it goes, so one that's stopped part way isn't begun again from nothing.)
+    if (Date.now() - saved > 60_000) { writeJSON(CACHE(), { v: V, files: { ...cache, ...next } }); saved = Date.now() }
     return s
   }
   for (const x of claudeFiles(since)) await read(x, () => readClaude(x.f))
@@ -502,7 +519,8 @@ const waitsOf = (r, to) => {
 
 let stats = null // { at, value, sessions }
 let scanning = null
-export async function scan({ force = false } = {}) {
+export const scan = ({ force = false, quiet = false } = {}) => reading(quiet, () => scanned(force))
+async function scanned(force) {
   if (!force && stats && Date.now() - stats.at < 10 * 60 * 1000) return stats
   if (scanning) return scanning
   scanning = (async () => {
@@ -559,10 +577,10 @@ export async function scan({ force = false } = {}) {
 
 // The conversations for the weeks' numbers (mynumbers.js): the last 30 days', as Insights has them, or
 // from further back (since), for a week that ended while this computer was off.
-export async function sessionsFrom(since) {
-  const s = await scan()
+export const sessionsFrom = (since, { quiet = false } = {}) => reading(quiet, async () => {
+  const s = await scan({ quiet })
   return since >= Date.parse(`${s.value.from}T00:00`) ? s.sessions : gather(since)
-}
+})
 
 // ---------- The week ----------
 // A week is Monday to Sunday, in this computer's time. The recap: last week whole and this week so
@@ -657,7 +675,7 @@ export async function weekNote(now = Date.now()) {
   if (!((d.getDay() === 1 && d.getHours() >= 9) || d.getDay() === 2)) return null
   const monday = day(mondayOf(now))
   if (readJSON(TOLD(), {}).told === monday) return null
-  const [s, spans] = await Promise.all([scan(), meetingSpans()])
+  const [s, spans] = await Promise.all([scan({ quiet: true }), meetingSpans()])
   const w = recapOf(s.sessions, now, spans, workWeek()).last
   writeJSON(TOLD(), { told: monday })
   if (!w.sessions) return null

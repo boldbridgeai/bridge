@@ -3292,7 +3292,7 @@ insightsYou.routes(app, wrap, {
   },
 })
 // Each week that's over, its totals kept (myweeks.js): soon after starting, and every hour.
-setTimeout(() => { const keep = () => myweeks.keep().catch((e) => console.log(`Insights: last week's totals couldn't be kept: ${e.message}`)); keep(); setInterval(keep, 60 * 60 * 1000).unref() }, Number(process.env.BRIDGE_MYTIME_WEEKS_MS) || 3 * 60 * 1000).unref()
+setTimeout(() => { const keep = () => myweeks.keep(undefined, { quiet: true }).catch((e) => console.log(`Insights: last week's totals couldn't be kept: ${e.message}`)); keep(); setInterval(keep, 60 * 60 * 1000).unref() }, Number(process.env.BRIDGE_MYTIME_WEEKS_MS) || 3 * 60 * 1000).unref()
 app.get('/api/insights', wrap(async (req) => {
   if (req.query.refresh) await insights.scan({ force: true })
   const file = await routines.insightsFile()

@@ -311,6 +311,31 @@ await part('clock changes and time zones', async () => {
   ok(eq(la, [30, false, '2026-06-02']), `written in Tokyo and read in Los Angeles: the same 30 minutes, on that day there (${JSON.stringify(la)})`)
 })
 
+// 40 MB of logs, most of them small, read ahead of time, then asked for part way. (Its rests are counted, not timed: a slow
+// computer changes nothing.)
+await part('read ahead, gently', async () => {
+  const big = path.join(dir, 'big-home')
+  const words = 'x'.repeat(4000)
+  for (let k = 0; k < 80; k++) {
+    const id = `dddddddd-0000-4000-8000-0000000000${String(k).padStart(2, '0')}`
+    const t0 = Date.now() - 3 * 24 * H
+    lines(path.join(big, '.claude', 'projects', '-w-big', `${id}.jsonl`), Array.from({ length: 125 }, (_, i) => ({ type: i % 2 ? 'assistant' : 'user', sessionId: id, cwd: '/w/big', timestamp: new Date(t0 + i * 1000).toISOString(), message: { role: i % 2 ? 'assistant' : 'user', content: [{ type: 'text', text: words }] } })))
+  }
+  const code = `const wait = setTimeout; let rests = 0; globalThis.setTimeout = (f, ms, ...a) => { if (ms === 400) rests++; return wait(f, ms, ...a) }
+const i = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'insights.js')).href)}); const c = process.cpuUsage(); const t = performance.now(); let ended = false
+const ahead = i.scan({ quiet: true }).then(() => { ended = true })
+await new Promise((go) => wait(go, 1100))
+const u = process.cpuUsage(c); const share = Math.round((u.user + u.system) / 10 / (performance.now() - t)); const before = rests; const early = ended
+const s = await i.scan(); await ahead
+console.log(JSON.stringify({ share, before, early, after: rests - before, messages: s.value.totals.messages })); process.exit(0)`
+  const p = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, HOME: big, USERPROFILE: big, BRIDGE_HOME: path.join(dir, 'big-data') }, encoding: 'utf8' })
+  if (p.status) throw new Error(p.stderr.slice(0, 400))
+  const r = JSON.parse(p.stdout.trim().split('\n').at(-1))
+  ok(!r.early && r.before >= 2 && r.share < 40, `the logs read ahead of time, with a rest after each slice (${r.before} in about a second, ${r.share}% of a core)`, r)
+  ok(r.after === 0 && r.messages === 5040, 'and at full speed as soon as someone asks, with everything in them', r)
+  fs.rmSync(big, { recursive: true, force: true })
+})
+
 await part('weeks kept', async () => {
   let reads = 0
   let opens = 0
