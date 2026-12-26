@@ -280,11 +280,17 @@ export function about(text, max = 40, { tags = [] } = {}) {
 export function aboutYou() {
   load()
   const a = rest.aboutYou || {}
-  return { text: a.text ?? a.draft ?? '', draft: a.draft || '', yours: a.text != null, on: !a.off, at: a.at || null }
+  return { text: a.text ?? made(a), draft: made(a), yours: a.text != null, on: !a.off, at: a.at || null }
+}
+// The one made from memory: the draft, and under it the lines you had Bridge AI remember about how you
+// work (Insights' Remember This), which a fresh draft keeps.
+const made = (a) => {
+  const mine = Array.isArray(a?.added) ? a.added.join('\n') : ''
+  return mine ? [String(a.draft || '').slice(0, 1999 - mine.length).trim(), mine].filter(Boolean).join('\n') : a?.draft || ''
 }
 export function persona() {
   load()
-  return !rest.aboutYou?.off ? String(rest.aboutYou?.text ?? rest.aboutYou?.draft ?? '').trim().slice(0, 2000) : ''
+  return !rest.aboutYou?.off ? String(rest.aboutYou?.text ?? made(rest.aboutYou)).trim().slice(0, 2000) : ''
 }
 // Yours: text (empty, or the draft as it is, goes back to the one made from memory) and on.
 export function setAboutYou({ text, on } = {}) {
@@ -292,12 +298,36 @@ export function setAboutYou({ text, on } = {}) {
   const a = { ...(rest.aboutYou || {}) }
   if (text != null) {
     const s = String(text).replace(/\r\n/g, '\n').trim().slice(0, 2000)
-    if (!s || s === a.draft) delete a.text; else a.text = s
+    // (Emptied: the draft again, without what was remembered. Written by you: those lines are in it,
+    // as you left them.)
+    if (!s) { delete a.text; delete a.added } else if (s === made(a).trim()) delete a.text
+    else { a.text = s; delete a.added }
   }
   if (on != null) { if (on) delete a.off; else a.off = true }
   rest.aboutYou = a
   store({ quiet: true })
   return aboutYou()
+}
+// A line about how you work, that you pressed Remember This for (Insights › What You Can Do Better):
+// at the end of what you wrote, or under the draft. Never added by itself. -> { added } or { already }.
+const ADDED_MOST = 8
+export function addAboutYou(line) {
+  load()
+  const t = clean(line, 220)
+  if (!t) throw Object.assign(new Error('Nothing to remember'), { status: 400 })
+  const a = { ...(rest.aboutYou || {}) }
+  if ((a.text ?? made(a)).split('\n').some((l) => l.trim() === t)) return { already: true }
+  const full = () => Object.assign(new Error('About You is full. Shorten it in Memory › About You first.'), { status: 409, code: 'full' })
+  if (a.text != null) {
+    if (a.text.length + t.length + 1 > 2000) throw full()
+    a.text = `${a.text.trim()}\n${t}`
+  } else {
+    if ((a.added || []).length >= ADDED_MOST) throw full()
+    a.added = [...(a.added || []), t]
+  }
+  rest.aboutYou = a
+  store({ quiet: true })
+  return { added: true }
 }
 // The draft, and the names in it (for tidying dictation, which only needs how they're spelled).
 export function setDraft(text, names = []) {

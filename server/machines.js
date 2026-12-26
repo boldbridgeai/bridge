@@ -1284,6 +1284,11 @@ const heldWhy = (req) => { try { hold(req); return null } catch (e) { return e.m
 // (Stopping something there is never held.)
 const NOT_HELD = /^\/api\/(screen-use\/stop|remote\/live\/end)$/
 const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|remote\/countdown-approve|screen-pilot\/(models|start|sessions(\/[^/]+(\/(steer|listening|confirm|resume|cancel|stop|approve-step))?)?)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
+// Your own time and what Insights makes of it (index.js /api/insights/you): a computer says and
+// answers it only for a Bridge AI page, so one of this computer's going there is marked as that
+// (x-bridge-person: page, for a window, a browser tab let in or a phone of its). A program holding this
+// computer's key isn't, and gets nothing.
+const PAGE_ROUTES = /^\/api\/insights\/(you|here)(\/|$)/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
 const bodyOf = async (req) => {
@@ -1327,6 +1332,7 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
     const who = personOf(req)
     if (who === 'window' || who === 'phone') h.push(['x-bridge-person', who])
   }
+  if (PAGE_ROUTES.test(u.split('?')[0]) && req.viaPage) h.push(['x-bridge-person', 'page'])
   h.push(['x-bridge-machine', relay.thisName()])
   // (Which of this computer's devices it's for, as the relay proved it ran it for that device: a
   // program here holding this computer's key can say x-bridge-relay, but can't prove it.)

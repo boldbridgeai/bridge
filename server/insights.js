@@ -16,6 +16,8 @@
 //     beside the agents', with what's left of your working week (Find a Time's working days and
 //     hours, in Settings › Mail & Calendar).
 //   What You Learned: project memory's kept notes of the week (projmemory.js learned).
+//   You: your own time, what your agents did while you were away and what that saved (mynumbers.js),
+//     from the same sessions (sessionsFrom) and the record of your time (mytime.js).
 // The write-up: a digest of those sessions, and of the meetings' numbers, sent to whichever agent
 // or API key you pick (consult.js). The numbers cost nothing; the write-up uses that agent's plan or
 // that key. Each of its Try next items can be proposed to a project's memory, one at a time, by you.
@@ -35,6 +37,7 @@ import { attributor, STEP_MS } from './usagesplit.js'
 import * as projMemory from './projmemory.js'
 import * as projects from './projects.js'
 import { projectAt } from './agentnote.js'
+import { describe as treeOf } from './worktrees.js'
 import { placeEn } from '../shared/places.js'
 
 const HOME = os.homedir()
@@ -43,8 +46,8 @@ const CODEX = path.join(HOME, '.codex', 'sessions')
 const DIR = () => ensureDir(dataFile('insights'))
 const DAYS = 30
 const GAP = 5 * 60 * 1000 // log entries further apart than this aren't active time
-const day = (t) => new Date(t).toLocaleDateString('en-CA')
-const labelOf = (kind) => adapter(kind).label
+export const day = (t) => new Date(t).toLocaleDateString('en-CA')
+export const labelOf = (kind) => adapter(kind).label
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
 const readJSON = (f, dflt) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return dflt } }
 const writeJSON = (f, v) => { try { ensureDir(path.dirname(f)); fs.writeFileSync(f, JSON.stringify(v) + '\n', { mode: 0o600 }) } catch { /* read-only disk */ } }
@@ -52,12 +55,15 @@ const writeJSON = (f, v) => { try { ensureDir(path.dirname(f)); fs.writeFileSync
 let chiefDir = null
 // meetings(): meetinsights.js spans while Meeting Insights is on, else null. workWeek(): the hours
 // of your working week (freetimes.js scheduleOf: Monday to Friday, 9 to 5, unless you set them).
+// you(): your own week and what you're working on, for the write-up, as numbers (mycoach.js digest).
 let meetingSpans = async () => null
 let workWeek = () => 40
+let yourNumbers = async () => []
 export function setup(o) {
   chiefDir = o.chiefDir ? path.resolve(o.chiefDir) : null
   if (o.meetings) meetingSpans = async () => { try { return await o.meetings() } catch (e) { console.log(`Insights couldn't read the meetings: ${e.message}`); return null } }
   if (o.workWeek) workWeek = o.workWeek
+  if (o.you) yourNumbers = async () => { try { return await o.you() } catch (e) { console.log(`Insights couldn't count your week: ${e.message}`); return [] } }
 }
 // Bridge AI's own one-off runs (consults, these write-ups) aren't your work.
 // (Computer Use's runs through your agent too, in its folders: what was on your screen isn't Insights'.)
@@ -93,6 +99,8 @@ const keepPrompt = (r, text) => {
   r.prompts.push(t)
 }
 
+const LOGGED = new Set(['claude', 'codex'])
+const more = (r, k, at, by) => { r[k] ||= {}; r[k][at] = (r[k][at] || 0) + by }
 // Each look at the fleet: time since the last look goes to what the agent was doing then.
 export function observe(agents, now = Date.now()) {
   const seen = new Set()
@@ -105,7 +113,7 @@ export function observe(agents, now = Date.now()) {
       // After a restart: the same agent, still running, carries on its run.
       r = runs().findLast((x) => x.pane === a.paneId && x.kind === a.kind && x.cwd === (a.cwd || null) && now - x.last < 10 * 60 * 1000)
       if (!r) {
-        r = { id: crypto.randomBytes(4).toString('hex'), pane: a.paneId, kind: a.kind, cwd: a.cwd || null, start: now, last: now, working: 0, needs: 0, asks: 0, sent: 0, prompts: [], status: a.status }
+        r = { v: 2, id: crypto.randomBytes(4).toString('hex'), pane: a.paneId, kind: a.kind, cwd: a.cwd || null, start: now, last: now, working: 0, needs: 0, asks: 0, sent: 0, prompts: [], status: a.status }
         const e = early.get(a.paneId)
         if (e) { if (e.prompt) keepPrompt(r, e.prompt); for (const t of e.sent) { r.sent++; keepPrompt(r, t) } early.delete(a.paneId) }
         runs().push(r)
@@ -113,15 +121,20 @@ export function observe(agents, now = Date.now()) {
       live.set(a.paneId, r)
     }
     const dt = now - r.last
+    const d = day(now)
     if (dt > 0 && dt <= STEP) {
-      if (r.status === 'working') r.working += dt
-      else if (r.status === 'blocked') r.needs += dt
+      if (r.status === 'working') {
+        r.working += dt
+        // (By day and by five minutes: for an agent with no log of its own to say so.)
+        if (!LOGGED.has(r.kind)) { more(r, 'days', d, dt); more(r, 'slots', Math.floor(now / STEP_MS), dt) }
+      } else if (r.status === 'blocked') { r.needs += dt; more(r, 'waits', d, dt) }
     }
-    if (a.status === 'blocked' && r.status !== 'blocked') r.asks++
+    if (a.status === 'blocked' && r.status !== 'blocked') { r.asks++; more(r, 'asked', d, 1) }
     r.status = a.status
     r.last = now
     if (a.sessionId) r.session = a.sessionId
     if (a.accountId) r.account = a.accountId
+    if (a.workspaceId) r.space = String(a.workspaceId)
     if (a.chief) r.chief = true
     dirty = true
   }
@@ -144,8 +157,9 @@ export function noteSent(paneId, text) {
 
 // ---------- Reading the conversation logs ----------
 // One session, whatever the agent: when, where, how much, and what you asked.
-// slots: active time by five minutes (usagesplit.js STEP_MS), for which account it was on.
-const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, you: 0, prompts: [], reply: '', tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null })
+// slots: active time by five minutes (usagesplit.js STEP_MS), for which account it was on, and what
+// ran while you were away; wrote: the five minutes with a message to it, and how many.
+const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, wrote: {}, you: 0, prompts: [], reply: '', tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null })
 function tick(s, ts, prev) {
   const t = Date.parse(ts)
   if (!Number.isFinite(t)) return prev
@@ -158,8 +172,10 @@ function tick(s, ts, prev) {
   }
   return t
 }
-const ask = (s, text) => {
+const ask = (s, text, ts) => {
   s.you++
+  const at = Date.parse(ts)
+  if (Number.isFinite(at)) more(s, 'wrote', Math.floor(at / STEP_MS), 1)
   const t = clip(text, 220)
   if (s.prompts.length < 3) s.prompts.push(t)
   else s.prompts[3] = t // the first three and the latest
@@ -233,7 +249,7 @@ async function readClaude(file) {
       const t = text.trim()
       if (!t || NOISE.test(t)) return
       if (/^\[Request interrupted by user/.test(t)) { s.stopped++; return }
-      ask(s, t)
+      ask(s, t, e.timestamp)
       return
     }
     if (e.message?.model && e.message.model !== '<synthetic>') s.model = e.message.model
@@ -289,7 +305,7 @@ async function readCodex(file, after = null, parent = null) {
     if (p.type === 'message' && (p.role === 'user' || p.role === 'assistant')) {
       const text = (p.content || []).map((x) => x.text || '').join('').trim()
       if (!text || /^<(environment_context|user_instructions|turn_aborted)>|^# AGENTS\.md instructions/.test(text)) return
-      if (p.role === 'user') ask(s, text)
+      if (p.role === 'user') ask(s, text, e.timestamp)
       else s.reply = clip(text, 200)
     } else if (p.type === 'function_call' || p.type === 'custom_tool_call') {
       s.tools++
@@ -343,7 +359,7 @@ function codexFiles(since) {
 
 // Each log is read once: what it said is kept until the file changes (or how it's read does: V).
 const CACHE = () => path.join(DIR(), 'sessions.json')
-const V = 4
+const V = 5
 async function readAll(since) {
   const kept = readJSON(CACHE(), {})
   const cache = kept.v === V && kept.files && typeof kept.files === 'object' ? kept.files : {}
@@ -369,18 +385,106 @@ async function readAll(since) {
 }
 
 // ---------- The numbers ----------
-const placeName = (cwd) => {
-  if (!cwd) return 'Unknown folder'
+// The project's folder an agent is in: one on its own branch works in a copy in the data folder
+// (worktrees/<repo>-<six letters>/<branch>), so its repo; once that copy is gone, the folder its
+// copies shared, which is named for the repo.
+const TREES = (() => { const p = path.join(DATA, 'worktrees'); try { return [...new Set([p, path.join(fs.realpathSync(DATA), 'worktrees')])] } catch { return [p] } })()
+export const folderOf = (cwd) => {
+  if (!cwd) return null
   const p = path.resolve(cwd)
+  const under = TREES.find((t) => p.startsWith(t + path.sep))
+  if (!under) return p
+  let repo = null
+  try { repo = treeOf(p)?.repo } catch { /* gone */ }
+  return repo ? path.resolve(repo) : path.join(under, p.slice(under.length + 1).split(path.sep)[0])
+}
+export const placeName = (cwd) => {
+  if (!cwd) return 'Unknown folder'
+  const p = folderOf(cwd)
   if (chiefDir && p === chiefDir) return 'Chief of Staff'
   if (p === path.join(DATA, 'chats')) return 'Chats' // plain chats, which share Bridge AI's folder for them
   if (p === HOME) return 'Home folder'
-  // An agent on its own branch works in a copy in the data folder: name it for the repo.
-  if (p.startsWith(path.join(DATA, 'worktrees') + path.sep)) return path.basename(path.dirname(p))
-  return path.basename(p)
+  return TREES.includes(path.dirname(p)) ? path.basename(p).replace(/-[0-9a-f]{6}$/, '') : path.basename(p)
 }
 const hours = (ms) => Math.round(ms / 360000) / 10
 const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0)
+// One of Bridge AI's own record from before its days were noted: it's on the day it was last seen.
+const dayless = (s) => s.fromBridge && !Object.keys(s.days || {}).length
+
+// Every conversation touched since then, each with its days, five minutes, account, space and waiting.
+async function gather(since) {
+  const from = day(since)
+  const all = (await readAll(since)).map((s) => ({ ...s, days: { ...s.days }, slots: { ...s.slots }, wrote: { ...s.wrote }, prompts: [...s.prompts] }))
+  // Each log's active time by account ('?': not known), from its own conversation's record.
+  const who = Object.fromEntries(['claude', 'codex'].filter((k) => accounts.supports(k)).map((k) => [k, attributor(k)]))
+  const fromMs = new Date(`${from}T00:00`).getTime()
+  for (const s of all) {
+    if (!who[s.kind]) continue
+    s.acct = {}
+    for (const [b, ms] of Object.entries(s.slots || {})) {
+      const b0 = Number(b) * STEP_MS
+      if (b0 < fromMs) continue
+      const id = who[s.kind](s.sessionId, b0)
+      s.acct[id] = (s.acct[id] || 0) + ms
+    }
+  }
+  // A Codex file that carries on a rewound conversation is part of that conversation.
+  const index = new Map(all.map((s) => [`${s.kind}:${s.sessionId}`, s]))
+  const rootOf = (s) => { let r = s; for (let n = 0; r.parent && index.has(`${r.kind}:${r.parent}`) && n < 20; n++) r = index.get(`${r.kind}:${r.parent}`); return r }
+  for (const s of all) {
+    const r = rootOf(s)
+    if (r === s) continue
+    for (const k of ['days', 'slots', 'wrote']) for (const [at, v] of Object.entries(s[k] || {})) more(r, k, at, v)
+    for (const k of ['you', 'tools', 'files', 'failed', 'declined', 'stopped', 'tokens']) r[k] += s[k]
+    if (r.acct) for (const [id, ms] of Object.entries(s.acct || {})) r.acct[id] = (r.acct[id] || 0) + ms
+    if (s.end > r.end) { r.end = s.end; r.reply = s.reply || r.reply; if (s.prompts.length) r.prompts[Math.min(3, r.prompts.length)] = s.prompts.at(-1) }
+    r.forks = [...(r.forks || []), s.sessionId]
+    index.set(`${s.kind}:${s.sessionId}`, r)
+    s.merged = true
+  }
+  const sessions = all.filter((s) => !s.merged && !ours(s.cwd) && s.end && s.end >= since && (s.you > 0 || sum(s.days) > 0))
+  for (const s of sessions) {
+    s.active = Object.entries(s.days).filter(([d]) => d >= from).reduce((x, [, v]) => x + v, 0)
+    Object.assign(s, { needs: 0, asks: 0, seen: false, waits: {}, asked: {}, space: null })
+    // The accounts it ran on, most time first. None active in these days (a message, no reply
+    // yet): the one it was on at its last word.
+    if (who[s.kind]) {
+      if (!Object.keys(s.acct).length) s.acct[who[s.kind](s.sessionId, Math.floor(s.end / STEP_MS) * STEP_MS)] = 0
+      s.accounts = Object.entries(s.acct).sort((a, b) => (a[0] === '?') - (b[0] === '?') || b[1] - a[1])
+    }
+  }
+  // Bridge AI's record: waiting time for logged conversations, everything for the other agents.
+  for (const r of runs()) {
+    if (r.last < since || ours(r.cwd)) continue
+    const hit = r.session && index.get(`${r.kind}:${r.session}`)
+    if (hit) {
+      hit.needs += r.needs; hit.asks += r.asks; hit.seen = true
+      // (The space it was last in: a conversation opened again in another counts there.)
+      if (r.space) hit.space = r.space
+      if (hit.waits) waitsOf(r, hit)
+      continue
+    }
+    if (r.kind === 'claude' || r.kind === 'codex') continue // its log is the better record, or it never got going
+    if (!r.working && !r.sent && !r.prompts.length) continue
+    // (A run begun before its days were noted: what isn't on one, on the day it began; none noted at
+    // all, on the day it was last seen, as weekOf has it.)
+    const days = { ...r.days }
+    const rest = r.working - sum(days)
+    if (Object.keys(days).length && rest > 60000) more({ days }, 'days', day(r.start), rest)
+    sessions.push({ ...blank(r.kind, null), ...waitsOf(r, { waits: {}, asked: {} }), days, slots: { ...r.slots }, space: r.space || null, sessionId: r.id, cwd: r.cwd, start: r.start, end: r.last, active: r.working, you: r.sent, prompts: r.prompts.slice(0, 4), needs: r.needs, asks: r.asks, seen: true, fromBridge: true })
+  }
+  return sessions.sort((a, b) => b.end - a.end)
+}
+// How long it waited for you, and how often it asked, by day: a run from before those were noted, on
+// the day it was last seen.
+const waitsOf = (r, to) => {
+  for (const [k, all, by] of [['waits', r.needs, r.waits], ['asked', r.asks, r.asked]]) {
+    for (const [d, v] of Object.entries(by || {})) more(to, k, d, v)
+    const rest = (all || 0) - sum(by || {})
+    if (rest > 0) more(to, k, r.v ? day(r.start) : day(r.last), rest)
+  }
+  return to
+}
 
 let stats = null // { at, value, sessions }
 let scanning = null
@@ -391,55 +495,7 @@ export async function scan({ force = false } = {}) {
     const now = Date.now()
     const since = now - DAYS * 864e5
     const from = day(since)
-    const all = (await readAll(since)).map((s) => ({ ...s, days: { ...s.days }, prompts: [...s.prompts] }))
-    // Each log's active time by account ('?': not known), from its own conversation's record.
-    const who = Object.fromEntries(['claude', 'codex'].filter((k) => accounts.supports(k)).map((k) => [k, attributor(k)]))
-    const fromMs = new Date(`${from}T00:00`).getTime()
-    for (const s of all) {
-      if (!who[s.kind]) continue
-      s.acct = {}
-      for (const [b, ms] of Object.entries(s.slots || {})) {
-        const b0 = Number(b) * STEP_MS
-        if (b0 < fromMs) continue
-        const id = who[s.kind](s.sessionId, b0)
-        s.acct[id] = (s.acct[id] || 0) + ms
-      }
-    }
-    // A Codex file that carries on a rewound conversation is part of that conversation.
-    const index = new Map(all.map((s) => [`${s.kind}:${s.sessionId}`, s]))
-    const rootOf = (s) => { let r = s; for (let n = 0; r.parent && index.has(`${r.kind}:${r.parent}`) && n < 20; n++) r = index.get(`${r.kind}:${r.parent}`); return r }
-    for (const s of all) {
-      const r = rootOf(s)
-      if (r === s) continue
-      for (const [d, ms] of Object.entries(s.days)) r.days[d] = (r.days[d] || 0) + ms
-      for (const k of ['you', 'tools', 'files', 'failed', 'declined', 'stopped', 'tokens']) r[k] += s[k]
-      if (r.acct) for (const [id, ms] of Object.entries(s.acct || {})) r.acct[id] = (r.acct[id] || 0) + ms
-      if (s.end > r.end) { r.end = s.end; r.reply = s.reply || r.reply; if (s.prompts.length) r.prompts[Math.min(3, r.prompts.length)] = s.prompts.at(-1) }
-      r.forks = [...(r.forks || []), s.sessionId]
-      index.set(`${s.kind}:${s.sessionId}`, r)
-      s.merged = true
-    }
-    const sessions = all.filter((s) => !s.merged && !ours(s.cwd) && s.end && s.end >= since && (s.you > 0 || sum(s.days) > 0))
-    for (const s of sessions) {
-      s.active = Object.entries(s.days).filter(([d]) => d >= from).reduce((x, [, v]) => x + v, 0)
-      Object.assign(s, { needs: 0, asks: 0, seen: false })
-      // The accounts it ran on, most time first. None active in these days (a message, no reply
-      // yet): the one it was on at its last word.
-      if (who[s.kind]) {
-        if (!Object.keys(s.acct).length) s.acct[who[s.kind](s.sessionId, Math.floor(s.end / STEP_MS) * STEP_MS)] = 0
-        s.accounts = Object.entries(s.acct).sort((a, b) => (a[0] === '?') - (b[0] === '?') || b[1] - a[1])
-      }
-    }
-    // Bridge AI's record: waiting time for logged conversations, everything for the other agents.
-    for (const r of runs()) {
-      if (r.last < since || ours(r.cwd)) continue
-      const hit = r.session && index.get(`${r.kind}:${r.session}`)
-      if (hit) { hit.needs += r.needs; hit.asks += r.asks; hit.seen = true; continue }
-      if (r.kind === 'claude' || r.kind === 'codex') continue // its log is the better record, or it never got going
-      if (!r.working && !r.sent && !r.prompts.length) continue
-      sessions.push({ ...blank(r.kind, null), sessionId: r.id, cwd: r.cwd, start: r.start, end: r.last, active: r.working, you: r.sent, prompts: r.prompts.slice(0, 4), needs: r.needs, asks: r.asks, seen: true, fromBridge: true })
-    }
-    sessions.sort((a, b) => b.end - a.end)
+    const sessions = await gather(since)
 
     const agents = new Map()
     const accts = new Map()
@@ -463,7 +519,7 @@ export async function scan({ force = false } = {}) {
       const p = places.get(s.place) || { name: s.place, sessions: 0, ms: 0, agents: new Set() }
       p.sessions++; p.ms += s.active; p.agents.add(labelOf(s.kind))
       places.set(s.place, p)
-      if (s.fromBridge) daily.set(day(s.end), (daily.get(day(s.end)) || 0) + s.active)
+      if (dayless(s)) daily.set(day(s.end), (daily.get(day(s.end)) || 0) + s.active)
       else for (const [d, ms] of Object.entries(s.days)) if (d >= from) daily.set(d, (daily.get(d) || 0) + ms)
       needs += s.needs
       watched ||= s.seen
@@ -487,13 +543,20 @@ export async function scan({ force = false } = {}) {
   return scanning
 }
 
+// The conversations for the weeks' numbers (mynumbers.js): the last 30 days', as Insights has them, or
+// from further back (since), for a week that ended while this computer was off.
+export async function sessionsFrom(since) {
+  const s = await scan()
+  return since >= Date.parse(`${s.value.from}T00:00`) ? s.sessions : gather(since)
+}
+
 // ---------- The week ----------
 // A week is Monday to Sunday, in this computer's time. The recap: last week whole and this week so
 // far, each with its sessions, hours, projects and tools (Claude Code, Codex, Cursor and the rest),
 // and the week before each, to compare with. A session counts in a week it was active in (one that
-// ran over Sunday night counts in both); one Bridge AI ran, on the day it was last seen.
-const mondayOf = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d }
-const plusDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
+// ran over Sunday night counts in both).
+export const mondayOf = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d }
+export const plusDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
 export function weekOf(sessions, monday) {
   const dates = Array.from({ length: 7 }, (_, i) => day(plusDays(monday, i)))
   const from = dates[0]
@@ -507,7 +570,7 @@ export function weekOf(sessions, monday) {
   let messages = 0
   for (const s of sessions) {
     let active = 0
-    if (s.fromBridge) {
+    if (dayless(s)) {
       const d = day(s.end)
       if (!inWeek(d)) continue
       active = s.active
@@ -641,7 +704,7 @@ export function meetingDigest(spans, from, to) {
   ]
 }
 
-export function digest({ value: v, sessions }, spans = null) {
+export function digest({ value: v, sessions }, spans = null, you = []) {
   const head = [
     `Bridge AI insights digest: one person's work with AI coding agents from ${fmtDay(v.from)} to ${fmtDay(v.to)}.`,
     'From the agents\' own logs (Claude Code, Codex) and from Bridge AI\'s record of the other agents it ran (for those: time working, and the prompts sent through Bridge AI).',
@@ -651,6 +714,7 @@ export function digest({ value: v, sessions }, spans = null) {
     v.accounts.length ? `By account: ${v.accounts.map((a) => `${a.agent} ${a.id === '?' ? 'on no account known (nothing records which)' : `on ${a.account}`}: ${n(a.sessions, 'session')} (${a.hours} h)`).join('; ')}.` : null,
     `By project: ${v.projects.map((p) => `${p.name} ${n(p.sessions, 'session')} (${p.hours} h; ${p.agents.join(', ')})`).join('; ') || 'none'}.`,
     ...(spans ? ['', ...meetingDigest(spans, v.from, v.to)] : []),
+    ...(you.length ? ['', ...you] : []),
     '',
     'Sessions, newest first:',
   ].filter((l) => l !== null)
@@ -733,7 +797,8 @@ export async function run(who) {
   const w = all.find((x) => x.id === who) || all[0]
   const s = await scan({ force: true })
   if (!s.sessions.length) throw new Error(`No sessions with your agents in the last ${DAYS} days yet. Insights fill in as you work.`)
-  const spans = await meetingSpans()
+  const [spans, you] = await Promise.all([meetingSpans(), yourNumbers()])
+  if (job) return { running: job } // (another began while these were read)
   job = { who: w.id, label: w.label, since: new Date().toISOString() }
   lastError = null
   const c = consult.CONSULTANTS.find((x) => x.id === w.id)
@@ -743,7 +808,7 @@ export async function run(who) {
     try {
       let r = null
       for (let tries = 0; !r && tries < 2; tries++) {
-        const out = await consult.ask({ who: w.id, prompt: ASK(digest(s, spans)), via: w.via, env, feature: 'insights' })
+        const out = await consult.ask({ who: w.id, prompt: ASK(digest(s, spans, you)), via: w.via, env, feature: 'insights' })
         try { r = parseReport(out.text) } catch { if (tries) throw new Error(`${w.label} didn't answer with a report. Try again, or pick another agent to write it.`) }
       }
       writeJSON(REPORT(), { ...r, generatedAt: new Date().toISOString(), by: w.label, who: w.id, from: s.value.from, to: s.value.to, sessions: s.value.totals.sessions })

@@ -359,6 +359,8 @@ export async function reminderState() {
 // open ones in the order they're due and the last few ticked off, the day planned and the last sync.
 // How many of your to-dos are open, read from the meetings alone (no Reminders, no calendar): for
 // Home, whose Your To-dos tile adds itself the first time there's one.
+// Yours still open that no agent has (Insights › What You Can Do Better).
+export const notHanded = () => yours().filter((x) => !x.done && !x.handed).length
 export const openCount = () => yours().filter((x) => !x.done && (!x.handed || x.reminder)).length
 export async function view() {
   syncSoon().catch(() => {})

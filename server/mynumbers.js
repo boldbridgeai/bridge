@@ -1,0 +1,205 @@
+// Insights › You: a week of yours in numbers. Your own time in Bridge AI (mytime.js), your agents' time
+// and what of it ran while you were away (insights.js sessionsFrom), what you did from your phone or
+// another computer, Computer Use's runs (remote.js's Screen Activity), meetings and their notes, and what
+// you dictated. week() is all counting, nothing read or kept here; myweeks.js keeps each week that's
+// over for good, and saved() works out the estimate from any of them.
+//
+// Raw numbers: milliseconds (ms), minutes (min) and counts, by day (seven, Monday first), project folder,
+// space id, tool and part. Never a title, a name or a word.
+//
+// While you were away: an agent's time in a five minutes with none of you in it. Where your time was
+// being recorded, that's what the record says (and, for a conversation run outside Bridge AI, the ten
+// minutes around each message to it, as nothing else says you were there). Before that, the ten
+// minutes around each message to any agent: the logs have those.
+import { day, folderOf, plusDays } from './insights.js'
+import { FROM, STEP } from './mytime.js'
+
+const H = 3600000
+const MOST = 40 // projects, and spaces, kept for a week: the rest go together
+const AT_ONCE = STEP / 2 // an agent at work for this much of a five minutes was one of those at once
+const add = (o, k, by) => { if (by) o[k] = (o[k] || 0) + by }
+const total = (o) => Object.values(o).reduce((a, b) => a + b, 0)
+// The most first; past MOST, the rest under ''.
+const top = (o) => {
+  const all = Object.entries(o).map(([k, v]) => [k, Math.round(v)]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
+  const out = Object.fromEntries(all.slice(0, MOST))
+  for (const [, v] of all.slice(MOST)) add(out, '', v)
+  return out
+}
+let split = null
+try { split = new Intl.Segmenter(undefined, { granularity: 'word' }) } catch { /* by spaces, then */ }
+// How many words, in a language without spaces between them too.
+export function wordsIn(text) {
+  const s = String(text || '')
+  if (!split || !/[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff]/.test(s)) return (s.match(/\S+/g) || []).length
+  let n = 0
+  for (const x of split.segment(s)) if (x.isWordLike) n++
+  return n
+}
+
+// sessions: insights.sessionsFrom; mine: mytime.read(); spans: each meeting's { start, seconds }, or null
+// with Meeting Insights off; notes: when each meeting with written notes started (ms); dictated: each
+// { at, ms, words }, or null with their history off; screens: Computer Use's runs { at, seconds };
+// open: your open action items no agent has, now. monday: the week's first moment here.
+export function week({ sessions = [], mine, spans = null, notes = [], dictated = null, screens = [], open = null }, monday, now = Date.now()) {
+  const t0 = monday.getTime()
+  const end = plusDays(monday, 7).getTime()
+  const t1 = Math.min(end, now)
+  const dates = Array.from({ length: 7 }, (_, i) => day(plusDays(monday, i)))
+  const at = new Map(dates.map((d, i) => [d, i]))
+  const b0 = Math.ceil(t0 / STEP)
+  const b1 = Math.ceil(end / STEP) // (not included)
+  const inWeek = (b) => b >= b0 && b < b1
+  const dayAt = (b) => at.get(day(b * STEP))
+
+  // ---- You ----
+  const you = { min: 0, daily: Array(7).fill(0), parts: {}, places: {}, spaces: {}, from: {} }
+  let withAgents = 0
+  for (const [b, all] of mine.slots) {
+    if (!inWeek(b)) continue
+    for (const e of all) {
+      you.min += e.min
+      you.daily[dayAt(b)] += e.min
+      add(you.parts, e.part, e.min)
+      add(you.from, e.from, e.min)
+      if (e.place) add(you.places, e.place, e.min)
+      if (e.space) add(you.spaces, e.space, e.min)
+      if (e.part === 'agents' || e.part === 'chief') withAgents += e.min
+    }
+  }
+  you.places = top(you.places)
+  you.spaces = top(you.spaces)
+  // How much of the week so far was being recorded: all of it, some, or none.
+  let covered = 0, steps = 0
+  for (let t = t0; t < t1; t += H / 4) { steps++; if (mine.covers(t)) covered++ }
+  you.kept = !covered ? 'none' : covered >= steps - 1 ? 'all' : 'some'
+  you.since = you.kept === 'some' && mine.since > t0 ? new Date(mine.since).toISOString() : null
+  const did = {}
+  for (const d of dates) for (const [f, x] of Object.entries(mine.did[d] || {})) if (FROM.includes(f)) for (const [k, v] of Object.entries(x)) { did[f] ||= {}; add(did[f], k, v) }
+
+  // ---- Your agents ----
+  const a = { ms: 0, daily: Array(7).fill(0), tools: {}, places: {}, spaces: {}, sessions: 0, messages: 0, waiting: 0, asks: 0, waitDaily: Array(7).fill(0), waitPlaces: {} }
+  const wrote = new Set() // the five minutes around a message to any agent
+  for (const s of sessions) for (const b of Object.keys(s.wrote || {})) { wrote.add(Number(b)); wrote.add(Number(b) + 1) }
+  const slot = new Map() // five minutes -> { ms, away, n }
+  for (const s of sessions) {
+    const place = folderOf(s.cwd) || ''
+    let ms = 0
+    for (const [d, v] of Object.entries(s.days || {})) if (at.has(d)) { ms += v; a.daily[at.get(d)] += v }
+    // (One of Bridge AI's own record from before its days were noted: on the day it was last seen.)
+    if (s.fromBridge && !Object.keys(s.days || {}).length && at.has(day(s.end))) { ms = s.active; a.daily[at.get(day(s.end))] += ms }
+    if (ms || at.has(day(s.end))) a.sessions++
+    a.ms += ms
+    add(a.tools, s.kind, ms)
+    add(a.places, place, ms)
+    if (s.space) add(a.spaces, s.space, ms)
+    const near = new Set()
+    for (const [b, k] of Object.entries(s.wrote || {})) { near.add(Number(b)); near.add(Number(b) + 1); if (inWeek(Number(b))) a.messages += k }
+    if (s.fromBridge && at.has(day(s.end))) a.messages += s.you || 0
+    for (const [d, v] of Object.entries(s.waits || {})) if (at.has(d)) { a.waiting += v; a.waitDaily[at.get(d)] += v; add(a.waitPlaces, place, v) }
+    for (const [d, v] of Object.entries(s.asked || {})) if (at.has(d)) a.asks += v
+    for (const [k, v] of Object.entries(s.slots || {})) {
+      const b = Number(k)
+      if (!inWeek(b) || !(v > 0)) continue
+      const there = mine.covers(b * STEP) ? mine.slots.has(b) || (!s.seen && near.has(b)) : wrote.has(b)
+      const x = slot.get(b) || { ms: 0, away: 0, n: 0 }
+      x.ms += v
+      if (!there) x.away += v
+      if (v >= AT_ONCE) x.n++
+      slot.set(b, x)
+    }
+  }
+  a.places = top(a.places)
+  a.spaces = top(a.spaces)
+  a.waitPlaces = top(a.waitPlaces)
+  a.tools = top(a.tools)
+
+  // ---- While you were away ----
+  const away = { ms: 0, daily: Array(7).fill(0), longest: null, most: 0, typical: 0, busy: 0, together: 0 }
+  const counts = []
+  let run = null
+  for (const b of [...slot.keys()].sort((x, y) => x - y)) {
+    const x = slot.get(b)
+    away.ms += x.away
+    away.daily[dayAt(b)] += x.away
+    counts.push(Math.max(1, x.n))
+    away.busy += STEP
+    if (x.n > 1) away.together += STEP
+    // On their own, one five minutes after another (one with nothing in between is still the same
+    // stretch); one with you in it ends it.
+    const alone = x.away > 0 && x.away === x.ms
+    const you2 = run && b - run.to === 2 && mine.slots.has(b - 1) && mine.covers((b - 1) * STEP)
+    if (!alone) run = null
+    else if (run && b - run.to <= 2 && !you2) run.to = b
+    else run = { from: b, to: b }
+    if (run && (!away.longest || run.to - run.from + 1 > away.longest.ms / STEP)) away.longest = { ms: (run.to - run.from + 1) * STEP, at: run.from * STEP }
+  }
+  if (away.longest) away.longest.at = new Date(away.longest.at).toISOString()
+  counts.sort((x, y) => x - y)
+  away.most = counts.at(-1) || 0
+  away.typical = counts.length ? counts[Math.floor((counts.length - 1) / 2)] : 0
+  // Your time with them: on agents and Chief of Staff, as recorded; for what wasn't, the ten minutes
+  // around each message.
+  let guess = 0
+  for (const b of wrote) if (inWeek(b) && b * STEP < t1 && !mine.covers(b * STEP)) guess++
+  const withMs = withAgents * 60000 + guess * STEP
+
+  // ---- Meetings, what you said, Computer Use ----
+  const within = (t) => t >= t0 && t < end
+  const met = spans ? spans.filter((m) => within(m.start)) : null
+  const said = dictated ? dictated.filter((x) => within(x.at)) : null
+  const seen = screens.filter((x) => within(x.at))
+  return {
+    v: 1, from: dates[0], to: dates[6],
+    you: you.kept === 'none' ? { min: null, kept: 'none' } : you,
+    did: you.kept === 'none' ? null : did,
+    agents: { ...a, ms: Math.round(a.ms), daily: a.daily.map(Math.round), with: Math.min(withMs, 7 * 24 * H) },
+    away: { ...away, ms: Math.round(away.ms), daily: away.daily.map(Math.round), by: you.kept === 'all' ? 'record' : you.kept === 'some' ? 'both' : 'messages' },
+    meetings: met && { n: met.length, seconds: Math.round(met.reduce((x, m) => x + (m.seconds || 0), 0)) },
+    notes: notes.filter(within).length,
+    dictated: said && { n: said.length, words: said.reduce((x, d) => x + d.words, 0), ms: said.reduce((x, d) => x + d.ms, 0) },
+    screens: { n: seen.length, seconds: Math.round(seen.reduce((x, r) => x + (r.seconds || 0), 0)) },
+    open,
+  }
+}
+// Whether anything at all was in it.
+export const empty = (w) => !w || !(w.you?.min || w.agents?.ms || w.agents?.sessions || w.meetings?.n || w.dictated?.n || w.screens?.n || w.notes)
+
+// ---------- Time saved, an estimate ----------
+// How it's worked out, changeable by you: what an hour an agent worked counts for (half an hour of
+// yours, the same, or twice), how fast you type, and the minutes notes written for a meeting save.
+export const RATES = [0.5, 1, 2]
+export const HOW = { rate: 1, wpm: 40, note: 10 }
+export const howOf = (x) => ({
+  rate: RATES.includes(x?.rate) ? x.rate : HOW.rate,
+  wpm: Number.isInteger(x?.wpm) && x.wpm >= 10 && x.wpm <= 150 ? x.wpm : HOW.wpm,
+  note: Number.isInteger(x?.note) && x.note >= 0 && x.note <= 120 ? x.note : HOW.note,
+})
+// Each line on its own, never below zero, then added up. enough: whether there's anything like enough to
+// say a figure at all (an hour of agents, 200 words or one meeting's notes).
+export function saved(w, how = HOW) {
+  const h = howOf(how)
+  const agents = { ms: w.agents.ms, rate: h.rate, with: w.agents.with, saved: Math.max(0, w.agents.ms * h.rate - w.agents.with) }
+  const words = w.dictated?.words || 0
+  const spoke = w.dictated?.ms || 0
+  const dictation = { words, wpm: h.wpm, ms: spoke, saved: Math.max(0, (words / h.wpm) * 60000 - spoke) }
+  const notes = { n: w.notes, each: h.note, saved: w.notes * h.note * 60000 }
+  return { enough: w.agents.ms >= H || words >= 200 || w.notes > 0, ms: Math.round(agents.saved + dictation.saved + notes.saved), agents, dictation, notes }
+}
+// One number of a week, for Over time and a focus: hours (ms and minutes), counts; null: not known.
+export const FIGURES = {
+  agents: (w) => w.agents.ms / H,
+  you: (w) => (w.you.min == null || w.you.kept !== 'all' ? null : w.you.min / 60),
+  away: (w) => w.away.ms / H,
+  waiting: (w) => w.agents.waiting / H,
+  together: (w) => w.away.together / H,
+  remote: (w) => (w.you.min == null || w.you.kept !== 'all' ? null : ((w.you.from.phone || 0) + (w.you.from.other || 0)) / 60),
+  answers: (w) => (w.did && w.you.kept === 'all' ? total(Object.fromEntries(Object.entries(w.did).map(([f, x]) => [f, x.answers || 0]))) : null),
+  meetings: (w) => (w.meetings ? w.meetings.seconds / 3600 : null),
+  dictated: (w) => (w.dictated ? w.dictated.words : null),
+  open: (w) => w.open ?? null,
+}
+export const figure = (w, k, how) => {
+  const v = k === 'saved' ? (saved(w, how).enough ? saved(w, how).ms / H : null) : FIGURES[k]?.(w)
+  return v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10
+}
