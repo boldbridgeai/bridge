@@ -128,8 +128,13 @@ const daysOf = (w) => Array.from({ length: 7 }, (_, i) => { const d = new Date(`
 const at = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' })
 const once = (n) => (n === 1 ? t('one') : num(n))
 function Computers({ which, mine }) {
-  const { data, error } = usePoll(`/insights/you/computers?week=${which}`, 10 * 60 * 1000)
+  const { data: got, error, stale } = usePoll(`/insights/you/computers?week=${which}`, 10 * 60 * 1000)
+  const data = stale ? null : got // (the other week's, until this one's comes)
+  const waiting = !data && !error
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { setSlow(false); if (!waiting) return; const id = setTimeout(() => setSlow(true), 1500); return () => clearTimeout(id) }, [waiting, which])
   if (error && !data) return <p className="muted small ip-none">{t('Your other computers couldn\'t be asked: {why}', { why: error })}</p>
+  if (waiting && slow) return <p className="muted small ip-none" role="status">{t('Asking your other computers…')}</p>
   if (!data?.computers?.length) return null
   return (
     <div className="iy-sub" data-computers>

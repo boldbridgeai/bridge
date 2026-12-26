@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, browser, page, shot, phoneFaults, spills, tapPlace, withoutCutOff, changeAnswer, noServiceWorker } from '../lib/harness.mjs'
 
-const { ok, done } = checks('insights-you')
+const { ok, skip, done } = checks('insights-you')
 const PART = process.env.BRIDGE_TEST_PART || ''
 const H = 3600000, MIN = 60000, S5 = 5 * MIN
 const day = (t) => new Date(t).toLocaleDateString('en-CA')
@@ -26,6 +26,10 @@ const lines = (f, all) => { fs.mkdirSync(path.dirname(f), { recursive: true }); 
 const json = (f, x) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(x)) }
 const mon0 = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d })()
 const at = (week, d, h, m = 0) => { const x = new Date(mon0); x.setDate(x.getDate() + week * 7 + d); x.setHours(h, m, 0, 0); return +x }
+
+// Last week is kept from three hours after it ends: before that on a Monday it isn't one of the weeks
+// over time yet, so what counts them waits for it.
+const early = Date.now() - mon0 < 3.1 * H
 
 const LONG = 'northwind-warehouse-migration-and-reporting-service'
 const PID = 'prj_acmeyou2'
@@ -209,6 +213,7 @@ try {
     ok(!!(await until(() => p.locator('[data-setting^="notify"]').first().isVisible(), 10000)), 'its button opens what it says')
     ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
+    if (early) { skip('a focus weeks on, and Finish', 'last week is kept from 3 on Monday morning'); return }
     // Weeks on: better, then finished and remembered (as if begun three weeks ago).
     const file = path.join(kit.data, 'insights', 'yours.json')
     const y = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -232,6 +237,8 @@ try {
   await part('computer: over time, time saved, sharing', async () => {
     const { p, ctx, errors, ip } = await open()
     const over = ip.locator('[data-section="over"]')
+    if (early) skip('Over Time', 'last week is kept from 3 on Monday morning')
+    else {
     await over.locator('.iy-plot').waitFor({ timeout: 25000 })
     ok(await over.locator('.iy-week').count() >= 4, 'Over Time: a bar for each week that\'s over', await over.locator('.iy-week').count())
     ok(/Week of .*: 13 h/.test(await text(over.locator('.iy-read'))), 'the last one read out', await text(over))
@@ -239,6 +246,7 @@ try {
     ok(/: 5\.5 h/.test(await text(over.locator('.iy-read'))), 'another figure picked', await text(over.locator('.iy-read')))
     await over.locator('.iy-week').first().hover()
     ok(!/: 5\.5 h/.test(await text(over.locator('.iy-read'))), 'and a week pointed at')
+    }
     await lastWeek(ip)
     const saved = ip.locator('[data-section="saved"]')
     const before = await text(saved.locator('[data-saved]'))
@@ -282,6 +290,15 @@ try {
     await whole(empty.p, 'insights-you-off')
     ok(!withoutCutOff(empty.errors).length, 'no page errors', empty.errors)
     await empty.ctx.close()
+    // Your other computers, each week asked for: never the other week's hours while they're asked.
+    const asked = await open({ before: async (c) => { await noServiceWorker(c); await c.route(/\/api\/insights\/you\/computers/, async (r) => { const now = /week=now/.test(r.request().url()); if (now) await new Promise((x) => setTimeout(x, 4000)); await r.fulfill({ json: { computers: [{ id: 'm1', name: 'Desk', state: 'ok', ms: (now ? 2 : 7) * H, sessions: 1, away: 0, tools: [], projects: [] }] } }).catch(() => {}) }) } })
+    await lastWeek(asked.ip)
+    const comps = asked.ip.locator('[data-computers]')
+    ok(!!(await until(async () => /Desk 7 h/.test(await text(comps)), 15000)), 'another computer\'s hours last week')
+    await asked.ip.locator('.ip-week [role="tab"]', { hasText: 'This week' }).click()
+    ok(!!(await until(async () => /Asking your other computers/.test(await text(asked.ip.locator('[data-section="away"]'))), 3500, 100)) && !/7 h/.test(await text(comps)), 'this week: being asked, said so, and not last week\'s')
+    ok(!!(await until(async () => /Desk 2 h/.test(await text(comps)), 8000)), 'then this week\'s')
+    await asked.ctx.close()
     // A new install: nothing yet.
     const none = await open({ before: async (ctx) => {
       await changeAnswer(ctx, /\/api\/insights$/, (j) => ({ ...j, week: null, learned: null }))
