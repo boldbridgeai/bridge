@@ -64,10 +64,10 @@ export function openLink(href = location.href) {
   const tools = url.searchParams.get('tools')
   if (tools && /^[\w-]{1,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-tool-job', { detail: { id: tools } }))
   else if (tools != null && /^[\w-]{0,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))
-  // ?insights=week: Insights, at the week's recap (Monday's notification); ?insights=meetings and
-  // ?insights=learned, at that section (Meeting Insights, What You Learned).
+  // ?insights=week: Insights, at the week's recap (Monday's notification); ?insights=<a tab or part of
+  // it>, there (insights/open.js: you, agents, meetings, usage, learned, better).
   const insights = url.searchParams.get('insights')
-  if (insights != null) openInsights(/^(meetings|learned)$/.test(insights) ? insights : null)
+  if (insights != null) openInsights(insights)
   // (What history keeps for this page stays: Back and Forward's step, src/backForward.js.)
   if (agent || card || settings || meeting || sign || issues != null || tools != null || insights != null) history.replaceState(history.state, '', url.pathname)
 }

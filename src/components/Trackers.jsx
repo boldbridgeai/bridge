@@ -5,7 +5,7 @@ import Usage from './Usage.jsx'
 import { providerName } from './AccountMenu.jsx'
 import { UsageEverywhereBrief } from './UsageEverywhere.jsx'
 import { useFeature } from '../trials.js'
-import { openToday } from './today.js'
+import { openInsights } from './insights/open.js'
 import Markets, { RangePicker } from './Markets.jsx'
 import FeedNote, { useFeed } from './FeedNote.jsx'
 import { api, usePoll, fmtTime, refetch, settingsChanged } from '../api.js'
@@ -106,7 +106,7 @@ export function Quota() {
     <Card icon="gauge" title={t('Usage')} className="usage-card" summary={p ? t('{name} {pct}% left', { name: providerName(p.provider), pct: p.percentRemaining ?? '—' }) : ''} right={<Updated data={data} onRefresh={() => refresh('?refresh=1')} />}>
       <Usage data={data} error={error} />
       {everywhere && <UsageEverywhereBrief />}
-      <button className="ghost-btn idea-more" onClick={() => openToday('usage')}>{t('Stats, patterns and history')} <Icon name="chevron" size={10} /></button>
+      <button className="ghost-btn idea-more" onClick={() => openInsights('usage')}>{t('Stats, patterns and history')} <Icon name="chevron" size={10} /></button>
     </Card>
   )
 }

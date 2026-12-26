@@ -18,7 +18,7 @@ import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView, carryAgentView } from './components/Console.jsx'
 import { carryDraft } from './components/Composer.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageStats, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, History, FileMapPanel, AddAccount, Tour, preloadViews } from './lazy.jsx'
+import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageNow, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, History, FileMapPanel, AddAccount, Tour, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
@@ -47,7 +47,7 @@ import { nameOf, popOut } from './components/Solo.jsx'
 import { CHANNEL, STUDIO, studioId, studioOf, tell } from './components/windows.js'
 import Palette from './components/Palette.jsx'
 import { NextMeetingChip } from './components/Agenda.jsx'
-import { TodayTabs, TodayBody, openToday } from './components/Dock.jsx'
+import { TodayTabs, TodayBody, openToday, todayTabOf } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
@@ -372,6 +372,8 @@ placesMoved()
 // open in More, that place at that view; at More's list, it opens as a first open does (Home, or
 // Chief of Staff). The Terminals tab of 3.8.3 and before (herdr) is Terminals again.
 const IN_TAB = ['studio', 'bots']
+// Each phone tab's part of Bridge AI, for your own time (activeTime.js keepMyTime); the rest are named so.
+const PHONE_AREA = { mate: 'chief', map: 'agents', terminals: 'agents', needs: 'agents', history: 'agents', help: 'other' }
 const MOBILE_TABS = new Set(['home', 'mate', 'agents', 'meetings', 'today', 'needs', 'studio', 'tools', 'terminals', 'map', 'bots', 'insights', 'usage', 'history', 'settings', 'help'])
 function fromMore(v) {
   if (v === 'today' || v === 'usage' || v === 'terminals') return { tab: v }
@@ -475,7 +477,8 @@ function App() {
   const [L, setL] = usePersisted('cc-layout', LAYOUT)
   const [W, setW] = usePersisted('cc-ws', WS)
   const [primary, setPrimary] = useShared('cc-primary', 'claude')
-  const [todayTab, setTodayTab] = useShared('cc-today-tab', 'overview')
+  const [todayAt, setTodayTab] = useShared('cc-today-tab', 'overview')
+  const todayTab = todayTabOf(todayAt)
   const [mtab, setMtab] = usePersisted('cc-mtab', 'mate')
   const [mobileAgent, setMobileAgent] = useState(null)
   const [mobileMeeting, setMobileMeeting] = useState(null) // the meeting open in the phone's Meetings tab
@@ -1088,6 +1091,12 @@ function App() {
     window.addEventListener('bridge-new-routine', on)
     return () => window.removeEventListener('bridge-new-routine', on)
   }, [])
+  // A new agent, its dialog filled in (Insights › What You Can Do Better: on its own branch).
+  useEffect(() => {
+    const on = (e) => setNewAgent({ mode: 'project', ...(e.detail || {}) })
+    window.addEventListener('bridge-new-agent', on)
+    return () => window.removeEventListener('bridge-new-agent', on)
+  }, [])
   // A calendar event, with its prep (the floating card's Open prep, Home's Coming Up): Today ›
   // Calendar on its day, with it open.
   const showTodayRef = useRef(null)
@@ -1157,7 +1166,7 @@ function App() {
     setView('herdr')
   }
 
-  // The phone's Today and Usage: their tabs.
+  // The phone's Today and Usage (what's left now): their tabs.
   const phoneToday = () => setMtab('today')
   const phoneUsage = () => setMtab('usage')
   const showCard = (id) => {
@@ -1176,7 +1185,7 @@ function App() {
     picked.current = true
     setView('command')
     setTodayTab(tab)
-    if (!wide) { if (tab === 'usage') phoneUsage(); else phoneToday() }
+    if (!wide) phoneToday()
     else set({ dockMin: false, todayOpen: true, max: 'dock' })
     if (detail) setTimeout(() => openToday(tab, detail), 60)
   }
@@ -1342,9 +1351,9 @@ function App() {
     { id: 'a:markets', label: t('Markets & news'), icon: 'trend', keywords: 'fed rates treasury mortgage stocks headlines tech', run: () => showToday('markets') },
     { id: 'a:routines', label: t('Show routines'), icon: 'repeat', run: () => showCard('repeat') },
     routinesOn && { id: 'a:new-routine', label: t('New routine…'), icon: 'repeat', keywords: 'schedule scheduled recurring repeat every day weekday week cron automation task later', run: () => setRoutineDraft({}) },
-    // On a phone, both open its Usage tab: plan usage first, then the stats.
+    // What's left now: Today's card, or a phone's own Usage. The history is in Insights.
     { id: 'a:usage', label: t('Show usage'), icon: 'gauge', keywords: 'quota tokens cost', run: () => (wide ? showCard('gauge') : phoneUsage()) },
-    { id: 'a:stats', label: t('Usage stats and history'), icon: 'gauge', keywords: 'stats heatmap tokens cost models projects', run: () => (wide ? openToday('usage') : phoneUsage()) },
+    { id: 'a:stats', label: t('Usage stats and history'), icon: 'gauge', keywords: 'stats heatmap tokens cost models projects', run: () => openInsights('usage') },
     // (This computer's box; from a phone, beside its computer's screen in Remote Screen. Where the
     // screen can't be used, the box says why.)
     !cloudOnly && { id: 'a:screen-pilot', label: t('Computer Use'), sub: t('A model of yours uses the screen for a task'), icon: 'pointer', keywords: 'computer use control my computer use my screen screen agent operator automate click type do it for me drive dry run voice steer @screen screen pilot', run: () => openComputerUse(hereName) },
@@ -1741,7 +1750,7 @@ function App() {
       <Quiet name="Sign on Phone"><SignHere /></Quiet>
       <Quiet name="Remote screen"><RemoteHere /></Quiet>
       <Quiet name="Screens being viewed"><ScreenLive /></Quiet>
-        <main ref={mBodyRef} className="m-body" id="m-panel" role="tabpanel" aria-labelledby={`m-tab-${slot}`} data-place={shownTab} style={untilAsks}>
+        <main ref={mBodyRef} className="m-body" id="m-panel" role="tabpanel" aria-labelledby={`m-tab-${slot}`} data-place={shownTab} data-area={PHONE_AREA[shownTab] || shownTab} data-on={shownTab === 'mate' ? mateShown?.paneId : shownTab === 'agents' && mAgent && !mAgent.view ? mAgent.paneId : undefined} style={untilAsks}>
           {shownTab === 'home' && homeOn && viewFor(homeView === 'everything' ? 'view:everything' : 'view:home')}
           {shownTab === 'mate' && (mateShown ? <ErrorBoundary name="Chief of Staff" resetKey={mateShown.paneId}><Console key={mateShown.paneId} agent={mateShown} variant="mobile" queued={queuedFor(mateShown.paneId)} delivered={deliveredFor(mateShown.paneId)} agents={agents} onThread={(id) => setMateId(id)} /></ErrorBoundary> : <MateEmpty onLaunch={mateLaunch.launch} {...mateLaunch} />)}
           {shownTab === 'agents' && (mAgent
@@ -1761,7 +1770,7 @@ function App() {
           {shownTab === 'today' && (
             <div className="m-today">
               <TodayTabs tab={todayTab} setTab={setTodayTab} compact />
-              <div className={`m-today-body tab-${todayTab}`}><TodayBody phone onOpenAgent={openAgent} tab={todayTab} setTab={setTodayTab} stackClass="m-stack" /></div>
+              <div className={`m-today-body tab-${todayTab}`}><TodayBody onOpenAgent={openAgent} tab={todayTab} setTab={setTodayTab} stackClass="m-stack" /></div>
             </div>
           )}
           {shownTab === 'needs' && <NeedsYouPanel key={needsTab.n} inline data={ny.data} refresh={ny.refresh} focus={needsTab.focus} onClose={noop} onOpen={openItem} />}
@@ -1777,7 +1786,7 @@ function App() {
             </div>
           )}
           {shownTab === 'insights' && <div className="m-view m-place">{viewFor('view:insights')}</div>}
-          {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageStats phone /></ErrorBoundary></div>}
+          {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageNow /></ErrorBoundary></div>}
           {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpenOn={openOn} commands={routinesOn} />}
           {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={settingsAt} onClose={noop} onOpenAgent={openAgent} />}
           {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
@@ -1829,7 +1838,7 @@ function App() {
     }
     const controls = { maximized: L.max === group, onMaximize: () => set({ max: L.max === group ? null : group }) }
     return (
-      <div data-area={a.chief ? 'chief' : 'agents'} className={`group ${split && W.group === group ? 'focused' : ''}`} onMouseDown={() => split && W.group !== group && setW((w) => ({ ...w, group }))}>
+      <div data-area={a.chief ? 'chief' : 'agents'} data-on={a.paneId} className={`group ${split && W.group === group ? 'focused' : ''}`} onMouseDown={() => split && W.group !== group && setW((w) => ({ ...w, group }))}>
         {a.shellTab
           ? <ShellTab key={sessionKey + a.paneId} tab={a} onOpenInHerdr={openInHerdr} controls={controls} />
           : popped.has(a.paneId)

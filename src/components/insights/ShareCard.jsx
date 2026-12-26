@@ -6,22 +6,25 @@ import { add as count } from '../../counts.js'
 import { download } from '../../download.js'
 import { canShareOut, shareOut, shareFile } from '../../share/out.js'
 import { range, hrs } from './week.js'
+import { time } from './charts.jsx'
 
 // Share Your Week: the week's recap as a picture, for X and the like. It says the sessions, hours
 // and how many projects, the tools by name (Claude Code, Codex, Cursor…) and each day's hours; a
 // project's name only once you tick it here, so by default it names nothing of yours, and never an
-// account or a folder. With Meeting Insights on, your hours in meetings once you tick them: a
-// number only, never a meeting's name or anyone in it. It's drawn here, in the window, and goes nowhere until you copy, save or share
+// account, a space or a folder. Your hours in meetings (with Meeting Insights on), your own time in
+// Bridge AI, your agents' time while you were away and the time saved, an estimate, each once you tick
+// it: a number only. It's drawn here, in the window, and goes nowhere until you copy, save or share
 // it: Copy Picture and Save Picture on a computer, Share… on a phone (its share sheet, as Studio's
 // files go: src/share/out.js).
 
 export const W = 1200
 export const H = 675
 const MAX_PROJECTS = 5
+const MAX_NUMBERS = 5
 
 // What the card says, from the week and the projects picked: the words drawn, and the picture's
 // alt text (all of them), so what it says can be read and checked.
-export function cardWords(week, which, picked = [], { meetings = false } = {}) {
+export function cardWords(week, which, picked = [], { meetings = false, extras = [] } = {}) {
   const on = new Set(picked)
   const met = meetings && week.meetings?.n ? week.meetings : null
   const projects = week.top.filter((p) => on.has(p.name)).slice(0, MAX_PROJECTS)
@@ -33,7 +36,8 @@ export function cardWords(week, which, picked = [], { meetings = false } = {}) {
       [`${hrs(week.hours)} h`, t('working')],
       [String(week.projects), week.projects === 1 ? t('project') : t('projects')],
       ...(met ? [[`${hrs(met.hours)} h`, t('in meetings')]] : []),
-    ],
+      ...extras.map((x) => [x.value, x.label]),
+    ].slice(0, MAX_NUMBERS),
     tools: week.tools.slice(0, 4).map((x) => ({ name: x.label, hours: x.hours })),
     projects: projects.map((p) => ({ name: p.name, hours: p.hours })),
     daily: week.daily.map((d) => d.hours),
@@ -89,15 +93,16 @@ export async function draw(w) {
   ctx.fillStyle = C.ink3
   ctx.font = `500 26px ${FONT}`
   ctx.fillText(w.range, 64, 146)
-  // The numbers (three, and the hours in meetings once ticked).
+  // The numbers (three, and what's ticked: five at most).
+  const step = Math.min(260, Math.floor((W - 128) / w.numbers.length))
   w.numbers.forEach(([v, label], i) => {
-    const x = 64 + i * 260
+    const x = 64 + i * step
     ctx.fillStyle = C.ink
-    ctx.font = `700 72px ${FONT}`
-    ctx.fillText(v, x, 248)
+    ctx.font = `700 ${w.numbers.length > 4 ? 56 : 72}px ${FONT}`
+    ctx.fillText(fit(ctx, v, step - 16), x, 248)
     ctx.fillStyle = C.ink2
-    ctx.font = `500 24px ${FONT}`
-    ctx.fillText(label, x, 284)
+    ctx.font = `500 ${w.numbers.length > 4 ? 21 : 24}px ${FONT}`
+    ctx.fillText(fit(ctx, label, step - 16), x, 284)
   })
   // By tool on the left; the projects picked, else each day, on the right.
   const colW = 480
@@ -138,16 +143,26 @@ export async function draw(w) {
   return new Promise((resolve, reject) => cv.toBlob((b) => (b ? resolve(b) : reject(new Error(t('The picture couldn\'t be made here.')))), 'image/png'))
 }
 
-export default function ShareCard({ week, which, phone = false, onClose }) {
+// Your own numbers for the week (server/insightsyou.js), each only once ticked.
+const ownOf = (w) => (w ? [
+  w.you.min > 0 && { id: 'you', name: t('Your time in Bridge AI'), value: time(w.you.min * 60000), label: t('of my own time') },
+  w.away.ms > 0 && { id: 'away', name: t('Agents\' time while you were away'), value: time(w.away.ms), label: t('while I was away') },
+  w.saved.enough && w.saved.ms > 0 && { id: 'saved', name: t('Time saved, an estimate'), value: `~${time(w.saved.ms)}`, label: t('saved (estimate)') },
+].filter(Boolean) : [])
+
+export default function ShareCard({ week, mine = null, which, phone = false, onClose }) {
   const [picked, setPicked] = useState([])
   const [meetings, setMeetings] = useState(false) // the hours in meetings on it: off until ticked
+  const [own, setOwn] = useState([]) // which of your own numbers are on it: none until ticked
   const [pic, setPic] = useState(null) // { blob, url }
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null)
   const [err, setErr] = useState(null)
   const [ready, setReady] = useState(null) // a phone browser's file, shared on the next tap
   const box = useRef(null)
-  const words = useMemo(() => cardWords(week, which, picked, { meetings }), [week, which, picked, meetings])
+  const offered = useMemo(() => ownOf(mine), [mine])
+  const words = useMemo(() => cardWords(week, which, picked, { meetings, extras: offered.filter((x) => own.includes(x.id)) }), [week, which, picked, meetings, offered, own])
+  const full = words.numbers.length >= MAX_NUMBERS
   const name = `my-week-${week.from}.png`
   const onPhone = phone || canShareOut()
   const canCopy = !onPhone && typeof window.ClipboardItem === 'function' && !!navigator.clipboard?.write
@@ -219,11 +234,24 @@ export default function ShareCard({ week, which, phone = false, onClose }) {
           <fieldset className="ip-pick ip-pick-meet">
             <legend>{t('Meetings')}</legend>
             <label className="ip-pick-row">
-              <input type="checkbox" checked={meetings} onChange={(e) => setMeetings(e.target.checked)} />
+              <input type="checkbox" checked={meetings} disabled={full && !meetings} onChange={(e) => setMeetings(e.target.checked)} />
               <span className="ip-pick-name">{t('Time in meetings')}</span>
               <span className="muted small">{hrs(week.meetings.hours)} h</span>
             </label>
             <p className="muted small">{t('Only the hours: never a meeting\'s name or who was in it.')}</p>
+          </fieldset>
+        )}
+        {offered.length > 0 && (
+          <fieldset className="ip-pick ip-pick-own">
+            <legend>{t('Your time')}</legend>
+            {offered.map((x) => (
+              <label key={x.id} className="ip-pick-row">
+                <input type="checkbox" checked={own.includes(x.id)} disabled={full && !own.includes(x.id)} onChange={(e) => setOwn((l) => (e.target.checked ? [...l, x.id] : l.filter((y) => y !== x.id)))} />
+                <span className="ip-pick-name">{x.name}</span>
+                <span className="muted small">{x.value}</span>
+              </label>
+            ))}
+            <p className="muted small">{t('None are on the picture unless you tick them. It has room for two more numbers.')}</p>
           </fieldset>
         )}
         {err && <p className="error-text small" role="alert">{err}</p>}
