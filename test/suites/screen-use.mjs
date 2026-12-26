@@ -26,8 +26,8 @@
 //     agent, for what, with Stop;
 //   while an agent has the screen, what widens access from Studio's windows (Allow, the password,
 //     another @screen, Pass It's settings) waits for someone at Studio, and so does deleting a
-//     meeting or its video, and Insights' own-time record (off, deleted, a focus, Remember This),
-//     which counts nothing done there as yours meanwhile; how often and how long it's used there is;
+//     meeting or its video, and Insights' own-time record (on, deleted, a focus, Remember This; not
+//     off), which counts nothing done there as yours meanwhile; how often and how long it's used there is;
 //   from the phone: control off at Studio, said; on, the password asked (a wrong one counted), Ask
 //     Here First (Deny, Allow), the nonce its ready gave carried by its message, good once (a wrong
 //     one refused), a session of its own that may control the screen enough only with that
@@ -659,10 +659,10 @@ try {
     }
     const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(studio.data, 'insights', 'mytime.json'), 'utf8')) } catch { return null } }
     const didHere = () => Object.values(kept()?.did || {}).map((d) => d.computer?.messages || 0).reduce((a, n) => a + n, 0)
-    const YOU = [['/insights/you/record', null, 'DELETE'], ['/insights/you/record', { on: false }], ['/insights/you/focus', { id: 'waiting' }], ['/insights/you/focus/end', {}], ['/insights/you/remember', { id: 'waiting', text: 'x' }]]
+    const YOU = [['/insights/you/record', null, 'DELETE'], ['/insights/you/record', { on: true }], ['/insights/you/focus', { id: 'waiting' }], ['/insights/you/focus/end', {}], ['/insights/you/remember', { id: 'waiting', text: 'x' }]]
     const own = []
     for (const [p, b, m] of YOU) own.push(await mine(p, b, m))
-    ok(own.every((r) => r.status === 403 && r.code === 'agentScreen') && (await mine('/insights/you', null, 'GET')).record?.on === true, 'your own-time record turned off or deleted, a focus and Remember This, from Studio\'s window: refused while an agent has the screen', own.map((r) => [r.status, r.code]))
+    ok(own.every((r) => r.status === 403 && r.code === 'agentScreen') && (await mine('/insights/you', null, 'GET')).record?.on === true, 'your own-time record turned on or deleted, a focus and Remember This, from Studio\'s window: refused while an agent has the screen', own.map((r) => [r.status, r.code]))
     const B = await launch('Second')
     const m0 = await mine('/insights/here', { area: 'agents', pane: B.pane })
     const sent0 = await mine(`/agents/${enc(B.pane)}/prompt`, { text: 'tidy the notes', typed: true })
@@ -679,8 +679,12 @@ try {
     await T.call('click', { x: 20, y: 20 })
     const pw1 = await appCall('/remote/password', { password: PW }).catch((e) => e)
     ok(pw1.status === 403, 'someone at Studio lately, but the agent pressed something since: still refused', pw1.message)
+    // Turning the record off never waits; on again does.
+    const [offHeld, onHeld] = [await mine('/insights/you/record', { on: false }), await mine('/insights/you/record', { on: true })]
+    ok(offHeld.status === 200 && offHeld.on === false && onHeld.status === 403 && onHeld.code === 'agentScreen', 'your own-time record is turned off meanwhile, and not on again', [offHeld, onHeld])
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
     await sleep(500)
+    ok((await mine('/insights/you/record', { on: true })).on === true, 'someone at Studio: on again')
     const pw2 = await appCall('/remote/password', { password: PW })
     ok(pw2.password === true, 'someone at Studio: the password is set', pw2)
     const pass2 = await appCall('/passit/settings', { phonesTake: true }, 'PUT')

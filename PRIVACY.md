@@ -724,11 +724,15 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
 Bridge AI's API gives the record, the weeks, what you're working on and the write-up made with them to
 Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the API key. That
 is what Bridge AI gives out. The files themselves are ordinary files of yours, so a program running as
-you on that computer, an agent among them, can open them as it can your other files.
+you on that computer, an agent among them, can open them as it can your other files. And a program
+running as you on a computer you've linked to it could read what the page shows, by posing as Bridge
+AI's page there.
 
-Turning the record on or off, deleting it, Work on This and Remember This are taken only in the Bridge
-AI app on that computer or from a phone it keeps: not from a browser tab, another computer or a
-program, nor while an agent has the screen and nobody has been at it lately.
+You can turn the record off from any page of Bridge AI on that computer, a browser tab too, or from your
+phone, at any time. Turning it on, deleting it, Work on This and Remember This are taken only in the
+Bridge AI app on that computer or from a phone it keeps: not from a browser tab, another computer or a
+program, nor while an agent has the screen and nobody has been at it lately. Where Bridge AI runs with no
+app (`npm start`, the command line or Docker), its page in your browser does all of it.
 
 It isn't part of the usage stats or crash reports, and Back Up & Move doesn't take it. Your paired phone,
 and Bridge AI on another of your computers while it shows this one, get it over the same encrypted link

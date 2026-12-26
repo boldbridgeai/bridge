@@ -155,6 +155,6 @@ export function save(change) {
   const { why, ...is } = yours()
   if (why) throw Object.assign(new Error(`What you're working on can't be read just now (${why}), so nothing was changed. Try again in a moment.`), { status: 503 })
   const y = { ...is, ...change }
-  write(YOURS(), y)
+  try { write(YOURS(), y) } catch (e) { throw Object.assign(new Error(`What you're working on couldn't be saved to the disk just now (${e.code || e.message}), so nothing was changed. Try again in a moment.`), { status: 503 }) }
   return y
 }

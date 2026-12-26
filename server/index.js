@@ -461,7 +461,8 @@ const remote = makeRemote({
   onTick: (id) => relay.letBackIn(id),
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
   version: VERSION, openApp: (go) => fixes.openBridge(go), here: (req) => atThisComputer(req),
-  onAgentEnd: (x) => { mytime.ran(x.started, x.seconds); screenUse.onRemoteEnd(x); screenPilot.onRemoteEnd(x) },
+  // (Insights' count last: it never comes before an agent's use of the screen ending.)
+  onAgentEnd: (x) => { screenUse.onRemoteEnd(x); screenPilot.onRemoteEnd(x); mytime.ran(x.started, x.seconds) },
 })
 // @screen (screenuse.js): an agent given this computer's screen for one task, by a person's message
 // with @screen in it: from one of the app's own windows here (windowkey.js), or from one of your
@@ -3265,9 +3266,11 @@ function youDid(req, what, text = null) {
 }
 insightsYou.routes(app, wrap, {
   whereFrom, agentAtIt,
-  // Turning the record on or off, deleting it, your focus and Remember This: a person's press only, as
-  // deleting a meeting is (personOf; while an agent has this screen, with someone at it).
-  person: personOf,
+  // Turning the record on, deleting it, your focus and Remember This: a person's press only, as deleting
+  // a meeting is (personOf; while an agent has this screen, with someone at it). With no app here (npm
+  // start, the CLI, Docker), Bridge AI's own page is the most there is. Turning it off: any page's.
+  person: personOf, noApp: () => windowkey.none(),
+  through: (req) => relay.deviceOf(provenDevice(req))?.kind === 'computer',
   keepFirst: (req) => keepFirst(req),
   thisName: () => relay.thisName(),
   forget: () => insights.forget(),

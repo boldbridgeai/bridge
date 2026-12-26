@@ -66,7 +66,7 @@ export function createYou({ all }) {
     const since = f ? weeks.filter((w) => w.from > f.week && w[f.id] != null).map((w) => ({ from: w.from, value: w[f.id] })) : []
     const end = since.at(-1)?.value
     return {
-      may: { change: true, keepFirst: false, computer: 'Studio Mac' }, trouble: [],
+      may: { change: true, off: true, keepFirst: false, app: true, computer: 'Studio Mac' }, trouble: [],
       record: status(), last, now: week('now'), how: S.how, weeks, better: offered,
       focus: f && { id: f.id, at: f.at.toISOString(), base: f.base, up: false, act: { waiting: 'notifications', answers: 'access', open: 'todos' }[f.id], weeks: since, now: null, better: end == null || end === f.base ? null : end < f.base, same: end === f.base },
       done: S.done.filter((d) => !d.kept).slice(-1).map((d) => ({ ...d, line: { text: doneLine(d), project: null } })),

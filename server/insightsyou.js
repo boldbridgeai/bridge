@@ -8,10 +8,13 @@
 // That's what this API gives out, and no more than that: the files are yours, so a program running as
 // you, an agent among them, can read them, as it can the rest of your files (PRIVACY.md says so).
 //
-// Who may turn the record on or off, delete it, set your focus or have a line remembered: a person at
-// this computer's own window, or on a phone it keeps, as only they may delete a meeting or keep memory
+// Who may turn the record on, delete it, set your focus or have a line remembered: a person at this
+// computer's own window, or on a phone it keeps, as only they may delete a meeting or keep memory
 // (o.person); not a browser tab or another computer's page, nor while an agent has this screen with
-// nobody at it. The page is told (may), so it says where it's done instead.
+// nobody at it. With no app on this computer (npm start, the CLI, Docker: windowkey.js none) nothing
+// tells its window from its page, so there the page may too. Turning the record off is any page's of
+// this computer's, or a phone's, whatever has the screen: it only ever keeps less. The page is told
+// (may), so it says where the rest is done instead.
 //
 // One route answers another of your computers itself: its agents' hours and sessions in a week, by tool
 // and project name, which is what's shown there.
@@ -52,7 +55,9 @@ function shown(w, spaces, how) {
 // o: whereFrom(req, { page }) -> 'computer' | 'phone' | 'other' | null, itself(req): another of your
 // computers itself, or null; fromOlder(req): the computer a page came through without its mark;
 // agentAtIt(from): an agent has this screen, so what's done in its window may not be you; person(req,
-// { look }) -> 'window' | 'phone' | null; keepFirst(req): a phone here not kept yet; thisName();
+// { look }) -> 'window' | 'phone' | null; noApp(): resolves whether this computer has no app to prove a
+// window's its; through(req): it comes through another of your computers; keepFirst(req): a phone here
+// not kept yet; thisName();
 // forget(): the write-up made with your weeks, deleted;
 // agentAt(pane); spaces(): Map id -> name; can(): what works here (mycoach.js); machines: { list(req),
 // ask(id, u) }; about: { shared(), sameAsShared(), approve(), canKeep(req), add(line) }.
@@ -65,12 +70,21 @@ export function routes(app, wrap, o) {
     throw fail('Your own time is only for Bridge AI\'s own pages: open Insights in Bridge AI.', 403, 'page')
   }
   // What only you may do: refused with where it's done.
-  const person = (req) => {
+  const refuse = (req, noApp) => {
+    throw fail(o.keepFirst(req) ? `Keep this phone in Bridge AI on ${o.thisName()} first: only you can do that, there or on a phone it keeps.`
+      : noApp ? `Only you can do that: in Bridge AI on ${o.thisName()} itself, or on a phone paired with it. Not from another computer, a program or an agent.`
+        : `Only you can do that: in the Bridge AI app on ${o.thisName()}, or on a phone paired with it. Not from a browser tab, another computer, a program or an agent.`, 403, 'person')
+  }
+  // Its own page, with no app here to ask for more: this computer's, or a phone's that isn't New.
+  const pageMay = (req, noApp) => noApp && ['computer', 'phone'].includes(o.whereFrom(req, { page: true })) && !o.through(req) && !o.keepFirst(req)
+  const person = async (req) => {
     if (o.person(req)) return
     yours(req)
-    throw fail(o.keepFirst(req) ? `Keep this phone in Bridge AI on ${o.thisName()} first: only you can do that, there or on a phone it keeps.`
-      : `Only you can do that: in the Bridge AI app on ${o.thisName()}, or on a phone paired with it. Not from a browser tab, another computer, a program or an agent.`, 403, 'person')
+    const noApp = await o.noApp()
+    if (!pageMay(req, noApp)) refuse(req, noApp)
   }
+  // Turning the record off.
+  const offMay = (req) => !!o.person(req, { look: true }) || ['computer', 'phone'].includes(o.whereFrom(req, { page: true }))
   // Each line Remember This was shown with, and where it goes: what's kept is one of these, as it was
   // shown, whatever the numbers have come to since.
   const shownLines = new Map()
@@ -85,12 +99,13 @@ export function routes(app, wrap, o) {
   const week = (req) => (req.query.week === 'now' ? 'now' : 'last')
   async function view(req) {
     // (What's open is counted once for all of it.)
-    const [can, spaces] = await Promise.all([o.can(), o.spaces()])
+    const [can, spaces, noApp] = await Promise.all([o.can(), o.spaces(), o.noApp()])
     const b = await myweeks.both(Date.now(), { open: can.open })
     const y = coach.settle(b, can, myweeks.yours())
     const record = mytime.status()
     return {
-      may: { change: !!o.person(req, { look: true }), keepFirst: o.keepFirst(req), computer: o.thisName() },
+      // change: all of it, off: turning the record off; app: there's one here, to say it's done in.
+      may: { change: !!o.person(req, { look: true }) || pageMay(req, noApp), off: offMay(req), keepFirst: o.keepFirst(req), app: !noApp, computer: o.thisName() },
       trouble: [...(record.why ? [{ what: 'record', why: record.why, ...(record.code ? { code: record.code } : {}) }] : []), ...myweeks.trouble()],
       record, last: shown(b.last, spaces, y.how), now: shown(b.now, spaces, y.how), how: y.how,
       // (Each week that's over, from the first with anything in it: Over time.)
@@ -141,28 +156,37 @@ export function routes(app, wrap, o) {
     }))
     return { computers }
   }))
-  app.post('/api/insights/you/record', wrap((req) => {
-    person(req)
-    if (typeof req.body?.on !== 'boolean') throw fail('Say on or off', 400)
-    return mytime.setOn(req.body.on)
+  app.post('/api/insights/you/record', wrap(async (req) => {
+    const on = req.body?.on
+    if (on !== false) await person(req)
+    else if (!offMay(req)) { yours(req); refuse(req, await o.noApp()) }
+    if (typeof on !== 'boolean') throw fail('Say on or off', 400)
+    return mytime.setOn(on)
   }))
   // The record, every week's totals, your focus and what you put away, and the write-up made with them:
-  // deleted for good.
-  app.delete('/api/insights/you/record', wrap((req) => { person(req); const r = mytime.clear(); myweeks.clear(); o.forget(); shownLines.clear(); return r }))
+  // deleted for good. The write-up first, and each whatever happens to the others: one that can't be
+  // deleted just now is said once the rest are gone.
+  app.delete('/api/insights/you/record', wrap(async (req) => {
+    await person(req)
+    let failed = null
+    for (const gone of [o.forget, () => mytime.clear(), () => myweeks.clear(), () => shownLines.clear()]) { try { gone() } catch (e) { failed ||= e } }
+    if (failed) throw failed
+    return mytime.status()
+  }))
   app.post('/api/insights/you/how', wrap((req) => {
     yours(req)
     const b = req.body || {}
     const is = myweeks.yours().how
     return { how: myweeks.save({ how: { rate: b.rate ?? is.rate, wpm: b.wpm ?? is.wpm, note: b.note ?? is.note } }) && myweeks.yours().how }
   }))
-  app.post('/api/insights/you/focus', wrap(async (req) => { person(req); await coach.workOn(String(req.body?.id || ''), await o.can()); return view(req) }))
-  app.post('/api/insights/you/focus/end', wrap(async (req) => { person(req); await coach.endFocus({ done: req.body?.done === true }, await o.can()); return view(req) }))
+  app.post('/api/insights/you/focus', wrap(async (req) => { await person(req); await coach.workOn(String(req.body?.id || ''), await o.can()); return view(req) }))
+  app.post('/api/insights/you/focus/end', wrap(async (req) => { await person(req); await coach.endFocus({ done: req.body?.done === true }, await o.can()); return view(req) }))
   app.post('/api/insights/you/not-now', wrap(async (req) => { yours(req); coach.notNow(String(req.body?.id || '')); return view(req) }))
   // Remember This: one line, pressed by you, and exactly the one shown beside it (text). About one
   // project, it's proposed to that project's memory (To Keep, where you keep or drop it); about how you
   // work, it's added to About You. While your agents are given About You, as changing it is (BR-303).
   app.post('/api/insights/you/remember', wrap(async (req) => {
-    person(req)
+    await person(req)
     const what = { id: String(req.body?.id || ''), done: req.body?.done ? String(req.body.done) : null }
     const text = String(req.body?.text || '')
     if (!text) throw fail('Say which line', 400)
@@ -172,6 +196,9 @@ export function routes(app, wrap, o) {
       line = await coach.lineFor(what, await o.can(), keepable)
       if (line.text !== text) throw fail('The numbers behind this line have changed since it was shown, so nothing was kept. Read it again, then press Remember This.', 409, 'moved')
     }
+    // (That it's remembered is written down after: whether it can be is found out first, so what's said
+    // to have changed nothing has.)
+    myweeks.save({})
     let to
     if (line.project) {
       const p = projectAt(line.project.dir, { make: true })
@@ -180,7 +207,7 @@ export function routes(app, wrap, o) {
       if (r.refused) throw fail(r.refused, 422)
       to = { project: p.name }
     } else {
-      if (o.about.shared() && !o.about.canKeep(req)) throw fail('About You is shared with your agents, so it\'s changed in Bridge AI\'s own window on this computer, or from your phone.', 403, 'window')
+      if (o.about.shared() && !o.about.canKeep(req)) throw fail(await o.noApp() ? `About You is shared with your agents, so it's changed only from a phone paired with ${o.thisName()}.` : 'About You is shared with your agents, so it\'s changed in Bridge AI\'s own window on this computer, or from your phone.', 403, 'window')
       // (Given to your agents too only when what they had was About You as it stood: a change of it
       // you haven't looked at waits in To Keep, this line with it.)
       const same = o.about.sameAsShared()
@@ -188,7 +215,7 @@ export function routes(app, wrap, o) {
       if (same) o.about.approve()
       to = { about: true }
     }
-    coach.remembered(what)
+    try { coach.remembered(what) } catch (e) { console.log(`Insights: a line was remembered, and that it was couldn't be saved: ${e.message}`) }
     return { ...(await view(req)), remembered: { ...to, text: line.text } }
   }))
 }

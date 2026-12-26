@@ -50,8 +50,8 @@ export function Trouble({ list }) {
 }
 
 // What's done at the computer itself, or on a phone it keeps (server/insightsyou.js person): said
-// where, in place of a button that would be refused.
-const notHere = (may, what) => (may.keepFirst ? t('Keep this phone in Bridge AI on {computer} first. {what} here after that.', { computer: may.computer, what }) : t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what, computer: may.computer }))
+// where, in place of a button that would be refused. (The app only where there is one.)
+const notHere = (may, what) => (!may.keepFirst && !may.app ? t('{what} in Bridge AI on {computer} itself, or on a phone paired with it.', { what, computer: may.computer }) : may.keepFirst ? t('Keep this phone in Bridge AI on {computer} first. {what} here after that.', { computer: may.computer, what }) : t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what, computer: may.computer }))
 
 // ---------- The week ----------
 function change(r) {
@@ -393,13 +393,13 @@ export function Record({ record, may, trouble = [], onChanged }) {
       <label className="iy-switch">
         <span><b id="iy-record-h">{t('Keep a Record of My Time')}</b>
           <span className="muted small">{t('Which minutes you were in Bridge AI, from which device, and in which part, project and space, with counts of messages, answers and agents started. Never your words, titles or file names. It isn\'t part of usage statistics, and it stays on this computer unless you press Write insights, which gives your weeks as numbers to the agent or key you pick.')}</span></span>
-        <input type="checkbox" role="switch" className="tg" checked={record.on} disabled={busy || !may.change || record.why === 'unread'} onChange={(e) => { const on = e.target.checked; go(() => api('/insights/you/record', { method: 'POST', body: { on } })) }} />
+        <input type="checkbox" role="switch" className="tg" checked={record.on} disabled={busy || !(may.change || (may.off && record.on)) || record.why === 'unread'} onChange={(e) => { const on = e.target.checked; go(() => api('/insights/you/record', { method: 'POST', body: { on } })) }} />
       </label>
       {record.failed && <p className="error-text small" role="alert">{t('The last minutes couldn\'t be saved to this computer\'s disk ({why}). They\'re tried again.', { why: record.failed })}</p>}
       {trouble.filter((x) => x.why === 'aside').map((x) => <p key={x.what} className="muted small ip-none" data-aside={x.what}>{t(ASIDE[x.what])}</p>)}
       {may.change
         ? <p className="ip-none"><button type="button" className="link-btn danger" onClick={() => { setErr(null); setAsking(true) }}>{t('Delete This Record…')}</button></p>
-        : <p className="muted small ip-none" data-not-here>{notHere(may, t('It\'s turned on or off, and deleted,'))}</p>}
+        : <p className="muted small ip-none" data-not-here>{notHere(may, may.off ? t('It\'s turned on, and deleted,') : t('It\'s turned on or off, and deleted,'))}</p>}
       {err && !asking && <p className="error-text small" role="alert">{err}</p>}
       {asking && (
         <Dialog title={t('Delete this record?')} onClose={() => setAsking(false)}>

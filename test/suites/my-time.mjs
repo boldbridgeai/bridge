@@ -17,9 +17,11 @@
 //   week, Not Now, Remember This.
 //   The API: this computer's page, a phone and another computer's page, each counted as where it's
 //   from; never a program with the key, one saying it's a phone, a web page or an agent; wrong and huge
-//   bodies; another computer's agents, one that's off and one that's older, each saying so. Turned off,
+//   bodies; another computer's agents, one that's off and one that's older, each saying so. Turned on,
 //   deleted, worked on and remembered only by a person at the computer's own window or a phone it keeps
-//   (while an agent has the screen: screen-use.mjs). The write-up made with your weeks: for the page
+//   (while an agent has the screen: screen-use.mjs), turned off from any page there or a phone; on a
+//   server with no app (no window secret), all of it from the page, and how it's known there's none. The
+//   write-up made with your weeks: for the page
 //   alone, and gone with the record. The line remembered is the line shown.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -179,7 +181,10 @@ await part('the record', async () => {
     fs.chmodSync(path.dirname(FILE), 0o700)
     mytime._reset(); mytime.setOn(true); mytime.clear()
   }
-  // Computer Use's runs, counted here: how many and how long.
+  // Computer Use's runs, counted here: how many and how long. (Last as each ends, so it's never before the
+  // end itself: read from index.js, as nothing here makes the count fail.)
+  const ends = /onAgentEnd: \(x\) => \{(.*)\}/.exec(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8'))?.[1] || ''
+  ok(ends.indexOf('screenUse.onRemoteEnd(x)') >= 0 && ends.indexOf('screenPilot.onRemoteEnd(x)') < ends.indexOf('mytime.ran(') && ends.indexOf('screenUse.onRemoteEnd(x)') < ends.indexOf('mytime.ran('), `an agent's use of the screen ends before it's counted (${ends.trim()})`)
   const t1 = Date.now()
   for (let i = 0; i < 230; i++) mytime.ran(t1, 2)
   mytime.ran(t1 - 90 * 24 * H, 60)
@@ -470,6 +475,30 @@ await part('where a focus begins', async () => {
   ok(eq(middle, [null, day(wk)]), `nor from the week the record began in the middle of (${JSON.stringify(middle)})`)
   ok(eq(whole, [40, day(plus(wk, -7))]), `a whole week's is (${JSON.stringify(whole)})`)
 })
+// A write-up's Try next proposed, and the record deleted while your projects are read for it: in a process
+// of its own, so the delete lands just then.
+await part('proposed as it\'s deleted', async () => {
+  const go = (name, between) => {
+    const h = path.join(dir, `propose-${name}`), d = path.join(h, '.bridge'), cwd = path.join(h, 'work', 'acme-billing'), id = 'prj_acmeme2l'
+    const put = (f, x) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), JSON.stringify(x)) }
+    fs.mkdirSync(cwd, { recursive: true })
+    lines(path.join(h, '.claude', 'projects', '-work-acme', 'dddddddd-0000-4000-8000-000000000001.jsonl'), claudeLog('dddddddd-0000-4000-8000-000000000001', cwd, Date.now() - 26 * H, 60))
+    const addedAt = new Date(Date.now() - 40 * 24 * H).toISOString()
+    put('projects.json', { projects: [{ path: cwd, name: 'acme-billing', addedAt, id }] })
+    put(`projects/${id}/project.json`, { id, name: 'acme-billing', also: [], path: cwd, remote: null, term: null, createdAt: addedAt })
+    put('insights/report-you.json', { generatedAt: new Date().toISOString(), summary: 'Yours', tryNext: [{ title: 'Ask the billing agent sooner', detail: 'It waited.' }] })
+    const x = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      const i = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'insights.js')).href)})
+      const p = i.propose(0, 'acme-billing', { you: true }).then(() => 200, (e) => e.status || e.message)
+      ${between}
+      console.log(JSON.stringify(await p)); process.exit(0)`], { env: { ...process.env, HOME: h, BRIDGE_HOME: d }, encoding: 'utf8' })
+    const all = fs.readdirSync(path.join(d, 'projects', id), { recursive: true }).filter((f) => /proposed/.test(f) && /\.md$/.test(f) && /Ask the billing agent sooner/.test(fs.readFileSync(path.join(d, 'projects', id, f), 'utf8'))).length
+    return [x.status === 0 ? JSON.parse(x.stdout.trim().split('\n').at(-1)) : x.stderr.slice(0, 300), fs.existsSync(path.join(d, 'insights', 'report-you.json')), all]
+  }
+  const [as, gone] = [go('kept', ''), go('deleted', 'i.forget()')]
+  ok(eq(as, [200, true, 1]), `proposed: one note, and the write-up says so (${JSON.stringify(as)})`)
+  ok(eq(gone, [404, false, 0]), `deleted meanwhile: nothing proposed, and the write-up isn't put back (${JSON.stringify(gone)})`)
+})
 // Its routes, with what they ask for counted (insightsyou.js), and the meetings' notes read once.
 await part('how often things are read', async () => {
   const you = await load('insightsyou.js')
@@ -477,7 +506,7 @@ await part('how often things are read', async () => {
   let opens = 0, cans = 0, left = 5
   const about = []
   myweeks.setup({ open: () => { opens++; return left } })
-  const o = { whereFrom: () => 'computer', itself: () => null, agentAtIt: () => false, person: () => 'window', keepFirst: () => false, thisName: () => 'Studio', forget: () => {}, spaces: async () => new Map(), can: async () => { cans++; return { agents: true, open: left } }, about: { shared: () => false, sameAsShared: () => false, add: async (t) => { about.push(t) } } }
+  const o = { whereFrom: () => 'computer', itself: () => null, agentAtIt: () => false, person: () => 'window', noApp: async () => false, through: () => false, keepFirst: () => false, thisName: () => 'Studio', forget: () => {}, spaces: async () => new Map(), can: async () => { cans++; return { agents: true, open: left } }, about: { shared: () => false, sameAsShared: () => false, add: async (t) => { about.push(t) } } }
   you.routes(app, (f) => f, o)
   const v = await app.all['GET /api/insights/you']({ query: {}, headers: {} })
   ok(cans === 1 && opens === 0 && v.better[0]?.id === 'open' && v.better[0].value === 5, `the page's look counts what's open once (${cans}, ${opens})`)
@@ -499,6 +528,22 @@ await part('how often things are read', async () => {
   myweeks.save({ focus: { id: 'open', at: 'a', week: day(mon0), base: 5 } })
   ok(await remember(later, line) === line && about.length === 2, 'and one that\'s as it was is, whatever is suggested now')
   myweeks.save({ focus: null })
+  // That it's remembered couldn't be written down: found out before the line is added.
+  if (LOCKS) {
+    fs.chmodSync(path.join(data, 'insights'), 0o500)
+    const no = await app.all['POST /api/insights/you/remember']({ query: {}, headers: {}, body: { id: 'open', text: line } }).catch((e) => e)
+    ok(no?.status === 503 && /couldn't be saved to the disk just now \(EACCES\), so nothing was changed/.test(no.message) && about.length === 2, `nothing is remembered when that can't be written, as it says (${no?.message}, ${about.length})`)
+    // Delete: the write-up goes first, whatever can't be deleted after it.
+    fs.chmodSync(path.join(data, 'insights'), 0o700)
+    let forgot = 0
+    o.forget = () => { forgot++ }
+    fs.chmodSync(path.join(data, 'insights'), 0o500)
+    const stuck = await app.all['DELETE /api/insights/you/record']({ query: {}, headers: {} }).catch((e) => e)
+    fs.chmodSync(path.join(data, 'insights'), 0o700)
+    ok(stuck?.status === 500 && forgot === 1, `deleted while the weeks can't be: the write-up goes all the same, and it says so (${stuck?.message}, ${forgot})`)
+    const now = await app.all['DELETE /api/insights/you/record']({ query: {}, headers: {} })
+    ok(typeof now.on === 'boolean' && now.failed === null, 'and pressed again, all of it')
+  }
   for (let i = 0; i < 3; i++) fs.mkdirSync(path.join(data, 'meetings', `m${i}`), { recursive: true })
   for (let i = 0; i < 3; i++) { fs.writeFileSync(path.join(data, 'meetings', `m${i}`, 'meeting.json'), JSON.stringify({ id: `m${i}`, title: `Plan ${i}`, status: 'done', kind: 'general', startedAt: new Date(Date.now() - 24 * H).toISOString(), endedAt: new Date(Date.now() - 23 * H).toISOString(), seconds: 3600 })); fs.writeFileSync(path.join(data, 'meetings', `m${i}`, 'summary.md'), '## Action items\n- [ ] Tester: send the plan\n') }
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
@@ -521,9 +566,9 @@ for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.en
 // ---------- Its API ----------
 const kits = []
 const relays = []
-const kitWith = async (name, rel, env = {}) => {
+const kitWith = async (name, rel, env = {}, { window = true } = {}) => {
   const k = await startKit(`my-time-${name.toLowerCase()}`, {
-    window: true,
+    window,
     env: ({ data: d, home: h, bin }) => {
       // (A stand-in Claude Code, there before the server looks for agents.)
       // Asked for a write-up, it notes what it was given and answers with one that says whether your own
@@ -532,6 +577,7 @@ const kitWith = async (name, rel, env = {}) => {
       fs.writeFileSync(js, `const fs = require('fs'), os = require('os'), path = require('path'), a = process.argv, given = String(a[a.indexOf('-p') + 1] || '')
 if (!a.includes('-p') || !given.includes('<digest>')) return require(${JSON.stringify(path.join(TEST, 'stand-ins', 'claude.cjs'))})
 fs.appendFileSync(path.join(os.homedir(), 'writeups.log'), JSON.stringify(given) + '\\n')
+if (fs.existsSync(path.join(os.homedir(), 'garbled.txt'))) return setTimeout(() => process.stdout.write('Not a report.'), 3000)
 let ms = 0; try { ms = Number(fs.readFileSync(path.join(os.homedir(), 'slow.txt'), 'utf8')) } catch {}
 const item = { title: 'Go on', detail: 'As before.' }, out = JSON.stringify({ summary: /Their own time/.test(given) ? 'WITH your weeks' : 'WITHOUT your weeks', working: [item], friction: [item], tryNext: [{ ...item, project: 'desk-site' }], agents: [] })
 setTimeout(() => process.stdout.write(out), ms)
@@ -656,7 +702,7 @@ try {
     const b2 = await written(win, 2)
     ok(/Their own time, as Bridge AI keeps it/.test(given()[1]) && b2?.report?.summary === 'WITH your weeks', 'asked for on the page: your weeks too, as numbers')
     const k = await key('/api/insights')
-    ok(k.json.report?.summary === 'WITHOUT your weeks' && k.json.reportApart === true && !/WITH your weeks/.test(JSON.stringify(k.json)), 'the key still gets the one without them, and that there\'s a later one')
+    ok(k.json.report?.summary === 'WITHOUT your weeks' && !/WITH your weeks|apart/i.test(JSON.stringify(k.json)), 'the key still gets the one without them, and nothing of there being another')
     ok((await page('/api/insights')).json.report?.summary === 'WITH your weeks', 'a browser tab let in is the page')
     const files = fs.readdirSync(path.join(studio.data, 'insights'))
     ok(files.includes('report-you.json') && files.includes('report.json') && (process.platform === 'win32' || (fs.statSync(path.join(studio.data, 'insights', 'report-you.json')).mode & 0o777) === 0o600), 'kept apart, readable by you only')
@@ -669,12 +715,22 @@ try {
     await win('/api/insights/you/record', undefined, 'DELETE')
     const late = await until(async () => { const v = (await page('/api/insights')).json; return v.running ? null : v }, 20000, 200)
     ok(late?.report?.summary === 'WITHOUT your weeks' && /Your record was deleted while this was being written, so it wasn't kept/.test(late.error || '') && !fs.existsSync(path.join(studio.data, 'insights', 'report-you.json')), `one being written as it's deleted isn't kept, and it says so (${late?.error})`)
+    ok((await key('/api/insights')).json.error === null, 'to the page, not to a program')
     fs.rmSync(path.join(studio.home, 'slow.txt'))
+    // Its answer made no sense, so it would be asked again: not with weeks that are gone.
+    fs.writeFileSync(path.join(studio.home, 'garbled.txt'), '')
+    const n0 = given().length
+    await win('/api/insights/run', { who: 'claude' })
+    await until(() => given().length > n0, 20000, 50)
+    await win('/api/insights/you/record', undefined, 'DELETE')
+    const twice = await until(async () => { const v = (await page('/api/insights')).json; return v.running ? null : v }, 20000, 200)
+    ok(given().length === n0 + 1 && /Your record was deleted while/.test(twice?.error || ''), `nor are your weeks given a second time once it's deleted (${given().length - n0} times; ${twice?.error})`)
+    fs.rmSync(path.join(studio.home, 'garbled.txt'))
   })
 
   await part('who may turn it off, delete it, work on something or remember', async () => {
     const who = await askers(studio, ra)
-    const ACTS = [['DELETE', '/api/insights/you/record'], ['POST', '/api/insights/you/record', { on: false }], ['POST', '/api/insights/you/focus', { id: 'waiting' }], ['POST', '/api/insights/you/focus/end', {}], ['POST', '/api/insights/you/remember', { id: 'waiting', text: 'x' }]]
+    const ACTS = [['DELETE', '/api/insights/you/record'], ['POST', '/api/insights/you/record', { on: true }], ['POST', '/api/insights/you/focus', { id: 'waiting' }], ['POST', '/api/insights/you/focus/end', {}], ['POST', '/api/insights/you/remember', { id: 'waiting', text: 'x' }]]
     try {
       await win('/api/insights/you/focus', { id: 'waiting' })
       const files = () => ['mytime.json', 'weeks.json', 'yours.json'].map((f) => { try { return fs.readFileSync(path.join(studio.data, 'insights', f), 'utf8') } catch { return null } })
@@ -685,11 +741,18 @@ try {
         for (const [m, p, body] of ACTS) got.push(await ask(m, p, body))
         ok(got.every((r) => r.status === 403 || (r.status === 401 && /agents' key/.test(name))) && eq(files(), before), `${name}: refused, and nothing changed (${got.map((r) => r.status)})`)
       }
+      // Off: from any page here or a phone, and from nothing else.
+      for (const [name, ask] of Object.entries(who.refused)) {
+        const off = await ask('POST', '/api/insights/you/record', { on: false })
+        const may = ['a browser tab let in', 'a phone not kept yet'].includes(name)
+        ok(may ? off.status === 200 && off.json.on === false : off.status >= 401 && off.status <= 403 && kept(studio).on === true, `${name}: ${may ? 'may turn it off' : 'may not turn it off'} (${off.status})`)
+        if (may) { const on = await ask('POST', '/api/insights/you/record', { on: true }); ok(on.status === 403 && on.json.code === 'person' && kept(studio).on === false, 'and not on again'); await win('/api/insights/you/record', { on: true }) }
+      }
       const tab = await page('/api/insights/you/record', undefined, 'DELETE')
       ok(tab.json.code === 'person' && /in the Bridge AI app on Studio, or on a phone paired with it\. Not from a browser tab/.test(tab.json.error), 'saying where it\'s done', tab.json)
       const nw = await who.refused['a phone not kept yet']('GET', '/api/insights/you')
       const tb = (await page('/api/insights/you')).json.may
-      ok(eq(tb, { change: false, keepFirst: false, computer: 'Studio' }) && nw.json?.may?.change === false && nw.json.may.keepFirst === true && (await win('/api/insights/you')).json.may.change === true, `and the page is told, before it's pressed (${JSON.stringify([tb, nw.json?.may])})`)
+      ok(eq(tb, { change: false, off: true, keepFirst: false, app: true, computer: 'Studio' }) && nw.json?.may?.change === false && nw.json.may.keepFirst === true && (await win('/api/insights/you')).json.may.change === true, `and the page is told, before it's pressed (${JSON.stringify([tb, nw.json?.may])})`)
       for (const [name, ask] of Object.entries(who.people)) {
         const off = await ask('POST', '/api/insights/you/record', { on: false })
         const on = await ask('POST', '/api/insights/you/record', { on: true })
@@ -698,6 +761,59 @@ try {
         ok(off.json?.on === false && on.json?.on === true && f.json?.focus?.id === 'waiting' && d.status === 200 && JSON.parse(files()[2]).focus === undefined, `${name}: turned off and on, worked on, and deleted`, [off.json, on.json, f.status, d.status])
       }
     } finally { who.close() }
+  })
+
+  await part('a server with no app', async () => {
+    const rc = await startRelay('my-time-attic')
+    relays.push(rc)
+    const attic = await kitWith('Attic', rc, {}, { window: false })
+    const pg = asPage(attic)
+    const v = (await pg('/api/insights/you')).json
+    ok(v.record.on === true && eq(v.may, { change: true, off: true, keepFirst: false, app: false, computer: 'Attic' }), `its page may do all of it, and is told there's no app (${JSON.stringify(v.may)})`)
+    const s = v.better.find((x) => x.id === 'waiting')
+    await pg('/api/insights/here', { area: 'home' })
+    const [off, on] = [await pg('/api/insights/you/record', { on: false }), await pg('/api/insights/you/record', { on: true })]
+    const f = await pg('/api/insights/you/focus', { id: 'waiting' })
+    const e = await pg('/api/insights/you/focus/end', {})
+    const r = await pg('/api/insights/you/remember', { id: 'waiting', text: s.line.text })
+    const d = await pg('/api/insights/you/record', undefined, 'DELETE')
+    ok(off.json.on === false && on.json.on === true && f.json.focus?.id === 'waiting' && e.json.focus === null && r.json.remembered?.text === s.line.text && d.status === 200 && !Object.keys(kept(attic).slots).length, `off, on, worked on, remembered and deleted from its page (${[off, on, f, e, r, d].map((x) => x.status)})`)
+    // A program with the key still may none of it, nor a phone that's New, nor another of your computers.
+    const ACTS = [['DELETE', '/api/insights/you/record'], ['POST', '/api/insights/you/record', { on: true }], ['POST', '/api/insights/you/focus', { id: 'waiting' }], ['POST', '/api/insights/you/remember', { id: 'waiting', text: 'x' }]]
+    const prog = (m, p, b) => rawFetch(`${attic.url}${p}`, { method: m, headers: { authorization: `Bearer ${attic.key}`, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(async (x) => ({ status: x.status, json: await x.json().catch(() => null) }))
+    await until(async () => (await attic.api('/relay')).online, 20000, 200)
+    const link = async (name, computer) => { const c = await linkAs(rc.url, { code: (await attic.api('/relay/pair', {})).pairing.code, name, about: { name, ...(computer ? { kind: 'computer' } : {}) } }); await c.request('GET', '/api/version'); return c }
+    const fresh = await link('New phone')
+    const other = await link('Laptop', true)
+    await until(() => attic.api(`/relay/devices/${other.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
+    const asOther = (m, p, b) => other.request(m, p, b, { 'x-bridge-person': 'page' })
+    for (const [name, ask] of [['a program with the key', prog], ['a phone not kept yet', (m, p, b) => fresh.request(m, p, b)], ['another of your computers', asOther]]) {
+      const got = []
+      for (const [m, p, b] of ACTS) got.push(await ask(m, p, b))
+      const o = await ask('POST', '/api/insights/you/record', { on: false })
+      ok(got.every((x) => x.status === 403) && !/Bridge AI app/.test(JSON.stringify(got.map((x) => x.json))) && (/phone/.test(name) ? o.json?.on === false : o.status === 403), `${name}: refused there too, with no word of an app${/phone/.test(name) ? ', but it may turn it off' : ''} (${got.map((x) => x.status)}, ${o.status})`, got.map((x) => x.json?.error))
+      await pg('/api/insights/you/record', { on: true })
+    }
+    fresh.close(); other.close()
+  })
+
+  await part('that there\'s no app is known, never guessed', async () => {
+    const at = JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'windowkey.js')).href)
+    const ask = (name, { keys = null, env = {}, before = null } = {}) => {
+      const d = path.join(dir, `noapp-${name}`)
+      fs.mkdirSync(d, { recursive: true })
+      before?.(d)
+      const file = path.join(dir, `noapp-${name}.json`)
+      if (keys) fs.writeFileSync(file, JSON.stringify(keys))
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', `const w = await import(${at}); w.fromStart(); const none = await w.none(); await w.settled(); console.log(JSON.stringify([none, w.have()])); process.exit(0)`], { env: { ...process.env, HOME: d, BRIDGE_HOME: d, BRIDGE_FIX_DRYRUN: '1', ...(keys ? { BRIDGE_TEST_WINDOW_FILE: file } : {}), ...env }, encoding: 'utf8' })
+      return r.status === 0 ? JSON.parse(r.stdout.trim().split('\n').at(-1)) : r.stderr.slice(0, 300)
+    }
+    const secret = 'w'.repeat(43)
+    ok(eq(ask('none'), [true, false]), 'nothing given and nothing sealed: none')
+    ok(eq(ask('given', { keys: { window: secret } }), [false, true]), 'the app\'s secret given: there is')
+    ok(eq(ask('given'), [false, true]), 'started again without it: found sealed, asked before it was read')
+    ok(eq(ask('sealed', { before: (d) => { fs.mkdirSync(path.join(d, 'studio', 'signatures'), { recursive: true }); fs.writeFileSync(path.join(d, 'studio', 'signatures', 'store.bin'), 'BSIG1 sealed with the app\'s key, which this start has not') } }), [false, false]), 'sealed with the app\'s own key, which this start hasn\'t: there is, though it has no secret')
+    ok(eq(ask('unreadable', { keys: { unreadable: true } }), [false, false]) && eq(ask('launch', { keys: { launch: secret } }), [false, false]) && eq(ask('tofu', { env: { BRIDGE_WINDOW_TOFU: '1' } }), [false, false]), 'the app couldn\'t read its own, or is yet to give one: there is')
   })
 
   await part('a phone', async () => {
@@ -735,7 +851,7 @@ try {
     const own = await until(async () => { const x = (await asPage(desk)(`${via}/api/insights`)).json; return x && !x.running && x.report ? x : null }, 30000, 300)
     ok(asked.status === 200 && own?.report.summary === 'WITH your weeks' && fs.existsSync(path.join(studio.data, 'insights', 'report-you.json')), `its page has a write-up made with your weeks (${asked.status}, ${own?.report?.summary || own?.error})`)
     const pr = await rawFetch(`${desk.url}${via}/api/insights`, { headers: { authorization: `Bearer ${key}`, 'x-bridge-person': 'page' } }).then((x) => x.json())
-    ok(!!pr.stats && pr.reportApart === true && !JSON.stringify(pr).includes('WITH your weeks'), 'a program there gets the 30 days, and no write-up made with your weeks')
+    ok(!!pr.stats && !/WITH your weeks|apart/i.test(JSON.stringify(pr)), 'a program there gets the 30 days, and no write-up made with your weeks')
     const r = await until(async () => { const x = await asPage(desk)(`${via}/api/insights/here`, { area: 'studio' }); return x.json?.counted ? x : null }, 70000, 1000)
     ok(!!r && !!(await until(() => froms(studio).has(2), 5000, 50)), 'and its minutes are another computer\'s, on the one it shows')
     ok(!Object.keys(kept(desk)?.slots || {}).length, 'not on its own')

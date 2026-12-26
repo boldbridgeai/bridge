@@ -289,10 +289,14 @@ try {
     await tb.waitFor({ timeout: 25000 })
     ok(!(await tb.locator('button', { hasText: /Work on This|Remember This|Finish|Work on something else/ }).count()) && !(await tb.locator('[data-keeps]').count()) && await tb.locator('[data-suggestion="answers"] .btn.primary').count() === 1 && /Work on This and Remember This are pressed in the Bridge AI app on .+, or on a phone paired with it\./.test(await text(tb.locator('[data-not-here]'))), 'in a browser tab: the suggestion and its button, and where the rest is pressed', await text(tb))
     const tr = tab.ip.locator('[data-section="record"]')
-    ok(await tr.locator('input[role="switch"]').isDisabled() && !(await tr.locator('button', { hasText: 'Delete This Record' }).count()) && /It's turned on or off, and deleted, in the Bridge AI app on .+, or on a phone paired with it\./.test(await text(tr)), 'nor is the record turned off or deleted there, and it says where', await text(tr))
+    ok(!(await tr.locator('input[role="switch"]').isDisabled()) && !(await tr.locator('button', { hasText: 'Delete This Record' }).count()) && /It's turned on, and deleted, in the Bridge AI app on .+, or on a phone paired with it\./.test(await text(tr)), 'the record can be turned off there, not deleted, and it says where the rest is done', await text(tr))
     ok(/it stays on this computer unless you press Write insights, which gives your weeks as numbers to the agent or key you pick/.test(await text(tr)), 'and when any of it leaves', await text(tr))
     await tr.scrollIntoViewIfNeeded()
     await shot(tab.p, `${tag}insights-tab-browser`)
+    const RECORD = path.join(kit.data, 'insights', 'mytime.json')
+    await tr.locator('input[role="switch"]').click()
+    ok(!!(await until(async () => JSON.parse(fs.readFileSync(RECORD, 'utf8')).on === false && (await tr.locator('input[role="switch"]').isDisabled()) && !(await tr.locator('input[role="switch"]').isChecked()), 10000)), 'turned off from the tab; on again isn\'t offered there', await text(tr))
+    await kit.app('/insights/you/record', { on: true })
     ok(!withoutCutOff(tab.errors).length, 'no page errors', tab.errors)
     await tab.ctx.close()
     // A file that can't be read, or was damaged: said, and nothing guessed.
@@ -362,6 +366,34 @@ try {
     const older = await open({ before: (ctx) => ctx.route(/\/api\/insights\/you$/, (r) => r.fulfill({ status: 404, json: { error: 'Not found' } })) })
     ok(!!(await until(async () => /older and doesn't have this yet\. Update it/.test(await text(older.ip.locator('.ip-fail'))), 15000)), 'a computer with an older Bridge AI: said so, and what to do')
     await older.ctx.close()
+  })
+
+  // A server with no app (npm start, Docker): its page does all of it, and no app is mentioned.
+  await part('computer: with no app here', async () => {
+    const bare = await startKit('insights-you-bare', { config: { meetings: { insights: true } }, env: ({ home, data }) => { seed(home, data); return { BRIDGE_MYTIME_SAVE_MS: '200' } } })
+    try {
+      await bare.api('/setup', { name: 'Tester' })
+      const x = await page(b, `${bare.url}/?insights=you`, { before: noServiceWorker })
+      const rec = x.p.locator('.ip [data-section="record"]')
+      await rec.waitFor({ timeout: 25000 })
+      const better = x.p.locator('.ip [data-section="better"]')
+      const card = better.locator('[data-suggestion="waiting"]')
+      ok(await card.locator('button', { hasText: 'Work on This' }).count() === 1 && await card.locator('button', { hasText: 'Remember This' }).count() === 1 && await card.locator('[data-keeps]').count() === 1 && !(await x.p.locator('.ip [data-not-here]').count()) && !/Bridge AI app/.test(await text(x.p.locator('.ip-body'))), 'Work on This, Remember This and its line are there, and no word of an app', await text(better))
+      const on = () => JSON.parse(fs.readFileSync(path.join(bare.data, 'insights', 'mytime.json'), 'utf8'))
+      const sw = rec.locator('input[role="switch"]')
+      await sw.click()
+      const off = await until(() => on().on === false, 10000)
+      await until(async () => !(await sw.isChecked()) && !(await sw.isDisabled()), 10000)
+      await sw.click()
+      ok(!!off && !!(await until(() => on().on === true, 10000)), 'the record turned off, and on again')
+      await card.locator('button', { hasText: 'Work on This' }).click()
+      ok(!!(await until(() => better.locator('[data-focus="waiting"]').isVisible(), 10000)), 'worked on')
+      await rec.locator('button', { hasText: 'Delete This Record' }).click()
+      await x.p.locator('.mt-dialog button.danger').click()
+      ok(!!(await until(() => !Object.keys(on().slots).length && !(JSON.parse(fs.readFileSync(path.join(bare.data, 'insights', 'yours.json'), 'utf8')).focus), 10000)), 'and deleted')
+      ok(!withoutCutOff(x.errors).length, 'no page errors', x.errors)
+      await x.ctx.close()
+    } finally { bare.stop() }
   })
 
   // Every suggestion there is, and what its button opens.

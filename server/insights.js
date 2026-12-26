@@ -771,11 +771,11 @@ Two to four items in each list. Titles under 8 words, details under 45 words. "a
 const REPORT = () => path.join(DIR(), 'report.json')
 const REPORT_YOU = () => path.join(DIR(), 'report-you.json') // written with your own weeks: Bridge AI's page only
 // The write-up for who's asking (you: Bridge AI's own page): the latest of the two, or the latest without
-// your own weeks. apart: there's a later one only that page has.
+// your own weeks. A program isn't told there's another.
 function reportFor(you) {
   const [plain, own] = [readJSON(REPORT(), null), readJSON(REPORT_YOU(), null)].map((r) => (r?.generatedAt ? r : null))
   const later = !!own && (!plain || own.generatedAt > plain.generatedAt)
-  return later && you ? { file: REPORT_YOU(), report: own } : { file: REPORT(), report: plain, apart: later }
+  return later && you ? { file: REPORT_YOU(), report: own } : { file: REPORT(), report: plain }
 }
 // Delete This Record: the write-up made with your weeks, and one being written now, gone.
 let forgotten = 0
@@ -817,7 +817,7 @@ export async function writerOf(who) {
 }
 
 let job = null // { who, label, since } while one is being written
-let lastError = null
+let lastError = null // { text, you }: why the last one failed; you: for Bridge AI's own page alone
 // you: asked for on Bridge AI's own page, so your weeks and what you're working on go with it.
 export async function run(who, { you: page = false } = {}) {
   if (job) return { running: job }
@@ -834,16 +834,19 @@ export async function run(who, { you: page = false } = {}) {
   const c = consult.CONSULTANTS.find((x) => x.id === w.id)
   const kind = w.via === 'cli' ? c?.cli : null
   const env = kind ? accounts.envFor(kind, accounts.activeId(kind)) : {}
+  // (Deleted meanwhile: your weeks aren't given again, and what's written from them isn't kept.)
+  const still = () => { if (you.length && forgotten !== upTo) throw Object.assign(new Error('Your record was deleted while this was being written, so it wasn\'t kept. Write it again.'), { you: true }) }
   ;(async () => {
     try {
       let r = null
       for (let tries = 0; !r && tries < 2; tries++) {
+        still()
         const out = await consult.ask({ who: w.id, prompt: ASK(digest(s, spans, you)), via: w.via, env, feature: 'insights' })
         try { r = parseReport(out.text) } catch { if (tries) throw new Error(`${w.label} didn't answer with a report. Try again, or pick another agent to write it.`) }
       }
-      if (you.length && forgotten !== upTo) throw new Error('Your record was deleted while this was being written, so it wasn\'t kept. Write it again.')
+      still()
       writeJSON(you.length ? REPORT_YOU() : REPORT(), { ...r, generatedAt: new Date().toISOString(), by: w.label, who: w.id, from: s.value.from, to: s.value.to, sessions: s.value.totals.sessions })
-    } catch (e) { lastError = clip(e.message, 400) } finally { job = null }
+    } catch (e) { lastError = { text: clip(e.message, 400), you: e.you === true } } finally { job = null }
   })()
   return { running: job }
 }
@@ -875,6 +878,9 @@ export async function propose(i, to, { you = false } = {}) {
   const it = r?.generatedAt && Array.isArray(r.tryNext) ? r.tryNext[Number(i)] : null
   if (!it) throw fail('That isn\'t in the write-up any more', 404)
   const t = targetsOf(await scan()).find((x) => x.name === String(to || ''))
+  // (Deleted, or another written, while the projects were read: nothing of it is proposed, nor put back.)
+  const is = reportFor(you)
+  if (is.file !== file || is.report?.generatedAt !== r.generatedAt) throw fail('That isn\'t in the write-up any more', 404)
   if (!t) throw fail('Pick one of your projects to propose it to')
   const p = t.id ? projMemory.projectFor({ id: t.id }) : projectAt(t.cwd, { make: true })
   if (!p) throw fail('That project can\'t have memory yet: start an agent in its folder from Bridge AI first')
@@ -892,11 +898,11 @@ export async function propose(i, to, { you = false } = {}) {
 const learnedIn = (w) => { try { return projMemory.learned(w.from, w.to) } catch (e) { return { error: e.message } } }
 export async function view({ claudeReport, you = false } = {}) {
   const [s, w, spans] = await Promise.all([scan(), writers().catch(() => []), meetingSpans()])
-  const { report, apart } = reportFor(you)
+  const { report } = reportFor(you)
   const week = recapOf(s.sessions, Date.now(), spans, workWeek())
   const targets = report?.tryNext?.length ? targetsOf(s).map(({ name }) => ({ name })) : []
   return {
     stats: s.value, week, meetingsOn: !!spans, learned: { last: learnedIn(week.last), now: learnedIn(week.now) },
-    report, ...(apart ? { reportApart: true } : {}), targets, running: job, error: lastError, writers: w, claudeReport: claudeReport || null,
+    report, targets, running: job, error: lastError && (you || !lastError.you) ? lastError.text : null, writers: w, claudeReport: claudeReport || null,
   }
 }
