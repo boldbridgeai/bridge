@@ -56,6 +56,7 @@ import * as fixes from './fixes.js'
 import * as servers from './servers.js'
 import * as archive from './archive.js'
 import { make as makeSettled, daysOf as settleDays } from './settled.js'
+import { asksYou } from '../shared/asksyou.js'
 import * as worktrees from './worktrees.js'
 import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
@@ -943,6 +944,13 @@ const typedIn = new Map() // pane -> when you last typed something and sent it, 
 const looked = new Map() // pane -> when its terminal was last read, by a page showing it
 const LOOKING_MS = Number(process.env.BRIDGE_SETTLE_LOOKING_MS) || 60_000
 const upSince = Date.now()
+// Its turn is over and the next word is yours: it ended by asking you something, or with an error, or
+// what's typed in its box was never sent. (Its log is read again only once it has changed.)
+function waitsOnYou(a) {
+  if (!a.cloud && drafting(a.paneId)) return true
+  const p = a.cloud ? cloud.previews()[a.paneId] : preview(a, { raw: true })
+  return !!p && p.role === 'assistant' && (!!p.failed || asksYou(p.ends || p.said || p.text))
+}
 const settled = makeSettled({
   days: () => settleDays(cfg),
   said: (a) => (a.cloud ? cloud.previews()[a.paneId] : preview(a))?.ts,
@@ -957,6 +965,7 @@ const settled = makeSettled({
   front: (a) => Date.now() - upSince < LOOKING_MS || chatStreams.has(a.paneId) || Date.now() - (looked.get(a.paneId) || 0) < LOOKING_MS,
   needs: (a) => !!autoHandoff.exhaustedOf(a.paneId) && !waiting.isCleared(a),
   quiet: (a) => !!tidy?.busy(a.paneId) || !!tidy?.quiet(a.paneId),
+  waits: (a) => waitsOnYou(a),
   pr: async (a) => (a.cloud ? pr.byUrl(a.cloud.prUrl) : (await pr.status(a.cwd)).pr),
   agent: async (pane) => (await fleetView()).agents.find((x) => x.paneId === pane),
 })
