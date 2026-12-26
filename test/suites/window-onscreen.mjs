@@ -160,7 +160,7 @@ const FIRST = { width: 1500, height: 960 } // the main window the first time (de
   const wired = {
     packed: pkg.build.files.includes('onscreen.js') && pkg.build.files.includes('splash.js'),
     mainWindow: /const saved = loadBounds\(\)\n\s+const b = onScreen\(saved, \{ width: 420, height: 500 \}\)\n\s+win = new BrowserWindow\(\{\n\s+width: b\.width, height: b\.height, x: b\.x, y: b\.y, minWidth: b\.minWidth, minHeight: b\.minHeight,/.test(main),
-    popOut: /\.\.\.onScreen\(\{ width: 980, height: 840,/.test(main),
+    popOut: /\.\.\.onScreen\(\{ \.\.\.\(file \? \{ width: 1180, height: 880 \} : \{ width: 980, height: 840 \}\),/.test(main),
     machine: /\.\.\.onScreen\(\{ width: was\?\.width/.test(main),
     // (Remote Screen's own windows left where it put them, but a screen in a window of its own: the
     // badge's place is what the server refuses an agent's click at.)

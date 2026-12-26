@@ -601,7 +601,7 @@ try {
   await p.locator('.sd-conflict button', { hasText: 'Show theirs' }).click()
   ok(!!(await until(async () => /Word again\./.test(await doc.innerText()) && !/And here\./.test(await doc.innerText()), 10000)), "Show theirs: Word's version")
   await p.locator('.sd-focus-leave').click()
-  ok(!!(await until(async () => (await p.locator('.sd-file.focus').count()) === 0 && await p.locator('.sd-file .pane-head').count() === 1, 3000, 100)), 'Leave Focus: the header back')
+  ok(!!(await until(async () => (await p.locator('.sd-file.focus').count()) === 0 && await p.locator('.sd-file .pane-head').count() === 1, 3000, 100)), 'Exit Focus: the header back')
 
   // ---------- Another computer's window ----------
   // This computer's Studio seen in another one's window (/m/<id>/, its requests coming through that

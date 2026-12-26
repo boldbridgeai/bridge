@@ -5,6 +5,7 @@ import { usePersisted } from '../../layout.jsx'
 import { t, tx } from '../../../i18n/index.js'
 import { rawUrl } from '../files.js'
 import { withKeys } from '../keys.js'
+import { placeOf, keepPlace } from '../place.js'
 import { loadPdfjs, openPdf } from './pdfjs.js'
 import Marks from './Marks.jsx'
 import { useSignSetup } from './Signatures.jsx'
@@ -93,7 +94,25 @@ export default function PdfView({ file, data, onStats, handle, onOpen }) {
         maxCanvasPixels: narrow() ? 2 ** 24 : 2 ** 25,
       })
       link.setViewer(viewer)
-      bus.on('pagesinit', () => { viewer.currentScaleValue = narrow() ? 'page-width' : 'auto'; setLayout((x) => x + 1) })
+      // Where it was left (place.js): its page, how far down it and its zoom. Every page is taken to
+      // be the first one's size until each has been read, so with pages of other sizes it's put back
+      // once more then, unless you've moved meanwhile.
+      const was = placeOf(file)
+      let kept = false // put back, so where it is now is yours to keep
+      let put = null // where that left it
+      const putBack = () => {
+        const n = Math.min(was.page, viewer.pagesCount)
+        viewer.scrollPageIntoView(n === was.page && was.top != null ? { pageNumber: n, destArray: [null, { name: 'XYZ' }, was.left ?? null, was.top, null], allowNegativeOffset: true } : { pageNumber: n })
+        put = [scroller.current.scrollTop, viewer.currentScale]
+      }
+      bus.on('pagesinit', () => {
+        viewer.currentScaleValue = was?.zoom || (narrow() ? 'page-width' : 'auto')
+        if (was?.page > 0) putBack()
+        kept = true
+        setLayout((x) => x + 1)
+      })
+      bus.on('pagesloaded', () => { if (!gone && put && !viewer.hasEqualPageSizes && Math.abs(scroller.current.scrollTop - put[0]) < 2 && viewer.currentScale === put[1]) putBack() })
+      bus.on('updateviewarea', ({ location: l }) => { if (kept && !gone && l) keepPlace(file, { page: l.pageNumber, top: l.top, left: l.left, zoom: viewer.currentScaleValue }) })
       bus.on('pagechanging', (e) => { setPage(e.pageNumber); setPageText(String(e.pageNumber)) })
       bus.on('scalechanging', (e) => { setZoom({ scale: e.scale, preset: e.presetValue || null }); setLayout((x) => x + 1) })
       bus.on('pagerendered', () => setLayout((x) => x + 1))

@@ -1,36 +1,95 @@
-// One agent in a window of its own (the ⧉ button in an agent's header). The main window shows
-// that the agent is out here; "Bring back" closes this window and opens the agent there again.
-// The windows talk over a BroadcastChannel, so this works in the desktop app and in a browser.
+// One agent in a window of its own (the ⧉ button in an agent's header), or one of Studio's files
+// (the ⧉ in its header). The main window shows that it's out here; "Bring back" closes this window
+// and opens it there again (windows.js).
 // Also an agent on another of your devices, in a tab of a window on this one (embedded): there
 // it's not a window, so it says nothing to the others and has nothing to close.
 import { SettleHost } from '../settled.jsx'
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import Console, { carryAgentView } from './Console.jsx'
 import { carryDraft } from './Composer.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import Icon from './Icon.jsx'
 import { useFleet, usePoll, machineId, embedded } from '../api.js'
+import { StudioPage } from '../lazy.jsx'
+import { CHANNEL, STUDIO, openWindow, studioId, studioOf, tell } from './windows.js'
+import { flushPlaces } from './studio/place.js'
 import Dictation from '../dictation/Dictation.jsx'
 import { t } from '../i18n/index.js'
-
-// A channel for each device's windows: windows for two devices side by side can have agents with
-// the same id.
-export const CHANNEL = `bridge-windows@${machineId || 'here'}`
 
 // What the agent is called, as in its header (without Claude's spinner glyph).
 // A chief of staff's thread other than Main goes by its topic.
 export const nameOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.title}` : 'Chief of Staff') : String(a.title || a.tab || a.workspace || 'Agent').replace(/^[^\p{L}\p{N}]+/u, '') || 'Agent')
 
-export const tell = (msg) => { const ch = new BroadcastChannel(CHANNEL); ch.postMessage(msg); ch.close() }
+export const popOut = (agent) => openWindow(agent.paneId, nameOf(agent))
 
-// In a browser that blocks pop-ups, nothing opens: it says so, rather than nothing happening.
-export function popOut(agent) {
-  if (window.bridgeApp?.popOut) return window.bridgeApp.popOut(agent.paneId, nameOf(agent))
-  const w = window.open(`?window=${encodeURIComponent(agent.paneId)}`, `bridge-${agent.paneId}`, 'popup,width=960,height=820')
-  if (!w) window.alert(t('Your browser blocked the new window. Allow pop-ups for this page, then try again.'))
+export default function Solo({ paneId }) {
+  useToMain()
+  return paneId.startsWith(STUDIO) && StudioPage ? <SoloFile id={paneId} /> : <SoloAgent paneId={paneId} />
 }
 
-export default function Solo({ paneId: initialPaneId }) {
+// What only the main window has (Settings, another file's or agent's tab), asked for in this one:
+// it's told, and comes to the front.
+const TO_MAIN = { 'bridge-open-settings': 'settings', 'bridge-open-studio': 'studio' }
+function useToMain() {
+  useEffect(() => {
+    if (embedded) return undefined
+    const on = (e) => { tell({ type: 'show', what: TO_MAIN[e.type], detail: e.detail || {} }); window.bridgeApp?.focusMain?.() }
+    for (const k of Object.keys(TO_MAIN)) window.addEventListener(k, on)
+    return () => { for (const k of Object.keys(TO_MAIN)) window.removeEventListener(k, on) }
+  }, [])
+}
+
+// One of Studio's files. Brought back or closed, what's unsaved in it is saved first (leaving,
+// Studio.jsx); if it can't be, the window stays, saying why.
+function SoloFile({ id: first }) {
+  const [id, setId] = useState(first)
+  const leaving = useRef(null) // () => whether everything in it is saved
+  const f = studioOf(id)
+  const safe = useCallback(async () => { flushPlaces(); return leaving.current ? leaving.current() : true }, [])
+  useEffect(() => {
+    if (embedded) return undefined
+    const ch = new BroadcastChannel(CHANNEL)
+    const hello = () => ch.postMessage({ type: 'open', paneId: id })
+    ch.onmessage = async (e) => {
+      const { type, paneId } = e.data || {}
+      if (type === 'ping') hello()
+      if (paneId !== id) return
+      if (type === 'focus') window.focus()
+      if (type === 'close') { hello(); if (await safe()) window.close(); else window.focus() }
+    }
+    hello()
+    const bye = () => { flushPlaces(); ch.postMessage({ type: 'closed', paneId: id }) }
+    window.addEventListener('pagehide', bye)
+    return () => { bye(); window.removeEventListener('pagehide', bye); ch.close() }
+  }, [id, safe])
+  const name = f.path.split('/').pop()
+  useEffect(() => { document.title = `${name} · Bridge AI` }, [name])
+  const back = async () => {
+    if (!(await safe())) return
+    tell({ type: 'back', paneId: id })
+    window.bridgeApp?.focusMain?.()
+    setTimeout(() => window.close(), 50)
+  }
+  // Moved, it's shown where it went, in this window; another file (a signed copy) in one of its own.
+  const open = (to, o) => {
+    const next = studioId(to)
+    if (!o?.replace) { openWindow(next, to.path.split('/').pop()); return }
+    setId(next)
+    try { const u = new URL(window.location.href); u.searchParams.set('window', next); window.history.replaceState(null, '', u.toString()) } catch { /* its address stays */ }
+  }
+  return (
+    <div className="solo">
+      <SettleHost />
+      <ErrorBoundary name="This view" resetKey={id}>
+        <section className="pane view-pane" data-area="studio">
+          <Suspense fallback={null}><StudioPage key={id} {...f} onOpen={open} own={{ back: embedded ? null : back, leaving }} /></Suspense>
+        </section>
+      </ErrorBoundary>
+    </div>
+  )
+}
+
+function SoloAgent({ paneId: initialPaneId }) {
   const [paneId, setPaneId] = useState(initialPaneId)
   useEffect(() => { setPaneId(initialPaneId) }, [initialPaneId])
   const { fleet } = useFleet()

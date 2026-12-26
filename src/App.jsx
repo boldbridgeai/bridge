@@ -43,7 +43,8 @@ import TopNotes, { useUpdateNote, FreshChip } from './components/TopNotes.jsx'
 import { useFresh, oldApp } from './fresh.js'
 import { useRelayMove } from './moved.js'
 import RuntimeNotice from './components/RuntimeNotice.jsx'
-import { CHANNEL, nameOf, popOut, tell } from './components/Solo.jsx'
+import { nameOf, popOut } from './components/Solo.jsx'
+import { CHANNEL, STUDIO, studioId, studioOf, tell } from './components/windows.js'
 import Palette from './components/Palette.jsx'
 import { NextMeetingChip } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday } from './components/Dock.jsx'
@@ -247,9 +248,6 @@ function TrialOff({ name, icon = 'bot', setting = null }) {
     </div>
   )
 }
-const STUDIO = 'view:studio:'
-const studioId = (f) => `${STUDIO}${encodeURIComponent(f.root)}:${encodeURIComponent(f.path)}`
-const studioOf = (id) => { const [r, p] = id.slice(STUDIO.length).split(':'); return { root: decodeURIComponent(r || ''), path: decodeURIComponent(p || '') } }
 // Whether the meeting, file or whiteboard a tab was left at has been deleted since (Home opens in its
 // place: App's opening). Only a plain "not there" counts, never a computer that couldn't be asked.
 const notThere = (e) => e?.status === 404 || e?.code === 'ENOENT' || /no such|not found|no pane/i.test(e?.message || '')
@@ -958,13 +956,23 @@ function App() {
     window.addEventListener('bridge-open-studio', on)
     return () => window.removeEventListener('bridge-open-studio', on)
   }, [])
-  // Agents open in a window of their own: their tab here says so, with Show and Bring back.
+  // Agents and Studio's files open in a window of their own: their tab here says so, with Show and
+  // Bring back. A file is back once its window has gone, as what's unsaved there is saved first (one
+  // that doesn't answer has gone already).
+  const comingBack = useRef(new Map()) // a file's id -> the wait for its window to answer
   const [popped, setPopped] = useState(() => new Set())
   useEffect(() => {
     const ch = new BroadcastChannel(CHANNEL)
     ch.onmessage = (e) => {
       const { type, paneId } = e.data || {}
+      if (type === 'show') {
+        if (e.data.what === 'settings') window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: e.data.detail }))
+        else if (e.data.what === 'studio') window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: e.data.detail }))
+        return
+      }
       if (!paneId) return
+      clearTimeout(comingBack.current.get(paneId))
+      comingBack.current.delete(paneId)
       if (type === 'open') setPopped((s) => new Set(s).add(paneId))
       if (type === 'closed' || type === 'back') setPopped((s) => { const n = new Set(s); n.delete(paneId); return n })
       if (type === 'back') window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
@@ -972,8 +980,26 @@ function App() {
     ch.postMessage({ type: 'ping' }) // windows already open (after a reload) say so
     return () => ch.close()
   }, [])
-  const showPopped = (id) => { if (window.bridgeApp?.focusPopout) window.bridgeApp.focusPopout(id); else tell({ type: 'focus', paneId: id }) }
-  const bringBack = (id) => { tell({ type: 'close', paneId: id }); setPopped((s) => { const n = new Set(s); n.delete(id); return n }) }
+  const showPopped = async (id) => { if (!(await window.bridgeApp?.focusPopout?.(id))) tell({ type: 'focus', paneId: id }) }
+  const bringBack = (id) => {
+    const here = () => setPopped((s) => { const n = new Set(s); n.delete(id); return n })
+    tell({ type: 'close', paneId: id })
+    if (!id.startsWith(STUDIO)) { here(); return }
+    clearTimeout(comingBack.current.get(id))
+    comingBack.current.set(id, setTimeout(() => { comingBack.current.delete(id); here() }, 1500))
+  }
+  const poppedPane = (id, name) => (
+    <section className="pane popped-pane">
+      <div className="viewer-empty">
+        <Icon name="popout" size={26} />
+        <p>{tn('{name} is open in its own window.', { name: <b>{name}</b> })}</p>
+        <div className="popped-acts">
+          <button className="btn small" onClick={() => showPopped(id)}>{t('Show window')}</button>
+          <button className="btn small primary" onClick={() => bringBack(id)}>{t('Bring back here')}</button>
+        </div>
+      </div>
+    </section>
+  )
   const showCardRef = useRef(null)
   // Any part of the app can open a section of Settings (a fix that lives there). Opened before the
   // page's first answers, it's where you are: they don't take you Home from it (picked, above).
@@ -1492,6 +1518,7 @@ function App() {
         : id === 'view:meetings' ? <section className="pane view-pane" data-area={viewArea(id)}><MeetingsHome onOpen={(mid) => openAgent(`view:meeting:${mid}`, wide ? { replace: 'view:meetings' } : {})} /></section>
         : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} icon="toolbox" setting="features" />}</section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>
+        : id.startsWith(STUDIO) && popped.has(id) ? poppedPane(id, studioOf(id).path.split('/').pop())
         : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={() => openAgent('view:studio', { replace: id })} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
         : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
         : id.startsWith(SESSION_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <SessionView key={id} sid={id.slice(SESSION_VIEW.length)} phone={!wide} fleet={fleet} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
@@ -1806,18 +1833,7 @@ function App() {
         {a.shellTab
           ? <ShellTab key={sessionKey + a.paneId} tab={a} onOpenInHerdr={openInHerdr} controls={controls} />
           : popped.has(a.paneId)
-            ? (
-              <section className="pane popped-pane">
-                <div className="viewer-empty">
-                  <Icon name="popout" size={26} />
-                  <p>{tn('{name} is open in its own window.', { name: <b>{nameOf(a)}</b> })}</p>
-                  <div className="popped-acts">
-                    <button className="btn small" onClick={() => showPopped(a.paneId)}>{t('Show window')}</button>
-                    <button className="btn small primary" onClick={() => bringBack(a.paneId)}>{t('Bring back here')}</button>
-                  </div>
-                </div>
-              </section>
-            )
+            ? poppedPane(a.paneId, nameOf(a))
             : <ErrorBoundary key={sessionKey + a.paneId} name="This agent's view" resetKey={a.paneId}><Console agent={a} variant={a.chief ? 'mate' : 'focus'} simple={simple} onOpenInHerdr={openInHerdr} onPopOut={() => popOut(a)} controls={controls} queued={queuedFor(a.paneId)} delivered={deliveredFor(a.paneId)}
               agents={a.chief ? agents : undefined} onThread={(id) => openAgent(id, { replace: a.paneId })} /></ErrorBoundary>}
       </div>

@@ -23,6 +23,7 @@ import { AssistHead } from '../../AiAssist.jsx'
 import { api as call, useFleet } from '../../../api.js'
 import { t, tx, currentLang } from '../../../i18n/index.js'
 import { withKeys } from '../keys.js'
+import { placeOf, keepPlace } from '../place.js'
 import { readSheet, writeSheet, kindWords, takeMake } from '../xlsx.js'
 import { ENCODINGS } from '../csv.js'
 import SheetChart, { chartOfGrid } from '../sheetchart.jsx'
@@ -302,6 +303,31 @@ html,body{margin:0;background:#fff;color:#000}body{padding:0}table{border-collap
       setEmpty(!readOnly && Object.values(wb.data.sheets).every((s) => !Object.keys(s.cellData || {}).length))
       setReady(true)
       if (readOnly) u.getActiveWorkbook()?.setEditable?.(false)
+      // Where it was left (place.js): its sheet, the cells picked and how far it was scrolled (once
+      // it's drawn, a moment later). A sheet gone or hidden since: it opens as the file says.
+      const was = placeOf(file)
+      let placed = false
+      const keepSheet = () => {
+        if (!on || !placed) return
+        try {
+          const sh = u.getActiveWorkbook().getActiveSheet()
+          const top = sh.getScrollState() || {}
+          keepPlace(file, { sheet: sh.getSheetName(), cells: selectionOf(u)?.a1 || null, row: top.sheetViewStartRow || 0, col: top.sheetViewStartColumn || 0 })
+        } catch { /* not drawn */ }
+      }
+      let left = null
+      try {
+        const book = u.getActiveWorkbook()
+        const sh = was?.sheet ? book.getSheetByName(was.sheet) : null
+        if (sh && !sh.isSheetHidden()) { left = sh; book.setActiveSheet(sh); if (was.cells) sh.getRange(was.cells).activate() }
+      } catch { /* as it opened */ }
+      const placing = setTimeout(() => {
+        if (!on) return
+        try { if (left && (was.row || was.col)) left.scrollToCell(was.row, was.col) } catch { /* smaller now */ }
+        placed = true
+      }, 300)
+      offs.push({ dispose: () => clearTimeout(placing) })
+      offs.push(u.addEvent(u.Event.Scroll, keepSheet))
       // Changed once the workbook itself changes after it opened: a mutation (type 2) to it, as an
       // edit, a format or an undo make. Not Univer's own: its setting up as it opens, its cell
       // editor's scratch document (doc.*, which a cell picked fills), or a formula's result worked
@@ -312,7 +338,7 @@ html,body{margin:0;background:#fff;color:#000}body{padding:0}table{border-collap
       // What's picked, for AI Assist (a moment after it stops changing): however it's picked (the
       // mouse, the keys, the name box) it's set by the same operation.
       let tick = null
-      const look = () => { clearTimeout(tick); tick = setTimeout(() => on && setSel(selectionOf(u)), 120) }
+      const look = () => { clearTimeout(tick); tick = setTimeout(() => { if (on) { setSel(selectionOf(u)); keepSheet() } }, 120) }
       offs.push(u.addEvent(u.Event.CommandExecuted, (cmd) => {
         if (settled && cmd.type === 2 && !cmd.options?.onlyLocal && !String(cmd.id).startsWith('doc.')) { changed(true); setEmpty(false) }
         const op = OPS[cmd.id]

@@ -603,25 +603,25 @@ try {
   // ---------- Focus ----------
   // Each kind of file given the whole window: the app's sidebar, top bar and tabs and Studio's
   // header out of sight, the editor's toolbar and the status line (its state, and the way out)
-  // kept. From the header's button; left by Leave Focus.
+  // kept, and a bar at the top with its name and Exit Focus. By its key; left by Exit Focus.
   const focused = () => p.locator('.sd-file.focus').count().then((n) => n === 1)
   const wholeWindow = (pg = p) => pg.evaluate(() => {
     const el = document.querySelector('.sd-file.focus')
     const r = el?.getBoundingClientRect()
     const mine = (x, y) => !!document.elementFromPoint(x, y)?.closest('.sd-file.focus')
     return !!r && r.left === 0 && r.top === 0 && Math.round(r.width) === innerWidth && Math.round(r.height) === innerHeight && mine(4, 4) && mine(innerWidth - 4, innerHeight - 4) && mine(innerWidth / 2, 4)
-      && !el.querySelector('.pane-head') && !!el.querySelector('.sd-status .sd-state') && !!el.querySelector('.sd-status .sd-focus-leave')
+      && !el.querySelector('.pane-head') && !!el.querySelector('.sd-status .sd-state') && /^Exit (Focus|Full Screen)/.test(el.querySelector('.sd-focus-title .sd-focus-leave')?.innerText || '')
   })
-  const focusBtn = p.locator('.sd-file .pane-head .sd-focus-btn')
-  ok(/^Focus: the page alone, in the whole window \((⌥⌘F|Ctrl\+Alt\+F)\)$/.test(await focusBtn.getAttribute('title')), "the header's Focus, with its key in its tooltip", await focusBtn.getAttribute('title'))
+  const intoFocus = () => p.keyboard.press(`${MOD}+Alt+f`)
+  ok(await p.locator('.sd-file .pane-head .sd-window-btn').isVisible() && await p.locator('.sd-file .pane-head .sd-focus-btn').count() === 0, 'on a computer the header opens the file in a new window (studio-place), not over the app')
   for (const [name, ready, what, toolbar] of [['plan.docx', '.sd-w', 'a Word file', '.sd-doc-tools'], ['notes.md', '.sd-page .ProseMirror', 'a Markdown file', '.sd-doc-tools'], ['budget.xlsx', '.sd-univer canvas', 'a sheet', '.sd-univer'], ['pitch.md', '.sd-strip .sd-thumb', 'a deck', '.sd-deck-tools'], ['dash.html', '.sd-code', 'a page', '.sd-page-ed .sd-toolbar'], ['report.pdf', '.sd-pdf .pdfViewer .page canvas', 'a PDF', '.sd-pdf-bar']]) {
     await until(async () => { if (!(await p.locator('.sd-file .pane-head h2', { hasText: name }).count())) await open(name); return (await p.locator(ready).count()) > 0 }, 30000, 300)
     await sleep(400)
-    await focusBtn.click()
-    ok(!!(await until(() => wholeWindow(), 3000, 100)) && await p.locator(`.sd-file.focus ${toolbar}`).first().isVisible(), `${what} in Focus: the whole window, its toolbar and the status line there, the app's bars and Studio's header not`)
+    await intoFocus()
+    ok(!!(await until(() => wholeWindow(), 3000, 100)) && await p.locator(`.sd-file.focus ${toolbar}`).first().isVisible(), `${what} in Focus: the whole window, its toolbar and the status line there, the app's bars and Studio's header not, and Exit Focus in words at the top`)
     await shot(p, `${tag}studio-focus-${name.replace(/\W/g, '-')}`)
     await p.locator('.sd-focus-leave').click()
-    ok(!!(await until(async () => !(await focused()) && await p.locator('.sd-file .pane-head h2', { hasText: name }).isVisible(), 3000, 100)), `${what}: Leave Focus, and the app and the header are back`)
+    ok(!!(await until(async () => !(await focused()) && await p.locator('.sd-file .pane-head h2', { hasText: name }).isVisible(), 3000, 100)), `${what}: Exit Focus, and the app and the header are back`)
   }
   // The key (⌥⌘F; ⇧⌘F is the app's search), and Esc and ⌘. leaving, as they do in Word and Google
   // Docs, but not while something on the page has the key for its own (a menu open).
@@ -660,22 +660,18 @@ try {
   diskFull = false
   await p.keyboard.press(`${MOD}+s`)
   ok(!!(await until(() => fs.readFileSync(path.join(dir, 'notes.md'), 'utf8').includes('In Focus.'), 8000)) && !!(await until(async () => /Saved/.test(await p.locator('.sd-status .sd-state').innerText()), 5000)), 'and ⌘S saves it once it can')
-  // Kept for each kind, after a reload too: a document opens in Focus again, a sheet doesn't.
+  // Never on by itself: out of it after a reload, though it was left in it, and so is the next
+  // document. (It was kept for each kind of editor, so quitting the app didn't get you out of it.)
   await p.reload()
   await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
-  ok(!!(await until(async () => { if (!(await p.locator('.sd-file .pane-head h2, .sd-file.focus').count())) await open('notes.md'); return (await focused()) && /In Focus\./.test(await pm.innerText().catch(() => '')) }, 20000, 300)), 'after a reload, a document opens in Focus again')
+  ok(!!(await until(async () => { if (!(await p.locator('.sd-file .pane-head h2, .sd-file.focus').count())) await open('notes.md'); return !(await focused()) && /In Focus\./.test(await pm.innerText().catch(() => '')) }, 20000, 300)), 'after a reload, the document opens out of Focus')
   await open('plan.docx')
-  ok(!!(await until(async () => (await p.locator('.sd-w').count()) > 0 && await focused(), 15000)), 'and so does another document (Focus is kept for each kind of editor)')
-  await open('budget.xlsx')
-  ok(!!(await until(async () => (await p.locator('.sd-univer canvas').count()) > 0 && !(await focused()), 20000)), 'a sheet, out of Focus as it was left')
-  await open('plan.docx')
-  await until(focused, 15000)
+  ok(!!(await until(async () => (await p.locator('.sd-w').count()) > 0 && !(await focused()), 15000)), 'and so does another document')
+  await sleep(400)
   // Full screen with it, in a browser once it's asked for (Esc there is the browser's own, taking
   // the page out of full screen): Full screen makes it so, leaving Focus ends it, the next Focus is
   // full screen too, and leaving full screen another way leaves Focus.
-  await p.locator('.sd-focus-leave').click()
-  await until(async () => !(await focused()), 3000, 100)
-  await focusBtn.click()
+  await intoFocus()
   await until(focused, 3000, 100)
   const isFull = () => p.evaluate(() => !!document.fullscreenElement)
   ok(await p.locator('.sd-focus-full').getAttribute('aria-pressed') === 'false' && !(await isFull()), "in a browser, Focus isn't full screen until that's asked for")
@@ -683,8 +679,8 @@ try {
   if (await until(isFull, 2000, 100)) {
     ok(!!(await until(async () => (await p.locator('.sd-focus-full').getAttribute('aria-pressed')) === 'true' && await focused(), 2000, 100)), 'Full screen: the page full screen, still in Focus, and the button says so')
     await p.locator('.sd-focus-leave').click()
-    ok(!!(await until(async () => !(await focused()) && !(await isFull()), 3000, 100)), 'Leave Focus: out of full screen too')
-    await focusBtn.click()
+    ok(!!(await until(async () => !(await focused()) && !(await isFull()), 3000, 100)), 'Exit Full Screen: out of Focus and full screen')
+    await intoFocus()
     ok(!!(await until(async () => (await focused()) && await isFull(), 3000, 100)), 'the next Focus full screen as well, as it was left')
     await p.evaluate(() => document.exitFullscreen())
     ok(!!(await until(async () => !(await focused()) && !(await isFull()), 3000, 100)), 'out of full screen another way (Esc, in a browser): out of Focus too')
@@ -693,7 +689,7 @@ try {
   ok(withoutCutOff(w.errors).length === 0, 'no page errors', w.errors)
 
   // The desktop app (its preload stood in for, on a Mac): Focus makes the window full screen through
-  // it, its window buttons get a strip of their own when it isn't, and leaving full screen with the
+  // it, its window buttons have room in the bar at the top when it isn't, and leaving full screen with the
   // window's own button leaves Focus.
   const app = await page(b, kit.url, {
     width: 1400, height: 900, before: (ctx) => ctx.addInitScript(() => {
@@ -707,20 +703,20 @@ try {
   await app.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
   const appFocused = () => app.p.locator('.sd-file.focus').count().then((n) => n === 1)
   await until(async () => { if (!(await app.p.locator('.sd-file .pane-head h2').count())) await app.p.evaluate(({ root }) => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root, path: 'notes.md' } })), { root }); return (await app.p.locator('.sd-page .ProseMirror').count()) > 0 }, 30000, 300)
-  await app.p.locator('.sd-file .pane-head .sd-focus-btn').click()
-  ok(!!(await until(async () => (await appFocused()) && JSON.stringify(await app.p.evaluate(() => window.__full)) === '[true]' && await app.p.locator('.sd-focus-title').count() === 0, 3000, 100)) && await wholeWindow(app.p), 'the desktop app: Focus makes its window full screen, with no title strip there')
+  await app.p.keyboard.press(`${MOD}+Alt+f`)
+  ok(!!(await until(async () => (await appFocused()) && JSON.stringify(await app.p.evaluate(() => window.__full)) === '[true]' && /Exit Full Screen/.test(await app.p.locator('.sd-focus-title').innerText().catch(() => '')) && await app.p.locator('.sd-focus-title.lights').count() === 0, 3000, 100)) && await wholeWindow(app.p), 'the desktop app: Focus makes its window full screen, with Exit Full Screen at the top', await app.p.locator('.sd-focus-title').innerText().catch(() => ''))
   await app.p.locator('.sd-focus-full').click()
-  ok(!!(await until(async () => JSON.stringify(await app.p.evaluate(() => window.__full)) === '[true,false]' && (await app.p.locator('.sd-focus-title').innerText().catch(() => '')) === 'notes.md' && await appFocused(), 3000, 100)), 'out of full screen, still in Focus: a strip with its name for the window\'s buttons, to move it by')
+  ok(!!(await until(async () => JSON.stringify(await app.p.evaluate(() => window.__full)) === '[true,false]' && (await app.p.locator('.sd-focus-title.lights > span').innerText().catch(() => '')) === 'notes.md' && /Exit Focus/.test(await app.p.locator('.sd-focus-title').innerText()) && await appFocused(), 3000, 100)), 'out of full screen, still in Focus: the bar leaves the window\'s buttons room, with its name and Exit Focus')
   await shot(app.p, `${tag}studio-focus-desktop-window`)
   await app.p.locator('.sd-focus-full').click()
-  await until(async () => (await app.p.locator('.sd-focus-title').count()) === 0, 3000, 100)
+  await until(async () => (await app.p.locator('.sd-focus-title.lights').count()) === 0, 3000, 100)
   await sleep(600) // the window seen full screen, as it is once it's gone there
   await app.p.evaluate(() => window.bridgeApp.byItsButton())
   ok(!!(await until(async () => !(await appFocused()), 3000, 100)), "the window taken out of full screen by its own button: out of Focus")
-  await app.p.locator('.sd-file .pane-head .sd-focus-btn').click()
+  await app.p.keyboard.press(`${MOD}+Alt+f`)
   await until(appFocused, 3000, 100)
   await app.p.locator('.sd-focus-leave').click()
-  ok(!!(await until(async () => !(await appFocused()) && JSON.stringify(await app.p.evaluate(() => window.__full)) === '[true,false,true,true,false]', 3000, 100)), 'Leave Focus: the window out of full screen as well', await app.p.evaluate(() => window.__full))
+  ok(!!(await until(async () => !(await appFocused()) && JSON.stringify(await app.p.evaluate(() => window.__full)) === '[true,false,true,true,false]', 3000, 100)), 'Exit Full Screen: the window out of full screen as well', await app.p.evaluate(() => window.__full))
   ok(app.errors.length === 0, 'the desktop app: no page errors', app.errors)
   // On a phone, 375 and 430 px: Studio's tab, its home and a document fitting the screen.
   for (const width of [375, 430]) {
@@ -758,7 +754,7 @@ try {
     ok(!!phoneWhole && !Object.keys(f).length, `phone ${width}: Focus gives the document the whole screen, the top bar and tabs out of sight, each control a whole target`, f)
     await shot(ph.p, `${tag}studio-focus-phone-${width}`)
     await ph.p.locator('.sd-focus-leave').click()
-    ok(!!(await until(async () => (await ph.p.locator('.sd-file.focus').count()) === 0 && await ph.p.locator('nav.tabbar').isVisible(), 3000, 100)), `phone ${width}: Leave Focus, the tabs back`)
+    ok(!!(await until(async () => (await ph.p.locator('.sd-file.focus').count()) === 0 && await ph.p.locator('nav.tabbar').isVisible(), 3000, 100)), `phone ${width}: Exit Focus, the tabs back`)
     // Its versions over the editor (the header still there), and Ask an agent, fitting too.
     await ph.p.locator('.pane-head button[aria-label="Versions"]').click()
     await ph.p.locator('.sd-panel .sd-versions li').first().waitFor({ timeout: 5000 })

@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0-beta.7
+## 3.30.0-beta.8
 
 Quiet agents move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
@@ -48,6 +48,8 @@ Quiet agents move to Earlier and come back when something happens, any thread ca
 - **Propose to memory**: each Try next item of the write-up proposes itself, in one click, to the project it's about (or the one you pick) as an open item from Insights. It waits in To Keep, where only you keep it, from Bridge AI's window or a paired phone. Proposing is taken from Bridge AI's own page only.
 - **A space's Project memory**: a space whose agents work in a project with kept notes has Project memory in its ⋯ menu.
 - **Memory in your vault**: with Bridge AI Sync on, kept notes, each project's page, People, Organizations and a Decisions base are copied into the vault's Bridge AI/Memory folder (a switch under Bridge AI Sync for Obsidian, on with Sync). A change you make to Bridge AI's part of a note, or an open item you tick, comes back to To Keep as a proposal.
+- **Studio's files open in their own window**: ⧉ in a file's header on a computer opens it beside Bridge AI, with Full Screen and Bring back. What isn't saved is saved before it moves or its window closes.
+- **Full screen in Studio** has a bar at the top with the file's name and Exit Full Screen, and a file never opens in full screen or Focus by itself.
 
 ### Fixes
 
@@ -66,6 +68,8 @@ Quiet agents move to Earlier and come back when something happens, any thread ca
 - **New Agent's folder**: a folder under another home folder on this computer is found, where it said the folder didn't exist yet.
 - **The floating meeting card** opens when you move the pointer on it, also when it closed with the pointer already there.
 - **First-run screens**: Bridge AI answers an agent's first-run screen only when the whole screen is one, and never once the agent has started work. Before, a permission question with the same words above it could be answered without you, after a restart or in a Chief of Staff's helper or a bot.
+- **Studio keeps your place**: a PDF opens at the page, spot and zoom you left it at, a deck at its slide, a document or a page's code scrolled as it was, and a spreadsheet at its sheet and cells, after another tab, a restart or a change to the file.
+- **Back Up & Move**: a drive with a long name fits on a phone's screen, and disks macOS hides aren't offered.
 
 ## 3.29.4
 

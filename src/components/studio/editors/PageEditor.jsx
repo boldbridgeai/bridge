@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../../Icon.jsx'
 import { t } from '../../../i18n/index.js'
 import { textOf, rawUrl } from '../files.js'
+import { useScrollPlace } from '../place.js'
 import { useFrameUrl } from '../../../frameurl.js'
 
 // A page (HTML, the kind of thing Claude makes as an artifact: a dashboard, a prototype, a report),
@@ -17,6 +18,8 @@ export default function PageEditor({ file, data, onDirty, onStats, handle, readO
   const frameUrl = useFrameUrl(show !== 'code' ? shown : null)
   useEffect(() => { setHtml(textOf(data)); setShown(textOf(data)) }, [data])
   useEffect(() => { const id = setTimeout(() => setShown(html), 400); return () => clearTimeout(id) }, [html])
+  const code = useRef(null)
+  useScrollPlace(code, file, show !== 'page', 'code')
   const lines = html.split('\n').length
   useEffect(() => { onStats?.({ text: lines === 1 ? t('1 line') : t('{n} lines', { n: lines }) }) }, [lines, onStats])
   handle.current = {
@@ -32,7 +35,7 @@ export default function PageEditor({ file, data, onDirty, onStats, handle, readO
         <a className="btn small" href={rawUrl(file)} target="_blank" rel="noreferrer" title={t('Open the saved page in a tab of its own')} aria-label={t('Open on its own')}><Icon name="external" size={12} /> <span className="sd-btn-label">{t('Open on its own')}</span></a>
       </div>
       <div className={`sd-page-cols show-${show}`}>
-        {show !== 'page' && <textarea className="sd-code" value={html} readOnly={readOnly} spellCheck={false} onChange={(e) => { setHtml(e.target.value); onDirty(true) }} aria-label={t('The page, in HTML')} placeholder={'<!doctype html>'} />}
+        {show !== 'page' && <textarea ref={code} className="sd-code" value={html} readOnly={readOnly} spellCheck={false} onChange={(e) => { setHtml(e.target.value); onDirty(true) }} aria-label={t('The page, in HTML')} placeholder={'<!doctype html>'} />}
         {show !== 'code' && (frameUrl ? <iframe className="sd-page-view" title={file.name} sandbox="allow-scripts allow-forms allow-modals allow-popups" src={frameUrl} /> : <div className="sd-page-view" aria-busy="true" />)}
       </div>
     </div>

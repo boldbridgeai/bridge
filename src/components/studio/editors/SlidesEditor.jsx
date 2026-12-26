@@ -4,6 +4,7 @@ import { api } from '../../../api.js'
 import { t } from '../../../i18n/index.js'
 import { base64, shownWidth } from '../files.js'
 import { keys, withKeys } from '../keys.js'
+import { placeOf, keepPlace } from '../place.js'
 import * as P from '../pptxdoc.js'
 import * as X from '../pptxtext.js'
 import { slideHtml, SLIDE_CSS, paraAttrs, runCss, missingIn } from '../pptxdraw.js'
@@ -248,7 +249,7 @@ const PROMPT = { title: 'Click to add title', ctrTitle: 'Click to add title', su
 function Slides({ doc, file, onDirty, onStats, handle, readOnly = false, onOpen }) {
   const [slides, setSlides] = useState(doc.slides)
   const slidesRef = useRef(doc.slides)
-  const [cur, setCur] = useState(0)
+  const [cur, setCur] = useState(() => placeOf(file)?.slide || 0) // where it was left (place.js)
   const [picked, setPicked] = useState(() => new Set()) // slides picked in the strip, by key, besides the one shown
   const [sel, setSel] = useState([]) // what's picked on the slide: its places in the slide's list
   const [edit, setEdit] = useState(null) // the words being typed: { at, path, cell, start, fresh }
@@ -337,6 +338,7 @@ function Slides({ doc, file, onDirty, onStats, handle, readOnly = false, onOpen 
     return () => clearTimeout(id)
   }, [at, slides, viewOf, doc])
   useEffect(() => { if (cur !== at) setCur(at) }, [cur, at])
+  useEffect(() => { keepPlace(file, { slide: at }) }, [file.root, file.path, at]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- Changes, undo and redo ----------
   const change = useCallback((next, { sel: s, cur: c, typing = null } = {}) => {
