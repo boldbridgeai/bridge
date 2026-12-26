@@ -64,7 +64,7 @@ const PATHS = {
   // Transcribe a file: in Meetings' ⋯, which opens the phone's picker (several files at once).
   'a:transcribe': { phone: 'Meetings › ⋯', shows: '.m-meetings .menu-item:has-text("Transcribe a file")' },
   'a:transcribe-folder': { none: 'A phone picks files, not folders: Meetings › Transcribe a file takes several at once' },
-  'a:insights': { phone: 'More › Insights', shows: '.ip.phone [data-section="meetings"] :is(.mi, .mi-empty)' },
+  'a:insights': { phone: 'More › Insights', shows: '.ip.phone .pane-head [data-view="meetings"]' },
   'a:people': { phone: 'Meetings › People', shows: '.m-meetings .mi-people' },
   'a:dictations': { phone: 'Meetings › Dictations', shows: '.dc-home, .dc-empty, .dc-body' },
   'a:memory': { phone: 'Meetings › Memory', shows: '.m-meetings .mt-view .mm-page' },
@@ -117,7 +117,7 @@ const PATHS = {
   'a:routines': { phone: 'Search › Show routines' },
   'a:new-routine': { phone: 'Search › New routine' },
   'a:usage': { phone: 'More › Usage', shows: '.m-place .ustats' },
-  'a:stats': { phone: 'More › Usage', shows: '.m-place .ustats' },
+  'a:stats': { phone: 'More › Insights', shows: '.m-place .ip' },
   'a:tour': { phone: 'Search › Take the tour' },
   'a:help': { phone: 'Search › Help', shows: '.m-body > .modal.manual.in-tab' },
   // Settings' sections and their tabs (Settings.jsx SECTIONS); a tab's id opens its section at it.
@@ -316,19 +316,19 @@ try {
     }
     ok(!bad.length, `${width}: every path is there on the phone and opens its place (${routes.length} of them)`, bad)
 
-    // ⌘K's usage on a phone: Usage (More's), from another tab.
+    // ⌘K's usage on a phone, from another tab: what's left in Usage, its history in Insights.
     const notThere = []
-    for (const label of ['Show usage', 'Usage stats and history']) {
+    for (const [label, place, shows] of [['Show usage', 'usage', '.m-place > .ustats'], ['Usage stats and history', 'insights', '.m-place .ip > .ustats']]) {
       await ph.p.goto(kit.url)
       await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
       await tab(ph.p, 'Chief').click()
       await ph.p.locator('.search-btn').click()
       await ph.p.locator('.palette input').fill(label)
       await ph.p.locator('.pal-item', { hasText: label }).first().click({ timeout: 4000 }).catch(() => {})
-      const there = await until(async () => (await tabOn(ph.p)) === 'More' && (await placeOn(ph.p)) === 'usage' && ph.p.locator('.m-place .ustats').isVisible(), 8000)
+      const there = await until(async () => (await tabOn(ph.p)) === 'More' && (await placeOn(ph.p)) === place && ph.p.locator(shows).isVisible(), 8000)
       if (!there) notThere.push(label)
     }
-    ok(!notThere.length, `${width}: ⌘K's Show usage and Usage stats and history open Usage, More lit`, notThere)
+    ok(!notThere.length, `${width}: ⌘K's Show usage opens Usage and Usage stats and history Insights at Usage, More lit`, notThere)
 
     // ---------- Settings, as a phone's settings ----------
     await ph.p.goto(kit.url)

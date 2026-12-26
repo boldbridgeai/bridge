@@ -33,10 +33,11 @@ let current = null // the secret this server checks the windows' MACs with
 export function fromStart() {
   const a = appKeys()
   if (a.window) current = a.window
-  ready = reconcile().catch(() => {})
+  ready = reconcile().catch(() => { unread = true })
   return !!current
 }
 let ready = Promise.resolve()
+let unread = false // the sealed one couldn't be looked at: the app's key opens it, and this start hasn't it
 async function reconcile() {
   const given = appKeys().window
   const sealed = await store.windowSecret()
@@ -83,6 +84,14 @@ export function fromWindow(req, here) {
   return ok
 }
 export const have = () => !!current
+// No app here to prove anything: this server has no secret of its windows', given or sealed. Known only
+// once the sealed list has been read; and when it can't be (the app's key opens it, or the app couldn't
+// read its own this time), or the app started this server and is yet to give one, there's an app.
+export async function none() {
+  await ready
+  const a = appKeys()
+  return !current && !unread && !a.launch && !a.unreadable && process.env.BRIDGE_WINDOW_TOFU !== '1'
+}
 
 // ---------- The app checking this server, and this server the app ----------
 // proof: that this server is the one the app started (it has this start's secret), answered to the

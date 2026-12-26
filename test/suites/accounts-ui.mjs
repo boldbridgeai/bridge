@@ -197,12 +197,9 @@ try {
     const acts = await plan.locator('.acct-u.open .acct-acts').innerText().catch(() => '')
     ok(/Make default/.test(acts) && /Sign in again/.test(acts) && /Sign out/.test(acts) && /Remove/.test(acts), `${t}: and Make default, Sign in again, Sign out and Remove`, acts)
     await shot(p, `${tag}accounts-usage-${t}`)
-    // The Usage tab (stats, patterns, history) has the same list now, first.
+    // Stats, patterns and history: Insights at Usage, the history alone (what's left is this card's).
     await plan.locator('button', { hasText: 'Stats, patterns and history' }).click()
-    const tab = p.locator('.us-plan')
-    ok(!!(await until(() => tab.isVisible(), 10000)), `${t}: the Usage tab starts with each account's plan usage`)
-    await openGroup(tab)
-    ok(!!(await until(async () => (await tab.locator('.acct-u-head').count()) === 4, 5000)), `${t}: the same four accounts there`, await tab.locator('.acct-u-head').count())
+    ok(!!(await until(() => p.locator('.ip > .ustats').isVisible(), 10000)) && !(await p.locator('.ip .us-plan, .ip .acct-u-head').count()), `${t}: its Stats, patterns and history opens Insights at Usage, with no plan usage in it`)
     await shot(p, `${tag}accounts-usage-tab-${t}`)
     ok(errors.length === 0, `${t}: no page errors`, errors)
     await ctx.close()

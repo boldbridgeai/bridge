@@ -5,7 +5,7 @@ import { Brief, Quota, Weather } from './Trackers.jsx'
 import { Routines, Ideas } from './Routines.jsx'
 import { Agenda, useCalendarHere } from './Agenda.jsx'
 import { Inbox } from './Inbox.jsx'
-import { CalendarView, UsageStats } from '../lazy.jsx'
+import { CalendarView } from '../lazy.jsx'
 import MailView, { useMail } from './MailView.jsx'
 import MarketsView from './MarketsView.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
@@ -15,13 +15,13 @@ import { useFocus } from '../focusmode.js'
 import { t, tx } from '../i18n/index.js'
 
 // Today has four tabs: an overview of cards, a full calendar, mail triage, and markets & news.
-// (Insights, a card here until 3.29, is a place of its own: the sidebar's, More's on a phone.)
+// (Insights, a card here until 3.29, is a place of its own: the sidebar's, More's on a phone. Usage's
+// history, a tab here until 3.30, is its Usage tab; what's left of your plans is the overview's Usage.)
 export const TABS = [
   ['overview', 'today', tx('Today')],
   ['calendar', 'calendar', tx('Calendar')],
   ['mail', 'mail', tx('Mail')],
   ['markets', 'trend', tx('Markets')],
-  ['usage', 'gauge', tx('Usage')],
 ]
 const CARDS = [
   ['calendar', tx('Schedule')],
@@ -34,6 +34,8 @@ const CARDS = [
 ]
 
 export { openToday }
+// The tab it was on, or the overview for one that's gone (Usage, until 3.30).
+export const todayTabOf = (id) => (TABS.some(([x]) => x === id) ? id : 'overview')
 
 // Mail reads Apple Mail: where the computer shown can't (Windows, Linux, a server), there's no Mail
 // tab or Inbox card at all, rather than a tab that says it can't work.
@@ -67,9 +69,8 @@ export function TodayTabs({ tab, setTab, compact }) {
   )
 }
 
-// The tab bodies, shared by the desktop panel and the phone's Today tab (phone: Usage starts with
-// what the desktop's usage chip says).
-export function TodayBody({ wide, phone = false, onOpenAgent, tab, setTab, stackClass = 'dock-scroll' }) {
+// The tab bodies, shared by the desktop panel and the phone's Today tab.
+export function TodayBody({ wide, onOpenAgent, tab, setTab, stackClass = 'dock-scroll' }) {
   const [mailId, setMailId] = useState(null)
   const [focus, setFocus] = useState(null) // { date, event, at }: a day in the calendar, and an event on it to open
   const here = useMailHere()
@@ -90,7 +91,6 @@ export function TodayBody({ wide, phone = false, onOpenAgent, tab, setTab, stack
   if (tab === 'calendar' && cal) return <CalendarView onOpenAgent={onOpenAgent} focus={focus} />
   if (tab === 'mail' && here) return <MailView onOpenAgent={onOpenAgent} openId={mailId} />
   if (tab === 'markets') return <MarketsView />
-  if (tab === 'usage') return <UsageStats phone={phone} />
   return (
     <div className={`${stackClass} ${wide ? 'wide' : ''}`}>
       <Agenda onOpenAgent={onOpenAgent} />
@@ -105,10 +105,11 @@ export function TodayBody({ wide, phone = false, onOpenAgent, tab, setTab, stack
 }
 
 // Each tab's part of Bridge AI, for usage stats' time in each (activeTime.js); the rest is Today.
-const AREA = { mail: 'mail', calendar: 'calendar', usage: 'usage' }
+const AREA = { mail: 'mail', calendar: 'calendar' }
 
 export default function Dock({ minimized, simple, maximized, onMinimize, onMaximize, onOpenAgent }) {
-  const [tab, setTab] = useShared('cc-today-tab', 'overview')
+  const [at, setTab] = useShared('cc-today-tab', 'overview')
+  const tab = todayTabOf(at)
   const here = useMailHere()
   const cal = useCalendarHere()
   // The simple layout: one button, and the panel opens on its overview.

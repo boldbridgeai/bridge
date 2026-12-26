@@ -1,0 +1,221 @@
+// Insights › You, over the API: your own time and what's made of it (mytime.js the record, mynumbers.js
+// the counting, myweeks.js the weeks kept, mycoach.js the suggestions and your focus).
+//
+// Who may see it: Bridge AI's own page only. A window or browser tab here, a phone paired here (the
+// relay proving it), and another of your computers for a page of its own (it marks one: machines.js
+// PAGE_ROUTES, and the relay proves which computer it is). Not a program with only the key, the Chief
+// of Staff's bin/bridge, an agent asking with its own, a helper, or a web page (guard.js, apiauth.js).
+// That's what this API gives out, and no more than that: the files are yours, so a program running as
+// you, an agent among them, can read them, as it can the rest of your files (PRIVACY.md says so).
+//
+// Who may turn the record on, delete it, set your focus or have a line remembered: a person at this
+// computer's own window, or on a phone it keeps, as only they may delete a meeting or keep memory
+// (o.person); not a browser tab or another computer's page, nor while an agent has this screen with
+// nobody at it. With no app on this computer (npm start, the CLI, Docker: windowkey.js none) nothing
+// tells its window from its page, so there the page may too. Turning the record off is any page's of
+// this computer's, or a phone's, whatever has the screen: it only ever keeps less. The page is told
+// (may), so it says where the rest is done instead.
+//
+// One route answers another of your computers itself: its agents' hours and sessions in a week, by tool
+// and project name, which is what's shown there.
+import * as insights from './insights.js'
+import * as mytime from './mytime.js'
+import * as myweeks from './myweeks.js'
+import * as coach from './mycoach.js'
+import { figure, saved } from './mynumbers.js'
+import * as projMemory from './projmemory.js'
+import * as projects from './projects.js'
+import { projectAt } from './agentnote.js'
+
+const fail = (message, status, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
+const TREND = ['agents', 'away', 'waiting', 'you', 'remote', 'meetings', 'dictated']
+
+// A week as the page takes it: projects and spaces by name (two folders of one name are one, as in
+// Your Week), yours beside your agents', the most first; no folder leaves this computer.
+function shown(w, spaces, how) {
+  const by = (yours, theirs, nameOf) => {
+    const all = new Map()
+    const put = (o, k, to) => { for (const [id, v] of Object.entries(o || {})) { const name = id ? nameOf(id) : null; const x = all.get(name) || { name, you: 0, agents: 0 }; x[k] += to(v); all.set(name, x) } }
+    put(yours, 'you', (m) => m * 60000)
+    put(theirs, 'agents', (ms) => ms)
+    return [...all.values()].sort((a, b) => (a.name === null) - (b.name === null) || b.you + b.agents - a.you - a.agents)
+  }
+  const { places, spaces: ys, ...you } = w.you
+  const { places: ap, spaces: as, waitPlaces, tools, ...agents } = w.agents
+  return {
+    ...w, you,
+    agents: { ...agents, tools: Object.entries(tools).map(([kind, ms]) => ({ kind, label: insights.labelOf(kind), ms })) },
+    projects: by(places, ap, insights.placeName),
+    // (A space closed since has no name to show: together, last.)
+    spaces: by(ys, as, (id) => spaces.get(id) || null),
+    saved: saved(w, how),
+  }
+}
+
+// o: whereFrom(req, { page }) -> 'computer' | 'phone' | 'other' | null, itself(req): another of your
+// computers itself, or null; fromOlder(req): the computer a page came through without its mark;
+// agentAtIt(from): an agent has this screen, so what's done in its window may not be you; person(req,
+// { look }) -> 'window' | 'phone' | null; noApp(): resolves whether this computer has no app to prove a
+// window's its; through(req): it comes through another of your computers; keepFirst(req): a phone here
+// not kept yet; thisName();
+// forget(): the write-up made with your weeks, deleted;
+// agentAt(pane); spaces(): Map id -> name; can(): what works here (mycoach.js); machines: { list(req),
+// ask(id, u) }; about: { shared(), sameAsShared(), approve(), canKeep(req), add(line) }.
+export function routes(app, wrap, o) {
+  const yours = (req) => {
+    const from = o.whereFrom(req, { page: true })
+    if (from) return from
+    const old = o.fromOlder(req)
+    if (old) throw fail(`Update Bridge AI on ${old} to see this from there.`, 403, 'older')
+    throw fail('Your own time is only for Bridge AI\'s own pages: open Insights in Bridge AI.', 403, 'page')
+  }
+  // What only you may do: refused with where it's done.
+  const refuse = (req, noApp) => {
+    throw fail(o.keepFirst(req) ? `Keep this phone in Bridge AI on ${o.thisName()} first: only you can do that, there or on a phone it keeps.`
+      : noApp ? `Only you can do that: in Bridge AI on ${o.thisName()} itself, or on a phone paired with it. Not from another computer, a program or an agent.`
+        : `Only you can do that: in the Bridge AI app on ${o.thisName()}, or on a phone paired with it. Not from a browser tab, another computer, a program or an agent.`, 403, 'person')
+  }
+  // Its own page, with no app here to ask for more: this computer's, or a phone's that isn't New.
+  const pageMay = (req, noApp) => noApp && ['computer', 'phone'].includes(o.whereFrom(req, { page: true })) && !o.through(req) && !o.keepFirst(req)
+  const person = async (req) => {
+    if (o.person(req)) return
+    yours(req)
+    const noApp = await o.noApp()
+    if (!pageMay(req, noApp)) refuse(req, noApp)
+  }
+  // Turning the record off.
+  const offMay = (req) => !!o.person(req, { look: true }) || ['computer', 'phone'].includes(o.whereFrom(req, { page: true }))
+  // Each line Remember This was shown with, and where it goes: what's kept is one of these, as it was
+  // shown, whatever the numbers have come to since.
+  const shownLines = new Map()
+  const keyOf = (id, done, text) => JSON.stringify([id, done || null, text])
+  const offer = (id, done, line) => {
+    const k = keyOf(id, done, line.text)
+    shownLines.delete(k)
+    shownLines.set(k, line)
+    if (shownLines.size > 200) shownLines.delete(shownLines.keys().next().value)
+    return { text: line.text, project: line.project?.name || null }
+  }
+  const week = (req) => (req.query.week === 'now' ? 'now' : 'last')
+  async function view(req) {
+    // (What's open is counted once for all of it.)
+    const [can, spaces, noApp] = await Promise.all([o.can(), o.spaces(), o.noApp()])
+    const b = await myweeks.both(Date.now(), { open: can.open })
+    const y = coach.settle(b, can, myweeks.yours())
+    const record = mytime.status()
+    return {
+      // change: all of it, off: turning the record off; app: there's one here, to say it's done in.
+      may: { change: !!o.person(req, { look: true }) || pageMay(req, noApp), off: offMay(req), keepFirst: o.keepFirst(req), app: !noApp, computer: o.thisName() },
+      trouble: [...(record.why ? [{ what: 'record', why: record.why, ...(record.code ? { code: record.code } : {}) }] : []), ...myweeks.trouble()],
+      record, last: shown(b.last, spaces, y.how), now: shown(b.now, spaces, y.how), how: y.how,
+      // (Each week that's over, from the first with anything in it: Over time.)
+      weeks: b.past.slice(-12).map((w) => ({ from: w.from, ...Object.fromEntries([...TREND, 'saved'].map((k) => [k, figure(w, k, y.how)])) })),
+      better: coach.suggest(b, can, y).map((s) => ({ ...s, project: s.project?.name || null, kept: !!y.kept[s.id], line: offer(s.id, null, coach.lineOf(s, keepable)) })),
+      focus: coach.progress(b, can, y),
+      done: y.done.filter((d) => !d.kept && d.last != null && Date.now() - Date.parse(d.ended) < 28 * 864e5).slice(-1).map(({ id, at, base, last }) => ({ id, at, base, last, line: offer(id, at, coach.doneLine({ id, base, last })) })),
+    }
+  }
+  // One of your projects, so it can have memory.
+  const keepable = (dir) => { try { return !!projects.projectOfDir(dir) } catch { return false } }
+
+  // A minute of you (src/activeTime.js): the part of the page, and the agent you were on. Its folder and
+  // space are looked up here, never taken from the page.
+  app.post('/api/insights/here', wrap(async (req) => {
+    const from = yours(req)
+    const { on, why } = mytime.status()
+    if (!on) return { on: why === 'unread' ? null : false } // (null: asked again in a minute)
+    if (o.agentAtIt(from)) return { on: true, counted: false }
+    const b = req.body && typeof req.body === 'object' ? req.body : {}
+    const a = typeof b.pane === 'string' && b.pane.length < 200 ? await o.agentAt(b.pane).catch(() => null) : null
+    return mytime.here({ from, area: a?.chief ? 'chief' : a ? 'agents' : typeof b.area === 'string' ? b.area : null, place: a && !a.chief && !a.plainChat && !a.cloud ? insights.folderOf(a.cwd) : null, space: a?.workspaceId ?? null })
+  }))
+  app.get('/api/insights/you', wrap(async (req) => { yours(req); return view(req) }))
+  // This computer's agents in a week, for another of yours: hours, sessions, hours by tool, and the names
+  // of the projects they were most in. Not when you were away: that would say when you were here.
+  app.get('/api/insights/you/agents', wrap(async (req) => {
+    if (!o.itself(req)) yours(req)
+    const w = shown(await myweeks.agentsWeek(week(req)), new Map(), null)
+    return { from: w.from, to: w.to, ms: w.agents.ms, sessions: w.agents.sessions, tools: w.agents.tools, projects: w.projects.filter((p) => p.name && p.agents > 0).slice(0, 5).map((p) => ({ name: p.name, ms: p.agents })) }
+  }))
+  // Your other computers' agents in the same week, each asked now: one that's off, or older than this,
+  // says so rather than counting as none.
+  app.get('/api/insights/you/computers', wrap(async (req) => {
+    yours(req)
+    const num = (x) => (Number.isFinite(x) && x >= 0 ? Math.min(x, 1e11) : 0)
+    const str = (x, n) => (typeof x === 'string' ? x.slice(0, n) : '')
+    const list = (x) => (Array.isArray(x) ? x.slice(0, 12) : [])
+    const computers = await Promise.all(o.machines.list(req).map(async ({ id, name }) => {
+      try {
+        const r = await o.machines.ask(id, `/api/insights/you/agents?week=${week(req)}`)
+        if (!r || !Number.isFinite(r.ms)) throw fail('Not found', 404)
+        return { id, name, state: 'ok', from: str(r.from, 10), ms: num(r.ms), sessions: num(r.sessions), tools: list(r.tools).map((t) => ({ kind: str(t?.kind, 40), label: str(t?.label, 60), ms: num(t?.ms) })), projects: list(r.projects).map((p) => ({ name: str(p?.name, 120), ms: num(p?.ms) })) }
+      } catch (e) {
+        const state = e.code === 'offline' ? 'offline' : e.status === 404 || /^(Not found|.*answered 404)$/.test(e.message) ? 'older' : 'failed'
+        return { id, name, state, ...(state === 'failed' ? { why: str(e.message, 200) } : {}) }
+      }
+    }))
+    return { computers }
+  }))
+  app.post('/api/insights/you/record', wrap(async (req) => {
+    const on = req.body?.on
+    if (on !== false) await person(req)
+    else if (!offMay(req)) { yours(req); refuse(req, await o.noApp()) }
+    if (typeof on !== 'boolean') throw fail('Say on or off', 400)
+    return mytime.setOn(on)
+  }))
+  // The record, every week's totals, your focus and what you put away, and the write-up made with them:
+  // deleted for good. The write-up first, and each whatever happens to the others: one that can't be
+  // deleted just now is said once the rest are gone.
+  app.delete('/api/insights/you/record', wrap(async (req) => {
+    await person(req)
+    let failed = null
+    for (const gone of [o.forget, () => mytime.clear(), () => myweeks.clear(), () => shownLines.clear()]) { try { gone() } catch (e) { failed ||= e } }
+    if (failed) throw failed
+    return mytime.status()
+  }))
+  app.post('/api/insights/you/how', wrap((req) => {
+    yours(req)
+    const b = req.body || {}
+    const is = myweeks.yours().how
+    return { how: myweeks.save({ how: { rate: b.rate ?? is.rate, wpm: b.wpm ?? is.wpm, note: b.note ?? is.note } }) && myweeks.yours().how }
+  }))
+  app.post('/api/insights/you/focus', wrap(async (req) => { await person(req); await coach.workOn(String(req.body?.id || ''), await o.can()); return view(req) }))
+  app.post('/api/insights/you/focus/end', wrap(async (req) => { await person(req); await coach.endFocus({ done: req.body?.done === true }, await o.can()); return view(req) }))
+  app.post('/api/insights/you/not-now', wrap(async (req) => { yours(req); coach.notNow(String(req.body?.id || '')); return view(req) }))
+  // Remember This: one line, pressed by you, and exactly the one shown beside it (text). About one
+  // project, it's proposed to that project's memory (To Keep, where you keep or drop it); about how you
+  // work, it's added to About You. While your agents are given About You, as changing it is (BR-303).
+  app.post('/api/insights/you/remember', wrap(async (req) => {
+    await person(req)
+    const what = { id: String(req.body?.id || ''), done: req.body?.done ? String(req.body.done) : null }
+    const text = String(req.body?.text || '')
+    if (!text) throw fail('Say which line', 400)
+    let line = shownLines.get(keyOf(what.id, what.done, text))
+    if (!line) {
+      // (Shown before Bridge AI started again: kept if it's still what it would say.)
+      line = await coach.lineFor(what, await o.can(), keepable)
+      if (line.text !== text) throw fail('The numbers behind this line have changed since it was shown, so nothing was kept. Read it again, then press Remember This.', 409, 'moved')
+    }
+    // (That it's remembered is written down after: whether it can be is found out first, so what's said
+    // to have changed nothing has.)
+    myweeks.save({})
+    let to
+    if (line.project) {
+      const p = projectAt(line.project.dir, { make: true })
+      if (!p) throw fail('That project can\'t have memory yet, so nothing was kept: start an agent in its folder from Bridge AI first.', 409)
+      const r = projMemory.propose({ scope: `p.${p.id}`, type: 'fact', title: line.text, body: '', source: `insights:${insights.day(Date.now())}`, why: 'Remember This, from Insights', by: { kind: 'insights', name: 'Insights' } })
+      if (r.refused) throw fail(r.refused, 422)
+      to = { project: p.name }
+    } else {
+      if (o.about.shared() && !o.about.canKeep(req)) throw fail(await o.noApp() ? `About You is shared with your agents, so it's changed only from a phone paired with ${o.thisName()}.` : 'About You is shared with your agents, so it\'s changed in Bridge AI\'s own window on this computer, or from your phone.', 403, 'window')
+      // (Given to your agents too only when what they had was About You as it stood: a change of it
+      // you haven't looked at waits in To Keep, this line with it.)
+      const same = o.about.sameAsShared()
+      await o.about.add(line.text)
+      if (same) o.about.approve()
+      to = { about: true }
+    }
+    try { coach.remembered(what) } catch (e) { console.log(`Insights: a line was remembered, and that it was couldn't be saved: ${e.message}`) }
+    return { ...(await view(req)), remembered: { ...to, text: line.text } }
+  }))
+}

@@ -376,20 +376,20 @@ try {
       await sleep(300)
       await shot(p, `${tag}usage-accounts-settings`)
       await p.locator('button[aria-label="Close settings"]').click().catch(() => p.keyboard.press('Escape'))
-      // Today › Usage (stats, patterns, history): its By account card, each in its color.
+      // Insights › Usage (stats, patterns, history): its By account card, each in its color.
       const again = await openUsage(p)
       await again.locator('button', { hasText: 'Stats, patterns and history' }).first().click()
       const byAcct = p.locator('.ustats .us-card', { has: p.locator('h4', { hasText: /^By account$/ }) })
       await byAcct.waitFor({ timeout: 20000 })
       const sws = byAcct.locator('.us-sw')
-      ok(!!(await until(async () => (await sws.count()) >= 2, 8000)) && await bg(byAcct.locator('.us-row', { hasText: 'Work' }).locator('.us-sw')) === want7, `${t}: the Usage tab's By account card has each account in its color, Work's Violet`, await byAcct.innerText().catch(() => ''))
+      ok(!!(await until(async () => (await sws.count()) >= 2, 8000)) && await bg(byAcct.locator('.us-row', { hasText: 'Work' }).locator('.us-sw')) === want7, `${t}: Insights › Usage's By account card has each account in its color, Work's Violet`, await byAcct.innerText().catch(() => ''))
       await byAcct.scrollIntoViewIfNeeded()
       await sleep(300)
       const unknownRow = byAcct.locator(`li[data-acct="?"]`)
       ok(/Not known/.test(await unknownRow.innerText().catch(() => '')) && await bg(unknownRow.locator('.us-sw')) === grey, `${t}: and Not known, in grey`, await byAcct.innerText().catch(() => ''))
       await shot(p, `${tag}usage-accounts-stats`)
-      // Insights (the sidebar's row): By account, with Not known.
-      await p.locator('.rail-nav .rail-nav-btn[data-place="insights"]').click()
+      // Insights › Agents: By account, with Not known.
+      await p.locator('.ip .pane-head [data-view="agents"]').click()
       const insBy = p.locator('.ip .ins-split', { has: p.locator('h4', { hasText: /^By account$/ }) })
       await insBy.waitFor({ timeout: 20000 })
       ok(!!(await until(async () => /Not known/.test(await insBy.innerText()) && /Main/.test(await insBy.innerText()), 10000)), `${t}: Insights' By account has Not known too`, await insBy.innerText().catch(() => ''))

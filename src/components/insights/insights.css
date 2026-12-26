@@ -1,11 +1,13 @@
-/* Insights (Insights.jsx): Your Week, What You Learned, the last 30 days and the write-up, Meetings
-   (Meeting Insights, meetings.css's .mi-*) and Share Your Week (ShareCard.jsx). The rows and numbers
-   are styles.css's .ins-*, as the card in Today had them. */
-.ip { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
-.ip-head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
-.ip-titles { flex: 1 1 220px; min-width: 0; }
-.ip-titles h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 650; }
-.ip-titles p { margin: 2px 0 0; font-size: 12.5px; }
+/* Insights (Insights.jsx), its four tabs: You (You.jsx, .iy-*), Agents (the last 30 days and the
+   write-up), Meetings (Meeting Insights, meetings.css's .mi-*) and Usage (UsageStats.jsx, .us-*);
+   and Share Your Week (ShareCard.jsx). The rows and numbers are styles.css's .ins-*. */
+.ip { height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
+.ip .pane-head .seg button { height: 28px; }
+.ip .pane-sub .sub-where { max-width: none; flex: 0 1 auto; }
+/* Four short names: they stay beside a Today panel, where other panes' tabs are icons alone. */
+@container (min-width: 521px) { .ip > .pane-head .seg button span { display: inline; } }
+.ip-fail { display: grid; justify-items: start; gap: 10px; }
+.ip-hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ip-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 30px; align-content: start; padding: 20px max(24px, calc((100% - 920px) / 2)) 48px; }
 .ip-sec { display: grid; gap: 14px; min-width: 0; }
 .ip-sec-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
@@ -17,18 +19,97 @@
 .ip .ins-stats b { font-size: 22px; font-weight: 650; }
 .ip .ins-days { margin: 0; height: 44px; }
 .ip .ins-split { margin: 0; }
-.ip-days { display: flex; align-items: stretch; gap: 8px; height: 104px; padding-bottom: 2px; }
-.ip-days span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.ip-days span::before { content: ''; flex: 1; }
-.ip-days i { width: 100%; max-width: 56px; border-radius: 5px 5px 2px 2px; background: var(--accent-fill); opacity: .75; }
-.ip-days span.ahead i { opacity: .2; }
-.ip-days small { flex: none; font-size: 11px; color: var(--ink-3); border-top: 1px solid var(--line); width: 100%; text-align: center; padding-top: 4px; }
 .ip-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 32px; }
 .ip-week-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
 .ip-week-foot p { margin: 0; }
-.ip-month, .ip-learned, .ip-meet { border-top: 1px solid var(--line); padding-top: 24px; scroll-margin-top: 4px; }
-/* Agents and meetings in one line. */
-.ip-both { margin: 0; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ip-learned, .iy-line { border-top: 1px solid var(--line); padding-top: 24px; scroll-margin-top: 4px; }
+/* You. Colour marks amounts only, in one hue: away (or yours alone) solid, with you there lighter. */
+.iy-lead { margin: 0; font-size: 14px; line-height: 1.55; max-width: 72ch; font-variant-numeric: tabular-nums; }
+.ip .ip-stats > div { align-content: start; }
+.ip .ip-stats span { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--ink-2); }
+.ip .ip-stats small { font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.iy-by { justify-self: start; }
+.iy-chart { margin: 0; display: grid; gap: 8px; min-width: 0; position: relative; }
+.iy-chart figcaption { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); min-height: 1.5em; font-variant-numeric: tabular-nums; }
+.iy-keys { display: flex; gap: 12px; margin-left: auto; }
+.iy-key { display: inline-flex; align-items: center; gap: 5px; }
+.iy-key i { width: 9px; height: 9px; border-radius: 2px; }
+.iy-chart i[data-part] { background: var(--accent-fill); }
+.iy-chart i[data-part="there"] { background: color-mix(in srgb, var(--accent-fill) 42%, var(--pane)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .iy-chart i[data-part="there"] { background: color-mix(in srgb, var(--accent-fill) 58%, var(--pane)); } }
+:root[data-theme="dark"] .iy-chart i[data-part="there"] { background: color-mix(in srgb, var(--accent-fill) 58%, var(--pane)); }
+.iy-days { display: flex; align-items: stretch; height: 112px; }
+.iy-days > span { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.iy-bar { width: 100%; max-width: 24px; display: flex; flex-direction: column-reverse; gap: 2px; margin-top: auto; }
+.iy-days .iy-bar { flex: 0 1 auto; min-height: 0; }
+.iy-bar i { display: block; flex-basis: 0; min-height: 1px; }
+.iy-bar i:last-child { border-radius: 4px 4px 0 0; }
+.iy-days > .at .iy-bar { filter: brightness(.9); }
+.iy-days small { flex: none; height: 22px; padding-top: 5px; font-size: 11px; line-height: 16px; color: var(--ink-3); border-top: 1px solid var(--line); width: 100%; text-align: center; }
+.iy-days .ahead small { opacity: .55; }
+.iy-table { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.iy-plot { position: relative; display: flex; align-items: flex-end; gap: 6px; height: 140px; padding-right: 44px; border-bottom: 1px solid var(--line); }
+.iy-gl { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
+.iy-gl i { position: absolute; right: 0; top: 2px; font: 10.5px var(--font); font-style: normal; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.iy-week { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.iy-week i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent-fill) 55%, var(--pane)); }
+.iy-week.at i { background: var(--accent-fill); }
+.iy-dates { display: flex; gap: 6px; padding-right: 44px; margin-top: -4px; }
+.iy-dates span { flex: 1; min-width: 0; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; text-align: center; display: flex; justify-content: center; height: 14px; }
+.iy-rows { display: grid; gap: 2px; }
+.iy-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 72px; align-items: center; gap: 12px; min-height: 28px; font-size: 13px; }
+.iy-row[data-cols="2"] { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 72px 72px; }
+.iy-row.head, .iy-from .head { font-size: 11.5px; color: var(--ink-3); min-height: 22px; }
+.iy-row > :nth-child(n+3), .iy-from [role="row"] > :nth-child(n+2) { text-align: right; font-variant-numeric: tabular-nums; }
+.iy-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iy-name svg { position: relative; top: 2px; color: var(--ink-3); margin-right: 3px; }
+.iy-rbar { height: 6px; }
+.iy-row:not(.head) .iy-rbar { border-radius: 3px; background: var(--pane-2); overflow: hidden; }
+.iy-rbar i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--accent-fill); }
+.iy-more { justify-self: start; margin-top: 4px; }
+.iy-sub h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.iy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-width: 520px; }
+.iy-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; font-size: 13px; }
+.iy-list b, .iy-tools b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.iy-list .muted { text-align: right; }
+/* What another computer's hours are made of, under its name. */
+.iy-list li:has(.iy-with) { flex-wrap: wrap; row-gap: 0; padding-bottom: 4px; }
+.iy-list .iy-with { order: 1; flex: 0 0 100%; text-align: left; padding-left: 19px; overflow-wrap: anywhere; }
+.iy-trouble { display: grid; gap: 6px; margin: 0 0 4px; }
+.iy-trouble p { display: flex; gap: 8px; margin: 0; font-size: 13px; line-height: 1.45; }
+.iy-trouble svg { flex: none; margin-top: 3px; color: var(--warning); }
+.iy-keeps { margin: 8px 0 0; overflow-wrap: anywhere; }
+.iy-tools { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+.iy-tools > span { display: inline-flex; align-items: center; gap: 6px; }
+.iy-from { display: grid; gap: 2px; }
+.iy-from [role="row"] { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr)); align-items: center; gap: 10px; min-height: 28px; font-size: 13px; }
+.iy-tag { font-size: 11.5px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 1px 8px; }
+.iy-figure { margin: 0; font-size: 13px; }
+.iy-figure b { font-size: 24px; font-weight: 650; margin-right: 4px; }
+.iy-how { display: inline-flex; align-items: center; gap: 5px; }
+.iy-lines { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.iy-lines li { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 13px; line-height: 2; }
+.iy-lines b { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; }
+.iy-lines select, .iy-fig { height: 28px; font-size: 12.5px; max-width: 100%; }
+.iy-num { width: 62px; height: 28px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 12.5px var(--font); }
+.iy-fig { margin-left: auto; }
+.iy-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.iy-card { display: grid; gap: 6px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); min-width: 0; }
+.iy-card h4 { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.iy-card h4 .small { font-weight: 400; margin-left: 4px; }
+.iy-card p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); max-width: 72ch; }
+.iy-card p.error-text { color: var(--critical); }
+.iy-over { display: flex; align-items: center; gap: 6px; font-size: 12px !important; }
+.iy-focus { background: var(--pane-2); }
+.iy-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 4px; }
+.iy-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12.5px; }
+.iy-steps li { display: grid; }
+.iy-steps span { color: var(--ink-3); font-size: 11.5px; }
+.iy-steps b { font-weight: 600; }
+.iy-switch { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; cursor: pointer; }
+.iy-switch > span { display: grid; gap: 3px; max-width: 72ch; font-size: 13px; }
+.iy-switch .muted { line-height: 1.5; }
+.iy-record .link-btn.danger { color: var(--critical); }
 /* What You Learned: each project, its notes as rows that open them. */
 .ip-learn { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 32px; }
 .ip-learn-proj { min-width: 0; }
@@ -48,13 +129,39 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .ip-propose-none { margin: 6px 0 0; }
 /* Meetings: Meeting Insights as it was in its tab, the page's width. */
 .ip-meet .mi { gap: 14px; }
+.ip > .ustats { min-width: 0; padding: 18px max(24px, calc((100% - 1080px) / 2)) 48px; }
 .ip-month .ins-report { margin-top: 4px; }
 .ip-month .ins-actions, .ip-month .ins-claude { margin-top: 0; }
-.ip.phone .ip-head { padding: 12px 14px 8px; }
+.ip-month .ins-gives { margin: 8px 0 0; max-width: 62ch; }
+/* The phone's tabs: a row of their own, as Meetings' are. */
+.app.narrow .ip .pane-head { flex-wrap: wrap; height: auto; min-height: 52px; gap: 4px 6px; padding: 6px max(6px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); }
+.app.narrow .ip .pane-extras { display: contents; }
+.app.narrow .ip .pane-head .seg { order: 5; flex: 1 0 100%; min-width: 0; display: flex; padding: 3px; border-radius: 11px; }
+.app.narrow .ip .pane-head .seg button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; height: 44px; padding: 0 2px; border-radius: 8px; }
+.app.narrow .ip .pane-head .seg button span { display: block; max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
+.app.narrow .ip .small-seg button { font-size: 12.5px; }
+.ip.phone > .ustats { padding: 14px 14px 32px; }
+.ip.phone .iy-by { justify-self: stretch; display: flex; }
+.ip.phone .iy-by button { flex: 1 1 auto; justify-content: center; }
+.ip.phone .iy-row { gap: 8px; min-height: 34px; grid-template-columns: minmax(0, 1.5fr) minmax(0, .7fr) 58px; }
+.ip.phone .iy-row[data-cols="2"] { grid-template-columns: minmax(0, 1.5fr) minmax(0, .7fr) 54px 54px; }
+.ip.phone .iy-from [role="row"] { grid-template-columns: minmax(0, 1fr) 48px 58px 50px 44px; gap: 6px; min-height: 34px; }
+.ip.phone .iy-from .iy-name svg { display: none; }
+.ip.phone .iy-from .head { font-size: 10.5px; }
+.ip.phone .iy-list li { min-height: 34px; }
+.ip.phone .iy-lines li { align-items: flex-start; }
+.ip.phone :is(.iy-lines select, .iy-num, .iy-fig) { min-height: 40px; font-size: 16px; }
+.ip.phone .iy-num { width: 72px; }
+.ip.phone .iy-fig { margin-left: 0; width: 100%; }
+.ip.phone .iy-keys { margin-left: 0; }
+.ip.phone .iy-switch { min-height: 44px; }
+.ip.phone .ins-name { white-space: normal; overflow-wrap: anywhere; }
+.ip.phone > .ustats .link-btn { min-width: 44px; }
+@media (max-width: 760px) { .iy-del .btn { min-height: 44px; } }
 .ip.phone .ip-body { padding: 14px 14px 32px; gap: 24px; }
 .ip.phone .ip-range { margin-left: 0; flex-basis: 100%; }
 .ip.phone .ip-cols { grid-template-columns: minmax(0, 1fr); }
-.ip.phone :is(.btn, .link-btn, .seg button, .ins-glance button, .ip-learn-row) { min-height: 40px; }
+.ip.phone :is(.btn, .link-btn, .small-seg button, .ins-glance button, .ip-learn-row) { min-height: 40px; }
 .ip.phone select.ip-propose-to { min-height: 40px; font-size: 16px; max-width: 100%; }
 .ip.phone .ins-glance .ip-propose { margin-left: 0; }
 .ip.phone .ip-learn { grid-template-columns: minmax(0, 1fr); }

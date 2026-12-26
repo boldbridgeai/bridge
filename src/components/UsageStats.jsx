@@ -3,10 +3,9 @@ import Icon from './Icon.jsx'
 import { usePersisted, useWidth } from './layout.jsx'
 import { Updated } from './Trackers.jsx'
 import { usePoll } from '../api.js'
-import Usage, { fmtTokens } from './Usage.jsx'
+import { fmtTokens } from './Usage.jsx'
 import { acctColor, NOT_KNOWN } from './AccountMenu.jsx'
 import UsageEverywhere from './UsageEverywhere.jsx'
-import { PhoneUsage } from './StatusMenu.jsx'
 import { useFeature } from '../trials.js'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
 
@@ -247,22 +246,10 @@ function Bars({ rows, fmt, peak }) {
 
 const SERIES = Array.from({ length: SLOTS }, (_, i) => `var(--series-${i + 1})`)
 
-// Each account's plan usage, as the Today panel's Usage card has it (both windows, when each
-// resets, Sign in), first: the stats below are history, this is what's left now.
-function PlanUsage() {
-  const { data, error } = usePoll('/quota', 5 * 60 * 1000)
-  if (!data && !error) return null
-  return (
-    <section className="us-card us-plan">
-      <div className="us-card-head"><h4>{t("Plan usage · what's left now")}</h4></div>
-      <Usage data={data} error={error} />
-    </section>
-  )
-}
-
-// phone: a phone's Usage, which starts with what the desktop's usage chip says (its top bar has no
-// room for the chip).
-export default function UsageStats({ phone = false }) {
+// Insights › Usage: the history (a tab of Today until 3.30). What's left of your plans now, when each
+// resets and the account new agents start on are Today's Usage card, and a phone's own Usage
+// (UsageNow.jsx).
+export default function UsageStats() {
   const [provider, setProvider] = usePersisted('cc-stats-agent', 'all')
   const [range, setRange] = usePersisted('cc-stats-range', '30')
   const [metric, setMetric] = usePersisted('cc-stats-metric', 'tokens')
@@ -318,8 +305,6 @@ export default function UsageStats({ phone = false }) {
 
   return (
     <div className="ustats">
-      {phone && <PhoneUsage />}
-      <PlanUsage />
       {everywhere && <UsageEverywhere />}
       <div className="us-bar">
         <div className="seg small-seg" role="tablist" aria-label={t('Agent')}>

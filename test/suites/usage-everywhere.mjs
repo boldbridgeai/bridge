@@ -126,7 +126,7 @@ const notes = async (model) => {
   await kit.api(`/meetings/${id}/summary`, { model })
   return until(async () => { const m = await kit.api(`/meetings/${id}`); return !m.summarizing && (m.summary || m.summaryError) && m }, 30000)
 }
-// Today's Usage card, then its Usage tab (Stats, patterns and history), on a computer or a phone.
+// Today's Usage card, then its Stats, patterns and history (Insights › Usage), on a computer or a phone.
 // The card filled in first: its usage, and the last week across every provider while that's on.
 // Pressed as they came in, Stats moved down from under the press, and the click went to the card.
 const usageCard = async (pg) => {
@@ -263,7 +263,7 @@ try {
   ok(!!(await until(() => brief.isVisible(), 15000)) && /Last 7 days/.test(await brief.innerText()), "turned on, the usage panel has the last week across every provider", await brief.innerText().catch(() => ''))
   await usageTab(p)
   const view = p.locator('.ue')
-  ok(!!(await until(() => view.isVisible(), 15000)), 'turned on: Today › Usage has Every Provider')
+  ok(!!(await until(() => view.isVisible(), 15000)), 'turned on: Insights › Usage has Every Provider')
   await view.locator('[data-source="cli:cursor"]').waitFor({ timeout: 15000 })
   const say = (id) => view.locator(`[data-source="${id}"]`).innerText().then((x) => x.replace(/\s+/g, ' '))
   ok(/Cursor Agent's logs don't record tokens/.test(await say('cli:cursor')), 'Cursor Agent says it has no counts', await say('cli:cursor'))
@@ -287,7 +287,7 @@ try {
   ok(times.length === 1 && /^\d+ s$/.test(times[0]), "and so on a provider's row", times)
   // No name cut off: a long one goes onto another line instead.
   const cut = await view.evaluate((el) => [...el.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow === 'ellipsis').map((e) => e.textContent.slice(0, 40)))
-  ok(!cut.length && (await view.locator('.ue-row').count()) > 10, 'nothing in it cut off with … at the width of the Today panel: every provider, model and feature whole', cut)
+  ok(!cut.length && (await view.locator('.ue-row').count()) > 10, 'nothing in it cut off with …: every provider, model and feature whole', cut)
   // The chart: a round scale (0, half, the top), each label short.
   const ys = (await view.locator('.ue-days svg .axis-label').allTextContents()).slice(0, 3)
   ok(/^Tokens a day$/.test(await view.locator('.ue-days h5').innerText()) && ys[0] === '0' && ys.slice(1).every((x) => /^\d+(\.\d)?[KMB]?$/.test(x)), 'the chart says what it shows, with a round scale (no 656.2K)', ys)
@@ -301,13 +301,13 @@ try {
   await shot(p, `${tag}usage-everywhere`)
   ok(w.errors.length === 0, 'no page errors', w.errors)
 
-  // On a phone: Today › Usage has it, and nothing is wider than the screen.
+  // On a phone: Insights › Usage has it, and nothing is wider than the screen.
   const ph = await page(b, kit.url, { phone: true })
   pages.push(ph)
   await ph.p.waitForSelector('.tabbar button', { timeout: 15000 })
   await usageTab(ph.p)
   const pv = ph.p.locator('.ue')
-  ok(!!(await until(() => pv.isVisible(), 15000)), 'on a phone: Today › Usage has Every Provider')
+  ok(!!(await until(() => pv.isVisible(), 15000)), 'on a phone: Insights › Usage has Every Provider')
   await pv.locator('[data-source="cli:cursor"]').waitFor({ timeout: 15000 })
   await pv.scrollIntoViewIfNeeded()
   const faults = await phoneFaults(ph.p, '.ustats')

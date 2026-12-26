@@ -887,7 +887,7 @@ export default function Providers() {
 }
 
 // Usage Across Every Provider (usage.everywhere: on unless you turn it off), after the providers:
-// Today › Usage's view of the tokens each provider and model used, from what this computer keeps
+// Insights › Usage's view of the tokens each provider and model used, from what this computer keeps
 // (server/usageall.js). Nothing of it is sent anywhere.
 function EveryProvider() {
   const { s, save } = useSettings()
@@ -895,7 +895,7 @@ function EveryProvider() {
   return (
     <section className="pv-sec" data-setting="usage-everywhere">
       <label className="st-check"><input type="checkbox" checked={on} disabled={!s} onChange={(e) => set(e.target.checked)} />
-        <span><b>{t('Usage Across Every Provider')}</b> <span className="muted small">{t('The tokens each provider and model used, in Today › Usage.')} <More>{t('In Today › Usage: the tokens each provider and model used, by day and by what in Bridge AI used them, with the cost where an API key has a price and the time a model took on this computer. It stays on this computer.')}</More></span></span></label>
+        <span><b>{t('Usage Across Every Provider')}</b> <span className="muted small">{t('The tokens each provider and model used, in Insights › Usage.')} <More>{t('In Insights › Usage: the tokens each provider and model used, by day and by what in Bridge AI used them, with the cost where an API key has a price and the time a model took on this computer. It stays on this computer.')}</More></span></span></label>
     </section>
   )
 }

@@ -253,6 +253,13 @@ export async function setAboutYou(body = {}) {
   return r
 }
 
+// One line about how you work, that you had Insights remember (meetmemory.js addAboutYou).
+export async function addAboutYou(line) {
+  const r = memory.addAboutYou(line)
+  await syncChief()
+  return r
+}
+
 // The dictations since the last look, for the names said in them (meetmemory.js mentions): the
 // first time, the ones from before too, then each as it's kept.
 let catching = null

@@ -101,13 +101,27 @@ const day = (iso) => new Date(iso).toLocaleDateString('en-US', { weekday: 'short
 // ---------- Yours, across meetings ----------
 // The meetings of the last days (not archived, not a combined one, with notes) and their items that
 // are yours: [{ meeting, key, text, what, done, doneAt, reminder, handed }].
+// A meeting's notes, read again only once the file has changed: how many are open is asked for more
+// than once for a page (Home, Insights), each time over every meeting of the last weeks.
+const read = new Map() // file -> { as, text }
+function notesOf(id) {
+  const file = path.join(meetings.fileDir(id), 'summary.md')
+  const s = fs.statSync(file)
+  const as = `${s.mtimeMs}:${s.ctimeMs}:${s.size}:${s.ino}`
+  const hit = read.get(file)
+  if (hit?.as === as) return hit.text
+  const text = fs.readFileSync(file, 'utf8')
+  if (read.size > 1000) read.clear()
+  read.set(file, { as, text })
+  return text
+}
 function yours({ days = DAYS } = {}) {
   const since = Date.now() - days * DAY
   const out = []
   for (const m of meetings.list()) {
     if (m.archived || m.parts || !m.hasSummary || !(Date.parse(m.startedAt) >= since)) continue
     let summary = ''
-    try { summary = fs.readFileSync(path.join(meetings.fileDir(m.id), 'summary.md'), 'utf8') } catch { continue }
+    try { summary = notesOf(m.id) } catch { continue }
     for (const it of meetWork.itemsFor(m, summary)) {
       if (!it.yours) continue
       const w = it.work || {}
@@ -359,6 +373,8 @@ export async function reminderState() {
 // open ones in the order they're due and the last few ticked off, the day planned and the last sync.
 // How many of your to-dos are open, read from the meetings alone (no Reminders, no calendar): for
 // Home, whose Your To-dos tile adds itself the first time there's one.
+// Yours still open that no agent has (Insights › What You Can Do Better).
+export const notHanded = () => yours().filter((x) => !x.done && !x.handed).length
 export const openCount = () => yours().filter((x) => !x.done && (!x.handed || x.reminder)).length
 export async function view() {
   syncSoon().catch(() => {})

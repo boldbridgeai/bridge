@@ -174,7 +174,7 @@ const ANY = { kind: 'chat', label: t('Any model') }
     setLooking(true)
     const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(whole(cwd))}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
       setRepo(r.repo ? r : null)
-      if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own); setSetup(r.setup); setBase('') }
+      if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own || !!initial.own); setSetup(r.setup); setBase('') }
       repoSeen.current = r.repo
     }).catch(() => setRepo(null)).finally(() => setLooking(false)), 250)
     return () => clearTimeout(t)

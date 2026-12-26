@@ -17,7 +17,7 @@ const LOADERS = {
   Files: () => import('./components/Files.jsx'),
   Preview: () => import('./components/Preview.jsx'),
   CalendarView: () => import('./components/CalendarView.jsx'),
-  UsageStats: () => import('./components/UsageStats.jsx'),
+  UsageNow: () => import('./components/UsageNow.jsx'),
   Meetings: () => import('./components/meetings/Meetings.jsx'),
   Dictations: () => import('./components/dictations/Dictations.jsx'),
   BotPage: () => import('./components/bots/BotPage.jsx'),
@@ -67,7 +67,7 @@ export const ChangesView = wrap(LOADERS.Files, 'ChangesView')
 export const PrDialog = wrap(LOADERS.Files, 'PrDialog')
 export const PreviewView = wrap(LOADERS.Preview)
 export const CalendarView = wrap(LOADERS.CalendarView)
-export const UsageStats = wrap(LOADERS.UsageStats)
+export const UsageNow = wrap(LOADERS.UsageNow)
 // Bots (a beta feature): Bots itself, a bot's page and a session, in one module.
 export const BotPage = wrap(LOADERS.BotPage)
 export const BotsHome = wrap(LOADERS.BotPage, 'BotsHome')

@@ -13,7 +13,7 @@ import './styles.css'
 import { apply, freshDesktop } from './appearance.js'
 import { loadLang } from './i18n/index.js'
 import { registerServiceWorker, reportPresence } from './pwa.js'
-import { countActiveTime } from './activeTime.js'
+import { countActiveTime, keepMyTime } from './activeTime.js'
 import { answerBusy } from './busy.js'
 import { resume as resumeSending } from './sendbox.js'
 import { watchScrolling } from './scrolling.js'
@@ -43,7 +43,7 @@ if (float) document.documentElement.classList.add('is-float')
 if (hud) document.documentElement.classList.add('is-hud')
 if (ask) document.documentElement.classList.add('is-ask')
 registerServiceWorker()
-if (!float && !hud && !ask && !remoteWin && !shotBar) { reportPresence(); countActiveTime() }
+if (!float && !hud && !ask && !remoteWin && !shotBar) { reportPresence(); countActiveTime(); keepMyTime() }
 // The Mac's desktop picture as the wallpaper: looked at again, once, a moment after the window opens.
 if (!float && !hud && !ask && !remoteWin && !shotBar) setTimeout(freshDesktop, 4000)
 // Messages the last page left on their way to an agent go now (sendbox.js).

@@ -59,6 +59,12 @@ try {
   ok(titles[0] === 'Checkout launch sync' && titles.includes('1:1 with Dana') && titles.length > 50, 'Meetings lists the made-up meetings, the launch sync newest, and the weeks of them before', titles.slice(0, 4))
   // Insights' Meetings: the Studio Mac's meetings added up, the weeks, the series and who you meet most.
   await p.click('.rail-nav .rail-nav-btn[data-place="insights"]')
+  const yours = await until(async () => { const x = await p.locator('.ip .ip-body').innerText().catch(() => ''); return /You spent [\d.]+ h in Bridge AI/.test(x) && /Time Saved/.test(x) && x }, 8000)
+  ok(!!yours && /You're working on/.test(yours) && /better than when you began/.test(yours) && await p.locator('.ip .iy-week').count() === 8 && !/NaN|undefined/.test(yours), 'Insights opens at You: a made-up week, what you\'re working on, and eight weeks over time', (yours || '').slice(0, 400))
+  await p.locator('.ip [data-suggestion="answers"] button', { hasText: 'Not Now' }).click()
+  ok(!!(await until(async () => !(await p.locator('.ip [data-suggestion="answers"]').count()), 4000)), 'and a suggestion put away goes')
+  await shot(p, `${tag}demo-insights-you`)
+  await p.click('.ip .pane-head [data-view="meetings"]')
   await p.waitForSelector('.ip [data-section="meetings"] .mi-tiles', { timeout: 8000 }).catch(() => {})
   const mi = await p.locator('.mi').innerText().catch(() => '')
   ok(/Worked out on this computer from \d{2,} recorded meetings/.test(mi) && /Team standup/.test(mi) && /Priya Shah/.test(mi) && !(await p.locator('.mi-soon, .mi-soon-bar').count()), 'Insights adds up the Studio Mac\'s meetings: series, people, nothing still to come', mi.slice(0, 300))

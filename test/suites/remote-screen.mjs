@@ -2312,9 +2312,10 @@ try {
     await p.locator('.rs-bar').getByRole('button', { name: 'Stop viewing' }).click()
     await p.context().close()
     await until(async () => !(await studio.api('/remote')).sessions.length, 5000, 100)
-    const cap = await page(b, `${studio.url}/?remote=capture&fake=1&token=${CAPTOKEN}`)
+    const cap = await page(b, 'about:blank')
     const said = []
     let to = null
+    try {
     await cap.p.routeWebSocket(/\/api\/remote\/capture/, (ws) => { to = ws; const server = ws.connectToServer(); ws.onMessage((m) => { said.push(String(m)); server.send(m) }) })
     // The start held where it waits for the screen to play until the stop has come, so the stop comes
     // while it starts however fast this computer is (sent straight after the start, it could come
@@ -2328,16 +2329,20 @@ try {
       window.__trackStops = 0
       MediaStreamTrack.prototype.stop = function () { window.__trackStops++; return stop.call(this) }
     })
-    await cap.p.reload()
+    // (Opened once, with all of that there first: a page opened before it could be the one heard from
+    // here, and gone by the start.)
+    await cap.p.goto(`${studio.url}/?remote=capture&fake=1&token=${CAPTOKEN}`)
     await until(() => to && said.some((m) => /"t":"hello"/.test(m)), 8000, 50)
     to.send(JSON.stringify({ t: 'start', session: 'stopped-1', source: { kind: 'screen', id: 'fake-1', name: 'Test screen', w: 640, h: 400 }, p2p: null, rate: 1, max: 180000 }))
-    const starting = await until(() => cap.p.evaluate(() => window.__plays === 1), 8000, 50)
+    const starting = await until(() => cap.p.evaluate(() => window.__plays === 1), 20000, 50)
+    if (!starting) throw new Error(`the start never came to play the screen: ${JSON.stringify(said).slice(0, 600)}`)
     to.send(JSON.stringify({ t: 'stop', session: 'stopped-1' }))
     // (After the stop: what the test sends the page, and what it runs there, reach it in order.)
     await cap.p.evaluate(() => window.__letPlay())
     const after = await until(async () => (await cap.p.evaluate(() => window.__trackStops > 0)) || said.some((m) => /"started"/.test(m) && /stopped-1/.test(m)), 8000, 50)
     ok(!!starting && !!after && !said.some((m) => /"started"/.test(m) && /stopped-1/.test(m)) && !(await cap.p.locator('.rs-capture').getAttribute('data-sessions')), 'stopped while it started: the screen isn\'t taken for it', { starting, said: said.filter((m) => /stopped-1/.test(m)) })
-    await cap.ctx.close()
+    // (Left open, its screens would be Studio's for what's next.)
+    } finally { await cap.ctx.close() }
   })
 
   // ---------- a phone, end to end, as the apps run it ----------

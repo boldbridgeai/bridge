@@ -9,6 +9,7 @@ import { screenOf, shell as shellScreen, COLS, ROWS } from './screens.js'
 import { editLines, gitDiff, count, undoHunk } from './diff.js'
 import { createClouds } from './clouds.js'
 import { makeHistory, digestOf, createInsights } from './meetinsights.js'
+import { createYou } from './you.js'
 import { ADAPTERS } from '../../shared/cloud/index.js'
 import { follow } from '../../shared/cloud/follow.js'
 import { effortsFor, defaultEffort, CODEX_MODELS } from '../recommended.js'
@@ -1409,6 +1410,16 @@ export function createDemo({ everything = true } = {}) {
   })
   on('POST', '/insights/run', () => needs('Writing insights'))
   on('GET', '/insights', () => demoInsights())
+  const you = createYou({ all })
+  on('GET', '/insights/you', () => you.view())
+  on('GET', '/insights/you/computers', () => you.computers())
+  on('POST', '/insights/you/record', ({ body }) => you.record(body?.on))
+  on('DELETE', '/insights/you/record', () => you.clear())
+  on('POST', '/insights/you/how', ({ body }) => you.how(body))
+  on('POST', '/insights/you/focus', ({ body }) => you.focus(String(body?.id || '')))
+  on('POST', '/insights/you/focus/end', ({ body }) => you.end(body?.done === true))
+  on('POST', '/insights/you/not-now', ({ body }) => you.notNow(String(body?.id || '')))
+  on('POST', '/insights/you/remember', ({ body }) => you.remember(body))
   on('POST', '/chief/threads', () => needs('Starting a thread with the chief of staff'))
   on('GET', '/chief/tasks', () => ({ items: chiefTasks(), file: `${CHIEF_DIR}/state/tasks.md`, dir: CHIEF_DIR }))
   // An answer to a task that waits on you (Home's Reply): to the chief of staff, about that task.

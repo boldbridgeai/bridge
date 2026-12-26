@@ -2,32 +2,40 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import AgentMark from '../settings/agentMark.jsx'
 import { api, usePoll, refetch, BASE } from '../../api.js'
-import { t, tx, locale } from '../../i18n/index.js'
+import { t, tx } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
 import { InsightsView } from '../meetings/insights.jsx'
 import { openMeeting, openMeetings } from '../meetings/recording.jsx'
 import { meetingsAt, openPerson, openProjectMemory, openToKeep } from '../memory/open.js'
+import { PaneHeader } from '../layout.jsx'
+import UsageStats from '../UsageStats.jsx'
+import ErrorBoundary from '../ErrorBoundary.jsx'
 import ShareCard from './ShareCard.jsx'
-import { askedSection, takeSection } from './open.js'
-import { WEEKS, defaultWeek, range, hrs, shortDay } from './week.js'
+import { bare, Trouble, WeekTop, WhereTime, Away, FromWhere, Saved, Better, OverTime, Record, Range } from './You.jsx'
+import { askedSection, takeSection, placeOf } from './open.js'
+import { defaultWeek, hrs, shortDay } from './week.js'
+import '../settings/settings.css'
 import '../meetings/meetings.css'
 import './insights.css'
 
 // Insights, a place of its own (the sidebar's row, More's on a phone, ⌘K, Home's tiles and Monday's
-// notification; a card in Today until 3.29), cumulative since 3.31: your week with your coding
-// agents and in your meetings, what your projects kept, and what to try next.
-//   Your Week: last week whole and this week so far, with its sessions, hours, projects and tools
-//     (server/insights.js, read from the agents' own logs), and with Meeting Insights on its hours
-//     in meetings and what's left of your working week. Share Your Week makes a picture to post
-//     (ShareCard.jsx: no project names unless you pick them, meeting hours only once ticked).
-//   What You Learned: the same week's decisions kept, open items closed and rules added in project
-//     memory (projmemory.js learned), each opening its note in Memory.
-//   The last 30 days, and a write-up of them and of your meeting time by one of your agents, its
-//     Try next items each with Propose to memory (to To Keep, never kept by itself).
+// notification; a card in Today until 3.29), in four tabs:
+//   You (You.jsx, server/insightsyou.js): your week, where your time went, what your agents did while
+//     you were away, where you worked from, time saved (an estimate), what you can do better and what
+//     you're working on, What You Learned (the week's kept notes in project memory, each opening in
+//     Memory), each week over time, and the record of your time with its switch. Share Your Week makes
+//     a picture to post (ShareCard.jsx: no project names, meeting hours or your own time unless you
+//     tick them).
+//   Agents: the last 30 days (server/insights.js, read from the agents' own logs), and a write-up of
+//     them and of your weeks in numbers by one of your agents, its Try next items each with Propose to
+//     memory (to To Keep, never kept by itself).
 //   Meetings: Meeting Insights (meetings/insights.jsx, a tab of Meetings until 3.31), with its own
 //     switch and turning itself on after 5 meetings.
-// Everything is worked out on this computer and never leaves it; only a write-up you ask for goes
-// to the agent or key you pick, with your meetings as numbers only.
+//   Usage: tokens, cost and activity over time (UsageStats.jsx, a tab of Today until 3.30). What's left
+//     of your plans stays in Today's Usage, the usage chip and a phone's Usage.
+// Everything is worked out on this computer and stays on your own; only a write-up you ask for goes
+// to the agent or key you pick, with your meetings and your time as numbers only, as it says by the
+// button.
 
 const Loading = () => <div className="skeleton-rows"><div /><div /></div>
 
@@ -57,80 +65,6 @@ function Split({ title, rows }) {
   )
 }
 
-// ---------- The week ----------
-const WEEKDAY = (date) => new Date(`${date}T00:00`).toLocaleDateString(locale(), { weekday: 'narrow' })
-function change(w) {
-  if (!w.before?.hours || !w.hours) return null
-  const p = Math.round(((w.hours - w.before.hours) / w.before.hours) * 100)
-  if (!p) return t('Same as the week before')
-  return p > 0 ? t('{pct}% more than the week before', { pct: p }) : t('{pct}% less than the week before', { pct: -p })
-}
-
-// Agents and meetings in one plain line, with what's left of your working week besides the meetings
-// (your agents work while you do something else, so their hours aren't taken off).
-function Both({ w }) {
-  const m = w.meetings
-  return (
-    <p className="ip-both" data-both title={t('Meetings recorded on this computer. Your working week is the days and hours in {place}.', { place: where('find-a-time') })}>
-      {t('{agents} h with agents · {meetings} h in meetings · {left} h of your {week}-hour week left for your own work', { agents: w.hours, meetings: m.hours, left: m.left, week: m.workWeek })}
-    </p>
-  )
-}
-
-function WeekRecap({ week, which, setWhich, onShare }) {
-  const w = week[which]
-  const top = Math.max(...w.daily.map((d) => d.hours), 0.1)
-  const vs = which === 'last' ? change(w) : null
-  const m = w.meetings // null: Meeting Insights is off
-  return (
-    <section className="ip-sec ip-week" id="ip-week" aria-labelledby="ip-week-h" data-week={which} data-section="week">
-      <header className="ip-sec-head">
-        <h3 id="ip-week-h">{t('Your Week')}</h3>
-        <div className="seg small-seg" role="tablist" aria-label={t('Which week')}>
-          {WEEKS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={which === id} className={which === id ? 'on' : ''} onClick={() => setWhich(id)}>{t(label)}</button>)}
-        </div>
-        <span className="muted small ip-range">{range(w)}{which === 'now' ? ` · ${t('so far')}` : ''}</span>
-      </header>
-      {!w.sessions
-        ? <>
-          <p className="muted small ip-none">{which === 'last' ? t('No sessions with your agents last week.') : t('No sessions with your agents this week yet.')}</p>
-          {m?.n > 0 && <Both w={w} />}
-        </>
-        : (
-          <>
-            <div className="ins-stats ip-stats">
-              <div><b>{w.sessions}</b><span>{t('Sessions')}</span></div>
-              <div><b>{hrs(w.hours)}</b><span>{t('Hours working')}</span></div>
-              <div><b>{w.projects}</b><span>{t('Projects')}</span></div>
-              {m && <div data-stat="meetings" title={t('Meetings recorded on this computer')}><b>{hrs(m.hours)}</b><span>{m.n === 1 ? t('Hours in {n} meeting', { n: 1 }) : t('Hours in {n} meetings', { n: m.n })}</span></div>}
-            </div>
-            {m && <Both w={w} />}
-            {vs && <p className="muted small ip-vs">{vs}</p>}
-            <div className="ip-days" role="img" aria-label={t('Hours working each day, {from} to {to}', { from: shortDay(w.from), to: shortDay(w.to) })}>
-              {w.daily.map((d) => (
-                <span key={d.date} className={d.date > (w.today || '9999') ? 'ahead' : ''} title={`${shortDay(d.date)}: ${d.hours} h`}>
-                  <i style={{ height: `${d.hours ? Math.max(6, (d.hours / top) * 100) : 0}%` }} />
-                  <small>{WEEKDAY(d.date)}</small>
-                </span>
-              ))}
-            </div>
-            <div className="ip-cols">
-              <Split title={t('By tool')} rows={w.tools.map((a) => ({ key: a.kind, kind: a.kind, name: a.label, sessions: a.sessions, hours: a.hours }))} />
-              <Split title={t('Top projects')} rows={w.top.map((p) => ({ key: p.name, name: p.name, sessions: p.sessions, hours: p.hours }))} />
-            </div>
-          </>
-        )}
-      <div className="ip-week-foot">
-        {w.sessions > 0 && <button type="button" className="btn primary ip-share" onClick={onShare}><Icon name="export" size={13} /> {t('Share Your Week')}</button>}
-        <p className="muted small">
-          {t('On Monday, last week comes as a notification.')}{' '}
-          <button type="button" className="link-btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'notifications' } }))}>{t('Notifications')}</button>
-        </p>
-      </div>
-    </section>
-  )
-}
-
 // ---------- What You Learned ----------
 // The week's kept notes in project memory, by project: decisions kept, open items closed, rules
 // added (never a proposal). Each opens its note in Memory, as Memory's own links do. Nothing kept:
@@ -142,7 +76,7 @@ function Learned({ learned, which, w }) {
     <section className="ip-sec ip-learned" id="ip-learned" aria-labelledby="ip-learned-h" data-section="learned">
       <header className="ip-sec-head">
         <h3 id="ip-learned-h">{t('What You Learned')}</h3>
-        <span className="muted small ip-range">{range(w)}{which === 'now' ? ` · ${t('so far')}` : ''}</span>
+        <Range w={w} which={which} />
       </header>
       {learned?.error
         ? <p className="error-text small" role="alert">{t('Project memory couldn\'t be read: {error}', { error: learned.error })}</p>
@@ -223,7 +157,7 @@ function ThirtyDays({ data, refresh, setFast }) {
   const empty = !s.totals.sessions
   const top = Math.max(...s.daily.map((d) => d.hours), 0.1)
   return (
-    <section className="ip-sec ip-month" aria-labelledby="ip-month-h">
+    <section className="ip-sec ip-month" aria-labelledby="ip-month-h" data-section="agents">
       <header className="ip-sec-head">
         <h3 id="ip-month-h">{t('Last {n} days', { n: s.days })}</h3>
         {!empty && <span className="muted small ip-range">{t('{n} sessions, {hours} h in {days} days', { n: s.totals.sessions, hours: hrs(s.totals.hours), days: s.days })}</span>}
@@ -248,7 +182,7 @@ function ThirtyDays({ data, refresh, setFast }) {
         </>
       )}
       {r && (
-        <div className="ins-report">
+        <div className="ins-report" data-section="writeup">
           <p className="ins-by muted small">{t('Written by {name}, {date}', { name: r.by, date: shortDay(r.generatedAt) })}</p>
           {r.summary && <p className="ins-summary">{r.summary}</p>}
           {SECTIONS.filter(([k]) => r[k]?.length).map(([k, label]) => (
@@ -306,20 +240,20 @@ function ThirtyDays({ data, refresh, setFast }) {
             </div>
           )
       )}
+      {!empty && writers.length > 0 && !data.running && <p className="muted small ins-gives" data-gives>{t('{name} is given these sessions, with what you asked and the last reply, cut short. It also gets your meetings and your weeks from You as numbers, and what you\'re working on.', { name: writers.find((w) => w.id === pick)?.label || writers[0].label })}</p>}
       {data.claudeReport && <a className="ins-claude" href={`${BASE}/api/insights/report`} target="_blank" rel="noreferrer">{t("Claude Code's own /insights report, {date}", { date: shortDay(data.claudeReport.generatedAt) })} <Icon name="external" size={10} /></a>}
     </section>
   )
 }
 
 // ---------- Meetings ----------
-// Meeting Insights (meetings/insights.jsx), after the agents' sections: a person opens in Meetings ›
-// People, a meeting in Meetings. Off: a line saying what it is, when it turns on and where.
+// Meeting Insights (meetings/insights.jsx): a person opens in Meetings › People, a meeting in Meetings. Off: a line saying what it is, when it turns on and where.
 function MeetingsSection() {
   const { data: conf } = usePoll('/config', 10 * 60 * 1000)
   const on = conf?.features?.['meeting-insights'] === true
   return (
     <section className="ip-sec ip-meet" id="ip-meetings" aria-labelledby="ip-meet-h" data-section="meetings">
-      <header className="ip-sec-head"><h3 id="ip-meet-h">{t('Meetings')}</h3></header>
+      <h3 id="ip-meet-h" className="ip-hid">{t('Meetings')}</h3>
       {!conf ? <Loading /> : on
         ? <InsightsView onPerson={(pid) => openPerson(pid)} onOpen={(id) => openMeeting(id)} onPeople={() => { meetingsAt('people'); openMeetings() }} />
         : (
@@ -332,55 +266,81 @@ function MeetingsSection() {
   )
 }
 
+// ---------- The page ----------
+export const TABS = [['you', 'user', tx('You')], ['agents', 'bot', tx('Agents')], ['meetings', 'meeting', tx('Meetings')], ['usage', 'gauge', tx('Usage')]]
+
 export default function InsightsPage({ phone = false }) {
+  const [at, setAt] = useState(() => { const s = askedSection(); return s ? { s } : null }) // a part asked for, gone to once it's in
+  const [tab, setTab] = useState(() => placeOf(askedSection())[0])
   const [fast, setFast] = useState(false)
   const { data, error, refresh } = usePoll('/insights', fast ? 4000 : 10 * 60 * 1000)
+  const mine = usePoll('/insights/you', 10 * 60 * 1000, { enabled: tab === 'you' })
+  const [newer, setNewer] = useState(null) // the answer to something pressed here, until the next look
+  useEffect(() => { setNewer(null) }, [mine.data])
+  const you = newer || mine.data
   const [which, setWhich] = useState(null) // null: the week it opens at (defaultWeek)
   const [sharing, setSharing] = useState(false)
   useEffect(() => { if (data) setFast(!!data.running) }, [data])
-  // A section asked for (open.js openInsights: Meetings from ⌘K, Home's tile, Meetings' note): gone
-  // to once what's above it is in and it has its own (Meeting Insights reads its numbers after the
-  // page's), so it neither moves away as they come nor stops short of the top for want of room.
+  // A tab or a part of one asked for (open.js openInsights: Usage from Today's Usage, Meetings from
+  // Home's tile, ⌘K, a link): its tab at once, and to the part once what's above it is in.
   const body = useRef(null)
-  const [at, setAt] = useState(() => { const s = askedSection(); return s ? { s } : null })
   useEffect(() => {
-    const on = (e) => { takeSection(); setAt({ s: e.detail?.section || null }) }
+    const on = (e) => { takeSection(); const s = e.detail?.section || null; setTab(placeOf(s)[0]); setAt({ s }) }
     window.addEventListener('bridge-insights-at', on)
     return () => window.removeEventListener('bridge-insights-at', on)
   }, [])
+  const ready = tab === 'you' ? !!(you || mine.error) && !!(data || error) : tab === 'agents' ? !!(data || error) : true
   useEffect(() => {
-    if (!at || (!data && !error)) return undefined
-    const since = Date.now()
-    const id = setInterval(() => {
-      const el = at.s && body.current?.querySelector(`[data-section="${at.s}"]`)
-      if (el?.querySelector(':scope > .skeleton-rows') && Date.now() - since < 4000) return
-      clearInterval(id)
-      takeSection()
-      if (el) el.scrollIntoView({ block: 'start' })
-      else if (body.current) body.current.scrollTop = 0
-      setAt(null)
-    }, 60)
-    return () => clearInterval(id)
-  }, [at, data, error])
+    if (!at || !ready) return
+    takeSection()
+    const part = placeOf(at.s)[1]
+    const el = part && body.current?.querySelector(`[data-section="${part}"]`)
+    if (el) el.scrollIntoView({ block: 'start' })
+    else if (body.current) body.current.scrollTop = 0
+    setAt(null)
+  }, [at, ready])
+  const show = (id) => { setTab(id); setAt(null); if (body.current) body.current.scrollTop = 0 }
   const week = data?.week
-  const shown = which || (week ? defaultWeek(week) : 'last')
+  const shown = which || (week ? defaultWeek(week) : you ? defaultWeek({ now: { sessions: you.now.agents.sessions || you.now.you.min } }) : 'last')
+  const changed = async () => { await mine.refresh(); setNewer(null) }
+  const w = you?.[shown]
   return (
     <div className={`ip${phone ? ' phone' : ''}`} data-area="insights">
-      <header className="ip-head">
-        <div className="ip-titles">
-          <h2><Icon name="sparkle" size={16} /> {t('Insights')}</h2>
-          <p className="muted">{t('Your week with your agents and in your meetings, what your projects kept, and what to try next. Worked out on this computer, and kept here.')}</p>
+      <PaneHeader icon="sparkle" title={t('Insights')} subtitle={<span className="sub-where">{t('Worked out on this computer')}</span>}>
+        <div className="seg" role="tablist" aria-label={t('Show')}>
+          {TABS.map(([v, icon, label]) => (
+            <button key={v} type="button" role="tab" data-view={v} aria-selected={tab === v} aria-label={t(label)} title={t(label)} className={tab === v ? 'on' : ''} onClick={() => show(v)}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
+          ))}
         </div>
-      </header>
-      <div className="ip-body" ref={body}>
-        {!data && !error && <Loading />}
-        {error && !data && <p className="error-text">{error}</p>}
-        {week && <WeekRecap week={week} which={shown} setWhich={setWhich} onShare={() => setSharing(true)} />}
-        {week && <Learned learned={data.learned?.[shown]} which={shown} w={week[shown]} />}
-        {data && <ThirtyDays data={data} refresh={refresh} setFast={setFast} />}
-        {(data || error) && <MeetingsSection />}
-      </div>
-      {sharing && week && <ShareCard week={week[shown]} which={shown} phone={phone} onClose={() => setSharing(false)} />}
+      </PaneHeader>
+      {tab === 'usage' ? <ErrorBoundary name="Usage"><UsageStats /></ErrorBoundary> : (
+        <div className="ip-body" ref={body} data-tab={tab}>
+          {tab === 'you' && <>
+            {!you && !mine.error && <Loading />}
+            {!you && mine.error && <div className="ip-fail"><p className="error-text" role="alert">{mine.error === 'Not found' ? t('Bridge AI on this computer is older and doesn\'t have this yet. Update it to see your week here.') : mine.error}</p><button type="button" className="btn small" onClick={() => mine.refresh()}>{t('Try again')}</button></div>}
+            {you && mine.error && <p className="muted small ip-none" role="status">{t('These are from a little earlier: this computer can\'t be asked just now.')}</p>}
+            {you && <Trouble list={you.trouble} />}
+            {w && <>
+              <WeekTop w={w} r={week?.[shown]} which={shown} setWhich={setWhich} onShare={() => setSharing(true)} />
+              {!bare(w) && <WhereTime w={w} which={shown} record={you.record} />}
+              <Away w={w} which={shown} record={you.record} />
+              {!bare(w) && <FromWhere w={w} />}
+              {!bare(w) && <Saved w={w} how={you.how} onChanged={changed} />}
+              {(!bare(w) || you.better.length > 0 || you.focus || you.done.length > 0) && <Better data={you} onData={setNewer} />}
+            </>}
+            {week && <Learned learned={data.learned?.[shown]} which={shown} w={week[shown]} />}
+            {you && <OverTime weeks={you.weeks} record={you.record} />}
+            {you && <Record record={you.record} may={you.may} trouble={you.trouble} onChanged={changed} />}
+          </>}
+          {tab === 'agents' && <>
+            {!data && !error && <Loading />}
+            {error && !data && <div className="ip-fail"><p className="error-text" role="alert">{error}</p><button type="button" className="btn small" onClick={() => refresh()}>{t('Try again')}</button></div>}
+            {data && <ThirtyDays data={data} refresh={refresh} setFast={setFast} />}
+          </>}
+          {tab === 'meetings' && <MeetingsSection />}
+        </div>
+      )}
+      {sharing && week && <ShareCard week={week[shown]} mine={w} which={shown} phone={phone} onClose={() => setSharing(false)} />}
     </div>
   )
 }
