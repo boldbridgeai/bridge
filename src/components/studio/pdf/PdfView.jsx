@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { lazyRetry } from '../../../lazyRetry.js'
 import Icon from '../../Icon.jsx'
 import { usePersisted } from '../../layout.jsx'
@@ -120,7 +120,9 @@ export default function PdfView({ file, data, onStats, handle, onOpen }) {
       bus.on('updatefindcontrolstate', (e) => setHits({ ...e.matchesCount, state: e.state }))
       viewer.setDocument(doc)
       link.setDocument(doc)
-      pdf.current = { lib, V, doc, viewer, bus }
+      // (Hidden, it has no pages in sight to tell a place by.)
+      const last = () => { if (kept && scroller.current?.clientHeight) viewer.update() }
+      pdf.current = { lib, V, doc, viewer, bus, last }
       setPages(doc.numPages)
       setState({ phase: 'ready' })
       // A pinch on a touch screen, and ⌘ (Ctrl) with the wheel or a trackpad's pinch, zoom where
@@ -159,6 +161,10 @@ export default function PdfView({ file, data, onStats, handle, onOpen }) {
       else end()
     }
   }, [data, file.url])
+
+  // As it goes, its place once more, while it's still on the page: pdf.js tells it a moment after a
+  // scroll (longer on a busy computer), so one left right after would open a little off.
+  useLayoutEffect(() => () => pdf.current?.last(), [])
 
   // The width it fits to follows the pane.
   useEffect(() => {
