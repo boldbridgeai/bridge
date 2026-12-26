@@ -399,7 +399,7 @@ export function Record({ record, may, trouble = [], onChanged }) {
       {trouble.filter((x) => x.why === 'aside').map((x) => <p key={x.what} className="muted small ip-none" data-aside={x.what}>{t(ASIDE[x.what])}</p>)}
       {may.change
         ? <p className="ip-none"><button type="button" className="link-btn danger" onClick={() => { setErr(null); setAsking(true) }}>{t('Delete This Record…')}</button></p>
-        : <p className="muted small ip-none" data-not-here>{notHere(may, may.off ? t('It\'s turned on, and deleted,') : t('It\'s turned on or off, and deleted,'))}</p>}
+        : <p className="muted small ip-none" data-not-here>{may.off && record.on && <>{t('You can turn it off here.')} </>}{notHere(may, may.off ? t('It\'s turned on again, and deleted,') : t('It\'s turned on or off, and deleted,'))}</p>}
       {err && !asking && <p className="error-text small" role="alert">{err}</p>}
       {asking && (
         <Dialog title={t('Delete this record?')} onClose={() => setAsking(false)}>
