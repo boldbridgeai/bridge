@@ -121,6 +121,22 @@ try {
     ok(noKey.status === 401 && far.status === 403 && bad.status === 400, 'a link is made only here, with the key, and only for a file', [noKey.status, far.status, bad.status])
     const prog = await get(`${kit.url}${raw(NAME)}`)
     ok(prog.status === 401 && prog.j?.code === 'apiKey', 'a program without the key gets JSON, as before', prog.text.slice(0, 80))
+    // As the app's service worker passes a tab's page on (no destination), and a frame in a page.
+    const passed = await get(`${kit.url}/open/${'C'.repeat(32)}/x.pdf`, { 'sec-fetch-mode': 'navigate' })
+    const framed = await get(`${kit.url}/open/${'C'.repeat(32)}/x.pdf`, { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' })
+    ok(/This link has ended/.test(passed.text) && !passed.j && framed.j?.code === 'ended', 'through the service worker, a page too; in a frame, what the page there reads', [passed.text.slice(0, 60), framed.text.slice(0, 60)])
+    // What went wrong inside Bridge AI, opened in a tab: in plain words, never its own.
+    const inside = await get(`${kit.url}/api/agents/nobody/raw?path=x`, { ...TAB, authorization: `Bearer ${kit.key}` })
+    ok(inside.status === 404 && !inside.j && !/at \S+:\d+|ENOENT|TypeError/.test(inside.text), 'an agent that isn\'t there: a page', inside.text.slice(-200))
+    // A whole address in the request line, its host as long as what comes before "meetings" in the
+    // file's own: Express cut that much from it, which left the list of every meeting.
+    const mt = await link('/api/meetings/m1/links/l1/file')
+    const whole = []
+    for (let n = 1; n <= 40; n++) {
+      const u = new URL(kit.url)
+      whole.push(await new Promise((resolve) => { const r = http.request({ host: u.hostname, port: u.port, path: `http://${'a'.repeat(n)}${new URL(mt).pathname}`, headers: { host: u.host } }, (res) => { res.resume(); resolve(res.statusCode) }); r.on('error', () => resolve(0)); r.end() }))
+    }
+    ok(whole.every((x) => x === 404), 'a link asked for as a whole address shows nothing', [...new Set(whole)])
     const alias = await get(`${kit.url}/api/agents/${enc(pane)}/raw/${enc(NAME)}?path=${enc(NAME)}`, { authorization: `Bearer ${kit.key}` })
     ok(alias.status === 200 && alias.buf.equals(pdf()) && (await kit.api(`/agents/${enc(pane)}/file?path=${enc(NAME)}`)).named === true, 'in the app too the PDF viewer has its name, not "raw"', alias.status)
   }
@@ -129,6 +145,17 @@ try {
   await kit.api('/machines', { link: `${rd.url} ${code}` })
   const m = await until(async () => (await kit.api('/machines')).machines.find((x) => x.name === 'Desk' && x.online && x.port), 30000, 300)
   ok(!!m, 'Studio is linked with Desk')
+
+  // What this computer's page fetches of that one can't be kept by the browser and then opened as a
+  // page here (its type and how long to keep it are that computer's to say).
+  {
+    const key = { authorization: `Bearer ${kit.key}`, 'sec-fetch-dest': 'image', 'sec-fetch-mode': 'no-cors' }
+    const at = `/m/${m.id}/api/agents/${enc(there)}/raw?path=chart.png`
+    const [here, by] = [await get(`${kit.url}${at}`, key), await get(await link(at), { 'sec-fetch-dest': 'image', 'sec-fetch-mode': 'no-cors' })]
+    ok([here, by].every((r) => r.status === 200 && r.buf.equals(PNG) && r.headers['cache-control'] === 'no-store' && r.headers['content-security-policy'] === 'sandbox'), 'a linked computer\'s picture shown on a page here: never kept, never a page', [here, by].map((r) => [r.status, r.headers['cache-control'], r.headers['content-security-policy']]))
+    const own = await get(`http://127.0.0.1:${m.port}${at}`, key)
+    ok(own.status === 200 && own.headers['cache-control'] !== 'no-store', 'at its own port, as it says', own.headers['cache-control'])
+  }
 
   // ---------- In a browser never let in ----------
   const pw = await import('playwright-core')

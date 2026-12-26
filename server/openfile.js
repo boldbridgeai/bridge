@@ -90,11 +90,13 @@ export function pageFor(status, { code = null, error = '' } = {}) {
 }
 export const PAGE_HEADERS = { 'Cache-Control': 'no-store', 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'", 'X-Content-Type-Options': 'nosniff' }
 
-// A file or an address of the API opened as a tab's page, as only a browser asks (Sec-Fetch-Dest):
-// not what a page or a program fetches, nor a frame in a page, which has words of its own for it.
-export const isTab = (req) => req.method === 'GET' && req.headers['sec-fetch-dest'] === 'document' && req.headers['sec-fetch-mode'] === 'navigate' && /^\/(?:m\/[A-Za-z0-9_-]{1,20}\/)?(?:api|open)\//.test(req.path)
+// A file or an address of the API opened as a tab's page, as only a browser asks (Sec-Fetch-Mode): not
+// what a page or a program fetches, nor a frame in a page, which has words of its own for it. (With no
+// destination said when the app's service worker passes it on, public/sw.js.)
+export const isTab = (req) => req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && !/^(iframe|frame|embed|object)$/.test(req.headers['sec-fetch-dest'] || '') && /^\/(?:m\/[A-Za-z0-9_-]{1,20}\/)?(?:api|open)\//.test(req.path)
 
-// First of all: an error answered as JSON in such a tab is that page instead.
+// First of all: an error answered as JSON in such a tab is that page instead. (Before failures.js
+// plainAnswers, so what it says is already in plain words here, and counted.)
 export function errorPages(req, res, next) {
   if (!isTab(req)) return next()
   req.asTab = true // (machines.js: a linked computer's error, passed on as it comes, is that page too)

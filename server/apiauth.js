@@ -167,7 +167,9 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
       return res.redirect(303, `/${q.size ? `?${q}` : ''}`)
     }
     if (files.is(req.path)) {
-      const to = files.take(req)
+      // (Only asked as a path: with a whole address in the request line, Express cuts as much as its host
+      // from the file's own address too, which was then another one.)
+      const to = req.url.startsWith('/') ? files.take(req) : null
       if (!to) return res.status(404).json({ error: 'This link has ended. Open the file again from Bridge AI.', code: 'ended' })
       // (openAt: its own address, for a linked computer's file, which is shown from that computer's port: machinepages.js.)
       res.set('Referrer-Policy', 'no-referrer')

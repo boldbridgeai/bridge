@@ -1382,7 +1382,8 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
           // Its own paths, as they are here.
           res.setHeader(k, k.toLowerCase() === 'location' && String(v).startsWith('/') ? `/m/${m.id}${v}` : v)
         }
-        if (frames && !req.headers['x-bridge-relay'] && /text\/html/i.test(res.getHeader('content-type') || '')) res.setHeader('Content-Security-Policy', [res.getHeader('Content-Security-Policy'), frames(req)].flat().filter(Boolean))
+        if (req.notAPage) res.set({ 'Content-Security-Policy': 'sandbox', 'Cache-Control': 'no-store' }) // (machinepages.js)
+        else if (frames && !req.headers['x-bridge-relay'] && /text\/html/i.test(res.getHeader('content-type') || '')) res.setHeader('Content-Security-Policy', [res.getHeader('Content-Security-Policy'), frames(req)].flat().filter(Boolean))
         const len = String(res.getHeader('content-length') ?? '')
         left = req.method !== 'HEAD' && s !== 204 && s !== 304 && /^\d+$/.test(len) ? Number(len) : null
         if (left === 0) finish()

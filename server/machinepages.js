@@ -96,7 +96,12 @@ export function make({ port: mainPort, host, thisName, linked, nameOf, portOf, k
     const to = (p) => `http://${hostname(req) || '127.0.0.1'}:${p}${req.openAt || req.originalUrl}`
     if (id === '') return res.status(404).json({ error: 'Not found' })
     if (id === null) {
-      if (!m || !page(req) || !splits(req) || !linked().some((x) => x.id === m[1])) return next()
+      if (!m || !splits(req) || !linked().some((x) => x.id === m[1])) return next()
+      // What a page here fetches of that computer (a picture, a file) comes from this address. It says
+      // what it is and how long to keep it, so it's marked: machines.js passes it on as something never
+      // kept and never a page, or one it called a page, kept by the browser and then opened, would run
+      // here as this computer's own.
+      if (!page(req)) { req.notAPage = true; return next() }
       try { return res.redirect(302, to((await ensure(m[1])).port)) } catch { return next() }
     }
     if (m?.[1] === id) return next()

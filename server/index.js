@@ -561,8 +561,8 @@ const servePreview = devPreview.serve({ trialOn: () => remoteOn(), deviceOf: (id
 const app = express()
 // Every failed answer in plain words, and a failure in one of the areas people stay or go by counted
 // by its cause (failures.js), from the first thing that can answer.
-failures.plainAnswers(app, { areaOf: (p) => AREAS.find(([re]) => re.test(p))?.[1] || null })
 app.use(errorPages)
+failures.plainAnswers(app, { areaOf: (p) => AREAS.find(([re]) => re.test(p))?.[1] || null })
 app.use(guard.http)
 app.use(auth.http)
 // Which Devices May Connect, for everything after this (letin.js).
