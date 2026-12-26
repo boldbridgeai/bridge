@@ -1,10 +1,11 @@
 /* Insights (Insights.jsx), its four tabs: You (You.jsx, .iy-*), Agents (the last 30 days and the
    write-up), Meetings (Meeting Insights, meetings.css's .mi-*) and Usage (UsageStats.jsx, .us-*);
-   and Share Your Week (ShareCard.jsx). The rows and numbers
-   are styles.css's .ins-*, as the card in Today had them. */
-.ip { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
+   and Share Your Week (ShareCard.jsx). The rows and numbers are styles.css's .ins-*. */
+.ip { height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
 .ip .pane-head .seg button { height: 28px; }
 .ip .pane-sub .sub-where { max-width: none; flex: 0 1 auto; }
+/* Four short names: they stay beside a Today panel, where other panes' tabs are icons alone. */
+@container (min-width: 521px) { .ip > .pane-head .seg button span { display: inline; } }
 .ip-fail { display: grid; justify-items: start; gap: 10px; }
 .ip-hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ip-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 30px; align-content: start; padding: 20px max(24px, calc((100% - 920px) / 2)) 48px; }
@@ -121,7 +122,7 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .ip-propose-none { margin: 6px 0 0; }
 /* Meetings: Meeting Insights as it was in its tab, the page's width. */
 .ip-meet .mi { gap: 14px; }
-.ip > .ustats { padding: 18px max(24px, calc((100% - 1080px) / 2)) 48px; }
+.ip > .ustats { min-width: 0; padding: 18px max(24px, calc((100% - 1080px) / 2)) 48px; }
 .ip-month .ins-report { margin-top: 4px; }
 .ip-month .ins-actions, .ip-month .ins-claude { margin-top: 0; }
 /* The phone's tabs: a row of their own, as Meetings' are. */

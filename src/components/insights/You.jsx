@@ -112,7 +112,7 @@ export function WhereTime({ w, which, record }) {
     <section className="ip-sec iy-line" aria-labelledby="iy-where-h" data-section="where">
       <Head id="iy-where-h" title={t('Where Your Time Went')} />
       {own && w.you.min > 0 && <Days dates={daysOf(w)} today={w.today} label={t('Your time in Bridge AI, by day')} parts={[{ key: 'one', label: t('You'), values: w.you.daily.map((m) => m * MIN) }]} />}
-      {!own && <p className="muted small ip-none" data-unkept>{record.on ? t('Your own time is kept from {date}, so this week has your agents\' only.', { date: shortDay(record.since) }) : t('The record of your time is off, so this week has your agents\' only. Turn it on at the foot of this page.')}</p>}
+      {!own && <p className="muted small ip-none" data-unkept>{record.on ? t('Your own time is kept from {date} on. Before that, only your agents\' is known.', { date: shortDay(record.since) }) : t('The record of your time is off, so only your agents\' is here. Turn it on at the foot of this page.')}</p>}
       <div className="seg small-seg iy-by" role="tablist" aria-label={t('By')}>
         {BY.filter(([k]) => own || k !== 'parts').map(([k, label]) => <button key={k} type="button" role="tab" data-by={k} aria-selected={by === k} className={by === k ? 'on' : ''} onClick={() => setBy(k)}>{t(label)}</button>)}
       </div>

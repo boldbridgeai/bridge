@@ -142,7 +142,7 @@ function Row({ color, name, sub, via, tokens, more, share, on, onClick, title })
 
 const label = (data, id) => data.sources.find((s) => s.id === id)?.label || id
 
-// Today › Usage: every provider, its models, the days and what used them. A provider picked shows
+// Insights › Usage: every provider, its models, the days and what used them. A provider picked shows
 // only its own numbers, and says so, with the way back to all of them.
 export default function UsageEverywhere() {
   const [days, setDays] = usePersisted('cc-ue-days', 30)

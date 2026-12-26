@@ -128,7 +128,7 @@ and, when you or the chief of staff ask, to put a question to that model.
 Both go straight from your computer to that provider.
 
 Usage Across Every Provider (on unless you turn it off, in Settings › Agents & Models › Model
-Providers) shows in Today › Usage the tokens each provider and model used, read on your computer
+Providers) shows in Insights › Usage the tokens each provider and model used, read on your computer
 from your agents' own logs and from Bridge AI's note of each answer a model gave it (when, which
 model, which part of Bridge AI asked, the tokens and how long it took), kept in `~/.bridge-ai/usage`,
 a file a month, this month's and the twelve before. None of it is sent anywhere: the usage stats
@@ -693,6 +693,40 @@ put on it is noted in the meeting's folder (`board.json`).
 
 If you run Bridge AI on a server or in Docker, all of this applies to that machine instead of your
 computer.
+
+### Your own time
+
+Insights › You shows how you spend your time in Bridge AI, from a record kept on your computer, on
+unless you turn it off. While you're using Bridge AI (a key, a click or a scroll in the last two
+minutes), its page tells the computer it shows, once a minute, which part of Bridge AI you're in and
+which agent you're on. That computer keeps, for each five minutes, which of them you were there, from
+where (that computer, a phone, or another of your computers), the part, the agent's project folder and
+its space; and for each day how many messages you typed, how many of those were long, how many
+answers you gave agents and how many agents you started. It never keeps what you typed or said, a
+title, a file's name or an address.
+
+The last 45 days you used Bridge AI are in `~/.bridge-ai/insights/mytime.json`. Each week that's over
+is kept in `~/.bridge-ai/insights/weeks.json` as totals (hours by day, project folder, space, tool,
+part and device, with your meetings', dictations' and Computer Use's counts and time) until you delete
+them. What you're working on, the suggestions you put away and how Time Saved is worked out are in
+`~/.bridge-ai/insights/yours.json`. All three can be read by your user account only.
+
+It never leaves your own computers by itself. It isn't part of the usage stats or crash reports, Back Up
+& Move doesn't take it, and Bridge AI's API gives it to Bridge AI's own pages only, not to your agents,
+the Chief of Staff or a program with the API key. Your paired phone, and Bridge AI on another of your
+computers while it shows this one, get it over the same encrypted link as everything else. Your linked
+computers also ask each other for one thing: their agents' hours in a week, with the names of the
+projects they were in.
+
+Three things you press use some of it: Write insights gives the agent or API key you pick your weeks in
+numbers and what you're working on, with no project or space named by them; Share Your Week puts one of
+your own numbers on the picture only if you tick it; and Remember This writes one line, shown to you, to
+that project's memory or to About You.
+
+Keep a Record of My Time, at the foot of Insights › You, stops it: nothing more is kept from then on.
+Delete This Record, there too, deletes the minutes, the counts, every week's totals and what you're
+working on, for good. Your agents' own conversations, your meetings and your dictations aren't touched,
+and Insights can still count the last weeks' agents and meetings from them.
 
 ## Usage stats (on unless you turn them off)
 

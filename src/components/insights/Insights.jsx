@@ -307,7 +307,7 @@ export default function InsightsPage({ phone = false }) {
       <PaneHeader icon="sparkle" title={t('Insights')} subtitle={<span className="sub-where">{t('Worked out on this computer')}</span>}>
         <div className="seg" role="tablist" aria-label={t('Show')}>
           {TABS.map(([v, icon, label]) => (
-            <button key={v} type="button" role="tab" data-view={v} aria-selected={tab === v} className={tab === v ? 'on' : ''} onClick={() => show(v)}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
+            <button key={v} type="button" role="tab" data-view={v} aria-selected={tab === v} aria-label={t(label)} title={t(label)} className={tab === v ? 'on' : ''} onClick={() => show(v)}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
           ))}
         </div>
       </PaneHeader>

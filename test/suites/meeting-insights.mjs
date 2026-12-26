@@ -218,9 +218,10 @@ try {
   ok(hidden.includes('a:meetings') && !hidden.includes('a:insights') && !hidden.includes('a:people') && !(await p.locator('.mt-view .seg button[data-view="insights"], .mt-view .seg button[data-view="people"]').count()) && !(await p.locator('.mi').count())
     && await p.locator('.mt-view .seg button[data-view="list"]').getAttribute('aria-selected') === 'true',
   'off: Meetings has no Insights or People tab, the Insights tab left open before is its list, and ⌘K offers neither', hidden)
-  // Insights, a place of its own since 3.31: Meeting Insights is its Meetings section.
+  // Insights, a place of its own since 3.31: Meeting Insights is its Meetings tab.
   const openInsightsIn = async (pg) => {
     await pg.locator('.rail-nav .rail-nav-btn[data-place="insights"]').click({ timeout: 15000 })
+    await pg.locator('.ip .pane-head [data-view="meetings"]').click({ timeout: 15000 })
     await pg.locator('.ip [data-section="meetings"]').waitFor({ timeout: 20000 })
   }
   const meetSec = (pg = p) => pg.locator('.ip [data-section="meetings"]')
@@ -485,7 +486,7 @@ try {
   ok(!!(await until(async () => {
     const [sec, body] = await Promise.all([meetSec().boundingBox(), p.locator('.ip .ip-body').boundingBox()])
     return sec && body && (await meetSec().locator('.mi-tiles').isVisible()) && Math.abs(sec.y - body.y) < 40
-  }, 10000)), 'and opens them: Meeting Insights at Insights\' Meetings section')
+  }, 10000)), 'and opens them: Meeting Insights at Insights\' Meetings tab')
   ok(!real(desk.errors).length, 'no page errors', desk.errors)
 
   // ---------- At scale: half a year ----------
@@ -550,10 +551,11 @@ try {
     pages.push(ph)
     await ph.p.setViewportSize({ width, height: 860 })
     await tapPlace(ph.p, 'insights')
+    await ph.p.locator('.ip.phone .pane-head [data-view="meetings"]').tap()
     await ph.p.locator('.ip.phone [data-section="meetings"] .mi-tiles').waitFor({ timeout: 15000 })
     await ph.p.locator('.mi-heat rect').first().waitFor({ timeout: 10000 })
     let f = await phoneFaults(ph.p, '.ip.phone')
-    ok(!Object.keys(f).length, `${width} ${mode}: Insights, its Meetings section too, fits the phone`, f)
+    ok(!Object.keys(f).length, `${width} ${mode}: Insights at Meetings fits the phone`, f)
     const dates = await ph.p.locator('.mi-wdates span').evaluateAll((xs) => xs.filter((x) => x.textContent).map((x) => { const r = document.createRange(); r.selectNodeContents(x); const b = r.getBoundingClientRect(); return [b.left, b.right] }))
     ok(dates.length >= 2 && dates.every((d, i) => !i || d[0] >= dates[i - 1][1] + 2), `${width}: the weeks' dates don't run into each other`, dates)
     const hm = await ph.p.locator('.mi-heat svg').evaluate((e) => [e.getBoundingClientRect().right, e.closest('.us-card').getBoundingClientRect().right])

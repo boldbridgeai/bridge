@@ -51,7 +51,7 @@ if (!IS_MAC) {
     await p.locator('.pal-item[data-id="a:ideas"]').click()
     await p.waitForSelector('.today-tabs button', { timeout: 10000 })
     const tabs = (await p.locator('.today-tabs button').allInnerTexts()).map((x) => x.trim())
-    ok(tabs.some((x) => /Usage/.test(x)) && !tabs.some((x) => /^(Mail|Calendar)\b/.test(x)), 'Today has no Mail tab and no Calendar tab', tabs)
+    ok(tabs.some((x) => /Markets/.test(x)) && !tabs.some((x) => /^(Mail|Calendar)\b/.test(x)), 'Today has no Mail tab and no Calendar tab', tabs)
     await p.locator('.today-tabs button', { hasText: /^\s*Today\s*$/ }).click()
     await p.waitForSelector('#card-bulb', { timeout: 10000 })
     ok(!(await p.locator('#card-mail').count()) && !(await p.locator('#card-calendar').count()), 'and its overview has no Inbox card and no Schedule card')

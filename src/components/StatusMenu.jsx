@@ -94,10 +94,10 @@ function usageSays(u) {
 // What a click does, for the end of the hover.
 const clickSays = (menu) => (menu ? t('Click to switch account or see each limit') : t('Click for usage details'))
 // Plan usage is off and there's no account to pick between (a new install, or one login per agent):
-// the menu would have nothing to say, so Usage opens Today › Usage, which says what's off and why,
+// the menu would have nothing to say, so Usage opens Today's Usage card (a phone's Usage), which says what's off and why,
 // with Turn on. The top bar leaves it out (UsageChip).
 const offAlone = (u) => !!u?.off && !several(u.groups)
-// The menu's way to Today › Usage: there, while plan usage is off, it says why and has Turn on.
+// The menu's way to Today's Usage card: there, while plan usage is off, it says why and has Turn on.
 const usageItem = (u, onUsage) => ({ icon: 'gauge', label: u.off ? t('Plan usage is off: turn it on…') : t('Usage details'), run: onUsage })
 const Ring = ({ u }) => (u.off || !u.p ? <Icon name="gauge" size={14} /> : <span className={`mini-ring r-${level(u.ring?.pct)}`} style={{ '--p': u.ring?.pct ?? 0 }} />)
 // A limit's figure, colored once it's low (styles.css keeps the colors readable on the chip).

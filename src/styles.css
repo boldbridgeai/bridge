@@ -3520,7 +3520,7 @@ ul.usage-now-says li:first-child { color: var(--ink-2); }
 @container prov-list (max-width: 300px) {
   .prov-head { grid-template-columns: auto minmax(0, 1fr) minmax(84px, 34%) auto; }
 }
-/* And every control in it (a phone's Usage tab, Today's Usage tab and card) a whole 40 px target, its
+/* And every control in it (a phone's Usage, Insights › Usage and Today's Usage card) a whole 40 px target, its
    menus 16 px (iOS zooms into smaller), as Every Provider's are. */
 .app.narrow :is(.ustats, .usage-card) :is(.seg button, .icon-btn) { min-height: 40px; min-width: 40px; justify-content: center; }
 .app.narrow :is(.ustats, .usage-card) :is(.top-pick, .ghost-btn, .btn.small, .link, button.us-row, .acct-auto) { min-height: 40px; }
