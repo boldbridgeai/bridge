@@ -409,7 +409,7 @@ function Viewer({ pane, filePath, onOpenPath, onBack, onMenu, ver, onCopyHere, o
           : <Code text={text} ext={f.ext.slice(1) || f.name.toLowerCase()} />)}
         {f?.truncated && shown !== 'drawing' && <p className="muted small pad">{t('Showing the first 1 MB, so this file can\'t be edited here.')}</p>}
         {f?.kind === 'image' && <PictureView f={f} src={raw} />}
-        {f?.kind === 'pdf' && <iframe className="pdf-view" src={raw} title={f.name} />}
+        {f?.kind === 'pdf' && <iframe className="pdf-view" src={f.named ? raw.replace('/raw?', `/raw/${enc(f.name)}?`) : raw} title={f.name} />}
         {(f?.kind === 'video' || f?.kind === 'audio') && <MediaView f={f} src={raw} />}
         {f?.kind === 'office' && <OfficeView pane={pane} f={f} />}
         {f?.kind === 'binary' && <OtherFile f={f} src={raw} />}

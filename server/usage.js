@@ -8,6 +8,7 @@ import { localBin, IS_WIN } from './paths.js'
 import { readAdded } from './logread.js'
 import * as accounts from './accounts.js'
 import { split } from './usagesplit.js'
+import { kept } from './kept.js'
 
 const BIN = localBin('ccusage')
 const HOME = os.homedir()
@@ -16,12 +17,13 @@ const GAP_MS = 5 * 60 * 1000 // gaps longer than this don't count as active time
 const ymd = (d) => d.toLocaleDateString('en-CA') // local YYYY-MM-DD
 const compact = (d) => ymd(d).replaceAll('-', '')
 
-function ccusage(args) {
+function ccusage(args, quiet = false) {
   return new Promise((resolve, reject) => {
-    execFile(BIN, [...args, '--json', '--offline'], { shell: IS_WIN, timeout: 90000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+    const child = execFile(BIN, [...args, '--json', '--offline'], { shell: IS_WIN, timeout: 90000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
       if (err && !stdout) return reject(err)
       try { resolve(JSON.parse(stdout)) } catch (e) { reject(e) }
     })
+    if (quiet) try { os.setPriority(child.pid, 10) } catch { /* it couldn't start, or it's done */ }
   })
 }
 
@@ -107,15 +109,29 @@ async function activeMinutes(provider, sinceDays = 2) {
 }
 
 const SUPPORTED = new Set(['claude', 'codex'])
-const cache = new Map()
-
-export async function usage(provider, { days = 30, ttlMs = 5 * 60 * 1000 } = {}) {
+// Kept as they were last worked out (kept.js), so Usage opens at once, and worked out again behind it
+// once they're five minutes old. ttlMs 0: now, and waited for (Refresh).
+const DAYS = 30
+const boxes = Object.fromEntries([...SUPPORTED].map((p) => [p, kept(`usage-30-${p}`, (o) => workOut(p, DAYS, o), { ttl: 5 * 60 * 1000 })]))
+export async function usage(provider, { ttlMs } = {}) {
   if (!SUPPORTED.has(provider)) return { supported: false }
-  const hit = cache.get(provider)
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value
+  const { value, at, updating } = await boxes[provider].get({ force: ttlMs === 0 })
+  return { ...asOfToday(value), fetchedAt: new Date(at).toISOString(), updating }
+}
+// Kept on another day: its days moved on to today, which has nothing yet.
+function asOfToday(v) {
+  if (v.daily.at(-1).date === ymd(new Date())) return v
+  const daily = fillDays(v.daily, v.days)
+  const mins = Object.fromEntries([v.yesterday, v.today].map((d) => [d.date, d.activeMinutes]))
+  const of = (d) => ({ ...d, activeMinutes: mins[d.date] || 0 })
+  const sum = (k) => daily.reduce((s, d) => s + d[k], 0)
+  return { ...v, daily, today: of(daily.at(-1)), yesterday: of(daily.at(-2)), total: { cost: sum('cost'), tokens: sum('tokens') } }
+}
+
+async function workOut(provider, days, { quiet }) {
   const since = new Date()
   since.setDate(since.getDate() - (days - 1))
-  const raw = await ccusage([provider, 'daily', '--since', compact(since), '--breakdown'])
+  const raw = await ccusage([provider, 'daily', '--since', compact(since), '--breakdown'], quiet)
   const rows = (raw.daily || raw || []).map(normalizeDay)
   const daily = fillDays(rows, days)
   // With several accounts, each day split by the account it was on, where that's known.
@@ -140,8 +156,6 @@ export async function usage(provider, { days = 30, ttlMs = 5 * 60 * 1000 } = {})
     },
     source: 'ccusage (local logs, offline pricing)',
     ...(accts ? { accounts: accts } : {}),
-    fetchedAt: new Date().toISOString(),
   }
-  cache.set(provider, { at: Date.now(), value })
   return value
 }

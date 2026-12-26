@@ -45,6 +45,8 @@
 // (/?open=<code>, made by POST /api/browser-link, which needs the key: View › Open in Browser,
 // `bridge-ai open`) works once, for two minutes, and leaves the cookie: HttpOnly (no page script
 // can read it), SameSite=Strict (no other site's page or link carries it), for every path here.
+// A file the app hands to a browser has a link of its own (openfile.js): that one file, to read, and
+// nobody let in. It's checked here, and the routes see the file's own address.
 // Strict also leaves it off a link to Bridge AI followed from another site (an email, a chat):
 // that tab is sent on to the same address once from here, where it has it again.
 import fs from 'node:fs'
@@ -52,6 +54,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cookieName, cookieValue, agentKeyOf, same } from './apitoken.js'
 import { placeEn } from '../shared/places.js'
+import { makeOpenLinks, PAGE_STYLE } from './openfile.js'
 
 const SITE = /^(\/m\/[A-Za-z0-9_-]{1,20})?\/api\/agents\/([^/]+)\/site\/~([A-Za-z0-9_-]{16,64})\//
 // HTML a page hands over to show in a sandbox (frames.js): read by its address, with a key of its own.
@@ -90,6 +93,7 @@ export function builtFile(ui, p) {
 export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null, pageDevice = () => false, helperKey = null }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
+  const files = makeOpenLinks()
   const bearer = (req) => { const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '')); return m ? m[1] : null }
   const cookieOf = (req) => {
     for (const part of String(req.headers.cookie || '').split(';')) {
@@ -162,6 +166,18 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
       q.delete('open')
       return res.redirect(303, `/${q.size ? `?${q}` : ''}`)
     }
+    if (files.is(req.path)) {
+      // (Only asked as a path: with a whole address in the request line, Express cuts as much as its host
+      // from the file's own address too, which was then another one.)
+      const to = req.url.startsWith('/') ? files.take(req) : null
+      if (!to) return res.status(404).json({ error: 'This link has ended. Open the file again from Bridge AI.', code: 'ended' })
+      // (openAt: its own address, for a linked computer's file, which is shown from that computer's port: machinepages.js.)
+      res.set('Referrer-Policy', 'no-referrer')
+      req.openAt = req.originalUrl
+      req.originalUrl = to
+      req.url = to
+      return next()
+    }
     const site = (req.method === 'GET' || req.method === 'HEAD') && SITE.exec(req.path)
     if (site) {
       if (site[1]) return next()
@@ -197,15 +213,8 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
   }
   // A WebSocket: a page's carries the cookie; a program's (bridge-ai attach) the key.
   const upgrade = (req) => allowed(req)
-  return { http, upgrade, link, allowed, siteKey, frameKey, NAME }
+  return { http, upgrade, link, fileLink: files.make, allowed, siteKey, frameKey, NAME }
 }
-
-const PAGE_STYLE = `:root{color-scheme:light dark;--bg:#eef0f3;--pane:#fff;--ink:#1d2330;--muted:#5b6475;--line:#d9dde5;--accent:#3b6fd8}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--pane:#171a21;--ink:#e6e8ee;--muted:#a3abba;--line:#2a2f3a;--accent:#7aa2ff}}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:16px}
-main{max-width:30rem;background:var(--pane);border:1px solid var(--line);border-radius:14px;padding:28px 28px 22px}
-h1{font-size:19px;margin:0 0 10px}p{margin:0 0 12px;color:var(--muted)}ol{margin:0 0 12px;padding-left:20px}li{margin:4px 0}
-code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--ink)}b{color:var(--ink)}`
 
 // It looks every two seconds whether this browser has been let in meanwhile (the link opens in a tab
 // of its own), and then opens what was asked for here, its address as it was (a tester's ?early=…).

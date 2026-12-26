@@ -4490,3 +4490,5 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .feed-note .link-btn { font-size: 12px; min-height: 24px; }
 .feed-note .link-btn:disabled { opacity: .6; }
 .app.narrow .feed-note .link-btn { min-height: 40px; }
+.updated-now { color: var(--ink-3); }
+.us-behind { margin: 0 0 10px; }

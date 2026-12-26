@@ -28,6 +28,7 @@ import * as power from './power.js'
 import * as failures from './failures.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import { hostedBase } from './hosted.js'
+import { pageFor, PAGE_HEADERS } from './openfile.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
 
 const FILE = dataFile('machines.json')
@@ -1370,13 +1371,19 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
     const at = tries
     r = l.request({ m: req.method, u, h, body: hasBody, w: WINDOW }, {
       onHead: ({ s, h: hs }) => {
+        if (req.asTab && s >= 400 && (hs || []).some(([k, v]) => /^content-type$/i.test(k) && /json/i.test(v))) {
+          done = true
+          r?.cancel()
+          return res.status(s).set(PAGE_HEADERS).send(pageFor(s))
+        }
         res.status(s)
         for (const [k, v] of hs || []) {
           if (HOP.has(k.toLowerCase())) continue
           // Its own paths, as they are here.
           res.setHeader(k, k.toLowerCase() === 'location' && String(v).startsWith('/') ? `/m/${m.id}${v}` : v)
         }
-        if (frames && !req.headers['x-bridge-relay'] && /text\/html/i.test(res.getHeader('content-type') || '')) res.setHeader('Content-Security-Policy', [res.getHeader('Content-Security-Policy'), frames(req)].flat().filter(Boolean))
+        if (req.notAPage) res.set({ 'Content-Security-Policy': 'sandbox', 'Cache-Control': 'no-store' }) // (machinepages.js)
+        else if (frames && !req.headers['x-bridge-relay'] && /text\/html/i.test(res.getHeader('content-type') || '')) res.setHeader('Content-Security-Policy', [res.getHeader('Content-Security-Policy'), frames(req)].flat().filter(Boolean))
         const len = String(res.getHeader('content-length') ?? '')
         left = req.method !== 'HEAD' && s !== 204 && s !== 304 && /^\d+$/.test(len) ? Number(len) : null
         if (left === 0) finish()

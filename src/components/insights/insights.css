@@ -191,3 +191,8 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
   .ip-modal { padding: 14px; }
   .ip-modal-acts .btn { flex: 1; }
 }
+
+/* Your Year */
+.iy-year .us-tiles { margin-top: 2px; }
+.ip.phone .small-seg button { min-width: 44px; }
+.ip.phone .iy-year .us-tiles { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }

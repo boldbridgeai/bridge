@@ -311,6 +311,16 @@ export function usePoll(path, intervalMs, { enabled = true, quiet = 0 } = {}) {
     return () => clearTimeout(t)
   }, [state.error, enabled, path, intervalMs, refresh])
 
+  // An answer kept from earlier while a newer one is worked out (updating: server/kept.js, insights.js):
+  // asked again soon, less often the longer it takes.
+  const asks = useRef(0)
+  useEffect(() => {
+    if (state.data?.updating !== true) { asks.current = 0; return }
+    if (!enabled || !path) return
+    const id = setTimeout(() => { asks.current++; if (!document.hidden) load('', true) }, Math.min(15_000, 2000 * 1.5 ** asks.current))
+    return () => clearTimeout(id)
+  }, [state.data, enabled, path, load])
+
   const { of, ...rest } = state
   return { ...rest, stale: !!state.data && of !== path, refresh }
 }

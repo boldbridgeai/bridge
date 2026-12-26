@@ -60,7 +60,7 @@ function shown(w, spaces, how) {
 // not kept yet; thisName();
 // forget(): the write-up made with your weeks, deleted;
 // agentAt(pane); spaces(): Map id -> name; can(): what works here (mycoach.js); machines: { list(req),
-// ask(id, u) }; about: { shared(), sameAsShared(), approve(), canKeep(req), add(line) }.
+// ask(id, u) }; tokens(): each day's, { days, updating }; about: { shared(), sameAsShared(), approve(), canKeep(req), add(line) }.
 export function routes(app, wrap, o) {
   const yours = (req) => {
     const from = o.whereFrom(req, { page: true })
@@ -100,14 +100,15 @@ export function routes(app, wrap, o) {
   async function view(req) {
     // (What's open is counted once for all of it.)
     const [can, spaces, noApp] = await Promise.all([o.can(), o.spaces(), o.noApp()])
-    const b = await myweeks.both(Date.now(), { open: can.open })
+    const b = await myweeks.both(Date.now(), { open: can.open, soon: true })
     const y = coach.settle(b, can, myweeks.yours())
     const record = mytime.status()
+    const tokens = o.tokens()
     return {
       // change: all of it, off: turning the record off; app: there's one here, to say it's done in.
       may: { change: !!o.person(req, { look: true }) || pageMay(req, noApp), off: offMay(req), keepFirst: o.keepFirst(req), app: !noApp, computer: o.thisName() },
       trouble: [...(record.why ? [{ what: 'record', why: record.why, ...(record.code ? { code: record.code } : {}) }] : []), ...myweeks.trouble()],
-      record, last: shown(b.last, spaces, y.how), now: shown(b.now, spaces, y.how), how: y.how,
+      updating: myweeks.updating() || tokens.updating, year: { ...myweeks.year(b), tokens: tokens.days }, record, last: shown(b.last, spaces, y.how), now: shown(b.now, spaces, y.how), how: y.how,
       // (Each week that's over, from the first with anything in it: Over time.)
       weeks: b.past.slice(-12).map((w) => ({ from: w.from, ...Object.fromEntries([...TREND, 'saved'].map((k) => [k, figure(w, k, y.how)])) })),
       better: coach.suggest(b, can, y).map((s) => ({ ...s, project: s.project?.name || null, kept: !!y.kept[s.id], line: offer(s.id, null, coach.lineOf(s, keepable)) })),

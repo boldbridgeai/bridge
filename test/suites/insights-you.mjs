@@ -75,7 +75,8 @@ const meetings = (data) => {
 }
 const SECRET = /acme-billing|northwind|Pricing review|Weekly sync/
 
-const kit = await startKit('insights-you', { window: true, config: { meetings: { insights: true } }, env: ({ home, data }) => { seed(home, data); return { BRIDGE_MYTIME_SAVE_MS: '200' } } })
+// (ccusage, which counts the tokens, runs on node, which a kit's PATH doesn't have.)
+const kit = await startKit('insights-you', { window: true, config: { meetings: { insights: true } }, env: ({ home, data, bin }) => { seed(home, data); process.platform === 'win32' ? fs.writeFileSync(path.join(bin, 'node.cmd'), `@"${process.execPath}" %*\r\n`) : fs.symlinkSync(process.execPath, path.join(bin, 'node')); return { BRIDGE_MYTIME_SAVE_MS: '200' } } })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { if (PART && !name.startsWith(PART)) return; try { await fn() } catch (e) { ok(false, `${name}: ${String(e.stack || e.message).split('\n').slice(0, 5).join(' | ')}`) } }
@@ -104,11 +105,23 @@ try {
       ok(tabs.map((x) => x.trim()).join() === 'You,Agents,Meetings,Usage' && await ip.locator('[data-view="you"]').getAttribute('aria-selected') === 'true', `${mode}: four tabs, You first`, tabs)
       await lastWeek(ip)
       const order = await ip.locator('.ip-body > .ip-sec').evaluateAll((xs) => xs.map((x) => x.dataset.section))
-      ok(order.join() === 'week,where,away,from,saved,better,learned,over,record', `${mode}: the week first, and the record at the foot`, order)
+      ok(order.join() === 'week,year,where,away,from,saved,better,learned,over,record', `${mode}: the week first, and the record at the foot`, order)
       const lead = await text(ip.locator('[data-lead]'))
       ok(/^You spent 2\.3 h in Bridge AI, and your agents worked 13 h\. [\d.]+ h of that was while you were away\. Meetings took 1\.7 h/.test(lead), `${mode}: the week in a sentence or two`, lead)
       const stats = await ip.locator('.ip-stats > div').count()
       ok(stats === 4, `${mode}: and four numbers`, stats)
+      const year = ip.locator('[data-section="year"]')
+      await year.locator('[data-year="tokens"]').waitFor({ timeout: 20000 })
+      const picks = await year.locator('[data-year]').evaluateAll((xs) => xs.map((x) => x.dataset.year))
+      ok(picks.join() === 'agents,you,meetings,tokens' && await year.locator('[data-year="agents"]').getAttribute('aria-selected') === 'true', `${mode}: your year, a square a day, your agents' first`, picks)
+      const sq = year.locator(`rect[data-day="${day(at(-1, 1, 10))}"]`)
+      await sq.hover()
+      const full = await year.locator('rect:not(.l0)').count()
+      ok(/l4/.test(await sq.getAttribute('class')) && /\d h/.test(await text(year.locator('.us-tip'))) && full >= 4, `${mode}: a day pointed at says how much`, [await sq.getAttribute('class'), await text(year.locator('.us-tip')), full])
+      ok(/Busiest day/.test(await text(year)) && /Streak/.test(await text(year)) && /Active days/.test(await text(year)), `${mode}: with active days, the streak and the busiest`, await text(year.locator('.us-tiles')))
+      await year.locator('[data-year="meetings"]').click()
+      ok(await year.locator('rect:not(.l0)').count() === 2, `${mode}: and of meetings, two days`, await year.locator('rect:not(.l0)').count())
+      await year.locator('[data-year="agents"]').click()
       const where = ip.locator('[data-section="where"]')
       ok(/acme-billing 1 h 9 h/.test(await text(where)) && new RegExp(`${LONG} 15 min 4 h`).test(await text(where)), `${mode}: where your time went, by project, yours beside your agents'`, await text(where))
       await where.locator('[data-by="spaces"]').click()
@@ -347,7 +360,7 @@ try {
       await changeAnswer(ctx, /\/api\/insights\/you$/, (j) => {
         const zero = [0, 0, 0, 0, 0, 0, 0]
         const w = (x) => ({ ...x, you: { min: 0, daily: zero, parts: {}, from: {}, kept: 'all', since: null }, did: {}, agents: { ...x.agents, ms: 0, daily: zero, tools: [], sessions: 0, waiting: 0, asks: 0 }, away: { ...x.away, ms: 0, daily: zero, longest: null, most: 0, typical: 0 }, projects: [], spaces: [], meetings: null, saved: { ...x.saved, enough: false, ms: 0 } })
-        return { ...j, last: w(j.last), now: w(j.now), weeks: [], better: [], focus: null, done: [] }
+        return { ...j, last: w(j.last), now: w(j.now), weeks: [], year: { agents: {}, you: {}, meetings: {}, tokens: {} }, better: [], focus: null, done: [] }
       })
     } })
     await none.ip.locator('[data-bare]').waitFor({ timeout: 25000 })

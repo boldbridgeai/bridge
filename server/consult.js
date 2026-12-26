@@ -50,17 +50,31 @@ const SAYS = { claude: ['--output-format', 'json'], codex: ['--json'], agy: ['--
 // With no tools at all (noTools: what places a meeting's action items, meetitems.js): Claude Code
 // with its tools and MCP servers off. The others run as agents that can act, so they aren't asked.
 export const NO_TOOLS = { claude: ['--tools', '', '--strict-mcp-config'] }
+// Lean, for the jobs Bridge AI gives a model itself (a meeting's notes, a title, a tidy-up: JOBS):
+// everything the job needs is in what it's asked, so Claude Code starts with no tools, MCP servers or
+// skills, and the job's own instructions in place of its coding ones. Measured with Claude Code 2.1.354
+// and nothing of yours set up: about 2,000 characters sent for a small job, not 50,000. Your sign-in,
+// settings and CLAUDE.md are as they were. Not a chat, a bot or an agent's question to a consultant,
+// which may use them. A version too old for one of the flags is asked as before.
+const LEAN = { claude: ['--tools', '', '--strict-mcp-config', '--disable-slash-commands'] }
+const JOBS = new Set(['meetings', 'assist', 'board', 'dictation', 'voice-edit', 'insights', 'pr', 'studio', 'mail', 'files', 'tools', 'widgets'])
+export const isJob = (feature) => JOBS.has(feature)
+const leanRefused = new Set()
+const canLean = (kind, o) => !!o.lean && !!LEAN[kind] && !leanRefused.has(kind)
 const refused = new Set()
 const argsFor = (kind, p, m, out, o = {}) => {
   const a = CLI[kind](p, m, out)
   if (SAYS[kind] && !refused.has(kind)) a.splice(kind === 'codex' ? 1 : 0, 0, ...SAYS[kind])
-  if (o.noTools) {
+  if (canLean(kind, o)) a.push(...LEAN[kind], ...(o.system ? ['--system-prompt', o.system] : []))
+  else if (o.noTools) {
     if (!NO_TOOLS[kind]) throw Object.assign(new Error(`${adapter(kind).label} can't be run with its tools off`), { code: 'tools' })
     a.push(...NO_TOOLS[kind])
   }
   return a
 }
-const flagRefused = (kind, stderr) => /unknown option|unexpected argument|unrecognized|unknown argument/i.test(stderr) && SAYS[kind].some((f) => f.startsWith('--') && stderr.includes(f))
+const UNKNOWN_FLAG = /unknown option|unexpected argument|unrecognized|unknown argument/i
+const leanFlagRefused = (stderr) => UNKNOWN_FLAG.test(stderr) && [...LEAN.claude, '--system-prompt'].some((f) => f.startsWith('--') && stderr.includes(f))
+const flagRefused = (kind, stderr) => UNKNOWN_FLAG.test(stderr) && SAYS[kind].some((f) => f.startsWith('--') && stderr.includes(f))
 // The answer and what it took, from what the run printed: { text, usage } (usage null when it
 // didn't say). Claude Code's result is the answer; Codex's is in its -o file, else its last message.
 function readRun(kind, stdout, fromFile) {
@@ -231,7 +245,8 @@ export const isLimit = (text) => String(text || '').length < 600 && LIMIT.test(S
 // agents start on, and when that one is at its usage limit, on your next account of that kind
 // with room, so a meeting's notes and AI Assist carry on. Every account out: an error that says
 // so (code 'limit'), never the limit's message passed on as the answer. extraEnv given (a
-// consultant's own settings): as it says, on that alone. { text, usage }: the answer, and what it
+// consultant's own settings): as it says, on that alone. o.system: the job's instructions, sent as such
+// when it runs lean (o.lean) and before what's asked otherwise. { text, usage }: the answer, and what it
 // took when the agent says (SAYS), else null.
 export async function oneShot(kind, prompt, model, extraEnv = {}, signal, o = {}) {
   // Asked for from a phone: not to the agent's provider until you've allowed it there (aiconsent.js).
@@ -265,16 +280,19 @@ async function runOnce(kind, prompt, model, extraEnv = {}, signal, o = {}) {
   const on = accounts.supports(kind) ? accounts.idOfEnv(kind, env) : null
   const over = await accounts.starting([on])
   let asked, started, ran
+  const lean = canLean(kind, o)
+  const said = o.system && !lean ? `${o.system}\n\n${prompt}` : prompt
   try {
     asked = !!SAYS[kind] && !refused.has(kind)
     started = Date.now()
     ran = await new Promise((resolve) => {
-      const child = launch(bin, argsFor(kind, prompt, model, out, o), { cwd: DIR(), env, timeout: TIMEOUT, maxBuffer: 8 * 1024 * 1024, windowsHide: true, signal }, (err, stdout, stderr) => resolve({ err, stdout, stderr }))
+      const child = launch(bin, argsFor(kind, said, model, out, o), { cwd: DIR(), env, timeout: TIMEOUT, maxBuffer: 8 * 1024 * 1024, windowsHide: true, signal }, (err, stdout, stderr) => resolve({ err, stdout, stderr }))
       child.stdin?.on('error', () => {}) // a CLI that's already gone
       child.stdin?.end() // some CLIs (codex exec) wait for more input on an open stdin
     })
   } finally { over() }
   const { err, stdout, stderr } = ran
+  if (err && lean && leanFlagRefused(String(stderr || ''))) { leanRefused.add(kind); fs.rmSync(out, { force: true }); return runOnce(kind, prompt, model, extraEnv, signal, o) }
   if (err && asked && flagRefused(kind, String(stderr || ''))) { refused.add(kind); fs.rmSync(out, { force: true }); return runOnce(kind, prompt, model, extraEnv, signal, o) }
   let fromFile
   try { fromFile = fs.readFileSync(out, 'utf8'); fs.rmSync(out, { force: true }) } catch { /* none */ }
@@ -391,7 +409,7 @@ export async function ask({ who, prompt, model, via, env, feature = 'consult' },
   const started = Date.now()
   if (useCli && c.cli) {
     // (One that failed is counted in the usage stats, by why; reply() counts its own.)
-    const r = await oneShot(c.cli, q, model, env && typeof env === 'object' ? env : {}).catch((e) => { counts.modelFailed(counts.failReason(e)).catch(() => {}); throw e })
+    const r = await oneShot(c.cli, q, model, env && typeof env === 'object' ? env : {}, undefined, { feature, lean: isJob(feature) }).catch((e) => { counts.modelFailed(counts.failReason(e)).catch(() => {}); throw e })
     usagelog.record({ id: `cli:${c.cli}`, feature, usage: r.usage, ms: Date.now() - started })
     counts.answered(`cli:${c.cli}`, feature, r.usage?.model || model).catch(() => {})
     return { who: c.id, via: 'cli', route: opt.route, model: model || null, text: r.text, ms: Date.now() - started }

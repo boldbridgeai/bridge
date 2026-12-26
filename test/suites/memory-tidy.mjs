@@ -105,6 +105,26 @@ try {
     const idx = v.index
     ok(keep.kept === 4 && v.notes.decision.find((n) => n.id === 'n_gggggggggg')?.replaced_by === 'n_hhhhhhhhhh' && v.notes.open.find((n) => n.id === 'n_eeeeeeeeee')?.retired && !/Launch the beta in January|Send the deck to finance/.test(idx) && /Launch the beta in March/.test(idx), 'Keep all: the notes changed, MEMORY.md without the replaced and the retired', { keep, idx })
   })
+  // A pair the model said doesn't contradict isn't asked about again until one of its notes changes.
+  await part('asked once', async () => {
+    const dir = path.join(kit.data, 'projects', PID, 'memory')
+    const put = (id, title, body) => fs.writeFileSync(path.join(dir, `decision-${id}.md`), `---\nid: ${id}\ntype: decision\ntitle: ${title}\nby: agent\nsource: you\ncreated: ${ago(3)}\n---\n${body}\n`)
+    put('n_kkkkkkkkkk', 'Weekly invoices use the billing template', 'Invoices for weekly clients use the billing template.')
+    put('n_llllllllll', 'Invoices keep the billing template logo', 'The billing template logo stays on invoices.')
+    const pairs = () => model.asked(/^Do these two notes/).filter((x) => /billing template logo/.test(JSON.stringify(x)) && /Weekly invoices/.test(JSON.stringify(x))).length
+    const tidy = () => asPage('/memory/tidy/run', { scope: `p.${PID}` })
+    const n = pairs()
+    await tidy()
+    const once = pairs() - n
+    await tidy()
+    ok(once === 1 && pairs() - n === 1, 'two notes that agree: asked about once, and not at the next tidy', [once, pairs() - n])
+    const f = path.join(kit.data, 'memory-tidy-asked.json')
+    ok(!/invoice|billing|n_k/i.test(fs.readFileSync(f, 'utf8')) && (process.platform === 'win32' || (fs.statSync(f).mode & 0o777) === 0o600), 'what is kept of it: hashes, readable by you only')
+    put('n_llllllllll', 'Invoices keep the billing template logo', 'The billing template logo stays on invoices, at the top.')
+    await tidy()
+    ok(pairs() - n === 2, 'one of them changed: asked again', pairs() - n)
+    for (const id of ['n_kkkkkkkkkk', 'n_llllllllll']) fs.rmSync(path.join(dir, `decision-${id}.md`))
+  })
   await part('Tidy now', async () => {
     let refused = null
     try { await kit.api('/memory/tidy/run', { scope: `p.${PID}` }) } catch (e) { refused = e.status }

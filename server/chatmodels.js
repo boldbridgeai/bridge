@@ -28,7 +28,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
-import { API, CLI, keyFor, oneShot, anthropicUrl } from './consult.js'
+import { API, CLI, keyFor, oneShot, isJob, anthropicUrl } from './consult.js'
 import { installed, adapter, loginPath } from './agents.js'
 import { providerEnv, subscriptions, keysStamp } from './providers.js'
 import { moreOn, hiddenModel, OFF } from './labs.js'
@@ -352,7 +352,7 @@ export const canUseTools = (id) => !String(id || '').startsWith('cli:')
 export const SYSTEM = 'You are a helpful assistant in Bridge AI, talking with the user directly. Be clear and direct, and say so when you are not sure. Use Markdown when it helps.'
 
 // A sign-in's one-shot mode takes one prompt: the conversation goes in as a transcript.
-function asTranscript(messages, system) {
+function asTranscript(messages) {
   let text = ''
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
@@ -360,7 +360,7 @@ function asTranscript(messages, system) {
     if (text.length + line.length > 60000 && text) break // the latest turns, within reason
     text = line + text
   }
-  return `${system}\n\nThe conversation so far:\n\n${text}Reply to the user's last message as the assistant. Answer with the reply only.`
+  return `The conversation so far:\n\n${text}Reply to the user's last message as the assistant. Answer with the reply only.`
 }
 
 // Said wherever a model is used (a meeting's notes, AI Assist, Settings' Models for Each Task), so
@@ -546,8 +546,15 @@ function anthropicMessages(messages) {
 // cache: the tools and the system prompt are the same on every call of a job (Computer Use's turns),
 // so they're marked for Anthropic's prompt cache (cache_control on the system prompt's block, which
 // covers the tools before it: platform.claude.com, prompt caching). Read back at a tenth of the price.
+// With tools and no cache asked for (a chat's or a bot's steps, each sending all before it again), the
+// end of what's sent is marked too, so each step reads the last one's back. (Not Computer Use's, whose
+// earlier screenshots are taken out as it goes.)
 async function anthropicStyle(who, url, headers, body0, messages, { signal, tools, system, cache = false, stream = false, onPartial = null }) {
   const body = { ...body0, max_tokens: 8192, system: cache && system ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system, messages: anthropicMessages(messages), ...(stream ? { stream: true } : {}) }
+  if (tools?.length && !cache) {
+    const end = body.messages.at(-1)?.content.at(-1)
+    if (end && (end.type !== 'text' || end.text)) end.cache_control = { type: 'ephemeral' }
+  }
   if (tools?.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
   const r = await fetch(url, { method: 'POST', signal: until(signal), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
   const j = stream && r.ok ? await anthropicStream(r, onPartial) : await r.json().catch(() => ({}))
@@ -888,7 +895,7 @@ export async function reply(id, messages, { signal, tools, system = SYSTEM, json
   // Asked for from a phone: not to a provider elsewhere until you've allowed it there (aiconsent.js).
   aiConsent.needModel(id, feature)
   const started = Date.now()
-  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
+  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, feature, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
   let gone = retiredInfo(id)
   let use = gone?.instead || id
   let got
@@ -1000,7 +1007,7 @@ async function answer(id, messages, o) {
   const model = rest.join(':')
   if (route === 'cli') {
     if (!CLI[model]) throw new Error(`Can't chat through ${model}`)
-    const r = await oneShot(model, asTranscript(messages, system), null, {}, signal, { noTools: !!o.noTools })
+    const r = await oneShot(model, asTranscript(messages), null, {}, signal, { system, noTools: !!o.noTools, lean: isJob(o.feature), feature: o.feature })
     const text = String(r.text).trim()
     if (!text) throw new Error(`${adapter(model).label} sent back an empty answer`)
     return { text, calls: [], usage: r.usage }
