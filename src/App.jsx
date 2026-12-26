@@ -30,6 +30,7 @@ import ToolHost from './components/tools/ToolHost.jsx'
 import CalcHost from './components/tools/CalcHost.jsx'
 import { pick as pickToTranscribe, canPickFolder } from './components/meetings/transcribefiles.js'
 import { memoryTab, meetingsAt } from './components/memory/open.js'
+import { openInsights } from './components/insights/open.js'
 import { openLink } from './pwa.js'
 import NewAgent from './components/NewAgent.jsx'
 import { SpaceAccounts } from './components/SpaceAccounts.jsx'
@@ -1263,7 +1264,8 @@ function App() {
     // from the pick, so the browser lets it open; then how, and the file's line in Meetings.
     !cloudOnly && { id: 'a:transcribe', label: t('Transcribe a file…'), sub: t('In Meetings'), icon: 'upload', keywords: 'transcribe transcription audio video file recording mp3 m4a wav mp4 mov podcast interview lecture voice memo subtitles srt vtt captions whisper macwhisper speakers', run: () => pickToTranscribe() },
     !cloudOnly && canPickFolder() && { id: 'a:transcribe-folder', label: t('Transcribe a folder…'), sub: t('In Meetings'), icon: 'folder', keywords: 'transcribe transcription folder batch many files audio video recordings', run: () => pickToTranscribe({ folder: true }) },
-    insightsOn && { id: 'a:insights', label: t('Meeting Insights'), icon: 'trend', keywords: 'meetings stats hours talk time share words week kind', run: () => meetingsTab('insights') },
+    // Meeting Insights: Insights, at its Meetings section (in Meetings until 3.31).
+    insightsOn && { id: 'a:insights', label: t('Meeting Insights'), sub: t('In Insights'), icon: 'trend', keywords: 'meetings stats hours talk time share words week kind', run: () => openInsights('meetings') },
     insightsOn && { id: 'a:people', label: t('People You Meet'), icon: 'users', keywords: 'people attendees contacts who met meetings together', run: () => meetingsTab('people') },
     { id: 'a:dictations', label: t('Dictations'), sub: t('In Meetings'), icon: 'wave', keywords: 'dictation history voice said typed pasted wispr macwhisper', run: () => openAgent(DICTATIONS) },
     { id: 'a:memory', label: t('Memory'), sub: t('In Meetings and Dictations'), icon: 'book', keywords: 'memory people organizations organisations companies projects products terms names words misheard about me about you persona context meeting memory', run: () => openAgent(MEMORY) },

@@ -1,6 +1,7 @@
 import { api, viaRelay, embedded, machineId, signsLive } from './api.js'
 import { hasScreen } from '../shared/remote.js'
 import { handed } from './screenHanded.js'
+import { openInsights } from './components/insights/open.js'
 
 // Bridge AI as an app on your phone (or in your browser): the service worker, push notifications
 // for this device, and links from notifications. The desktop app has its own notifications, so
@@ -63,9 +64,10 @@ export function openLink(href = location.href) {
   const tools = url.searchParams.get('tools')
   if (tools && /^[\w-]{1,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-tool-job', { detail: { id: tools } }))
   else if (tools != null && /^[\w-]{0,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))
-  // ?insights=week: Insights, at the week's recap (Monday's notification).
+  // ?insights=week: Insights, at the week's recap (Monday's notification); ?insights=meetings and
+  // ?insights=learned, at that section (Meeting Insights, What You Learned).
   const insights = url.searchParams.get('insights')
-  if (insights != null) window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:insights' } }))
+  if (insights != null) openInsights(/^(meetings|learned)$/.test(insights) ? insights : null)
   // (What history keeps for this page stays: Back and Forward's step, src/backForward.js.)
   if (agent || card || settings || meeting || sign || issues != null || tools != null || insights != null) history.replaceState(history.state, '', url.pathname)
 }

@@ -4,12 +4,13 @@ import { usePoll } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { usePersisted, useWidth } from '../layout.jsx'
 
-// Meeting Insights, the Meetings section's second tab (meetings.insights): your
-// meetings added up the way Usage adds up tokens. Tiles against the days before, the weeks split
-// into series and one-off meetings, when in the week you meet, where the time goes (by day, series
-// and people, as a calendar's time insights have it), your share of the talk and the signals. The
-// server works it all out from the transcripts and invites on this computer (server/meetinsights.js);
-// each number says what it's based on, and none scores anyone. People is in people.jsx.
+// Meeting Insights (meetings.insights), Insights' Meetings section (insights/Insights.jsx; a tab of
+// Meetings until 3.31): your meetings added up the way Usage adds up tokens. Tiles against the days
+// before, the weeks split into series and one-off meetings, when in the week you meet, where the
+// time goes (by day, series and people, as a calendar's time insights have it), your share of the
+// talk and the signals. The server works it all out from the transcripts and invites on this
+// computer (server/meetinsights.js); each number says what it's based on, and none scores anyone.
+// People, a tab of Meetings, is in people.jsx.
 
 const RANGES = [['30', tx('30 days')], ['90', tx('90 days')], ['180', tx('6 months')], ['365', tx('Year')], ['all', tx('All')]]
 export const KINDS = { one_on_one: tx('1:1s'), customer: tx('Customer calls'), standup: tx('Standups'), interview: tx('Interviews'), brainstorm: tx('Brainstorms'), recurring: tx('Recurring'), group: tx('Group meetings'), other: tx('Other') }

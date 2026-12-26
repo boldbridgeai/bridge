@@ -60,12 +60,13 @@ export function openToKeep(scope = null) {
   window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 }
 export const takeToKeep = () => { const p = pendingKeep; pendingKeep = null; return p }
-// A project's memory (BR-299), from a space's ⋯ (Project memory) or a used note: Memory, at that
-// project (takeProject, as To Keep is taken).
+// A project's memory (BR-299), from a space's ⋯ (Project memory), a used note or Insights' What You
+// Learned: Memory, at that project (takeProject, as To Keep is taken), and at one of its notes when
+// given (note: its id).
 let pendingProject = null
-export function openProjectMemory(id) {
+export function openProjectMemory(id, { note = null } = {}) {
   pendingProject = id
-  setMemoryFocus({ kind: 'project', id })
+  setMemoryFocus({ kind: 'project', id, ...(note ? { note } : {}) })
   memoryTab({ all: true })
   window.dispatchEvent(new CustomEvent('bridge-memory-project', { detail: { id } }))
   window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))

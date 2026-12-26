@@ -1,7 +1,10 @@
 // Meeting Insights and the people you meet (meetings.insights, out of Beta Features), on any
 // platform, in the browser named by BRIDGE_TEST_BROWSER. Off to start with, with no meetings: its
-// routes refused saying where to turn it on, and nothing in Meetings or ⌘K leading to it. On with no meetings, Insights and People say
-// what they need. Then nine made-up meetings in the data folder (calls with named lines, a room with
+// routes refused saying where to turn it on, and nothing in Meetings or ⌘K leading to it (Insights'
+// Meetings section says what it is and where to turn it on). On with no meetings, Insights' Meetings
+// section and Meetings' People say what they need. Since 3.31 Meeting Insights is Insights' Meetings
+// section, not a tab of Meetings: a tab kept at it is the list, and ⌘K, the note on Meetings and a
+// person's page lead to and from it there. Then nine made-up meetings in the data folder (calls with named lines, a room with
 // voices told apart and one with none, one with nothing transcribed, one archived, one from months
 // ago), their invites listing what isn't a person too (a word like "schedule", rooms, a calendar's
 // address, a team's list, a note taker, a no-reply mailbox, a role after a name) and a calendar,
@@ -21,7 +24,8 @@
 // people and 160 names in memory: the same pages, and Memory's page grouped, folded and searched,
 // in a light and a dark theme, and on 375, 390 and 430 px phones, each fitting the screen.
 // Last, a computer of its own with Meeting Insights never set: on by itself at the fifth meeting,
-// said once on Meetings with Turn off, its switch in Settings › Meetings & Voice › Meetings on and
+// said once on Meetings with Show Insights (Insights, at Meetings) and Turn off, its switch in
+// Settings › Meetings & Voice › Meetings on and
 // saying when (and not in Beta Features), and not on again once turned off. And one from before
 // 3.22.0 with its Beta Features switch turned off: off, and not on by itself at the fifth.
 import fs from 'node:fs'
@@ -29,7 +33,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, checks, until, browser, page, shot, phoneFaults, withoutCutOff, noServiceWorker, IS_WIN, ROOT } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, phoneFaults, tapPlace, withoutCutOff, noServiceWorker, IS_WIN, ROOT } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('meeting-insights')
 // The calendar: a stand-in bridgecal that answers from bridgecal.json beside it ({ status, events }).
@@ -211,8 +215,18 @@ try {
   const palette = async () => p.evaluate(() => [...document.querySelectorAll('.pal-item[data-id^="a:"]')].map((e) => e.dataset.id))
   const hidden = await palette()
   await p.keyboard.press('Escape')
-  ok(hidden.includes('a:meetings') && !hidden.includes('a:insights') && !hidden.includes('a:people') && !(await p.locator('.mt-view .seg button[data-view="insights"]').count()) && !(await p.locator('.mi').count()),
-    'off: Meetings has no Insights or People tab (even one left open before), and ⌘K offers neither', hidden)
+  ok(hidden.includes('a:meetings') && !hidden.includes('a:insights') && !hidden.includes('a:people') && !(await p.locator('.mt-view .seg button[data-view="insights"], .mt-view .seg button[data-view="people"]').count()) && !(await p.locator('.mi').count())
+    && await p.locator('.mt-view .seg button[data-view="list"]').getAttribute('aria-selected') === 'true',
+  'off: Meetings has no Insights or People tab, the Insights tab left open before is its list, and ⌘K offers neither', hidden)
+  // Insights, a place of its own since 3.31: Meeting Insights is its Meetings section.
+  const openInsightsIn = async (pg) => {
+    await pg.locator('.rail-nav .rail-nav-btn[data-place="insights"]').click({ timeout: 15000 })
+    await pg.locator('.ip [data-section="meetings"]').waitFor({ timeout: 20000 })
+  }
+  const meetSec = (pg = p) => pg.locator('.ip [data-section="meetings"]')
+  await openInsightsIn(p)
+  ok(!!(await until(async () => /Meeting Insights adds up your recorded meetings/.test(await meetSec().locator('[data-off]').innerText().catch(() => '')), 10000)) && !(await meetSec().locator('.mi').count()),
+    'off: Insights\' Meetings says what Meeting Insights is and where to turn it on, nothing of it shown')
 
   // ---------- On, with no meetings ----------
   await api('/settings', { meetings: { insights: true } }, 'PATCH')
@@ -222,9 +236,10 @@ try {
   await p.reload()
   await openMeetings()
   const tabBtn = (v) => p.locator(`.mt-view .seg button[data-view="${v}"]`)
-  ok(!!(await until(() => tabBtn('insights').isVisible(), 15000)), 'on: Meetings, Insights and People as tabs of Meetings')
-  await tabBtn('insights').click()
-  ok(!!(await until(async () => /No meetings to add up yet\..*Record a meeting and Insights adds it up here.*After 5 meetings: when in the week you meet/s.test(await p.locator('.mi-empty').innerText().catch(() => '')), 8000)), 'Insights with no meetings says what it needs, and what comes after 5')
+  ok(!!(await until(() => tabBtn('people').isVisible(), 15000)) && !(await tabBtn('insights').count()), 'on: People a tab of Meetings, and no Insights tab (it\'s in Insights)')
+  await openInsightsIn(p)
+  ok(!!(await until(async () => /No meetings to add up yet\..*Record a meeting and Insights adds it up here.*After 5 meetings: when in the week you meet/s.test(await meetSec().locator('.mi-empty').innerText().catch(() => '')), 8000)), 'Insights\' Meetings with no meetings says what it needs, and what comes after 5')
+  await openMeetings()
   await tabBtn('people').click()
   ok(!!(await until(async () => /Nobody here yet\..*Record a meeting and the people in it show up here.*After 3 meetings with invites/s.test(await p.locator('.mi-people').innerText().catch(() => '')), 8000)), 'and so does People')
   if (CAL) ok(/Connect your calendar to see when you next meet each person/.test(await p.locator('.mi-cal').innerText().catch(() => '')), 'the calendar not allowed: People says what it\'s for, with the way to allow it')
@@ -351,8 +366,7 @@ try {
 
   // ---------- In the app ----------
   await p.reload()
-  await openMeetings()
-  await tabBtn('insights').click({ timeout: 15000 })
+  await openInsightsIn(p)
   const tiles = async () => (await p.locator('.mi-tiles .us-tile-val').allInnerTexts().catch(() => [])).map((x) => x.trim())
   await p.locator('.mi-bar button', { hasText: '90 days' }).click()
   ok(!!(await until(async () => (await tiles()).join('|') === '8|4 h 50 min|23 min|5|57%|31%', 10000)), 'Insights: 8 meetings, 4 h 50 min, 23 min a week, 5 people (M Chen is Mia Chen now), 57% of the time in a series, you spoke 31% of the talk', await tiles())
@@ -415,7 +429,7 @@ try {
   await p.locator('.mi-kinds button', { hasText: 'All kinds' }).click()
   await until(async () => (await tiles())[0] === '8', 8000)
   await whole(p, `${tag}insights`)
-  // From Insights' people to a person's page, and on to a meeting.
+  // From Insights' people to a person's page (in Meetings › People), and on to a meeting.
   await p.locator('[data-part="people"] .ue-row', { hasText: 'Priya Shah' }).click()
   await p.locator('.mi-person h3').waitFor({ timeout: 8000 })
   ok((await p.locator('.mi-person h3').innerText()) === 'Priya Shah' && (await p.locator('.mi-mrow').count()) === 6 && (await p.locator('.mi-items li').count()) === 2, 'a person\'s page: their meetings and open action items')
@@ -468,7 +482,10 @@ try {
   ok((await palette()).filter((x) => x === 'a:insights' || x === 'a:people').length === 2, '⌘K offers Meeting Insights and People You Meet')
   await p.locator('.palette input').fill('Meeting Insights')
   await p.locator('.pal-item[data-id="a:insights"]').click()
-  ok(!!(await until(() => p.locator('.mi-tiles').isVisible(), 8000)), 'and opens them')
+  ok(!!(await until(async () => {
+    const [sec, body] = await Promise.all([meetSec().boundingBox(), p.locator('.ip .ip-body').boundingBox()])
+    return sec && body && (await meetSec().locator('.mi-tiles').isVisible()) && Math.abs(sec.y - body.y) < 40
+  }, 10000)), 'and opens them: Meeting Insights at Insights\' Meetings section')
   ok(!real(desk.errors).length, 'no page errors', desk.errors)
 
   // ---------- At scale: half a year ----------
@@ -479,11 +496,11 @@ try {
   ok(made >= 120 && insAll.meetings >= 120 && pplAll.people.length >= 120 && insAll.series.length >= 5 && !pplAll.people.some((x) => /schedule|room|team|otter|noreply|everyone/i.test(`${x.name} ${x.emails.join(' ')}`)),
     'half a year: over 120 meetings and 120 people, the series among them, and still nothing that isn\'t a person', { made, meetings: insAll.meetings, people: pplAll.people.length, series: insAll.series.map((x) => x.title) })
   const look = async (pg, name) => {
-    await openMeetingsIn(pg)
-    await pg.locator('.mt-view .seg button[data-view="insights"]').click({ timeout: 10000 })
-    await pg.locator('.mi-bar button', { hasText: '6 months' }).click()
+    await openInsightsIn(pg)
+    await pg.locator('.mi-bar button', { hasText: '6 months' }).click({ timeout: 15000 })
     await until(async () => Number((await pg.locator('.mi-tiles .us-tile-val').first().innerText().catch(() => '0')).replace(/\D/g, '')) >= 120, 15000)
     await whole(pg, `${tag}${name}-insights`)
+    await openMeetingsIn(pg)
     await pg.locator('.mt-view .seg button[data-view="people"]').click()
     await pg.locator('.mi-prow').first().waitFor({ timeout: 10000 })
     await whole(pg, `${tag}${name}-people`)
@@ -532,18 +549,19 @@ try {
     const ph = await page(b, kit.url, { phone: true, mode, store: { 'cc-mi-range': '180' } })
     pages.push(ph)
     await ph.p.setViewportSize({ width, height: 860 })
-    await ph.p.locator('nav.tabbar button', { hasText: 'Meetings' }).click({ timeout: 20000 })
-    await ph.p.locator('.m-meetings .seg button[data-view="insights"]').click({ timeout: 10000 })
-    await ph.p.locator('.mi-tiles').waitFor({ timeout: 10000 })
+    await tapPlace(ph.p, 'insights')
+    await ph.p.locator('.ip.phone [data-section="meetings"] .mi-tiles').waitFor({ timeout: 15000 })
     await ph.p.locator('.mi-heat rect').first().waitFor({ timeout: 10000 })
-    let f = await phoneFaults(ph.p, '.m-meetings')
-    ok(!Object.keys(f).length, `${width} ${mode}: Insights fits the phone`, f)
+    let f = await phoneFaults(ph.p, '.ip.phone')
+    ok(!Object.keys(f).length, `${width} ${mode}: Insights, its Meetings section too, fits the phone`, f)
     const dates = await ph.p.locator('.mi-wdates span').evaluateAll((xs) => xs.filter((x) => x.textContent).map((x) => { const r = document.createRange(); r.selectNodeContents(x); const b = r.getBoundingClientRect(); return [b.left, b.right] }))
     ok(dates.length >= 2 && dates.every((d, i) => !i || d[0] >= dates[i - 1][1] + 2), `${width}: the weeks' dates don't run into each other`, dates)
     const hm = await ph.p.locator('.mi-heat svg').evaluate((e) => [e.getBoundingClientRect().right, e.closest('.us-card').getBoundingClientRect().right])
     ok(hm[0] <= hm[1], `${width}: the heatmap fits its card`, hm)
     await whole(ph.p, `${tag}insights-phone-${width}-${mode}`)
-    await ph.p.locator('.m-meetings .seg button[data-view="people"]').click()
+    await ph.p.locator('nav.tabbar button', { hasText: 'Meetings' }).click({ timeout: 20000 })
+    ok(!(await ph.p.locator('.m-meetings .seg button[data-view="insights"]').count()), `${width}: Meetings has no Insights tab`)
+    await ph.p.locator('.m-meetings .seg button[data-view="people"]').click({ timeout: 10000 })
     await ph.p.locator('.mi-prow').first().waitFor({ timeout: 10000 })
     f = await phoneFaults(ph.p, '.m-meetings')
     ok(!Object.keys(f).length, `${width} ${mode}: People fits`, f)
@@ -572,14 +590,17 @@ try {
   // Turned off somewhere else (here, the API) with Insights open: this window drops it at once, no
   // reload and no waiting for its next look at /config, and Meetings is its list again once the list
   // has come (a Windows runner takes a second or more to read 150 meetings). After a reload, the same.
-  await openMeetings()
-  await tabBtn('insights').click({ timeout: 10000 })
-  await p.locator('.mi-tiles').waitFor({ timeout: 10000 })
+  await openInsightsIn(p)
+  await meetSec().locator('.mi-tiles').waitFor({ timeout: 10000 })
   await api('/settings', { meetings: { insights: false } }, 'PATCH')
   ok((await err('/meetings/insights'))?.status === 404, 'turned off again: refused')
+  const dropped = async () => !(await meetSec().locator('.mi').count()) && (await meetSec().locator('[data-off]').count()) === 1
+  ok(!!(await until(dropped, 8000, 100)), 'turned off elsewhere: this window drops Meeting Insights from Insights at once, saying where to turn it on', { mi: await meetSec().locator('.mi').count() })
+  await openMeetings()
+  await tabBtn('list').click({ timeout: 10000 })
   const listed = async () => !(await tabBtn('insights').count()) && !(await tabBtn('people').count()) && !(await p.locator('.mi').count()) && (await p.locator('.mt-row').count()) > 0
-  const shown = async () => ({ tabs: await tabBtn('insights').count(), mi: await p.locator('.mi').count(), rows: await p.locator('.mt-row').count() })
-  ok(!!(await until(listed, 8000, 100)), 'turned off elsewhere: this window drops Insights and People at once, and Meetings is its list again', await shown())
+  const shown = async () => ({ tabs: await tabBtn('people').count(), mi: await p.locator('.mi').count(), rows: await p.locator('.mt-row').count() })
+  ok(!!(await until(listed, 20000, 200)), 'and Meetings has no People tab, its list again', await shown())
   await p.reload()
   await openMeetings()
   ok(!!(await until(listed, 20000, 200)), 'and hidden after a reload: Meetings is its list again', await shown())
@@ -600,13 +621,24 @@ try {
   const conf = await own.api('/config')
   ok(conf.features['meeting-insights'] === true && list.insightsOn?.meetings === 5 && !!conf.featuresAuto?.['meeting-insights'] && JSON.parse(fs.readFileSync(path.join(own.data, 'config.json'), 'utf8')).meetings?.insights === true && (await own.api('/meetings/people')).people.length === 2,
     'the fifth: on by itself (saved as its own setting), People with it, said on Meetings and kept when', { features: conf.features, auto: conf.featuresAuto, note: list.insightsOn })
-  const ow = await page(b, own.url, { store: { 'cc-rail-meetings': true } })
+  // (No service worker, so a request held back below is held back in WebKit too.)
+  const ow = await page(b, own.url, { store: { 'cc-rail-meetings': true }, before: noServiceWorker })
   pages.push(ow)
   await openMeetingsIn(ow.p)
   const note = ow.p.locator('.mt-insights-on')
   ok(!!(await until(() => note.isVisible(), 10000)) && /Meeting Insights is on\. With 5 meetings recorded on this computer, Insights and People add them up.*Its switch is in Settings › Meetings & Voice › Meetings › Meeting Insights\./s.test(await note.innerText()) && !/beta/i.test(await note.innerText()) && (await note.locator('button', { hasText: 'Turn off' }).count()) === 1 && (await ow.p.locator('.mt-view .seg button[data-view="people"]').count()) === 1,
-    'Meetings says so, with where its switch is, Show Insights and Turn off, and the Insights and People tabs are there', await note.innerText().catch(() => ''))
+    'Meetings says so, with where its switch is, Show Insights and Turn off, and the People tab is there', await note.innerText().catch(() => ''))
+  ok(!(await ow.p.locator('.mt-view .seg button[data-view="insights"]').count()), 'and no Insights tab: Meeting Insights is in Insights')
   await shot(ow.p, `${tag}insights-on-by-itself`)
+  // Show Insights: Insights, at its Meetings section. (Its "said" held back here, so the note stays
+  // for Turn off below.)
+  await ow.ctx.route('**/api/meetings/auto-insights', (r) => r.abort())
+  await note.locator('button', { hasText: 'Show Insights' }).click()
+  ok(!!(await until(async () => {
+    const [sec, body] = await Promise.all([ow.p.locator('.ip [data-section="meetings"]').boundingBox(), ow.p.locator('.ip .ip-body').boundingBox()])
+    return sec && body && (await ow.p.locator('.ip [data-section="meetings"] .mi').isVisible()) && Math.abs(sec.y - body.y) < 40
+  }, 15000)), 'Show Insights opens Insights at its Meetings section, Meeting Insights there')
+  await ow.ctx.unroute('**/api/meetings/auto-insights')
   await ow.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'meeting-insights' } })))
   const sw = ow.p.locator('[data-setting="meeting-insights"] .st-check')
   // (What it is in full, that it turns on by itself once there are 5 meetings, is under its More.)

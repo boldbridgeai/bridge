@@ -1,5 +1,6 @@
-/* Insights (Insights.jsx): the week's recap, the last 30 days and the write-up, and Share Your
-   Week (ShareCard.jsx). The rows and numbers are styles.css's .ins-*, as the card in Today had them. */
+/* Insights (Insights.jsx): Your Week, What You Learned, the last 30 days and the write-up, Meetings
+   (Meeting Insights, meetings.css's .mi-*) and Share Your Week (ShareCard.jsx). The rows and numbers
+   are styles.css's .ins-*, as the card in Today had them. */
 .ip { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
 .ip-head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
 .ip-titles { flex: 1 1 220px; min-width: 0; }
@@ -25,14 +26,40 @@
 .ip-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 32px; }
 .ip-week-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
 .ip-week-foot p { margin: 0; }
-.ip-month { border-top: 1px solid var(--line); padding-top: 24px; }
+.ip-month, .ip-learned, .ip-meet { border-top: 1px solid var(--line); padding-top: 24px; scroll-margin-top: 4px; }
+/* Agents and meetings in one line. */
+.ip-both { margin: 0; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* What You Learned: each project, its notes as rows that open them. */
+.ip-learn { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 32px; }
+.ip-learn-proj { min-width: 0; }
+.ip-learn-proj h4 { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.ip-learn-proj ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ip-learn-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 8px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--ink); }
+.ip-learn-row:hover { background: var(--pane-2); }
+.ip-learn-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-learn-kind { flex: none; }
+/* Propose to memory, under a Try next item. */
+.ip .ins-glance .ip-propose { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 8px 0 2px 17px; }
+.ip .ins-glance .ip-propose.done { color: var(--ink-2); }
+.ip-propose.done svg { position: relative; top: 1px; }
+.ip .ins-glance .ip-propose :is(.btn, .link-btn) { width: auto; display: inline-flex; font-size: 12.5px; }
+select.ip-propose-to { max-width: 220px; height: 28px; font-size: 12.5px; }
+span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
+.ip-propose-none { margin: 6px 0 0; }
+/* Meetings: Meeting Insights as it was in its tab, the page's width. */
+.ip-meet .mi { gap: 14px; }
 .ip-month .ins-report { margin-top: 4px; }
 .ip-month .ins-actions, .ip-month .ins-claude { margin-top: 0; }
 .ip.phone .ip-head { padding: 12px 14px 8px; }
 .ip.phone .ip-body { padding: 14px 14px 32px; gap: 24px; }
 .ip.phone .ip-range { margin-left: 0; flex-basis: 100%; }
 .ip.phone .ip-cols { grid-template-columns: minmax(0, 1fr); }
-.ip.phone :is(.btn, .link-btn, .seg button, .ins-glance button) { min-height: 40px; }
+.ip.phone :is(.btn, .link-btn, .seg button, .ins-glance button, .ip-learn-row) { min-height: 40px; }
+.ip.phone select.ip-propose-to { min-height: 40px; font-size: 16px; max-width: 100%; }
+.ip.phone .ins-glance .ip-propose { margin-left: 0; }
+.ip.phone .ip-learn { grid-template-columns: minmax(0, 1fr); }
+.ip.phone .ip-stats:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ip.phone .mt-places button { height: auto; min-height: 40px; padding: 0 14px; font-size: 13.5px; }
 .ip.phone .ins-who select { min-height: 40px; font-size: 16px; }
 
 /* Share Your Week. */

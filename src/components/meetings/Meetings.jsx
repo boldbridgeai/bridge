@@ -44,7 +44,7 @@ import { useScreenActions } from '../../screenActions.js'
 import { ActionItems, HandOn, SinceLastTime } from './work.jsx'
 import { MergePick, MergeHint, Merged } from './merge.jsx'
 import { useFeature } from '../../trials.js'
-import { InsightsView } from './insights.jsx'
+import { openInsights } from '../insights/open.js'
 import { PeopleView } from './people.jsx'
 import Memory from '../memory/Memory.jsx'
 import { setMemoryAll, peekPerson, takePerson } from '../memory/open.js'
@@ -328,8 +328,9 @@ function useSearch(q, archived = false) {
   return hits?.archived === archived ? hits : null
 }
 
-// Meeting Insights turned itself on (5 meetings recorded here): said once, with the way to look and
-// Turn off. Either, or OK, and it isn't said again on any device.
+// Meeting Insights turned itself on (5 meetings recorded here): said once, with the way to look
+// (Insights, at its Meetings section) and Turn off. Either, or OK, and it isn't said again on any
+// device.
 function InsightsOn({ n, onShow }) {
   const [busy, setBusy] = useState(false)
   const done = async (off = false) => {
@@ -359,12 +360,12 @@ function spanOf(list) {
   try { return f.formatRange(at[0], at.at(-1)) } catch { return f.format(at[0]) }
 }
 const SETUP = 'cc-meet-setup'
-// Memory always; Insights and People with Meeting Insights on. Dictations is a tab
-// too once a dictation is kept, after Meetings: what you said with the dictation key
-// (dictations/Dictations.jsx), shown instead of all these with Meetings, Dictations and its own Memory
-// as its tabs. One row of tabs either way.
+// Memory always; People with Meeting Insights on (its numbers are in Insights since 3.31, at its
+// Meetings section: insights/Insights.jsx). Dictations is a tab too once a dictation is kept, after
+// Meetings: what you said with the dictation key (dictations/Dictations.jsx), shown instead of all
+// these with Meetings, Dictations and its own Memory as its tabs. One row of tabs either way.
 // To-dos: the action items that are yours, from every meeting (todos.jsx), always.
-const HOME_TABS = [['list', 'meeting', tx('Meetings')], ['todos', 'check', tx('To-dos')], ['insights', 'trend', tx('Insights')], ['people', 'users', tx('People')], ['memory', 'book', tx('Memory')]]
+const HOME_TABS = [['list', 'meeting', tx('Meetings')], ['todos', 'check', tx('To-dos')], ['people', 'users', tx('People')], ['memory', 'book', tx('Memory')]]
 const ASK_ALL = [tx('What did I agree to do this week?'), tx("What's still open from this week?"), tx('Write my weekly update from these meetings')]
 const ASK_ONE = [tx('Draft a follow-up email'), tx('What did I agree to do?'), tx("What's still open?")]
 // A file you transcribed: a recording, nobody's meeting.
@@ -398,13 +399,14 @@ export function MeetingsHome({ onOpen }) {
     if (data && place && place !== renamed.current && (place === ':archived' ? !archivedN : !folders.includes(place))) setPlace('')
   }, [data, place, archivedN, folders.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useSearch(q, place === ':archived')
-  // Memory beside the list (memory/Memory.jsx), what came up in your meetings to start with; Insights
-  // and People too, with Meeting Insights on (insights.jsx). ⌘K opens any of them, through the tab kept here and
+  // Memory beside the list (memory/Memory.jsx), what came up in your meetings to start with; People
+  // too, with Meeting Insights on (people.jsx). ⌘K opens any of them, through the tab kept here and
   // bridge-meetings-tab for a list already open (memory/open.js meetingsAt). And Dictations in place
-  // of all of them, the meetings' own tab kept meanwhile (for the sidebar's Meetings).
+  // of all of them, the meetings' own tab kept meanwhile (for the sidebar's Meetings). A tab kept
+  // from before 3.31 at Insights (in Insights now) is the list.
   const insightsOn = useFeature('meeting-insights')
   const [tabKept, setTab] = usePersisted('cc-meet-tab', 'list')
-  const tab = tabKept === 'memory' || tabKept === 'todos' || (insightsOn && ['insights', 'people'].includes(tabKept)) ? tabKept : 'list'
+  const tab = tabKept === 'memory' || tabKept === 'todos' || (insightsOn && tabKept === 'people') ? tabKept : 'list'
   const [kind, setKind] = usePersisted('cc-meet-kind', 'meetings')
   const dictations = kind === 'dictations'
   const anyDictation = usePoll(ANY_DICTATION, 60000).data?.total > 0 || dictations
@@ -441,7 +443,7 @@ export function MeetingsHome({ onOpen }) {
     window.addEventListener('bridge-meetings-tab', on)
     return () => window.removeEventListener('bridge-meetings-tab', on)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  // Which tab, for Back and Forward (src/backForward.js): Dictations, Memory, Insights and People are places.
+  // Which tab, for Back and Forward (src/backForward.js): Dictations, Memory, To-dos and People are places.
   useEffect(() => { sayPlace('view:meetings', dictations ? 'dictations' : tab, dictations ? t('Dictations') : tab === 'list' ? null : t(HOME_TABS.find(([v]) => v === tab)?.[2] || '')) }, [tab, dictations])
   const inPlace = all.filter((x) => (place === ':archived' ? x.archived : !x.archived && (!place || x.folder === place)))
   const inFolder = !!place && place !== ':archived' && folders.includes(place)
@@ -505,8 +507,7 @@ export function MeetingsHome({ onOpen }) {
         </span>
       </PaneHeader>
     {tab === 'memory' ? <Memory from="meetings" /> : <div className={`mt-home${selection.selecting ? ' mt-selecting' : ''}${phoneList ? ' mt-touch' : ''}`}>
-      {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => { setTab('insights'); setPerson(null) }} />}
-      {tab === 'insights' && <InsightsView onPerson={(pid) => { setTab('people'); setPerson(pid) }} onOpen={onOpen} onPeople={() => { setTab('people'); setPerson(null) }} />}
+      {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => openInsights('meetings')} />}
       {tab === 'people' && <PeopleView onOpen={onOpen} person={person} setPerson={setPerson} />}
       {tab === 'todos' && <TodosView onOpen={onOpen} onMeetings={() => setTab('list')} />}
       {tab === 'list' && <>
