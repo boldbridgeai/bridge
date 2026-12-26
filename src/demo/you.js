@@ -54,6 +54,20 @@ export function createYou({ all }) {
     const notes = { n: w.notes, each: S.how.note, saved: w.notes * S.how.note * MIN }
     return { enough: w.agents.ms >= H || w.notes > 0, ms: agents.saved + dictation.saved + notes.saved, agents, dictation, notes }
   }
+  // A year of days, the last two weeks' as the weeks above have them.
+  function year() {
+    const out = { agents: {}, you: {}, meetings: {}, tokens: {} }
+    if (!all) return out
+    for (let i = 364; i >= 0; i--) {
+      const d = plus(new Date(), -i), k = pad(d), wd = (d.getDay() + 6) % 7
+      const s = 0.35 + 0.65 * ((364 - i) / 364), r = ((i * 7919) % 97) / 97 // more as the year goes on, no two weeks alike
+      if (r < 0.08 || (wd > 4 && r < 0.6)) continue
+      if (i > 13) { if (i < 70) { out.agents[k] = (AWAY[wd] + THERE[wd]) * H * s * (0.5 + r); if (S.kept) out.you[k] = Math.max(10, YOU[wd]) * MIN * s * (0.5 + r) } } else if (i) { out.agents[k] = (AWAY[wd] + THERE[wd]) * H; if (S.kept && YOU[wd]) out.you[k] = YOU[wd] * MIN }
+      if (wd < 5 && r > 0.25) out.meetings[k] = (0.5 + r * 2) * H
+      out.tokens[k] = Math.round((AWAY[wd] + THERE[wd]) * 9e6 * s * (0.4 + r))
+    }
+    return out
+  }
   function view() {
     const last = week('last')
     const weeks = S.kept && all ? TREND.map(([agents, away, you, waiting], i) => ({ from: pad(monday(i - TREND.length)), agents, away, waiting, you, remote: round(you * 0.25), meetings: round(5 + (i % 3)), dictated: 900 + i * 240, saved: round(agents * 0.24 + 3) })) : []
@@ -67,7 +81,7 @@ export function createYou({ all }) {
     const end = since.at(-1)?.value
     return {
       may: { change: true, off: true, keepFirst: false, app: true, computer: 'Studio Mac' }, trouble: [],
-      record: status(), last, now: week('now'), how: S.how, weeks, better: offered,
+      updating: false, year: year(), record: status(), last, now: week('now'), how: S.how, weeks, better: offered,
       focus: f && { id: f.id, at: f.at.toISOString(), base: f.base, up: false, act: { waiting: 'notifications', answers: 'access', open: 'todos' }[f.id], weeks: since, now: null, better: end == null || end === f.base ? null : end < f.base, same: end === f.base },
       done: S.done.filter((d) => !d.kept).slice(-1).map((d) => ({ ...d, line: { text: doneLine(d), project: null } })),
     }

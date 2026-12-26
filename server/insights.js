@@ -203,13 +203,17 @@ const ask = (s, text, ts) => {
 // Read ahead of time, with nobody waiting for it (a week's totals after Bridge AI starts, Monday's note:
 // quiet), each slice is followed by a rest, so it takes a fortieth of a core however many logs there
 // are: reading them all in one go took a fifth of one, just as you'd got going. The moment someone asks
-// for what's being read, the rest of it is read at full speed.
+// for what's being read, the rest of it is read at full speed. Behind a page that shows older numbers
+// meanwhile (soon), the rests are short: a quarter of a core.
 const PIECE = 1024 * 1024
 const SLICE = 10
 const REST = 400
+const REST_SOON = 30
 let waited = 0 // how many are waiting for the logs
+let soon = 0 // and how many look at older numbers until they're read
 let spent = 0 // of this slice, by the logs before: most are small, and many of them are a long read too
 export async function reading(quiet, fn) {
+  if (quiet === 'soon') { soon++; try { return await fn() } finally { soon-- } }
   if (quiet) return fn()
   waited++
   try { return await fn() } finally { waited-- }
@@ -222,7 +226,7 @@ async function lines(file, each) {
     let part = [] // a line longer than a piece, until its end comes
     let from = performance.now() - spent
     const line = (l) => { if (l.endsWith('\r')) l = l.slice(0, -1); if (l) each(l); return performance.now() - from > SLICE }
-    const turn = async () => { await new Promise((go) => { if (waited) setImmediate(go); else setTimeout(go, REST) }); from = performance.now() }
+    const turn = async () => { await new Promise((go) => { if (waited) setImmediate(go); else setTimeout(go, soon ? REST_SOON : REST) }); from = performance.now() }
     for (;;) {
       const { bytesRead } = await fh.read(buf, 0, PIECE, null)
       const got = bytesRead ? text.write(buf.subarray(0, bytesRead)) : text.end()
@@ -394,6 +398,7 @@ async function readAll(since) {
   const out = []
   let saved = Date.now()
   const read = async ({ f, size, mtime }, how) => {
+    newest = Math.max(newest, mtime)
     const hit = cache[f]
     const s = hit && hit.size === size && hit.mtime === mtime ? hit.s : await how().catch(() => null)
     if (!s) return null
@@ -517,11 +522,33 @@ const waitsOf = (r, to) => {
   return to
 }
 
-let stats = null // { at, value, sessions }
+// The numbers and the conversations they're from, kept in insights/stats.json as they were last worked
+// out, so Insights opens at once after Bridge AI starts again too. (What's in it is what sessions.json
+// has.) last: whatever there is now is enough, and when it's over ten minutes old (fresh) it's read again
+// behind it, at a pace that leaves the computer alone; over a day old, at full speed.
+let stats // { at, value, sessions }; undefined: not looked for yet
 let scanning = null
-export const scan = ({ force = false, quiet = false } = {}) => reading(quiet, () => scanned(force))
+const STATS = () => path.join(DIR(), 'stats.json')
+const FRESH = 10 * 60 * 1000
+function keptStats() {
+  if (stats !== undefined) return stats
+  const j = readJSON(STATS(), null)
+  stats = j?.v === V && Number.isFinite(j.at) && j.at <= Date.now() && j.value?.totals && Array.isArray(j.sessions) ? { at: j.at, value: j.value, sessions: j.sessions } : null
+  return stats
+}
+export const updating = () => !!scanning
+// When the newest of the logs last read was written: nothing newer, nothing to work out again.
+let newest = 0
+export const newestLog = () => newest
+export async function scan({ force = false, quiet = false, last = false, fresh = FRESH } = {}) {
+  const is = last && !force ? keptStats() : null
+  if (!is) return reading(quiet, () => scanned(force))
+  const age = Date.now() - is.at
+  if (age >= fresh && !scanning) reading(age > 864e5 ? false : 'soon', () => scanned(false)).catch((e) => console.log(`Insights: the agents' logs couldn't be read again: ${e.message}`))
+  return is
+}
 async function scanned(force) {
-  if (!force && stats && Date.now() - stats.at < 10 * 60 * 1000) return stats
+  if (!force && keptStats() && Date.now() - stats.at < FRESH) return stats
   if (scanning) return scanning
   scanning = (async () => {
     const now = Date.now()
@@ -570,6 +597,7 @@ async function scanned(force) {
       daily: days,
     }
     stats = { at: Date.now(), value, sessions }
+    writeJSON(STATS(), { v: V, ...stats })
     return stats
   })().finally(() => { scanning = null })
   return scanning
@@ -577,10 +605,11 @@ async function scanned(force) {
 
 // The conversations for the weeks' numbers (mynumbers.js): the last 30 days', as Insights has them, or
 // from further back (since), for a week that ended while this computer was off.
-export const sessionsFrom = (since, { quiet = false } = {}) => reading(quiet, async () => {
-  const s = await scan({ quiet })
-  return since >= Date.parse(`${s.value.from}T00:00`) ? s.sessions : gather(since)
-})
+// last: as scan's.
+export async function sessionsFrom(since, { quiet = false, last = false } = {}) {
+  const s = await scan({ quiet, last })
+  return since >= Date.parse(`${s.value.from}T00:00`) ? s.sessions : reading(quiet, () => gather(since))
+}
 
 // ---------- The week ----------
 // A week is Monday to Sunday, in this computer's time. The recap: last week whole and this week so
@@ -661,7 +690,7 @@ export function recapOf(sessions, now = Date.now(), spans = null, weekHours = 40
   }
 }
 export async function recap() {
-  const [s, spans] = await Promise.all([scan(), meetingSpans()])
+  const [s, spans] = await Promise.all([scan({ last: true, fresh: 60 * 60 * 1000 }), meetingSpans()]) // (Home's tile, open all day)
   return { ...recapOf(s.sessions, Date.now(), spans, workWeek()), generatedAt: s.value.generatedAt }
 }
 
@@ -895,7 +924,7 @@ export async function propose(i, to, { you = false } = {}) {
   const { file, report: r } = reportFor(you)
   const it = r?.generatedAt && Array.isArray(r.tryNext) ? r.tryNext[Number(i)] : null
   if (!it) throw fail('That isn\'t in the write-up any more', 404)
-  const t = targetsOf(await scan()).find((x) => x.name === String(to || ''))
+  const t = targetsOf(await scan({ last: true })).find((x) => x.name === String(to || ''))
   // (Deleted, or another written, while the projects were read: nothing of it is proposed, nor put back.)
   const is = reportFor(you)
   if (is.file !== file || is.report?.generatedAt !== r.generatedAt) throw fail('That isn\'t in the write-up any more', 404)
@@ -913,14 +942,22 @@ export async function propose(i, to, { you = false } = {}) {
 // meetings (Meeting Insights on), what the week kept in project memory, the last write-up with where
 // each Try next item can be proposed, who could write the next one, and Claude Code's own /insights
 // report when there is one. you: Bridge AI's own page is asking (reportFor).
+// Who could write it: asking each tool whether it's signed in takes seconds, so the last answer is
+// given and they're asked again behind it. The first time, waited for only a moment (null: not yet).
+let writing = { at: 0, list: null, going: null }
+async function writersNow() {
+  if (Date.now() - writing.at > 60_000) writing.going ||= writers().then((list) => { writing = { at: Date.now(), list, going: null } }, () => { writing = { at: Date.now(), list: writing.list || [], going: null } })
+  if (!writing.list) { let id; await Promise.race([writing.going, new Promise((go) => { id = setTimeout(go, 250) })]); clearTimeout(id) }
+  return writing.list
+}
 const learnedIn = (w) => { try { return projMemory.learned(w.from, w.to) } catch (e) { return { error: e.message } } }
 export async function view({ claudeReport, you = false } = {}) {
-  const [s, w, spans] = await Promise.all([scan(), writers().catch(() => []), meetingSpans()])
+  const [s, w, spans] = await Promise.all([scan({ last: true }), writersNow(), meetingSpans()])
   const { report } = reportFor(you)
   const week = recapOf(s.sessions, Date.now(), spans, workWeek())
   const targets = report?.tryNext?.length ? targetsOf(s).map(({ name }) => ({ name })) : []
   return {
     stats: s.value, week, meetingsOn: !!spans, learned: { last: learnedIn(week.last), now: learnedIn(week.now) },
-    report, targets, running: job, error: lastError && (you || !lastError.you) ? lastError.text : null, writers: w, claudeReport: claudeReport || null,
+    updating: updating() || w === null, report, targets, running: job, error: lastError && (you || !lastError.you) ? lastError.text : null, writers: w || [], claudeReport: claudeReport || null,
   }
 }

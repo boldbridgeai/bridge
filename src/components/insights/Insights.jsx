@@ -11,7 +11,7 @@ import { PaneHeader } from '../layout.jsx'
 import UsageStats from '../UsageStats.jsx'
 import ErrorBoundary from '../ErrorBoundary.jsx'
 import ShareCard from './ShareCard.jsx'
-import { bare, Trouble, WeekTop, WhereTime, Away, FromWhere, Saved, Better, OverTime, Record, Range } from './You.jsx'
+import { bare, Trouble, WeekTop, YourYear, WhereTime, Away, FromWhere, Saved, Better, OverTime, Record, Range } from './You.jsx'
 import { askedSection, takeSection, placeOf } from './open.js'
 import { defaultWeek, hrs, shortDay } from './week.js'
 import '../settings/settings.css'
@@ -306,7 +306,7 @@ export default function InsightsPage({ phone = false }) {
   const w = you?.[shown]
   return (
     <div className={`ip${phone ? ' phone' : ''}`} data-area="insights">
-      <PaneHeader icon="sparkle" title={t('Insights')} subtitle={<span className="sub-where">{t('Worked out on this computer')}</span>}>
+      <PaneHeader icon="sparkle" title={t('Insights')} subtitle={<span className="sub-where">{(tab === 'you' ? you?.updating : tab === 'agents' && data?.updating) ? <span className="updated-now" role="status">{t('Updating…')}</span> : t('Worked out on this computer')}</span>}>
         <div className="seg" role="tablist" aria-label={t('Show')}>
           {TABS.map(([v, icon, label]) => (
             <button key={v} type="button" role="tab" data-view={v} aria-selected={tab === v} aria-label={t(label)} title={t(label)} className={tab === v ? 'on' : ''} onClick={() => show(v)}><Icon name={icon} size={14} /><span>{t(label)}</span></button>
@@ -322,6 +322,7 @@ export default function InsightsPage({ phone = false }) {
             {you && <Trouble list={you.trouble} />}
             {w && <>
               <WeekTop w={w} r={week?.[shown]} which={shown} setWhich={setWhich} onShare={() => setSharing(true)} />
+              <YourYear year={you.year} />
               {!bare(w) && <WhereTime w={w} which={shown} record={you.record} />}
               <Away w={w} which={shown} record={you.record} />
               {!bare(w) && <FromWhere w={w} />}

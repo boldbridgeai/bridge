@@ -32,7 +32,7 @@ import { plainName } from '../shared/remote.js'
 import { diff as listDiff, diffObj, seen as seenObj } from '../shared/listdelta.js'
 import * as devPreview from './devpreview.js'
 import { usage } from './usage.js'
-import { usageStats } from './usagestats.js'
+import { usageStats, tokensByDay, renew as renewUsage } from './usagestats.js'
 import { everywhere, costSince } from './usageall.js'
 import * as usagelog from './usagelog.js'
 import * as files from './files.js'
@@ -3279,6 +3279,7 @@ insightsYou.routes(app, wrap, {
   agentAt: (pane) => findAgent(pane),
   spaces: async () => new Map(((await rt.fleet().catch(() => null))?.workspaces || []).map((w) => [String(w.id), w.label])),
   can: coachCan,
+  tokens: tokensByDay,
   machines: {
     list: (req) => machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked').map((m) => ({ id: m.id, name: m.name })),
     ask: (id, u) => machines.callOn(id, 'GET', u, undefined, 20000),
@@ -3291,8 +3292,15 @@ insightsYou.routes(app, wrap, {
     approve: () => agentMemory.aboutApprove('you'),
   },
 })
-// Each week that's over, its totals kept (myweeks.js): soon after starting, and every hour.
-setTimeout(() => { const keep = () => myweeks.keep(undefined, { quiet: true }).catch((e) => console.log(`Insights: last week's totals couldn't be kept: ${e.message}`)); keep(); setInterval(keep, 60 * 60 * 1000).unref() }, Number(process.env.BRIDGE_MYTIME_WEEKS_MS) || 3 * 60 * 1000).unref()
+// Insights' numbers ahead of time, soon after starting and every hour, gently (insights.js reading), so
+// the page has them ready: each week that's over kept (myweeks.js), the last 30 days' logs, and a year of
+// tokens when a log has been written since. Read on this computer: no model is asked for any of it.
+async function insightsAhead() {
+  await myweeks.keep(undefined, { quiet: true }).catch((e) => console.log(`Insights: last week's totals couldn't be kept: ${e.message}`))
+  await insights.scan({ quiet: true }).catch((e) => console.log(`Insights: the agents' logs couldn't be read ahead of time: ${e.message}`))
+  await renewUsage(insights.newestLog())
+}
+setTimeout(() => { insightsAhead(); setInterval(insightsAhead, 60 * 60 * 1000).unref() }, Number(process.env.BRIDGE_MYTIME_WEEKS_MS) || 3 * 60 * 1000).unref()
 app.get('/api/insights', wrap(async (req) => {
   if (req.query.refresh) await insights.scan({ force: true })
   const file = await routines.insightsFile()
