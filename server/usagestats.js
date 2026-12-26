@@ -6,6 +6,9 @@
 // account (usage.js, usagesplit.js), both by the same rule, with Not known for what nothing ties
 // to one account.
 // "all" is Claude Code and Codex together.
+// Kept as it was last worked out (kept.js), so the page opens at once: ccusage runs behind it, at a low
+// priority. Claude Code clears its logs after a month: a day that's gone from them stays as it was
+// kept, for a year.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -15,6 +18,7 @@ import * as insights from './insights.js'
 import * as accounts from './accounts.js'
 import { usage } from './usage.js'
 import * as failures from './failures.js'
+import { kept } from './kept.js'
 
 const BIN = localBin('ccusage')
 const HOME = os.homedir()
@@ -45,12 +49,13 @@ function tell(e) {
   console.log(`Usage couldn't be read (${line})`)
 }
 
-function ccusage(args) {
+function ccusage(args, quiet = false) {
   return new Promise((resolve, reject) => {
-    execFile(BIN, [...args, '--json', '--offline'], { shell: IS_WIN, timeout: 120000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+    const child = execFile(BIN, [...args, '--json', '--offline'], { shell: IS_WIN, timeout: 120000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
       if (err && !stdout) return reject(unread(err))
       try { resolve(JSON.parse(stdout)) } catch (e) { reject(unread(e)) }
     })
+    if (quiet) try { os.setPriority(child.pid, 10) } catch { /* it couldn't start, or it's done */ }
   })
 }
 
@@ -87,14 +92,13 @@ function readStatsCache() {
   try { return JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'stats-cache.json'), 'utf8')) } catch { return null }
 }
 
-const cache = new Map()
 const LABEL = { claude: 'Claude Code', codex: 'Codex' }
 
 // Tokens and conversations by account over the last 30 days, for the agents shown. An agent with
 // more than one account lists them all, an unused one at nothing, so none looks left out. Tokens:
 // Usage's daily bars' by account (the same 30 days); with one account, all of them are its.
 async function byAccount(kinds, force) {
-  const st = await insights.scan({ force }).catch(() => null)
+  const st = await insights.scan({ force, last: true }).catch(() => null)
   const rows = (st?.value.accounts || []).filter((a) => kinds.includes(a.kind)).map(({ kind, agent, id, account, sessions, hours }) => ({ kind, agent, id, account, sessions, hours, tokens: 0 }))
   const row = (kind, id) => rows.find((r) => r.kind === kind && r.id === id)
     || rows[rows.push({ kind, agent: LABEL[kind] || kind, id, account: id === '?' ? 'Not known' : accounts.nameOf(kind, id), sessions: 0, hours: 0, tokens: 0 }) - 1]
@@ -169,30 +173,79 @@ async function combined(force) {
     totals: claude?.totals || null,
     agents: got.map((v) => v.provider),
     source: `ccusage over the ${got.map((v) => (v.provider === 'claude' ? '~/.claude' : '~/.codex')).join(' and ')} logs${claude?.totals ? "; messages and sessions from Claude Code's stats" : ''}`,
-    fetchedAt: new Date().toISOString(),
+    fetchedAt: got.map((v) => v.fetchedAt).sort()[0],
+    updating: got.some((v) => v.updating),
+    behind: got.find((v) => v.behind)?.behind || null,
     accounts: await byAccount(['claude', 'codex'], force),
   }
 }
 
-async function one(provider, force) {
-  const hit = cache.get(provider)
-  if (!force && hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.value
+const boxes = Object.fromEntries(['claude', 'codex'].map((p) => [p, kept(`usage-${p}`, (o) => workOut(p, o))]))
+// Worked out again ahead of time, when a log has been written since (index.js): changed, when.
+export const renew = async (changed) => { for (const b of Object.values(boxes)) if (changed > b.at()) await b.renew().catch(() => {}) }
 
+// Every agent's tokens by day, as last worked out, for Insights › You's year: never waited for.
+export function tokensByDay() {
+  const days = {}
+  let updating = false
+  for (const b of Object.values(boxes)) {
+    const is = b.now()
+    updating ||= is.updating
+    for (const d of is.value?.days || []) if (d.tokens) days[d.date] = (days[d.date] || 0) + d.tokens
+  }
+  return { days, updating }
+}
+
+const blankDay = (date) => ({ date, cost: 0, tokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0, sessions: 0, tools: 0 })
+// behind: these are from fetchedAt, as reading them again failed since (its code, as the page has words for).
+async function one(provider, force) {
+  const { value, at, updating, behind } = await boxes[provider].get({ force })
+  // (Kept on another day: each since, with nothing yet. In a time zone ahead of this one: not tomorrow.)
+  const today = ymd(new Date())
+  const days = value.days.filter((d) => d.date <= today)
+  for (let d = new Date(`${days.at(-1).date}T12:00`); days.at(-1).date < today;) { d = new Date(d.getTime() + 864e5); days.push(blankDay(ymd(d))) }
+  return { ...value, days, fetchedAt: new Date(at).toISOString(), updating, behind: behind ? behind.code || 'usageStopped' : null }
+}
+
+// The days whose logs have been cleared since they were kept: put back from what was kept. (Not the
+// last week's, whose logs are still there: those are as they're read now. moved: kept in another time
+// zone, whose days hold other hours, so only those over a day before anything there is now: a zone moves a day by one at most.)
+function withCleared(next, last, moved) {
+  if (!last?.days) return next
+  const from = ymd(new Date(Date.now() - 365 * 864e5)), week = ymd(new Date(Date.now() - 7 * 864e5))
+  const has = moved && next.days.find((d) => d.tokens) ? ymd(new Date(Date.parse(`${next.days.find((d) => d.tokens).date}T12:00`) - 864e5)) : null
+  const to = has && has < week ? has : week
+  const now = new Map(next.days.map((d) => [d.date, d]))
+  const gone = new Map(last.days.filter((d) => d.date >= from && d.date < to && d.tokens > (now.get(d.date)?.tokens || 0)).map((d) => [d.date, d]))
+  if (!gone.size) return next
+  const models = [...next.models], projects = [...next.projects]
+  const mi = last.models.map((m) => { const i = models.indexOf(m); return i < 0 ? models.push(m) - 1 : i })
+  const pi = last.projects.map((p) => { const i = projects.findIndex((x) => x.id === p.id); return i < 0 ? projects.push(p) - 1 : i })
+  const days = new Map(next.days.map((d) => [d.date, d]))
+  for (const [date, d] of gone) { const n = days.get(date); days.set(date, { ...d, messages: n?.messages || d.messages, sessions: n?.sessions || d.sessions, tools: n?.tools || d.tools }) }
+  const first = [...days.keys()].sort()[0]
+  const all = []
+  for (let d = new Date(`${first}T12:00`); ymd(d) <= next.days.at(-1).date; d = new Date(d.getTime() + 864e5)) all.push(days.get(ymd(d)) || blankDay(ymd(d)))
+  const cells = [...next.cells.filter((c) => !gone.has(c[0])), ...last.cells.filter((c) => gone.has(c[0])).map((c) => [c[0], pi[c[1]], mi[c[2]], c[3], c[4]])]
+  return { ...next, days: all, models, projects, cells, tokensFrom: all.find((d) => d.tokens)?.date || null }
+}
+
+async function workOut(provider, { quiet, last, moved }) {
   const sc = provider === 'claude' ? readStatsCache() : null
   const first = sc?.firstSessionDate ? new Date(sc.firstSessionDate) : new Date(Date.now() - 365 * 864e5)
   const since = ymd(first).replaceAll('-', '')
 
   // By project and model, per day. Codex has no per-project split, so it falls back to one bucket.
-  let raw = await ccusage([provider, 'daily', '--since', since, '--instances', '--breakdown']).catch(() => null)
+  let raw = await ccusage([provider, 'daily', '--since', since, '--instances', '--breakdown'], quiet).catch(() => null)
   let projectsRaw = raw?.projects
   if (!projectsRaw) {
-    raw = await ccusage([provider, 'daily', '--since', since, '--breakdown']).catch((e) => { tell(e); throw e })
+    raw = await ccusage([provider, 'daily', '--since', since, '--breakdown'], quiet).catch((e) => { tell(e); throw e })
     projectsRaw = { all: raw.daily || [] }
   }
 
   const days = new Map()
   const day = (date) => {
-    if (!days.has(date)) days.set(date, { date, cost: 0, tokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0, sessions: 0, tools: 0 })
+    if (!days.has(date)) days.set(date, blankDay(date))
     return days.get(date)
   }
   // cells: [date, project index, model index, tokens, cost] so the page can filter any way.
@@ -244,8 +297,6 @@ async function one(provider, force) {
     tokensFrom: out.find((d) => d.tokens)?.date || null,
     totals: sc ? { sessions: sc.totalSessions, messages: sc.totalMessages, firstSessionDate: sc.firstSessionDate, longestSession: sc.longestSession, countsThrough: sc.lastComputedDate } : null,
     source: provider === 'claude' ? 'ccusage over ~/.claude logs; messages and sessions from Claude Code\'s stats' : 'ccusage over ~/.codex logs',
-    fetchedAt: new Date().toISOString(),
   }
-  cache.set(provider, { at: Date.now(), value })
-  return value
+  return withCleared(value, last, moved)
 }

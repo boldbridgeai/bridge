@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import AgentMark from '../settings/agentMark.jsx'
 import { api, usePoll, refetch } from '../../api.js'
-import { t, tx } from '../../i18n/index.js'
+import { t, tx, locale } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
 import { Dialog } from '../meetings/tools.jsx'
 import { openToKeep, memoryTab } from '../memory/open.js'
@@ -10,6 +10,9 @@ import { openMeetings } from '../meetings/recording.jsx'
 import { Days, Weeks, time } from './charts.jsx'
 import { said, actOf, going, unit, FOCUS } from './coach.js'
 import { WEEKS, range, shortDay } from './week.js'
+import YearMap, { Tile, streaks, ymd } from './YearMap.jsx'
+import { fmtTokens } from '../Usage.jsx'
+import { usePersisted } from '../layout.jsx'
 
 // Insights › You (server/insightsyou.js): the week in a line or two and four numbers at most; where
 // your time went and your agents'; what they did while you were away; where you were; time saved, an
@@ -94,6 +97,41 @@ export function WeekTop({ w, r, which, setWhich, onShare }) {
           {t('On Monday, last week comes as a notification.')}{' '}
           <button type="button" className="link-btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'notifications' } }))}>{t('Notifications')}</button>
         </p>
+      </div>
+    </section>
+  )
+}
+
+// ---------- Your year ----------
+// A square a day, as far back as each is known: agents' time and yours from the weeks kept, meetings
+// from Meeting Insights, tokens from the agents' logs.
+const YEAR = [['agents', tx('Agents')], ['you', tx('You')], ['meetings', tx('Meetings')], ['tokens', tx('Tokens')]]
+export function YourYear({ year }) {
+  const [pick, setPick] = usePersisted('cc-insights-year', 'agents')
+  const has = YEAR.filter(([k]) => Object.keys(year?.[k] || {}).length)
+  if (!has.length) return null
+  const [key, label] = has.find(([k]) => k === pick) || has[0]
+  const fmt = key === 'tokens' ? fmtTokens : time
+  const by = year[key]
+  const values = new Map(Object.entries(by))
+  const first = [...values.keys()].sort()[0]
+  const days = []
+  for (let d = new Date(`${first}T12:00`); ymd(d) <= ymd(new Date()); d.setDate(d.getDate() + 1)) days.push({ date: ymd(d), v: by[ymd(d)] || 0, active: by[ymd(d)] > 0 })
+  const st = streaks(days)
+  const top = days.reduce((a, d) => (d.v > (a?.v || 0) ? d : a), null)
+  const nDays = (n) => (n === 1 ? t('{n} day', { n }) : t('{n} days', { n }))
+  return (
+    <section className="ip-sec iy-line iy-year" aria-labelledby="iy-year-h" data-section="year">
+      <Head id="iy-year-h" title={t('Your Year')}>
+        {has.length > 1 && <div className="seg small-seg" role="tablist" aria-label={t('Which figure')}>
+          {has.map(([k, l]) => <button key={k} type="button" role="tab" data-year={k} aria-selected={k === key} className={k === key ? 'on' : ''} onClick={() => setPick(k)}>{t(l)}</button>)}
+        </div>}
+      </Head>
+      <YearMap values={values} label={t(label)} tip={(d) => by[d] > 0 && <div><b>{fmt(by[d])}</b></div>} />
+      <div className="us-tiles">
+        <Tile stat="active" label={t('Active days')} value={num(values.size)} sub={t('since {date}', { date: new Date(`${first}T12:00`).toLocaleDateString(locale(), { month: 'short', day: 'numeric', ...(first.slice(0, 4) !== ymd(new Date()).slice(0, 4) ? { year: 'numeric' } : {}) }) })} />
+        <Tile stat="streak" label={t('Streak')} value={nDays(st.cur)} sub={t('longest {n}', { n: st.best })} />
+        <Tile stat="busiest" label={t('Busiest day')} value={fmt(top.v)} sub={shortDay(top.date)} />
       </div>
     </section>
   )

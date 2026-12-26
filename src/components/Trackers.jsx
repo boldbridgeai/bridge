@@ -36,7 +36,7 @@ export function Updated({ data, onRefresh }) {
   return (
     <span className="updated">
       {data.stale && <span className="stale" title={data.error}>{t('stale')}</span>}
-      {fmtTime(data.fetchedAt)}
+      {data.updating ? <span className="updated-now" role="status">{t('Updating…')}</span> : fmtTime(data.fetchedAt)}
       {onRefresh && <button className="icon-btn" onClick={onRefresh} aria-label={t('Refresh')}><Icon name="refresh" size={13} /></button>}
     </span>
   )

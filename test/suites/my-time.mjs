@@ -531,7 +531,7 @@ await part('how often things are read', async () => {
   let opens = 0, cans = 0, left = 5
   const about = []
   myweeks.setup({ open: () => { opens++; return left } })
-  const o = { whereFrom: () => 'computer', itself: () => null, agentAtIt: () => false, person: () => 'window', noApp: async () => false, through: () => false, keepFirst: () => false, thisName: () => 'Studio', forget: () => {}, spaces: async () => new Map(), can: async () => { cans++; return { agents: true, open: left } }, about: { shared: () => false, sameAsShared: () => false, add: async (t) => { about.push(t) } } }
+  const o = { tokens: () => ({ days: {}, updating: false }), whereFrom: () => 'computer', itself: () => null, agentAtIt: () => false, person: () => 'window', noApp: async () => false, through: () => false, keepFirst: () => false, thisName: () => 'Studio', forget: () => {}, spaces: async () => new Map(), can: async () => { cans++; return { agents: true, open: left } }, about: { shared: () => false, sameAsShared: () => false, add: async (t) => { about.push(t) } } }
   you.routes(app, (f) => f, o)
   const v = await app.all['GET /api/insights/you']({ query: {}, headers: {} })
   ok(cans === 1 && opens === 0 && v.better[0]?.id === 'open' && v.better[0].value === 5, `the page's look counts what's open once (${cans}, ${opens})`)

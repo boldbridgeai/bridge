@@ -16,6 +16,7 @@
 // then runs anyway. Tidy now (the project's ⋯) runs it at once for one project. The last run's
 // time and what it found, or why it didn't run, are in memory-tidy.json and on Memory.
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 import { dataFile, writeFileAtomic } from './paths.js'
 import * as mem from './projmemory.js'
 import * as power from './power.js'
@@ -34,6 +35,12 @@ const readLast = () => { try { return JSON.parse(fs.readFileSync(FILE(), 'utf8')
 const save = (r) => { try { writeFileAtomic(FILE(), JSON.stringify(r, null, 1), { mode: 0o600 }) } catch { /* said next time */ } }
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 export const last = () => readLast()
+// The pairs a model has said don't contradict, by what both say: not asked again until one of them
+// changes. (Hashes only, the latest 5,000.)
+const ASKED = () => dataFile('memory-tidy-asked.json')
+const readAsked = () => { try { const j = JSON.parse(fs.readFileSync(ASKED(), 'utf8')); return new Set(Array.isArray(j) ? j.filter((x) => typeof x === 'string') : []) } catch { return new Set() } }
+const saveAsked = (set) => { try { writeFileAtomic(ASKED(), JSON.stringify([...set].slice(-5000)), { mode: 0o600 }) } catch { /* asked again next time */ } }
+const pairOf = (a, b) => crypto.createHash('sha256').update(JSON.stringify([[a.id, a.title, a.body], [b.id, b.title, b.body]].sort((x, y) => (x[0] < y[0] ? -1 : 1)))).digest('base64url').slice(0, 22)
 
 // Words that matter in a note: a contradiction shares two of them.
 const STOP = new Set('the a an and or but for with from into over under to of in on at by as is are was were be been it its this that these those we our us you your they them their if then than so not no all any each some more most other such only own same very can will just also about after before during while when where which who what why how here there should would could need needs make sure get got going next week'.split(' '))
@@ -99,7 +106,9 @@ async function runNow({ scope = null, by = 'night', day = localDay() } = {}) {
   }
   if (pairs.length && !ask) why = 'No model for meeting notes: contradictions weren\'t checked'
   const unasked = new Map() // a project whose own account couldn't be asked -> why: the others still are
-  for (const { s, a, b } of pairs.slice(0, PAIRS_MAX)) {
+  const asked = readAsked()
+  const before = asked.size
+  for (const { s, a, b } of pairs.filter((p) => !asked.has(pairOf(p.a, p.b))).slice(0, PAIRS_MAX)) {
     if (!ask || why) break
     if (unasked.has(s)) continue
     const mark = markOf()
@@ -117,12 +126,14 @@ async function runNow({ scope = null, by = 'night', day = localDay() } = {}) {
     }
     let j = null
     try { j = JSON.parse(/\{[\s\S]*\}/.exec(String(said?.text || ''))?.[0] || 'null') } catch { /* not JSON */ }
+    if (j?.opposite === false) asked.add(pairOf(a, b))
     if (j?.opposite !== true) continue
     const [old, neu] = older(a, b)
     if (old.by === 'you') continue
     const offer = offers.get(s)
     if (offer({ type: old.type, act: 'replace', target: old.id, replaces: neu.id, title: clean(`Contradicts a newer one: ${old.title}`, 100), body: `${quote(old.title)} and the newer ${quote(neu.title)} can't both hold${j.why ? ` (${clean(j.why, 120)})` : ''}. Keep marks the older replaced by the newer.`, why: 'contradiction' })) found.contradictions++
   }
+  if (asked.size > before) saveAsked(asked)
   if (unasked.size) why = [why, ...unasked.values()].filter(Boolean).join('. ')
   try { mem.emptyTrash() } catch { /* next night */ }
   const parts = [found.duplicates && `${found.duplicates} ${found.duplicates === 1 ? 'duplicate' : 'duplicates'}`, found.past && `${found.past} past ${found.past === 1 ? 'its' : 'their'} date`, found.contradictions && `${found.contradictions} ${found.contradictions === 1 ? 'contradiction' : 'contradictions'}`].filter(Boolean)

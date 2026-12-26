@@ -66,9 +66,9 @@ export function trouble() {
 
 // What a week is counted from, read once for however many weeks are asked for. open: how many action
 // items no agent has, when that's been counted already (each count reads the meetings' notes).
-async function material(since, { open, quiet } = {}) {
+async function material(since, { open, quiet, last } = {}) {
   const [sessions, spans, notes, dictated, screens, count] = await Promise.all([
-    insights.sessionsFrom(since, { quiet }), from.spans(), from.notes(), from.dictated(since), from.screens(), open === undefined ? from.open() : open,
+    insights.sessionsFrom(since, { quiet, last }), from.spans(), from.notes(), from.dictated(since), from.screens(), open === undefined ? from.open() : open,
   ])
   return { sessions, spans, notes, dictated, screens, open: count, mine: mytime.read() }
 }
@@ -111,18 +111,43 @@ function keepOnce(now, { open, quiet }) {
 }
 
 // Last week and this one, and the kept weeks from the first with anything in it, oldest first. open:
-// your open action items no agent has, as just counted.
-export async function both(now = Date.now(), { open } = {}) {
-  await keep(now, { open }).catch((e) => console.log(`Insights: last week's totals couldn't be kept: ${e.message}`))
+// your open action items no agent has, as just counted. soon: for the page: the numbers as they were
+// last worked out, with the weeks not kept yet read behind it (updating), never waited for.
+export const updating = () => !!keeping || insights.updating()
+export async function both(now = Date.now(), { open, soon = false } = {}) {
+  const keepNow = keep(now, { open, quiet: soon && 'soon' }).catch((e) => console.log(`Insights: last week's totals couldn't be kept: ${e.message}`))
+  if (!soon) await keepNow
   const k = kept()
   const mon = mondayOf(now)
   const before = plusDays(mon, -7)
-  const all = await material(before.getTime(), { open })
+  const all = await material(before.getTime(), { open, last: soon })
   // (What's open is what's open now: last week's own count is known only from its kept week.)
   const last = k.weeks[day(before)] || numbers.week({ ...all, open: null }, before, now)
   const past = Object.keys(k.weeks).filter((x) => x < day(mon)).sort().map((x) => k.weeks[x])
   const first = past.findIndex((w) => !numbers.empty(w))
-  return { last, now: { ...numbers.week(all, mon, now), today: day(now) }, past: first < 0 ? [] : past.slice(first) }
+  return { last, now: { ...numbers.week(all, mon, now), today: day(now) }, past: first < 0 ? [] : past.slice(first), met: all.spans && byDay(all.spans, now) }
+}
+// Your year, a day at a time, from the weeks (both's): your agents' time and yours (ms), and meetings'
+// (met: each day's, or null with Meeting Insights off). Only the days with something in them.
+const YEAR = 372 * 864e5
+function byDay(spans, now) {
+  const out = {}
+  for (const m of spans) if (m.start > now - YEAR && m.start <= now && m.seconds > 0) { const d = day(m.start); out[d] = (out[d] || 0) + Math.round(m.seconds * 1000) }
+  return out
+}
+export function year(b, now = Date.now()) {
+  const agents = {}, you = {}
+  const from = day(now - YEAR)
+  for (const w of new Map([...b.past, b.last, b.now].map((x) => [x.from, x])).values()) {
+    const mon = new Date(`${w.from}T00:00`)
+    for (let i = 0; i < 7; i++) {
+      const d = day(plusDays(mon, i))
+      if (d < from) continue
+      if (w.agents?.daily?.[i] > 0) agents[d] = w.agents.daily[i]
+      if (w.you?.daily?.[i] > 0) you[d] = w.you.daily[i] * 60000
+    }
+  }
+  return { agents, you, meetings: b.met }
 }
 // Just this computer's agents in a week, for another of yours to show beside its own: nothing of your
 // own time, your meetings or their notes is read for it.

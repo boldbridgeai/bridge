@@ -252,7 +252,8 @@ async function computerUse() {
 }
 if (args.includes('-p')) {
   const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
-  const prompt = String(args[args.indexOf('-p') + 1] || '')
+  // (A job's instructions, given as its system prompt: read with what's asked, as Claude does.)
+  const prompt = [args.includes('--system-prompt') ? args[args.indexOf('--system-prompt') + 1] : '', args[args.indexOf('-p') + 1]].filter(Boolean).join('\n\n')
   const limited = fs.existsSync(path.join(dir, 'stand-in-limit'))
   const json = args.includes('--output-format') && args[args.indexOf('--output-format') + 1] === 'json'
   fs.appendFileSync(path.join(os.homedir(), 'claude-print.log'), JSON.stringify({ dir: process.env.CLAUDE_CONFIG_DIR || null, limited, began: prompt.slice(0, 80), json }) + '\n')
