@@ -265,9 +265,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const goBoard = () => { setChiefKnown(true); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: chief.paneId, view: 'tasks' } })) }
   const chiefTab = chief && (fleet?.tabs || []).find((x) => x.tabId === chief.tabId)
   // A space's quiet agents fold under one line, Earlier (settled.jsx), closed to start with; a space
-  // with nothing else in it folds to its heading, until you open it (closedWs[id] false).
+  // with nothing else in sight folds to its heading, until you open it (closedWs[id] false).
   const [earlierOpen, setEarlierOpen] = usePersisted('cc-rail-earlier', {})
-  const allQuiet = (g) => { const rows = rowsOf(g); return rows.length > 0 && rows.every((r) => tucked(r.agent)) }
+  const allQuiet = (g) => { const rows = rowsOf(g); return rows.length > 0 && !split(rows, (r) => r.agent).shown.length }
   const isClosed = (g) => (g.id in closedWs ? !!closedWs[g.id] : allQuiet(g))
   const earlierShown = (g) => (g.id in earlierOpen ? !!earlierOpen[g.id] : allQuiet(g))
   const toggleEarlier = (g) => { const v = !earlierShown(g); setEarlierOpen((o) => ({ ...o, [g.id]: v })) }

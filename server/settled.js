@@ -2,16 +2,21 @@
 // other computers list them folded under Earlier. Nothing is ever stopped, closed or deleted by it:
 // a settled agent is the same agent, still open, and opens and answers as before.
 //
-// Settled when you say so (Settle); or by itself, once its last work is seen and nothing has happened
-// on it for a few days (settleAfter in config.json: 1, 3 or 7 days, 0 for never; 3 to begin with),
-// neither from it nor from you; or once the pull request of its branch is merged and it has been idle
-// a while (pr.js: asked of gh now and then, only for quiet agents with a branch, and nothing waits for
-// the answer). Snoozed: the same, until a time you pick.
+// Settled when you say so (Settle). By itself only once there are many: with more than MANY agents
+// open here, the quietest go first, until LEAVE are in sight. With fewer a list is quicker to look
+// down than to open, so none goes by itself, and those that had are back once LEAVE or fewer are open.
+// One may go once its last work is seen and nothing has happened on it for some days (settleAfter in
+// config.json: 1, 3 or 7 days, 0 for never; 7 to begin with), neither from it nor from you; or once
+// the pull request of its branch is merged and it has been idle a while (pr.js: asked of gh now and
+// then, only for quiet agents with a branch, and nothing waits for the answer). Snoozed: until a time
+// you pick.
 //
 // Never while it needs or does something (holdsOf): working, asking, a message held for it, a subagent
 // or a shell of its own running, a routine's run or a Chief of Staff's task still on it, being
-// reopened. Chief of Staff and the bots' agents never do. By itself it also never does while it's open
-// in front of someone, its tab is pinned, or something of it needs you (its sign-in, a limit).
+// reopened. Chief of Staff and the bots' agents never do. By itself it also never does, however long
+// ago it was, while it waits on you: it ended by asking you something, or with an error, something
+// typed for it was never sent, its sign-in ended or it hit a limit; nor while it's open in front of
+// someone or its tab is pinned.
 //
 // It comes back by itself with anything new: a message to or from it, a question, work, something held
 // for it, an error; or when its snooze is over. Only opening it to read doesn't bring it back. Once
@@ -30,7 +35,10 @@ import { paneKey } from './scope.js'
 
 export const FILE = dataFile('settled.json')
 export const DAYS = [1, 3, 7, 0]
-export const daysOf = (cfg) => (DAYS.includes(cfg?.settleAfter) ? cfg.settleAfter : 3)
+export const daysOf = (cfg) => (DAYS.includes(cfg?.settleAfter) ? cfg.settleAfter : 7)
+const count = (v, dflt) => (/^\d+$/.test(v || '') ? Number(v) : dflt)
+export const MANY = count(process.env.BRIDGE_SETTLE_MANY, 20)
+export const LEAVE = Math.min(MANY, count(process.env.BRIDGE_SETTLE_LEAVE, 15))
 const DAY = 864e5
 const KEEP = 120 * DAY // what's kept of a conversation that isn't open any more
 const LOOK_MS = 5000 // an agent's log is asked for its time at most this often while it's as it was
@@ -58,9 +66,10 @@ const WHY = {
 //   days(): the setting. said(a): when its conversation last had something in it (its log's own time).
 //   you(a): when you were last on it. sent(a): when something was last sent to it here. started(a):
 //   when its terminal began. queued(a), routine(a), task(a), front(a), needs(a), quiet(a: its session is
-//   being tidied, which isn't news): whether. pr(a): { number, state, mergedAt } or null. began(a): when
+//   being tidied, which isn't news), waits(a: it ended by asking you something, or with an error, or
+//   what's typed for it wasn't sent): whether. pr(a): { number, state, mergedAt } or null. began(a): when
 //   its conversation began, from its log.
-export function make(ctx, { file = FILE, now = Date.now } = {}) {
+export function make(ctx, { file = FILE, now = Date.now, many = MANY, leave = LEAVE } = {}) {
   let kept = { settled: {}, notes: {}, pinned: {} }
   try {
     const d = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -164,13 +173,26 @@ export function make(ctx, { file = FILE, now = Date.now } = {}) {
   }
   const quietSince = (a, activity) => Math.max(activity, ms(ctx.you(a)), kept.notes[keyOf(a)]?.back || 0)
   // By itself: only with its last work seen, nobody at it, and nothing of it needing you.
-  const mayRest = (a) => a.status === 'idle' && !holdsOf(a) && !errorsOf(a).some((x) => x !== 'gone') && !ctx.front(a) && !ctx.needs(a) && !pinnedTab(a)
+  const needsYou = (a) => errorsOf(a).some((x) => x !== 'gone') || !!ctx.needs(a) || !!ctx.waits(a)
+  const mayRest = (a) => a.status === 'idle' && !holdsOf(a) && !ctx.front(a) && !pinnedTab(a) && !needsYou(a)
+  // Those that count towards many: yours, open here. Not Chief of Staff, the bots' or a plain terminal.
+  const counts = (a) => !!a?.paneId && a.kind !== 'shell' && !a.chief && !a.helper?.list
+  const byItself = (e) => !!e && e.by !== 'you'
+
+  const say = (a, e) => {
+    if (e.until) a.snoozed = { at: iso(e.at), until: iso(e.until) }
+    else a.settled = { at: iso(e.at), by: e.by, ...(e.pr ? { pr: e.pr } : {}) }
+  }
+  const inSight = (mine) => mine.filter((a) => !entry(a)).length
 
   // Each agent of the fleet: when something last happened on it (activity), and whether it's settled
   // ({ at, by, pr }) or snoozed ({ at, until }); deciding as it goes. Cheap: it's asked for often.
   function decorate(agents) {
     const days = ctx.days()
     const live = new Set()
+    const mine = (agents || []).filter(counts)
+    const few = mine.length <= leave
+    const rest = [] // those that may go by themselves: { a, from }
     for (const a of agents || []) {
       if (!a?.paneId || a.kind === 'shell') continue
       live.add(a.paneId)
@@ -181,15 +203,25 @@ export function make(ctx, { file = FILE, now = Date.now } = {}) {
       if (e && known) {
         // (Its session tidied meanwhile, by Bridge AI: nothing new of it.)
         if (ctx.quiet(a)) { if (now() - e.at > 1000) { e.at = now(); dirty = true } } else if (woken(a, e, activity)) { back(a); e = null }
+        // (Few are open now, or it waits on you, as one settled before that was looked at may: back.)
+        else if (byItself(e) && (few || needsYou(a))) { back(a, { counted: false }); e = null }
         // (The setting made longer, or never, since: one it wouldn't have settled yet is back.)
         else if ((e.by === 'quiet' && (!days || now() - (e.from || 0) < days * DAY)) || (e.by === 'merged' && !days)) { back(a, { counted: false }); e = null }
       } else if (!e && known && days && a.status === 'idle') {
         const from = quietSince(a, activity)
-        if (now() - from >= days * DAY && mayRest(a)) { put(a, { by: 'quiet', from }); e = entry(a) }
+        if (mine.length > many && counts(a) && now() - from >= days * DAY) rest.push({ a, from })
       }
-      if (e) {
-        if (e.until) a.snoozed = { at: iso(e.at), until: iso(e.until) }
-        else a.settled = { at: iso(e.at), by: e.by, ...(e.pr ? { pr: e.pr } : {}) }
+      if (e) say(a, e)
+    }
+    // Too many in sight: the quietest go, until as many as fit are left.
+    if (rest.length) {
+      let over = inSight(mine) - leave
+      for (const { a, from } of rest.sort((x, y) => x.from - y.from)) {
+        if (over <= 0) break
+        if (!mayRest(a)) continue
+        put(a, { by: 'quiet', from })
+        say(a, entry(a))
+        over--
       }
     }
     for (const k of said.keys()) if (!live.has(k)) said.delete(k)
@@ -247,7 +279,9 @@ export function make(ctx, { file = FILE, now = Date.now } = {}) {
   const asked = new Map() // key -> when its pull request was last asked for
   let looking = false
   async function lookMerged(agents) {
-    if (looking || !ctx.days()) return false
+    const mine = (agents || []).filter(counts)
+    let over = inSight(mine) - leave
+    if (looking || !ctx.days() || mine.length <= many || over <= 0) return false
     looking = true
     let any = false
     try {
@@ -255,6 +289,7 @@ export function make(ctx, { file = FILE, now = Date.now } = {}) {
       const due = (agents || []).filter((a) => a?.paneId && !entry(a) && mayRest(a) && !a.plainChat && (a.cloud ? a.cloud.prUrl : a.cwd && alone(a))
         && now() - quietSince(a, activityOf(a)) >= MERGED_QUIET && now() - (asked.get(keyOf(a)) || 0) >= PR_EVERY).slice(0, PR_ROUND)
       for (const a of due) {
+        if (over <= 0) break
         asked.set(keyOf(a), now())
         const pr = await Promise.resolve().then(() => ctx.pr(a)).catch(() => null)
         const at = ms(pr?.mergedAt)
@@ -266,6 +301,7 @@ export function make(ctx, { file = FILE, now = Date.now } = {}) {
         note(cur, { pr: pr.number })
         put(cur, { by: 'merged', pr: pr.number })
         any = true
+        over--
       }
       if (asked.size > 500) asked.clear()
     } finally { looking = false; save() }
