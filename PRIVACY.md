@@ -720,6 +720,12 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
 - `activity.json` (the agents Bridge AI ran) and `insights/sessions.json` (the numbers read from your
   agents' own logs) say in which five minutes each agent worked, and in which you wrote to it. They're
   there whether this record is on or off: Usage's split by account and the last 30 days use them.
+- `insights/stats.json` (the last 30 days' numbers and the sessions they're from, with their project
+  folders) and `insights/usage-claude.json`, `usage-codex.json`, `usage-30-claude.json` and
+  `usage-30-codex.json` (tokens and cost by day, project folder and model, for up to a year) are those
+  numbers as they were last worked out, so Usage and Insights open at once. A day stays in the first two
+  usage files for a year, also after Claude Code or Codex clears that day's logs. No words of yours or
+  theirs are in them, and they're there whether this record is on or off too.
 
 Bridge AI's API gives the record, the weeks, what you're working on and the write-up made with them to
 Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the API key. That
@@ -753,8 +759,8 @@ It stays on your own computers unless you press one of these:
 Keep a Record of My Time, at the foot of Insights › You, stops it: nothing more is kept from then on,
 nor a week that ends while it's off. Delete This Record, there too, deletes the minutes, the counts,
 every week's totals, what you're working on and the write-up made with them, for good. Your agents' own
-conversations and logs, `activity.json`, `insights/sessions.json`, your meetings, your dictations and
-lines you had remembered aren't touched, and Insights can still count the last weeks' agents and
+conversations and logs, `activity.json`, `insights/sessions.json`, `insights/stats.json`, the
+`insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and Insights can still count the last weeks' agents and
 meetings from them.
 
 If one of these files can't be read, Bridge AI leaves it as it is, says so in Insights › You and tries

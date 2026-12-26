@@ -63,6 +63,7 @@ let said = null; try { await c.get({ force: true }) } catch (e) { said = e.code 
 fail = false; out.back = (await c.get({ force: true })).behind
 out.v2 = (await kept('x', work, { ttl: 1e9, v: 2 }).get()).value.n === n
 fs.writeFileSync(file, '{"v":2,"at":1,"val'); const k = n; out.cut = (await kept('x', work, { ttl: 1e9, v: 2 }).get()).value.n === k + 1
+{ const j = JSON.parse(fs.readFileSync(file)); fs.writeFileSync(file, JSON.stringify({ ...j, zone: 'Mars/Olympus' })); let told = null; const z = kept('x', async (w) => { told = [w.moved, w.last?.n > 0]; return { n: 99 } }, { ttl: 1e9, v: 2 }); const at0 = z.at(); const s = await z.get(); await new Promise((r) => setTimeout(r, 30)); out.moved = [s.value.n === n, s.updating, at0, told, (await z.get()).value.n] }
 hold = gate(); fs.rmSync(file); const d = kept('x', work, {}); const now = d.now(); out.now = [now.value, now.updating]; hold = null; open()
 console.log(JSON.stringify(out)); process.exit(0)`)
   const is = (k, want, name) => ok(JSON.stringify(r[k]) === JSON.stringify(want), name, r[k])
@@ -75,6 +76,7 @@ console.log(JSON.stringify(out)); process.exit(0)`)
   is('says', 'usageSlow', 'asked for, it says so')
   is('back', null, 'and once it works again, nothing is said')
   ok(r.v2 && r.cut, 'from another version, or cut short: worked out afresh', [r.v2, r.cut])
+  is('moved', [true, true, 0, [true, true], 99], 'kept in another time zone: shown, and worked out again at once however new, which is told so')
   is('now', [null, true], 'and what never waits doesn\'t')
 })
 
@@ -107,6 +109,26 @@ for (const x of [...j.value.daily, j.value.today, j.value.yesterday]) x.date = b
 j.value.today.tokens = 77; j.value.daily.at(-1).tokens = 77; j.at -= 864e5; fs.writeFileSync(f, JSON.stringify(j))
 const v = await (await import(${at('usage.js')} + '?again')).usage('claude'); console.log(JSON.stringify([v.today.date, v.today.tokens, v.yesterday.tokens, v.daily.length, v.updating])); process.exit(0)`)
   ok(JSON.stringify(d) === JSON.stringify([day(Date.now()), 0, 77, 30, true]), 'Usage\'s own thirty days too: yesterday\'s "today" is never shown as today', d)
+})
+
+// Kept in UTC, then read 14 hours ahead, where noon is the next day: nothing counted twice, a day long
+// cleared still there, and none after today.
+await part('another time zone', async () => {
+  const home = path.join(dir, 'home3'), data = path.join(dir, 'data3')
+  const noon = Math.floor(Date.now() / DAY) * DAY + 12 * H
+  const cleared = log(home, 'billing', 1, noon - 60 * DAY); log(home, 'billing', 2, noon - 40 * DAY); log(home, 'billing', 3, noon - 20 * DAY)
+  const look = (tz) => run(home, data, `process.env.TZ = ${JSON.stringify(tz)}
+const u = await import(${at('usagestats.js')}); const s = await u.usageStats('claude', { force: true }); const i = await import(${at('insights.js')}); const g = await i.scan({ last: true })
+for (let k = 0; k < 200 && i.updating(); k++) await new Promise((go) => setTimeout(go, 25))
+const d = (await i.scan({ last: true })).value.daily.filter((x) => x.hours).map((x) => x.date)
+console.log(JSON.stringify({ all: s.days.filter((x) => x.tokens).map((x) => [x.date, x.tokens]), last: s.days.at(-1).date === new Date().toLocaleDateString('en-CA'), d })); process.exit(0)`)
+  const iso = (n) => new Date(noon - n * DAY).toISOString().slice(0, 10)
+  const a = look('UTC')
+  fs.rmSync(cleared)
+  const b = look('Pacific/Kiritimati')
+  ok(JSON.stringify(a.all) === JSON.stringify([[iso(60), 18000], [iso(40), 18000], [iso(20), 18000]]) && a.d.join() === iso(20), 'at home: each on its day', a)
+  ok(JSON.stringify(b.all) === JSON.stringify([[iso(60), 18000], [iso(39), 18000], [iso(19), 18000]]) && b.last, 'fourteen hours ahead: those still there on that zone\'s days, once, and the cleared one kept', b)
+  ok(b.d.join() === iso(19), 'and Insights\' days are that zone\'s, however new what was kept', b.d)
 })
 
 await part('Insights before a log is read', async () => {

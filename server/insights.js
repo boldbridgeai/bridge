@@ -30,6 +30,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { DATA, dataFile, ensureDir } from './paths.js'
+import { zone } from './kept.js'
 import { CLAUDE_EDITS, codexPatches, codexChanges, codexFailed } from './edits.js'
 import { isCode, itemStep } from './codexcode.js'
 import { adapter } from './agents.js'
@@ -526,14 +527,14 @@ const waitsOf = (r, to) => {
 // out, so Insights opens at once after Bridge AI starts again too. (What's in it is what sessions.json
 // has.) last: whatever there is now is enough, and when it's over ten minutes old (fresh) it's read again
 // behind it, at a pace that leaves the computer alone; over a day old, at full speed.
-let stats // { at, value, sessions }; undefined: not looked for yet
+let stats // { at, value, sessions, moved: kept in another time zone, so its days aren't this one's }; undefined: not looked for yet
 let scanning = null
 const STATS = () => path.join(DIR(), 'stats.json')
 const FRESH = 10 * 60 * 1000
 function keptStats() {
   if (stats !== undefined) return stats
   const j = readJSON(STATS(), null)
-  stats = j?.v === V && Number.isFinite(j.at) && j.at <= Date.now() && j.value?.totals && Array.isArray(j.sessions) ? { at: j.at, value: j.value, sessions: j.sessions } : null
+  stats = j?.v === V && Number.isFinite(j.at) && j.at <= Date.now() && j.value?.totals && Array.isArray(j.sessions) ? { at: j.at, value: j.value, sessions: j.sessions, moved: j.zone !== zone() } : null
   return stats
 }
 export const updating = () => !!scanning
@@ -544,11 +545,11 @@ export async function scan({ force = false, quiet = false, last = false, fresh =
   const is = last && !force ? keptStats() : null
   if (!is) return reading(quiet, () => scanned(force))
   const age = Date.now() - is.at
-  if (age >= fresh && !scanning) reading(age > 864e5 ? false : 'soon', () => scanned(false)).catch((e) => console.log(`Insights: the agents' logs couldn't be read again: ${e.message}`))
+  if ((age >= fresh || is.moved) && !scanning) reading(age > 864e5 ? false : 'soon', () => scanned(false)).catch((e) => console.log(`Insights: the agents' logs couldn't be read again: ${e.message}`))
   return is
 }
 async function scanned(force) {
-  if (!force && keptStats() && Date.now() - stats.at < FRESH) return stats
+  if (!force && keptStats() && !stats.moved && Date.now() - stats.at < FRESH) return stats
   if (scanning) return scanning
   scanning = (async () => {
     const now = Date.now()
@@ -597,7 +598,7 @@ async function scanned(force) {
       daily: days,
     }
     stats = { at: Date.now(), value, sessions }
-    writeJSON(STATS(), { v: V, ...stats })
+    writeJSON(STATS(), { v: V, zone: zone(), ...stats })
     return stats
   })().finally(() => { scanning = null })
   return scanning
