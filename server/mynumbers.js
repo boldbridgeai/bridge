@@ -72,7 +72,8 @@ export function week({ sessions = [], mine, spans = null, notes = [], dictated =
   // How much of the week so far was being recorded: all of it, some, or none.
   let covered = 0, steps = 0
   for (let t = t0; t < t1; t += H / 4) { steps++; if (mine.covers(t)) covered++ }
-  you.kept = !covered ? 'none' : covered >= steps - 1 ? 'all' : 'some'
+  // (Begun a few minutes ago: known from then.)
+  you.kept = !covered && !mine.covers(t1 - 1) ? 'none' : covered >= steps - 1 ? 'all' : 'some'
   you.since = you.kept === 'some' && mine.since > t0 ? new Date(mine.since).toISOString() : null
   const did = {}
   for (const d of dates) for (const [f, x] of Object.entries(mine.did[d] || {})) if (FROM.includes(f)) for (const [k, v] of Object.entries(x)) { did[f] ||= {}; add(did[f], k, v) }

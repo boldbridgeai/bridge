@@ -315,7 +315,7 @@ export default function InsightsPage({ phone = false }) {
         <div className="ip-body" ref={body} data-tab={tab}>
           {tab === 'you' && <>
             {!you && !mine.error && <Loading />}
-            {!you && mine.error && <div className="ip-fail"><p className="error-text" role="alert">{mine.error}</p><button type="button" className="btn small" onClick={() => mine.refresh()}>{t('Try again')}</button></div>}
+            {!you && mine.error && <div className="ip-fail"><p className="error-text" role="alert">{mine.error === 'Not found' ? t('Bridge AI on this computer is older and doesn\'t have this yet. Update it to see your week here.') : mine.error}</p><button type="button" className="btn small" onClick={() => mine.refresh()}>{t('Try again')}</button></div>}
             {you && mine.error && <p className="muted small ip-none" role="status">{t('These are from a little earlier: this computer can\'t be asked just now.')}</p>}
             {w && <>
               <WeekTop w={w} r={week?.[shown]} which={shown} setWhich={setWhich} onShare={() => setSharing(true)} />

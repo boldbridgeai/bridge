@@ -19,7 +19,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, startRelay, checks, until, sleep, rawFetch, OUT, ROOT } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, rawFetch, OUT, ROOT, TEST } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('my-time')
@@ -302,7 +302,12 @@ const relays = []
 const kitWith = async (name, rel, env = {}) => {
   const k = await startKit(`my-time-${name.toLowerCase()}`, {
     window: true,
-    env: ({ data: d, home: h }) => {
+    env: ({ data: d, home: h, bin }) => {
+      // (A stand-in Claude Code, there before the server looks for agents.)
+      const js = path.join(bin, 'claude.cjs')
+      fs.copyFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), js)
+      if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "${js}" %*\r\n`)
+      else fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 })
       if (rel) fs.writeFileSync(path.join(d, 'relay.json'), JSON.stringify(rel.relayFile))
       lines(path.join(h, '.claude', 'projects', '-work-desk-site', 'bbbbbbbb-0000-4000-8000-000000000001.jsonl'), claudeLog('bbbbbbbb-0000-4000-8000-000000000001', path.join(h, 'work', 'desk-site'), tue10, 60))
       return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500', BRIDGE_MYTIME_SAVE_MS: '100', ...env }
@@ -368,6 +373,19 @@ try {
     await page('/api/agents/none/queue', { text, typed: 'message' })
     ok(!!(await until(() => { const d = Object.values(kept(studio).did)[0]; return d && eq(d, { computer: { messages: 1, long: 1 } }) }, 5000, 50)), 'one you type is counted, and that it was long, with none of its words')
     ok(!/look at/.test(fs.readFileSync(path.join(studio.data, 'insights', 'mytime.json'), 'utf8')), '(none)')
+  })
+
+  await part('an agent of yours, in a space', async () => {
+    const cwd = path.join(studio.home, 'work', 'harbor-site')
+    fs.mkdirSync(cwd, { recursive: true })
+    const { paneId } = await studio.api('/agents/launch', { kind: 'claude', cwd, label: 'Harbor', newSpace: 'Harbor Front' })
+    ok(!!paneId && !!(await until(async () => (await studio.api('/fleet')).agents.some((a) => a.paneId === paneId), 20000)), 'an agent started in a space')
+    await page('/api/insights/you/record', undefined, 'DELETE')
+    const r = await until(async () => { const x = await page('/api/insights/here', { area: 'agents', pane: paneId }); return x.json?.counted ? x : null }, 70000, 1000)
+    const v = (await page('/api/insights/you')).json.now
+    ok(!!r && v.projects.find((x) => x.name === 'harbor-site')?.you === MIN && v.spaces.find((x) => x.name === 'Harbor Front')?.you === MIN, `a minute on it is its project's and its space's, by name (${JSON.stringify([v.projects, v.spaces])})`)
+    ok(kept(studio).places.every((p) => p === cwd || fs.realpathSync(cwd) === p), 'its folder found here, not taken from the page')
+    await studio.api(`/agents/${encodeURIComponent(paneId)}/close`, {}).catch(() => {})
   })
 
   await part('a phone', async () => {

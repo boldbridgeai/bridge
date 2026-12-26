@@ -221,7 +221,7 @@ export function Saved({ w, how, onChanged }) {
             <li data-line="agents">
               <span>
                 {t('Agents: {time} of work, each hour counted as', { time: time(s.agents.ms) })}{' '}
-                <select value={how.rate} onChange={(e) => set({ rate: Number(e.target.value) })} aria-label={t('What an hour of an agent\'s work counts as')}>{RATES.map(([v, label]) => <option key={v} value={v}>{t(label)}</option>)}</select>
+                <select className="us-select" value={how.rate} onChange={(e) => set({ rate: Number(e.target.value) })} aria-label={t('What an hour of an agent\'s work counts as')}>{RATES.map(([v, label]) => <option key={v} value={v}>{t(label)}</option>)}</select>
                 {t(', less the {time} you spent with them', { time: time(s.agents.with) })}
               </span>
               <b className="num">{time(s.agents.saved)}</b>
@@ -341,7 +341,7 @@ export function OverTime({ weeks, record }) {
   return (
     <section className="ip-sec iy-line" aria-labelledby="iy-over-h" data-section="over">
       <Head id="iy-over-h" title={t('Over Time')}>
-        {weeks.length >= 3 && <select className="iy-fig" value={key} onChange={(e) => setFig(e.target.value)} aria-label={t('Which figure')}>{has.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select>}
+        {weeks.length >= 3 && <select className="us-select iy-fig" value={key} onChange={(e) => setFig(e.target.value)} aria-label={t('Which figure')}>{has.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select>}
       </Head>
       {weeks.length >= 3
         ? <Weeks weeks={weeks.map((w) => ({ from: w.from, value: w[key] ?? null }))} fmt={fmt} axis={(v) => (kind === 'h' ? t('{n} h', { n: v }) : num(v))} label={t('{figure}, by week', { figure: t(label) })} />

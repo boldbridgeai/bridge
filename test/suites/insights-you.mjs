@@ -8,7 +8,7 @@
 //   The week: in a sentence and four numbers; where your time went, by project, space and part; while
 //     you were away, with your other computers (off, older and not answering each said); where you
 //     worked from; time saved, its lines, and a setting changed; last week and this one.
-//   What You Can Do Better: a suggestion's button opens what it says; Work on This and what it shows
+//   What You Can Do Better: every suggestion's button opens what it says, on a computer and a phone; Work on This and what it shows
 //     since; Not Now; Remember This to To Keep and to About You.
 //   Over Time, and what it says with less than three weeks. The record: off, on, Delete This Record.
 //   Share Your Week: none of your own numbers unless ticked, never a space or the estimate by itself.
@@ -304,7 +304,35 @@ try {
     await fail.ip.locator('.ip-fail button').click()
     ok(!!(await until(() => fail.ip.locator('.ip-week').isVisible(), 15000)), 'which tries again')
     await fail.ctx.close()
+    const older = await open({ before: (ctx) => ctx.route(/\/api\/insights\/you$/, (r) => r.fulfill({ status: 404, json: { error: 'Not found' } })) })
+    ok(!!(await until(async () => /older and doesn't have this yet\. Update it/.test(await text(older.ip.locator('.ip-fail'))), 15000)), 'a computer with an older Bridge AI: said so, and what to do')
+    await older.ctx.close()
   })
+
+  // Every suggestion there is, and what its button opens.
+  const OPENS = [
+    ['waiting', 'notifications', '[data-setting^="notify"]'], ['open', 'todos', '.mt-view [data-view="todos"][aria-selected="true"], .m-meetings [data-view="todos"][aria-selected="true"]'],
+    ['away', 'routine', '.modal:has-text("outine")'], ['together', 'agent', '.modal:has-text("branch")'],
+    ['answers', 'access', '.home-title, .modal:has-text("New agent")'], ['dictated', 'dictation', '.modal.settings :text("Dictation")'],
+  ]
+  const more = { waiting: { asks: 9 }, away: { hours: 9 }, together: { hours: 9 }, dictated: { long: 12 } }
+  const everyAct = async (o) => {
+    for (const [id, act, sel] of OPENS) {
+      const one = { id, value: id === 'dictated' || id === 'together' ? 0 : 5, act, up: false, week: day(at(-1, 0, 0)), last: true, project: null, kept: false, ...(more[id] || {}) }
+      const x = await page(b, `${kit.url}/?insights=better`, { window: kit.windowSecret, ...o, before: async (c) => { await noServiceWorker(c); await changeAnswer(c, /\/api\/insights\/you$/, (j) => ({ ...j, better: [one], focus: null, done: [] })) } })
+      const card = x.p.locator(`[data-suggestion="${id}"]`)
+      await card.waitFor({ timeout: 25000 })
+      const says = await text(card)
+      if (o.phone) { const f = await phoneFaults(x.p, `[data-suggestion="${id}"]`); if (Object.keys(f).length) ok(false, `phone, ${id}: whole on the screen`, f) }
+      await card.locator('.btn.primary').click()
+      const there = await until(() => x.p.locator(sel).first().isVisible(), 10000)
+      ok(!!there && !/NaN|undefined|null/.test(says) && !withoutCutOff(x.errors).length, `${o.phone ? 'phone' : 'computer'}, ${id}: "${says.slice(0, 70)}", and its button opens what it says`, { says, errors: x.errors })
+      if (!there) await shot(x.p, `${tag}insights-act-${o.phone ? 'phone' : 'computer'}-${id}`)
+      await x.ctx.close()
+    }
+  }
+  await part('computer: every button', () => everyAct({}))
+  await part('phone: every button', () => everyAct({ phone: true }))
 
   await part('phone: every tab', async () => {
     for (const width of [390, 375]) {
