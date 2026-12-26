@@ -152,16 +152,22 @@
 .sd-file.focus { position: fixed; inset: 0; z-index: 90; height: auto; container-type: inline-size; }
 .sd-file.focus .sd-toolbar { min-height: 38px; padding-top: 3px; padding-bottom: 3px; }
 .sd-file.focus .sd-status { padding-right: 6px; }
-.sd-focus-leave { color: var(--ink-2); }
 .sd-focus-save { color: var(--accent); font-weight: 600; }
-/* A Mac's desktop app out of full screen: a title strip for the window's buttons, to move it by. */
-.sd-focus-title { display: flex; align-items: center; justify-content: center; height: 30px; min-width: 0; padding: 0 84px; border-bottom: 1px solid var(--line); background: var(--pane); color: var(--ink-2); font: 500 12.5px var(--font); -webkit-app-region: drag; user-select: none; }
-.sd-focus-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The bar at the top: the file's name and the way out, always in sight. The desktop app's window is
+   moved by it, as by a title bar; on a Mac, out of full screen, it leaves the window's buttons room. */
+.sd-focus-title { display: flex; align-items: center; gap: 12px; height: 42px; min-width: 0; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); background: var(--pane); color: var(--ink-2); font: 500 12.5px var(--font); -webkit-app-region: drag; user-select: none; }
+.sd-focus-title.lights { padding-left: 88px; }
+.sd-focus-title > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-focus-leave { flex: none; -webkit-app-region: no-drag; }
+.sd-focus-leave kbd { margin-left: 4px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--ink-3); font: 500 10.5px/16px var(--font); }
 /* On a phone: clear of the notch and the home bar, the status line's words left to its icons. */
 .app.narrow .sd-file.focus { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .app.narrow .sd-status .sd-btn-label { display: none; }
-.app.narrow .sd-status :is(.sd-kind-btn, .sd-open-in-narrow, .sd-focus-narrow, .sd-dl-narrow, .sd-focus-save, .sd-focus-full, .sd-focus-leave) { min-width: 40px; justify-content: center; gap: 0; }
+.app.narrow .sd-status :is(.sd-kind-btn, .sd-open-in-narrow, .sd-focus-narrow, .sd-dl-narrow, .sd-focus-save, .sd-focus-full) { min-width: 40px; justify-content: center; gap: 0; }
 .app.narrow .sd-file.focus .sd-status .sd-kind-btn { display: none; }
+.app.narrow .sd-focus-title { height: 48px; padding: 0 8px 0 14px; }
+.app.narrow .sd-focus-leave { min-height: 40px; }
+.app.narrow .sd-focus-leave kbd { display: none; }
 
 /* A toolbar over an editor, the same in every kind: a row 42px high of 30px controls, in groups,
    each group set off by a short line (as Google Docs' and PowerPoint's are). A button with words

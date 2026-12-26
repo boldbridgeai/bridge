@@ -4,10 +4,12 @@ import { store } from '../layout.jsx'
 // Focus: a file's page given the whole window, as Word's and Google Docs' focus modes are. The
 // app's sidebar, top bar and tabs and Studio's own header fold away, leaving the editor's toolbar,
 // the page in the middle and the status line (saving, a change from elsewhere and notes still
-// show). ⌥⌘F (Ctrl+Alt+F; ⇧⌘F is the app's search) or the header's button; ⌘. or Esc leaves, each
-// only when nothing on the page has the key for its own: ⌘. is superscript while you write in a
-// Word file, and Esc closes a menu, ends a cell's editing or lets go of a shape first. Kept for
-// each kind of editor, so the next document opens in Focus too, after a reload as well.
+// show), under a bar with its name and Exit, always in sight (Studio.jsx). ⌥⌘F (Ctrl+Alt+F; ⇧⌘F is
+// the app's search); in a window of its own (Solo.jsx) the header's Full Screen, and on a phone its
+// Focus. ⌘. or Esc leaves too, each only when nothing on the page has the key for its own: ⌘. is
+// superscript while you write in a Word file, and Esc closes a menu, ends a cell's editing or lets
+// go of a shape first. Never on by itself: a file opens out of it, whatever the last one was in.
+// (It was kept for each kind, after a restart too, so quitting the app didn't get you out of it.)
 // It can make the window full screen too, kept as you leave it: the desktop app's own window
 // (preload.js), on to start with; a browser's once you turn it on, where it allows it (not an
 // iPhone), as there Esc is the browser's own and takes the page out of full screen. Leaving Focus
@@ -24,8 +26,9 @@ const fsElement = () => doc?.fullscreenElement || doc?.webkitFullscreenElement |
 export const canFullScreen = () => !!app()?.fullScreen || !!(doc?.fullscreenEnabled || doc?.webkitFullscreenEnabled)
 const fullToStart = () => !!app()?.fullScreen
 
-// on: whether the page is in Focus; full: whether the window is full screen; enter, leave, toggle
-// and toggleFull (which says, through onRefused, when the browser won't).
+// on: whether the page is in Focus; full: whether the window is full screen; enter, enterFull (full
+// screen, whatever was last picked), leave, toggle and toggleFull (which say, through onRefused, when
+// the browser won't).
 export function useFocus(kind, { onRefused } = {}) {
   const [on, setOn] = useState(false)
   const [full, setFull] = useState(() => !!fsElement())
@@ -33,8 +36,7 @@ export function useFocus(kind, { onRefused } = {}) {
   const seen = useRef(false) // ...and it's been seen full screen since (the desktop's goes in a moment later)
   const onRef = useRef(false)
   onRef.current = on
-  useEffect(() => { setOn(!!kind && !!store.get('cc-studio-focus', {})[kind]) }, [kind])
-  const keep = useCallback((v) => { if (kind) store.set('cc-studio-focus', { ...store.get('cc-studio-focus', {}), [kind]: v }) }, [kind])
+  useEffect(() => { setOn(false); store.drop('cc-studio-focus') }, [kind])
 
   const goFull = useCallback(async (v) => {
     const a = app()
@@ -49,10 +51,16 @@ export function useFocus(kind, { onRefused } = {}) {
   }, [])
   const endFull = useCallback(() => { if (made.current) { made.current = false; seen.current = false; goFull(false) } }, [goFull])
   const enter = useCallback(() => {
-    setOn(true); keep(true)
+    setOn(true)
     if (store.get('cc-studio-full', fullToStart()) && canFullScreen() && !full) { made.current = true; seen.current = false; goFull(true).then((ok) => { if (!ok) made.current = false }) }
-  }, [keep, goFull, full])
-  const leave = useCallback(() => { setOn(false); keep(false); endFull() }, [keep, endFull])
+  }, [goFull, full])
+  const enterFull = useCallback(async () => {
+    setOn(true)
+    if (full || !canFullScreen()) return
+    made.current = true; seen.current = false
+    if (!(await goFull(true))) { made.current = false; onRefused?.() }
+  }, [goFull, full, onRefused])
+  const leave = useCallback(() => { setOn(false); endFull() }, [endFull])
   const toggle = useCallback(() => (onRef.current ? leave() : enter()), [enter, leave])
   const toggleFull = useCallback(async () => {
     if (full) { made.current = false; store.set('cc-studio-full', false); await goFull(false); return }
@@ -72,7 +80,7 @@ export function useFocus(kind, { onRefused } = {}) {
     const left = (now, sure = false) => {
       setFull(now)
       if (now) { seen.current = true; return }
-      if (made.current && (seen.current || sure)) { made.current = false; seen.current = false; if (onRef.current) { setOn(false); keep(false) } }
+      if (made.current && (seen.current || sure)) { made.current = false; seen.current = false; if (onRef.current) setOn(false) }
     }
     const a = app()
     if (a?.fullScreen) {
@@ -86,7 +94,7 @@ export function useFocus(kind, { onRefused } = {}) {
     doc?.addEventListener('fullscreenchange', change)
     doc?.addEventListener('webkitfullscreenchange', change)
     return () => { doc?.removeEventListener('fullscreenchange', change); doc?.removeEventListener('webkitfullscreenchange', change) }
-  }, [keep])
+  }, [])
 
   // The keys. Esc and ⌘. are decided once the page has had them (an editor's own use of them marks
   // them used), against what was open over the page when the key was pressed (it may have closed
@@ -104,5 +112,5 @@ export function useFocus(kind, { onRefused } = {}) {
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
   }, [kind, toggle, leave])
-  return { on, full, enter, leave, toggle, toggleFull }
+  return { on, full, enter, enterFull, leave, toggle, toggleFull }
 }
