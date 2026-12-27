@@ -567,8 +567,8 @@ try {
       await snap(p, `subagents-no-fit-${mode}-${w}`)
       if (w !== 320) {
         await noFit.locator('button', { hasText: 'Ask it to redo' }).click()
-        const sent = await until(async () => (await noFit.locator('button', { hasText: /^Asked$/ }).count()) && (await p.locator('.console').innerText()).replace(/\s+/g, ' ').includes(`Run your subagent “No longer fits ${w}” (${nid}) again on the files as they are now, then discard the old one.`), 20000, 200)
-        ok(!!sent, `${w} px: asked to redo it, the agent gets a message saying which one and why`, (await p.locator('.console').innerText()).slice(-900))
+        const sent = await until(async () => (await noFit.locator('button', { hasText: /^Asked$/ }).count()) && (read(path.join(kit.home, 'claude-typed.log')) || '').replace(/\s+/g, ' ').includes(`Run your subagent “No longer fits ${w}” (${nid}) again on the files as they are now, then discard the old one.`), 20000, 200)
+        ok(!!sent, `${w} px: asked to redo it, the agent gets a message saying which one and why`, { button: await noFit.locator('.sa-ask-acts').innerText(), typed: (read(path.join(kit.home, 'claude-typed.log')) || '').slice(-600) })
       }
       await noFit.locator('button', { hasText: 'Discard' }).click()
       ok(!!(await until(async () => !(await noFit.count()) && (await item(nid)).applied === 'discarded', 15000, 200)) && read(path.join(OTHER, 'hello.txt')) === 'yours\n', `${w} px: discarded, its card is gone and the folder as you left it`)
