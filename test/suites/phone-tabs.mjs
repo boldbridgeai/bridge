@@ -133,7 +133,7 @@ try {
     ok(s.role === 'dialog' && s.modal === 'true' && s.label === 'More' && (await bar(p)).tabs.find((x) => x.id === 'more').expanded === 'true', 'More opens its sheet, a dialog named More', s)
     ok(s.items.map((x) => x.id).join() === SHEET.join() && s.items.every((x) => x.name === MORE_NAMES[x.id] && x.glyph && x.color === COLORS[x.id]), 'its places in order: Tools, Computer Use, Studio, Devices, Bots, Insights, Memory, To Keep, Usage and Settings, each a squircle in its place\'s own colour (as the sidebar and Settings have it) over its name', s.items.map((x) => `${x.id}:${x.name}:${x.color}`))
     ok(s.items.find((x) => x.id === 'bots')?.badge === '3' && s.items.filter((x) => x.badge).length === 1, 'Bots\' count on its squircle', s.items.map((x) => [x.id, x.badge]))
-    ok(s.items.every((x) => x.h >= 44 && x.w >= 44 && !x.cut) && s.box.b <= 844 + 1 && s.box.t > 844 / 2, 'each a whole target with its name whole, the sheet from the bottom', s)
+    ok(s.items.every((x) => x.h >= 44 && x.w >= 44 && !x.cut) && s.box.b <= 844 + 1 && s.box.t > 844 / 3, 'each a whole target with its name whole, the sheet from the bottom (four rows of them, a third of the screen left above)', s)
     ok(s.focus === 'tools', 'the focus on its first place', s.focus)
     await p.keyboard.press('Escape')
     await closed(p)

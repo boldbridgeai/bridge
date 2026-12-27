@@ -254,7 +254,12 @@ function tryDiscover(p, force = false) {
   if (!force && now - (p.lastDiscover || 0) < 1500) return
   p.lastDiscover = now
   if (sought(p)) { finder.seek?.(p.paneId); return }
-  const looking = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId && firstTo(x))
+  const unfound = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId)
+  // (Antigravity CLI's log doesn't say its folder. A conversation begins with something typed in, so a
+  // new one isn't this one's while its own words aren't known and another was typed in since: that one's
+  // may have its log a moment before what was sent to it is noted here.)
+  if (p.kind === 'agy' && !firstTo(p) && unfound.some((x) => (x.submittedAt || 0) > (p.submittedAt || 0))) return
+  const looking = unfound.filter(firstTo)
   const taken = takenIds(p.kind, p)
   let sid = null
   for (let i = 0; i < 8; i++) {

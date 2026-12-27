@@ -218,9 +218,10 @@ try {
   await sleep(9000) // (past the times Bridge AI looks for it by itself as it starts: 1 s, 3 s, 8 s)
   fs.writeFileSync(path.join(kit.home, 'agy-screen.txt'), AGY_SCREEN)
   await kit.api(`/agents/${enc(ag.paneId)}/prompt`, { text: LONG_ASKS[0] })
-  const term = await until(async () => { const t = await chat(ag.paneId); return t.terminal && t.messages?.some((m) => m.role === 'assistant' && m.text) && t }, 15000, 200)
+  let last = null // (what it has while its terminal is still being drawn)
+  const term = await until(async () => { const t = await chat(ag.paneId); last = t.messages; return t.terminal && t.messages?.some((m) => m.role === 'assistant' && m.text === AGY_SCREEN_REPLY) && t }, 15000, 200)
   const termReply = term?.messages?.find((m) => m.role === 'assistant')?.text
-  ok(termReply === AGY_SCREEN_REPLY, "before its transcript is found, its Chat has your message and its replies from its terminal as words: none of its thinking, its step rows, its tips, its box or its hints", term?.messages)
+  ok(termReply === AGY_SCREEN_REPLY, "before its transcript is found, its Chat has your message and its replies from its terminal as words: none of its thinking, its step rows, its tips, its box or its hints", last)
 
   // Each Chat as it shows, on a computer and a phone, light and dark: its rows, and pictures.
   const look = async (name, pairs, check) => {
@@ -323,14 +324,17 @@ try {
   await until(async () => ((await kit.api(`/agents/${enc(e2.paneId)}/screen?lines=5`)).ansi || '').includes('ready'), 15000, 200)
   await sleep(1000)
   // (Its log as the CLI writes it, a moment after the message goes in; it doesn't say which folder.)
-  const talk = async (paneId, text) => {
-    await kit.api(`/agents/${enc(paneId)}/prompt`, { text })
-    await sleep(1200)
+  const begin = (text) => {
     const its = crypto.randomUUID()
     const dir = path.join(kit.home, '.gemini', 'antigravity-cli', 'brain', its, '.system_generated', 'logs')
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'transcript_full.jsonl'), `${JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: new Date().toISOString(), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` })}\n`)
     return its
+  }
+  const talk = async (paneId, text) => {
+    await kit.api(`/agents/${enc(paneId)}/prompt`, { text })
+    await sleep(1200)
+    return begin(text)
   }
   await kit.api(`/agents/${enc(e2.paneId)}/prompt`, { text: '/usage' }) // (a command first: it begins no conversation)
   await sleep(800)
@@ -342,6 +346,20 @@ try {
   const says1 = await talk(e1.paneId, 'Fix the login for the first')
   const got1 = await until(async () => (await agentOf(e1.paneId))?.sessionId === says1, 15000, 200)
   ok(!!got1 && (await agentOf(e2.paneId))?.sessionId === says2, 'and the first\'s its own, once it\'s written to', { first: says1, now: [(await agentOf(e1.paneId))?.sessionId, (await agentOf(e2.paneId))?.sessionId] })
+
+  // A conversation there before Bridge AI has its first message (typed in its own terminal, or noted a
+  // moment late on a busy computer): it's the one's that was typed into, never the one's beside it.
+  const two = path.join(kit.home, 'code', 'typed')
+  fs.mkdirSync(two, { recursive: true })
+  const [e3, e4] = [await kit.api('/agents/launch', { kind: 'agy', cwd: two, label: 'Third', newSpace: 'Typed' }), await kit.api('/agents/launch', { kind: 'agy', cwd: two, label: 'Fourth', newSpace: 'Typed' })]
+  await until(async () => ((await kit.api(`/agents/${enc(e4.paneId)}/screen?lines=5`)).ansi || '').includes('ready'), 15000, 200)
+  await kit.api(`/agents/${enc(e4.paneId)}/prompt`, { text: '/usage' })
+  await sleep(3200) // (between the looks an Enter brings, so the next is the fleet's own, oldest first)
+  const its4 = begin('Typed in its own terminal')
+  const wrong = new Set()
+  const got4 = await until(async () => { const x = (await agentOf(e3.paneId))?.sessionId; if (x) wrong.add(x); return (await agentOf(e4.paneId))?.sessionId === its4 }, 15000, 100)
+  await sleep(2000)
+  ok(!!got4 && !wrong.size && !(await agentOf(e3.paneId))?.sessionId, 'one begun before its words are known goes to the agent that was typed into, not the one beside it', { fourth: its4, third: [...wrong] })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-2500))

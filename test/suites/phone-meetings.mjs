@@ -210,12 +210,12 @@ try {
       const f = await phoneFaults(p, '.topbar')
       ok(g.text === LONG && g.name?.w >= (width === 390 ? 110 : 60) && g.pill && !g.focus && !g.sound && g.search && g.settings?.r <= width && g.wide <= 0 && !Object.keys(f).filter((k) => k !== 'cut').length, `${at}: recording, at ${width} px: the computer's name keeps its room in the top bar, by the recording, search and Settings`, { g, f })
       await shot(p, `${tag}phone-topbar-recording-${width}-${at.split(' ')[1]}`)
-      // With one waiting on you too, here and on another computer: the chip and the count beside the name.
+      // With one waiting on you too, here and on another computer: the chip (one number, for both) and a dot beside the name.
       waits = true
       await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
       await until(() => p.locator('.topbar .needs-chip').count(), 8000)
-      const n = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(`.topbar ${s}`)?.getBoundingClientRect(); return b ? { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width) } : null }; return { chip: r('.mc-chip'), name: r('.mc-name'), count: r('.mc-needs'), pill: r('.rec-pill'), needs: r('.needs-chip'), settings: r('.settings-btn') } })
-      ok(n.needs && n.count && n.name?.w >= (width === 390 ? 60 : 30) && n.name.r <= n.count.l && n.count.r <= n.chip.r && n.chip.r <= n.pill.l && n.settings.r <= width, `${at}: and with an agent waiting on you here and on another computer: the name still there, nothing over anything`, n)
+      const n = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(`.topbar ${s}`)?.getBoundingClientRect(); return b ? { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width) } : null }; return { chip: r('.mc-chip'), name: r('.mc-name'), dot: r('.mc-chip .needs-dot'), pill: r('.rec-pill'), needs: r('.needs-chip'), settings: r('.settings-btn') } })
+      ok(n.needs && n.dot && n.name?.w >= (width === 390 ? 60 : 30) && n.name.r <= n.dot.l && n.dot.r <= n.chip.r && n.chip.r <= n.pill.l && n.settings.r <= width, `${at}: and with an agent waiting on you here and on another computer: the name still there, nothing over anything`, n)
       await shot(p, `${tag}phone-topbar-recording-waits-${width}-${at.split(' ')[1]}`)
       waits = false
       await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))

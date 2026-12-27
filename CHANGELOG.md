@@ -70,7 +70,7 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **On a phone, the computer's name stays readable** in the top bar while a meeting records. Focus and Notification sounds are also under More.
 - **Chat says when it may be behind** its agent's terminal, with Open Terminal beside it (Claude Code and Codex).
 - **Chat stays where you scroll to**, however little, with a button to the newest message.
-- **Antigravity CLI**: an agent started with no message is matched to its conversation by the first message you send it.
+- **Antigravity CLI**: an agent started with no message is matched to its conversation by the first message you send it. With two open and empty, one could show the other's.
 - **An agent that couldn't be reopened** after a restart is in Needs You with Try Again, and your phone is told once. One that takes more than 90 seconds says so.
 - **What needs you is one number everywhere**, for all your computers: the top bar, Home, the sidebar, the phone and the menu bar. A list of one computer's says which.
 - **Search finds meetings, to-dos and dictations**, by name and by what was said.
