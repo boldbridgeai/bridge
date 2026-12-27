@@ -15,8 +15,10 @@
 // The other device sees this one as a paired device ("Studio Mac, machine" in its Settings) and
 // treats its requests like a phone's: nothing that's only for someone at that computer.
 //
-// Kept in ~/.bridge-ai/machines.json (only you can read it): each device's relay, name, its key,
-// and this device's key for it.
+// Kept in ~/.bridge-ai/machines.json (only you can read it): each device's relay, name, its key, and
+// the public half of this device's key for it. The key itself is what this device is known by there, its
+// word that you asked included, so it's sealed with the app's window secret (signstore.js), where a
+// program that reads your files can't take it.
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -29,6 +31,7 @@ import * as failures from './failures.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import { hostedBase } from './hosted.js'
 import { pageFor, PAGE_HEADERS } from './openfile.js'
+import * as sealed from './signstore.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
 
 const FILE = dataFile('machines.json')
@@ -56,7 +59,7 @@ const AGAIN_MS = 10000
 const RECHECK_MS = Number(process.env.BRIDGE_LINK_RECHECK_MS) || 5 * 60000
 // The reasons a link isn't connected that go in the log as well, each time it comes to be the reason
 // (no silent failures: the log says next time why another computer couldn't be reached).
-const LOGGED = new Set(['gone', 'unchecked', 'update', 'noAnswer', 'broken'])
+const LOGGED = new Set(['gone', 'unchecked', 'update', 'noAnswer', 'broken', 'locked'])
 const byId = (id) => conf.machines.find((m) => m.id === id) || null
 const byRelay = (r) => conf.machines.find((m) => m.relay === r) || null
 // What this device says about itself to each of the others, sealed, as its first record (ABOUT):
@@ -65,6 +68,33 @@ const byRelay = (r) => conf.machines.find((m) => m.relay === r) || null
 // forDevices: what it passes on for its devices says which (forHeaders).
 const aboutMe = () => ({ name: relay.thisName(), kind: 'computer', relay: relay.relayUrl(), host: relay.publicKey(), os: OS, version: VERSION, forDevices: true })
 
+// This device's keys for the others (machine id -> jwk), sealed. One at a time: each writes them all.
+const KEYS = 'linkKeys'
+let turn = Promise.resolve()
+const inTurn = (fn) => { const p = turn.then(fn, fn); turn = p.catch(() => {}); return p }
+const pubOf = (jwk) => { try { return b64u(new Uint8Array(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]))) } catch { return null } }
+const keyOf = (m) => inTurn(async () => {
+  const plain = m.device.jwk || null // (as every version before this kept it, or one that couldn't be sealed yet)
+  let all = null
+  try { all = (await sealed.noteOf(KEYS)) || {} } catch (e) {
+    if (plain) return plain
+    throw Object.assign(new Error(`This computer's key for ${m.name} is sealed with the Bridge AI app's own key, which this server hasn't got. Open the Bridge AI app here, or unlink ${m.name} and link it again.`), { why: 'locked', cause: e })
+  }
+  const had = pubOf(all[m.id]) === m.device.pub ? all[m.id] : null
+  if (!plain) {
+    if (had) return had
+    throw Object.assign(new Error(`This computer's key for ${m.name} isn't here any more. Unlink ${m.name} and link it again.`), { why: 'locked' })
+  }
+  // (Taken out of the open file only once it's been read back.)
+  try {
+    if (!had) await sealed.setNote(KEYS, { ...Object.fromEntries(Object.entries(all).filter(([id]) => byId(id))), [m.id]: plain })
+    if (pubOf((await sealed.noteOf(KEYS))?.[m.id]) !== m.device.pub) return plain
+    m.device = { pub: m.device.pub }
+    save()
+  } catch (e) { console.log(`machines: this computer's key for ${m.name} couldn't be sealed: ${e.message}`) }
+  return plain
+})
+const dropKey = (id) => inTurn(async () => { const { [id]: gone, ...rest } = (await sealed.noteOf(KEYS)) || {}; if (gone) await sealed.setNote(KEYS, rest) }).catch(() => { /* it goes with the next one kept */ })
 // This device's key for one of yours (made when they link, kept here).
 async function deviceKey(m) {
   if (!m.device) {
@@ -73,7 +103,7 @@ async function deviceKey(m) {
     save()
   }
   return {
-    privateKey: await subtle.importKey('jwk', m.device.jwk, ECDH, false, ['deriveBits']),
+    privateKey: await subtle.importKey('jwk', await keyOf(m), ECDH, false, ['deriveBits']),
     publicKey: await subtle.importKey('raw', Buffer.from(m.device.pub, 'base64url'), ECDH, true, []),
   }
 }
@@ -176,7 +206,7 @@ class Link {
     })
     ws.on('message', (data, isBinary) => {
       this.heard = Date.now()
-      this.q = this.q.then(() => (isBinary ? this.onData(data) : this.onText(String(data)))).catch((e) => { this.fail('broken', e.message); try { ws.close() } catch { /* closed */ } })
+      this.q = this.q.then(() => (isBinary ? this.onData(data) : this.onText(String(data)))).catch((e) => { this.fail(e.why || 'broken', e.message); try { ws.close() } catch { /* closed */ } })
     })
     // Its address isn't there any more (Bridge AI's relay removed it, or the Worker went): it moved,
     // or stopped using that relay. It says where it is now the next time it connects to this one.
@@ -782,6 +812,7 @@ function forget(m) {
   relay.removeMachine(m.relay)
   conf.machines = conf.machines.filter((x) => x !== m)
   save()
+  dropKey(m.id)
 }
 // The other device unlinked this one.
 export function unlinked(fromRelay) {

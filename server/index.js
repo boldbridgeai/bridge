@@ -9691,7 +9691,7 @@ function botsYours(req, what, or = '') {
 }
 // From another of your computers, kept here, when it says its own app's window or a phone it keeps asked
 // (x-bridge-person, machines.js; from a computer only, relay.js): 'window' | 'phone', else null. What lets
-// a bot do more isn't taken from there: botsYours.
+// a bot do more isn't taken from there, nor what changes files, pushes or shares a link: botsYours.
 function linkedFrom(req) { const d = relay.deviceOf(provenDevice(req)); return d?.kind === 'computer' && !req.headers[ITSELF] ? d : null }
 function linkedPerson(req) {
   const d = linkedFrom(req)
@@ -9852,7 +9852,7 @@ function recordChanges(id, before, after, who) {
   }
 }
 
-makeBotSessions({ desk, rt, guard: botsGuard, wrap: wrapBot, connect: (id) => connectBot(id), resolve: (p) => places.resolveDir(p), view: (b) => botView(b), you: () => botOwnerName(), changed: () => pushFleet(), yours: (req, what) => botsSaid(req, what), byYou: (req) => youSaid(req) }).routes(app)
+makeBotSessions({ desk, rt, guard: botsGuard, wrap: wrapBot, connect: (id) => connectBot(id), resolve: (p) => places.resolveDir(p), view: (b) => botView(b), you: () => botOwnerName(), changed: () => pushFleet(), yours: (req, what) => botsSaid(req, what), yoursHere: (req, what) => botsYours(req, what), byYou: (req) => youSaid(req) }).routes(app)
 app.get('/api/bots', botsGuard, wrapBot(async () => ({
   bots: await Promise.all(botsStore.list().map((b) => botView(b, { brief: true }))),
   // Bots deleted whose record is kept, to look at in Activity until its time runs out.
@@ -11048,12 +11048,13 @@ app.get('/api/bots/:id/export', botsGuard, (req, res) => {
 app.post('/api/bots/questions/:id', botsGuard, wrapBot((req) => {
   // (Sent, it's yours to say, wherever you answer it: here, on your phone, or its buttons in Slack.
   // Discarded, nothing goes, and that's anyone's: every answer below is the same.)
-  if (req.body?.send === true) botsSaid(req, 'send what a bot wrote, or let it make its change')
+  // (One that changes files, or opens a pull request: here, or on a phone kept here. botsYours.)
+  if (req.body?.send === true) (req.body?.write || desk.changesFiles(req.params.id) ? botsYours : botsSaid)(req, 'send what a bot wrote, or let it make its change')
   const w = req.body?.write && typeof req.body.write === 'object' ? { id: String(req.body.write.id || ''), hash: String(req.body.write.hash || '') } : null
   return desk.decide(req.params.id, { send: req.body?.send === true, text: req.body?.text, write: w && w.id && /^[0-9a-f]{64}$/.test(w.hash) ? w : null, ...changedBy(req) })
 }))
 // A request to a bot that changes files, held before it started: Allow Once, or Deny.
-app.post('/api/bots/questions/:id/screen', botsGuard, wrapBot((req) => { if (req.body?.allow === true) botsSaid(req, 'allow a request a bot is holding'); return desk.screenAct(req.params.id, req.body?.allow === true, { via: 'app', ...changedBy(req) }) }))
+app.post('/api/bots/questions/:id/screen', botsGuard, wrapBot((req) => { if (req.body?.allow === true) botsYours(req, 'allow a request a bot is holding'); return desk.screenAct(req.params.id, req.body?.allow === true, { via: 'app', ...changedBy(req) }) }))
 // A bot's changes to files, for Activity (the latest first), one with its whole diff, and Undo.
 app.get('/api/bots/:id/writes', botsGuard, wrapBot(async (req) => ({ writes: desk.writes(recordOr404(req.params.id).id) })))
 app.get('/api/bots/:id/writes/:cid', botsGuard, wrapBot(async (req) => {

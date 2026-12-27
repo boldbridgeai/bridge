@@ -4224,6 +4224,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
   }
   const sessionsApi = {
+    // Whether what's said in it, as you, could change files: Full Access when you ask, or a bot that may.
+    mayChange(sid) { const s = sessions.get(sid); const bot = s && botOf(s.bot); return !!(s?.launch?.full || (bot && !s.try && (bot.changes !== 'none' || bot.fullAccess !== false))) },
     async list({ bot = null, state = null } = {}) {
       const f = await fleet().catch(() => null)
       const up = new Set((f?.agents || []).map((a) => a.paneId))
@@ -4681,6 +4683,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     hear,
     act,
     decide,
+    // Whether sending this one makes a change to files, or opens a pull request.
+    changesFiles: (qid) => { const q = locate(qid)?.q; return !!(q && (q.write?.state === 'waiting' || (q.change && !q.change.pr))) },
     flush,
     threads,
     prune,
