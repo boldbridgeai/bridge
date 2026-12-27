@@ -1377,15 +1377,18 @@ export async function withFiles(dir, fn) {
   // (only: a folder in the repository (a realpath) this run may write in, and nowhere else of yours, nor
   // in the repository's git folder; never: names it may write nothing at or below there either.
   // plain: its files as they are on the disk, byte for byte: no line endings, keywords, encoding or
-  // filter of the repository's attributes, and no Git LFS.)
+  // filter of the repository's attributes, and no Git LFS.
+  // objects: git's objects are read there instead, a folder of Bridge AI's own: git apply takes a file
+  // it has the hash of from the objects it's given, without looking at what's in it, and whoever writes
+  // the repository's could leave something else under that name.)
   const asIs = () => { const f = path.join(shadow, 'info', 'attributes'); if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, AS_IS) } }
-  const inShadow = (args, { write = false, cwd = dir, env: more = {}, only = null, never = null, plain = false, ...o } = {}) => (plain && asIs(), run([...base, ...theirs, ...(plain ? ['-c', 'core.autocrlf=false'] : []), ...(lfsNet && write && !plain ? ['-c', 'protocol.file.allow=never'] : []), '-C', cwd, ...plainDiffs(args)], {
+  const inShadow = (args, { write = false, cwd = dir, env: more = {}, only = null, never = null, plain = false, objects = null, ...o } = {}) => (plain && asIs(), run([...base, ...theirs, ...(plain ? ['-c', 'core.autocrlf=false'] : []), ...(lfsNet && write && !plain ? ['-c', 'protocol.file.allow=never'] : []), '-C', cwd, ...plainDiffs(args)], {
     ...o,
     // (Its sandbox: it writes its files and the index only when asked to, and Bridge AI's copy.)
     // (Git LFS keeps what it cleans in the repository's own lfs folder, and a change to files may
     // download some, as a fetch would.)
-    jail: { ...(only ? { never: never ? { in: only, names: never } : null, keep: [w.real.gitDir, w.real.common] } : {}), ...repoJail(w, { read: [shadow], write: [shadow, ...(lfs && !plain ? [path.join(w.real.common, 'lfs')] : []), ...(!write ? [] : only ? [only] : [w.real.top, w.real.gitDir])], net: lfsNet && write && !plain, tmp: path.join(shadow, 'tmp'), cwd: shadow }) },
-    env: { ...ENV(), GIT_DIR: shadow, GIT_WORK_TREE: top, GIT_OBJECT_DIRECTORY: path.join(common, 'objects'), GIT_INDEX_FILE: path.join(gitDir, 'index'), ...(write ? {} : { GIT_OPTIONAL_LOCKS: '0' }), ...more },
+    jail: { ...(only ? { never: never ? { in: only, names: never } : null, keep: [w.real.gitDir, w.real.common] } : {}), ...repoJail(w, { read: [shadow, objects], write: [shadow, ...(lfs && !plain ? [path.join(w.real.common, 'lfs')] : []), ...(!write ? [] : only ? [only] : [w.real.top, w.real.gitDir])], net: lfsNet && write && !plain, tmp: path.join(shadow, 'tmp'), cwd: shadow }) },
+    env: { ...ENV(), GIT_DIR: shadow, GIT_WORK_TREE: top, GIT_OBJECT_DIRECTORY: objects || path.join(common, 'objects'), GIT_INDEX_FILE: path.join(gitDir, 'index'), ...(write ? {} : { GIT_OPTIONAL_LOCKS: '0' }), ...more },
   }))
   try {
     return await fn(inShadow, { top, gitDir, common, branch: branch ? branch.slice('refs/heads/'.length) : null, sha, own: ownFilters(c) })

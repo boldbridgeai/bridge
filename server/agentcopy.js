@@ -23,8 +23,9 @@
 //   Gone              A folder is taken away by something that can't leave it (remove), since a program
 //                     left running could swap one in it for a link meanwhile, and a plain rm would
 //                     then delete what's outside.
-//   Applied           git apply of the difference between two of Bridge AI's own trees, all or nothing,
-//                     in a sandbox that may write the agent's folder and nothing else, nor any git
+//   Applied           Only where it fits the folder as it is now (fits): never over a change it overlaps.
+//                     git apply of the difference between two of Bridge AI's own trees, each file whole
+//                     by its hash, all or nothing, in a sandbox that may write the agent's folder and nothing else, nor any git
 //                     folder in it. Only on a Mac so far: without that sandbox a folder swapped for a
 //                     link as it's applied could put a file in .git/hooks.
 //
@@ -95,14 +96,15 @@ export const TOOLS_OF = {
   droid: ['.factory', '.droid.yaml'],
   vibe: ['.vibe'],
 }
-const TOOL_DIRS = ['.windsurf', '.zed', '.continue', '.roo', '.cline', '.junie', '.trae', '.fleet', '.vscode', '.vs', '.idea', '.devcontainer', '.husky', '.githooks', '.git-hooks', '.lefthook', '.nova', '.codeium', '.github', '.gitlab', '.circleci', '.cargo', '.yarn', '.mvn', '.mise', '.direnv', '.config']
+const TOOL_DIRS = ['.windsurf', '.zed', '.continue', '.roo', '.cline', '.junie', '.trae', '.fleet', '.vscode', '.vs', '.idea', '.devcontainer', '.husky', '.githooks', '.git-hooks', '.lefthook', '.nova', '.codeium', '.github', '.gitlab', '.circleci', '.cargo', '.yarn', '.mvn', '.mise', '.direnv', '.config', '.helix', '.hg', '.jj', '.sl']
 const TOOL_NAMES = ['mcp.json', '.windsurfrules', '.clinerules', '.roorules',
   '.gitattributes', '.gitmodules', '.gitconfig', '.overcommit.yml', '.overcommit.yaml', '.pre-commit-config.yml', '.pre-commit-config.yaml', '.simple-git-hooks.json', '.simple-git-hooks.js', '.simple-git-hooks.cjs', '.gitlab-ci.yml', '.gitlab-ci.yaml', '.devcontainer.json',
-  '.envrc', 'mise.toml', 'mise.local.toml', '.mise.toml', '.npmrc', '.yarnrc', '.yarnrc.yml', '.yarnrc.yaml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', '.pnpmfile.mjs', 'bunfig.toml', '.bunfig.toml', '.bazelrc', '.bazelversion', '.bazeliskrc', 'gradle-wrapper.properties', 'maven-wrapper.properties',
+  '.envrc', 'mise.toml', 'mise.local.toml', '.mise.toml', '.mise.local.toml', '.npmrc', '.yarnrc', '.yarnrc.yml', '.yarnrc.yaml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', '.pnpmfile.mjs', 'bunfig.toml', '.bunfig.toml', '.bazelrc', '.bazelversion', '.bazeliskrc', 'gradle-wrapper.properties', 'maven-wrapper.properties',
   '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin', '.zlogout', '.profile', '.ripgreprc', '.vimrc', '.exrc', '.nvim.lua', '.lldbinit', '.gdbinit', 'pyrightconfig.json']
 const TOOL_ANY = new Set([...TOOL_DIRS, ...TOOL_NAMES, ...Object.values(TOOLS_OF).flat()])
-// (...and by how it ends: Lefthook's, and a VS Code workspace, whose tasks and settings are as .vscode's.)
-const isTool = (x) => TOOL_ANY.has(x) || x.endsWith('.code-workspace') || ((x.startsWith('lefthook') || x.startsWith('.lefthook')) && /\.(?:ya?ml|toml|json)$/.test(x))
+// (...and by how it starts or ends: Lefthook's, lint-staged's, and a VS Code workspace, whose tasks and
+// settings are as .vscode's.)
+const isTool = (x) => TOOL_ANY.has(x) || x.endsWith('.code-workspace') || x.startsWith('.lintstagedrc') || x.startsWith('lint-staged.config.') || ((x.startsWith('lefthook') || x.startsWith('.lefthook')) && /\.(?:ya?ml|toml|json)$/.test(x))
 export const heldFile = (f) => String(f).split('/').some((seg) => isTool(bare(seg)))
 // ...and a git folder with no .git around it (a bare repository, whose settings git runs programs from
 // once something asks git about that folder): its HEAD, or anything beside or below one.
@@ -335,6 +337,7 @@ const FAST = ['-c', 'core.looseCompression=0', '-c', 'core.fsync=none']
 const MADE = "Git couldn't make the subagent its own copy of this folder."
 const TOOK = "Git couldn't read what the subagent changed."
 const SHA = /^[0-9a-f]{40}$/
+const NO_WORDS = 'git stopped without saying why (1)' // (gitsafe.js: it ended with 1, which for some commands is an answer)
 const fresh = (dir) => { fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir }
 const said = (r, words, code = 'copy') => { console.log(`Subagent copy: ${String(r?.err || 'no answer').split('\n')[0].slice(0, 300)}`); return plain(words, code) }
 
@@ -342,21 +345,27 @@ function newRepo(dir) {
   for (const d of ['objects/info', 'objects/pack', 'refs/heads', 'info', 'tmp']) fs.mkdirSync(path.join(dir, ...d.split('/')), { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(dir, 'HEAD'), 'ref: refs/heads/main\n')
   fs.writeFileSync(path.join(dir, 'config'), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = ${!IS_WIN}\n\tsymlinks = ${!IS_WIN}\n\tignorecase = false\n\tprecomposeunicode = false\n\tautocrlf = false\n\tlongpaths = true\n\tprotectHFS = true\n\tprotectNTFS = true\n\tquotepath = false\n\tlogallrefupdates = false\n`)
-  fs.writeFileSync(path.join(dir, 'info', 'attributes'), AS_IS)
+  // (diff=whole: a name with no settings, so git tells by itself what's text, but where whole gives it some.)
+  fs.writeFileSync(path.join(dir, 'info', 'attributes'), `${AS_IS}* diff=whole\n`)
 }
-// Every file of a folder Bridge AI alone writes, as a commit on `parent`: { tree, commit }.
+// Every file of a folder Bridge AI alone writes, as a commit on `parent`: { tree, commit }. (Its index made
+// anew: from an old one, on a disk that ignores case, a name that only changed that would be there twice.)
 async function commitAll(c, folder, parent, words) {
+  fs.rmSync(path.join(c.git, 'index'), { force: true })
   const add = await ownRepo(c.git, folder, [...FAST, 'add', '-A', '-f', '--', '.'], { timeout: 180_000 })
   if (!add.ok) throw said(add, words)
-  return commitIndex(c, parent, words)
+  const tree = await treeOf(c, words)
+  return { tree, commit: await commitOf(c, tree, parent, words) }
 }
-async function commitIndex(c, parent, words, index = null) {
+async function treeOf(c, words, index = null) {
   const t = await ownRepo(c.git, null, [...FAST, 'write-tree'], { index })
-  const tree = t.out.trim()
-  if (!t.ok || !SHA.test(tree)) throw said(t, words)
+  if (!t.ok || !SHA.test(t.out.trim())) throw said(t, words)
+  return t.out.trim()
+}
+async function commitOf(c, tree, parent, words) {
   const m = await ownRepo(c.git, null, [...FAST, 'commit-tree', '--no-gpg-sign', tree, ...(parent ? ['-p', parent] : []), '-m', 'Bridge AI subagent'], { env: IDENT })
   if (!m.ok || !SHA.test(m.out.trim())) throw said(m, words)
-  return { tree, commit: m.out.trim() }
+  return m.out.trim()
 }
 
 // Why a folder can't be copied, by what gitsafe says of it.
@@ -433,7 +442,7 @@ export async function matching(c, patterns, names) {
   try {
     const r = await ownRepo(c.git, none, ['-c', 'core.ignorecase=true', 'check-ignore', '--no-index', '-z', '--stdin'], { input: [...of.keys()].map((f) => `${f}\0`).join(''), timeout: 30_000 })
     // (None of them named: it ends with 1 and no words. Anything else is a failure.)
-    if (!r.ok && !(r.err === 'git stopped without saying why (1)' && !r.out)) throw said(r, words)
+    if (!r.ok && !(r.err === NO_WORDS && !r.out)) throw said(r, words)
     const named = new Set(NUL(r.out).flatMap((f) => [...(of.get(f) || [])]))
     return names.filter((f) => named.has(f))
   } finally {
@@ -446,7 +455,8 @@ export async function matching(c, patterns, names) {
 // repository; the copy itself goes. { commit (null: nothing changed), files, each ([{ path, ins, del,
 // text (false: not text, so it can't be shown) }]), insertions, deletions, patch (what's applied), diff
 // (the same as a person reads it: asRead), outside (links that lead out, which are never applied), git,
-// inner, missed, ignored (new files the project's own .gitignore names, which aren't part of it) }.
+// inner, missed, ignored (new files the project's own .gitignore names, which aren't part of it), kept
+// ([name, the name it gave it]: ones that keep theirs, see namesKept) }.
 export async function takeWork(c, { stopped } = {}) {
   // (Out of the worker's reach, and a folder, not a link it put there instead.)
   const left = path.join(c.dir, 'left')
@@ -460,9 +470,10 @@ export async function takeWork(c, { stopped } = {}) {
   // (The agent's own words for "too much": its copy, not the project.)
   const got = await carry(left, done, NUL(list.out), { stopped }).catch((e) => { throw e.code === 'copy' ? plain('The subagent left more files in its copy than Bridge AI takes back, so its work was set aside.', 'tooMuch') : e })
   if (fs.lstatSync(path.join(left, '.git'), { throwIfNoEntry: false })) got.git.push('.git') // (git never lists it)
-  const m = await commitAll(c, done, c.base, TOOK)
+  const all = await commitAll(c, done, c.base, TOOK)
+  const { m, kept } = await namesKept(c, all)
   await Promise.all([remove(done), remove(left)])
-  const more = { outside: got.outside, git: got.git, inner: got.inner, missed: got.missed, ignored: NUL(others.out).filter((f) => !f.split('/').some(isGit)) }
+  const more = { outside: got.outside, git: got.git, inner: got.inner, missed: got.missed, kept, ignored: NUL(others.out).filter((f) => !f.split('/').some(isGit)) }
   if (m.tree === c.tree) return { commit: null, files: [], each: [], insertions: 0, deletions: 0, patch: '', diff: '', ...more }
   const [num, patch, read] = await Promise.all([
     ownRepo(c.git, null, ['diff', '--numstat', '-z', '--no-renames', c.base, m.commit]),
@@ -483,6 +494,21 @@ export async function takeWork(c, { stopped } = {}) {
     deletions += f.del
   }
   return { commit: m.commit, files: each.map((f) => f.path), each, insertions, deletions, patch: patch.out, diff: asRead(read.out), ...more }
+}
+// On a disk that ignores case (a Mac's), Readme.md and README.md are one file, which no patch can both take
+// away and make. So a file whose name the worker only wrote another way keeps the name it has, with what
+// was changed in it, and that's said (kept). m: what it left, as commitAll gives it.
+async function namesKept(c, m) {
+  const changes = await changedIn(c, c.base, m.commit, TOOK)
+  const gone = new Map([...changes].filter(([, x]) => x.now === GONE).map(([f]) => [asDisk(f), f]))
+  const id = (f) => { try { const st = fs.lstatSync(path.join(c.from, ...f.split('/')), { throwIfNoEntry: false }); return st ? `${st.dev}:${st.ino}` : null } catch { return null } }
+  const kept = [...changes].filter(([, x]) => x.was === GONE).map(([f]) => [gone.get(asDisk(f)), f]).filter(([was, f]) => was && id(was) && id(was) === id(f))
+  if (!kept.length) return { m, kept }
+  const input = kept.map(([was, f]) => `0 ${'0'.repeat(40)}\t${f}\0${changes.get(f).now}\t${was}\0`).join('')
+  const r = await ownRepo(c.git, null, [...FAST, 'update-index', '-z', '--index-info'], { input })
+  if (!r.ok) throw said(r, TOOK, 'git')
+  const tree = await treeOf(c, TOOK)
+  return { m: { tree, commit: await commitOf(c, tree, c.base, TOOK) }, kept }
 }
 // Words as a person reads them: a character that can't be seen, that looks like a space and isn't one, or
 // that turns the text after it around, is written out (a line's own ending left as it is, and the one
@@ -514,47 +540,74 @@ export async function checkout(c, commit, { stopped } = {}) {
   return to
 }
 
-// Whether it still fits the project as it is now: the files it touches carried again, and the two
-// merged in Bridge AI's repository. { clean, checked, files (that overlap), patch (from the project as
-// it is now, when clean), merged (files that would hold a change made in the project since as well as
-// its own) }; checked false where this git can't tell (before 2.40).
+// The files a change touches as they are in the project now, on top of what its copy was made from: { tree }
+// in Bridge AI's repository, or { odd } (those that aren't a file it can be compared with: a link out, a
+// folder, one that can't be read, or one there under a name written another way).
+const COMPARED = "Git couldn't compare its changes with your folder."
+async function asNow(c, files) {
+  if (realOf(c.from) !== c.from) return { odd: [] }
+  const now = fresh(path.join(c.dir, 'now'))
+  const index = path.join(c.git, 'now-index')
+  try {
+    const at = await asOnDisk(c.from, files)
+    const got = await carry(c.from, now, files)
+    const odd = [...new Set([...files.filter((f) => at.get(f).at !== f), ...got.outside, ...got.inner, ...got.missed])]
+    if (odd.length) return { odd }
+    fs.rmSync(index, { force: true })
+    // (By their exact names: on a disk that ignores case git would find one that's gone under another's.)
+    const [there, gone] = [files.filter((f) => at.get(f).there), files.filter((f) => !at.get(f).there)]
+    const lines = (l) => l.map((f) => `${f}\0`).join('')
+    for (const [args, input] of [[['read-tree', c.base], ''], ...(gone.length ? [[[...FAST, 'update-index', '-z', '--force-remove', '--stdin'], lines(gone)]] : []), ...(there.length ? [[[...FAST, 'update-index', '-z', '--add', '--remove', '--replace', '--stdin'], lines(there)]] : [])]) {
+      const r = await ownRepo(c.git, now, args, { index, input })
+      if (!r.ok) throw said(r, COMPARED, 'git')
+    }
+    return { tree: await treeOf(c, COMPARED, index) }
+  } finally {
+    fs.rmSync(now, { recursive: true, force: true })
+  }
+}
+// Whether it still fits the project as it is now: the files it touches carried again, and the two merged
+// in Bridge AI's repository. { clean, checked, files (that overlap), patch (from the project as it is
+// now, when clean: whole), merged (files that would hold a change made in the project since as well as
+// its own) }. One that isn't clean is never applied, by anyone.
+//   checked false: git couldn't tell (one before 2.40, which has no such merge, or one that failed or was
+//   too slow). Then it fits only where none of its files changed since, by what's in them.
 //   No file is followed to another name: git takes a file moved, or a whole folder, for the same one, and
 //   puts what's changed at the old path since into the new one, which nobody was shown (a command in
 //   notes/plan.json, once it's .vscode/tasks.json). Switched off, and what comes out is then held against
 //   what was shown, path by path (asShown), whatever git made of it.
 const NO_RENAMES = ['-c', 'merge.renames=false', '-c', 'merge.directoryRenames=false', '-c', 'diff.renames=false']
 export async function fits(c, w) {
-  const now = fresh(path.join(c.dir, 'now'))
-  const index = path.join(c.git, 'now-index')
-  const no = (files) => ({ clean: false, checked: true, files: files.slice(0, 20), patch: null, merged: [] })
-  try {
-    if (realOf(c.from) !== c.from) return no([])
-    const got = await carry(c.from, now, w.files)
-    // (One that's a link out, or can't be read, now: it isn't the file the change was made to.)
-    const odd = [...got.outside, ...got.inner, ...got.missed]
-    if (odd.length) return no(odd)
-    fs.rmSync(index, { force: true })
-    const words = "Git couldn't compare its changes with your folder."
-    const r = await ownRepo(c.git, now, ['read-tree', c.base], { index })
-    const u = r.ok ? await ownRepo(c.git, now, [...FAST, 'update-index', '-z', '--add', '--remove', '--replace', '--stdin'], { index, input: w.files.map((f) => `${f}\0`).join('') }) : r
-    if (!u.ok) throw said(u, words, 'git')
-    const mine = await commitIndex(c, c.base, words, index)
-    const [its, since] = [await changedIn(c, c.base, w.commit, words), await changedIn(c, c.base, mine.commit, words)]
-    const both = [...its.keys()].filter((f) => since.has(f) && since.get(f).now !== its.get(f).now)
-    const m = await ownRepo(c.git, null, [...FAST, ...NO_RENAMES, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', `--merge-base=${c.base}`, mine.commit, w.commit])
-    const [tree, ...files] = NUL(m.out)
-    // (Its own patch then, which git apply puts where it fits, file by file and by no other name.)
-    if (!SHA.test(tree || '')) return { clean: true, checked: false, files: [], patch: null, merged: both }
-    if (!m.ok) return no(files)
-    const other = asShown(its, since, await changedIn(c, mine.commit, tree, words))
-    if (other.length) return no(other)
-    const d = await ownRepo(c.git, null, ['diff', '--binary', '--full-index', '--no-renames', mine.commit, tree])
-    if (!d.ok) throw said(d, words, 'git')
-    return { clean: true, checked: true, files: [], patch: d.out, merged: both }
-  } finally {
-    fs.rmSync(now, { recursive: true, force: true })
+  const no = (files, checked = true) => ({ clean: false, checked, files, patch: null, merged: [] })
+  c.seen = null
+  if (!w.commit) return { clean: true, checked: true, files: [], patch: '', merged: [] }
+  const now = await asNow(c, w.files)
+  if (now.odd) return no(now.odd)
+  const mine = await commitOf(c, now.tree, c.base, COMPARED)
+  const [its, since] = [await changedIn(c, c.base, w.commit, COMPARED), await changedIn(c, c.base, now.tree, COMPARED)]
+  const both = [...its.keys()].filter((f) => since.has(f) && since.get(f).now !== its.get(f).now)
+  const m = await ownRepo(c.git, null, [...FAST, ...NO_RENAMES, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', `--merge-base=${c.base}`, mine, w.commit])
+  let [tree, ...files] = NUL(m.out)
+  // (It ends with 1, and no words, where the two overlap. Anything else but a tree is no answer.)
+  const checked = SHA.test(tree || '') && (m.ok || m.err === NO_WORDS)
+  if (checked && !m.ok) return no(files)
+  if (!checked) {
+    console.log(`Subagent copy: git couldn't merge (${String(m.err || 'no answer').split('\n')[0].slice(0, 200)}), so its files are compared as they are.`)
+    if (both.length) return no(both, false)
+    tree = w.commit
   }
+  const other = asShown(its, since, await changedIn(c, now.tree, tree, COMPARED))
+  if (other.length) return no(other, checked)
+  const d = await whole(c, now.tree, tree)
+  if (!d.ok) throw said(d, COMPARED, 'git')
+  c.seen = { tree: now.tree, files: w.files }
+  return { clean: true, checked, files: [], patch: d.out, merged: both }
 }
+// The difference between two trees as it's put in the folder. Every file, text too, in git's form for one
+// that isn't: it holds the hash of the whole file it's for, and git writes it over exactly that or not at
+// all. (Lines with a few around them go where the text looks the same, which in a file that has changed
+// can be another function; and a line that isn't UTF-8 wouldn't come through as it is.)
+const whole = (c, a, b) => ownRepo(c.git, null, ['-c', 'diff.whole.binary=true', 'diff', '--binary', '--full-index', '--no-renames', a, b])
 // What differs between two of Bridge AI's own trees: Map(path -> { was, now }), each a file's kind and
 // contents ('100644 <sha>', GONE where there's none).
 const GONE = `000000 ${'0'.repeat(40)}`
@@ -587,26 +640,43 @@ export function asShown(its, since, done) {
   return odd
 }
 
-// The change put in the agent's folder: all of it, or (when it doesn't fit) none. { ok, fits, err }.
-// Its sandbox may write in that folder, and never in a git folder there, whatever a folder on the way
-// is swapped for as it runs; nor in settings tools run commands from, but the ones it changes.
-export async function applyTo(c, patch, { files = [] } = {}) {
-  if (!IS_MAC) return { ok: false, fits: false, err: 'applying needs a sandbox, which only a Mac has here' }
-  if (!patch.trim()) return { ok: true, fits: true, err: '' } // (your folder has the same change already)
+// A change that fits, put in the agent's folder: all of it, or (when it doesn't fit after all) none.
+// { ok, fits, files (that changed meanwhile), err }. The files it touches are looked at once more, the
+// moment before, against what they were as it was compared (c.seen); and git, as it writes, against the
+// hash of each (whole).
+export async function applyTo(c, patch) {
+  if (!IS_MAC) return { ok: false, fits: false, files: [], err: 'applying needs a sandbox, which only a Mac has here' }
   // (The folder it was copied from, and still that one: never what a link there leads to now.)
-  if (realOf(c.from) !== c.from) return { ok: false, fits: false, err: 'the folder is not where it was' }
+  if (realOf(c.from) !== c.from) return { ok: false, fits: false, files: [], err: 'the folder is not where it was' }
+  if (!c.seen) return { ok: false, fits: false, files: [], err: 'its changes were not compared with the folder' }
+  if (!patch.trim()) return { ok: true, fits: true, files: [], err: '' } // (your folder has the same change already)
+  const { tree, files } = c.seen
+  return putIn(c, patch, { files, look: async () => {
+    const now = await asNow(c, files)
+    if (now.odd) return { ok: false, fits: false, files: now.odd, err: 'changed as it was being applied' }
+    return now.tree === tree ? null : { ok: false, fits: false, files: [...(await changedIn(c, tree, now.tree, COMPARED)).keys()], err: 'changed as it was being applied' }
+  } })
+}
+// ...written there. Its sandbox may write in that folder, and never in a git folder there, whatever a
+// folder on the way is swapped for as it runs; nor in settings tools run commands from, but the ones it
+// changes. look(): what ends it, asked last.
+const CHANGED = /does not match the current contents|does not apply|patch failed|already exists in working directory|No such file or directory|wrong type|beyond a symbolic link|is not empty/
+export async function putIn(c, patch, { files = [], look = async () => null } = {}) {
   const own = new Set(files.flatMap((f) => f.split('/').map(bare)))
   const never = ['.git', ...[...TOOL_ANY].filter((n) => !own.has(n))]
   return withFiles(c.from, async (g, at) => {
     const top = realOf(at.top)
-    if (!top || !isInside(c.from, top)) return { ok: false, fits: false, err: 'the folder is not in its repository' }
+    if (!top || !isInside(c.from, top)) return { ok: false, fits: false, files: [], err: 'the folder is not in its repository' }
     const below = path.relative(top, c.from).split(path.sep).join('/')
     const args = ['--whitespace=nowarn', '--no-ignore-whitespace', ...(below ? [`--directory=${below}`] : [])]
-    const o = { input: patch, plain: true, only: c.from, never }
-    const look = await g(['apply', '--check', ...args], o)
-    if (!look.ok) return { ok: false, fits: false, err: look.err }
+    const o = { input: patch, plain: true, only: c.from, never, objects: path.join(c.git, 'objects') }
+    const check = await g(['apply', '--check', ...args], o)
+    const not = await look()
+    if (not) return not
+    if (!check.ok) return { ok: false, fits: !CHANGED.test(check.err), files: [], err: check.err }
     const r = await g(['apply', ...args], { ...o, write: true })
-    return { ok: r.ok, fits: true, err: r.err }
+    // (git looks at every file before it writes any: one that isn't what it was, and nothing is written.)
+    return { ok: r.ok, fits: r.ok || !(CHANGED.test(r.err) && !/unable to/.test(r.err)), files: [], err: r.err }
   })
 }
 
