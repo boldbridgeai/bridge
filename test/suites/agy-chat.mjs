@@ -18,7 +18,8 @@
 //     transcript; each Chat drawn the same way, with the same rows in the same order (its steps
 //     grouped as Claude's are), and each message box with its model chip, on a computer (1280 wide)
 //     and a phone (390), light and dark, with pictures (test/.out/shots/agy-chat-*: -term- for the
-//     terminal stretch, -long- for the whole conversation).
+//     terminal stretch, -long- for the whole conversation); two started empty in one folder, the
+//     second written to first: each one's conversation found by the first message sent to it.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -312,6 +313,35 @@ try {
     ok(s.agy.chip && s.claude.chip, `${where}: each message box has its model chip`)
     ok(s.agy.tray === s.claude.tray, `${where}: its subagent shows as Claude's does, by its role, done`, { agy: s.agy.tray, claude: s.claude.tray })
   })
+
+  // Two started moments apart with nothing to say, in one folder, and only the second written to: its
+  // conversation is its own, never the first's, which has none until it's written to as well.
+  fs.rmSync(path.join(kit.home, 'agy-screen.txt'), { force: true })
+  const pair = path.join(kit.home, 'code', 'pair')
+  fs.mkdirSync(pair, { recursive: true })
+  const [e1, e2] = [await kit.api('/agents/launch', { kind: 'agy', cwd: pair, label: 'First', newSpace: 'Pair' }), await kit.api('/agents/launch', { kind: 'agy', cwd: pair, label: 'Second', newSpace: 'Pair' })]
+  await until(async () => ((await kit.api(`/agents/${enc(e2.paneId)}/screen?lines=5`)).ansi || '').includes('ready'), 15000, 200)
+  await sleep(1000)
+  // (Its log as the CLI writes it, a moment after the message goes in; it doesn't say which folder.)
+  const talk = async (paneId, text) => {
+    await kit.api(`/agents/${enc(paneId)}/prompt`, { text })
+    await sleep(1200)
+    const its = crypto.randomUUID()
+    const dir = path.join(kit.home, '.gemini', 'antigravity-cli', 'brain', its, '.system_generated', 'logs')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'transcript_full.jsonl'), `${JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: new Date().toISOString(), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` })}\n`)
+    return its
+  }
+  await kit.api(`/agents/${enc(e2.paneId)}/prompt`, { text: '/usage' }) // (a command first: it begins no conversation)
+  await sleep(800)
+  const says2 = await talk(e2.paneId, 'Write the docs for the second')
+  const early = new Set()
+  const got2 = await until(async () => { const x = (await agentOf(e1.paneId))?.sessionId; if (x) early.add(x); return (await agentOf(e2.paneId))?.sessionId === says2 }, 15000, 200)
+  await sleep(2000)
+  ok(!!got2 && !early.size && !(await agentOf(e1.paneId))?.sessionId, 'two started empty, the second written to first: its conversation is found by that message, and never given to the first', { second: says2, first: [...early], now: [(await agentOf(e1.paneId))?.sessionId, (await agentOf(e2.paneId))?.sessionId] })
+  const says1 = await talk(e1.paneId, 'Fix the login for the first')
+  const got1 = await until(async () => (await agentOf(e1.paneId))?.sessionId === says1, 15000, 200)
+  ok(!!got1 && (await agentOf(e2.paneId))?.sessionId === says2, 'and the first\'s its own, once it\'s written to', { first: says1, now: [(await agentOf(e1.paneId))?.sessionId, (await agentOf(e2.paneId))?.sessionId] })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-2500))

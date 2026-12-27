@@ -15,6 +15,10 @@
 //     there, and server.log says so; a log found that stops having what's
 //     sent (Codex writing it somewhere Bridge AI doesn't read), 3 s on: said, as below, never a chat
 //     that stops with nothing said;
+//   Chat behind its terminal (server/chatlag.js): its answer or its steps on its screen and not in its
+//     log, or what was sent not in it while it works on it: one line saying so, with Open Terminal,
+//     gone once its log has it; never for a long command, a long think, a reply being written, a
+//     question, a queue, one just started, a turn that's over or what its terminal says itself;
 //   no log found BRIDGE_TEST_LOG_LATE (3 s here) after a message went in: Chat says Codex's replies
 //     aren't showing here, with Open Terminal, your message and what its terminal showed after it,
 //     and server.log says why once, with Codex's version; typed in its terminal instead (nothing sent
@@ -131,6 +135,67 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
     ev('2', 'assistant.message', { content: 'Hel', chunkIndex: 0, chunkCount: 2 }), ev('3', 'assistant.message', { content: 'lo.', chunkIndex: 1, chunkCount: 2 }), ev('4', 'assistant.message', { content: 'a subagent', agentId: 'sub' })].join('\n') + '\n')
   ok(JSON.stringify(texts({ messages: OTHER.copilot.read(c) })) === JSON.stringify(['user: hi copilot', 'assistant: Hello.']), 'Copilot CLI 1.0.124: each event once, a reply in parts whole, a subagent\'s left out', texts({ messages: OTHER.copilot.read(c) }))
 
+  // When Chat may be behind (server/chatlag.js), from what a terminal shows, what Chat and the log
+  // have and what was sent: said when the agent's words or steps, or what you sent, aren't there;
+  // never for what only takes long, waits, or is the terminal's own.
+  {
+    const { makeChatLag } = await import('../../server/chatlag.js')
+    const rule = '─'.repeat(60)
+    const claude = (rows, { spin = '✻ Cooked for 6s', box = '', foot = ['  ⏵⏵ auto mode on (shift+tab to cycle)'] } = {}) => ['✻ Welcome to Claude Code!', '', ...rows, '', spin, '', rule, `❯ ${box}`, rule, ...foot, '', ''].join('\r\n')
+    const codex = (rows, { spin = '' } = {}) => ['>_ OpenAI Codex (v0.174.0)', '', ...rows, '', spin, '', '› Ask Codex to do anything', '', '  ? for shortcuts', '  GPT-6.3-Astra low · Context 4% used · ~/shop'].join('\r\n')
+    const SPIN = '✻ Pondering… (2m 14s · ↓ 3.1k tokens · esc to interrupt)'
+    const you = (text) => ({ role: 'user', text })
+    const it = (text) => ({ role: 'assistant', text })
+    const step = (tool, hint) => ({ role: 'tool', tool, hint })
+    let runs = 0
+    // Looked at ten times over two seconds, a message late after 400 ms: what was said, in order.
+    const run = async ({ kind = 'claude', status = 'idle', screens, messages, log = '', missing = null, chat = {}, ...more }) => {
+      const logFile = path.join(base, `lag-${++runs}.jsonl`)
+      fs.writeFileSync(logFile, log || messages.map((m) => JSON.stringify(m)).join('\n'))
+      let i = 0
+      const at = (x) => (typeof x === 'function' ? x(i) : x)
+      const lag = makeChatLag({ read: async () => at(screens), missing: () => missing, late: 400, every: 0 })
+      const said = []
+      for (; i < 10; i++) { said.push(await lag.look({ paneId: 'p', kind, sessionId: 's', status: at(status), ...more }, { messages: at(messages), limit: null, ...chat }, logFile)); await sleep(200) }
+      return said
+    }
+    const REPLY = 'The totals drift because every line is rounded before they are added up.'
+    const asked = [you('Why do the totals drift?')]
+    const cases = {
+      behind: {
+        'its answer is in its terminal and not in Chat, its turn over': { screens: claude(['❯ Why do the totals drift?', '', `⏺ ${REPLY}`]), messages: asked, log: 'x' },
+        'an answer that only says your words again': { kind: 'codex', screens: codex(['› Why do the totals drift?', '', '• Done: why do the totals drift?']), messages: asked },
+        'the same after an earlier answer Chat has': { screens: claude(['⏺ All the billing tests pass now.', '', '❯ Why do the totals drift?', '', `⏺ ${REPLY}`]), messages: [you('Run them'), it('All the billing tests pass now.'), ...asked], log: 'x' },
+        'its steps go on in its terminal while its log stands still': { status: 'working', screens: claude(['⏺ Bash(pytest billing/ledger)', '  ⎿  12 passed', '', '⏺ Update(billing/ledger.py)', '  ⎿  Added 1 line'], { spin: SPIN }), messages: [...asked, step('Read', 'billing/totals.py')] },
+        'what was sent isn\'t in its log while it works': { status: 'working', screens: claude([], { spin: SPIN }), messages: asked, missing: { first: Date.now() - 60e3, last: Date.now() - 60e3, written: Date.now() - 65e3 } },
+        'Codex\'s answer is in its log in a way Chat can\'t read': { kind: 'codex', screens: codex(['› Why do the totals drift?', '', `• ${REPLY}`]), messages: asked, log: JSON.stringify({ type: 'turn_record', words: REPLY }) },
+      },
+      not: {
+        'a long command': { status: 'working', screens: (i) => claude([`${i % 2 ? '⏺' : ' '} Bash(npm run test:everything --workspace billing)`, '  ⎿  Running… (4m 2s)'], { spin: SPIN }), messages: [...asked, step('Bash', 'Run every test')], log: '{"name":"Bash","input":{"command":"npm run test:everything --workspace billing"}}' },
+        'a long think': { status: 'working', screens: (i) => claude([`⏺ ${REPLY}`], { spin: `✻ Pondering… (${i + 90}s · thinking)` }), messages: [...asked, it(REPLY), you('Fix it')] },
+        'a message its log has in other words, and goes on after': { status: 'working', screens: claude([], { spin: SPIN }), messages: asked, missing: { first: Date.now() - 60e3, last: Date.now() - 60e3, written: Date.now() } },
+        'a reply being written': { status: 'working', screens: (i) => claude([`⏺ ${REPLY} ${'Then I looked at how each invoice adds its tax. '.repeat(i + 12)}`], { spin: SPIN }), messages: asked },
+        'one waiting on your answer': { status: 'blocked', screens: claude([`⏺ ${REPLY}`, '', '⏺ Bash(npm run deploy:production)']), messages: asked },
+        'one asking while it works': { status: 'working', asking: { title: 'Which one?' }, screens: claude([`⏺ ${REPLY}`, '', '⏺ Bash(npm run deploy:production)']), messages: asked },
+        'messages queued in its terminal': { kind: 'codex', status: 'working', screens: codex(['• Ran npm run build --workspace billing', '  └ built in 4.1s', '', '• Working (72s • esc to interrupt)', '', '• Queued follow-up inputs', '  ↳ Then check every invoice from the last quarter and tell me which ones are off']), messages: [...asked, step('exec', 'npm run build --workspace billing')] },
+        'one that has just started': { screens: claude([]), messages: [] },
+        'a turn that is over': { screens: claude(['⏺ Fixed, see the pull request (https://example.com/pull/4). What changed:', '', '  ┌──────────┬─────────┐', '  │ File     │ Lines   │', '  └──────────┴─────────┘', '', '  - billing/ledger.py rounds once']), messages: [...asked, it('**Fixed**, see [the pull request](https://example.com/pull/4). What changed:\n\n| File | Lines |\n|---|---|\n\n- `billing/ledger.py` rounds once')] },
+        'what its terminal says itself': { screens: claude([`⏺ ${REPLY}`, '', '⏺ Background command "Build the app" completed (exit code 0)', '', '⏺ Searched for 2 patterns, read 14 files (ctrl+o to expand)', '', '● How is Claude doing this session? (optional)', '  1: Bad    2: Fine   3: Good   0: Dismiss']), messages: [...asked, it(REPLY)] },
+        'a list open over its box': { screens: ['⏺ Something else said here at some length, not in Chat.', '', '  Select model', '  ❯ 1. Opus', '    2. Sonnet'].join('\r\n'), messages: asked },
+        'one of its helpers\' conversations in its terminal': { status: 'working', screens: claude(['⏺ Grep(quantize in billing)', '', '⏺ Read(billing/invoices.py)'], { spin: SPIN, foot: ['  ⏵⏵ auto mode on', '  ◯ main', '  ⏺ Explore  Look for rounding   11m 2s'] }), messages: asked },
+        'a limit it says it hit': { screens: claude(['⏺ You\'ve hit your weekly limit, and it comes back on Monday morning at five']), messages: asked, chat: { limit: { window: 'weekly' } } },
+        'Codex stopped while it was thinking': { kind: 'codex', screens: codex(['› Why do the totals drift?', '', '• Looking at how the ledger rounds each line first', '', '■ Conversation interrupted - tell the model what to do differently.']), messages: asked, log: '{"summary":"Looking at how the ledger rounds each line first"}' },
+      },
+    }
+    const all = async (list) => Object.fromEntries(await Promise.all(Object.entries(list).map(async ([name, c]) => [name, await run(c)])))
+    const got = { behind: await all(cases.behind), not: await all(cases.not) }
+    ok(Object.values(got.behind).every((x) => x.at(-1) === true), 'Chat may be behind: said when its answer, its steps or what you sent aren\'t in it', got.behind)
+    ok(Object.values(got.not).every((x) => !x.includes(true)), 'and not for a long command, a long think, a reply being written, a question, a queue, one just started, a turn that\'s over, a limit, or what its terminal says itself', Object.fromEntries(Object.entries(got.not).filter(([, x]) => x.includes(true))))
+    // Not before it has stayed so a while, and over by itself once Chat has it.
+    const back = await run({ screens: claude(['❯ Why do the totals drift?', '', `⏺ ${REPLY}`]), messages: (i) => (i < 6 ? asked : [...asked, it(REPLY)]), log: 'x' })
+    ok(back[0] === false && back[5] === true && back.slice(6).every((x) => x === false), 'it takes a moment to be said, and goes once Chat has the answer', back)
+  }
+
   // Antigravity CLI: its conversations are all in one folder and its first message doesn't say which
   // folder it's from, so two started moments apart each find their own by the message they were
   // started with, and one begun with the other's is left for that one, even when it's the older.
@@ -167,7 +232,8 @@ const enc = encodeURIComponent
 const flag = (n, on) => { const f = path.join(kit.home, n); if (on) fs.writeFileSync(f, ''); else fs.rmSync(f, { force: true }) }
 const gotLog = () => { try { return fs.readFileSync(path.join(kit.home, 'codex-got.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 const agentOf = async (paneId) => ((await kit.api('/fleet?all=1')).agents || []).find((x) => x.paneId === paneId)
-const chat = (paneId) => kit.api(`/agents/${enc(paneId)}/transcript`).catch((e) => ({ error: e.message, messages: [] }))
+const lagged = new Set() // each agent whose Chat ever said it may be behind
+const chat = (paneId) => kit.api(`/agents/${enc(paneId)}/transcript`).then((t) => { if (t.behind) lagged.add(paneId); return t }, (e) => ({ error: e.message, messages: [] }))
 const texts = (t) => (t.messages || []).map((m) => `${m.role}: ${m.text}`)
 let cids = 0
 const send = (paneId, text) => kit.api(`/agents/${enc(paneId)}/prompt`, { text, cid: `c-${++cids}` })
@@ -248,6 +314,33 @@ try {
   for (let i = 0; i < 3; i++) await chat(stops.paneId)
   const staleLines = kit.log().split('\n').filter((l) => l.startsWith('chat: Codex') && l.includes(stops.paneId))
   ok(staleLines.length === 1 && /^chat: Codex 0\.174\.0 \(.+\) shows replies from its terminal: the message that went in \d+ s ago isn't in the log found for it \(.+rollout-.+\.jsonl\), nor in another log of its folder$/.test(staleLines[0]), 'server.log says why once, with Codex\'s version and the log it has', staleLines)
+  flag('codex-log-stops', false)
+
+  // ---------- Chat behind its terminal: said while it is, and only then ----------
+  // (server/chatlag.js. Its log stops partway through a turn: your message in it, its answer not.)
+  const lag = await launch('chat-behind')
+  await send(lag.paneId, 'the first one')
+  await until(async () => texts(await chat(lag.paneId)).includes('assistant: Done: the first one'), 20000, 300)
+  await send(lag.paneId, 'busy 8 add up the ledger')
+  await until(async () => texts(await chat(lag.paneId)).includes('user: busy 8 add up the ledger'), 10000, 200)
+  // (At work for longer than a message may take, with nothing new in its log: not behind.)
+  let early8 = false
+  for (const end = Date.now() + 6300; Date.now() < end; await sleep(250)) early8 ||= !!(await chat(lag.paneId)).behind
+  flag('codex-log-stops', true)
+  const lagSaid = await until(async () => { const t = await chat(lag.paneId); return t.behind && t }, 25000, 250) || await chat(lag.paneId)
+  ok(!early8 && lagSaid.behind === true && !lagSaid.problem && texts(lagSaid).at(-1) === 'user: busy 8 add up the ledger' && ['idle', 'done'].includes((await agentOf(lag.paneId))?.status),
+    'its answer in its terminal and not in its log: Chat says it may be behind; not while it only worked long', { early8, behind: lagSaid.behind, problem: lagSaid.problem, chat: texts(lagSaid) })
+  const lagLines = kit.log().split('\n').filter((l) => l.includes(lag.paneId) && l.includes('may be behind'))
+  ok(lagLines.length === 1 && lagLines[0].startsWith('chat: Codex 0.174.0') && !/ledger/.test(lagLines[0]), 'server.log says so once, with Codex\'s version and none of its words', lagLines)
+  // What was sent isn't in its log, while it works on it.
+  const unsent = await launch('sent-missing')
+  flag('codex-log-stops', false)
+  await send(unsent.paneId, 'the first one here')
+  await until(async () => texts(await chat(unsent.paneId)).includes('assistant: Done: the first one here'), 20000, 300)
+  flag('codex-log-stops', true)
+  await send(unsent.paneId, 'busy 14 write the export')
+  const unsentSaid = await until(async () => { const t = await chat(unsent.paneId); return t.behind && t }, 13000, 250)
+  ok(!!unsentSaid && (await agentOf(unsent.paneId))?.status === 'working' && !texts(unsentSaid).includes('user: busy 14 write the export'), 'what was sent isn\'t in its log while it works on it: said then too, not only once it\'s done', { behind: unsentSaid?.behind, status: (await agentOf(unsent.paneId))?.status })
   flag('codex-log-stops', false)
 
   // Claude Code's /clear, a new session with a new id: followed the same way.
@@ -366,6 +459,44 @@ try {
   flag('codex-odd-log', false)
 
   // ---------- in the app ----------
+  // Behind its terminal: one line, on a computer and phones, with its terminal a tap away; gone by
+  // itself once its log has the answer.
+  let lagPhone = null
+  const lagLog = path.join(dayDir(new Date()), fs.readdirSync(dayDir(new Date())).find((f) => f.includes((lagSaid.conv || 'none'))) || 'none')
+  for (const [name, o] of [['light', { mode: 'light' }], ['dark', { mode: 'dark', theme: 'midnight' }], ['phone', { phone: true }], ['phone-dark-320', { phone: true, mode: 'dark', theme: 'midnight', small: true }]]) {
+    const { small, ...look } = o
+    const { ctx, p, errors } = await page(b, kit.url, look)
+    if (small) await p.setViewportSize({ width: 320, height: 640 })
+    await p.waitForSelector(look.phone ? '.tabbar button' : '.rail-nav-btn', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
+    await p.evaluate((paneId) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [paneId]: 'chat' })); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })) }, lag.paneId)
+    const line = p.locator('.chat-behind')
+    const seen = await until(async () => /This chat may be behind\. Codex's terminal has the latest\./.test(await line.innerText().catch(() => '')), 20000, 200)
+    const box = await line.boundingBox().catch(() => null)
+    const wide = p.viewportSize().width
+    ok(!!seen && await line.count() === 1 && !(await p.locator('.chat-term-note').count()) && !!box && box.x >= 0 && box.x + box.width <= wide + 1, `${name}: Chat says it may be behind, in one line that fits`, { box, chat: await p.locator('.chat').innerText().catch(() => '') })
+    await shot(p, `${tag}chat-behind-${name}`)
+    if (name === 'dark' || name === 'phone-dark-320') { ok(!errors.length, `${name}: no page errors`, errors); await ctx.close(); continue }
+    await line.locator('button', { hasText: 'Open Terminal' }).click()
+    ok(!!(await until(async () => (await p.evaluate(() => { const x = document.querySelector('.console [role="tab"][aria-selected="true"]'); return x?.innerText.trim() || x?.getAttribute('title') || '' })) === 'Terminal', 5000, 100)), `${name}: Open Terminal there switches to its terminal`)
+    if (name === 'phone') {
+      await p.evaluate((paneId) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [paneId]: 'chat' })) }, lag.paneId)
+      await showView(p, lag.paneId, 'chat')
+      await until(async () => (await line.count()) === 1, 10000, 200)
+    }
+    if (name === 'phone') lagPhone = { ctx, p, line, errors }
+    else await ctx.close()
+  }
+  {
+    const { ctx, p, line, errors } = lagPhone
+    const had = await line.count()
+    const at = new Date().toISOString()
+    fs.appendFileSync(lagLog, `${JSON.stringify({ timestamp: at, ordinal: 900, type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done: busy 8 add up the ledger' }], phase: 'final_answer' } })}\n${JSON.stringify({ timestamp: at, ordinal: 901, type: 'event_msg', payload: { type: 'item_completed', thread_id: lagSaid.conv, turn_id: 'late', item: { type: 'AgentMessage', id: 'late', content: [{ type: 'Text', text: 'Done: busy 8 add up the ledger' }], phase: 'final_answer' } } })}\n`)
+    const gone = await until(async () => !(await line.count()) && /Done: busy 8 add up the ledger/.test(await p.locator('.chat').innerText()), 15000, 200)
+    ok(had === 1 && !!gone, 'and it goes by itself once its log has the answer, on the phone it was open on', { had, chat: await p.locator('.chat').innerText().catch(() => '') })
+    ok(!errors.length, 'no page errors with it on the phone', errors)
+    await ctx.close()
+  }
   for (const mode of ['light', 'dark']) {
     const { ctx, p, errors } = await page(b, kit.url, { mode, theme: mode === 'dark' ? 'midnight' : 'sky' })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
@@ -431,6 +562,7 @@ try {
     ok(!v.errors.length, 'no page errors on the phone', v.errors)
     await v.ctx.close()
   }
+  ok([...lagged].every((x) => [lag.paneId, unsent.paneId, stops.paneId].includes(x)), 'none of the other agents\' Chats ever said it may be behind', [...lagged])
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-2500))

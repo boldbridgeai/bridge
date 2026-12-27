@@ -14,6 +14,7 @@ import { randomInt, randomUUID, createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
+import { makeChatLag } from './chatlag.js'
 import { startsNew } from '../shared/newchat.js'
 import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
@@ -1281,6 +1282,8 @@ const agyChat = makeAgyChat({ rt, sentTo: termChat.sentTo, signedIn: agySignedIn
   console.log(`chat: ${adapter(a.kind).label} (${a.paneId}) goes on in another conversation now: what was sent ${Math.round(ago / 1000)} s ago wasn't in the one it had`)
 } })
 const lookFor = (a, o) => (a.kind === 'agy' ? agyChat.look(a) : whose.look(a, o))
+// Its log found and read, and still without what its terminal shows or what was sent: chatlag.js.
+const chatLag = makeChatLag({ read: (id, n) => rt.read(id, n), missing: whose.missing, late: LOG_LATE })
 const typedLooks = new Map() // pane -> the look due after an Enter in it
 rt.useFinder?.({
   seek: (paneId) => { findAgent(paneId).then((a) => lookFor(a)).catch(() => { /* closed since */ }) },
@@ -1301,7 +1304,7 @@ onTyped((paneId, text, agent, entered = Date.now()) => {
   if (startsNew(agent.kind, text) && (agent.kind !== 'claude' || /^\s*\/clear/i.test(text)) && !mid && rt.leave) {
     rt.leave(paneId, entered).then(() => { for (const push of chatStreams.get(paneId) || []) push(); pushFleet() }, () => { /* closed since */ })
   }
-  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
+  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId, text)
   // With its Chat closed too: its tile, and what a restart resumes, go on with it as well.
   if (ownLog(agent.kind) || agent.kind === 'agy') for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await lookFor(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
 })
@@ -1323,7 +1326,11 @@ async function chatOf(a, ...more) {
   const saying = (x) => (stopped ? { ...x, messages: [...(x.messages || []), { id: `stopped-${stopped.ts}`, role: 'event', status: 'failed', error: true, ...stopped }] } : x)
   if (own && !a.sessionId && whose.unsure(a.paneId)) t = { ...t, why: 'unsure' }
   else if (own && !a.sessionId && whose.unreadable(a.paneId)) t = { ...t, why: 'unreadable' }
-  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages, whose.since(a.paneId) || 0))))) return is(saying(withTidy(t, a)), a)
+  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages, whose.since(a.paneId) || 0))))) {
+    // (behind: Chat says it may be, with its terminal a tap away, until it isn't.)
+    if (own && await chatLag.look(a, t, locate(a.kind, a.sessionId, a.cwd))) { t = { ...t, behind: true }; sayBehind(a) }
+    return is(saying(withTidy(t, a)), a)
+  }
   const problem = await chatProblem(a, t)
   // (Claude Code or Codex with no log yet, nothing wrong: what's sent shows as sending meanwhile.)
   if (own && !problem) return is(t, a)
@@ -1345,6 +1352,13 @@ function behind(a) {
 // without what was sent to it (behind). Said in server.log once for each conversation and reason,
 // with its CLI's version and what was looked at.
 const problemsSaid = new Set()
+async function sayBehind(a) {
+  const key = `${a.paneId}|${a.sessionId || ''}|behind`
+  if (problemsSaid.has(key)) return
+  problemsSaid.add(key)
+  const version = await versionOf(a.kind).catch(() => null)
+  console.log(`chat: ${adapter(a.kind).label}${version ? ` ${version}` : ''} (${a.paneId}) may be behind: its terminal shows what the log found for it doesn't have, or what was sent isn't in it`)
+}
 async function chatProblem(a, t) {
   // (For one with its own log: only what that would have, not a command to it, nor its Enter; after a
   // /clear, only since.)

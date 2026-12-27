@@ -79,7 +79,7 @@ export function useNeedsYou({ fleet, open = false, on = true }) {
     window.addEventListener('bridge-changed', changed)
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis); window.removeEventListener('bridge-changed', changed) }
   }, [load, open, on, tells])
-  const key = (fleet?.agents || []).map((a) => `${a.paneId}:${a.status}:${a.seq}`).join(',')
+  const key = (fleet?.agents || []).map((a) => `${a.paneId}:${a.status}:${a.seq}${a.cantReopen ? ':away' : ''}`).join(',')
   useEffect(() => {
     if (!on || !fleet) return
     const id = setTimeout(load, 300)
@@ -279,9 +279,14 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const clear = async () => {
     try { await onDevice(it.machine, '/needs-you/clear', { id: it.id }); onGone(it, null) } catch (x) { say(x) }
   }
+  // One Bridge AI couldn't reopen after it restarted: opened again from here, as in its chat.
+  const again = async () => {
+    setBusy(true)
+    try { await onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/restart`, {}); onGone(it, null) } catch (x) { say(x) } finally { setBusy(false) }
+  }
   // A reply for what a message answers: a question in words (Codex's, a cloud agent's), a failed
   // run, finished work. A menu on the screen is answered with its own choices.
-  const canReply = !off && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
+  const canReply = !off && !it.reopen && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
   const a = it.agent || {}
   // The project, unless the agent is named as it is (a tab named after its folder): said once.
   const project = a.project && String(a.project).trim().toLowerCase() !== String(a.title || '').trim().toLowerCase() ? a.project : null
@@ -295,7 +300,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
     <article ref={ref} className={`ny-item t-${it.type} ${off ? 'off' : ''} ${focused ? 'focus' : ''} ${top ? 'top' : ''}`} aria-label={`${t(ty.label)}: ${a.title}`}>
       <div className="ny-top">
         <StatusDot status={ty.status} size={8} />
-        <span className="ny-kind">{it.limit ? t('Usage limit') : t(ty.label)}</span>
+        <span className="ny-kind">{it.limit ? t('Usage limit') : it.reopen ? t('Couldn\'t be reopened') : t(ty.label)}</span>
         <span className="ny-age" title={it.since ? new Date(it.since).toLocaleString() : ''}>{it.since ? ago(it.since) : ''}</span>
         <span className="ny-grow" />
         <span className={`ny-device ${it.machine ? '' : 'here'}`} title={off ? (it.asOf ? t('{name} is offline. As of {when}.', { name: it.device, when: ago(it.asOf) }) : t('{name} is offline', { name: it.device })) : t('On {name}', { name: it.device })}>
@@ -304,7 +309,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         {pin}
       </div>
       {top && <Why it={it} />}
-      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : ''}`}>{what}</p>}
+      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen ? 'all' : ''}`}>{what}</p>}
       {it.about && <code className="ny-about">{it.about}</code>}
       <div className="ny-meta">
         <b className="ny-agent">{a.chief && <Icon name="helm" size={11} />}{a.title}</b>
@@ -316,6 +321,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         {!off && it.answers?.map((o, i) => (
           <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy} onClick={() => answer(o)}>{o.title}</button>
         ))}
+        {!off && it.reopen && <button type="button" className="btn small primary" disabled={busy} onClick={again}>{busy ? t('Trying…') : t('Try Again')}</button>}
         {!off && isAsk(it) && it.qid && !it.old && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
         {canReply && <button type="button" className="ghost-btn" aria-expanded={mode === 'reply'} onClick={() => setMode(mode === 'reply' ? null : 'reply')}><Icon name="chat" size={12} /> {t('Reply')}</button>}
         {!off && !it.machine && it.signIn?.kind === 'agy' && <SignInButton kind="agy" label={t('Sign In')} />}

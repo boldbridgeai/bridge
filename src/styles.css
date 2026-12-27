@@ -4318,6 +4318,20 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 @media (max-width: 600px) { .chat-term-note .term-why { display: none; } .chat-term-note { flex-wrap: nowrap; } }
 .chat-term-note.problem > .icon { color: var(--warning); }
 .away-note { position: static; flex: none; margin: 10px 14px; }
+/* Chat may be behind its agent's terminal (Console.jsx BehindNote): a quiet line where what's missing
+   would be. */
+.chat-behind { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--ink-3); font-size: 12.5px; line-height: 1.45; }
+.chat-behind > .icon { flex: none; color: var(--warning); }
+.chat-behind > span { min-width: 0; }
+.chat-behind .btn { flex: none; }
+@media (max-width: 600px) { .chat-behind { flex-wrap: nowrap; } .chat-behind .btn { min-height: 40px; } }
+/* Scrolled up in Chat: back to the newest message. It takes no room of its own. */
+.chat-newest { position: sticky; bottom: 12px; z-index: 6; height: 0; display: flex; justify-content: center; align-items: flex-end; pointer-events: none; }
+.chat-newest button { pointer-events: auto; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 34px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--pane); color: var(--ink-2); font-size: 12.5px; font-weight: 550; box-shadow: var(--shadow-lg); cursor: pointer; }
+.chat-newest button:hover { color: var(--ink); background: var(--pane-2); }
+.chat-newest .news { padding: 0 14px 0 11px; color: var(--ink); }
+.chat-newest .news .icon { color: var(--accent); }
+.app.narrow .chat-newest button { min-width: 44px; height: 44px; }
 .tab-path .tp-away { color: var(--warning); }
 .term-empty p { max-width: 440px; }
 .msg .term-reply { margin: 0; font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: none; }
