@@ -84,7 +84,9 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Quick Actions**: one picked in Finder just as Bridge AI sets them up again runs, and one that can't run tells you in a notification.
 - **Computer Use's button** says what a kept task will do, and the box says which mode it starts in.
 - **Pictures from the web in a meeting's summary**, or in an answer about your meetings, aren't loaded. Their words are there as a link, also in what you save, copy or export as Markdown.
-- **A deck a model writes** has no pictures from the web put in it.
+- **A deck a model writes** has no pictures from the web put in it, and keeps its code samples.
+- **Saved, exported and copied notes** keep every word of code, formulas and HTML. A diagram that could load something from the web is there as text.
+- **Screenshots in a saved note** open when the meeting's name has a # in it.
 - **A picture from the web that never finishes loading** is stopped, and a file with many slow ones doesn't hold up the next.
 - **On a phone, what you ask of a meeting's AI** goes only to the providers you allowed there.
 - **A whiteboard or meeting you delete** is off Home at once.
