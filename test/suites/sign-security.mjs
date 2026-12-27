@@ -593,7 +593,7 @@ try {
   const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
   const wired = {
     requests: /servergate\.wire\(gate, \{\n\s+session: session\.defaultSession,/.test(mainJs) && /servergate\.addresses\(\(\) => \[PORT, SERVER_PORT, \.\.\.Object\.values\(machinePorts\(\)\)\]\)/.test(mainJs) && /isServer: atServer,\n\s+isAlias: atAlias,/.test(mainJs),
-    heldBack: /if \(w === win\) w\.loadURL\(splash\(gate\.wrong\(\) \? NOT_OURS : STARTING\)\)/.test(mainJs) && /else if \(atServer\(url\)\) held\.set\(wc, url\)/.test(mainJs) && /gate\.onProven\(\(\) => \{\n\s+for \(const \[wc, url\] of held\)/.test(mainJs) && !/else w\.destroy\(\)/.test(mainJs),
+    heldBack: /if \(w === win\) \{ if \(gate\.wrong\(\)\) notStarted\('notOurs'\); showInMain\(gate\.wrong\(\) \? 'notOurs' : 'starting'\) \}/.test(mainJs) && /else if \(atServer\(url\)\) held\.set\(wc, url\)/.test(mainJs) && /gate\.onProven\(\(\) => \{\n\s+for \(const \[wc, url\] of held\)/.test(mainJs) && !/else w\.destroy\(\)/.test(mainJs),
     messages: /senders\.create\(PORT, \{ ports: machinePorts, proven: \(\) => gate\.proven \}\)/.test(mainJs),
     feed: /if \(!gate\.feed\(\)\) continue/.test(mainJs),
     card: /function showFloat\(\) \{[^]*?if \(!gate\.proven\) return/.test(mainJs),
@@ -606,6 +606,8 @@ try {
   // answered in time is waited for as starting, and only a wrong one is another program's, or stops a
   // server (never the one the app started); one that ends by itself is started again, one asked to
   // stop isn't. Frames can't send a window anywhere; a service worker an older version left goes.
+  // (What it decides, run with real servers: server-keep.mjs.)
+  const keepJs = fs.readFileSync(path.join(ROOT, 'desktop', 'serverkeep.js'), 'utf8')
   const serverJs = fs.readFileSync(path.join(ROOT, 'server', 'apiauth.js'), 'utf8')
   const previewJsx = fs.readFileSync(path.join(ROOT, 'src', 'components', 'Preview.jsx'), 'utf8')
   const sandboxed = /const FRAME_SANDBOX = '([^']+)'/.exec(previewJsx)?.[1] || ''
@@ -614,9 +616,9 @@ try {
     proofNoKey: /prove: \(\) => windowAuth\.proof\(\{ port: SERVER_PORT, launch: appKeys\(\)\.launch \}\)/.test(mainJs) && /new Set\(\['\/api\/health', '\/api\/window\/proof'\]\)/.test(serverJs),
     upNoKey: /async function serverUp\(\) \{\n\s+try \{ const r = await fetch\(`\$\{URL_BASE\}\/api\/health`/.test(mainJs),
     feedAfterProof: /if \(!\(await proveServer\(\)\) && BUNDLED\) throw new Error\('not proven'\)\n[^]*?fetch\(`\$\{URL_BASE\}\/api\/events`/.test(mainJs),
-    slowIsStarting: /if \(await proveServer\(\)\) return win\.loadURL\(URL_BASE\)\n\s+if \(gate\.wrong\(\)\) return win\.loadURL\(splash\(NOT_OURS\)\)/.test(mainJs) && !/serverProven\(\) \? win\.loadURL\(splash\(NOT_OURS\)\)/.test(mainJs),
-    stopsOnlyWrong: /async function replaceUnproven\(\) \{\n\s+if \(!gate\.wrong\(\)\) return/.test(mainJs) && /pid === serverChild\?\.pid\) return false/.test(mainJs) && !/api\/version/.test(mainJs),
-    restarted: /\(signal \? !STOPS\.includes\(signal\) : code !== 0\)\) restartServer\(\)/.test(mainJs) && /const STOPS = \['SIGTERM', 'SIGINT', 'SIGHUP'\]/.test(mainJs),
+    slowIsStarting: /prove: async \(\) => \(await proveServer\(\), !BUNDLED \|\| gate\.proven \? 'ok' : gate\.last\)/.test(mainJs) && /if \(how === 'ok'\) return open\(\)\n\s+if \(how === 'wrong'\) \{ failed\('notOurs'\); say\('notOurs'\)/.test(keepJs) && (mainJs.match(/win\.loadURL\(URL_BASE\)/g) || []).length === 2 && /if \(what === 'app'\) \{ mainPage = 'loading'; return win\.loadURL\(URL_BASE\) \}/.test(mainJs),
+    stopsOnlyWrong: /async function unprovenServer\(\) \{\n\s+return !\(await proveServer\(\)\) && gate\.wrong\(\) && bundledServer\(pidFile\(\)\)\n\}/.test(mainJs) && /pid === keep\.child\?\.pid\) return false/.test(mainJs) && !/api\/version/.test(mainJs),
+    restarted: /const byItself = !ending\.has\(c\) && \(signal \? !STOPS\.includes\(signal\) : code !== 0\)/.test(keepJs) && /const STOPS = \['SIGTERM', 'SIGINT', 'SIGHUP'\]/.test(keepJs),
     frames: (mainJs.match(/byFrame\((e|ev)\)/g) || []).length >= 3 && !/allow-top-navigation/.test(sandboxed) && /allow-scripts/.test(sandboxed) && /sandbox=\{FRAME_SANDBOX\}/.test(previewJsx),
     redirects: (mainJs.match(/on\('will-redirect', redirects\)/g) || []).length === 3 && /const redirects = \(e, url\) => pages\.redirect\(e, url, \(to\) => openOutside\(to\)\)/.test(mainJs),
     serviceWorkers: /clearStorageData\(\{ storages: \['serviceworkers'\] \}\)[^]*?windowsSendSecret\(\)\n\s+createWindow\(\)/.test(mainJs),

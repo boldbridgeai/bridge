@@ -1402,30 +1402,26 @@ process.exit(0)
   // it) has no pipe to its screen tools: its setup says Restart Bridge AI to finish, and the app starts
   // such a server again, with the pipe, when that keeps your agents or none is working.
   const mainNow = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-  ok(j?.pipeless?.restart === true && j.pipeless.pipe === false && j.pipeless.screen === false && /async function replacePipeless\(\)/.test(mainNow) && /if \(await serverUp\(\) && BUNDLED && serverProven\(\)\) await replacePipeless\(\)/.test(mainNow) && /const keep = conf\.runtime\?\.keep === true \|\| conf\.runtime\?\.name === 'herdr'/.test(mainNow) && /get\('\/api\/system\/busy'\)/.test(mainNow) && /a relaunch of the app alone can't keep the server for Screen Recording/.test(mainNow), 'a server without the pipe to its screen tools: Restart Bridge AI to finish; started again by the relaunched app only when nothing it runs would be cut (below), else left and said', j?.pipeless)
-  // Re-check LOW-4: replacePipeless (main.js), run as written with stand-ins around it (no process is
-  // signalled): it starts a pipeless server again only when nothing at all would be cut, or when your
+  ok(j?.pipeless?.restart === true && j.pipeless.pipe === false && j.pipeless.screen === false && /async function pipelessServer\(\)/.test(mainNow) && /stale: async \(\) => BUNDLED && \(await olderServer\(\) \|\| await unprovenServer\(\) \|\| await pipelessServer\(\)\)/.test(mainNow) && /const kept = conf\.runtime\?\.keep === true \|\| conf\.runtime\?\.name === 'herdr'/.test(mainNow) && /get\('\/api\/system\/busy'\)/.test(mainNow) && /a relaunch of the app alone can't keep the server for Screen Recording/.test(mainNow), 'a server without the pipe to its screen tools: Restart Bridge AI to finish; started again by the relaunched app only when nothing it runs would be cut (below), else left and said', j?.pipeless)
+  // Re-check LOW-4: pipelessServer (main.js), run as written with stand-ins around it: it has a
+  // pipeless server started again (serverkeep.js does it: server-keep.mjs) only when nothing at all would be cut, or when your
   // agents carry on through it and nothing else runs; anything not answered in time counts as busy.
   {
     const lines = mainNow.split('\n')
-    const a = lines.findIndex((l) => l.startsWith('async function replacePipeless('))
+    const a = lines.findIndex((l) => l.startsWith('async function pipelessServer('))
     const b = lines.findIndex((l, i) => i > a && l === '}')
     const code = lines.slice(a, b + 1).join('\n')
     const run = async (o) => {
-      const killed = []
       const logs = []
-      let up = true
       const env = {
-        IS_MAC: true, BUNDLED: true, SECOND_COPY: false, serverChild: o.serverChild ?? null,
+        IS_MAC: true, BUNDLED: true, SECOND_COPY: false, keep: { child: o.child ?? null },
         serverProven: () => o.proven ?? true, pidFile: () => 4242, bundledServer: (pid) => (o.bundled ?? true) && pid === 4242, URL_BASE: 'http://127.0.0.1:1',
         fetch: async (u) => { const r = o.answers?.[new URL(u).pathname]; if (r === 'timeout') throw new Error('timeout'); if (r === undefined) return { ok: false, json: async () => null }; return { ok: true, json: async () => r } },
         AbortSignal: { timeout: () => null }, desktopLog: (l) => logs.push(l),
-        process: { kill: (pid, sig) => { killed.push(`${pid} ${sig}`); up = false } },
-        serverUp: async () => up, startServer: async () => { up = true; return true }, proveServer: async () => true,
       }
       // eslint-disable-next-line no-new-func
-      await new Function(...Object.keys(env), `${code}\nreturn replacePipeless`)(...Object.values(env))()
-      return { restarted: killed.length > 0, log: logs[0] || '' }
+      const restarted = await new Function(...Object.keys(env), `${code}\nreturn pipelessServer`)(...Object.values(env))()
+      return { restarted, log: logs[0] || '' }
     }
     const idle = { tools: 0, smaller: 0, exports: 0, copies: 0 }
     const keepOn = { runtime: { name: 'builtin', keep: true } }
@@ -1445,7 +1441,7 @@ process.exit(0)
       configTimeout: await run({ answers: { '/api/config': 'timeout', '/api/system/busy': busy() } }),
       agentsUnknown: await run({ answers: { '/api/config': keepOn, '/api/system/busy': busy({ agents: null }) } }),
       notProven: await run({ proven: false, answers: { '/api/config': keepOn, '/api/system/busy': busy() } }),
-      startedHere: await run({ serverChild: { pid: 4242 }, answers: { '/api/config': keepOn, '/api/system/busy': busy() } }),
+      startedHere: await run({ child: { pid: 4242 }, answers: { '/api/config': keepOn, '/api/system/busy': busy() } }),
     }
     const restarted = Object.entries(r).filter(([, x]) => x.restarted).map(([k]) => k).join()
     ok(restarted === 'keepOnAgent,herdrAgent,keepOffIdle' && /Make Smaller|smaller 1/.test(r.longJob.log) && /exports 1/.test(r.exporting.log) && /copies 2/.test(r.copying.log) && /a meeting recording/.test(r.meeting.log) && /didn't say in time/.test(r.busyTimeout.log) && /didn't say in time/.test(r.busyRefused.log) && /didn't say in time/.test(r.configTimeout.log) && /couldn't say whether agents are working/.test(r.agentsUnknown.log) && /with Keep agents running off/.test(r.keepOffAgent.log), 'a server without its screen tools\' pipe, started again only when nothing would be cut (or your agents carry on and nothing else runs): a long job (Make Smaller, an export, a copy), a meeting, agents with Keep agents running off, or anything not answered in time leaves it, said in the log', { restarted, r })

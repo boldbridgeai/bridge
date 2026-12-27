@@ -7886,7 +7886,7 @@ app.get('/api/updates/auto', wrap(() => updates.autoView()))
 // (bots' runs too: fleetView unfiltered, as /api/fleet?all=1), a meeting recording, dictation being
 // heard, and the server's own long jobs (tools running, Make Smaller, meeting exports, copies going or
 // coming). The desktop app asks before it starts again a server it found without the screen tools'
-// pipe (desktop/main.js replacePipeless), and leaves it running while anything here would be cut.
+// pipe (desktop/main.js pipelessServer), and leaves it running while anything here would be cut.
 app.get('/api/system/busy', wrap(async () => {
   const f = await fleetView().catch(() => null)
   const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow(),
@@ -7993,7 +7993,7 @@ async function servedUi() {
 // With Bots on and a bot made, each bot's connection too, asked on this computer (the Docker image's health check
 // says it): its name and whether it's connected, and why not. And, asked on this computer, which
 // build this is (bundled, build), for the desktop app to tell an older one of its own before it
-// sends this server its key (desktop/main.js replaceStale).
+// sends this server its key (desktop/main.js olderServer).
 const localAsk = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req) && /^(::1|127\.\d+\.\d+\.\d+|::ffff:127\.\d+\.\d+\.\d+)$/.test(String(req.socket?.remoteAddress || ''))
 app.get('/api/health', (req, res) => res.json({
   ok: true, app: 'Bridge AI', version: VERSION, in: auth.allowed(req),

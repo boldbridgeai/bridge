@@ -1,0 +1,377 @@
+// The desktop app and its server when that goes: one server at a time, started again, and the window's
+// page back, never a blank one (desktop/serverkeep.js, main.js). Once in one of two runs on a built app
+// (scripts/smokewindows.js) a reload as the server was killed left the window saying another program
+// answers, and a server nobody knew beside the one that couldn't have the port: its ending and the
+// page's failed load each started one. No Electron and no window here:
+//   - the keeper alone (desktop/serverkeep.js), with real servers (stand-ins/kept-server.cjs), the
+//     app's own proof and gate, and its waits made short: reloads, server deaths, wakings, windows
+//     closed and opened and Restart in many orders (each from its number, so one can be run again:
+//     KEEP_ONLY=<n>); at every start none other runs, at the end one does, with the page. Then each
+//     thing that can go wrong by itself: one that never answers, one that won't end, one that always
+//     crashes, another program on the port, one from an earlier run, the app quitting as it starts one;
+//   - main.js itself as the built app starts it, on this Node with Electron stood in for
+//     (stand-ins/packed-main.cjs, PACKED_LIVE), its own waits as they are.
+import fs from 'node:fs'
+import http from 'node:http'
+import net from 'node:net'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { checks, until, sleep, ROOT, TEST, OUT, IS_WIN, freePort } from '../lib/harness.mjs'
+
+const { ok, skip, done } = checks('server-keep')
+const require = createRequire(import.meta.url)
+const desktop = path.join(ROOT, 'desktop')
+const serverKeep = require(path.join(desktop, 'serverkeep.js'))
+const servergate = require(path.join(desktop, 'servergate.js'))
+const windowAuth = require(path.join(desktop, 'windowauth.js'))
+const rootList = require(path.join(desktop, 'rootlist.js'))
+const SERVER = path.join(TEST, 'stand-ins', 'kept-server.cjs')
+const DIR = path.join(OUT, 'server-keep')
+fs.rmSync(DIR, { recursive: true, force: true })
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+const signal = (pid, sig) => { try { process.kill(pid, sig) } catch { /* gone */ } }
+
+// ---------- The keeper alone ----------
+const SHORT = { tick: 15, slow: 60, patience: 1500, hung: 1500, step: 1000, term: 500, kill: 1000, port: 400, pause: 30, later: [400], load: 1500 }
+let worlds = 0
+// The app around it, as main.js has it: its page, a proof of its server (the app's own gate), a reload.
+async function world({ limits = {}, port = null } = {}) {
+  const home = path.join(DIR, `w${++worlds}`)
+  fs.mkdirSync(home, { recursive: true })
+  const PORT = port || await freePort()
+  const w = { home, port: PORT, started: [], beside: 0, page: null, said: [], blank: 0, leaving: false, old: null, logs: [], failed: [], loads: 0, startMs: () => 0, ready: true }
+  let launch = null
+  let nav = 0
+  let since = null
+  const has = (what) => { if (what != null) { if (since != null) w.blank = Math.max(w.blank, Date.now() - since); since = null } else since ??= Date.now(); w.page = what }
+  const get = (p, ms = 300) => new Promise((resolve) => {
+    const q = http.get({ host: '127.0.0.1', port: PORT, path: p, agent: false, timeout: ms }, (r) => { let b = ''; r.on('data', (c) => { b += c }).on('end', () => resolve(r.statusCode === 200 ? b : null)).on('error', () => resolve(null)) })
+    q.on('timeout', () => q.destroy()).on('error', () => resolve(null))
+  })
+  const gate = servergate.create({ bundled: true, isServer: () => true, prove: () => windowAuth.proof({ port: PORT, launch, timeout: 250 }), patience: [30, 60] })
+  // The window's page: asked for, held by the gate until the server proves itself, then its server's.
+  const load = async () => {
+    const n = ++nav
+    const let_ = !(await gate.request({ url: `http://127.0.0.1:${PORT}/`, resourceType: 'mainFrame' })).cancel
+    const got = let_ && await get('/', 5000)
+    if (n !== nav) return // another took over
+    if (got) { has('app'); w.loads++; return }
+    has(null)
+    w.show(gate.wrong() ? 'notOurs' : 'starting')
+    setTimeout(() => w.keep.bringUp().catch(() => {}), 60)
+  }
+  w.how = (o) => fs.writeFileSync(path.join(home, 'kept.json'), JSON.stringify(o))
+  w.make = (secret) => spawn(process.execPath, [SERVER], { env: { ...process.env, BRIDGE_HOME: home, BRIDGE_PORT: String(PORT), KEPT_LAUNCH: secret }, stdio: 'ignore' })
+  w.show = (what) => {
+    if (what === 'app') { has(w.page === null ? null : 'loading'); return load() }
+    nav++
+    if (w.said.at(-1) !== what) w.said.push(what)
+    has(what)
+    return Promise.resolve()
+  }
+  w.reload = () => load()
+  w.running = () => w.started.filter((c) => c.exitCode == null && c.signalCode == null)
+  w.keep = serverKeep.create({
+    ready: async () => w.ready,
+    // (Its own files are looked at first, which takes a while: two asked for together each got this far.)
+    spawn: async (sure) => {
+      await sleep(w.startMs())
+      if (w.wontStart) throw new Error('no room for another process')
+      if (!sure()) return null
+      launch = crypto.randomBytes(16).toString('hex')
+      if (w.running().length || w.old && alive(w.old.pid)) w.beside++
+      const c = w.make(launch)
+      w.started.push(c)
+      return c
+    },
+    leftover: () => (w.old && alive(w.old.pid) ? { pid: w.old.pid, alive: () => alive(w.old.pid), kill: (s) => signal(w.old.pid, s) } : null),
+    up: async () => !!(await get('/api/health')),
+    taken: () => new Promise((resolve) => { const s = net.connect(PORT, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true) }).once('error', () => resolve(false)) }),
+    prove: async () => { await gate.check(); return gate.proven ? 'ok' : gate.last },
+    show: w.show,
+    page: () => w.page,
+    leaving: () => w.leaving,
+    log: (l) => w.logs.push(l),
+    failed: (f) => w.failed.push(f),
+    limits: { ...SHORT, ...limits },
+  })
+  // (One an earlier run of the app started, with the secret that run kept.)
+  w.leftover = async () => { launch = 'kept-from-before'; w.old = w.make(launch); await until(() => get('/api/health'), 5000, 20) }
+  w.is = async (what, ms = 8000) => !!(await until(() => w.page === what, ms, 10))
+  w.answers = async () => { const b = await get('/api/health', 1000); return b ? JSON.parse(b).pid : null }
+  w.end = async () => { w.leaving = true; for (const c of [...w.started, ...(w.old ? [w.old] : [])]) c.kill('SIGKILL'); await until(() => !w.running().length, 3000, 20) }
+  return w
+}
+
+// Many orders. What happens and when comes from the number, so a failure can be run again by itself.
+const DOES = {
+  reload: (w) => { w.reload() },
+  kill: (w) => w.running().at(-1)?.kill('SIGKILL'),
+  stop: (w) => w.running().at(-1)?.kill('SIGTERM'),
+  held: (w, r) => { const c = w.running().at(-1); if (c && !IS_WIN) { c.kill('SIGSTOP'); setTimeout(() => c.kill('SIGCONT'), 40 + r() * 500) } },
+  woke: (w) => { w.keep.look() },
+  again: (w) => { w.keep.bringUp().catch(() => {}) },
+  window: (w) => { w.page = null; w.keep.bringUp().catch(() => {}) },
+  restart: (w) => { w.show('starting'); w.keep.bringUp({ restart: true }).catch(() => {}) },
+}
+async function order(n) {
+  let x = n * 2654435761 >>> 0
+  const r = () => { x = (x + 0x6d2b79f5) >>> 0; let t = Math.imul(x ^ (x >>> 15), 1 | x); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+  const w = await world({ limits: { crashes: 100 } })
+  const did = []
+  try {
+    w.startMs = () => r() * 80
+    w.how({ delay: r() < 0.5 ? 0 : r() * 200, slowEnd: r() < 0.7 ? 0 : r() * 200, deaf: r() < 0.15 })
+    w.keep.bringUp().catch(() => {})
+    if (r() < 0.7) await w.is('app')
+    const names = Object.keys(DOES)
+    for (let i = 0; i < 10; i++) {
+      // (Half of all: a server killed, which is what started this.)
+      const what = r() < 0.4 ? 'kill' : names[Math.floor(r() * names.length)]
+      did.push(what)
+      DOES[what](w, r)
+      const gap = r()
+      if (gap > 0.3) await sleep(gap > 0.85 ? 500 : gap * 90)
+    }
+    // (One stopped on purpose is left so until someone looks: the page asked for again.)
+    await sleep(700)
+    await w.reload()
+    const back = await until(async () => w.page === 'app' && !w.keep.going && await w.answers() === w.keep.child?.pid && w.running().length === 1, 12000, 30)
+    const bad = [!back && `not back: page ${w.page}, ${w.running().length} running, answering ${await w.answers()}, its own ${w.keep.child?.pid}`, w.beside && `${w.beside} started beside another`, w.blank > 60 && `blank for ${w.blank} ms`, w.said.includes('notOurs') && 'took its own for another program\'s'].filter(Boolean)
+    return bad.length ? `${n} (${did.join(' ')}): ${bad.join('; ')}` : null
+  } finally { await w.end() }
+}
+try {
+  const only = Number(process.env.KEEP_ONLY) || 0
+  const list = only ? [only] : Array.from({ length: 60 }, (_, i) => i + 1)
+  const bad = []
+  await Promise.all(Array.from({ length: 6 }, async () => { while (list.length) { const b = await order(list.shift()); if (b) bad.push(b) } }))
+  ok(!bad.length, 'reloads, server deaths, wakings, new windows and Restart in 60 orders: never two servers at once, one at the end, and the page back without a blank window', bad.slice(0, 5))
+} catch (e) { ok(false, `the orders crashed: ${e.stack}`) }
+
+async function one(what, fn, o) {
+  const w = await world(o)
+  try { await fn(w) } catch (e) { ok(false, `${what}: ${e.stack}`) } finally { await w.end() }
+}
+if (IS_WIN) skip('a server held up (SIGSTOP)', 'Windows has no such signal')
+else {
+  await one('never answers', async (w) => {
+    await w.keep.bringUp()
+    const [c] = w.running()
+    c.kill('SIGSTOP')
+    w.reload()
+    ok(await w.is('unanswering') && w.running().length === 1 && w.failed.includes('unanswering'), 'a server that runs and doesn\'t answer: said, with Restart, and no other started beside it', { page: w.page, n: w.running().length })
+    w.show('starting')
+    w.keep.bringUp({ restart: true }).catch(() => {})
+    ok(await w.is('app') && w.running().length === 1 && w.running()[0] !== c && !w.beside, 'Restart ends it outright, waits for that, and starts another', { page: w.page, beside: w.beside, logs: w.logs })
+    const again = w.running()[0]
+    again.kill('SIGSTOP')
+    w.reload()
+    await w.is('unanswering')
+    again.kill('SIGCONT')
+    ok(await w.is('app') && w.running()[0] === again, 'one that answers after all: its page, with nobody clicking', w.page)
+    again.kill('SIGSTOP')
+    w.reload()
+    await w.is('unanswering')
+    ok(await w.is('app', 9000) && w.running().length === 1 && w.running()[0] !== again && !w.beside, 'and one that never does is ended and started again by itself, later', { page: w.page, logs: w.logs })
+  })
+}
+await one('won\'t end', async (w) => {
+  w.how({ deaf: true })
+  await w.keep.bringUp()
+  const [c] = w.running()
+  await w.keep.bringUp({ end: true, reload: true })
+  ok(await until(() => w.page === 'app' && !w.keep.going && w.loads === 2, 5000, 20) && w.running().length === 1 && w.running()[0] !== c && !w.beside && !w.logs.some((l) => /stopped/.test(l)), 'Start Over with a server that won\'t end when asked: ended outright first, the page shown anew, and not counted as a crash', { page: w.page, loads: w.loads, beside: w.beside, logs: w.logs })
+})
+await one('always crashes', async (w) => {
+  w.how({ crash: true })
+  w.keep.bringUp().catch(() => {})
+  ok(await w.is('stopped') && w.started.length === 4 && w.failed.includes('stopped') && w.logs.some((l) => /stopped 4 times in 5 minutes; trying again in/.test(l)), 'one that always crashes: started again three times, then said, with Restart', { page: w.page, n: w.started.length, logs: w.logs })
+  w.page = null
+  w.keep.bringUp().catch(() => {})
+  ok(w.page === 'stopped', 'a window opened meanwhile says so too, not that it\'s starting', w.page)
+  w.how({})
+  ok(await w.is('app') && w.running().length === 1, 'and tried again by itself later: back, with nobody clicking', w.page)
+}, { limits: { later: [900] } })
+await one('Restart while given up', async (w) => {
+  w.how({ crash: true })
+  w.keep.bringUp().catch(() => {})
+  await w.is('stopped')
+  w.how({})
+  const t = Date.now()
+  w.show('starting')
+  w.keep.bringUp({ restart: true }).catch(() => {})
+  ok(await w.is('app') && Date.now() - t < 5000, 'Restart tries again at once', Date.now() - t)
+}, { limits: { later: [60_000] } })
+await one('another program', async (w) => {
+  const other = http.createServer((q, s) => { s.writeHead(200, { 'content-type': 'application/json' }); s.end('{}') })
+  await new Promise((r) => other.listen(w.port, '127.0.0.1', r))
+  w.keep.bringUp().catch(() => {})
+  ok(await w.is('notOurs') && !w.started.length, 'another program answering at the app\'s address: said, and nothing started', w.page)
+  other.closeAllConnections()
+  await new Promise((r) => other.close(r))
+  ok(await w.is('app') && w.running().length === 1, 'and once that program is gone, Bridge AI opens by itself', w.page)
+})
+await one('the port held', async (w) => {
+  const open = new Set()
+  const other = net.createServer((s) => { open.add(s); s.on('error', () => {}).on('close', () => open.delete(s)); s.end('hello\r\n') })
+  await new Promise((r) => other.listen(w.port, '127.0.0.1', r))
+  w.keep.bringUp().catch(() => {})
+  ok(await w.is('port') && w.started.length <= 2 && !w.running().length, 'a program on the port that isn\'t a web server: said as such, not started over and over', { page: w.page, n: w.started.length })
+  other.close()
+  for (const x of open) x.destroy()
+  ok(await w.is('app') && w.running().length === 1, 'and Bridge AI opens once it\'s gone', w.page)
+})
+await one('an earlier run\'s', async (w) => {
+  await w.leftover()
+  await w.keep.bringUp()
+  ok(w.page === 'app' && !w.started.length, 'a server an earlier run of the app left running: its page, and no other started', { page: w.page, n: w.started.length })
+  ok(await w.keep.look() === false && !w.started.length, 'looked at while it answers: nothing done')
+  w.old.kill('SIGKILL')
+  await until(() => !alive(w.old.pid), 3000, 10)
+  ok(await w.keep.look() === true && await until(() => w.running().length === 1 && !w.keep.going, 5000, 20) && w.page === 'app' && w.loads === 1, 'once it\'s gone it\'s started again, and the page that was up stays as it was', { page: w.page, n: w.running().length, loads: w.loads })
+})
+if (!IS_WIN) await one('an earlier run\'s, on its way out', async (w) => {
+  await w.leftover()
+  signal(w.old.pid, 'SIGSTOP') // (it no longer answers, and hasn't ended)
+  w.old.kill('SIGTERM')
+  w.keep.bringUp().catch(() => {})
+  await sleep(400)
+  const beside = w.started.length
+  signal(w.old.pid, 'SIGCONT')
+  ok(!beside && await w.is('app') && w.running().length === 1 && !w.beside, 'one still on its way out is waited for, never another beside it', { beside, page: w.page })
+})
+await one('leaving', async (w) => {
+  w.startMs = () => 200
+  w.keep.bringUp().catch(() => {})
+  await sleep(60)
+  w.leaving = true
+  await sleep(500)
+  ok(!w.started.length && !w.keep.going, 'the app quitting as it starts one: none is started after it', w.started.length)
+})
+await one('stopped on purpose', async (w) => {
+  await w.keep.bringUp()
+  w.running()[0].kill('SIGTERM')
+  await sleep(400)
+  ok(!w.running().length && w.page === 'app' && w.started.length === 1, 'one asked to stop (npm run stop, an update) isn\'t started again by itself', { n: w.started.length })
+  w.reload()
+  ok(await until(() => w.running().length === 1 && w.page === 'app' && !w.keep.going, 5000, 20), 'and is once its page is asked for', w.page)
+})
+await one('no room', async (w) => {
+  w.wontStart = true
+  w.keep.bringUp().catch(() => {})
+  const said = await w.is('stopped')
+  w.wontStart = false
+  ok(said && await w.is('app'), 'a process that can\'t be made (or its program is missing): said, and tried again', { said, logs: w.logs.slice(0, 2) })
+})
+await one('not as built', async (w) => {
+  w.ready = false
+  await w.keep.bringUp()
+  ok(!w.started.length && w.logs.some((l) => /its own files didn't check out; trying again in/.test(l)), 'its own files not as built: none started, and looked at again later', w.logs)
+  w.ready = true
+  ok(await w.is('app'), 'and opened once they are', w.page)
+})
+
+// ---------- main.js itself ----------
+// The app's resources as the build makes them (as packed-start.mjs), its server the stand-in, and the
+// app started with a window that loads what it's given. KEEP_DESKTOP: another folder's main.js, to see
+// what an older one did.
+const from = process.env.KEEP_DESKTOP || desktop
+async function app(label, { how = {}, check = 1200 } = {}) {
+  const dir = path.join(DIR, label)
+  const res = path.join(dir, 'Resources')
+  const data = path.join(dir, 'data')
+  const root = path.join(res, 'app-root')
+  const files = path.join(res, 'app')
+  fs.mkdirSync(path.join(root, 'server'), { recursive: true })
+  fs.mkdirSync(files, { recursive: true })
+  fs.mkdirSync(path.join(data, 'cache'), { recursive: true })
+  for (const f of fs.readdirSync(from)) if (/\.(js|json)$/.test(f) && f !== 'package-lock.json') fs.copyFileSync(path.join(from, f), path.join(files, f))
+  fs.writeFileSync(path.join(root, 'package.json'), '{"name":"kept","version":"0.0.0","type":"commonjs"}')
+  fs.writeFileSync(path.join(root, 'server', 'lockdown.js'), '// nothing here\n')
+  fs.copyFileSync(SERVER, path.join(root, 'server', 'index.js'))
+  fs.writeFileSync(path.join(files, 'app-root.list'), await rootList.make(root))
+  fs.writeFileSync(path.join(data, 'kept.json'), JSON.stringify(how))
+  const port = await freePort()
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BRIDGE_|ELECTRON_|NODE_OPTIONS$|NODE_USE_ENV_PROXY$)/.test(k) && !/^(http|https|all|no)_proxy$/i.test(k)))
+  Object.assign(env, { BRIDGE_HOME: data, BRIDGE_PORT: String(port), BRIDGE_TELEMETRY: '0', PACKED_OUT: path.join(dir, 'got.json'), PACKED_RES: res, PACKED_PLATFORM: 'linux', PACKED_LIVE: '1', PACKED_CHECK_MS: String(check) })
+  let err = ''
+  const child = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'packed-main.cjs'), path.join(files, 'main.js')], { env, stdio: ['pipe', 'ignore', 'pipe'] })
+  child.stderr.on('data', (d) => { err = (err + d).slice(-3000) })
+  const a = {
+    port,
+    data,
+    got: () => { try { return JSON.parse(fs.readFileSync(env.PACKED_OUT, 'utf8')) } catch { return {} } },
+    does: (x) => child.stdin.write(`${x}\n`),
+    pids: () => { try { return fs.readFileSync(path.join(data, 'kept.log'), 'utf8').trim().split('\n').map(Number) } catch { return [] } },
+    alive: () => a.pids().filter(alive),
+    now: () => ({ page: a.got().page, blank: a.got().blank, started: a.pids().length, alive: a.alive().length, error: a.got().error, log: (() => { try { return fs.readFileSync(path.join(data, 'logs', 'desktop.log'), 'utf8').slice(-500) } catch { return '' } })(), err: err.slice(-300) }),
+    // Its page up, one server running, and it the one that answers.
+    back: (ms = 15000, not = null) => until(async () => {
+      if (a.got().page !== 'app' || a.alive().length !== 1 || a.alive()[0] === not) return false
+      const h = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.json())
+      return h.pid === a.alive()[0]
+    }, ms, 50),
+    end: async () => { for (const p of a.alive()) signal(p, 'SIGKILL'); child.kill('SIGKILL'); await until(() => child.signalCode || child.exitCode != null, 3000, 20); for (const p of a.alive()) signal(p, 'SIGKILL') },
+  }
+  return a
+}
+async function live(label, fn, o) {
+  const a = await app(label, o)
+  try {
+    if (!(await a.back())) return ok(false, `${label}: the app opened, on its one server`, a.now())
+    await fn(a)
+  } catch (e) { ok(false, `${label}: ${e.stack}`) } finally { await a.end() }
+}
+if (IS_WIN) skip('main.js itself, its server killed and its window reloaded', 'on a Mac and Linux')
+else {
+  await Promise.all([
+    // As the smoke test does it, at a few moments. (Its own files are looked over before each start,
+    // which takes a built app a second or two: the other start came in the middle of that.)
+    ...[[0, 1200], [50, 1200], [50, 0], [700, 2500], [1400, 1200]].map(([ms, check]) => live(`killed-${ms}-${check}`, async (a) => {
+      const was = a.alive()[0]
+      signal(was, 'SIGKILL')
+      await sleep(ms)
+      a.does('reload')
+      const back = await a.back(20000, was)
+      await sleep(2500) // (what a load that failed asks for, 1.5 s on, comes too)
+      const n = a.now()
+      ok(back && n.alive === 1 && n.started === 2 && n.page === 'app' && !(n.blank > 100), `main.js: a reload ${ms} ms after its server is killed (its files looked over in ${check} ms): one server started, the page back, never a blank window`, n)
+    }, { check })),
+    live('killed-often', async (a) => {
+      for (const ms of [30, 600, 1600]) {
+        const was = a.alive()[0]
+        signal(was, 'SIGKILL')
+        a.does('reload')
+        a.does('resume')
+        await sleep(ms)
+        a.does('reload')
+        if (ms > 1000) { a.does('close'); a.does('activate') }
+        await a.back(20000, was)
+      }
+      const back = await a.back()
+      const n = a.now()
+      ok(back && n.alive === 1 && n.started === 4 && !(n.blank > 100), 'main.js: killed three times with reloads, a waking computer and a window closed and opened between: three started again, one at a time', n)
+    }),
+    live('held', async (a) => {
+      const was = a.alive()[0]
+      signal(was, 'SIGSTOP')
+      a.does('reload')
+      await sleep(5000)
+      signal(was, 'SIGCONT')
+      ok(await a.back(20000) && a.pids().length === 1, 'main.js: a server held up for 5 s during a reload is waited for: the same one, and its page', a.now())
+    }, {}),
+    live('stopped', async (a) => {
+      const was = a.alive()[0]
+      signal(was, 'SIGTERM')
+      await sleep(1500)
+      const left = a.alive().length
+      a.does('reload')
+      ok(left === 0 && await a.back(15000, was) && a.pids().length === 2, 'main.js: one stopped on purpose stays stopped, and starts as its page is asked for', a.now())
+    }),
+  ])
+}
+fs.rmSync(DIR, { recursive: true, force: true })
+process.exit(done().fail ? 1 : 0)

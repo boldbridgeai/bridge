@@ -47,6 +47,8 @@ const screenHelper = require('./screenhelper.js')
 const { floatWindow, zoomOf, floatResizer, fitWhileResizing } = require('./floatfit.js')
 // The pages the app shows itself (splash.js).
 const splashPages = require('./splash.js')
+// Its server, one at a time, and the main window's page back once it's there (serverkeep.js).
+const serverKeep = require('./serverkeep.js')
 // Every window whole on a screen, as it opens and as the screens change (onscreen.js).
 const onscreen = require('./onscreen.js')
 const displays = () => ({ list: screen.getAllDisplays(), primary: screen.getPrimaryDisplay() })
@@ -324,7 +326,7 @@ function serverGone() { gate.set(false); devProven = false }
 // request's id. One whose body the app can't read (a file, a blob) goes without, and isn't taken as
 // the window's.
 const bodies = new Map() // request id -> its body's SHA-256
-// Windows whose page was held back (other than the main one, which connect() looks after): opened
+// Windows whose page was held back (other than the main one, which serverkeep.js looks after): opened
 // again once the server has proved itself. webContents -> the address it was opening.
 const held = new Map()
 function windowsSendSecret() {
@@ -332,7 +334,7 @@ function windowsSendSecret() {
   const urls = [...[...new Set([PORT, SERVER_PORT])].map((p) => `http://127.0.0.1:${p}/api/*`), 'http://127.0.0.1/m/*']
   // Every request any window makes (any address, any port, a WebSocket too), decided by the gate.
   // A page held back (ERR_BLOCKED_BY_CLIENT): the main window says why (another program's answer),
-  // or that Bridge AI is starting (no answer yet), and connect() goes on from there; any other
+  // or that Bridge AI is starting (no answer yet), and serverkeep.js goes on from there; any other
   // window opens it again once the server has proved itself (one with retries of its own, a
   // device's window or Remote Screen's, carries on with them too).
   servergate.wire(gate, {
@@ -346,8 +348,7 @@ function windowsSendSecret() {
     blocked: (wc, url) => {
       const w = BrowserWindow.fromWebContents(wc)
       if (!w || w.isDestroyed()) return
-      if (w === win && gate.wrong()) startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`)
-      if (w === win) w.loadURL(splash(gate.wrong() ? NOT_OURS : STARTING)).catch(() => {})
+      if (w === win) { if (gate.wrong()) notStarted('notOurs'); showInMain(gate.wrong() ? 'notOurs' : 'starting') }
       else if (atServer(url)) held.set(wc, url)
     },
   })
@@ -385,6 +386,7 @@ const STARTED_AT = Date.now()
 const startedAs = crashes.starting(DATA, STARTED_AT)
 
 let win = null
+let mainPage = null // what the main window has now (serverkeep.js page): 'app', 'loading', or the app's own words
 let startedServer = false
 // A meeting recording in the window: closing it hides it instead, so the recording goes on.
 let recording = false
@@ -457,6 +459,13 @@ function loginPath() {
 async function serverUp() {
   try { const r = await fetch(`${URL_BASE}/api/health`, { signal: AbortSignal.timeout(1500) }); return r.ok } catch { return false }
 }
+// Something holds the server's port, whatever it answers.
+const portTaken = () => new Promise((resolve) => {
+  const s = require('node:net').connect({ host: '127.0.0.1', port: SERVER_PORT })
+  const is = (v) => { s.destroy(); resolve(v) }
+  s.setTimeout(1500, () => is(false))
+  s.once('connect', () => is(true)).once('error', () => is(false))
+})
 
 // From source the server needs your shell's PATH to find node, so look it up while the app is
 // still launching. The built app runs on its own Node and starts right away; the server looks up
@@ -476,14 +485,15 @@ const NODE_BIN = (() => {
   return fs.existsSync(helper) ? path.resolve(helper) : process.execPath
 })()
 
-// false: not started, as the app's own copy isn't as built (checkRoot, checked again for each start),
-// or its list or lockdown.js can't be handed over as built, and the main window says so.
-async function startServer() {
+// Its server's process, or null: not started, as the app's own copy isn't as built (checkRoot, checked
+// again for each start), or its list or lockdown.js can't be handed over as built, and the main window
+// says so. Only serverkeep.js starts one (keep, below), one at a time. ok(): asked last thing before
+// it's made, false when the app is on its way out by then.
+async function startServer(ok = () => true) {
   if (BUNDLED && !(await checkRoot())) {
-    startFailed('fail.start.changed', 'Its own files didn\'t check out')
-    if (win && !win.isDestroyed()) win.loadURL(splash(CHANGED())).catch(() => {})
-    tryLater('wasn\'t started: its own files didn\'t check out')
-    return false
+    notStarted('changed')
+    showInMain('changed')
+    return null
   }
   // (Once a crash left settling from the last run is kept or let go: whenReady.)
   await leftOverDone
@@ -502,16 +512,16 @@ async function startServer() {
       lockdown = serverFlags.lockdownOf(ROOT, listText)
     } catch (e) {
       desktopLog(`The server wasn't started: ${e.message}`)
-      startFailed('fail.start.changed', 'Its own files didn\'t check out')
-      if (win && !win.isDestroyed()) win.loadURL(splash(CHANGED())).catch(() => {})
-      tryLater('wasn\'t started: its list of its own files, or lockdown.js, didn\'t check out')
-      return false
+      notStarted('changed')
+      showInMain('changed')
+      return null
     }
   }
   const [cmd, args] = BUNDLED
     ? [NODE_BIN, serverFlags.serverArgs(ROOT, { lockdown })]
     : [process.platform === 'win32' ? 'node.exe' : 'node', ['scripts/start.js', ...(DEV ? ['dev'] : [])]]
   if (BUNDLED) env.ELECTRON_RUN_AS_NODE = '1'
+  if (!ok()) return null
   // The app's keys (above), on the server's fd 3, with a secret for this start only. From source (npm
   // run desktop:dev) the server runs under npm and node --watch, which don't pass a pipe on: there it
   // takes the first window secret the app gives (BRIDGE_WINDOW_TOFU), once, and then only that.
@@ -551,72 +561,88 @@ async function startServer() {
   if (typeof log === 'number') try { fs.closeSync(log) } catch { /* the server has its own copy */ }
   // Same pid file as `npm start`, so `npm run stop` and "Quit and Stop Agents" both find it.
   if (BUNDLED) try { fs.mkdirSync(path.dirname(PID), { recursive: true }); fs.writeFileSync(PID, String(child.pid)) } catch { /* not fatal */ }
-  serverChild = child
-  // Ended without being asked to, while this app runs: written down, to offer a report once it's back,
-  // and started again (restartServer).
+  // Ended without being asked to, while this app runs: written down, to offer a report once it's back
+  // (and started again: serverkeep.js).
   child.on('exit', (code, signal) => {
-    if (serverChild === child) serverChild = null
-    if (stoppingServer) return
+    if (stoppingServer || keep.ending(child)) return
     const gone = crashes.fromServerExit(code, signal)
     crashes.note(gone && { ...gone, context: crashContext() }, { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {})
-    if (BUNDLED && !quitting && !relaunching && (signal ? !STOPS.includes(signal) : code !== 0)) restartServer().catch(() => {})
   })
   child.unref()
   startedServer = true
-  return true
+  return child
 }
 let stoppingServer = false
-// The server this app started, while it runs (null once it has ended).
-let serverChild = null
-// What asks the server to stop (an update, `npm run stop`, the computer shutting down): it isn't
-// started again for those, nor when it ends by itself without an error.
-const STOPS = ['SIGTERM', 'SIGINT', 'SIGHUP']
-// The server ended by itself (a crash, an error, killed outright): started again while the app runs,
-// three times in five minutes at most, and checked as at the start: the main window shows its page
-// again once it proves itself (its other windows reconnect by themselves: servergate.js), another
-// program's answer said as such, one that doesn't answer said too (showServer). One that doesn't come
-// back, or a fourth time in five minutes, is said in the main window, with Restart (RESTART), and
-// tried again by itself later (LATER_MS, longer each time up to an hour): a computer you reach from
-// your phone or another computer often has no one at it to click Restart, and one that gave up for
-// good stays out of reach until someone does. Each time is written in logs/desktop.log.
-const restarts = []
-const LATER_MS = [5, 15, 30, 60].map((m) => m * 60_000)
-let later = null // the try after giving up for now
-let laterN = 0
+let everProven = false // whether a server has proved itself in this run (its feed heard)
 function desktopLog(line) { try { fs.mkdirSync(path.join(DATA, 'logs'), { recursive: true }); fs.appendFileSync(path.join(DATA, 'logs', 'desktop.log'), `${new Date().toISOString()} ${line}\n`) } catch { /* not this time */ } }
-function tryLater(why) {
-  desktopLog(`Bridge AI's server ${why}; trying again in ${Math.round(LATER_MS[Math.min(laterN, LATER_MS.length - 1)] / 60_000)} minutes.`)
-  clearTimeout(later)
-  later = setTimeout(() => { later = null; restarts.length = 0; connect().catch(() => {}) }, LATER_MS[Math.min(laterN++, LATER_MS.length - 1)])
-  later.unref?.()
-}
-const RESTART_BUTTON = () => splashPages.restartButton()
-const NOT_BACK = () => `Bridge AI's server stopped and didn't come back.<br>${RESTART_BUTTON()}`
-function notBack() { startFailed('fail.start.stopped', 'The server stopped and didn\'t come back'); if (win && !win.isDestroyed()) win.loadURL(splash(NOT_BACK())).catch(() => {}) }
+// Its server, kept (serverkeep.js): the one place it's started, found gone, ended and waited for,
+// whichever asks (the main window opening, a reload that failed, its process ending, the computer
+// waking, Restart), one at a time, with the main window's page back once it proves itself. One that
+// ended by itself (a crash, an error, killed outright) is started again while the app runs, three
+// times in five minutes at most; not one asked to stop (an update, `npm run stop`, the computer
+// shutting down), nor one that ended without an error. What it gives up on is said in the main window
+// with a button, and tried again by itself later: a computer you reach from your phone or another
+// computer often has no one at it to click Restart, and one that gave up for good stays out of reach
+// until someone does. Each time is written in logs/desktop.log.
+const keep = serverKeep.create({
+  // (The app's own copy as built, before anything else: checkRoot.)
+  ready: async () => {
+    if (!BUNDLED || rootOk || await checkRoot()) return true
+    notStarted('changed')
+    showInMain('changed')
+    return false
+  },
+  spawn: startServer,
+  leftover: leftoverServer,
+  up: serverUp,
+  taken: portTaken,
+  // (From source, whatever answers is shown: its windows just can't sign as the app's.)
+  prove: async () => (await proveServer(), !BUNDLED || gate.proven ? 'ok' : gate.last),
+  stale: async () => BUNDLED && (await olderServer() || await unprovenServer() || await pipelessServer()),
+  show: showInMain,
+  page: () => (win && !win.isDestroyed() ? mainPage : null),
+  leaving: () => quitting || relaunching || stoppingServer,
+  mayStart: () => BUNDLED || !startedServer,
+  again: BUNDLED,
+  log: desktopLog,
+  failed: notStarted,
+})
 // What kept it from starting, for the server to count once it's up (crashes.js failed).
 const startFailed = (cause, line) => crashes.failed(DATA, cause, line)
-async function restartServer() {
-  const now = Date.now()
-  while (restarts.length && now - restarts[0] > 5 * 60_000) restarts.shift()
-  if (restarts.length >= 3) { tryLater('stopped 3 times in 5 minutes'); return notBack() }
-  restarts.push(now)
-  await new Promise((r) => setTimeout(r, 500))
-  if (quitting || stoppingServer || serverChild || await serverUp() || serverChild) return
-  if (!(await startServer())) return
-  for (let i = 0; i < 300 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 100))
-  if (!(await serverUp())) { tryLater('didn\'t come back'); return notBack() }
-  laterN = 0
-  if (win && !win.isDestroyed() && (!(await proveServer()) || !isLocal(win.webContents.getURL()))) await showServer()
+function notStarted(what) {
+  if (what === 'changed') startFailed('fail.start.changed', 'Its own files didn\'t check out')
+  else if (what === 'notOurs') startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`)
+  else if (what === 'stopped') startFailed('fail.start.stopped', 'The server stopped and didn\'t come back')
+  else if (what === 'unanswering') startFailed('fail.start.unreachable', `The server on port ${PORT} didn't answer for a minute`)
+  else if (what === 'port') startFailed(BUNDLED ? 'fail.start.port' : 'fail.start.unreachable', `The server didn't start on port ${PORT} within a minute`)
 }
-// The Restart on that page (and on the one saying the server isn't answering): the page's title set
-// to this, only from the main window's own page of that (a data: page of the app's), never from a
-// page of the server's address.
+// The main window's page: the app's own, or its words while that isn't there.
+const RESTART_BUTTON = () => splashPages.restartButton()
+const AGAIN_BUTTON = () => splashPages.restartButton('Try Again')
+const NOT_BACK = () => `Bridge AI's server stopped and didn't come back.<br>${RESTART_BUTTON()}`
+const WORDS = {
+  starting: () => STARTING,
+  changed: () => CHANGED(),
+  stopped: () => NOT_BACK(),
+  unanswering: () => `Bridge AI's server on port ${PORT} isn't answering.<br>${RESTART_BUTTON()}`,
+  notOurs: () => `${NOT_OURS}<br>${AGAIN_BUTTON()}`,
+  port: () => (BUNDLED
+    ? `Couldn't start Bridge AI on port ${PORT}.<br>Another program is using it: quit that program, and Bridge AI opens by itself. Or set <code>"port"</code> in ~/.bridge-ai/config.json and reopen Bridge AI.<br>${AGAIN_BUTTON()}`
+    : `Couldn't reach the server on port ${PORT}.<br>Run <code>npm start</code> in ${ROOT.replace(os.homedir(), '~')}.<br>${AGAIN_BUTTON()}`),
+}
+function showInMain(what) {
+  if (!win || win.isDestroyed()) return undefined
+  if (what === 'app') { mainPage = 'loading'; return win.loadURL(URL_BASE) }
+  mainPage = what
+  return win.loadURL(splash(WORDS[what]())).catch(() => {})
+}
+// The button on those pages: the page's title set to this, only from the main window's own page of
+// that (a data: page of the app's), never from a page of the server's address.
 const RESTART = splashPages.RESTART
 function restartAsked(title) {
   if (title !== RESTART || !win || win.isDestroyed() || !win.webContents.getURL().startsWith('data:')) return
-  restarts.length = 0
-  win.loadURL(splash(STARTING)).catch(() => {})
-  connect().catch(() => {})
+  showInMain('starting')
+  connect({ restart: true }).catch(() => {})
 }
 
 // Where the main window was left (window.json), or 1500 by 960 the first time: either made whole on
@@ -710,6 +736,7 @@ async function createWindow() {
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
   })
+  mainPage = null
   if (saved.maximized) win.maximize()
   win.once('ready-to-show', () => { win.show(); closeOpening() })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
@@ -717,7 +744,7 @@ async function createWindow() {
   // With an agent open in its own window, closing this one doesn't end the app; forget it so the
   // Dock icon, the shortcut or Bring back opens a new one.
   const self = win
-  win.on('closed', () => { if (win === self) win = null; closeOpening() })
+  win.on('closed', () => { if (win === self) { win = null; mainPage = null } closeOpening() })
   win.on('session-end', shuttingDown) // Windows: shutting down, restarting or signing out
 
   // Links to anything but the app open in their own apps (Teams, Outlook, Mail, the browser), and a
@@ -731,11 +758,20 @@ async function createWindow() {
   win.webContents.on('page-title-updated', (e, title) => { e.preventDefault(); win?.setTitle(title); updateBadge(title) })
   // (Restart, from the main window's own page saying its server didn't come back: RESTART.)
   win.webContents.on('page-title-updated', (_e, title) => restartAsked(title))
-  win.webContents.on('did-fail-load', (_e, code) => { if (code !== -3) setTimeout(connect, 1500) })
+  // Its page there; or it didn't come (its server went, or was starting): words at once, never a blank
+  // window, and the page again once the server is there. (A frame in it that doesn't load, a
+  // project's app in Preview, is that frame's alone.)
+  win.webContents.on('did-navigate', (_e, url) => { if (win === self && isLocal(url)) mainPage = 'app' })
+  win.webContents.on('did-fail-load', (_e, code, _desc, _url, isMain) => {
+    if (!isMain || code === -3 || win !== self) return
+    if (!gate.blocked(code, _url)) showInMain('starting') // (held back: said already, windowsSendSecret)
+    setTimeout(() => { connect().catch(() => {}) }, 1500)
+  })
   // The page went away (a crash, out of memory): written down, and opened again, which then offers
   // to report it. Ended from outside, it's opened again without a report. At most once a minute,
   // so a page that can't stay up doesn't go round and round.
   win.webContents.on('render-process-gone', (_e, d) => {
+    if (win === self) mainPage = null
     if (appEnding() || d?.reason === 'clean-exit') return
     const c = crashes.fromWindowGone(d)
     if (c) noteSettled(c, d, self.webContents)
@@ -745,22 +781,22 @@ async function createWindow() {
   await connect()
 }
 
+// What answers at the app's address, when it's a server of the app's own that has to be started again
+// before its page is shown (serverkeep.js stale, which stops it, waits for it to end and starts this
+// app's): an older build's, one without this app's secret, or one without the screen tools' pipe.
+// Only ever the one this app's data folder says it last started (its pid file), and only if it's the
+// app's own bundled one: never a pid that whatever answers names (it could name another copy's).
+
 // The server outlives the window, so the one on the port can be left over from an older build or
 // another copy of the app (an update that couldn't stop it, a copy run from elsewhere). Its code is
-// the old one, so stop it and start this app's own. Agents carry on (in the terminal host, or in
+// the old one, so it's replaced with this app's own. Agents carry on (in the terminal host, or in
 // herdr); with Keep agents running off (Settings › General), built-in ones resume.
 // A server you run from source (npm start) is left alone.
-async function replaceStale() {
-  if (!BUNDLED) return
+async function olderServer() {
   const mine = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) } catch { return {} } })()
   const theirs = await whoAnswers()
-  if (theirs?.bundled === false || (theirs?.bundled && theirs.version === app.getVersion() && theirs.build === (mine.bridgeBuild || null))) return
-  // Only the server this app's data folder says it last started (its pid file), and only if it's the
-  // app's own bundled one: never a pid that whatever answers names (it could name another copy's).
-  const pid = pidFile()
-  if (!bundledServer(pid)) return
-  try { process.kill(pid, 'SIGTERM') } catch { return }
-  for (let i = 0; i < 50 && await serverUp(); i++) await new Promise((r) => setTimeout(r, 100))
+  if (theirs?.bundled === false || (theirs?.bundled && theirs.version === app.getVersion() && theirs.build === (mine.bridgeBuild || null))) return false
+  return bundledServer(pidFile())
 }
 // Who answers at the app's address, as it says itself (its version, whether it's a built app's):
 // /api/health, which needs no key (none goes there before the server proves itself).
@@ -768,28 +804,33 @@ async function whoAnswers() {
   try { const r = await fetch(`${URL_BASE}/api/health`, { signal: AbortSignal.timeout(1500) }); return r.ok ? await r.json() : null } catch { return null }
 }
 const pidFile = () => { try { return Number(fs.readFileSync(PID, 'utf8')) || null } catch { return null } }
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 // Whether pid (the pid file's) is a bundled server of the app's own (its command line:
 // app-root/server/index.js; Windows can't be asked here), and never the one this app is running now.
 function bundledServer(pid) {
-  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === serverChild?.pid) return false
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === keep.child?.pid) return false
   if (process.platform === 'win32') return true // (the pid file's, written as the app started it)
   try { return /app-root[\\/]server[\\/]index\.js/.test(require('node:child_process').execFileSync('/bin/ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })) } catch { return false }
+}
+// The app's own server from an earlier run of it (quitting leaves it running), by its pid file, while
+// it runs: waited for as it starts or ends, never another started beside it. sure: one of the app's
+// own is known to answer; without that Windows can't tell it from another program that has its pid
+// since, so there it's none.
+let leftoverIs = null // the last pid looked at, and whether it was one
+function leftoverServer(sure = false) {
+  const pid = BUNDLED && (sure || process.platform !== 'win32') ? pidFile() : null
+  if (!pid || !pidAlive(pid)) return null
+  if (leftoverIs?.pid !== pid || Date.now() - leftoverIs.at > 3000) leftoverIs = { pid, at: Date.now(), is: bundledServer(pid) }
+  // (Looked at again before it's ended outright: its pid could be another program's by then.)
+  return leftoverIs.is && pid !== keep.child?.pid ? { pid, alive: () => pidAlive(pid), kill: (sig) => { if (bundledServer(pid)) process.kill(pid, sig) } } : null
 }
 // A server of the app's own (Bridge AI's bundled one, by its command line) that answers the proof
 // without this start's secret (started by an older run, by hand, or not handed the app's keys):
 // stopped, so the app starts its own. Never one that only answered slowly (a busy start, a Mac
 // waking up: servergate.js), nor the one this app started; anything else on the port is left alone,
 // and gets nothing from the app's windows.
-async function replaceUnproven() {
-  if (!gate.wrong()) return
-  const pid = pidFile() // (never what the answer says: replaceStale)
-  if (!bundledServer(pid)) return
-  try { process.kill(pid, 'SIGTERM') } catch { return }
-  for (let i = 0; i < 50 && await serverUp(); i++) await new Promise((r) => setTimeout(r, 100))
-  if (await serverUp()) return
-  if (!(await startServer())) return
-  for (let i = 0; i < 300 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 100))
-  await proveServer()
+async function unprovenServer() {
+  return !(await proveServer()) && gate.wrong() && bundledServer(pidFile())
 }
 
 // A server of the app's own found running that this run didn't start (macOS's Quit & Reopen, or the
@@ -801,30 +842,24 @@ async function replaceUnproven() {
 // or when your agents carry on through it (Keep agents running, herdr) and nothing else runs.
 // Anything not answered in time counts as busy. Left, it's said, and the setup's Restart Bridge AI
 // does it.
-async function replacePipeless() {
-  if (!IS_MAC || !BUNDLED || SECOND_COPY || serverChild || !serverProven()) return
-  const pid = pidFile() // (never what the answer says: replaceStale)
-  if (!bundledServer(pid)) return
+async function pipelessServer() {
+  if (!IS_MAC || SECOND_COPY || keep.child || !serverProven()) return false
+  if (!bundledServer(pidFile())) return false
   const get = (p) => fetch(`${URL_BASE}${p}`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null), () => null)
   // (Fails closed: what isn't answered in time, or answered wrong, counts as busy, and the server is
   // left. The setup's Restart Bridge AI still does it, saying first what it cuts.)
   const [conf, now] = await Promise.all([get('/api/config'), get('/api/system/busy')])
-  const left = (why) => desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: left as it is (${why}). Computer Use's setup says Restart Bridge AI to finish.`)
+  const left = (why) => { desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: left as it is (${why}). Computer Use's setup says Restart Bridge AI to finish.`); return false }
   if (!conf || !now || typeof now !== 'object' || !now.jobs || typeof now.jobs !== 'object') return left('it didn\'t say in time what it\'s running, so it counts as busy')
-  const keep = conf.runtime?.keep === true || conf.runtime?.name === 'herdr'
+  const kept = conf.runtime?.keep === true || conf.runtime?.name === 'herdr'
   const jobs = Object.entries(now.jobs).filter(([, n]) => !(Number(n) === 0)).map(([k, n]) => `${k} ${n}`)
   const agents = Number.isInteger(now.agents) ? now.agents : null
   // Started again only when nothing at all would be cut, or when your agents carry on through it
   // (Keep agents running, herdr) and nothing else is running: no long job, meeting or dictation.
   if (jobs.length || now.meeting || now.dictation) return left(`running now: ${[...jobs, now.meeting ? 'a meeting recording' : null, now.dictation ? 'dictation' : null].filter(Boolean).join(', ')}`)
-  if (agents === null || (agents > 0 && !keep)) return left(agents === null ? 'it couldn\'t say whether agents are working, so it counts as busy' : `${agents} agent${agents === 1 ? ' is' : 's are'} working or waiting on you, with Keep agents running off`)
+  if (agents === null || (agents > 0 && !kept)) return left(agents === null ? 'it couldn\'t say whether agents are working, so it counts as busy' : `${agents} agent${agents === 1 ? ' is' : 's are'} working or waiting on you, with Keep agents running off`)
   desktopLog(`Bridge AI's server was running from before this start, without the pipe to its screen tools: started again with it, so Computer Use, Remote Screen and a call's names can use the screen and keys (${agents ? 'your agents carry on' : 'nothing was running'}).`)
-  try { process.kill(pid, 'SIGTERM') } catch { return }
-  for (let i = 0; i < 50 && await serverUp(); i++) await new Promise((r) => setTimeout(r, 100))
-  if (await serverUp()) return
-  if (!(await startServer())) return
-  for (let i = 0; i < 300 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 100))
-  await proveServer()
+  return true
 }
 
 // An agent, or one of Studio's files (its id FILE_WINDOW and its folder and path), in a window of its
@@ -987,7 +1022,7 @@ const relaunchApp = (by) => { relaunching = true; endAs('relaunch', by); app.rel
 // Restart Bridge AI, server too: what you allow in System Settings (Full Disk Access, say) only
 // reaches processes started after, and the screen tools' pipe (fd 4) only ever reaches a server the
 // app starts, so a relaunch of the app alone can't keep the server for Screen Recording either (macOS's
-// own Quit & Reopen keeps it, and replacePipeless starts it again then). The relaunched app starts
+// own Quit & Reopen keeps it, and pipelessServer has it started again then). The relaunched app starts
 // the server again. Agents keep running in the terminal host meanwhile, unless Keep agents running is
 // off (the buttons that ask for this say so first, as RestartChip does).
 // With a meeting recording, asked first (meetHold), unless the page has (sure).
@@ -996,8 +1031,10 @@ ipc.handle('bridge:restart', (e, o) => {
   const go = () => {
     permsAt(permsFlow?.kind, 'restart')
     relaunchApp('permissions')
+    // (Ended before the app is: the app opened again finds none that's on its way out.)
+    const was = keep.running(true)
     stopServer()
-    app.quit()
+    ;(async () => { for (let i = 0; i < 60 && was?.alive(); i++) await new Promise((r) => setTimeout(r, 50)) })().finally(() => app.quit())
   }
   if (o?.sure === true) { go(); return true }
   return meetHold.first('restart', go)
@@ -1477,53 +1514,18 @@ ipc.handle('bridge:focus-popout', (e, paneId) => {
   return true
 })
 
-const NOT_OURS = `Another program is answering on port ${PORT}, where Bridge AI's server should be, and it isn't the one this app started, so Bridge AI won't show it.<br>Quit that program (or set <code>"port"</code> in ~/.bridge-ai/config.json), then reopen Bridge AI.`
+const NOT_OURS = `Another program is answering on port ${PORT}, where Bridge AI's server should be, and it isn't the one this app started, so Bridge AI won't show it.<br>Quit that program, and Bridge AI opens by itself. Or set <code>"port"</code> in ~/.bridge-ai/config.json and reopen Bridge AI.`
 const STARTING = 'Starting Bridge AI…'
-// Once something answers at the app's address: the app's page when it proves it's the server this app
-// started; another program's answer (a wrong proof: servergate.js) said as such, and its page never
-// shown here; a server that doesn't answer the proof in time (a busy start, a Mac waking up) waited
-// for, as starting, for up to a minute. From source, the page.
-async function showServer() {
-  if (!BUNDLED) { await proveServer(); return win.loadURL(URL_BASE) }
-  const until = Date.now() + 60_000
-  let said = false
-  while (Date.now() < until) {
-    if (await proveServer()) return win.loadURL(URL_BASE)
-    if (gate.wrong()) return win.loadURL(splash(NOT_OURS)).finally(() => startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`))
-    if (!said) { said = true; win.loadURL(splash(STARTING)).catch(() => {}) }
-    await new Promise((r) => setTimeout(r, 1000))
-  }
-  startFailed('fail.start.unreachable', `The server on port ${PORT} didn't answer for a minute`)
-  return win.loadURL(splash(`Bridge AI's server on port ${PORT} isn't answering.<br>${RESTART_BUTTON()}`))
-}
-async function connect() {
-  // (The app's own copy as built, before anything else: checkRoot.)
-  if (BUNDLED && !rootOk && !(await checkRoot())) { tryLater('wasn\'t started: its own files didn\'t check out'); startFailed('fail.start.changed', 'Its own files didn\'t check out'); return win.loadURL(splash(CHANGED())) }
-  // Never in the way of opening: if the check fails, use whatever server is there.
-  if (await serverUp()) await replaceStale().catch(() => {})
-  if (await serverUp() && BUNDLED && !(await proveServer())) await replaceUnproven().catch(() => {})
-  // (One it didn't start this run, proven: started again with the screen tools' pipe when it may be.)
-  if (await serverUp() && BUNDLED && serverProven()) await replacePipeless().catch(() => {})
-  // (A server this app can't prove it started, on the address it uses: its page isn't shown here.)
-  if (await serverUp()) return showServer()
-  win.loadURL(splash(STARTING))
+// The server there, and the main window's page with it (serverkeep.js): the app's page once what
+// answers proves it's the server this app started (from source, the page), and until then the app's
+// own words. Whatever asks joins the one attempt going. how: serverkeep.js bringUp.
+async function connect(how) {
   // Dev mode needs both ports; a normal server already on the API port would block it.
-  if (DEV && !startedServer) {
+  if (DEV && !startedServer && !(await serverUp())) {
     const api = await fetch(`http://127.0.0.1:${PORT - 1}/api/config`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false)
-    if (api) return win.loadURL(splash(`Bridge AI is already running without hot reload.<br>Run <code>npm run stop</code>, then <code>npm run desktop:dev</code> again.`))
+    if (api) return win.loadURL(splash('Bridge AI is already running without hot reload.<br>Run <code>npm run stop</code>, then <code>npm run desktop:dev</code> again.'))
   }
-  // (And again when the one it started has ended since: stopped with `npm run stop`, say.)
-  if ((!startedServer || (BUNDLED && !serverChild)) && await startServer().catch(() => true) === false) return
-  // The server is usually up in under half a second, so check often (for up to a minute; the dev
-  // server can take longer the first time).
-  for (let i = 0; i < 600; i++) {
-    await new Promise((r) => setTimeout(r, 100))
-    if (await serverUp()) return showServer()
-  }
-  startFailed(BUNDLED ? 'fail.start.port' : 'fail.start.unreachable', `The server didn't start on port ${PORT} within a minute`)
-  win.loadURL(splash(BUNDLED
-    ? `Couldn't start Bridge AI on port ${PORT}.<br>Another program may be using it: set <code>"port"</code> in ~/.bridge-ai/config.json and reopen.`
-    : `Couldn't reach the server on port ${PORT}.<br>Run <code>npm start</code> in ${ROOT.replace(os.homedir(), '~')} and reopen Bridge AI.`))
+  return keep.bringUp(how)
 }
 
 // The page title carries the "needs you" count: "(2) Bridge AI". Mirror it on the Dock icon (macOS)
@@ -1673,6 +1675,7 @@ async function watchFleet() {
       // (A server found running, or one that restarted: checked again before the app or its windows
       // send it anything, its key included; one that isn't proven is tried again in a moment.)
       if (!(await proveServer()) && BUNDLED) throw new Error('not proven')
+      everProven = true
       // x-bridge-desktop: this is the app's own feed, which also hears "allow it here" (onFixAsk).
       const res = await fetch(`${URL_BASE}/api/events`, { headers: { Accept: 'text/event-stream', 'x-bridge-desktop': app.getVersion() } })
       reportPerms()
@@ -1724,6 +1727,9 @@ async function watchFleet() {
     toolProgress.update({ running: [], ended: [] }); menuBar?.jobs({ running: [] })
     // (Checked again before the windows send it anything, once the feed is back.)
     serverGone()
+    // One an earlier run of the app started isn't this app's child, so nothing says as it ends: gone
+    // with its pid file still naming it, it wasn't stopped on purpose (npm run stop takes that away).
+    if (BUNDLED && everProven && pidFile() && !updateInProgress()) keep.look().then((gone) => { if (gone) desktopLog('Bridge AI\'s server, running from before this start, ended; starting it again.') }, () => {})
     // The feed gone: nobody is known to be viewing this screen until it says so again (it does as it
     // connects), so the display may sleep, and the badge goes.
     remote?.onEvent({ t: 'sessions', list: [], asks: [] })
@@ -1734,14 +1740,7 @@ async function watchFleet() {
 // Start Over (server/signing.js, after Touch ID or the Mac's password): the app has kept its keys that
 // wouldn't open and made new ones (windowauth.js startOver); the server is started again with them,
 // checked, and the window shows it again.
-async function startOverServer() {
-  stopServer()
-  for (let i = 0; i < 50 && await serverUp(); i++) await new Promise((r) => setTimeout(r, 100))
-  stoppingServer = false
-  if (!(await startServer())) return
-  for (let i = 0; i < 300 && !(await serverUp()); i++) await new Promise((r) => setTimeout(r, 100))
-  if (win && !win.isDestroyed()) await showServer().catch(() => {})
-}
+async function startOverServer() { await connect({ end: true, reload: true }) }
 // Quitting leaves the server (and your agents) running. This stops the server; agents keep
 // running in the terminal host unless Keep agents running is off (Settings › General).
 function stopServer() {
@@ -1992,7 +1991,7 @@ function startUpdatingWhileAway() {
 // The wake-up ping: a computer you reach from your phone or another computer finds its way back by
 // itself, with no one at it. As this Mac wakes, its screen unlocks, or Electron sees the network come
 // back, and every WAKE_EVERY besides: the server is checked first (one that's gone, though nothing
-// said so, is started again, unless the app is quitting, stopping it, or waiting out tryLater), then
+// said so, is started again, unless the app is quitting, stopping it, or trying it again already), then
 // asked to check its relay and its links to your other computers now and start again any that have
 // gone (POST /api/system/wake). A few seconds after waking, as the network comes up.
 const WAKE_EVERY = 5 * 60_000
@@ -2002,7 +2001,7 @@ async function wakePing(why) {
   pinging = true
   try {
     if (!(await serverUp())) {
-      if (BUNDLED && !serverChild && !later && startedServer) { desktopLog(`Bridge AI's server wasn't answering (${why}); starting it again.`); await connect().catch(() => {}) }
+      if (BUNDLED && (startedServer || everProven) && await keep.look()) desktopLog(`Bridge AI's server wasn't answering (${why}); starting it again.`)
       return
     }
     if (BUNDLED && !gate.proven) return // (nothing goes to a server that hasn't proved itself)
@@ -2475,6 +2474,8 @@ function quitCalledOff() {
   quitSure = false
   relaunching = false
   notEnding()
+  // (Restart, or Quit and Stop Agents, had stopped its server already: there again.)
+  if (stoppingServer) { stoppingServer = false; connect().catch(() => {}) }
 }
 // A meeting one of the app's windows records ends as it quits: asked first (meetHold), but not as an
 // update goes in, the computer shuts down or the app restarts (each asked already, or can't be).

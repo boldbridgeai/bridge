@@ -200,9 +200,9 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   const wired = {
     first: firstRequire === 'startgate' && /require\('\.\/startgate\.js'\)\.check\(\{\n\s+app,/.test(mainJs),
     keys: /const appKeys = \(\) => \{\n\s+if \(!rootOk\) throw/.test(mainJs) && /let rootOk = !BUNDLED/.test(mainJs),
-    server: /async function startServer\(\) \{\n\s+if \(BUNDLED && !\(await checkRoot\(\)\)\) \{/.test(mainJs),
+    server: /async function startServer\(ok = \(\) => true\) \{\n\s+if \(BUNDLED && !\(await checkRoot\(\)\)\) \{/.test(mainJs) && /\n  spawn: startServer,\n/.test(mainJs) && (mainJs.match(/startServer\(/g) || []).length === 1,
     atStart: /await checkRoot\(\)\n\s+windowsSendSecret\(\)\n\s+createWindow\(\)/.test(mainJs),
-    connect: /async function connect\(\) \{\n[^]*?if \(BUNDLED && !rootOk && !\(await checkRoot\(\)\)\) \{ tryLater\([^\n]*\); return win\.loadURL\(splash\(CHANGED\(\)\)\) \}\n[^]*?replaceStale/.test(mainJs),
+    connect: /async function connect\(how\) \{\n[^]*?\n  return keep\.bringUp\(how\)\n\}/.test(mainJs) && /\n  ready: async \(\) => \{\n\s+if \(!BUNDLED \|\| rootOk \|\| await checkRoot\(\)\) return true\n\s+notStarted\('changed'\)\n\s+showInMain\('changed'\)\n\s+return false\n/.test(mainJs),
     fuses: pkg.build.electronFuses.enableEmbeddedAsarIntegrityValidation === true && pkg.build.electronFuses.onlyLoadAppFromAsar === true,
     packed: ['startgate.js', 'rootlist.js', 'app-root.list'].every((f) => pkg.build.files.includes(f)) && /require\('\.\/rootlist\.js'\)\.make\(OUT\)/.test(stage),
     devTools: /\.\.\.\(app\.isPackaged \? \[\] : \[\{ role: 'toggleDevTools' \}\]\)/.test(mainJs) && (mainJs.match(/toggleDevTools|openDevTools/g) || []).length === 1,
@@ -241,8 +241,8 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   const bad3 = await codesig.holds('/x', 'r', { waits: [1, 1, 1], run: runOf([Object.assign(new Error('no'), { code: 3 })]) })
   const neverAnswers = await codesig.holds('/x', 'r', { waits: [1, 1], run: runOf([killed]) })
   ok(slowThenOk === true && bad1 === false && bad3 === false && neverAnswers === false, 'a slow codesign is asked again with longer to answer; only its own no counts as a changed program', { slowThenOk, bad1, bad3, neverAnswers })
-  const mainNow = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-  ok(/restarts\.length >= 3\) \{ tryLater\(/.test(mainNow) && (mainNow.match(/tryLater\('wasn\\'t started: its own files didn\\'t check out'\)/g) || []).length === 2, 'a server that stopped 3 times, or a copy that didn\'t check out, is tried again later by itself, not left off until someone clicks Restart')
+  // (A server that stopped 3 times, or a copy that didn't check out, tried again later by itself, not
+  // left off until someone clicks Restart: server-keep.mjs runs it.)
 
   // A "no" to usage stats, your network's certificates and your agents' settings folders reach it too.
   const said = flags.serverEnv({ PATH: '/usr/bin', DO_NOT_TRACK: '1', BRIDGE_TELEMETRY: '0', NODE_EXTRA_CA_CERTS: '/etc/corp.pem', CLAUDE_CONFIG_DIR: '/Users/me/.c', CODEX_HOME: '/Users/me/.x' }, { platform: 'darwin' })

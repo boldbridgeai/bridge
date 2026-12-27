@@ -68,6 +68,7 @@
       "windowauth.js",
       "serverflags.js",
       "servergate.js",
+      "serverkeep.js",
       "startgate.js",
       "rootlist.js",
       "codesig.js",
