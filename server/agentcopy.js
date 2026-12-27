@@ -24,7 +24,9 @@
 //                     left running could swap one in it for a link meanwhile, and a plain rm would
 //                     then delete what's outside.
 //   Applied           git apply of the difference between two of Bridge AI's own trees, all or nothing,
-//                     in a sandbox (on a Mac) that may write the agent's folder and nothing else.
+//                     in a sandbox that may write the agent's folder and nothing else, nor any git
+//                     folder in it. Only on a Mac so far: without that sandbox a folder swapped for a
+//                     link as it's applied could put a file in .git/hooks.
 //
 // On a Mac the kernel holds "no link on the way" (O_NOFOLLOW_ANY); on Linux the open file's own path is
 // asked for and compared; on Windows its path is looked at again once it's open (a link swapped in
@@ -33,7 +35,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { IS_MAC, IS_WIN } from './paths.js'
+import { IS_MAC, IS_WIN, asDisk } from './paths.js'
 import { withFiles, ownRepo, AS_IS } from './gitsafe.js'
 
 export const MAX_FILES = 50_000
@@ -41,11 +43,14 @@ export const MAX_BYTES = 1024 * 1024 * 1024
 const O_NOFOLLOW_ANY = 0x20000000
 const plain = (message, code) => Object.assign(new Error(message), { code })
 const realOf = (p) => { try { return fs.realpathSync.native(p) } catch { return null } }
+const isThere = (p) => { try { return !!fs.lstatSync(p, { throwIfNoEntry: false }) } catch { return false } }
+const isFile = (p) => { try { return !!fs.lstatSync(p, { throwIfNoEntry: false })?.isFile() } catch { return false } }
 const isInside = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep)
 
 // A name git, or a disk that ignores case, trailing dots or invisible characters, takes for .git.
 const UNSEEN = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g
-const isGit = (seg) => /^(?:\.git|git~\d+)$/i.test(seg.replace(UNSEEN, '').split(':')[0].replace(/[. ]+$/, ''))
+const bare = (seg) => { const x = asDisk(seg.replace(UNSEEN, '')).split(':')[0]; let n = x.length; while (n && (x[n - 1] === '.' || x[n - 1] === ' ')) n--; return x.slice(0, n) }
+const isGit = (seg) => /^(?:\.git|git~\d+)$/.test(bare(seg))
 // A path below the folder, and nothing of git's own.
 export const safePath = (rel) => typeof rel === 'string' && rel.length > 0 && rel.length <= 4096 && !rel.includes('\0') && !path.posix.isAbsolute(rel)
   && !(IS_WIN && /[\\:]/.test(rel)) && rel.split('/').every((s) => s && s !== '.' && s !== '..' && !isGit(s))
@@ -59,6 +64,33 @@ export function staysIn(rel, target) {
   while (segs[up] === '..') up++
   return up <= rel.split('/').length - 1 && !segs.slice(up).some((s) => s === '..' || isGit(s))
 }
+
+// ---------- Settings tools run commands from ----------
+
+// A change to these is applied only by a person choosing to, whatever else is asked of them: what
+// agents, editors, git, package managers and shells take settings or instructions from by themselves.
+// (Claude Code's own protected paths, code.claude.com/docs/en/permission-modes#protected-paths, and the
+// other agents', CI's and commit hooks'.) By name, anywhere in the path, as a disk takes a name (bare).
+const TOOL_DIRS = ['.claude', '.gemini', '.codex', '.cursor', '.windsurf', '.zed', '.continue', '.opencode', '.qwen', '.grok', '.agents', '.agent', '.kiro', '.roo', '.antigravity', '.cline', '.amazonq', '.junie', '.vscode', '.idea', '.devcontainer', '.husky', '.githooks', '.github', '.gitlab', '.circleci', '.cargo', '.yarn', '.mvn', '.mise', '.direnv', '.config']
+const TOOL_NAMES = ['.mcp.json', '.claude.json', 'claude.md', 'claude.local.md', 'agents.md', 'agents.override.md', 'gemini.md', 'qwen.md', 'opencode.json', 'opencode.jsonc', '.cursorrules', '.windsurfrules', '.clinerules', '.roorules', '.aider.conf.yml',
+  '.gitattributes', '.gitmodules', '.gitconfig', '.overcommit.yml', '.overcommit.yaml', '.pre-commit-config.yml', '.pre-commit-config.yaml', '.gitlab-ci.yml', '.gitlab-ci.yaml', '.devcontainer.json',
+  '.envrc', 'mise.toml', 'mise.local.toml', '.mise.toml', '.npmrc', '.yarnrc', '.yarnrc.yml', '.yarnrc.yaml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', '.pnpmfile.mjs', 'bunfig.toml', '.bunfig.toml', '.bazelrc', '.bazelversion', '.bazeliskrc', 'gradle-wrapper.properties', 'maven-wrapper.properties',
+  '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin', '.zlogout', '.profile', '.ripgreprc', '.vimrc', '.exrc', '.nvim.lua', '.lldbinit', '.gdbinit', 'pyrightconfig.json', 'remote-settings.json']
+const TOOL_ANY = new Set([...TOOL_DIRS, ...TOOL_NAMES])
+export const heldFile = (f) => String(f).split('/').some((seg) => { const x = bare(seg); return TOOL_ANY.has(x) || ((x.startsWith('lefthook') || x.startsWith('.lefthook')) && /\.(?:ya?ml|toml|json)$/.test(x)) })
+// ...and a git folder with no .git around it (a bare repository, whose settings git runs programs from
+// once something asks git about that folder): its HEAD, or anything beside or below one.
+const inBare = (from, f, seen) => {
+  const p = f.split('/')
+  if (bare(p.at(-1)) === 'head') return true
+  for (let i = p.length - 1; i > 0; i--) {
+    const d = p.slice(0, i).join('/')
+    if (!seen.has(d)) seen.set(d, isFile(path.join(from, ...p.slice(0, i), 'HEAD')))
+    if (seen.get(d)) return true
+  }
+  return false
+}
+export const heldIn = (c, files) => { const seen = new Map(files.filter((f) => bare(f.split('/').at(-1)) === 'head').map((f) => [path.posix.dirname(f), true])); return files.filter((f) => heldFile(f) || inBare(c.from, f, seen)) }
 
 // ---------- Files, carried by Bridge AI ----------
 
@@ -75,14 +107,84 @@ async function openAt(p) {
   await h.close().catch(() => {})
   return null
 }
+// (Sixteen at a time; one that throws ends them all.)
+const lanes = (list, one) => { let i = 0; return Promise.all(Array.from({ length: 16 }, async () => { while (i < list.length) try { await one(list[i++]) } catch (e) { i = list.length; throw e } })) }
+// `names` as the disk itself spells them, which rules and lists are then compared with: it opens one
+// file by several names (Secrets, \u017fecrets and secrets, on a Mac), and git's index holds whatever was
+// written there. A Map to { at (null: one the disk takes for another by a rule of its own, or that a link leads to: left
+// out), there }; what isn't there keeps its own name below the folders that are.
+export async function asOnDisk(top, names) {
+  const dirs = new Map()
+  const inside = (d) => {
+    if (!dirs.has(d)) {
+      dirs.set(d, fs.promises.readdir(path.join(top, ...d.split('/').filter(Boolean)), { withFileTypes: true }).then((list) => {
+        const m = { exact: new Map(), folded: new Map() }
+        for (const e of list) { m.exact.set(e.name, e); const k = asDisk(e.name); if (!m.folded.has(k)) m.folded.set(k, e) }
+        return m
+      }).catch(() => null))
+    }
+    return dirs.get(d)
+  }
+  const out = new Map()
+  await lanes(names, async (rel) => {
+    const p = rel.split('/')
+    const at = []
+    for (let i = 0; i < p.length; i++) {
+      const here = await inside(at.join('/'))
+      let e = here?.exact.get(p[i])
+      if (!e && here && isThere(path.join(top, ...at, p[i]))) {
+        e = here.folded.get(asDisk(p[i]))
+        if (!e) return out.set(rel, { at: null, there: true })
+      }
+      // (Below a link: nothing of the folder's own. Or gone.)
+      if (e?.isSymbolicLink() && i < p.length - 1) return out.set(rel, { at: null, there: true })
+      if (!e || (i < p.length - 1 && !e.isDirectory())) return out.set(rel, { at: [...at, ...p.slice(i)].join('/'), there: false })
+      at.push(e.name)
+    }
+    return out.set(rel, { at: at.join('/'), there: true })
+  })
+  return out
+}
+// The links among `names` that stay in the folder: Map(where one leads, from the folder's top ('' is the
+// folder) -> [the links that lead there]).
+async function linksIn(top, names) {
+  const out = new Map()
+  await lanes(names, async (rel) => {
+    const p = path.join(top, ...rel.split('/'))
+    if (!(await fs.promises.lstat(p).catch(() => null))?.isSymbolicLink()) return
+    const real = await fs.promises.realpath(p).catch(() => null)
+    if (!real || !isInside(real, top)) return
+    const to = path.relative(top, real).split(path.sep).join('/')
+    out.set(to, [...(out.get(to) || []), rel])
+  })
+  return out
+}
+// The other names `name` has through those links: conf/x.json for data/x.json, where conf leads to data.
+function* through(links, name) {
+  const p = name.split('/')
+  for (let i = p.length; i >= 0; i--) for (const l of links.get(p.slice(0, i).join('/')) || []) yield [l, ...p.slice(i)].join('/')
+}
+
 // The files `list` names (paths with /), from one folder to another (realpaths both; `to` is written
-// by Bridge AI alone). Files first and links last, so no file is ever written through one. Gives what
-// was carried and what wasn't: { files, bytes, links, outside (links that lead out), git (named .git),
-// inner (repositories of their own), missed (couldn't be read) }.
-export async function carry(from, to, list, { most = MAX_FILES, max = MAX_BYTES, stopped = () => false } = {}) {
-  const out = { files: 0, bytes: 0, links: 0, outside: [], git: [], inner: [], missed: [] }
-  const names = [...new Set(list)]
-  if (names.length > most) throw plain(`This folder has over ${most.toLocaleString('en-US')} files that git doesn't ignore, so a subagent can't have its own copy of it.`, 'copy')
+// by Bridge AI alone), as the disk spells them. Files first and links last, so no file is ever written
+// through one. but(names): those of them that aren't carried (what the person's settings keep). Gives
+// what was carried and what wasn't: { files, bytes, links, outside (links that lead out), git (named
+// .git), inner (repositories of their own), missed (couldn't be read), kept (what but gave) }.
+export async function carry(from, to, list, { most = MAX_FILES, max = MAX_BYTES, stopped = () => false, but = null } = {}) {
+  const out = { files: 0, bytes: 0, links: 0, outside: [], git: [], inner: [], missed: [], kept: [] }
+  const all = [...new Set(list)]
+  if (all.length > most) throw plain(`This folder has over ${most.toLocaleString('en-US')} files that git doesn't ignore, so a subagent can't have its own copy of it.`, 'copy')
+  const found = new Set()
+  const spelled = await asOnDisk(from, all.filter((rel) => {
+    if (rel.endsWith('/')) out.inner.push(rel.slice(0, -1))
+    else if (!safePath(rel)) (rel.split('/').some(isGit) ? out.git : out.missed).push(rel)
+    else return true
+    return false
+  }))
+  for (const [rel, x] of spelled) if (!x.at) out.missed.push(rel); else if (x.there) found.add(x.at) // (else deleted since it was tracked)
+  out.kept = but ? await but([...found]) : []
+  for (const f of out.kept) found.delete(f)
+  const names = [...found]
   const links = []
   const made = new Set([''])
   const folder = async (rel) => {
@@ -91,9 +193,8 @@ export async function carry(from, to, list, { most = MAX_FILES, max = MAX_BYTES,
     await fs.promises.mkdir(path.join(to, ...d.split('/')), { recursive: true, mode: 0o700 })
     made.add(d)
   }
-  let i = 0
   const one = async (rel) => {
-    if (rel.endsWith('/')) { out.inner.push(rel.slice(0, -1)); return }
+    if (stopped()) throw plain('Stopped.', 'aborted')
     if (!safePath(rel)) { (rel.split('/').some(isGit) ? out.git : out.missed).push(rel); return }
     const p = path.join(from, ...rel.split('/'))
     const st = await fs.promises.lstat(p).catch(() => null)
@@ -127,15 +228,22 @@ export async function carry(from, to, list, { most = MAX_FILES, max = MAX_BYTES,
       await w?.close().catch(() => {})
     }
   }
-  const lane = async () => { while (i < names.length) { if (stopped()) throw plain('Stopped.', 'aborted'); await one(names[i++]) } }
-  await Promise.all(Array.from({ length: 16 }, lane))
+  await lanes(names, one)
   for (const rel of links) {
     const p = path.join(from, ...rel.split('/'))
     const target = await fs.promises.readlink(p).catch(() => null)
     // (Its folder still the one it was: what a folder swapped for a link holds isn't this one's.)
     if (target === null || realOf(path.dirname(p)) !== path.dirname(p)) { out.missed.push(rel); continue }
     if (!staysIn(rel, target)) { out.outside.push(rel); continue }
-    try { await folder(rel); await fs.promises.symlink(target, path.join(to, ...rel.split('/'))); out.links++ } catch (e) { if (e.code !== 'EEXIST') out.missed.push(rel) }
+    // (Never made through a link made just before, which would put it somewhere else in the copy, where
+    // the same words can lead out.)
+    try {
+      await folder(rel)
+      const into = path.dirname(path.join(to, ...rel.split('/')))
+      if (realOf(into) !== into) { out.missed.push(rel); continue }
+      await fs.promises.symlink(target, path.join(to, ...rel.split('/')))
+      out.links++
+    } catch (e) { if (e.code !== 'EEXIST') out.missed.push(rel) }
   }
   return out
 }
@@ -143,34 +251,54 @@ export async function carry(from, to, list, { most = MAX_FILES, max = MAX_BYTES,
 // ---------- A folder of a run's, gone ----------
 
 // On a Mac: rm in a sandbox that may write in that folder and nowhere else, so a link in it leads to
-// nothing it can delete. On Linux: each folder opened (never a link) and emptied through itself, never
-// by its path. (On Windows a worker has no way to leave a program running.)
+// nothing it can delete (tried again, what was locked or closed in it is opened first, the same way). On
+// Linux: each folder opened (never a link) and emptied through itself, never by its path. (On Windows a
+// worker has no way to leave a program running.)
 const ONLY_THERE = '(version 1)(allow default)(deny file-write*)(allow file-write* (subpath (param "DIR")) (literal "/dev/null"))'
-const held = (dir) => new Promise((resolve) => execFile('/usr/bin/sandbox-exec', ['-D', `DIR=${dir}`, '-p', ONLY_THERE, '/bin/rm', '-rf', '--', dir], { cwd: '/', timeout: 120_000 }, () => resolve()))
+const held = (dir, ...cmd) => new Promise((resolve) => execFile('/usr/bin/sandbox-exec', ['-D', `DIR=${dir}`, '-p', ONLY_THERE, ...cmd, dir], { cwd: '/', timeout: 120_000 }, () => resolve()))
 const FOLDER = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0)
-async function emptied(p) {
-  let h = null
-  try { h = await fs.promises.open(p, FOLDER) } catch (e) { if (e.code !== 'ENOENT') await fs.promises.unlink(p).catch(() => {}); return }
-  try {
-    const at = Buffer.from(`/proc/self/fd/${h.fd}/`)
-    for (const n of await fs.promises.readdir(at, { encoding: 'buffer' })) await emptied(Buffer.concat([at, n]))
-  } catch { /* what's left is tried again */ } finally { await h.close().catch(() => {}) }
-  await fs.promises.rmdir(p).catch(() => {})
+// (Each folder on the way down is held open, so no more than DEEP of them: one deeper is moved up to the
+// top, through both folders as they're open, and emptied from there. by: an open folder as a path.)
+const DEEP = 64
+export async function emptied(top, { by = (h) => `/proc/self/fd/${h.fd}/` } = {}) {
+  let moved = 0
+  let root = null
+  const clear = async (p, depth) => {
+    let h = null
+    try { h = await fs.promises.open(p, FOLDER) } catch (e) { if (e.code !== 'ENOENT') await fs.promises.unlink(p).catch(() => {}); return }
+    try {
+      const at = Buffer.from(await by(h))
+      root ||= at
+      for (const n of await fs.promises.readdir(at, { encoding: 'buffer' })) {
+        const inner = Buffer.concat([at, n])
+        if (depth < DEEP) await clear(inner, depth + 1)
+        else await fs.promises.rename(inner, Buffer.concat([root, Buffer.from(`deep-${moved++}-${crypto.randomBytes(4).toString('hex')}`)])).catch(() => {})
+      }
+      // (What was moved up came after the top's own list was read.)
+      if (depth === 0) for (let was = -1; was !== moved;) { was = moved; for (const n of await fs.promises.readdir(at, { encoding: 'buffer' })) await clear(Buffer.concat([at, n]), 1) }
+    } catch { /* what's left is tried again */ } finally { await h.close().catch(() => {}) }
+    await fs.promises.rmdir(p).catch(() => {})
+  }
+  await clear(top, 0)
 }
-const isThere = (p) => !!fs.lstatSync(p, { throwIfNoEntry: false })
 // dir: its folder's realpath (Bridge AI's own) and a name in it. (Renamed first, so nothing finds it
 // by its name; one that's still written in as it goes is tried again, and what's left goes at start.)
+// Whether it's all gone.
 export async function remove(dir) {
-  if (!isThere(dir)) return
+  if (!isThere(dir)) return true
   let at = `${dir}-gone-${crypto.randomBytes(4).toString('hex')}`
   try { fs.renameSync(dir, at) } catch { at = dir }
   for (let i = 0; i < 8 && isThere(at); i++) {
     if (i) await new Promise((r) => setTimeout(r, 50 * i))
-    if (IS_MAC) await held(at)
-    else if (IS_WIN) await fs.promises.rm(at, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+    if (IS_MAC) {
+      if (i) { await held(at, '/usr/bin/chflags', '-R', 'nouchg,nouappnd'); await held(at, '/bin/chmod', '-R', '-N'); await held(at, '/bin/chmod', '-R', 'u+rwx') }
+      await held(at, '/bin/rm', '-rf', '--')
+    } else if (IS_WIN) await fs.promises.rm(at, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
     else await emptied(at)
   }
-  if (isThere(at)) console.log('Subagent copy: not all of it could be removed; the rest goes when Bridge AI starts again.')
+  if (!isThere(at)) return true
+  console.log(`Subagent copy: not all of it could be removed${!IS_MAC && !IS_WIN && !isThere('/proc/self/fd') ? ' (/proc, which Bridge AI removes one through, isn\'t there)' : ''}; it's tried again when Bridge AI starts.`)
+  return false
 }
 
 // ---------- Bridge AI's repository for one run ----------
@@ -218,13 +346,13 @@ const wontRead = (r) => (r.notRepo && /not a git repository/i.test(r.err || '') 
 
 // A run's copy of `cwd` (the folder the agent that asked works in), in `dir` (the run's own folder,
 // Bridge AI's): { dir, from, work, git, base, tree, left }. left: what isn't in it.
-// without: gitignore patterns of files the agents' own settings keep from them (agentlimits.js): never
-// in it, nor in what's said of it but by name.
-export async function makeCopy(cwd, dir, { stopped, without = [] } = {}) {
+// limits: gitignore patterns of files the agents' own settings keep from them (agentlimits.js): unread,
+// never in it, nor in what's said of it but by name; and unwritten (matching, once it's over).
+export async function makeCopy(cwd, dir, { stopped, limits = { unread: [], unwritten: [] } } = {}) {
   const from = realOf(cwd)
   if (!from) throw plain("This agent's folder isn't there any more.", 'copy')
   const home = realOf(fresh(dir))
-  const c = { dir: home, from, work: path.join(home, 'work'), git: path.join(home, 'git'), base: null, tree: null, left: null }
+  const c = { dir: home, from, work: path.join(home, 'work'), git: path.join(home, 'git'), base: null, tree: null, left: null, links: new Map(), unread: limits.unread }
   try {
     const list = await withFiles(from, (g) => g(['ls-files', '-z', '--cached', '--others', '--exclude-standard']))
     if (!list.ok) throw wontRead(list)
@@ -232,10 +360,9 @@ export async function makeCopy(cwd, dir, { stopped, without = [] } = {}) {
     if (!all.length) throw plain('This folder has no files yet, so a subagent has nothing to start from.', 'noFiles')
     fs.mkdirSync(c.work, { mode: 0o700 })
     newRepo(c.git)
-    const kept = new Set(await matching(c, without, all))
-    if (kept.size === all.length) throw plain("Your own settings keep your agents from reading this folder's files, so a subagent isn't given them either.", 'copy')
-    c.left = await carry(from, c.work, all.filter((f) => !kept.has(f)), { stopped })
-    c.left.kept = [...kept]
+    const but = async (names) => { if (limits.unread.length || limits.unwritten.length) c.links = await linksIn(from, names); return matching(c, limits.unread, names) }
+    c.left = await carry(from, c.work, all, { stopped, but })
+    if (c.left.kept.length && !c.left.files && !c.left.links) throw plain("Your own settings keep your agents from reading this folder's files, so a subagent isn't given them either.", 'copy')
     const made = await commitAll(c, c.work, null, MADE)
     c.base = made.commit
     c.tree = made.tree
@@ -246,18 +373,28 @@ export async function makeCopy(cwd, dir, { stopped, without = [] } = {}) {
   }
 }
 
-// Those of `names` that gitignore patterns name, as git itself reads the patterns (case left aside, as
-// a Mac's disk does), looked up by name alone: no folder of files is read.
+// Those of `names` that gitignore patterns name, as git itself reads the patterns: by the name, by it as
+// the disk takes it (asDisk: case and Unicode's forms aside), and by the names it has through the
+// folder's own links, up to two of them (c.links). Looked up by name alone: no folder of files is read.
+const TOO_MANY = 400_000
 export async function matching(c, patterns, names) {
   if (!patterns.length || !names.length) return []
   const info = path.join(c.git, 'info', 'exclude')
   const none = fresh(path.join(c.git, 'names'))
-  fs.writeFileSync(info, `${patterns.join('\n')}\n`)
+  const words = "Git couldn't tell which files your own settings keep from your agents, so a subagent isn't started."
+  const of = new Map() // a name as it's asked about -> those of `names` it's one of
+  const ask = (n, name) => { for (const x of new Set([n, asDisk(n)])) { if (!of.has(x)) of.set(x, new Set()); of.get(x).add(name) } if (of.size > TOO_MANY) throw plain("This folder's links give its files too many names for Bridge AI to keep a subagent to your own settings, so it isn't started.", 'copy') }
+  for (const name of names) {
+    ask(name, name)
+    if (c.links.size) for (const one of through(c.links, name)) { ask(one, name); for (const two of through(c.links, one)) if (two.length <= 4096) ask(two, name) }
+  }
+  fs.writeFileSync(info, `${[...new Set(patterns.flatMap((p) => [p, asDisk(p)]))].join('\n')}\n`)
   try {
-    const r = await ownRepo(c.git, none, ['-c', 'core.ignorecase=true', 'check-ignore', '--no-index', '-z', '--stdin'], { input: names.map((f) => `${f}\0`).join('') })
+    const r = await ownRepo(c.git, none, ['-c', 'core.ignorecase=true', 'check-ignore', '--no-index', '-z', '--stdin'], { input: [...of.keys()].map((f) => `${f}\0`).join(''), timeout: 30_000 })
     // (None of them named: it ends with 1 and no words. Anything else is a failure.)
-    if (!r.ok && !(r.err === 'git stopped without saying why (1)' && !r.out)) throw said(r, "Git couldn't tell which files your own settings keep from your agents, so a subagent isn't started.")
-    return NUL(r.out)
+    if (!r.ok && !(r.err === 'git stopped without saying why (1)' && !r.out)) throw said(r, words)
+    const named = new Set(NUL(r.out).flatMap((f) => [...(of.get(f) || [])]))
+    return names.filter((f) => named.has(f))
   } finally {
     fs.rmSync(info, { force: true })
     fs.rmSync(none, { recursive: true, force: true })
@@ -265,8 +402,10 @@ export async function matching(c, patterns, names) {
 }
 
 // What the worker left in its copy, once it's over, taken out and kept as a commit in Bridge AI's
-// repository; the copy itself goes. { commit (null: nothing changed), files, stat, insertions,
-// deletions, patch, outside (links that lead out, which are never applied), git, inner, missed }.
+// repository; the copy itself goes. { commit (null: nothing changed), files, each ([{ path, ins, del,
+// text (false: not text, so it can't be shown) }]), insertions, deletions, patch (what's applied), diff
+// (the same as a person reads it: asRead), outside (links that lead out, which are never applied), git,
+// inner, missed, ignored (new files the project's own .gitignore names, which aren't part of it) }.
 export async function takeWork(c, { stopped } = {}) {
   // (Out of the worker's reach, and a folder, not a link it put there instead.)
   const left = path.join(c.dir, 'left')
@@ -274,35 +413,44 @@ export async function takeWork(c, { stopped } = {}) {
   if (!fs.lstatSync(left, { throwIfNoEntry: false })?.isDirectory()) throw plain("The subagent's copy isn't there any more, so its work couldn't be read.", 'git')
   const list = await ownRepo(c.git, left, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: 120_000 })
   if (!list.ok) throw said(list, TOOK, 'git')
+  const others = await ownRepo(c.git, left, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory'], { timeout: 120_000 })
+  if (!others.ok) throw said(others, TOOK, 'git')
   const done = fresh(path.join(c.dir, 'done'))
   // (The agent's own words for "too much": its copy, not the project.)
   const got = await carry(left, done, NUL(list.out), { stopped }).catch((e) => { throw e.code === 'copy' ? plain('The subagent left more files in its copy than Bridge AI takes back, so its work was set aside.', 'tooMuch') : e })
   if (fs.lstatSync(path.join(left, '.git'), { throwIfNoEntry: false })) got.git.push('.git') // (git never lists it)
   const m = await commitAll(c, done, c.base, TOOK)
   await Promise.all([remove(done), remove(left)])
-  const more = { outside: got.outside, git: got.git, inner: got.inner, missed: got.missed }
-  if (m.tree === c.tree) return { commit: null, files: [], stat: '', insertions: 0, deletions: 0, patch: '', ...more }
-  const [stat, num, patch] = await Promise.all([
-    ownRepo(c.git, null, ['diff', '--stat', c.base, m.commit]),
+  const more = { outside: got.outside, git: got.git, inner: got.inner, missed: got.missed, ignored: NUL(others.out).filter((f) => !f.split('/').some(isGit)) }
+  if (m.tree === c.tree) return { commit: null, files: [], each: [], insertions: 0, deletions: 0, patch: '', diff: '', ...more }
+  const [num, patch, read] = await Promise.all([
     ownRepo(c.git, null, ['diff', '--numstat', '-z', '--no-renames', c.base, m.commit]),
-    ownRepo(c.git, null, ['diff', '--binary', '--full-index', c.base, m.commit]),
+    ownRepo(c.git, null, ['diff', '--binary', '--full-index', '--no-renames', c.base, m.commit]),
+    ownRepo(c.git, null, ['diff', '--no-renames', c.base, m.commit]),
   ])
-  if (!num.ok || !patch.ok) throw said(num.ok ? patch : num, TOOK, 'git')
+  const bad = [num, patch, read].find((x) => !x.ok)
+  if (bad) throw said(bad, TOOK, 'git')
   let insertions = 0
   let deletions = 0
-  const files = []
+  const each = []
   for (const rec of NUL(num.out)) {
     const x = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(rec)
     if (!x) continue
-    files.push(x[3])
-    insertions += Number(x[1]) || 0
-    deletions += Number(x[2]) || 0
+    const f = { path: x[3], ins: Number(x[1]) || 0, del: Number(x[2]) || 0, text: x[1] !== '-' }
+    each.push(f)
+    insertions += f.ins
+    deletions += f.del
   }
-  return { commit: m.commit, files, stat: stat.out.trim(), insertions, deletions, patch: patch.out, ...more }
+  return { commit: m.commit, files: each.map((f) => f.path), each, insertions, deletions, patch: patch.out, diff: asRead(read.out), ...more }
 }
+// A diff as a person reads it: a character that can't be seen, or that turns the text after it around,
+// is written out (a line's own ending left as it is).
+const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202f\u205f-\u206f\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff9-\ufffb]|\r(?!\n)|[\u{e0000}-\u{e0fff}]/gu
+export const asRead = (text) => text.replace(HIDDEN, (x) => `\u27e8U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}\u27e9`)
 
 // A fresh checkout of what's kept, for its check, with the ignored files the project asks for in a
-// copy (.worktreeinclude, as Own branch's: read as every other file is). Its folder.
+// copy (.worktreeinclude, as Own branch's: read as every other file is, and never one the person's
+// settings keep from their agents). Its folder.
 export async function checkout(c, commit, { stopped } = {}) {
   const to = fresh(path.join(c.dir, 'check'))
   const words = "Git couldn't make a fresh copy of its changes for the check."
@@ -317,7 +465,7 @@ export async function checkout(c, commit, { stopped } = {}) {
     const named = await g(['ls-files', '-z', '--others', '--ignored', '--exclude-from=.worktreeinclude'])
     return named.ok && named.out ? g(['check-ignore', '-z', '--stdin'], { input: named.out }) : { ok: false }
   }).catch(() => ({ ok: false }))
-  if (extra.ok) await carry(c.from, to, NUL(extra.out), { stopped }).catch((e) => { if (e.code === 'aborted') throw e; console.log(`Subagent check: the files .worktreeinclude names weren't copied: ${e.message}`) })
+  if (extra.ok) await carry(c.from, to, NUL(extra.out), { stopped, but: (names) => matching(c, c.unread, names) }).catch((e) => { if (e.code === 'aborted') throw e; console.log(`Subagent check: the files .worktreeinclude names weren't copied: ${e.message}`) })
   return to
 }
 
@@ -343,7 +491,7 @@ export async function fits(c, w) {
     const [tree, ...files] = NUL(m.out)
     if (!SHA.test(tree || '')) return { clean: true, checked: false, files: [], patch: null }
     if (!m.ok) return { clean: false, checked: true, files: files.slice(0, 20), patch: null }
-    const d = await ownRepo(c.git, null, ['diff', '--binary', '--full-index', mine.commit, tree])
+    const d = await ownRepo(c.git, null, ['diff', '--binary', '--full-index', '--no-renames', mine.commit, tree])
     return { clean: true, checked: true, files: [], patch: d.ok ? d.out : null }
   } finally {
     fs.rmSync(now, { recursive: true, force: true })
@@ -351,16 +499,21 @@ export async function fits(c, w) {
 }
 
 // The change put in the agent's folder: all of it, or (when it doesn't fit) none. { ok, fits, err }.
-export async function applyTo(c, patch) {
+// Its sandbox may write in that folder, and never in a git folder there, whatever a folder on the way
+// is swapped for as it runs; nor in settings tools run commands from, but the ones it changes.
+export async function applyTo(c, patch, { files = [] } = {}) {
+  if (!IS_MAC) return { ok: false, fits: false, err: 'applying needs a sandbox, which only a Mac has here' }
   if (!patch.trim()) return { ok: true, fits: true, err: '' } // (your folder has the same change already)
   // (The folder it was copied from, and still that one: never what a link there leads to now.)
   if (realOf(c.from) !== c.from) return { ok: false, fits: false, err: 'the folder is not where it was' }
+  const own = new Set(files.flatMap((f) => f.split('/').map(bare)))
+  const never = ['.git', ...[...TOOL_ANY].filter((n) => !own.has(n))]
   return withFiles(c.from, async (g, at) => {
     const top = realOf(at.top)
     if (!top || !isInside(c.from, top)) return { ok: false, fits: false, err: 'the folder is not in its repository' }
     const below = path.relative(top, c.from).split(path.sep).join('/')
     const args = ['--whitespace=nowarn', '--no-ignore-whitespace', ...(below ? [`--directory=${below}`] : [])]
-    const o = { input: patch, plain: true, only: c.from }
+    const o = { input: patch, plain: true, only: c.from, never }
     const look = await g(['apply', '--check', ...args], o)
     if (!look.ok) return { ok: false, fits: false, err: look.err }
     const r = await g(['apply', ...args], { ...o, write: true })
@@ -370,6 +523,6 @@ export async function applyTo(c, patch) {
 
 // The run's folder, gone.
 export async function dropCopy(c) {
-  if (c?.dir) await remove(c.dir)
+  return c?.dir ? remove(c.dir) : true
 }
 export const newId = () => `ms-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`

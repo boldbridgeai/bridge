@@ -477,6 +477,8 @@ const QUIET = ['com.apple.system.opendirectoryd.libinfo', 'com.apple.system.open
 // The ones no run of git needs, even one that signs or goes over the network: the clipboard, the
 // window server and screen, other apps and Apple events.
 const NEVER = ['com.apple.pasteboard.1', 'com.apple.windowserver.active', 'com.apple.coreservices.launchservicesd', 'com.apple.coreservices.appleevents', 'com.apple.screencapture.interactive', 'com.apple.screencaptureui.agent', 'com.apple.dock.server', 'com.apple.tccd']
+// A name in a profile's regular expression, whichever its letters' case.
+const anyCase = (n) => [...n].map((x) => (/[a-z]/i.test(x) ? `[${x.toLowerCase()}${x.toUpperCase()}]` : /[0-9_-]/.test(x) ? x : `\\${x}`)).join('')
 // A run's sandbox: { read, write, net, sign } (paths: realpaths), into a profile.
 async function profileOf(jail, env) {
   const mine = await yourFiles(env)
@@ -499,6 +501,9 @@ async function profileOf(jail, env) {
     '(version 1)',
     '(allow default)',
     `(deny file-write* (require-not (require-any (literal "/dev/null") (literal "/dev/tty") ${anyOf(write)})))`,
+    // (Names it may write nothing at or below, anywhere in a folder it may write in: a later rule wins.)
+    ...(jail.never ? [`(deny file-write* (require-any ${jail.never.names.map((n) => `(regex #"^${jail.never.in.replace(/[^A-Za-z0-9/]+/g, '[^/]+')}/(.*/)?${anyCase(n)}(/|$)")`).join(' ')}))`] : []),
+    ...(jail.keep?.length ? [`(deny file-write* (require-any ${anyOf(jail.keep)}))`] : []),
     `(deny file-read-data (require-all (require-any ${anyOf(ROOTS())}) (require-not (require-any (literal "/dev/null") ${anyOf(read)}))))`,
     `(deny process-exec* (require-not (require-any ${anyOf(exec)})))`,
     ...(net
@@ -1369,16 +1374,17 @@ export async function withFiles(dir, fn) {
     return { ok: false, out: '', err: `Bridge AI couldn't make its copy of the repository's settings: ${e.message}` }
   }
   const theirs = await yourFlagsFor(env, [real.gitDir, gitDir], branch ? branch.slice('refs/heads/'.length) : null).catch(() => [])
-  // (only: a folder in the repository (a realpath) this run may write in, and nowhere else of yours.
+  // (only: a folder in the repository (a realpath) this run may write in, and nowhere else of yours, nor
+  // in the repository's git folder; never: names it may write nothing at or below there either.
   // plain: its files as they are on the disk, byte for byte: no line endings, keywords, encoding or
   // filter of the repository's attributes, and no Git LFS.)
   const asIs = () => { const f = path.join(shadow, 'info', 'attributes'); if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, AS_IS) } }
-  const inShadow = (args, { write = false, cwd = dir, env: more = {}, only = null, plain = false, ...o } = {}) => (plain && asIs(), run([...base, ...theirs, ...(plain ? ['-c', 'core.autocrlf=false'] : []), ...(lfsNet && write && !plain ? ['-c', 'protocol.file.allow=never'] : []), '-C', cwd, ...plainDiffs(args)], {
+  const inShadow = (args, { write = false, cwd = dir, env: more = {}, only = null, never = null, plain = false, ...o } = {}) => (plain && asIs(), run([...base, ...theirs, ...(plain ? ['-c', 'core.autocrlf=false'] : []), ...(lfsNet && write && !plain ? ['-c', 'protocol.file.allow=never'] : []), '-C', cwd, ...plainDiffs(args)], {
     ...o,
     // (Its sandbox: it writes its files and the index only when asked to, and Bridge AI's copy.)
     // (Git LFS keeps what it cleans in the repository's own lfs folder, and a change to files may
     // download some, as a fetch would.)
-    jail: repoJail(w, { read: [shadow], write: [shadow, ...(lfs && !plain ? [path.join(w.real.common, 'lfs')] : []), ...(!write ? [] : only ? [only] : [w.real.top, w.real.gitDir])], net: lfsNet && write && !plain, tmp: path.join(shadow, 'tmp'), cwd: shadow }),
+    jail: { ...(only ? { never: never ? { in: only, names: never } : null, keep: [w.real.gitDir, w.real.common] } : {}), ...repoJail(w, { read: [shadow], write: [shadow, ...(lfs && !plain ? [path.join(w.real.common, 'lfs')] : []), ...(!write ? [] : only ? [only] : [w.real.top, w.real.gitDir])], net: lfsNet && write && !plain, tmp: path.join(shadow, 'tmp'), cwd: shadow }) },
     env: { ...ENV(), GIT_DIR: shadow, GIT_WORK_TREE: top, GIT_OBJECT_DIRECTORY: path.join(common, 'objects'), GIT_INDEX_FILE: path.join(gitDir, 'index'), ...(write ? {} : { GIT_OPTIONAL_LOCKS: '0' }), ...more },
   }))
   try {
@@ -1400,7 +1406,9 @@ export async function ownRepo(gitDir, work, args, { write = false, index = null,
   let base
   try { base = SAFE({ attributes: 'repo' }) } catch (e) { return { ok: false, out: '', err: e.message } }
   const mine = ENV()
-  return run([...base, '-C', work || gitDir, ...plainDiffs(args)], {
+  // (Nor the ignore list git reads from your home when no setting names one: what your own ignore there
+  // is yours to know of, not a file less in what's compared.)
+  return run([...base, '-c', `core.excludesFile=${os.devNull}`, '-C', work || gitDir, ...plainDiffs(args)], {
     ...o,
     jail: { read: [gitDir, work], write: [gitDir, ...(write ? [work] : [])], cwd: gitDir, tmp: path.join(gitDir, 'tmp'), env: mine },
     env: { ...mine, ...more(env), GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_DIR: gitDir, GIT_WORK_TREE: work || gitDir, ...(index ? { GIT_INDEX_FILE: index } : {}) },
