@@ -249,7 +249,10 @@ try {
   await kit.restart()
   await until(async () => (await agentOf(O))?.cantReopen, 30000, 200)
   slow({})
-  ok(await back(O) && starts('omega') === 3, 'and by itself, if it opens after all', starts('omega'))
+  const itself = await back(O)
+  await until(() => starts('omega') >= 3, 8000, 100) // (its terminal is there a moment before its program says it started)
+  await sleep(500)
+  ok(itself && starts('omega') === 3, 'and by itself, if it opens after all', { itself, starts: starts('omega') })
   fs.rmSync(path.join(kit.home, 'reopen-slow.txt'))
   await kit.api(`/tabs/${enc((await fleet()).tabs.find((t) => t.panes.some((x) => x.paneId === O)).tabId)}/close`, {})
 
