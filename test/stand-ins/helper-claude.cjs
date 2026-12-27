@@ -325,8 +325,10 @@ const signinRows = () => [' Claude Code can be used with your Claude subscriptio
 let said = 'Ready.'
 let began = 0
 let doing = 'Pondering' // what its working line says
-// (What shows in its box: keys typed a few at a time, as someone typing in its terminal leaves them.)
+// (What shows in its box: keys typed a few at a time, as someone typing in its terminal leaves them; and
+// words typed all in one piece, a moment later, as a busy computer draws them.)
 let shownBox = ''
+let drawSoon = null
 const draw = () => {
   const head = state === 'trust' ? trustRows() : state === 'signin' ? signinRows() : state === 'asking'
     ? ['✻ Brewed for 2s', '', rule, ' Create file', '', `   ${file}`, '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, allow all edits during this session (shift+tab)', '   3. No, and tell Claude what to do differently (esc)']
@@ -759,6 +761,7 @@ process.stdin.on('data', (d) => {
       if (c === '\r' || c === '\n') {
         let text = box.trim()
         box = ''
+        clearTimeout(drawSoon)
         if (shownBox) { shownBox = ''; draw() }
         if (!text) continue
         if (/^\/compact(\s|$)/.test(text) && state === 'idle') { compact(text); continue }
@@ -789,5 +792,6 @@ process.stdin.on('data', (d) => {
       else if (c >= ' ') { box += c; if (typedKeys && state === 'idle') { shownBox = box; draw() } }
     }
   }
+  if (box && !pasting && !typedKeys && !d.includes('\x1b[200~')) { clearTimeout(drawSoon); drawSoon = setTimeout(() => { shownBox = box; draw() }, 400) }
 })
 setInterval(() => {}, 1 << 30)

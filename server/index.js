@@ -88,7 +88,7 @@ import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
 import { MEETING_KEYS } from '../shared/mentions.js'
-import { promptSafe, draftIn, typeIn, onTyped, readsBox } from './promptsafe.js'
+import { promptSafe, draftIn, typeIn, onTyped, readsBox, inBox, emptied } from './promptsafe.js'
 import * as drafts from './drafts.js'
 import { rewindAndSend, codexRewindAndSend, undoReply, btwAnswer } from './rewind.js'
 import { makeNews } from './news.js'
@@ -354,7 +354,7 @@ function unsureOf(req) {
   if (d) return d.kind === 'computer' ? (req.headers[ITSELF] ? null : 'tab') : 'newphone'
   return req.viaPage ? (guard.viaTailnet(req) ? 'newphone' : 'tab') : null
 }
-const told = (agent, text, from = origin.current()) => (isUnsure(from) && agentMemory.isChief(agent?.paneId, agent) && text && !/^\s*[/!]/.test(text) ? `${text}\n\n${chiefTold(from)}` : text)
+const told = (agent, text, by = origin.current(), from = origin.goesAs(agent?.paneId, by)) => (isUnsure(from) && agentMemory.isChief(agent?.paneId, agent) && text && !/^\s*[/!]/.test(text) ? `${text}\n\n${chiefTold(from)}` : text)
 // (Its instructions and tools, made again as each Chief of Staff starts: chief.js. First, so what the
 // guard below looks at is what's there then.)
 origin.onStarting((cwd) => { if (CHIEF_OWN && path.resolve(String(cwd || '')) === path.resolve(CHIEF_OWN)) { prepareChief(cfg); return manual.writeCopies(CHIEF_OWN) } })
@@ -1263,10 +1263,9 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const lines = Math.min(Number(want?.lines) || 300, 20000)
   const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
-  if (!req.body?.setup) origin.typing(req, req.params.pane, steps)
-  await rt.input(req.params.pane, steps)
   // (Your line, typed in its terminal from Bridge AI's page and sent with Enter: runtime/origin.js.)
-  if (!req.body?.setup) origin.typed(req, req.params.pane, steps)
+  if (req.body?.setup) await rt.input(req.params.pane, steps)
+  else await typesIn(origin.whose(req), req.params.pane, steps, async () => { origin.typing(req, req.params.pane, steps); await rt.input(req.params.pane, steps); origin.typed(req, req.params.pane, steps) })
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
   if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps); if (steps.some((s) => s?.keys?.map?.((k) => String(k).toLowerCase()).includes('enter') || /[\r\n]/.test(s?.text || ''))) typedIn.set(req.params.pane, Date.now()) }
@@ -2427,6 +2426,53 @@ function onPane(paneId, fn) {
   p.catch(() => {}).finally(() => { if (typing.get(paneId) === p) typing.delete(paneId) })
   return p
 }
+// Whether a pane is a Chief of Staff's (agentmemory.js), looked up when it isn't known yet.
+const notChiefs = new Map() // pane -> when it was last seen to be another agent's
+async function chiefPane(pane) {
+  if (agentMemory.isChief(pane)) return true
+  if (Date.now() - (notChiefs.get(pane) || 0) < 5000) return false
+  const a = await findAgent(pane).catch(() => null)
+  if (agentMemory.seen(pane, a)) return true
+  if (a) { notChiefs.set(pane, Date.now()); if (notChiefs.size > 200) notChiefs.delete(notChiefs.keys().next().value) }
+  return false
+}
+// Typed in a pane's terminal, by who (origin.whose), type putting it there. A program's words are noted
+// on Chief of Staff's pane as they go in (origin.stray), and take their turn there as a message does, so
+// none slip into one of yours on its way.
+const MINE = new Set(['person', 'page'])
+async function typesIn(who, pane, steps, type) {
+  const yours = MINE.has(who)
+  if ((yours && !origin.entered(steps)) || !(await chiefPane(pane)) || yours) return type()
+  return onPane(pane, () => { origin.stray(pane, steps.reduce((n, st) => n + (typeof st?.text === 'string' ? st.text.length : 0) + (Array.isArray(st?.keys) ? st.keys.length : 0), 0)); return type() })
+}
+// A line of yours about to go in where a program left words: the box is emptied first, so they don't go
+// with it. What showed there comes back, for the app to give back. One that can't be told to be empty
+// keeps its note: your line is 'typed' then, and Chief of Staff is told so with it (told).
+async function clearStray(paneId, agent, from = origin.current()) {
+  const note = origin.strayed(paneId)
+  if (!note || !MINE.has(from)) return null
+  const r = await emptied(rt, paneId, agent?.kind, note.n).catch(() => null)
+  if (r?.empty) origin.unstray(paneId, note)
+  return r?.had || null
+}
+// It went in, pasted whole and sent: what was in a box Bridge AI can't read went with it.
+function lineWent(paneId, agent, from, how) {
+  origin.submitted(paneId, from, agent, how)
+  if (!readsBox(agent?.kind)) origin.unstray(paneId, origin.strayed(paneId))
+}
+// Each look at the fleet: a box seen empty a while after a program last typed there has nothing of its in
+// it. (One that can't be read: a line went in since, and its agent, resting before, is at work on it.)
+async function strayGone(agents) {
+  for (const pane of origin.strayPanes()) {
+    const a = agents.find((x) => x.paneId === pane)
+    const note = origin.strayed(pane)
+    if (!a || typing.has(pane) || Date.now() - note.at < 2000) continue
+    if (readsBox(a.kind)) { if (inBox(a.kind, await rt.read(pane, 40).catch(() => '')) === '') origin.unstray(pane, note); continue }
+    const line = (origin.of(pane)?.at || 0) > note.at
+    if (!line) note.rested = a.status !== 'working' && a.status !== 'blocked'
+    else if (note.rested && a.status === 'working') origin.unstray(pane, note)
+  }
+}
 // A message to an agent: typed into its input box, or held until that box is back. at: when it
 // went in, by this computer's clock (the app matches it to the message in the agent's chat by that).
 // want: what an @screen in it gives (screenuse.js claim): the agent is told as it goes in, and has
@@ -2434,9 +2480,11 @@ function onPane(paneId, fn) {
 async function sendPrompt(paneId, text, agent, cid = null, want = null) {
   try {
     const at = new Date().toISOString()
+    const left = await clearStray(paneId, agent)
     origin.before(paneId, origin.current(), agent)
     const r = await promptSafe(rt, paneId, screenUse.before(paneId, want, told(agent || { paneId }, text)), agent)
-    origin.submitted(paneId, origin.current(), agent)
+    if (left) r.cleared ||= left
+    lineWent(paneId, agent, origin.current())
     screenUse.begin(paneId, agent, want, text)
     wentIn.set(paneId, Date.now())
     drafts.sent(paneId)
@@ -2622,8 +2670,7 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
   // (Answering a permission prompt, or Claude Code's modes cycled toward asking for nothing: while an
   // agent has this screen, with someone at it.)
   await inputHold(req, req.params.pane, { keys })
-  await rt.keys(req.params.pane, keys)
-  origin.pressed(req, req.params.pane, keys)
+  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async () => { await rt.keys(req.params.pane, keys); origin.pressed(req, req.params.pane, keys) })
   touched(req.params.pane)
   drafts.typed(req.params.pane, [{ keys }])
   answeredFrom(req, req.params.pane)
@@ -2643,6 +2690,8 @@ app.post('/api/agents/:pane/stop', wrap(async (req) => {
     if (i) await new Promise((r) => setTimeout(r, 150))
     await rt.keys(a.paneId, [k])
   }
+  // (Stopped, it puts back in its box what it was holding, which may have been a program's.)
+  if (agentMemory.seen(a.paneId, a) && !(MINE.has(origin.whose(req)) && origin.attended(a.paneId))) origin.stray(a.paneId)
   touched(a.paneId, a)
   answeredFrom(req, a.paneId)
   return { ok: true, keys }
@@ -2658,6 +2707,7 @@ async function startChief({ prompt, said } = {}) {
   // Next to its threads, if any are open.
   const home = f.agents.find((a) => a.chief)?.workspaceId
   const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', ...(prompt ? { prompt: told({ chief: true }, prompt), noteAs: said ?? prompt } : {}), env: { BRIDGE_THREAD: 'main' } })
+  agentMemory.seen(out.paneId, { chief: true })
   counts.add('chief.started')
   counts.first('chief')
   pushFleet()
@@ -2680,6 +2730,7 @@ app.post('/api/chief/threads', wrap(async (req) => {
   const id = threads.reserve()
   try {
     const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: name, workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', prompt: told({ chief: true }, String(req.body?.prompt || '').trim()) || undefined, env: { BRIDGE_THREAD: id } })
+    agentMemory.seen(out.paneId, { chief: true })
     threads.started(id, { paneId: out.paneId, session: f.session })
     counts.add('chief.threads')
     counts.first('chief')
@@ -2796,12 +2847,16 @@ app.post('/api/agents/:pane/rewind', wrap(async (req) => {
   if (!text || !original) throw new Error('Nothing to send')
   // (Sent again in its place: @screen in it gives the screen as a new message's does.)
   const want = await screenUse.claim(req, agent.paneId, text, screenNonce(req))
-  const typed = screenUse.before(agent.paneId, want, told(agent, text))
-  origin.before(agent.paneId, origin.current(), agent)
-  const r = await agentMemory.undoing(req, agent, () => (agent.kind === 'codex'
-    ? codexRewindAndSend(rt, agent, { original, back, text: typed })
-    : rewindAndSend(rt, agent, { original, back, text: typed, undoFiles: !!req.body?.undoFiles })))
-  origin.submitted(agent.paneId, origin.current(), agent)
+  const r = await onPane(agent.paneId, async () => {
+    await clearStray(agent.paneId, agent)
+    const typed = screenUse.before(agent.paneId, want, told(agent, text))
+    origin.before(agent.paneId, origin.current(), agent)
+    const r = await agentMemory.undoing(req, agent, () => (agent.kind === 'codex'
+      ? codexRewindAndSend(rt, agent, { original, back, text: typed })
+      : rewindAndSend(rt, agent, { original, back, text: typed, undoFiles: !!req.body?.undoFiles })))
+    lineWent(agent.paneId, agent, origin.current())
+    return r
+  })
   screenUse.begin(agent.paneId, agent, want, text)
   // Codex continues in a new session after an edit: follow it, so Chat and resume use it.
   if (r.sessionId && r.sessionId !== agent.sessionId) await rt.setSession?.(agent.paneId, r.sessionId)
@@ -2891,7 +2946,7 @@ const autoHandoff = makeAutoHandoff({
   installed, adapter, accounts, chatModels, llm, transcript, preview, readsLog, queue, notify,
   spaceOf: spaceAccountsOf,
 })
-asks.routes(app, { wrap, findAgent, sendPrompt })
+asks.routes(app, { wrap, findAgent, sendPrompt: (paneId, text, agent) => onPane(paneId, () => sendPrompt(paneId, text, agent)) })
 
 // ---------- From an issue to merged (issues.js) ----------
 // A message to an agent as one typed in goes: now, or held behind what's queued or while it works.
@@ -3678,9 +3733,10 @@ async function tellChief(text, { thread = null } = {}) {
     // One at a time into it, as from the message box (onPane, holdFor).
     return await onPane(mate.paneId, async () => {
       if (mate.status === 'blocked' || holdFor(mate.paneId, mate, text)) return held()
+      await clearStray(mate.paneId, mate)
       origin.before(mate.paneId, origin.current(), mate)
       await promptSafe(rt, mate.paneId, told(mate, text), mate)
-      origin.submitted(mate.paneId, origin.current(), mate)
+      lineWent(mate.paneId, mate, origin.current())
       wentIn.set(mate.paneId, Date.now())
       // (What it hands out answering this isn't answering something said out loud: talk.js.)
       talkTold.set(mate.paneId, Date.now())
@@ -3830,12 +3886,12 @@ async function lookAtFleet() {
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).
   // (And while an agent has this screen for @screen: its turn ending ends that.)
-  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || screenUse.active() || localGate.busy() || cfg.handoffFlow?.enabled) {
+  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || localGate.busy() || cfg.handoffFlow?.enabled) {
     try {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, item?.pick ? t : told(a, t, item?.origin), a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a, { spoken: !!item?.spoken }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } return promptSafe(rt, id, item?.pick ? t : told(a, t, item?.origin), a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
@@ -3846,6 +3902,7 @@ async function lookAtFleet() {
         runs.observe(f.agents)
         routines.observe(f.agents, { said: routineSaid })
         delegate.observe(f).catch((e) => console.log(`Watching the helpers: ${e.message}`))
+        if (!f.down) strayGone(f.agents).catch(() => { /* the next look's */ })
         // (Chief of Staff's playbook and ledger, changed by anyone but you: agentmemory.js.)
         if (!f.down) agentMemory.observe(f)
         if (!f.down) autoHandoff.observe(f).catch((e) => console.log(`Auto-handoff: ${e.message}`))
@@ -3861,7 +3918,7 @@ async function lookAtFleet() {
       }
     } catch { /* runtime briefly unavailable */ }
   }
-  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
+  const quick = !rt.onActivity || pageWatching() || queue.size() || delegate.watching() || agentMemory.watching() || origin.strayPanes().length || screenUse.active() || Date.now() - fleetChangedAt < FLEET_SETTLE_MS || !!lastFleet?.agents?.some((a) => a.status === 'working')
   fleetSlow = !quick
   fleetTimer = setTimeout(pollFleet, quick ? 1500 : power.every(15_000))
 }
@@ -6136,11 +6193,13 @@ app.get('/api/panes', wrap(async () => ({ panes: (await rt.fleet()).panes || [] 
 app.post('/api/panes/:pane/text', wrap(async (req) => {
   const text = String(req.body?.text ?? '')
   const steps = [{ text }, ...(req.body?.enter ? [{ keys: ['enter'] }] : [])]
-  origin.typing(req, req.params.pane, steps)
-  if (text && req.body?.enter) await typeLine(req.params.pane, text, { fresh: false })
-  else if (text) await rt.text(req.params.pane, text)
-  else if (req.body?.enter) await rt.paneKeys(req.params.pane, ['enter'])
-  origin.typed(req, req.params.pane, steps)
+  await typesIn(origin.whose(req), req.params.pane, steps, async () => {
+    origin.typing(req, req.params.pane, steps)
+    if (text && req.body?.enter) await typeLine(req.params.pane, text, { fresh: false })
+    else if (text) await rt.text(req.params.pane, text)
+    else if (req.body?.enter) await rt.paneKeys(req.params.pane, ['enter'])
+    origin.typed(req, req.params.pane, steps)
+  })
   touched(req.params.pane)
   return { ok: true }
 }))
@@ -6158,8 +6217,7 @@ app.post('/api/panes/:pane/attach-pass', wrap((req) => {
 app.post('/api/panes/:pane/keys', wrap(async (req) => {
   const keys = (req.body?.keys || []).map(String)
   if (!keys.length || !keys.every((k) => ALLOWED_KEYS.test(k))) throw new Error('Unsupported key')
-  await rt.paneKeys(req.params.pane, keys)
-  origin.pressed(req, req.params.pane, keys)
+  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async () => { await rt.paneKeys(req.params.pane, keys); origin.pressed(req, req.params.pane, keys) })
   touched(req.params.pane)
   return { ok: true }
 }))
@@ -11216,7 +11274,10 @@ const upgrades = [
     hold: (req, pane, data) => { drafts.typed(pane, [{ text: String(data) }]); return inputHold(req, pane, { text: data }) },
     pass: (pane, id) => { const p = attachPasses.get(id); attachPasses.delete(id); return p && p.pane === pane && p.until > Date.now() ? p : null },
     // (Yours while no agent has this screen: it could type in that window.)
-    line: async (pane, by, fn) => { const from = by && !(by.here && agentAtIt('computer')) ? by.by : null; origin.before(pane, from); const r = await fn(); origin.submitted(pane, from); return r },
+    typed: (pane, by, data, enter, put) => {
+      const from = by && !(by.here && agentAtIt('computer')) ? by.by : null
+      return typesIn(from, pane, [{ text: data }, ...(enter ? [{ keys: ['enter'] }] : [])], () => { if (enter) origin.before(pane, from); put(); if (enter) origin.submitted(pane, from) })
+    },
   })]] : []),
 ]
 const onUpgrade = async (req, socket, head) => {

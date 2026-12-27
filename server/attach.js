@@ -7,10 +7,10 @@ import { enterWatch } from './runtime/origin.js'
 // hold(req, pane, data): settles, or throws why what's typed waits (index.js inputHold: an answer to
 // what the agent waits on, or shift+tab, while an agent has this screen): it's dropped, and the
 // terminal told why (held).
-// line(pane, by, fn): fn types something with Enter in it, a line to what runs there. by: who opened
-// the terminal, as pass said for what the page showed it was given (index.js attach-pass): the app's own
-// window, a kept phone; else null, a program for all that can be told.
-export function attachHandler(rt, { hold = async () => {}, pass = () => null, line = (pane, by, fn) => fn() } = {}) {
+// typed(pane, by, data, enter, put): put() types data, a line to what runs there when enter: there's an
+// Enter in it. by: who opened the terminal, as pass said for what the page showed it was given (index.js
+// attach-pass): the app's own window, a kept phone; else null, a program for all that can be told.
+export function attachHandler(rt, { hold = async () => {}, pass = () => null, typed = (pane, by, data, enter, put) => put() } = {}) {
   const wss = new WebSocketServer({ noServer: true })
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url, 'http://x')
@@ -34,7 +34,7 @@ export function attachHandler(rt, { hold = async () => {}, pass = () => null, li
     let by = null
     const enters = enterWatch()
     const put = (d) => {
-      chain = chain.then(() => hold(req, pane, d)).then(() => (enters(d) ? line(pane, by, () => link.write(d)) : link.write(d)), (e) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'held', message: e.message })) }).catch(() => {})
+      chain = chain.then(() => hold(req, pane, d)).then(() => typed(pane, by, d, enters(d), () => link.write(d)), (e) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'held', message: e.message })) }).catch(() => {})
     }
     ws.on('message', (raw) => {
       const msg = raw.toString()

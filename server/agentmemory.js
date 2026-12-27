@@ -559,12 +559,15 @@ export function waiting() {
 // (A Chief of Staff's pane: the fleet says so, or it runs in Chief of Staff's own folder.)
 const inChiefs = (cwd) => !!o.chiefDir && !!cwd && path.resolve(cwd) === path.resolve(o.chiefDir)
 export const isChief = (pane, agent) => !!agent?.chief || chiefPanes.has(pane) || inChiefs(agent?.cwd)
+// (Known from then on: what's typed there next says only which pane, and no look at the fleet may have
+// come between.)
+export function seen(pane, agent) { const is = isChief(pane, agent); if (is) chiefPanes.add(String(pane)); return is }
 const turnOf = (from, at, agent) => ({ from, at, agent, base: { ...kept }, seen: false, asking: false, over: null })
 const atWork = (from) => [...turns.values()].some((t) => t.from === from)
 // (Each line says which pane it went to, with that agent, or at a start with its folder: a pane that
 // isn't a Chief of Staff's is none of this.)
 origin.onBefore((pane, from, agent) => {
-  if (!isChief(pane, agent) || !loadKept()) return
+  if (!seen(pane, agent) || !loadKept()) return
   look({ hold: true })
   going.set(pane, Date.now())
 })
@@ -575,7 +578,7 @@ origin.onStarting(async (cwd) => {
   if (loadKept()) look({ hold: true })
 })
 origin.onSubmit((pane, rec, agent) => {
-  if (!isChief(pane, agent) || !loadKept()) return
+  if (!seen(pane, agent) || !loadKept()) return
   const was = turns.get(pane)
   const began = going.get(pane)
   going.delete(pane)
