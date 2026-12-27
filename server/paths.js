@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parseWithout } from './reserved.js'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const HOME = os.homedir()
@@ -115,7 +116,7 @@ export function writeFileAtomic(to, data, { mode } = {}) {
   }
 }
 
-const readJSON = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return {} } }
+const readJSON = (file) => { try { return parseWithout(fs.readFileSync(file, 'utf8')) } catch { return {} } }
 
 // Out of Beta Features in 3.22.0, each a setting in its own place now: Home (home.on), Scheduled
 // Routines (routines.on), Meeting Insights (meetings.insights), Bridge AI as an MCP Server

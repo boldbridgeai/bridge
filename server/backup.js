@@ -71,6 +71,7 @@ import { rootSays } from './botattach.js'
 import * as conns from './connections.js'
 import * as routines from './routines.js'
 import * as settings from './settings.js'
+import { reservedIn } from './reserved.js'
 import * as mcp from './mcp.js'
 import * as machines from './machines.js'
 import { placeEn } from '../shared/places.js'
@@ -224,6 +225,7 @@ export async function unseal(file, passphrase) {
   } catch { throw fail('That passphrase doesn\'t open this backup', 403, 'passphrase') }
   let x
   try { x = JSON.parse(zlib.gunzipSync(raw, { maxOutputLength: OPEN_MAX }).toString('utf8')) } catch { throw fail('That backup is damaged', 400, 'damaged') }
+  if (reservedIn(x, ['__proto__'])) throw fail('That backup is damaged', 400, 'damaged') // no backup of Bridge AI's has one (reserved.js)
   return checked(x)
 }
 const checked = (x) => {
@@ -366,7 +368,7 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
   // bot that uses one finds it.)
   if (on('settings')) {
     const p = settingsOf(x.settings)
-    if (Object.keys(p).length) { try { h.saveSettings(p); out.settings = Object.keys(p) } catch (e) { out.problems.push(`The settings couldn't be saved: ${e.message}`) } }
+    if (Object.keys(p).length) { try { h.saveSettings(p, req); out.settings = Object.keys(p) } catch (e) { out.problems.push(`The settings couldn't be saved: ${e.message}`) } }
     // The words Bridge AI gets wrong: added to meeting memory here, as yours when they were yours.
     for (const w of x.words) {
       try { memory.add({ term: w.term, heard: w.heard }, { source: w.you ? 'you' : 'learned' }); out.words++ } catch (e) { out.problems.push(`${w.term} couldn't be added to Memory: ${e.message}`); if (/full/i.test(e.message)) break }
