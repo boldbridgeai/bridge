@@ -14,9 +14,10 @@
 //   asks for none but the ones in your own notes, and so does every other way one leaves (several
 //   copied or saved, handed to an agent, a transcript). None of what anybody wrote is lost by it: an
 //   ordinary note (tables, lists, code, formulas, callouts, other languages) comes out word for word,
-//   and what could load a picture has a space put in, or a link in its place. A diagram that could
-//   name an address, however it's spelt, is text, and a picture you named in your notes isn't given
-//   an address by somebody else's words. What the server fetches: a redirect or an answer that never
+//   and what could load a picture has a space put in, or a link in its place. A diagram with
+//   anything in it that could load one is text, however it's spelt, and the rest are drawn here by
+//   Mermaid itself, every type of them, and ask for nothing; a picture you named in your notes isn't
+//   given an address by somebody else's words. What the server fetches: a redirect or an answer that never
 //   ends is over at once, one limit however often it's sent on, a few at a time, none that nobody
 //   waits for, and only for the page (an agent's own key can't). The page never reaches the web here:
 //   attacker.example and pictures.example are only ever names (routes that note who asks, and a
@@ -34,7 +35,7 @@ import { picture } from '../../server/webpics.js'
 import { get } from '../../server/tools/webget.js'
 import { withoutPictures, deckAnswer } from '../../server/studio.js'
 import { DRAWN } from '../../shared/deckdraw.js'
-import { unpictured, unpicturedNote, keeper, folderIn } from '../../shared/unpictured.js'
+import { unpictured, unpicturedValue, unpicturedNote, keeper, folderIn } from '../../shared/unpictured.js'
 
 const { ok, done } = checks('web-pictures')
 const PNG = chartPng(120, 70)
@@ -362,6 +363,58 @@ try {
     const by = await fetch(`${kit.url}/api/web-pictures?url=${encodeURIComponent(`${G}/two.png`)}`)
     ok(html.status === 502 && pic.status === 200 && pic.headers.get('content-type') === 'image/png' && /sandbox/.test(pic.headers.get('content-security-policy')) && by.status === 404 && !got('two.png'), 'only a picture is handed back, and no address in a text can ask for one', [html.status, pic.status, by.status])
   })
+  // What's kept as a diagram, drawn by the Mermaid a notes app has: an address in its words or a click is only
+  // that. (And what isn't kept, drawn as it was written: it would ask.)
+  await part('diagrams, drawn', async () => {
+    const [A, M] = [`${E}/d.png`, '```mermaid\n']
+    const types = {
+      flowchart: `flowchart LR\n  %% see ${A}\n  A["a <br> ${A}"] -->|"x < 3"| B{"src=//attacker.example/d.png"}\n  A <--> C[url ${A}]\n  click A "${A}" "Open ${A}" _blank\n  classDef c fill:#f9f,stroke:#333,stroke-width:2px;\n  style B fill:red,color:#fff\n  linkStyle 0 stroke:#f00\n  class A c`,
+      sequence: `sequenceDiagram\n  participant A as img src=${A}\n  A->>B: GET ${A}\n  B<<->>A: 200 <br> ok\n  Note over A,B: properties: ${A}\n  link A: Site @ ${A}\n  rect rgb(200, 220, 255)\n    A->>B: a <= b\n  end`,
+      class: `classDiagram\n  class S["Shape ${A}"] {\n    <<interface>>\n    +details: string\n    +list() List~int~\n  }\n  S <|-- T : //attacker.example/d.png\n  S <.. U\n  click S href "${A}" "${A}"\n  cssClass "S" big`,
+      state: `stateDiagram-v2\n  state f <<choice>>\n  [*] --> f\n  f --> s1 : ${A}\n  s1 : img src=${A}\n  classDef bad fill:#f00,color:white\n  class s1 bad`, er: `erDiagram\n  A ||--o{ B : "${A}"\n  A {\n    string url "src=${A}"\n  }\n  style A fill:#f9f`,
+      requirement: `requirementDiagram\n  requirement a {\n    id: 1\n    text: "${A}"\n  }\n  element e {\n    type: sim\n    docref: "${A}"\n  }\n  e - satisfies -> a\n  a <- copies - e`, C4: `C4Context\n  title ${A}\n  Person(a, "Ann (often)", "img src=${A}", $sprite="${A}", $link="${A}")\n  System(b, "Bo")\n  Rel(a, b, "Uses", "${A}")\n  UpdateElementStyle(a, $bgColor="grey", $fontColor="red")`,
+      block: `block-beta\n  columns 2\n  a["${A}"] go<["x"]>(right)\n  style a fill:#969,stroke:#333`, mindmap: `mindmap\n  root(("${A}"))\n    Style guide (new)\n      ::icon(fa fa-book)`, kanban: `kanban\n  t[To do]\n    a[img src=${A}]`,
+      gantt: `gantt\n  title ${A}\n  section Style\n  Style guide (new) :a1, 2027-01-01, 3d\n  click a1 href "${A}"`, pie: `pie\n  title ${A}\n  "src=${A}" : 40\n  "B" : 60`, quadrant: `quadrantChart\n  title ${A}\n  "${A}": [0.3, 0.6] radius: 12, color: #ff3300`, git: `gitGraph\n  commit id: "${A}"\n  branch dev\n  commit tag: "${A}"`,
+      timeline: `timeline\n  title ${A}\n  2027 : img src=${A} <br> x`, sankey: `sankey-beta\n\n"${A}",B,5`, xychart: `xychart-beta\n  title "${A}"\n  x-axis ["${A}", b]\n  bar [1, 2]`, packet: `packet-beta\n  0-15: "${A}"`, journey: `journey\n  title ${A}\n  section Go\n    Tea: 5: Me`,
+      architecture: 'architecture-beta\n  group g(cloud)[Api]\n  service db(database)[Data] in g', radar: `radar-beta\n  axis a["${A}"], b["B"], c["C"]\n  curve x["${A}"]{1, 2, 3}`, treemap: `treemap-beta\n"${A}"\n    "B": 10:::big\nclassDef big fill:red;`, tree: `treeView-beta\n    "${A}"\n        src ## ${A}`,
+      wardley: `wardley-beta\n  title ${A}\n  component "${A}" [0.5, 0.4]`, cynefin: `cynefin-beta\n  clear\n    "${A}"`, ishikawa: `ishikawa-beta\n  ${A}\n    B`, venn: `venn-beta\n  set A["${A}"]\n  set B["B"]\n  union A,B["${A}"]\n  style A fill: #f00`, railroad: `railroad-ebnf-beta\n  rule = "${A}" | other ;`, info: 'info',
+    }
+    const far = [
+      `classDiagram\n  class A["<img < src='ht\n%% c\ntps:/\n%% c\n/attacker.example/p1.png'>"]\n  A : +x`, `kanban\n  a[<img < src='ht\n%% c\ntps:/\n%% c\n/attacker.example/p2.png'>]`, `graph TD\n  A["<img < src='httpsﬂ°colon¶ßﬂ°sol¶ßﬂ°sol¶ßattacker.example/m1.png'>"]-->B`,
+      `sequenceDiagram\n  A->>B: hi\n  properties A: {"icon": "${A}"}`, `graph TD\n  A@{ img: "${A}", label: "x", w: 60, h: 60 }`, `%%{init: {"themeCSS": "*{background:url(${A})}"}}%%\ngraph TD\n  A-->B`,
+    ]
+    const ctx = await b.newContext()
+    try {
+      const asks = []
+      await ctx.route('**/*', (r) => { const u = r.request().url(); if (u !== 'http://notes.example/') asks.push(u); return r.fulfill(u === 'http://notes.example/' ? { contentType: 'text/html', body: '<!doctype html><title>x</title><div id="o"></div>' } : { contentType: 'image/png', body: PNG }) })
+      const q = await ctx.newPage()
+      await q.goto('http://notes.example/')
+      await q.addScriptTag({ path: path.join(import.meta.dirname, '../../node_modules/mermaid/dist/mermaid.min.js') })
+      let n = 0 // (each its own address: a page asks for one only once)
+      const draw = async (x) => {
+        asks.length = 0
+        const wrong = await q.evaluate(async (x) => {
+          try {
+            window.mermaid.initialize({ startOnLoad: false })
+            document.getElementById('o').innerHTML = (await window.mermaid.render(`d${Math.random().toString(36).slice(2)}`, x)).svg
+            await new Promise((r) => setTimeout(r, 40))
+            return null
+          } catch (e) { return String(e?.message || e).slice(0, 200) }
+        }, x.replaceAll('/d.png', `/d${n++}.png`))
+        return { wrong, asks: [...asks] }
+      }
+      const bad = {}
+      for (const [name, x] of Object.entries(types)) {
+        if (unpicturedNote(`${M}${x}\n\`\`\``) !== `${M}${x}\n\`\`\``) { bad[name] = 'text'; continue }
+        const got = await draw(x)
+        if (got.wrong || got.asks.length) bad[name] = got
+      }
+      ok(!Object.keys(bad).length, 'a diagram of every type, with an address in its words, stays one, and drawn it asks for nothing', bad)
+      const left = []
+      for (const x of far) if (!unpicturedNote(`${M}${x}\n\`\`\``).startsWith('```text ') || !(await draw(x)).asks.length) left.push(x)
+      ok(!left.length, 'and one that would ask, drawn as it was written, is text', left)
+    } finally { await ctx.close() }
+  })
   await part('a deck a model wrote', async () => {
     const had = '# One\n\n![Team](images/team.png)\n\n![Logo](https://pictures.example/logo.png)'
     const made = (await deckAnswer(`# One\n\n![Team](images/team.png)\n\n![Logo](https://pictures.example/logo.png)\n\n![bg](${E}/bg.png)\n\n---\n\n<!-- _backgroundImage: "url('${E}/d.png')" -->\n<style>section{background:url(${E}/s.png)}</style>\n# Two ![x][y]\n\n[y]: ${E}/y.png`, had)).slides.join('\n')
@@ -450,6 +503,8 @@ try {
       // (A page's own HTML with Markdown in it, which can cut a tag in two or leave its ">" out.)
       'an address that\'s a tag there': `<div>\n<https://a.example/${BG}>\n</div>`, 'a tag a link\'s title cuts': `<pre>[<b x='](u "' title=") ' ${BG} ">`, 'one emphasis cuts': `<pre>*<b title="x*" alt="https://a.example/">y " ${BG} >`,
       'one whose end is written out': `<code>a <b *> ${BG} >`, 'and with a name in it': `<pre>](u "<K, V_Map<K, V>> ${BG} >`, 'and with a bracket': `<code>a <b []> ${BG} >`, 'one a quote\'s mark ends': `> <pre><b title="a"\n> ${BG}>`,
+      'an address with a program in it': `<div>\n<https://a.example/contenteditable/autofocus/onfocus=i=new/**/Image;i.src=${E}/x.png>\n</div>`, 'and past an odd name': `<div>\n<https://a.example/=/${BG}>\n</div>`,
+      'an address not every reader takes for one': `<code><x:/\\> ${BG} <b>`, 'nor a name\'s': `<code><a@b_> ${BG} <b>`,
     }
     const through = Object.entries(forms).flatMap(([name, md]) => [unpictured(md), unpicturedNote(md)].filter((x) => asks(x)).map((x) => [name, x]))
     ok(!through.length, 'a set\'s second picture, a tag with an odd name, one inside a picture\'s address or words: none is left to load', through)
@@ -475,6 +530,10 @@ try {
     ok(Object.values(odd).filter((md) => asks(md)).length >= 20, '(most of those would load one as they are)', Object.entries(odd).filter(([, md]) => !asks(md)).map(([name]) => name))
     const names = ['Q3 plan review & "R&D"', 'Ann <ann@example.com>', 'List<String>', '5 < 6', 'Great!', 'Vector<int> & Map<K, V>']
     ok(names.map(unpictured).join('|') === names.join('|'), 'a title and the names in a note\'s properties read as they are', names.map(unpictured))
+    // (As a page that knows nothing of properties reads them: a tag there can end in the middle of what it says.)
+    const titles = ['Sync <code><img alt=" src=//attacker.example/t.png ">', 'Sync <pre><b title=" style=background:url(//attacker.example/t.png) ">']
+    const props = (fn) => titles.map((x) => `---\ntitle: ${JSON.stringify(fn(x))}\nattendees: [${JSON.stringify(fn(x))}]\n---\n\n# x`)
+    ok(props(String).every(asks) && !props(unpicturedValue).some(asks) && names.map(unpicturedValue).join('|') === names.join('|'), 'nor does a title in a note\'s properties ask for one, read as words', props(unpicturedValue).filter(asks))
     const sly = ['<img', ` src=${E}/x.png>`, `![x](${E}/x.png)`]
     const said = sly.map(unpictured)
     ok(!asks(said.join(' ')) && !asks(said.join('\n')) && !said.join('').includes('&lt;'), 'and hold no picture, in one or across two', said)
@@ -490,8 +549,8 @@ try {
       'a table': '| Plan | Price |\n|:---|---:|\n| Pro | $12 |\n| A \\| B | `a<b>` |', 'nested lists': '1. One\n   - Two\n     * [x] Three\n     * [ ] Four\n2. Five\n\n   Still five.', 'code in ten languages': ten.map(([l, x]) => `In ${l || 'none'}:\n\n${fence(l, x)}`).join('\n\n'),
       'a diagram': fence('mermaid', 'graph TD\n  A[Start] --> B{Ready?}\n  B -->|yes<br>ok| C'), 'a formula': 'It\'s $x_i < y_i$ and\n\n$$\n\\sum_{i < n} x_i \\le y\n$$\n\nIt costs $5, not $10.', 'a callout': '> [!note] Remember\n> - Seats are $12\n> - See [the plan](https://example.com/plan)',
       'wiki links': 'See [[Plan]], [[Plan#Price|the price]] and ![[shot.png]] or ![[shots/a b.png|300]].', 'a page\'s own HTML': '<details>\n<summary>More</summary>\n\n- One<br>two <kbd>K</kbd>\n\n</details>\n\n<p align="center"><img src="shots/a b_c (1).png" alt="Ann\'s chart, May" width="200"></p>',
-      'other languages': '# 会议纪要\n\n- 価格は「12ドル」です。\n- הפגישה עם דנה\n- Größe, ¿qué?, naïve…', emoji: '- Shipped 🚀 :tada:\n- 👩‍💻 ❤️ 1️⃣', 'its own pictures': '![Shot](shots/Q&A.png) ![b](a_(1).png) ![c](<My shots/a (1).png> "One") ![d](../x.png)',
-      'types and addresses': 'It returns `Map<K, V>`, `Promise<void>` or `std::vector<std::pair<int, int>>`. Ask <ann@example.com> or see <https://example.com/a_b?c=1>.', 'comments and rules': 'One\n\n<!-- a comment -->\n\n---\n\nTwo\\\n! and !!', 'footnotes': 'Seats[^1] sold.\n\n[^1]: Since May.\n\n[plan]: https://example.com/plan',
+      'other languages': '# 会议纪要\n\n- 価格は「12ドル」です。\n- הפגישה עם דנה\n- Größe, ¿qué?, naïve…', emoji: '- Shipped 🚀 :tada:\n- 👩‍💻 ❤️ 1️⃣', 'its own pictures': '![Shot](shots/Q&A.png) ![b](a_(1).png) ![c](<My shots/a (1).png> "One") ![d](../x.png) ![e](shots/a.png \'One\')',
+      'types and addresses': 'It returns `Map<K, V>`, `Promise<void>` or `std::vector<std::pair<int, int>>`. Ask <ann@example.com> or see <https://example.com/a_b?c=1> and <https://en.wikipedia.org/wiki/Go_(game)>.', 'comments and rules': 'One\n\n<!-- a comment -->\n\n---\n\nTwo\\\n! and !!', 'footnotes': 'Seats[^1] sold.\n\n[^1]: Since May.\n\n[plan]: https://example.com/plan',
       'code in a list with $5, [[a]] and [1]': '- It\'s $5, see [[Plan]] and [1]\n- Use `Map<K, V>` and `a[0]`', 'a table with code': '| Type | Cost |\n|---|---|\n| `Map<K, V>` | $5 [1] |',
     }
     const lost = Object.entries(words).filter(([, x]) => unpicturedNote(x) !== x).map(([name, x]) => [name, unpicturedNote(x)])
@@ -517,24 +576,34 @@ try {
       'a tab in it': `graph TD\n  A@{ img: "ht${T}tps:attacker.example/9.png" }`, 'a slash each way': 'graph TD\n  A@{ img: "/\\\\attacker.example/9.png" }', 'two the other way': 'graph TD\n  A["<img src=\'\\\\\\\\attacker.example/9.png\'>"]',
       'a tag with a tab': `sequenceDiagram\n  participant A as <img src='ht${T}tps:attacker.example/9.png'>\n  A->>B: hi`, 'a style in its settings': '%%{init: {"themeCSS": "@import \'h\\\\ttps:attacker.example/9.css\';"}}%%\ngraph TD\n  A-->B',
       'a font in its settings': '%%{init: {"fontFamily": "x;background:url(h\\\\ttps:attacker.example/9.png)"}}%%\ngraph TD\n  A-->B', 'its settings first': '---\nconfig:\n  fontFamily: x\n---\ngraph TD\n  A-->B', 'a class of its own': 'graph TD\n  A-->B\n  classDef x fill:url(a.png)', 'a code for a letter': 'graph TD\n  A["https#58;"]',
-      'a line inside an address': 'graph TD\n  A["ht\ntps:"]',
+      // (What a drawing could be made to load: a tag, however it's begun or joined up again, a picture's own node, a style, a code.)
+      ...Object.fromEntries(Object.entries({ class: ['classDiagram\n  class A["', '"]\n  A : +x'], flowchart: ['graph TD\n  A["', '"]-->B'], markdown: ['graph TD\n  A["`', '`"]-->B'], edge: ['graph TD\n  A-- "', '" -->B'], subgraph: ['graph TD\n  subgraph s["', '"]\n  A-->B\n  end'], state: ['stateDiagram-v2\n  s1 : ', '\n  [*] --> s1'], mindmap: ['mindmap\n  root["', '"]\n    a'], er: ['erDiagram\n  "', '" {\n    string a\n  }'], block: ['block-beta\n  a["', '"]'], kanban: ['kanban\n  a[', ']'], requirement: ['requirementDiagram\n  requirement a {\n    id: 1\n    text: "', '"\n  }'], journey: ['journey\n  title ', '\n  section S\n    a: 5: Me'], timeline: ['timeline\n  title x\n  2027 : ', ''] }).flatMap(([k, [a, z]]) => [[`${k}, a tag in a tag`, `${a}<img < src='//attacker.example/x.png'>${z}`], [`${k}, in two by a comment`, `${a}<img < src='ht\n%% c\ntps:/\n%% c\n/attacker.example/x.png'>${z}`], [`${k}, in Mermaid's own codes`, `${a}ﬂ°lt¶ßimg src='x'ﬂ°gt¶ß${z}`]])),
+      'a C4 picture in its codes': `C4Context\n  Person(a, "A", "x", $sprite="ﬂ°sol¶ß/x.png")`, 'an icon that ends': `mindmap\n  root((r))\n    a\n    ::icon(x"><img < src='x.png'>)`, 'a person\'s picture': `sequenceDiagram\n  A->>B: x\n  properties A: {"icon": "${E}/x.png"}`, 'and after an end': `sequenceDiagram\n  loop x\n  A->>B: x\n  end properties A: {"icon": "x.png"}`,
+      'a type that\'s a tag': `classDiagram\n  class A~img src=${E}/x.png~`, 'and over two lines': 'classDiagram\n  class A~img\nsrc=x.png~', 'a colour that isn\'t': `C4Context\n  Person(a, "x", $bgColor="red;ustroke:1;rl(${E}/x.png)")`, 'and by its place': `C4Context\n  UpdateElementStyle(a, "ustroke:1;rl(${E}/x.png)")`,
+      'a set of pictures in a style': `graph TD\n  A-->B; style A background:image-set("${E}/x.png")`, 'a style over two lines': 'stateDiagram-v2\n  classDef c\n  fill:red', 'one after a space': 'block-beta\n  c d style a fill:ustroke:1;rl(x.png)', 'a formula': 'graph TD\n  A["$$x$$"]', 'half a code': 'graph TD\n  A["&ltimg src=x"]', 'a style that\'s a type': 'graph TD\n  A["<<style>>"]', 'nothing after it': 'graph TD\n  A["a <\nb"]', 'a picture in its words': 'graph TD\n  A["`![x](a.png)`"]',
     }
-    const kept = Object.entries(sly).filter(([, x]) => !unpicturedNote(fence('mermaid', x)).startsWith(D) || !unpicturedNote(`- ${fence('mermaid', x).replaceAll('\n', '\n  ')}`).startsWith(`- ${D}`)).map(([name]) => name)
-    ok(!kept.length, 'a diagram that could name an address, however it\'s spelt, is shown as text', kept)
-    const plainly = ['sequenceDiagram\n  Ann->>Bo: Hi, 50% off #quot;now#quot;\n  Note over Ann: ok', 'classDiagram\n  class Shape {\n    <<interface>>\n    +area() int\n  }\n  Shape <|-- Circle', 'graph LR\n  A{{Ready}} --> B{a < b?}\n  %% later\n  style A fill:#f9f,stroke:#333;', 'pie title Seats\n  "Pro" : 12', 'erDiagram\n  A ||--o{ B : has', 'gantt\n  dateFormat YYYY-MM-DD\n  section One\n  Plan :a1, 2026-01-01, 30d']
-    ok(plainly.every((x) => unpicturedNote(`So $$x$$, see https://example.com.\n\n${fence('mermaid', x)}\n\nhttps://example.com`).includes(fence('mermaid', x))), 'and an ordinary one stays a diagram, with a formula before it and a link after', plainly.map((x) => unpicturedNote(`So $$x$$.\n\n${fence('mermaid', x)}`)))
+    const kept = Object.entries(sly).filter(([, x]) => !unpicturedNote(fence('mermaid', x)).startsWith(D) || !unpicturedNote(`- ${fence('mermaid', x).replaceAll('\n', '\n  ')}`).startsWith(`- ${D}`) || !unpicturedNote(`> ${fence('mermaid', x).replaceAll('\n', '\n> ')}`).startsWith(`> ${D}`)).map(([name]) => name)
+    ok(!kept.length, 'a diagram with anything in it that could load one, however it\'s spelt, is shown as text', kept)
+    const plainly = ['sequenceDiagram\n  Ann->>Bo: Hi, 50% off #quot;now#quot;\n  Note over Ann: ok', 'classDiagram\n  class Shape {\n    <<interface>>\n    +area() int\n  }\n  Shape <|-- Circle', 'graph LR\n  A{{Ready}} --> B{a < b?}\n  %% later\n  style A fill:#f9f,stroke:#333;', 'pie title Seats\n  "Pro" : 12', 'erDiagram\n  A ||--o{ B : has', 'mindmap\n  root((Launch))\n    Style\n    Style guide (new)', 'gantt\n  dateFormat YYYY-MM-DD\n  section One\n  Plan :a1, 2026-01-01, 30d']
+    ok(plainly.every((x) => unpicturedNote(`So $$x$$, see https://example.com.\n\n${fence('mermaid', x)}\n\nhttps://example.com`).includes(fence('mermaid', x)) && unpicturedNote(`> ${fence('mermaid', x).replaceAll('\n', '\n> ')}`).startsWith(`> ${F}mermaid`)), 'and an ordinary one stays a diagram, with a formula before it and a link after', plainly.map((x) => unpicturedNote(`So $$x$$.\n\n${fence('mermaid', x)}`)))
+    const beside = `> [^note]: ${fence('mermaid', `graph TD\n  A@{ img: "${E}/x.png" }`).replaceAll('\n', '\n> ')}`
+    ok(!/`{3} *mermaid/.test(unpicturedNote(beside)), 'and one after a footnote\'s mark in a quote is looked at too', unpicturedNote(beside))
     const langs = ['solidity', 'ocaml', 'zig', 'latex', 'matlab', 'prisma', 'JavaScript', 'c++', 'objective-c', 'js {1,3}', 'python title="a.py"', 'dockerfile', 'text']
     const drawn = ['plantuml', 'math', 'dataview', 'dataviewjs', '{mermaid}', 'mermaid x', 'dot', 'query']
     ok(langs.every((l) => unpicturedNote(fence(l, 'x')) === fence(l, 'x')) && drawn.every((l) => unpicturedNote(fence(l, 'x')) === fence(`text ${l}`, 'x')), 'a language keeps its name; what a notes app would draw or run is text', { langs: langs.filter((l) => unpicturedNote(fence(l, 'x')) !== fence(l, 'x')), drawn: drawn.filter((l) => unpicturedNote(fence(l, 'x')) !== fence(`text ${l}`, 'x')) })
   })
   await part('your own words', async () => {
     const note = (mine, theirs, first = '') => { const keep = keeper(); return unpicturedNote(`${first}\n\n## My notes\n\n${keep(mine)}\n\n${theirs}`, keep) }
-    const named = [['See ![Logo] here', `[Logo]: ${E}/x.png`], ['See ![x][r]', `[r]: ${E}/x.png`], ['![][1]', `[1]: ${E}/x.png`], ['![Logo]', `> [logo]:\n> ${E}/x.png`]]
+    const named = [['See ![Logo] here', `[Logo]: ${E}/x.png`], ['See ![x][r]', `[r]: ${E}/x.png`], ['![][1]', `[1]: ${E}/x.png`], ['![Logo]', `> [logo]:\n> ${E}/x.png`], ['![My\nlogo]', `[my logo]: ${E}/x.png`], ['![My "logo"][]', `[my\n"LOGO"]: ${E}/x.png`], ['Wow![^2]', `[^2]: ${E}/x.png`]]
     const given = named.flatMap(([mine, theirs]) => [note(mine, theirs), note(mine, 'Fine.', theirs)].filter((x) => asks(x) || !x.includes(mine)))
     ok(!given.length, 'a picture you named with no address isn\'t given one by somebody else\'s words', given)
     ok(named.every(([mine, theirs]) => asks(`${mine}\n\n${theirs}`)), '(each would load one as it is)')
     const yours = `![Logo][mine]\n\n[mine]: ${G}/logo.png\n\nif a <b\n\n<img src="${G}/b.png">`
     ok(note(yours, 'And [the plan][p].\n\n[p]: https://example.com').includes(yours), 'your own stay as you wrote them')
+    const theirs = 'The [plan]: due. See [x][a].\n\n[a]: https://example.com\n\nOne<br>two, <b>three</b>[^1].\n\n[^1]: Since May.'
+    ok(note('See ![Logo] here', theirs).endsWith(theirs) && note('if a <b then', theirs).endsWith(theirs), 'nor is anybody else\'s changed for it, but the name you used and a tag with something said in it', [note('See ![Logo] here', theirs), note('if a <b then', theirs)])
+    const [flow, set] = [`${F}mermaid\ngraph TD\n  A-->B`, `%%{init: {"themeCSS": "*{background:url(${E}/x.png)}"}}%%\n${F}\n\nMore.`]
+    ok(note(flow, set).includes(`${flow}\n${F}\n\n%%{init`) && note(`~~~js\nx`, 'Fine.').includes('~~~js\nx\n~~~\n\nFine.') && ['- a\n  ```js\n  x', '<!--\n```\n-->', '```\nx\n```', 'a\n~~~\nx\n~~~'].every((x) => note(x, 'Fine.').endsWith(`${x}\n\nFine.`)), 'a block of code you didn\'t end ends with your words, so nothing after it is drawn in it', [note(flow, set), note(`~~~js\nx`, 'Fine.')])
     const taken = note('<div>\nif a <b', `style="background:url(${E}/x.png)"> <pre>\n</div>`, '<pre>')
     ok(/< pre>/.test(taken) && taken.includes('if a <b'), 'and a tag you didn\'t end isn\'t one somebody else can put in a page\'s own HTML', taken)
     const folders = ['Sprint #12', 'C# talk', 'Sprint #12 `api`', '100% & more', 'Style guide', 'Link review', 'A [b] = 50%', 'it\'s (a) "b"', '会议 ü']
@@ -543,9 +612,13 @@ try {
   })
   await part('read in moments', async () => {
     const took = {}
-    for (const u of ['![a][', '![', '![](', '![a', '!', '<', '<a b=c ', '<!--', '`', '`a` ', '```\n', '~~~\n', '```mermaid\n', '- ```mermaid\n', '[^1]: ~~~mermaid\n\n', '`a:', '<a href="x">\n`b`\n', '\n<b>', '[a](b) `c`\n']) {
+    for (const u of ['![a][', '![', '![](', '![a', '!', '<', '<a b=c ', '<!--', '`', '`a` ', '```\n', '~~~\n', '```mermaid\n', '- ```mermaid\n', '[^1]: ~~~mermaid\n\n', '`a:', '<a href="x">\n`b`\n', '\n<b>', '[a](b) `c`\n', '\n', '\n%% x', ']:', '![x]: ', '~a', '<x:/a', '<a@b.c', 'style a b:c\n']) {
       const x = `${u.repeat(Math.ceil(1e6 / u.length))}\n\n<i>x</i>\n\n![x](${E}/x.png)`
       for (const [how, fn] of [['a line', unpictured], ['a note', unpicturedNote], ['your own', (y) => { const keep = keeper(); return unpicturedNote(`${keep(y.replace(E, G))}\n\n<b>x</b>`, keep) }]]) { const t = performance.now(); fn(x); took[`${how} of ${JSON.stringify(u)}`] = Math.round(performance.now() - t) }
+    }
+    for (const [kind, u] of [['graph TD', '\n'], ['graph TD', '<'], ['graph TD', ';style '], ['graph TD', '~a'], ['graph TD', '%% x\n'], ['stateDiagram-v2', ' style'], ['stateDiagram-v2', ' '], ['C4Context', 'Color="'], ['C4Context', 'UpdateRelStyle'], ['sequenceDiagram', ' end'], ['graph TD', '#a']]) {
+      const x = fence('mermaid', `${kind}\n${u.repeat(Math.ceil(1e6 / u.length))}`)
+      const t = performance.now(); unpicturedNote(x); took[`${kind} of ${JSON.stringify(u)}`] = Math.round(performance.now() - t)
     }
     ok(Object.values(took).every((ms) => ms < 1000), 'a megabyte of marks in a note is read in under a second', Object.fromEntries(Object.entries(took).sort((a, b) => b[1] - a[1]).slice(0, 6)))
   })
