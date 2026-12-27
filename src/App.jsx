@@ -532,6 +532,7 @@ function App() {
   const [tour, setTour] = useState(false)
   const [toured, setToured] = usePersisted('cc-toured', {}) // { desktop, phone }: seen on this device
   const [cmdRef, cmdW] = useWidth()
+  const shortWindow = useMedia('(max-height: 899px)')
   const [rowRef, rowW] = useWidth()
   const quota = usePoll('/quota', 5 * 60 * 1000)
   const updates = usePoll('/updates', 6 * 60 * 60 * 1000)
@@ -1813,11 +1814,18 @@ function App() {
   // the chief of staff.
   const todayHidden = simple && L.max !== 'dock' && (!L.todayOpen || autoDock)
   const dockMin = L.dockMin || autoDock || todayHidden
-  const showBoard = !simple || L.max === 'board' || agents.some((a) => !a.chief && !a.shellTab)
   const autoRail = cmdW > 0 && L.railOpen && cmdW - L.railW - (dockMin ? 58 : dockW) - 30 < MIN_WORK
   const railOpen = L.railOpen && !autoRail
   const canSplit = !rowW || rowW >= MIN_PANE * 2 + 10
   const split = W.split && !!byId[W.side] && W.side !== W.active && canSplit
+  // The Agents board sits under an agent's chat (its Terminal and the rest too, and one on another of
+  // your computers): not under Home, Meetings, Chief of Staff or any other page, which the sidebar and
+  // Agent Map are beside anyway.
+  const showBoard = L.max === 'board' || (agents.some((a) => !a.chief && !a.shellTab) && [W.active, split && W.side].some((id) => byId[id] && !byId[id].view && !byId[id].chief && !byId[id].shellTab))
+  // In a short window (a small laptop) it starts as one line, so the chat keeps its room, until you
+  // open, close or size it yourself: then it's as you left it (boardSet; a size dragged before there
+  // was one says so too).
+  const boardMin = L.boardMin || (shortWindow && !L.boardSet && L.boardH === LAYOUT.boardH)
   const sideW = Math.max(MIN_PANE, Math.min(L.sideW, rowW ? rowW - MIN_PANE - 10 : L.sideW))
 
   // A pane id names another agent in another herdr session: its views start afresh.
@@ -1891,8 +1899,8 @@ function App() {
 
   const boardEl = (
     <Board fleet={fleet} selected={W.active} onOpen={openAgent} onOpenInHerdr={openInHerdr} onMap={openMap} onIssues={openIssues}
-      minimized={L.boardMin && L.max !== 'board'} maximized={L.max === 'board'}
-      onMinimize={() => set({ boardMin: !L.boardMin, max: null })} onMaximize={() => set({ max: L.max === 'board' ? null : 'board', boardMin: false })} />
+      minimized={boardMin && L.max !== 'board'} maximized={L.max === 'board'}
+      onMinimize={() => set({ boardMin: L.max === 'board' || !boardMin, boardSet: true, max: null })} onMaximize={() => set({ max: L.max === 'board' ? null : 'board', boardMin: false })} />
   )
   const dockEl = (
     <Dock minimized={L.dockMin && L.max !== 'dock'} maximized={L.max === 'dock'} onOpenAgent={openAgent}
@@ -1938,8 +1946,8 @@ function App() {
                     </>
                   )}
                 </div>
-                {showBoard && !L.boardMin && <Handle axis="y" size={L.boardH} min={150} max={900} invert onSize={(v) => set({ boardH: v })} onToggle={() => set({ boardMin: true })} label={t('Resize agents board')} />}
-                {showBoard && <div className={`slot board-slot ${L.boardMin ? 'min' : ''}`} style={L.boardMin ? undefined : { height: L.boardH }}>{boardEl}</div>}
+                {showBoard && !boardMin && <Handle axis="y" size={L.boardH} min={150} max={900} invert onSize={(v) => set({ boardH: v, boardSet: true })} onToggle={() => set({ boardMin: true, boardSet: true })} label={t('Resize agents board')} />}
+                {showBoard && <div className={`slot board-slot ${boardMin ? 'min' : ''}`} style={boardMin ? undefined : { height: L.boardH }}>{boardEl}</div>}
               </div>
               {!dockMin && <Handle axis="x" size={dockW} min={320} max={720} invert onSize={(v) => set({ dockW: v === LAYOUT.dockW ? v + 1 : v })} onToggle={() => set({ dockMin: true })} label={t('Resize Today panel')} />}
               <div className="slot dock-slot" style={dockMin ? undefined : { width: dockW }}>{todayHidden

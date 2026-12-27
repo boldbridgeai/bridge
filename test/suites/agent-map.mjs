@@ -218,6 +218,8 @@ try {
   await s.p.locator('.am-head button[aria-label="Exit full size"]').click()
   ok(!!(await until(async () => /Agent Map/.test(await s.p.locator('.ws-tab.main').innerText().catch(() => '')) && await s.p.locator('.work.maxed').count() === 0, 8000)), 'Exit full size: the map in its tab, beside the agents', await s.p.locator('.ws-tabs').innerText().catch(() => ''))
   await s.p.keyboard.press('Escape')
+  // (The board is under an agent, not under the map.)
+  await s.p.locator('.ws-tab .ws-tab-name', { hasText: 'Fix rounding' }).first().click()
   await s.p.locator('.board .board-more').click()
   await s.p.locator('.board .menu-item', { hasText: 'Agent Map' }).click()
   ok(!!(await until(async () => (await s.p.locator('.work.maxed .am').count()) === 1, 8000)), "and the agents board's ⋯ › Agent Map")

@@ -10,7 +10,9 @@
 //   or Copy; ⋯ has saving it, Fix a word everywhere, Transcribe again… and Copy the transcript
 //   (which copies it); ⌘K has them too.
 //   Home: Add and ⋯ (Edit Home, See Everything), each doing what it says.
-//   The Agents board: its filters and ⋯ (Issues, Agent Map); on a phone, New and ⋯.
+//   The Agents board: its filters and ⋯ (Issues, Agent Map); on a phone, New and ⋯. It's under an
+//   agent only, not Home, Meetings or Chief of Staff; in a short window (1280x800, a small laptop) it
+//   starts as one line, and opened there, or closed in a tall one, it stays as you left it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, browser, page, shot, tapPlace, TEST } from '../lib/harness.mjs'
@@ -126,7 +128,9 @@ try {
     ok(['Copy the transcript', 'Save as Markdown', 'Fix a word everywhere'].every((x) => tk.includes(x)), '⌘K with the meeting in front: its ⋯', tk)
     await closePalette(p)
 
-    // The Agents board: its filters and ⋯ with Issues and the Agent Map.
+    // The Agents board, under an agent: its filters and ⋯ with Issues and the Agent Map.
+    ok((await p.locator('.board').count()) === 0, 'no Agents board under a meeting')
+    await send(p, 'bridge-open-agent', { paneId: ag.paneId })
     const board = p.locator('.board .pane-head').first()
     await board.locator('.board-more').waitFor({ timeout: 10000 })
     ok((await board.locator('.board-issues, .board-map').count()) === 0, 'the Agents board: no Issues or Map buttons in its head')
@@ -136,6 +140,41 @@ try {
     ok(!!(await p.locator('.am').waitFor({ timeout: 8000 }).then(() => true, () => false)), "⋯'s Agent Map opens it")
     ok(!errors.length, 'no page errors on the computer', errors)
     await ctx.close()
+  })
+
+  // ---------- The Agents board on a small laptop ----------
+  await part('small laptop', async () => {
+    const room = (p) => p.evaluate(() => { const h = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().height || 0); return { board: h('.board-slot'), chat: h('.console'), all: window.innerHeight } })
+    const at = async (p) => { await send(p, 'bridge-open-agent', { paneId: ag.paneId }); await p.locator('.board').waitFor({ timeout: 15000 }); await p.waitForTimeout(400) }
+    const v = await page(b, kit.url, { width: 1280, height: 800 })
+    await v.p.waitForSelector('.rail-nav-btn', { timeout: 30000 })
+    await at(v.p)
+    const first = await room(v.p)
+    ok((await v.p.locator('.board.is-min').count()) === 1 && first.board > 0 && first.board < 70 && first.chat > first.all * 0.7, '1280x800: the board starts as one line, and the chat has the room', first)
+    await shot(v.p, `${tag}fewer-buttons-board-1280x800`)
+    for (const [what, id] of [['Home', 'view:home'], ['Meetings', 'view:meetings'], ['Insights', 'view:insights'], ['New', 'view:new']]) {
+      await send(v.p, 'bridge-open-agent', { paneId: id })
+      ok(!!(await until(async () => (await v.p.locator('.board').count()) === 0, 5000)), `no board under ${what}`)
+    }
+    await at(v.p)
+    await v.p.locator('.board button[aria-label="Restore pane"]').click()
+    const open = await until(async () => { const r = await room(v.p); return r.board > 200 && r }, 5000)
+    ok(!!open && (await v.p.locator('.board .tile, .board .aline').count()) > 0, 'opened: the agents show', open || await room(v.p))
+    await v.p.reload()
+    await at(v.p)
+    ok((await v.p.locator('.board.is-min').count()) === 0, 'and it stays open the next time: that was your choice', await room(v.p))
+    ok(v.errors.length === 0, 'small laptop: no page errors', v.errors)
+    await v.ctx.close()
+    // A taller window has it open, as before; closed there, it stays closed.
+    const w = await page(b, kit.url, { width: 1440, height: 950 })
+    await w.p.waitForSelector('.rail-nav-btn', { timeout: 30000 })
+    await at(w.p)
+    ok((await w.p.locator('.board.is-min').count()) === 0 && (await room(w.p)).board > 200, 'a taller window: open, as before', await room(w.p))
+    await w.p.locator('.board button[aria-label="Minimize pane"]').click()
+    await w.p.reload()
+    await at(w.p)
+    ok((await w.p.locator('.board.is-min').count()) === 1, 'closed there, it stays closed')
+    await w.ctx.close()
   })
 
   // ---------- A phone ----------
