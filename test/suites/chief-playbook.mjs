@@ -180,7 +180,10 @@ try {
     const cut = await until(async () => (await waiting()).find((i) => minus(i).includes('- And never ask')) || null, 5000)
     ok(!!cut, 'a line taken out is a change too', await waiting())
     fs.writeFileSync(pb, `${read(pb)}- And never ask\n`)
-    ok(await until(async () => !(await waiting()).length, 5000), 'and put back the way it was, there is nothing to ask', await waiting())
+    await sleep(2500)
+    ok((await waiting()).length === 1 && (await waiting())[0].id === cut.id, 'the line put back by something: that it was taken out still waits, since either may be you', await waiting())
+    await drop(cut)
+    ok(!(await waiting()).length && read(pb).endsWith('- And never ask\n'), 'dropped: as it was', await waiting())
   })
 
   await part('while it is at work for you', async () => {

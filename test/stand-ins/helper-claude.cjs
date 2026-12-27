@@ -18,6 +18,7 @@
 //   [ledger <line>]: the same, in state/ledger.md. [quietly <line>]: in the playbook, with no such
 //   command in its log. [later <seconds> <line>]: by a command left running, that long after.
 //   [reword <words> => <words>]: words changed inside a line of the playbook, as its Edit does.
+//   [tick <words> => <words>]: the same, in state/ledger.md.
 //   [run <command>]: that command run in its folder, and in its log.
 //   [busy <seconds>]: at work that long.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
@@ -770,8 +771,8 @@ process.stdin.on('data', (d) => {
           if (how !== 'quietly') tool('Bash', { command: `${wait ? `(sleep ${wait}; ` : ''}echo '- ${line}' >> state/${path.basename(to)}${wait ? ') &' : ''}` })
           setTimeout(() => { try { fs.appendFileSync(to, `- ${line}\n`) } catch { /* no playbook here */ } }, wait * 1000)
         }
-        for (const [, was, now] of message ? [] : text.matchAll(/\[reword ([^\]]+?) => ([^\]]+)\]/g)) {
-          const to = path.join(process.cwd(), 'state', 'playbook.md')
+        for (const [, how, was, now] of message ? [] : text.matchAll(/\[(reword|tick) ([^\]]+?) => ([^\]]+)\]/g)) {
+          const to = path.join(process.cwd(), 'state', how === 'tick' ? 'ledger.md' : 'playbook.md')
           tool('Edit', { file_path: to, old_string: was, new_string: now })
           fs.writeFileSync(to, fs.readFileSync(to, 'utf8').replace(was, () => now))
         }

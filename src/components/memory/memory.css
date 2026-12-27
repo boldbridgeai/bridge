@@ -233,6 +233,8 @@
 .mk-head h2 svg, .mp-head h2 svg { color: var(--ink-3); }
 .mk-count { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--pane-3); color: var(--ink-2); }
 .mk-how { margin: 0; line-height: 1.5; max-width: 640px; }
+.mk-through { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; }
+.mk-step { display: flex; justify-content: space-between; gap: 8px; }
 .mk-empty { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 18px 14px; border-radius: 12px; border: 1px dashed var(--line-2); }
 .mk-empty svg { color: var(--success, var(--accent)); }
 .mk-scope { display: grid; gap: 10px; }
@@ -273,6 +275,7 @@
   .mk-card { padding: 14px; }
   .mk-acts { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
   .mk-acts .btn { min-height: 44px; justify-content: center; }
+  .mk-step .btn, .mk-through .btn { min-height: 44px; }
   .mk-group-head .btn { min-height: 40px; }
   .mn-fields { grid-template-columns: minmax(0, 1fr); }
 }

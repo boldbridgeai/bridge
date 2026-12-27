@@ -358,6 +358,8 @@ agentMemory.configure({
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
   changed: (scope) => { agentNote.memoryChanged(); for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  // (An edit put back while Chief of Staff works: said once, opening it in To Keep.)
+  waits: (file) => notify.send({ kind: 'needs-you', title: `Your edit to the ${file} is waiting in To Keep`, body: `Chief of Staff was at work, so its ${file} is as it was until you keep the edit. If you didn't make it, drop it there.`, url: '/?keep=1', tag: `keep-${file}`, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }), ...(cfg.alertSounds === false ? { silent: true } : {}) }).catch(() => {}),
   // About You as shared with your agents (BR-326): sharing on, its text now, and the files to write again.
   shareAbout: () => cfg.memory?.shareAboutYou === true, persona: () => meetMemory.persona(), agentFiles: () => agentNote.writeFiles(),
 })
