@@ -4340,8 +4340,8 @@ function textOf(m) {
 const termsOf = (q) => [...new Set(String(q || '').toLowerCase().match(/[\p{L}\p{N}']+/gu) || [])].slice(0, 8)
 // The words around the first term found in text, about 140 characters, starting a few words
 // before it (so it shows on a phone's narrow row too).
-function around(text, ws) {
-  const low = text.toLowerCase()
+function around(text, ws, as = (s) => s.toLowerCase()) {
+  const low = as(text)
   const found = ws.map((w) => low.indexOf(w)).filter((i) => i >= 0)
   const at = found.length ? Math.min(...found) : 0
   let from = Math.max(0, at - 24)
@@ -4349,35 +4349,37 @@ function around(text, ws) {
   return `${from ? '…' : ''}${text.slice(from, from + 140).trim()}${from + 140 < text.length ? '…' : ''}`
 }
 
-// Every word of q in a meeting's title, the people invited, the summary, your notes or the
-// transcript (as typed: "budg" finds budget), newest first, with where it was found and the words
-// around it. Archived meetings are left out; archived: only those.
+// Whether a meeting has every one of the words (ws, as low makes a text) in its title, the people
+// invited, the summary, your notes or the transcript (as typed: "budg" finds budget): where it was
+// found and the words around it, or null.
+export function hitIn(m, ws, low = (s) => s.toLowerCase()) {
+  const t = textOf(m)
+  const people = (m.event?.attendees || []).join(', ')
+  const screens = (m.captures || []).map((c) => [c.note, c.text].filter(Boolean).join(' ')).filter(Boolean)
+  const files = (m.links || []).map((l) => l.name)
+  const all = low([m.title, people, t.summary, t.notes, ...t.lines.map((l) => l.text), ...screens, ...files].join('\n'))
+  if (!ws.every((w) => all.includes(w))) return null
+  const has = (s) => { const x = low(s); return ws.some((w) => x.includes(w)) }
+  const best = (rows) => rows.map((s) => { const x = low(s); return { s, n: ws.filter((w) => x.includes(w)).length } }).filter((x) => x.n).sort((a, b) => b.n - a.n)[0]?.s
+  const prose = (s) => s.split('\n').map((x) => x.replace(/^\s*(#+|[-*]\s*(\[[ x]\]\s*)?)/, '').trim()).filter(Boolean)
+  if (has(m.title)) return { where: 'title' }
+  if (has(people)) return { where: 'people', snippet: people }
+  if (has(t.summary)) return { where: 'summary', snippet: around(best(prose(t.summary)) || t.summary, ws, low) }
+  if (has(t.notes)) return { where: 'notes', snippet: around(best(prose(t.notes)) || t.notes, ws, low) }
+  if (!t.lines.some((l) => has(l.text)) && screens.some(has)) return { where: 'screen', snippet: around(best(screens.map((x) => x.replace(/\s+/g, ' '))) || screens[0], ws, low) }
+  if (!t.lines.some((l) => has(l.text)) && files.some(has)) return { where: 'files', snippet: files.filter(has).join(', ') }
+  const top = best(t.lines.map((y) => y.text))
+  const l = t.lines.find((x) => x.text === top) || t.lines.find((x) => has(x.text))
+  return l ? { where: 'transcript', who: speaker(l), t: clock(l.t0), snippet: around(l.text, ws, low) } : { where: 'title' }
+}
+// Every word of q in a meeting (hitIn), newest first. Archived meetings are left out; archived: only those.
 export function search(q, { archived = false } = {}) {
   const ws = termsOf(q)
   if (!ws.length) return { results: [] }
   const results = []
   for (const m of list().filter((x) => !!x.archived === !!archived)) {
-    const t = textOf(m)
-    const people = (m.event?.attendees || []).join(', ')
-    const screens = (m.captures || []).map((c) => [c.note, c.text].filter(Boolean).join(' ')).filter(Boolean)
-    const files = (m.links || []).map((l) => l.name)
-    const all = [m.title, people, t.summary, t.notes, ...t.lines.map((l) => l.text), ...screens, ...files].join('\n').toLowerCase()
-    if (!ws.every((w) => all.includes(w))) continue
-    const has = (s) => ws.some((w) => s.toLowerCase().includes(w))
-    const best = (rows) => rows.map((s) => ({ s, n: ws.filter((w) => s.toLowerCase().includes(w)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0]?.s
-    const prose = (s) => s.split('\n').map((x) => x.replace(/^\s*(#+|[-*]\s*(\[[ x]\]\s*)?)/, '').trim()).filter(Boolean)
-    let hit
-    if (has(m.title)) hit = { where: 'title' }
-    else if (has(people)) hit = { where: 'people', snippet: people }
-    else if (has(t.summary)) hit = { where: 'summary', snippet: around(best(prose(t.summary)) || t.summary, ws) }
-    else if (has(t.notes)) hit = { where: 'notes', snippet: around(best(prose(t.notes)) || t.notes, ws) }
-    else if (!t.lines.some((l) => has(l.text)) && screens.some(has)) hit = { where: 'screen', snippet: around(best(screens.map((x) => x.replace(/\s+/g, ' '))) || screens[0], ws) }
-    else if (!t.lines.some((l) => has(l.text)) && files.some(has)) hit = { where: 'files', snippet: files.filter(has).join(', ') }
-    else {
-      const l = t.lines.find((x) => x.text === best(t.lines.map((y) => y.text))) || t.lines.find((x) => has(x.text))
-      hit = l ? { where: 'transcript', who: speaker(l), t: clock(l.t0), snippet: around(l.text, ws) } : { where: 'title' }
-    }
-    results.push({ id: m.id, ...hit })
+    const hit = hitIn(m, ws)
+    if (hit) results.push({ id: m.id, ...hit })
     if (results.length >= 200) break
   }
   return { results, terms: ws }

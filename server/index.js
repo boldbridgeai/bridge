@@ -63,6 +63,7 @@ import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
 import { makeFinder } from './find.js'
+import { make as makeFindMine } from './findmine.js'
 import { SESSION_ID } from '../shared/findclean.js'
 import http from 'node:http'
 import { makeQuota, makeWeather, makeMortgage } from './feeds.js'
@@ -2950,6 +2951,12 @@ app.get('/api/find', wrap(async (req, res) => {
   if (id && !SESSION_ID.test(String(id))) throw new Error("That isn't a conversation")
   const out = await finder.find({ q: String(q || ''), names: names === '1', all: all === '1', id: id ? String(id) : null, limit, signal: leaving(req, res) })
   return { ...out, computer: relay.thisName() }
+}))
+// ⌘K's Meetings, To-dos and Dictations, by name and by what was said in them (findmine.js).
+const findMine = makeFindMine({ meetings, todos, dictations })
+app.get('/api/find/mine', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  return findMine(String(req.query.q || ''), { limit: req.query.limit, signal: leaving(req, res) })
 }))
 // never: an agent closed before it got as far as a conversation (its log was never written), which
 // Resume starts fresh, as History says.

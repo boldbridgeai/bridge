@@ -1455,7 +1455,7 @@ function App() {
       )}
       </div>
       <button className="search-btn" data-tour="search" onClick={() => setPalette(true)} aria-label={t('Search and commands')} title={t('Search and commands (⌘K)')}>
-        <Icon name="search" size={wide ? 15 : 18} /> <span className="s-long">{t('Search agents, files and commands')}</span><span className="s-short">{t('Search')}</span> <kbd className="hide-touch">⌘K</kbd>
+        <Icon name="search" size={wide ? 15 : 18} /> <span className="s-long">{t('Search agents, meetings and files')}</span><span className="s-short">{t('Search')}</span> <kbd className="hide-touch">⌘K</kbd>
       </button>
       <div className="top-right">
         <Quiet name="Recording"><RecordingPill /></Quiet>
