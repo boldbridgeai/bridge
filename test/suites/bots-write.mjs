@@ -298,7 +298,7 @@ try {
     const x = await waitingOf('add an offer for Xena')
     const bad = await kit.app(`/bots/questions/${x.id}`, { send: true, text: 'Done.', write: { id: x.write.id, hash: '0'.repeat(64) } }).then(() => null, (e) => e)
     ok(bad?.status === 409 && !fs.existsSync(H('offers', 'xena.md')), 'an approval naming another change (a wrong hash): refused, nothing made', bad?.message)
-    await kit.api(`/bots/questions/${x.id}`, { send: false })
+    await kit.app(`/bots/questions/${x.id}`, { send: false })
     ok(!!(await until(async () => (await inThread(q3.ts)).find((y) => /Tester didn't approve the change, so nothing was changed/.test(y.text || '')), 15000)) && !fs.existsSync(H('offers', 'xena.md')), 'denied from Needs You: nothing changed, and Dana is told')
     ok(events(HI).some((e) => e.type === 'write.declined' && e.by === 'Tester'), 'denied, in the record')
   })
