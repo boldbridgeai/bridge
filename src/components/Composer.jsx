@@ -604,7 +604,7 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], be
         {items.map((it, i) => (
           <div key={it.key} className="slash-row-wrap">
             {it.group && <div className="slash-group" aria-hidden="true">{it.group}</div>}
-            <button role="option" data-key={it.key} aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}`} title={it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
+            <button role="option" data-key={it.key} aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}${it.away ? ' away' : ''}`} aria-disabled={it.away ? true : undefined} title={it.away || it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
               <b>{it.tick && onTick && <span className="slash-tick" aria-hidden="true"><i><Icon name="check" size={10} /></i></span>}{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
               <span className="slash-desc">{it.description}</span>
               {it.badge && <span className={`slash-badge${it.token ? ' token' : ''}`}>{it.badge}</span>}
@@ -1131,7 +1131,14 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       : !filesWait && (mentionQ === '' ? screenIn && (hasMail || mailIn) : meetIn && mailIn && (!typedScreen || screenIn)),
   })
   const steady = !!view && !view.waiting
-  const atItems = view?.rows || []
+  // One from a computer that turns out not to answer keeps its place, but there's nothing to get: it's
+  // dimmed, and picked it says why. (Asked again, the list comes without it.)
+  const awayOf = (it) => {
+    const m = it.meeting || it.mail
+    const gone = it.meeting ? meetIn && meetFound?.unreachable : mailIn && mailFound?.unreachable
+    return m?.machine && gone && gone.includes(m.device) ? t("{name} isn't reachable", { name: m.device }) : null
+  }
+  const atItems = (view?.rows || []).map((it) => { const away = awayOf(it); return away ? { ...it, away } : it })
   const listEmpty = view?.empty || null
   // The row chosen, by its key in the list as it was laid out: the first in a new one, and the same
   // one when rows come after it.
@@ -1204,6 +1211,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     caretTo(pos)
   }
   const pickMention = (it) => {
+    if (it.away) { setNote(it.away); return }
     if (it.screen) { pickScreen(it); return }
     if (it.toMeetings) { setMailAt(-1); setMeetAt(atStart); setArmed(true); return }
     if (it.toMail) { setMeetAt(-1); setMailAt(atStart); return }
@@ -1236,7 +1244,11 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     const k = tickKind(it)
     return [...was.values()].filter((x) => tickKind(x) === k).length >= TICK_MAX[k] ? was : next.set(it.key, it)
   }
-  const tickRow = (it) => { setArmed(true); setTicks(tickIn(ticks, it)) }
+  const tickRow = (it) => {
+    setArmed(true)
+    if (it.away && !ticks.has(it.key)) { setNote(it.away); return }
+    setTicks(tickIn(ticks, it))
+  }
   const addTicked = async () => {
     const list = [...ticks.values()]
     if (!list.length) return
@@ -1289,7 +1301,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       const it = atItems[at]
       if (k.key === 'ArrowDown') at = Math.max(0, Math.min(at + 1, atItems.length - 1))
       else if (k.key === 'ArrowUp') at = Math.max(at - 1, 0)
-      else if (k.key === ' ') { if (it?.tick) marked = tickIn(marked, it) }
+      else if (k.key === ' ') { if (it?.tick && !it.away) marked = tickIn(marked, it) }
       else {
         if (it) pickMention(it)
         // None to pick: Enter does what it does in the box.

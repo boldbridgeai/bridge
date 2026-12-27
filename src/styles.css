@@ -2202,6 +2202,7 @@ button.yg-day:hover { box-shadow: 0 0 0 1.5px var(--accent); }
 .slash-desc { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slash-badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); background: var(--pane-3); padding: 1px 6px; border-radius: 5px; }
 .slash-item.on { background: var(--accent-soft); }
+.slash-item.away > * { opacity: .5; }
 .slash-item.on .slash-desc { color: var(--ink-2); }
 /* Slash commands (not @ mentions): wrap full descriptions at high contrast so long entries like
    /swarm read whole on desktop and phone without mid-word clipping. */
