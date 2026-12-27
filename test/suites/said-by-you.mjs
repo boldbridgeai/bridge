@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import WebSocket from 'ws'
 import { startKit, startRelay, startModel, checks, until, sleep, asPerson, windowFetch, windowHeader } from '../lib/harness.mjs'
-import { botKit } from '../lib/bots.mjs'
+import { botKit, M, OWNER } from '../lib/bots.mjs'
 import { linkAs, linkKept, keepNew } from '../lib/linkclient.mjs'
 import { enterWatch } from '../../server/runtime/origin.js'
 import { sealNote, boxId, unb64u, rawPublic } from '../../relay/web/link.js'
@@ -32,7 +32,7 @@ try {
   const rd = await startRelay('said-desk'), rs = await startRelay('said-studio')
   relays.push(rd, rs)
   model = await startModel('said-by-you')
-  const made = await botKit('said-desk', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rd.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_PLAYBOOK_SETTLE_MS: '3000', BRIDGE_TEST_APP: '1' } } })
+  const made = await botKit('said-desk', { folders: ['Hiring'], env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rd.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Desk', BRIDGE_PLAYBOOK_SETTLE_MS: '3000', BRIDGE_TEST_APP: '1' } } })
   const desk = made.kit
   slack = made.slack
   kits.push(desk)
@@ -302,6 +302,57 @@ try {
     ok(no.status === 400 && /^Look .+'s draft over first/.test(no.said || '') && (await desk.api(`/bots/${d.bot.id}`)).draft, 'Create that doesn\'t say which draft you looked at: refused', { no, rev: s?.rev })
     const yes = await tried(you(`/bots/${d.bot.id}/create`, { rev: s?.rev }))
     ok(yes.status === 200, 'as you were shown it: made', yes)
+  })
+
+  // ---------- What another computer's word isn't enough for ----------
+  await part('files, pushes and links, from Studio', async () => {
+    const own = /^Only you can .+: in the Bridge AI app on Desk/
+    const acts = [['push', { act: 'once' }, 'a push'], ['share', { act: 'once' }, 'a Share Link'], ['screen', { allow: true }, 'a request it holds']]
+    for (const [at, body, what] of acts) {
+      const w = await from('window')(`/bots/questions/none/${at}`, body)
+      const here = await tried(you(`/bots/questions/none/${at}`, body))
+      const ph = await first.request('POST', `/api/bots/questions/none/${at}`, body)
+      ok(w.status === 403 && w.code === 'person' && own.test(w.said || '') && here.code !== 'person' && ph.json?.code !== 'person', `${what}: not from Studio's window; from Desk's, or a phone it keeps`, { w, here, ph })
+    }
+    await you('/bots', { name: 'Hiring', description: 'Offers and roles' })
+    const hi = (await desk.api('/bots')).bots.find((x) => x.name === 'Hiring').id
+    await you(`/bots/${hi}/settings`, { who: 'named', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/Hiring'], answerIn: 'thread', auto: true })
+    await you(`/bots/${hi}/settings`, { changes: 'edit', writesTo: ['~/Hiring'] })
+    const file = path.join(desk.home, 'Hiring', 'offer.md')
+    const holds = async (n) => { await slack.ask({ user: 'U0DANA', text: `${M} Hiring: write offer ${n} [edit Hiring/offer.md Offer ${n}] [answer Written ${n}.]` }); return until(async () => (await desk.api('/bots')).needs?.find((x) => new RegExp(`offer ${n}`).test(x.text) && x.write?.state === 'waiting'), 40000) }
+    for (const [n, as] of [['one', you], ['two', async (u, body) => { const r = await first.request('POST', `/api${u}`, body); if (r.status !== 200) throw Object.assign(new Error(r.json?.error), { status: r.status, j: r.json }); return r.json }]]) {
+      const q = await holds(n)
+      const body = { send: true, text: `Written ${n}.`, write: { id: q?.write?.id, hash: q?.write?.hash } }
+      const no = await from('window')(`/bots/questions/${q?.id}`, body)
+      const plain = await from('window')(`/bots/questions/${q?.id}`, { send: true, text: `Written ${n}.` })
+      const was = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+      ok(!!q && [no, plain].every((r) => r.status === 403 && r.code === 'person' && own.test(r.said || '')) && !was.includes(`Offer ${n}`), `a change to files (${n}): Studio's window can't approve it, whether or not it says it's one`, { q: !!q, no, plain, was })
+      const yes = await tried(as(`/bots/questions/${q?.id}`, body))
+      ok(yes.status === 200 && !!(await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(`Offer ${n}`), 15000)), `${n === 'one' ? 'Desk\'s window' : 'a phone Desk keeps'} can`, yes)
+    }
+    const later = await holds('three')
+    const drop = await from('window')(`/bots/questions/${later?.id}`, { send: false })
+    ok(drop.status === 200, 'saying no to one: from anywhere, as before', drop)
+  })
+
+  // ---------- The key Studio is known by ----------
+  await part('Studio\'s key', async () => {
+    const mine = path.join(studio.data, 'machines.json'), theirs = path.join(desk.data, 'relay.json')
+    const json = (f) => JSON.parse(fs.readFileSync(f, 'utf8'))
+    const all = () => fs.readdirSync(studio.data, { recursive: true }).map((f) => path.join(studio.data, String(f))).filter((f) => fs.statSync(f).isFile() && /"d":"[\w-]{43}"/.test(fs.readFileSync(f, 'latin1'))).map((f) => path.relative(studio.data, f)).filter((f) => !/^(relay|push)/.test(f))
+    const online = () => until(async () => (await studio.api('/machines')).machines.find((x) => x.name === 'Desk')?.online, 30000, 300)
+    const pub = json(mine).machines[0].device.pub
+    ok(pub && !json(mine).machines[0].device.jwk && !all().length, 'not in a file a program can read', { device: Object.keys(json(mine).machines[0].device), all: all() })
+    await studio.restart()
+    ok(await online() && (await from('window')(`/bots/${id}`)).status === 200, 'and the link is up again after a restart')
+    // One kept in the open, as every version before kept it: sealed as Bridge AI starts, and the same key.
+    const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
+    const raw = Buffer.from(await crypto.subtle.exportKey('raw', pair.publicKey)).toString('base64url')
+    await desk.restart(() => { const c = json(theirs); const d = c.devices.find((x) => x.key === pub); d.key = raw; fs.writeFileSync(theirs, JSON.stringify(c)) })
+    await studio.restart(async () => { const c = json(mine); c.machines[0].device = { pub: raw, jwk: await crypto.subtle.exportKey('jwk', pair.privateKey) }; fs.writeFileSync(mine, JSON.stringify(c)) })
+    ok(await online() && !json(mine).machines[0].device.jwk && !all().length, 'one from before, in the open: sealed, and it still opens the link', { device: Object.keys(json(mine).machines[0].device), all: all(), m: (await studio.api('/machines')).machines })
+    await studio.restart()
+    ok(!!(await online()), 'and the time after')
   })
 } catch (e) { ok(false, `crashed: ${e.stack}`) } finally {
   for (const c of links) { try { c.close?.() } catch { /* closed */ } }

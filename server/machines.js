@@ -1249,6 +1249,8 @@ export function viaHosted(id) {
 
 // ---------- start ----------
 export function start() {
+  // (A key kept in the open by a version before this: sealed now, whether that computer's on or not.)
+  for (const m of conf.machines) if (m.device?.jwk) keyOf(m).catch(() => { /* said when it's needed */ })
   for (const m of conf.machines) if ((m.state === 'linked' || m.state === 'asking') && !m.norelay) linkOf(m).start()
 }
 // The wake-up ping (relay.js wake, POST /api/system/wake: the desktop app on waking, unlocking or a
