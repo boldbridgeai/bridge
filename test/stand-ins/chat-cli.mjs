@@ -10,6 +10,8 @@
 //   <kind>.stuck.mjs             it never asks the model
 //   agy.welcomes.mjs             its first start's pages come whatever its settings say
 //   claude.asks.mjs              /model asks whether it's meant, and takes nothing but an Enter then
+//   grok.forgets.mjs             what it's started with is gone once its question about the folder is answered
+//   grok.quiet.mjs               it draws nothing while it works, and asks about the folder in other words
 // Knows: what it's started with, a bracketed paste and Enter, /model, /compact, /clear (/new), /exit.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -79,7 +81,9 @@ async function turn(text) {
   if (how === 'stuck') return
   talk.push(kind === 'agy' ? { role: 'user', parts: [{ text }] } : kind === 'claude' || kind === 'grok' ? { role: 'user', content: text } : { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
   for (;;) {
+    if (kind === 'grok' && how !== 'quiet') process.stdout.write('\r\n  ⠋ Thinking… 0.1s   [stop]\r\n')
     const got = await ask(talk, TOOLS)
+    if (kind === 'grok') process.stdout.write('\x1b[2J\x1b[H')
     if (kind === 'grok') {
       talk.push(got)
       const [c] = got.tool_calls || []
@@ -122,6 +126,9 @@ const welcome = kind === 'agy' && (how === 'welcomes' || !(() => { try { return 
 const show = (s) => process.stdout.write(`${s.replace(/\n/g, '\r\n')}\r\n> `)
 let picking = 0
 let asking = null
+// Grok Build's question about a folder with instructions for agents in it, before anything else; and its
+// line over its box while it works.
+let trusting = kind === 'grok' && !going && fs.existsSync(path.join(cwd, 'AGENTS.md'))
 async function entered(text) {
   if (welcome) return show('Terms of Service. [Done]')
   if (asking) { log.switched(asking); asking = null; return show('Model changed.') }
@@ -147,6 +154,7 @@ let box = ''
 let busy = Promise.resolve()
 process.stdin.on('data', (d) => {
   for (const c of d.replace(/\x1b\[(?:200|201)~|\x1b\[[A-D]/g, '')) {
+    if (trusting) { if (c === 'y') { trusting = false; process.stdout.write('\x1b[2J\x1b[H'); if (how !== 'forgets') busy = busy.then(() => entered(first)); show('Ready.') } continue }
     if (c === '\r') { const t = box; box = ''; busy = busy.then(() => entered(t)) } else box += c
   }
 })
@@ -158,5 +166,6 @@ if (kind === 'claude' && how !== 'elsewhere') {
 }
 process.stdout.write('\x1b[?2004h')
 if (going) log.resumed()
-show('Ready.')
-if (first) busy = busy.then(() => entered(first))
+if (trusting) show(how === 'quiet' ? 'Is this folder all right? y/n' : 'Do you trust the contents of this directory?\n  Yes, proceed   y\n  No, quit       n')
+else show('Ready.')
+if (first && !trusting) busy = busy.then(() => entered(first))

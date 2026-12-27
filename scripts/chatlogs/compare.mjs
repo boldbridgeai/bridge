@@ -4,7 +4,7 @@
 // name somebody chose (a folder, a file, a group's own names), so a report can be published.
 //
 // The folder: home/, the home the CLI ran in, and said.json, what was said to it and what it
-// answered ({ kind, version, cwd, runs: [{ startedAt, sessionId, sent: [{ step, text, in, reply … }] }],
+// answered ({ kind, version, cwd, runs: [{ startedAt, sessionId, cwd?, sent: [{ step, text, in, reply … }] }],
 // untried }; drive.mjs writes it). Without said.json, the shapes alone.
 //
 // The readers take their folders from the home they're loaded in: compare() sets HOME for its whole
@@ -176,9 +176,11 @@ async function readersIn(home) {
 // by what was sent to it, how it was started or the id it was given (known.js finds), after each start and each /clear,
 // then read.
 async function conversations(kind, said, R, K) {
-  const all = [{ sent: [], id: null }]
+  const all = [{ sent: [], id: null, cwd: said.cwd }]
   for (const run of said.runs) {
-    const a = { paneId: 'p', kind, cwd: said.cwd, status: 'idle', sessionId: run.sessionId || null }
+    const cwd = run.cwd || said.cwd
+    if (cwd !== all.at(-1).cwd) all.push({ sent: [], id: null, cwd })
+    const a = { paneId: 'p', kind, cwd, status: 'idle', sessionId: run.sessionId || null }
     const w = { startedAt: run.startedAt, left: null, submittedAt: 0, given: !!run.sessionId }
     const sent = []
     const rt = { fleet: async () => ({ agents: [{ ...a }] }), read: async () => '', whence: () => w, setSession: async (_, id) => { a.sessionId = id; w.given = false } }
@@ -188,8 +190,8 @@ async function conversations(kind, said, R, K) {
     const settle = async () => {
       if (sent.length) {
         // (runtime/builtin.js tryDiscover)
-        if (starts && !a.sessionId && !w.left) a.sessionId = R.discoverSession(kind, said.cwd, run.startedAt, others(), { said: sent[0].text })
-        if (K.finds === 'named' && !a.sessionId && w.left) a.sessionId = R.discoverSession(kind, said.cwd, w.left.at, others(), { said: sent.at(-1).text })
+        if (starts && !a.sessionId && !w.left) a.sessionId = R.discoverSession(kind, cwd, run.startedAt, others(), { said: sent[0].text })
+        if (K.finds === 'named' && !a.sessionId && w.left) a.sessionId = R.discoverSession(kind, cwd, w.left.at, others(), { said: sent.at(-1).text })
         // (A new one each time: it takes no second look within a moment of the first.)
         await (whose || (starts ? R.makeAgyChat({ rt, sentTo: () => sent }) : null))?.look({ ...a }, { now: true })
       }
@@ -200,7 +202,7 @@ async function conversations(kind, said, R, K) {
         await settle()
         w.left = { id: a.sessionId, at: s.in }
         a.sessionId = null
-        all.push({ sent: [], id: null })
+        all.push({ sent: [], id: null, cwd })
       }
       sent.push({ text: s.text, in: s.in, mid: false, opening: !!s.opening })
       w.submittedAt = s.in
@@ -228,7 +230,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
   const K = known[kind]
   if (!K) throw new Error(`Say which CLI wrote these logs: ${Object.keys(known).join(', ')}.`)
   const home = fs.realpathSync(said ? path.join(folder, 'home') : folder)
-  const out = { cli: kind, name: K.name, version: /^\d+(\.\d+){1,3}$/.test(said?.version || '') ? said.version : null, scripted: !!said, miss: [], news: [], untried: [], kinds: [], files: [] }
+  const out = { cli: kind, name: K.name, version: /^\d+(\.\d+){1,3}$/.test(said?.version || '') ? said.version : null, scripted: !!said, miss: [], news: [], untried: [], seen: [], kinds: [], files: [] }
   const miss = (s) => { if (!out.miss.includes(s)) out.miss.push(s) }
   const news = (s) => { if (!out.news.includes(s)) out.news.push(s) }
 
@@ -282,6 +284,20 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
       if (is) miss(`\`${f}\` in what it keeps of which conversation it's in (\`~/${K.folder}/${K.record.where}\`) is ${types(is)}. Chat takes ${types(want)}.`)
     }
   }
+  // What Bridge AI made of its screen meanwhile (drive.mjs seesIt).
+  const looked = said.runs.flatMap((r) => r.sent).filter((s) => s.saw)
+  const where = (list) => list.map((s) => s.step).join('; ')
+  const unseen = looked.filter((s) => s.saw.working === false)
+  const restless = looked.filter((s) => s.saw.rests === false)
+  if (unseen.length) miss(`Bridge AI wouldn't see on its screen that it's working (${where(unseen)}).`)
+  if (restless.length) miss(`Bridge AI would take it for working, or asking you something, when it's done (${where(restless)}).`)
+  if (!unseen.length && !restless.length && looked.some((s) => s.saw.working)) out.seen.push('Bridge AI sees on its screen when it\'s working and when it\'s done.')
+  for (const s of looked.filter((x) => x.saw.asked != null)) {
+    if (!s.saw.asked) news('It doesn\'t ask about a folder with instructions for agents in it.')
+    else if (!s.saw.asking) miss('Bridge AI wouldn\'t see on its screen that it asks about the folder.')
+    if (s.lost) miss('The message it was started with never goes in when it asks about the folder first.')
+    else if (s.saw.asked && s.saw.asking && s.reply) out.seen.push('It asks about a folder with instructions for agents in it, and Bridge AI sees that it does. The message it was started with goes in by itself once that\'s answered.')
+  }
   const R = await readersIn(home)
   const convs = await conversations(kind, said, R, K)
   const turns = said.runs.flatMap((r) => r.sent).filter((s) => !s.command && s.reply)
@@ -296,12 +312,12 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
   for (const c of convs) {
     const sent = c.sent.filter((s) => !s.command && s.reply)
     if (!sent.length) continue
-    const got = c.id ? wholeOf(R, { kind, sessionId: c.id, cwd: said.cwd }) : { messages: [], why: 'no-session' }
+    const got = c.id ? wholeOf(R, { kind, sessionId: c.id, cwd: c.cwd }) : { messages: [], why: 'no-session' }
     const m = got.messages
     // The files this conversation is in, in the order it went through them.
     const held = sent.map((s) => logs.filter((x) => x.bytes.includes(written(s.text))))
     const through = [...new Set(held.flatMap((h) => (h.length ? [h.toSorted((a, b) => entriesOf(a).length - entriesOf(b).length)[0]] : [])))]
-    const at = R.locate(kind, c.id || '', said.cwd)
+    const at = R.locate(kind, c.id || '', c.cwd)
     if (through.length > 1) {
       const last = through.at(-1)
       const first = sent[held.findIndex((h) => h.length && !h.includes(through[0]))]
@@ -334,7 +350,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
           if (!ch) miss('Chat doesn\'t show the file it changed.')
           else if (ch.add !== 1 || ch.del !== 1) miss('Chat counts the lines it changed wrong.')
           else {
-            const [d] = R.replyDiffs({ kind, sessionId: c.id, cwd: said.cwd }, [ed.call]).files
+            const [d] = R.replyDiffs({ kind, sessionId: c.id, cwd: c.cwd }, [ed.call]).files
             if (!d) miss('Chat has no diff for the file it changed.')
             else if (s.from && !(d.lines.includes(`-${s.from}`) && d.lines.includes(`+${s.to}`))) miss('Chat\'s diff of the file it changed doesn\'t have the lines as they are.')
           }
@@ -362,8 +378,8 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
     if (K.shows.includes('model') && c.sent.some((s) => s.before === 'model') && !m.some((x) => x.role === 'event' && /^set model to/i.test(x.text))) miss('Chat doesn\'t say that the model was switched.')
     if (K.shows.includes('compact') && c.sent.some((s) => s.before === 'compact') && !m.some((x) => x.role === 'event' && x.summary)) miss('Chat doesn\'t say that the conversation was summed up (/compact).')
     const on = sent.at(-1).model
-    if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}).`)
-    if (c.id && !lost.its.some((l) => l.s === sent.at(-1)) && !R.preview({ kind, sessionId: c.id, cwd: said.cwd })?.text) miss('Its tile has nothing to show for what it said last.')
+    if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: c.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}).`)
+    if (c.id && !lost.its.some((l) => l.s === sent.at(-1)) && !R.preview({ kind, sessionId: c.id, cwd: c.cwd })?.text) miss('Its tile has nothing to show for what it said last.')
   }
   // The conversation kept in a place not known, beside the one that is (where it's going, maybe).
   for (const x of files) if (!x.log && !x.also && turns.filter((s) => x.bytes.includes(written(s.reply))).length * 2 >= turns.length && turns.length) news(`The conversation is kept in a place not known: \`${x.place}\`.`)
@@ -380,6 +396,7 @@ export function report(r) {
   part('What Chat would miss', r.miss)
   part('Not tried', r.untried)
   part(ok ? 'New, with nothing missing because of it' : 'New', r.news)
+  part('In its terminal', r.seen)
   if (r.files.length) part('Its logs', r.files.map((f) => `\`${f.place}\`${f.n > 1 ? ` (${f.n})` : ''}`))
   if (r.kinds.length) lines.push('### Kinds of entry', '', '| Kind | How many | |', '|---|---|---|', ...r.kinds.map((k) => `| \`${k.kind}\` | ${k.n} | ${k.how} |`), '')
   return lines.join('\n')

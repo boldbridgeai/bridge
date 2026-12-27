@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { TURNS, FILE_BEFORE } from '../../scripts/chatlogs/conversation.js'
+import { turnsFor, FILE_BEFORE } from '../../scripts/chatlogs/conversation.js'
 
 // What each is on at first, what it's switched to, and the version these are the logs of.
 export const MODELS = { claude: ['claude-opus-5-6', 'claude-sonnet-5-6'], codex: ['gpt-6.2-sol', 'gpt-6.3-astra'], agy: ['gemini-4-neon-high', 'gemini-4-carbon-high'], grok: ['grok-stand-in', 'grok-stand-in-two'] }
@@ -183,7 +183,7 @@ export class CliLog {
 }
 
 // The whole conversation, as if it had just been had: { folder, said, log }.
-export function madeUp(folder, { kind, change = {}, turns = TURNS }) {
+export function madeUp(folder, { kind, change = {}, turns = turnsFor(kind) }) {
   const home = path.join(folder, 'home')
   const cwd = path.join(home, 'work', 'shop')
   fs.mkdirSync(cwd, { recursive: true })
@@ -195,8 +195,14 @@ export function madeUp(folder, { kind, change = {}, turns = TURNS }) {
     if (t.before === 'resume') { said.runs.push({ startedAt: log.t + 200, sessionId: log.id, sent: [] }); log.resumed() }
     if (t.before === 'model') { run().push({ command: true, step: t.step, text: '/model other', in: log.t + 100 }); log.switched(MODELS[kind][1]) }
     if (t.before === 'compact') { run().push({ command: true, step: t.step, text: '/compact', in: log.t + 100 }); log.compacted() }
+    if (t.before === 'folder') {
+      log.cleared()
+      log.cwd = path.join(log.home, 'work', 'gate')
+      fs.mkdirSync(log.cwd, { recursive: true })
+      said.runs.push({ startedAt: log.t + 200, sessionId: log.id, cwd: log.cwd, sent: [] })
+    }
     if (t.before === 'clear') { run().push({ command: true, clear: true, step: t.step, text: kind === 'codex' || kind === 'grok' ? '/new' : '/clear', in: log.t + 100 }); log.cleared() }
-    run().push({ step: t.step, text: t.text, reply: t.reply, in: log.t + 200, model: log.model, ...(t.before && { before: t.before }), ...(t.does && { does: t.does }), ...(t.from && { from: t.from, to: t.to }), ...(i === 0 && { opening: true }) })
+    run().push({ step: t.step, text: t.text, reply: t.reply, in: log.t + 200, model: log.model, ...(t.before && { before: t.before }), ...(t.does && { does: t.does }), ...(t.from && { from: t.from, to: t.to }), ...((i === 0 || t.before === 'folder') && { opening: true }), ...(t.before === 'folder' && { saw: { asked: true, asking: true, rests: true } }) })
     log.you(t.text)
     if (t.does === 'command') log.ran(t.command)
     if (t.does === 'edit') log.edited(t.file, t.from, t.to)

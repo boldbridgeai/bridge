@@ -140,7 +140,10 @@ export async function startModel(kind, models = []) {
       else if (kind === 'claude') words = `<summary>${words}</summary>`
     }
     const done = () => { if (mine && !call) turn.answered = Date.now() }
-    ;(kind === 'claude' ? messages : kind === 'agy' ? contents : kind === 'grok' ? completions : responses)(res, body, words, call, done)
+    const send = () => (kind === 'claude' ? messages : kind === 'agy' ? contents : kind === 'grok' ? completions : responses)(res, body, words, call, done)
+    // (hold: how long it takes to begin, for a look at the screen meanwhile.)
+    if (mine && turn.hold) setTimeout(send, turn.hold)
+    else send()
   }
   const stream = (res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); return (type, d = {}) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`) }
   function messages(res, body, words, call, done) {

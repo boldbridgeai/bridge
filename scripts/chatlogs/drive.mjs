@@ -14,7 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { TURNS, FILE_BEFORE, BEFORE } from './conversation.js'
+import { turnsFor, FILE_BEFORE, BEFORE, INSTRUCTIONS } from './conversation.js'
 import { startModel } from './model.mjs'
 import { adapter } from '../../server/agents.js'
 import headless from '@xterm/headless'
@@ -86,11 +86,16 @@ export function startsWith(kind, { model, id = null, prompt = null, resume = nul
   return [...a.access('full', { version }), ...(model ? a.model(model) : []), ...(resume ? a.resume(resume) : a.start({ sessionId: id, prompt }))]
 }
 
-// pace: how long it's left alone once its screen is still, and how long it has for an answer.
-export async function drive({ kind, program, folder, version = null, turns = TURNS, pace = {}, say = console.log, look = () => {} }) {
+// What Bridge AI makes of a screen (lines), as runtime/builtin.js statusOf reads it: Grok Build's status
+// is told by nothing else.
+const seesIt = { grok: (lines) => { const a = adapter('grok'); return { working: a.busy.test(lines.slice(-14).join('\n')), asking: a.asks.test(lines.slice(-6).join('\n')) } } }
+
+// pace: how long it's left alone once its screen is still, how long it has for an answer, and how
+// long for one its question about a folder is in the way of.
+export async function drive({ kind, program, folder, version = null, turns = turnsFor(kind), pace = {}, say = console.log, look = () => {} }) {
   if (!LOGS[kind]) throw new Error(`Say which CLI: ${Object.keys(LOGS).join(', ')}.`)
   if (version != null && !/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Not a version number.')
-  const { quiet = 1500, answer = 120000, again = 15000 } = pace
+  const { quiet = 1500, answer = 120000, again = 15000, asking = 30000 } = pace
   const model = await startModel(kind, MODELS[kind])
   let pty = null
   try {
@@ -113,14 +118,14 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
     const skip = (i) => { for (const u of turns.slice(i + 1)) untried(u.step, 'the one before it didn\'t go through') }
 
     let term = null
-    const start = async (args, sessionId) => {
+    const start = async (args, sessionId, where = cwd) => {
       const js = /\.[cm]?js$/.test(program)
-      const p = pty.spawn(js ? process.execPath : program, [...(js ? [program] : []), ...args], { name: 'xterm-256color', cols: 120, rows: 40, cwd, env })
+      const p = pty.spawn(js ? process.execPath : program, [...(js ? [program] : []), ...args], { name: 'xterm-256color', cols: 120, rows: 40, cwd: where, env })
       const mine = { p, last: Date.now(), ended: null, screen: new headless.Terminal({ cols: 120, rows: 40, allowProposedApi: true }) }
       p.onData((d) => { mine.last = Date.now(); mine.screen.write(d) })
       p.onExit(({ exitCode }) => { mine.ended = exitCode ?? -1 })
       term = mine
-      said.runs.push({ startedAt: Date.now(), sessionId, sent: [] })
+      said.runs.push({ startedAt: Date.now(), sessionId, ...(where !== cwd && { cwd: where }), sent: [] })
     }
     const still = async (most = 20000) => { const till = Date.now() + most; await sleep(quiet); while (term.ended == null && Date.now() - term.last < quiet && Date.now() < till) await sleep(50) }
     const keys = async (k) => { if (term.ended == null) term.p.write(k) }
@@ -157,6 +162,9 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         const turn = { ...t, ...(t.file && { path: path.join(cwd, t.file), after: FILE_BEFORE.replace(t.from, t.to) }) }
         const note = (at, text, more = {}) => said.runs.at(-1).sent.push({ command: true, step: t.step, text, in: at, ...more })
         let at = null
+        const see = seesIt[kind]
+        const saw = {} // what Bridge AI made of its screen
+        if (see && i && !t.does && !t.before) turn.hold = 3 * quiet
         if (i === 0) {
           model.expect(turn)
           const id = kind === 'claude' || kind === 'grok' ? crypto.randomUUID() : null
@@ -179,19 +187,36 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
           note(await command('/compact'), '/compact')
           for (const till = Date.now() + 30000; model.sides() === asked && Date.now() < till && term.ended == null;) await sleep(100)
           await still()
+        } else if (t.before === 'folder') {
+          await close()
+          const other = path.join(home, 'work', 'gate')
+          fs.mkdirSync(other, { recursive: true })
+          fs.writeFileSync(path.join(other, 'AGENTS.md'), INSTRUCTIONS)
+          model.expect(turn)
+          const id = crypto.randomUUID()
+          at = Date.now()
+          await start(startsWith(kind, { model: set, id, prompt: t.text, cwd: other, version }), id, other)
+          await still()
+          for (const till = Date.now() + 8 * quiet; !turn.model && !see(onScreen()).asking && Date.now() < till && term.ended == null;) await sleep(50)
+          saw.asked = !turn.model
+          if (saw.asked) { saw.asking = see(onScreen()).asking; if (!saw.asking) look(BEFORE.folder, onScreen()); await keys('y') } // (Yes, proceed)
         } else if (t.before === 'clear') { note(await command(NEW[kind]), NEW[kind], { clear: true }); await still() }
-        if (i) { model.expect(turn); at = await send(t.text) }
+        if (at == null) { model.expect(turn); at = await send(t.text) }
         // Its answer. (An Enter can be taken for part of the paste, or a question be in the way: once
-        // more, twice at most.)
-        let pressed = 0
-        for (const from = Date.now(); !turn.answered && term.ended == null && Date.now() - from < answer;) {
+        // more, twice at most. None where it's to go in by itself, which is what's looked at.)
+        let pressed = saw.asked ? 2 : 0
+        for (const from = Date.now(); !turn.answered && term.ended == null && Date.now() - from < (saw.asked ? asking : answer);) {
+          if (turn.hold && turn.model) saw.working ||= see(onScreen()).working
           if (!turn.model && pressed < 2 && Date.now() - from > again * (pressed + 1)) { pressed++; await keys('\r') }
           await sleep(50)
         }
         await still()
+        if (see && turn.answered) { const now = see(onScreen()); saw.rests = !now.working && !now.asking; if (turn.hold) saw.working ||= false }
         const did = !turn.answered ? null : !t.does || (t.does === 'command' ? /lantern-ok/.test(turn.came) : fs.readFileSync(turn.path, 'utf8') === turn.after)
-        said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...(i === 0 && { opening: true }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does, ...(t.from && { from: t.from, to: t.to }) }) }) })
+        said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...((i === 0 || t.before === 'folder') && { opening: true }), ...(see && { saw }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does, ...(t.from && { from: t.from, to: t.to }) }) }) })
         if (!did) look(t.step, onScreen())
+        // (Its question answered, and what it was started with never said: that's for the report.)
+        if (!turn.answered && saw.asked && !turn.model && term.ended == null) { said.runs.at(-1).sent.at(-1).lost = true; say(`done: ${t.step}`); continue }
         if (!turn.answered) {
           untried(t.step, term.ended != null ? `it closed by itself (code ${Number(term.ended)})` : turn.model ? 'it never came back for the answer' : 'the model was never asked')
           skip(i)

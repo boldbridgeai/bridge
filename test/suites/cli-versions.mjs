@@ -24,7 +24,7 @@ delete process.env.GROK_HOME
 if (os.homedir() !== home) throw new Error('the home isn\'t this suite\'s')
 const { KNOWN } = await import('../../scripts/chatlogs/known.js')
 const { shapesOf } = await import('../../scripts/chatlogs/compare.mjs')
-const { TURNS } = await import('../../scripts/chatlogs/conversation.js')
+const { TURNS, turnsFor } = await import('../../scripts/chatlogs/conversation.js')
 const { mayRun, drive, startsWith } = await import('../../scripts/chatlogs/drive.mjs')
 const { pick, pickVersion, installedIn, fromManifest, download } = await import('../../scripts/chatlogs/version.mjs')
 const { callsFor } = await import('../../scripts/chatlogs/model.mjs')
@@ -66,7 +66,7 @@ const check = (folder, ...more) => new Promise((resolve) => {
   p.on('close', (code) => resolve({ code, out, err }))
 })
 // What nobody may find in a report: what was said, what was run, where, and any id.
-const SECRETS = [...TURNS.flatMap((t) => [t.text, t.reply, t.command, t.from, t.to, t.file]).filter(Boolean), 'marigold', 'lantern', 'kettle', 'walnut', 'pepper', 'copper', 'shop', 'secret', os.userInfo().username]
+const SECRETS = [...turnsFor('grok').flatMap((t) => [t.text, t.reply, t.command, t.from, t.to, t.file]).filter(Boolean), 'marigold', 'lantern', 'kettle', 'walnut', 'pepper', 'copper', 'shop', 'secret', os.userInfo().username]
 const leaks = (text) => [...SECRETS.filter((s) => text.toLowerCase().includes(String(s).toLowerCase())), ...(text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/g) || []), ...(text.match(/\d{4}-\d{2}-\d{2}/g) || [])]
 
 const said = (e) => e.type === 'user' && typeof e.message?.content === 'string' && !/^</.test(e.message.content) && !e.isCompactSummary
@@ -112,7 +112,7 @@ const CASES = [
   { name: 'names somebody chose where a kind and a field are', kind: 'codex', green: true, change: { entry: (e) => (e.type === 'turn_context' ? [{ type: 'event_msg', timestamp: e.timestamp, payload: { type: 'the secret plan.txt' } }, { ...e, 'my secret/file': 1 }] : e) }, news: [/A kind of entry never seen before: `event_msg \(a name not shown\)`/, /Fields never seen before in `turn_context` entries: `\(a name not shown\)` \(a number\)/] },
   { name: 'the logs under another name', kind: 'codex', green: true, change: { file: (f) => f.replace('rollout-', 'thread-') }, news: [/^A log named another way: `~\/\.codex\/sessions\/<time>\/<time>\/<time>\/\*-<time>-<id>\.jsonl`/] },
   { name: 'a new kind of step and a new field', kind: 'agy', green: true, change: { entry: (e) => (e.type === 'USER_INPUT' ? [e, { type: 'MOOD_RING', source: 'SYSTEM', status: 'DONE', content: 'secret blue' }] : e.type === 'GENERIC' ? { ...e, weather: 'secret rain' } : e) }, news: [/A kind of entry never seen before: `MOOD_RING` \(9 times\)/, /Fields never seen before in `GENERIC` entries: `weather` \(text\)/] },
-  { name: 'a new kind of entry and a new field', kind: 'grok', green: true, change: { entry: (e) => (e.params.update.sessionUpdate === 'user_message_chunk' ? [{ ...e, params: { ...e.params, update: { sessionUpdate: 'mood_ring', colour: 'secret blue' } } }, says('user_message_chunk', (u) => ({ ...u, weather: 'secret rain' }))(e)] : e) }, news: [/A kind of entry never seen before: `mood_ring` \(8 times\)/, /Fields never seen before in `user_message_chunk` entries: `params\.update\.weather` \(text\)/] },
+  { name: 'a new kind of entry and a new field', kind: 'grok', green: true, change: { entry: (e) => (e.params.update.sessionUpdate === 'user_message_chunk' ? [{ ...e, params: { ...e.params, update: { sessionUpdate: 'mood_ring', colour: 'secret blue' } } }, says('user_message_chunk', (u) => ({ ...u, weather: 'secret rain' }))(e)] : e) }, news: [/A kind of entry never seen before: `mood_ring` \(9 times\)/, /Fields never seen before in `user_message_chunk` entries: `params\.update\.weather` \(text\)/] },
   // What Chat would miss.
   { name: 'on in a new file that doesn\'t say so', kind: 'codex', change: { resume: (l) => l.moveTo({ all: true }) }, miss: [/^Your messages would be missing from Chat \(a message after resuming; a message after \/compact\): in another file than the one Chat reads/, /^Its answers would be missing/], news: [/doesn't say that it carries another on, and has what came before too\. Chat doesn't go on to it/] },
   { name: 'your messages under another kind', kind: 'claude', change: { entry: (e) => (said(e) ? { ...e, type: 'human_turn' } : e) }, miss: [/^Your messages would be missing from Chat \(the first message; .*\): logged in `human_turn` entries/], news: [/never seen before: `human_turn` \(8 times\)/] },
@@ -132,8 +132,8 @@ const CASES = [
   { name: 'the lines it changed kept another way', kind: 'agy', change: { entry: calls((c) => (c.name === 'edit_file' ? { ...c, args: { ...c.args, Target: c.args.Target.toUpperCase() } } : c)) }, miss: [/^Chat's diff of the file it changed doesn't have the lines as they are/] },
   { name: 'the model by another name', kind: 'agy', change: { entry: (e) => (e.model ? { ...e, model: e.model.replace(/-high$/, '') } : e) }, miss: [/^Chat doesn't know the model it was on last \(after a message after \/clear\)/] },
   { name: 'the logs in another folder', kind: 'agy', change: { file: (f) => f.replace('brain', 'threads') }, miss: [/^No log where Chat looks for one \(`~\/\.gemini\/antigravity-cli\/brain\/<id>\/\.system_generated\/logs\/transcript_full\.jsonl`\)/, /kept in `~\/\.gemini\/antigravity-cli\/threads\/<id>\/[^`]*\.jsonl`, where Chat doesn't look/] },
-  { name: 'your messages under another kind', kind: 'grok', change: { entry: says('user_message_chunk', (u) => ({ ...u, sessionUpdate: 'human_turn' })) }, miss: [/^Your messages would be missing from Chat \(the first message; .*\): logged in `human_turn` entries/], news: [/never seen before: `human_turn` \(8 times\)/] },
-  { name: 'which message is which is gone', kind: 'grok', change: { entry: says('user_message_chunk', (u) => ({ ...u, _meta: { modelId: u._meta.modelId } })) }, miss: [/^`user_message_chunk` entries have no `params\.update\._meta\.promptIndex` \(8 of 8\)\. Chat needs it/] },
+  { name: 'your messages under another kind', kind: 'grok', change: { entry: says('user_message_chunk', (u) => ({ ...u, sessionUpdate: 'human_turn' })) }, miss: [/^Your messages would be missing from Chat \(the first message; .*\): logged in `human_turn` entries/], news: [/never seen before: `human_turn` \(9 times\)/] },
+  { name: 'which message is which is gone', kind: 'grok', change: { entry: says('user_message_chunk', (u) => ({ ...u, _meta: { modelId: u._meta.modelId } })) }, miss: [/^`user_message_chunk` entries have no `params\.update\._meta\.promptIndex` \(9 of 9\)\. Chat needs it/] },
   { name: 'the lines it changed as another kind of block', kind: 'grok', change: { entry: says('tool_call_update', (u) => ({ ...u, content: u.content.map((c) => (c.type === 'diff' ? { type: 'patch', path: c.path, text: 'secret' } : c)) })) }, miss: [/^Chat doesn't show the file it changed/], news: [/A kind of block never seen before in `tool_call_update` entries: `patch` \(2 times\)/] },
   { name: 'the model nowhere', kind: 'grok', change: { entry: says('user_message_chunk', (u) => ({ ...u, _meta: { promptIndex: u._meta.promptIndex } })) }, miss: [/^Chat doesn't know the model it was on last \(after a message after \/clear\)/] },
   { name: 'resumed, it goes on in another conversation that has it all', kind: 'grok', change: { resume: (l) => l.moveTo({ all: true }) }, miss: [/^Your messages would be missing from Chat \(a message after resuming; a message after \/compact\): in another file than the one Chat reads/], news: [/doesn't say that it carries another on, and has what came before too\. Chat doesn't go on to it/] },
@@ -269,20 +269,23 @@ else {
     fs.symlinkSync(path.join(ROOT, 'test', 'stand-ins', 'chat-cli.mjs'), program)
     const folder = path.join(base, 'driven', name)
     const [told, seen] = [[], []]
-    await drive({ kind: name.split('.')[0], program, folder, version: '9.9.9', pace: { quiet: 400, answer: 20000, again: 3000 }, say: (s) => told.push(s), look: (step, lines) => seen.push({ step, lines }) })
+    await drive({ kind: name.split('.')[0], program, folder, version: '9.9.9', pace: { quiet: 400, answer: 20000, again: 3000, asking: 4000 }, say: (s) => told.push(s), look: (step, lines) => seen.push({ step, lines }) })
     return { told, seen, folder, ...(await check(folder)) }
   }
-  const [c, x, m, r, q, s, a, g, w, k] = await Promise.all(['claude', 'codex', 'claude.moves', 'codex.renamed', 'claude.quits', 'codex.stuck', 'claude.asks', 'agy', 'agy.welcomes', 'grok'].map((n) => go(n).catch((e) => ({ told: [], seen: [], out: '', err: e.message }))))
-  const all = (o) => TURNS.every((t) => o.told.includes(`done: ${t.step}`))
-  for (const [o, n] of [[c, 'Claude Code'], [x, 'Codex'], [g, 'Antigravity CLI'], [k, 'Grok Build']]) ok(all(o) && o.code === 0 && o.out.includes(`## ${n} 9.9.9 and Chat`) && /Chat shows everything/.test(o.out), `a stand-in ${n} goes through every step in its terminal, and Chat shows it all`, `${o.told.join('\n')}\n${o.out}${o.err}`)
+  const [c, x, m, r, q, s, a, g, w, k, f, b] = await Promise.all(['claude', 'codex', 'claude.moves', 'codex.renamed', 'claude.quits', 'codex.stuck', 'claude.asks', 'agy', 'agy.welcomes', 'grok', 'grok.forgets', 'grok.quiet'].map((n) => go(n).catch((e) => ({ told: [], seen: [], out: '', err: e.message }))))
+  const all = (o, kind = null) => turnsFor(kind).every((t) => o.told.includes(`done: ${t.step}`))
+  for (const [o, n] of [[c, 'Claude Code'], [x, 'Codex'], [g, 'Antigravity CLI'], [k, 'Grok Build']]) ok(all(o, o === k && 'grok') && o.code === 0 && o.out.includes(`## ${n} 9.9.9 and Chat`) && /Chat shows everything/.test(o.out), `a stand-in ${n} goes through every step in its terminal, and Chat shows it all`, `${o.told.join('\n')}\n${o.out}${o.err}`)
   ok(all(m) && m.code === 0 && /split over 2 files.*Chat follows it there/.test(m.out), 'one that moves to a new file when it\'s resumed is seen to, and Chat follows', `${m.told.join('\n')}\n${m.out}${m.err}`)
   ok(r.code === 1 && /Your messages would be missing from Chat.*`response_item human_turn`/.test(r.out), 'one that logs your messages another way is red', `${r.told.join('\n')}\n${r.out}${r.err}`)
   ok(q.code === 1 && /Not everything could be tried/.test(q.out) && /A shell command: it closed by itself \(code 3\)/.test(q.out) && /A message after \/clear: the one before it/.test(q.out), 'one that closes by itself is red, with what couldn\'t be tried', `${q.told.join('\n')}\n${q.out}${q.err}`)
   ok(s.code === 1 && /The first message: the model was never asked/.test(s.out), 'and one that never asks the model', `${s.told.join('\n')}\n${s.out}${s.err}`)
   ok(all(a) && a.code === 0, 'one that asks whether the model is really to be switched gets its Yes', `${a.told.join('\n')}\n${a.out}${a.err}`)
   ok(w.code === 1 && /The first message: the model was never asked/.test(w.out) && w.seen[0]?.lines.some((l) => /Terms of Service/.test(l)), 'one that shows its first start\'s pages after all is red, and its screen says so', `${w.told.join('\n')}\n${w.out}${w.err}\n${JSON.stringify(w.seen)}`)
+  ok(/### In its terminal\n\n- Bridge AI sees on its screen when it's working and when it's done\.\n- It asks about a folder .* goes in by itself once that's answered\./.test(k.out), 'and Grok Build\'s says what Bridge AI saw on its screen', k.out)
+  ok(all(f, 'grok') && f.code === 1 && /The message it was started with never goes in when it asks about the folder first/.test(f.out), 'one that forgets what it was started with once its question about the folder is answered is red', `${f.told.join('\n')}\n${f.out}${f.err}`)
+  ok(b.code === 1 && /wouldn't see on its screen that it's working \(a second message\)/.test(b.out) && /wouldn't see on its screen that it asks about the folder/.test(b.out) && b.seen[0]?.lines.some((l) => /Is this folder all right/.test(l)), 'so is one whose screen Bridge AI can\'t read any more', `${b.told.join('\n')}\n${b.out}${b.err}\n${JSON.stringify(b.seen)}`)
   ok(!c.seen.length && !x.seen.length && !g.seen.length && !k.seen.length && s.seen.length === 1 && s.seen[0].step === TURNS[0].step && s.seen[0].lines.some((l) => /Ready\./.test(l)), 'when a step doesn\'t go through, what was on the screen is there to be looked at', JSON.stringify(s.seen))
-  const got = [c, x, m, r, q, s, a, g, w, k].flatMap((o) => leaks(`${o.told.join('\n')}\n${o.out}`))
+  const got = [c, x, m, r, q, s, a, g, w, k, f, b].flatMap((o) => leaks(`${o.told.join('\n')}\n${o.out}`))
   ok(!got.length, 'and nothing of the conversation is in what it prints', got.join(' | '))
   const env = JSON.stringify(process.env)
   const inside = fs.readFileSync(path.join(c.folder || base, 'said.json'), 'utf8')
