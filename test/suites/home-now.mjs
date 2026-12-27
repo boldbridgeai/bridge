@@ -14,7 +14,7 @@
 //   the order or size of the other tiles; the phone shows the same.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, changeAnswer, noServiceWorker, IS_MAC, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, changeAnswer, noServiceWorker, phoneFaults, IS_MAC, TEST } from '../lib/harness.mjs'
 import { nowOf, SOON, STUCK } from '../../shared/now.js'
 
 const { ok, done } = checks('home-now')
@@ -211,16 +211,28 @@ try {
   })
 
   await part('the phone', async () => {
-    const v = await page(b, kit.url, { phone: true })
+    // (With a calendar it isn't allowed to see: the most Now has to say in a quiet hour.)
+    const v = await page(b, kit.url, { phone: true, before: async (c) => {
+      await noServiceWorker(c)
+      await changeAnswer(c, /\/api\/home(\?|$)/, (real) => (real.now?.show === 'quiet' ? { ...real, now: { ...real.now, next: null, calendar: IS_MAC ? 'access' : 'none' } } : real))
+      await c.route(/\/api\/calendar(\?|$)/, (x) => x.fulfill({ status: 403, json: { error: "Bridge AI isn't allowed to see your calendars yet.", code: 'calendarAccess' } }))
+    } })
     await v.p.waitForSelector('[data-tile="now"] [data-now]', { timeout: 20000 })
     const a = await kit.api('/home')
     const shown = await v.p.$eval('[data-tile="now"] [data-now]', (x) => x.dataset.now)
     ok(shown === a.now.show, 'the phone\'s Now shows what the computer says, as the computer\'s window does', [shown, a.now.show])
+    await until(async () => (await v.p.locator('[data-tile="now"] .hn-btns button').count()) === 2 && (!IS_MAC || /Allow It/.test(await v.p.locator('[data-tile="now"]').innerText())), 15000)
+    for (const width of [390, 320]) {
+      await v.p.setViewportSize({ width, height: 844 })
+      await sleep(400)
+      const f = await phoneFaults(v.p, '[data-tile="now"]')
+      ok(!Object.keys(f).length && (await v.p.locator('[data-tile="now"] .hn-btns button').allInnerTexts()).map((x) => x.trim()).join('|') === 'Start an Agent|Take Notes', `on a phone, ${width} px: a quiet hour's words and buttons fit, each a whole target`, f)
+      await shot(v.p, `${tag}home-now-phone-${width}`)
+    }
     await v.ctx.close()
   })
   ok(!errors.filter((e) => !/access control checks/.test(e)).length, 'no page errors', errors)
   await ctx.close()
-  void sleep
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-3000))
