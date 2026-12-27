@@ -350,6 +350,9 @@ function ownPlan(list) {
 }
 
 // ---------- Applied here ----------
+// Whether a person asks (index.js personHere), and where one would.
+const isPerson = (req) => !!req && !!(h.person ? h.person(req) : projMemory.canKeep(req))
+const whereSaid = () => (h.noApp?.() ? `in Bridge AI on ${h.computer?.() || 'this computer'} itself, or on a phone paired with it` : 'in Bridge AI\'s own window on this computer, or from your phone')
 // parts: which of it ({ bots, connections, routines, chief, mcp, settings }): each on unless false,
 // but from a file routines, MCP servers and settings only when true. kind: 'file' or 'move'. why: what a
 // connection brought here says while it's paused; pausedBy, what paused it. req: the request it's
@@ -358,10 +361,11 @@ function ownPlan(list) {
 export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore', kind = 'file', req = null, signaturesIn = null } = {}) {
   const on = (k) => (kind === 'file' && ['routines', 'mcp', 'agents', 'settings', 'signatures'].includes(k) ? parts[k] === true : parts[k] !== false)
   const out = { bots: [], connections: [], routines: [], chief: [], mcp: [], agents: [], settings: [], words: 0, signatures: 0, memory: 0, problems: [] }
-  // A person applying it: the app's window here, or a kept phone (projmemory.js canKeep). A program
-  // with the key alone, or a browser tab, brings in no connection (its tokens are yours to set, as in
-  // Settings) and no bot that may do more than a new one (index.js bringBot): each said.
-  const person = !!req && !!projMemory.canKeep(req)
+  // A person applying it: the app's window here, a kept phone, or with no app here Bridge AI's own page
+  // (index.js personHere). A program with the key alone, or a browser tab beside the app, brings in no
+  // connection (its tokens are yours to set, as in Settings) and no bot that may do more than a new one
+  // (index.js bringBot): each said.
+  const person = isPerson(req)
   if (on('signatures') && x.signatures.length) {
     try {
       await signaturesIn?.()
@@ -409,7 +413,7 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
       } catch (e) { out.problems.push(`${clean(b.bundle?.name, 40) || 'A bot'} couldn't be added: ${e.message}`) }
     }
   }
-  if (on('connections') && x.connections.length && !person) out.problems.push('The connections weren\'t brought in: they come with their tokens, so only when this is applied in Bridge AI\'s own window on this computer, or from your phone.')
+  if (on('connections') && x.connections.length && !person) out.problems.push(`The connections weren't brought in: they come with their tokens, so only when this is applied ${whereSaid()}.`)
   else if (on('connections')) {
     for (const c of x.connections) {
       if (!PLATFORM[c.platform] || (c.bot && !map[c.bot]) || (!c.bot && conns.sharedOf(c.platform))) continue
@@ -436,7 +440,7 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
   // The Chief of Staff's playbook, ledger and task list: only when a person applies it, since the
   // Chief works by them (agentmemory.js asks about a change you didn't make).
   if (on('chief') && !person) {
-    if (Object.keys(x.chief).some((f) => CHIEF_FILES.includes(f))) out.problems.push('Chief of Staff\'s playbook, ledger and task list weren\'t brought in: it works by them, so only when this is applied in Bridge AI\'s own window on this computer, or from your phone.')
+    if (Object.keys(x.chief).some((f) => CHIEF_FILES.includes(f))) out.problems.push(`Chief of Staff's playbook, ledger and task list weren't brought in: it works by them, so only when this is applied ${whereSaid()}.`)
   } else if (on('chief')) {
     for (const [f, text] of Object.entries(x.chief)) {
       if (!CHIEF_FILES.includes(f) || typeof text !== 'string') continue
@@ -448,8 +452,9 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
         if (had === text) continue
         // (The one here kept beside it, so nothing of it is lost.)
         if (had != null) writeFileAtomic(path.join(chiefState(), f.replace(/\.md$/, '.before-restore.md')), had)
+        const was = agentMemory.asIs()
         writeFileAtomic(at, text)
-        agentMemory.yours(req, at)
+        agentMemory.yours(req, at, was, { text })
         out.chief.push(f)
       } catch (e) { out.problems.push(`The Chief of Staff's ${f} couldn't be written: ${e.message}`) }
     }
@@ -689,6 +694,8 @@ export function routes(app, x) {
     if (x.viaMachine(req)) throw fail('Another computer can\'t do that here', 403, 'machine')
     if (!x.kept(req)) throw Object.assign(fail(`Keep ${x.deviceOf?.(req) || 'that device'} in Bridge AI on ${h.computer?.() || 'this computer'} first`, 403, 'not-kept'), { computer: h.computer?.() || null })
   }
+  // What starts bots here, or stops them where they answer now: a person's press. (index.js personHere.)
+  const person = (req, what) => { if (!isPerson(req)) throw fail(h.noApp?.() ? `${what} ${whereSaid()}: not from another computer, a program or an agent` : `${what} in Bridge AI's own window on ${h.computer?.() || 'this computer'}, or on a phone paired with it: not from a browser tab, a program or an agent`, 403, 'person') }
   const fromMachine = (req) => { const m = x.machineOf(req); if (!m) throw fail('Only another of your computers sends this', 403); return m }
   const pausedNow = () => conns.list().filter((c) => c.paused).map((c) => {
     const by = String(c.pausedBy || '')
@@ -745,7 +752,7 @@ export function routes(app, x) {
     const move = p.kind === 'move'
     // (A move, whole, by a person only: its bots and connections would start here and stop where they
     // are now, on a program's word. It stays waiting.)
-    if (move && !projMemory.canKeep(req)) throw fail(`Apply it in Bridge AI's own window on ${h.computer?.() || 'this computer'}, or on a phone paired with it: not from a browser tab, a program or an agent`, 403, 'person')
+    if (move) person(req, 'Apply it')
     letGo(p.id)
     const why = move ? `Moved from ${p.from}: waiting for ${p.from} to stop its bots` : p.x.via
     const r = await apply(p.x, { parts: req.body?.parts || {}, why, pausedBy: move ? `in:${p.move}` : 'restore', kind: p.kind, req, signaturesIn: () => x.signaturesIn(req) })
@@ -766,15 +773,16 @@ export function routes(app, x) {
     return { ok: true }
   }))
   // The computer a move came from, asked again to stop its bots; or what came, started anyway.
-  app.post('/api/backup/handoff', wrap(async (req) => { mine(req); const l = await handoff(state.last); return { handoff: l?.handoff || null, error: l?.error || null, paused: pausedNow() } }))
+  app.post('/api/backup/handoff', wrap(async (req) => { mine(req); person(req, 'Ask it again'); const l = await handoff(state.last); return { handoff: l?.handoff || null, error: l?.error || null, paused: pausedNow() } }))
   app.post('/api/backup/start', wrap((req) => {
     mine(req)
+    person(req, 'Start them')
     const ids = Array.isArray(req.body?.connections) ? req.body.connections.map(String) : null
     return { ...start({ connections: ids }), paused: pausedNow() }
   }))
   // To another of your computers.
   app.post('/api/backup/move', wrap(async (req) => { mine(req); if (req.body?.signatures === true) x.signaturesOk(req); return moveTo(String(req.body?.to || ''), { withSignatures: req.body?.signatures === true }) }))
-  app.post('/api/backup/moves/:id/undo', wrap(async (req) => { mine(req); return undo(req.params.id) }))
+  app.post('/api/backup/moves/:id/undo', wrap(async (req) => { mine(req); person(req, 'Start it here again'); return undo(req.params.id) }))
   // Another of your computers: a move for this one, called off there, applied there, turned down
   // there, or taken back there.
   app.post('/api/backup/incoming', wrap((req) => {

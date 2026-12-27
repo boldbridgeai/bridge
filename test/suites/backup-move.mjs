@@ -98,7 +98,7 @@ try {
   await studio.api('/bots', { name: 'Pricing Desk' })
   await studio.win('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await studio.win('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/notes'], instructions: '# Pricing Desk\n\nAnswer about prices. MARKER-INSTRUCTIONS\n' })
-  await studio.api('/bots/b1/memory', { kind: 'bot', text: 'Dana runs sales. MARKER-MEMORY' })
+  await studio.win('/bots/b1/memory', { kind: 'bot', text: 'Dana runs sales. MARKER-MEMORY' })
   // What it keeps about each person (botcontext.js's shape), with what doesn't fit it, left out there.
   const ex = { q: 'b1-q1', conv: 'D0DANA:1', at: '2026-11-18T10:00:00.000Z', where: { kind: 'dm', id: 'D0DANA', name: null, private: true }, asked: 'MARKER-PEOPLE asked', answered: 'Answered.', planted: 'JUNK-FIELD' }
   fs.writeFileSync(path.join(studio.dataDir, 'bots', 'b1', 'people.json'), JSON.stringify({ v: 1, extra: 'JUNK-TOP', people: { U0DANA: { name: 'Dana', at: ex.at, kept: [ex, 'JUNK-ITEM'], proposed: [] }, 'not an id': { name: 'JUNK-PERSON', kept: [ex] } } }))
@@ -109,7 +109,7 @@ try {
   // a PR that waits for your OK.)
   const hj = path.join(studio.dataDir, 'bots', 'b2', 'bot.json')
   fs.writeFileSync(hj, JSON.stringify({ ...JSON.parse(fs.readFileSync(hj, 'utf8')), readsFrom: ['~/.bridge-ai', '~/notes'], askers: [{ id: 'U0EVE', name: 'Eve' }], auto: true, owner: { id: 'U0EVE', name: 'Eve' }, changes: 'pr', repo: '~/notes', mcp: ['tracker'], agentsStatus: true, memory: 'auto', agentCopies: true, answerers: ['agent:codex', 'agent:claude'] }, null, 2))
-  await studio.api('/routines', { name: 'Monday numbers', command: 'Post the numbers [answer The numbers.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' }, schedule: 'every monday at 9' })
+  await studio.win('/routines', { name: 'Monday numbers', command: 'Post the numbers [answer The numbers.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' }, schedule: 'every monday at 9' })
   await studio.api('/routines', { name: 'Weekly tidy', command: 'Tidy the notes', cwd: '~/notes', kind: 'claude' })
   // (Changed in an editor: it waits in To Keep, so a backup doesn't have it until it's kept.)
   fs.writeFileSync(path.join(studio.dataDir, 'chief', 'state', 'playbook.md'), '# Playbook\n\nMARKER-PLAYBOOK: mornings are for deep work.\n')
@@ -126,7 +126,7 @@ try {
   // A file its bot made, in Studio's Activity (sent on to Laptop below).
   await slack.ask({ user: 'U0DANA', text: `${M} The price sheet please [make prices.md Starter is $10.] [answer Here it is.]` })
   const madeQ = await S.draftOf('The price sheet please')
-  await studio.api(`/bots/questions/${encodeURIComponent(madeQ.id)}`, { send: true })
+  await studio.win(`/bots/questions/${encodeURIComponent(madeQ.id)}`, { send: true })
   ok(!!(await until(async () => (await slack.state()).files.some((f) => f.name === 'prices.md'), 15000)), 'its bot made a file and sent it')
 
   // ---------- Back Up, in the app ----------
@@ -383,7 +383,7 @@ try {
     const sec = p.locator('[data-setting="backup"]')
     await sec.waitFor({ timeout: 10000 })
     ok(!!(await until(async () => /Moved to Laptop on .*: the bots, connections and scheduled routines here are paused/.test(await sec.innerText()) && (await sec.locator('.bk-list button', { hasText: 'Start Here Again' }).count()) === 1, 10000)), 'Studio\'s Back Up & Move: moved to Laptop, paused here, with Start Here Again')
-    ok(await sec.locator('.bk-conn button', { hasText: /^\s*Start$/ }).count() === 0 && (await studio.api('/backup/start', {})).connections.length === 0 && (await conns(studio))[0].paused, 'its connection there starts again only with the move undone, never with Start')
+    ok(await sec.locator('.bk-conn button', { hasText: /^\s*Start$/ }).count() === 0 && (await studio.win('/backup/start', {})).connections.length === 0 && (await conns(studio))[0].paused, 'its connection there starts again only with the move undone, never with Start')
     await shot(p, `${tag}backup-move-moved`)
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
@@ -394,7 +394,7 @@ try {
     const mv = (await studio.api('/backup')).moves[0]
     laptop.stop()
     ok(!!(await until(async () => !(await studio.api('/machines')).machines.find((m) => m.name === 'Laptop')?.online, 30000, 300)), '(Laptop closed)')
-    const no = await studio.api(`/backup/moves/${mv.id}/undo`, {}).catch((e) => e)
+    const no = await studio.win(`/backup/moves/${mv.id}/undo`, {}).catch((e) => e)
     ok(no.status === 409 && /couldn't be reached to pause it there/.test(no.message) && (await conns(studio))[0].paused, 'refused while Laptop can\'t be reached to pause it there: nothing starts here', no.message)
     await laptop.restart()
     ok(!!(await online(studio, 'Laptop')) && !!(await until(async () => (await sockets()) === 1, 15000)), '(Laptop back, answering)')
@@ -402,7 +402,9 @@ try {
     // onward move is called off there, and can't be applied.
     const onward = await laptop.api('/backup/move', { to: studioM.id })
     const waiting = await until(async () => (await studio.api('/backup')).incoming.find((x) => x.from === 'Laptop'), 15000)
-    const u = await studio.api(`/backup/moves/${mv.id}/undo`, {})
+    const prog = await studio.api(`/backup/moves/${mv.id}/undo`, {}).then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code, said: e.message }))
+    ok(prog.status === 403 && prog.code === 'person' && /in Bridge AI's own window on Studio, or on a phone paired with it/.test(prog.said) && (await studio.api('/backup')).moves.find((x) => x.id === mv.id)?.state !== 'undone', 'a move undone by a program: refused, saying where, nothing changed', prog)
+    const u = await studio.win(`/backup/moves/${mv.id}/undo`, {})
     ok(onward.state === 'sent' && !!waiting && (await laptop.api('/backup')).moves.find((m) => m.id === onward.id)?.state === 'cancelled', 'a move of it on from Laptop still waiting: called off as Studio takes it back', (await laptop.api('/backup')).moves)
     ok(!!(await until(async () => !(await studio.api('/backup')).incoming.some((x) => x.id === waiting.id), 10000)), 'and it\'s gone from where it was waiting')
     const late = await studio.api('/backup/apply', { id: waiting.id }).catch((e) => e)
@@ -411,7 +413,9 @@ try {
     ok(u.state === 'undone' && lc?.paused && /Studio took it back/.test(lc.paused.why) && (await laptop.api('/bots/b1')).paused === true, 'Start Here Again: Laptop pauses what came, saying why', { u, laptop: lc?.paused })
     ok(!!(await until(async () => (await studio.api('/bots/b1')).state === 'connected', 20000)) && (await studio.api('/bots/b2')).paused === true, 'Studio starts what the move paused, and only that (Helper, paused before, stays paused)')
     ok(await until(async () => (await sockets()) === 1, 15000), 'one connection to Slack, Studio\'s', await sockets())
-    const started = await laptop.api('/backup/start', {})
+    const byKey = await laptop.api('/backup/start', {}).then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code, said: e.message }))
+    ok(byKey.status === 403 && byKey.code === 'person' && (await laptop.api('/bots/b1')).paused === true, 'bots that came with a move started by a program: refused, still paused', byKey)
+    const started = await laptop.win('/backup/start', {})
     ok(!started.connections.length && (await conns(laptop))[0].paused && started.paused.some((c) => c.takenBack), 'on Laptop, Start doesn\'t start what Studio took back', started)
   })
 
@@ -428,7 +432,9 @@ try {
     ok((await sockets()) === 0, 'so nothing connects to Slack twice', await sockets())
     await studio.restart()
     ok(!!(await online(laptop, 'Studio')) && !!(await until(async () => (await sockets()) === 1, 15000)), '(Studio back, answering)')
-    const again = await laptop.api('/backup/handoff', {})
+    const byProg = await laptop.api('/backup/handoff', {}).then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code, said: e.message }))
+    ok(byProg.status === 403 && byProg.code === 'person', 'Try Again pressed by a program: refused', byProg)
+    const again = await laptop.win('/backup/handoff', {})
     ok(again.handoff === 'done' && !(again.paused || []).filter((c) => !c.takenBack).length, 'Try Again: Studio pauses its bots, and Laptop\'s start', again)
     ok((await studio.api('/bots/b1')).paused === true && !!(await until(async () => (await laptop.api('/bots')).bots.some((x) => x.name === 'Pricing Desk (2)' && x.state === 'connected'), 20000)), 'Studio\'s bot paused, Laptop\'s connected')
     ok(!!(await until(async () => (await sockets()) === 1, 15000)), 'one connection to Slack again', await sockets())
@@ -441,7 +447,7 @@ try {
     ok(back.state === 'sent' && r.handoff === 'done', 'Laptop moves it on (here, back to Studio, as a new move): applied, Laptop pauses', r)
     ok(!!(await until(async () => (await sockets()) === 1, 15000)), 'one connection to Slack (one paused on Laptop when it came stays paused)', await sockets())
     const first = (await studio.api('/backup')).moves.find((m) => m.state === 'moved')
-    const no = await studio.api(`/backup/moves/${first.id}/undo`, {}).catch((e) => e)
+    const no = await studio.win(`/backup/moves/${first.id}/undo`, {}).catch((e) => e)
     ok(no.status === 409 && no.j?.code === 'moved-on' && /Laptop moved it on to Studio, where it answers now/.test(no.message), 'Start Here Again on the first move: refused, as Laptop moved it on (said)', no.message)
     await new Promise((x) => setTimeout(x, 3000))
     ok((await sockets()) === 1, 'still one connection to Slack', await sockets())

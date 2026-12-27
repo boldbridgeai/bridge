@@ -10611,6 +10611,7 @@ app.post('/api/connections/:cid/share', botsGuard, wrapBot(async (req) => {
 // computers over the link between them; and one from another computer, applied here once you say so,
 // its connections paused until the one it came from has stopped its bots (or you Start them).
 backup.use({
+  person: (req) => personHere(req), noApp: () => windowkey.noneNow() === true,
   computer: () => relay.thisName(), installed, chiefDir: CHIEF_DIR,
   memoryOf: (id) => desk.memory.list(id).filter((x) => x.state === 'kept').map(({ id: mid, kind, of, ofName, text, state }) => ({ id: mid, kind, of, ofName, text, state })),
   // A bot from another computer, checked as an imported one is (bringBot), saying where it came from.
