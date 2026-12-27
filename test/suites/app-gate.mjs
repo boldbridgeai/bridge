@@ -178,8 +178,8 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   // copy isn't as built; the archive is checked by Electron and the only place the app loads from;
   // the list goes in the archive; DevTools aren't in a built app's menu; no release is the smoke
   // test's build. The app's own code it loads, only through rootImport: where Settings says it
-  // (Check for Updates…, the menu bar), updating while you're away, Remote Screen's, and what's gone
-  // quiet (the menu bar's count of what needs you).
+  // (Check for Updates…, the menu bar), updating while you're away, Remote Screen's, what's gone
+  // quiet (the menu bar's count of what needs you), and what an agent is called (a notification's).
   const mainJs = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
   const firstRequire = /require\('\.\/([\w]+)\.js'\)/.exec(mainJs)?.[1]
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'package.json'), 'utf8'))
@@ -197,7 +197,7 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
     release: pkg.build.appId === 'dev.bridge-ai.app' && !/dev\.bridge-ai\.smoke/.test(workflows),
     builtAlone: /const BUNDLED = app\.isPackaged\n/.test(mainJs) && /const ROOT = app\.isPackaged \? path\.join\(process\.resourcesPath, 'app-root'\)/.test(mainJs) && /const DEV = !app\.isPackaged && /.test(mainJs),
     serverStart: /BUNDLED \? serverFlags\.serverEnv\(\{ \.\.\.process\.env, PATH: USER_PATH \}, \{ smoke: SMOKE_BUILD \}\)/.test(mainJs) && /const USER_PATH = process\.env\.PATH/.test(mainJs) && /\[NODE_BIN, serverFlags\.serverArgs\(ROOT, \{ lockdown \}\)\]/.test(mainJs) && /lockdown = serverFlags\.lockdownOf\(ROOT, listText\)/.test(mainJs) && /appKeys\(\)\.forStart\(\{ code: codeReq\(\) \}\)/.test(mainJs),
-    rootCode: (mainJs.match(/import\(require\('node:url'\)\.pathToFileURL\(path\.join\(ROOT/g) || []).length === 1 && /const rootImport = \(rel\) => \(rootOk && rootHeld\(\) \?/.test(mainJs) && (mainJs.match(/rootImport\(path\.join\('shared'/g) || []).length === 5 && /if \(rootOk\) \{\n\s+dictation\.start\(/.test(mainJs) && /bin: \(\) => \(!rootOk \? null/.test(mainJs),
+    rootCode: (mainJs.match(/import\(require\('node:url'\)\.pathToFileURL\(path\.join\(ROOT/g) || []).length === 1 && /const rootImport = \(rel\) => \(rootOk && rootHeld\(\) \?/.test(mainJs) && (mainJs.match(/rootImport\(path\.join\('shared'/g) || []).length === 6 && /if \(rootOk\) \{\n\s+dictation\.start\(/.test(mainJs) && /bin: \(\) => \(!rootOk \? null/.test(mainJs),
     programs: /const programs = req \? \(rels\) => codesig\.failing\(/.test(mainJs),
     serverSide: /^import \{ listed \} from '\.\/lockdown\.js'\nimport \{ appKeys \} from '\.\/appkeys\.js'/m.test(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')) && /const bin = await trusted\(\)/.test(fs.readFileSync(path.join(ROOT, 'server', 'signhelper.js'), 'utf8')) && /trusted\(\)\.then\(\(bin\) =>/.test(fs.readFileSync(path.join(ROOT, 'server', 'signhelper.js'), 'utf8')) && /    code: typeof j\?\.code === 'string'/.test(fs.readFileSync(path.join(ROOT, 'server', 'appkeys.js'), 'utf8')),
   }
