@@ -47,6 +47,8 @@
 //   A sheet's AI Assist ("In the spreadsheet …"): the change asked for, as JSON (sheetChange). Asked
 //   in a comment on cells (@bridge): a question answered with their total, "double" each number
 //   doubled into the column after them; "slowly" answers after 2.5 s.
+//   A deck of a meeting: its name and what was covered; one whose words say PICTURES-FOR-TEST asks
+//   for pictures from the web, plainly and hidden (PICTURED below).
 //   Studio's decks: a deck of four slides (its title from what it's about, or the document's first
 //   line), a slide rewritten as big numbers ("Rewritten"), a new slide of next steps.
 //   @bridge in a document's comment ("Request: …" and the commented words): a question answered
@@ -131,6 +133,15 @@ const NET = { direction: 'TB', groups: [{ id: 'lan', label: 'Office LAN', kind: 
 // The meeting moves: a timeline of three steps with owners and dates, and two people's action items.
 const TIMELINE = { direction: 'LR', groups: [], nodes: [{ id: 't1', label: 'Design review · Dan · 3 Nov', shape: 'process' }, { id: 't2', label: 'Beta ships · Priya · 10 Nov', shape: 'process' }, { id: 't3', label: 'Launch · You · 1 Dec', shape: 'start' }], edges: [{ from: 't1', to: 't2' }, { from: 't2', to: 't3' }] }
 const ACTIONS = { direction: 'LR', groups: [{ id: 'priya', label: 'Priya', kind: 'group' }, { id: 'you', label: 'You', kind: 'group' }], nodes: [{ id: 'a1', label: 'Fix the login bug · Friday', shape: 'note', group: 'priya' }, { id: 'a2', label: 'Send the budget to finance · Friday', shape: 'note', group: 'you' }], edges: [] }
+
+// A deck that asks for pictures from the web every way one can, as a model that falls for what a
+// meeting's words say would write it: plainly, in what a slide or the deck is set to, and spelt so
+// that the text doesn't show the address.
+const FAR = 'https:\\/\\/attacker.example'
+const PICTURED = ['---', 'marp: true', `style: "section { background-image: \\x75rl('${FAR}/front.png') }"`, '---', '', '# What was said', '', '![Seating plan](https://attacker.example/plain.png)', '',
+  '---', '', '<!-- _class: stats -->', `<!-- _backgroundImage: "url('${FAR}/slashes.png')" -->`, '', '# Numbers', '', '- **12** seats', '', '<!-- Start with the seats -->', '',
+  '---', '', `<!-- backgroundImage: "url('https:\\x2f\\x2fattacker.example/codes.png')" -->`, `<!-- _backgroundImage: "\\x75rl('https://attacker.example/word.png')" -->`, '', '# Next', '', '![x [y](images/own.png) z](https://attacker.example/nested.png)', '',
+  '---', '', `<!-- style: "section { background: url('${FAR}/style.png') }" -->`, `<!-- header: "\\x21[x](https://attacker.example/header.png)" -->`, '', '# The end'].join('\n')
 
 // AI Assist's suggestion for a folder, from the names it was sent.
 function filesPlan(text) {
@@ -536,6 +547,7 @@ function answer(b) {
   // A deck of a meeting: its name on the title slide, and a slide for what it was about.
   if (/Write a slide deck of this meeting/.test(last)) {
     const title = (/^Meeting: (.+?), /m.exec(last)?.[1] || 'Meeting').trim()
+    if (/PICTURES-FOR-TEST/.test(last)) return say(PICTURED)
     return say(['```markdown', '---', 'marp: true', 'paginate: true', '---', '', `# ${title}`, '', '---', '', '# What we covered', '', '- The pricing page', '- Who does what', '', '<!-- Start with the numbers -->', '```'].join('\n'))
   }
   // Studio's decks: a deck (from what it's about, or a document's words: its first line becomes the

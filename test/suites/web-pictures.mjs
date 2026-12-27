@@ -7,23 +7,38 @@
 //   A file you open still shows its pictures from the web (a README in Files, a Markdown document and
 //   deck in Studio), fetched by Bridge AI, never by the page, and saved as they were; one that can't be
 //   had is its words and a link. Never fetched from this computer or your network, and only a picture.
-//   A deck a model wrote has none put in it. The page never reaches the web here: attacker.example
+//   A deck a model wrote has none put in it, judged by what it asks for once it's drawn: an address
+//   spelt so the text doesn't show it, one in another's words. A meeting's saved note, which Files,
+//   Studio and a notes app open as a file, asks for none but the ones in your own notes. What the
+//   server fetches: a redirect or an answer that never ends is over at once, a few at a time, none
+//   that nobody waits for, and only for the page (an agent's own key can't). The page never reaches the web here: attacker.example
 //   and pictures.example are only ever names (routes that note who asks, and a stand-in for the web).
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { startKit, startModel, checks, until, sleep, browser, page, shot, listening, noServiceWorker, spills } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
+import { marked } from 'marked'
+import { Marp } from '@marp-team/marp-core'
+import { agentKeyOf, helperKeyOf } from '../../server/apitoken.js'
 import { picture } from '../../server/webpics.js'
+import { get } from '../../server/tools/webget.js'
 import { withoutPictures, deckAnswer } from '../../server/studio.js'
 
 const { ok, done } = checks('web-pictures')
 const PNG = chartPng(120, 70)
 // The web, as Bridge AI's server reaches it (BRIDGE_PICTURES_URL): what it was asked for.
 const fetched = []
+const slow = { now: 0, most: 0, left: 0 } // pictures that take a moment: how many at once, how many were let go
 const web = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x').searchParams.get('u') || req.url
   fetched.push(u)
+  if (/slow/.test(u)) {
+    slow.most = Math.max(slow.most, ++slow.now)
+    const id = setTimeout(() => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(PNG) }, /forever/.test(u) ? 60_000 : 150)
+    res.on('close', () => { slow.now--; clearTimeout(id); if (!res.writableEnded) slow.left++ })
+    return undefined
+  }
   if (/gone/.test(u)) { res.writeHead(404); return res.end() }
   if (/page/.test(u)) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<h1>Hi</h1>') }
   if (/away/.test(u)) { res.writeHead(302, { location: 'http://127.0.0.1:9/x.png' }); return res.end() }
@@ -168,7 +183,7 @@ try {
     await shot(q, `${tag}web-pictures-readme`)
     await q.keyboard.press('Escape')
   })
-  const openStudio = async (name, sel) => { await listening(q, 'bridge-open-studio'); return until(async () => { await q.evaluate(({ root, name }) => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root, path: name } })), { root, name }); return q.locator(sel).first().waitFor({ timeout: 3000 }).then(() => true, () => false) }, 30000, 200) }
+  const openStudio = async (name, sel, root = `place:${place.id}`) => { await listening(q, 'bridge-open-studio'); return until(async () => { await q.evaluate(({ root, name }) => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root, path: name } })), { root, name }); return q.locator(sel).first().waitFor({ timeout: 3000 }).then(() => true, () => false) }, 30000, 200) }
   await part('a document', async () => {
     await openStudio('notes.md', '.sd-page .ProseMirror img')
     const doc = q.locator('.sd-page .ProseMirror')
@@ -187,9 +202,94 @@ try {
     ok(!!drawn && !!slides && got('bg.png?a=1&b=2') && got('slide.png') && got('directive.png') && !asked.length, 'a deck shows its own: one behind a slide, one on it, one its directive names', { drawn: !!drawn, slides: !!slides, fetched, asked })
     await shot(q, `${tag}web-pictures-deck`)
   })
+  // What's drawn asks for: every address in a tag that loads one, and in the styles.
+  const FAR = /\/\/attacker\.example/
+  const loaded = (html, css = '') => [...html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)].map((m) => m[0]).filter((x) => FAR.test(x.replace(/\sdata-[a-z-]+="[^"]*"/g, ''))).concat(FAR.test(css) ? [css.slice(0, 300)] : [])
+  await part('a saved note', async () => {
+    const to = path.join(dir, 'Meeting notes')
+    fs.mkdirSync(to, { recursive: true })
+    await api('/settings', { meetings: { folder: to } }, 'PATCH')
+    await api(`/meetings/${plain}`, { title: `Pricing ![review](${E}/title.png)` }, 'PATCH')
+    const at = path.join(kit.data, 'meetings', plain)
+    fs.writeFileSync(path.join(at, 'notes.md'), `My sketch of it:\n\n![Sketch](${G}/sketch.png)\n`)
+    fs.appendFileSync(path.join(at, 'summary.md'), `\n\n![x [y](captures/own.png) z](${E}/nested.png)\n\n!![Twice](${E}/twice.png)\n\n<table title=">" background="${E}/quoted.png"><tr><td>Seats</td></tr></table>\n\nIn \`Array<string>\`, \`<img>\` and a < b.\n`)
+    fs.appendFileSync(path.join(at, 'transcript.jsonl'), `${JSON.stringify({ src: 'them', t0: 6, t1: 8, text: `Look ![at this](${E}/said.png)`, engine: 'test' })}\n`)
+    await api(`/meetings/${plain}/save`, {})
+    const { saved: file, savedFiles } = JSON.parse(fs.readFileSync(path.join(at, 'meeting.json'), 'utf8'))
+    const note = fs.readFileSync(file, 'utf8')
+    const said = savedFiles.filter((f) => f !== file).map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+    const html = marked.parse(note, { gfm: true }) + marked.parse(said, { gfm: true })
+    ok(!loaded(html).length, 'a meeting\'s saved note asks for no picture from the web, in its title, its summary or its transcript', loaded(html))
+    ok(['Quarterly chart', 'As HTML', 'In a picture', 'Twice', 'at this'].every((x) => html.includes(`>${x}</a>`)) && /By reference/.test(html) && /Seats/.test(html) && /A cell/.test(html), 'their words are there, a link to each', html.slice(html.indexOf('<h2')))
+    ok(note.includes(`![Sketch](${G}/sketch.png)`) && note.includes(DATA) && note.includes('In `Array<string>`, `<img>` and a < b.'), 'your own notes are as you wrote them, and so is a picture that\'s all in the text', note)
+    const n = asked.length
+    await listening(q, 'bridge-open-studio')
+    await openStudio(path.relative(dir, file).split(path.sep).join('/'), '.sd-page .ProseMirror')
+    ok(!!(await until(() => got('sketch.png'), 12000)) && !fetched.some((x) => FAR.test(x)) && asked.length === n, 'opened in Studio, only the picture in your own notes is fetched', { fetched, asked })
+    await shot(q, `${tag}web-pictures-saved-note`)
+    const doc = await api(`/meetings/${plain}/export`)
+    ok(!!doc, 'and it still exports')
+  })
+  await part('a deck of a meeting', async () => {
+    await api(`/meetings/${items}`, { notes: 'PICTURES-FOR-TEST' }, 'PATCH').catch(() => null)
+    fs.writeFileSync(path.join(kit.data, 'meetings', items, 'notes.md'), 'PICTURES-FOR-TEST\n')
+    const d = await api(`/meetings/${items}/deck`, { model: 'openai:gpt-5' })
+    const md = fs.readFileSync(path.join(kit.data, 'studio', 'files', d.path), 'utf8')
+    const { html, css } = new Marp({ html: false, script: false, math: false }).render(md)
+    ok(!loaded(html, css).length, 'a deck of a meeting asks for no picture from the web once it\'s drawn, however the model spelt it', { loaded: loaded(html, css), md })
+    ok(/\[Seating plan\]\(https/.test(md) && /_class: stats/.test(md) && /Start with the seats/.test(md) && /# The end/.test(md), 'its slides, their layouts and what to say are there', md)
+    await openStudio(d.path, '.sd-canvas section[id]', 'studio')
+    await sleep(1500)
+    ok(!fetched.some((x) => FAR.test(x)) && !asked.length, 'and none is fetched when it\'s opened in Studio', { fetched: fetched.filter((x) => FAR.test(x)), asked })
+    await shot(q, `${tag}web-pictures-meeting-deck`)
+  })
   ok(!w.errors.length && !f.errors.length, 'no page errors', [...w.errors, ...f.errors])
 
   // ---------- The server ----------
+  await part('one that never ends', async () => {
+    // A redirect, and an answer that isn't a picture, whose bytes keep coming.
+    let open = 0
+    let sent = 0
+    const pour = http.createServer((req, res) => {
+      if (req.url === '/end.png') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(PNG) }
+      open++
+      res.writeHead(req.url === '/on' ? 302 : 404, req.url === '/on' ? { location: '/end.png' } : {})
+      const id = setInterval(() => { sent += 65536; res.write(Buffer.alloc(65536)) }, 5)
+      res.on('close', () => { open--; clearInterval(id) })
+      return undefined
+    })
+    await new Promise((r) => pour.listen(0, '127.0.0.1', r))
+    const at = `http://127.0.0.1:${pour.address().port}`
+    const t0 = Date.now()
+    const r = await get(`${at}/on`, { nearOk: at })
+    ok(r.status === 200 && r.body.equals(PNG) && Date.now() - t0 < 2000, 'a redirect whose answer never ends is followed at once')
+    const shut = await until(() => open === 0, 2000)
+    const n = sent
+    await sleep(200)
+    ok(!!shut && sent === n, 'and its connection is closed: nothing more comes', { open, sent, n })
+    const big = await get(`${at}/never`, { nearOk: at, most: 1e6 }).catch((e) => e)
+    ok(big.code === 'tooBig' && !!(await until(() => open === 0, 2000)), 'an answer that never ends is let go at its most bytes', { code: big.code, open })
+    const stop = new AbortController(); stop.abort()
+    ok((await get(`${at}/on`, { nearOk: at, signal: stop.signal }).catch((e) => e)).code === 'aborted', 'and one stopped before it starts is over')
+    pour.closeAllConnections?.(); pour.close()
+  })
+  await part('a few at a time', async () => {
+    const ask = (u, more = {}) => fetch(`${kit.url}/api/web-pictures`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: u }), ...more })
+    const all = await Promise.all(Array.from({ length: 24 }, (_, i) => ask(`${G}/slow-${i}.png`).then((r) => r.status)))
+    ok(all.every((s) => s === 200) && slow.most <= 6 && slow.most > 1, 'the server fetches a few pictures at once, however many are asked for', { most: slow.most, all })
+    const c = new AbortController()
+    const gone = Array.from({ length: 12 }, (_, i) => ask(`${G}/slow-forever-${i}.png`, { signal: c.signal }).catch(() => null))
+    await until(() => slow.now === 6, 4000)
+    c.abort()
+    await Promise.all(gone)
+    ok(!!(await until(() => slow.now === 0 && slow.left >= 6, 4000)) && (await ask(`${G}/after.png`)).status === 200, 'ones nobody waits for any more are let go, and the next one comes', slow)
+  })
+  await part('who can ask', async () => {
+    const key = fs.readFileSync(path.join(kit.data, 'api-token'), 'utf8').trim()
+    const as = (k) => fetch(`${kit.url}/api/web-pictures`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ url: `${G}/agent.png` }) }).then((r) => r.status)
+    const said = [await as(agentKeyOf(key)), await as(helperKeyOf(key, 'h1')), await as('nothing')]
+    ok(said.every((s) => s === 401) && !got('agent.png'), 'an agent\'s or a helper\'s own key can\'t have a picture fetched', said)
+  })
   await part('what it fetches', async () => {
     const no = (u, o = { standIn: null }) => picture(u, o).then(() => null, (e) => e)
     const n = fetched.length
@@ -205,11 +305,33 @@ try {
   })
   await part('a deck a model wrote', async () => {
     const had = '# One\n\n![Team](images/team.png)\n\n![Logo](https://pictures.example/logo.png)'
-    const made = deckAnswer(`# One\n\n![Team](images/team.png)\n\n![Logo](https://pictures.example/logo.png)\n\n![bg](${E}/bg.png)\n\n---\n\n<!-- _backgroundImage: "url('${E}/d.png')" -->\n<style>section{background:url(${E}/s.png)}</style>\n# Two ![x][y]\n\n[y]: ${E}/y.png`, had).slides.join('\n')
+    const made = (await deckAnswer(`# One\n\n![Team](images/team.png)\n\n![Logo](https://pictures.example/logo.png)\n\n![bg](${E}/bg.png)\n\n---\n\n<!-- _backgroundImage: "url('${E}/d.png')" -->\n<style>section{background:url(${E}/s.png)}</style>\n# Two ![x][y]\n\n[y]: ${E}/y.png`, had)).slides.join('\n')
     ok(/!\[Team\]\(images\/team\.png\)/.test(made) && /!\[Logo\]\(https:\/\/pictures/.test(made) && !/!\[(bg|x)\]/.test(made) && /\[bg\]\(https:\/\/attacker/.test(made) && !/url\(/.test(made) && !/<style/.test(made), 'keeps the pictures the deck had, and any other is its words', made)
+    const asks = (md) => { const r = new Marp({ html: false, script: false, math: false }).render(`---\nmarp: true\n---\n\n${md}`); return loaded(r.html, r.css.replace(/\\/g, '')) }
+    const S = 'https:\\/\\/attacker.example'
+    const forms = {
+      'escaped slashes': `<!-- _backgroundImage: "url('${S}/a.png')" -->\n# A`, 'slashes as codes': `<!-- _backgroundImage: "url('https:\\x2f\\x2fattacker.example/a.png')" -->\n# A`,
+      'url as a code': `<!-- _backgroundImage: "\\x75rl('${E}/a.png')" -->\n# A`, 'for the whole deck': `<!-- backgroundImage: "url('${S}/a.png')" -->\n# A`,
+      'a style': `<!-- style: "section { background: url('${S}/a.png') }" -->\n# A`, 'a style in CSS\'s own escapes': `<!--\nstyle: |\n  section { background: u\\72l(${E}/a.png) }\n-->\n# A`,
+      'its name as a code': `<!-- "\\x62ackgroundImage": "\\x75rl(${E}/a.png)" -->\n# A`, 'a header': `<!-- header: "\\x21[x](${E}/a.png)" -->\n# A`,
+      'a style with a word on it': `<style scoped>section { background: u\\72l(${E}/a.png) }</style>\n# A`, 'in another\'s words': `# A\n\n![x [y](images/team.png) z](${E}/a.png)`,
+      'in the words of one it had': `# A\n\n![x [y](https://pictures.example/logo.png) z](${E}/a.png)`, 'after another mark': `# A\n\n!!![x](${E}/a.png)`,
+      'after something that looks like data': `<!-- style: "x { data:url(${S}/a.png) }" -->\n# A`,
+    }
+    const through = []
+    // (And one that would only be there once something else is taken out.)
+    for (const md of [`# A\n\n!<style></style>[x](${E}/a.png)`, `# A\n\n!<!-- _backgroundImage: "\\x75rl(${E}/b.png)" -->[x](${E}/a.png)`]) if (asks(await withoutPictures(md)).length || asks((await deckAnswer(md, had)).slides[0]).length) through.push(md)
+    for (const [name, md] of Object.entries(forms)) {
+      ok(asks(md).length > 0, `(${name}: it would load one)`)
+      const [ai, whole] = [(await deckAnswer(md, had)).slides.join('\n\n---\n\n'), await withoutPictures(md)]
+      if (asks(ai).length || asks(whole).length || !/A/.test(ai)) through.push({ name, ai, whole })
+    }
+    ok(!through.length, 'one spelt so its text doesn\'t show it, or put in another\'s words, is never drawn', through)
+    const kept = `<!-- _class: title -->\n<!-- _backgroundImage: "url('images/team.png')" -->\n# A\n\n<!-- Say hello: the plan is at https://example.com/plan. -->`
+    ok((await deckAnswer(kept, had)).slides[0] === kept, 'a slide\'s layout, its own picture and what to say on it are as they were')
     const t0 = Date.now()
-    withoutPictures('!['.repeat(100_000)); withoutPictures('<style>'.repeat(20_000)); withoutPictures('url(//'.repeat(50_000))
-    ok(Date.now() - t0 < 2000, 'an answer made to trip it is read in moments', Date.now() - t0)
+    for (const x of ['!['.repeat(100_000), '<style>'.repeat(20_000), 'url(//'.repeat(50_000), '<!--'.repeat(50_000), `${'<!--'.repeat(50_000)}-->`, Array.from({ length: 1000 }, (_, i) => `<!-- _backgroundImage: "\\x75rl(${E}/${i}.png)" -->`).join('\n\n')]) await withoutPictures(x)
+    ok(Date.now() - t0 < 4000, 'an answer made to trip it is read in moments', Date.now() - t0)
   })
 } catch (e) { ok(false, `crashed: ${e.stack}`) } finally {
   for (const x of pages) await x.ctx.close().catch(() => {})

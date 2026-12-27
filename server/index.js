@@ -1973,10 +1973,13 @@ app.get('/api/frames/:id', (req, res) => {
 })
 
 // A picture from the web that a file open in Files or Studio names (webpics.js). Asked for by the page's
-// own code, with a POST: no address in a text (an <img> in a summary, say) can make a page ask.
+// own code, with a POST: no address in a text (an <img> in a summary, say) can make a page ask. An
+// agent's or a helper's own key isn't for this (apiauth.js: only its own few routes).
 app.post('/api/web-pictures', async (req, res) => {
+  const gone = new AbortController()
+  res.on('close', () => gone.abort())
   try {
-    const p = await webPics.picture(req.body?.url)
+    const p = await webPics.picture(req.body?.url, { signal: gone.signal })
     res.set({ 'Content-Type': p.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(p.body)
   } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
 })
