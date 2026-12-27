@@ -129,7 +129,7 @@ try {
   ok(!(await p.locator('.massist').count()), 'Esc closes it')
 
   // ---------- The keys ----------
-  await p.locator('.mlist-tabs button', { hasText: 'Needs you' }).click()
+  await p.locator('.mlist-tabs button', { hasText: 'Needs You' }).click()
   const order = await subjects(p)
   await row(p, order[0]).click()
   await p.waitForTimeout(300)
@@ -139,17 +139,17 @@ try {
   ok(!!second && asked.length === before, 'J opens the next one at once, already read ahead (nothing more asked of the server)', { order, ahead, before, after: asked.length })
   await p.keyboard.press('k')
   ok(!!(await until(async () => (await p.locator('.mreader h3').innerText().catch(() => '')) === order[0], 3000)), 'K goes back')
-  // E: Done, off Needs you, with Undo; Z puts it back.
+  // E: Done, off Needs You, with Undo; Z puts it back.
   const first = order[0]
   await p.keyboard.press('e')
   const gone = await until(async () => !(await subjects(p)).includes(first), 4000)
   const toast = await p.locator('.mnote').innerText().catch(() => '')
-  ok(!!gone && /Done\. Mail is left as it is\./.test(toast) && /Undo/.test(toast), 'E marks it Done: off Needs you at once, saying Mail is left as it is, with Undo', { toast, list: await subjects(p) })
+  ok(!!gone && /Done\. Mail is left as it is\./.test(toast) && /Undo/.test(toast), 'E marks it Done: off Needs You at once, saying Mail is left as it is, with Undo', { toast, list: await subjects(p) })
   await p.locator('.mlist-tabs button', { hasText: 'Done' }).click()
   ok(!!(await until(async () => (await subjects(p)).includes(first), 4000)), 'and it\'s in Done')
   await p.keyboard.press('z')
-  await p.locator('.mlist-tabs button', { hasText: 'Needs you' }).click()
-  ok(!!(await until(async () => (await subjects(p)).includes(first), 5000)), 'Z undoes it: back in Needs you', await subjects(p))
+  await p.locator('.mlist-tabs button', { hasText: 'Needs You' }).click()
+  ok(!!(await until(async () => (await subjects(p)).includes(first), 5000)), 'Z undoes it: back in Needs You', await subjects(p))
   // H: Remind me, Tomorrow morning.
   await row(p, 'budget').click()
   await p.keyboard.press('h')
@@ -158,7 +158,7 @@ try {
   ok(/Tomorrow morning/.test(menu) && /Next week/.test(menu) && /Mail is left as it is/.test(menu), 'H offers when to come back', menu)
   await shot(p, `${tag}mail-remind-1440`)
   await p.locator('.mremind-row', { hasText: 'Tomorrow morning' }).locator('kbd').innerText().then((k) => p.keyboard.press(k))
-  ok(!!(await until(async () => !(await subjects(p)).some((x) => /budget/.test(x)), 4000)), 'picked with its number: off Needs you')
+  ok(!!(await until(async () => !(await subjects(p)).some((x) => /budget/.test(x)), 4000)), 'picked with its number: off Needs You')
   await p.locator('.mlist-tabs button', { hasText: 'Later' }).click()
   const later = await until(async () => { const t = await p.locator('.mlist .mrow', { hasText: 'budget' }).innerText().catch(() => ''); return /Back Tomorrow, 9:00/.test(t) && t }, 5000)
   ok(!!later, 'in Later, saying when it\'s back', later)
@@ -241,7 +241,7 @@ INSERT INTO messages VALUES (150, 0, 0, 0, ${t2}, ${t2 - 1}, 1, 1, 95, 150, NULL
   await kit.api('/settings', { meetings: { model: 'openai:gpt-5' } }, 'PATCH');
   ({ p, errors } = await open())
   await openMail(p)
-  await p.locator('.mlist-tabs button', { hasText: 'Needs you' }).click()
+  await p.locator('.mlist-tabs button', { hasText: 'Needs You' }).click()
   await row(p, 'launch plan').click()
   const wand = p.locator('.mreader-do button[aria-label="AI Assist"]')
   ok(await wand.evaluate((e) => !e.nextElementSibling), 'AI Assist is at the right end of the email\'s buttons')
@@ -323,7 +323,7 @@ INSERT INTO messages VALUES (150, 0, 0, 0, ${t2}, ${t2 - 1}, 1, 1, 95, 150, NULL
   await kit.api('/mail/voice/learn', {})
   ;({ p, errors } = await open({ mode: 'dark' }))
   await openMail(p)
-  await p.locator('.mlist-tabs button', { hasText: 'Needs you' }).click()
+  await p.locator('.mlist-tabs button', { hasText: 'Needs You' }).click()
   await row(p, 'Rollout call').click()
   await p.keyboard.press('r')
   await p.waitForSelector('.massist-times .massist-slots li', { timeout: 15000 })

@@ -1,5 +1,5 @@
 // What needs you now, and what has gone quiet: one rule for everything that counts or lists what
-// waits on you (Home, the needs-you inbox, the top bar's chip, the sidebar's and the phone's Home
+// waits on you, and one count (needsOf, at the end; Home, the needs-you inbox, the top bar's chip, the sidebar's and the phone's Home
 // badge, the devices menu, the window's title and so the Dock's badge), so they all say the same.
 // The server sorts by it too (server/needsyou.js), and each device says how many of its own are quiet.
 //
@@ -40,8 +40,9 @@ export const needOf = (i) => (i?.kind === 'task' || i?.kind === 'meeting' ? i.ki
 const WEIGHT = { permission: 3, question: 3, signin: 3, failed: 2, meeting: 2, task: 1 }
 export const blocking = (i) => needOf(i) === 'permission' || needOf(i) === 'question' || needOf(i) === 'signin'
 
-// When it or you were last on it (ms), 0 when nothing says.
-export const activeAt = (i) => ms(i?.active) || ms(i?.since) || ms(i?.at)
+// When it or you were last on it (ms), 0 when nothing says. (One from a computer too old to give a
+// time: when that computer last said it, so one that never comes back goes quiet like any other.)
+export const activeAt = (i) => ms(i?.active) || ms(i?.since) || ms(i?.at) || ms(i?.asOf)
 export const isQuiet = (i, now = Date.now()) => { const a = activeAt(i); return a > 0 && now - a >= QUIET_DAYS * DAY }
 
 const band = (age) => (age < HOUR ? 3 : age < 8 * HOUR ? 2 : age < DAY ? 1 : 0)
@@ -77,3 +78,36 @@ export function reason(i) {
 // The project a quiet one is folded under: its agent's project, else the agent; null for the Chief
 // of Staff's (its questions and its tasks), which the page names in its own language.
 export const projectOf = (i) => (i?.kind === 'task' || i?.agent?.chief ? null : i?.agent?.project || i?.agent?.title || '')
+
+// ---------- How many need you ----------
+// Counted one way for every place that says a number: the top bar's chip, the sidebar's and the
+// phone's Home, Home's heading and its Now tile, the inbox's heading, the window's title (and so the
+// Dock's badge), the menu bar, the meeting card, and each computer's own in Devices and the devices
+// menu, which add up to it.
+//
+// data: Home's list (GET /api/home) or the inbox's (GET /api/needs-you), whichever is at hand: they
+// come to the same number. Counted: questions, permissions, sign-ins that ended, failed runs, a
+// meeting that went wrong and Chief of Staff's tasks that wait on you, on every computer, less what
+// has gone quiet (unless it's pinned on Home); and what other apps, the bots and devices to let in ask
+// of you on the computer the list comes from (ASKS). A computer that goes offline keeps its part, as
+// it last said it (off: how many of the total are on one), so the number never drops because one
+// closed its lid. The inbox lists agents only: onHome is what waits on Home alone, by computer.
+export const ASKS = ['outside', 'slack', 'letIn', 'folders', 'security']
+export const HERE = 'here' // the computer the list comes from
+export const needing = (i) => !!i && (i.group !== undefined ? i.group === 'needs' : i.type !== 'review')
+const placeOf = (i) => i.machine || HERE
+export function needsOf(data, now = Date.now()) {
+  const pinned = new Set((data?.pins || []).map((p) => p.id))
+  // (Home's own ids say what kind of thing it is, the inbox's don't.)
+  const kept = (i) => pinned.has(i.uid || `${placeOf(i)}|${i.id}`) || pinned.has(`${placeOf(i)}|agent:${i.id}`)
+  const items = (data?.items || []).filter((i) => needing(i) && (kept(i) || !isQuiet(i, now)))
+  const asks = ASKS.reduce((n, k) => n + (data?.[k]?.length || 0), 0)
+  const by = {}
+  const add = (place, n) => { if (n) by[place] = (by[place] || 0) + n }
+  for (const i of items) add(placeOf(i), 1)
+  add(HERE, asks)
+  for (const [place, n] of Object.entries(data?.onHome || {})) add(place, n)
+  const offline = new Set((data?.devices || []).filter((d) => !d.online).map((d) => d.id || HERE))
+  const total = Object.values(by).reduce((n, x) => n + x, 0)
+  return { items, asks, by, total, off: Object.entries(by).reduce((n, [place, x]) => n + (offline.has(place) ? x : 0), 0) }
+}

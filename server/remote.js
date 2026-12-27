@@ -255,7 +255,7 @@ async function passwordMatches(stored, pw) {
 // onUntick(id): a device you unticked here (setDevice: here, Block This Device, or another of your
 // computers blocking one that came through it), which this computer passes on to the others its
 // phones reach (index.js). onTick(id): one you ticked here (let in again).
-export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, grants = async () => null, screenPipe = () => 'relay', devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, onTick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {} }) {
+export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => false, isDevPort = async () => false, screenAllowed = async () => null, grants = async () => null, screenPipe = () => 'relay', devices = () => [], byKey = () => null, onChange = () => {}, onBlocked = () => {}, onUntick = () => {}, onTick = () => {}, tell: tellDevices = async () => null, notifyTo = () => ({}), blockThere = async () => null, version = null, openApp = null, log: logOut = (line) => console.log(line), here = (req) => !req.headers['x-bridge-relay'], onAgentEnd = () => {}, meetingNow = () => null }) {
   // One line each, whatever is in it: nothing in it starts another.
   const log = (line) => logOut(String(line).replace(/[\r\n\u2028\u2029]+/g, ' '))
   let conf = read()
@@ -1601,6 +1601,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     tell(ws, { t: 'error', why: p.why, code: p.code, reopen: true })
     const m = await answerOf(ws, 'reopen', FIX_MS)
     if (m && ws.readyState === 1 && stillIn(s, s.mayView, s.fail)) {
+      if (!reopening() && meetingNow()) { s.fail(notNowMeeting(), 'meeting'); return null }
       if (!reopening()) { announce(s, 'reopen', s.id); reopenApp(s) }
       refuse(s, 'reopened')
       tell(ws, { t: 'error', why: `Bridge AI is reopening on ${thisName()}. Try again in a few seconds.`, code: 'reopening' })
@@ -1615,9 +1616,12 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // is told to your other devices, as a session starting is.
   let allowUntil = 0
   const reopening = () => leaving.size > 0 && Date.now() - app.reopen < REOPEN_MS
+  // Reopening the app would stop a meeting being recorded there, with no one there to ask.
+  const notNowMeeting = () => `A meeting is recording on ${thisName()}, and reopening Bridge AI there would stop it. Try again once the meeting has ended.`
   async function doFix(s, fix, fail) {
     const ws = s.viewer
     if (fix === 'reopen') {
+      if (!reopening() && meetingNow()) { fail(notNowMeeting(), 'meeting'); return false }
       if (!reopening()) { announce(s, 'reopen', s.id); reopenApp(s) }
       refuse(s, 'reopened')
       tell(ws, { t: 'wait', why: 'reopen' })

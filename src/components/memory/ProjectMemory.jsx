@@ -68,9 +68,9 @@ export default function ProjectMemory({ id, note = null, keep, onToKeep }) {
     setTidy({ text: l.why || l.result || t('Tidied: nothing to propose.') })
   }).finally(() => setTidy((x) => (x?.busy ? null : x)))
   return (
-    <section className="mp-view" ref={view} data-project={id} aria-label={p ? t('{name}\'s memory', { name: p.name }) : t('Project memory')}>
+    <section className="mp-view" ref={view} data-project={id} aria-label={p ? t('{name}\'s memory', { name: p.name }) : t('Project Memory')}>
       <div className="mp-head">
-        <h2><Icon name="shapes" size={16} /> {p?.name || t('Project memory')}</h2>
+        <h2><Icon name="shapes" size={16} /> {p?.name || t('Project Memory')}</h2>
         {edit && p && (
           <span className="mp-head-acts">
             <button type="button" className="btn small" onClick={() => setAdding((v) => !v)} aria-expanded={adding}><Icon name="plus" size={12} /> {t('Add a note')}</button>

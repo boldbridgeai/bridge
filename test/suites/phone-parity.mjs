@@ -68,7 +68,8 @@ const PATHS = {
   'a:insights': { phone: 'More › Insights', shows: '.ip.phone .pane-head [data-view="meetings"]' },
   'a:people': { phone: 'Meetings › People', shows: '.m-meetings .mi-people' },
   'a:dictations': { phone: 'Meetings › Dictations', shows: '.dc-home, .dc-empty, .dc-body' },
-  'a:memory': { phone: 'Meetings › Memory', shows: '.m-meetings .mt-view .mm-page' },
+  'a:memory': { phone: 'More › Memory', shows: '.m-meetings .mt-view .mm-page' },
+  'a:to-keep': { phone: 'More › To Keep', shows: '.m-meetings .mk-view' },
   // Whiteboards are in Studio (its Files, at Whiteboards).
   'a:boards': { phone: 'More › Studio', shows: '.sd-home' },
   'a:coding-insights': { phone: 'More › Insights', shows: '.ip.phone .ip-body' },
@@ -238,6 +239,7 @@ try {
   // ---------- each path, followed on a phone ----------
   const TABS = ['Today', 'Chief', 'Agents', 'Meetings', 'More']
   const MORE = ['Tools', 'Computer Use', 'Studio', 'Devices', 'Bots', 'Insights', 'Open Models', 'Usage', 'Settings']
+  MORE.splice(MORE.indexOf('Usage'), 0, 'Memory', 'To Keep')
   // (Opened over the page, not a place: tapped once, as a second tap would land on its box.)
   const OVER = new Set(['Computer Use'])
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

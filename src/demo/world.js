@@ -234,7 +234,7 @@ export function chiefReply(text, agents) {
   if (/status|what('s| is| needs)|need(s)? me|update|today|summary|how('s| are)/.test(t) || t.length < 4) {
     const by = (s) => agents.filter((a) => !a.chief && a.status === s).map(named)
     const parts = []
-    if (by('blocked').length) parts.push(`**Needs you:** ${by('blocked').join(', ')}.`)
+    if (by('blocked').length) parts.push(`**Needs You:** ${by('blocked').join(', ')}.`)
     if (by('working').length) parts.push(`**Working:** ${by('working').join(', ')}.`)
     if (by('done').length) parts.push(`**Finished, not looked at yet:** ${by('done').join(', ')}.`)
     if (by('idle').length) parts.push(`**Idle:** ${by('idle').join(', ')}.`)

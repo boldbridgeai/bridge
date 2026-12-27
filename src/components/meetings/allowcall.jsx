@@ -64,7 +64,7 @@ export function useAllowCall(what, { recording = false, started = null, opened: 
     mark(what, Date.now())
     const app = onThisComputer() ? window.bridgeApp : null
     try {
-      if (app?.restart) { setBusy(true); await app.restart() } else {
+      if (app?.restart) { setBusy(true); const r = await app.restart({ sure: recording }); if (r === false || r === 'later') setBusy(false) } else {
         await api('/fix/claim', { method: 'POST', body: { pane: 'audio' } })
         refetch('/fix')
         askRestart()

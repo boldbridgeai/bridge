@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import { api } from '../api.js'
 import { t } from '../i18n/index.js'
+import { agentName } from '../agentTitle.js'
 
 // The chief of staff's threads, in a bar at the top of its chat: Main and the others, each a
 // conversation of its own (server/threads.js) with a dot for what it's doing. New thread starts
@@ -73,7 +74,7 @@ export default function ChiefThreads({ agent, agents, onSwitch, onNote }) {
           {linked.length > 0
             ? <><span className="th-label">{t('Agents')}</span>{linked.map((a) => (
               <button key={a.paneId} className="th-agent" onClick={() => open(a.paneId)} title={`${a.workspace}${a.tab && !/^\d+$/.test(a.tab) ? ` › ${a.tab}` : ''} · ${a.kind}`}>
-                <StatusDot status={a.status} size={7} /><span>{a.title || a.tab || a.workspace}</span>
+                <StatusDot status={a.status} size={7} /><span>{agentName(a)}</span>
               </button>
             ))}</>
             : <span className="th-label">{t('No agents in this thread yet')}</span>}

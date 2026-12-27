@@ -42,7 +42,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening, noServiceWorker } from '../lib/harness.mjs'
+import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening, noServiceWorker, redIn } from '../lib/harness.mjs'
 import { openPicker, pickerRows, pickModel } from '../lib/picker.mjs'
 
 const { ok, done } = checks('computer-use')
@@ -715,6 +715,8 @@ try {
       await draw(key)
       const tile = p.locator('.cp-tile.cp-key')
       ok(!!(await until(() => tile.isVisible().catch(() => false), 5000, 100)) && /Listening…/.test(await tile.innerText()) && /Computer Use/.test(await tile.innerText()), `${mode}: Listening…, by the pointer, over the app's windows behind`, await tile.innerText().catch(() => ''))
+      const red = await redIn(p, '.cp-tile.cp-key')
+      ok(!red.length, `${mode}: listening isn't red: that's a meeting recording's`, red)
       const box = await tile.boundingBox()
       ok(box && Math.abs(box.x - 434) < 3 && Math.abs(box.y - 318) < 3, `${mode}: right beside the pointer`, box)
       await shot(p, `${tag}computer-use-key-tile-${mode}`)

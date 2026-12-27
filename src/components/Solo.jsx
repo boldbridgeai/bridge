@@ -16,10 +16,11 @@ import { CHANNEL, STUDIO, openWindow, studioId, studioOf, tell } from './windows
 import { flushPlaces } from './studio/place.js'
 import Dictation from '../dictation/Dictation.jsx'
 import { t } from '../i18n/index.js'
+import { agentName } from '../agentTitle.js'
 
 // What the agent is called, as in its header (without Claude's spinner glyph).
 // A chief of staff's thread other than Main goes by its topic.
-export const nameOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.title}` : 'Chief of Staff') : String(a.title || a.tab || a.workspace || 'Agent').replace(/^[^\p{L}\p{N}]+/u, '') || 'Agent')
+export const nameOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.title}` : 'Chief of Staff') : String(agentName(a)).replace(/^[^\p{L}\p{N}]+/u, '') || t('Agent'))
 
 export const popOut = (agent) => openWindow(agent.paneId, nameOf(agent))
 

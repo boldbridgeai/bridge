@@ -1,0 +1,17 @@
+/* A meeting is recording, asked before what would stop it (first.jsx): one small box, in the middle on
+   the phone too, where a dialog is a whole page. */
+.rec-first-back { z-index: 500; }
+.modal.rec-first { width: min(400px, 100%); gap: 12px; }
+.rec-first-dot { color: #e5484d; }
+#rec-first-why p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+#rec-first-why .rec-first-name { margin-bottom: 4px; font-weight: 550; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rec-first-acts { display: grid; gap: 8px; margin-top: 4px; }
+.rec-first-acts button { justify-content: center; min-height: 36px; }
+@media (max-width: 640px) {
+  .modal-backdrop.rec-first-back { padding: 16px; place-items: center; }
+  .modal.rec-first { height: auto; border-radius: 16px; }
+  .rec-first-acts button { min-height: 44px; font-size: 14px; }
+}
+.rec-first-after, .rec-first-after.st-note { display: grid; gap: 8px; }
+.rec-first-after p { margin: 0; overflow-wrap: anywhere; }
+.app.narrow .rec-first-after button { min-height: 40px; }

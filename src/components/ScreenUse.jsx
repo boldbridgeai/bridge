@@ -15,6 +15,7 @@ import Icon from './Icon.jsx'
 import { api, settingsChanged, viaRelay, machineId } from '../api.js'
 import { hasScreen, plainName } from '../../shared/remote.js'
 import { t, tx } from '../i18n/index.js'
+import { agentName } from '../agentTitle.js'
 import { goMachine } from './Machines.jsx'
 import { handed } from '../screenHanded.js'
 import { plainError } from '../../shared/failures.js'
@@ -247,7 +248,7 @@ export function HandToAgent({ base, machine, name, phone, hand = null, onOpened 
           {list == null && <div className="menu-note muted">{t('Looking…')}</div>}
           {list?.map((a) => (
             <button key={a.paneId} type="button" role="menuitem" className="menu-item" onClick={() => go(a.paneId)}>
-              <Icon name="chat" size={13} /> <span className="rs-hand-name">{plainName(a.chief ? t('Chief of Staff') : a.title || a.tab || a.kindLabel, 60)}</span>
+              <Icon name="chat" size={13} /> <span className="rs-hand-name">{plainName(a.chief ? t('Chief of Staff') : agentName(a), 60)}</span>
             </button>
           ))}
           <button type="button" role="menuitem" className="menu-item" onClick={fresh}><Icon name="plus" size={13} /> {t('A new Claude Code agent')}</button>

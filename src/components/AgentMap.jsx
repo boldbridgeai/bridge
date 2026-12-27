@@ -7,6 +7,7 @@ import { t, tx } from '../i18n/index.js'
 import { whyNot } from './machineWhy.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
+import { useNeeds, stateOf, needWords, HERE } from '../needs.js'
 import './agentmap.css'
 import { modelLabel } from '../models.js'
 
@@ -24,9 +25,8 @@ import { modelLabel } from '../models.js'
 // almost always stay on one computer, so they're shown in the rows themselves.
 
 const RANK = { blocked: 0, working: 1, done: 2, idle: 3, unknown: 4 }
-const STATE = { blocked: tx('Waiting on you'), working: tx('Working'), done: tx('Done'), idle: tx('Idle'), unknown: tx('Unknown') }
-const FILTERS = [['all', tx('All')], ['blocked', tx('Waiting')], ['working', tx('Working')], ['done', tx('Done')], ['idle', tx('Idle')]]
-const bucket = (s) => (s === 'blocked' || s === 'working' || s === 'done' ? s : 'idle')
+const STATE = { blocked: tx('Needs You'), working: tx('Working'), done: tx('Done'), idle: tx('Idle'), unknown: tx('Unknown') }
+const FILTERS = [['all', tx('All')], ['blocked', tx('Needs You')], ['working', tx('Working')], ['done', tx('Done')], ['idle', tx('Idle')]]
 const OS = { mac: 'Mac', windows: 'Windows', linux: 'Linux' }
 const secs = (iso) => (iso ? Math.max(0, (Date.now() - Date.parse(iso)) / 1000) : null)
 
@@ -95,7 +95,7 @@ function Row({ a, d, off, hl, onOpen, onShow, from }) {
 // One computer's agents (or the cloud's), by project.
 function Lane({ d, list, cloud = false, filter, hl, onOpen, onShow }) {
   const off = !cloud && !d.online
-  const shown = list.filter((a) => filter === 'all' || bucket(a.status) === filter)
+  const shown = list.filter((a) => filter === 'all' || a.state === filter)
   // The Chief of Staff first, then projects with what needs you or works first, then chats and
   // agents in no project.
   const by = new Map()
@@ -104,13 +104,13 @@ function Lane({ d, list, cloud = false, filter, hl, onOpen, onShow }) {
     if (!by.has(k)) by.set(k, [])
     by.get(k).push(a)
   }
-  const place = (g) => (g.k === 'chief' ? -1 : g.k === 'chat' ? 90 : g.k === 'other' ? 91 : RANK[g.xs[0].status] ?? 9)
+  const place = (g) => (g.k === 'chief' ? -1 : g.k === 'chat' ? 90 : g.k === 'other' ? 91 : RANK[g.xs[0].state] ?? 9)
   const groups = [...by.entries()].map(([k, xs]) => ({
     k, label: k === 'chief' ? t('Chief of Staff') : k === 'chat' ? t('Chats') : k === 'other' ? t('Other') : k.slice(2),
-    xs: xs.sort((x, y) => (RANK[x.status] ?? 9) - (RANK[y.status] ?? 9) || (Date.parse(x.since || 0) || 0) - (Date.parse(y.since || 0) || 0)),
+    xs: xs.sort((x, y) => (RANK[x.state] ?? 9) - (RANK[y.state] ?? 9) || (Date.parse(x.since || 0) || 0) - (Date.parse(y.since || 0) || 0)),
   })).sort((x, y) => place(x) - place(y) || x.label.localeCompare(y.label))
-  const counts = list.reduce((c, a) => ({ ...c, [bucket(a.status)]: (c[bucket(a.status)] || 0) + 1 }), {})
-  const said = [counts.blocked && t('{n} waiting', { n: counts.blocked }), counts.working && t('{n} working', { n: counts.working })].filter(Boolean).join(' · ')
+  const counts = list.reduce((c, a) => ({ ...c, [a.state]: (c[a.state] || 0) + 1 }), {})
+  const said = [counts.blocked && needWords(counts.blocked), counts.working && t('{n} working', { n: counts.working })].filter(Boolean).join(' · ')
   // Who each Chief of Staff thread handed work to, by thread name.
   const handed = (name) => list.filter((x) => x.from?.includes(name))
   return (
@@ -129,7 +129,7 @@ function Lane({ d, list, cloud = false, filter, hl, onOpen, onShow }) {
       </header>
       {said && !off && <p className="am-said">{said}</p>}
       {off && list.length > 0 && <p className="am-said">{t('What it last said. It may have moved on since.')}</p>}
-      {!shown.length && <p className="muted am-none">{list.length ? t('Nothing here right now.') : cloud ? t('No cloud agents running.') : t('No agents')}</p>}
+      {!shown.length && <p className="muted am-none">{list.length ? t('Nothing here right now.') : cloud ? t('No cloud agents.') : t('No agents')}</p>}
       {groups.map((g) => (
         <div key={g.k} className="am-group">
           <h4><Icon name={g.k === 'chief' ? 'helm' : g.k === 'chat' ? 'chat' : 'folder'} size={11} /><span>{g.label}</span><span className="fcount">{g.xs.length}</span></h4>
@@ -157,14 +157,16 @@ export default function AgentMap({ onOpen, phone = false, controls = null }) {
   const [q, setQ] = useState('')
   const [hl, setHl] = useState(null)
   useEffect(() => { if (!hl) return; const id = setTimeout(() => setHl(null), 2500); return () => clearTimeout(id) }, [hl])
-  const devices = (data?.devices || []).map((d) => ({ ...d, agents: Array.isArray(d.agents) ? d.agents : [] }))
+  // state: what each counts as, what needs you as every count has it (needs.js).
+  const need = useNeeds()
+  const devices = (data?.devices || []).map((d) => ({ ...d, agents: (Array.isArray(d.agents) ? d.agents : []).map((a) => ({ ...a, state: stateOf(a, need, d.id || HERE) })) }))
   const match = (a) => !q.trim() || [a.name, a.title, a.project, a.branch, a.doing?.text, a.doing?.tool, a.kindLabel, a.model].some((x) => String(x || '').toLowerCase().includes(q.trim().toLowerCase()))
   // Cloud agents from every computer go in a lane of their own, saying which one started them.
   const lanes = devices.map((d) => ({ d, list: d.agents.filter((a) => !a.cloud && match(a)) }))
     .sort((x, y) => (!!y.d.here - !!x.d.here) || (!!y.d.online - !!x.d.online))
   const cloud = devices.flatMap((d) => d.agents.filter((a) => a.cloud && match(a)).map((a) => ({ ...a, dev: d })))
   const everyone = [...lanes.flatMap((l) => l.list), ...cloud]
-  const counts = everyone.reduce((c, a) => ({ ...c, [bucket(a.status)]: (c[bucket(a.status)] || 0) + 1 }), {})
+  const counts = everyone.reduce((c, a) => ({ ...c, [a.state]: (c[a.state] || 0) + 1 }), {})
   const online = devices.filter((d) => d.online).length
   const visible = filter === 'all' ? everyone.length : counts[filter] || 0
   // A Chief of Staff thread's hand-off, or the agent it went to: scrolled to and lit up.
@@ -211,7 +213,7 @@ export default function AgentMap({ onOpen, phone = false, controls = null }) {
           {t('Clear the search or filter to see every agent across your computers.')}
         </NextStep>
       ) : data && !everyone.length && devices.length <= 1 ? (
-        <NextStep className="am-empty" icon="grid" title={t('No agents running yet.')}
+        <NextStep className="am-empty" icon="grid" title={t('No agents yet.')}
           actions={<button type="button" className="btn small primary" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } }))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
           {t('Start an agent in any folder and watch its live status across your computers here.')}
         </NextStep>

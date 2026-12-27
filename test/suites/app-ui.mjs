@@ -297,6 +297,10 @@ try {
   const waiting = (f) => ({ ...f, workspaces: [...(f.workspaces || []), { id: 'w-wait', label: 'acme-shop' }], tabs: [...(f.tabs || []), { tabId: 't-wait', workspaceId: 'w-wait', label: 'checkout', panes: [{ paneId: 'p-wait', agent: true, cwd: kit.home }] }],
     agents: [...(f.agents || []), { paneId: 'p-wait', tabId: 't-wait', workspaceId: 'w-wait', workspace: 'acme-shop', tab: 'checkout', title: 'Fix login redirect', kind: 'claude', status: 'blocked', cwd: kit.home }] })
   const LONG_NAME = 'Design Team MacBook Pro 16-inch (2)'
+  // What the inbox says needs you, which the chip and the devices menu count: that agent (machine null:
+  // this computer's), and one on a linked computer.
+  const asking = (machine, device, paneId, title) => ({ id: `${paneId}@1`, paneId, seq: 1, type: 'question', at: new Date().toISOString(), since: new Date().toISOString(), text: 'Shall I go on?', answers: null, machine, device, online: true, agent: { title, kind: 'claude', kindLabel: 'Claude Code', project: null } })
+  const inbox = (more, devices) => (real) => ({ ...real, items: [...(real.items || []), ...more], devices: [...(real.devices || []), ...devices] })
   const busy = ({ setup = true, restart = true } = {}) => async (c) => {
     await noServiceWorker(c)
     await c.route(/\/api\/updates(\?|$)/, (r) => r.fulfill({ json: fakes.updates }))
@@ -308,6 +312,7 @@ try {
     // This computer has a long name (as a work computer often does), so every run sees the same bar.
     await changeAnswer(c, /\/api\/machines(\?|$)/, (real) => ({ ...real, here: { ...real.here, name: LONG_NAME }, machines: [...real.machines, fakes.device] }))
     await changeAnswer(c, /\/api\/fleet(\?|$)/, waiting)
+    await changeAnswer(c, /\/api\/needs-you(\?|$)/, inbox([asking(null, LONG_NAME, 'p-wait', 'Fix login redirect')], [{ id: 'test-studio', name: 'Studio Mac', online: true }]))
     await c.route(/\/api\/events(\?|$)/, (r) => r.abort())
   }
   // Every control in the bar: whole, on screen, on top where you'd tap it, and big enough to tap.
@@ -395,7 +400,8 @@ try {
     { id: 'test-studio', name: 'Studio Mac', relay: studio, os: 'mac', version: '3.6.0', state: 'linked', online: true, lastSeen: new Date().toISOString(), addedAt: new Date().toISOString(), code: null, error: null, counts: { blocked: 1 }, agents: [] },
     { id: 'test-win', name: 'Windows PC', relay: 'https://win-relay.example.com', os: 'windows', version: '3.6.0', state: 'linked', online: false, lastSeen: new Date(Date.now() - 3 * 36e5).toISOString(), addedAt: new Date().toISOString(), code: null, error: null, counts: null, agents: [] },
   ].concat(real.machines || [])
-  const withDevices = async (c) => { await noServiceWorker(c); await changeAnswer(c, /\/api\/machines(\?|$)/, (real) => ({ ...real, machines: linkedTo(real) })) }
+  const withDevices = async (c) => { await noServiceWorker(c); await changeAnswer(c, /\/api\/machines(\?|$)/, (real) => ({ ...real, machines: linkedTo(real) }))
+    await changeAnswer(c, /\/api\/needs-you(\?|$)/, inbox([asking('test-studio', 'Studio Mac', 's-wait', 'Fix the totals')], [{ id: 'test-studio', name: 'Studio Mac', online: true }, { id: 'test-win', name: 'Windows PC', online: false }])) }
   {
     // The phone app's page: Bridge AI inside it, the computers the phone is paired with, and the app
     // itself (what it's asked, as the relay page's own screens ask it).

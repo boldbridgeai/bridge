@@ -32,7 +32,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, spills, tapPlace, withoutCutOff, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, spills, tapPlace, withoutCutOff, OUT, TEST, IS_MAC } from '../lib/harness.mjs'
 import { openPicker, pickerSide, pickerRows } from '../lib/picker.mjs'
 import { startHub, ggufHead, llamaMeta, REPOS } from '../stand-ins/huggingface.mjs'
 
@@ -153,12 +153,15 @@ const LONG = REPOS[3].id
 const want = (r) => ({ hf: { repo: r.repo, rev: r.rev, files: r.pick.files } })
 
 // ---------- Hugging Face, by its server ----------
+// With 24 GB, a Mac runs models up to about 14 GB well (its graphics use two thirds of the memory);
+// a computer with Linux or Windows, its own chip's name shown, up to about 16 GB.
+const UP_TO = IS_MAC ? 14 : 16
 const site = await startHub({ key: KEY })
 const kit = await startKit('open-models', { env: kitEnv(site) })
 try {
   await kit.api('/setup', { name: 'Tester' })
   const s = await kit.api('/llm')
-  ok(s.computer.memGB === 24 && s.computer.chip === 'Apple M4' && s.computer.upToGB === 14 && s.computer.freeDisk > 3e11 && s.computer.freeMemGB === 14 && !s.computer.processorOnly, 'this computer: its chip, its memory, how large a model it runs well, the room on its disk', s.computer)
+  ok(s.computer.memGB === 24 && (IS_MAC ? s.computer.chip === 'Apple M4' : !!s.computer.chip) && s.computer.upToGB === UP_TO && s.computer.freeDisk > 3e11 && s.computer.freeMemGB === 14 && !s.computer.processorOnly, 'this computer: its chip, its memory, how large a model it runs well, the room on its disk', s.computer)
   ok(s.models[0].id === 'gpt-oss-20b' && s.models[0].recommended && s.models.every((m) => m.level === 'good' || m.level === 'tight') && s.hidden.every((m) => m.level === 'no' && m.needs > 24), 'each model with how it fits, those too big with the memory they\'d need', s.models.map((m) => [m.id, m.level]))
   await kit.api('/chat/models?refresh=1')
   await sleep(300)
@@ -338,7 +341,7 @@ try {
     await p.locator('.rail [data-place="models"]').first().click()
     await opened(p)
     const top = await p.locator('.om').innerText()
-    ok(/Apple M4 · 24 GB of memory/.test(top) && /Runs models up to about 14 GB well\./.test(top) && /312 GB free on its disk/.test(top), 'the sidebar\'s Open Models: this computer in words, and the room on its disk', top.slice(0, 300))
+    ok((IS_MAC ? /Apple M4 · 24 GB of memory/ : /\S · 24 GB of memory/).test(top) && top.includes(`Runs models up to about ${UP_TO} GB well.`) && /312 GB free on its disk/.test(top), 'the sidebar\'s Open Models: this computer in words, and the room on its disk', top.slice(0, 300))
     const rec = p.locator('#om-fit .om-row').first()
     ok((await rec.getAttribute('data-om-model')) === 'gpt-oss-20b' && /Recommended[\s\S]*OpenAI · Apache-2\.0 · 12 GB[\s\S]*Good fit[\s\S]*about \d+ to \d+ words a second[\s\S]*Good at working through problems and coding/.test(await rec.innerText()), 'Good for this computer: the recommended one first, with its maker, licence, size, fit, speed and what it\'s good at', await rec.innerText())
     ok((await primaries(p)) === 1 && /GPT-OSS 20B, just below, is the one to start with/.test(top), 'and it\'s the one main button on the page')
@@ -463,7 +466,7 @@ try {
     const { ctx: c4, p: p4 } = await page(b, two.url)
     await p4.locator('.rail [data-place="models"]').first().click()
     await opened(p4)
-    ok(/Tight and slow\s*·?\s*3 words a second here/.test((await mod(p4, 'gemma-4-26b-a4b').innerText()).replace(/\s+/g, ' ')), 'one measured here writing slower than people read says it\'s slow', await mod(p4, 'gemma-4-26b-a4b').innerText())
+    ok((IS_MAC ? /Tight and slow\s*·?\s*3 words a second here/ : /Fits, but slow\s*·?\s*3 words a second here/).test((await mod(p4, 'gemma-4-26b-a4b').innerText()).replace(/\s+/g, ' ')), 'one measured here writing slower than people read says it\'s slow', await mod(p4, 'gemma-4-26b-a4b').innerText())
     await press(mod(p4, 'gemma-4-26b-a4b'), 'Chat')
     const box = mod(p4, 'gemma-4-26b-a4b').locator('.om-ask')
     ok(/about 6 GB is free now, so the computer would slow down\. Gemma 4 E2B, which you have too, fits in what's free\./.test(await box.innerText()) && (await box.getByRole('button').allInnerTexts()).join('|') === 'Chat with Gemma 4 E2B|Chat Anyway|Not Now', 'with a smaller one here that fits in what\'s free, that one is offered first', await box.innerText())
@@ -487,7 +490,7 @@ try {
     await pickerSide(p5, 'local')
     const rows = await until(async () => { const x = await pickerRows(p5); return x.length > 1 && x }, 8000, 100) || []
     const sub = (id) => rows.find((x) => x.id === `bridge:${id}`)?.sub || ''
-    ok(sub('gemma-4-26b-a4b') === 'Knapp' && /^(etwa \d+ bis \d+|etwa \d+|\d+) Wörter pro Sekunde/.test(sub('gemma-4-e2b')), 'in German, the model picker says each one\'s fit or speed in German', rows)
+    ok(sub('gemma-4-26b-a4b') === (IS_MAC ? 'Knapp' : 'Langsam') && /^(etwa \d+ bis \d+|etwa \d+|\d+) Wörter pro Sekunde/.test(sub('gemma-4-e2b')), 'in German, the model picker says each one\'s fit or speed in German', rows)
     await shot(p5, `${which}-openmodels-picker-de`)
     await c5.close()
   }

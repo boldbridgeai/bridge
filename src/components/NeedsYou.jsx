@@ -8,7 +8,7 @@ import { t, tx } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { consentAsked, settleConsent } from '../aiconsent.js'
 import { guardWhy } from './bots/access.js'
-import { split, reason, isQuiet, activeAt, projectOf, QUIET_DAYS, TOP } from '../../shared/focus.js'
+import { split, reason, isQuiet, activeAt, projectOf, QUIET_DAYS, TOP, ASKS, HERE } from '../../shared/focus.js'
 import { FileRow } from './bots/BotFiles.jsx'
 import { where as placeIn } from './settings/search.js'
 import { plainOf, whole } from '../../shared/excerpt.js'
@@ -19,6 +19,7 @@ import { openTool } from './tools/toolsapi.js'
 import { openToKeep } from './memory/open.js'
 import './needsyou.css'
 import { plainError } from '../../shared/failures.js'
+import { countOf, needWords, whereWords, ASK_KEY } from '../needs.js'
 
 // The needs-you inbox: everything waiting on you, on this computer, your other devices and the
 // cloud agents started from them (server/needsyou.js), in one list. Agents asking for permission or
@@ -48,13 +49,6 @@ export async function onDevice(machine, path, body, asked = []) {
 }
 
 const isAsk = (i) => i.type === 'permission' || i.type === 'question'
-// What counts on the chip: what stops an agent until you answer, on a device that can hear you,
-// and hasn't gone quiet. The device this window shows counts from its own live feed (here: its
-// agents waiting, less quietPanes), which is quicker than the list; the others from the list.
-export const waitingOn = (data, { here = 0, shown = null } = {}) => here + (data?.items || []).filter((i) => isAsk(i) && i.online && (i.machine || null) !== shown && !isQuiet(i)).length
-// The agents waiting on the computer this window shows whose wait has gone quiet, by pane: its live
-// feed knows they wait, the list knows they're quiet. One the list doesn't have yet counts.
-export const quietPanes = (data, shown = null) => new Set((data?.items || []).filter((i) => isAsk(i) && (i.machine || null) === shown && isQuiet(i)).map((i) => i.paneId))
 
 // The list, from the device this page comes from: every few seconds while it's open, less often
 // otherwise, and straight away when this window's agents change. Where that device's feed says when
@@ -79,7 +73,7 @@ export function useNeedsYou({ fleet, open = false, on = true }) {
     window.addEventListener('bridge-changed', changed)
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', vis); window.removeEventListener('bridge-changed', changed) }
   }, [load, open, on, tells])
-  const key = (fleet?.agents || []).map((a) => `${a.paneId}:${a.status}:${a.seq}`).join(',')
+  const key = (fleet?.agents || []).map((a) => `${a.paneId}:${a.status}:${a.seq}${a.cantReopen ? ':away' : ''}`).join(',')
   useEffect(() => {
     if (!on || !fleet) return
     const id = setTimeout(load, 300)
@@ -88,18 +82,16 @@ export function useNeedsYou({ fleet, open = false, on = true }) {
   return { data, refresh: load }
 }
 
-// The top bar's chip, for the computer this window shows: one computer's work at a time, so what
-// waits on your others doesn't crowd it. count: what waits on you here; elsewhere: on your other
-// devices, said on hover (and on the devices menu's chip), or quietly in its place when nothing
-// here does; review: finished work here, quietly, when nothing waits on you at all.
-export function NeedsYouChip({ count, elsewhere = 0, review = 0, onClick, open }) {
-  if (!count && !elsewhere && !review) return null
-  const label = count ? (count === 1 ? t('{n} needs you', { n: count }) : t('{n} need you', { n: count }))
-    : elsewhere ? (elsewhere === 1 ? t('{n} needs you on another computer', { n: elsewhere }) : t('{n} need you on your other computers', { n: elsewhere })) : t('{n} to review', { n: review })
-  const more = count && elsewhere ? ` ${elsewhere === 1 ? t('1 more on another computer.') : t('{n} more on your other computers.', { n: elsewhere })}` : ''
+// The top bar's chip: what waits on you on every computer (needs.js), the number Home's heading and
+// the window's title say; pointed at, on which. review: finished work here, quietly, when nothing
+// waits on you at all.
+export function NeedsYouChip({ count, counted = null, review = 0, onClick, open }) {
+  if (!count && !review) return null
+  const label = count ? needWords(count) : t('{n} to review', { n: review })
+  const where = count && counted ? whereWords(counted) : ''
   return (
-    <button type="button" className={`needs-chip ${count ? '' : 'quiet'} ${!count && elsewhere ? 'away' : ''}`} onClick={onClick} aria-haspopup="dialog" aria-expanded={!!open} aria-label={more ? `${label}.${more}` : label} title={`${count ? t('Waiting on you on this computer.') : t('Everything waiting on you')}${more}`}>
-      <StatusDot status={count ? 'blocked' : elsewhere ? 'unknown' : 'done'} size={8} /> {count || elsewhere || review}<span className="needs-word"> {count ? (count === 1 ? t('needs you') : t('need you')) : elsewhere ? t('elsewhere') : t('to review')}</span>
+    <button type="button" className={`needs-chip ${count ? '' : 'quiet'}`} onClick={onClick} aria-haspopup="dialog" aria-expanded={!!open} aria-label={where ? `${label}: ${where}` : label} title={where || (count ? t('Open Needs You') : t('Finished work to look over'))}>
+      <StatusDot status={count ? 'blocked' : 'done'} size={8} /> {count || review}<span className="needs-word"> {count ? (count === 1 ? t('needs you') : t('need you')) : t('to review')}</span>
     </button>
   )
 }
@@ -279,9 +271,14 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   const clear = async () => {
     try { await onDevice(it.machine, '/needs-you/clear', { id: it.id }); onGone(it, null) } catch (x) { say(x) }
   }
+  // One Bridge AI couldn't reopen after it restarted: opened again from here, as in its chat.
+  const again = async () => {
+    setBusy(true)
+    try { await onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/restart`, {}); onGone(it, null) } catch (x) { say(x) } finally { setBusy(false) }
+  }
   // A reply for what a message answers: a question in words (Codex's, a cloud agent's), a failed
   // run, finished work. A menu on the screen is answered with its own choices.
-  const canReply = !off && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
+  const canReply = !off && !it.reopen && it.type !== 'signin' && it.type !== 'permission' && (!isAsk(it) || (!it.qid && !it.old))
   const a = it.agent || {}
   // The project, unless the agent is named as it is (a tab named after its folder): said once.
   const project = a.project && String(a.project).trim().toLowerCase() !== String(a.title || '').trim().toLowerCase() ? a.project : null
@@ -295,7 +292,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
     <article ref={ref} className={`ny-item t-${it.type} ${off ? 'off' : ''} ${focused ? 'focus' : ''} ${top ? 'top' : ''}`} aria-label={`${t(ty.label)}: ${a.title}`}>
       <div className="ny-top">
         <StatusDot status={ty.status} size={8} />
-        <span className="ny-kind">{it.limit ? t('Usage limit') : t(ty.label)}</span>
+        <span className="ny-kind">{it.limit ? t('Usage limit') : it.reopen ? t('Couldn\'t be reopened') : t(ty.label)}</span>
         <span className="ny-age" title={it.since ? new Date(it.since).toLocaleString() : ''}>{it.since ? ago(it.since) : ''}</span>
         <span className="ny-grow" />
         <span className={`ny-device ${it.machine ? '' : 'here'}`} title={off ? (it.asOf ? t('{name} is offline. As of {when}.', { name: it.device, when: ago(it.asOf) }) : t('{name} is offline', { name: it.device })) : t('On {name}', { name: it.device })}>
@@ -304,7 +301,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         {pin}
       </div>
       {top && <Why it={it} />}
-      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : ''}`}>{what}</p>}
+      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen ? 'all' : ''}`}>{what}</p>}
       {it.about && <code className="ny-about">{it.about}</code>}
       <div className="ny-meta">
         <b className="ny-agent">{a.chief && <Icon name="helm" size={11} />}{a.title}</b>
@@ -316,6 +313,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         {!off && it.answers?.map((o, i) => (
           <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy} onClick={() => answer(o)}>{o.title}</button>
         ))}
+        {!off && it.reopen && <button type="button" className="btn small primary" disabled={busy} onClick={again}>{busy ? t('Trying…') : t('Try Again')}</button>}
         {!off && isAsk(it) && it.qid && !it.old && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
         {canReply && <button type="button" className="ghost-btn" aria-expanded={mode === 'reply'} onClick={() => setMode(mode === 'reply' ? null : 'reply')}><Icon name="chat" size={12} /> {t('Reply')}</button>}
         {!off && !it.machine && it.signIn?.kind === 'agy' && <SignInButton kind="agy" label={t('Sign In')} />}
@@ -885,10 +883,13 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   // An item by its device and its id: each device numbers its own panes, so two can have the same.
   const uid = (i) => `${i.machine || 'here'}|${i.id}`
   const all = (data?.items || []).filter((i) => !gone[uid(i)])
-  const devices = (data?.devices || []).filter((d) => all.some((i) => (i.machine || null) === d.id))
+  const asked = Object.fromEntries(ASKS.map((k) => [k, (data?.[k] || []).filter((x) => !gone[`${ASK_KEY[k]}|${x.id}`])]))
+  const counted = countOf(data && { ...data, ...asked, items: all })
+  const devices = (data?.devices || []).filter((d) => counted.by[d.id || HERE] || all.some((i) => (i.machine || null) === d.id))
+  const picked = device === 'all' || devices.some((d) => (d.id || HERE) === device) ? device : 'all'
   // What needs you now (ranked, or newest first) and what has gone quiet, folded at the end; the
   // first few of what waits on you said with why.
-  const { now: live, quiet } = split(device === 'all' ? all : all.filter((i) => (i.machine || 'here') === device))
+  const { now: live, quiet } = split(picked === 'all' ? all : all.filter((i) => (i.machine || HERE) === picked), { keep: (i) => counted.items.includes(i) })
   const items = by === 'newest' ? [...live].sort((x, y) => since(y) - since(x)) : [...live.filter((i) => groupOf(i) === 'ask'), ...live.filter((i) => groupOf(i) === 'review').sort((x, y) => since(y) - since(x))]
   const top = new Set(live.filter((i) => groupOf(i) === 'ask').slice(0, TOP).map(uid))
   // Answered: off the list here at once, and the device it's on asked again as it moves on.
@@ -921,12 +922,12 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   }
   const focused = focus?.paneId ? all.find((i) => i.paneId === focus.paneId && (i.machine || null) === (focus.machine || null)) : null
   const focusId = focused ? uid(focused) : null
-  const outside = (data?.outside || []).filter((x) => !gone[`outside|${x.id}`])
-  const slack = (data?.slack || []).filter((x) => !gone[`slack|${x.id}`])
-  const letIn = (data?.letIn || []).filter((x) => !gone[`letin|${x.id}`])
-  const folders = (data?.folders || []).filter((x) => !gone[`folder|${x.id}`])
-  const security = (data?.security || []).filter((x) => !gone[`security|${x.id}`])
-  const waiting = all.filter((i) => isAsk(i) && i.online && !isQuiet(i)).length + outside.length + slack.length + letIn.length + folders.length + security.length
+  // (What's asked of you besides the items is of the computer this page comes from.)
+  const here = picked === 'all' || picked === HERE
+  const { outside, slack, letIn, folders, security } = here ? asked : Object.fromEntries(ASKS.map((k) => [k, []]))
+  // What needs you on the devices shown, as every count has it, and how much of it only Home lists.
+  const waiting = picked === 'all' ? counted.total : counted.by[picked] || 0
+  const onHome = Object.entries(data?.onHome || {}).reduce((n, [place, x]) => n + (picked === 'all' || picked === place ? x : 0), 0)
   const list = (rows) => rows.map((it) => <NeedsItem key={uid(it)} it={it} focused={uid(it) === focusId} top={top.has(uid(it))} onOpen={onOpen} onGone={onGone} setNote={setNote} />)
   // Clear all that have gone quiet, each on its own device: off the list at once, and back with a
   // note for any its device couldn't clear.
@@ -944,7 +945,7 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
     <div className={`ny-panel${phone ? ' phone' : ''}${inline ? ' in-tab' : ''}`} ref={box} role={inline ? undefined : 'dialog'} aria-label={inline ? undefined : t('Needs You')}>
       <header className="ny-head">
         {phone && !inline && <button type="button" className="win-btn" onClick={onClose} aria-label={t('Back')}><Icon name="back" size={18} /></button>}
-        <h2>{t('Needs You')}{waiting > 0 && <span className="ny-count">{waiting}</span>}</h2>
+        <h2>{t('Needs You')}{waiting > 0 && <span className="ny-count">{waiting}</span>}{picked !== 'all' && <small className="ny-on">{t('on {name}', { name: devices.find((d) => (d.id || HERE) === picked)?.name })}</small>}</h2>
         <span className="ny-grow" />
         <div className="ny-sort" role="radiogroup" aria-label={t('Order')}>
           <button type="button" role="radio" aria-checked={by === 'urgent'} className={`fchip ${by === 'urgent' ? 'on' : ''}`} onClick={() => pickSort('urgent')}>{t('Most urgent')}</button>
@@ -954,10 +955,10 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
       </header>
       {devices.length > 1 && (
         <div className="ny-devices chips" role="tablist" aria-label={t('Devices')}>
-          <button type="button" role="tab" aria-selected={device === 'all'} className={`fchip ${device === 'all' ? 'on' : ''}`} onClick={() => setDevice('all')}>{t('All')}<span className="fcount">{all.length}</span></button>
+          <button type="button" role="tab" aria-selected={picked === 'all'} className={`fchip ${picked === 'all' ? 'on' : ''}`} onClick={() => setDevice('all')}>{t('All')}{counted.total > 0 && <span className="fcount">{counted.total}</span>}</button>
           {devices.map((d) => {
-            const id = d.id || 'here'
-            return <button key={id} type="button" role="tab" aria-selected={device === id} className={`fchip ${device === id ? 'on' : ''}`} onClick={() => setDevice(device === id ? 'all' : id)}><span className={`mc-dot ${d.online ? 'on' : ''}`} />{d.name}<span className="fcount">{all.filter((i) => (i.machine || 'here') === id).length}</span></button>
+            const id = d.id || HERE
+            return <button key={id} type="button" role="tab" aria-selected={picked === id} className={`fchip ${picked === id ? 'on' : ''}`} onClick={() => setDevice(picked === id ? 'all' : id)} title={d.online ? undefined : t('{name} is offline: this is what it last said', { name: d.name })}><span className={`mc-dot ${d.online ? 'on' : ''}`} />{d.name}{counted.by[id] > 0 && <span className="fcount">{counted.by[id]}</span>}</button>
           })}
         </div>
       )}
@@ -1001,7 +1002,7 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
             {outside.map((x) => <OutsideItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`outside|${o.id}`]: Date.now() })); for (const ms of [0, 1500]) setTimeout(() => refresh(''), ms) }} />)}
           </section>
         )}
-        {data && !items.length && !outside.length && !slack.length && !letIn.length && !folders.length && !security.length && (
+        {data && !items.length && !onHome && !outside.length && !slack.length && !letIn.length && !folders.length && !security.length && (
           <NextStep className="ny-empty" icon="check" color="green" title={t('Nothing needs you right now.')}
             actions={!quiet.length && <button type="button" className="btn small" onClick={() => { onClose?.(); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } })) }}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
             {quiet.length ? t('Only what has been quiet for a while, folded below.') : t('Questions, permissions, failed runs and finished work from all your devices show here.')}
@@ -1018,6 +1019,13 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
             )
           })
           : list(items)}
+        {onHome > 0 && (
+          <div className="ny-memory" data-onhome={onHome}>
+            <Icon name="home" size={12} />
+            <span className="ny-memory-what">{onHome === 1 ? t('1 more on Home') : t('{n} more on Home', { n: onHome })}</span>
+            <button type="button" className="btn small" onClick={() => { onClose?.(); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:home' } })) }}>{t('Open Home')}</button>
+          </div>
+        )}
         {quietFold}
         {data?.memory?.count > 0 && <MemoryItem it={data.memory} onClose={onClose} />}
       </div>

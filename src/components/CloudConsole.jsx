@@ -165,7 +165,7 @@ export default function CloudConsole({ agent, variant = 'focus', controls = {}, 
 
           {agent.status === 'blocked' && (
             <div className="blocked-card" role="alert">
-              <div className="blocked-head"><StatusDot status="blocked" /> {t('Waiting on you')}</div>
+              <div className="blocked-head"><StatusDot status="blocked" /> {t('Needs You')}</div>
               <div className="cloud-ask">
                 <p>{c.ask || t('{name} needs an answer. Reply below.', { name: c.label })}</p>
                 {c.canApprove && <button className="btn primary small" onClick={approve} disabled={busy === 'approve'}>{busy === 'approve' ? t('Sending…') : c.approveLabel || t('Approve')}</button>}

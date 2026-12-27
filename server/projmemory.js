@@ -1140,6 +1140,14 @@ export function routes(app, wrap) {
   const page = (req) => personAt(req)
   const here = (req) => { if (!atComputer(req)) throw fail('Do this in Bridge AI on your computer', 403) }
   app.get('/api/memory/projects', wrap(() => ({ projects: projects_() })))
+  // The project a space's agents work in, by their folders (its ⋯ › Project Memory): { project: { id,
+  // name } }, an id given to one with none yet so its page can open with nothing in it; null when
+  // none of them is in one of your projects (your home folder, a plain chat's).
+  app.post('/api/memory/projects/at', wrap((req) => {
+    const dirs = (Array.isArray(req.body?.paths) ? req.body.paths : []).filter((x) => typeof x === 'string' && x).slice(0, 50)
+    for (const cwd of dirs) { const p = projectFor({ cwd }, { make: true }); if (p) return { project: { id: p.id, name: p.name } } }
+    return { project: null }
+  }))
   app.get('/api/memory/projects/:pid', wrap((req) => projectView(String(req.params.pid))))
   app.post('/api/memory/projects/:pid/notes', wrap((req) => {
     const from = page(req)
