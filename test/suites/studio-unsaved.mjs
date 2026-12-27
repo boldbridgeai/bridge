@@ -103,7 +103,7 @@ try {
   ok(!!(await until(async () => /Typed and refused/.test(await w.code.inputValue()), 10000, 150)) && /weren't saved/.test(await w.bar.innerText().catch(() => '')) && /As it was/.test(read('refused.html')), 'opened again: what was typed is back, and said not to be saved', { code: await w.code.inputValue().catch(() => ''), bar: await w.bar.innerText().catch(() => '') })
   await shot(p, `${tag}studio-unsaved-back`)
   await w.bar.locator('button', { hasText: 'Save' }).first().click()
-  ok(!!(await until(() => /Typed and refused/.test(read('refused.html')) && !drafts().includes('refused.html'), 8000, 100)) && !(await w.bar.count()), 'Save there: in the file, its draft gone, the bar too', { disk: read('refused.html'), drafts: drafts() })
+  ok(!!(await until(() => /Typed and refused/.test(read('refused.html')) && !drafts().includes('refused.html'), 8000, 100)) && !!(await until(async () => !(await w.bar.count()), 5000, 100)), 'Save there: in the file, its draft gone, the bar too', { disk: read('refused.html'), drafts: drafts(), bar: await w.bar.count() })
 
   // ---------- Its computer not answering as it's left ----------
   const noAnswer = async (pg) => { await pg.route(/\/api\/studio\/(file|draft)\?/, (r) => (r.request().method() === 'PUT' ? r.abort() : r.fallback())); return () => pg.unroute(/\/api\/studio\/(file|draft)\?/) }
