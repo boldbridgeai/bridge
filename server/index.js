@@ -2871,6 +2871,8 @@ app.post('/api/agents/:pane/undo', wrap(async (req) => {
   if (agent.status === 'working' || agent.status === 'blocked') throw new Error('The agent is busy. Undo once it has finished.')
   const original = String(req.body?.original || '').trim()
   if (!original) throw new Error('No message to go back to')
+  // (Stopped part way, the old message is left in the box, and it may have been a program's.)
+  if (await chiefPane(agent.paneId)) origin.stray(agent.paneId, original.length)
   const r = await agentMemory.undoing(req, agent, () => undoReply(rt, agent, { original, back: Number(req.body?.back) || 1 }))
   markUndone(agent, String(req.body?.id || '').split(':')[0])
   for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
