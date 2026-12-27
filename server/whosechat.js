@@ -286,5 +286,9 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
     lastIn: (a) => facts(a).notes.at(-1)?.in || 0,
     // The last thing said to it that its log should have: { at, there }, null when there's none.
     last: (a) => { const x = facts(a); const n = x.notes.findLast((y) => !y.fresh && (!y.cmd || y.init)); return n ? { at: n.in, opening: !!n.opening, there: !x.open.includes(n) || n.cmd, written: x.written } : null },
+    // When the first and the last of the messages its log should have by now, and hasn't, went in
+    // (sent while it was free, so not one it takes in at its next step), and when its log was last
+    // written to (ms). null: it has them all.
+    missing: (a) => { const x = facts(a); const n = x.id && x.file ? x.open.filter((y) => !y.fresh && !y.cmd && !y.mid) : []; return n.length ? { first: n[0].in, last: n.at(-1).in, written: x.written } : null },
   }
 }

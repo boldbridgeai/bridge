@@ -4475,6 +4475,13 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 @media (max-width: 600px) { .chat-term-note .term-why { display: none; } .chat-term-note { flex-wrap: nowrap; } }
 .chat-term-note.problem > .icon { color: var(--warning); }
 .away-note { position: static; flex: none; margin: 10px 14px; }
+/* Chat may be behind its agent's terminal (Console.jsx BehindNote): a quiet line where what's missing
+   would be. */
+.chat-behind { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--ink-3); font-size: 12.5px; line-height: 1.45; }
+.chat-behind > .icon { flex: none; color: var(--warning); }
+.chat-behind > span { min-width: 0; }
+.chat-behind .btn { flex: none; }
+@media (max-width: 600px) { .chat-behind { flex-wrap: nowrap; } .chat-behind .btn { min-height: 40px; } }
 .tab-path .tp-away { color: var(--warning); }
 .term-empty p { max-width: 440px; }
 .msg .term-reply { margin: 0; font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: none; }

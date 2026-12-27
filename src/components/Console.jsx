@@ -725,6 +725,8 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       : t('Bridge AI hasn\'t found {name}\'s log of this conversation.', { name: kindName })} ${fromScreen ? t('Below is what its terminal shows last.') : t('This chat has your messages and what its terminal showed after each.')}`
     : agent.caps?.chat ? t('Until then this chat has your messages and what its terminal showed after each.') : t('{name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
   const termSays = `${termLead} ${termWhy}`
+  // (Not while the page itself is out of touch, or the agent isn't back yet: said in their own words.)
+  const behind = !!data?.behind && !error && !isAway(agent) && !agent.gone
   const termNote = termMade && (
     <div className={`chat-term-note${problem ? ' problem' : ''}`} role="note">
       <Icon name="terminal" size={13} />
@@ -732,7 +734,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       <button type="button" className="btn small" onClick={onOpenTerminal}>{t('Open Terminal')}</button>
     </div>
   )
-  if (nothing && !shownPending.length && !held.length && !sentNow.length && !shownOutbox.length) {
+  if (nothing && !behind && !shownPending.length && !held.length && !sentNow.length && !shownOutbox.length) {
     if (agent.gone && !agent.cloud) return <div className="chat-empty"><GoneNote agent={agent} name={kindName} /></div>
     if (firstRun) return <div className="chat-empty firstrun-wrap">{firstRun}</div>
     if (agent.status === 'blocked') return null // its question card, below, says what's needed
@@ -818,6 +820,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           <div key={p.cid} className="msg user pending">
             <div className="msg-text"><UserText text={p.text} paneId={agent.paneId} /></div>
             <div className="msg-time">{p.waiting ? t('Waiting for the connection to your computer…')
+              : typedIn(p) && behind ? t('Sent')
               : typedIn(p) && isWorking(agent) && (p.way === 'steer' || Date.now() - p.at > 10000) ? t('Sent. It shows here once the agent takes it in.')
               : typedIn(p) && Date.now() - p.at > 30000 ? <span className="warn-text">{t("Sent, but not in the agent's chat yet. Check the Terminal tab before you send it again.")}</span>
               : Date.now() - p.at > 30000 ? <span className="warn-text">{t("Not in the agent's chat yet. Check the Terminal tab; ↑ in the message box brings it back to resend.")}</span>
@@ -833,6 +836,8 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
             </div>
           </div>
         ))}
+        {/* Its terminal has what this doesn't (server/chatlag.js): said where that would be. */}
+        {behind && <BehindNote name={kindName} onOpenTerminal={onOpenTerminal} />}
         {/* Stopped at its limit: said so, though its screen may still show it working. */}
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
         <SignInCard agent={agent} held={held.length + shownPending.length + sentNow.length} onContinue={onCarryOn} />
@@ -841,12 +846,24 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {/* Under its replies: the project memory this conversation used (Bridge AI's own chat keeps
             what it was given by its session). Nothing while there's none. */}
         {!isWorking(agent) && <UsedMemories pane={agent.paneId} thread={agent.kind === 'chat' && agent.sessionId ? agent.sessionId : null} />}
-        {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && !agent.signIn && !agent.signInBack && asksToGoOn(recent.at(-1)) && (
+        {onContinue && !behind && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && !agent.signIn && !agent.signInBack && asksToGoOn(recent.at(-1)) && (
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}
         {firstRun}
         {held.map((q) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} />)}
       </div>
+    </div>
+  )
+}
+
+// Its terminal shows what Chat hasn't got, or what you sent isn't in its log (server/chatlag.js): one
+// line, with its terminal a tap away, gone once Chat has it.
+function BehindNote({ name, onOpenTerminal }) {
+  return (
+    <div className="chat-behind" role="status">
+      <Icon name="clock" size={13} />
+      <span>{t('This chat may be behind. {name}\'s terminal has the latest.', { name })}</span>
+      <button type="button" className="btn small" onClick={onOpenTerminal}>{t('Open Terminal')}</button>
     </div>
   )
 }
