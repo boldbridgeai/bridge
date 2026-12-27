@@ -14,13 +14,13 @@
 # in, and a stand-in model on 127.0.0.1. No key and no account are there to be taken. Its logs are read
 # in another container, as shut off.
 #
-# There's no schedule on purpose. To find a change before people do, it would have to run a version on
-# the day it's published, which goes against the 14 days: the owner's exception to make. The one
-# change that does it is a schedule under `on:`; it then takes the newest of both, whatever their age:
-#     schedule:
-#       - cron: '40 6 * * *'
+# Every day it takes the newest of each, whatever its age: a change has to be found before people
+# update, and they do within days. That's the owner's exception to the 14 days (27 December 2026),
+# for this check alone: nothing it downloads goes into Bridge AI.
 name: CLI versions
 on:
+  schedule:
+    - cron: '40 6 * * *' # daily, about 11 PM Pacific
   workflow_dispatch:
     inputs:
       cli:

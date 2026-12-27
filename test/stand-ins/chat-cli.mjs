@@ -8,6 +8,7 @@
 //   <kind>.elsewhere.mjs         its logs are in another folder
 //   <kind>.quits.mjs             it closes by itself after the first answer
 //   <kind>.stuck.mjs             it never asks the model
+//   claude.asks.mjs              /model asks whether it's meant, and takes nothing but an Enter then
 // Knows: what it's started with, a bracketed paste and Enter, /model, /compact, /clear (/new), /exit.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -93,7 +94,9 @@ async function turn(text) {
 
 const show = (s) => process.stdout.write(`${s.replace(/\n/g, '\r\n')}\r\n> `)
 let picking = 0
+let asking = null
 async function entered(text) {
+  if (asking) { log.switched(asking); asking = null; return show('Model changed.') }
   if (picking) { if (--picking) return show('How hard should it think?'); log.switched('gpt-6.3-astra'); return show('Model changed.') }
   if (!text) return
   if (text === '/exit') process.exit(0)
@@ -105,7 +108,7 @@ async function entered(text) {
     return show('Summed up.')
   }
   if (text === '/model') { picking = 2; return show('Which model?') }
-  if (text.startsWith('/model ')) { log.switched(text.slice(7)); return show('Model changed.') }
+  if (text.startsWith('/model ')) { if (how === 'asks') { asking = text.slice(7); return show('Switch the model? 1. Yes 2. No') } log.switched(text.slice(7)); return show('Model changed.') }
   show((await turn(text)) || '')
   if (how === 'quits') process.exit(3)
 }
