@@ -46,7 +46,7 @@ export const KNOWN = {
       user: {
         needs: { uuid: 'text', parentUuid: 'text none', timestamp: 'text', 'message.content': 'text list' },
         may: { isSidechain: 'yesno', isMeta: 'yesno', isCompactSummary: 'yesno', toolUseResult: ANY, 'toolUseResult.structuredPatch': 'list none', 'toolUseResult.structuredPatch[].oldStart': 'number', 'toolUseResult.structuredPatch[].oldLines': 'number', 'toolUseResult.structuredPatch[].newStart': 'number', 'toolUseResult.structuredPatch[].newLines': 'number', 'toolUseResult.structuredPatch[].lines': 'list', 'toolUseResult.originalFile': 'text none', 'toolUseResult.filePath': 'text' },
-        skips: ['message.role', 'toolUseResult.*'],
+        skips: ['message.role', 'toolUseResult.*', 'promptId', 'permissionMode', 'origin', 'promptSource', 'turnOrigin', 'turnPromptId', 'turnPosition', 'sandboxed', 'sourceToolAssistantUUID', 'toolResultScreened', 'permissionDecision', 'rowSource', 'isVisibleInTranscriptOnly'],
         lists: {
           at: 'message.content',
           types: {
@@ -60,7 +60,7 @@ export const KNOWN = {
       assistant: {
         needs: { uuid: 'text', parentUuid: 'text none', timestamp: 'text', 'message.content': 'text list', 'message.model': 'text' },
         may: { isSidechain: 'yesno', error: ANY, isApiErrorMessage: 'yesno' },
-        skips: ['message.id', 'message.type', 'message.role', 'message.stop_reason', 'message.stop_sequence', 'message.stop_details', 'message.usage', 'message.container', 'message.context_management', 'requestId', 'apiErrorStatus', 'costUSD'],
+        skips: ['message.id', 'message.type', 'message.role', 'message.stop_reason', 'message.stop_sequence', 'message.stop_details', 'message.usage', 'message.container', 'message.context_management', 'requestId', 'apiErrorStatus', 'costUSD', 'serverClassifierRequest', 'apiBlockIndex', 'requestRef', 'requestedModel', 'promptCacheRequested', 'effort', 'perTurnEffort', 'madeBy', 'toolInputStreamMs'],
         lists: {
           at: 'message.content',
           types: {
@@ -75,15 +75,18 @@ export const KNOWN = {
         },
       },
       // Anything the terminal said itself: whether a limit carries on by itself, /model's command and answer.
-      system: { needs: { timestamp: 'text' }, may: { content: ANY }, skips: ['subtype', 'level'] },
+      system: { needs: { timestamp: 'text' }, may: { content: ANY }, skips: ['subtype', 'level', 'durationMs', 'messageCount', 'commandRun'] },
       'system compact_boundary': { needs: { uuid: 'text' }, may: { parentUuid: 'text none', logicalParentUuid: 'text none', content: 'text', compactMetadata: 'group', 'compactMetadata.preservedMessages': 'group none', 'compactMetadata.preservedMessages.allUuids': 'list', 'compactMetadata.preservedMessages.uuids': 'list', 'compactMetadata.preservedSegment': 'group none', 'compactMetadata.preservedSegment.headUuid': 'text' }, skips: ['subtype', 'level', 'compactMetadata.*'] },
       // A message sent while it worked.
       'attachment queued_command': { needs: { uuid: 'text', timestamp: 'text', 'attachment.prompt': 'text list' }, may: { parentUuid: 'text none', isSidechain: 'yesno', 'attachment.commandMode': 'text', 'attachment.origin': 'group none', 'attachment.origin.kind': 'text', 'attachment.prompt[].type': 'text', 'attachment.prompt[].text': 'text' } },
       // The conversations this one carries on.
       'derived-from': { needs: { sessions: 'list', 'sessions[].via': 'text', 'sessions[].id': 'text none' }, skips: ['v', 'sessions[].type'] },
     },
-    passes: ['api-request-blob', 'queue-operation', 'system informational', 'system local_command'],
-    skips: ['sessionId', 'cwd', 'version', 'gitBranch', 'entrypoint', 'agentId'],
+    // (Most of these were first met in 2.1.346, taken through the conversation on 27 Dec 2026.)
+    passes: ['api-request', 'api-request-blob', 'api-request-route', 'api-request-shape', 'queue-operation', 'file-history-snapshot', 'file-history-delta', 'mode', 'permission-mode', 'ai-title', 'atis-latch', 'last-prompt', 'cost-state', 'tools-used',
+      ...['informational', 'local_command', 'turn_duration'].map((x) => `system ${x}`),
+      ...['prompt_snapshot', 'model', 'environment', 'deferred_tools_delta', 'agent_listing_delta', 'skill_listing', 'session_context', 'date', 'remote_session_change', 'auto_mode', 'compact_file_reference'].map((x) => `attachment ${x}`)],
+    skips: ['sessionId', 'session_id', 'cwd', 'version', 'gitBranch', 'entrypoint', 'agentId', 'userType', 'slug'],
   },
 
   codex: {
@@ -138,6 +141,6 @@ export const KNOWN = {
       ...['reasoning', 'additional_tools', 'agent_message', 'local_shell_call', 'tool_search_call', 'tool_search_output', 'web_search_call', 'image_generation_call', 'configuration_update', 'compaction', 'context_compaction'].map((x) => `response_item ${x}`),
       ...['token_count', 'thread_goal_updated', 'mcp_tool_call_end', 'agent_reasoning', 'agent_reasoning_raw_content', 'entered_review_mode', 'exited_review_mode', 'patch_apply_end', 'context_compacted', 'web_search_end', 'image_generation_end', 'sub_agent_activity', 'raw_response_completed'].map((x) => `event_msg ${x}`),
       ...['UserMessage', 'FunctionCallOutput', 'HookPrompt', 'Plan', 'Reasoning', 'SubAgentActivity', 'Extension', 'ImageGeneration', 'EnteredReviewMode', 'ExitedReviewMode', 'ContextCompaction'].map((x) => `event_msg item_completed ${x}`)],
-    skips: ['ordinal', 'payload.type', 'payload.turn_id', 'payload.thread_id', 'payload.started_at_ms', 'payload.completed_at_ms', 'payload.item.*'],
+    skips: ['ordinal', 'metadata', 'payload.type', 'payload.turn_id', 'payload.thread_id', 'payload.started_at_ms', 'payload.completed_at_ms', 'payload.item.*'],
   },
 }

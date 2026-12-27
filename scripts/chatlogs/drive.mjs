@@ -6,8 +6,9 @@
 // Only on GitHub's Linux machines, with no network but the machine's own to itself (mayRun): a
 // version that has only just come out is a program nobody has looked at.
 //
-// What it leaves in the folder: home/, and said.json (compare.mjs says what's in it). What it prints
-// is which step it's at, never what's on the CLI's screen.
+// What it leaves in the folder: home/, and said.json (compare.mjs says what's in it). What it says is
+// which step it's at. What was on the CLI's screen when a step didn't go through goes to `look`, for
+// whoever has to find out why.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,6 +16,7 @@ import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { TURNS, FILE_BEFORE, BEFORE } from './conversation.js'
 import { startModel } from './model.mjs'
+import headless from '@xterm/headless'
 
 const STAND_INS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'test', 'stand-ins')
 const real = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
@@ -57,7 +59,7 @@ function setUp(kind, home, cwd, url) {
 }
 
 // pace: how long it's left alone once its screen is still, and how long it has for an answer.
-export async function drive({ kind, program, folder, version = null, turns = TURNS, pace = {}, say = console.log }) {
+export async function drive({ kind, program, folder, version = null, turns = TURNS, pace = {}, say = console.log, look = () => {} }) {
   if (!LOGS[kind]) throw new Error('Say which CLI: claude or codex.')
   if (version != null && !/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Not a version number.')
   const { quiet = 1500, answer = 120000, again = 15000 } = pace
@@ -69,6 +71,9 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
     if (!fs.existsSync(program)) throw new Error('There\'s no such program.')
     if (fs.existsSync(folder) && fs.readdirSync(folder).length) throw new Error('The folder has something in it already: give a new one.')
     pty = (await import('node-pty')).default
+    // (Its helper on a Mac comes from npm without leave to run: server/runtime/builtin.js gives it too.)
+    const built = path.join(path.dirname(fileURLToPath(import.meta.resolve('node-pty'))), '..', 'prebuilds')
+    for (const d of fs.existsSync(built) ? fs.readdirSync(built) : []) { const h = path.join(built, d, 'spawn-helper'); if (fs.existsSync(h) && !(fs.statSync(h).mode & 0o100)) fs.chmodSync(h, 0o755) }
     fs.mkdirSync(path.join(folder, 'home', 'work', 'shop'), { recursive: true })
     fs.mkdirSync(path.join(folder, 'tmp'), { recursive: true })
     const home = real(path.join(folder, 'home'))
@@ -78,6 +83,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
     const env = { PATH: `${path.dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`, HOME: home, TMPDIR: real(path.join(folder, 'tmp')), SHELL: '/bin/bash', TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: 'C.UTF-8', ...setUp(kind, home, cwd, model.url) }
     const said = { kind, version, cwd, runs: [], records: null, untried: [] }
     const untried = (step, why) => { said.untried.push({ step, why }); say(`not tried: ${step}`) }
+    const onScreen = () => { const b = term.screen.buffer.active; return Array.from({ length: term.screen.rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true) || '').filter((l) => l.trim()) }
 
     const skip = (i) => { for (const u of turns.slice(i + 1)) untried(u.step, 'the one before it didn\'t go through') }
 
@@ -85,8 +91,8 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
     const start = async (args, sessionId) => {
       const js = /\.[cm]?js$/.test(program)
       const p = pty.spawn(js ? process.execPath : program, [...(js ? [program] : []), ...args], { name: 'xterm-256color', cols: 120, rows: 40, cwd, env })
-      const mine = { p, last: Date.now(), ended: null }
-      p.onData(() => { mine.last = Date.now() })
+      const mine = { p, last: Date.now(), ended: null, screen: new headless.Terminal({ cols: 120, rows: 40, allowProposedApi: true }) }
+      p.onData((d) => { mine.last = Date.now(); mine.screen.write(d) })
       p.onExit(({ exitCode }) => { mine.ended = exitCode ?? -1 })
       term = mine
       said.runs.push({ startedAt: Date.now(), sessionId, sent: [] })
@@ -140,6 +146,9 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
           if (kind === 'claude') note(await command(`/model ${MODELS.claude[1]}`), '/model')
           else { note(await command('/model'), '/model'); await still(); await keys('\x1b[B'); await sleep(300); await keys('\r'); await still(); await keys('\r') } // (its picker: the next one, then how hard it thinks)
           await still()
+          // (Claude Code asks whether it's meant, with Yes chosen: the conversation is read anew by the
+          // other model. Where it doesn't ask, an Enter with nothing written does nothing.)
+          if (kind === 'claude') { await keys('\r'); await still() }
         } else if (t.before === 'compact') {
           const asked = model.sides()
           note(await command('/compact'), '/compact')
@@ -157,6 +166,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         await still()
         const did = !turn.answered ? null : !t.does || (t.does === 'command' ? /lantern-ok/.test(turn.came) : fs.readFileSync(turn.path, 'utf8') === turn.after)
         said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...(i === 0 && { opening: true }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does }) }) })
+        if (!did) look(t.step, onScreen())
         if (!turn.answered) {
           untried(t.step, term.ended != null ? `it closed by itself (code ${Number(term.ended)})` : turn.model ? 'it never came back for the answer' : 'the model was never asked')
           skip(i)

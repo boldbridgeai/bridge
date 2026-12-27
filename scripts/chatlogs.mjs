@@ -35,7 +35,11 @@ try {
     if (!folder) usage()
     const { drive } = await import('./chatlogs/drive.mjs')
     const { installedIn } = await import('./chatlogs/version.mjs')
-    await drive({ kind, ...installedIn(kind, path.resolve(where)), folder: path.resolve(folder) })
+    // Its screen when a step didn't go through: made-up words, and nothing in it that the log it's
+    // printed to would take for an instruction (GitHub's ::commands:: and ##[commands]).
+    const tame = (l) => l.replace(/[^\x20-\x7e]/g, ' ').replace(/::/g, ': :').replace(/##\[/g, '## [').trimEnd()
+    const look = (step, lines) => console.log([`its screen at "${step}":`, ...lines.slice(-30).map((l) => `  | ${tame(l)}`)].join('\n'))
+    await drive({ kind, ...installedIn(kind, path.resolve(where)), folder: path.resolve(folder), look })
     process.exit(0) // (a terminal's own threads can hold it open)
   } else if (what === 'version') {
     const anyAge = flag('--any-age')

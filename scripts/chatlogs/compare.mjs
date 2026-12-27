@@ -251,7 +251,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
   for (const [key, n] of t.odd) { const [k, f, is, was] = key.split('\n'); miss(`\`${f}\` in \`${k}\` entries is ${types(is)} now (${n} of ${t.total.get(k)}). Chat takes ${types(was)}.`) }
   const fields = new Map()
   for (const [key] of t.fields) { const [k, f, is] = key.split('\n'); if (!fields.has(k)) fields.set(k, new Set()); fields.get(k).add(`\`${f}\` (${types(is)})`) }
-  for (const [k, fs2] of fields) news(`Fields never seen before in \`${k}\` entries: ${[...fs2].slice(0, 12).join(', ')}${fs2.size > 12 ? ` and ${fs2.size - 12} more` : ''}.`)
+  for (const [k, fs2] of fields) news(`Fields never seen before in \`${k}\` entries: ${[...fs2].slice(0, 40).join(', ')}${fs2.size > 40 ? ` and ${fs2.size - 40} more` : ''}.`)
   if (!said) return out
 
   // ---------- What was said, and what Chat shows of it ----------

@@ -14,6 +14,8 @@
 //     named; the file picked by itself; what isn't for chatting left out, and a kind that can't run
 //     said; names, paths and sizes held to what they can be; a busy or broken Hugging Face said, with
 //     what to do.
+//   What's new there, looked at every day (scripts/newmodels.mjs): makers' own models people are
+//     getting that this version can't run, or runs and doesn't suggest; no copies, no old ones.
 //   What can't be checked isn't downloaded: a file listed without its SHA-256, a model whose page
 //     doesn't say its version, a branch asked for in its place, and one put on the list before that
 //     was asked for. A listing with something odd in it is left out or read without it, and the rest
@@ -151,6 +153,28 @@ const QWEN = 'unsloth/Qwen3.5-4B-GGUF'
 const GATED = 'meta-llama/Llama-Gated-3B-GGUF'
 const LONG = REPOS[3].id
 const want = (r) => ({ hf: { repo: r.repo, rev: r.rev, files: r.pick.files } })
+
+// ---------- What's new there, looked at every day (scripts/newmodels.mjs) ----------
+{
+  const { look, report, familiesIn } = await import('../../scripts/newmodels.mjs')
+  const now = Date.parse('2026-12-27T12:00:00Z')
+  const m = (id, arch, of, more = {}) => ({ id, createdAt: '2026-12-18T00:00:00Z', downloads: 1000, tags: of ? [`base_model:quantized:${of}`] : [], gguf: { architecture: arch, total: 30e9, chat_template: 'x' }, ...more })
+  const newest = { tag: 'v9', families: ['llama', 'brandnew', 'clip'] }
+  const go = (found, o = {}) => look({ found, suggested: ['Muse Glimmer 30B'], newest, now, runs: new Set(['llama']), notTalk: new Set(['clip', 'bert']), ...o })
+  const r = go([
+    m('unsloth/Muse-Glimmer-1.5-30B-GGUF', 'llama', 'meta-models/Muse-Glimmer-1.5-30B'), m('someone/Muse-Glimmer-1.5-30B-GGUF', 'llama', 'meta-models/Muse-Glimmer-1.5-30B'),
+    m('unsloth/Muse-Glimmer-30B-GGUF', 'llama', 'meta-models/Muse-Glimmer-30B'), m('nvidia/New-4B-GGUF', 'brandnew'), m('nvidia/Odd-4B-GGUF', 'odd'),
+    m('someone/My-Own-7B-GGUF', 'odd'), m('someone/Muse-Uncensored-GGUF', 'llama', null, { tags: ['base_model:finetune:meta-models/Muse-Glimmer-1.5-30B'] }),
+    m('nvidia/Old-4B-GGUF', 'odd', null, { createdAt: '2026-01-01T00:00:00Z' }), m('nvidia/Reads-Pages-GGUF', 'bert'), m('nvidia/Bare-GGUF', 'odd', null, { gguf: { architecture: 'odd' } }), { id: '../../x' }, null,
+  ].filter(Boolean))
+  ok(r.cant.map((x) => x.model).join() === 'nvidia/New-4B-GGUF,nvidia/Odd-4B-GGUF' && r.cant[0].inNewest === true && r.cant[1].inNewest === false, 'each day: the makers\' own new models that this version can\'t run are found, and whether the newest llama.cpp does', JSON.stringify(r.cant))
+  ok(r.could.length === 1 && r.could[0].model === 'meta-models/Muse-Glimmer-1.5-30B' && r.could[0].downloads === 2000, 'and those it runs and doesn\'t suggest, once however many have packed them; none made out of another', JSON.stringify(r.could))
+  ok(r.more.join() === 'brandnew' && /can't run these yet/.test(report(r)) && /Nothing to do/.test(report(go([m('unsloth/Muse-Glimmer-30B-GGUF', 'llama', 'meta-models/Muse-Glimmer-30B')]))), 'said in words, also when there\'s nothing to do')
+  const odd = report(go([m('nvidia/New-4B-GGUF', 'odd', null, { cardData: { license_name: 'x](https://example.com)\n::error::<b>' } })]))
+  ok(!/::error|https:\/\/example|<b>/.test(odd), 'nothing of a page\'s own words can be a link or a command in it', odd)
+  ok(go([m('nvidia/New-4B-GGUF', 'brandnew')], { newest: null }).cant[0].inNewest === null, 'without llama.cpp\'s list, it says it couldn\'t be asked')
+  ok(familiesIn('const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {\n    { LLM_ARCH_LLAMA, "llama" },\n    { LLM_ARCH_NEW,  "brand-new" },\n    { LLM_ARCH_UNKNOWN, "(unknown)" },\n};\n').join() === 'llama,brand-new', 'llama.cpp\'s families are read from its own list')
+}
 
 // ---------- Hugging Face, by its server ----------
 // With 24 GB, a Mac runs models up to about 14 GB well (its graphics use two thirds of the memory);
