@@ -51,7 +51,7 @@ let kit2 = null
 let relay2 = null
 try {
   relay = await startRelay('phone-link')
-  kit = await startKit('phone-link', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return {} } })
+  kit = await startKit('phone-link', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_NET_CA_CERTS: path.join(data, 'corp.pem') } } })
   await kit.api('/setup', { name: 'Tester' })
   ok(!!(await until(async () => (await kit.api('/relay')).online, 20000)), 'Bridge AI connects to its relay')
   const pairing = (await kit.api('/relay/pair', {})).pairing
@@ -295,6 +295,15 @@ try {
   const now = await phoneOn()
   ok(!!was && now?.id === was.id && now.name === was.name && now.kind === 'phone' && !now.relay, 'and the computer keeps it as it was: its name as the phone said it sealed, a phone, with no relay to follow', { was, now })
   await test('honest')
+
+  // Your network's certificates on that computer, not used: the phone says so too (NetworkCerts.jsx).
+  await app().evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'phone' } })))
+  const certs = app().locator('[data-setting="relay"] .net-certs')
+  await certs.waitFor({ timeout: 15000 }).catch(() => {})
+  const certsSaid = (await certs.innerText().catch(() => '')).replace(/\s+/g, ' ')
+  ok(/^ ?Not using the certificates in .+corp\.pem: there's no such file\. Once that's put right, restart Bridge AI on your computer\.$/.test(certsSaid) && !(await certs.locator('button').count()), 'your network\'s certificates, not used on the computer: said on the phone, with what to do there', certsSaid)
+  await certs.scrollIntoViewIfNeeded().catch(() => {})
+  await shot(p, `${which === 'webkit' ? 'webkit-' : ''}phone-link-certs`)
 
   // ---------- two computers, and the one showing away ----------
   await test('net')

@@ -177,7 +177,7 @@ export const SETTINGS = [
     ['bots-open', tx('Open Bots'), 'set up a bot make a bot bots connections who can ask instructions reads from answers limits channels scheduled posts export activity memory pause tokens socket mode manifest'],
   ]),
   ...at('phone', [
-    ['relay', tx('From anywhere'), 'phone use from my phone away from home connect phone pair phone relay cloudflare pair a device remote away'],
+    ['relay', tx('From anywhere'), 'phone use from my phone away from home connect phone pair phone relay cloudflare pair a device remote away certificates company proxy network'],
     ['tailscale', tx('Tailscale'), 'private network tailscale phone access vpn'],
     ['keep-awake', tx('Keep this computer awake while your phone can reach it'), 'stop sleeping do not sleep sleep awake sleep lid', { near: 'relay' }],
   ]),

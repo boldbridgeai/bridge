@@ -70,6 +70,7 @@ import { plainName } from '../shared/remote.js'
 import { plainError } from '../shared/failures.js'
 import { placeEn } from '../shared/places.js'
 import { awakeProcess, CAN_AWAKE } from './awake.js'
+import * as netCerts from './netcerts.js'
 
 const FILE = dataFile('relay.json')
 const WRANGLER = 'wrangler@4.149.0'
@@ -215,6 +216,7 @@ export function status() {
   return {
     configured: !!(conf.url && conf.token),
     computer: computerName(),
+    certificates: netCerts.state(), // your network's own, or why they aren't used (netcerts.js)
     url: conf.url || null,
     online,
     error: lastError,

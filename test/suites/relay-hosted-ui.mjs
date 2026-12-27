@@ -27,9 +27,10 @@
 // Notifications once set up.
 import fs from 'node:fs'
 import path from 'node:path'
+import tls from 'node:tls'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { ROOT, TEST, startKit, startHostedRelay, startAccounts, startRelay, checks, until, browser, page, shot, phoneFaults, listening, pastSetup } from '../lib/harness.mjs'
+import { ROOT, TEST, OUT, startKit, startHostedRelay, startAccounts, startRelay, checks, until, browser, page, shot, phoneFaults, listening, pastSetup } from '../lib/harness.mjs'
 
 const { ok, done } = checks('relay-hosted-ui')
 const kits = []
@@ -354,6 +355,35 @@ try {
   ok(!(await h.p.locator('[data-check="page"]').count()) && (await none.api('/relay/pagecheck')).on === false, 'nor checks a phone page: there\'s no hosted relay in use', await none.api('/relay/pagecheck'))
   const noAcc = await fresh('noacc', { relay: { hostedUrl: hr.url } })
   ok(!(await noAcc.api('/relay')).hostedAvailable, 'and a hosted relay with no Bold Bridge accounts isn\'t offered at all (it can\'t work without one)')
+
+  // ---------- Your network's certificates (NODE_EXTRA_CA_CERTS), in one line ----------
+  // Used, with the file; not used, with why and, in the app's own window, Restart Bridge AI; at 390 and
+  // 320 px too, a long path wrapped. (On a phone through the relay: phone-link.mjs.)
+  const LONG = '/Users/Shared/Certificates for Everyone at the Made-up Company of Long Names/corporate-root-and-intermediate-authorities-2026.pem'
+  const pem = path.join(OUT, 'relay-hosted-ui-corp.pem')
+  fs.writeFileSync(pem, tls.rootCertificates[0])
+  const line = (p) => p.locator('[data-setting="relay"] .net-certs')
+  for (const [name, set] of [['on', { NODE_EXTRA_CA_CERTS: pem }], ['off', { BRIDGE_NET_CA_CERTS: LONG }]]) {
+    const c = await startKit(`relay-hosted-ui-certs-${name}`, { env: { ...env, ...set } })
+    kits.push(c)
+    await c.api('/setup', { name: 'Tester' })
+    for (const [how, o] of [['', { mode: 'light', theme: 'sky' }], ['-390', { mode: 'dark', theme: 'midnight', phone: true }], ['-320', { mode: 'light', theme: 'sky', phone: true }]]) {
+      const w = await page(b, c.url, { ...o, before: (ctx) => (how ? null : ctx.addInitScript(() => { window.bridgeApp = { desktop: true, platform: 'darwin', restart: async () => { window.__restarted = true } } })) })
+      pages.push(w)
+      if (how === '-320') await w.p.setViewportSize({ width: 320, height: 640 })
+      await w.p.waitForSelector('.rail-nav-btn, .tabbar button', { timeout: 15000 })
+      await devices(w.p)
+      await line(w.p).waitFor({ timeout: 15000 })
+      const said = (await line(w.p).innerText()).replace(/\s+/g, ' ').trim()
+      const wide = await line(w.p).evaluate((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth || document.documentElement.scrollWidth > innerWidth)
+      const button = line(w.p).locator('button', { hasText: 'Restart Bridge AI' })
+      const act = how ? /restart Bridge AI on your computer/.test(said) && !(await button.count()) : name === 'on' || await button.click().then(() => w.p.evaluate(() => window.__restarted === true), () => false)
+      ok(!wide && (name === 'on' ? said === `Also trusting certificates from ${pem}` : said.startsWith(`Not using the certificates in ${LONG}: there's no such file.`) && act), `your network's certificates, ${name === 'on' ? 'used: the file is said' : 'not used: said why, and to restart Bridge AI'}${how ? `, at ${how.slice(1)} px` : ''}`, { said, wide, act })
+      await line(w.p).scrollIntoViewIfNeeded()
+      await shot(w.p, `${tag}relay-certs-${name}${how}`)
+    }
+  }
+  ok((await none.api('/relay')).certificates === null && !(await line(h.p).count()), 'none set: nothing said', null)
 
   const errs = pages.flatMap((x) => x.errors).filter((e) => !/\/api\/\S+ due to access control checks|WebSocket|_relay/.test(e))
   ok(errs.length === 0, 'no page errors', errs)
