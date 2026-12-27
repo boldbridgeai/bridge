@@ -104,9 +104,10 @@ export async function drive({ kind, program, folder, version = null, turns = tur
     if (!fs.existsSync(program)) throw new Error('There\'s no such program.')
     if (fs.existsSync(folder) && fs.readdirSync(folder).length) throw new Error('The folder has something in it already: give a new one.')
     pty = (await import('node-pty')).default
-    // (Its helper on a Mac comes from npm without leave to run: server/runtime/builtin.js gives it too.)
+    // (Its helper on a Mac comes from npm without leave to run: server/runtime/builtin.js gives it too.
+    // Only there: the container a real CLI is in has the same files, and none can be changed.)
     const built = path.join(path.dirname(fileURLToPath(import.meta.resolve('node-pty'))), '..', 'prebuilds')
-    for (const d of fs.existsSync(built) ? fs.readdirSync(built) : []) { const h = path.join(built, d, 'spawn-helper'); if (fs.existsSync(h) && !(fs.statSync(h).mode & 0o100)) fs.chmodSync(h, 0o755) }
+    for (const d of process.platform === 'darwin' && fs.existsSync(built) ? fs.readdirSync(built) : []) { const h = path.join(built, d, 'spawn-helper'); if (fs.existsSync(h) && !(fs.statSync(h).mode & 0o100)) fs.chmodSync(h, 0o755) }
     fs.mkdirSync(path.join(folder, 'home', 'work', 'shop'), { recursive: true })
     fs.mkdirSync(path.join(folder, 'tmp'), { recursive: true })
     const home = real(path.join(folder, 'home'))
