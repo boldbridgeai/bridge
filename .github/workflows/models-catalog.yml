@@ -1,7 +1,8 @@
 # Nightly model catalog refresh & provider contract smoke check.
 # Refreshes shared/model-catalog.json from public metadata, verifies offline provider contracts,
 # opens or updates a PR if anything changed, and optionally probes live provider /models endpoints
-# for any API keys configured as repository secrets.
+# for any API keys configured as repository secrets. Also says what's new on Hugging Face that Open
+# Models can't run yet, or runs and doesn't suggest (scripts/newmodels.mjs).
 name: Model Catalog Sync
 
 on:
@@ -75,6 +76,23 @@ jobs:
           node-version: 22
       - name: Verify pinned Hugging Face revisions, sizes and SHA-256 checksums
         run: node scripts/sync-models.mjs --verify-local
+
+  new-models:
+    name: What's new on Hugging Face
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: The models people are getting, against what Bridge AI runs and suggests
+        run: |
+          node scripts/newmodels.mjs > new-models.md
+          tee -a "$GITHUB_STEP_SUMMARY" < new-models.md
 
   smoke:
     name: Live provider smoke check

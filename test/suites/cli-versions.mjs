@@ -220,6 +220,7 @@ else {
   const uses = [...code.matchAll(/uses: (\S+)/g)].map((m) => m[1])
   ok(uses.length && uses.every((u) => /@[0-9a-f]{40}$/.test(u) && others.includes(u)), 'its actions are pinned as the other workflows\' are', uses.join(', '))
   ok(/npm install [^\n]*--ignore-scripts/.test(code) && (code.match(/docker run /g) || []).length === 2 && (code.match(/docker run [^\n]*--network none --read-only --cap-drop ALL --security-opt no-new-privileges/g) || []).length === 2, 'the CLI is downloaded without its scripts, and runs and is read only in containers with no network')
+  ok(/\n {2}schedule:\n {4}- cron: '\d+ \d+ \* \* \*'/.test(code) && /ANY_AGE: \$\{\{ inputs\.any-age \|\| github\.event_name == 'schedule' \}\}/.test(code), 'it runs every day, on the newest versions; run by hand, a version waits its 14 days unless it\'s told otherwise')
   const first = runs.findIndex((r) => /chatlogs\.mjs version/.test(r))
   const guard = (cli, asked) => spawnSync('bash', ['-e', '-c', runs[first].replace(/^node .*$/m, 'echo taken')], { env: { PATH: process.env.PATH, CLI: cli, ASKED: asked, ANY_AGE: 'false' }, encoding: 'utf8' })
   if (!IS_WIN) ok(guard('claude', '').stdout === 'taken\n' && guard('codex', '0.180.0').stdout === 'taken\n' && ['latest', '1.2.3; id', '--any-age', '1.2.3-beta.1', '$(id)', '1.2.3\nid'].every((v) => { const g = guard('claude', v); return g.status === 1 && !g.stdout.includes('taken') }) && guard('sh', '').status === 1, 'and a version is checked to be a plain number before anything uses it')
