@@ -38,11 +38,15 @@ const SERVER_OWN = ['BRIDGE_ROOT_LIST', 'BRIDGE_ROOT_LIST_SHA256', 'BRIDGE_CODE_
 const DROP = [...INSTALLER, ...SERVER_OWN]
 const LINUX_PROXY = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']
 
-// The arguments a built app refuses: every switch but what the system adds.
+// An argument as Chromium reads it (base/command_line.cc): without the whitespace around it, ASCII's,
+// and on Windows Unicode's too (JavaScript's \s, and U+0085, which that leaves out).
+const ENDS = { win32: /^[\s\u0085]+|[\s\u0085]+$/g, others: /^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g }
+const read = (a, platform) => a.replace(ENDS[platform] || ENDS.others, '')
+// The arguments a built app refuses: every switch but what the system adds (as it writes it).
 function given({ argv = [], platform = process.platform } = {}) {
   const lead = platform === 'win32' ? /^[-/]/ : /^-/
   const ok = OS_ADDED[platform] || []
-  return argv.map(String).filter((a) => lead.test(a) && !ok.some((r) => r.test(a)))
+  return argv.map(String).filter((a) => lead.test(read(a, platform)) && !ok.some((r) => r.test(a)))
 }
 // What's set in the environment that it refuses.
 const envGiven = (env = process.env, platform = process.platform) => Object.keys(env).filter((k) => env[k] != null && env[k] !== '' && (
@@ -58,7 +62,7 @@ const smokeBuild = (id) => id === SMOKE_ID
 function check({ app, data, argv = process.argv.slice(1), env = process.env, platform = process.platform, id = bundleId({ platform }) }) {
   if (!app.isPackaged || smokeBuild(id)) return []
   for (const k of DROP) delete env[k]
-  const found = [...given({ argv, platform }).map((a) => a.replace(/=.*/s, '')), ...envGiven(env, platform)]
+  const found = [...given({ argv, platform }).map((a) => read(a, platform).replace(/=.*/s, '')), ...envGiven(env, platform)]
   if (!found.length) return []
   const line = `Bridge AI doesn't start with ${found.join(', ')}: started that way, another program could see or change what it does. Open it without ${found.length === 1 ? 'it' : 'them'}.`
   try { process.stderr.write(`${line}\n`) } catch { /* no stderr */ }
