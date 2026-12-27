@@ -16,7 +16,9 @@
 //
 // A note is a request from whatever wrote it, not from a person: it runs only the tools listed here,
 // never one only a person starts, and only with this install's key (finder-key in the data folder,
-// readable by you alone, made anew each time the Quick Actions are made, and in each of them). It's
+// readable by you alone, made anew each time the Quick Actions are made, and in each of them; the one
+// before is taken for a minute more, for one picked as they were being made again, but not once
+// they're turned on afresh). One without it is said too, never by what it asked for. A note is
 // taken away before it's read (one that can't be, an immutable file, is never run, so never run
 // twice), read only if it's a file of its own (not a link or a pipe), and at most 10 are taken a
 // minute (of those with the key): the rest are let go, said once.
@@ -57,6 +59,8 @@ export const QUICK = [
 ].map(([tool, name, types, kind, asks = false]) => ({ tool, name, types, kind, asks }))
 const MOST_FILES = 200
 const MOST_A_MINUTE = 10
+const SAID_A_MINUTE = 5
+const KEY_BEFORE_MS = 60_000
 const ID = 'dev.bridge-ai.quick-action.'
 
 let deps = { data: null, app: () => null, port: () => 7420, offered: async () => [], run: null, tellApp: () => {}, on: () => false, toolsOn: () => true, counted: () => {} }
@@ -73,6 +77,8 @@ function newKey() {
   fs.chmodSync(keyFile(), 0o600)
   return k
 }
+// The keys before it that are still taken: { key, until } (Infinity while they're being made again).
+let before = []
 const bundleOf = (q) => path.join(servicesDir(), `Bridge AI – ${q.name.replace(/…$/, '')}.workflow`)
 
 // ---------- The Quick Actions ----------
@@ -303,12 +309,21 @@ function refresh() {
 }
 
 // The ones this computer runs now, made (again) in the Services folder; any of Bridge AI's own for a
-// tool it doesn't run any more taken away. What couldn't be written is said.
-export async function install() {
+// tool it doesn't run any more taken away. What couldn't be written is said. fresh: turned on just
+// now, not made again: no key from before is taken.
+export async function install({ fresh = false } = {}) {
   if (!IS_MAC) throw Object.assign(new Error('Quick Actions are a Mac\'s, in Finder.'), { status: 400 })
   const offered = new Set(await deps.offered())
   fs.mkdirSync(inbox(), { recursive: true })
-  const key = newKey()
+  const was = keyNow()
+  before = fresh ? [] : [...before.filter((x) => Date.now() < x.until), ...(was ? [{ key: was, until: Infinity }] : [])]
+  try { await make(newKey(), offered) } finally {
+    const until = Date.now() + KEY_BEFORE_MS
+    before = before.map((x) => (x.until === Infinity ? { ...x, until } : x))
+  }
+  refresh()
+}
+async function make(key, offered) {
   const dir = servicesDir()
   await fsp.mkdir(dir, { recursive: true })
   for (const q of QUICK) {
@@ -324,7 +339,6 @@ export async function install() {
     await fsp.rm(b, { recursive: true, force: true })
     await fsp.rename(tmp, b)
   }
-  refresh()
 }
 // Every one of Bridge AI's own taken away (one of yours by the same name left).
 export async function uninstall() {
@@ -359,23 +373,27 @@ async function read(file) {
   return tool ? { key, tool, files } : null
 }
 const sameKey = (a, b) => !!a && !!b && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+const goodKey = (k) => sameKey(k, keyNow()) || before.some((x) => Date.now() < x.until && sameKey(k, x.key))
 // At most 10 notes taken a minute (more: let go, said once in that minute).
 const taken = []
+const refused = [] // ones without the key, said
 let saidMany = 0
-const tooMany = () => {
+const tooMany = (list = taken, most = MOST_A_MINUTE) => {
   const now = Date.now()
-  while (taken.length && now - taken[0] > 60_000) taken.shift()
-  if (taken.length >= MOST_A_MINUTE) return true
-  taken.push(now)
+  while (list.length && now - list[0] > 60_000) list.shift()
+  if (list.length >= most) return true
+  list.push(now)
   return false
 }
 // What a Quick Action asked for: its tool on the files, or its form with them.
 async function take(file) {
   const n = await read(file)
   if (!n) return
-  if (!sameKey(n.key, keyNow())) {
+  if (!goodKey(n.key)) {
     console.log('Quick Actions: a note without this install\'s key was let go, not run.')
     note({ tool: null, name: 'A Quick Action', files: n.files.length, error: 'It was from before Bridge AI last set them up, so it didn\'t run. Pick it again.' })
+    // (Anything could have left it: said a few times a minute at most, and nothing of what's in it.)
+    if (!tooMany(refused, SAID_A_MINUTE)) deps.tellApp('finder', { said: { title: 'A Quick Action didn\'t run', body: 'It was from before Bridge AI last set them up. Pick it again in Finder.' } })
     return
   }
   if (tooMany()) {

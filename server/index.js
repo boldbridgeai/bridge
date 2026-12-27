@@ -5886,9 +5886,12 @@ quick.configure({
   run: (job, o) => tools.run(job, o),
   counted: (name) => counts.add(name),
 })
+let quickWas = cfg.mac?.quickActions === true // on before: made again, not turned on afresh
 const quickSet = async (on) => {
   quickError = null
-  try { if (on) await quick.install(); else await quick.uninstall() } catch (e) { quickError = e.code === 'EACCES' || e.code === 'EPERM' ? 'Bridge AI couldn\'t write in your Services folder (Library › Services in your home folder).' : e.message }
+  const fresh = on && !quickWas
+  quickWas = on
+  try { if (on) await quick.install({ fresh }); else await quick.uninstall() } catch (e) { quickError = e.code === 'EACCES' || e.code === 'EPERM' ? 'Bridge AI couldn\'t write in your Services folder (Library › Services in your home folder).' : e.message }
 }
 // (One at a time, as the setting is now: Settings' own routes and the switch's both come here.)
 let quickApplying = Promise.resolve()

@@ -41,7 +41,7 @@ import sharp from 'sharp'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot as shotNow, phoneFaults, phoneNotes, phoneSaw, asWindow, listening, OUT, ROOT, TEST, IS_MAC } from '../lib/harness.mjs'
 import { textPdf } from '../lib/toolfiles.mjs'
 import { appOf } from '../../server/macapp.js'
-import { QUICK, script as quickScript } from '../../server/quickactions.js'
+import * as quick from '../../server/quickactions.js'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 
@@ -272,14 +272,14 @@ try {
   if (IS_MAC) {
     await part('Quick Actions in Finder: added and run', async () => {
       const st = await kit.api('/mac')
-      ok(st.quick && !st.quick.on && st.quick.tools && st.quick.list.map((x) => x.tool).join() === QUICK.map((q) => q.tool).join() && !fs.existsSync(SERVICES), 'off to start, nothing in the Services folder; the ones this computer runs listed', st.quick)
+      ok(st.quick && !st.quick.on && st.quick.tools && st.quick.list.map((x) => x.tool).join() === quick.QUICK.map((q) => q.tool).join() && !fs.existsSync(SERVICES), 'off to start, nothing in the Services folder; the ones this computer runs listed', st.quick)
       const key = await raw('/mac/quick', { on: true })
       ok(key.status === 403 && key.code === 'person' && !fs.existsSync(SERVICES), 'a program with the key can\'t add them: said where it\'s done', key)
       // One of your own by the same name: left as it is.
       fs.mkdirSync(path.join(bundle('Remove Background'), 'Contents'), { recursive: true })
       fs.writeFileSync(path.join(bundle('Remove Background'), 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleIdentifier</key><string>com.example.mine</string></dict></plist>')
       const on = await kit.app('/mac/quick', { on: true })
-      const made = QUICK.filter((q) => q.tool !== 'img-cutout').map((q) => q.name.replace(/…$/, ''))
+      const made = quick.QUICK.filter((q) => q.tool !== 'img-cutout').map((q) => q.name.replace(/…$/, ''))
       const lint = spawnSync('/usr/bin/plutil', ['-lint', ...made.flatMap((n) => [path.join(bundle(n), 'Contents', 'Info.plist'), path.join(bundle(n), 'Contents', 'Resources', 'document.wflow')])], { encoding: 'utf8' })
       ok(on.quick.on && made.every((n) => fs.existsSync(bundle(n))) && lint.status === 0, 'added from the app\'s window: a Quick Action for each, each one macOS reads', { lint: lint.stdout + lint.stderr, list: on.quick.list })
       ok(/com\.example\.mine/.test(fs.readFileSync(path.join(bundle('Remove Background'), 'Contents', 'Info.plist'), 'utf8')) && on.quick.missing === 1, 'one of yours by the same name: left as it is (and that one said missing)', on.quick)
@@ -308,12 +308,12 @@ try {
       const st2 = await kit.api('/mac')
       ok(st2.quick.last?.tool === 'pdf-protect' && st2.quick.last.form === true, 'the last one used, kept for Settings', st2.quick.last)
       // Bridge AI not answering: opened, in the background.
-      const dead = quickScript(QUICK[0], { data: kit.data, app: BRIDGE, port: 9 })
+      const dead = quick.script(quick.QUICK[0], { data: kit.data, app: BRIDGE, port: 9 })
       const opened = pick(dead, [D('Report.pdf')])
       ok(opened.status === 0 && fs.readFileSync(OPENED, 'utf8').trim() === `-g -a ${BRIDGE}`, 'Bridge AI\'s server not answering: Bridge AI opened in the background, to take it', fs.existsSync(OPENED) ? fs.readFileSync(OPENED, 'utf8') : opened.stderr)
       await until(async () => !fs.readdirSync(path.join(kit.data, 'finder')).length, 8000)
       // Gone from its data folder: Finder shows why.
-      const lost = pick(quickScript(QUICK[0], { data: path.join(DIR, 'nowhere'), app: BRIDGE, port: 9 }), [D('Report.pdf')])
+      const lost = pick(quick.script(quick.QUICK[0], { data: path.join(DIR, 'nowhere'), app: BRIDGE, port: 9 }), [D('Report.pdf')])
       ok(lost.status === 1 && /Bridge AI isn't set up on this Mac any more/.test(lost.stderr), 'its data folder gone: one sentence Finder shows', lost.stderr)
       // Notes that aren't a Quick Action's: let go, nothing run.
       finderSaid.length = 0
@@ -330,6 +330,7 @@ try {
       note('3-nokey.ask', 'pdf-compress', [D('Report.pdf')], 'not-the-key')
       await sleep(1200)
       ok((await jobsOf()).length === n0 && !fs.readdirSync(inbox).length, 'a note without this install\'s key: never run', finderSaid)
+      ok(finderSaid.length === 1 && finderSaid[0].said?.title === 'A Quick Action didn\'t run' && /Pick it again in Finder\./.test(finderSaid[0].said.body), 'and a notification says one didn\'t run and to pick it again', finderSaid)
       // Merge PDFs on files from two folders: its form, never run by itself.
       fs.mkdirSync(D('Elsewhere'), { recursive: true })
       await textPdf(D('Elsewhere', 'Tax Return.pdf'), [['Private']])
@@ -381,6 +382,41 @@ try {
       ok(asPage.status === 403 && asPage.code === 'toolOff' && asFinder.status === 403 && !!asWindow.id, 'a tool off for AI apps: refused for the key, whatever door it names (page, finder); run for the app\'s window', { asPage, asFinder, asWindow })
     })
 
+    await part('Quick Actions: how long the key before is taken', async () => {
+      // (The server's own code here, on a folder of its own, its clock moved on.)
+      const data = path.join(DIR, 'quick-keys')
+      fs.mkdirSync(data, { recursive: true })
+      const was = process.env.BRIDGE_SERVICES_DIR
+      process.env.BRIDGE_SERVICES_DIR = path.join(data, 'Services')
+      const now = Date.now
+      let on = 0
+      const runs = []
+      const told = []
+      quick.configure({ data, offered: async () => ['pdf-compress'], run: async (j) => { runs.push(j.inputs[0].file); return { id: 'j' } }, tellApp: (_, x) => told.push(x), on: () => true })
+      const pickedWith = async (key) => { const n = runs.length; fs.writeFileSync(path.join(data, 'finder', `${++on}.ask`), `${[key, 'pdf-compress', D('Report.pdf')].join('\0')}\0`); await quick.sweep(); return runs.length > n }
+      try {
+        await quick.install({ fresh: true })
+        const one = quick.keyNow()
+        const making = quick.install()
+        ok(await pickedWith(one), 'one picked while they\'re being made again runs')
+        await making
+        const two = quick.keyNow()
+        await quick.install()
+        ok(one !== two && await pickedWith(one) && await pickedWith(two) && await pickedWith(quick.keyNow()), 'made again twice in a moment: the keys before are still taken, and the new one')
+        Date.now = () => now() + 61_000
+        told.length = 0
+        ok(!(await pickedWith(one)) && !(await pickedWith(two)) && await pickedWith(quick.keyNow()) && told.length === 2 && told.every((x) => /didn't run/.test(x.said?.title || '')), 'a minute later only the new one is, and each one turned away is said', told)
+        for (let i = 0; i < 8; i++) await pickedWith('not-the-key')
+        ok(told.length === 5 && !JSON.stringify(told).includes('not-the-key') && !JSON.stringify(told).includes('Report.pdf'), 'a flood of them without the key: said 5 times in a minute at most, with nothing of what they asked for', told.length)
+        const three = quick.keyNow()
+        await quick.install({ fresh: true })
+        ok(!(await pickedWith(three)) && await pickedWith(quick.keyNow()), 'turned on afresh: no key from before is taken, not for a moment')
+      } finally {
+        Date.now = now
+        if (was === undefined) delete process.env.BRIDGE_SERVICES_DIR; else process.env.BRIDGE_SERVICES_DIR = was
+      }
+    })
+
     await part('Quick Actions: turned off, and while Bridge AI was closed', async () => {
       // A note left while Bridge AI was closed: taken as it starts.
       // (Once the Quick Actions turned on just before are all made: the key they were made with.)
@@ -389,6 +425,9 @@ try {
       await kit.restart(async () => { note('9-left.ask', 'pdf-compress', [D('Report.pdf')], keyBefore) })
       ok(!!(await until(async () => (await jobsOf()).find((x) => x.door === 'finder' && x.tool === 'pdf-compress'), 15000)) && !fs.existsSync(path.join(kit.data, 'finder', '9-left.ask')), 'a note left while Bridge AI was closed: taken as it starts')
       ok(fs.existsSync(bundle('Compress PDF')) && keyNow() !== keyBefore && scriptOf('Compress PDF').includes(keyNow()), 'made again as Bridge AI starts, with a new key')
+      const n9 = (await jobsOf()).filter((x) => x.door === 'finder').length
+      note('9-meanwhile.ask', 'pdf-compress', [D('Report.pdf')], keyBefore)
+      ok(!!(await until(async () => (await jobsOf()).filter((x) => x.door === 'finder').length > n9, 8000)), 'one picked as they were being made again, with the key before: it runs')
       // Tools off: said.
       await kit.api('/settings', { tools: { on: false } }, 'PATCH')
       finderSaid.length = 0
@@ -400,7 +439,7 @@ try {
       await kit.api('/settings', { tools: { on: true } }, 'PATCH')
       // Turned off (by anyone: it only takes away): gone from Finder; one picked after, said.
       const off = await raw('/mac/quick', { on: false })
-      ok(off.status === 200 && !off.quick.on && !QUICK.some((q) => fs.existsSync(bundle(q.name.replace(/…$/, '')))), 'turned off: taken out of Finder', off)
+      ok(off.status === 200 && !off.quick.on && !quick.QUICK.some((q) => fs.existsSync(bundle(q.name.replace(/…$/, '')))), 'turned off: taken out of Finder', off)
       note('9-late.ask', 'pdf-compress', [D('Report.pdf')])
       ok(!!(await until(() => finderSaid.find((x) => /Quick Actions are turned off/.test(x.said?.body || '')), 8000)), 'one picked after: said they\'re off', finderSaid)
       // More than 10 in a minute: the rest let go, and said once.
