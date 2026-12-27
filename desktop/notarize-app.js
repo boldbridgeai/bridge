@@ -5,15 +5,20 @@
 // stapling gets several tries, as for the disk images (notarize-dmg.js), and an app notarized but
 // not stapled still opens: Gatekeeper finds its ticket online. Only a Developer ID build is
 // notarized, with the same settings (APPLE_API_KEY, _ID and _ISSUER on GitHub).
+// First of all the signed app is checked (launcher.js): its main executable can't run as Node.js, and
+// its fuses, identifiers, hardened runtime and entitlements are as they should be, or the build fails.
 const { execFileSync, spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const launcher = require('./launcher.js')
 const { notaryLogin, notarize } = require('./notarize-dmg')
 
 exports.default = async ({ electronPlatformName, appOutDir, packager }) => {
   if (electronPlatformName !== 'darwin') return
   const app = path.join(appOutDir, `${packager.appInfo.productFilename}.app`)
+  launcher.check(app)
+  console.log(`  • ${path.basename(app)} checked: its main executable starts Bridge AI only, its fuses and signature are as they should be`)
   const signed = /Authority=Developer ID Application/.test(spawnSync('codesign', ['-dvv', app], { encoding: 'utf8' }).stderr || '')
   const login = signed && notaryLogin()
   if (!login) return console.log(`  • ${path.basename(app)} not notarized (${signed ? 'no notarization settings' : 'no Developer ID'})`)
