@@ -4,26 +4,34 @@
 //   srcset, a video's poster, an SVG's, a table's background). Each one's words are there instead, a
 //   link to it. One that's all in the text (data:) still shows. On a phone too, and nothing spills.
 //   The page's own policy says the same of every view: an <img> a view forgot about is stopped.
-//   A file you open still shows its pictures from the web (a README in Files, a Markdown document and
-//   deck in Studio), fetched by Bridge AI, never by the page, and saved as they were; one that can't be
-//   had is its words and a link. Never fetched from this computer or your network, and only a picture.
+//   A file you open still shows its pictures from the web (a README in Files, a Markdown document
+//   and deck in Studio), fetched by Bridge AI, never by the page, and saved as they were; one that
+//   can't be had is its words and a link, and one file's slow ones don't hold up the next one's.
+//   Never fetched from this computer or your network, and only a picture.
 //   A deck a model wrote has none put in it, judged by what it asks for once it's drawn: an address
-//   spelt so the text doesn't show it, one in another's words. A meeting's saved note, which Files,
-//   Studio and a notes app open as a file, asks for none but the ones in your own notes. What the
-//   server fetches: a redirect or an answer that never ends is over at once, a few at a time, none
-//   that nobody waits for, and only for the page (an agent's own key can't). The page never reaches the web here: attacker.example
-//   and pictures.example are only ever names (routes that note who asks, and a stand-in for the web).
+//   spelt so the text doesn't show it, one in another's words; its emoji, and an address that's
+//   only words, stay. A meeting's saved note, which Files, Studio and a notes app open as a file,
+//   asks for none but the ones in your own notes, and so does every other way one leaves (several
+//   copied or saved, handed to an agent, a transcript). Code stays as written, but only what every
+//   reader takes for code. What the server fetches: a redirect or an answer that never ends is over
+//   at once, one limit however often it's sent on, a few at a time, none that nobody waits for, and
+//   only for the page (an agent's own key can't). The page never reaches the web here:
+//   attacker.example and pictures.example are only ever names (routes that note who asks, and a
+//   stand-in for the web).
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { startKit, startModel, checks, until, sleep, browser, page, shot, listening, noServiceWorker, spills } from '../lib/harness.mjs'
 import { chartPng } from '../lib/wordfile.mjs'
 import { marked } from 'marked'
+import MarkdownIt from 'markdown-it'
 import { Marp } from '@marp-team/marp-core'
 import { agentKeyOf, helperKeyOf } from '../../server/apitoken.js'
 import { picture } from '../../server/webpics.js'
 import { get } from '../../server/tools/webget.js'
 import { withoutPictures, deckAnswer } from '../../server/studio.js'
+import { DRAWN } from '../../shared/deckdraw.js'
+import { unpictured, unpicturedNote, unpicturedFront } from '../../shared/unpictured.js'
 
 const { ok, done } = checks('web-pictures')
 const PNG = chartPng(120, 70)
@@ -35,7 +43,7 @@ const web = http.createServer((req, res) => {
   fetched.push(u)
   if (/slow/.test(u)) {
     slow.most = Math.max(slow.most, ++slow.now)
-    const id = setTimeout(() => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(PNG) }, /forever/.test(u) ? 60_000 : 150)
+    const id = setTimeout(() => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(PNG) }, /forever/.test(u) ? 60_000 : /slowly/.test(u) ? 400 : 150)
     res.on('close', () => { slow.now--; clearTimeout(id); if (!res.writableEnded) slow.left++ })
     return undefined
   }
@@ -164,6 +172,9 @@ try {
   const DOC = `# Notes\n\n![Seaside](${G}/doc.png)\n\nThe end.\n`
   fs.writeFileSync(path.join(dir, 'notes.md'), DOC)
   fs.writeFileSync(path.join(dir, 'deck.md'), `---\nmarp: true\n---\n\n![bg](${G}/bg.png?a=1&b=2)\n\n# Hello\n\n---\n\n# Two\n\n![w:200](${G}/slide.png)\n\n---\n\n<!-- _backgroundImage: "url('${G}/directive.png')" -->\n\n# Three\n`)
+  const SLOW = 36
+  fs.writeFileSync(path.join(dir, 'many.md'), `# Many\n\n${Array.from({ length: SLOW }, (_, i) => `![Slow ${i}](${G}/slowly-${i}.png)`).join('\n\n')}\n`)
+  fs.writeFileSync(path.join(dir, 'next.md'), `# Next\n\n![Soon](${G}/soon.png)\n`)
   const place = (await api('/places', { path: dir })).place
   const root = `place:${place.id}`
   const f = await open({ width: 1440 })
@@ -181,6 +192,21 @@ try {
     ok(!!shown && got('badge.png') && got('light.png') && !got('dark.png') && !asked.length, 'a README in Files shows its pictures from the web, fetched by Bridge AI and not the page, the light one of a light and dark pair', { shown, fetched, asked })
     ok(await v.locator('a.md-left-out', { hasText: 'Lost chart' }).getAttribute('href').catch(() => null) === `${G}/gone.png`, 'one that can\'t be had is its words and a link')
     await shot(q, `${tag}web-pictures-readme`)
+    await q.keyboard.press('Escape')
+  })
+  await part('one file after another', async () => {
+    const look = async (name) => {
+      await q.locator(`.fx-row[data-name="${name}"]`).click({ timeout: 15000 })
+      await q.keyboard.press('Space')
+      await q.locator('.fx-ql .md-view h1', { hasText: name === 'many.md' ? 'Many' : 'Next' }).waitFor({ timeout: 10000 })
+    }
+    await look('many.md')
+    await until(() => fetched.some((x) => /slowly-/.test(x)), 5000)
+    await q.keyboard.press('Escape')
+    await look('next.md')
+    const shown = await until(async () => (await q.locator('.fx-ql .md-view img').evaluateAll((els) => els.map((i) => i.naturalWidth))).join() === '120', 15000)
+    const before = fetched.filter((x) => /slowly-/.test(x)).length
+    ok(!!shown && before < SLOW / 2, 'a file with many slow pictures doesn\'t hold up the next one\'s', { shown, before })
     await q.keyboard.press('Escape')
   })
   const openStudio = async (name, sel, root = `place:${place.id}`) => { await listening(q, 'bridge-open-studio'); return until(async () => { await q.evaluate(({ root, name }) => window.dispatchEvent(new CustomEvent('bridge-open-studio', { detail: { root, path: name } })), { root, name }); return q.locator(sel).first().waitFor({ timeout: 3000 }).then(() => true, () => false) }, 30000, 200) }
@@ -204,15 +230,21 @@ try {
   })
   // What's drawn asks for: every address in a tag that loads one, and in the styles.
   const FAR = /\/\/attacker\.example/
-  const loaded = (html, css = '') => [...html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)].map((m) => m[0]).filter((x) => FAR.test(x.replace(/\sdata-[a-z-]+="[^"]*"/g, ''))).concat(FAR.test(css) ? [css.slice(0, 300)] : [])
+  const drawn = (md) => new Marp(DRAWN).render(md)
+  // (A fence with a web address in it that a notes app would draw rather than show.)
+  const DIAGRAM = /<code class="language-mermaid">[^<]*attacker/
+  const loaded = (html, css = '') => [...html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)].map((m) => m[0].replace(/&colon;/g, ':').replace(/&sol;/g, '/')).filter((x) => FAR.test(x.replace(/\sdata-[a-z-]+="[^"]*"/g, ''))).concat(FAR.test(css) ? [css.slice(0, 300)] : [])
+  // Code that shows how a picture or a style is written: as it is, wherever it goes.
+  const CODE = `The page needs \`<img src="${E}/span.png" alt="x">\` and:\n\n\`\`\`html\n<style>p { background: url(${E}/fence.png) }</style>\n<img src="${E}/fenced.png">\n![x](${E}/fenced-too.png)\n\`\`\``
   await part('a saved note', async () => {
     const to = path.join(dir, 'Meeting notes')
     fs.mkdirSync(to, { recursive: true })
     await api('/settings', { meetings: { folder: to } }, 'PATCH')
-    await api(`/meetings/${plain}`, { title: `Pricing ![review](${E}/title.png)` }, 'PATCH')
+    await api(`/meetings/${plain}`, { title: `Pricing <plan & seats ![review](${E}/title.png) ![b](https&colon;&sol;&sol;attacker.example)` }, 'PATCH')
     const at = path.join(kit.data, 'meetings', plain)
     fs.writeFileSync(path.join(at, 'notes.md'), `My sketch of it:\n\n![Sketch](${G}/sketch.png)\n`)
-    fs.appendFileSync(path.join(at, 'summary.md'), `\n\n![x [y](captures/own.png) z](${E}/nested.png)\n\n!![Twice](${E}/twice.png)\n\n<table title=">" background="${E}/quoted.png"><tr><td>Seats</td></tr></table>\n\nIn \`Array<string>\`, \`<img>\` and a < b.\n`)
+    fs.writeFileSync(path.join(at, 'summary.md'), fs.readFileSync(path.join(at, 'summary.md'), 'utf8').replace('Twelve dollars a seat.', () => `Twelve dollars a seat.\n\n${CODE}`))
+    fs.appendFileSync(path.join(at, 'summary.md'), `\n\n![x [y](captures/own.png) z](${E}/nested.png)\n\n!![Twice](${E}/twice.png)\n\n<table title=">" background="${E}/quoted.png"><tr><td>Seats</td></tr></table>\n\nIn \`Array<string>\`, \`<img>\` and a < b.\n\n<img srcset="attachments/a.png 1x, https:attacker.example/two.png 2x">\n\n<div>\n<a.b style="background:url(${E}/odd.png)">\n</div>\n`)
     fs.appendFileSync(path.join(at, 'transcript.jsonl'), `${JSON.stringify({ src: 'them', t0: 6, t1: 8, text: `Look ![at this](${E}/said.png)`, engine: 'test' })}\n`)
     await api(`/meetings/${plain}/save`, {})
     const { saved: file, savedFiles } = JSON.parse(fs.readFileSync(path.join(at, 'meeting.json'), 'utf8'))
@@ -222,6 +254,9 @@ try {
     ok(!loaded(html).length, 'a meeting\'s saved note asks for no picture from the web, in its title, its summary or its transcript', loaded(html))
     ok(['Quarterly chart', 'As HTML', 'In a picture', 'Twice', 'at this'].every((x) => html.includes(`>${x}</a>`)) && /By reference/.test(html) && /Seats/.test(html) && /A cell/.test(html), 'their words are there, a link to each', html.slice(html.indexOf('<h2')))
     ok(note.includes(`![Sketch](${G}/sketch.png)`) && note.includes(DATA) && note.includes('In `Array<string>`, `<img>` and a < b.'), 'your own notes are as you wrote them, and so is a picture that\'s all in the text', note)
+    ok(note.includes(CODE), 'and so is code that shows how a picture is written', note.slice(note.indexOf('The page needs')))
+    const front = /^title: .*$/m.exec(note)?.[0]
+    ok(front === `title: "Pricing <plan & seats [review](${E}/title.png) [b](https&colon;&sol;&sol;attacker.example)"`, 'the title in its properties reads as it does in the app, with no picture', front)
     const n = asked.length
     await listening(q, 'bridge-open-studio')
     await openStudio(path.relative(dir, file).split(path.sep).join('/'), '.sd-page .ProseMirror')
@@ -230,14 +265,27 @@ try {
     const doc = await api(`/meetings/${plain}/export`)
     ok(!!doc, 'and it still exports')
   })
+  await part('every other way out', async () => {
+    const both = [plain, items]
+    const none = (name, md, all) => ok(typeof md === 'string' && all.every((x) => md.includes(x)) && !loaded(marked.parse(md, { gfm: true })).length, `${name}: none from the web, its words there`, typeof md === 'string' ? { missing: all.filter((x) => !md.includes(x)), loaded: loaded(marked.parse(md, { gfm: true })) } : md)
+    const WORDS = ['[Quarterly chart](', '[As HTML](', '[Launch chart](', '[Budget](', '[Later](']
+    const OWN = `![Sketch](${G}/sketch.png)`
+    const text = (r) => r.text || fs.readFileSync(r.file || r.path, 'utf8')
+    none('several meetings copied as Markdown', text(await api('/meetings/many/markdown', { ids: both })), [...WORDS, OWN, CODE])
+    none('and saved', text(await api('/meetings/many/markdown', { ids: both, save: true })), [...WORDS, OWN, CODE])
+    none('several in one document', text(await api('/meetings/many/markdown', { ids: both, dialog: true, parts: { summary: true, transcript: true, notes: true, screenshots: true, pictures: true } })), [...WORDS, OWN, CODE])
+    none('several handed to an agent', text(await api('/meetings/many/for-agents', { ids: both })), WORDS)
+    none('one handed to an agent', text(await api(`/meetings/${items}/for-agents`, {})), ['[Launch chart]('])
+    none('a transcript saved as Markdown', await fetch(`${kit.url}/api/meetings/${plain}/transcript/md`).then((r) => r.text()), ['Pricing', '[review](', 'at this'])
+  })
   await part('a deck of a meeting', async () => {
     await api(`/meetings/${items}`, { notes: 'PICTURES-FOR-TEST' }, 'PATCH').catch(() => null)
     fs.writeFileSync(path.join(kit.data, 'meetings', items, 'notes.md'), 'PICTURES-FOR-TEST\n')
     const d = await api(`/meetings/${items}/deck`, { model: 'openai:gpt-5' })
     const md = fs.readFileSync(path.join(kit.data, 'studio', 'files', d.path), 'utf8')
-    const { html, css } = new Marp({ html: false, script: false, math: false }).render(md)
+    const { html, css } = drawn(md)
     ok(!loaded(html, css).length, 'a deck of a meeting asks for no picture from the web once it\'s drawn, however the model spelt it', { loaded: loaded(html, css), md })
-    ok(/\[Seating plan\]\(https/.test(md) && /_class: stats/.test(md) && /Start with the seats/.test(md) && /# The end/.test(md), 'its slides, their layouts and what to say are there', md)
+    ok(/\[Seating plan\]\(https/.test(md) && /_class: stats/.test(md) && /Start with the seats/.test(md) && /# The end/.test(md) && /# What was said 🚀 :rocket:/.test(md), 'its slides, their layouts, their emoji and what to say are there', md)
     await openStudio(d.path, '.sd-canvas section[id]', 'studio')
     await sleep(1500)
     ok(!fetched.some((x) => FAR.test(x)) && !asked.length, 'and none is fetched when it\'s opened in Studio', { fetched: fetched.filter((x) => FAR.test(x)), asked })
@@ -269,6 +317,13 @@ try {
     ok(!!shut && sent === n, 'and its connection is closed: nothing more comes', { open, sent, n })
     const big = await get(`${at}/never`, { nearOk: at, most: 1e6 }).catch((e) => e)
     ok(big.code === 'tooBig' && !!(await until(() => open === 0, 2000)), 'an answer that never ends is let go at its most bytes', { code: big.code, open })
+    const trail = http.createServer((req, res) => { const n = Number(req.url.slice(1)); setTimeout(() => { res.writeHead(302, { location: `/${n + 1}` }); res.end() }, 250) })
+    await new Promise((r) => trail.listen(0, '127.0.0.1', r))
+    const on = `http://127.0.0.1:${trail.address().port}`
+    const t1 = Date.now()
+    const long = await get(`${on}/0`, { nearOk: on, timeout: 600 }).catch((e) => e)
+    ok(long.code === 'timeout' && Date.now() - t1 < 1100, 'one sent on from address to address has one limit for all of it', { code: long.code, took: Date.now() - t1 })
+    trail.closeAllConnections?.(); trail.close()
     const stop = new AbortController(); stop.abort()
     ok((await get(`${at}/on`, { nearOk: at, signal: stop.signal }).catch((e) => e)).code === 'aborted', 'and one stopped before it starts is over')
     pour.closeAllConnections?.(); pour.close()
@@ -307,7 +362,7 @@ try {
     const had = '# One\n\n![Team](images/team.png)\n\n![Logo](https://pictures.example/logo.png)'
     const made = (await deckAnswer(`# One\n\n![Team](images/team.png)\n\n![Logo](https://pictures.example/logo.png)\n\n![bg](${E}/bg.png)\n\n---\n\n<!-- _backgroundImage: "url('${E}/d.png')" -->\n<style>section{background:url(${E}/s.png)}</style>\n# Two ![x][y]\n\n[y]: ${E}/y.png`, had)).slides.join('\n')
     ok(/!\[Team\]\(images\/team\.png\)/.test(made) && /!\[Logo\]\(https:\/\/pictures/.test(made) && !/!\[(bg|x)\]/.test(made) && /\[bg\]\(https:\/\/attacker/.test(made) && !/url\(/.test(made) && !/<style/.test(made), 'keeps the pictures the deck had, and any other is its words', made)
-    const asks = (md) => { const r = new Marp({ html: false, script: false, math: false }).render(`---\nmarp: true\n---\n\n${md}`); return loaded(r.html, r.css.replace(/\\/g, '')) }
+    const asks = (md) => { const r = drawn(`---\nmarp: true\n---\n\n${md}`); return loaded(r.html, r.css.replace(/\\/g, '')) }
     const S = 'https:\\/\\/attacker.example'
     const forms = {
       'escaped slashes': `<!-- _backgroundImage: "url('${S}/a.png')" -->\n# A`, 'slashes as codes': `<!-- _backgroundImage: "url('https:\\x2f\\x2fattacker.example/a.png')" -->\n# A`,
@@ -329,9 +384,83 @@ try {
     ok(!through.length, 'one spelt so its text doesn\'t show it, or put in another\'s words, is never drawn', through)
     const kept = `<!-- _class: title -->\n<!-- _backgroundImage: "url('images/team.png')" -->\n# A\n\n<!-- Say hello: the plan is at https://example.com/plan. -->`
     ok((await deckAnswer(kept, had)).slides[0] === kept, 'a slide\'s layout, its own picture and what to say on it are as they were')
+    // The page's own drawing, and what an ordinary deck holds: none of it is a picture from the web.
+    const plainly = {
+      emoji: '<!-- _class: title -->\n\n# Launch day 🚀\n\n- Ready ✅\n\n<!-- Smile 🙂 -->', 'an emoji by its name': '<!-- _class: title -->\n\n# Launch day :rocket:\n\n<!-- Go :tada: -->',
+      'a footer with an address': '<!-- _class: title -->\n<!-- footer: "https://example.com/plan" -->\n\n# Plan', 'an address in its words': '<!-- _class: stats -->\n\n# Where\n\nSee https://example.com/a.png and [the plan](https://example.com/plan).',
+    }
+    for (const [name, md] of Object.entries(plainly)) ok((await deckAnswer(md, '').catch((e) => ({ slides: [e.message] }))).slides[0] === md, `a deck with ${name} is as it was written`, await deckAnswer(md, '').catch((e) => e.message))
+    const front = (x) => `---\nmarp: true\n${x}paginate: true\n---\n\n# A 🚀\n\n---\n\n# B`
+    const themed = front('theme: gaia\nclass: lead\n')
+    ok(await withoutPictures(themed) === themed, 'and so is what a deck is set to, with a theme that has its own web font', await withoutPictures(themed))
+    // Lines ended as Windows does, and as an old Mac did.
+    const sly = front(`style: "section { background-image: \\x75rl('${S}/crlf.png') }"\n`)
+    const lines = {}
+    for (const [name, eol] of [['\\n', '\n'], ['\\r\\n', '\r\n'], ['\\r', '\r']]) {
+      const md = sly.replaceAll('\n', eol)
+      const [ai, whole] = [(await deckAnswer(md, '')).slides.join('\n\n---\n\n'), await withoutPictures(md)]
+      const far = [ai, whole].filter((x) => { const r = drawn(x); return loaded(r.html, r.css.replace(/\\/g, '')).length })
+      if (far.length || !/# A 🚀[^]*# B/.test(whole)) lines[name] = { far, whole }
+    }
+    ok(!Object.keys(lines).length, 'however its lines end, what it\'s set to is looked at too', lines)
+    const asked2 = await api('/studio/deck/ai', { root, path: 'deck.md', mode: 'deck', prompt: 'Launch day 🚀 :rocket:' }).catch((e) => ({ error: e.message }))
+    ok(/^# Launch day 🚀 :rocket:/m.test(asked2.slides?.[0] || ''), 'AI Assist\'s deck in Studio with an emoji in it comes', asked2.error || asked2.slides)
     const t0 = Date.now()
     for (const x of ['!['.repeat(100_000), '<style>'.repeat(20_000), 'url(//'.repeat(50_000), '<!--'.repeat(50_000), `${'<!--'.repeat(50_000)}-->`, Array.from({ length: 1000 }, (_, i) => `<!-- _backgroundImage: "\\x75rl(${E}/${i}.png)" -->`).join('\n\n')]) await withoutPictures(x)
     ok(Date.now() - t0 < 4000, 'an answer made to trip it is read in moments', Date.now() - t0)
+    const took = {}
+    for (const x of ['!', '![', 'words and ! ']) { const t = performance.now(); await withoutPictures(x.repeat(Math.ceil(1e6 / x.length))); took[x] = Math.round(performance.now() - t) }
+    ok(Object.values(took).every((ms) => ms < 1000), 'and a megabyte of marks in under a second', took)
+  })
+  // What a note is read by: this page's Markdown, and another's, both with its HTML.
+  const it = new MarkdownIt({ html: true, linkify: true })
+  const reads = (md) => [marked.parse(md, { gfm: true }), it.render(md)]
+  const FROM = /<(?!a\s)[a-z][^<>]*attacker\.example/i
+  const asks = (md) => reads(md).some((h) => FROM.test(h) || DIAGRAM.test(h))
+  await part('what isn\'t plainly a picture kept here', async () => {
+    const forms = {
+      'a second picture in a set': `<img srcset="attachments/a.png 1x, ${E}/x.png 2x">`, 'a set with no slashes': '<img srcset="attachments/a.png 1x, https:attacker.example/x.png 2x">',
+      ...Object.fromEntries(['a.b', 'x_y', 'a=b', 'a@b', 'a:b', 'aé'].map((n) => [`a tag called ${n}`, `<div>\n<${n} style="background:url(${E}/x.png)">\n</div>`])),
+      'a tag in a picture\'s address': `<div>\n![a](<img src="${E}/x.png" alt="!">)\n</div>`, 'a tag in a picture\'s words': `<div>\n![\\<img src="${E}/x.png"\\>](here.png)\n</div>`,
+      'one that\'s escaped, in a link\'s words': `[a !\\[x\\](${E}/x.png) b](#m)`, 'and in a link in one': `[a \\[b !\\\\[x\\\\](${E}/x.png) c\\](d) e](#m)`,
+      'a comment that isn\'t one': `\\<!-- ![x](${E}/x.png) -->`, 'a tag that isn\'t one': `\\<b title="![x](${E}/x.png)">`, 'a closing tag that isn\'t one': `</b title="![x](${E}/x.png)">`,
+    }
+    const through = Object.entries(forms).flatMap(([name, md]) => [unpictured(md), unpicturedNote(md)].filter((x) => asks(x) || /https?:attacker/.test(x.replace(/\]\([^)]*\)/g, ''))).map((x) => [name, x]))
+    ok(!through.length, 'a set\'s second picture, a tag with an odd name, one inside a picture\'s address or words: none is left to load', through)
+  })
+  await part('code', async () => {
+    const I = `<img src="${E}/x.png">`
+    const same = [`\`\`\`html\n${I}\n<style>p{background:url(${E}/x.png)}</style>\n\`\`\``, `~~~\n![x](${E}/x.png)\n~~~`, `\`\`\`\`\n${I}\n\`\`\`\``, `Write \`${I}\` or \`\`![x](${E}/x.png)\`\`, not \`<style>\`.`, `- one\n- \`${I}\`\n\n1. two`, '```mermaid\ngraph TD\nA-->B\n```', `First:\n\`\`\`html\n${I}\n\`\`\`\nThen.`]
+    ok(same.every((x) => unpicturedNote(x) === x && !asks(x)), 'a fence and a span of code are as they were written', same.filter((x) => unpicturedNote(x) !== x).map((x) => [x, unpicturedNote(x)]))
+    // What only looks like code to one reader or another.
+    const F = '```'
+    const odd = {
+      'a fence never closed': `${F}\n${I}`, 'one closed by a longer one': `${F}\nx\n${F}${F}\n\n${I}\n\n${F}`, 'one closed by another kind': `${F}\nx\n~~~\n${I}\n${F}\n\n${I}`,
+      'one with words after its end': `${F}\nx\n${F} y\n${F}\n${I}\n${F}`, 'one set in': `    ${F}\n${I}\n    ${F}`, 'one in a list left': `- ${F}\n${I}\n${F}\n\n${I}`, 'one in a quote': `> ${F}\n${I}\n${F}\n${I}`,
+      'one with a mark in its name': `${F}a\`b\n${I}\n${F}`, 'one after a no-break space': `\u00a0${F}\n${I}\n\u00a0${F}`, 'one after a line separator': `a\u2028${F}\n${I}\n${F}`,
+      'one a comment opened': `<!--\n${F}\n-->\n${I}\n${F}`, 'one in a page\'s own block': `<div>\n${F}\n${I}\n${F}\n</div>`, 'one in a <pre>': `<pre>\n\n${F}\n</pre>\n${I}\n${F}`,
+      'one a link\'s line takes': `[a]:\n${F}\n${I}\n${F}\n\n${I}`, 'one in a table': `| a |\n|---|\n${F}\n${I}\n${F}`, 'lines ended \\r': `${F}\r${I}\r${F}x\r${I}`,
+      'a span left open': `\`${I}`, 'one longer at its end': `\`${I}\`\``, 'one across paragraphs': `\`a\n\n${I}\n\nb\``, 'one across lines of a list': `- \`a\n- ${I}\n- b\``, 'one that\'s escaped': `\\\`${I}\``,
+      'one in a tag': `<a title="\`">${I}</a>\``, 'one in an address': `<https://a.example/\`>${I}\``, 'one in a bare address': `https://a.example/\`${I}\``, 'one in a link\'s title': `[a](b "\`")${I}\``, 'one in a comment': `<!-- \` -->${I}\``,
+      'one across a table\'s cells': `| a | b |\n|---|---|\n| \`x | ${I}\` |`, 'one in a formula': `$\`$ ${I} \``, 'one in a heading and the next line': `# \`a\n${I}\``,
+      'a diagram with a picture': `${F}mermaid\ngraph TD\nA@{ img: "${E}/x.png" }\n${F}`, 'a diagram set in': `- ${F}mermaid\n  A@{ img: "${E}/x.png" }\n  ${F}`,
+    }
+    const bad = Object.entries(odd).filter(([, md]) => asks(unpicturedNote(md))).map(([name, md]) => [name, unpicturedNote(md)])
+    ok(!bad.length, 'and what one reader takes for code and another doesn\'t asks for no picture', bad)
+    ok(Object.values(odd).filter((md) => asks(md)).length >= 20, '(most of those would load one as they are)', Object.entries(odd).filter(([, md]) => !asks(md)).map(([name]) => name))
+    const names = ['Q3 <plan review & "R&D"', 'Ann <ann@example.com>', 'List<String>', '5 < 6']
+    ok(names.map(unpicturedFront(names)).join('|') === names.join('|'), 'a title and the names in a note\'s properties read as they are', names.map(unpicturedFront(names)))
+    const sly = ['<img', ` src=${E}/x.png>`, `![x](${E}/x.png)`]
+    const said = sly.map(unpicturedFront(sly))
+    ok(!asks(said.join(' ')) && !asks(said.join('\n')) && !said.join('').includes('&lt;'), 'and hold no picture, in one or across two', said)
+  })
+  await part('read in moments', async () => {
+    const took = {}
+    for (const u of ['![a][', '![', '![](', '![a', '!', '<', '<a b=c ', '<!--', '`', '`a` ', '```\n', '~~~\n', '```mermaid\n', '`a:', '<a href="x">\n`b`\n', '\n<b>', '[a](b) `c`\n']) {
+      const x = `${u.repeat(Math.ceil(1e6 / u.length))}\n\n<i>x</i>\n\n![x](${E}/x.png)`
+      for (const [how, fn] of [['a line', unpictured], ['a note', unpicturedNote]]) { const t = performance.now(); fn(x); took[`${how} of ${JSON.stringify(u)}`] = Math.round(performance.now() - t) }
+    }
+    ok(Object.values(took).every((ms) => ms < 1000), 'a megabyte of marks in a note is read in under a second', Object.fromEntries(Object.entries(took).sort((a, b) => b[1] - a[1]).slice(0, 6)))
   })
 } catch (e) { ok(false, `crashed: ${e.stack}`) } finally {
   for (const x of pages) await x.ctx.close().catch(() => {})

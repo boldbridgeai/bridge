@@ -63,7 +63,7 @@ import * as meetSound from './meetsound.js'
 import * as meetShrink from './meetshrink.js'
 import * as diskroom from './diskroom.js'
 import { zipTo } from './zipout.js'
-import { unpictured } from './unpictured.js'
+import { unpicturedNote } from '../shared/unpictured.js'
 import { seriesOf } from '../shared/meetseries.js'
 import { cleanName } from '../shared/passit.js'
 
@@ -430,7 +430,7 @@ async function docOf(what, e, j) {
   }
   const md = what === 'summary' ? summaryMd(m, x, smart) : what === 'transcript' ? transcriptMd(m, x, { notes }) : notesMd(m, x)
   if (j.format === 'pdf') return pdfOf(md, { dir, title: m.title, signal: j.ctl.signal })
-  return { data: Buffer.from(`${atZip(what === 'summary' ? unpictured(md) : md, e.at).trim()}\n`, 'utf8'), lost: 0 }
+  return { data: Buffer.from(`${atZip(what === 'summary' ? unpicturedNote(md) : md, e.at).trim()}\n`, 'utf8'), lost: 0 }
 }
 // The combined summary as the format asked for.
 async function combinedDoc(j) {
@@ -442,20 +442,20 @@ async function combinedDoc(j) {
   }
   const { markdown } = await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })
   if (j.format === 'pdf') return pdfOf(markdown, { dir: null, title: topicOf(j.ms, j.folder), signal: j.ctl.signal })
-  return { data: Buffer.from(`${unpictured(markdown).trim()}\n`, 'utf8'), lost: 0 }
+  return { data: Buffer.from(`${unpicturedNote(markdown).trim()}\n`, 'utf8'), lost: 0 }
 }
 
 // ---------- One document (made by the page) ----------
 // What the page makes the one document from (Export…'s, meetings.js exportMany): each meeting's Smart
 // Summary in place of its own when it's written and the summary is ticked, the parts ticked, and the
 // combined summary after the title (two or more). Named by its topic and dates. One meeting alone:
-// itself, with no title and contents over it (single).
-export async function oneDocument(o = {}) {
+// itself, with no title and contents over it (single). keep(your notes): as exportOf takes it.
+export async function oneDocument(o = {}, keep = undefined) {
   const { ms, folder } = pick(o, meetings.MANY)
   const p = { ...DEFAULTS, ...(o.parts || {}) }
   const smart = {}
   if (p.summary) for (const m of ms) { const s = smartOf(m.id); if (s) smart[m.id] = smartMd(s) }
-  const x = await meetings.exportManySoon(ms.map((m) => m.id), { parts: { summary: p.summary, notes: p.notes, transcript: p.transcript }, smart })
+  const x = await meetings.exportManySoon(ms.map((m) => m.id), { parts: { summary: p.summary, notes: p.notes, transcript: p.transcript }, smart, keep })
   x.name = nameOf(ms, folder)
   if (ms.length === 1) return { ...x, title: ms[0].title, markdown: '', single: true }
   // Its title, when and the contents; then the combined summary, when it's ticked.

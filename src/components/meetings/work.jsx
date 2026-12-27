@@ -9,6 +9,7 @@ import { where as placeIn } from '../settings/search.js'
 import { runSaid } from './handon.js'
 import { noBranchWhy, useLookAgain } from '../../ownbranch.js'
 import { RemindersAsk, RemindersRun, InReminders, toReminders, addedSaid } from './reminders.jsx'
+import { unpicturedNote } from '../../../shared/unpictured.js'
 
 // A meeting's action items, each turned into work in one click: Start an agent (in the project
 // it's about, on its own branch, told what was said about it; you confirm the project first) or To
@@ -313,7 +314,7 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
   const rem = data?.reminders
   // To Reminders on one of yours: once it was asked (on a Mac, with the helper).
   const toRem = (x) => act(x.key, async () => { const r = await toReminders(id, { keys: [x.key] }); onMsg?.({ text: addedSaid(r) }) })
-  const copy = async (x) => { try { await navigator.clipboard.writeText(x.text); onMsg?.({ text: t('Copied.') }) } catch { onMsg?.({ error: true, text: t("Couldn't copy") }) } }
+  const copy = async (x) => { try { await navigator.clipboard.writeText(unpicturedNote(x.text)); onMsg?.({ text: t('Copied.') }) } catch { onMsg?.({ error: true, text: t("Couldn't copy") }) } }
   // Where Chief of Staff put it, changed by you: taken back, sent on to the agent that waits for your
   // OK, its helper tried again.
   const undo = (x) => act(x.key, async () => {

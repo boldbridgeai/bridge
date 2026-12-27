@@ -14,6 +14,7 @@ import { safePath } from './files.js'
 import * as doctext from './doctext.js'
 import * as parts from './studioparts.js'
 import { isLockFile } from '../shared/lockfile.js'
+import { DRAWN } from '../shared/deckdraw.js'
 
 const DIR = path.join(DATA, 'studio')
 const VERSIONS = path.join(DIR, 'versions')
@@ -771,19 +772,19 @@ export async function deckSource(from, upload) {
 // server the deck was opened, with whatever the address carries. Its words stay, as a link to it. had:
 // the deck it was given, whose own pictures stay. What counts is what the deck asks for once it's drawn
 // (webDrawn), not how it's written: an address can be spelt so that its text doesn't show it.
-export async function withoutPictures(md, had = '') {
+export async function withoutPictures(md, given = '') {
+  const [text, had] = [lf(md), lf(given)]
   const PIC = /!\[[^[\]\n]{0,300}(\]\([^)\n]{0,2000}\))/
   const own = new Set([...String(had).matchAll(new RegExp(PIC, 'g'))].map((m) => m[1]))
   const at = new RegExp(PIC, 'y')
-  const out = ended(String(md))
+  const out = ended(text)
     .replace(/<style\b[^>]{0,200}>[\s\S]*?(?:<\/style>|$)/gi, (m) => (had.includes(m) ? m : ''))
-    .replace(/url\(\s*["']?\s*(?:https?:)?\/\/[^)\n]{0,2000}\)|@import[^;\n]{0,2000};?/gi, (m) => (had.includes(m) ? m : 'none'))
-    .replace(/!+(?=\[)/g, (m, i, all) => { at.lastIndex = i + m.length - 1; return own.has(at.exec(all)?.[1]) ? m : '' })
-  // Only a comment (what a slide is set to, or its notes), the front matter or a style can still name one.
-  if (!/<!--|<style|!\[|^---[ \t]*\n/i.test(out)) return out
+    .replace(/url\(\s*(?:["']\s*)?(?:https?:)?\/\/[^)\n]{0,2000}\)|@import[^;\n]{0,2000};?/gi, (m) => (had.includes(m) ? m : 'none'))
+    .replace(/(?<!!)!+(?=\[)/g, (m, i, all) => { at.lastIndex = i + m.length - 1; return own.has(at.exec(all)?.[1]) ? m : '' })
   const theirs = new Set(await webDrawn(had))
   const asks = async (x) => (await webDrawn(x)).some((a) => !theirs.has(a))
   if (!await asks(out)) return out
+  // Only a comment (what a slide is set to, or its notes), the front matter or a style can still name one.
   // Each comment and the front matter by itself: the ones that ask for one go, the rest stay. (Each is
   // drawn once, and only so many: a deck has a few.)
   const seen = new Map()
@@ -798,36 +799,49 @@ export async function withoutPictures(md, had = '') {
   left += out.slice(from)
   if (!await asks(left)) return left
   // Still one: no comment and no style at all.
-  left = left.replace(/<(?=!--|\/?style)/gi, '&lt;').replace(/!+(?=\[)/g, '').replace(/^---[ \t]*\n(?:[\s\S]*?\n---[ \t]*(?=\n|$))?/, '')
+  left = left.replace(/<(?=!--|\/?style)/gi, '&lt;').replace(/(?<!!)!+(?=\[)/g, '').replace(/^---[ \t]*\n(?:[\s\S]*?\n---[ \t]*(?=\n|$))?/, '')
   if (await asks(left)) throw new Error('The model\'s deck asked for pictures from the web in a way Bridge AI couldn\'t take out, so it wasn\'t kept. Try again, or pick another model.')
   return left
 }
+const lf = (x) => String(x ?? '').replace(/\r\n?/g, '\n')
 // A comment that's never ended is text: what comes after it on another slide can't end it.
 function ended(md) {
   const last = md.lastIndexOf('-->')
   return md.replace(/<!--/g, (m, i) => (i > last ? '&lt;!--' : m))
 }
 // Every address on the web a deck asks for once it's drawn, as Studio draws it (src/components/studio/
-// deck.js): in its pictures, and in the styles its directives set, read as a browser reads them.
+// deck.js): in its pictures, and in the styles its directives set, read as a browser reads them. Only what
+// would load one counts: not an address in a slide's words, its footer or its notes, nor a theme's own font.
 let marp = null
+let themes = null // what Marp's own themes ask for
+const styled = (x) => x.replace(/\\(?:([0-9a-f]{1,6})\s?|\n|(.))/gis, (m, hex, c) => (hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : c || '')).replace(/[\t\n\f\r]+/g, '')
+// (What's all in the deck, data:, and the name of SVG itself aren't asked of anyone. Up to a bracket
+// only: nothing after one is hidden by it.)
+const farIn = (x) => x.replace(/http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)/g, '').replace(/data:[^\s"'()]*/gi, '').match(/(?:https?:|[\\/]{2})[^\s"')]*/gi) || []
+// (In a style, what's in url(…); all of it where one can be named another way.)
+const farInStyle = (x) => { const s = styled(x); return (/@import|(?:image-set|image|src)\(/i.test(s) ? [s] : s.match(/url\([^)]*/gi) || []).flatMap(farIn) }
 async function webDrawn(md) {
   if (!String(md || '').trim()) return []
   if (!marp) {
-    marp = new (await import('@marp-team/marp-core')).Marp({ html: false, inlineSVG: true, script: false, math: false, minifyCSS: false })
+    const { Marp } = await import('@marp-team/marp-core')
+    marp = new Marp({ ...DRAWN, minifyCSS: false })
+    themes = new Set([...marp.themeSet.themes()].flatMap((t) => farInStyle(t.css)))
     // (Over a theme with nothing in it: only what the deck itself sets counts, and it's drawn in no time.)
     marp.themeSet.default = marp.themeSet.add('/* @theme bare */\nsection{width:1280px;height:720px}')
   }
   const { html, css } = marp.render(String(md))
-  const styled = (x) => x.replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gis, (m, hex, c) => (hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : c))
-  const said = [css]
-  for (const [tag] of html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)) for (const m of tag.matchAll(/\s(?:src|srcset|poster|href|xlink:href|style)="([^"]*)"/gi)) said.push(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
-  // (What's all in the deck, data:, and the name of SVG itself aren't asked of anyone. Up to a bracket
-  // only: nothing after one is hidden by it.)
-  return said.flatMap((x) => styled(x).replace(/http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)/g, '').replace(/data:[^\s"'()]*/gi, '').match(/(?:https?:|[\\/]{2})[^\s"')]*/gi) || [])
+  const far = farInStyle(css)
+  for (const [tag] of html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)) {
+    for (const [, name, v] of tag.matchAll(/\s(src|srcset|poster|href|xlink:href|style)="([^"]*)"/gi)) {
+      const said = v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+      far.push(...(/^style$/i.test(name) ? farInStyle(said) : farIn(said)))
+    }
+  }
+  return far.filter((a) => !themes.has(a))
 }
 // The slides in a model's answer: its fence and front matter taken off, split at its lines of ---.
 export async function deckAnswer(text, had = '') {
-  let md = String(text || '').trim()
+  let md = lf(text).trim()
   const fence = /```(?:markdown|md|marp)?[ \t]*\n([\s\S]*?)\n```/.exec(md)
   if (fence) md = fence[1].trim()
   md = md.replace(/^---[ \t]*\n[\s\S]*?\n---[ \t]*\n/, (m) => (/^\s*(marp|title|theme|paginate|pack)\s*:/m.test(m) ? '' : m))

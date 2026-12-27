@@ -34,7 +34,7 @@ import { eventOf as prepEvent, keyOf as prepKey } from './meetprep.js'
 import { readVoice } from './mailassist.js'
 import * as counts from './counts.js'
 import { onlyOf } from './aiconsent.js'
-import { unpictured } from './unpictured.js'
+import { unpictured } from '../shared/unpictured.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }

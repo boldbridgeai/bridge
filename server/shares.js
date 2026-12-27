@@ -36,6 +36,7 @@ import QRCode from 'qrcode'
 import { dataFile, ensureDir, writeFileAtomic, DATA, HOME, IS_WIN } from './paths.js'
 import { safePath } from './files.js'
 import { newShareSecret, shareId } from '../relay/web/link.js'
+import { DRAWN } from '../shared/deckdraw.js'
 import { LASTS, LAST_DEFAULT, LIMITS, cleanEmail, isEmail } from '../shared/shares.js'
 import { plainName } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
@@ -709,7 +710,7 @@ async function rendered(file, ext, st) {
     const md = await text()
     if (/^---\s*\n[\s\S]*?\bmarp:\s*true\b[\s\S]*?\n---/.test(md)) {
       const { Marp } = await import('@marp-team/marp-core')
-      const r = new Marp({ html: false, script: false }).render(md)
+      const r = new Marp({ html: false, script: false, emoji: DRAWN.emoji }).render(md)
       out = { html: r.html, css: `${r.css}body{max-width:980px}.marpit>svg{display:block;margin:0 0 18px;border:1px solid #d5d9e0;border-radius:8px}` }
     // (A <meta> in it, which could send the frame elsewhere, is left out: the CSP stops the rest.)
     } else out = { html: (await import('marked')).marked.parse(md, { async: false }).replace(/<meta\b[^>]*>/gi, '') }

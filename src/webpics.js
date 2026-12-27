@@ -10,12 +10,22 @@ const LANES = 3
 const KEEP = 200
 const kept = new Map() // address -> { url } as it came, or { bad: when it didn't }
 const going = new Map() // address -> the promise of it
+// What's asked for at once (a file's pictures), each lot in its order and the newest lot first, so a file
+// with hundreds of slow ones doesn't hold up the next one you open.
 const waiting = []
+let lot = null
 let busy = 0
+function ask(run) {
+  if (!lot) { lot = []; setTimeout(() => { lot = null }) }
+  lot.push(run)
+  if (!waiting.includes(lot)) waiting.unshift(lot)
+}
 function next() {
   while (busy < LANES && waiting.length) {
+    const run = waiting[0].shift()
+    if (!waiting[0].length) waiting.shift()
     busy++
-    waiting.shift()().finally(() => { busy--; next() })
+    run().finally(() => { busy--; next() })
   }
 }
 // The picture's blob: address, or throws. One that didn't come is asked for again after a minute.
@@ -26,7 +36,7 @@ export function webPicture(src) {
   if (had && Date.now() - had.bad < 60_000) return Promise.reject(new Error('No picture'))
   if (going.has(url)) return going.get(url)
   const p = new Promise((resolve, reject) => {
-    waiting.push(async () => {
+    ask(async () => {
       try {
         const r = await fetch(apiUrl('/web-pictures'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) })
         const blob = r.ok ? await r.blob() : null

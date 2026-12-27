@@ -4614,12 +4614,11 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
 const manyIds = (req) => [].concat(req.body?.ids ?? String(req.query.ids || '').split(',')).map(String).filter(Boolean)
 const exportWhich = (req) => { const folder = String(req.body?.folder ?? req.query.folder ?? '').trim(); return folder ? { folder } : { ids: manyIds(req) } }
 const fromDialog = (req) => req.body?.dialog === true || req.query.dialog === '1'
-const oneDoc = (req) => meetExport.oneDocument({ ...exportWhich(req), parts: req.body?.parts || null })
+const oneDoc = (req, keep) => meetExport.oneDocument({ ...exportWhich(req), parts: req.body?.parts || null }, keep)
 app.post('/api/meetings/many/export', wrap((req) => (fromDialog(req) ? oneDoc(req) : meetings.exportManySoon(manyIds(req)))))
-app.post('/api/meetings/many/markdown', wrap(async (req) => {
-  const doc = fromDialog(req) ? await oneDoc(req) : null
-  const ids = doc ? doc.meetings.map((m) => m.id) : manyIds(req)
-  return req.body?.save ? meetings.saveMarkdownMany(ids, { doc }) : meetings.markdownMany(ids, { doc })
+app.post('/api/meetings/many/markdown', wrap((req) => {
+  const doc = fromDialog(req) ? (keep) => oneDoc(req, keep) : null
+  return req.body?.save ? meetings.saveMarkdownMany(manyIds(req), { doc }) : meetings.markdownMany(manyIds(req), { doc })
 }))
 app.post('/api/meetings/many/keep', express.raw({ type: () => true, limit: '1000mb' }), wrap((req) => meetings.saveExportMany(manyIds(req), String(req.query.format || ''), req.body, { name: fromDialog(req) ? meetExport.docName(exportWhich(req)) : null, smart: req.query.smart === '1' })))
 app.get('/api/meetings/many/kept/:format', (req, res) => {

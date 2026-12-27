@@ -36,6 +36,7 @@ import { choiceName, captureWords } from './choice.jsx'
 import { VideoPane, VideoNotes } from './player.jsx'
 import { ReduceChip } from './reduce.jsx'
 import { useCropping, CropButton } from './cropping.jsx'
+import { unpictured, unpicturedNote } from '../../../shared/unpictured.js'
 import './meetings.css'
 import SpeechSetup, { MeetingsSetup } from './SpeechSetup.jsx'
 import { FilesPanel } from './TranscribeFiles.jsx'
@@ -1647,7 +1648,7 @@ export function MeetingPage({ id, onBack }) {
   // it, what the meeting said about it under it, set apart; Edit shows them as you typed them.
   const filledNow = !recording && !combined && data.filled?.lines ? data.filled : null
   const showFilled = !!filledNow && !editMine
-  const filledText = () => (filledNow?.lines || []).flatMap((l) => (l.pic ? [] : [l.text, ...(l.add || []).map((a) => `  - ${a.text}${a.t != null ? ` (${clock(a.t)})` : ''}`)])).join('\n').trim()
+  const filledText = () => (filledNow?.lines || []).flatMap((l) => (l.pic ? [] : [l.text, ...(l.add || []).map((a) => `  - ${unpictured(a.text)}${a.t != null ? ` (${clock(a.t)})` : ''}`)])).join('\n').trim()
   const mine = (
     <section className={`mt-notes mt-mynotes${recording ? ' pinned' : ''}`} aria-label={t('Your notes')}>
       <div className="mt-phead mt-thead">
@@ -1698,7 +1699,7 @@ export function MeetingPage({ id, onBack }) {
         )}
         <span className="mt-grow" />
         {data.versions > 0 && <button type="button" className="ghost-btn mn-history-btn" onClick={() => setHistory(true)} title={t('Earlier versions of your notes and the summary')}><Icon name="clock" size={12} /> {t('History')}</button>}
-        {data.summary && <button type="button" className="ghost-btn" onClick={() => copy(data.summary, t('Copied the summary.'))} title={t('Copy the summary')}><Icon name="copy" size={12} /> {t('Copy')}</button>}
+        {data.summary && <button type="button" className="ghost-btn" onClick={() => copy(unpicturedNote(data.summary), t('Copied the summary.'))} title={t('Copy the summary')}><Icon name="copy" size={12} /> {t('Copy')}</button>}
       </div>}
       {/* Written with part of the meeting missing from the transcript. */}
       {data.summary && !data.summarizing && data.summaryPart !== false && (missing || data.waits) && !(recording || again) && (

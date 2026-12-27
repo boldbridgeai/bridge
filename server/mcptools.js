@@ -14,6 +14,7 @@ import crypto from 'node:crypto'
 import { asData, clean, SHAPES_URI } from './mcpdefs.js'
 import { placeEn } from '../shared/places.js'
 import { isLockFile } from '../shared/lockfile.js'
+import { unpicturedNote } from '../shared/unpictured.js'
 
 const PAGE = 12_000
 const MAX_READ = 400_000
@@ -156,7 +157,7 @@ export function make({ on, sendOn, toolsOn = () => false, tools = null, filemap 
       let summary = ''
       try { summary = meetings.get(m.id).summary || '' } catch { /* gone meanwhile */ }
       if (!summary.trim()) throw why(`"${clean(m.title)}" has no summary yet.`)
-      return { about: `The summary of the meeting "${clean(m.title)}" (${String(m.startedAt || '').slice(0, 10)}), written by Bridge AI from it.`, text: summary, source: `bridge://meetings/${enc(m.id)}` }
+      return { about: `The summary of the meeting "${clean(m.title)}" (${String(m.startedAt || '').slice(0, 10)}), written by Bridge AI from it.`, text: unpicturedNote(summary), source: `bridge://meetings/${enc(m.id)}` }
     }
     if (a.type === 'ask') {
       const it = outside.get(a.id)
