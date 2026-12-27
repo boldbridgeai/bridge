@@ -1,0 +1,52 @@
+#!/usr/bin/env node
+// Chat against a version of Claude Code or Codex: whether it still reads what that version writes,
+// found out by us rather than by the people it goes wrong for (.github/workflows/cli-versions.yml).
+//
+//   node scripts/chatlogs.mjs check <folder> [claude|codex] [--json]
+//        Holds a folder of logs against what Chat knows (chatlogs/known.js), and reads it with Chat's
+//        own readers (chatlogs/compare.mjs). The folder is one `drive` made; or, with which CLI wrote
+//        it, any home's, for the shapes alone. Says shapes and counts, never what's in the logs. Ends
+//        with 1 when Chat would miss something, or not everything could be tried.
+//   node scripts/chatlogs.mjs drive <claude|codex> <where> <folder>
+//        Takes the one npm installed in <where> through a short made-up conversation, in a home made for
+//        it in <folder>, against a stand-in model on 127.0.0.1 (chatlogs/drive.mjs). Only on GitHub's
+//        Linux machines, without a network.
+//   node scripts/chatlogs.mjs version <claude|codex> [<version>] [--any-age]
+//        Which version to try: the one asked for, or the newest that's been out for 14 days
+//        (chatlogs/version.mjs).
+import fs from 'node:fs'
+import path from 'node:path'
+
+const [what, ...rest] = process.argv.slice(2)
+const flag = (n) => { const i = rest.indexOf(n); if (i < 0) return false; rest.splice(i, 1); return true }
+const usage = () => { console.error('Usage: node scripts/chatlogs.mjs check <folder> [claude|codex] [--json] | drive <claude|codex> <where> <folder> | version <claude|codex> [<version>] [--any-age]'); process.exit(2) }
+
+try {
+  if (what === 'check') {
+    const json = flag('--json')
+    const [folder, kind] = rest
+    if (!folder) usage()
+    const { compare, report } = await import('./chatlogs/compare.mjs')
+    const r = await compare({ folder: path.resolve(folder), kind: kind || null })
+    process.stdout.write(json ? `${JSON.stringify(r, null, 1)}\n` : `${report(r)}\n`)
+    process.exitCode = r.miss.length || r.untried.length ? 1 : 0
+  } else if (what === 'drive') {
+    const [kind, where, folder] = rest
+    if (!folder) usage()
+    const { drive } = await import('./chatlogs/drive.mjs')
+    const { installedIn } = await import('./chatlogs/version.mjs')
+    await drive({ kind, ...installedIn(kind, path.resolve(where)), folder: path.resolve(folder) })
+    process.exit(0) // (a terminal's own threads can hold it open)
+  } else if (what === 'version') {
+    const anyAge = flag('--any-age')
+    const [kind, asked] = rest
+    if (!kind) usage()
+    const { pickVersion } = await import('./chatlogs/version.mjs')
+    const v = await pickVersion({ kind, asked: asked || null, anyAge })
+    console.log(`${v.package} ${v.version}, out since ${v.since} (${v.days} days)`)
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `package=${v.package}\nversion=${v.version}\nsince=${v.since}\n`)
+  } else usage()
+} catch (e) {
+  console.error(e.message)
+  process.exit(1)
+}
