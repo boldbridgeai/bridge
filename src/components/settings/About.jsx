@@ -8,7 +8,7 @@ import { api, usePoll, onThisComputer } from '../../api.js'
 import { useSettings } from './General.jsx'
 import { withApp, installUpdate, channelTag } from '../UpdateChip.jsx'
 import { appVersion } from '../../permissions.js'
-import { t, tx, locale } from '../../i18n/index.js'
+import { t, tx, tn, locale } from '../../i18n/index.js'
 import { TRIALS } from '../../trials.js'
 import { AWAY_MINUTES, RELEASE_HOURS, waitingLong } from '../../../shared/autoupdate.js'
 import { isPre } from '../../../shared/version.js'
@@ -43,6 +43,7 @@ export default function About() {
         <p className="muted small">{t('What Bridge AI sends about itself: never what you typed, said or opened.')} <a href={`${REPO}/blob/main/PRIVACY.md`} target="_blank" rel="noreferrer">{t('Privacy policy')}</a></p>
         <UsageCounts />
         <CrashReports />
+        <YourData />
       </section>
       <AiProviders />
       <Report />
@@ -59,6 +60,19 @@ export default function About() {
           <ConfigFile inline />
         </section>
       </Advanced>
+    </div>
+  )
+}
+
+// Where everything Bridge AI keeps is, and how it's all deleted.
+function YourData() {
+  const { s } = useSettings()
+  const folder = s?.file?.replace(/[\\/][^\\/]*$/, '')
+  if (!folder) return null
+  return (
+    <div className="ab-priv">
+      <h5>{t('Your Data')}</h5>
+      <p className="muted small">{tn('Your settings, meeting notes and the rest are on this computer, in {folder}. To delete them all, quit Bridge AI and delete that folder.', { folder: <code>{folder}</code> })}</p>
     </div>
   )
 }

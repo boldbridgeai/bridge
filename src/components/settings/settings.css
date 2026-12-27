@@ -29,8 +29,33 @@
 /* A switch with how its last run went under it (Chief of Staff's Hand on action items). */
 .st-meet-items > .st-last, .st-meet-items > .st-note { margin: 4px 0 0 22px; overflow-wrap: anywhere; }
 
+/* The search over the sections, and what it found in their place (Find.jsx). */
+.st-find { flex: none; display: flex; align-items: center; gap: 7px; height: 32px; margin-bottom: 8px; padding: 0 4px 0 9px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink-3); }
+.st-find:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.st-find > .icon { flex: none; }
+.st-find input { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; background: transparent; color: var(--ink); font: 13px var(--font); outline: none; appearance: none; -webkit-appearance: none; }
+.st-find input::-webkit-search-cancel-button { display: none; }
+.st-find-x { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--ink-3); }
+.st-find-x:hover { background: var(--pane-3); color: var(--ink); }
+.st-none { margin: 4px 10px 8px; line-height: 1.45; overflow-wrap: anywhere; }
+.st-hits { display: grid; gap: 2px; }
+.st-hit { display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 7px 8px; border-radius: 8px; color: var(--ink); text-align: left; }
+.st-hit:hover { background: var(--pane-3); }
+.st-hit.on { background: var(--accent-soft); }
+.st-hit > span:last-child { min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; line-height: 1.35; }
+.st-hit b { font-size: 13px; font-weight: 550; }
+.st-hit .small { font-size: 11.5px; }
+.st-hit-help { flex: none; width: 20px; margin-top: 1px; color: var(--ink-3); }
+.modal.settings.phone .st-find { height: 44px; margin-bottom: 14px; padding: 0 2px 0 12px; border-radius: 12px; }
+.modal.settings.phone .st-find-x { width: 40px; height: 40px; }
+.modal.settings.phone .st-hit { align-items: center; gap: 12px; min-height: 56px; padding: 9px 10px; border-radius: 12px; }
+.modal.settings.phone .st-hit b { font-size: 15px; }
+.modal.settings.phone .st-hit .small { font-size: 13px; }
+.modal.settings.phone .st-hit-help { width: 28px; margin: 0; }
+
 /* Found: marked for a moment. */
 .st-found { animation: st-found 2.4s ease-out; border-radius: 10px; }
+.modal.settings [data-setting][tabindex="-1"]:focus { outline: none; }
 @keyframes st-found { 0%, 35% { background: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
 
 @media (max-width: 760px) {

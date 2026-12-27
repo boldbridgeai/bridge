@@ -3,7 +3,7 @@ import Icon, { StatusDot } from './Icon.jsx'
 import { tildePath } from './Rail.jsx'
 import { api, cloudOnly, usePoll, onThisComputer, machineId } from '../api.js'
 import { t, locale } from '../i18n/index.js'
-import { findable, placeOf } from './settings/search.js'
+import { findSettings, placeOf } from './settings/search.js'
 import { loadManual, findIn } from './manualData.js'
 import { useTools, selection, toolsFor, asksFor, openTool, openAsk, atOnce, groupName, filesLabel, fits } from './tools/toolsapi.js'
 import { TOOLS } from '../tools.js'
@@ -155,11 +155,10 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     }
     // (One that's on this screen's list already isn't offered twice.)
     for (const a of actions) if (!here.some((x) => x.label === a.label)) out.push({ ...a, group: t('Actions'), text: `${a.label} ${a.keywords || ''}` })
-    // Settings, once something's typed: the best few.
+    // Settings, once something's typed: the best few, as Settings' own search finds them.
     if (ql && !cloudOnly) {
-      const found = findable(conf).map((x) => ({ id: `s:${x.id}`, group: t('Settings'), label: t(x.label), sub: t('Settings › {section}', { section: placeOf(x) }), icon: 'settings', text: `${t(x.label)} ${x.label} ${placeOf(x)} ${x.keywords}`,
-        run: () => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: x.id } })) }))
-      out.push(...found.map((it) => ({ ...it, score: score(ql, it.text) })).filter((it) => it.score > 0).sort((a, b) => b.score - a.score).slice(0, 6))
+      out.push(...findSettings(ql, conf).slice(0, 6).map((x) => ({ id: `s:${x.id}`, group: t('Settings'), label: t(x.label), sub: t('Settings › {section}', { section: placeOf(x) }), icon: 'settings', score: x.score,
+        run: () => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: x.id } })) })))
     }
     // Tools: for the files picked, before anything's typed; any of them, and the jobs for Chief of
     // Staff, once something is.
