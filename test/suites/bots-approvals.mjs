@@ -519,7 +519,7 @@ try {
     ok(people().U0DANA.kept.length === had && !events().some((e) => e.type === 'context.noted' && e.q === q6), 'and none kept')
     // Forgotten, by you: gone, and not given again; Sam's untouched.
     await kit.app('/bots/b1/settings', { memory: 'auto' })
-    const f = await kit.api('/bots/b1/people/U0DANA/forget', {})
+    const f = await kit.app('/bots/b1/people/U0DANA/forget', {})
     ok(f.context === null && !people().U0DANA && people().U0SAM?.kept.length >= 1 && events().some((e) => e.type === 'context.forgotten' && e.person?.id === 'U0DANA' && e.by === 'Tester'), 'forgetting Dana: hers gone, in the record; Sam\'s still kept', Object.keys(people()))
     await slack.ask({ user: 'U0DANA', text: `${M} Last one: where is the kitchen? [answer Next to support.]` })
     const s7 = await startOf('where is the kitchen')
