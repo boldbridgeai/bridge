@@ -255,7 +255,9 @@ try {
   const e2bRow = s.models.find((m) => m.id === 'gemma-4-e2b')
   const hidden26b = s.hidden.find((m) => m.id === 'gemma-4-26b-a4b')
   const hidden120b = s.hidden.find((m) => m.id === 'gpt-oss-120b')
-  ok(s.models[0]?.id === 'gemma-4-e4b' && s.models[0]?.recommended === true && s.models.length === 8 && e2bRow?.mb === 2841 && s.models.some((m) => m.id === 'llama-3.1-8b') && s.models.some((m) => m.id === 'phi-4-mini') && s.models.some((m) => m.id === 'granite-4.2-8b') && s.hidden.length === 8 && /Gemma 4 26B-A4B needs 32 GB of memory/.test(hidden26b?.why || '') && /GPT-OSS 120B needs 96 GB of memory/.test(hidden120b?.why || ''), 'recommended model is first at the top; all 8 runnable 8/16 GB US open-source models offered; 8 larger models (24-96 GB) listed in hidden with why', { models: s.models.map((m) => m.id), hidden: s.hidden.map((m) => [m.id, m.why]) })
+  // (Apple Silicon's graphics may use about two thirds of the memory, so Phi-4 doesn't fit 16 GB there; elsewhere it does.)
+  const fits = IS_MAC ? 8 : 9
+  ok(s.models[0]?.id === 'gemma-4-e4b' && s.models[0]?.recommended === true && s.models.length === fits && s.models.some((m) => m.id === 'phi-4') === !IS_MAC && e2bRow?.mb === 2841 && s.models.some((m) => m.id === 'llama-3.1-8b') && s.models.some((m) => m.id === 'phi-4-mini') && s.models.some((m) => m.id === 'granite-4.2-8b') && s.hidden.length === 16 - fits && /Gemma 4 26B-A4B needs 32 GB of memory/.test(hidden26b?.why || '') && /GPT-OSS 120B needs 96 GB of memory/.test(hidden120b?.why || ''), 'recommended model is first at the top; every one of the 16 that runs with 16 GB here offered; the larger ones listed in hidden with why', { models: s.models.map((m) => m.id), hidden: s.hidden.map((m) => [m.id, m.why]) })
   ok(!(await builtinListed(kit)), 'and it isn\'t in the model lists until it\'s downloaded')
   const asNone = await notesBy(kit)
   ok(/No model/i.test(asNone.error || '') && asNone.model === null, 'with nothing else, notes aren\'t written by it before it\'s downloaded: no model, said', asNone)
