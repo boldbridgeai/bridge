@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { lazyRetry } from '../../lazyRetry.js'
 import Icon, { Gi } from '../Icon.jsx'
 import { api, refetch, usePoll, useFleet, onThisComputer, embedded } from '../../api.js'
@@ -6,7 +6,8 @@ import { PaneHeader, useMedia, store } from '../layout.jsx'
 import { WhiteboardPage } from '../../lazy.jsx'
 import { Menu, fileOp } from '../FileExtras.jsx'
 import { t, tx, locale } from '../../i18n/index.js'
-import { openFile, bytesOf, loadFile, rawUrl, slimUrl, versionUrl, saveFile, changedSince, restoreVersion, base64, extOf, movedTo, saveCopy, wholeFile, keepDraft, draftOf, draftBytes, dropDraft } from './files.js'
+import { openFile, bytesOf, loadFile, rawUrl, slimUrl, versionUrl, saveFile, changedSince, restoreVersion, base64, extOf, movedTo, saveCopy, wholeFile, keepDraft, keepUnsaved, draftOf, draftBytes, dropDraft } from './files.js'
+import { hold, heldOf, dropHeld, again, saidLeft } from './kept.js'
 import { MidName } from '../files/names.jsx'
 import { useDesignPacks, PacksSection, packFor } from './packs.jsx'
 import { lineDiff, textFor, comparable } from './diff.js'
@@ -317,12 +318,23 @@ export function StudioHome({ onOpen }) {
 // keeps one of its own.
 const SAVES_ITSELF = new Set(['doc'])
 const AUTO_MS = 1200
+// What isn't saved yet is kept as you go as a recovery draft on its computer (server/studio.js
+// keepDraft): a moment after you stop, or every ten seconds while you don't. Less often for one that
+// takes long to write (a big deck).
+const DRAFT_MS = 2000
+const DRAFT_MOST = 10_000
+// The files left with a change made elsewhere still to pick from: said once, till it's settled.
+const saidOnce = new Set()
+const same = (a, b) => { const x = new Uint8Array(a), y = new Uint8Array(b); return x.length === y.length && x.every((v, i) => v === y[i]) }
 const WHO = { you: tx('You'), agent: tx('An agent'), outside: tx('Changed outside Studio'), restored: tx('Restored'), opened: tx('When it was first opened here'), signed: tx('Signed') }
 // Nothing in a Word or an Excel file is lost by saving it here, so neither is warned about before
 // its first save; an editor still says what one change can't keep (warn.text).
 const RISKY = {}
 // An Excel file is written back into itself: what changed here, and the rest as it was.
 const SHEET_KEEPS = tx('Saved into the Excel file itself: what you change here is written in, and everything else in it (charts, pictures, pivot tables, comments, macros) stays as it was. Anything a change can\'t keep is said before it\'s saved.')
+// Who a change made elsewhere is by (a version, or a look's answer): saved by you in another window (or
+// on your phone) is said so, not as another app's.
+const whoOf = (v, mtime) => ({ who: v?.by === 'agent' ? (v.name || t('An agent')) : t('Another app'), mine: v?.by === 'you' || v?.by === 'restored', mtime })
 // What saving keeps, in each kind of file: said under the file (its kind, in the status line). The
 // editors offer only what's kept.
 const KEEPS = {
@@ -397,6 +409,7 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
   useEffect(() => { if (root !== 'board') shareSelection([{ root, path: rel, name: String(rel).split('/').pop() }], 'studio-file'); return () => dropSelection('studio-file') }, [root, rel])
   const [ask, setAsk] = useState(null) // { selection }
   const [warn, setWarn] = useState(null) // the first save of a Word file (to say what's kept), or { text } what a save can't keep
+  const [restored, setRestored] = useState(null) // opened with changes kept from before that never were saved: { at }
   const [gen, setGen] = useState(0) // a new load (not a save): the editor starts again from it
   const [stats, setStats] = useState(null) // what the editor counts (words, slides), for the status line
   const handle = useRef(null)
@@ -408,7 +421,8 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
   const writing = useRef(0) // on their way
   const wrote = useRef(0) // made so far
   useEffect(() => { metaRef.current = meta }, [meta])
-  useEffect(() => { dirtyRef.current = dirty }, [dirty])
+  // Known at once, not once it's drawn: a page left in the same moment is saved.
+  const mark = useCallback((v) => { dirtyRef.current = v; setDirty(v) }, [])
   // Saving as you go (a document): each change counted, so one made while a save is on its way
   // isn't taken as saved; the save waiting for typing to stop; one asked for while another's on
   // its way, made after it. Not while a change from elsewhere waits for you to pick.
@@ -420,8 +434,9 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
   const inFlight = useRef(false)
   const queued = useRef(null) // 'you' (Save, ⌘S) or 'auto'
   const saveRef = useRef(null)
+  const letGo = useRef(false) // the window may close: what's unsaved is saved or kept
   const conflictRef = useRef(null)
-  useEffect(() => { conflictRef.current = conflict }, [conflict])
+  const clash = useCallback((x) => { conflictRef.current = typeof x === 'function' ? x(conflictRef.current) : x; setConflict(conflictRef.current) }, [])
   // Moved or deleted while it was open (its save or a look at it found it gone): { looking, found:
   // where it went ({ path, name }) or null, draft: kept, error }. What's in the editor stays, kept as
   // a recovery draft on its computer (server/studio.js keepDraft) until it's saved somewhere or
@@ -431,28 +446,57 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
   const setLost = (g) => { goneRef.current = g; setGone(g) }
   const [copyWhere, setCopyWhere] = useState('') // Save a copy in: '' the folder it was in, or a folder's root
   const draftAt = useRef(null)
+  const draftBy = useRef(0) // when it's kept at the latest, however you go on typing
+  const took = useRef(0) // how long the last one took
+  const hasDraft = useRef(false)
+  const savedN = useRef(-1) // the changes (edits) the last save had
+  const tries = useRef(0) // saves of its own that failed, one after another
   // What's in the editor now, as the file's bytes (or text).
-  const current = async () => { let b = await handle.current.save(); if (b && typeof b === 'object' && Array.isArray(b.notKept)) b = b.bytes; return b }
+  const current = async (o) => { let b = await handle.current.save(o); if (b && typeof b === 'object' && Array.isArray(b.notKept)) b = b.bytes; return b }
   // Its draft kept and let go one after another, so one on its way never lands after it's let go
   // (what's in the editor taken at once, sent in turn).
   const draftOps = useRef(Promise.resolve())
   const inTurnDraft = (fn) => (draftOps.current = draftOps.current.then(fn, fn))
-  const keepNow = async () => {
+  // away: the page is going (closed, reloaded, a phone's app put away): here first, as its computer may
+  // not get it in time (kept.js). Whether it's kept.
+  const keepNow = async ({ away = false } = {}) => {
     const m = metaRef.current
-    if (!handle.current?.save || !m || READ_ONLY(m.kind, m)) return
+    clearTimeout(draftAt.current); draftAt.current = null; draftBy.current = 0
+    if (!handle.current?.save || !m || READ_ONLY(m.kind, m)) return false
+    const n = edits.current
+    const start = performance.now()
+    const about = { kind: m.kind, inParts: !!m.parts, mtime: m.mtime }
+    let held = null
     try {
-      const b = await current()
-      await inTurnDraft(() => keepDraft(f, b, { kind: m.kind, inParts: !!m.parts }))
+      const b = await current({ draft: true })
+      if (away) held = hold(f, b, { ...about, name: m.name })
+      hasDraft.current = true
+      // (Saved while it waited its turn: nothing to keep.)
+      await inTurnDraft(async () => { if (goneRef.current || n > savedN.current) await keepDraft(f, b, about) })
+      held?.letGo()
+      took.current = performance.now() - start
       if (goneRef.current) setLost({ ...goneRef.current, draft: true, draftError: null })
-    } catch (e) { if (goneRef.current) setLost({ ...goneRef.current, draftError: e.message }) }
+      return true
+    } catch (e) {
+      if (goneRef.current) setLost({ ...goneRef.current, draftError: e.message })
+      else if (dirtyRef.current && shownFile.current === f) draftSoon(10_000)
+      if (held) again()
+      return !!held
+    }
   }
-  const letDraftGo = () => { clearTimeout(draftAt.current); return inTurnDraft(() => dropDraft(f).catch(() => {})) }
+  const letDraftGo = () => { clearTimeout(draftAt.current); draftAt.current = null; draftBy.current = 0; hasDraft.current = false; dropHeld(f); return inTurnDraft(() => dropDraft(f).catch(() => {})) }
   const keepRef = useRef(null)
   keepRef.current = keepNow
+  const draftSoon = useCallback((ms = 0) => {
+    const slow = took.current > 300 ? 4 : 1
+    if (!draftBy.current) draftBy.current = Date.now() + DRAFT_MOST * slow
+    clearTimeout(draftAt.current)
+    draftAt.current = setTimeout(() => keepRef.current?.(), ms || Math.max(0, Math.min(DRAFT_MS * slow, draftBy.current - Date.now())))
+  }, [])
   const lost = async () => {
     if (goneRef.current) return
     clearTimeout(autoAt.current); autoAt.current = null
-    setConflict(null)
+    clash(null)
     setLost({ looking: true, found: null, draft: false })
     if (dirtyRef.current) keepNow()
     const id = metaRef.current?.fileId
@@ -466,17 +510,25 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     autoAt.current = setTimeout(() => { autoAt.current = null; saveRef.current?.({ auto: true }) }, ms)
   }, [])
   const edited = useCallback((v) => {
-    setDirty(v)
-    if (!v) return
+    mark(v)
+    if (!v) { if (hasDraft.current) letDraftGo(); setRestored(null); return }
     edits.current++
+    letGo.current = false
     // Gone: kept as its draft a moment after you stop typing, not saved where it was.
     if (goneRef.current) { clearTimeout(draftAt.current); draftAt.current = setTimeout(() => keepRef.current?.(), 1500); return }
-    if (SAVES_ITSELF.has(metaRef.current?.kind) && !conflictRef.current) later()
-  }, [later])
+    if (SAVES_ITSELF.has(metaRef.current?.kind) && !conflictRef.current && !tries.current) later()
+    else draftSoon()
+  }, [f, later, mark, draftSoon]) // eslint-disable-line react-hooks/exhaustive-deps
   const packs = useDesignPacks()
   const folders = useFolders()
-  const load = useCallback(async () => {
+  // fresh: the file as it's saved, whatever's kept of it from before (Show theirs, a version put back).
+  // look: a look at the file found it changed. What you type while that comes isn't replaced by it: null
+  // then, and what's here stays.
+  const load = useCallback(async ({ fresh = false, look = false } = {}) => {
+    const n = edits.current
     let m
+    // Changes this window, or one closed before, couldn't hand to its computer (kept.js).
+    const held = fresh || look ? null : await heldOf(f)
     try { m = await openFile(f) } catch (e) {
       // Gone, with a draft kept of what was in it: the draft, to save somewhere.
       const d = e?.code === 'gone' ? (await draftOf(f).catch(() => null))?.draft : null
@@ -486,25 +538,45 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
       setMeta(metaRef.current)
       setData(buf)
       setGen((g) => g + 1)
-      setConflict(null)
-      dirtyRef.current = true
-      setDirty(true)
+      clash(null)
+      hasDraft.current = true
+      mark(true)
       setLost({ looking: false, found: null, draft: true })
       return metaRef.current
     }
     // A big one in parts (files.js loadFile): only what's shown comes, as it's shown.
     const got = await loadFile(f, m)
+    // Changes kept from before that never were saved: opened with them, as you left them.
+    let kept = null, notRead = null
+    const was = fresh || look || READ_ONLY(m.kind, m) ? null : held && !(Date.parse(m.draft?.at) > held.at) ? held : m.draft
+    if (was) {
+      try { kept = { bytes: was === held ? held.bytes : await draftBytes(f), at: was.at, mtime: was.mtime, inParts: was === held && !!held.inParts && !!got.parts } } catch (e) { notRead = e }
+      // The same as the file (saved after all, its answer lost): nothing to say.
+      if (kept && got.data && !got.parts && same(kept.bytes, got.data)) { kept = null; dropHeld(f); dropDraft(f).catch(() => {}) }
+    }
+    if (look && (edits.current !== n || handle.current?.typing?.())) return null
+    // The file changed since they were made: yours or theirs, as when it happens while it's open.
+    const moved = kept && !(Math.abs(m.mtime - (kept.mtime ?? 0)) <= 1)
     // Known at once, before it's drawn: the next look at the file goes from this.
-    metaRef.current = { ...m, root: f.root, parts: got.parts || null, url: got.url || null }
+    metaRef.current = kept && !kept.inParts
+      ? { ...m, root: f.root, parts: null, url: null, inParts: false, unsaved: true, mtime: moved ? kept.mtime ?? 0 : m.mtime }
+      : { ...m, root: f.root, parts: got.parts || null, url: got.url || null, ...(kept ? { unsaved: true, mtime: moved ? kept.mtime ?? 0 : m.mtime } : {}) }
     setMeta(metaRef.current)
-    setData(got.data || got.url)
+    setData(kept ? kept.bytes : got.data || got.url)
     setGen((g) => g + 1)
-    setDirty(false)
-    setConflict(null)
+    mark(!!kept)
+    hasDraft.current = !!kept
+    savedN.current = kept ? -1 : edits.current
+    clash(moved ? whoOf(m.versions?.[0], m.mtime) : null)
+    // (A document saves itself, those too.)
+    const itself = kept && !moved && SAVES_ITSELF.has(m.kind)
+    setRestored(kept && !moved && !itself ? { at: kept.at } : null)
+    if (itself) { later(); setNote({ text: t('Changes you made here before weren\'t saved. They\'re back, and being saved.'), info: true }) }
+    if (notRead) setNote({ text: t('Changes you made here before that weren\'t saved couldn\'t be read: {error}', { error: notRead.message }), bad: true })
     setLost(null)
     keepLast({ root: f.root, path: f.path, name: m.name })
     return m
-  }, [f])
+  }, [f, later, mark, clash])
   const open = useCallback(() => { setMeta(null); setData(null); setErr(null); setStats(null); load().catch((e) => setErr(e)) }, [load])
   useEffect(open, [open])
   // "Saved." goes by itself after a few seconds (the status line still says it); what needs reading stays.
@@ -527,23 +599,28 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
       if (writing.current || wrote.current !== n) { lastLook.current = 0; return }
       if (!r?.changed) return
       if (r.by === 'agent') quick.current = Math.max(quick.current, Date.now() + 120_000)
-      // Saved by you in another window (or on your phone): said so, not as another app's change.
-      const mine = r.by === 'you' || r.by === 'restored'
-      const who = r.by === 'agent' ? (r.name || t('An agent')) : t('Another app')
-      if (!dirtyRef.current) {
-        try { await load() } catch (e) { setErr(e); return }
-        setNote({ text: mine ? t('You changed it in another window: this is its new version.') : t('{who} changed it: this is its new version.', { who }) })
-      } else { setMeta((x) => ({ ...x, versions: r.versions })); setConflict({ who, mine, mtime: r.mtime }) }
+      const c = whoOf(r, r.mtime)
+      // (Typed in while its new version came, too: yours stays, and the bar asks.)
+      if (!dirtyRef.current && !handle.current?.typing?.()) {
+        let newer
+        try { newer = await load({ look: true }) } catch (e) { setErr(e); return }
+        if (newer) { setNote({ text: c.mine ? t('You changed it in another window: this is its new version.') : t('{who} changed it: this is its new version.', { who: c.who }) }); return }
+      }
+      setMeta((x) => ({ ...x, versions: r.versions }))
+      const first = !conflictRef.current
+      clash(c)
+      if (first && dirtyRef.current) draftSoon()
     }
     const back = () => { lastLook.current = 0; look() }
     const id = setInterval(look, 2500)
     window.addEventListener('focus', back)
     return () => { clearInterval(id); window.removeEventListener('focus', back) }
-  }, [f, load])
+  }, [f, load, clash, draftSoon])
   const save = useCallback(async ({ force = false, ok = false, auto = false, leaving = false } = {}) => {
-    if (!handle.current || !meta || READ_ONLY(meta.kind, meta)) return
+    if (!handle.current || !meta || READ_ONLY(meta.kind, meta)) { if (auto && !leaving && dirtyRef.current) later(); return }
     // Gone: not saved where it was (its bar saves a copy, or where it went); ⌘S keeps its draft.
     if (goneRef.current) { if (!leaving) keepRef.current?.(); return }
+    if (!leaving) handle.current.settle?.()
     // One at a time: asked while one's on its way, it's made after it. Leaving the file, what's in
     // it now is taken at once and saved after the one on its way.
     if (inFlight.current && !leaving) { queued.current = auto && queued.current !== 'you' ? 'auto' : 'you'; return }
@@ -559,7 +636,8 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     inFlight.current = mine
     const n = edits.current
     const mtime = metaRef.current?.mtime ?? meta.mtime
-    let sent = null // what went to be saved, kept as a draft if the file's gone
+    let sent = null // what went to be saved, kept as a draft if it can't be
+    let held = null // ...and, the file left, kept here until its computer has it (kept.js)
     try {
       // An editor that can't keep everything in the file says what, before it's saved (a sheet).
       const taking = handle.current.save()
@@ -570,17 +648,26 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
         bytes = bytes.bytes
       }
       sent = bytes
-      const r = await saveFile(f, bytes, { mtime: was ?? mtime, force, auto, inParts: !!meta.parts })
+      if (leaving) held = hold(f, bytes, { name: meta.name, kind: meta.kind, inParts: !!meta.parts, mtime: was ?? mtime, save: true })
+      const going = saveFile(f, bytes, { mtime: was ?? mtime, force, auto, inParts: !!meta.parts, draft: hasDraft.current })
+      held?.by(going)
+      const r = await going
       finish(r.mtime)
+      held?.letGo()
+      saidOnce.delete(studioId(f))
+      savedN.current = Math.max(savedN.current, n)
+      tries.current = 0
+      // (One on its way as this was saved goes too, after it. What's typed since is kept as its own.)
+      if (hasDraft.current && (leaving || edits.current === n)) letDraftGo()
       // The page went on to another file meanwhile: what it shows now isn't this one's.
       if (shownFile.current !== f) return
       metaRef.current = { ...metaRef.current, mtime: r.mtime, size: r.size, versions: r.versions, keep: r.keep ?? metaRef.current?.keep }
       setMeta((m) => ({ ...m, mtime: r.mtime, size: r.size, versions: r.versions, keep: r.keep ?? m.keep }))
       // Changed again while it saved: still unsaved, and saved again in a moment. (Known at once, for
       // a restore waiting on this save.)
-      if (edits.current === n) { dirtyRef.current = false; setDirty(false) }
+      if (edits.current === n) { mark(false); setRestored(null) }
       else if (SAVES_ITSELF.has(meta.kind)) later()
-      setConflict(null)
+      clash(null)
       if (auto) setNote((x) => (x?.error ? null : x))
       else setNote({ text: t('Saved.'), brief: true })
     } catch (e) {
@@ -591,11 +678,21 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
         else if (sent != null) keepDraft(f, sent, { kind: meta.kind, inParts: !!meta.parts }).then(() => window.alert(t('{name} was moved or deleted while it was open. What you changed is kept: open it again in Studio to save a copy.', { name: meta.name })), (x) => window.alert(t("Couldn't save {name}: {error}", { name: meta.name, error: x.message })))
         return
       }
-      // Left by then: said all the same, the page being gone.
-      if (shownFile.current !== f) window.alert(e.conflict ? t('{name} changed elsewhere while you were editing it, so your last changes weren\'t saved over it. Open it to see.', { name: meta.name }) : t("Couldn't save {name}: {error}", { name: meta.name, error: e.message }))
+      // Left by then: what you typed is kept, to open again with, and said, the page being gone.
+      if (shownFile.current !== f) {
+        if (sent == null) { window.alert(hasDraft.current ? saidLeft(meta.name, 'draft', e.message) : t("Couldn't save {name}: {error}", { name: meta.name, error: e.message })); return }
+        const where = await (held || hold(f, sent, { name: meta.name, kind: meta.kind, inParts: !!meta.parts, mtime, save: true })).asDraft()
+        window.alert(saidLeft(meta.name, where, e.conflict ? t('it changed elsewhere while you were editing it.') : e.message))
+        return
+      }
       // (Who changed it, when that's known already, stays said.)
-      else if (e.conflict) setConflict((c) => c || { who: t('Something else'), mtime: null })
-      else setNote({ text: t("Couldn't save it: {error}", { error: e.message }), error: true })
+      if (e.conflict) clash((c) => c || { who: t('Something else'), mtime: null })
+      else {
+        setNote({ text: t("Couldn't save it: {error}", { error: e.message }), error: true })
+        // A document saves itself: tried again by itself, less often as it goes on failing.
+        if (auto && e.status !== 413) { tries.current++; later(Math.min(60_000, 2500 * 2 ** tries.current)) }
+      }
+      if (dirtyRef.current) draftSoon()
     } finally {
       finish(null)
       writing.current--; wrote.current++
@@ -605,52 +702,96 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
       queued.current = null
       if (q && shownFile.current === f) setTimeout(() => saveRef.current?.({ auto: q === 'auto' }), 0)
     }
-  }, [f, meta, later])
+  }, [f, meta, later, mark, clash, draftSoon]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { saveRef.current = save }, [save])
   // Leaving the file (another opened here, Studio's Files, another tab: the page goes) with a save
   // still waiting: made now. So too a sheet, a deck or a page with unsaved changes (they don't save
   // themselves), and a document whose last save didn't go: what's in it was lost without a word.
   // What a save can't keep isn't asked about then (nobody's there to answer): the file as it was
-  // stays in its versions, and a save that fails is said all the same (save's catch).
-  useEffect(() => () => {
+  // stays in its versions, and a save that fails is said all the same (save's catch), and what was
+  // typed kept. With a change from elsewhere still to pick from, yours is kept as its draft: opened
+  // again, it asks again. Before the page's own parts go (a layout effect), so words still being typed
+  // are in it.
+  useLayoutEffect(() => () => {
+    try { if (!goneRef.current) handle.current?.settle?.() } catch { /* what's there is saved as it is */ }
+    clearTimeout(draftAt.current)
+    const auto = !!autoAt.current
+    clearTimeout(autoAt.current); autoAt.current = null
     // Gone: what's in it kept as its draft (opened again, it opens).
-    if (goneRef.current) { clearTimeout(draftAt.current); if (dirtyRef.current) keepRef.current?.(); return }
-    if (autoAt.current) { clearTimeout(autoAt.current); autoAt.current = null; saveRef.current?.({ auto: true, leaving: true }); return }
-    if (dirtyRef.current && !conflictRef.current) saveRef.current?.({ leaving: true, ok: true })
+    if (goneRef.current) { if (dirtyRef.current) keepRef.current?.(); return }
+    shownFile.current = null
+    if (!dirtyRef.current) return
+    if (!conflictRef.current) { saveRef.current?.({ auto, leaving: true, ok: true }); return }
+    const name = metaRef.current?.name || f.path.split('/').pop()
+    const id = studioId(f)
+    const first = !saidOnce.has(id)
+    saidOnce.add(id)
+    keepRef.current?.({ away: true }).then((ok) => {
+      if (!ok) window.alert(t("Couldn't save {name}: {error}", { name, error: t('it changed elsewhere while you were editing it.') }))
+      else if (first) window.alert(t('{name} changed elsewhere while you were editing it, so your changes aren\'t saved over it. They\'re kept: open it again in Studio to pick.', { name }))
+    })
   }, [f])
+  // The window put away (another app in front on a phone, which may close this one without a word) or
+  // closing: what isn't saved is kept now, not in a moment.
+  useEffect(() => {
+    const away = (e) => {
+      if (e.type === 'visibilitychange' && !document.hidden) return
+      if (e.type === 'pagehide') { try { handle.current?.settle?.() } catch { /* as it is */ } }
+      if (!dirtyRef.current || goneRef.current) return
+      if (autoAt.current && !conflictRef.current) saveRef.current?.({ auto: true })
+      keepRef.current?.({ away: true })
+    }
+    document.addEventListener('visibilitychange', away)
+    window.addEventListener('pagehide', away)
+    return () => { document.removeEventListener('visibilitychange', away); window.removeEventListener('pagehide', away) }
+  }, [])
   useEffect(() => {
     const key = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save() } }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [save])
   // Leaving with unsaved changes asks first (the browser's own question), and the desktop app
-  // doesn't update by itself meanwhile (busy.js).
-  // In a window of its own in the desktop app, which asks nothing and just doesn't close: saved, then
-  // closed; what can't be saved is asked about.
+  // doesn't update by itself meanwhile (busy.js). They're kept as the draft too, so leaving all the
+  // same loses nothing.
+  // The desktop app asks nothing and just doesn't close: saved, then in a window of its own closed, and
+  // in the main one said (it could be closing, quitting or going to another computer: done again, it
+  // goes). What can't be saved is kept, and said.
   const saveAll = useCallback(async () => {
     clearTimeout(autoAt.current); autoAt.current = null
+    try { handle.current?.settle?.() } catch { /* as it is */ }
     while (inFlight.current) await inFlight.current
     if (goneRef.current) { if (dirtyRef.current) await keepRef.current?.(); return !dirtyRef.current || !!(goneRef.current?.draft && !goneRef.current.draftError) }
     if (dirtyRef.current && !conflictRef.current) await saveRef.current?.({ ok: true })
     return !dirtyRef.current
   }, [])
   if (own) own.leaving.current = saveAll
-  const letGo = useRef(false)
   useEffect(() => {
-    if (!dirty) return undefined
     const q = (e) => {
-      if (letGo.current || !dirtyRef.current) return
+      if (letGo.current) return
+      try { handle.current?.settle?.() } catch { /* as it is */ }
+      if (!dirtyRef.current) return
+      keepRef.current?.({ away: true })
       e.preventDefault(); e.returnValue = ''
-      if (!own || !window.bridgeApp) return
+      if (!window.bridgeApp) return
+      const name = metaRef.current?.name || rel.split('/').pop()
       setTimeout(async () => {
-        if (!(await saveAll()) && !window.confirm(t('Your changes to {name} couldn\'t be saved. Close the window without them?', { name: metaRef.current?.name || rel.split('/').pop() }))) return
-        letGo.current = true
-        window.close()
+        const saved = await saveAll()
+        const kept = saved || await keepRef.current?.({ away: true })
+        if (own) {
+          if (!saved && !window.confirm(kept ? t('Your changes to {name} couldn\'t be saved. They\'re kept, and back when you open it again. Close the window?', { name }) : t('Your changes to {name} couldn\'t be saved. Close the window without them?', { name }))) return
+          letGo.current = true
+          window.close()
+          return
+        }
+        if (!saved) letGo.current = !!kept
+        setNote(saved ? { text: t('Bridge AI stayed open to save your changes to {name}. They\'re saved: close or quit again.', { name }), info: true }
+          : kept ? { text: t('Your changes to {name} couldn\'t be saved, but they\'re kept, and back when you open it again. Close or quit again to leave.', { name }), bad: true }
+            : { text: t('Your changes to {name} couldn\'t be saved, so Bridge AI stayed open.', { name }), error: true })
       }, 0)
     }
     window.addEventListener('beforeunload', q)
     return () => window.removeEventListener('beforeunload', q)
-  }, [dirty, own, saveAll, rel])
+  }, [own, saveAll, rel])
   useBusy('studio', dirty)
   // Focus (focus.js): the page alone in the whole window, with the way out always in sight.
   const focus = useFocus(meta?.kind, { onRefused: () => setNote({ text: t("This browser didn't let the page go full screen. Focus still gives it the whole window."), info: true }) })
@@ -662,6 +803,7 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     if (!HERE) { setNote({ text: app ? t("{app} opens it on the computer it's on: open it there, in Bridge AI on that computer.", { app }) : t("Its app opens it on the computer it's on: open it there, in Bridge AI on that computer."), info: true }); return }
     // What's changed here goes into the file first, so the app opens it as it is now. A save that
     // can't be made says why, and it isn't opened.
+    handle.current?.settle?.()
     if (dirtyRef.current && !READ_ONLY(meta.kind, meta)) { await save(); if (dirtyRef.current || conflictRef.current) return }
     try {
       const r = opener ? await api('/studio/open-in', { method: 'POST', body: f }) : await fileOp(root, 'open', rel)
@@ -682,19 +824,49 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     writing.current++
     try {
       try { await restoreVersion(f, id) } catch (e) { setNote({ text: t("Couldn't restore that version: {error}", { error: e.message }), bad: true }); return }
-      try { await load() } catch (e) { setErr(e); return }
+      if (hasDraft.current) await letDraftGo()
+      mark(false)
+      savedN.current = edits.current
+      try { if (!(await load({ fresh: true, look: true }))) { clash({ mine: true, mtime: null }); draftSoon(); return } } catch (e) { setErr(e); return }
     } finally { writing.current--; wrote.current++ }
     setNote({ text: t('Restored. What was there is kept as a version too.') })
+  }
+
+  // The file as it's saved, in place of yours (Show theirs, or changes from before let go): yours is
+  // kept among its versions first, to look at or put back.
+  const asSaved = async () => {
+    const m = metaRef.current
+    try {
+      handle.current?.settle?.()
+      if (dirtyRef.current) await keepUnsaved(f, await current(), { inParts: !!m.parts })
+    } catch (e) { setNote({ text: t("Your changes couldn't be kept, so they're still here: {error}", { error: e.message }), bad: true }); return }
+    clearTimeout(autoAt.current); autoAt.current = null
+    if (hasDraft.current) await letDraftGo()
+    dropHeld(f)
+    saidOnce.delete(studioId(f))
+    tries.current = 0
+    mark(false)
+    clash(null)
+    setRestored(null)
+    try { await load({ fresh: true }) } catch (e) { setErr(e); return }
+    setNote({ text: t('This is the file as it\'s saved. Yours is kept in Versions, to put back.'), info: true })
   }
 
   // ---------- Gone: its bar's ways out ----------
   // Saved somewhere (where it went, or a copy): its draft goes, and that file opens in this tab.
   const doneWith = async (to) => {
     await letDraftGo()
-    dirtyRef.current = false
-    setDirty(false)
+    mark(false)
     setLost(null)
     if (to) onOpen?.(to, { replace: true })
+  }
+  // Typed while it was being saved there: that too.
+  const catchUp = async (to, n) => {
+    while (edits.current !== n) {
+      n = edits.current
+      const there = await openFile(to)
+      await saveFile(to, await current(), { mtime: there.mtime, inParts: !!metaRef.current.parts })
+    }
   }
   // Keep editing it where it went: what's here saved there (only over it as it was, as any save).
   const keepThere = async () => {
@@ -703,7 +875,10 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     const to = { root: f.root, path: g.found.path }
     setLost({ ...g, saving: true, error: null })
     try {
+      handle.current?.settle?.()
+      const n = edits.current
       if (dirtyRef.current && !READ_ONLY(m.kind, m)) await saveFile(to, await current(), { mtime: m.mtime, inParts: !!m.parts })
+      if (!READ_ONLY(m.kind, m)) await catchUp(to, n)
       await doneWith(to)
     } catch (e) { setLost({ ...goneRef.current, saving: false, error: e.conflict ? t('It changed there too, so yours wasn\'t saved over it. Save a copy instead.') : t("Couldn't save it there: {error}", { error: e.message }) }) }
   }
@@ -713,7 +888,10 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
     setLost({ ...goneRef.current, saving: true, error: null })
     try {
+      handle.current?.settle?.()
+      const n = edits.current
       const r = await saveCopy(f, await current(), { to: copyWhere || root, dir: copyWhere ? '' : dir, name: m.name, inParts: !!m.parts })
+      await catchUp({ root: r.root, path: r.path }, n)
       await doneWith({ root: r.root, path: r.path })
     } catch (e) { setLost({ ...goneRef.current, saving: false, error: t("Couldn't save a copy there: {error}", { error: e.message }) }) }
   }
@@ -721,15 +899,18 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
   const downloadIt = async () => {
     const m = metaRef.current
     try {
+      handle.current?.settle?.()
+      const n = edits.current
       const b = await wholeFile(f, await current(), { inParts: !!m.parts })
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob([b]))
       a.download = m.name
       document.body.appendChild(a); a.click(); a.remove()
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+      // (Typed since: not in the download, so it stays unsaved, with its draft.)
+      if (edits.current !== n) { setLost({ ...goneRef.current, error: null }); return }
       await letDraftGo()
-      dirtyRef.current = false
-      setDirty(false)
+      mark(false)
       setLost({ ...goneRef.current, draft: false, error: null, downloaded: true })
     } catch (e) { setLost({ ...goneRef.current, error: t("Couldn't make the download: {error}", { error: e.message }) }) }
   }
@@ -783,6 +964,7 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
   // windows have the same file; what can't be keeps it here, saying why.
   const canOwn = wide && !own && !embedded
   const openOwn = async () => {
+    handle.current?.settle?.()
     if (dirtyRef.current && !(await saveAll())) return
     flushPlaces()
     openWindow(studioId(f), name)
@@ -870,8 +1052,15 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
       {conflict && (
         <div className="sd-bar sd-conflict" role="alert">
           <span><b>{conflict.mine ? t('You changed this file in another window') : t('{who} changed this file', { who: conflict.who })}</b> {t('while you were editing it. Your changes aren\'t saved yet.')}</span>
-          <button type="button" className="btn small" onClick={() => { setConflict(null); load().catch((e) => setErr(e)) }}>{t('Show theirs')}</button>
+          <button type="button" className="btn small" onClick={asSaved}>{t('Show theirs')}</button>
           <button type="button" className="btn small" onClick={() => save({ force: true, ok: true })}>{t('Save mine over it')}</button>
+        </div>
+      )}
+      {restored && dirty && !conflict && !gone && (
+        <div className="sd-bar sd-conflict sd-back" role="status">
+          <span><b>{t('Changes you made here before weren\'t saved.')}</b> {t('They\'re back, as you left them {when}.', { when: when(restored.at) })}</span>
+          <button type="button" className="btn small" onClick={() => save({ ok: true })}>{t('Save')}</button>
+          <button type="button" className="btn small" onClick={asSaved}>{t('Show the saved file')}</button>
         </div>
       )}
       {warn && (
@@ -940,7 +1129,7 @@ function Versions({ f, ext, versions, signings = [], keep = KEEP_ALL, size = 0, 
       <ol className="sd-versions">
         {versions.map((v, i) => (
           <li key={v.id} className={`${i === 0 ? 'now' : ''}${v.signed ? ' signed' : ''}`}>
-            <span className="sd-v-who"><b>{v.signed ? <><Icon name="signature" size={11} /> {signedLine(v.signed)}</> : v.by === 'agent' && v.name ? v.name : t(WHO[v.by] || v.by)}</b><small className="muted">{when(v.at)} · {v.signed?.places?.length ? `${placesLine(v.signed.places)} · ` : ''}{sizeOf(v.size)}</small>{v.signed?.verified === false && <small className="sd-v-bad">{t('Changed outside Bridge AI: this line can\'t be trusted')}</small>}{v.signed?.copyChanged && <small className="sd-v-bad">{t('The signed copy changed after it was signed')}</small>}</span>
+            <span className="sd-v-who"><b>{v.signed ? <><Icon name="signature" size={11} /> {signedLine(v.signed)}</> : v.by === 'agent' && v.name ? v.name : t(WHO[v.by] || v.by)}</b><small className="muted">{when(v.at)} · {v.unsaved ? `${t('Not saved')} · ` : ''}{v.signed?.places?.length ? `${placesLine(v.signed.places)} · ` : ''}{sizeOf(v.size)}</small>{v.signed?.verified === false && <small className="sd-v-bad">{t('Changed outside Bridge AI: this line can\'t be trusted')}</small>}{v.signed?.copyChanged && <small className="sd-v-bad">{t('The signed copy changed after it was signed')}</small>}</span>
             {i === 0 ? <small className="muted">{t('Now')}</small> : v.kept === false ? <small className="muted" title={t('A signed copy\'s versions are kept as a line each, never as a copy')}>{t('Not kept')}</small> : <span className="sd-v-acts">
               {comparable(ext) && <button type="button" className="link-btn" onClick={() => setCompare(v)}>{t('Compare')}</button>}
               <a className="link-btn" href={versionUrl(f, v.id)} target="_blank" rel="noreferrer">{t('Open')}</a>

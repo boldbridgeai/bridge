@@ -1,4 +1,4 @@
-import { api, BASE } from '../../api.js'
+import { api, BASE, noAnswer } from '../../api.js'
 import { plainError } from '../../../shared/failures.js'
 
 // A Studio file is named as Files names it: root (an agent's pane, or place:<id>) and a path in
@@ -53,16 +53,19 @@ export async function loadFile(f, meta) {
   return { data: await bytesOf(rawUrl(f)) }
 }
 export const textOf = (buf) => new TextDecoder().decode(buf)
+// A request with no answer at all is said in words too (api.js noAnswer); it has no status.
+const ask = (url, opts) => fetch(url, opts).catch((e) => { throw noAnswer(url, e) })
 
 // Saved as bytes (Word, Excel, PowerPoint) or text, only over the version you loaded (mtime)
 // unless force: { mtime, versions } back, or an error with conflict: true. auto: saved as you type
 // (its version made one with the last few minutes' others).
 // inParts: opened in parts, so the parts it never had are put back from the file (server/studioparts.js).
-export async function saveFile(f, data, { mtime, force = false, auto = false, inParts = false } = {}) {
+// draft: a recovery draft of it is kept, which this has or is newer than: let go once it's saved.
+export async function saveFile(f, data, { mtime, force = false, auto = false, inParts = false, draft = false } = {}) {
   const body = typeof data === 'string' ? new TextEncoder().encode(data) : data
-  const r = await fetch(`${BASE}/api/studio/file?${q(f)}&mtime=${encodeURIComponent(mtime ?? '')}${force ? '&force=1' : ''}${auto ? '&auto=1' : ''}${inParts ? '&parts=1' : ''}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body, credentials: 'same-origin' })
+  const r = await ask(`${BASE}/api/studio/file?${q(f)}&mtime=${encodeURIComponent(mtime ?? '')}${force ? '&force=1' : ''}${auto ? '&auto=1' : ''}${inParts ? '&parts=1' : ''}${draft ? '&draft=1' : ''}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body, credentials: 'same-origin' })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `Couldn't save it (${r.status})`), { conflict: r.status === 409, code: j.code, data: j })
+  if (!r.ok) throw Object.assign(new Error(plainError(j.error || '', { status: r.status })), { conflict: r.status === 409, code: j.code, status: r.status, data: j })
   return j
 }
 export const openFile = (f, where) => api(`/studio/open?${q(f)}${where ? `&where=${encodeURIComponent(where)}` : ''}`)
@@ -72,7 +75,7 @@ export const openFile = (f, where) => api(`/studio/open?${q(f)}${where ? `&where
 // one opened in parts (inParts) gets the parts it never had from the file's versions.
 const bytesFor = (data) => (typeof data === 'string' ? new TextEncoder().encode(data) : data)
 async function put(url, data) {
-  const r = await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: bytesFor(data), credentials: 'same-origin' })
+  const r = await ask(url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: bytesFor(data), credentials: 'same-origin' })
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(plainError(j.error || '', { status: r.status })), { code: j.code, status: r.status }) }
   return r
 }
@@ -82,8 +85,11 @@ export const movedTo = (f, fileId) => api(`/studio/moved?${q(f)}&id=${encodeURIC
 export const saveCopy = async (f, data, { to, dir = '', name, inParts = false }) => (await put(`${BASE}/api/studio/copy?${q(f)}&to=${encodeURIComponent(to)}&dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}${inParts ? '&parts=1' : ''}`, data)).json()
 // Its bytes whole, to download.
 export const wholeFile = async (f, data, { inParts = false } = {}) => (inParts ? new Uint8Array(await (await put(`${BASE}/api/studio/whole?${q(f)}&parts=1`, data)).arrayBuffer()) : bytesFor(data))
-// Its recovery draft, kept on its computer until it's saved somewhere or downloaded.
-export const keepDraft = async (f, data, { kind = null, inParts = false } = {}) => (await put(`${BASE}/api/studio/draft?${q(f)}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}${inParts ? '&parts=1' : ''}`, data)).json()
+// Its recovery draft, kept on its computer until it's saved somewhere or downloaded. mtime: the file's,
+// as what's changed was opened.
+export const keepDraft = async (f, data, { kind = null, inParts = false, mtime = null } = {}) => (await put(`${BASE}/api/studio/draft?${q(f)}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}${inParts ? '&parts=1' : ''}${mtime != null ? `&mtime=${encodeURIComponent(mtime)}` : ''}`, data)).json()
+// What's in the editor and isn't to be saved over the file, kept among its versions.
+export const keepUnsaved = async (f, data, { inParts = false } = {}) => (await put(`${BASE}/api/studio/unsaved?${q(f)}${inParts ? '&parts=1' : ''}`, data)).json()
 export const draftOf = (f) => api(`/studio/draft?${q(f)}`)
 export const draftBytes = (f) => bytesOf(`${BASE}/api/studio/draft/file?${q(f)}`)
 export const dropDraft = (f) => api(`/studio/draft?${q(f)}`, { method: 'DELETE' })

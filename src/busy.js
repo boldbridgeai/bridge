@@ -8,6 +8,24 @@ import { useEffect } from 'react'
 import { active as dictating } from './dictation/controller.js'
 
 const held = new Map() // a token for each part saying it -> what it holds
+// Said from outside a component, until what's given back is called.
+export function holdBusy(what) {
+  const k = {}
+  held.set(k, what)
+  return () => { held.delete(k) }
+}
+// Asks before the window closes, while there's something closing it would lose: words() says what, or
+// null. The desktop app's windows can't ask (they'd just not close): there, it's said, and closed or
+// quit again within a minute, it goes.
+export function holdWindow(words) {
+  let mayGo = 0
+  window.addEventListener('beforeunload', (e) => {
+    const say = Date.now() < mayGo ? null : words()
+    if (!say) return
+    e.preventDefault(); e.returnValue = ''
+    if (window.bridgeApp) setTimeout(() => { window.alert(say); mayGo = Date.now() + 60_000 }, 0)
+  })
+}
 export function useBusy(what, on) {
   useEffect(() => {
     if (!on) return

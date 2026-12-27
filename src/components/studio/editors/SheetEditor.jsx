@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import StoodIn from '../../../stoodin.jsx'
-import { createUniver, LocaleType, mergeLocales } from '@univerjs/presets'
-import { UniverSheetsCorePreset, IconManager, SheetsUIMenuSchema } from '@univerjs/preset-sheets-core'
+import { createUniver, LocaleType, mergeLocales, ICommandService } from '@univerjs/presets'
+import { UniverSheetsCorePreset, IconManager, SheetsUIMenuSchema, IEditorBridgeService, SetCellEditVisibleOperation, DeviceInputEventType } from '@univerjs/preset-sheets-core'
 import { UniverSheetsSortPreset } from '@univerjs/preset-sheets-sort'
 import { UniverSheetsFilterPreset } from '@univerjs/preset-sheets-filter'
 import { UniverSheetsConditionalFormattingPreset, SheetsConditionalFormattingUIMenuSchema } from '@univerjs/preset-sheets-conditional-formatting'
@@ -139,7 +139,7 @@ export default function SheetEditor({ file, data, onDirty, onStats, handle, read
   const [asked, setAsked] = useState(false) // AI Assist's panel opened once: kept from then on
   const [preset, setPreset] = useState(null) // { q, n }: what AI Assist's menu picked, to start the panel with
   useEffect(() => { if (panel === 'ask') setAsked(true) }, [panel])
-  const dirty = useRef(false)
+  const dirty = useRef(!!file.unsaved) // (opened with changes kept from before: Studio.jsx)
   const setPanelRef = useRef(setPanel)
   setPanelRef.current = setPanel
   const changed = useCallback((d) => { dirty.current = d; onDirty(d) }, [onDirty])
@@ -350,14 +350,38 @@ html,body{margin:0;background:#fff;color:#000}body{padding:0}table{border-collap
       }))
       look()
     }, (e) => on && setErr(e.message))
-    return () => { on = false; for (const o of offs) { try { o?.dispose?.() } catch { /* gone */ } } try { made?.univer?.dispose() } catch { /* gone */ } univer.current = null }
+    return () => {
+      on = false
+      for (const o of offs) { try { o?.dispose?.() } catch { /* gone */ } }
+      const end = () => { try { made?.univer?.dispose() } catch { /* gone */ } }
+      // (A cell ended as the sheet was left: Univer finishes with it a moment later, and needs itself then.)
+      if (Date.now() - ended.current < 200) setTimeout(end, 200)
+      else end()
+      univer.current = null
+    }
   }, [data, readOnly, picked]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const save = useCallback(async () => {
+  // A cell still being typed in, as Enter would leave it but staying where it is: what's in it goes on
+  // the sheet at once (Univer does that in the same moment). Its text was lost when the sheet was left,
+  // or saved with ⌘S, before Enter.
+  const ended = useRef(0) // when
+  const endCell = useCallback(() => {
+    try {
+      const at = core.current.__getInjector()
+      if (!at.get(IEditorBridgeService).isVisible().visible) return
+      ended.current = Date.now()
+      at.get(ICommandService).syncExecuteCommand(SetCellEditVisibleOperation.id, { visible: false, eventType: DeviceInputEventType.Keyboard, unitId: univer.current.getActiveWorkbook().getId() })
+    } catch { /* no sheet up yet */ }
+  }, [])
+  // draft: kept as you go: a cell being typed in is left to it.
+  const save = useCallback(async ({ draft = false } = {}) => {
+    if (!draft) endCell()
     const now = univer.current.getActiveWorkbook().save()
     return writeSheet(book.current, now, { ops: ops.current, charts: added, threads: threadMode ? threadsRef.current.save() : null })
-  }, [added, threadMode])
+  }, [added, threadMode, endCell])
   handle.current = {
+    settle: endCell, // for a page about to be left
+    typing: () => { try { const b = core.current.__getInjector().get(IEditorBridgeService); return b.isVisible().visible && b.getEditorDirty() } catch { return false } },
     save,
     selection: () => {
       try {

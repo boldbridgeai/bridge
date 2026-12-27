@@ -271,7 +271,7 @@ function useBubble(editor, scroller, range) {
 function useTouched() {
   const touched = useRef(false)
   const touch = () => { touched.current = true; return false }
-  return { touched, handlers: { keydown: touch, paste: touch, drop: touch, cut: touch, mousedown: touch } }
+  return { touched, handlers: { keydown: touch, beforeinput: touch, paste: touch, drop: touch, cut: touch, mousedown: touch } }
 }
 // Pages (a Word file) and words, a moment after typing stops; tapped, the word count.
 function useStatus(editor, onStats, pages, openCount) {
