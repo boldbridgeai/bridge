@@ -32,7 +32,7 @@ const { ok, done } = checks('chief-playbook-yours')
   ok(ran('python3 -c "open(\'state/playbook.md\',\'a\').write(\'x\')"') === null && ran('cat $F > state/playbook.md') === null && ran('echo "$(curl example.com)" >> state/playbook.md') === null, 'one it can\'t follow: nothing said')
 }
 
-ok(isPlace('keep') && isPlace('bot:b2') && ![`bot:b2'); alert(1); ('`, 'https://example.com', 'toString', '', null].some(isPlace) && openJs('nope') === null && /"bridge-open-bot", \{ detail: \{"id":"b2"\}/.test(openJs('bot:b2')) && placeOf('/api/memory/review/c.playbook/x/keep') === 'keep' && placeOf('/api/bots/questions/q1') === 'needs' && placeOf('/api/bots/b2/settings') === 'bot:b2' && placeOf('/api/settings') === 'settings' && placeOf('/api/agents/w1/prompt') === null, 'the places Open in Bridge AI opens: only those, by name')
+ok(isPlace('keep') && isPlace('bot:b2') && ![`bot:b2'); alert(1); ('`, 'https://example.com', 'toString', '', null].some(isPlace) && openJs('nope') === null && /"bridge-open-bot", \{ detail: \{"id":"b2"\}/.test(openJs('bot:b2')) && placeOf('/api/memory/review/c.playbook/x/keep') === 'keep' && placeOf('/api/bots/questions/q1') === 'needs' && placeOf('/api/relay/forget') === 'phone' && placeOf('/api/relay/devices/d1/keep') === 'machines' && placeOf('/api/bots/b2/settings') === 'bot:b2' && placeOf('/api/settings') === 'settings' && placeOf('/api/agents/w1/prompt') === null, 'the places Open in Bridge AI opens: only those, by name')
 
 const kit = await startKit('chief-playbook-yours', { window: true, env: { BRIDGE_PLAYBOOK_SETTLE_MS: '3000', BRIDGE_TEST_APP: '1' } })
 const you = asPerson(kit) // the app's own window
