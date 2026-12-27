@@ -391,7 +391,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     // (Nothing heard, or it couldn't listen: dictation says why, here; and the app, for its log.)
     const ds = getState()
     if (!ds.result?.text?.trim()) {
-      const code = ds.setup ? (ds.setup.mic ? 'mic' : 'voice') : ds.note === t('Recording too short') ? 'too-short' : ds.note === t('No speech detected') ? 'no-speech' : ds.note === micBlocked() ? 'mic' : 'failed'
+      const code = ds.setup ? (ds.setup.mic ? 'mic' : 'voice') : ds.note === t('Too short to hear. Try again.') ? 'too-short' : ds.note === t('No speech detected') ? 'no-speech' : ds.note === micBlocked() ? 'mic' : 'failed'
       tell({ phase: 'nothing', code, ...(ds.note && code === 'failed' ? { error: String(ds.note).slice(0, 200) } : {}) })
       return undefined
     }

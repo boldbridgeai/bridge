@@ -479,7 +479,7 @@ export async function finish() {
   live?.end()
   const samples = await pcm.stop()
   if (seq !== id) return
-  if (samples.length < RATE * 0.3) { set({ phase: 'idle', note: t('Recording too short') }); return }
+  if (samples.length < RATE * 0.3) { set({ phase: 'idle', note: t('Too short to hear. Try again.') }); return }
   lastAudio = { blob: wav(samples), target }
   await transcribe(id)
 }

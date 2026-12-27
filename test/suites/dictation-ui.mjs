@@ -37,7 +37,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, IS_WIN, advanced, listening } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, IS_WIN, advanced, listening, redIn } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('dictation-ui')
 const kit = await startKit('dictation-ui', { env: { CLAUDE_STAND_IN: 'fresh' } })
@@ -162,7 +162,12 @@ try {
   let n = heardNow()
   await down()
   const bar = await until(async () => (await p.locator('.composer.rec .rec-bar').count()) > 0 && /let go/i.test(await p.locator('.composer.rec .comp-hint').innerText().catch(() => '')), 5000, 100)
-  ok(!!bar, 'held in the message box: its recording bar, "let go to add it"')
+  ok(!!bar, 'held in the message box: its bar, "let go to add it"')
+  // Red, and the red dot, are a meeting recording's: listening has the microphone, in the app's colour.
+  const looks = async (pg, sel) => ({ red: await redIn(pg, sel), dot: await pg.locator(`${sel} .rec-dot`).count(), mic: await pg.locator(`${sel} .listen-mic`).count() })
+  const calm = (x) => !x.red.length && !x.dot && x.mic === 1
+  const inBox = await looks(p, '.composer.rec')
+  ok(calm(inBox), 'it listens in its own look: the microphone, nothing red as a meeting recording is', inBox)
   await shot(p, `${tag}dictation-holding`)
   await listens(p)
   await sleep(1300)
@@ -747,6 +752,8 @@ try {
     await key(h, 'down')
     // Agents by their pane (a stand-in's title is its terminal's on Windows, the same for both).
     ok(!!(await until(async () => (await h.locator('.hud .dp-listening .dp-wave').count()) > 0 && (await h.locator('.hud-to-btn').getAttribute('data-pane').catch(() => '')) === one.paneId, 5000, 100)), 'the dictation window: listening, for the agent you last looked at', await h.locator('.hud').innerText().catch(() => ''))
+    const inPill = await looks(h, '.hud')
+    ok(calm(inPill), 'the dictation window too: the microphone, nothing red', inPill)
     await shot(h, `${tag}dictation-window-listening`)
     await listens(h)
     await sleep(1300)
@@ -1294,6 +1301,9 @@ try {
     const pm = ph.locator('.comp-btn.mic-btn').first()
     await pm.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 7 })
     await listens(ph)
+    const onPhone = await redIn(ph, '.composer.rec')
+    ok(!onPhone.length && await ph.locator('.composer.rec .listen-mic').isVisible(), 'on a phone it looks the same: the microphone, nothing red', onPhone)
+    await shot(ph, `${tag}dictation-phone-listening`)
     await sleep(1500)
     await ph.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 7 })))
     ok(!!(await until(async () => (await pbox.inputValue()) === 'From my phone.', 8000)), 'on a phone: the mic button held, then let go', await pbox.inputValue())

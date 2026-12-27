@@ -1131,7 +1131,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         {viewing != null && attachPics[viewing] && <Lightbox pics={attachPics} at={viewing} onAt={setViewing} onClose={() => setViewing(null)} />}
         {recording ? (
           <div className="rec-bar" role="status" aria-live="polite">
-            <span className="rec-dot" />
+            <Icon name="mic" size={14} className="listen-mic" />
             <span className="rec-time">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
             {/* Live words (dictation/controller.js): what's been heard so far, in place of the meter. */}
             {dict.live ? <LiveWords text={dict.live} className="rec-live" />

@@ -3,7 +3,7 @@
    page's style worked out and drawn again sixty times a second for as long as a meeting recorded, in
    the window and in the floating card. */
 .rec-dot { position: relative; display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #e5484d; }
-/* (Only the ring pulses: the dot itself fading too, as styles.css has it for dictation's, took the
+/* (Only the ring pulses: the dot itself fading too, as styles.css has it, took the
    ring's pulse off the GPU.) */
 span.rec-dot { animation: none; }
 .rec-dot::after { content: ""; position: absolute; inset: -3px; border: 3px solid color-mix(in srgb, #e5484d 22%, transparent); border-radius: 50%; animation: rec-pulse 1.6s ease-in-out infinite; pointer-events: none; }

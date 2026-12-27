@@ -45,7 +45,7 @@ html.is-ask, html.is-ask body, html.is-ask #root { background: transparent !impo
 .st-ask .st-check input { margin-top: 3px; flex: none; }
 .st-ask .st-note { margin: 0; }
 .ask-mic { min-width: 30px; padding-inline: 8px; }
-.ask-mic.on { color: #fff; background: var(--rec, #e5484d); border-color: transparent; }
+.ask-mic.on { color: #fff; background: var(--accent-fill); border-color: transparent; }
 /* The window's title and page, kept to go along with nothing selected; the desktop's selection on
    Linux, which may be another app's, sent only when you say. */
 .ask-keep { flex: none; font-size: 12px; white-space: nowrap; }
