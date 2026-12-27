@@ -66,6 +66,7 @@ import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
 import { makeFinder } from './find.js'
+import { make as makeFindMine } from './findmine.js'
 import { SESSION_ID } from '../shared/findclean.js'
 import http from 'node:http'
 import { makeQuota, makeWeather, makeMortgage } from './feeds.js'
@@ -237,7 +238,7 @@ import * as needsYou from './needsyou.js'
 import * as agentMap from './agentmap.js'
 import * as home from './home.js'
 import * as engagedJs from './engaged.js'
-import { blocking, isQuiet, compare as needsOrder } from '../shared/focus.js'
+import { blocking, isQuiet, needsOf, HERE, compare as needsOrder } from '../shared/focus.js'
 import { nowOf } from '../shared/now.js'
 import { parse as parseSchedule } from '../shared/schedule.js'
 import { isTile, USES } from '../shared/homelayout.js'
@@ -3092,6 +3093,12 @@ app.get('/api/find', wrap(async (req, res) => {
   const out = await finder.find({ q: String(q || ''), names: names === '1', all: all === '1', id: id ? String(id) : null, limit, signal: leaving(req, res) })
   return { ...out, computer: relay.thisName() }
 }))
+// ⌘K's Meetings, To-dos and Dictations, by name and by what was said in them (findmine.js).
+const findMine = makeFindMine({ meetings, todos, dictations })
+app.get('/api/find/mine', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  return findMine(String(req.query.q || ''), { limit: req.query.limit, signal: leaving(req, res) })
+}))
 // never: an agent closed before it got as far as a conversation (its log was never written), which
 // Resume starts fresh, as History says.
 app.get('/api/archive', wrap(async () => {
@@ -3991,7 +3998,7 @@ app.get('/api/dictation/fixes', wrap(() => ({ words: dictation.fixes() })))
 // Your dictations, kept on this computer (dictations.js): listed and searched, one whole, what
 // became of it, deleted (and put back, for Undo), all of them deleted, a recording kept and played,
 // an app's icon. An agent named by its pane only is named from the fleet.
-dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace || '', chief: !!a.chief } : null } })
+dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : needsYou.nameOf(a), chief: !!a.chief } : null } })
 const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) } }
 app.get('/api/dictations', said((req) => dictations.list({ q: String(req.query.q || ''), before: req.query.before || null, limit: req.query.limit })))
 // The names said in each one kept go on memory's names (memoryview.js said).
@@ -6272,7 +6279,7 @@ app.get('/api/brief', wrap(async (req) => {
     lines.push({
       key: 'agents',
       text: f.down ? `${f.session ? `The herdr session ${f.session}` : 'herdr'} isn't running.${away}` : `${where}${working.length} working, ${needs.length} waiting on you, ${done.length} finished and unread.${away}`,
-      items: [...needs, ...done].slice(0, 5).map((a) => ({ paneId: a.paneId, status: a.status, label: a.title || a.tab || a.workspace })),
+      items: [...needs, ...done].slice(0, 5).map((a) => ({ paneId: a.paneId, status: a.status, label: needsYou.nameOf(a) })),
     })
   }
   // The chief of staff's own open tasks, the ones waiting on you first.
@@ -7159,9 +7166,17 @@ app.get('/api/needs-you', wrap(async (req) => {
   const linked = machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked')
   const there = linked.flatMap((m) => (Array.isArray(m.needs) ? m.needs : needsYou.fromAgents(m.agents))
     .map((i) => ({ ...i, machine: m.id, device: m.name, online: !!m.online, asOf: m.at, old: !Array.isArray(m.needs) })))
+  // (A cloud agent seen from two of your computers is one here, as it is on Home: home.js tidy.)
+  const all = [...here, ...there]
+  const one = new Set(home.tidy(all.map(home.fromNeeds)).map((i) => `${i.machine || HERE}|${i.nid}`))
+  // What needs you that only Home lists (Chief of Staff's tasks, a meeting that went wrong), by
+  // computer, and what's pinned there: so the inbox comes to the number Home does (needsOf).
+  const more = featureOn('home') ? await homeOf(req).then((h) => h.items.filter((i) => i.kind !== 'agent'), () => []) : []
+  const pins = featureOn('home') ? homeList.pins() : []
   return {
-    items: needsYou.order([...here, ...there]),
-    devices: [{ id: null, name, online: true }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, ...(m.notLetIn ? { notLetIn: true } : {}) }))],
+    items: needsYou.order(all.filter((i) => one.has(`${i.machine || HERE}|${i.id}`))),
+    onHome: needsOf({ items: more, pins }).by, pins,
+    devices: [{ id: null, name, online: true }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.needs), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
     // What other apps ask of you through Bridge AI's MCP server, here: a change to keep or discard,
     // a message for an agent to send or not (outside.js).
     outside: outside.waiting().map((x) => ({ ...x, change: outsideView(x) })),
@@ -7317,7 +7332,9 @@ const tokenWords = (n) => (!n ? null : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M toke
 const widgetRead = {
   ...widgetModel,
   fleet: async () => lastFleet || fleetView(),
-  needs: async () => (await homeList.items()).map(home.needing).filter((i) => i.group === 'needs'),
+  // (This computer's alone, as every widget is; counted as Home counts them, shared/focus.js needsOf.)
+  needs: async () => needsOf({ items: [...await homeList.items(), ...widgetsFailed()].map(home.needing), pins: homeList.pins() }).items,
+  needsTotal: async () => needsOf({ items: [...await homeList.items(), ...widgetsFailed()].map(home.needing), pins: homeList.pins(), outside: outside.waiting(), slack: desk.waiting(), folders: await desk.foldersWaiting().catch(() => []), letIn: remote.waiting(), security: pqLocal.needs() }).total,
   meetings: async () => meetings.list().map((m) => ({ ...m, items: null })),
   calendar: async (days) => {
     const c = calendar.cached()
@@ -7341,8 +7358,8 @@ const widgetRead = {
 }
 // A widget's read failing is counted by why (source missing, signed out, timed out, other).
 const widgetCounted = (reason) => counts.add(`home.failed.${['missing', 'signedout', 'timedout'].includes(reason) ? reason : 'other'}`)
-app.get('/api/home', featureOff('home'), wrap(async (req) => {
-  await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
+// Everything Home lists, here and on your other computers, as the device asking may see it.
+async function homeOf(req) {
   const name = relay.thisName()
   const mine = [...await homeList.items(), ...widgetsFailed()].map((i) => ({ ...i, machine: null, device: name, online: true }))
   const linked = machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked')
@@ -7351,7 +7368,11 @@ app.get('/api/home', featureOff('home'), wrap(async (req) => {
     const from = own ? m.home : (Array.isArray(m.needs) ? m.needs : needsYou.fromAgents(m.agents)).map(home.fromNeeds)
     return from.map((i) => ({ ...i, machine: m.id, device: m.name, online: !!m.online, asOf: m.at, old: !own && !Array.isArray(m.needs) }))
   })
-  const items = home.tidy([...mine, ...there])
+  return { name, linked, items: home.tidy([...mine, ...there]) }
+}
+app.get('/api/home', featureOff('home'), wrap(async (req) => {
+  await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
+  const { name, linked, items } = await homeOf(req)
   return {
     items,
     devices: [{ id: null, name, os: machines.OS, online: true, here: true }, ...linked.map((m) => ({ id: m.id, name: m.name, os: m.os, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.home), ...(m.notLetIn ? { notLetIn: true } : {}) }))],

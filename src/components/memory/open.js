@@ -1,4 +1,5 @@
 import { store } from '../layout.jsx'
+import { api } from '../../api.js'
 
 // Meetings at one of its tabs (Meetings.jsx MeetingsHome): Dictations, one of the meetings' own (its
 // list, Memory, Insights, People), or 'meetings' for the meetings at whichever of those they were
@@ -60,15 +61,21 @@ export function openToKeep(scope = null) {
   window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
 }
 export const takeToKeep = () => { const p = pendingKeep; pendingKeep = null; return p }
-// A project's memory (BR-299), from a space's ⋯ (Project memory), a used note or Insights' What You
+// A project's memory (BR-299), from a space's ⋯ (Project Memory), a used note or Insights' What You
 // Learned: Memory, at that project (takeProject, as To Keep is taken), and at one of its notes when
 // given (note: its id).
 let pendingProject = null
-export function openProjectMemory(id, { note = null } = {}) {
+// id null: a space (space: its name) whose agents are in no project, which the page says.
+export function openProjectMemory(id, { note = null, space = null } = {}) {
   pendingProject = id
-  setMemoryFocus({ kind: 'project', id, ...(note ? { note } : {}) })
+  setMemoryFocus({ kind: 'project', id, ...(note ? { note } : {}), ...(space ? { space } : {}) })
   memoryTab({ all: true })
   window.dispatchEvent(new CustomEvent('bridge-memory-project', { detail: { id } }))
   window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))
+}
+// A space's ⋯ › Project Memory: the project its agents' folders are in, with notes or none yet.
+export async function openSpaceMemory(name, paths) {
+  const { project } = await api('/memory/projects/at', { method: 'POST', body: { paths } })
+  openProjectMemory(project?.id || null, project ? {} : { space: name })
 }
 export const takeProject = () => { const p = pendingProject; pendingProject = null; return p }

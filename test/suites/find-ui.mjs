@@ -132,6 +132,101 @@ try {
     await ctx.close()
   }
 
+  // ---------- Your meetings, to-dos and dictations ----------
+  {
+    const DAY = 864e5
+    const seed = (id, title, days, summary, lines = [], o = {}) => {
+      const d = path.join(studio.data, 'meetings', id)
+      const at = Date.now() - days * DAY
+      fs.mkdirSync(d, { recursive: true })
+      fs.writeFileSync(path.join(d, 'meeting.json'), JSON.stringify({ id, title, startedAt: new Date(at).toISOString(), endedAt: new Date(at + 18e5).toISOString(), status: 'done', seconds: 1800, kind: 'general', ...o }))
+      if (summary) fs.writeFileSync(path.join(d, 'summary.md'), summary)
+      if (lines.length) fs.writeFileSync(path.join(d, 'transcript.jsonl'), lines.map((x, i) => JSON.stringify({ id: i + 1, t0: 60 + i * 30, t1: 80 + i * 30, src: 'them', text: x })).join('\n') + '\n')
+    }
+    seed('mine-kickoff', 'Contoso quarterly kickoff', 9, '# Contoso quarterly kickoff\n\n## Summary\n\nThe plan for the quarter.\n\n## Action items\n\n- [ ] You: send Contoso the lighthouse brief\n')
+    seed('mine-standup', 'Weekly standup', 2, '', ['Good morning everyone.', 'Contoso asked whether the lighthouse work could start sooner.'])
+    seed('mine-old', 'Contoso archived chat', 3, '', [], { archived: true })
+    await studio.api('/dictations', { text: 'Tell Contoso the lighthouse drawings are on their way.', ms: 2000, how: 'pasted', app: { name: 'Notes' } })
+    await studio.api('/agents/launch', { kind: 'claude', cwd: dirOf(studio, 'site'), label: 'Contoso site', newSpace: 'Contoso', prompt: 'idle' })
+
+    // The server: names first, then what was said; nothing archived; every word, in any order.
+    const f = await studio.api('/find/mine?q=contoso')
+    ok(f.meetings.map((m) => `${m.id}:${m.where}`).join() === 'mine-kickoff:title,mine-standup:transcript' && /lighthouse/.test(f.meetings[1].snippet) && f.meetings[1].t === '1:30', 'meetings: the one named that first, though older, then the one it was said in, with the words and when; not an archived one', f.meetings)
+    ok(f.todos.length === 1 && /lighthouse brief/.test(f.todos[0].text) && f.todos[0].meeting.id === 'mine-kickoff' && f.dictations.length === 1 && !f.failed.length, 'and a to-do and a dictation', [f.todos, f.dictations, f.failed])
+    ok((await studio.api('/find/mine?q=brief%20lighthouse')).todos.length === 1 && !(await studio.api('/find/mine?q=x')).meetings.length, 'every word in any order; one letter asks for nothing')
+
+    const asks = []
+    let held = null
+    const { ctx, p, errors } = await page(b, studio.url, { width: 1280, height: 800, before: async (c) => {
+      await before(c)
+      await c.route((u) => u.pathname === '/api/find/mine', async (r) => { asks.push(new URL(r.request().url()).searchParams.get('q')); if (held) await held; await r.continue().catch(() => {}) })
+    } })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await until(async () => (await p.locator('.rail').innerText()).includes('Contoso site'), 15000)
+    let let1
+    held = new Promise((r) => { let1 = r })
+    await p.keyboard.press('ControlOrMeta+KeyK')
+    // (Typed in the page itself, a letter every 25 ms: from here, a busy computer spaces them out.)
+    await p.locator('.palette input').evaluate(async (el, word) => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      for (let i = 1; i <= word.length; i++) { set.call(el, word.slice(0, i)); el.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => { setTimeout(r, 25) }) }
+    }, 'contoso')
+    await p.locator('.pal-item', { hasText: 'Contoso site' }).waitFor({ timeout: 5000 })
+    await until(() => asks.length > 0, 5000)
+    ok(asks.length === 1 && asks[0] === 'contoso' && !(await p.locator('.pal-item', { hasText: 'Contoso quarterly kickoff' }).count()), 'what this page knows shows while the computer looks; asked once, a moment after the last letter, not at each one', asks)
+    // Another search before that answer: it's let go when it comes.
+    held = null
+    await p.locator('.palette input').fill('standup')
+    await p.locator('.pal-item', { hasText: 'Weekly standup' }).waitFor({ timeout: 8000 })
+    let1()
+    await p.waitForTimeout(500)
+    ok(!(await p.locator('.pal-item', { hasText: 'Contoso quarterly kickoff' }).count()) && (await p.locator('.pal-item', { hasText: 'Weekly standup' }).count()) === 1, "an answer to what's no longer typed is dropped", await p.locator('.pal-list').innerText())
+    await p.locator('.palette input').fill('Contoso quarterly kickoff')
+    const named = p.locator('.pal-item', { hasText: 'Contoso quarterly kickoff' })
+    await named.first().waitFor({ timeout: 8000 })
+    ok((await picked(p)) === 'mt:mine-kickoff', 'a meeting by its exact name is the first thing on the list', await p.locator('.pal-list').innerText())
+    await p.locator('.palette input').fill('contoso lighthouse')
+    await p.locator('.pal-item', { hasText: 'Weekly standup' }).waitFor({ timeout: 8000 })
+    await until(async () => !/Looking/.test(await p.locator('.finder-notes').innerText().catch(() => '')), 8000)
+    const heads = (await p.locator('.pal-group').allInnerTexts()).map((x) => x.toLowerCase())
+    ok(['to-dos', 'in meetings', 'dictations'].every((x) => heads.includes(x)) && heads.indexOf('to-dos') < heads.indexOf('in meetings'), 'each in its own group: a to-do by its words, then what was said in meetings and dictations', heads)
+    ok((await p.locator('.pal-item', { hasText: 'Weekly standup' }).locator('mark').allInnerTexts()).join() === 'Contoso,lighthouse', 'with the words found marked', await p.locator('.pal-item', { hasText: 'Weekly standup' }).innerText())
+    ok((await spills(p, '.palette')).length === 0, 'nothing spills out of its row', await spills(p, '.palette'))
+    await shot(p, `${tag}find-mine-light`)
+    await p.locator('.pal-item', { hasText: 'Weekly standup' }).click()
+    ok(!!(await until(async () => /Weekly standup/.test(await p.locator('.ws-tab.main').innerText().catch(() => '')) && !(await p.locator('.palette').count()), 10000)), 'picked: that meeting opens', await p.locator('.ws-tabs').innerText().catch(() => ''))
+    for (const [what, words, seen] of [['a to-do opens To-dos', 'lighthouse brief', '.mt-tabs [aria-selected="true"], [role="tab"][aria-selected="true"]'], ['a dictation opens Dictations', 'lighthouse drawings', '[role="tab"][aria-selected="true"]']]) {
+      await p.keyboard.press('ControlOrMeta+KeyK')
+      await p.locator('.palette input').fill(words)
+      const it = p.locator(`.pal-item[data-id^="${/to-do/.test(what) ? 'td:' : 'di:'}"]`)
+      await it.waitFor({ timeout: 8000 })
+      await it.click()
+      const want = /to-do/.test(what) ? /To-dos/ : /Dictations/
+      ok(!!(await until(async () => (await p.locator(seen).allInnerTexts()).some((x) => want.test(x)), 10000)), what, await p.locator(seen).allInnerTexts())
+    }
+    // It can't look: said, with everything else still there.
+    await ctx.route((u) => u.pathname === '/api/find/mine', (r) => r.fulfill({ status: 500, json: { error: 'the disk is full' } }))
+    await p.keyboard.press('ControlOrMeta+KeyK')
+    await p.locator('.palette input').fill('contoso')
+    ok(!!(await until(async () => /couldn't be searched: the disk is full/.test(await p.locator('.palette').innerText()), 8000)) && (await p.locator('.pal-item', { hasText: 'Contoso site' }).count()) > 0, "when they can't be searched it says why, and the rest is still found", await p.locator('.pal-list').innerText())
+    ok(errors.filter((x) => !/500/.test(x)).length === 0, 'meetings, to-dos and dictations: no page errors', errors)
+    await ctx.close()
+    // On a phone, at both widths, light and dark.
+    for (const [mode, width] of [['light', 390], ['dark', 320]]) {
+      const ph = await page(b, studio.url, { phone: true, mode, before })
+      await ph.p.setViewportSize({ width, height: 780 })
+      await ph.p.locator('.search-btn').tap()
+      await ph.p.locator('.palette input').fill('contoso lighthouse')
+      await ph.p.locator('.pal-item', { hasText: 'Weekly standup' }).waitFor({ timeout: 10000 })
+      await ph.p.waitForTimeout(500)
+      const faults = await phoneFaults(ph.p, '.palette')
+      ok(!faults.small?.length && !(faults.wider > 1) && !faults.past?.length && (await ph.p.locator('.pal-item[data-id^="di:"], .pal-item[data-id^="td:"]').count()) === 2, `phone ${width}: Search finds them too, and they fit`, faults)
+      await shot(ph.p, `${tag}find-mine-phone-${width}-${mode}`)
+      ok(ph.errors.length === 0, `phone ${width}: no page errors`, ph.errors)
+      await ph.ctx.close()
+    }
+  }
+
   // ---------- History, by date and searched ----------
   for (const mode of ['light', 'dark']) {
     const { ctx, p, errors } = await page(b, studio.url, { width: 1280, height: 800, mode, before })
@@ -246,4 +341,4 @@ try {
   for (const k of kits) await k.stop()
   for (const r of relays) await r.stop()
 }
-done()
+process.exit(done().fail ? 1 : 0)

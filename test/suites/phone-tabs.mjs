@@ -30,10 +30,12 @@ const NAMES = { home: 'Home', today: 'Today', mate: 'Chief', agents: 'Agents', m
 const BAR = ['today', 'mate', 'agents', 'meetings', 'more']
 const MORE = ['tools', 'studio', 'devices', 'bots', 'insights', 'models', 'usage', 'settings']
 // The sheet: More's places, and Computer Use (its box over the page) after Tools.
-const SHEET = ['tools', 'computer-use', ...MORE.slice(1)]
+const SHEET = ['tools', 'computer-use', ...MORE.slice(1)].flatMap((x) => (x === 'usage' ? ['memory', 'to-keep', x] : [x])) // (Memory and To Keep open in Meetings.)
 const MORE_NAMES = { tools: 'Tools', 'computer-use': 'Computer Use', studio: 'Studio', devices: 'Devices', bots: 'Bots', insights: 'Insights', models: 'Open Models', usage: 'Usage', settings: 'Settings' }
 // Each place's colour, as the sidebar and Settings have it.
 const COLORS = { tools: 'teal', 'computer-use': 'indigo', studio: 'orange', devices: 'green', bots: 'purple', insights: 'purple', models: 'orange', usage: 'indigo', settings: 'gray' }
+Object.assign(MORE_NAMES, { memory: 'Memory', 'to-keep': 'To Keep' })
+Object.assign(COLORS, { memory: 'orange', 'to-keep': 'green' })
 // What each place shows in the page.
 const SHOWS = {
   home: '.m-body .hm', mate: '.m-body :is(.mate-hero, .console)', agents: '.m-body .pane.board', meetings: '.m-body .m-meetings', today: '.m-body .m-today',
@@ -129,7 +131,7 @@ try {
     await openMore(p)
     let s = await sheet(p)
     ok(s.role === 'dialog' && s.modal === 'true' && s.label === 'More' && (await bar(p)).tabs.find((x) => x.id === 'more').expanded === 'true', 'More opens its sheet, a dialog named More', s)
-    ok(s.items.map((x) => x.id).join() === SHEET.join() && s.items.every((x) => x.name === MORE_NAMES[x.id] && x.glyph && x.color === COLORS[x.id]), 'its places in order: Tools, Computer Use, Studio, Devices, Bots, Insights, Usage and Settings, each a squircle in its place\'s own colour (as the sidebar and Settings have it) over its name', s.items.map((x) => `${x.id}:${x.name}:${x.color}`))
+    ok(s.items.map((x) => x.id).join() === SHEET.join() && s.items.every((x) => x.name === MORE_NAMES[x.id] && x.glyph && x.color === COLORS[x.id]), 'its places in order: Tools, Computer Use, Studio, Devices, Bots, Insights, Memory, To Keep, Usage and Settings, each a squircle in its place\'s own colour (as the sidebar and Settings have it) over its name', s.items.map((x) => `${x.id}:${x.name}:${x.color}`))
     ok(s.items.find((x) => x.id === 'bots')?.badge === '3' && s.items.filter((x) => x.badge).length === 1, 'Bots\' count on its squircle', s.items.map((x) => [x.id, x.badge]))
     ok(s.items.every((x) => x.h >= 44 && x.w >= 44 && !x.cut) && s.box.b <= 844 + 1 && s.box.t > 844 / 2, 'each a whole target with its name whole, the sheet from the bottom', s)
     ok(s.focus === 'tools', 'the focus on its first place', s.focus)
@@ -163,6 +165,11 @@ try {
     await p.locator('.sp-close').click()
     ok(!!(await until(async () => !(await p.locator('.sp-panel').count()), 5000, 100)), 'and its × closes it')
     ok(await p.locator('.m-body .st-bar h3').innerText() === 'Settings', 'Settings from More, after Devices: Settings\' list', await p.locator('.m-body .st-bar h3').innerText().catch(() => ''))
+    // Memory and To Keep: each at its page, in Meetings, whichever of the two was open before.
+    for (const [id, at] of [['to-keep', '.m-meetings .mk-view'], ['memory', '.m-meetings .mm-page:not(.mm-focus)'], ['to-keep', '.m-meetings .mk-view']]) {
+      await tapPlace(p, id)
+      ok(!!(await until(async () => (await p.locator(at).isVisible().catch(() => false)) && (await lit(p)) === 'meetings' && !(await p.locator('.more-sheet').count()), 10000)), `More › ${MORE_NAMES[id]} opens it`, await bar(p))
+    }
     // Devices: Settings at Devices & Access, at Computers, ‹ Settings beside it.
     await tapPlace(p, 'devices')
     await until(() => p.locator(SHOWS.devices).isVisible(), 5000)
@@ -400,10 +407,10 @@ try {
   {
     const { ctx, p, errors } = await page(b, kit.url, { phone: true })
     await ready(p)
-    await until(async () => { await openMore(p); const s = await sheet(p); await p.keyboard.press('Escape'); await closed(p); return s.items.length === 5 }, 10000, 300)
+    await until(async () => { await openMore(p); const s = await sheet(p); await p.keyboard.press('Escape'); await closed(p); return !s.items.some((x) => x.id === 'bots' || x.id === 'tools') }, 10000, 300)
     await openMore(p)
     const s = await sheet(p)
-    ok(s.items.map((x) => x.id).join() === 'computer-use,studio,devices,insights,models,usage,settings', 'Tools and Bots turned off: not in More, the rest in order', s.items.map((x) => x.id))
+    ok(s.items.map((x) => x.id).join() === 'computer-use,studio,devices,insights,models,memory,to-keep,usage,settings', 'Tools and Bots turned off: not in More, the rest in order', s.items.map((x) => x.id))
     await shot(p, `${tag}phone-tabs-more-fewer`)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()

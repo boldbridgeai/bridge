@@ -13,6 +13,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
+import { agentName } from '../shared/agentname.js'
 import { parseScreen } from '../src/components/questionParse.js'
 
 const channels = new Set()
@@ -215,7 +216,7 @@ export function forget() { seen.clear(); primed = false }
 // idle (compact.js).
 let quiet = () => false
 export const quietWhile = (fn) => { quiet = fn }
-const labelOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.thread.name}` : 'Chief of Staff') : a.title || a.tab || a.workspace || 'An agent')
+const labelOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.thread.name}` : 'Chief of Staff') : agentName(a))
 
 // ---------- Agents that couldn't be reopened ----------
 // Said once for each, and remembered across starts (Bridge AI starting over and over tries each of

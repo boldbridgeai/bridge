@@ -7,6 +7,7 @@ import { useFeature } from '../trials.js'
 import { viewScreen, canReach } from './remote/remote.js'
 import { canScan, scan } from '../scan.js'
 import { whyNot } from './machineWhy.js'
+import { useNeeds } from '../needs.js'
 import { OS_LABEL, ago, counts, goMachine, machinesChanged, onFor, useMachines } from './Machines.jsx'
 
 // Your devices in Settings (the rest of them, shown from the first screen on, is Machines.jsx).
@@ -74,6 +75,7 @@ function DeviceDetails({ m, here = false, readOnly = false, onChanged }) {
 export function MachinesSettings({ embedded = false, focus = false }) {
   const screens = useFeature('remote-screen')
   const { data, refresh } = useMachines(4000)
+  const need = useNeeds()
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -167,7 +169,7 @@ export function MachinesSettings({ embedded = false, focus = false }) {
                 <b>{m.name}</b>
                 <small className="muted">
                   {[OS_LABEL[m.os], m.version && `Bridge AI ${m.version}`,
-                    m.state === 'linked' ? (m.online ? counts(m.counts) || t('Online') : whyNot(m) || (m.lastSeen ? t('Offline, seen {when}', { when: ago(m.lastSeen) }) : t('Offline')))
+                    m.state === 'linked' ? (m.online ? counts(m.counts, need, m.id) || t('Online') : whyNot(m) || (m.lastSeen ? t('Offline, seen {when}', { when: ago(m.lastSeen) }) : t('Offline')))
                       : m.state === 'asking' ? t('Waiting for you to allow it there')
                         : m.state === 'denied' ? t('Turned down there')
                           : m.state === 'removed' ? t('It unlinked this device') : m.state === 'changed' ? t('Its key changed') : m.state === 'expired' ? t('The ask expired') : t('Linking…')].filter(Boolean).join(' · ')}

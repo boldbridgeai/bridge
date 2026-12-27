@@ -104,6 +104,7 @@ export function checks(name) {
   const done = () => {
     for (const { kit, host, from } of reachedGitHub()) ok(false, `no test's server reaches GitHub: ${host}, asked by ${from || 'a program'} in test/.out/kits/${kit} (give it a stand-in)`)
     console.log(`${name}: ${st.pass} passed, ${st.fail} failed${st.skip ? `, ${st.skip} skipped` : ''}`)
+    if (st.fail) process.exitCode = 1 // (also where a suite ends on done() alone)
     return st
   }
   return { ok, skip, done, st }

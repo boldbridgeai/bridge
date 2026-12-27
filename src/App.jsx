@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { lazyRetry } from './lazyRetry.js'
 import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
@@ -29,7 +29,7 @@ import TranscribeHost from './components/meetings/transcribehost.jsx'
 import ToolHost from './components/tools/ToolHost.jsx'
 import CalcHost from './components/tools/CalcHost.jsx'
 import { pick as pickToTranscribe, canPickFolder } from './components/meetings/transcribefiles.js'
-import { memoryTab, meetingsAt } from './components/memory/open.js'
+import { memoryTab, meetingsAt, openToKeep, setMemoryFocus } from './components/memory/open.js'
 import { openInsights } from './components/insights/open.js'
 import { openModels } from './components/models/open.js'
 import { openLink } from './pwa.js'
@@ -61,12 +61,13 @@ import { takeEarlyLink } from './earlyLink.js'
 import CloudHome from './components/CloudHome.jsx'
 import SessionSwitcher from './components/Sessions.jsx'
 import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
-import { useNeedsYou, NeedsYouChip, NeedsYouPanel, waitingOn, quietPanes } from './components/NeedsYou.jsx'
+import { useNeedsYou, NeedsYouChip, NeedsYouPanel } from './components/NeedsYou.jsx'
+import { countOf, setNeeds, agentNeeds } from './needs.js'
 import { isQuiet } from '../shared/focus.js'
 import { canShare, useShared as useSharedFromApps } from './share/shared.js'
 import { DEFAULT_SIDEBAR } from '../shared/homelayout.js'
 import AgentMap from './components/AgentMap.jsx'
-import NeedsHome, { Everything, useHome, needCount, editHome } from './components/NeedsHome.jsx'
+import NeedsHome, { Everything, useHome, editHome } from './components/NeedsHome.jsx'
 import PhoneTabs from './components/PhoneTabs.jsx'
 import Manual from './components/Manual.jsx'
 import RemoteAgent from './components/RemoteAgent.jsx'
@@ -535,6 +536,7 @@ function App() {
   const [tour, setTour] = useState(false)
   const [toured, setToured] = usePersisted('cc-toured', {}) // { desktop, phone }: seen on this device
   const [cmdRef, cmdW] = useWidth()
+  const shortWindow = useMedia('(max-height: 899px)')
   const [rowRef, rowW] = useWidth()
   const quota = usePoll('/quota', 5 * 60 * 1000)
   const updates = usePoll('/updates', 6 * 60 * 60 * 1000)
@@ -583,15 +585,13 @@ function App() {
     const live = d?.agents?.find((x) => x.paneId === r.pane)
     const info = remoteInfo[id] || {}
     // name: what that device's sidebar calls it (its tab's name; older devices send only a title).
-    return { paneId: id, remote: r, title: live?.name || live?.title || info.title || t('Agent'), device: d?.name || info.device || '', kind: live?.kind || info.kind, status: live?.status || (d && !d.online ? 'unknown' : info.status || 'unknown') }
+    return { paneId: id, remote: r, title: live ? live.name || agentName(live) : info.title || t('Agent'), device: d?.name || info.device || '', kind: live?.kind || info.kind, status: live?.status || (d && !d.online ? 'unknown' : info.status || 'unknown') }
   })
   const byId = Object.fromEntries([...shellTabs, ...agents, ...views, ...remotes].map((a) => [a.paneId, a]))
   // The chief of staff: Main, of its threads (each thread is a chief of its own).
   const mate = agents.find((a) => a.chief && a.thread?.main) || agents.find((a) => a.chief)
   const mateShown = byId[mateId]?.chief ? byId[mateId] : mate
-  // The needs-you inbox: what waits on you on every device (NeedsYou.jsx). The chip counts this
-  // window's agents waiting from its live feed, and the other devices' from the inbox; neither
-  // counts one whose wait has gone quiet (shared/focus.js), which the inbox and Home fold away.
+  // The needs-you inbox: what waits on you on every device (NeedsYou.jsx).
   // inbox: null when closed, else { focus }.
   const [inbox, setInbox] = useState(null)
   const ny = useNeedsYou({ fleet, open: !!inbox || (phoneTabs && mtab === 'needs'), on: !cloudOnly })
@@ -603,25 +603,32 @@ function App() {
     if (history) { setHistoryN((n) => n + 1); setMtab('history'); setHistory(false) }
     if (inbox) { setNeedsTab((x) => ({ focus: inbox.focus || null, n: x.n + 1 })); setMtab('needs'); setInbox(null) }
   }, [phoneTabs, settings, manual, history, inbox]) // eslint-disable-line react-hooks/exhaustive-deps
-  const hushed = quietPanes(ny.data, machineId || null)
-  const needsYou = agents.filter((a) => a.status === 'blocked' && !hushed.has(a.paneId))
-  const waiting = waitingOn(ny.data, { here: needsYou.length, shown: machineId || null })
-  // The computer this window shows: one computer's work at a time. The chip, the sidebar and the
-  // phone's tab count what waits on you here (with Home on, its count: Chief of Staff's tasks too);
-  // the devices menu's chip counts the rest, so the two add up to the window's title (and the Dock's
-  // badge, which is the title's).
-  const toReview = (ny.data?.items || []).filter((i) => (i.type === 'review' || i.type === 'failed') && i.online && (i.machine || null) === (machineId || null) && !isQuiet(i)).length
+  const toReview = (ny.data?.items || []).filter((i) => i.type === 'review' && i.online && (i.machine || null) === (machineId || null) && !isQuiet(i)).length
   const homeCount = useHome(homeOn && !cloudOnly, 12000)
-  const homeNeeds = homeOn && homeCount.data ? needCount(homeCount.data) : null
+  // What needs you, on every computer: one number (needs.js), from Home's list, or the inbox's while
+  // Home is off or hasn't come. The chip, the sidebar, the phone's tab, Devices and the window's title
+  // (so the Dock's badge) all say it.
+  const needsData = (homeOn && homeCount.data) || ny.data
+  const counted = useMemo(() => countOf(needsData), [needsData])
+  useEffect(() => setNeeds(counted), [counted])
+  // Asked again as soon as an agent here starts or stops waiting (and once the server's own list,
+  // kept 3 s, has it too), not at Home's next look.
+  const waitsKey = fleet ? agents.filter((a) => a.status === 'blocked').map((a) => `${a.paneId}:${a.seq}`).join() : null
+  const waitsWas = useRef(null)
+  useEffect(() => {
+    const was = waitsWas.current
+    waitsWas.current = waitsKey
+    if (was === null || waitsKey === null || !homeOn || cloudOnly) return
+    const ids = [300, 3400].map((ms) => setTimeout(homeCount.refresh, ms))
+    return () => ids.forEach(clearTimeout)
+  }, [waitsKey, homeOn]) // eslint-disable-line react-hooks/exhaustive-deps
+  const needsYou = agents.filter((a) => a.status === 'blocked' && agentNeeds(a, counted))
+  const needN = counted.ready ? counted.total : needsYou.length
   // The places pinned back to the sidebar from their tiles on Home (this computer's window's Home):
   // as last said here until Home's answer comes, so the sidebar doesn't change as the page opens.
   const pinsSaid = homeCount.data?.layouts?.computer?.sidebar
   useEffect(() => { if (Array.isArray(pinsSaid)) store.set('cc-side-pins-v2', pinsSaid) }, [JSON.stringify(pinsSaid || null)]) // eslint-disable-line react-hooks/exhaustive-deps
   const sidePins = homeOn && !cloudOnly ? (Array.isArray(pinsSaid) ? pinsSaid : store.get('cc-side-pins-v2', DEFAULT_SIDEBAR)) : null
-  // And what other apps ask of you here (Bridge AI as an MCP Server), the Slack Bot's answers and the
-  // devices waiting to be let in, on this computer's window.
-  const needN = homeNeeds ? homeNeeds.here : needsYou.length + (machineId ? 0 : (ny.data?.outside?.length || 0) + (ny.data?.slack?.length || 0) + (ny.data?.letIn?.length || 0) + (ny.data?.folders?.length || 0) + (ny.data?.security?.length || 0))
-  const needElse = homeNeeds ? homeNeeds.elsewhere : waiting - needsYou.length
 
   // herdr sessions each have their own agents (and number panes alike), so each keeps its own open
   // tabs, and a switch announces nothing: the last session's agents only left the view.
@@ -710,7 +717,7 @@ function App() {
       // In the Mac app, Bridge itself posts these (so they work while the window is hidden).
       if (before && before !== a.status && (a.status === 'blocked' || a.status === 'done') && document.hidden && !window.bridgeApp && !a.muted &&
         'Notification' in window && Notification.permission === 'granted') {
-        const name = a.title || a.workspace
+        const name = a.chief ? nameOf(a) : agentName(a)
         const show = (q) => {
           const n = new Notification(a.status === 'blocked' ? (q?.text ? t('{name} needs you', { name }) : t('Agent needs you')) : t('Agent finished'), { body: q?.text || name, tag: a.paneId, silent: conf?.alertSounds === false })
           n.onclick = () => { window.focus(); if (a.status === 'blocked') showChat(a.paneId); openAgentRef.current?.(a.paneId); n.close() }
@@ -729,8 +736,7 @@ function App() {
   const shownName = !macs?.machines?.length ? null : machineId ? macs.machines.find((x) => x.id === machineId)?.name : macs.here?.name
   // (This computer's name, for Computer Use's box: a phone's computer, from the phone.)
   const hereName = macs?.here?.name || fleet?.computer || ''
-  const allNeeds = needN + needElse
-  useEffect(() => { document.title = `${allNeeds ? `(${allNeeds}) ` : ''}Bridge AI${shownName ? ` · ${shownName}` : ''}` }, [allNeeds, shownName])
+  useEffect(() => { document.title = `${needN ? `(${needN}) ` : ''}Bridge AI${shownName ? ` · ${shownName}` : ''}` }, [needN, shownName])
   // A notification about an agent that needs you (pwa.js openLink, ?inbox=1): the inbox, at it.
   useEffect(() => {
     if (cloudOnly) return
@@ -746,7 +752,7 @@ function App() {
   useEffect(() => {
     if (!relayActivity || !fleet || fleet.down) return
     const there = machineId ? [] : (macs?.machines || []).filter((m) => m.state === 'linked' && m.online && !m.notLetIn && Array.isArray(m.agents))
-      .flatMap((m) => m.agents.filter((a) => a?.paneId && (a.status === 'working' || a.status === 'blocked')).map((a) => ({ id: `${m.id}:${a.paneId}`, name: `${a.name || a.title || 'Agent'} · ${m.name}`, status: a.status, computer: m.name })))
+      .flatMap((m) => m.agents.filter((a) => a?.paneId && (a.status === 'working' || a.status === 'blocked')).map((a) => ({ id: `${m.id}:${a.paneId}`, name: `${a.name || agentName(a)} · ${m.name}`, status: a.status, computer: m.name })))
     // With the herdr session: another session's agents left the view, they didn't finish.
     relayActivity([...agents.map((a) => ({ id: a.paneId, name: nameOf(a), status: a.subagents?.running && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status })), ...there], { session: fleet.session || null })
   }, [fleet, macs]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -766,7 +772,7 @@ function App() {
     // Memory is a tab of Meetings and of Dictations, no longer a page of its own: ⌘K's Memory,
     // Settings › Voice & Meetings' Open Memory and anything else that still asks for view:memory get
     // Meetings at Memory, all of it, as the page showed.
-    if (paneId === MEMORY) { memoryTab({ all: true }); paneId = 'view:meetings' }
+    if (paneId === MEMORY) { setMemoryFocus(null); memoryTab({ all: true }); paneId = 'view:meetings' }
     // Dictations are a tab of Meetings too: ⌘K's Dictations, a dictation in Memory, a link or a tab
     // kept from before get Meetings at Dictations.
     if (paneId === DICTATIONS) { meetingsAt('dictations'); paneId = 'view:meetings' }
@@ -1319,6 +1325,7 @@ function App() {
     insightsOn && { id: 'a:people', label: t('People You Meet'), icon: 'users', keywords: 'people attendees contacts who met meetings together', run: () => meetingsTab('people') },
     { id: 'a:dictations', label: t('Dictations'), sub: t('In Meetings'), icon: 'wave', keywords: 'dictation history voice said typed pasted wispr macwhisper', run: () => openAgent(DICTATIONS) },
     { id: 'a:memory', label: t('Memory'), sub: t('In Meetings and Dictations'), icon: 'book', keywords: 'memory people organizations organisations companies projects products terms names words misheard about me about you persona context meeting memory', run: () => openAgent(MEMORY) },
+    !cloudOnly && { id: 'a:to-keep', label: t('To Keep'), sub: t('Notes proposed to Memory, to keep or drop'), icon: 'check', keywords: 'memory keep review proposed notes decisions project memory drop', run: () => openToKeep() },
     // Studio is also where your folders are (Folders until 3.19): found by their words too.
     StudioHome && { id: 'a:studio', label: t('Studio'), sub: t('Every file on your computers'), icon: 'layers', keywords: 'studio document word docx sheet excel xlsx spreadsheet deck slides powerpoint pptx pdf page html artifact markdown design pack folders files finder explorer browse desktop documents downloads home drive disk icloud onedrive dropbox quick look get info', run: () => openAgent('view:studio') },
     !cloudOnly && { id: 'a:filemap', label: t('Manage AI File Map'), sub: t('Choose local folders to index for search'), icon: 'map', keywords: 'ai file map index folders onedrive dropbox icloud google drive desktop documents search local files', run: () => setFileMap(true) },
@@ -1461,7 +1468,7 @@ function App() {
       <img className="mark" src={`${import.meta.env.BASE_URL}mark.svg`} alt="Bridge AI" width="24" height="24" />
       {railBtn}
       {wide && <BackForward />}
-      {!cloudOnly && <Quiet name="Devices menu"><MachineMenu phone={!wide} elsewhere={homeNeeds || ny.data ? needElse : null} /></Quiet>}
+      {!cloudOnly && <Quiet name="Devices menu"><MachineMenu phone={!wide} /></Quiet>}
       {wide && liveView && (
         <nav className="view-tabs" role="tablist" aria-label={t('View')}>
           <button role="tab" aria-selected={view === 'command'} className={view === 'command' ? 'on' : ''} onClick={() => setView('command')} title="Alt+1" aria-label="Bridge">
@@ -1474,7 +1481,7 @@ function App() {
       )}
       </div>
       <button className="search-btn" data-tour="search" onClick={() => setPalette(true)} aria-label={t('Search and commands')} title={t('Search and commands (⌘K)')}>
-        <Icon name="search" size={wide ? 15 : 18} /> <span className="s-long">{t('Search agents, files and commands')}</span><span className="s-short">{t('Search')}</span> <kbd className="hide-touch">⌘K</kbd>
+        <Icon name="search" size={wide ? 15 : 18} /> <span className="s-long">{t('Search agents, meetings and files')}</span><span className="s-short">{t('Search')}</span> <kbd className="hide-touch">⌘K</kbd>
       </button>
       <div className="top-right">
         <Quiet name="Recording"><RecordingPill /></Quiet>
@@ -1488,7 +1495,7 @@ function App() {
               <StatusDot status="blocked" size={8} /> {needsYou.length}<span className="needs-word"> {needsYou.length === 1 ? t('needs you') : t('need you')}</span>
             </button>
           )
-          : conf && <NeedsYouChip count={needN} elsewhere={needElse} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
+          : conf && <NeedsYouChip count={needN} counted={counted} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
         {!cloudOnly && wide && (
           <>
             <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>
@@ -1732,6 +1739,9 @@ function App() {
       { id: 'insights', icon: 'sparkle', color: 'purple', label: t('Insights') },
       // Open Models: the open models the computer this phone is paired with can run.
       !cloudOnly && { id: 'models', icon: 'cube', label: t('Open Models') },
+      // Memory (a tab of Meetings) and To Keep, what waits in it: each opens there.
+      !cloudOnly && { id: 'memory', icon: 'book', label: t('Memory') },
+      !cloudOnly && { id: 'to-keep', icon: 'check', color: 'green', label: t('To Keep') },
       // Usage: what the desktop's usage chip and Today's usage show, a phone's top bar having no room.
       { id: 'usage', icon: 'gauge', label: t('Usage') },
       { id: 'settings', icon: 'settings', label: t('Settings') },
@@ -1750,6 +1760,8 @@ function App() {
     }
     const pickTab = (id) => {
       if (id === 'computer-use') { openComputerUse(hereName); return }
+      if (id === 'memory') { openAgent(MEMORY); return }
+      if (id === 'to-keep') { openToKeep(); return }
       // Devices: Settings at Devices & Access, where Devices was left (tapped again, at Computers).
       if (id === 'devices') {
         setSettingsTab((x) => ({ at: devicesShown ? 'machines' : devicesWas.current, n: x.n + 1, via: 'devices' }))
@@ -1840,11 +1852,18 @@ function App() {
   // the chief of staff.
   const todayHidden = simple && L.max !== 'dock' && (!L.todayOpen || autoDock)
   const dockMin = L.dockMin || autoDock || todayHidden
-  const showBoard = !simple || L.max === 'board' || agents.some((a) => !a.chief && !a.shellTab)
   const autoRail = cmdW > 0 && L.railOpen && cmdW - L.railW - (dockMin ? 58 : dockW) - 30 < MIN_WORK
   const railOpen = L.railOpen && !autoRail
   const canSplit = !rowW || rowW >= MIN_PANE * 2 + 10
   const split = W.split && !!byId[W.side] && W.side !== W.active && canSplit
+  // The Agents board sits under an agent's chat (its Terminal and the rest too, and one on another of
+  // your computers): not under Home, Meetings, Chief of Staff or any other page, which the sidebar and
+  // Agent Map are beside anyway.
+  const showBoard = L.max === 'board' || (agents.some((a) => !a.chief && !a.shellTab) && [W.active, split && W.side].some((id) => byId[id] && !byId[id].view && !byId[id].chief && !byId[id].shellTab))
+  // In a short window (a small laptop) it starts as one line, so the chat keeps its room, until you
+  // open, close or size it yourself: then it's as you left it (boardSet; a size dragged before there
+  // was one says so too).
+  const boardMin = L.boardMin || (shortWindow && !L.boardSet && L.boardH === LAYOUT.boardH)
   const sideW = Math.max(MIN_PANE, Math.min(L.sideW, rowW ? rowW - MIN_PANE - 10 : L.sideW))
 
   // A pane id names another agent in another herdr session: its views start afresh.
@@ -1918,8 +1937,8 @@ function App() {
 
   const boardEl = (
     <Board fleet={fleet} selected={W.active} onOpen={openAgent} onOpenInHerdr={openInHerdr} onMap={openMap} onIssues={openIssues}
-      minimized={L.boardMin && L.max !== 'board'} maximized={L.max === 'board'}
-      onMinimize={() => set({ boardMin: !L.boardMin, max: null })} onMaximize={() => set({ max: L.max === 'board' ? null : 'board', boardMin: false })} />
+      minimized={boardMin && L.max !== 'board'} maximized={L.max === 'board'}
+      onMinimize={() => set({ boardMin: L.max === 'board' || !boardMin, boardSet: true, max: null })} onMaximize={() => set({ max: L.max === 'board' ? null : 'board', boardMin: false })} />
   )
   const dockEl = (
     <Dock minimized={L.dockMin && L.max !== 'dock'} maximized={L.max === 'dock'} onOpenAgent={openAgent}
@@ -1965,8 +1984,8 @@ function App() {
                     </>
                   )}
                 </div>
-                {showBoard && !L.boardMin && <Handle axis="y" size={L.boardH} min={150} max={900} invert onSize={(v) => set({ boardH: v })} onToggle={() => set({ boardMin: true })} label={t('Resize agents board')} />}
-                {showBoard && <div className={`slot board-slot ${L.boardMin ? 'min' : ''}`} style={L.boardMin ? undefined : { height: L.boardH }}>{boardEl}</div>}
+                {showBoard && !boardMin && <Handle axis="y" size={L.boardH} min={150} max={900} invert onSize={(v) => set({ boardH: v, boardSet: true })} onToggle={() => set({ boardMin: true, boardSet: true })} label={t('Resize agents board')} />}
+                {showBoard && <div className={`slot board-slot ${boardMin ? 'min' : ''}`} style={boardMin ? undefined : { height: L.boardH }}>{boardEl}</div>}
               </div>
               {!dockMin && <Handle axis="x" size={dockW} min={320} max={720} invert onSize={(v) => set({ dockW: v === LAYOUT.dockW ? v + 1 : v })} onToggle={() => set({ dockMin: true })} label={t('Resize Today panel')} />}
               <div className="slot dock-slot" style={dockMin ? undefined : { width: dockW }}>{todayHidden

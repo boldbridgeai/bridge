@@ -344,7 +344,7 @@ function InsightsOn({ n, onShow }) {
       <Icon name="trend" size={15} />
       <p className="small"><b>{t('Meeting Insights is on.')}</b> {t('With {n} meetings recorded on this computer, Insights and People add them up: the time you spend in meetings, when, in which series and with whom. Worked out here and never sent. Its switch is in {place}.', { place: where('meeting-insights'), n })}</p>
       <div className="mt-insights-acts">
-        <button type="button" className="btn small primary" disabled={busy} onClick={() => { onShow(); done() }}>{t('Show Insights')}</button>
+        <button type="button" className="btn small primary" disabled={busy} onClick={() => { onShow(); done() }}>{t('Show Meeting Insights')}</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => done(true)}>{t('Turn off')}</button>
         <button type="button" className="ghost-btn" disabled={busy} onClick={() => done()} aria-label={t('Got it')} title={t('Got it')}><Icon name="x" size={13} /></button>
       </div>
@@ -809,7 +809,7 @@ function atActions(summary) {
 // project tag.
 function MemoryLine({ memory }) {
   if (!memory) return null
-  if (memory.error && !memory.projects?.length) return <p className="muted small mt-memline" data-memory-line role="status"><Icon name="book" size={12} /> {t("Project memory couldn't be written: {error}", { error: memory.error })}</p>
+  if (memory.error && !memory.projects?.length) return <p className="muted small mt-memline" data-memory-line role="status"><Icon name="book" size={12} /> {t("Project Memory couldn't be written: {error}", { error: memory.error })}</p>
   return (memory.projects || []).map((r) => {
     const n = r.decisions + r.owners
     const parts = [r.decisions && (r.decisions === 1 ? t('1 decision') : t('{n} decisions', { n: r.decisions })), r.owners && (r.owners === 1 ? t('1 owner') : t('{n} owners', { n: r.owners }))].filter(Boolean)

@@ -43,7 +43,7 @@ export const LIMITS = { title: 28, from: 240, prompt: 600, label: 14, schedule: 
 // can't (gh not installed or signed out). Mail isn't one: it's read only when you name a thread.
 export const SOURCES = {
   agents: { says: 'Your agents on this computer, and what each is doing', args: { only: ['all', 'working', 'waiting'] }, fields: ['title', 'project', 'status', 'doing'], count: 'agents' },
-  needs: { says: 'What waits on you: questions, permissions and failed runs', args: {}, fields: ['title', 'agent', 'kind', 'since'], count: 'things need you' },
+  needs: { says: 'What waits on you: questions, permissions and failed runs', args: {}, fields: ['title', 'agent', 'kind', 'since'], count: 'things need you on this computer' },
   meetings: { says: 'Your meetings, with their notes and action items', args: { days: ['1', '7', '30'] }, fields: ['title', 'when', 'items', 'notes'], count: 'meetings' },
   calendar: { says: 'Your calendar, read-only', args: { days: ['1', '2', '7'] }, fields: ['title', 'start', 'people', 'join'], link: 'join', count: 'meetings' },
   'pull-requests': { says: 'Pull requests, through gh', via: 'gh', args: { which: ['review', 'mine', 'agents'], repo: 'text' }, fields: ['title', 'repo', 'number', 'checks', 'author', 'branch', 'url'], link: 'url', count: 'pull requests' },

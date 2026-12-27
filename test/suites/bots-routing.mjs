@@ -262,7 +262,7 @@ try {
         ok(await shown(p, `.bh .bo-card[data-bot="${HI}"]`), `${mode}: Bots, from the sidebar, a card for each bot`)
         ok((await p.locator('.bh .bo-card').count()) === 3, `${mode}: its three bots`)
         const card = await until(async () => { const x = await p.locator(`.bh .bo-card[data-bot="${HI}"]`).innerText(); return /question/.test(x) && /wait/.test(x) ? x : null }, 15000)
-        ok(/Answers the hiring team/.test(card || '') && /Anyone in its channels may ask · reads ~[\\/]Hiring · own memory/.test(card || '') && /Needs you/.test(card || '') && /\d questions? today/.test(card || '') && /1 waits for you/.test(card || ''), `${mode}: Hiring's card: what it's for, its access, how it stands, today, and the answer waiting for you`, card)
+        ok(/Answers the hiring team/.test(card || '') && /Anyone in its channels may ask · reads ~[\\/]Hiring · own memory/.test(card || '') && /Needs You/.test(card || '') && /\d questions? today/.test(card || '') && /1 waits for you/.test(card || ''), `${mode}: Hiring's card: what it's for, its access, how it stands, today, and the answer waiting for you`, card)
         await sleep(300)
         await shot(p, `${tag}bots-routing-overview-${mode}`)
         await p.locator('.bh-tabs [data-tab="connections"]').click()

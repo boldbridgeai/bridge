@@ -39,7 +39,7 @@ try {
 
       await part(`${look} Home`, async () => {
         const { p, seen } = await at('', '.hm-empty')
-        if (checked) ok(seen && /Nothing waits on you/.test(await text(p.locator('.hm-empty'))) && (await p.locator('.hm-empty .next-acts button', { hasText: 'Start an agent' }).count()) === 1, `${look}: Home's Needs You with nothing in it says so, with Start an agent`)
+        if (checked) ok(seen && /Nothing needs you right now/.test(await text(p.locator('.hm-empty'))) && (await p.locator('.hm-empty .next-acts button', { hasText: 'Start an agent' }).count()) === 1, `${look}: Home's Needs You with nothing in it says so, with Start an agent`)
         await shot(p, `empty-states-${look}-home`)
       })
 
@@ -50,7 +50,7 @@ try {
         const late = await at('view:everything', '.ey', { before: async (ctx) => { await noServiceWorker(ctx); await ctx.route(/\/api\/agent-map/, async (r) => { await sleep(2500); await r.continue().catch(() => {}) }) } })
         await sleep(800)
         if (checked) ok(!(await late.p.locator('.ey-empty').count()) && (await late.p.locator('.ey .skeleton-rows').count()) === 1, `${look}: Everything, with half its answers back, is loading rather than empty`)
-        ok(!!(await until(async () => /Nothing running or waiting on you yet/.test(await text(late.p.locator('.ey-empty'))), 15000)), `${look}: Everything with nothing anywhere says so once both have answered`)
+        ok(!!(await until(async () => /No agents, and nothing needs you yet/.test(await text(late.p.locator('.ey-empty'))), 15000)), `${look}: Everything with nothing anywhere says so once both have answered`)
         if (checked) ok((await late.p.locator('.ey-empty .next-acts button').allInnerTexts()).map((s) => s.trim()).join(' | ') === 'Start an agent | Open Tools', `${look}: with Start an agent and Open Tools`, await late.p.locator('.ey-empty .next-acts button').allInnerTexts())
         await shot(late.p, `empty-states-${look}-everything`)
       })
@@ -68,14 +68,14 @@ try {
 
       await part(`${look} Agent Map`, async () => {
         const { p, seen } = await at('view:map', '.am-empty')
-        if (checked) ok(seen && /No agents running yet/.test(await text(p.locator('.am-empty'))) && (await p.locator('.am-empty .next-acts button', { hasText: 'Start an agent' }).count()) === 1, `${look}: the Agent Map with no agents says so, with Start an agent`)
+        if (checked) ok(seen && /No agents yet/.test(await text(p.locator('.am-empty'))) && (await p.locator('.am-empty .next-acts button', { hasText: 'Start an agent' }).count()) === 1, `${look}: the Agent Map with no agents says so, with Start an agent`)
         await shot(p, `empty-states-${look}-map`)
         await p.locator('.am-search').fill('billing')
         const found = await until(async () => /No agents match your search/.test(await text(p.locator('.am-empty'))), 5000, 100)
         if (checked) ok(!!found, `${look}: a search that finds no agent says so`)
         await shot(p, `empty-states-${look}-map-search`)
         await p.locator('.am-empty .next-acts button', { hasText: 'Show all agents' }).click()
-        if (checked) ok((await p.locator('.am-search').inputValue()) === '' && !!(await until(async () => /No agents running yet/.test(await text(p.locator('.am-empty'))), 5000, 100)), `${look}: Show all agents clears the search`)
+        if (checked) ok((await p.locator('.am-search').inputValue()) === '' && !!(await until(async () => /No agents yet/.test(await text(p.locator('.am-empty'))), 5000, 100)), `${look}: Show all agents clears the search`)
       })
 
       await part(`${look} Issues`, async () => {

@@ -72,6 +72,11 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Chat stays where you scroll to**, however little, with a button to the newest message.
 - **Antigravity CLI**: an agent started with no message is matched to its conversation by the first message you send it.
 - **An agent that couldn't be reopened** after a restart is in Needs You with Try Again, and your phone is told once. One that takes more than 90 seconds says so.
+- **What needs you is one number everywhere**, for all your computers: the top bar, Home, the sidebar, the phone and the menu bar. A list of one computer's says which.
+- **Search finds meetings, to-dos and dictations**, by name and by what was said.
+- **The Agents board** starts as one line in a short window and shows only under an agent. How you leave it is kept.
+- **Memory and To Keep** are in the phone's More and in Search. Project Memory is always in a space's menu.
+- **An agent has the same name in every list**, and Needs You, Agent Map and Meeting Insights are written one way.
 
 ## 3.30.0-beta.9
 

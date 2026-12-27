@@ -6,6 +6,7 @@ import { pushSupport, pushState, enablePush, disablePush, isIOS } from '../../pw
 import { ScreenNotify } from '../remote/Settings.jsx'
 import { where } from './search.js'
 import { locale, t, tn } from '../../i18n/index.js'
+import { agentName } from '../../agentTitle.js'
 import { Advanced, More } from './Advanced.jsx'
 
 // Settings › Notifications: where you're told (this device, and every device that gets them), what
@@ -156,7 +157,7 @@ function WhatToSend() {
               <ul className="ph-devices">
                 {muted.map((a) => (
                   <li key={a.paneId}>
-                    <Icon name="bell-off" size={14} /><span>{a.chief ? t('Chief of Staff') : a.title || a.tab || a.workspace}</span>
+                    <Icon name="bell-off" size={14} /><span>{a.chief ? t('Chief of Staff') : agentName(a)}</span>
                     <span className="muted small">{a.workspace}</span>
                     <button type="button" className="ghost-btn" onClick={() => unmute(a)}>{t('Unmute')}</button>
                   </li>

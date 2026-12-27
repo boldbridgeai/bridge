@@ -8,7 +8,7 @@
 //   Helpers may edit in their own work folder: off, no helper is told it may; on, one in its own
 //   folder is (Claude Code's acceptEdits) and one in a folder of yours isn't. An agent that isn't
 //   installed: the task waits on you saying why, said to whoever asked and not reported as well,
-//   and Try again says it again. A helper asking permission: under Needs you on the board and in
+//   and Try again says it again. A helper asking permission: under Needs You on the board and in
 //   Needs You, done once it's answered. One closed before it finished (its tab closed): the task
 //   waits on you, and that's reported once; one whose CLI ended before doing anything: the same,
 //   saying so. A quick one, over between two looks, still counts as finished. A follow-up the chief
@@ -124,12 +124,12 @@ try {
     ok(await p.locator('.pane-head .seg [role="tab"][aria-selected="true"]').innerText() === 'Tasks', 'it opens the Chief of Staff at its Tasks view', await p.locator('.pane-head .seg').innerText().catch(() => ''))
     const col = (id) => p.locator(`.cb-col.c-${id}`).innerText()
     const filled = await until(async () => /Price the catering/.test(await col('queued')) && /Find three venues/.test(await col('working')) && /Compare the CRM quotes/.test(await col('needs')) && /Draft the launch deck/.test(await col('done')), 10000)
-    ok(!!filled && (await p.locator('.cb-col-head').allInnerTexts()).map((x) => x.replace(/\d+/g, '').trim()).join('|') === 'Queued|Working|Needs you|Done', 'four columns, each card in its own', await p.locator('.cb-cols').innerText().catch(() => ''))
+    ok(!!filled && (await p.locator('.cb-col-head').allInnerTexts()).map((x) => x.replace(/\d+/g, '').trim()).join('|') === 'Queued|Working|Needs You|Done', 'four columns, each card in its own', await p.locator('.cb-cols').innerText().catch(() => ''))
     const working = await col('working')
     ok(['Find three venues', 'Check the signup form', 'Sketch the invite'].every((x) => working.includes(x)) && /Research/.test(working) && /Engineer/.test(working) && /Working for \d+ min/.test(working) && /notes\.md/.test(working), 'Working: each with its role, for how long, and what it\'s doing', working)
     ok(/Next to start/.test(await col('queued')) && /Finance/.test(await col('queued')), 'Queued: its role, and that it\'s next', await col('queued'))
     const needs = await col('needs')
-    ok(/Couldn't start: Codex isn't installed/.test(needs) && await p.locator('.cb-col.c-needs .cb-retry').count() === 1, 'Needs you: the helper that couldn\'t start says why on its card, with Try again', needs)
+    ok(/Couldn't start: Codex isn't installed/.test(needs) && await p.locator('.cb-col.c-needs .cb-retry').count() === 1, 'Needs You: the helper that couldn\'t start says why on its card, with Try again', needs)
     const doneCol = await col('done')
     ok(/Marketing/.test(doneCol) && /the draft is in deck\.md/.test(doneCol) && await p.locator('.cb-col.c-done .ct-open', { hasText: 'deck.md' }).count() === 1, 'Done: what it said, and its file', doneCol)
     await shot(p, `${tag}chief-board`)
@@ -150,7 +150,7 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', phone: true, store: { 'cc-agent-views': { [chiefPane]: 'tasks' } } })
     await p.locator('.cb-seg').waitFor({ timeout: 15000 })
     const shownCols = async () => p.locator('.cb-col').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.getAttribute('aria-label')))
-    ok((await shownCols()).join() === 'Needs you', 'one column at a time, what needs you first', await shownCols())
+    ok((await shownCols()).join() === 'Needs You', 'one column at a time, what needs you first', await shownCols())
     await p.locator('.cb-seg [role="tab"]', { hasText: 'Working' }).click()
     ok((await shownCols()).join() === 'Working' && await p.locator('.cb-col.c-working .cb-card').count() === 3, 'the segmented control picks another', await shownCols())
     await sleep(400)
@@ -230,13 +230,13 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', store: { 'cc-agent-views': { [chiefPane]: 'tasks' } } })
     await p.locator('.rail-board').click({ timeout: 15000 })
     const needs = await until(async () => { const x = await p.locator('.cb-col.c-needs').innerText().catch(() => ''); return /Tidy the release notes/.test(x) ? x : null }, 10000)
-    ok(/Waiting for your answer/.test(needs || ''), 'on the board, under Needs you: it waits for your answer', needs)
+    ok(/Waiting for your answer/.test(needs || ''), 'on the board, under Needs You: it waits for your answer', needs)
     // The board was there already (the view kept from before); the board button's own switch to
     // Tasks lands a moment after its click (Console.jsx showView), so Chat waits for it.
     await sleep(400)
     await p.locator('.pane-head .seg [role="tab"]', { hasText: 'Chat' }).click()
     const row = p.locator('.ct-tray .ct-item', { hasText: 'Tidy the release notes' })
-    ok(!!(await until(async () => /Needs you/.test(await row.innerText().catch(() => '')), 8000)), 'and in the Tasks tray its task says Needs you', await row.innerText().catch(() => ''))
+    ok(!!(await until(async () => /Needs You/.test(await row.innerText().catch(() => '')), 8000)), 'and in the Tasks tray its task says Needs You', await row.innerText().catch(() => ''))
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
   })

@@ -27,7 +27,7 @@ import { tildePath, Menu } from './Rail.jsx'
 import { useRead } from '../readit.js'
 import { settleItems } from '../settled.jsx'
 import { useScreenActions } from '../screenActions.js'
-import { ownTitle } from '../agentTitle.js'
+import { agentName } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
@@ -956,7 +956,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
   }
   return (
     <div className="blocked-card" role="alert">
-      <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Waiting on you') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
+      <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Needs You') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
       {agent.setup === 'trust' && <p className="blocked-why">{t('{name} asks whether you trust the files in this folder. If you say yes, it can read and change them; say no to stop it.', { name: agent.kindLabel || t('The agent') })}</p>}
       {q ? <Question q={q} send={send} busy={busy} keysIn={pane} /> : (
         <>
@@ -1345,7 +1345,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } }))
   }
 
-  const title = agent.chief ? t('Chief of Staff') : ownTitle(agent) || agent.tab || agent.workspace
+  const title = agent.chief ? t('Chief of Staff') : agentName(agent)
   const kindName = agent.kindLabel || agent.kind
   // Named by you (Rename): the name is its title, so the tab's name isn't said twice.
   const where = agent.chief ? (agent.thread && !agent.thread.main ? t('{name} thread · {kind}', { name: agent.thread.name, kind: kindName }) : t('{kind} · sends work to your agents', { kind: kindName })) : `${agent.workspace}${agent.tab && !agent.named && !/^\d+$/.test(agent.tab) ? ` › ${agent.tab}` : ''} · ${kindName}`
@@ -1413,7 +1413,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     <section ref={paneRef} className={`pane console v-${variant} ${minimized ? 'is-min' : ''}`} aria-label={t('{name} console', { name: title })}>
       <PaneHeader icon={agent.chief ? 'helm' : 'bot'} title={shown} subtitle={subtitle} {...controls}
         leading={onBack && <button className="win-btn back" onClick={onBack} aria-label={t('Back')}><Icon name="chevron" size={16} className="flip" /></button>}>
-        <span className={`state-tag st-${agent.status}`}><StatusDot status={agent.status} size={7} />{{ blocked: t('Needs you'), done: t('Done'), working: t('Working'), idle: t('Idle') }[agent.status] || awayWord(agent) || t('Unknown')}</span>
+        <span className={`state-tag st-${agent.status}`}><StatusDot status={agent.status} size={7} />{{ blocked: t('Needs You'), done: t('Done'), working: t('Working'), idle: t('Idle') }[agent.status] || awayWord(agent) || t('Unknown')}</span>
         {agent.muted && <span className="muted-tag" role="img" title={t('Notifications muted (⋯ to unmute)')} aria-label={t('Notifications muted')}><Icon name="bell-off" size={13} /></span>}
         {!minimized && (
           <div className="seg" role="tablist" data-tour="views">
