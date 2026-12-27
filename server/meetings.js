@@ -29,6 +29,7 @@ import * as voices from './voices.js'
 import * as sights from './sights.js'
 import * as doctext from './doctext.js'
 import { DECK_RULES, withoutPictures } from './studio.js'
+import { unpictured } from './unpictured.js'
 import { canOpen } from './files.js'
 import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
@@ -4780,7 +4781,8 @@ const picNote = (c, at) => `![${clock(c.t)}${c.note ? ` ${c.note.replace(/[[\]]/
 // meeting's meetings, the pictures from the screen in time order with their time and note (unless
 // they're in the note's transcript: placed), and its files and links. Save writes it with the
 // pictures in a folder beside the note (at). link(meeting): a link to its note, for a meeting in a
-// combined one.
+// combined one. All of it but your own notes and pictures asks for no picture from the web
+// (unpictured.js): a summary, a link's name and a title can hold what somebody else wrote.
 function noteParts(id, m, { at = 'attachments', link = null, placed = false } = {}) {
   // Your notes as you wrote them, with what AI Assist filled in from the transcript under each line
   // once it has (meetnotes.js), set apart and with the time it was said.
@@ -4790,15 +4792,17 @@ function noteParts(id, m, { at = 'attachments', link = null, placed = false } = 
   const mine = notes.replace(/\]\((<?)captures\//g, (all, lt) => `](${lt}${at}/`)
   const shots = placed ? [] : (m.captures || []).filter((c) => c.kind !== 'paste').sort((a, b) => (a.t || 0) - (b.t || 0))
   const s = summaryParts(readText(path.join(dirOf(id), 'summary.md')))
+  // (Ticked first: an item is known by its words as they were.)
+  const sealed = (x) => unpictured(ticked(x, m))
   const linkLine = (l) => (l.kind === 'url' ? `- [${l.name.replace(/[[\]]/g, '')}](${l.url})` : l.kind === 'mail' ? `- Email: ${l.name}${l.mail.from ? `, from ${l.mail.from}` : ''}${l.mail.mid ? ` ([open in Mail](message://${encodeURIComponent(`<${l.mail.mid.replace(/^<|>$/g, '')}>`)}))` : ''}` : `- [${l.name.replace(/[[\]]/g, '')}](<file://${l.path}>)`)
   return [
-    ...s.lead,
+    ...s.lead.map(sealed),
     mine ? `## My notes\n\n${mine}` : '',
-    ...s.items, ...s.decisions, ...s.rest,
+    ...s.items.map(sealed), ...s.decisions.map(sealed), ...s.rest.map(sealed),
     // A combined meeting: the meetings in it, each with the note it's saved as.
-    m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${link ? `${link(p)} ` : ''}${p.title}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
+    m.parts ? `## Meetings\n\n${partsOf(m).map((p) => `- ${link ? `${link(p)} ` : ''}${unpictured(p.title)}, ${new Date(p.startedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, ${clock(p.seconds || 0)}`).join('\n')}` : '',
     shots.length ? `## From the screen\n\n${shots.map((c) => picNote(c, at)).join('\n\n')}` : '',
-    (m.links || []).length ? `## Files and links\n\n${m.links.map(linkLine).join('\n')}` : '',
+    (m.links || []).length ? `## Files and links\n\n${unpictured(m.links.map(linkLine).join('\n'))}` : '',
   ]
 }
 // ---------- The notes, as they're written ----------
@@ -4855,15 +4859,16 @@ const changedAt = (m) => new Date(Math.max(Date.parse(m.endedAt || m.startedAt) 
 function renderNotes(id, m, o, has) {
   const at = new Date(m.startedAt)
   const label = (src) => (src === 'them' ? o.them : o.you)
-  const said = m.parts ? [] : transcript(id).filter((l) => l.text)
-  const people = o.people ? peopleOf(m, said) : []
-  const projects = o.people ? projectsOf(m) : []
-  const orgs = o.people ? orgsOf(m) : []
+  const title = unpictured(m.title)
+  const said = m.parts ? [] : transcript(id).filter((l) => l.text).map((l) => ({ ...l, text: unpictured(l.text), ...(l.name ? { name: unpictured(l.name) } : {}) }))
+  const people = (o.people ? peopleOf(m, said) : []).map(unpictured)
+  const projects = (o.people ? projectsOf(m) : []).map(unpictured)
+  const orgs = (o.people ? orgsOf(m) : []).map(unpictured)
   const personLink = (n) => (o.peopleFolder ? `[[${o.peopleFolder}/${n}|${n}]]` : `[[${n}]]`)
   const front = (type, extra) => (o.frontmatter ? [
-    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(type === 'transcript' ? `${m.title} - Transcript` : m.title)}`], ['type', ` ${type}`],
+    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(type === 'transcript' ? `${title} - Transcript` : title)}`], ['type', ` ${type}`],
     ['created', ` ${at.toISOString()}`], ['updated', ''], ['date', ` ${dayOf(at)}`], ['duration', ` ${clock(m.seconds || 0)}`],
-    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(m.event?.attendees)}`],
+    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList((m.event?.attendees || []).map(unpictured))}`],
     ...(o.people ? [['people', ` ${yamlList(people.map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${p}]]`))}`], ...(orgs.length ? [['organizations', ` ${yamlList(orgs.map((p) => `[[${p}]]`))}`]] : [])] : []),
     ['tags', ` ${yamlList(type === 'transcript' ? ['meeting', 'transcript'] : ['meeting'])}`], ['source', ' bridge-ai'], ...extra,
   ] : null)
@@ -4882,7 +4887,7 @@ function renderNotes(id, m, o, has) {
     const inOne = placed ? `## Transcript\n\n${lines((l) => (l.head ? `### ${l.head.title}` : l.pic ? picNote(l.pic, PIC_AT) : `[${clock(l.t0)}] ${speaker(l, label)}: ${l.text}`))}` : ''
     notes.push({
       type: 'note', front: front('note', has.transcript ? [['transcript', ' "[[bridge-ai:transcript]]"']] : []),
-      block: ticked([`# ${m.title}`, about, ...noteParts(id, m, { at: PIC_AT, link: (p) => `[[bridge-ai:meeting/${p.id}]]`, placed }), has.transcript ? 'Transcript: [[bridge-ai:transcript]]' : inOne].filter(Boolean).join('\n\n'), m),
+      block: ticked([`# ${title}`, about, ...noteParts(id, m, { at: PIC_AT, link: (p) => `[[bridge-ai:meeting/${p.id}]]`, placed }), has.transcript ? 'Transcript: [[bridge-ai:transcript]]' : inOne].filter(Boolean).join('\n\n'), m),
     })
   }
   // The transcript as Granola writes it: a heading per stretch, with who and the time of day (and
@@ -4891,7 +4896,7 @@ function renderNotes(id, m, o, has) {
   if (has.transcript) {
     notes.push({
       type: 'transcript', front: front('transcript', has.note ? [['note', ' "[[bridge-ai:note]]"']] : []),
-      block: [`# Transcript for: ${m.title}`, lines((l) => (l.head ? `## ${l.head.title}` : l.pic ? picNote(l.pic, PIC_AT) : `### ${speaker(l, label)} (${new Date(at.getTime() + l.t0 * 1000).toLocaleTimeString('en-GB')})\n\n${l.text}`)) || '_Nothing was transcribed._'].join('\n\n'),
+      block: [`# Transcript for: ${title}`, lines((l) => (l.head ? `## ${l.head.title}` : l.pic ? picNote(l.pic, PIC_AT) : `### ${speaker(l, label)} (${new Date(at.getTime() + l.t0 * 1000).toLocaleTimeString('en-GB')})\n\n${l.text}`)) || '_Nothing was transcribed._'].join('\n\n'),
     })
   }
   const h = notesync.hashOf(JSON.stringify(notes))

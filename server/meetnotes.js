@@ -34,6 +34,7 @@ import { eventOf as prepEvent, keyOf as prepKey } from './meetprep.js'
 import { readVoice } from './mailassist.js'
 import * as counts from './counts.js'
 import { onlyOf } from './aiconsent.js'
+import { unpictured } from './unpictured.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
@@ -381,7 +382,8 @@ export function filledText(id, m) {
   const v = readJSON(fileOfFill(id))
   if (!v?.lines) return null
   if (v.notes !== hash(notesNow(id, m?.sections))) return null
-  const md = filledMarkdown(v)
+  // (What the model filled in asks for no picture from the web in a saved note: unpictured.js.)
+  const md = filledMarkdown({ lines: v.lines.map((l) => ({ ...l, add: (l.add || []).map((a) => ({ ...a, text: unpictured(a.text) })) })) })
   return md ? `_Under each of your lines, what the meeting said about it, filled in by AI Assist._\n\n${md}` : null
 }
 
