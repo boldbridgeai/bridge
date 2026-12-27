@@ -17,6 +17,10 @@
 // where there's no window to prove itself. Any program with the key could send the same, so project
 // memory doesn't take it as attended; the playbook guard, which can only list there, goes by it.
 //
+// 'tab', 'newphone': from a browser tab beside the app, or a phone not kept yet, which can't be told
+// from a program's. Unattended, as a program's is, but Chief of Staff is told so with the line
+// (shared/chieftold.js), so it says a note of its waits rather than that it's made.
+//
 // And whether it was said out loud (3.31.0, Talk to Chief of Staff: server/talk.js): a line sent by
 // the talk route (asSpoken, only for a request from Bridge AI's own page or a paired phone) is marked
 // spoken through to when it goes in, held in the queue or not. While a Chief of Staff's last line is
@@ -29,24 +33,27 @@ const last = new Map() // paneId -> { from: 'person' | 'page' | 'bridge', at, n,
 const listeners = new Set()
 let n = 0
 const LONGEST_MS = 10 * 60_000 // a request that's never answered isn't a person's for ever
-const known = (from) => (from === 'person' || from === 'page' ? from : 'bridge')
+const SAID = new Set(['person', 'page', 'tab', 'newphone'])
+const known = (from) => (SAID.has(from) ? from : 'bridge')
 
-// What's being sent now, inside a person's request that's still being answered: 'person' (or 'page'),
-// else null.
+// What's being sent now, inside a person's request that's still being answered: 'person' (or 'page',
+// 'tab', 'newphone'), else null.
 export const current = () => { const s = store.getStore(); return s && !s.over && Date.now() - s.at < LONGEST_MS ? s.from : null }
 // Whether a request is a person's: the app's own window here (its MAC) or a kept, paired phone, as
 // only they may keep memory (index.js: projmemory.js canKeep). Not the page's cookie alone: any
 // program that can read the key can make it, the Chief of Staff's shell included, and a line it
 // sent its own pane with it would make its turn attended (BR-303). Until told, the page's.
-// (Answers 'person', or 'page' where there's no app; or only whether it's a person's.)
+// (Answers 'person', 'page' where there's no app, 'tab' or 'newphone'; or only whether it's a person's.)
 let personCheck = (req) => !!req?.viaPage
 export const usePerson = (fn) => { personCheck = fn }
-const personOf = (req) => { try { const p = personCheck(req); return p === 'page' ? 'page' : p ? 'person' : null } catch { return null } }
+const fromOf = (req) => { try { const p = personCheck(req); return SAID.has(p) ? p : p ? 'person' : null } catch { return null } }
+export const whose = (req) => fromOf(req)
+const personOf = (req) => { const p = fromOf(req); return p === 'person' || p === 'page' ? p : null }
 // Run fn as a person's sending, when the request is a person's (personOf), until it's answered: also
 // when the answer can't reach them (their phone's connection dropped), so a line still going in then
 // is theirs.
 export function asPerson(req, fn) {
-  const from = req ? personOf(req) : null
+  const from = req ? fromOf(req) : null
   if (!from) return fn()
   const mark = { from, at: Date.now(), over: false }
   const res = req.res
@@ -78,7 +85,9 @@ export function submitted(paneId, from, agent = null, { spoken = spokenNow() } =
 // window or on a kept phone; a program's (one that sends keys with the key) is Bridge AI's, as its
 // lines are. typing: just before they go in. (Ctrl+M is Enter to a terminal.)
 const ENTER = /^(enter|return|ctrl\+m)$/i
-const entered = (steps) => steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => ENTER.test(String(k)))) || (typeof s?.text === 'string' && /\r/.test(s.text)))
+// (As a terminal is sent it: a return, or Enter as the newer keyboard protocols and a keypad write it.)
+export const ENTERS = /[\r\n]|\x1bOM|\x1b\[(?:13|57414)(?:[;:][\d;:]*)?u/ // eslint-disable-line no-control-regex
+const entered = (steps) => steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => ENTER.test(String(k)))) || (typeof s?.text === 'string' && ENTERS.test(s.text.replace(/\n/g, ''))))
 const typist = (req) => known(personOf(req))
 export function typing(req, paneId, steps = []) { if (req && entered(steps)) before(paneId, typist(req)) }
 export function typed(req, paneId, steps = []) { if (req && entered(steps)) submitted(paneId, typist(req)) }

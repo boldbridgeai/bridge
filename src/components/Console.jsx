@@ -31,6 +31,7 @@ import { agentName } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
+import { withoutTold } from '../../shared/chieftold.js'
 import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
 import { LocalTrouble, localDoing } from './models/LocalAgent.jsx'
@@ -373,7 +374,8 @@ const splitAttached = (text) => {
 const IMAGE_MARK = /\[Image (?:#\d+|: source: [^\]\n]+)\]\s*/g
 // Claude Code wraps text you pasted in <pasted_content> tags; show the text alone.
 const PASTE_TAG = /<\/?pasted_content\b[^>]*>\n?/g
-const normMsg = (t) => splitAttached(String(t || '').replace(IMAGE_MARK, '').replace(PASTE_TAG, '').replace(/<\/?image\b[^>]*>/g, '')).body.replace(/\s+/g, ' ').trim()
+// (What Chief of Staff was told with it, shared/chieftold.js, isn't yours to read.)
+const normMsg = (t) => splitAttached(withoutTold(t).replace(IMAGE_MARK, '').replace(PASTE_TAG, '').replace(/<\/?image\b[^>]*>/g, '')).body.replace(/\s+/g, ' ').trim()
 // The agent's copy can differ from what was sent: Claude rewrites attachments, and text already
 // in its input box could get merged in. Containment covers both.
 const sameMsg = (a, b) => {
@@ -396,8 +398,9 @@ const REPORTED = /^\(Spoken report\) /
 // files as chips that open them.
 function UserText({ text, images = [], paneId }) {
   const [view, setView] = useState(null) // index into pics
-  const said = SAID.exec(String(text))
-  const split = splitAttached((said ? said[1] : String(text).replace(REPORTED, '')).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
+  const mine = withoutTold(text)
+  const said = SAID.exec(mine)
+  const split = splitAttached((said ? said[1] : mine.replace(REPORTED, '')).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
   const body = split.body.trim()
   const pics = [
     ...images.map((im) => ({ src: `${BASE}/api/agents/${encodeURIComponent(paneId)}/image?uuid=${encodeURIComponent(im.uuid)}&i=${im.i}`, name: t('Pasted image') })),

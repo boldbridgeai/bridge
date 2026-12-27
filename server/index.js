@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
 import { isPlace } from '../shared/appplaces.js'
+import { chiefTold, isUnsure } from '../shared/chieftold.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
@@ -336,7 +337,15 @@ projMemory.configure(cfg, {
 // A person's line to an agent (runtime/origin.js) is one from where a person keeps memory: the app's
 // window here or a kept phone, never the cookie alone (BR-303).
 // With no app here, a line from its own signed-in page is told apart as 'page' (pageHere).
-origin.usePerson((req) => (projMemory.canKeep(req) ? 'person' : pageHere(req) ? 'page' : null))
+origin.usePerson((req) => (projMemory.canKeep(req) || linkedPerson(req) ? 'person' : pageHere(req) ? 'page' : unsureOf(req)))
+// ...or from a page of Bridge AI's that can't be told from a program's: a browser tab beside the app, or
+// a phone not kept yet (or another of your computers', as it says). Chief of Staff is told that with it.
+function unsureOf(req) {
+  const d = relay.deviceOf(provenDevice(req))
+  if (d) return d.kind === 'computer' ? (req.headers[ITSELF] ? null : 'tab') : 'newphone'
+  return req.viaPage ? (guard.viaTailnet(req) ? 'newphone' : 'tab') : null
+}
+const told = (agent, text, from = origin.current()) => (isUnsure(from) && agentMemory.isChief(agent?.paneId, agent) && text && !/^\s*[/!]/.test(text) ? `${text}\n\n${chiefTold(from)}` : text)
 // (Its instructions and tools, made again as each Chief of Staff starts: chief.js. First, so what the
 // guard below looks at is what's there then.)
 origin.onStarting((cwd) => { if (CHIEF_OWN && path.resolve(String(cwd || '')) === path.resolve(CHIEF_OWN)) { prepareChief(cfg); return manual.writeCopies(CHIEF_OWN) } })
@@ -2406,7 +2415,7 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
   try {
     const at = new Date().toISOString()
     origin.before(paneId, origin.current(), agent)
-    const r = await promptSafe(rt, paneId, screenUse.before(paneId, want, text), agent)
+    const r = await promptSafe(rt, paneId, screenUse.before(paneId, want, told(agent || { paneId }, text)), agent)
     origin.submitted(paneId, origin.current(), agent)
     screenUse.begin(paneId, agent, want, text)
     wentIn.set(paneId, Date.now())
@@ -2628,7 +2637,7 @@ async function startChief({ prompt, said } = {}) {
   const kind = await chiefKind()
   // Next to its threads, if any are open.
   const home = f.agents.find((a) => a.chief)?.workspaceId
-  const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', ...(prompt ? { prompt, noteAs: said ?? prompt } : {}), env: { BRIDGE_THREAD: 'main' } })
+  const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', ...(prompt ? { prompt: told({ chief: true }, prompt), noteAs: said ?? prompt } : {}), env: { BRIDGE_THREAD: 'main' } })
   counts.add('chief.started')
   counts.first('chief')
   pushFleet()
@@ -2650,7 +2659,7 @@ app.post('/api/chief/threads', wrap(async (req) => {
   const home = mainChief(f)?.workspaceId || f.agents.find((a) => a.chief)?.workspaceId || f.workspaces?.find((w) => isChiefName(w.label))?.id
   const id = threads.reserve()
   try {
-    const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: name, workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', prompt: String(req.body?.prompt || '').trim() || undefined, env: { BRIDGE_THREAD: id } })
+    const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: name, workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', prompt: told({ chief: true }, String(req.body?.prompt || '').trim()) || undefined, env: { BRIDGE_THREAD: id } })
     threads.started(id, { paneId: out.paneId, session: f.session })
     counts.add('chief.threads')
     counts.first('chief')
@@ -2767,7 +2776,7 @@ app.post('/api/agents/:pane/rewind', wrap(async (req) => {
   if (!text || !original) throw new Error('Nothing to send')
   // (Sent again in its place: @screen in it gives the screen as a new message's does.)
   const want = await screenUse.claim(req, agent.paneId, text, screenNonce(req))
-  const typed = screenUse.before(agent.paneId, want, text)
+  const typed = screenUse.before(agent.paneId, want, told(agent, text))
   origin.before(agent.paneId, origin.current(), agent)
   const r = await agentMemory.undoing(req, agent, () => (agent.kind === 'codex'
     ? codexRewindAndSend(rt, agent, { original, back, text: typed })
@@ -3649,7 +3658,7 @@ async function tellChief(text, { thread = null } = {}) {
     return await onPane(mate.paneId, async () => {
       if (mate.status === 'blocked' || holdFor(mate.paneId, mate, text)) return held()
       origin.before(mate.paneId, origin.current(), mate)
-      await promptSafe(rt, mate.paneId, text, mate)
+      await promptSafe(rt, mate.paneId, told(mate, text), mate)
       origin.submitted(mate.paneId, origin.current(), mate)
       wentIn.set(mate.paneId, Date.now())
       // (What it hands out answering this isn't answering something said out loud: talk.js.)
@@ -3805,7 +3814,7 @@ async function lookAtFleet() {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a, { spoken: !!item?.spoken }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, item?.pick ? t : told(a, t, item?.origin), a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a, { spoken: !!item?.spoken }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
@@ -6113,6 +6122,17 @@ app.post('/api/panes/:pane/text', wrap(async (req) => {
   origin.typed(req, req.params.pane, steps)
   touched(req.params.pane)
   return { ok: true }
+}))
+// A terminal opened in Bridge AI (attach.js) says with this whose it is: a socket carries no proof of the
+// window it's from. Good once, for half a minute, for that terminal.
+const attachPasses = new Map() // its pass -> { pane, by, until }
+app.post('/api/panes/:pane/attach-pass', wrap((req) => {
+  for (const [k, p] of attachPasses) if (p.until < Date.now()) attachPasses.delete(k)
+  const by = origin.whose(req)
+  if (!by) return { pass: null }
+  const pass = randomUUID()
+  attachPasses.set(pass, { pane: req.params.pane, by, here: !provenDevice(req), until: Date.now() + 30_000 })
+  return { pass }
 }))
 app.post('/api/panes/:pane/keys', wrap(async (req) => {
   const keys = (req.body?.keys || []).map(String)
@@ -9557,12 +9577,26 @@ function botsYours(req, what, or = '') {
     ? `Only you can ${what}: in Bridge AI on ${relay.thisName()} itself, or on a phone paired with it. Not from another computer, a program or an agent.`
     : null, req.viaPage ? '' : or)
 }
-// (From another of your computers too, as it was: what came through its link is as much as can be told
-// of who pressed there. What lets a bot do more isn't taken from there: botsYours.)
-const saidByYou = (req) => !!(personOf(req) || pageHere(req) || (relay.deviceOf(provenDevice(req))?.kind === 'computer' && !req.headers[ITSELF]))
+// From another of your computers, kept here, when it says its own app's window or a phone it keeps asked
+// (x-bridge-person, machines.js; from a computer only, relay.js): 'window' | 'phone', else null. What lets
+// a bot do more isn't taken from there: botsYours.
+function linkedFrom(req) { const d = relay.deviceOf(provenDevice(req)); return d?.kind === 'computer' && !req.headers[ITSELF] ? d : null }
+function linkedPerson(req) {
+  const d = linkedFrom(req)
+  const said = req.headers['x-bridge-person']
+  return d && !relay.unkept(d) && (said === 'window' || said === 'phone') ? said : null
+}
+const saidByYou = (req) => !!(personOf(req) || pageHere(req) || linkedPerson(req))
 function botsSaid(req, what, or = '') {
   if (saidByYou(req)) return
   const none = windowkey.noneNow() === true
+  const from = linkedFrom(req)
+  if (from) {
+    const here = relay.thisName()
+    throw Object.assign(new Error(relay.unkept(from) ? `Keep ${from.name} in Bridge AI on ${here} first: only you can ${what}, there, on a phone it keeps, or on a computer it keeps.`
+      : req.headers['x-bridge-person'] === undefined ? `Only you can ${what}, and the version of Bridge AI on ${from.name} can't say it was you. Update it there, or do this on ${here}.`
+        : `Only you can ${what}: in the Bridge AI app on ${from.name}, on a phone it keeps, or on ${here}. Not from a browser tab, a program or an agent.`), { status: 403, code: 'person' })
+  }
   botsNo(req, what, `Only you can ${what}: in ${none ? 'Bridge AI' : 'the Bridge AI app'} on ${relay.thisName()}, on a phone paired with it, or from another of your computers. Not from ${none ? '' : 'a browser tab, '}a program or an agent.`, req.viaPage ? '' : or)
 }
 // (A phone let in over Tailscale, beside an app: what tells it from a program here is only what the
@@ -11106,7 +11140,12 @@ const server = http.createServer(app)
 // (`bridge-ai attach`, built-in runtime). Each checked by the guard first.
 const upgrades = [
   ...(rt.name === 'herdr' ? [['/api/tty', ttyHandler()]] : []),
-  ...(rt.attach ? [['/api/panes/', attachHandler(rt, { hold: (req, pane, data) => { drafts.typed(pane, [{ text: String(data) }]); return inputHold(req, pane, { text: data }) } })]] : []),
+  ...(rt.attach ? [['/api/panes/', attachHandler(rt, {
+    hold: (req, pane, data) => { drafts.typed(pane, [{ text: String(data) }]); return inputHold(req, pane, { text: data }) },
+    pass: (pane, id) => { const p = attachPasses.get(id); attachPasses.delete(id); return p && p.pane === pane && p.until > Date.now() ? p : null },
+    // (Yours while no agent has this screen: it could type in that window.)
+    line: async (pane, by, fn) => { const from = by && !(by.here && agentAtIt('computer')) ? by.by : null; origin.before(pane, from); const r = await fn(); origin.submitted(pane, from); return r },
+  })]] : []),
 ]
 const onUpgrade = async (req, socket, head) => {
   if (!(await guard.upgrade(req)) || !pages.upgrade(req)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy() }

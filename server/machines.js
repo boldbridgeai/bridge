@@ -1296,6 +1296,11 @@ const heldWhy = (req) => { try { hold(req); return null } catch (e) { return e.m
 // (Stopping something there is never held.)
 const NOT_HELD = /^\/api\/(screen-use\/stop|remote\/live\/end)$/
 const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|remote\/countdown-approve|screen-pilot\/(models|start|sessions(\/[^/]+(\/(steer|listening|confirm|resume|cancel|stop|approve-step))?)?)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
+// ...and what only you may do on that computer, or say to its Chief of Staff as yours (index.js
+// linkedPerson: a bot's drafts and questions, what it remembers, a post of its, a message or a task for
+// Chief of Staff): marked the same way, or as from nobody it can tell ('none': a browser tab, a program),
+// so a computer older than this, which marks none of them, is told apart and asked to update.
+const SAID_ROUTES = /^\/api\/(bots|routines|memory|connections)(\/|$)|^\/api\/(agents\/launch|agents\/[^/]+\/(asks|continue)|panes\/[^/]+\/attach-pass|chief\/(launch|tasks|tasks\/[^/]+\/reply|threads)|ideas\/[^/]+\/send|studio\/ask|talk)$/
 // Your own time and what Insights makes of it (index.js /api/insights/you), and the write-up made with
 // it (/api/insights, /run): a computer says and answers it only for a Bridge AI page, so one of this
 // computer's going there is marked as that (x-bridge-person: page, for a window, a browser tab let in
@@ -1303,10 +1308,10 @@ const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|remote\/countdown-app
 const PAGE_ROUTES = /^\/api\/insights(\/(you|here|run)(\/|$)|$)/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
-const bodyOf = async (req) => {
+const bodyOf = async (req, max = MAX_BODY) => {
   const parts = []
   let n = 0
-  for await (const c of req) { n += c.length; if (n > MAX_BODY) return null; parts.push(c) }
+  for await (const c of req) { n += c.length; if (n > max) return null; parts.push(c) }
   return Buffer.concat(parts, n)
 }
 
@@ -1335,16 +1340,20 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
   const h = Object.entries(req.headers).filter(([k]) => PASS.has(k)).map(([k, v]) => [k, String(v)])
   // (A person here, for @screen on that computer: marked, its body read first for the window's proof.)
   let body = null
-  if (PERSON_ROUTES.test(u.split('?')[0])) {
-    if (!['GET', 'HEAD'].includes(req.method)) {
-      try { body = await bodyOf(req) } catch { return res.status(400).json({ error: 'The request didn\'t come whole' }) }
+  const at = u.split('?')[0]
+  const said = SAID_ROUTES.test(at)
+  if (said || PERSON_ROUTES.test(at)) {
+    const reads = ['GET', 'HEAD'].includes(req.method)
+    if (!reads) {
+      try { body = await bodyOf(req, said ? 30 * MAX_BODY : MAX_BODY) } catch { return res.status(400).json({ error: 'The request didn\'t come whole' }) }
       if (!body) return res.status(413).json({ error: 'That\'s more than one message takes.' })
       if (req.headers['x-bridge-window']) req.bodySha256 = createHash('sha256').update(body).digest('hex')
     }
     const who = personOf(req)
     if (who === 'window' || who === 'phone') h.push(['x-bridge-person', who])
+    else if (!reads) h.push(['x-bridge-person', 'none'])
   }
-  if (PAGE_ROUTES.test(u.split('?')[0]) && req.viaPage) h.push(['x-bridge-person', 'page'])
+  if (PAGE_ROUTES.test(at) && req.viaPage) h.push(['x-bridge-person', 'page'])
   h.push(['x-bridge-machine', relay.thisName()])
   // (Which of this computer's devices it's for, as the relay proved it ran it for that device: a
   // program here holding this computer's key can say x-bridge-relay, but can't prove it.)

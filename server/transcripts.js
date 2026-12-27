@@ -3,6 +3,7 @@
 // Codex:       $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>[_<rollout id>].jsonl
 //              (~/.codex without CODEX_HOME), packed to .jsonl.zst once a week old
 import { plainText } from '../shared/plaintext.js'
+import { withoutTold } from '../shared/chieftold.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -1197,7 +1198,7 @@ function previewOf(kind, sessionId, file) {
   const stopped = (m) => m.role === 'user' && /^\[Request interrupted by user[^\]]*\]\s*$/.test(m.text || '')
   const words = last && stopped(last) ? [...msgs].reverse().find((m) => (m.role === 'assistant' || m.role === 'user') && !stopped(m)) || last : last
   return {
-    text: words ? excerpt(words.text, 220) : '',
+    text: words ? excerpt(words.role === 'user' ? withoutTold(words.text) : words.text, 220) : '',
     said: words ? words.text.slice(0, 4000) : '',
     ends: words ? words.text.slice(-4000) : '',
     failed: !!last?.error,
