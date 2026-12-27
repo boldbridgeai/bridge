@@ -112,6 +112,13 @@ function shutOut(url, data) {
   for (const f of shutSubs) f(shut)
 }
 
+// What only you can do, turned down here for being asked in a browser tab, or a save there that waits
+// for you to keep it: OpenInApp.jsx offers to open it in the app, where that's what this page is.
+export function saidElsewhere(url, status, data) {
+  const waits = status < 400 && typeof data?.waits === 'string' ? data.waits : null
+  if (waits || (status === 403 && ['person', 'window'].includes(data?.code))) window.dispatchEvent(new CustomEvent('bridge-in-app', { detail: { url, waits } }))
+}
+
 const SETTLE = 1500
 // An answer's JSON, {} for one with none (empty, or not JSON). One whose body didn't come whole (the
 // link to the computer dropped while it came: a phone's link through the relay) fails, as the request
@@ -139,6 +146,7 @@ async function call(url, { asked = [], ...opts } = {}) {
   // again, once, the server says how to get back in (server/apiauth.js).
   if (res.status === 401 && data.code === 'apiKey') signedOut()
   if (res.status === 403) shutOut(url, data)
+  saidElsewhere(url, res.status, data)
   // From a phone, what this sends would go on to an AI provider you haven't allowed yet: the line
   // asks (aiconsent.js). Allow tells the computer it showed and sends this again (once for each
   // provider it goes to); Not Now sends nothing and throws, saying so (code 'consentDeclined').

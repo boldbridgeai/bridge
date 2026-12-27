@@ -73,6 +73,7 @@ import Manual from './components/Manual.jsx'
 import RemoteAgent from './components/RemoteAgent.jsx'
 import { RemoteHere, ScreenLive } from './components/remote/Here.jsx'
 import AiConsent from './components/AiConsent.jsx'
+import OpenInApp from './components/OpenInApp.jsx'
 import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
 import { TalkCard, TalkKeys, TalkButton, talkKeyLabel } from './voice/Talk.jsx'
@@ -893,6 +894,8 @@ function App() {
       }
       if (!id) return
       if (id === 'view:map') { openMapRef.current?.(); return }
+      // (To Keep, in Memory: from a browser tab's Open in Bridge AI, shared/appplaces.js.)
+      if (id === 'view:to-keep') { setSettings(null); setInbox(null); openToKeep(); return }
       // (Asked for from Settings, or a list over the page: it comes to the front.)
       if (id === 'view:models') { setSettings(null); setInbox(null); setNewAgent(null) }
       // From a "needs you" notification: at its Chat, where the question card is. From a finished
@@ -1427,6 +1430,8 @@ function App() {
           by your computer, by the demo and by Cloud Agents, which sends from this phone, once at
           setup and, for a provider not allowed then, by a line by the message box at its first use. */}
       <Quiet name="AI provider consent"><AiConsent local={cloudOnly} demo={import.meta.env.MODE === 'demo'} /></Quiet>
+      {/* What only you can do, asked for in a browser tab beside the app: Open in Bridge AI. */}
+      {!cloudOnly && <Quiet name="Open in Bridge AI"><OpenInApp /></Quiet>}
       {/* (Tools' first: what it doesn't take, audio and video, is Transcribe's.) */}
       {toolsOn && <ToolHost />}
       {/* (Calculate and Convert needs none of the computer's tools: with Tools off, or no computer, too.) */}

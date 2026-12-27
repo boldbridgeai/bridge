@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
+import { isPlace } from '../shared/appplaces.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
@@ -1798,6 +1799,21 @@ const tellApp = (event, data) => {
   if (!appFeeds.size) { toApp.push(line); toApp.splice(0, toApp.length - 5); return }
   for (const res of appFeeds) res.write(line)
 }
+// Open in Bridge AI, from a browser tab here on this computer: the app's own window comes forward at
+// the place asked for (shared/appplaces.js: only those, by name), where what only you can do is done.
+// The app closed: opened first, and shown there once it's up (tellApp keeps it). GET: whether there's
+// an app to open, open now or closed; null, and it isn't offered.
+const appToShow = (req) => (!req.viaPage || !atThisComputer(req) ? null : appFeeds.size ? 'open' : fixes.openBridge(false) ? 'closed' : null)
+app.get('/api/app/show', wrap((req) => ({ app: appToShow(req), computer: relay.thisName() })))
+app.post('/api/app/show', wrap(async (req) => {
+  const place = String(req.body?.place || '')
+  if (!isPlace(place)) throw Object.assign(new Error('There\'s no such place in Bridge AI'), { status: 400 })
+  const now = appToShow(req)
+  if (!now) throw Object.assign(new Error(`Bridge AI couldn't be opened from here: open it on ${relay.thisName()} yourself.`), { status: 409 })
+  tellApp('show', { place })
+  if (now === 'closed') await fixes.openBridge()
+  return { ok: true }
+}))
 signing.routes(app, { wrap, rootOf, sq, window: signWindow, phone: signPhoneOf, nameOf: (req) => whoAsks(req), record: (x) => studio.noteSigned(x), tellApp, you: () => settings.cleanName(cfg.name) })
 // The app checking this server before it sends anything (windowkey.js): that it's the one the app
 // started (proof, to the app's nonce), and that it has the app's window secret (hello: a nonce, then
