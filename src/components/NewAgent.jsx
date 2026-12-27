@@ -149,15 +149,17 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const [repoTick, setRepoTick] = useState(0)
   const [looking, setLooking] = useState(mode === 'project') // whether it's a repo isn't known yet
   useEffect(() => {
-    if (mode !== 'project') return
+    if (mode !== 'project') return undefined
+    let on = true // (an answer about the folder before is let go)
     setLooking(true)
     const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(whole(cwd))}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
+      if (!on) return
       setRepo(r.repo ? r : null)
       setNotRepo(r.repo ? null : r)
       if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own || (!!initial.own && !r.noBranch)); setSetup(r.setup); setBase('') }
       repoSeen.current = r.repo
-    }).catch(() => setRepo(null)).finally(() => setLooking(false)), 250)
-    return () => clearTimeout(t)
+    }).catch(() => on && setRepo(null)).finally(() => on && setLooking(false)), 250)
+    return () => { on = false; clearTimeout(t) }
   }, [cwd, name, branch, mode, folderName, repoTick])
   // Why it can't have one there: said in a repository, and in any folder when an own branch is what this was opened for.
   const noOwn = mode === 'project' && (repo || initial.own || notRepo?.noBranch === 'other') ? noBranchWhy(repo || notRepo) : null

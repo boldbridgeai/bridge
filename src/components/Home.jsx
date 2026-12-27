@@ -181,14 +181,18 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   }
   const access = agent.access && project ? (ACCESS.find((a) => a.id === pref.access) || ACCESS[0]) : ACCESS[0]
   useEffect(() => {
-    if (!project) { setRepo(null); return }
+    if (!project) { setRepo(null); return undefined }
     setRepo(undefined)
     const at = project.path
-    api(`/repo?dir=${encodeURIComponent(at)}`).then((r) => { setRepo(r.repo ? r : null); if (ownOf.current !== at) setOwn(!!r.own); ownOf.current = at }).catch(() => setRepo(null))
+    let on = true // (an answer about the project picked before is let go)
+    api(`/repo?dir=${encodeURIComponent(at)}`).then((r) => { if (!on) return; setRepo(r.repo ? r : null); if (ownOf.current !== at) setOwn(!!r.own); ownOf.current = at }).catch(() => on && setRepo(null))
+    return () => { on = false }
   }, [project?.path, cdTick]) // eslint-disable-line react-hooks/exhaustive-deps
   // Why an agent can't have its own branch in it (a new repository, with no commits yet).
   const noOwn = project ? noBranchWhy(repo) : null
-  useLookAgain(!!noOwn, () => api(`/repo?dir=${encodeURIComponent(project.path)}`).then((r) => { if (r.repo && ownOf.current === project.path) setRepo(r) }).catch(() => {}))
+  const now = useRef(null)
+  now.current = project?.path
+  useLookAgain(!!noOwn, () => api(`/repo?dir=${encodeURIComponent(project.path)}`).then((r) => { if (r.repo && now.current === project.path) setRepo(r) }).catch(() => {}))
   // (Not from a dialog over it, or another box being typed in: its projects can come in late.)
   useEffect(() => { const at = document.activeElement; if (autoFocus && !document.querySelector('.modal-backdrop') && !(at !== box.current && at?.matches?.('input, textarea, [contenteditable]'))) box.current?.focus() }, [autoFocus, project?.path])
 
