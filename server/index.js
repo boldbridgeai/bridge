@@ -166,6 +166,7 @@ import * as signPhone from './signphone.js'
 import * as signStore from './signstore.js'
 import * as windowkey from './windowkey.js'
 import { provenDevice, ITSELF } from './relayproof.js'
+import { LEFT } from './inbox.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
 import * as macApp from './macapp.js'
@@ -344,7 +345,8 @@ projMemory.configure(cfg, {
 // A person's line to an agent (runtime/origin.js) is one from where a person keeps memory: the app's
 // window here or a kept phone, never the cookie alone (BR-303).
 // With no app here, a line from its own signed-in page is told apart as 'page' (pageHere).
-origin.usePerson((req) => (projMemory.canKeep(req) || linkedPerson(req) ? 'person' : pageHere(req) ? 'page' : unsureOf(req)))
+origin.usePerson((req) => (req.headers[LEFT] ? 'left' : projMemory.canKeep(req) || linkedPerson(req) ? 'person' : pageHere(req) ? 'page' : unsureOf(req)))
+// (A message a phone left while this computer was off isn't proved to be the phone's: inbox.js.)
 // ...or from a page of Bridge AI's that can't be told from a program's: a browser tab beside the app, or
 // a phone not kept yet (or another of your computers', as it says). Chief of Staff is told that with it.
 function unsureOf(req) {
@@ -7713,7 +7715,7 @@ app.post('/api/relay/devices/:id/keep', wrap(async (req) => {
   return relayFor(req, await relay.keepDevice(req.params.id))
 }))
 // Messages a phone sent while this computer was offline, still on the phone (server/inbox.js).
-app.post('/api/relay/inbox', wrap((req) => relay.fromPhone(req.headers['x-bridge-relay'], req.body)))
+app.post('/api/relay/inbox', wrap((req) => relay.fromPhone(provenDevice(req), req.body)))
 // Where this computer is now, for a paired phone that reached it at the address it moved from
 // (src/moved.js), with a pairing link there made for that phone alone: so only for the phone the relay
 // proves it is (relayproof.js), never one a request only names.

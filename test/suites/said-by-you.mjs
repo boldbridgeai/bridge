@@ -5,6 +5,8 @@
 //     yours on Desk (a bot's memory, a post of its, what Chief of Staff notes on your turn); a program's or
 //     a browser tab's there isn't, nor yours on one not kept yet. One on a version that can't say whose it
 //     was is told to update, or to do it on Desk.
+//   A message a phone left in the relay while Desk was away: Chief of Staff gets it, and its note waits;
+//     one the phone hands over on its own link is yours.
 //   Apply in a bot's chat: a change that only schedules a post, or only makes it answer in a channel, is
 //     yours to apply, as those are anywhere else.
 //   A backup's settings, applied by a program: past the same checks as in Settings.
@@ -19,6 +21,7 @@ import { startKit, startRelay, startModel, checks, until, sleep, asPerson, windo
 import { botKit } from '../lib/bots.mjs'
 import { linkAs, linkKept, keepNew } from '../lib/linkclient.mjs'
 import { enterWatch } from '../../server/runtime/origin.js'
+import { sealNote, boxId, unb64u, rawPublic } from '../../relay/web/link.js'
 
 const { ok, done } = checks('said-by-you')
 const relays = [], kits = [], links = []
@@ -126,6 +129,31 @@ try {
     await until(() => waits('From Studio, by a program'), 12000)
     ok(await waits('From Studio, by a program'), 'a program\'s there: it waits for you', { file: read().slice(-160), waits: (await waiting()).length })
     await clear()
+  })
+
+  // ---------- A message a phone left ----------
+  await part('left while Desk was away', async () => {
+    // (As the phone's page seals one; put in the relay on a connection of its own, or handed over on the phone's.)
+    const me = { privateKey: first.device.privateKey, public: await rawPublic(first.device) }
+    const note = (text) => sealNote(me, unb64u(first.hostKey), JSON.stringify({ m: 'POST', u: `/api/agents/${pane}/prompt`, b: { text } }), 'up')
+    const ws = new WebSocket(`${rd.url.replace(/^http/, 'ws')}/_relay/link`)
+    const said = []
+    ws.on('message', (d, bin) => { if (!bin) said.push(String(d)) })
+    await new Promise((r, j) => { ws.on('open', r); ws.on('error', j) })
+    ws.send(JSON.stringify({ t: 'box', box: await boxId(me.public) }))
+    ws.send(JSON.stringify({ t: 'put', note: await note('Left for you. [playbook Left in the relay]') }))
+    const at = await heard('Left for you.')
+    await until(() => waits('Left in the relay'), 12000)
+    ok(at && !read().includes('Left in the relay') && await waits('Left in the relay') && /this came from a phone while this computer was off or offline, so what you change/.test(got()), 'a message that waited in the relay goes to Chief of Staff, told that its note waits for you, and it does', { said, file: read().slice(-160), waits: (await waiting()).length })
+    ws.close()
+    await clear()
+    await rested()
+    const r = await first.request('POST', '/api/relay/inbox', { notes: [await note('By hand. [playbook Handed over by the phone]')] })
+    await heard('By hand.')
+    await rested()
+    ok(r.json?.results?.[0]?.ok && read().includes('- Handed over by the phone') && !(await waiting()).length, 'one the phone hands over itself is yours, as what you send from it is', { r, file: read().slice(-160) })
+    const no = await tried(fetch(`${desk.url}/api/relay/inbox`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${desk.key}`, 'x-bridge-relay': first.deviceId }, body: JSON.stringify({ notes: [await note('Not by it. [playbook Said to be the phone]')] }) }).then(async (x) => { const j = await x.json(); if (!x.ok) throw Object.assign(new Error(j.error), { status: x.status }); return j }))
+    ok(no.status >= 400 && !got().includes('Not by it.'), 'a program that only says it\'s that phone hands over nothing', no)
   })
 
   // ---------- A tab, or a phone not kept ----------

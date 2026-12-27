@@ -19,7 +19,9 @@
 //
 // 'tab', 'newphone': from a browser tab beside the app, or a phone not kept yet, which can't be told
 // from a program's. Unattended, as a program's is, but Chief of Staff is told so with the line
-// (shared/chieftold.js), so it says a note of its waits rather than that it's made.
+// (shared/chieftold.js), so it says a note of its waits rather than that it's made. 'left', a message
+// a phone left while this computer was off, and 'typed', a line of yours that went in to a box with a
+// program's words in it (stray, below), are as those are.
 //
 // And whether it was said out loud (3.31.0, Talk to Chief of Staff: server/talk.js): a line sent by
 // the talk route (asSpoken, only for a request from Bridge AI's own page or a paired phone) is marked
@@ -33,7 +35,7 @@ const last = new Map() // paneId -> { from: 'person' | 'page' | 'bridge', at, n,
 const listeners = new Set()
 let n = 0
 const LONGEST_MS = 10 * 60_000 // a request that's never answered isn't a person's for ever
-const SAID = new Set(['person', 'page', 'tab', 'newphone'])
+const SAID = new Set(['person', 'page', 'tab', 'newphone', 'left', 'typed'])
 const known = (from) => (SAID.has(from) ? from : 'bridge')
 
 // What's being sent now, inside a person's request that's still being answered: 'person' (or 'page',
@@ -73,10 +75,24 @@ export function asSpoken(fn) {
   else end()
   return r
 }
+// ---------- What a program left in the box ----------
+// Words or keys a program typed in a pane's terminal and nobody has sent yet, by its attach socket, its
+// keys or its text: they'd go in with your next line, and as yours. So the pane is noted as they go in,
+// and a line of yours there is 'typed' until its box is known to be empty (index.js clearStray, and each
+// look at the fleet). n: how many characters or keys that was.
+const strays = new Map() // paneId -> { at, n }
+export function stray(paneId, n = 0) { strays.set(String(paneId), { at: Date.now(), n: (strays.get(String(paneId))?.n || 0) + n }) }
+export const strayed = (paneId) => strays.get(String(paneId)) || null
+export const strayPanes = () => [...strays.keys()]
+// (rec: the note as it was when the box was looked at, so words typed since aren't let go with it.)
+export const unstray = (paneId, rec) => { if (strays.get(String(paneId)) === rec) strays.delete(String(paneId)) }
+const mine = (from) => from === 'person' || from === 'page'
+export const goesAs = (paneId, from) => (mine(from) && strays.has(String(paneId)) ? 'typed' : from)
+
 // A line went in to this pane: from a person, or (anything else) Bridge AI's; spoken, said out loud.
 export function submitted(paneId, from, agent = null, { spoken = spokenNow() } = {}) {
   if (!paneId) return
-  const rec = { from: known(from), at: Date.now(), n: ++n, ...(spoken ? { spoken: true } : {}) }
+  const rec = { from: known(goesAs(paneId, from)), at: Date.now(), n: ++n, ...(spoken ? { spoken: true } : {}) }
   last.set(String(paneId), rec)
   if (last.size > 500) last.delete(last.keys().next().value)
   for (const fn of listeners) { try { fn(String(paneId), rec, agent) } catch { /* a listener's problem */ } }
@@ -101,18 +117,18 @@ export function enterWatch() {
     return hit
   }
 }
-const entered = (steps) => steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => ENTER.test(String(k)))) || (typeof s?.text === 'string' && ENTERS.test(s.text.replace(/\n/g, ''))))
+export const entered = (steps) => steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => ENTER.test(String(k)))) || (typeof s?.text === 'string' && ENTERS.test(s.text.replace(/\n/g, ''))))
 const typist = (req) => known(personOf(req))
 export function typing(req, paneId, steps = []) { if (req && entered(steps)) before(paneId, typist(req)) }
 export function typed(req, paneId, steps = []) { if (req && entered(steps)) submitted(paneId, typist(req)) }
-// (Enter on its own, from a program: what it typed before goes in with it. A person's answers what the
-// agent asks, which isn't a line.)
-export function pressed(req, paneId, keys = []) { if (req && !personOf(req)) typed(req, paneId, [{ keys }]) }
+// (Enter on its own, from a program: what it typed before goes in with it, whoever presses it. A
+// person's answers what the agent asks, which isn't a line.)
+export function pressed(req, paneId, keys = []) { if (req && (!personOf(req) || strays.has(String(paneId)))) typed(req, paneId, [{ keys }]) }
 // A line about to go in (before it's typed: so what it starts can be told from what was there).
 const befores = new Set()
 export function before(paneId, from, agent = null) {
   if (!paneId) return
-  for (const fn of befores) { try { fn(String(paneId), known(from), agent) } catch { /* a listener's problem */ } }
+  for (const fn of befores) { try { fn(String(paneId), known(goesAs(paneId, from)), agent) } catch { /* a listener's problem */ } }
 }
 export const onBefore = (fn) => { befores.add(fn); return () => befores.delete(fn) }
 // An agent about to be started or opened again in this folder (either runtime), before it reads
@@ -127,4 +143,4 @@ export const attended = (paneId) => of(paneId)?.from === 'person'
 export const spokenTurn = (paneId, ms) => { const r = of(paneId); return !!r?.spoken && Date.now() - r.at < ms }
 export const onSubmit = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 // (Tests and a pane that went: forgotten.)
-export const forget = (paneId) => { last.delete(String(paneId)) }
+export const forget = (paneId) => { last.delete(String(paneId)); strays.delete(String(paneId)) }
