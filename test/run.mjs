@@ -466,7 +466,7 @@ const SUITES = [
   // A window showing another of your computers, left alone and come back to: live again by itself.
   { name: 'machine-window', build: 'dist', browser: true, minutes: 12, covers: [/^server\/(machines|machinepages|relay)\.js$/, /^relay\/web\/link\.js$/, /^src\/api\.js$/, /^src\/components\/Machines\.jsx$/, /^desktop\/main\.js$/, /^test\/stand-ins\/relay\.mjs$/] },
   { name: 'remote-files', build: 'dist', browser: true, covers: [/^src\/components\/(Files|FileMedia|FileExtras)\.jsx$/, /^server\/(files|machines|relay|index)\.js$/, /^relay\/web\//, /^test\/fixtures\//] },
-  { name: 'files-ui', build: 'dist', browser: true, minutes: 8, covers: [/^src\/components\/files\//, /^server\/(explorer|files|transfers|projects|index)\.js$/, /^src\/components\/(Files|FileMedia|FileExtras|Rail|Icon)\.jsx$/, /^src\/components\/studio\/pdf\/pdfjs\.js$/, /^src\/components\/studio\/(Studio|HomeFiles)\.jsx$/, /^src\/components\/studio\/(studio|home)\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/trials\.js$/, /^scripts\/tcc-sim\.mjs$/] },
+  { name: 'files-ui', build: 'dist', browser: true, minutes: 8, covers: [/^src\/components\/files\//, /^test\/lib\/disks\.mjs$/, /^server\/(disks|explorer|files|transfers|projects|index)\.js$/, /^src\/components\/(Files|FileMedia|FileExtras|Rail|Icon)\.jsx$/, /^src\/components\/studio\/pdf\/pdfjs\.js$/, /^src\/components\/studio\/(Studio|HomeFiles)\.jsx$/, /^src\/components\/studio\/(studio|home)\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/trials\.js$/, /^scripts\/tcc-sim\.mjs$/] },
   { name: 'files-video', build: 'dist', browser: true, covers: [/^src\/components\/(FileMedia\.jsx|mediaplace\.js|files\/QuickLook\.jsx|meetings\/player\.jsx)$/, /^test\/fixtures\/clip-8s\.mp4$/] },
   { name: 'share-receive', build: null, covers: [/^server\/(transfers|relay)\.js$/, /^desktop\/inboxnote\.js$/, /^test\/lib\/linkclient\.mjs$/] },
   { name: 'meet-sound', build: null, covers: [/^server\/(meetsound|meetings|diskroom)\.js$/] },
@@ -566,7 +566,7 @@ const SUITES = [
   // Back Up to a Folder and Restore From a Folder: meetings, recordings and dictations to a stand-in
   // drive, full and incremental, the last N kept, on a schedule (its clock moved on), a full disk and
   // the drive unplugged; restored onto a fresh kit, never over what's newer there.
-  { name: 'backup-folder', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(backupfolder|dictations|meetmemory)\.js$/, /^src\/components\/settings\/(BackUp|BackUpFolder)\.jsx$/, /^src\/components\/settings\/backup\.css$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/clock\.mjs$/] },
+  { name: 'backup-folder', build: 'dist', browser: true, minutes: 6, covers: [/^test\/lib\/disks\.mjs$/, /^server\/(disks|backupfolder|dictations|meetmemory)\.js$/, /^src\/components\/settings\/(BackUp|BackUpFolder)\.jsx$/, /^src\/components\/settings\/backup\.css$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/clock\.mjs$/] },
   { name: 'voice-chief', build: 'dist', browser: true, covers: [/^src\/voice\//, /^src\/dictation\//, /^src\/components\/Console\.jsx$/, /^src\/components\/settings\/Voice\.jsx$/, /^server\/(voicespeak|tts-worker|speech|chief|index)\.js$/, /^chief\//, /^test\/stand-ins\/sherpa\.cjs$/] },
   // Talk to Chief of Staff: the snapshot and held sends (server/talk.js), the card, the key, the
   // phone's Chief tab through the relay, and the desktop app's key (macmode.js).

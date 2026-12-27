@@ -38,6 +38,7 @@ import JSZip from 'jszip'
 import { startKit, startRelay, checks, until, browser, page, shot, phoneFaults, sleep, noServiceWorker, ROOT, TEST, IS_MAC, IS_WIN, tapPlace } from '../lib/harness.mjs'
 import { richDocx } from '../lib/wordfile.mjs'
 import { deckPptx, boardSlides } from '../lib/deckfile.mjs'
+import { disks } from '../lib/disks.mjs'
 
 const { ok, skip, done } = checks('files-ui')
 const { b, which } = await browser()
@@ -89,9 +90,11 @@ try {
   // Mac nothing is guarded: there, a folder that's slow to answer (Far/Slow, as a network drive can be).
   const sim = !IS_WIN
   const HOLD = 1500
-  const desk = await kitWith('Desk', ra, ({ home }) => (sim ? {
+  let shelf = null // its disks (lib/disks.mjs)
+  const desk = await kitWith('Desk', ra, ({ home, data }) => (shelf = disks(path.dirname(data)), sim ? {
+    ...shelf.env,
     NODE_OPTIONS: `--import ${pathToFileURL(path.join(ROOT, 'scripts', 'tcc-sim.mjs')).href}`, SIM_LOG: '1', SIM_MS: String(HOLD),
-    ...(IS_MAC ? { SIM_PROTECTED: ['Desktop', 'Documents', path.join('Library', 'Mobile Documents')].map((d) => path.join(home, d)).join(':'), SIM_DENY: path.join(home, 'Downloads') }
+    ...(IS_MAC ? { SIM_PROTECTED: ['Desktop', 'Documents', path.join('Library', 'Mobile Documents')].map((d) => path.join(home, d)).concat([...shelf.yours, ...shelf.notYours].map((d) => path.join(shelf.vols, d))).join(':'), SIM_DENY: path.join(home, 'Downloads') }
       : { SIM_PROTECTED: path.join(home, 'Far', 'Slow') }),
   } : {}))
   const lap = await kitWith('Laptop', rb, () => ({}))
@@ -322,6 +325,12 @@ try {
     const sideRows = await p.locator('.fx-side-row').evaluateAll((els) => els.map((e) => e.dataset.label || e.dataset.computer))
     ok(['Favorites', 'Projects', 'Places', 'Locations'].every((s) => sections.includes(s)) && sideRows.includes('Home') && sideRows.includes('Pictures') && sideRows.includes('Laptop') && (!IS_MAC || ['Desktop', 'Documents', 'Downloads', 'iCloud Drive', 'OneDrive'].every((n) => sideRows.includes(n))), 'then the folders: Favorites, cloud drives, Projects, Places and Locations (drives, and Laptop)', { sections, sideRows })
     if (IS_MAC) ok(!looked('Desktop').length && !looked('Documents').length && !looked('Downloads').length && !looked('Library/Mobile Documents').length, 'nothing macOS asks about has been looked into: the page, the sidebar and the home folder never read them')
+    if (IS_MAC) {
+      const drives = await p.locator('.fx-side-sec', { hasText: 'Locations' }).locator('.fx-side-row[data-label]').evaluateAll((els) => els.map((e) => e.dataset.label))
+      ok(shelf.yours.every((n) => drives.includes(n)) && !shelf.notYours.some((n) => drives.includes(n)), 'Locations has your drives and a network share, and not the Recovery macOS hides or an app\'s installer', drives)
+      const seen = (desk.log().match(/\[tcc-sim\] (HELD|FROZE) .*/g) || []).filter((l) => l.includes(shelf.vols + path.sep))
+      ok(!seen.length, 'and none of them was looked into to tell', seen)
+    }
     await snap('home')
   })
   await part('the list, sorted', async () => {
