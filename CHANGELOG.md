@@ -95,6 +95,7 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **A large upload to an app you share**, refused partway by that app, no longer stops Bridge AI.
 - **Opening Bridge AI with start options it doesn't take** is refused, however they're written.
 - **Only you can keep a phone or a computer that pairs**: in the Bridge AI app's own window, or on a phone you already keep. On a server with no app, its own page can. Phones and computers you've kept already stay kept.
+- **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
 - **Settings saved as a whole file** go through the same checks as each one does in Settings.
 
 ## 3.29.4
