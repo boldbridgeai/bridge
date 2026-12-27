@@ -18,7 +18,7 @@ import { localKit, E4B, OSS } from '../lib/localagents.mjs'
 const { ok, skip, done } = checks('local-agents-ui')
 if (process.platform === 'win32') { skip('agents on a model on this computer', 'their stand-ins are shell scripts'); done(); process.exit(0) }
 const LONG = 'reads and writes everything in this folder and says what it found, then does it again '.repeat(2).trim()
-const kit = await localKit('local-agents-ui', { marks: { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['codex', 'claude'], 'gemma-4-e2b': [] }, env: { BRIDGE_LLM_IDLE_MS: '20000', BRIDGE_LLAMA_LOAD_MS: '1500' } })
+const kit = await localKit('local-agents-ui', { marks: { 'gemma-4-e4b': ['claude', 'codex', 'opencode'], 'gpt-oss-20b': ['codex', 'claude'], 'gemma-4-e2b': [] }, env: { BRIDGE_LLM_IDLE_MS: '20000', BRIDGE_LLAMA_LOAD_MS: '8000' } })
 const { b, which } = await browser()
 const openAgent = (p, id) => p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), id)
 const SAID = /free, but slower, and it makes more mistakes than the big hosted models, so check its work/
