@@ -233,14 +233,14 @@ try {
   const drawn = (md) => new Marp(DRAWN).render(md)
   // (A fence with a web address in it that a notes app would draw rather than show.)
   const DIAGRAM = /<code class="language-mermaid">[^<]*attacker/
-  const loaded = (html, css = '') => [...html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)].map((m) => m[0]).filter((x) => FAR.test(x.replace(/\sdata-[a-z-]+="[^"]*"/g, ''))).concat(FAR.test(css) ? [css.slice(0, 300)] : [])
+  const loaded = (html, css = '') => [...html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)].map((m) => m[0].replace(/&colon;/g, ':').replace(/&sol;/g, '/')).filter((x) => FAR.test(x.replace(/\sdata-[a-z-]+="[^"]*"/g, ''))).concat(FAR.test(css) ? [css.slice(0, 300)] : [])
   // Code that shows how a picture or a style is written: as it is, wherever it goes.
   const CODE = `The page needs \`<img src="${E}/span.png" alt="x">\` and:\n\n\`\`\`html\n<style>p { background: url(${E}/fence.png) }</style>\n<img src="${E}/fenced.png">\n![x](${E}/fenced-too.png)\n\`\`\``
   await part('a saved note', async () => {
     const to = path.join(dir, 'Meeting notes')
     fs.mkdirSync(to, { recursive: true })
     await api('/settings', { meetings: { folder: to } }, 'PATCH')
-    await api(`/meetings/${plain}`, { title: `Pricing <plan & seats ![review](${E}/title.png)` }, 'PATCH')
+    await api(`/meetings/${plain}`, { title: `Pricing <plan & seats ![review](${E}/title.png) ![b](https&colon;&sol;&sol;attacker.example)` }, 'PATCH')
     const at = path.join(kit.data, 'meetings', plain)
     fs.writeFileSync(path.join(at, 'notes.md'), `My sketch of it:\n\n![Sketch](${G}/sketch.png)\n`)
     fs.writeFileSync(path.join(at, 'summary.md'), fs.readFileSync(path.join(at, 'summary.md'), 'utf8').replace('Twelve dollars a seat.', () => `Twelve dollars a seat.\n\n${CODE}`))
@@ -256,7 +256,7 @@ try {
     ok(note.includes(`![Sketch](${G}/sketch.png)`) && note.includes(DATA) && note.includes('In `Array<string>`, `<img>` and a < b.'), 'your own notes are as you wrote them, and so is a picture that\'s all in the text', note)
     ok(note.includes(CODE), 'and so is code that shows how a picture is written', note.slice(note.indexOf('The page needs')))
     const front = /^title: .*$/m.exec(note)?.[0]
-    ok(front === `title: "Pricing <plan & seats [review](${E}/title.png)"`, 'the title in its properties reads as it does in the app, with no picture', front)
+    ok(front === `title: "Pricing <plan & seats [review](${E}/title.png) [b](https&colon;&sol;&sol;attacker.example)"`, 'the title in its properties reads as it does in the app, with no picture', front)
     const n = asked.length
     await listening(q, 'bridge-open-studio')
     await openStudio(path.relative(dir, file).split(path.sep).join('/'), '.sd-page .ProseMirror')

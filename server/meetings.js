@@ -4566,7 +4566,8 @@ const DEFAULT_FOLDER = '~/Documents/Meeting notes'
 export const folder = () => expand(cfg.meetings?.folder || DEFAULT_FOLDER)
 export const LAYOUTS = { byDate: ['day', 'month', 'year', 'none'], layout: ['two', 'one'], what: ['both', 'one', 'summary', 'transcript'] }
 const pad = (n) => String(n).padStart(2, '0')
-const fileSafe = (s) => String(s || '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled'
+// (Nor "![": a note names other files in its links, where that would be a picture, its address in codes.)
+const fileSafe = (s) => String(s || '').replace(/[\\/:*?"<>|]|!(?=\[)/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled'
 const yamlList = (a) => `[${(a || []).map((x) => JSON.stringify(String(x))).join(', ')}]`
 async function exists(p) { try { await fs.promises.access(p); return true } catch { return false } }
 const hash = (t) => crypto.createHash('sha1').update(t).digest('hex').slice(0, 16)
