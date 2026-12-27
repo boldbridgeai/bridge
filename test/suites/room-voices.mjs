@@ -17,6 +17,8 @@
 //   you on your mic): both sides told apart, your voice not learned from a mic with others on it
 //   unless one already sounds like you, and the call's video (sights.js) splitting a voice seen as
 //   two people and joining two seen as one, with the model naming them told who was seen talking.
+//   From a phone, which has allowed no AI provider: the voices are told apart here, and the names
+//   aren't asked of one it hasn't allowed; the meeting says so and where to allow it.
 // BRIDGE_REAL_VOICES=1: also the real thing, once, by hand (macOS): the real ERes2Net model downloaded
 // from Hugging Face (kept in test/.out/real-models for next time) and run by the real sherpa-onnx
 // on two voices made with `say`.
@@ -25,7 +27,8 @@ import path from 'node:path'
 import http from 'node:http'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { startKit, startModel, checks, until, sleep, freePort, OUT, IS_MAC, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startModel, startRelay, startLocalModel, checks, until, sleep, freePort, OUT, IS_MAC, IS_WIN } from '../lib/harness.mjs'
+import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, skip, done } = checks('room-voices')
 const RATE = 16000
@@ -113,6 +116,8 @@ const port = await freePort()
 await new Promise((r) => srv.listen(port, '127.0.0.1', r))
 const env = (more = {}) => ({ bin }) => ({ BRIDGE_MODELS_URL: `http://127.0.0.1:${port}`, BRIDGE_SPEECH_MODELS: catalog, BRIDGE_SHERPA_LOG: path.join(path.dirname(bin), 'sherpa.log'), BRIDGE_MACHINE: JSON.stringify({ cores: 8, memGB: 16 }), ...more })
 const model = await startModel('room-voices')
+const relay = await startRelay('room-voices')
+const ollama = await startLocalModel('room-voices', 'ollama', [{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B', fails: true }])
 const kits = []
 
 // Tones: who 1 at 220 Hz, who 2 at 440 Hz, each said for 2.5 s with a pause after.
@@ -147,7 +152,7 @@ async function onCall(kit, title, call, mic, event) {
 }
 
 try {
-  const kit = await startKit('room-voices', { env: env() })
+  const kit = await startKit('room-voices', { env: (o) => { fs.writeFileSync(path.join(o.data, 'relay.json'), JSON.stringify(relay.relayFile)); return env()(o) } })
   kits.push(kit)
   await setup(kit)
   let st = await tryApi(kit, '/meetings/voices')
@@ -187,6 +192,21 @@ try {
   ok(t1.some((l) => l.name === 'Dan Ruiz') && !fs.existsSync(path.join(kit.data, 'meetings', 'voices.json')), 'a voice named, but nothing is remembered by voice until you turn it on')
   r = await tryApi(kit, `/meetings/${R1.id}/voices/7`, { name: 'X' }, 'PATCH')
   ok(/No such speaker/.test(r.error || ''), 'a speaker it doesn\'t have is refused', r)
+
+  // From a phone: the voices told apart here, then named by Meeting notes' list, whose first model is
+  // on this computer and fails; the next, OpenAI, isn't allowed from it.
+  await kit.api('/providers/ollama', { values: { OLLAMA_HOST: ollama.url } }, 'PUT')
+  await kit.api('/settings', { jobModels: { notes: ['ollama:llama3.2:3b', 'openai:gpt-5'] } }, 'PATCH')
+  await until(async () => (await kit.api('/relay')).online, 20000)
+  const phone = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
+  const askedBefore = model.asked(/Say who each speaker is/).length
+  const fromPhone = await phone.request('POST', `/api/meetings/${R1.id}/voices`, {})
+  const unnamed = await until(async () => { const m = await kit.api(`/meetings/${R1.id}`); return m.namesError && !m.voicesWork && m }, 30000)
+  ok(fromPhone.status === 200 && unnamed?.voices?.speakers === 2 && model.asked(/Say who each speaker is/).length === askedBefore && /OpenAI wasn't asked instead: not allowed from your phone yet\. Allow it on your phone in Settings › About & Updates › AI Providers/.test(unnamed.namesError), "Who spoke from a phone: told apart here, the names not asked of a provider it hasn't allowed, and the meeting says so", { status: fromPhone.status, said: unnamed?.namesError, sentToOpenAI: model.asked(/Say who each speaker is/).length - askedBefore })
+  phone.close()
+  await kit.api('/settings', { jobModels: { notes: ['openai:gpt-5'] } }, 'PATCH')
+  const namedHere = await tryApi(kit, `/meetings/${R1.id}/speakers`, {})
+  ok(!namedHere.error && !(await kit.api(`/meetings/${R1.id}`)).namesError, 'worked out on the computer after that: named, and no longer said', namedHere)
 
   // Remembering, turned on: a voice you name is kept, and known again next time.
   await kit.api('/settings', { meetings: { rememberVoices: true } }, 'PATCH')
@@ -356,6 +376,8 @@ try {
 } finally {
   for (const k of kits) k.stop()
   model.stop()
+  relay.stop()
+  ollama.stop()
   srv.close()
 }
 process.exit(done().fail ? 1 : 0)

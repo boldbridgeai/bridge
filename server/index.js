@@ -3440,7 +3440,7 @@ app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
   const it = chiefTasks.list().items.find((x) => x.id === String(req.params.id))
   if (!it) throw Object.assign(new Error(`No task ${req.params.id} on the list`), { status: 404 })
   // A meeting's action item it asked about: placed with your answer, as on the meeting (meetitems.js).
-  const placed = meetItems.answerTask(it.id, text)
+  const placed = meetItems.answerTask(it.id, text, { allowed: aiConsent.allowedNow() })
   if (placed) { const r = await placed; engaged.task(it.id); homeList.forget(); return { ok: true, sent: true, ...r } }
   const r = await tellChief(`About task ${it.id}${it.from === 'meeting' ? ' (an action item from a meeting)' : `, "${it.title}"`}${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}\n\n(Keep the task current with \`node bin/bridge task\`.)`)
   if (!r.sent) throw Object.assign(new Error(r.error || 'The chief of staff isn\'t running. Start it, then send this again.'), { code: 'chief_off' })
@@ -4296,7 +4296,7 @@ const meetItems = makeMeetItems({
   on: () => cfg.chief?.meetingItems === true,
   you: () => String(cfg.name || '').trim() || 'the user',
   meetings, work: meetWork, tasks: chiefTasks, delegate,
-  decide: (id, prompt) => meetings.decide(id, prompt),
+  decide: (id, prompt, o) => meetings.decide(id, prompt, o),
   asks: (kind) => !!adapter(kind)?.access,
   defaultKind: () => cfg.defaultAgent || 'claude',
   screen: async (paneId) => plainScreen(await rt.read(paneId, 30)).join('\n'),
@@ -4321,7 +4321,7 @@ meetings.setHelpers({
     obsidian.nudge() // (Obsidian closed: its notes into the vault soon, BR-309.)
     projMemory.fromMeeting(id).catch((e) => { console.log(`Project memory from ${id}: ${e.message}`); try { meetings.setMemory(id, { at: new Date().toISOString(), error: e.message, projects: [] }) } catch { /* gone */ } })
     meetItems.summarized(id, o)
-    meetNotes.afterSummary(id)
+    meetNotes.afterSummary(id, o)
     todos.summarized(id, o).catch(() => {})
   },
   templateOf: (m) => meetNotes.templateOf(m),
@@ -4367,6 +4367,7 @@ app.post('/api/meetings', wrap(async (req) => {
   prompt = null
   skipped = null
   const m = await meetings.start({ ...(req.body || {}), callApps: calls.now().calls.map((c) => c.app) })
+  if (aiConsent.fromPhone()) meetings.askedFrom(m.id, ['after', 'assist', 'board'], true)
   counts.add('meetings.recorded'); counts.first('meeting')
   try { meetNotes.begin(m.id, req.body?.event || null, typeof req.body?.template === 'string' ? req.body.template : null) } catch (e) { console.log(`Notes for ${m.id} couldn't be started (${failures.codesLine(failures.codes(e)) || 'no code'})`) }
   return meetings.get(m.id)
@@ -4394,7 +4395,10 @@ app.post('/api/meetings/screen-log', wrap((req) => { console.log(meetings.screen
 app.post('/api/meetings/capture-log', wrap((req) => { console.log(meetings.captureLine(req.body || {}, { apps: calls.APP_NAMES })); return { ok: true } }))
 // Several meetings as one (meetings.js combine): a combined meeting with an overview across them;
 // they stay as they are.
-app.post('/api/meetings/combine', wrap((req) => meetings.combine([].concat(req.body?.ids || []).map(String).slice(0, 100), { title: req.body?.title })))
+app.post('/api/meetings/combine', wrap((req) => { const allowed = aiConsent.allowedNow(); return aiConsent.apart(() => meetings.combine([].concat(req.body?.ids || []).map(String).slice(0, 100), { title: req.body?.title, allowed })) }))
+// Transcribed again, and then cleaned up and summarized as when it ended: from a phone, each only by
+// the providers it has allowed (meetings.js askedFrom).
+const transcribeAgain = (id, o) => meetings.retranscribe(id, { ...o, phone: aiConsent.fromPhone() })
 // Several at once, from the list: delete, save as notes, write the summary again, archive, put in a
 // folder, or the action items of all of them to the chief in one go. A meeting still recording is
 // left alone. Delete: a person's press only (deletePerson), or none of them goes.
@@ -4403,6 +4407,8 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
   const action = String(req.body?.action || '')
   const out = { action, done: [], failed: [] }
   const busy = (id) => ['recording', 'paused'].includes(meetings.get(id).status)
+  // (From a phone, only to the providers it has allowed, each one's summary after this has answered too.)
+  const allowed = aiConsent.allowedNow()
   if (action === 'chief') {
     const items = []
     for (const id of ids) {
@@ -4425,8 +4431,8 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
     try {
       if (action === 'delete') { if (busy(id)) throw new Error('Still recording'); meetShrink.forget(id); meetSmart.forget(id); meetings.remove(id) }
       else if (action === 'save') await meetings.save(id)
-      else if (action === 'summarize') { if (busy(id)) throw new Error('Still recording'); meetings.summarize(id).catch(() => {}) }
-      else if (action === 'transcribe') await meetings.retranscribe(id, { engine: req.body?.engine, localModel: req.body?.localModel, language: req.body?.language })
+      else if (action === 'summarize') { if (busy(id)) throw new Error('Still recording'); aiConsent.apart(() => meetings.summarize(id, { allowed })).catch(() => {}) }
+      else if (action === 'transcribe') await transcribeAgain(id, { engine: req.body?.engine, localModel: req.body?.localModel, language: req.body?.language })
       else if (action === 'archive' || action === 'unarchive') meetings.archive(id, action === 'archive')
       else if (action === 'folder') meetings.setFolder(id, req.body?.folder)
       else throw new Error('No such action')
@@ -4592,10 +4598,10 @@ app.post('/api/todos/not-now', wrap(() => todos.notNow()))
 
 // Search every meeting's words, and ask about several at once (the picked ones, or the likely ones).
 app.get('/api/meetings/search', wrap((req) => meetings.search(String(req.query.q || '').slice(0, 200), { archived: req.query.archived === '1' })))
-app.post('/api/meetings/ask', wrap((req) => meetings.askAll(String(req.body?.question || '').slice(0, 2000), { ids: [].concat(req.body?.ids || []).slice(0, 50), model: req.body?.model })))
+app.post('/api/meetings/ask', wrap((req) => meetings.askAll(String(req.body?.question || '').slice(0, 2000), { ids: [].concat(req.body?.ids || []).slice(0, 50), model: req.body?.model, allowed: aiConsent.allowedNow() })))
 app.post('/api/meetings/:id/keep', wrap((req) => meetings.keep(req.params.id)))
 // Make a deck from a meeting, in Studio's own folder, to open in Studio.
-app.post('/api/meetings/:id/deck', wrap((req) => meetings.deck(req.params.id, { model: req.body?.model })))
+app.post('/api/meetings/:id/deck', wrap((req) => meetings.deck(req.params.id, { model: req.body?.model, allowed: aiConsent.allowedNow() })))
 // Meeting memory (meetmemory.js): the names and terms in your meetings, yours to edit.
 // With the meetings each came up in (name, when, series), to group them and open one.
 app.get('/api/meetings/memory', wrap(() => {
@@ -4998,7 +5004,7 @@ app.post('/api/meetings/:id/resume', wrap((req) => meetings.resume(req.params.id
 app.post('/api/meetings/:id/stop', wrap((req) => meetings.stop(req.params.id)))
 // Resume recording: a meeting that ended records again, from where it had got to (meetings.js
 // reopen). As a new one does, it answers a call's "Take notes?" and notes the calls on now.
-app.post('/api/meetings/:id/reopen', wrap((req) => { const m = meetings.reopen(req.params.id, { callApps: calls.now().calls.map((c) => c.app) }); prompt = null; return m }))
+app.post('/api/meetings/:id/reopen', wrap((req) => { const m = meetings.reopen(req.params.id, { callApps: calls.now().calls.map((c) => c.app) }); meetings.askedFrom(req.params.id, ['after', 'assist', 'board'], aiConsent.fromPhone()); prompt = null; return m }))
 // A combined meeting's meetings: one more, or one taken out (the last but one separates it).
 app.post('/api/meetings/:id/parts', wrap((req) => meetings.addPart(req.params.id, String(req.body?.id || ''))))
 app.delete('/api/meetings/:id/parts/:pid', wrap((req) => meetings.removePart(req.params.id, req.params.pid)))
@@ -5006,12 +5012,12 @@ app.delete('/api/meetings/:id/parts/:pid', wrap((req) => meetings.removePart(req
 // earlier, and Separate puts them back as two for a week. "Not the same meeting" stops suggesting
 // it; and the notice that a recording stopped when Bridge AI closed, once read.
 // (Not while a video of either is being made smaller: meetings.js canMerge asks meetShrink.busy.)
-app.post('/api/meetings/:id/merge', wrap(async (req) => { const other = String(req.body?.id || ''); const r = await meetings.merge(req.params.id, other); meetShrink.forget(req.params.id); meetShrink.forget(other); return r }))
+app.post('/api/meetings/:id/merge', wrap(async (req) => { const other = String(req.body?.id || ''); const allowed = aiConsent.allowedNow(); const r = await aiConsent.apart(() => meetings.merge(req.params.id, other, { allowed })); meetShrink.forget(req.params.id); meetShrink.forget(other); return r }))
 app.post('/api/meetings/:id/separate', wrap((req) => meetings.separate(req.params.id, String(req.body?.id || ''))))
 app.post('/api/meetings/:id/merge-hint', wrap((req) => meetings.notRestOf(req.params.id, String(req.body?.not || ''))))
 app.post('/api/meetings/:id/interrupted', wrap((req) => meetings.seenInterrupted(req.params.id)))
 // Recover a meeting cut short: what was recorded after its last line transcribed, then its notes.
-app.post('/api/meetings/:id/recover', wrap((req) => meetings.recoverCut(req.params.id)))
+app.post('/api/meetings/:id/recover', wrap((req) => meetings.recoverCut(req.params.id, { phone: aiConsent.fromPhone() })))
 app.patch('/api/meetings/:id', wrap(async (req) => {
   const projectTags = () => { try { return JSON.stringify((meetings.get(req.params.id).tags || []).filter((x) => x.kind === 'project').map((x) => x.name.toLowerCase()).sort()) } catch { return '' } }
   const tagsBefore = req.body?.tags ? projectTags() : null
@@ -5032,12 +5038,12 @@ app.put('/api/meetings/:id/notes', wrap((req) => meetings.setNotes(req.params.id
 // Your notes (meetnotes.js): a template of your own for it (null: none), filled in from the
 // transcript now, its History (each version, one whole, one put back), and the follow-up email.
 app.post('/api/meetings/:id/template', wrap((req) => meetNotes.setTemplate(req.params.id, req.body?.id || null, { outline: req.body?.outline !== false })))
-app.post('/api/meetings/:id/fill', wrap((req) => meetNotes.fill(req.params.id, { why: 'you' })))
+app.post('/api/meetings/:id/fill', wrap((req) => meetNotes.fill(req.params.id, { why: 'you', allowed: aiConsent.allowedNow() })))
 app.get('/api/meetings/:id/versions', wrap((req) => ({ versions: meetNotes.versions(req.params.id) })))
 app.get('/api/meetings/:id/versions/:vid', wrap((req) => meetNotes.version(req.params.id, req.params.vid)))
 app.post('/api/meetings/:id/versions/:vid/restore', wrap((req) => meetNotes.restore(req.params.id, req.params.vid)))
 app.get('/api/meetings/:id/followup', wrap((req) => meetNotes.followUpOf(req.params.id) || {}))
-app.post('/api/meetings/:id/followup', wrap((req) => meetNotes.followUp(req.params.id, { tweak: req.body?.tweak || null, text: req.body?.text })))
+app.post('/api/meetings/:id/followup', wrap((req) => meetNotes.followUp(req.params.id, { tweak: req.body?.tweak || null, text: req.body?.text, allowed: aiConsent.allowedNow() })))
 app.put('/api/meetings/:id/followup', wrap((req) => meetNotes.keepFollowUp(req.params.id, { text: req.body?.text, subject: req.body?.subject })))
 app.post('/api/meetings/:id/note', wrap((req) => meetings.quickNote(req.params.id, req.body?.text, req.body?.at ?? null)))
 // New section (a lap): from where the recording is now. Renamed or taken out afterwards.
@@ -5046,7 +5052,7 @@ app.patch('/api/meetings/:id/sections/:i', wrap((req) => meetings.renameSection(
 app.delete('/api/meetings/:id/sections/:i', wrap((req) => meetings.removeSection(req.params.id, req.params.i)))
 // Who said a line (by you), or every line on the call worked out by a model.
 app.patch('/api/meetings/:id/speakers', wrap((req) => meetings.setSpeaker(req.params.id, String(req.body?.key || ''), req.body?.name ?? null, { all: !!req.body?.all })))
-app.post('/api/meetings/:id/speakers', wrap((req) => meetings.nameSpeakers(req.params.id, { model: req.body?.model })))
+app.post('/api/meetings/:id/speakers', wrap((req) => meetings.nameSpeakers(req.params.id, { model: req.body?.model, allowed: aiConsent.allowedNow() })))
 // In a room: tell the voices apart (the model downloaded first if it isn't here; the meeting says
 // how far it's got), then, as for a call, the notes model names them unless that's turned off.
 // Naming a voice names every line of theirs.
@@ -5054,14 +5060,16 @@ app.post('/api/meetings/:id/voices', wrap(async (req) => {
   const id = req.params.id
   const m = meetings.get(id)
   if (['recording', 'paused', 'transcribing'].includes(m.status)) throw new Error('Once it has stopped and every line is in, the voices can be told apart.')
+  // (From a phone, only to the providers it has allowed; why they weren't named is said on the meeting.)
+  const allowed = aiConsent.allowedNow()
   const r = await voices.tell(id, m.transcript.filter((l) => !l.dropped))
-  voices.wait(id).then((v) => { if (v?.speakers >= 2 && cfg.meetings?.nameSpeakers !== false) meetings.nameSpeakers(id).catch(() => {}) }, () => {})
+  aiConsent.apart(() => voices.wait(id).then((v) => { if (v?.speakers >= 2 && cfg.meetings?.nameSpeakers !== false) meetings.nameSpeakers(id, { allowed }).catch((e) => meetings.namesFailed(id, e)) }, () => {}))
   return r
 }))
 app.patch('/api/meetings/:id/voices/:n', wrap((req) => voices.name(req.params.id, Number(req.params.n), { name: req.body?.name ?? null, me: !!req.body?.me })))
 // The transcript cleaned up by a model (it happens by itself when a meeting ends), and back to as
 // heard: one line (key), or all of it.
-app.post('/api/meetings/:id/cleanup', wrap((req) => meetings.cleanup(req.params.id, { model: req.body?.model })))
+app.post('/api/meetings/:id/cleanup', wrap((req) => meetings.cleanup(req.params.id, { model: req.body?.model, allowed: aiConsent.allowedNow() })))
 app.post('/api/meetings/:id/cleanup/undo', wrap((req) => meetings.uncleanLine(req.params.id, req.body?.key == null ? null : String(req.body.key))))
 // AI Assist while it records: on or off (and so for the meetings after), how often it suggests
 // (low, medium or high, for every meeting), Suggest now, and a suggestion kept (into your notes) or
@@ -5076,11 +5084,12 @@ app.post('/api/meetings/:id/assist', wrap(async (req) => {
     return { level: meetings.assistLevel() }
   }
   if (typeof req.body?.on === 'boolean') {
+    if (req.body.on && aiConsent.fromPhone()) meetings.askedFrom(req.params.id, 'assist', true)
     const r = meetings.setAssist(req.params.id, req.body.on)
     afterChange(settings.patch({ meetings: { assist: req.body.on } }))
     return r
   }
-  return meetings.assist(req.params.id, { now: true, model: req.body?.model })
+  return meetings.assist(req.params.id, { now: true, model: req.body?.model, allowed: aiConsent.allowedNow() })
 }))
 app.patch('/api/meetings/:id/assist/:aid', wrap((req) => meetings.markAssist(req.params.id, req.params.aid, String(req.body?.state || ''))))
 // AI Assist's live board (meetings.js boardLook, meetboard.js), a beta feature: on or off for this
@@ -5101,11 +5110,12 @@ const boardOfMeeting = async (id) => {
 }
 app.post('/api/meetings/:id/board', wrap(async (req) => {
   if (typeof req.body?.on === 'boolean') {
+    if (req.body.on && aiConsent.fromPhone()) meetings.askedFrom(req.params.id, 'board', true)
     const r = meetings.setBoard(req.params.id, req.body.on)
     afterChange(settings.patch({ meetings: { board: req.body.on } }))
     return r
   }
-  return meetings.boardLook(req.params.id, { now: true, model: req.body?.model })
+  return meetings.boardLook(req.params.id, { now: true, model: req.body?.model, allowed: aiConsent.allowedNow() })
 }))
 app.patch('/api/meetings/:id/board', wrap(async (req) => meetBoard.settle(req.params.id, await boardOfMeeting(req.params.id), null, String(req.body?.state || ''))))
 app.patch('/api/meetings/:id/board/:key', wrap(async (req) => meetBoard.settle(req.params.id, await boardOfMeeting(req.params.id), String(req.params.key), String(req.body?.state || ''))))
@@ -5142,14 +5152,16 @@ app.get('/api/meetings/:id/events', wrap(async (req) => {
 app.post('/api/meetings/:id/event', wrap((req) => meetings.setEvent(req.params.id, req.body?.event)))
 app.patch('/api/meetings/:id/lines', wrap((req) => meetings.editLine(req.params.id, String(req.body?.key || ''), req.body?.text)))
 app.post('/api/meetings/:id/replace', wrap((req) => meetings.replaceWords(req.params.id, req.body?.find, req.body?.to, { remember: !!req.body?.remember })))
-app.post('/api/meetings/:id/transcribe', wrap((req) => meetings.retranscribe(req.params.id, { engine: req.body?.engine, localModel: req.body?.localModel, language: req.body?.language })))
+app.post('/api/meetings/:id/transcribe', wrap((req) => transcribeAgain(req.params.id, { engine: req.body?.engine, localModel: req.body?.localModel, language: req.body?.language })))
 // Written in the background (a long meeting takes a while): the meeting says summarizing until then.
 app.post('/api/meetings/:id/summary', wrap(async (req) => {
   // A template of your own (t:<id>) picked as its Template: the meeting's, and what the summary looks for.
   const own = /^t:([\w-]{1,40})$/.exec(String(req.body?.kind || ''))?.[1]
   if (own) meetNotes.setTemplate(req.params.id, own, { outline: false })
   else if (req.body?.kind && meetings.KINDS[req.body.kind]) meetings.setTemplate(req.params.id, null)
-  meetings.summarize(req.params.id, { model: req.body?.model, kind: own ? undefined : req.body?.kind, language: req.body?.language }).catch(() => {})
+  // (From a phone, only to the providers it has allowed, though it's written after this has answered.)
+  const allowed = aiConsent.allowedNow()
+  aiConsent.apart(() => meetings.summarize(req.params.id, { model: req.body?.model, kind: own ? undefined : req.body?.kind, language: req.body?.language, allowed })).catch(() => {})
   await new Promise((r) => setTimeout(r, 50))
   return meetings.get(req.params.id)
 }))
@@ -5175,7 +5187,7 @@ app.get('/api/meetings/:id/docx/:what', async (req, res) => {
     res.send(r.data)
   } catch (e) { res.status(e.status || (/No such meeting|no_meeting/i.test(`${e.code} ${e.message}`) ? 404 : 502)).json({ ...failures.causeIn(e), error: e.message }) }
 })
-app.post('/api/meetings/:id/ask', wrap((req) => meetings.ask(req.params.id, req.body?.question, { model: req.body?.model })))
+app.post('/api/meetings/:id/ask', wrap((req) => meetings.ask(req.params.id, req.body?.question, { model: req.body?.model, allowed: aiConsent.allowedNow() })))
 app.post('/api/meetings/:id/save', wrap((req) => meetings.save(req.params.id)))
 // Save as Word or PDF (meetings.js exportOf): what goes in, then the file the page made, kept beside
 // the meeting's note (rev: what it was made from; auto: made again by itself); and that file, for
@@ -5200,7 +5212,7 @@ app.get('/api/meetings/:id/transcript/:format', (req, res) => {
   } catch (e) { res.status(404).json({ ...failures.causeIn(e), error: e.message }) }
 })
 app.post('/api/meetings/:id/transcript/:format', wrap((req) => meetings.saveTranscriptFile(req.params.id, req.params.format)))
-app.post('/api/meetings/:id/retry', wrap((req) => meetings.retry(req.params.id)))
+app.post('/api/meetings/:id/retry', wrap((req) => { meetings.askedFrom(req.params.id, 'after', aiConsent.fromPhone()); return aiConsent.apart(() => meetings.retry(req.params.id)) }))
 // Cleared on Home: what went wrong with it is fine as it is.
 app.post('/api/meetings/:id/trouble-seen', wrap((req) => { const r = meetings.seenTrouble(req.params.id); homeList.forget(); return r }))
 // What was on the screen: pictures taken while it records, or pasted into your notes.
@@ -5373,12 +5385,12 @@ app.post('/api/meetings/:id/work/:key/done', wrap(async (req) => {
 // of Staff again, an agent, a new helper), or sent on to an agent that waits for your OK. From any of
 // your devices; none of it is a command the chief has.
 app.post('/api/meetings/:id/work/:key/undo', wrap((req) => meetItems.undo(req.params.id, req.params.key)))
-app.post('/api/meetings/:id/work/:key/redirect', wrap((req) => meetItems.redirect(req.params.id, req.params.key, { to: req.body?.to, pane: req.body?.pane, role: req.body?.role, note: req.body?.note })))
+app.post('/api/meetings/:id/work/:key/redirect', wrap((req) => meetItems.redirect(req.params.id, req.params.key, { to: req.body?.to, pane: req.body?.pane, role: req.body?.role, note: req.body?.note }, { allowed: aiConsent.allowedNow() })))
 app.post('/api/meetings/:id/work/:key/approve', wrap((req) => meetItems.approve(req.params.id, req.params.key)))
 // Your answer to Chief of Staff's question about one: it's placed with what you said.
-app.post('/api/meetings/:id/work/:key/answer', wrap((req) => meetItems.answer(req.params.id, req.params.key, req.body?.text)))
+app.post('/api/meetings/:id/work/:key/answer', wrap((req) => meetItems.answer(req.params.id, req.params.key, req.body?.text, { allowed: aiConsent.allowedNow() })))
 // Its action items handed on again, as they would be by themselves (Try again).
-app.post('/api/meetings/:id/handoff', wrap((req) => meetItems.run(req.params.id, { by: 'you' })))
+app.post('/api/meetings/:id/handoff', wrap((req) => meetItems.run(req.params.id, { by: 'you', allowed: aiConsent.allowedNow() })))
 app.get('/api/meetings/:id/since', wrap((req) => meetWork.since(meetings.get(req.params.id))))
 app.get('/api/meetings/:id/suggest', wrap((req) => meetings.suggest(req.params.id, { ask: req.query.ask === '1' })))
 app.post('/api/meetings/:id/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealSaved(req.params.id, req.body?.format || null) }))
@@ -6550,11 +6562,12 @@ const PHONE_GATES = [
   [/^POST \/api\/meetings\/([^/]+)\/(summary|voices)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings', req.body?.model)],
   // Your notes filled in, and the follow-up email: written by the model for its notes.
   [/^POST \/api\/meetings\/([^/]+)\/(fill|followup)$/, (req, m) => meetingGoes(decodeURIComponent(m[1]), 'notes', 'meetings')],
-  [/^POST \/api\/meetings\/([^/]+)\/(transcribe|retry)$/, async (req, m) => [speechGoes(req.body?.engine), ...(await afterGoes(decodeURIComponent(m[1])))]],
+  [/^POST \/api\/meetings\/([^/]+)\/(transcribe|retry|recover)$/, async (req, m) => [speechGoes(req.body?.engine), ...(await afterGoes(decodeURIComponent(m[1])))]],
   [/^POST \/api\/meetings\/bulk$/, async (req) => {
     const a = req.body?.action
     const id = [].concat(req.body?.ids || [])[0] || null
-    return a === 'chief' ? chiefGoes() : a === 'summarize' ? meetingGoes(id, 'notes', 'meetings') : a === 'transcribe' ? [speechGoes(req.body?.engine), ...(await afterGoes(id))] : null
+    // (Each one's own: a meeting may have a model picked for its notes.)
+    return a === 'chief' ? chiefGoes() : a === 'summarize' ? Promise.all([...new Set([].concat(req.body?.ids || []).map(String))].slice(0, 500).map((x) => meetingGoes(x, 'notes', 'meetings'))) : a === 'transcribe' ? [speechGoes(req.body?.engine), ...(await afterGoes(id))] : null
   }],
   [/^POST \/api\/meetings\/(combine|[^/]+\/merge)$/, () => afterGoes(null)],
   [/^POST \/api\/meetings\/files$/, async (req) => [speechGoes(req.body?.with?.engine), ...(await afterGoes(null))]],

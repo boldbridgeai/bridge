@@ -38,6 +38,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as failures from './failures.js'
+import { ofAgent } from '../shared/aiproviders.js'
+import { placeEn } from '../shared/places.js'
+
 
 const MAX = 12 // action items one meeting hands on by itself
 const DAY_MAX = Number(process.env.BRIDGE_HANDOFF_DAY_MAX) || 30 // ...and all of them in a day
@@ -217,20 +220,21 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
   }
   // The agents an item may go to, as Bridge AI lists them for the model and checks its pick by.
   const placeable = (a) => !a.chief && !a.helper?.list && !['shell', 'chat'].includes(a.kind) && !a.plainChat && !a.cloud && !/^cloud:/.test(a.paneId) && !['read', 'change', 'owner'].includes(a.access)
-  const agentsNow = async () => ((await fleet().catch(() => null))?.agents || []).filter(placeable).map((a) => ({ paneId: a.paneId, label: where(a), kindLabel: a.kindLabel || a.kind, cwd: a.worktree?.folder || a.cwd || '' }))
+  const agentsNow = async () => ((await fleet().catch(() => null))?.agents || []).filter(placeable).map((a) => ({ paneId: a.paneId, label: where(a), kind: a.kind, kindLabel: a.kindLabel || a.kind, cwd: a.worktree?.folder || a.cwd || '' }))
   const fresh = (items) => items.filter((x) => !x.yours && !x.ticked && !x.work?.done && !x.work?.agent && !x.work?.handed && !x.work?.back)
   const doneOrTicked = (it) => !!(it.ticked || it.work?.done)
 
   // ---------- The run, as a meeting ends ----------
   // summarized(id, { first }): its notes were just written. The first time, within a day of its end,
   // with the switch on: the run.
-  function summarized(id, { first } = {}) {
+  // allowed: the providers it may go to, when the notes were asked for from a phone (aiconsent.js).
+  function summarized(id, { first, allowed = null } = {}) {
     if (!on() || !first) return
     let m
     try { m = meetings.get(id) } catch { return }
     if (m.parts || m.handoff || m.status !== 'done') return
     if (Date.now() - Date.parse(m.endedAt || m.startedAt) > RECENT_MS) return
-    run(id, { by: 'auto' }).catch((e) => console.log(`Action items from ${m.id} not handed on (${failures.codesLine(failures.codes(e)) || 'no code'})`))
+    run(id, { by: 'auto', allowed }).catch((e) => console.log(`Action items from ${m.id} not handed on (${failures.codesLine(failures.codes(e)) || 'no code'})`))
   }
 
   let lastRun = null // { id, at }: the newest run, for status()
@@ -243,7 +247,7 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
 
   // Hand on the meeting's items that are for someone else: by itself (auto) or Try again (you). Ones
   // already on the chief's list and not placed yet are placed now, not added again.
-  function run(id, { by = 'auto' } = {}) {
+  function run(id, { by = 'auto', allowed = null } = {}) {
     if (running.has(id)) return running.get(id)
     const at = new Date().toISOString()
     const said = (state, more = {}) => { meetings.setHandoff(id, { at, by, state, n: 0, capped: 0, capWhy: null, error: null, ...more }); noteRun(id, at); changed(); return { state, ...more } }
@@ -279,7 +283,7 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
         n = list.length
         said('placing', { n, capped, capWhy })
         try {
-          const r = await placeAll(m, list)
+          const r = await placeAll(m, list, [], { allowed })
           if (r.asks) notify({ title: r.asks === 1 ? 'Chief of Staff asks about an action item' : `Chief of Staff asks about ${r.asks} action items`, body: 'From a meeting that just ended. Answer on the meeting, or in Home.', url: `/?meeting=${encodeURIComponent(id)}`, tag: `meeting-items-${id}` })
           return said('placed', { n, capped, capWhy, model: r.model, ...(r.why ? { why: r.why } : {}) })
         } finally { unplace(id, list, flow) }
@@ -301,12 +305,12 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
       try { const { items } = work.itemsOf(id); const it = items.find((i) => i.workKey === x.k || i.key === x.k); if (it?.work?.handed?.to === 'placing' && it.work.handed.flow === flow) meetings.setWork(id, x.k, { handed: null }) } catch { /* gone */ }
     }
   }
-  async function placeAll(m, list, answers = []) {
+  async function placeAll(m, list, answers = [], { allowed = null } = {}) {
     const agents = await agentsNow()
     const projs = await gitProjects()
     const prompt = placing({ meeting: m, items: list.map((x) => x.it), agents, projects: projs, you: you(), answers })
     let r
-    try { r = await decide(m.id, prompt) } catch (e) {
+    try { r = await decide(m.id, prompt, { allowed }) } catch (e) {
       // Only models that can run things to ask: nothing is placed by one; each is a question for you.
       if (e.code !== 'tools') throw e
       for (const x of list) await one(`${m.id}:${x.k}`, () => { const f = foundOf(m.id, x.k); return f && ownTask(f.w) ? setAsk(f, ownTask(f.w), 'Where should this go? None of your models can place it without being able to run things: add an API key or a model on this computer.', 'chief') : null })
@@ -318,7 +322,7 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
     let asks = 0
     for (const [i, x] of list.entries()) {
       const e = picks.get(i + 1)
-      const out = await one(`${m.id}:${x.k}`, () => applyPick(m.id, x.k, e, { agents, projs, flow: x.flow })).catch((err) => ({ to: 'ask', error: err.message }))
+      const out = await one(`${m.id}:${x.k}`, () => applyPick(m.id, x.k, e, { agents, projs, flow: x.flow, allowed })).catch((err) => ({ to: 'ask', error: err.message }))
       if (out?.to === 'ask' || out?.held) asks++
     }
     changed()
@@ -326,7 +330,8 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
   }
   // One pick, checked: an agent from the list (one that may work without asking first waits for your
   // OK), a helper in its own folder or a project from the list, a question, or left with you.
-  async function applyPick(id, k, e, { agents, projs, flow }) {
+  // allowed: the providers it may go to, when a phone set this going: an agent of another's is asked about.
+  async function applyPick(id, k, e, { agents, projs, flow, allowed = null }) {
     const found = foundOf(id, k)
     // (Taken back, placed or ticked meanwhile: as it is. Its task closed meanwhile: it shows so.)
     if (!found || (found.w.handed && !(found.w.handed.to === 'placing' && (!flow || found.w.handed.flow === flow))) || found.w.agent || doneOrTicked(found.it)) return null
@@ -336,16 +341,19 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
     if (!e) return ask('Where should this go? Chief of Staff couldn\'t tell.')
     const to = String(e.to || '')
     const note = clean(e.note, 400)
+    const held = (kind) => { const p = allowed && ofAgent(kind); return p && !allowed.includes(p.id) ? `It would go to ${p.name}, which isn't allowed from your phone yet (${placeEn('ai-providers')}).` : null }
     try {
       if (to === 'agent') {
         const pick = agents.find((a) => a.paneId === String(e.pane || ''))
         if (!pick) return ask(`Where should this go? The agent picked for it (${clean(e.pane, 40) || 'none'}) isn't one that's running.`)
+        if (held(pick.kind)) return ask(`Should ${pick.label} take this? ${held(pick.kind)}`)
         return await toAgent(found, { pane: pick.paneId, note, by: 'chief', task })
       }
       if (to === 'helper') {
         const project = e.project == null || e.project === '' ? null : String(e.project).replace(/^~(?=\/|$)/, os.homedir())
         if (project && !projs.includes(path.resolve(project))) return ask('Where should this go? The folder picked for its helper isn\'t one of your projects.')
         if (!roleOf(e.role)) return ask('What kind of helper should take this?')
+        if (held(defaultKind())) return ask(`Should a helper take this? ${held(defaultKind())}`)
         return await toHelper(found, { role: e.role, cwd: project, note, by: 'chief', task })
       }
       if (to === 'skip') { const why = clean(e.why, 300); return why ? setSkip(found, task, why, 'chief') : ask('Is there anything to hand on here?') }
@@ -523,7 +531,7 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
   // Somewhere else: Chief of Staff again (placed afresh), another agent, or a new helper (body.to:
   // chief, agent with pane, helper with role). Yours to pick, so an agent that works without asking
   // takes it at once.
-  async function redirect(id, key, b = {}) {
+  async function redirect(id, key, b = {}, { allowed = null } = {}) {
     const to = String(b.to || '')
     if (!['chief', 'agent', 'helper'].includes(to)) throw new Error('Redirect it to Chief of Staff, an agent or a helper')
     if (to === 'agent' && !String(b.pane || '').trim()) throw new Error('Pick the agent')
@@ -553,7 +561,7 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
     const { task, k, flow, ...out } = r
     const m = meetings.get(id)
     const list = [{ it: itemOf(id, key).it, k, task: taskOf(task.id) || task, flow }]
-    try { await placeAll(m, list) } catch (e) { const found = itemOf(id, key); await one(lockOf(found), () => setAsk(found, task, `Where should this go? It couldn't be placed (${clean(e.message, 200)}).`, 'chief')) } finally { unplace(id, list, flow) }
+    try { await placeAll(m, list, [], { allowed }) } catch (e) { const found = itemOf(id, key); await one(lockOf(found), () => setAsk(found, task, `Where should this go? It couldn't be placed (${clean(e.message, 200)}).`, 'chief')) } finally { unplace(id, list, flow) }
     const after = itemOf(id, key).w.handed
     return { ...out, to: 'chief', placed: after ? { to: after.to, label: after.label || null, role: after.role || null, question: after.question || null, held: !!after.held } : null }
   }
@@ -580,7 +588,7 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
   }
   // Your answer to the question about one: placed with it, by the model with no tools (your words go
   // with the question, as yours). From the meeting, or Home's answer to its task.
-  async function answer(id, key, text) {
+  async function answer(id, key, text, { allowed = null } = {}) {
     const said = String(text || '').trim().slice(0, 4000)
     if (!said) throw new Error('Say what to tell Chief of Staff')
     const found0 = itemOf(id, key)
@@ -598,7 +606,7 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
     const m = meetings.get(id)
     const list = [{ it: itemOf(id, key).it, k: prep.k, task: taskOf(prep.task.id) || prep.task, flow: prep.flow }]
     try {
-      await placeAll(m, list, [{ n: 1, question: prep.question, answer: said }])
+      await placeAll(m, list, [{ n: 1, question: prep.question, answer: said }], { allowed })
     } catch (e) {
       const found = itemOf(id, key)
       await one(lockOf(found), () => setAsk(found, prep.task, prep.question, 'chief'))
@@ -609,11 +617,11 @@ export function makeMeetItems({ on, you, meetings, work, tasks, delegate, decide
   }
   // Home's answer to a task that waits on you, when it's one of these: placed as above, never passed
   // to the chief agent. One waiting for your OK, or on its helper: done on the meeting.
-  function answerTask(taskId, text) {
+  function answerTask(taskId, text, o = {}) {
     const found = byTask(taskId)
     // (One you sent it yourself with To Chief of Staff, that it hasn't placed: yours to tell it about.)
     if (!found || (!found.w.handed && !found.w.chief?.title)) return null
-    if (found.w.handed?.to === 'ask') return answer(found.m.id, found.it.key, text)
+    if (found.w.handed?.to === 'ask') return answer(found.m.id, found.it.key, text, o)
     return Promise.reject(Object.assign(new Error(found.w.handed?.held ? 'It waits for your OK: Send it, or Redirect it, on the meeting.' : 'It\'s an action item from a meeting: see it on the meeting (Try again, Redirect or Undo there).'), { status: 409, meeting: found.m.id }))
   }
 

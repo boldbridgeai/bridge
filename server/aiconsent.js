@@ -90,7 +90,13 @@ export const fromPhone = () => !!scope.getStore()?.open
 // For work a phone's request starts that goes on after it's answered (a Smart Summary of several
 // meetings, each written in turn): the providers allowed now, by id, kept for the whole of it (a
 // model on this computer is always allowed: meetsmart.js onlyOf). null on the computer itself: any.
-export const allowedNow = () => (fromPhone() ? list().map((x) => x.id) : null)
+export const allowedNow = () => (fromPhone() ? allowedIds() : null)
+export const allowedIds = () => list().map((x) => x.id)
+// Those as a job's only(id) (meetings.js replyAny): whether a model may be asked. null: any may.
+export const onlyOf = (ids) => (Array.isArray(ids) ? (id) => { const p = ofModel(id); return !p || ids.includes(p.id) } : null)
+// Work a phone's request starts and doesn't wait for, run apart from it: it's held to its own list
+// (allowedNow, taken first) from its start, not to need() until the request happens to be answered.
+export const apart = (fn) => scope.run(null, fn)
 
 // Throws (409, code 'consent') when a phone's request would send to this provider, not yet
 // allowed. provider: from ofAgent/ofModel/ofSpeech (null: on this computer, nothing asked).

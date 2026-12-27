@@ -33,6 +33,7 @@ import * as meetings from './meetings.js'
 import { eventOf as prepEvent, keyOf as prepKey } from './meetprep.js'
 import { readVoice } from './mailassist.js'
 import * as counts from './counts.js'
+import { onlyOf } from './aiconsent.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
@@ -306,8 +307,9 @@ const filling = new Map() // id -> promise
 const fileOfFill = (id) => path.join(dirOf(id), 'filled.json')
 const notesNow = (id, sections) => meetings.filled(readText(path.join(dirOf(id), 'notes.md')), sections)
 // Your notes filled in from the transcript, now (why: you, or auto as its notes are first written).
-// The ones filled in before are kept in History.
-export function fill(id, { why = 'you' } = {}) {
+// The ones filled in before are kept in History. allowed: the providers it may go to, from a phone
+// (aiconsent.js allowedNow), as for the follow-up email.
+export function fill(id, { why = 'you', allowed = null } = {}) {
   if (filling.has(id)) return filling.get(id)
   const p = (async () => {
     const m = meetings.get(id)
@@ -323,7 +325,7 @@ export function fill(id, { why = 'you' } = {}) {
       const fits = Math.max(1000, room - head)
       cut = said.length > fits
       return fillAsk(lines, cut ? said.slice(0, fits) : said, { title: m.title, cut })
-    }, { system: FILL_SYSTEM, json: FILL_SCHEMA, what: 'filling in your notes' })
+    }, { system: FILL_SYSTEM, json: FILL_SCHEMA, what: 'filling in your notes', only: onlyOf(allowed) })
     const got = parseFill(r.text)
     if (!got) throw fail(`${r.model} answered, but not in a form Bridge AI can read. Try again.`, 'unreadable')
     const long = Math.max(m.seconds || 0, ...(m.transcript || []).map((l) => l.t1 || 0)) + 5
@@ -345,7 +347,7 @@ export function fill(id, { why = 'you' } = {}) {
 }
 // As a meeting's notes are written (index.js, after the summary): filled in too, when you wrote
 // something (or a template did); not again once they are, unless your notes changed since.
-export function afterSummary(id) {
+export function afterSummary(id, { allowed = null } = {}) {
   let m
   try { m = meetings.get(id) } catch { return }
   if (m.parts || m.file) return
@@ -353,7 +355,7 @@ export function afterSummary(id) {
   if (!numbered(mine).some((l) => l.n)) return
   const was = readJSON(fileOfFill(id))
   if (was?.lines && was.notes === hash(mine)) return
-  fill(id, { why: 'auto' }).catch(() => {})
+  fill(id, { why: 'auto', allowed }).catch(() => {})
 }
 // As the meeting's page shows it: the lines, whether your notes changed since (stale), and how it went.
 function filledView(id, m) {
@@ -402,7 +404,7 @@ function parseEmail(text) {
 // A draft of the follow-up, or the draft so far changed (tweak: shorter, warmer, direct). What went
 // to the model comes back with it, word for word (prompt) and in short (sent). Kept with the meeting,
 // so it's there on your phone too.
-export async function followUp(id, { tweak, text } = {}) {
+export async function followUp(id, { tweak, text, allowed = null } = {}) {
   if (tweak && !TWEAKS[tweak]) throw fail('Unknown change', null, 400)
   const m = meetings.get(id)
   if (m.status === 'recording' || m.status === 'paused') throw fail('The follow-up is drafted once the meeting ends.', 'recording')
@@ -425,7 +427,7 @@ export async function followUp(id, { tweak, text } = {}) {
     tweak && text ? `\nTheir draft so far:\n<<<\n${clip(text, 6000)}\n>>>\n\n${TWEAKS[tweak]} Answer with "Subject: ..." and the email's text only.` : '',
   ].filter(Boolean).join('\n\n')
   let prompt = ''
-  const r = await meetings.write(id, (room) => { prompt = ask(room); return prompt }, { system: FOLLOW_SYSTEM, what: 'a follow-up email' })
+  const r = await meetings.write(id, (room) => { prompt = ask(room); return prompt }, { system: FOLLOW_SYSTEM, what: 'a follow-up email', only: onlyOf(allowed) })
   const e = parseEmail(r.text)
   if (!e.body) throw fail(`${r.model} sent back an empty email. Try again.`)
   const out = {
