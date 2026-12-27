@@ -335,9 +335,13 @@ try {
       await snap(p, `subagents-detail-${mode}-${w}`)
       const head = await p.locator('.sa-item.open .sa-row').first().evaluate((r) => {
         const what = r.querySelector('.sa-xp-what'); const box = r.querySelector('.sa-name').getBoundingClientRect(); const w2 = what.getBoundingClientRect()
-        return { whole: what.scrollWidth <= what.clientWidth + 1, inside: w2.left >= box.left - 1 && w2.right <= box.right + 1 }
+        // (Its words measured themselves: a hair less room than they take is already an "…".)
+        const words = document.createRange(); words.selectNodeContents(what)
+        const tag = r.querySelector('.sa-xp-tag'); const g = tag?.getBoundingClientRect()
+        return { whole: words.getBoundingClientRect().width <= w2.width + 0.01, inside: w2.left >= box.left - 1 && w2.right <= box.right + 1 && w2.bottom <= box.bottom + 1,
+          tag: !g || g.top >= box.bottom - 1 || (tag.scrollWidth <= tag.clientWidth && g.right <= box.right + 1) }
       })
-      ok(head.whole && head.inside, `${w} px: a row's name is whole, whatever tag comes after it`, head)
+      ok(head.whole && head.inside && head.tag, `${w} px: a row's name is whole, and the tag after it whole or not there`, head)
       await d.locator('button', { hasText: 'Apply changes' }).click()
       ok(await until(() => read(path.join(SHOP, 'hello.txt')) === 'hello verified world\n', 15000, 200), `${w} px: Apply changes: they're in your folder`)
       git(SHOP, 'checkout', '-q', '--', '.'); fs.rmSync(path.join(SHOP, 'greeting.test.js'), { force: true }); fs.rmSync(beside)
