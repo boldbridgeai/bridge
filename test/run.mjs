@@ -478,7 +478,7 @@ const SUITES = [
   // Granola, what's left: your Granola history brought in through its MCP server (a stand-in Granola),
   // and a meeting never lost to a crash, sleep or a full disk.
   { name: 'granola-import', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(granola|meetings|signstore|index)\.js$/, /^src\/components\/meetings\/(granola|Meetings|meetings)\.(jsx|css)$/, /^test\/stand-ins\/(granola\.mjs|open\.cjs)$/] },
-  { name: 'web-pictures', build: 'dist', browser: true, minutes: 4, covers: [/^server\/(webpics|builtpage|studio|index)\.js$/, /^server\/tools\/webget\.js$/, /^src\/(markdown|webpics)\.js$/, /^src\/components\/(Files\.jsx|meetings\/(ask|work|Meetings)\.jsx|studio\/deck\.js|studio\/editors\/(Doc|Deck)Editor\.jsx)$/] },
+  { name: 'web-pictures', build: 'dist', browser: true, minutes: 4, covers: [/^server\/(webpics|builtpage|studio|index)\.js$/, /^server\/tools\/webget\.js$/, /^shared\/(unpictured|deckdraw)\.js$/, /^src\/(markdown|webpics)\.js$/, /^src\/components\/(Files\.jsx|meetings\/(ask|work|Meetings)\.jsx|studio\/deck\.js|studio\/editors\/(Doc|Deck)Editor\.jsx)$/] },
   { name: 'meeting-safe', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(meetings|diskroom|index|calls)\.js$/, /^desktop\/(meetpower|main)\.js$/, /^src\/components\/meetings\/(recording|Meetings|FloatCard|recorder|meetings)\.(jsx?|css)$/, /^test\/lib\/harness\.mjs$/] },
   // What the server's log says of a meeting (its last lines go with a crash report): its id, never its
   // title, through a crash, sleep and a full disk.
