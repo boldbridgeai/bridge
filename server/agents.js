@@ -50,8 +50,11 @@
 //               command typed into it; dflt: the name that goes back to its default }. Without it,
 //               an agent with model() and resume() restarts on the new model, same conversation.
 //   install     how to install it ({ npm } package, or a { unix, win } shell command)
-//   madeBy      who makes what install brings, where its name would have you think someone else does:
-//               { name, not }, said on its Set up row
+//   madeBy      who makes it, where its name could be someone else's: { name }, said on its Set up
+//               row; and for one that isn't made by who you'd think, { name, not } ({ pkg, not }: only
+//               its npm package is known; { unknown, not }: not even that), said there however it is
+//   grok        which of the programs called grok it is: 'xai' or 'other' (groks.js), told by what it
+//               belongs to, never by its name. 'other' is listed only where one is found
 //   effort(lvl) arguments that set how hard it thinks, for that session only (low … max, as
 //               src/recommended.js lists them); Recommended Settings passes them
 //   access(lvl, { dirs })  arguments for how much it may do without asking: 'ask' (its default:
@@ -91,6 +94,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { IS_WIN, withNodeShim, nodeShimDir, dataFile, cacheFile, ensureDir, brewInstall, writeFileAtomic } from './paths.js'
 import { hiddenAgent } from './labs.js'
+import * as groks from './groks.js'
 import { readOwn, partsOf, isOwn } from '../shared/ownagents.js'
 import { catalog as modelCatalog } from '../shared/model-catalog.js'
 
@@ -246,6 +250,21 @@ export function parseGeminiModels(stdout) {
     if (label && label !== id) labels[id] = label
   }
   return { models, labels }
+}
+
+// Parse `grok models` output (Grok Build): a list under "Available models:", one a line after a bullet,
+// the default marked ("* grok-4.7 (default)"); what's before it says how you're signed in.
+export function parseGrokModels(stdout) {
+  const lines = stripAnsi(stdout).split(/\r?\n/)
+  const from = lines.findIndex((l) => /^\s*Available models:/i.test(l))
+  const models = []
+  if (from >= 0) {
+    for (const l of lines.slice(from + 1)) {
+      const m = /^\s*[*•-]\s+([A-Za-z0-9][A-Za-z0-9._:/[\]-]{1,99})(?:\s+\(.*\))?\s*$/.exec(l)
+      if (m && !models.includes(m[1])) models.push(m[1])
+    }
+  }
+  return { models, labels: {} }
 }
 
 // Parse generic line-based CLI model lists (e.g. `opencode models`: "provider/model" or "id   Name").
@@ -414,8 +433,41 @@ export const AGENTS = [
   //   Ask first: nothing, so its own default mode, as each agent's Ask first is (Auto since 1.5.7,
   //     where it's offered; Default elsewhere, or as your /config says).
   { kind: 'agy', label: 'Antigravity CLI', model: (m) => ['--model', m], models: AGY_MODELS, modelLabels: AGY_MODEL_LABELS, modelList: { args: ['models'], parse: parseAgyModels, cache: 'agy-models.json' }, effort: (lvl) => ['--effort', lvl], install: { unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://antigravity.google/cli/install.ps1 | iex"' }, bin: ['agy'], start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, sessionId: 'discover', resume: (id) => ['--conversation', id], busy: ESC_INTERRUPT, busyLines: 8, asks: /(?:ctrl\+k|\^k|⌃k)\b[^\n]{0,30}\b(?:approve|allow|confirm|accept)|(?:alt\+j|⌥j)\b[^\n]{0,30}\b(?:jump|approve|review|next)|waiting for (?:your )?approval|pending approval/i, prompt: 'screen', status: 'osc7501', env: { AGY_CLI_OSC7501: 'on' }, access: agyAccess, versioned: true, login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true, carryOn: true }, submit: { bracketed: true, enterAfter: 300 } },
-  // (This package is Vibe Kit's. xAI's own is Grok Build, x.ai/cli, whose command is grok as well.)
-  { kind: 'grok', label: 'Grok', madeBy: { name: 'Vibe Kit', not: 'xAI' }, model: (m) => ['--model', m], models: GROK_MODELS, install: { npm: '@vibe-kit/grok-cli' }, bin: ['grok'], herdr: 'grok', start: () => [], busy: ESC_INTERRUPT, caps: { commands: true } },
+  // Grok Build, xAI's own (docs.x.ai/build; its source, github.com/xai-org/grok-build). Its installer
+  // needs nothing else here. It links grok and agent into ~/.local/bin or /usr/local/bin over whatever
+  // has those names, and puts its folder first in your shell's PATH: so where something of yours
+  // answers to either, beside runs it without your shell's name and with only the system's folders on
+  // its PATH, and it stays in ~/.grok/bin, which is where Bridge AI starts it from (groks.js).
+  // Its flags (docs.x.ai/build/cli/reference): --session-id names a new conversation, a first message
+  // goes last, --resume opens one again, with --fork-session a copy; --model; --effort (a model that
+  // takes none ignores it); --permission-mode acceptEdits, file edits without asking and commands
+  // asked (docs.x.ai/build/enterprise), and --always-approve. No 'read': what limits its tools works
+  // only without its screen (user guide, 14-headless-mode), so it can't answer for a bot.
+  // Ctrl+C stops a turn, never Esc, and Enter while it works queues the message (user guide,
+  // 03-keyboard-shortcuts): stop, typeAhead. Its status is its line over its box: a spinner while it
+  // works, a filled diamond while it waits on you, [stop] at the end of either (views/turn_status.rs);
+  // a permission or a question takes its box's place, with its last answer and its keys at the foot
+  // (views/permission_view.rs; app/agent_view/render.rs, the hints).
+  // Before its box is up it can ask you to sign in, to accept a notice, or whether you trust a folder
+  // with instructions or settings for agents in it (views/welcome/mod.rs, consent.rs): a menu ending in
+  // No, quit (n) or Quit (q). All of those are yours to answer, in its terminal.
+  // Chat from the log it writes for each conversation (otherlogs.js; user guide, 17-sessions).
+  {
+    kind: 'grok', label: 'Grok Build', grok: 'xai', madeBy: { name: 'xAI' }, model: (m) => ['--model', m], models: GROK_MODELS, modelList: { args: ['models'], parse: parseGrokModels, cache: 'grok-models.json' }, effort: (lvl) => ['--effort', lvl],
+    install: { unix: 'curl -fsSL https://x.ai/cli/install.sh | bash', beside: 'curl -fsSL https://x.ai/cli/install.sh | env SHELL= PATH=/usr/bin:/bin:/usr/sbin:/sbin bash', win: 'powershell -ExecutionPolicy ByPass -c "irm https://x.ai/cli/install.ps1 | iex"' },
+    bin: ['grok'], herdr: 'grok', sessionId: 'assign',
+    start: ({ sessionId, prompt }) => [...(sessionId ? ['--session-id', sessionId] : []), ...(prompt ? [prompt] : [])], promptArg: true,
+    resume: (id) => ['--resume', id],
+    fork: (id, newId) => ['--resume', id, '--fork-session', ...(newId ? ['--session-id', newId] : [])],
+    access: (lvl) => (lvl === 'edits' ? ['--permission-mode', 'acceptEdits'] : lvl === 'full' ? ['--always-approve'] : []),
+    busy: /^\s*[⠋⠙⠹⠸⠼⠴⠦⠧]\s+\S.*…|^\s*[^\s◆♦]\s+\S.*\[stop\]\s*$/m,
+    asks: /^\s*[◆♦]\s.*\[stop\]\s*$|No, reject \(type to add feedback\)|\bnext (?:answer|option)\b|\bNo, quit\s+n\s*$|\bQuit\s+q\s*$|^\s*Waiting for (?:login to complete|approval)\.\.\.\s*$/m,
+    stop: ['ctrl+c'], login: ['login'],
+    caps: { chat: true, commands: true, typeAhead: true, fork: true },
+  },
+  // A grok that isn't xAI's, from before Bridge AI set up xAI's or installed by hand: found and started
+  // as it always was, never installed or removed by Bridge AI, and said not to be xAI's.
+  { kind: 'grok-cli', label: 'Grok CLI', grok: 'other', model: (m) => ['--model', m], models: GROK_MODELS, bin: ['grok'], start: () => [], busy: ESC_INTERRUPT, caps: { commands: true } },
   // Cursor Agent: Ctrl+C stops a turn (its prompt's "ctrl+c to stop"); Esc never does: stop.
   { kind: 'cursor', label: 'Cursor Agent', model: (m) => ['--model', m], models: [], install: { unix: 'curl https://cursor.com/install -fsS | bash' }, bin: ['cursor-agent'], herdr: 'cursor', start: () => [], busy: ESC_INTERRUPT, stop: ['ctrl+c'], sessionId: 'discover', resume: (id) => ['--resume', id], login: ['login'], caps: { chat: true, commands: true } },
   // Copilot CLI takes a message sent while it works as steering, at its next step, without stopping
@@ -594,7 +646,10 @@ export function installed() {
 async function findInstalled(round) {
   const PATH = await loginPath()
   const why = new Map()
+  const grok = await groks.find(PATH)
   const found = await Promise.all(AGENTS.map(async (a) => {
+    // (More than one program is called grok: each kind is the one that's its maker's.)
+    if (a.grok) { const g = grok[a.grok]; return g ? { kind: a.kind, label: a.label, path: g.path, caps: a.caps, access: !!a.access, effort: !!a.effort, modelFlag: !!a.model, models: a.models || [], ...(a.grok === 'other' ? { madeBy: groks.madeBy(g) } : {}) } : null }
     // (One of your own can be named by its full path.)
     for (const b of a.bin) { const p = path.isAbsolute(b) ? await program(b) : await which(b, PATH); if (p) return { kind: a.kind, label: a.label, path: p, caps: a.caps, access: !!a.access, effort: !!a.effort, modelFlag: !!a.model, models: a.models || [], ...(a.own ? { own: true } : {}) } }
     if (a.own) why.set(a.kind, await lookedFor(a.bin[0], PATH))
@@ -603,6 +658,13 @@ async function findInstalled(round) {
   const list = found.filter(Boolean)
   if (round === installedRound) { installedCache = { at: Date.now(), list }; missing = why }
   return list
+}
+// An agent as it was saved before Bridge AI told xAI's grok from the others: 'grok' then was any of
+// them, so where only another's is here, it's that one.
+export async function kindHere(kind) {
+  if (kind !== 'grok') return kind
+  const here = await installed().catch(() => [])
+  return !here.some((a) => a.kind === 'grok') && here.some((a) => a.kind === 'grok-cli') ? 'grok-cli' : kind
 }
 // A program at a full path: it, when it's a file this computer can run, else null.
 async function program(p) {
@@ -619,11 +681,12 @@ async function program(p) {
 // The install command for this platform, as you'd type it in a terminal. The agent's own installer
 // when it has one (it needs nothing else, which matters on a new Mac with no Node), else npm when
 // you have it, else Homebrew when you have it, else npm (which then says what's missing).
-// have: { npm, brew, npmPrefix } from installTools(); brew is its path.
+// have: { npm, brew, npmPrefix, grok } from installTools(); brew is its path. Null where installing it
+// would replace a program of yours: xAI's grok, with another where its installer puts its own.
 export function installCommand(kind, have = { npm: true }) {
   const i = adapter(kind).install
-  if (!i) return null
-  const own = IS_WIN ? i.win : i.unix
+  if (!i || (adapter(kind).grok && have.grok?.inTheWay)) return null
+  const own = IS_WIN ? i.win : (have.grok?.beside && i.beside) || i.unix
   if (own) return own
   if (i.npm && have.npm) return npmInstall(i.npm, have)
   if (i.brew && have.brew) return brewInstall(have.brew, i.brew)
@@ -651,8 +714,8 @@ export function installNeeds(kind, have = { npm: true }) {
 // its own global folder needs an administrator (macOS and Linux; on Windows it's yours already).
 export async function installTools() {
   const PATH = await loginPath()
-  const [npm, brew] = await Promise.all([which('npm', PATH), IS_WIN ? null : which('brew', process.env.BRIDGE_PATH ? PATH : [PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(path.delimiter))])
-  return { npm: !!npm, brew, npmPrefix: npm && !IS_WIN && !(await npmGlobalWritable(npm, PATH)) ? path.join(os.homedir(), '.local') : null }
+  const [grok, npm, brew] = await Promise.all([groks.find(PATH), which('npm', PATH), IS_WIN ? null : which('brew', process.env.BRIDGE_PATH ? PATH : [PATH, '/opt/homebrew/bin', '/usr/local/bin'].join(path.delimiter))])
+  return { grok, npm: !!npm, brew, npmPrefix: npm && !IS_WIN && !(await npmGlobalWritable(npm, PATH)) ? path.join(os.homedir(), '.local') : null }
 }
 let prefixCache = { at: 0, key: '', ok: true }
 async function npmGlobalWritable(npm, PATH) {
@@ -674,12 +737,16 @@ async function npmGlobalWritable(npm, PATH) {
 export async function catalog() {
   const [list, tools] = await Promise.all([installed(), installTools()])
   const have = new Map(list.map((x) => [x.kind, x]))
-  return AGENTS.filter((a) => !hiddenAgent(a.kind)).map((a) => ({
+  return AGENTS.filter((a) => !hiddenAgent(a.kind) && (a.grok !== 'other' || have.has(a.kind))).map((a) => ({
     kind: a.kind, label: a.label, installed: have.has(a.kind), path: have.get(a.kind)?.path || null,
-    caps: a.caps || {}, install: installCommand(a.kind, tools), needs: installNeeds(a.kind, tools), ...(a.madeBy ? { madeBy: a.madeBy } : {}), modelFlag: !!a.model, models: a.models || [], access: !!a.access, effort: !!a.effort,
+    caps: a.caps || {}, install: installCommand(a.kind, tools), needs: installNeeds(a.kind, tools), ...(have.get(a.kind)?.madeBy || a.madeBy ? { madeBy: have.get(a.kind)?.madeBy || a.madeBy } : {}), ...(a.grok === 'xai' && tools.grok.other ? { besides: besideGrok(tools.grok) } : {}), modelFlag: !!a.model, models: a.models || [], access: !!a.access, effort: !!a.effort,
     ...(a.own ? { own: { ...a.own }, why: have.has(a.kind) ? null : whyMissing(a.kind) } : {}),
   }))
 }
+// What setting up xAI's grok does to the one you have, for its row to say first: 'kept', nothing;
+// 'after', it stays, but xAI's comes first in a terminal (Windows: its installer puts its folder first
+// on your PATH); { path }, it would be replaced, so Bridge AI doesn't.
+const besideGrok = (g) => (g.inTheWay ? { path: tilde(g.inTheWay) } : IS_WIN ? 'after' : 'kept')
 // Look again (an agent was just installed): a look already under way may have missed it.
 export const clearInstalledCache = () => { installedCache = { at: 0, list: null }; installedInflight = null; installedRound++; versions.clear(); cliModelsCache.clear(); cliModelsInflight.clear() }
 

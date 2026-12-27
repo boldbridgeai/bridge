@@ -15,7 +15,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import pty from 'node-pty'
 import headless from '@xterm/headless'
-import { adapter, loginPath, newSessionId, installed, which, versionOf } from '../agents.js'
+import { adapter, loginPath, newSessionId, installed, kindHere, which, versionOf } from '../agents.js'
 import { keptEnv } from '../botenv.js'
 import { discoverSession, locate } from '../transcripts.js'
 import { dataFile, ensureDir, DATA, DATA_SAID, IS_WIN, ROOT, writeFileAtomic } from '../paths.js'
@@ -138,7 +138,10 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   if (kind !== 'shell') {
     // (One of your own taken out of your settings since: nothing to start.)
     if (a.gone) throw new Error(`${kind} isn't one of your agents any more`)
-    bin = (await installed()).find((x) => x.kind === kind)?.path || a.bin[0]
+    const found = (await installed()).find((x) => x.kind === kind)?.path
+    // (By its name alone it could be another maker's program: agents.js grok.)
+    if (!found && a.grok) throw new Error(`${a.label} isn't installed`)
+    bin = found || a.bin[0]
     // Resume only a session that has a transcript (one that never got a message can't be resumed).
     let hasLog = false
     try { hasLog = !!(resume && sessionId && a.resume && locate(kind, sessionId, cwd)) } catch { /* no transcript folder */ }
@@ -245,11 +248,13 @@ let finder = { seek: null, notIts: () => false, typed: null }
 export const useFinder = (f) => { finder = f }
 // (Antigravity CLI's too, once it has begun another conversation: agychat.js.)
 const sought = (p) => p.kind === 'codex' || ((p.kind === 'claude' || p.kind === 'agy') && !!p.left)
+// Grok Build's id is Bridge AI's own as it starts; after its /new, the conversation it names itself.
+const renamed = (p) => p.kind === 'grok' && !!p.left
 // The first message to one: what it was started with, else the first sent since (Antigravity CLI's is
 // what its conversation begins with, so two started together empty are told apart by it).
 const firstTo = (p) => p.launchOpts?.opening || p.firstSaid || ''
 function tryDiscover(p, force = false) {
-  if (p.sessionId || (adapter(p.kind).sessionId !== 'discover' && !sought(p)) || panes.get(p.paneId) !== p) return
+  if (p.sessionId || (adapter(p.kind).sessionId !== 'discover' && !sought(p) && !renamed(p)) || panes.get(p.paneId) !== p) return
   const now = Date.now()
   if (!force && now - (p.lastDiscover || 0) < 1500) return
   p.lastDiscover = now
@@ -261,9 +266,10 @@ function tryDiscover(p, force = false) {
   if (p.kind === 'agy' && !firstTo(p) && unfound.some((x) => (x.submittedAt || 0) > (p.submittedAt || 0))) return
   const looking = unfound.filter(firstTo)
   const taken = takenIds(p.kind, p)
+  if (p.left?.id) taken.add(p.left.id)
   let sid = null
   for (let i = 0; i < 8; i++) {
-    sid = discoverSession(p.kind, p.cwd, p.startedAt, taken, { said: firstTo(p), others: looking.map(firstTo) })
+    sid = discoverSession(p.kind, p.cwd, renamed(p) ? p.left.at : p.startedAt, taken, { said: firstTo(p), others: looking.map(firstTo) })
     if (!sid || !finder.notIts({ paneId: p.paneId, kind: p.kind, cwd: p.cwd, sessionId: sid }, [...panes.values()].filter((x) => x !== p && x.kind === p.kind).map((x) => x.paneId))) break
     taken.add(sid)
     sid = null
@@ -567,6 +573,8 @@ export async function restore({ keep = true } = {}) {
   nextId = s.nextId || 1
   const saved = new Map((s.panes || []).map((p) => [p.paneId, p]))
   reopening = saved
+  // (One saved before xAI's grok was told from the others: agents.js kindHere.)
+  for (const p of saved.values()) if (p.kind === 'grok') p.kind = await kindHere(p.kind)
   const had = new Set(tabs)
   // Why the ones that have to start again ended: an update, the computer restarting, or Bridge AI
   // stopping (a crash, or quitting with Keep agents running off).

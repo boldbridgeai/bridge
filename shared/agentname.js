@@ -6,7 +6,7 @@
 // starts ("Administrator: C:\Windows\System32\…\powershell.exe"). A Chief of Staff thread goes by its
 // topic, which its lists say in their own way.
 const SHELL_TITLE = /^(?:Administrator:\s*)?(?:[A-Za-z]:[\\/]|\\\\)[^\n]*?\.(?:exe|cmd|bat|com)(?:\s.*)?$/i
-const PROGRAM = /^(claude code|claude|codex|grok|cursor( agent)?|gemini)$/i
+const PROGRAM = /^(claude code|claude|codex|grok( build| cli)?|cursor( agent)?|gemini)$/i
 export const ownTitle = (a) => (SHELL_TITLE.test(String(a?.title || '').trim()) ? '' : a?.title || '')
 // none: said when even which agent it is isn't known.
 export function agentName(a, none = 'Agent') {

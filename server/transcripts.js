@@ -196,8 +196,8 @@ export function locate(kind, sessionId, cwd) {
   const key = `${kind}:${sessionId}`
   const cached = pathCache.get(key)
   if (cached && fs.existsSync(cached) && !(kind === 'agy' && cached.endsWith('transcript.jsonl') && fs.existsSync(path.join(path.dirname(cached), 'transcript_full.jsonl')))) return cached
-  // Gemini CLI, Antigravity CLI, Qwen Code, Copilot CLI and Cursor Agent: their own logs (otherlogs.js).
-  const file = kind === 'claude' ? claudeFile(sessionId, cwd) : OTHER[kind] && sessionId && (cwd || kind === 'agy' || kind === 'copilot') ? OTHER[kind].locate(String(sessionId), cwd || '') : null
+  // Gemini CLI, Antigravity CLI, Qwen Code, Copilot CLI, Cursor Agent and Grok Build: their own logs (otherlogs.js).
+  const file = kind === 'claude' ? claudeFile(sessionId, cwd) : OTHER[kind] && sessionId && (cwd || kind === 'agy' || kind === 'copilot' || kind === 'grok') ? OTHER[kind].locate(String(sessionId), cwd || '') : null
   if (file) pathCache.set(key, file)
   return file
 }

@@ -3,6 +3,9 @@
 // stand-in of that agent in the test's bin folder (beside this one), so Bridge AI finds it
 // installed: one that only says its version, or <agent>.standin.cjs there when a test put one; or,
 // with <agent>.fails.txt there, it stops with what that file says and leaves nothing.
+// xAI's Grok Build goes where its installer puts it (~/.grok/downloads, ~/.grok/bin/grok a link to
+// it), and, as that does, over a grok already in a folder of yours, unless it's run with only the
+// system's folders on its PATH.
 // Each command goes in installs.log there. Setup's line on a Mac (scripts/setup-mac.sh) asks for
 // the Mac's password first when it installs Apple's developer tools or Homebrew, on a clean screen
 // that says what it's for: so does this, as sudo does, and it carries on once a line is typed (noted in passwords.log; "no" stands
@@ -16,7 +19,7 @@ const path = require('node:path')
 const cmd = Buffer.from(process.argv[2] || '', 'base64').toString('utf8')
 const bin = __dirname
 fs.appendFileSync(path.join(bin, 'installs.log'), `${cmd}\n`)
-const AGENTS = [[/claude\.ai\/install|@anthropic-ai\/claude-code|cask claude-code/, 'claude'], [/chatgpt\.com\/codex|@openai\/codex|cask codex/, 'codex'], [/gemini-cli/, 'gemini'], [/copilot/i, 'copilot'], [/cursor\.com\/install/, 'cursor-agent'], [/qwen-code/, 'qwen']]
+const AGENTS = [[/claude\.ai\/install|@anthropic-ai\/claude-code|cask claude-code/, 'claude'], [/chatgpt\.com\/codex|@openai\/codex|cask codex/, 'codex'], [/gemini-cli/, 'gemini'], [/copilot/i, 'copilot'], [/cursor\.com\/install/, 'cursor-agent'], [/qwen-code/, 'qwen'], [/x\.ai\/cli\/install/, 'grok']]
 const agent = AGENTS.find(([re]) => re.test(cmd))?.[1]
 const say = (s) => process.stdout.write(`${s}\n`)
 const go = () => {
@@ -30,7 +33,14 @@ const go = () => {
       const js = path.join(bin, `${agent}.cjs`)
       const own = path.join(bin, `${agent}.standin.cjs`)
       fs.writeFileSync(js, fs.existsSync(own) ? fs.readFileSync(own) : "console.log('1.0.0 (stand-in)')\n")
-      if (process.platform === 'win32') fs.writeFileSync(path.join(bin, `${agent}.cmd`), `@"${process.execPath}" "${js}" %*\r\n`)
+      if (agent === 'grok' && process.platform !== 'win32') {
+        const home = path.join(process.env.HOME, '.grok')
+        const file = path.join(home, 'downloads', `grok-${process.platform === 'darwin' ? 'macos' : process.platform}-${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}`)
+        for (const d of ['downloads', 'bin']) fs.mkdirSync(path.join(home, d), { recursive: true })
+        fs.writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 })
+        const yours = path.join(bin, 'grok')
+        for (const at of [path.join(home, 'bin', 'grok'), ...(fs.existsSync(yours) && !/\bPATH=\/usr\/bin:/.test(cmd) ? [yours] : [])]) { fs.rmSync(at, { force: true }); fs.symlinkSync(file, at) }
+      } else if (process.platform === 'win32') fs.writeFileSync(path.join(bin, `${agent}.cmd`), `@"${process.execPath}" "${js}" %*\r\n`)
       else fs.writeFileSync(path.join(bin, agent), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`, { mode: 0o755 })
     }
     say('Installed.')

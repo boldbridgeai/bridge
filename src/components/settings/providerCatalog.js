@@ -26,7 +26,7 @@ export const METHOD_LABEL = {
 
 // Agent names when the server's list isn't loaded yet.
 export const AGENT_LABEL = {
-  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', agy: 'Antigravity CLI', grok: 'Grok', cursor: 'Cursor Agent',
+  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', agy: 'Antigravity CLI', grok: 'Grok Build', 'grok-cli': 'Grok CLI', cursor: 'Cursor Agent',
   copilot: 'Copilot CLI', opencode: 'OpenCode', amp: 'Amp', qwen: 'Qwen Code', aider: 'Aider', goose: 'Goose', crush: 'Crush',
   kiro: 'Kiro CLI', kimi: 'Kimi Code', auggie: 'Auggie', droid: 'Droid', vibe: 'Mistral Vibe', muse: 'Muse',
 }

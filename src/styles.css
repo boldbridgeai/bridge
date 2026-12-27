@@ -477,7 +477,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .blocked-card { margin: 0 14px 10px; border: 1px solid color-mix(in srgb, var(--needs) 45%, transparent); border-radius: 12px; background: var(--accent-soft); overflow: hidden; flex: none; }
 .blocked-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; color: var(--needs); font-weight: 600; font-size: 13px; }
 .blocked-why { margin: -4px 12px 8px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
-.blocked-screen { margin: 0; padding: 10px 12px; max-height: 190px; overflow: auto; font: 11.5px/1.45 var(--term-family, var(--font-mono)); background: var(--term-bg); color: var(--term-fg); white-space: pre-wrap; }
+.blocked-screen { margin: 0; padding: 10px 12px; max-height: 190px; overflow: auto; font: 11.5px/1.45 var(--term-family, var(--font-mono)); background: var(--term-bg); color: var(--term-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 .blocked-actions { display: flex; gap: 6px; padding: 9px 12px; flex-wrap: wrap; }
 .blocked-actions .btn { height: 34px; min-width: 44px; }
 /* A new agent's first-run screens, as a card (FirstRun.jsx) */

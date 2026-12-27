@@ -93,7 +93,7 @@ import { makeNews } from './news.js'
 import { pickRuntime, fellBack, terminalsBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
-import { AGENTS, atLeast, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
+import { AGENTS, atLeast, installed, kindHere, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
 import { checkOwn, KIND as OWN_KIND } from '../shared/ownagents.js'
 import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
@@ -870,7 +870,7 @@ const modelFor = (kind) => cfg.agents?.[kind]?.model || null
 // agent told if it failed (conductorSetup).
 const launchAgent = async (o) => {
   const begun = Date.now()
-  const kind = o.kind || cfg.defaultAgent || 'claude'
+  const kind = await kindHere(o.kind || cfg.defaultAgent || 'claude')
   // The account: the one picked for this launch; else the one picked by hand for the conversation it
   // goes on with (o.own: the pane it was in); else its space's own (spaceaccounts.js), which is an
   // error when it can't be used, never another account; else as above.
@@ -1051,7 +1051,7 @@ async function fleetView() {
       a.local = localAgents.view(a)
       if (a.sessionId && a.model && forLaunch(a.kind, a.sessionId) !== a.model) rememberModel(a, a.model)
     }
-    const generic = !a.title || a.title.toLowerCase() === a.kindLabel.toLowerCase() || /^(claude code|claude|codex|grok|cursor( agent)?|gemini)$/i.test(a.title)
+    const generic = !a.title || a.title.toLowerCase() === a.kindLabel.toLowerCase() || /^(claude code|claude|codex|grok( build| cli)?|cursor( agent)?|gemini)$/i.test(a.title)
     if (a.chief) a.title = 'Chief of Staff'
     // A fresh session has no title yet; the tab name (e.g. a routine's) says more than "Claude Code".
     else if (generic && a.tab && !/^\d+$/.test(a.tab)) a.title = a.tab
@@ -2916,7 +2916,8 @@ app.post('/api/agents/launch', wrap(async (req) => {
 // env: variables it starts with, from Bridge AI itself only (a chief's helper's memory key,
 // delegate.js), never from a request's body.
 async function launchFrom(body, { env = null } = {}) {
-  const { kind = cfg.defaultAgent || 'claude', cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort } = body
+  const kind = await kindHere(body.kind || cfg.defaultAgent || 'claude')
+  const { cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort } = body
   // (One picked and since removed: said, rather than started on another. Your usual login taken off the
   // list isn't removed: an older window that asks for it starts on the space's, or your default.)
   if (account && account !== 'auto' && account !== `${kind}-default` && accounts.supports(kind) && !accounts.has(kind, String(account))) throw new Error('That account was removed. Choose another.')
@@ -3351,7 +3352,7 @@ async function startRoutine(def) {
   }
   const cwd = routines.resolveCwd(def)
   if (!(await exists(cwd))) throw new Error(`Folder not found: ${def.cwd}`)
-  const kind = def.kind || cfg.defaultAgent || 'claude'
+  const kind = await kindHere(def.kind || cfg.defaultAgent || 'claude')
   if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   const f = await rt.fleet()
   const ws = def.workspace && f.workspaces.find((w) => w.label.toLowerCase() === def.workspace.toLowerCase())
@@ -8393,7 +8394,7 @@ app.get('/api/setup', wrap(async () => {
   const signedIn = new Map(subs.map((x) => [x.kind, x]))
   const usable = agents.filter((a) => a.installed).map((a) => ({ ...a, signedIn: signedIn.get(a.kind)?.signedIn ?? null, method: signedIn.get(a.kind)?.method || null }))
   // Prefer an agent you're signed in to, then the richest one installed.
-  const order = ['claude', 'codex', 'agy', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'aider', 'goose', 'crush']
+  const order = ['claude', 'codex', 'agy', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'grok-cli', 'aider', 'goose', 'crush']
   const rank = (a) => {
     const idx = order.indexOf(a.kind)
     return (a.signedIn === true ? 0 : a.signedIn == null ? 1 : 2) * 100 + (idx < 0 ? 99 : idx)
@@ -8517,6 +8518,23 @@ app.post('/api/setup/install/:kind', wrap(async (req) => {
   return openInstall(req.params.kind, cmd)
 }))
 
+// Settings saved while any program called grok was 'grok' (agents.js kindHere): where the one here is
+// another maker's, they go on meaning that one, so setting up xAI's beside it later changes no choice
+// of yours: your default agent, the Chief of Staff's and the assistant's, its model, and the models
+// picked for tasks.
+async function grokAsItWas() {
+  const now = await kindHere('grok')
+  if (now === 'grok') return
+  const u = settings.readUser()
+  const models = (v) => (v === 'cli:grok' ? `cli:${now}` : Array.isArray(v) ? v.map(models) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, models(x)])) : v)
+  const next = models(u)
+  if (next.defaultAgent === 'grok') next.defaultAgent = now
+  for (const k of ['chief', 'assistant']) if (next[k]?.kind === 'grok') next[k].kind = now
+  if (next.agents?.grok && !next.agents[now]) next.agents[now] = next.agents.grok
+  const changed = Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(u[k]))
+  if (changed.length) afterChange(settings.patch(Object.fromEntries(changed.map((k) => [k, next[k]]))))
+}
+
 // ---------- One Set up button an agent (agentsetup.js, src/components/AgentSetup.jsx) ----------
 const pidOf = (paneId) => rt.pidOf?.(paneId) ?? null
 const closeTabOf = async (paneId) => { const t = await tabOfPane(paneId); if (t) { await rt.closeTab(t.tabId).catch(() => {}); pushFleet() } }
@@ -8549,7 +8567,7 @@ app.get('/api/setup/agents', wrap(async (req) => {
       const signedIn = !a.installed ? null : own?.signedIn ?? s.signedIn ?? null
       if (signedIn) agentSetup.done(a.kind)
       return {
-        kind: a.kind, label: a.label, installed: a.installed, canInstall: !!a.install, ...(a.madeBy ? { madeBy: a.madeBy } : {}), needsNode: a.needs === 'Node.js', chat: !!a.caps?.chat,
+        kind: a.kind, label: a.label, installed: a.installed, canInstall: !!a.install, ...(a.madeBy ? { madeBy: a.madeBy } : {}), ...(a.besides ? { besides: a.besides } : {}), needsNode: a.needs === 'Node.js', chat: !!a.caps?.chat,
         signedIn, plan: signedIn ? own?.plan || null : null, method: signedIn ? s.method || null : null,
         canSignIn: !!adapter(a.kind).login || accounts.supports(a.kind), hint: s.hint || null, job: agentSetup.of(a.kind), signing: signing.has(a.kind),
       }
@@ -8999,7 +9017,7 @@ app.get('/api/chat/models', wrap(async (req) => {
   return { models, runtime: rt.name, automatic, short, auto: { chat: { first: plain.first, local: plain.local }, project: { first: folder.first, local: folder.local } }, retired }
 }))
 app.post('/api/chats', wrap(async (req) => {
-  const kind = String(req.body?.kind || cfg.defaultAgent || 'claude')
+  const kind = await kindHere(String(req.body?.kind || cfg.defaultAgent || 'claude'))
   if (kind !== 'chat' && !(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   const model = typeof req.body?.model === 'string' ? req.body.model.trim().slice(0, 200) : ''
   if (kind !== 'chat' && model && model !== 'default' && !validModel(model)) throw new Error('That isn\'t a model name')
@@ -10913,6 +10931,7 @@ server.listen(cfg.port, cfg.host, () => {
   pages.start(app, onUpgrade) // each linked computer's port, for its pages
   transfers.resume() // copies that were going carry on
   nodejs.clearOld() // what a Node.js download cut off by a stop left behind
+  grokAsItWas().catch((e) => console.log(`Your choices of Grok couldn't be looked at: ${e.code || e.message}`))
   // The installs and sign-ins under way when Bridge AI last stopped: they went on in their tabs.
   agentSetup.pickUp(setupTabs.read('installs').filter((j) => AGENTS.some((a) => a.kind === j.kind && !a.own)), terminalsBack())
   terminalsBack().then(pickUpSignIns).catch((e) => console.log(`Couldn't pick up a sign-in: ${e.code || e.message}`))

@@ -28,6 +28,7 @@ process.env.BRIDGE_HOME = path.join(OUT, 'kits', 'model-lists-rules')
 // (No key of this computer's in this process: the providers with none, as on a new install.)
 for (const k of Object.keys(process.env)) if (/_API_KEY$|^HF_TOKEN$|^AWS_|^GOOGLE_(CLOUD|APPLICATION)|^AZURE_|^OPENAI_BASE_URL$/.test(k)) delete process.env[k]
 fs.rmSync(process.env.BRIDGE_HOME, { recursive: true, force: true })
+const { parseGrokModels } = await import('../../server/agents.js')
 const lm = await import('../../server/livemodels.js')
 const cm = await import('../../server/chatmodels.js')
 const consult = await import('../../server/consult.js')
@@ -65,6 +66,11 @@ l = read('xai', { models: [
   { id: 'grok-imagine-image-2.0', input_modalities: ['text'], output_modalities: ['image'] }, { id: 'grok-voice-3.0', output_modalities: ['text'] },
 ] }, 'grok-4.7')
 ok(JSON.stringify(ids(l)) === '["grok-4.7"]' && l[0].sees === true && l[0].aliases[0] === 'grok-4.7-latest', 'xAI\'s language models: Grok 4.7, which takes pictures, by its aliases too; no picture or voice models', l)
+// Grok Build's own list (`grok models`, as its source prints it).
+{
+  const g = parseGrokModels('You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-build-fast\n  - my-gateway/model-x\n').models
+  ok(JSON.stringify(g) === '["grok-4.7","grok-build-fast","my-gateway/model-x"]' && !parseGrokModels('You are not authenticated.\n  - run grok login\n').models.length, 'Grok Build\'s list: its models by name, the default among them, and nothing from a list it couldn\'t give', g)
+}
 l = read('mistral', [
   { id: 'mistral-large-4', aliases: ['mistral-large-latest', 'mistral-large-4-0'], capabilities: { completion_chat: true, vision: true } },
   { id: 'mistral-large-latest', aliases: ['mistral-large-4'], capabilities: { completion_chat: true, vision: true } },

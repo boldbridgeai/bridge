@@ -8,6 +8,8 @@
 //   GitHub Copilot CLI: a session's totals by model (modelMetrics) once it ends (session.shutdown);
 //     until then each answer's tokens out only (assistant.message outputTokens).
 //   Cursor Agent: no counts at all, so it says so.
+//   Grok Build: its logs are only listed here, for find.js. It keeps its counts in a file of its own
+//     (usage.json) whose form its docs don't give, so they aren't read, and nothing is said of them.
 // Only logs changed in the days asked for are read, without blocking (they're under your home
 // folder), and each again only once it's changed.
 import fs from 'node:fs'
@@ -79,6 +81,7 @@ const FILES = {
   qwen: async (root) => (await Promise.all((await ls(root)).map(async (p) => (await ls(path.join(root, p, 'chats'))).filter((n) => n.endsWith('.jsonl')).map((n) => path.join(root, p, 'chats', n))))).flat(),
   copilot: async (root) => (await ls(root)).map((id) => path.join(root, id, 'events.jsonl')),
   cursor: async (root) => (await Promise.all((await ls(root)).map(async (p) => (await ls(path.join(root, p, 'agent-transcripts'))).map((id) => path.join(root, p, 'agent-transcripts', id, `${id}.jsonl`))))).flat(),
+  grok: async (root) => (await Promise.all((await ls(root)).map(async (p) => (await ls(path.join(root, p))).map((id) => path.join(root, p, id, 'updates.jsonl'))))).flat(),
 }
 // Every log of one agent's (find.js), and under another root of its (Gemini CLI's in macOS's sandbox):
 // only those really in it, so a link in there to a folder elsewhere isn't followed.
@@ -90,7 +93,7 @@ export async function logsOf(kind, root = ROOTS[kind]()) {
   return files.filter((_, i) => real[i]?.startsWith(at + path.sep))
 }
 const READ = { gemini, agy, qwen, copilot, cursor: null }
-export const KINDS = Object.keys(FILES)
+export const KINDS = Object.keys(READ)
 
 // One agent since a time: { kind, logs (whether it has any), counts ('yes'; 'partial': some
 // sessions say only what came out; 'none': its logs keep no counts; 'none-found': logs from those
