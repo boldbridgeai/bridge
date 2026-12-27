@@ -586,6 +586,8 @@ try {
       await chip.click()
       const panel = fr.locator('.mt-video-view .mt-reduce')
       await panel.waitFor({ timeout: 10000 }).catch(() => {})
+      // (Its first line comes before what can be done about it, asked of the computer through the relay.)
+      await until(async () => /with ffmpeg/.test(await panel.innerText().catch(() => '')) && await panel.locator('.btn.primary').isEnabled().catch(() => false), 10000)
       const text = await panel.innerText().catch(() => '')
       ok(/41 MB now\. At Small, about 14 MB\./.test(text) && /Small · about 14 MB/.test(text) && /It's made again on Studio with ffmpeg/.test(text) && await panel.locator('.btn.primary').isEnabled(), `the sizes, and that it's made on the computer, Studio (${mode})`, text)
       await panel.evaluate((e) => e.scrollIntoView({ block: 'center' })).catch(() => {})

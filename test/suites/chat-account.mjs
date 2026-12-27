@@ -234,7 +234,7 @@ try {
     await typeDraft(p, h.paneId, 'Then the April ledger')
     // Hand Off opened while the agent works says to wait, and can be pressed as soon as it's done,
     // without closing the panel and opening it again.
-    const wk = await kit.api('/agents/launch', { kind: 'claude', cwd: path.join(kit.home, 'code'), label: 'Working', newSpace: 'Working', prompt: 'busy 1 12' })
+    const wk = await kit.api('/agents/launch', { kind: 'claude', cwd: kit.home, label: 'Working', newSpace: 'Working', prompt: 'busy 1 12' })
     await until(async () => ['done', 'idle'].includes((await agentOf((x) => x.paneId === wk.paneId))?.status), 30000, 300)
     await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), wk.paneId)
     await kit.api(`/agents/${encodeURIComponent(wk.paneId)}/prompt`, { text: 'A longer one' })

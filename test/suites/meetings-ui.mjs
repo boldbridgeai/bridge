@@ -775,14 +775,33 @@ process.exit(1)`)
     await wx.p.mouse.up(); await wFrame(); await wx.p.keyboard.press('Escape')
   }
   const handDrawn = () => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'boards', `${lbId}.excalidraw`), 'utf8')).elements.filter((e) => e.type === 'rectangle' && !e.customData?.bridge?.meeting).length } catch { return -1 } }
+  // (Drawn where the canvas is clear, whatever the board's height puts its suggestions' buttons over.)
+  const used = []
+  const clear = async () => {
+    const at = await wx.p.evaluate(({ b, used }) => {
+      const free = (x, y) => document.elementFromPoint(x, y)?.matches('.excalidraw canvas.interactive')
+      for (let y = b.y + b.height - 140; y > b.y + 80; y -= 20) for (let x = b.x + 40; x < b.x + b.width - 120; x += 20) {
+        if (used.some((u) => Math.abs(u.x - x) < 90 && Math.abs(u.y - y) < 60)) continue
+        if ([0, 20, 40, 60, 80].every((dx) => [0, 16, 32, 48].every((dy) => free(x - 10 + dx, y - 8 + dy)))) return { x, y }
+      }
+      return null
+    }, { b: wbox, used })
+    if (at) used.push(at)
+    return at || { x: wbox.x + 40, y: wbox.y + wbox.height - 140 }
+  }
+  console.log('board: the old spot was over', await wx.p.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return e?.outerHTML.slice(0, 160) }, { x: wbox.x + 40, y: wbox.y + wbox.height - 140 }))
+  await shot(wx.p, `${tag}meeting-board-before-edit`)
   holdSave = true
-  await drawBox(wbox.x + 40, wbox.y + wbox.height - 140)
-  ok(!!(await until(() => wx.p.locator('.wb-state.bad').count(), 6000)), '(an edit on the board, its save held back)')
+  const was = await wx.p.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName}.${String(e.className?.baseVal ?? e.className)}` : null }, { x: wbox.x + 40, y: wbox.y + wbox.height - 140 })
+  const d1 = await clear()
+  await drawBox(d1.x, d1.y)
+  ok(!!(await until(() => wx.p.locator('.wb-state.bad').count(), 6000)), '(an edit on the board, its save held back)', { at: d1, was })
   said(LB.id, [['them', 140, 'Leo will order the launch swag by Tuesday. The team went through the plan for the next two weeks in some detail.']])
   await api(`/meetings/${LB.id}/board`, {})
   ok(!!(await until(async () => (await tagsNow()) === t0 + 2, 10000)) && !(await wx.p.locator('.wb-conflict').count()), 'with an edit not saved yet, what the meeting adds comes in too, without asking which to keep', { now: await tagsNow(), asked: await wx.p.locator('.wb-conflict').count() })
   holdSave = false
-  await drawBox(wbox.x + 140, wbox.y + wbox.height - 140)
+  const d2 = await clear()
+  await drawBox(d2.x, d2.y)
   ok(!!(await until(() => handDrawn() === 2 && /Leo: Order the launch swag/.test(boardText(lbId)), 10000)), 'and once it saves, the board has both: your edits and the meeting\'s notes', { handDrawn: handDrawn(), leo: /Leo/.test(boardText(lbId)) })
   ok(wx.errors.length === 0, 'the open board: no page errors', wx.errors)
   await wx.ctx.close()
