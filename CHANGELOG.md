@@ -106,6 +106,7 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Fixed**: Chat's diff of a file Antigravity CLI changed left out the quotes of a line that is wholly in quotes.
 - Antigravity CLI and Grok Build are checked against Chat every day, on their newest versions, as Claude Code and Codex are.
 - **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
+- **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
 
 ### Security
 

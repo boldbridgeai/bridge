@@ -141,6 +141,7 @@ try {
       ok(!!high && down.under <= 2 && down.button === null && (await more(p)).under <= 2, `${name}: scrolled back down to its end, it follows again`, down)
     } else {
       await p.setViewportSize({ width: 320, height: 640 })
+      await still()
       // (Laid out in its new size and at its end again first, however long this machine takes.)
       let was = null
       await until(async () => { const x = await at(p); const same = x.under <= 2 && x.top === was; was = x.top; return same }, 10000, 300)

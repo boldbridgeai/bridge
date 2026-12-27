@@ -330,15 +330,21 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
     setSel(null)
     if (tool_ === 'step') { change([...items, { id: newId(), type: 'step', a: p, color }]); return }
     const id = newId()
-    if (['highlight', 'blur', 'redact'].includes(tool_)) setDraft({ id, type: tool_, r: { x: p.x, y: p.y, w: 0, h: 0 }, color: tool_ === 'highlight' && color === '#ff3b30' ? '#ffcc00' : color })
-    else setDraft({ id, type: tool_, a: p, b: p, color, text: '' })
-    drag.current = { draft: true, p }
+    const x = ['highlight', 'blur', 'redact'].includes(tool_)
+      ? { id, type: tool_, r: { x: p.x, y: p.y, w: 0, h: 0 }, color: tool_ === 'highlight' && color === '#ff3b30' ? '#ffcc00' : color }
+      : { id, type: tool_, a: p, b: p, color, text: '' }
+    setDraft(x)
+    drag.current = { draft: x, p }
   }
+  // The mark being drawn, to where the pointer is. It's kept here and not only as it was last shown: let
+  // go before that's drawn (a quick drag, a busy computer), it would end short, and a Blur or Redact
+  // would leave some of what it was drawn over.
+  const drawnTo = (x, p) => (x.r ? { ...x, r: { ...x.r, w: p.x - x.r.x, h: p.y - x.r.y } } : { ...x, b: p })
   const move = (e) => {
     const d = drag.current
     if (!d) return
     const p = at(e)
-    if (d.draft) { setDraft((x) => (!x ? x : x.r ? { ...x, r: { ...x.r, w: p.x - x.r.x, h: p.y - x.r.y } } : { ...x, b: p })); return }
+    if (d.draft) { d.draft = drawnTo(d.draft, p); setDraft(d.draft); return }
     const dx = p.x - d.p.x
     const dy = p.y - d.p.y
     const o = d.orig
@@ -346,14 +352,14 @@ export default function ScreenshotStudio({ tool, files = [], onClose }) {
     d.moved = true
     setItems((list) => list.map((x) => (x.id === d.id ? moved : x)))
   }
-  const up = () => {
+  const up = (e) => {
     const d = drag.current
     drag.current = null
     if (!d) return
     if (!d.draft) { if (d.moved) { setPast((p) => [...p.slice(-60), d.before]); setFuture([]) } return }
-    const x = draft
+    // (Cancelled, the pointer is nowhere: where it last was, then.)
+    const x = e.type === 'pointerup' ? drawnTo(d.draft, at(e)) : d.draft
     setDraft(null)
-    if (!x) return
     if (x.r) { const r = norm(x.r); if (r.w < 3 || r.h < 3) return; change([...items, { ...x, r }]); return }
     if (x.type === 'arrow') { if (Math.hypot(x.b.x - x.a.x, x.b.y - x.a.y) < u * 3) return; change([...items, x]); return }
     if (x.type === 'callout') { const c2 = { ...x, b: Math.hypot(x.b.x - x.a.x, x.b.y - x.a.y) < u * 3 ? x.a : x.b }; change([...items, c2]); setEdit({ id: c2.id, text: '' }) }
