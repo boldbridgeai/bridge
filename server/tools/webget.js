@@ -42,12 +42,14 @@ const fail = (message, code, where = null) => Object.assign(new Error(message), 
 
 // GET url: { status, url (after redirects), type, body }. nearOk: the one origin ("http://host:port")
 // that may be on this computer or your network (the address you typed); every other is refused,
-// with code 'near' (and where: the host). most: the most bytes taken (unpacked), else code 'tooBig'. lookup: for tests.
+// with code 'near' (and where: the host). most: the most bytes taken (unpacked), else code 'tooBig'.
+// timeout: for all of it, wherever it's sent on to. lookup: for tests.
 export async function get(url, { nearOk = null, most = 10e6, timeout = 20_000, signal = null, accept = '*/*', redirects = 5, lookup = dns.lookup } = {}) {
   let u = new URL(url)
+  const by = Date.now() + timeout
   for (let hop = 0; ; hop++) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw fail('Only http and https addresses can be fetched.', 'scheme')
-    const res = await once(u, { mayBeNear: u.origin === nearOk, most, timeout, signal, accept, lookup })
+    const res = await once(u, { mayBeNear: u.origin === nearOk, most, timeout: Math.max(1, by - Date.now()), signal, accept, lookup })
     if (res.status >= 300 && res.status < 400 && res.location) {
       if (hop >= redirects) throw fail('That address sent Bridge AI on too many times.', 'redirects')
       u = new URL(res.location, u)
