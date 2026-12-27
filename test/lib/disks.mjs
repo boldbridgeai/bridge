@@ -25,7 +25,7 @@ export function disks(dir) {
     `/dev/disk8s1 on ${at('Vault')} (apfs, local, nodev, nosuid, journaled, noowners, mounted by sam)`,
     `/dev/disk4s1 on ${at('Paint Studio (Beta) 2.1 Installer')} (hfs, local, nodev, nosuid, read-only, noowners, quarantine, mounted by sam)`,
   ].join('\n')}\n`)
-  const image = (file, writeable, disk, name) => ['================================================', `image-path      : /Users/sam/${file}`, `writeable       : ${writeable}`, 'autodiskmount   : TRUE', `/dev/${disk}\tGUID_partition_scheme\t`, `/dev/${disk}s1\t48465300-0000-11AA-AA11-00306543ECAC\t${at(name)}`]
+  const image = (file, writeable, disk, name) => ['================================================', `image-path      : /Users/jane/${file}`, `writeable       : ${writeable}`, 'autodiskmount   : TRUE', `/dev/${disk}\tGUID_partition_scheme\t`, `/dev/${disk}s1\t48465300-0000-11AA-AA11-00306543ECAC\t${at(name)}`]
   fs.writeFileSync(path.join(says, 'hdiutil'), `${['framework       : 710', 'driver          : 710', ...image('Paint.dmg', 'false', 'disk4', 'Paint Studio (Beta) 2.1 Installer'), ...image('Vault.sparsebundle', 'true', 'disk8', 'Vault')].join('\n')}\n`)
   return { env: { BRIDGE_VOLUMES: vols, BRIDGE_TEST_DISKS: says }, vols, yours, notYours }
 }

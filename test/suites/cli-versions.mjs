@@ -156,7 +156,7 @@ for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', s
   ok(mayRun(there) === null, 'a real CLI runs on GitHub\'s Linux machines, without a network')
   ok(/never on somebody's computer/.test(mayRun({ ...there, platform: 'darwin' })) && /never on somebody's computer/.test(mayRun({ ...there, platform: 'win32' })), 'never on a Mac, or on Windows')
   ok([{}, { CI: 'true' }, { GITHUB_ACTIONS: 'true' }, { CI: '1', GITHUB_ACTIONS: '1' }].every((env) => /only run on GitHub's machines/.test(mayRun({ ...there, env }))), 'never outside CI')
-  ok(['https://127.0.0.1:4000', 'http://localhost:4000', 'http://127.0.0.1.example.com', 'http://example.com@127.0.0.1.example.com', 'http://a:b@127.0.0.1', 'http://0.0.0.0:4000', 'http://[::1]:4000', '', null].every((url) => /has to be the stand-in one, on 127\.0\.0\.1/.test(mayRun({ ...there, url }))), 'never against another address')
+  ok(['https://127.0.0.1:4000', 'http://localhost:4000', 'http://127.0.0.1.example.com', 'http://example.com@127.0.0.1.example.com', 'http://a:b@127.0.0.1', 'http://0.0.0.0:4000', 'http://[::1]:4000', '', null].every((url) => /has to be the stand-in one, on 127\.0\.0\.1/.test(mayRun({ ...there, url }))), 'never against another address') // private-ok: made-up addresses
   ok(/can reach nothing but the machine itself/.test(mayRun({ ...there, net: { lo: [{ internal: true }], eth0: [{ internal: false }] } })), 'and never where there\'s a network')
   const folder = path.join(base, 'refused')
   const no = await drive({ kind: 'codex', program, folder, say: () => {} }).then(() => '', (e) => e.message)
