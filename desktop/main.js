@@ -467,10 +467,8 @@ const PATH_READY = app.isPackaged ? null : loginPath()
 // terminal host, the `node` it gives agents). A Node process that names itself (process.title)
 // checks in with macOS as the app its executable belongs to: on Bridge AI's own executable, macOS
 // then takes the terminal host for Bridge AI still open after a restart and won't open the app
-// ("can't be opened", -600). The Helper is a background-only app of its own. Bridge AI's own
-// executable (native/bridgelauncher.c) doesn't run as Node at all, so another program can't get your
-// Accessibility or Input Monitoring that way. The Helper started by one has neither, but macOS counts
-// anything inside the app as the app for Screen Recording and the rest (SECURITY.md).
+// ("can't be opened", -600). The Helper is a background-only app of its own. (Bridge AI's
+// own executable doesn't run as Node at all: native/bridgelauncher.c.)
 const NODE_BIN = (() => {
   if (!IS_MAC || !BUNDLED) return process.execPath
   const name = path.basename(process.execPath)

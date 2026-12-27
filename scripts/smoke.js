@@ -154,10 +154,9 @@ try {
     if (marked && process.env.SMOKE_WINDOWS !== '1') throw new Error(`its bundle id is the smoke test's (${id}): a release never is`)
     return marked ? `the smoke test's own build (${id}, SMOKE_WINDOWS)` : `${id || 'no bundle id here'}`
   })
-  // On a Mac, whatever runs as the app's main executable has all you allowed Bridge AI, and any program
-  // can start it: it runs nothing of theirs, however it's asked (native/bridgelauncher.c). Not a
-  // script as Node.js, not a program through Electron's relauncher, not code from a cache Node is told
-  // of. Each try in a folder of its own, where whatever ran would leave a file.
+  // On a Mac, whatever runs as the app's main executable has what you allowed Bridge AI, and any program
+  // can start it: it only opens the app, however it's asked (native/bridgelauncher.c). Each try in a
+  // folder of its own, where whatever ran would leave a file.
   if (process.platform === 'darwin') await built('another program can\'t run its own code on Bridge AI\'s main executable', async () => {
     const bundle = path.dirname(path.dirname(path.dirname(app.exe)))
     const bad = createRequire(import.meta.url)('../desktop/launcher.js').wrongs(bundle)
