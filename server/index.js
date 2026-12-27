@@ -9675,12 +9675,17 @@ function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /*
 // instructions, what it says it's for, what it remembers, a post of its on a schedule), and every
 // answer to what one waits on you for (a draft sent, a push, a Share Link, more time, a change
 // allowed), is yours too, never a program's here (botsSaid).
-// (With no app here, its own page may with the code it shows in its terminal: terminalcode.js.)
+// (With no app here, its own page may with the code it shows in its terminal, for this one thing:
+// terminalcode.js.)
 function botsPerson(req, what) {
   if (personOf(req)) return
   if (pageHere(req)) {
-    if (terminalCode.granted(req.headers['x-bridge-code'])) return
-    if (terminalCode.show(what, relay.thisName())) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}, or do it on a phone paired with it.`), { status: 403, code: 'terminalCode' })
+    const action = `${req.method} ${req.path}\n${what}`
+    if (terminalCode.granted(req.headers['x-bridge-code'], action)) return
+    const name = botsStore.get(String(req.params.id || ''))?.name || conns.get(String(req.params.id || ''))?.name
+    const ask = terminalCode.show(action, name ? `${what} (${name})` : what, relay.thisName())
+    if (ask?.busy) throw Object.assign(new Error(`Bridge AI on ${relay.thisName()} is showing as many codes as it does at once. Try again in a minute, or do it on a phone paired with it. If you didn't ask for them, a program there did.`), { status: 403, code: 'codeBusy' })
+    if (ask) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}, or do it on a phone paired with it.`), { status: 403, code: 'terminalCode', ask: ask.id })
   }
   botsNo(req, what, windowkey.noneNow() === true
     ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program, an agent or another computer.`
@@ -9688,7 +9693,7 @@ function botsPerson(req, what) {
 }
 app.post('/api/terminal-code', wrap((req) => {
   if (!pageHere(req)) throw Object.assign(new Error(`Type it in Bridge AI's own page on ${relay.thisName()}`), { status: 403, code: 'page' })
-  return { pass: terminalCode.take(req.body?.code) }
+  return { pass: terminalCode.take(req.body?.code, req.body?.ask) }
 }))
 // (Where there's no app, Bridge AI's own page may too: pageHere. It could before, and there's no other.)
 function botsYours(req, what, or = '') {
@@ -9746,7 +9751,7 @@ const botOr404 = (id, { draft = false } = {}) => {
 // A bot, or a deleted one whose record is kept: what Activity and its export look at.
 const recordOr404 = (id) => { const b = botsStore.get(id) || botsStore.deletedOf(id); if (!b || !desk.has(b.id)) throw Object.assign(new Error('No such bot'), { status: 404 }); return b }
 // (With the error's code where it has one of ours: person, token, so a caller can tell what to do.)
-const wrapBot = (fn) => async (req, res) => { try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' && /^[a-z][a-zA-Z]*$/.test(e.code) ? { code: e.code } : {}) }) } }
+const wrapBot = (fn) => async (req, res) => { try { res.json(await fn(req, res)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' && /^[a-z][a-zA-Z]*$/.test(e.code) ? { code: e.code } : {}), ...(e.ask ? { ask: e.ask } : {}) }) } }
 // How the agent that answers is signed in, for the note on its terms: a personal subscription
 // (Claude's or ChatGPT's own sign-in), an API key, a cloud's (Bedrock, Vertex), or not known.
 async function signInKind(kind) {

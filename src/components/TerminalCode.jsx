@@ -20,7 +20,7 @@ export default function TerminalCode() {
     e.preventDefault()
     setBusy(true)
     setErr(null)
-    try { ask.yes((await api('/terminal-code', { method: 'POST', body: { code } })).pass) } catch (x) { setErr(x.message) }
+    try { ask.yes((await api('/terminal-code', { method: 'POST', body: { code, ask: ask.id } })).pass) } catch (x) { setErr(x.message) }
     setBusy(false)
   }
   return (
