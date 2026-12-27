@@ -2,6 +2,20 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.31.0-beta.2
+
+xAI's own Grok, and security fixes.
+
+### Changes
+
+- **Set up installs Grok Build**, xAI's own agent, in place of the community `@vibe-kit/grok-cli`. It starts with a model, effort, permission mode and first message; its conversations can be resumed or copied, and Chat and Find read them.
+- **Another maker's `grok`** is listed as Grok CLI with who makes it, and keeps working. xAI's can be set up beside it.
+- **Grok Build's questions as it starts** (signing in, trusting a folder) show under Needs You, with its answers as buttons.
+
+### Security
+
+- postcss-selector-parser 7.1.8. For building and tests: cross-spawn 7.1.2, tar 8.0.2, unzipper 0.12.5 and minimatch 11.0.10.
+
 ## 3.31.0-beta.1
 
 Talk to the Chief of Staff out loud from anywhere, run open models on your own computer, pick any agent and model in one place, and set up an agent with one button.
