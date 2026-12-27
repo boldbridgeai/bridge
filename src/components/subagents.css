@@ -52,7 +52,20 @@
 .sa-ask-files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
 .sa-ask-files code { font: 11.5px var(--font-mono); padding: 1px 6px; border-radius: 5px; background: var(--pane-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
 .sa-ask-files .muted { font-size: 11.5px; align-self: center; }
-.sa-detail > .sa-ask-files { margin-top: -4px; }
+/* What to know before applying: its words, then its files. */
+.sa-caution { display: grid; gap: 4px; }
+.sa-caution .sa-note.sa-warn { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 6px; margin: 0; color: var(--ink); }
+.sa-caution .sa-warn > span { min-width: 0; }
+.sa-more { padding: 1px 6px; font-size: 11.5px; color: var(--accent); border-radius: 5px; }
+.sa-more:hover { background: var(--accent-soft); }
+.sa-diff summary { min-height: 24px; display: flex; align-items: center; }
+.sa-diff summary::before { content: ''; flex: none; width: 5px; height: 5px; margin: 0 7px 0 2px; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(-45deg); }
+.sa-diff[open] summary::before { transform: rotate(45deg); }
+.sa-diff summary::-webkit-details-marker { display: none; }
+.sa-diff-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.sa-tray .sa-diff-foot .sa-note { margin: 0; }
+.sa-ask-all { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sa-ask-all > span { flex: 1 1 100%; font-size: 12px; color: var(--ink); }
 .sa-ask .sa-note { margin: 0; }
 .sa-ask-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sa-qbadge:not(.ok):not(.bad) { background: var(--pane-3); color: var(--ink-2); }
@@ -95,3 +108,7 @@
 .app.narrow .sm-panel .ho-back { width: 44px; height: 44px; }
 .app.narrow .sa-ask-acts .btn, .app.narrow .sa-xp-bar .btn { min-height: 44px; min-width: 44px; padding-inline: 14px; }
 .app.narrow .sa-detail .sa-brief summary { display: flex; align-items: center; min-height: 44px; }
+.app.narrow .sa-diff summary { min-height: 44px; }
+.app.narrow .sa-more { min-height: 44px; min-width: 44px; }
+.app.narrow .sa-ask-files li:has(> .sa-more) { flex: 1 1 100%; margin-left: -6px; }
+.app.narrow .sa-diff-foot .btn { min-height: 44px; min-width: 44px; padding-inline: 14px; }
