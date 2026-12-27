@@ -280,7 +280,7 @@ try {
       const busy = (i, k = 'TaskDuration') => (before ? round(((after[i][k] - before[i][k]) / W) * 100) : null)
       const parts = (i) => (before ? { script: busy(i, 'ScriptDuration'), layout: busy(i, 'LayoutDuration'), style: busy(i, 'RecalcStyleDuration'), layouts: after[i].LayoutCount - before[i].LayoutCount, styles: after[i].RecalcStyleCount - before[i].RecalcStyleCount } : null)
       const heap = (i) => (after ? Math.round(after[i].JSHeapUsedSize / 1e6) : null)
-      const r = { lines: shown, main: busy(0), card: busy(1), mainParts: parts(0), cardParts: parts(1), mainHeapMB: heap(0), cardHeapMB: heap(1), server: pf.cpu, mainAsks: got.main.length, mainKB: Math.round(got.main.reduce((a, x) => a + x, 0) / 1024), cardAsks: got.card.length, cardKB: Math.round(got.card.reduce((a, x) => a + x, 0) / 1024), meter: [...seen].sort(), clock: [clock0, clock1] }
+      const r = { lines: shown, main: busy(0), card: busy(1), mainParts: parts(0), cardParts: parts(1), mainHeapMB: heap(0), cardHeapMB: heap(1), server: pf.cpu, mainAsks: got.main.length, mainKB: Math.round(got.main.reduce((a, x) => a + x, 0) / 1024), mainMostKB: Math.round(Math.max(0, ...got.main) / 1024), cardAsks: got.card.length, cardKB: Math.round(got.card.reduce((a, x) => a + x, 0) / 1024), meter: [...seen].sort(), clock: [clock0, clock1] }
       report.page[`${which}-${m}`] = r
       say(`${which}, ${m} minutes of transcript (${shown} lines): the meeting's window ${r.main ?? '-'}% busy ${JSON.stringify(r.mainParts)}, the card ${r.card ?? '-'}% ${JSON.stringify(r.cardParts)}, heaps ${r.mainHeapMB ?? '-'} and ${r.cardHeapMB ?? '-'} MB; the server ${r.server}%; asked ${r.mainAsks} and ${r.cardAsks} times in ${W} s (${r.mainKB} and ${r.cardKB} KB)`)
       ok(seen.size >= 2, `at ${m} minutes the meter still moves as you talk`, r.meter)
@@ -295,7 +295,9 @@ try {
       const restyled = Math.max(pg(1).cardParts.styles, pg(top).cardParts.styles) / W
       ok(restyled <= 20 && Math.max(pg(1).card, pg(top).card) <= 3, `the floating card beside it, which shows the last lines and the meters: ${pg(1).card}% busy at the first minute, ${pg(top).card}% at ${top}, its style worked out ${Math.round(restyled)} times a second`, report.page)
     } else skip("each window's main thread", "Chromium's own measures")
-    ok(pg(top).mainKB <= pg(1).mainKB * 3 + 100 && pg(top).cardKB <= pg(1).cardKB * 3 + 50, `what the meeting's window and the card are sent in ${W} s at ${top} minutes: ${pg(top).mainKB} and ${pg(top).cardKB} KB (${pg(1).mainKB} and ${pg(1).cardKB} KB at the first)`, report.page)
+    // (Once, all of it can come again in those seconds: a line the microphone heard lands among the ones
+    // put here. What it mustn't do is come with every look, twice a second.)
+    ok(pg(top).mainKB - pg(top).mainMostKB <= pg(1).mainKB * 3 + 100 && pg(top).cardKB <= pg(1).cardKB * 3 + 50, `what the meeting's window and the card are sent in ${W} s at ${top} minutes: ${pg(top).mainKB} (${pg(top).mainMostKB} of it at once) and ${pg(top).cardKB} KB (${pg(1).mainKB} and ${pg(1).cardKB} KB at the first)`, report.page)
 
     // ---------- A computer under strain ----------
     // The desktop app (desktop/strain.js, Electron's powerMonitor and its own processes stood in for)
