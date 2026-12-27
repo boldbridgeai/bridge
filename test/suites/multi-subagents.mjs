@@ -1258,11 +1258,12 @@ try {
       if (IS_MAC) {
         const top = fs.realpathSync(makeRepo('apply-never', { 'hello.txt': 'hi\n', 'src/keep.txt': 'k\n', 'sub/x.txt': 'x\n' }))
         fs.mkdirSync(path.join(top, 'sub', '.GIT', 'hooks'), { recursive: true }); fs.mkdirSync(path.join(top, '.Claude'))
+        fs.symlinkSync('.git/hooks', path.join(top, 'swapped')) // (as a folder swapped for a link is, at the worst moment)
         fs.writeFileSync(path.join(top, 'src', 'keep.txt'), 'changed\n')
         const into = (at, never) => g.withFiles(top, (git1) => git1(['diff', `--output=${path.join(top, at)}`], { write: true, plain: true, only: top, never })).then((r) => r.ok && fs.existsSync(path.join(top, at)))
         const got = {}
-        for (const at of ['ok.txt', '.git/hooks/evil', '.git/evil', 'sub/.GIT/hooks/evil', '.gitish/ok', '.Claude/evil', 'src/claude.md']) { if (at === '.gitish/ok') fs.mkdirSync(path.join(top, '.gitish')); got[at] = await into(at, ['.git', '.claude', 'claude.md']) }
-        ok(got['ok.txt'] && got['.gitish/ok'] && !got['.git/hooks/evil'] && !got['.git/evil'] && !got['sub/.GIT/hooks/evil'] && !got['.Claude/evil'] && !got['src/claude.md'], 'what applies a change can write the folder, and nothing in a git folder there at any depth, nor a tool\'s settings when it changes none', got)
+        for (const at of ['ok.txt', 'swapped/evil-too', '.git/hooks/evil', '.git/evil', 'sub/.GIT/hooks/evil', '.gitish/ok', '.Claude/evil', 'src/claude.md']) { if (at === '.gitish/ok') fs.mkdirSync(path.join(top, '.gitish')); got[at] = await into(at, ['.git', '.claude', 'claude.md']) }
+        ok(got['ok.txt'] && got['.gitish/ok'] && !got['swapped/evil-too'] && !got['.git/hooks/evil'] && !got['.git/evil'] && !got['sub/.GIT/hooks/evil'] && !got['.Claude/evil'] && !got['src/claude.md'], 'what applies a change can write the folder, and nothing in a git folder there at any depth, through a link neither, nor a tool\'s settings when it changes none', got)
         const flip = fs.realpathSync(makeRepo('apply-flip', { 'hello.txt': 'hi\n', 'src/keep.txt': 'k\n' }))
         fs.writeFileSync(path.join(flip, 'src', 'pre-commit'), '#!/bin/sh\n', { mode: 0o755 }); git(flip, 'add', '.')
         const patch = git(flip, 'diff', '--cached', '--binary')
