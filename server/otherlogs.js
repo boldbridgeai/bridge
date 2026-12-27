@@ -570,6 +570,15 @@ const GROK_ID = /^[\w-]{8,64}$/
 const GROK_TOOLS = { read: 'Read', edit: 'Edit', delete: 'Delete', move: 'Move', search: 'Search', execute: 'Bash', fetch: 'WebFetch' }
 // What a copy of a conversation, or a subagent, is given in your words' place.
 const GROK_CONTEXT = /<(fork-context|resume-context)>[\s\S]*?<\/\1>\s*/g
+// A tool's call with what its updates have said since (calls: its id -> it). The call, when it's a new one.
+function grokCall(calls, u) {
+  const was = calls.get(u.toolCallId)
+  if (!was && u.sessionUpdate === 'tool_call_update') return null
+  const call = was || { id: u.toolCallId }
+  for (const k of ['title', 'kind', 'status', 'content', 'rawInput', 'locations']) if (u[k] != null) call[k] = u[k]
+  if (!was) calls.set(u.toolCallId, call)
+  return was ? null : call
+}
 function grokRead(file) {
   const out = []
   const begins = new Map() // a message's number -> where it is in out
@@ -583,10 +592,10 @@ function grokRead(file) {
     const ts = Number(e.timestamp) > 0 ? new Date(Number(e.timestamp) * 1000).toISOString() : undefined
     const words = u.content?.type === 'text' ? String(u.content.text || '') : ''
     if (u.sessionUpdate === 'user_message_chunk') {
-      const about = { ...p._meta, ...u._meta }
-      const n = Number.isInteger(about.promptIndex) ? about.promptIndex : null
+      const about = (k) => u._meta?.[k] ?? p._meta?.[k]
+      const n = Number.isInteger(about('promptIndex')) ? about('promptIndex') : null
       if (n != null) numbered = true
-      if (about.hostTurn || (numbered && n == null)) { run = null; continue }
+      if (about('hostTurn') || (numbered && n == null)) { run = null; continue }
       if (run?.who === 'user' && run.n === n) { out.at(-1).text += words; continue }
       run = { who: 'user', n }
       begins.set(n ?? begins.size, out.length)
@@ -596,12 +605,9 @@ function grokRead(file) {
       run = { who: 'assistant' }
       out.push({ role: 'assistant', text: words, ts })
     } else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
-      const was = calls.get(u.toolCallId)
-      if (was) { for (const k of ['title', 'kind', 'status', 'content', 'rawInput', 'locations']) if (u[k] != null) was[k] = u[k]; continue }
-      if (u.sessionUpdate === 'tool_call_update') continue
+      const call = grokCall(calls, u)
+      if (!call) continue
       run = null
-      const call = { ...u }
-      calls.set(u.toolCallId, call)
       out.push({ call, ts })
     } else if (u.sessionUpdate === 'plan' && Array.isArray(u.entries)) {
       run = null
@@ -620,13 +626,25 @@ function grokRead(file) {
     return text ? { ...m, text } : null
   }).filter(Boolean)
 }
+const grokEdits = (c) => (c.status === 'failed' || !Array.isArray(c.content) ? [] : c.content.filter((x) => x?.type === 'diff' && x.path)
+  .map((x) => (x.oldText == null ? claudeEdit('Write', { file_path: x.path, content: String(x.newText ?? '') }) : claudeEdit('Edit', { file_path: x.path, old_string: String(x.oldText), new_string: String(x.newText ?? '') }))))
 function grokTool(c, ts) {
   const input = c.rawInput && typeof c.rawInput === 'object' && !Array.isArray(c.rawInput) ? c.rawInput : {}
-  const args = { ...input, ...(!fileOf(input) && c.locations?.[0]?.path ? { path: String(c.locations[0].path) } : {}) }
+  const file = !fileOf(input) && c.locations?.[0]?.path
+  const args = file ? { ...input, path: String(file) } : input
   const title = String(c.title || '').split('\n')[0].slice(0, 140)
-  const edits = c.status === 'failed' || !Array.isArray(c.content) ? [] : c.content.filter((x) => x?.type === 'diff' && x.path)
-    .map((x) => (x.oldText == null ? claudeEdit('Write', { file_path: x.path, content: String(x.newText ?? '') }) : claudeEdit('Edit', { file_path: x.path, old_string: String(x.oldText), new_string: String(x.newText ?? '') })))
-  return tool(GROK_TOOLS[c.kind] || title || 'Tool', args, ts, edits, hintOf(args) || (GROK_TOOLS[c.kind] ? title : ''))
+  const edits = grokEdits(c)
+  const m = tool(GROK_TOOLS[c.kind] || title || 'Tool', args, ts, edits, hintOf(args) || (GROK_TOOLS[c.kind] ? title : ''))
+  return edits.length ? { ...m, call: String(c.id) } : m
+}
+// The diffs of its edit calls, by their ids.
+function grokDiffs(file, ids) {
+  const calls = new Map()
+  for (const e of readLines(file)) {
+    const u = (e?.params || e)?.update
+    if (u?.sessionUpdate === 'tool_call' || u?.sessionUpdate === 'tool_call_update') grokCall(calls, u)
+  }
+  return ids.flatMap((id) => (calls.has(id) ? grokEdits(calls.get(id)) : []))
 }
 const grok = {
   discover(cwd, since, taken) {
@@ -641,6 +659,7 @@ const grok = {
     return null
   },
   read: grokRead,
+  diffs: grokDiffs,
 }
 
 export const OTHER = { gemini, agy, qwen, copilot, cursor, grok }
