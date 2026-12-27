@@ -1769,9 +1769,9 @@ export function MeetingPage({ id, onBack }) {
       <div ref={pageRef} className={`mt-page${dropping ? ' dropping' : ''}${flow ? ' flow' : ''}`} onDragOver={(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDropping(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropping(false) }} onDrop={onDrop}>
         {topRow && (
           <button type="button" className={`mt-top${topOpen ? ' open' : ''}`} aria-expanded={topOpen} onClick={() => setTopOpen(!topOpen)}>
-            <span className="mt-top-when">{new Date(data.startedAt).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {length(data.seconds)}</span>
+            <span className="mt-top-when">{topOpen ? t('Details') : <>{new Date(data.startedAt).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {length(data.seconds)}</>}</span>
             {!topOpen && (data.saveError || held) && <span className="mt-top-warn"><Icon name="alert" size={13} /> {data.saveError ? t("Couldn't save") : t('Not updated')}</span>}
-            <span className="mt-top-more">{t('Details')}</span><Icon name="down" size={14} />
+            {!topOpen && <span className="mt-top-more">{t('Details')}</span>}<Icon name="down" size={14} />
           </button>
         )}
         {phone && topShown && <div className="mt-meta">{meta}</div>}
@@ -1781,7 +1781,7 @@ export function MeetingPage({ id, onBack }) {
         {(data.status === 'recording' || data.status === 'paused') && <SpeechSetup recording />}
         {ending && (data.status === 'recording' || data.status === 'paused') && <div className="mt-elsewhere" role="status"><span className="muted small">{t('Stopping…')}</span></div>}
         {!live && !ending && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} videos={data.videos} onDone={refresh} onMsg={setMsg} />}
-        {canResume && recent && phone && <div className="mt-resume-row">{resumeBtn}</div>}
+        {canResume && recent && phone && sumTools && <div className="mt-resume-row">{resumeBtn}</div>}
         {/* Bridge AI closed while it recorded (server meetings.js recover): said here, with Recover (what was
             recorded after its last line transcribed, then its notes) and Resume recording. */}
         {data.interrupted && (done || data.interrupted.recovering) && <Interrupted data={data} canResume={canResume} busy={busy} onResume={resumeRec} onRecover={() => act('recover', () => api(`/meetings/${encodeURIComponent(id)}/recover`, { method: 'POST' }))} />}

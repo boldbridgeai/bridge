@@ -197,6 +197,7 @@ try {
   // The phone's top bar while it records: the computer's name (a long one) keeps its room at 390 and
   // 320 px, with an agent waiting on you too; Focus and Sounds are in More's sheet, a tap away.
   const LONG = 'Priya Venkataraman-Oyelaran\'s Studio Display Workstation'
+  let waits = false // an agent waiting on you here, and one on another computer
   const topBar = async (p, at, w) => {
     const h = p.viewportSize().height
     for (const width of [390, 320]) {
@@ -209,6 +210,16 @@ try {
       const f = await phoneFaults(p, '.topbar')
       ok(g.text === LONG && g.name?.w >= (width === 390 ? 110 : 60) && g.pill && !g.focus && !g.sound && g.search && g.settings?.r <= width && g.wide <= 0 && !Object.keys(f).filter((k) => k !== 'cut').length, `${at}: recording, at ${width} px: the computer's name keeps its room in the top bar, by the recording, search and Settings`, { g, f })
       await shot(p, `${tag}phone-topbar-recording-${width}-${at.split(' ')[1]}`)
+      // With one waiting on you too, here and on another computer: the chip and the count beside the name.
+      waits = true
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await until(() => p.locator('.topbar .needs-chip').count(), 8000)
+      const n = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(`.topbar ${s}`)?.getBoundingClientRect(); return b ? { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width) } : null }; return { chip: r('.mc-chip'), name: r('.mc-name'), count: r('.mc-needs'), pill: r('.rec-pill'), needs: r('.needs-chip'), settings: r('.settings-btn') } })
+      ok(n.needs && n.count && n.name?.w >= (width === 390 ? 60 : 30) && n.name.r <= n.count.l && n.count.r <= n.chip.r && n.chip.r <= n.pill.l && n.settings.r <= width, `${at}: and with an agent waiting on you here and on another computer: the name still there, nothing over anything`, n)
+      await shot(p, `${tag}phone-topbar-recording-waits-${width}-${at.split(' ')[1]}`)
+      waits = false
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await until(async () => !(await p.locator('.topbar .needs-chip').count()), 8000)
       await p.locator('.tabbar [data-tab="more"]').click()
       const rows = p.locator('.more-sheet .more-switches [role="switch"]')
       ok(!!(await until(async () => (await rows.allInnerTexts()).map((x) => x.trim()).join('|') === 'Focus|Notification sounds', 5000)), `${at}: Focus and Notification sounds are in More's sheet`, await rows.allInnerTexts())
@@ -232,7 +243,7 @@ try {
   for (const [w, look] of [[375, { mode: 'light', theme: 'sky' }], [430, { mode: 'dark', theme: 'midnight' }]]) {
     const at = `${w}px ${look.mode}`
     const these = await finished(w)
-    const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: async (c) => { await noServiceWorker(c); await changeAnswer(c, /\/api\/machines(\?|$)/, (real) => ({ ...real, here: { ...real.here, name: LONG } })); if (which === 'webkit') await c.addInitScript(toneMic) } })
+    const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: async (c) => { await noServiceWorker(c); await changeAnswer(c, /\/api\/machines(\?|$)/, (real) => ({ ...real, here: { ...real.here, name: LONG } })); await changeAnswer(c, /\/api\/needs-you(\?|$)/, (real) => (waits ? { ...real, outside: [{ id: 'o1', app: 'Editor', text: 'Read a file', at: new Date().toISOString() }], items: [{ id: 'q1', type: 'question', online: true, machine: 'm-other', paneId: 'x1', agent: 'claude', title: 'Deploy', question: 'Which one?', at: new Date().toISOString() }] } : real)); if (which === 'webkit') await c.addInitScript(toneMic) } })
     await p.setViewportSize({ width: w, height: w === 375 ? 812 : 932 })
     const fits = async (what, file) => {
       await sleep(350)
@@ -292,8 +303,9 @@ try {
     await tab.locator('.mt-row-open', { hasText: these.done }).click()
     await tab.locator('.mt-items .mt-item').first().waitFor({ timeout: 10000 })
     // It opens on its summary: the first screen is the summary, its details and controls one row over
-    // it, and everything under that row a tap away.
-    const opened = await tab.evaluate((el) => { const r = (s) => el.querySelector(s)?.getBoundingClientRect(); const bar = document.querySelector('.tabbar').getBoundingClientRect().top, sum = r('.mt-summary'); return { row: r('.mt-top')?.height, summary: Math.round(sum?.top), room: Math.round(bar - sum?.top), screen: Math.round(bar), folded: !el.querySelector('.mt-meta, .mt-tools, .sm-halves') } })
+    // it, and everything under that row a tap away. (asks: Merge into one meeting?, which one of the
+    // two has over its summary until it's answered.)
+    const opened = await tab.evaluate((el) => { const r = (s) => el.querySelector(s)?.getBoundingClientRect(); const bar = document.querySelector('.tabbar').getBoundingClientRect().top, sum = r('.mt-summary'); const asks = (r('.mt-merge-hint')?.height || 0); return { row: r('.mt-top')?.height, asks, summary: Math.round(sum?.top - asks), room: Math.round(bar - sum?.top + asks), screen: Math.round(bar), folded: !el.querySelector('.mt-meta, .mt-tools, .sm-halves, .mt-resume') } })
     ok(opened.folded && opened.row >= 44 && opened.summary <= 240 && opened.room >= opened.screen * 0.65, `${at}: a finished meeting opens on its summary, its details and controls in one row over it`, opened)
     ok(/\d:\d\d.* · .*Details/s.test(await tab.locator('.mt-top').innerText()), `${at}: the row says when it was and how long`, await tab.locator('.mt-top').innerText())
     await fits('a finished meeting\'s summary', 'meeting-summary')

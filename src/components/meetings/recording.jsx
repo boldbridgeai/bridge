@@ -76,7 +76,7 @@ export function Tick({ text }) {
     const fs = parseFloat(getComputedStyle(el).fontSize) || 0
     if (px > 0 && fs > 0) setW({ shape, em: Math.ceil(((px + 1) / fs) * 1000) / 1000 })
   })
-  return <span ref={ref} className={`tick${sized ? ' sized' : ''}`} style={sized ? { width: `${w.em}em` } : undefined}>{text}</span>
+  return <span ref={ref} className={`rec-tick${sized ? ' sized' : ''}`} style={sized ? { width: `${w.em}em` } : undefined}>{text}</span>
 }
 // The screen's video while the computer is under strain (server/strain.js): 5 frames a second and
 // no wider than 1280, which is most of what making it costs.

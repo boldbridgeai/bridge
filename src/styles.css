@@ -1183,7 +1183,6 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .attach-chip button:hover { background: var(--pane-3); color: var(--ink); }
 .send.mic { background: var(--pane-3); color: var(--ink); }
 .send.mic:not(:disabled):hover { background: var(--accent-fill); color: #fff; }
-.send.rec-stop { background: var(--accent-fill); }
 .rec-bar { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 2px 4px; }
 .rec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--critical); animation: pulse-r 1.2s ease-in-out infinite; }
 @keyframes pulse-r { 50% { opacity: .35; } }
@@ -4412,6 +4411,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 @media (max-width: 359px) {
   .app.narrow .topbar :is(.mark, .focus-btn, .sound-btn), .app.narrow .mc-chip > .mc-caret { display: none; }
   .app.narrow .mc-name { max-width: none; }
+  .app.narrow .topbar:has(.rec-pill) .mc-chip:not(.going) > .icon:first-child { display: none; }
 }
 .settings-btn { position: relative; }
 .top-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-fill); box-shadow: 0 0 0 2px var(--pane); }
