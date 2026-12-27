@@ -286,6 +286,7 @@ export default function BackUp() {
       <FolderRestore onComputer={!!s.here} />
 
       <p className="st-note small"><Icon name="info" size={13} /><span>{t('Bots arrive paused, until the computer they came from has stopped them.')} <More>{t('One app can\'t be connected from two computers at once (Slack would hand each computer some of its questions), so what comes arrives paused until the computer it came from has stopped its bots.')}</More></span></p>
+      {s.waits?.length > 0 && <p className="st-note small" data-waits><Icon name="info" size={13} /><span>{t('A change to Chief of Staff\'s playbook or ledger is waiting for you, so it doesn\'t go in a backup or a move yet. Keep or drop it in {place} first.', { place: `${t('Memory')} › ${t('To Keep')}` })}</span></p>}
       <section className="st-sec">
         <h4>{t('Move to Another Computer')}</h4>
         {!linked.length ? <p className="muted small">{t('Link the other computer first, in {place}.', { place: where('machines') })}</p> : (

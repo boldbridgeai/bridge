@@ -1338,6 +1338,36 @@ export function usedPaths({ kind, sessionId, cwd }) {
   return out
 }
 
+// The calls an agent made since a moment (ms), from its own log: [{ name, input, text }], text all it
+// gave the tool, in words; never what a tool answered. A turn of Claude Code's own (a command it left
+// running finished) isn't part of the one before it. null when its log can't say (none yet, or one
+// that doesn't say when): the guard on the Chief of Staff's playbook, agentmemory.js.
+const SINCE_BYTES = 4 * 1024 * 1024
+export function callsSince({ kind, sessionId, cwd }, since) {
+  const file = sessionId && locate(kind, sessionId, cwd)
+  if (!file) return null
+  let entries
+  if (file.endsWith('.json')) { const j = JSON.parse(fs.readFileSync(file, 'utf8')); entries = Array.isArray(j) ? j : j.messages || [] } else entries = parseLines(readTail(file, SINCE_BYTES).lines)
+  const out = []
+  const words = (v, depth = 0) => (typeof v === 'string' ? v : depth > 8 || !v || typeof v !== 'object' ? '' : Object.values(v).map((x) => words(x, depth + 1)).filter(Boolean).join('\n'))
+  const plain = (v) => { if (typeof v !== 'string' || !/^\s*["{[]/.test(v)) return v; try { return JSON.parse(v) } catch { return v } }
+  const add = (name, given) => { const input = plain(given); out.push({ name: String(name || ''), input, text: words(input) }) }
+  for (const e of entries) {
+    if (!(Date.parse(e?.timestamp || e?.created_at || '') >= since)) continue
+    const c = e.message?.content
+    if (e.type === 'user' && /^\s*<task-notification>/.test(typeof c === 'string' ? c : Array.isArray(c) ? c.find((b) => b?.type === 'text')?.text || '' : '')) break
+    if (e.type === 'assistant' && Array.isArray(c)) for (const b of c) if (b?.type === 'tool_use') add(b.name, b.input)
+    if (e.type === 'assistant' && Array.isArray(e.message?.parts)) for (const p of e.message.parts) if (p?.functionCall) add(p.functionCall.name, p.functionCall.args) // Qwen Code
+    if (e.type === 'gemini' && Array.isArray(e.toolCalls)) for (const x of e.toolCalls) add(x?.name, x?.args)
+    if (e.type === 'PLANNER_RESPONSE' && Array.isArray(e.tool_calls)) for (const x of e.tool_calls) add(x?.name, Object.fromEntries(Object.entries(x?.args || {}).map(([k, v]) => [k, plain(v)]))) // Antigravity CLI (each value written as JSON)
+    if (e.type === 'assistant.message' && Array.isArray(e.data?.toolRequests)) for (const x of e.data.toolRequests) add(x?.name, x?.arguments) // Copilot CLI
+    const p = e.payload // Codex, and Bridge AI's own chat
+    if (isCode(p)) for (const x of codeCalls(p.input)) add(x.tool, x.input)
+    else if (['function_call', 'custom_tool_call', 'local_shell_call'].includes(p?.type)) add(p.name, p.arguments ?? p.input ?? p.action)
+  }
+  return out
+}
+
 // The session an agent of another kind (otherlogs.js) started after `since` in `cwd`: the oldest there
 // that isn't another agent's (taken). hints: what it was started with, and what the others still
 // looking were ({ said, others }), for one whose logs don't say which folder they're from

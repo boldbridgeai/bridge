@@ -1173,6 +1173,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const lines = Math.min(Number(want?.lines) || 300, 20000)
   const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
+  if (!req.body?.setup) origin.typing(req, req.params.pane, steps)
   await rt.input(req.params.pane, steps)
   // (Your line, typed in its terminal from Bridge AI's page and sent with Enter: runtime/origin.js.)
   if (!req.body?.setup) origin.typed(req, req.params.pane, steps)
@@ -1597,7 +1598,7 @@ app.get('/api/studio/open', wrap(async (req) => { const q = sq(req); return stud
 // A save over a change made meanwhile is a 409, so the page offers theirs or yours.
 // parts=1: the page opened it in parts, so the parts it never had are put back from the file.
 app.put('/api/studio/file', express.raw({ type: () => true, limit: studio.SAVE_MAX }), async (req, res) => {
-  try { const q = sq(req); res.json(await studio.save(await rootOf(q.root), q.path, req.body, { mtime: req.query.mtime, force: req.query.force === '1', auto: req.query.auto === '1', inParts: req.query.parts === '1' })) } catch (e) { res.status(e.conflict ? 409 : e.status === 413 ? 413 : 502).json({ ...failures.causeIn(e), error: e.message, ...(e.conflict ? { conflict: true } : {}), ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
+  try { const q = sq(req); const root = await rootOf(q.root); const was = agentMemory.asIs(); const out = await studio.save(root, q.path, req.body, { mtime: req.query.mtime, force: req.query.force === '1', auto: req.query.auto === '1', inParts: req.query.parts === '1' }); agentMemory.yours(req, path.resolve(root, q.path), was); res.json(out) } catch (e) { res.status(e.conflict ? 409 : e.status === 413 ? 413 : 502).json({ ...failures.causeIn(e), error: e.message, ...(e.conflict ? { conflict: true } : {}), ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
 })
 // A big Word, Excel or PowerPoint file, opened in parts (studioparts.js): the file with its XML and
 // a marker for each picture or other big part, then each of those as it's shown (a picture at the
@@ -1866,7 +1867,11 @@ app.get('/api/agents/:pane/file', wrap(async (req) => ({ ...await files.readFile
 app.put('/api/agents/:pane/file', async (req, res) => {
   try {
     const { path: rel, text, mtime, force } = req.body || {}
-    res.json(await files.writeFile(await rootOf(req.params.pane), String(rel || ''), text, { mtime, force: !!force }))
+    const root = await rootOf(req.params.pane)
+    const was = agentMemory.asIs()
+    const out = await files.writeFile(root, String(rel || ''), text, { mtime, force: !!force })
+    agentMemory.yours(req, path.resolve(root, String(rel || '')), was)
+    res.json(out)
   } catch (err) {
     res.status(err.conflict ? 409 : 502).json({ ...failures.causeIn(err), error: err.message, conflict: !!err.conflict })
   }
@@ -2412,6 +2417,7 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
   // agent has this screen, with someone at it.)
   await inputHold(req, req.params.pane, { keys })
   await rt.keys(req.params.pane, keys)
+  origin.pressed(req, req.params.pane, keys)
   touched(req.params.pane)
   drafts.typed(req.params.pane, [{ keys }])
   answeredFrom(req, req.params.pane)
@@ -3567,7 +3573,7 @@ async function pollFleet() {
         runs.observe(f.agents)
         routines.observe(f.agents, { said: routineSaid })
         delegate.observe(f).catch((e) => console.log(`Watching the helpers: ${e.message}`))
-        // (Chief of Staff's playbook on turns no person sent: agentmemory.js.)
+        // (Chief of Staff's playbook and ledger, changed by anyone but you: agentmemory.js.)
         if (!f.down) agentMemory.observe(f)
         if (!f.down) autoHandoff.observe(f).catch((e) => console.log(`Auto-handoff: ${e.message}`))
         // Another session's agents are new to the notifications, not news (see notify.forget).
@@ -5813,9 +5819,12 @@ app.post('/api/mac/opened', wrap(async (req) => {
 app.get('/api/panes', wrap(async () => ({ panes: (await rt.fleet()).panes || [] })))
 app.post('/api/panes/:pane/text', wrap(async (req) => {
   const text = String(req.body?.text ?? '')
+  const steps = [{ text }, ...(req.body?.enter ? [{ keys: ['enter'] }] : [])]
+  origin.typing(req, req.params.pane, steps)
   if (text && req.body?.enter) await typeLine(req.params.pane, text, { fresh: false })
   else if (text) await rt.text(req.params.pane, text)
   else if (req.body?.enter) await rt.paneKeys(req.params.pane, ['enter'])
+  origin.typed(req, req.params.pane, steps)
   touched(req.params.pane)
   return { ok: true }
 }))
@@ -5823,6 +5832,7 @@ app.post('/api/panes/:pane/keys', wrap(async (req) => {
   const keys = (req.body?.keys || []).map(String)
   if (!keys.length || !keys.every((k) => ALLOWED_KEYS.test(k))) throw new Error('Unsupported key')
   await rt.paneKeys(req.params.pane, keys)
+  origin.pressed(req, req.params.pane, keys)
   touched(req.params.pane)
   return { ok: true }
 }))
@@ -7931,6 +7941,11 @@ const MAC_PERSON = [['mac', 'quickActions'], ['desktop', 'toolsKey'], ['desktop'
 const shareKept = (req, next) => {
   if (next?.memory?.shareAboutYou === true && outOfBeta(settings.readUser())?.memory?.shareAboutYou !== true && !projMemory.canKeep(req)) throw Object.assign(new Error('Sharing About You with your agents is turned on in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
 }
+// Chief of Staff's folder (chief.path): another one is another playbook and ledger to work by, so it's
+// changed only from there too (agentmemory.js asks about a change to the ones in it).
+const chiefKept = (req, next) => {
+  if ((next?.chief?.path || null) !== (settings.readUser()?.chief?.path || null) && !projMemory.canKeep(req)) throw Object.assign(new Error('Chief of Staff\'s folder is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
+}
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -7977,6 +7992,7 @@ app.patch('/api/settings', async (req, res) => {
       screenKept(req, next)
       macKept(req, next)
       shareKept(req, next)
+      chiefKept(req, next)
       // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while
       // an agent has this screen: with someone at it.)
       const was = settings.readUser()
@@ -8006,7 +8022,7 @@ app.patch('/api/settings', async (req, res) => {
 app.put('/api/settings/raw', async (req, res) => {
   try {
     const text = String(req.body?.text ?? '')
-    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next); shareKept(req, next) } catch (e) { if (e.status) throw e }
+    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next); shareKept(req, next); chiefKept(req, next) } catch (e) { if (e.status) throw e }
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }

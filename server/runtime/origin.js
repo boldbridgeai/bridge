@@ -37,12 +37,17 @@ export function submitted(paneId, from, agent = null) {
   if (last.size > 500) last.delete(last.keys().next().value)
   for (const fn of listeners) { try { fn(String(paneId), rec, agent) } catch { /* a listener's problem */ } }
 }
-// A person typing in a pane's terminal from Bridge AI's page and pressing Enter: their line.
-export function typed(req, paneId, steps = []) {
-  if (!req || !isPerson(req)) return
-  const enter = steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => String(k).toLowerCase() === 'enter')) || (typeof s?.text === 'string' && /\r/.test(s.text)))
-  if (enter) submitted(paneId, 'person')
-}
+// Keys in a pane's terminal with Enter among them: a person's line when they typed it in Bridge AI's
+// window or on a kept phone; a program's (one that sends keys with the key) is Bridge AI's, as its
+// lines are. typing: just before they go in. (Ctrl+M is Enter to a terminal.)
+const ENTER = /^(enter|return|ctrl\+m)$/i
+const entered = (steps) => steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => ENTER.test(String(k)))) || (typeof s?.text === 'string' && /\r/.test(s.text)))
+const typist = (req) => (isPerson(req) ? 'person' : 'bridge')
+export function typing(req, paneId, steps = []) { if (req && entered(steps)) before(paneId, typist(req)) }
+export function typed(req, paneId, steps = []) { if (req && entered(steps)) submitted(paneId, typist(req)) }
+// (Enter on its own, from a program: what it typed before goes in with it. A person's answers what the
+// agent asks, which isn't a line.)
+export function pressed(req, paneId, keys = []) { if (req && !isPerson(req)) typed(req, paneId, [{ keys }]) }
 // A line about to go in (before it's typed: so what it starts can be told from what was there).
 const befores = new Set()
 export function before(paneId, from, agent = null) {
@@ -50,6 +55,11 @@ export function before(paneId, from, agent = null) {
   for (const fn of befores) { try { fn(String(paneId), from === 'person' ? 'person' : 'bridge', agent) } catch { /* a listener's problem */ } }
 }
 export const onBefore = (fn) => { befores.add(fn); return () => befores.delete(fn) }
+// An agent about to be started or opened again in this folder (either runtime), before it reads
+// anything there.
+const starts = new Set()
+export function starting(cwd) { for (const fn of starts) { try { fn(cwd) } catch { /* a listener's problem */ } } }
+export const onStarting = (fn) => { starts.add(fn); return () => starts.delete(fn) }
 // The last line's origin for a pane: { from, at, n } or null (nothing seen since Bridge AI started).
 export const of = (paneId) => last.get(String(paneId)) || null
 export const attended = (paneId) => of(paneId)?.from === 'person'
