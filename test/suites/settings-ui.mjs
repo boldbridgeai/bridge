@@ -528,7 +528,8 @@ try {
     ok(await p.locator('.modal.settings').count() === 0, 'and Escape in the empty search closes Settings')
     // ⌘K goes by the same words, in the same order.
     await p.keyboard.press('ControlOrMeta+K')
-    await p.locator('.palette input').fill('dark mode')
+    // (Typed, not filled: set all at once just as the box opens, WebKit can lose it.)
+    await p.locator('.palette input').pressSequentially('dark mode')
     await until(() => p.locator('.pal-item[data-id^="s:"]').first().isVisible(), 4000)
     ok(await p.locator('.pal-item[data-id^="s:"]').first().getAttribute('data-id') === 's:color-mode', '⌘K "dark mode": Color Mode')
     await p.keyboard.press('Escape')
