@@ -304,6 +304,8 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // Nor Markets and News' sources (Yahoo Finance, the rates agencies, the news feeds): a test
     // gives a stand-in (stand-ins/feeds.mjs, startFeeds), or each answers that it can't be reached.
     BRIDGE_FEEDS_URL: 'http://127.0.0.1:9',
+    // Nor the web for a picture a file names (server/webpics.js): web-pictures gives a stand-in.
+    BRIDGE_PICTURES_URL: 'http://127.0.0.1:9',
     BRIDGE_SHERPA: path.join(TEST, 'stand-ins', 'sherpa.cjs'),
     // Nor the computer's own apps, which Studio offers to open a file in (server/studioapps.js): a
     // Mac's Applications folder is one of the kit's, and Windows' registry a stand-in that knows

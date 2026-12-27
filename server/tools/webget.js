@@ -62,7 +62,8 @@ function once(u, { mayBeNear, most, timeout, signal, accept, lookup }) {
     const host = u.hostname.replace(/^\[|\]$/g, '')
     if (net.isIP(host) && near(host) && !mayBeNear) return reject(fail(`${u.host} is on this computer or your local network.`, 'near', u.host))
     let done = false
-    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', onAbort); fn(v) }
+    // (Over is over: the connection goes too, so a redirect or an answer that never ends stops coming.)
+    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', onAbort); req.destroy(); fn(v) }
     // Every address the name has must be out on the internet: a name with one of them here is refused
     // whole, rather than tried on another of its addresses.
     const pinned = (name, opts, cb) => {
@@ -79,10 +80,11 @@ function once(u, { mayBeNear, most, timeout, signal, accept, lookup }) {
       method: 'GET', agent: false, lookup: pinned,
       headers: { 'user-agent': 'Bridge-AI/1.0', accept, 'accept-encoding': 'gzip, deflate, br' },
     }, (res) => {
+      res.on('error', (e) => finish(reject, e))
       const status = res.statusCode || 0
-      if (status >= 300 && status < 400) { res.resume(); return finish(resolve, { status, location: res.headers.location || null }) }
+      if (status >= 300 && status < 400) return finish(resolve, { status, location: res.headers.location || null })
       const len = Number(res.headers['content-length'] || 0)
-      if (len > most && !res.headers['content-encoding']) { req.destroy(); return finish(reject, fail('That answer is too large.', 'tooBig')) }
+      if (len > most && !res.headers['content-encoding']) return finish(reject, fail('That answer is too large.', 'tooBig'))
       const enc = String(res.headers['content-encoding'] || '').toLowerCase().trim()
       const unpack = enc === 'gzip' || enc === 'x-gzip' ? zlib.createGunzip() : enc === 'deflate' ? zlib.createInflate() : enc === 'br' ? zlib.createBrotliDecompress() : null
       const body = unpack ? res.pipe(unpack) : res
@@ -90,18 +92,17 @@ function once(u, { mayBeNear, most, timeout, signal, accept, lookup }) {
       let n = 0
       body.on('data', (c) => {
         n += c.length
-        if (n > most) { req.destroy(); unpack?.destroy(); return finish(reject, fail('That answer is too large.', 'tooBig')) }
+        if (n > most) { unpack?.destroy(); return finish(reject, fail('That answer is too large.', 'tooBig')) }
         parts.push(c)
       })
       body.on('end', () => finish(resolve, { status, type: String(res.headers['content-type'] || ''), body: Buffer.concat(parts, n) }))
-      body.on('error', (e) => finish(reject, e))
-      res.on('error', (e) => finish(reject, e))
+      if (unpack) unpack.on('error', (e) => finish(reject, e))
     })
-    const onAbort = () => { req.destroy(); finish(reject, fail('Stopped.', 'aborted')) }
-    const timer = setTimeout(() => { req.destroy(); finish(reject, fail('It took too long to answer.', 'timeout')) }, timeout)
+    const onAbort = () => finish(reject, fail('Stopped.', 'aborted'))
+    const timer = setTimeout(() => finish(reject, fail('It took too long to answer.', 'timeout')), timeout)
+    req.on('error', (e) => finish(reject, e))
     if (signal?.aborted) return onAbort()
     signal?.addEventListener('abort', onAbort, { once: true })
-    req.on('error', (e) => finish(reject, e))
     req.end()
   })
 }

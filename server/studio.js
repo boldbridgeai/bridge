@@ -767,15 +767,74 @@ export async function deckSource(from, upload) {
   }
   return null
 }
+// A model's deck without the pictures it wasn't to put in (DECK_RULES): one from the web would tell its
+// server the deck was opened, with whatever the address carries. Its words stay, as a link to it. had:
+// the deck it was given, whose own pictures stay. What counts is what the deck asks for once it's drawn
+// (webDrawn), not how it's written: an address can be spelt so that its text doesn't show it.
+export async function withoutPictures(md, had = '') {
+  const PIC = /!\[[^[\]\n]{0,300}(\]\([^)\n]{0,2000}\))/
+  const own = new Set([...String(had).matchAll(new RegExp(PIC, 'g'))].map((m) => m[1]))
+  const at = new RegExp(PIC, 'y')
+  const out = ended(String(md))
+    .replace(/<style\b[^>]{0,200}>[\s\S]*?(?:<\/style>|$)/gi, (m) => (had.includes(m) ? m : ''))
+    .replace(/url\(\s*["']?\s*(?:https?:)?\/\/[^)\n]{0,2000}\)|@import[^;\n]{0,2000};?/gi, (m) => (had.includes(m) ? m : 'none'))
+    .replace(/!+(?=\[)/g, (m, i, all) => { at.lastIndex = i + m.length - 1; return own.has(at.exec(all)?.[1]) ? m : '' })
+  // Only a comment (what a slide is set to, or its notes), the front matter or a style can still name one.
+  if (!/<!--|<style|!\[|^---[ \t]*\n/i.test(out)) return out
+  const theirs = new Set(await webDrawn(had))
+  const asks = async (x) => (await webDrawn(x)).some((a) => !theirs.has(a))
+  if (!await asks(out)) return out
+  // Each comment and the front matter by itself: the ones that ask for one go, the rest stay. (Each is
+  // drawn once, and only so many: a deck has a few.)
+  const seen = new Map()
+  const drawn = async (x) => { if (!seen.has(x)) seen.set(x, seen.size >= 100 || await asks(x)); return seen.get(x) }
+  let left = ''
+  let from = 0
+  for (const m of out.matchAll(/^---[ \t]*\n[\s\S]*?\n---[ \t]*(?=\n|$)|<!--[\s\S]*?-->/g)) {
+    if (m[0][0] === '-' && m.index) continue
+    left += out.slice(from, m.index) + (await drawn(m[0]) ? '' : m[0])
+    from = m.index + m[0].length
+  }
+  left += out.slice(from)
+  if (!await asks(left)) return left
+  // Still one: no comment and no style at all.
+  left = left.replace(/<(?=!--|\/?style)/gi, '&lt;').replace(/!+(?=\[)/g, '').replace(/^---[ \t]*\n(?:[\s\S]*?\n---[ \t]*(?=\n|$))?/, '')
+  if (await asks(left)) throw new Error('The model\'s deck asked for pictures from the web in a way Bridge AI couldn\'t take out, so it wasn\'t kept. Try again, or pick another model.')
+  return left
+}
+// A comment that's never ended is text: what comes after it on another slide can't end it.
+function ended(md) {
+  const last = md.lastIndexOf('-->')
+  return md.replace(/<!--/g, (m, i) => (i > last ? '&lt;!--' : m))
+}
+// Every address on the web a deck asks for once it's drawn, as Studio draws it (src/components/studio/
+// deck.js): in its pictures, and in the styles its directives set, read as a browser reads them.
+let marp = null
+async function webDrawn(md) {
+  if (!String(md || '').trim()) return []
+  if (!marp) {
+    marp = new (await import('@marp-team/marp-core')).Marp({ html: false, inlineSVG: true, script: false, math: false, minifyCSS: false })
+    // (Over a theme with nothing in it: only what the deck itself sets counts, and it's drawn in no time.)
+    marp.themeSet.default = marp.themeSet.add('/* @theme bare */\nsection{width:1280px;height:720px}')
+  }
+  const { html, css } = marp.render(String(md))
+  const styled = (x) => x.replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gis, (m, hex, c) => (hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : c))
+  const said = [css]
+  for (const [tag] of html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)) for (const m of tag.matchAll(/\s(?:src|srcset|poster|href|xlink:href|style)="([^"]*)"/gi)) said.push(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
+  // (What's all in the deck, data:, and the name of SVG itself aren't asked of anyone. Up to a bracket
+  // only: nothing after one is hidden by it.)
+  return said.flatMap((x) => styled(x).replace(/http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)/g, '').replace(/data:[^\s"'()]*/gi, '').match(/(?:https?:|[\\/]{2})[^\s"')]*/gi) || [])
+}
 // The slides in a model's answer: its fence and front matter taken off, split at its lines of ---.
-export function deckAnswer(text) {
+export async function deckAnswer(text, had = '') {
   let md = String(text || '').trim()
   const fence = /```(?:markdown|md|marp)?[ \t]*\n([\s\S]*?)\n```/.exec(md)
   if (fence) md = fence[1].trim()
   md = md.replace(/^---[ \t]*\n[\s\S]*?\n---[ \t]*\n/, (m) => (/^\s*(marp|title|theme|paginate|pack)\s*:/m.test(m) ? '' : m))
-  const slides = md.split(/\n[ \t]*---[ \t]*\n/).map((s) => s.trim()).filter((s) => s && s !== '---')
+  const cut = (x) => x.split(/\n[ \t]*---[ \t]*\n/).map((s) => s.trim()).filter((s) => s && s !== '---').slice(0, 40)
+  const slides = cut(await withoutPictures(cut(md).map(ended).join('\n\n---\n\n'), had))
   if (!slides.length) throw new Error('The model\'s answer had no slides in it. Try again, or pick another model.')
-  return { slides: slides.slice(0, 40) }
+  return { slides }
 }
 
 // ---------- Design packs ----------

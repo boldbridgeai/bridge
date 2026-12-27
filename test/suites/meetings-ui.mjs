@@ -284,19 +284,19 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   ok(!!(await until(async () => (await p.locator('.mt-places button').allInnerTexts()).map((x) => x.trim()).join('|') === 'All|Planning|Vendors', 6000)), 'taken out of the archive from its menu')
 
   // Asking about your meetings: the answer's [1] opens the meeting it came from, and whatever else the
-  // answer holds (a meeting's words can steer it) is cleaned: no styles, forms or picture scripts, no
+  // answer holds (a meeting's words can steer it) is cleaned: no styles, forms or pictures, no
   // links to other apps, and web links open outside.
   await p.locator('.mt-askall .mt-askbox input').fill('What ships when? hostile')
   await p.locator('.mt-askall .mt-askbox input').press('Enter')
   const answer = p.locator('.mt-askall .mt-a').first()
   await until(async () => /November third/.test(await answer.innerText().catch(() => '')), 15000)
   const got = await answer.evaluate((el) => ({
-    cites: el.querySelectorAll('button.mt-cite').length, styled: el.querySelectorAll('style, [style]').length, forms: el.querySelectorAll('form, input').length,
-    scripts: el.querySelectorAll('[onerror]').length, alt: el.querySelector('img')?.alt || null,
+    cites: el.querySelectorAll('p:first-child button.mt-cite').length, styled: el.querySelectorAll('style, [style]').length, forms: el.querySelectorAll('form, input').length,
+    scripts: el.querySelectorAll('[onerror]').length, imgs: el.querySelectorAll('img').length, words: el.querySelector('.md-left-out')?.textContent || null,
     tel: [...el.querySelectorAll('a')].filter((a) => /^tel:/i.test(a.getAttribute('href') || '')).length,
     web: [...el.querySelectorAll('a[href^="https:"]')].map((a) => `${a.target} ${a.rel}`), html: el.innerHTML.slice(0, 700),
   }))
-  ok(got.cites === 1 && !got.styled && !got.forms && !got.scripts && /^\[1\] <img/.test(got.alt || '') && !got.tel && got.web.length === 1 && got.web[0] === '_blank noreferrer', 'an answer about your meetings is cleaned: its [1] opens the meeting, and styles, forms, picture scripts and app links are gone', got)
+  ok(got.cites === 1 && !got.styled && !got.forms && !got.scripts && !got.imgs && /^1 <img src=x/.test(got.words || '') && !got.tel && got.web.length === 1 && got.web[0] === '_blank noreferrer', 'an answer about your meetings is cleaned: its [1] opens the meeting, styles, forms, pictures and app links are gone, a picture\'s words left as words', got)
 
   // ---------- A meeting: its sections and who said what ----------
   await p.locator('.mt-places button', { hasText: 'Planning' }).click()

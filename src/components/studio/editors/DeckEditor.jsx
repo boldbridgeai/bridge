@@ -3,6 +3,7 @@ import Icon from '../../Icon.jsx'
 import { api, BASE } from '../../../api.js'
 import { t } from '../../../i18n/index.js'
 import { textOf, base64 } from '../files.js'
+import { useWebPictures, drawnHere, isWebPicture, webPicture } from '../../../webpics.js'
 import { keys, withKeys } from '../keys.js'
 import { placeOf, keepPlace } from '../place.js'
 import * as D from '../deck.js'
@@ -157,7 +158,9 @@ function Deck({ file, start, pptx, onDirty, onStats, handle, readOnly, packs, on
   }, [media, file.root, dir])
   const resolve = useCallback((text) => String(text).replace(/(!\[[^\]]*\]\()([^)\s]+)/g, (m, a, src) => `${a}${srcUrl(src) || src}`), [srcUrl])
 
-  const full = useMemo(() => renderer.render(resolve(md)), [md, look, resolve]) // eslint-disable-line react-hooks/exhaustive-deps
+  const drawn = useMemo(() => renderer.render(resolve(md)), [md, look, resolve]) // eslint-disable-line react-hooks/exhaustive-deps
+  const web = useWebPictures() // the web's pictures in it, as they come
+  const full = useMemo(() => ({ ...drawn, slides: drawn.slides.map(web), css: web(drawn.css) }), [drawn, web])
   const st = useMemo(() => D.structure(md, full.maps), [md, full])
   const count = st.slides.length
   const at = Math.min(cur, count - 1)
@@ -167,8 +170,8 @@ function Deck({ file, start, pptx, onDirty, onStats, handle, readOnly, packs, on
     const base = view === md ? full : renderer.render(resolve(view))
     const vs = view === md ? st : D.structure(view, base.maps)
     const g = readOnly ? [] : D.ghostsOf(vs, Math.min(at, vs.slides.length - 1), ghostWords())
-    return { svg: (g.length ? renderer.render(resolve(view), g) : base).slides[Math.min(at, vs.slides.length - 1)], st: vs }
-  }, [view, md, full, st, at, look, resolve, readOnly]) // eslint-disable-line react-hooks/exhaustive-deps
+    return { svg: web((g.length ? renderer.render(resolve(view), g) : base).slides[Math.min(at, vs.slides.length - 1)]), st: vs }
+  }, [view, md, full, st, at, look, resolve, readOnly, web]) // eslint-disable-line react-hooks/exhaustive-deps
   const slideMd = D.slideText(st, at)
   const layout = D.layoutOf(slideMd)
   const picture = D.pictureOf(slideMd)
@@ -499,7 +502,7 @@ function Deck({ file, start, pptx, onDirty, onStats, handle, readOnly, packs, on
   // ---------- Saving, PowerPoint, PDF ----------
   // A picture's data, for the PowerPoint.
   const imageData = useCallback(async (src) => {
-    const url = srcUrl(src)
+    const url = isWebPicture(src) ? await webPicture(src).catch(() => null) : srcUrl(src)
     if (!url || url.startsWith('data:')) return url
     const r = await fetch(url, { credentials: 'same-origin' })
     if (!r.ok) return null
@@ -556,7 +559,7 @@ html,body{margin:0;background:#fff}div.marpit>svg{display:block;width:100vw;heig
   // ---------- AI ----------
   const slideTexts = () => { const s = fresh(); return s.slides.map((_, i) => D.slideText(s, i)) }
   const front = () => mdRef.current.split('\n').slice(0, st.front).join('\n')
-  const drawSlides = (texts) => previewer.render(resolve(`${front()}\n\n${texts.join('\n\n---\n\n')}\n`)).slides
+  const drawSlides = (texts) => previewer.render(resolve(`${front()}\n\n${texts.join('\n\n---\n\n')}\n`)).slides.map(drawnHere)
   const keepAi = ({ mode, slides, at: n, how }) => {
     const s = fresh()
     if (mode === 'deck' && how === 'replace') {

@@ -741,7 +741,7 @@ export async function writeUp(id, { as = 'doc', model } = {}) {
   if (as === 'deck') {
     const q = deckAsk({ mode: 'deck', prompt: `the whiteboard "${b.title}"`, source, sourceName: `the whiteboard "${b.title}"` })
     const r = await ask(use, [{ role: 'user', text: q.prompt }], q.system)
-    return { title: b.title, slides: deckAnswer(r.text).slides, model: r.model }
+    return { title: b.title, slides: (await deckAnswer(r.text)).slides, model: r.model }
   }
   const prompt = [
     `Write a document from the whiteboard "${b.title}". What's on it (each box with what's in it, then the rest, then the arrows between them):`,

@@ -63,6 +63,7 @@ import * as meetSound from './meetsound.js'
 import * as meetShrink from './meetshrink.js'
 import * as diskroom from './diskroom.js'
 import { zipTo } from './zipout.js'
+import { unpictured } from './unpictured.js'
 import { seriesOf } from '../shared/meetseries.js'
 import { cleanName } from '../shared/passit.js'
 
@@ -429,7 +430,7 @@ async function docOf(what, e, j) {
   }
   const md = what === 'summary' ? summaryMd(m, x, smart) : what === 'transcript' ? transcriptMd(m, x, { notes }) : notesMd(m, x)
   if (j.format === 'pdf') return pdfOf(md, { dir, title: m.title, signal: j.ctl.signal })
-  return { data: Buffer.from(`${atZip(md, e.at).trim()}\n`, 'utf8'), lost: 0 }
+  return { data: Buffer.from(`${atZip(what === 'summary' ? unpictured(md) : md, e.at).trim()}\n`, 'utf8'), lost: 0 }
 }
 // The combined summary as the format asked for.
 async function combinedDoc(j) {
@@ -441,7 +442,7 @@ async function combinedDoc(j) {
   }
   const { markdown } = await combinedOf({ ids: j.ms.map((m) => m.id), folder: j.folder })
   if (j.format === 'pdf') return pdfOf(markdown, { dir: null, title: topicOf(j.ms, j.folder), signal: j.ctl.signal })
-  return { data: Buffer.from(`${markdown.trim()}\n`, 'utf8'), lost: 0 }
+  return { data: Buffer.from(`${unpictured(markdown).trim()}\n`, 'utf8'), lost: 0 }
 }
 
 // ---------- One document (made by the page) ----------

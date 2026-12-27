@@ -83,6 +83,10 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Setup asks for your computer's password** in plainer words, and its calendar tab is named for the calendar.
 - **Quick Actions**: one picked in Finder just as Bridge AI sets them up again runs, and one that can't run tells you in a notification.
 - **Computer Use's button** says what a kept task will do, and the box says which mode it starts in.
+- **Pictures from the web in a meeting's summary**, or in an answer about your meetings, aren't loaded. Their words are there as a link, in the saved note and the Markdown export too.
+- **A deck a model writes** has no pictures from the web put in it.
+- **A picture from the web that never finishes loading** is stopped, and only a few are fetched at a time.
+- **On a phone, what you ask of a meeting's AI** goes only to the providers you allowed there.
 
 ## 3.30.0-beta.9
 

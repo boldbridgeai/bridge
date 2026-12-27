@@ -13,6 +13,7 @@ import Icon from '../../Icon.jsx'
 import { t, locale } from '../../../i18n/index.js'
 import { api } from '../../../api.js'
 import { textOf, rawUrl, base64, shownWidth } from '../files.js'
+import { isWebPicture, webPicture } from '../../../webpics.js'
 import { readDocx, writeDocx, fingerprint } from '../ooxml.js'
 import { wordExtensions, fontStack } from '../wordschema.js'
 import { docInfo, wordCss, listPlugin, commentPlugin, pagePlugin, pageOf, hfRenderer } from '../docview.js'
@@ -1236,6 +1237,24 @@ function splitMixedLists(el) {
     }))
   }
 }
+// A picture as the page shows it. One that can't be had keeps its address, which shows its words.
+function webView(first, srcs) {
+  const dom = document.createElement('img')
+  let node = first
+  let shown = null
+  const draw = () => {
+    for (const k of ['alt', 'title', 'width', 'height']) if (node.attrs[k] != null) dom.setAttribute(k, node.attrs[k]); else dom.removeAttribute(k)
+    const src = node.attrs.src || ''
+    if (src === shown) return
+    shown = src
+    if (!isWebPicture(src)) { dom.src = srcs.show(src) || ''; return }
+    dom.removeAttribute('src')
+    dom.setAttribute('data-web', src)
+    webPicture(src).then((url) => { if (shown === src) dom.src = url }, () => { if (shown === src) dom.src = src })
+  }
+  draw()
+  return { dom, ignoreMutation: () => true, update: (n) => { if (n.type !== node.type) return false; node = n; draw(); return true } }
+}
 function mdExtensions(srcs = null, { html = false } = {}) {
   // A picture is a block of its own: written on its own line, so what comes next isn't run into it.
   const block = { markdown: { serialize(state, node) { state.write(`![${state.esc(node.attrs.alt || '')}](${String(node.attrs.src || '').replace(/[()]/g, '\\$&').replace(/\s/g, '%20')}${node.attrs.title ? ` "${String(node.attrs.title).replace(/"/g, '\\"')}"` : ''})`); state.closeBlock(node) }, parse: {} } }
@@ -1244,6 +1263,8 @@ function mdExtensions(srcs = null, { html = false } = {}) {
     ...(srcs ? {
       addAttributes() { return { ...this.parent?.(), src: { default: null, parseHTML: (el) => srcs.back(el.getAttribute('src')) } } },
       renderHTML({ HTMLAttributes }) { return ['img', { ...HTMLAttributes, src: srcs.show(HTMLAttributes.src) }] },
+      // One on the web, as it comes (webpics.js); its address stays what's in the document.
+      addNodeView() { return ({ node }) => webView(node, srcs) },
     } : {}),
   })
   // Strikethrough also as Google Docs and Word have it (⇧⌘X); a checklist written tight, as the
@@ -1402,7 +1423,7 @@ function MarkdownDoc({ file, text, onDirty, onStats, handle, readOnly, onOpen })
       const walk = async (n) => {
         if (n.type === 'image' && n.attrs?.src && !/^data:image\/(png|jpe?g|gif)/.test(n.attrs.src)) {
           try {
-            const r = await fetch(srcs.show(n.attrs.src), { credentials: 'same-origin' })
+            const r = await fetch(isWebPicture(n.attrs.src) ? await webPicture(n.attrs.src) : srcs.show(n.attrs.src), { credentials: 'same-origin' })
             if (!r.ok) throw new Error(String(r.status))
             const blob = await r.blob()
             const pic = await pictureOf(new File([blob], 'picture', { type: blob.type || 'image/png' }))

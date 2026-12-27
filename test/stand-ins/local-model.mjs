@@ -3,7 +3,7 @@
 // change them). Every chat request goes in <log> as a line of JSON, with how many tokens it came to,
 // whether it was cut, and (Ollama) the numbers of the "Line <n>:" it read. node local-model.mjs <port> <log> ollama|lmstudio <models.json>
 //   models.json: [{ name, context (the most the model takes), loaded (the context it's running
-//   with, or null when it isn't loaded), thinks, params ("4B") }].
+//   with, or null when it isn't loaded), thinks, params ("4B"), fails (Ollama: every answer an error) }].
 // It behaves as the real ones do where Bridge AI depends on it:
 //   Ollama: /api/tags, /api/show (the context and whether it thinks), /api/ps (what's running), and
 //   /api/chat with options.num_ctx (4,096 when none is given), think, format and truncate. A prompt
@@ -73,6 +73,7 @@ async function ollama(req, b, j) {
     const native = req.url === '/api/chat'
     const m = find(b.model)
     if (!m) return j(404, { error: `model '${b.model}' not found` })
+    if (m.fails) { log({ kind: 'ollama', path: req.url, model: b.model, failed: true, user: lastUser(b.messages) }); return j(400, { error: 'the model runner has stopped' }) }
     const ctx = native ? Number(b.options?.num_ctx) || 4096 : 4096
     let text = allOf(b.messages)
     const n = tokens(text)
