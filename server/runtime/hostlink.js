@@ -40,9 +40,10 @@ const sockName = () => `bridge-ai-${process.getuid()}-${crypto.createHash('sha25
 // folder of that name only you can open: in Linux's runtime folder for you ($XDG_RUNTIME_DIR, only as
 // it's meant to be: there already, a folder that's yours and only you can open) or ~/.cache (yours,
 // nobody else able to change it), else your temp folder (your own on a Mac; on Linux, /tmp, which
-// everyone shares). If that name's taken there (someone else's folder, or a link), or fresh (something
-// that isn't the host answers at the socket: open), in a folder beside it with a name nobody can
-// guess (in the data folder, a socket of such a name); host.json says where. On Windows, a named pipe
+// everyone shares). If that name's taken there (someone else's folder, or a link), the next of those; if
+// it's taken in each, or fresh (something that isn't the host answers at the socket: open), in a folder
+// beside it with a name nobody can guess (in the data folder, a socket of such a name); host.json says
+// where. On Windows, a named pipe
 // with a random name, which only host.json (in your data folder) gives away.
 function socketPath({ fresh = false } = {}) {
   if (IS_WIN) return `\\\\.\\pipe\\bridge-ai-host-${crypto.randomBytes(16).toString('hex')}`

@@ -356,17 +356,31 @@ try {
   await quit(link)
 
   // ---------- The socket's folder's name taken before a host starts ----------
-  // (On a /tmp everyone shares, by someone else; here a link.) A host in a folder of its own instead.
+  // (On a /tmp everyone shares, by someone else; here a link.) A host in a folder of its own instead:
+  // on Linux, which has more than one place for it, of that name in the next one, and only when it's
+  // taken in each, beside it.
   fs.rmSync(SOCK_DIR, { recursive: true, force: true })
   const squat = path.join(BASE, 'squat')
   fs.mkdirSync(squat)
   fs.symlinkSync(squat, SOCK_DIR)
+  const NEXT = IS_LINUX ? path.join(process.env.TMPDIR, path.basename(SOCK_DIR)) : null
+  if (NEXT) {
+    link = await host.open().catch(() => null)
+    const there = info()
+    await mark(there?.pid)
+    ok(!!link && path.dirname(there?.sock || '') === NEXT && !(fs.statSync(NEXT).mode & 0o077) && !fs.readdirSync(squat).length, 'its folder\'s name taken in Linux\'s runtime folder for you: in the temporary folder instead, in one only you can open, nothing made through the link', { sock: there?.sock, squat: fs.readdirSync(squat) })
+    await quit(link)
+    fs.rmSync(NEXT, { recursive: true, force: true })
+    fs.rmSync(path.join(DATA, 'host', 'host.json'), { force: true })
+    fs.symlinkSync(squat, NEXT)
+  }
   link = await host.open().catch(() => null)
   const fresh = info()
   await mark(fresh?.pid)
   ok(!!link && new RegExp(`^${path.basename(SOCK_DIR)}-[A-Za-z0-9]{6}$`).test(path.basename(path.dirname(fresh?.sock || ''))) && !fs.readdirSync(squat).length, 'its folder\'s name taken before it starts: a host in a folder of its own beside it, nothing made through the link', { sock: fresh?.sock, squat: fs.readdirSync(squat) })
   await quit(link)
   fs.rmSync(SOCK_DIR)
+  if (NEXT) fs.rmSync(NEXT)
   fs.rmSync(path.dirname(fresh?.sock || path.join(BASE, 'none', 'x')), { recursive: true, force: true })
 
   // ---------- host.json's host, there but not answering at once ----------

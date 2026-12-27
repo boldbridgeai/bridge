@@ -1299,14 +1299,18 @@ else {
       const bad = await h2.run('bridgecapture', ['shot', '1'])
       const ran = fs.readFileSync(RAN, 'utf8')
       ok(good.code === 0 && order[0] === 'check bridgekeys bridgekeys' && ran === 'ran bridgekeys\n' && bad.error?.code === 'EHELPER' && bad.error.helper === 'unsigned' && /bridgecapture isn't the one built with this Bridge AI \(its signature doesn't match\), so it isn't run\. Install Bridge AI again\./.test(bad.error.message) && !bad.stdout && order.includes('check bridgecapture bridgecapture'), 'each tool checked against the app\'s signature before it runs: a signed one runs after its check; one that isn\'t never runs at all, and says why', { order, ran, bad: bad.error?.message })
-      // The server's pipe: the same check, before anything runs.
-      fs.writeFileSync(RAN, '')
-      const f2 = serverScript(`out.screen = await exec('callwatch', ['screen'], { direct: '/nowhere/callwatch', timeout: 5000 })`)
-      const c2 = spawn(process.execPath, [f2], { stdio: ['ignore', 'pipe', 'inherit', 'ignore', 'pipe'], env: { ...process.env, BRIDGE_SCREEN_FD: '4' } })
-      h2.relay(c2.stdio[4], { controlOn: () => false, looks: {} })
-      let j2 = null
-      try { j2 = JSON.parse((await text(c2)).out.trim().split('\n').pop()) } catch { /* below */ }
-      ok(j2?.screen?.err && /callwatch isn't the one built with this Bridge AI/.test(j2.screen.err.message) && !fs.readFileSync(RAN, 'utf8'), 'the server\'s pipe too: an unsigned callwatch never runs, and the server is told why', j2)
+      // The server's pipe: the same check, before anything runs. (Only a Mac's server has that pipe:
+      // server/screenhelper.js.)
+      if (!IS_MAC) skip('the server\'s pipe too: an unsigned callwatch never runs', 'macOS only: elsewhere the server has no pipe to the app\'s screen tools')
+      else {
+        fs.writeFileSync(RAN, '')
+        const f2 = serverScript(`out.screen = await exec('callwatch', ['screen'], { direct: '/nowhere/callwatch', timeout: 5000 })`)
+        const c2 = spawn(process.execPath, [f2], { stdio: ['ignore', 'pipe', 'inherit', 'ignore', 'pipe'], env: { ...process.env, BRIDGE_SCREEN_FD: '4' } })
+        h2.relay(c2.stdio[4], { controlOn: () => false, looks: {} })
+        let j2 = null
+        try { j2 = JSON.parse((await text(c2)).out.trim().split('\n').pop()) } catch { /* below */ }
+        ok(j2?.screen?.err && /callwatch isn't the one built with this Bridge AI/.test(j2.screen.err.message) && !fs.readFileSync(RAN, 'utf8'), 'the server\'s pipe too: an unsigned callwatch never runs, and the server is told why', j2)
+      }
       h2.stop()
       // bridgekeys own-access: its file checked before it starts (never run when it isn't the one built
       // with the app), then its running process before it answers.
