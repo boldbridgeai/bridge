@@ -103,9 +103,8 @@ const URL_BASE = `http://127.0.0.1:${PORT}`
 const SERVER_PORT = PORT - (DEV ? 1 : 0)
 // Bridge AI's key for its API (apitoken.js): sent with the app's own requests to its server, at this
 // computer's address and the server's ports only, never another program's (built app: only once the
-// server there has proved it's the one the app started, below); and its cookie, given to the app's
-// windows before any of them opens (whenReady below), so each one's page is let in without ever
-// holding either.
+// server there has proved it's the one the app started, below); and a cookie, given to the app's
+// windows (letInWindows), so each one's page is let in without ever holding either.
 const apiKey = () => apiToken.read(DATA) || apiToken.ensure(DATA)
 const ownServer = (u) => { try { const x = new URL(String(u)); return x.protocol === 'http:' && x.hostname === '127.0.0.1' && [PORT, SERVER_PORT].includes(Number(x.port)) } catch { return false } }
 // Another of your computers' page, at its port here (served by this app's server: machinepages.js).
@@ -122,7 +121,7 @@ const bodySha = (b) => {
 const ownHeaders = (u, o) => {
   const headers = { ...(o.headers || {}), authorization: `Bearer ${apiKey()}` }
   const hasWin = Object.keys(headers).some((k) => k.toLowerCase() === 'x-bridge-window')
-  if (!hasWin && rootOk && serverProven() && API_PATH.test(new URL(String(u)).pathname)) {
+  if (!hasWin && rootOk && (BUNDLED || serverProven()) && API_PATH.test(new URL(String(u)).pathname)) {
     const sha = bodySha(o.body)
     if (sha != null) {
       const mac = windowAuth.windowHeader(appKeys().window, o.method || 'GET', String(u), { at: `127.0.0.1:${SERVER_PORT}`, body: sha })
@@ -131,13 +130,38 @@ const ownHeaders = (u, o) => {
   }
   return headers
 }
-const fetch = (u, o = {}) => globalThis.fetch(u, ownServer(u) && (!BUNDLED || gate.proven) ? { ...o, headers: ownHeaders(u, o) } : o)
+// Every request of the app's own to its server, wherever in the app it's made. In a built app its key
+// goes only on a connection the server proved itself on (ownline.js), so nothing here has to know
+// whether the server has gone since. (/api/health takes no key and is asked without one: health.)
+const ownLine = require('./ownline.js').create({ port: SERVER_PORT, launch: () => appKeys().launch, proof: (o) => windowAuth.proof(o) })
+const fetch = (u, o = {}) => {
+  if (!ownServer(u)) return globalThis.fetch(u, o)
+  return BUNDLED ? ownLine.ask(u, o, () => ownHeaders(u, o)) : globalThis.fetch(u, { ...o, headers: ownHeaders(u, o) })
+}
+const health = () => globalThis.fetch(`${URL_BASE}/api/health`, { signal: AbortSignal.timeout(1500) })
 // What's at the app's address (servergate.js): its server's ports and each linked computer's
 // (machines.json, below), by any way a window reaches them, and another name for this computer at one.
 const servergate = require('./servergate.js')
 const { isServer: atServer, isAlias: atAlias } = servergate.addresses(() => [PORT, SERVER_PORT, ...Object.values(machinePorts())])
-async function letInWindows() {
-  try { await apiToken.letIn(session.defaultSession, { port: SERVER_PORT, token: apiKey() }) } catch (e) { console.warn(`Couldn't give the windows Bridge AI's key: ${e.message}`) }
+// The cookie the app's windows are let in with, given before any of them asks anything: in the built app
+// each time a server proves itself (gate, below), one for that start of it alone (apitoken.js
+// startCookie), so there's nothing in it once that server has gone; the one made from the key for a
+// server from before that doesn't know it. false when the server didn't say which it takes.
+let letInFor = null
+async function letInWindows(launch = null) {
+  if (launch && letInFor === launch) return true
+  let value
+  if (launch) {
+    value = apiToken.startCookie(launch)
+    try {
+      const r = await ownLine.ask(`http://127.0.0.1:${SERVER_PORT}/api/health`, { headers: { cookie: `${apiToken.cookieName(SERVER_PORT)}=${value}` }, signal: AbortSignal.timeout(3000) })
+      if (!r.ok) return false
+      if ((await r.json()).in !== true) value = undefined
+    } catch { return false }
+  }
+  try { await apiToken.letIn(session.defaultSession, { port: SERVER_PORT, token: apiKey(), value }) } catch (e) { console.warn(`Couldn't give the windows Bridge AI's key: ${e.message}`) }
+  letInFor = launch
+  return true
 }
 // The app's own windows, told apart from any other program with the key (server/windowkey.js), and
 // the key your saved signatures are sealed with (server/signstore.js), both made here and kept in the
@@ -310,7 +334,11 @@ const gate = servergate.create({
   bundled: BUNDLED,
   isServer: atServer,
   isAlias: atAlias,
-  prove: () => windowAuth.proof({ port: SERVER_PORT, launch: appKeys().launch }),
+  prove: async () => {
+    const launch = appKeys().launch
+    const is = await windowAuth.proof({ port: SERVER_PORT, launch })
+    return is === 'ok' && !(await letInWindows(launch)) ? 'slow' : is
+  },
 })
 let devProven = false
 const serverProven = () => (BUNDLED ? gate.proven : devProven)
@@ -319,7 +347,8 @@ async function proveServer() {
   devProven = await windowAuth.hello(fetch, `http://127.0.0.1:${SERVER_PORT}`, appKeys().window, { tofu: true })
   return devProven
 }
-// The server checked lost (its feed went): nothing goes to its address until it proves itself again.
+// The server gone (its process ended, or its feed went): nothing goes to its address until it proves
+// itself again.
 function serverGone() { gate.set(false); devProven = false }
 // Every request the windows make to the server's address (servergate.js): held back while it isn't
 // proven (a page waits for it to prove itself again). And each window request's MAC is over its body
@@ -455,10 +484,9 @@ function loginPath() {
   })
 }
 
-// Something answers at the app's address (/api/health needs no key: none goes there before the server
-// proves itself).
+// Something answers at the app's address (whatever it is: it's asked without the key).
 async function serverUp() {
-  try { const r = await fetch(`${URL_BASE}/api/health`, { signal: AbortSignal.timeout(1500) }); return r.ok } catch { return false }
+  try { return (await health()).ok } catch { return false }
 }
 // Something holds the server's port, whatever it answers.
 const portTaken = () => new Promise((resolve) => {
@@ -569,9 +597,11 @@ async function startServer(ok = () => true) {
   if (typeof log === 'number') try { fs.closeSync(log) } catch { /* the server has its own copy */ }
   // Same pid file as `npm start`, so `npm run stop` and "Quit and Stop Agents" both find it.
   if (BUNDLED) try { fs.mkdirSync(path.dirname(PID), { recursive: true }); fs.writeFileSync(PID, String(child.pid)) } catch { /* not fatal */ }
+  // Gone: nothing goes to its address until one proves itself again (before anything else hears it).
   // Ended without being asked to, while this app runs: written down, to offer a report once it's back
   // (and started again: serverkeep.js).
   child.on('exit', (code, signal) => {
+    serverGone()
     if (stoppingServer || keep.ending(child)) return
     const gone = crashes.fromServerExit(code, signal)
     crashes.note(gone && { ...gone, context: crashContext() }, { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {})
@@ -807,9 +837,9 @@ async function olderServer() {
   return bundledServer(pidFile())
 }
 // Who answers at the app's address, as it says itself (its version, whether it's a built app's):
-// /api/health, which needs no key (none goes there before the server proves itself).
+// /api/health, asked without the key.
 async function whoAnswers() {
-  try { const r = await fetch(`${URL_BASE}/api/health`, { signal: AbortSignal.timeout(1500) }); return r.ok ? await r.json() : null } catch { return null }
+  try { const r = await health(); return r.ok ? await r.json() : null } catch { return null }
 }
 const pidFile = () => { try { return Number(fs.readFileSync(PID, 'utf8')) || null } catch { return null } }
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -2766,7 +2796,7 @@ app.whenReady().then(async () => {
   buildMenu()
   globalShortcut.register(SHORTCUT, toggleWindow)
   openingTimer = setTimeout(showOpening, 1500)
-  await letInWindows()
+  if (!BUNDLED) await letInWindows() // (built: as its server proves itself, gate)
   // The app's page has no service worker (src/pwa.js: that's for a phone or a browser): any one an
   // older version left in the app's windows goes, so nothing answers for the server but the server.
   await session.defaultSession.clearStorageData({ storages: ['serviceworkers'] }).catch(() => {})

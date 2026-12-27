@@ -5,10 +5,11 @@
 //   request  every request any of the app's windows makes to the server's address, its port or a
 //            computer's at its own (its pages, their scripts, its API, a WebSocket: a terminal, a
 //            reload, a new window: popouts, a device's window, the floating card, the capture
-//            window, dictation's): refused while it isn't proven. A page itself (a main frame: a
-//            window opening, a reload, a navigation) is held until the server proves itself again,
-//            then let through or refused; refused, main.js shows the main window a page saying why
-//            and opens any other again once the server has proved itself.
+//            window, dictation's): held until the server has proved itself since it was made, then let
+//            through or refused. What it proved before says nothing: the app may not have heard yet
+//            that it went, and that another program has its port. When a page itself (a main frame) is
+//            refused, main.js shows the main window a page saying why, and opens any other again once
+//            the server has proved itself. (The app's own requests: ownline.js.)
 //   alias    another name for this computer at one of those ports (localhost, [::1], 0.0.0.0, …):
 //            refused outright, from source too. The app's server is only ever at 127.0.0.1, and
 //            another program can listen at the others while it does.
@@ -59,25 +60,34 @@ function create({ bundled, isServer, isAlias = () => false, prove, patience = [5
   let proven = false
   let last = null
   let proving = null
+  let next = null
+  let lost = 0 // how often it was said to have gone (set)
   const back = new Set()
   const once = () => Promise.resolve().then(prove).then((v) => (v === true ? 'ok' : VERDICTS.has(v) ? v : 'wrong'), () => 'down')
   // One proof at a time: everything waiting on it hears the same answer.
   const check = () => (proving ||= (async () => {
-    let v = await once()
-    for (const ms of patience) {
-      if (v !== 'slow') break
-      await wait(ms)
+    let v
+    let since
+    do {
+      since = lost
       v = await once()
-    }
+      for (const ms of patience) {
+        if (v !== 'slow') break
+        await wait(ms)
+        v = await once()
+      }
+    } while (v === 'ok' && since !== lost) // (it proved itself, and went meanwhile: asked again)
     const was = proven
     last = v
     proven = v === 'ok'
     if (proven && !was) for (const fn of back) { try { fn() } catch { /* the next one still hears */ } }
     return proven
   })().finally(() => { proving = null }))
+  // One begun after this was asked: everything asked while one is going waits for the one after it.
+  const fresh = () => (proving ? (next ||= proving.catch(() => {}).then(() => { next = null; return check() })) : check())
   return {
     get proven() { return !bundled || proven },
-    set(v) { proven = !!v },
+    set(v) { proven = !!v; if (!v) lost++ },
     check,
     // How the last proof went (null before the first): 'wrong' is the only one that's another program's.
     get last() { return last },
@@ -89,8 +99,7 @@ function create({ bundled, isServer, isAlias = () => false, prove, patience = [5
       try {
         if (isAlias(d.url)) return { cancel: true }
         if (!bundled || !isServer(d.url)) return { cancel: false }
-        if (d.resourceType === 'mainFrame') return { cancel: !(await check()) }
-        return { cancel: !proven }
+        return { cancel: !(await fresh()) }
       } catch { return { cancel: bundled } }
     },
     // Whether a failed page load at url was one held back here (ERR_BLOCKED_BY_CLIENT).

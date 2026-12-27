@@ -68,6 +68,7 @@
       "windowauth.js",
       "serverflags.js",
       "servergate.js",
+      "ownline.js",
       "serverkeep.js",
       "cacerts.js",
       "startgate.js",

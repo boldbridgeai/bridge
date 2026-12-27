@@ -117,12 +117,13 @@ function bodyHash(uploadData) {
 // app didn't start, which any is before its first: launch null); 'slow', no answer in time (a busy
 // start, a Mac waking up, a server held up for a moment), which says nothing either way; 'down',
 // nothing there. It needs no key (it gives nothing away), and the app's key goes to no server before
-// it has proved itself (main.js).
-function proof({ host = '127.0.0.1', port, launch, headers = {}, timeout = 3000 }) {
+// it has proved itself (main.js). agent: whose connection it's asked over, kept for what follows on it
+// (ownline.js); one of its own without.
+function proof({ host = '127.0.0.1', port, launch, headers = {}, timeout = 3000, agent = false, signal = null }) {
   const n = rand(24)
   return new Promise((resolve) => {
     let slow = false
-    const req = http.get({ host, port, path: `/api/window/proof?n=${n}`, headers, timeout, agent: false }, (res) => {
+    const req = http.get({ host, port, path: `/api/window/proof?n=${n}`, headers, timeout, agent, ...(signal ? { signal } : {}) }, (res) => {
       const s = res.socket
       const there = `${s.remoteAddress?.includes(':') ? `[${s.remoteAddress}]` : s.remoteAddress}:${s.remotePort}`
       const want = hmac(launch || rand(), `bridge-ai server 2\n${n}\n${there}\n${s.localPort}`)

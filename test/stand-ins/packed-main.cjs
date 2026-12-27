@@ -21,6 +21,12 @@
 //                    Again), quit-all (Quit and Stop Agents). page: what the main window shows now
 //                    ('app', the words on the app's own page, or 'blank'); blank: how long it showed
 //                    nothing at the most, in ms; loads: how often its own page loaded
+//                    crash <pid> <file>: the server killed and the app held up (its event loop too)
+//                    until the program waiting for the port has it and says so in the file, then
+//                    everything at once: requests of the window's page, its reload, and the app's own as
+//                    the computer wakes. So what the app does before it can have heard comes too.
+//   PACKED_POLL      ms between two requests of the main window's page, all along: its feed, its API, a
+//                    terminal's socket, each with the cookie and headers the app gives it
 //   PACKED_CHECK_MS  how much longer looking its copy over takes (a real app's, thousands of files,
 //                    takes a second or two)
 const fs = require('node:fs')
@@ -91,8 +97,25 @@ class BrowserWindow extends EventEmitter {
 // that failed leaves an empty page at its address, as Chromium does: blank, until something else comes.
 const LIVE = process.env.PACKED_LIVE === '1'
 let mayGo = (d, cb) => cb({ cancel: false })
-const liveSession = standIn('session', { webRequest: standIn('webRequest', { onBeforeRequest: (_f, fn) => { mayGo = fn || mayGo } }), clearStorageData: async () => {}, clearCache: async () => {}, clearCodeCaches: async () => {} })
+let headersOf = (d, cb) => cb({ requestHeaders: d.requestHeaders })
+const jar = new Map()
+const liveSession = standIn('session', { cookies: { set: async (c) => { jar.set(c.name, c.value) }, remove: async () => {} }, webRequest: standIn('webRequest', { onBeforeRequest: (_f, fn) => { mayGo = fn || mayGo }, onBeforeSendHeaders: (_f, fn) => { headersOf = fn || headersOf } }), clearStorageData: async () => {}, clearCache: async () => {}, clearCodeCaches: async () => {} })
 const windows = []
+// A request of a page's, as Chromium makes it: let go or held back by the session, given its cookies and
+// (to the API) the app's headers, then sent. answer: the response, or null when it was held back.
+let asked = 0
+function pageAsks(url, type, answer, fail = () => {}) {
+  const d = { id: `r${++asked}`, url, method: 'GET', resourceType: type }
+  mayGo(d, ({ cancel }) => {
+    if (cancel) return void answer(null)
+    const go = ({ requestHeaders }) => { http.get(url.replace(/^ws:/, 'http:'), { agent: false, headers: requestHeaders }, answer).on('error', fail) }
+    const requestHeaders = jar.size ? { Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } : {}
+    if (/^\/(m\/[^/]+\/)?api\//.test(new URL(url).pathname)) headersOf({ ...d, requestHeaders }, go)
+    else go({ requestHeaders })
+  })
+}
+const PAGE_ASKS = [['/api/events', 'xhr'], ['/api/fleet', 'xhr'], ['/api/terminal', 'webSocket']]
+const pageWants = () => { for (const [p, type] of PAGE_ASKS) pageAsks(`${type === 'webSocket' ? 'ws' : 'http'}://127.0.0.1:${process.env.BRIDGE_PORT}${p}`, type, (r) => { r?.on('error', () => {}).resume(); setTimeout(() => r?.destroy(), 200) }) }
 class LiveContents extends EventEmitter {
   constructor() {
     super()
@@ -127,11 +150,11 @@ class LiveContents extends EventEmitter {
         resolve()
       }
       if (url.startsWith('data:')) return void setImmediate(there)
-      mayGo({ id: `${this.id}.${n}`, url, method: 'GET', resourceType: 'mainFrame' }, ({ cancel }) => {
-        if (n !== this.nav || this.gone) return
-        if (cancel) return void fail(-20)
-        http.get(url, { agent: false }, (res) => { res.on('error', () => fail(-102)); res.resume().on('end', there) }).on('error', () => fail(-102))
-      })
+      pageAsks(url, 'mainFrame', (res) => {
+        if (!res) return void fail(-20)
+        res.on('error', () => fail(-102))
+        res.resume().on('end', there)
+      }, () => fail(-102))
     })
   }
 }
@@ -239,10 +262,19 @@ if (got.loaded) {
         activate: () => app.emit('activate'),
         resume: () => powerMonitor.emit('resume'),
         button: () => main()?.webContents.emit('page-title-updated', { preventDefault: () => {} }, 'bridge-ai-restart-server'),
+        crash: (pid, file) => {
+          process.kill(Number(pid), 'SIGKILL')
+          const still = new Int32Array(new SharedArrayBuffer(4))
+          for (const end = Date.now() + 10_000; Date.now() < end && !/^BOUND/m.test((() => { try { return fs.readFileSync(file, 'utf8') } catch { return '' } })());) Atomics.wait(still, 0, 0, 2)
+          pageWants()
+          main()?.webContents.reload()
+          powerMonitor.emit('resume')
+        },
         'quit-all': () => { const find = (l) => { for (const i of l || []) { if (/Quit and Stop Agents/.test(i.label || '')) return i; const x = find(Array.isArray(i.submenu) ? i.submenu : null); if (x) return x } return null }; find(menu)?.click() },
       }
-      require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => { try { does[l.trim()]?.() } catch (e) { got.error ||= `${l}: ${e.stack}`; say() } })
+      require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => { const [what, ...with_] = l.trim().split(' '); try { does[what]?.(...with_) } catch (e) { got.error ||= `${l}: ${e.stack}`; say() } })
     }
+    if (LIVE && Number(process.env.PACKED_POLL)) setInterval(() => { if (got.page === 'app') pageWants() }, Number(process.env.PACKED_POLL))
     if (Array.isArray(EVENTS)) {
       const page = Object.assign(new EventEmitter(), { id: 2, session: any('session'), getURL: () => '', isDestroyed: () => false })
       app.emit('web-contents-created', { preventDefault: () => {} }, page)

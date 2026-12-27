@@ -6,7 +6,9 @@
 //   delay    ms before it listens
 //   deaf     doesn't end when it's asked to (SIGTERM)
 //   slowEnd  ms it takes to end once asked, answering meanwhile
-// Each start goes in kept.log there, with its pid.
+//   noFeed   no feed (/api/events is refused)
+//   before   it takes no cookie of its own start
+// Each start goes in kept.log there, with its pid, and the cookie its page is asked for with in cookies.log.
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
@@ -24,11 +26,15 @@ setTimeout(() => {
   http.createServer((q, s) => {
     const u = new URL(q.url, 'http://x')
     const json = (o) => { s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify(o)) }
-    if (u.pathname === '/api/health') return json({ ok: true, bundled: true, version: how.version || '0.0.0', build: null, pid: process.pid })
+    // (in: whether it was let in with the cookie of this start, desktop/apitoken.js. before: one from
+    // before there was such a cookie.)
+    const cookie = /bridge-ai-\d+=([\w-]+)/.exec(q.headers.cookie || '')?.[1]
+    if (u.pathname === '/api/health') return json({ ok: true, in: !how.before && !!cookie && cookie === crypto.createHmac('sha256', String(launch)).update('bridge-ai window cookie').digest('base64url'), bundled: true, version: how.version || '0.0.0', build: null, pid: process.pid })
     // (As server/windowkey.js answers it: over this connection, by both its ends.)
     if (u.pathname === '/api/window/proof') return json({ mac: mac(`bridge-ai server 2\n${u.searchParams.get('n')}\n${q.socket.localAddress}:${q.socket.localPort}\n${q.socket.remotePort}`) })
+    if (u.pathname === '/api/events' && how.noFeed) { s.writeHead(503); return s.end() }
     if (u.pathname === '/api/events') { s.writeHead(200, { 'content-type': 'text/event-stream' }); return s.write(': here\n\n') }
-    if (u.pathname === '/') { s.writeHead(200, { 'content-type': 'text/html' }); return s.end('<title>Bridge AI</title>') }
+    if (u.pathname === '/') { fs.appendFileSync(path.join(HOME, 'cookies.log'), `${cookie || 'none'}\n`); s.writeHead(200, { 'content-type': 'text/html' }); return s.end('<title>Bridge AI</title>') }
     s.writeHead(404, { 'content-type': 'application/json' })
     s.end('{}')
   }).listen(PORT, '127.0.0.1')

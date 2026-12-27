@@ -428,7 +428,7 @@ localKey()
 obsidian.apply(cfg, { port: cfg.port })
 // (A paired phone's own session through the relay, proven, counts as Bridge AI's page: req.viaPage.)
 const phoneSession = (req) => { const id = provenDevice(req); const d = id ? relay.deviceOf(id) : null; return !!d && d.kind !== 'computer' }
-const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk, pageDevice: phoneSession, helperKey: (k) => delegate.byKey(k) })
+const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk, pageDevice: phoneSession, helperKey: (k) => delegate.byKey(k), launch: () => appKeys().launch })
 // Another of your computers' pages, each at a port of its own here, and what they may ask of this one.
 const pages = machinePages.make({
   port: cfg.port, host: cfg.host, thisName: () => relay.thisName(), linked: () => machines.list().filter((m) => m.state === 'linked'),

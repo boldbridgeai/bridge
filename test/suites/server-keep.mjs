@@ -10,7 +10,10 @@
 //     thing that can go wrong by itself: one that never answers, one that won't end, one that always
 //     crashes, another program on the port, one from an earlier run, the app quitting as it starts one;
 //   - main.js itself as the built app starts it, on this Node with Electron stood in for
-//     (stand-ins/packed-main.cjs, PACKED_LIVE), its own waits as they are.
+//     (stand-ins/packed-main.cjs, PACKED_LIVE), its own waits as they are;
+//   - what the app sends when its server goes and another program (stand-ins/squat.cjs) has the port at
+//     once: nothing with its key, its windows' cookie or their MAC, over many crashes, its feed connected
+//     or not, at the worst moment too (before the app can have heard).
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
@@ -279,7 +282,7 @@ await one('not as built', async (w) => {
 // app started with a window that loads what it's given. KEEP_DESKTOP: another folder's main.js, to see
 // what an older one did.
 const from = process.env.KEEP_DESKTOP || desktop
-async function app(label, { how = {}, check = 1200 } = {}) {
+async function app(label, { how = {}, check = 1200, poll = 0 } = {}) {
   const dir = path.join(DIR, label)
   const res = path.join(dir, 'Resources')
   const data = path.join(dir, 'data')
@@ -296,7 +299,7 @@ async function app(label, { how = {}, check = 1200 } = {}) {
   fs.writeFileSync(path.join(data, 'kept.json'), JSON.stringify(how))
   const port = await freePort()
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BRIDGE_|ELECTRON_|NODE_OPTIONS$|NODE_USE_ENV_PROXY$)/.test(k) && !/^(http|https|all|no)_proxy$/i.test(k)))
-  Object.assign(env, { BRIDGE_HOME: data, BRIDGE_PORT: String(port), BRIDGE_TELEMETRY: '0', PACKED_OUT: path.join(dir, 'got.json'), PACKED_RES: res, PACKED_PLATFORM: 'linux', PACKED_LIVE: '1', PACKED_CHECK_MS: String(check) })
+  Object.assign(env, { BRIDGE_HOME: data, BRIDGE_PORT: String(port), BRIDGE_TELEMETRY: '0', PACKED_OUT: path.join(dir, 'got.json'), PACKED_RES: res, PACKED_PLATFORM: 'linux', PACKED_LIVE: '1', PACKED_CHECK_MS: String(check), ...(poll ? { PACKED_POLL: String(poll) } : {}) })
   let err = ''
   const child = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'packed-main.cjs'), path.join(files, 'main.js')], { env, stdio: ['pipe', 'ignore', 'pipe'] })
   child.stderr.on('data', (d) => { err = (err + d).slice(-3000) })
@@ -372,6 +375,111 @@ else {
       ok(left === 0 && await a.back(15000, was) && a.pids().length === 2, 'main.js: one stopped on purpose stays stopped, and starts as its page is asked for', a.now())
     }),
   ])
+}
+
+// ---------- Its server gone, and another program on its port ----------
+const { cookieValue, startCookie } = require(path.join(desktop, 'apitoken.js'))
+const ownline = require(path.join(desktop, 'ownline.js'))
+if (IS_WIN) skip('what the app sends another program that takes its server\'s port', 'on a Mac and Linux')
+else {
+  // What that program heard, in one crash.
+  const crash = async (label, { worst = false, ...o }) => {
+    const a = await app(label, { check: 0, ...o })
+    try {
+      if (!(await a.back())) return { bad: [`the app didn't open: ${JSON.stringify(a.now())}`], n: 0 }
+      await sleep(300 + Math.random() * 900)
+      const file = path.join(a.data, 'squat.txt')
+      const heard = () => { try { return fs.readFileSync(file, 'utf8') } catch { return '' } }
+      const other = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'squat.cjs'), String(a.port), file, '2500'], { stdio: 'ignore' })
+      await sleep(400) // (trying for the port by now)
+      const was = a.alive()[0]
+      if (worst) a.does(`crash ${was} ${file}`)
+      else signal(was, 'SIGKILL')
+      await until(() => /^LEFT/m.test(heard()), 15000, 50)
+      other.kill('SIGKILL')
+      const got = heard().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l))
+      const key = fs.readFileSync(path.join(a.data, 'api-token'), 'utf8').trim()
+      const back = await a.back(30000, was)
+      const bad = []
+      const cookies = []
+      for (const q of got) {
+        const open = ['/api/health', '/api/window/proof'].includes(q.u.split('?')[0]) && q.m === 'GET' && !q.body
+        const page = !worst && ['/api/events', '/api/fleet', '/api/terminal'].includes(q.u) && !q.h['x-bridge-desktop']
+        const text = JSON.stringify(q)
+        if (text.includes(key) || q.h.authorization) bad.push(`the key: ${q.m} ${q.u}`)
+        if (text.includes(cookieValue(key))) bad.push(`the cookie made from the key: ${q.u}`)
+        if (open ? q.h.cookie || q.h['x-bridge-window'] : !page) bad.push(`${q.m} ${q.u}${q.h.cookie ? ', a cookie' : ''}${q.h['x-bridge-window'] ? ', a MAC' : ''}`)
+        if (page && q.h.cookie) cookies.push(q.h.cookie)
+      }
+      // (What the page asked in the moment between the server's proof and its end: its cookie was that
+      // start's, so it's nothing to the next one.)
+      for (const cookie of cookies) if ((await (await fetch(`http://127.0.0.1:${a.port}/api/health`, { headers: { cookie } })).json()).in !== false) bad.push('a cookie that lets it in')
+      if (!got.length) bad.push('that program heard nothing at all')
+      if (!back) bad.push(`not back: ${JSON.stringify(a.now())}`)
+      return { bad, n: got.length }
+    } finally { await a.end() }
+  }
+  const many = async (n, label, o) => {
+    const all = await Promise.all(Array.from({ length: n }, (_, i) => crash(`${label}-${i}`, o).catch((e) => ({ bad: [e.stack] }))))
+    return { all, bad: all.flatMap((x) => x.bad), heard: all.map((x) => x.n) }
+  }
+  for (const [what, how] of [['connected', {}], ['not connected', { noFeed: true }]]) {
+    const w = await many(4, `worst-${what[0]}`, { worst: true, how })
+    ok(!w.bad.length, `main.js: its server crashes and another program has the port before the app can hear of it, its feed ${what}: asked what it is, and given no key, no cookie, no MAC and nothing else, 4 of 4`, { bad: [...new Set(w.bad)].slice(0, 8), heard: w.heard })
+    const r = await many(6, `any-${what[0]}`, { how, poll: 25 })
+    ok(!r.bad.length, `main.js: ...and in 6 crashes at any moment, the page asking all along, its feed ${what}: never the key nor a cookie that lets anything in`, { bad: [...new Set(r.bad)].slice(0, 8), heard: r.heard })
+  }
+  // The windows' cookie: this start's, or the key's for a server from before that doesn't know it.
+  const cookieOf = async (label, how) => {
+    const a = await app(label, { check: 0, how })
+    try {
+      await a.back()
+      const key = fs.readFileSync(path.join(a.data, 'api-token'), 'utf8').trim()
+      const all = fs.readFileSync(path.join(a.data, 'cookies.log'), 'utf8').trim().split('\n')
+      return { all, key: all.every((c) => c === cookieValue(key)) }
+    } finally { await a.end() }
+  }
+  const now = await cookieOf('cookie', {})
+  const before = await cookieOf('cookie-before', { before: true })
+  ok(now.all.length && !now.key && now.all.every((c) => /^[\w-]{43}$/.test(c)) && before.all.length && before.key, 'main.js: its windows have a cookie for that start of the server alone; for a server from before that doesn\'t take one, the usual one', { now: now.all, before: before.all })
+}
+// The app's own requests, as fetch has them.
+{
+  const LAUNCH = 'a-secret-for-one-start'
+  const seen = []
+  let proves = true
+  const conns = new Set()
+  const s = http.createServer((q, r) => {
+    conns.add(q.socket.remotePort)
+    const u = new URL(q.url, 'http://x')
+    if (u.pathname === '/api/window/proof') return r.end(JSON.stringify({ mac: crypto.createHmac('sha256', proves ? LAUNCH : 'another').update(`bridge-ai server 2\n${u.searchParams.get('n')}\n127.0.0.1:${q.socket.localPort}\n${q.socket.remotePort}`).digest('base64url') }))
+    let body = ''
+    q.on('data', (d) => { body += d }).on('error', () => {}).on('end', () => {
+      seen.push({ m: q.method, u: q.url, key: q.headers.authorization || null, body, from: q.socket.remotePort })
+      if (u.pathname === '/none') { r.writeHead(204); return r.end() }
+      if (u.pathname === '/feed') { r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write('one\n'); return void setTimeout(() => r.write('two\n'), 50) }
+      r.writeHead(u.pathname === '/no' ? 418 : 200, { 'content-type': 'application/json' })
+      r.end(JSON.stringify({ ok: true }))
+    })
+  })
+  const port = await new Promise((r) => s.listen(0, '127.0.0.1', () => r(s.address().port)))
+  let launch = LAUNCH
+  const line = ownline.create({ port, launch: () => launch, proof: windowAuth.proof })
+  const at = (p, o) => line.ask(`http://127.0.0.1:${port}${p}`, o, () => ({ authorization: 'Bearer it' }))
+  const got = { json: await (await at('/a?b=1', { method: 'POST', body: '{"x":"é"}', headers: { 'content-type': 'application/json' } })).json(), bytes: (await at('/b', { method: 'PUT', body: Buffer.from([1, 2, 3]) })).ok, no: (await at('/no')).status, none: await at('/none', { method: 'DELETE' }).then(async (r) => [r.status, await r.text()]) }
+  const feed = await at('/feed')
+  let heard = ''
+  for await (const c of feed.body) { heard += new TextDecoder().decode(c); if (/two/.test(heard)) break }
+  const cut = await at('/feed', { signal: AbortSignal.timeout(120) }).then((r) => r.text()).then(() => null, (e) => e)
+  ok(got.json.ok && got.bytes && got.no === 418 && got.none.join() === '204,' && heard === 'one\ntwo\n' && cut && seen[0].body === '{"x":"é"}' && seen[0].u === '/a?b=1' && seen.every((x) => x.key === 'Bearer it') && conns.size === seen.length, 'the app\'s own requests: each on a connection of its own, proved first, with the key; their bodies, answers, streams and time limits as fetch has them', { got, heard, cut: cut?.name, seen: seen.length, conns: conns.size })
+  const n = seen.length
+  proves = false
+  const wrong = await at('/c', { method: 'POST', body: 'words' }).then(() => null, (e) => e.code)
+  launch = null
+  const none = await at('/c').then(() => null, (e) => e.code)
+  ok(wrong === 'NOT_PROVED' && none === 'NOT_PROVED' && seen.length === n, '...and to a server that doesn\'t prove itself, or before one was ever started: refused, nothing sent', { wrong, none, sent: seen.slice(n) })
+  s.closeAllConnections()
+  s.close()
 }
 fs.rmSync(DIR, { recursive: true, force: true })
 process.exit(done().fail ? 1 : 0)

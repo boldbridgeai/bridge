@@ -583,7 +583,21 @@ try {
   for (const ch of CHANNELS) handlers[ch](fromPage)
   const nowProven = { reload: reloadOk, ipc: ipcCalls.got.length === CHANNELS.length, screen: pages.permits('display-capture', { url: `${gbase}/` }), feed: gate.feed() }
   gate.set(false) // (its feed gone: main.js serverGone)
+  // (Asked again for each request: what it proved a moment ago says nothing once it's gone.)
+  provesNow = false
   const goneAgain = await asked(`${gbase}/api/config`, 'xhr')
+  // A proof given before it went, heard after: not taken.
+  let answer = null
+  const late = servergate.create({ bundled: true, isServer: () => true, prove: () => new Promise((r) => { answer = r }) })
+  const lateAsk = late.request({ url: `${gbase}/api/config`, resourceType: 'xhr' })
+  await until(() => answer, 1000, 1)
+  const early = answer
+  late.set(false)
+  answer = null
+  early('ok')
+  await until(() => answer, 1000, 1)
+  answer?.('down')
+  ok((await lateAsk).cancel && !late.proven, 'a server that proved itself and went before that was heard: asked again, not let through')
   ok(Object.values(nowProven).every(Boolean) && goneAgain, 'once it proves itself: its pages, messages, the screen and the feed; its feed gone: refused again until it proves itself', { proven: nowProven, goneAgain })
   // And main.js wires it so: every request any window makes through the gate (servergate.wire, which
   // app-gate.mjs runs in Electron), at the server's ports and each linked computer's; a page held back
@@ -606,15 +620,17 @@ try {
   // answered in time is waited for as starting, and only a wrong one is another program's, or stops a
   // server (never the one the app started); one that ends by itself is started again, one asked to
   // stop isn't. Frames can't send a window anywhere; a service worker an older version left goes.
-  // (What it decides, run with real servers: server-keep.mjs.)
+  // (What it decides, run with real servers, and what a program that takes the port as the server ends
+  // hears, over many crashes: server-keep.mjs.)
   const keepJs = fs.readFileSync(path.join(ROOT, 'desktop', 'serverkeep.js'), 'utf8')
   const serverJs = fs.readFileSync(path.join(ROOT, 'server', 'apiauth.js'), 'utf8')
   const previewJsx = fs.readFileSync(path.join(ROOT, 'src', 'components', 'Preview.jsx'), 'utf8')
   const sandboxed = /const FRAME_SANDBOX = '([^']+)'/.exec(previewJsx)?.[1] || ''
   const noneBefore = {
-    key: /const fetch = \(u, o = \{\}\) => globalThis\.fetch\(u, ownServer\(u\) && \(!BUNDLED \|\| gate\.proven\) \?/.test(mainJs),
-    proofNoKey: /prove: \(\) => windowAuth\.proof\(\{ port: SERVER_PORT, launch: appKeys\(\)\.launch \}\)/.test(mainJs) && /new Set\(\['\/api\/health', '\/api\/window\/proof'\]\)/.test(serverJs),
-    upNoKey: /async function serverUp\(\) \{\n\s+try \{ const r = await fetch\(`\$\{URL_BASE\}\/api\/health`/.test(mainJs),
+    key: /return BUNDLED \? ownLine\.ask\(u, o, \(\) => ownHeaders\(u, o\)\) : globalThis\.fetch\(/.test(mainJs) && (mainJs.match(/ownHeaders\(u, o\)/g) || []).length === 2 && (mainJs.match(/\$\{apiKey\(\)\}/g) || []).length === 1,
+    proofNoKey: /const is = await windowAuth\.proof\(\{ port: SERVER_PORT, launch \}\)\n/.test(mainJs) && /new Set\(\['\/api\/health', '\/api\/window\/proof'\]\)/.test(serverJs),
+    upNoKey: /const health = \(\) => globalThis\.fetch\(`\$\{URL_BASE\}\/api\/health`, \{ signal: AbortSignal\.timeout\(1500\) \}\)/.test(mainJs) && !/[^.]fetch\(`\$\{URL_BASE\}\/api\/health`/.test(mainJs),
+    goneFirst: /child\.on\('exit', \(code, signal\) => \{\n\s+serverGone\(\)\n/.test(mainJs),
     feedAfterProof: /if \(!\(await proveServer\(\)\) && BUNDLED\) throw new Error\('not proven'\)\n[^]*?fetch\(`\$\{URL_BASE\}\/api\/events`/.test(mainJs),
     slowIsStarting: /prove: async \(\) => \(await proveServer\(\), !BUNDLED \|\| gate\.proven \? 'ok' : gate\.last\)/.test(mainJs) && /if \(how === 'ok'\) return open\(\)\n\s+if \(how === 'wrong'\) \{ failed\('notOurs'\); say\('notOurs'\)/.test(keepJs) && (mainJs.match(/win\.loadURL\(URL_BASE\)/g) || []).length === 2 && /if \(what === 'app'\) \{ mainPage = 'loading'; return win\.loadURL\(URL_BASE\) \}/.test(mainJs),
     stopsOnlyWrong: /async function unprovenServer\(\) \{\n\s+return !\(await proveServer\(\)\) && gate\.wrong\(\) && bundledServer\(pidFile\(\)\)\n\}/.test(mainJs) && /pid === keep\.child\?\.pid\) return false/.test(mainJs) && !/api\/version/.test(mainJs),
@@ -633,7 +649,14 @@ try {
   // An app with no keychain makes a new window secret each time it starts: with a key file, it's
   // taken, so signing still works in its window.
   const NEW = crypto.randomBytes(32).toString('base64url')
-  await B_.kit.restart(() => B_.keys.write({ window: NEW, launch: crypto.randomBytes(32).toString('base64url'), testHeader: true }))
+  const START = crypto.randomBytes(32).toString('base64url')
+  await B_.kit.restart(() => B_.keys.write({ window: NEW, launch: START, testHeader: true }))
+  // Its windows' cookie is for that start alone (desktop/apitoken.js startCookie): the server it was
+  // given to takes it, no other start does, and a browser's own still works.
+  const { startCookie } = require(path.join(ROOT, 'desktop', 'apitoken.js'))
+  const withCookie = async (v) => (await rawFetch(`${B_.kit.url}/api/config`, { headers: { cookie: `${B_.kit.cookie.name}=${v}` } })).status
+  const starts = { its: await withCookie(startCookie(START)), another: await withCookie(startCookie(crypto.randomBytes(32).toString('base64url'))), none: await withCookie(startCookie('null')), browser: await withCookie(B_.kit.cookie.value) }
+  ok(starts.its === 200 && starts.another === 401 && starts.none === 401 && starts.browser === 200, 'a window\'s cookie is the one start\'s of the server it was made for: no other start takes it, and a browser tab\'s stays as it was', starts)
   const bAfter = (await B_.winAs(NEW)('GET', '/studio/sign/setup')).j
   // ...and a start where the app couldn't read its own keys: nothing opened, no key made, and said.
   const keyFiles = () => fs.readdirSync(path.join(B_.kit.data, 'studio', 'signatures')).filter((f) => /^key/.test(f))
