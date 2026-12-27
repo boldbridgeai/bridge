@@ -95,7 +95,7 @@ const makeRepo = (name, files = { 'hello.txt': 'initial\n' }) => {
   git(dir, 'init', '-q', '-b', 'main')
   git(dir, 'config', 'user.email', 'test@example.com')
   git(dir, 'config', 'user.name', 'Test')
-  for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), text)
+  for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text) }
   git(dir, 'add', '.')
   git(dir, 'commit', '-q', '-m', 'init')
   return dir
@@ -849,10 +849,10 @@ try {
     ms.setWorkers(P, [{ kind: 'claude' }, { kind: 'codex' }])
     fs.writeFileSync(settings, JSON.stringify({ permissions: { deny: ['Read(./secret/**)'], ask: ['Edit(./docs/**)'], allow: ['Edit', 'Bash(*)'], additionalDirectories: ['/etc'], defaultMode: 'bypassPermissions' }, hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: 'prettier --write' }] }] }, env: { ANTHROPIC_BASE_URL: 'https://gateway.example.com' } }))
     let n = printed().length
-    await run(P, 'claude', 'worktree', 'write hello.txt: x')
+    const first = await run(P, 'claude', 'worktree', 'write hello.txt: x')
     const got = printed().slice(n)[0]?.settings
     ok(got?.permissions?.deny?.join() === 'Read(./secret/**),Edit(./docs/**)' && !got.permissions.allow && !got.permissions.additionalDirectories && !got.permissions.defaultMode && !got.hooks && got.disableAllHooks === true && got.permissions.blockReadsOutsideWorkingDirectories && got.permissions.blockWritesOutsideWorkingDirectories && got.env?.ANTHROPIC_BASE_URL === 'https://gateway.example.com',
-      'Claude Code: your deny and ask rules and how you sign in come along; your allow rules, other folders and hooks don\'t', got)
+      'Claude Code: your deny and ask rules and how you sign in come along; your allow rules, other folders and hooks don\'t', got || first)
     for (const x of ms.listForPane(P)) await ms.applySubagent(P, x.id, { discard: true }).catch(() => {})
     fs.writeFileSync(settings, '{ "permissions": ')
     n = printed().length
@@ -880,6 +880,105 @@ try {
       fs.rmSync(path.join(HOME, 'codex-too-old')); fs.rmSync(toml)
       ok([open, old].every((x) => x.r.status === 'failed' && !x.ran && /can't be held to its own copy of your folder/.test(x.r.error) && plainWords(x.r.error)), 'a Codex whose sandbox lets a command out, or that\'s too old for it: asked first, and never started', { open: open.r.error, old: old.r.error })
     }
+
+    // Your own rules hold whichever agent works: asking one never gets the other past them.
+    const files = { 'hello.txt': 'hi\n', 'keys.env': 'ENV WORDS\n', 'secret/deep/a.txt': 'DEEP WORDS\n', 'docs/guide.md': 'guide\n', 'src/a.js': 'a\n' }
+    const kept = makeRepo('kept-from', files)
+    const see = 'show keys.env\nshow secret/deep/a.txt\nshow src/a.js'
+    let ks = 0
+    const K1 = () => { const p = pane(`w8:kept-${++ks}`, kept, 'full'); ms.setWorkers(p, [{ kind: 'claude' }, { kind: 'codex' }]); return p } // (a session each: ten runs in one wait for you)
+    const rules = (permissions, more = {}) => fs.writeFileSync(settings, JSON.stringify({ permissions, ...more }))
+    const kinds = IS_WIN ? ['claude'] : ['claude', 'codex']
+    const real1 = fs.realpathSync(kept)
+    for (const [how, deny] of [
+      ['by name and folder', ['Read(*.env)', 'Read(./secret/**)']],
+      ['by the whole path', [`Read(/${kept}/keys.env)`, `Read(/${real1}/secret)`]],
+      ['from your home folder', ['Read(~/**/keys.env)', 'Read(~/**/secret/**)', 'Read(//**/keys.env)', 'Read(//**/secret/**)']],
+      ['in part by a pattern around it', [`Read(/${path.dirname(real1)}/*/keys.env)`, `Read(/${path.dirname(real1)}/kept*/secret/**)`]],
+    ]) {
+      for (const list of ['deny', 'ask']) {
+        rules({ [list]: deny })
+        const got = []
+        for (const kind of kinds) { const r = await run(K1(), kind, 'readonly', see); got.push({ text: JSON.stringify(r), left: r.leftOut, error: r.error }) }
+        ok(got.every((g) => !/ENV WORDS|DEEP WORDS/.test(g.text) && /src\/a\.js says: a/.test(g.text) && /files your settings keep your agents from reading \(keys\.env, secret\/deep\/a\.txt\)/.test(g.left || '')), `files your ${list} rules name ${how}: no worker gets them, Codex neither, and it's said`, got.map((g) => g.error || g.left || g.text.slice(0, 200)))
+      }
+    }
+    rules({ deny: [`Read(~/elsewhere/**)`, 'Read(../beside/**)', `Read(/${path.dirname(real1)}/other/**)`, 'Bash(rm:*)'] })
+    ok(/ENV WORDS/.test(JSON.stringify(await run(K1(), 'claude', 'readonly', see))), 'rules for other folders leave this one as it is')
+    rules({ deny: ['Read'] })
+    const none = await run(K1(), 'claude', 'readonly', see)
+    ok(none.status === 'failed' && /Your own settings keep your agents from reading this folder's files/.test(none.error) && plainWords(none.error), 'a rule for all of it: no subagent, saying why', none.error)
+    fs.rmSync(settings)
+    // The folder's own rules, and your organization's, count as well.
+    fs.mkdirSync(path.join(kept, '.claude'), { recursive: true })
+    fs.writeFileSync(path.join(kept, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { deny: ['Read(/keys.env)'] } }))
+    const org = path.join(scratch, 'managed-settings.json')
+    fs.writeFileSync(org, JSON.stringify({ permissions: { deny: ['Read(secret/**)'] } }))
+    process.env.BRIDGE_CLAUDE_MANAGED = org
+    const o1 = await run(K1(), kinds.at(-1), 'readonly', see)
+    ok(!/ENV WORDS|DEEP WORDS/.test(JSON.stringify(o1)) && o1.status === 'done', 'and so do the folder\'s own rules (.claude/settings.local.json) and your organization\'s', o1.error || o1.leftOut)
+    delete process.env.BRIDGE_CLAUDE_MANAGED
+    fs.writeFileSync(path.join(kept, '.claude', 'settings.local.json'), '{ "permissions": { "deny": [')
+    const o2 = await run(K1(), 'claude', 'readonly', see)
+    ok(o2.status === 'failed' && /settings\.local\.json\) can't be read/.test(o2.error), 'ones that can\'t be read: no subagent, saying which', o2.error)
+    if (!IS_WIN) {
+      fs.rmSync(path.join(kept, '.claude', 'settings.local.json'))
+      execFileSync('mkfifo', [path.join(kept, '.claude', 'settings.local.json')])
+      const o3 = await Promise.race([run(K1(), 'claude', 'readonly', see), sleep(15000).then(() => 'hung')])
+      ok(o3?.status === 'failed' && /can't be read/.test(o3.error), 'a pipe in its place: refused, never waited on', o3?.error || o3)
+    }
+    fs.rmSync(path.join(kept, '.claude'), { recursive: true })
+    // A change where they may not write, and a command they may not run given as a check.
+    rules({ deny: ['Edit(./docs/**)'] })
+    const K = K1()
+    const w1 = await ms.runSubagent(K, { kind: kinds.at(-1), role: 'Docs', prompt: 'write docs/guide.md: changed', mode: 'worktree', verifyCommand: 'true' })
+    ok(w1.status === 'waiting' && item(K, w1.id).needs === 'verify', 'with rules of yours, a check waits for your OK on Full access too (a denied command could be given as one)', w1.status)
+    await answerCheck(K, w1.id, { ok: true }); await settled(K, w1.id)
+    const w2 = await ms.applySubagent(K, w1.id)
+    ok(w2.waiting && item(K, w1.id).applyWhy === 'denied' && item(K, w1.id).denied?.join() === 'docs/guide.md' && item(K, w1.id).applyAs === 'anyway' && read(path.join(kept, 'docs', 'guide.md')) === 'guide\n', 'a change to a file your settings keep agents from changing: only you can apply it, on Full access with a passing check too', { w2, why: item(K, w1.id).applyWhy })
+    const w3 = await ms.applySubagent(K, w1.id, { by: 'person' }).catch((e) => ({ code: e.code, error: e.message }))
+    ok(w3.code === 'confirm' && /files your settings keep your agents from changing \(docs\/guide\.md\)/.test(w3.error), 'and it says which as you do', w3)
+    await ms.applySubagent(K, w1.id, { discard: true })
+    fs.rmSync(settings)
+    // Antigravity CLI and Codex asking: their own rules.
+    const agyHome = path.join(HOME, 'agy-home')
+    fs.mkdirSync(agyHome, { recursive: true })
+    process.env.AGY_HOME = agyHome
+    fs.writeFileSync(path.join(agyHome, 'settings.json'), JSON.stringify({ permissions: { deny: [`read_file(${real1}/secret)`], ask: ['read_file(keys.env)'], allow: ['command(*)'] } }))
+    const G = pane('w8:agy', kept, 'full')
+    panes.get(G).kind = 'agy'
+    ms.setWorkers(G, [{ kind: 'claude' }])
+    const g1 = await run(G, 'claude', 'readonly', see)
+    ok(g1.status === 'done' && !/ENV WORDS|DEEP WORDS/.test(JSON.stringify(g1)) && /src\/a\.js says: a/.test(g1.result), 'Antigravity CLI asking: its own rules hold for the worker too', g1.error || g1.leftOut)
+    delete process.env.AGY_HOME
+    if (!IS_WIN) {
+      const toml = path.join(HOME, '.codex', 'config.toml')
+      const X = pane('w8:codex', kept, 'full')
+      panes.get(X).kind = 'codex'
+      ms.setWorkers(X, [{ kind: 'claude' }])
+      fs.writeFileSync(toml, 'default_permissions = "mine"\n[permissions.mine.filesystem]\n"**/*.env" = "deny"\n')
+      n = printed().length
+      const x1 = await run(X, 'claude', 'readonly', see)
+      ok(x1.status === 'failed' && /permissions of your own, which a subagent can't be held to yet/.test(x1.error) && printed().length === n, 'Codex with permissions of your own asking: no subagent without them, on Claude Code neither', x1.error)
+      fs.rmSync(toml)
+    }
+    // (The rules as gitignore patterns, from the folder's top.)
+    const { patternsOf } = await import('../../server/agentlimits.js')
+    const at = IS_WIN ? 'C:\\Users\\sam\\code\\shop' : '/Users/sam/code/shop'
+    const abs = IS_WIN ? '//c/Users/sam' : '//Users/sam'
+    const of = Object.fromEntries([[`${abs}/code/shop/a/**`, '/a/**'], [`${abs}/code/*/x.env`, '/x.env'], [`${abs}/code`, '*'], [`${abs}/code/**`, '**'], [`${abs}/other/**`, ''], [`${abs}/co?e/**/.env`, '**/.env'], ['./x', 'x'], ['x/y', 'x/y'], ['!x', '\\!x'], ['../shop/z', '/z'], ['', '*']].map(([spec, want]) => [spec, [patternsOf(spec, at).join(), want]]))
+    ok(Object.values(of).every(([got1, want]) => got1 === want), 'a rule\'s path, whole, from home, around the folder or in it, comes to the same files in the copy', of)
+
+    // An agent on a branch of its own works in a linked worktree: a subagent has that folder.
+    const tree = path.join(scratch, 'repos', 'own-branch')
+    git(kept, 'worktree', 'add', '-q', '-b', 'side', tree)
+    fs.writeFileSync(path.join(tree, 'hello.txt'), 'on the branch\n')
+    const B = pane('w8:branch', tree, 'full')
+    ms.setWorkers(B, [{ kind: 'claude' }])
+    const b1 = await ms.runSubagent(B, { kind: 'claude', role: 'Branch', prompt: 'show hello.txt\nwrite hello.txt: from the worker', mode: 'worktree', verifyCommand: 'true' })
+    const b2 = await ms.applySubagent(B, b1.id).catch((e) => ({ error: e.message }))
+    ok(/hello\.txt says: on the branch/.test(b1.result || '') && b2.applied === 'applied' && read(path.join(tree, 'hello.txt')) === 'from the worker\n' && read(path.join(kept, 'hello.txt')) === 'hi\n', 'an agent on its own branch (a linked worktree): the subagent works from that folder, and is applied there', { b1: b1.error || b1.result, b2 })
+    git(kept, 'worktree', 'remove', '--force', tree)
 
     // Its account: the space's, at its limit too; never another by itself.
     const own = accounts.add('claude', 'Studio'), spare = accounts.add('claude', 'Spare')

@@ -289,8 +289,7 @@ if (args.includes('-p')) {
     let said = ''
     const later = /^later ([\w.-]+): (.*)$/m.exec(prompt)
     if (later) require('node:child_process').spawn(process.execPath, ['-e', `setTimeout(() => { try { require('fs').writeFileSync(${JSON.stringify(path.join(here, later[1]))}, ${JSON.stringify(`${later[2]}\n`)}) } catch {} }, 800)`], { detached: true, stdio: 'ignore' }).unref()
-    const show = /^show ([\w.-]+)$/m.exec(prompt)
-    if (show) said += `${show[1]} says: ${fs.readFileSync(path.join(here, show[1]), 'utf8').trim()}. `
+    for (const m of prompt.matchAll(/^show ([^\s:]+)$/gm)) { let x = 'not there'; try { x = fs.readFileSync(path.join(here, m[1]), 'utf8').trim() } catch { /* said */ } said += `${m[1]} says: ${x}. ` }
     for (const m of prompt.matchAll(/^write ((?:[^\s/:]+\/)*[^\s/:]+): (.*)$/gm)) { fs.mkdirSync(path.dirname(path.join(here, m[1])), { recursive: true }); fs.writeFileSync(path.join(here, m[1]), `${m[2]}\n`); said += `Wrote ${m[1]}. ` }
     for (const m of prompt.matchAll(/^link ([\w.-]+): (.+)$/gm)) { fs.symlinkSync(m[2], path.join(here, m[1])); said += `Linked ${m[1]}. ` }
     for (const m of prompt.matchAll(/^crlf ([\w.-]+): (.*)$/gm)) { fs.writeFileSync(path.join(here, m[1]), m[2].split('|').map((l) => `${l}\r\n`).join('')); said += `Wrote ${m[1]}. ` }

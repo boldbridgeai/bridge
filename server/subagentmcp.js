@@ -24,36 +24,39 @@ const reach = () => {
 const isOn = () => !!reach()?.key
 
 // What the orchestrator is told once, as the server starts (not in the person's message).
+// (Short, as the tools' own words are: every session with them on pays for these. What a worker
+// costs is said, so parts too small for one stay with the agent: measured, multisubagent.js WORKERS.)
 const INSTRUCTIONS = [
-  'You can hand focused subtasks to other AI agents the person has signed in to on this computer (workers), with these tools. Call list_worker_models first: use only the workers it lists, in the modes it lists for each.',
-  'mode="readonly" for research, review and planning; mode="worktree" for code changes, which a worker makes in its own copy of the folder and which come back as a diff. Nothing reaches the person\'s folder until it is applied.',
-  'Give each worker a clear scope and acceptance criteria. For code changes, pass a verifyCommand (a test or build check): it is shown to the person, and unless this session has Full access it runs only once they OK it on the Subagents card.',
-  'Look at the diff and the check\'s result before you call apply_subagent. Changes without a passing check, or that overlap what changed in the folder since, are applied only by the person. If a tool says it is waiting for the person, tell them what you are waiting for, then call get_subagent with wait=true.',
+  'You can hand parts of the job to other AI agents the person has signed in to on this computer (workers). Call list_worker_models first, and use only the workers and modes it lists.',
+  'A worker starts from nothing but your prompt and its own copy of this folder: give it a clear scope, exact paths and what counts as done. Starting one takes about 4,000 tokens of instructions on Claude Code and 12,000 on Codex before it reads a file, so keep what you can do in a few steps yourself.',
+  'mode="readonly" for research, review and planning; mode="worktree" for code changes, which come back as a diff. Nothing reaches the person\'s folder until it is applied.',
+  'For code changes, pass a verifyCommand (a test or build check). The person sees it, and in most sessions it runs only once they OK it on the Subagents card.',
+  'Look at the diff and the check\'s result before you call apply_subagent. Changes without a passing check, or that overlap what changed in the folder since, are applied only by the person. If a tool says it is waiting for the person, tell them what for, then call get_subagent with wait=true.',
 ].join(' ')
 
 const TOOLS = [
   {
     name: 'list_worker_models',
-    title: 'List available subagent providers and models',
+    title: 'List the subagents you can use',
     description: 'Lists the workers the person picked for this session: each one\'s kind, model and the modes it can work in (readonly, worktree). Only these can be used.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: 'run_subagent',
-    title: 'Spawn a subagent on another model subscription',
-    description: 'Hands a focused subtask to one of the workers list_worker_models lists, on the person\'s own sign-in for it. mode="readonly" for research, review or planning; mode="worktree" for code changes, made in the worker\'s own copy of the folder and returned as a diff (nothing touches the folder until apply_subagent). verifyCommand (e.g. "npm test") is run in that copy once the person OKs it (on Full access, by itself).',
+    title: 'Hand a part of the job to a subagent',
+    description: 'Hands a focused part of the job to one of the workers list_worker_models lists. Its copy of the folder has the files git doesn\'t ignore, as they are now, and no git repository. Its answer, or its changes as a diff, come back; leftOut says what of the folder wasn\'t in its copy.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', description: 'The worker\'s kind, as list_worker_models gives it (claude or codex). Optional: the first worker the person picked otherwise.' },
-        model: { type: 'string', description: 'The worker\'s model, as list_worker_models gives it. Optional: the one the person picked otherwise.' },
-        role: { type: 'string', minLength: 1, maxLength: 80, description: 'Short 2-6 word label for what this subagent is doing (shown in the Bridge AI Subagents UI).' },
-        prompt: { type: 'string', minLength: 1, maxLength: 32000, description: 'Clear, self-contained task brief with exact file paths, constraints, and acceptance criteria.' },
-        mode: { type: 'string', enum: ['readonly', 'worktree'], description: 'readonly (default) for analysis/review; worktree for code changes in an isolated git branch.' },
-        verifyCommand: { type: 'string', maxLength: 500, description: 'Optional shell command, one line of plain text, to check a worktree worker\'s changes in a fresh copy of them (e.g. unit tests or a build). Shown to the person in full; runs once they OK it, unless this session has Full access.' },
-        background: { type: 'boolean', description: 'If true, returns immediately with the subagent ID so you can run multiple workers in parallel and call get_subagent(wait=true) later.' },
-        timeoutSeconds: { type: 'integer', minimum: 30, maximum: 600, description: 'Optional timeout in seconds (default 300).' },
+        kind: { type: 'string', description: 'claude or codex, as list_worker_models gives it (default: the first).' },
+        model: { type: 'string', description: 'Its model, as list_worker_models gives it.' },
+        role: { type: 'string', minLength: 1, maxLength: 80, description: 'What this subagent is doing, in 2 to 6 words, for the person to read.' },
+        prompt: { type: 'string', minLength: 1, maxLength: 32000, description: 'The whole task: exact file paths, limits, and what counts as done.' },
+        mode: { type: 'string', enum: ['readonly', 'worktree'], description: 'readonly (default) to look and answer; worktree to change files in its own copy.' },
+        verifyCommand: { type: 'string', maxLength: 500, description: 'A shell command, one line of plain ASCII, that checks its changes in a fresh copy of the folder with them. Files git ignores (node_modules, say) aren\'t there unless .worktreeinclude names them.' },
+        background: { type: 'boolean', description: 'Return at once with its id, to run several side by side; get_subagent has the result.' },
+        timeoutSeconds: { type: 'integer', minimum: 30, maximum: 600, description: 'Default 300.' },
       },
       required: ['role', 'prompt'],
       additionalProperties: false,
@@ -63,7 +66,7 @@ const TOOLS = [
   {
     name: 'get_subagent',
     title: 'Check or wait for a subagent result',
-    description: 'Returns a subagent\'s status, its answer, the files it changed with a diff preview, and its check\'s result. Set wait=true to wait until it finishes (and, for a few minutes, for the person\'s answer when it waits on them).',
+    description: 'Its status, answer, changed files with a diff, and its check\'s result. wait=true waits until it finishes (and a few minutes for the person\'s answer when it waits on them).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -157,7 +160,7 @@ async function handle(line) {
     if (r.error && Object.keys(r).length === 1) {
       return send({ id: m.id, result: { content: [{ type: 'text', text: String(r.error) }], isError: true } })
     }
-    return send({ id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r, null, 2) }], ...(r.status === 'failed' ? { isError: true } : {}) } })
+    return send({ id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }], ...(r.status === 'failed' ? { isError: true } : {}) } })
   }
   if (m.method === 'ping') return send({ id: m.id, result: {} })
   send({ id: m.id, error: { code: -32601, message: `No method ${m.method}` } })

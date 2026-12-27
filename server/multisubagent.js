@@ -23,8 +23,11 @@
 //              may go itself: they read their copy of its folder and nothing else of yours, change
 //              nothing but that copy, have no web, no MCP servers, none of your hooks or plugins, and
 //              no way to start agents of their own. A read-only one can't change its copy either.
-//              What each is started with is beside WORKERS below. The person's own limits hold too:
-//              their Claude Code's deny rules, their Codex set to read only.
+//              What each is started with is beside WORKERS below.
+//   Limits     agentlimits.js: what the person's own settings keep the agent that asks, or the one that
+//              works, from, holds whichever of them works. Files they may not read are never in the
+//              copy; a change to ones they may not edit is applied only by the person; and where
+//              anything of theirs limits their agents, a check waits for them on Full access too.
 //   The copy   agentcopy.js: a repository Bridge AI makes itself, with none of the project's git
 //              settings, hooks, attributes or worktrees in it, from the agent's folder as it is on the
 //              disk now (uncommitted changes too). Nothing is written in the project until a change
@@ -52,6 +55,7 @@ import { agentEnv } from './runtime/spawn.js'
 import { launch as launchCli, isLimit } from './consult.js'
 import * as accounts from './accounts.js'
 import * as copy from './agentcopy.js'
+import { limitsOf, ownPermissions, settingsJson, settingsText } from './agentlimits.js'
 import * as localHome from './localhome.js'
 import * as usagelog from './usagelog.js'
 import * as aiConsent from './aiconsent.js'
@@ -519,6 +523,7 @@ const leftOut = (left) => {
   const said = [
     left?.outside.length ? `links that lead outside the folder (${few(left.outside)})` : null,
     left?.inner.length ? `repositories inside it (${few(left.inner)})` : null,
+    left?.kept?.length ? `files your settings keep your agents from reading (${few(left.kept)})` : null,
     left?.missed.length ? `files that couldn't be read (${few(left.missed)})` : null,
   ].filter(Boolean)
   return said.length ? `Not in its copy: ${said.join('; ')}.` : null
@@ -647,12 +652,7 @@ const said = (text) => String(text || '').split('\n').map((l) => l.trim()).find(
 // models it may use. Never what widens it (allow rules, other folders) or runs something (hooks).
 const SIGN_IN = ['env', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'gcpAuthRefresh', 'forceLoginMethod', 'forceLoginOrgUUID', 'availableModels', 'modelOverrides', 'model']
 function claudeSettings(env) {
-  let mine = {}
-  const file = path.join(env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json')
-  try { mine = JSON.parse(fs.readFileSync(file, 'utf8')) || {} } catch (e) {
-    // (Not one that can't be read: its limits would be left out without a word.)
-    if (e.code !== 'ENOENT') throw plain("Claude Code's own settings file (settings.json) can't be read, so Bridge AI can't keep a subagent to the limits in it. Check it for a typing mistake.", 'settings')
-  }
+  const mine = settingsJson(path.join(env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json'), "Claude Code's own")
   const rules = (k) => (Array.isArray(mine.permissions?.[k]) ? mine.permissions[k].filter((r) => typeof r === 'string') : [])
   return {
     ...Object.fromEntries(SIGN_IN.filter((k) => mine[k] !== undefined).map((k) => [k, mine[k]])),
@@ -676,22 +676,20 @@ const topLevel = (text) => {
   }
   return out
 }
-const textOf = (f) => { try { return fs.readFileSync(f, 'utf8') } catch (e) { return e.code === 'ENOENT' || e.code === 'ENOTDIR' ? '' : null } }
 function codexHere(found, env, mode) {
   const home = env.CODEX_HOME || path.join(HOME, '.codex')
-  const text = textOf(path.join(home, 'config.toml'))
-  if (text === null) throw plain("Codex's own settings (config.toml) can't be read, so Bridge AI can't keep a subagent to what they say.", 'settings')
+  const text = settingsText(path.join(home, 'config.toml'), "Codex's own")
   const mine = topLevel(text)
   if ((mine.model_provider !== undefined && mine.model_provider !== 'openai') || mine.openai_base_url !== undefined || mine.chatgpt_base_url !== undefined || mine.oss_provider !== undefined || mine.profile !== undefined) {
     throw plain('Your Codex settings send its work through a provider or profile of your own, which a subagent can\'t use yet. Pick Claude Code for this session\'s subagents instead.', 'settings')
   }
-  if (mine.default_permissions !== undefined || /^\s*\[+\s*"?permissions"?\s*[.\]]/m.test(text)) {
+  if (ownPermissions(text)) {
     throw plain('Your Codex settings have permissions of your own, which a subagent can\'t be held to yet. Pick Claude Code for this session\'s subagents instead.', 'settings')
   }
   if (mode === 'worktree' && mine.sandbox_mode === 'read-only') throw plain('Your Codex settings keep it read-only, so it can\'t change files as a subagent either. Ask it for a read-only answer, or change that in Codex.', 'settings')
-  for (const f of IS_WIN ? [] : ['/etc/codex/config.toml', '/etc/codex/managed_config.toml', path.join(home, 'managed_config.toml')]) {
-    const t = textOf(f)
-    if (t === null || /sandbox_(?:mode|workspace_write)/.test(t)) throw plain("Your organization's Codex settings choose how it's held here, so Bridge AI can't hold a subagent to its own copy.", 'settings')
+  // (Files, and what a Mac's management profile sets, which is base64 in there: any of it.)
+  for (const f of IS_WIN ? [] : ['/etc/codex/config.toml', '/etc/codex/managed_config.toml', '/etc/codex/requirements.toml', path.join(home, 'managed_config.toml'), ...(process.platform === 'darwin' ? ['/Library/Managed Preferences/com.openai.codex.plist', `/Library/Managed Preferences/${path.basename(HOME)}/com.openai.codex.plist`] : [])]) {
+    if (/sandbox|permission|(?:config|requirements)_toml_base64/.test(settingsText(f, "Your organization's Codex"))) throw plain("Your organization's Codex settings choose how it's held here, so Bridge AI can't hold a subagent to its own copy.", 'settings')
   }
   const bin = realOf(found)
   // (npm's: a script beside the program it starts, in a package of its own.)
@@ -732,6 +730,12 @@ async function codexHolds(run, mode, o, env) {
 // The one account a worker runs on: { id, label, space } (space: it's the space's own). Its space's
 // for that agent; else the main agent's, for a worker of its own kind; else your default. (null: an
 // agent Bridge AI keeps no accounts for.)
+// What the person's own settings keep these two agents from: the one that asked, on its account, and
+// the worker, on its own (acct), in the agent's folder as it's named and as it really is.
+function limitsHere(agent, kind, acct) {
+  const envOf = (k, id) => (id && accounts.supports(k) && !localHome.isLocal(id) ? accounts.envFor(k, id) : {})
+  return limitsOf([{ kind: agent.kind, env: envOf(agent.kind, agent.accountId) }, { kind, env: envOf(kind, acct.id) }], [...new Set([path.resolve(agent.cwd), realOf(agent.cwd)])])
+}
 async function accountFor(agent, kind) {
   if (!accounts.supports(kind)) return { id: null, label: null, space: false }
   const own = (await accountsOfFn(agent.paneId))?.[kind]
@@ -742,12 +746,9 @@ async function accountFor(agent, kind) {
 }
 
 // A worker, run once, on that account and no other: { text, usage, model }.
-async function runWorker(run, agent, { bin, prompt, model, timeoutMs }) {
+async function runWorker(run, acct, { bin, prompt, model, timeoutMs }) {
   const kind = run.provider
   const label = adapter(kind).label
-  aiConsent.needAgent(kind, 'subagent')
-  const acct = await accountFor(agent, kind)
-  run.account = acct.id ? { id: acct.id, label: acct.label } : null
   const c = run.copy
   const tmp = path.join(c.dir, 'tmp')
   fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
@@ -766,7 +767,10 @@ async function runWorker(run, agent, { bin, prompt, model, timeoutMs }) {
   try {
     if (run.aborted) throw plain('Stopped.', 'aborted')
     r = await runGroup(run.id, o.codex?.bin || bin, WORKERS[kind][run.mode](prompt, model || null, o), { cwd: c.work, env, timeoutMs })
-  } finally { over() }
+  } finally {
+    over()
+    fs.rmSync(path.join(c.dir, 'claude-settings.json'), { force: true }) // (your own env may be in it)
+  }
   let fromFile = null
   try { fromFile = fs.readFileSync(o.out, 'utf8') } catch { /* not written */ }
   const parsed = parseWorkerOutput(kind, r.stdout, fromFile)
@@ -863,7 +867,9 @@ export async function runSubagent(paneId, input = {}) {
     copy: null, // its copy of the folder and Bridge AI's repository for it (agentcopy.js makeCopy)
     work: null, // what it changed, once it's over (agentcopy.js takeWork)
     left: null, // what of the folder wasn't in its copy
+    limits: null, // what the person's own settings keep its agents from (agentlimits.js)
     held: null,
+    denied: null, // files it changed that those settings keep agents from changing
     runs: null,
     patchPreview: null,
     quality: null,
@@ -879,12 +885,17 @@ export async function runSubagent(paneId, input = {}) {
   const stopped = () => run.aborted
   const go = async () => {
     try {
-      run.copy = await copy.makeCopy(agent.cwd, runDir(run), { stopped })
+      // (Who it runs as, and what your settings keep from it, before anything of the folder is copied.)
+      aiConsent.needAgent(kind, 'subagent')
+      const acct = await accountFor({ ...agent, paneId: String(run.paneId) }, kind)
+      run.account = acct.id ? { id: acct.id, label: acct.label } : null
+      run.limits = limitsHere(agent, kind, acct)
+      run.copy = await copy.makeCopy(agent.cwd, runDir(run), { stopped, without: run.limits.unread })
       if (run.aborted) throw plain('Stopped.', 'aborted')
       run.left = leftOut(run.copy.left)
       note(run, { kind: 'tool', tool: mode === 'worktree' ? 'Copy' : 'Read-only copy', hint: 'Your folder as it is now' })
       if (run.left) note(run, { kind: 'text', text: run.left })
-      const res = await runWorker(run, { ...agent, paneId: String(run.paneId) }, { bin: found.path, prompt: workerPrompt(prompt, { role, mode, verifyCommand }), model: w.model, timeoutMs })
+      const res = await runWorker(run, acct, { bin: found.path, prompt: workerPrompt(prompt, { role, mode, verifyCommand }), model: w.model, timeoutMs })
       if (run.aborted) throw plain('Stopped.', 'aborted')
       run.result = res.text.slice(0, 16_000)
       if (res.model) run.model = res.model
@@ -901,7 +912,9 @@ export async function runSubagent(paneId, input = {}) {
       if (run.blocked || !verifyCommand) return settle(run, 'done', `Finished: ${changedLine(run)}. ${run.blocked || 'No check was given.'}`)
       run.check = { command: verifyCommand, state: 'waiting', exitCode: null, output: null, warn: warningsOf(verifyCommand) }
       // (On Full access it runs now, in the place this run holds; else it waits for a person.)
-      if (levelOf(await findAgentFn(String(run.paneId)).catch(() => null)) === 'full') return await verify(run)
+      // (Not by itself where the person's settings limit what their agents run or read: a command given
+      // as a check would get past them.)
+      if (!run.limits.careful && levelOf(await findAgentFn(String(run.paneId)).catch(() => null)) === 'full') return await verify(run)
       if (run.aborted) throw plain('Stopped.', 'aborted')
       run.status = 'waiting'
       run.needs = 'verify'
@@ -958,6 +971,8 @@ async function collect(run) {
   if (w.git.length || w.inner.length) warnings.push(`It made a git repository of its own in its copy (${few([...w.git, ...w.inner])}), which isn't part of its changes.`)
   if (w.missed.length) warnings.push(`Bridge AI couldn't read some files it left (${few(w.missed)}), so they aren't part of its changes.`)
   const big = Buffer.byteLength(w.patch, 'utf8') > MAX_PATCH_BYTES
+  // (A new file where one the settings keep from them is counts too: it isn't theirs to know of.)
+  run.denied = (await copy.matching(run.copy, [...run.limits.unwritten, ...run.limits.unread], w.files)).slice(0, 20)
   if (w.outside.length) run.blocked = `It adds a link to somewhere outside your project (${few(w.outside)}), so it can't be applied.`
   else if (big) run.blocked = 'Its changes are over 256 KB, too large to apply from here.'
   if (big) warnings.push('Its changes are over 256 KB, too large to apply from here.')
@@ -1021,6 +1036,7 @@ async function verify(run) {
     const args = IS_WIN ? ['/d', '/s', '/c', run.check.command] : ['-c', run.check.command]
     const timeoutMs = testTimeout() || VERIFY_TIMEOUT_MS
     const r = await runGroup(run.id, shell, args, { cwd: folder, env: agentEnv(await loginPath(), { CI: '1' }), timeoutMs, maxBuffer: 4 * 1024 * 1024 })
+    await fs.promises.rm(folder, { recursive: true, force: true }).catch(() => {}) // (gone before it's said to be over)
     if (run.aborted) throw plain('Stopped.', 'aborted')
     const exitCode = r.err ? (typeof r.err.code === 'number' ? r.err.code : 1) : 0
     const output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim().slice(-6000)
@@ -1100,16 +1116,17 @@ export async function applySubagent(paneId, id, { discard = false, by = 'agent',
 async function applyNow(run, { by, anyway }) {
   const passed = run.check?.state === 'passed'
   const held = run.held?.length ? run.held : null
+  const denied = run.denied?.length ? run.denied : null
   if (by === 'agent' && run.needs === 'verify') {
     // (Its check's question stays the question: applying comes after it's answered.)
     return { id: run.id, applied: null, waiting: true, message: "Its check is still waiting for the person's OK. Once it has run (or been skipped), call apply_subagent again." }
   }
   const agent = by === 'agent' ? await findAgentFn(run.paneId).catch(() => null) : null
-  const asks = by === 'agent' && (levelOf(agent) === 'ask' || !passed || held)
+  const asks = by === 'agent' && (levelOf(agent) === 'ask' || !passed || held || denied)
   const fit = asks ? { clean: true, files: [], patch: null } : await copy.fits(run.copy, run.work)
   if (by === 'agent') {
     const why = levelOf(agent) === 'ask' ? 'ask'
-      : held ? 'settings'
+      : denied ? 'denied' : held ? 'settings'
         : !passed ? (['failed', 'timeout'].includes(run.check?.state) ? 'check' : 'nocheck')
           : !fit.clean ? 'overlap' : null
     if (why) {
@@ -1117,11 +1134,11 @@ async function applyNow(run, { by, anyway }) {
       run.applyWhy = why
       run.status = 'waiting'
       note(run, { kind: 'text', text: 'Applying waits for your OK.' })
-      const said = { ask: '', overlap: ': its changes overlap what changed in the folder since it started', check: ': its check did not pass', nocheck: ': it has no passing check', settings: `: it changes settings that tools run commands from (${held?.slice(0, 3).join(', ')})` }
+      const said = { ask: '', overlap: ': its changes overlap what changed in the folder since it started', check: ': its check did not pass', nocheck: ': it has no passing check', settings: `: it changes settings that tools run commands from (${held?.slice(0, 3).join(', ')})`, denied: `: it changes files the person's settings keep agents from changing (${denied?.slice(0, 3).join(', ')})` }
       return { id: run.id, applied: null, waiting: true, message: `Waiting for the person's OK on the Subagents card${said[why]}. Call get_subagent with wait=true to hear when they answer.` }
     }
-  } else if ((!passed || !fit.clean || held) && !anyway) {
-    throw plain(held ? `It changes settings that tools run commands from (${held.slice(0, 3).join(', ')}). Apply anyway once you've read them.` : !fit.clean ? 'Its changes overlap what changed in your folder since it started. Apply anyway to try.' : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
+  } else if ((!passed || !fit.clean || held || denied) && !anyway) {
+    throw plain(denied ? `It changes files your settings keep your agents from changing (${denied.slice(0, 3).join(', ')}). Apply anyway once you've read them.` : held ? `It changes settings that tools run commands from (${held.slice(0, 3).join(', ')}). Apply anyway once you've read them.` : !fit.clean ? 'Its changes overlap what changed in your folder since it started. Apply anyway to try.' : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
   }
   // (What fits is applied as the two merged: the difference from your folder as it is now.)
   const applied = await copy.applyTo(run.copy, fit.patch ?? run.work.patch)
@@ -1181,8 +1198,9 @@ function packet(run) {
     applied: run.applied,
     ...(run.blocked ? { blocked: run.blocked } : {}),
     ...(run.held?.length ? { heldForPerson: `It changes settings that tools run commands from (${run.held.slice(0, 5).join(', ')}): only the person can apply it.` } : {}),
+    ...(run.denied?.length ? { heldForPerson: `It changes files the person's settings keep agents from changing (${run.denied.slice(0, 5).join(', ')}): only the person can apply it.` } : {}),
     ...(run.needs ? { waitingFor: run.needs === 'verify' ? `the person's OK to run your check: ${run.check?.command}` : "the person's OK to apply" } : {}),
-    ...(run.needs === 'verify' ? { message: 'Its changes are ready. Your check runs once the person OKs it on the Subagents card (it never runs by itself on this access level). Look at its diff meanwhile.' } : {}),
+    ...(run.needs === 'verify' ? { message: 'Its changes are ready. Your check runs once the person OKs it on the Subagents card (it never runs by itself in this session). Look at its diff meanwhile.' } : {}),
     ...(run.needs === 'budget' ? { waitingFor: "the person's OK to keep going (this session has run its subagents so far)" } : {}),
   }
 }
@@ -1191,7 +1209,7 @@ function packet(run) {
 
 // How a person can apply it: 'apply', 'anyway' (no passing check), or null (they can't: nothing to
 // apply, or it can't be).
-const applyAs = (r) => (r.mode !== 'worktree' || r.status === 'running' || r.status === 'stopped' || r.applied || r.blocked || !r.work ? null : r.check?.state === 'passed' && !r.held?.length ? 'apply' : 'anyway')
+const applyAs = (r) => (r.mode !== 'worktree' || r.status === 'running' || r.status === 'stopped' || r.applied || r.blocked || !r.work ? null : r.check?.state === 'passed' && !r.held?.length && !r.denied?.length ? 'apply' : 'anyway')
 
 export function listForPane(paneId) {
   const map = runsByPane.get(String(paneId))
@@ -1225,6 +1243,7 @@ export function listForPane(paneId) {
       check: r.check,
       blocked: r.blocked,
       held: r.held?.length ? r.held : null,
+      denied: r.denied?.length ? r.denied : null,
       runs: r.runs?.length ? r.runs : null,
       canDiscard: r.mode === 'worktree' && !r.applied && !!r.work && r.status !== 'running',
       patchPreview: r.patchPreview,

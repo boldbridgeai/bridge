@@ -180,7 +180,9 @@ const wontRead = (r) => (r.notRepo && /not a git repository/i.test(r.err || '') 
 
 // A run's copy of `cwd` (the folder the agent that asked works in), in `dir` (the run's own folder,
 // Bridge AI's): { dir, from, work, git, base, tree, left }. left: what isn't in it.
-export async function makeCopy(cwd, dir, { stopped } = {}) {
+// without: gitignore patterns of files the agents' own settings keep from them (agentlimits.js): never
+// in it, nor in what's said of it but by name.
+export async function makeCopy(cwd, dir, { stopped, without = [] } = {}) {
   const from = realOf(cwd)
   if (!from) throw plain("This agent's folder isn't there any more.", 'copy')
   const home = realOf(fresh(dir))
@@ -188,11 +190,14 @@ export async function makeCopy(cwd, dir, { stopped } = {}) {
   try {
     const list = await withFiles(from, (g) => g(['ls-files', '-z', '--cached', '--others', '--exclude-standard']))
     if (!list.ok) throw wontRead(list)
-    const names = NUL(list.out)
-    if (!names.length) throw plain('This folder has no files yet, so a subagent has nothing to start from.', 'noFiles')
+    const all = NUL(list.out)
+    if (!all.length) throw plain('This folder has no files yet, so a subagent has nothing to start from.', 'noFiles')
     fs.mkdirSync(c.work, { mode: 0o700 })
     newRepo(c.git)
-    c.left = await carry(from, c.work, names, { stopped })
+    const kept = new Set(await matching(c, without, all))
+    if (kept.size === all.length) throw plain("Your own settings keep your agents from reading this folder's files, so a subagent isn't given them either.", 'copy')
+    c.left = await carry(from, c.work, all.filter((f) => !kept.has(f)), { stopped })
+    c.left.kept = [...kept]
     const made = await commitAll(c, c.work, null, MADE)
     c.base = made.commit
     c.tree = made.tree
@@ -200,6 +205,24 @@ export async function makeCopy(cwd, dir, { stopped } = {}) {
   } catch (e) {
     await dropCopy(c)
     throw e
+  }
+}
+
+// Those of `names` that gitignore patterns name, as git itself reads the patterns (case left aside, as
+// a Mac's disk does), looked up by name alone: no folder of files is read.
+export async function matching(c, patterns, names) {
+  if (!patterns.length || !names.length) return []
+  const info = path.join(c.git, 'info', 'exclude')
+  const none = fresh(path.join(c.git, 'names'))
+  fs.writeFileSync(info, `${patterns.join('\n')}\n`)
+  try {
+    const r = await ownRepo(c.git, none, ['-c', 'core.ignorecase=true', 'check-ignore', '--no-index', '-z', '--stdin'], { input: names.map((f) => `${f}\0`).join('') })
+    // (None of them named: it ends with 1 and no words. Anything else is a failure.)
+    if (!r.ok && !(r.err === 'git stopped without saying why (1)' && !r.out)) throw said(r, "Git couldn't tell which files your own settings keep from your agents, so a subagent isn't started.")
+    return NUL(r.out)
+  } finally {
+    fs.rmSync(info, { force: true })
+    fs.rmSync(none, { recursive: true, force: true })
   }
 }
 
