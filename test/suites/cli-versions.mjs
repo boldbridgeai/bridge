@@ -31,7 +31,7 @@ const { samples, readsOf, driftOf, kindsNamed } = await import('../lib/logreads.
 const seen = await readsOf({ home, ...samples(home) }, KNOWN)
 const drift = driftOf(seen, KNOWN)
 ok(!drift.length, 'known.js says what Chat\'s readers look at in a log, no more and no less', drift.slice(0, 12).join('\n'))
-const readers = ['transcripts', 'codexcode', 'whosechat', 'edits'].map((f) => path.join(ROOT, 'server', `${f}.js`))
+const readers = [path.join(ROOT, 'server', 'transcripts.js'), path.join(ROOT, 'server', 'codexcode.js'), path.join(ROOT, 'server', 'whosechat.js'), path.join(ROOT, 'server', 'edits.js')]
 // (Antigravity CLI's own kind; what a changed file and a picture say of themselves.)
 const OTHERS = ['PLANNER_RESPONSE', 'add', 'delete', 'base64']
 ok(!kindsNamed(readers, KNOWN, OTHERS).length, 'and has every kind of entry the readers name', kindsNamed(readers, KNOWN, OTHERS).join(', '))
