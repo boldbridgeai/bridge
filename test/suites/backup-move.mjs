@@ -17,6 +17,9 @@
 //   saying why, so Slack gets no second connection; its scheduled routine paused; the Chief of
 //   Staff's playbook in its own folder there (the one there kept beside it), its folder setting
 //   left as it was; the MCP servers in Claude Code's config; Start connects it;
+//   Applied by a program with only the key: no connection, no bot that may do more than a new one and
+//   nothing for the Chief of Staff, each said; a move not at all. A change to the playbook that waits
+//   in To Keep isn't in a backup.
 //   A phone through its relay page, paired a moment ago and not kept yet: Back Up & Move says what to
 //   do on Studio, in the phone's language (German), and opens by itself once it's kept there.
 //   Move (Studio to Laptop, from a phone paired with Studio once it's kept): the phone can't make
@@ -34,7 +37,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { startKit, startRelay, startSlack, checks, until, browser, page, shot, TEST, IS_WIN, appKeysFor, windowFetch } from '../lib/harness.mjs'
+import { startKit, startRelay, startSlack, checks, until, browser, page, shot, TEST, IS_WIN, appKeysFor, windowFetch, asPerson } from '../lib/harness.mjs'
 import { lookers, openSettings, M, openBot } from '../lib/bots.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
@@ -70,13 +73,8 @@ const kitWith = async (name, rel, { inHome = false, chief = null } = {}) => {
   })
   k.dataDir = dataDir
   // As the app's own window asks: the JSON back, or a refusal thrown with its status and answer.
-  k.win = async (p, body, method) => {
-    const r = await windowFetch(keys.window)(`${k.url}/api${p}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, j })
-    return j
-  }
   k.windowSecret = keys.window
+  k.win = asPerson(k)
   kits.push(k)
   k.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
   await k.api('/setup', { name: 'Tester' })
@@ -99,7 +97,7 @@ try {
   // ---------- Studio's setup ----------
   await studio.api('/bots', { name: 'Pricing Desk' })
   await studio.win('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  await studio.api('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/notes'], instructions: '# Pricing Desk\n\nAnswer about prices. MARKER-INSTRUCTIONS\n' })
+  await studio.win('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/notes'], instructions: '# Pricing Desk\n\nAnswer about prices. MARKER-INSTRUCTIONS\n' })
   await studio.api('/bots/b1/memory', { kind: 'bot', text: 'Dana runs sales. MARKER-MEMORY' })
   // What it keeps about each person (botcontext.js's shape), with what doesn't fit it, left out there.
   const ex = { q: 'b1-q1', conv: 'D0DANA:1', at: '2026-11-18T10:00:00.000Z', where: { kind: 'dm', id: 'D0DANA', name: null, private: true }, asked: 'MARKER-PEOPLE asked', answered: 'Answered.', planted: 'JUNK-FIELD' }
@@ -113,7 +111,11 @@ try {
   fs.writeFileSync(hj, JSON.stringify({ ...JSON.parse(fs.readFileSync(hj, 'utf8')), readsFrom: ['~/.bridge-ai', '~/notes'], askers: [{ id: 'U0EVE', name: 'Eve' }], auto: true, owner: { id: 'U0EVE', name: 'Eve' }, changes: 'pr', repo: '~/notes', mcp: ['tracker'], agentsStatus: true, memory: 'auto', agentCopies: true, answerers: ['agent:codex', 'agent:claude'] }, null, 2))
   await studio.api('/routines', { name: 'Monday numbers', command: 'Post the numbers [answer The numbers.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' }, schedule: 'every monday at 9' })
   await studio.api('/routines', { name: 'Weekly tidy', command: 'Tidy the notes', cwd: '~/notes', kind: 'claude' })
+  // (Changed in an editor: it waits in To Keep, so a backup doesn't have it until it's kept.)
   fs.writeFileSync(path.join(studio.dataDir, 'chief', 'state', 'playbook.md'), '# Playbook\n\nMARKER-PLAYBOOK: mornings are for deep work.\n')
+  ok((await studio.win('/backup')).waits.join() === 'playbook', 'a change to the playbook waiting for you: Back Up & Move is told it won\'t be in a backup')
+  for (const x of (await studio.api('/memory/review')).scopes.find((y) => y.scope === 'c.playbook')?.groups.flatMap((g) => g.items) || []) await studio.win(`/memory/review/c.playbook/${x.id}/keep`, {})
+  ok(!(await studio.win('/backup')).waits.length, 'kept: nothing waits, so it goes in')
   fs.writeFileSync(path.join(studio.home, '.claude.json'), JSON.stringify({ mcpServers: {
     tracker: { type: 'stdio', command: 'node', args: ['tracker.js'], env: { TRACKER_TOKEN: 'mcp-secret-0451' } },
     fmt: { type: 'stdio', command: 'sh', args: ['-c', LONG], env: { NODE_OPTIONS: '--require ./x.js', npm_config_registry: 'https://registry.example/', GIT_SSH_COMMAND: 'ssh -o x', PIP_INDEX_URL: 'https://pypi.example/' } },
@@ -217,8 +219,15 @@ try {
     ok(o.plan.settings.values?.location?.includes('Lisbon'), 'each setting shown with its value', o.plan.settings.values)
     const r0 = await spare.api('/backup/apply', { id: o.id, parts: { bots: false, connections: false, chief: false } })
     ok(!r0.routines.length && !r0.mcp.length && !r0.settings.length && !fs.existsSync(path.join(spare.home, '.claude.json')) && !(await spare.api('/settings')).user.location, 'not ticked: no routine, MCP server or setting added', r0)
+    // Applied by a program with only the key: a bot that may do more than a new one (Pricing Desk
+    // answers Dana and reads a folder), a connection's tokens and the Chief of Staff's files are left
+    // out, each said (BR-169, BR-327), and nothing here changes.
+    const oP = await spare.api('/backup/open', { file: text, passphrase: PASS })
+    const rP = await spare.api('/backup/apply', { id: oP.id })
+    ok(!rP.bots.length && !rP.connections.length && rP.problems.some((x) => /^Pricing Desk couldn't be added: Only you can let Pricing Desk \(2\) do more \(.*who can ask.*\): in the Bridge AI app on Spare, or on a phone/.test(x)) && rP.problems.some((x) => /^The connections weren't brought in: they come with their tokens/.test(x)) && (await spare.api('/bots')).bots.length === 1 && !(await conns(spare)).length, 'applied by a program with only the key: no bot that may do more than a new one, and no connection, each said', rP)
+    ok(!rP.chief.length && rP.problems.some((x) => /^Chief of Staff's playbook, ledger and task list weren't brought in/.test(x)) && fs.readFileSync(path.join(chiefThere, 'playbook.md'), 'utf8') === '# Spare\'s playbook\n' && !fs.existsSync(path.join(chiefThere, 'playbook.before-restore.md')), 'nor Chief of Staff\'s files: the playbook here as it was', rP)
     const before = await sockets()
-    const { ctx, p, errors } = await page(b, spare.url)
+    const { ctx, p, errors } = await page(b, spare.url, { window: spare.windowSecret })
     await openSettings(p, 'backup', '.modal.settings [data-setting="backup"]')
     const sec = p.locator('[data-setting="backup"]')
     const saved = path.join(spare.dir, 'studio.bridge-backup')
@@ -328,7 +337,9 @@ try {
     ok(plan.from === 'Studio' && plan.bots[0]?.as === 'Pricing Desk' && plan.connections[0]?.tokens && !plan.optIn.length, 'Laptop sees the bot and its connection, named as the link names Studio', plan)
     const ph = plan.bots.find((x) => x.name === 'Helper')
     ok(ph && !ph.held && ph.asks.answerers.join() === 'agent:codex,agent:claude' && ph.asks.changes === 'suggest' && ph.asks.repo === '~/notes' && ph.asks.mcp.join() === 'tracker' && ph.asks.memory === 'auto', 'between your own computers what a bot does for you comes along, shown first', ph)
-    const r = await laptop.api('/backup/apply', { id: inc.id })
+    const byProg = await laptop.api('/backup/apply', { id: inc.id }).then(() => null, (e) => e)
+    ok(byProg?.status === 403 && byProg.j?.code === 'person' && /^Apply it in Bridge AI's own window on Laptop, or on a phone paired with it/.test(byProg.message) && (await laptop.api('/backup')).incoming.length === 1 && !(await laptop.api('/bots')).bots?.length && (await studio.api('/bots/b1')).state === 'connected', 'a program on Laptop can\'t say yes for you either: refused, still waiting, and Studio\'s bots answer', byProg?.j)
+    const r = await laptop.win('/backup/apply', { id: inc.id })
     ok(r.handoff === 'done' && !r.paused.length, 'applied on Laptop; Studio paused its bots, so Laptop\'s connections start', r)
     const sb = await studio.api('/bots/b1')
     const sc = (await conns(studio))[0]
@@ -411,7 +422,7 @@ try {
     ok(sent.state === 'sent' && !!inc, 'moved again, now it\'s undone: Laptop shows what\'s coming', sent)
     studio.stop()
     ok(!!(await until(async () => !(await laptop.api('/machines')).machines.find((m) => m.name === 'Studio')?.online, 30000, 300)), '(Studio closed)')
-    const r = await laptop.api('/backup/apply', { id: inc.id })
+    const r = await laptop.win('/backup/apply', { id: inc.id })
     const mine = (r.paused || []).filter((c) => !c.takenBack)
     ok(r.handoff === 'failed' && !!r.error && mine.length === 1 && /Moved from Studio, which couldn't be reached to stop its bots there: stop them on Studio, then Start here/.test(mine[0].why), 'applied, but Studio couldn\'t be asked to pause its bots: said, and what came stays paused', r)
     ok((await sockets()) === 0, 'so nothing connects to Slack twice', await sockets())
@@ -426,7 +437,7 @@ try {
   await part('moved on', async () => {
     const back = await laptop.api('/backup/move', { to: studioM.id })
     const inc = await until(async () => (await studio.api('/backup')).incoming.find((x) => x.from === 'Laptop'), 15000)
-    const r = await studio.api('/backup/apply', { id: inc.id })
+    const r = await studio.win('/backup/apply', { id: inc.id })
     ok(back.state === 'sent' && r.handoff === 'done', 'Laptop moves it on (here, back to Studio, as a new move): applied, Laptop pauses', r)
     ok(!!(await until(async () => (await sockets()) === 1, 15000)), 'one connection to Slack (one paused on Laptop when it came stays paused)', await sockets())
     const first = (await studio.api('/backup')).moves.find((m) => m.state === 'moved')

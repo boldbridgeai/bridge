@@ -78,6 +78,7 @@ import { available as accountsOn } from './account.js'
 import * as signatures from './signstore.js'
 import * as memory from './meetmemory.js'
 import * as projMemory from './projmemory.js'
+import * as agentMemory from './agentmemory.js'
 
 export const FILE_KIND = 'bridge-ai-backup' // the file
 const KIND = 'bridge-ai-setup' // what's sealed in it, and what a move sends
@@ -175,7 +176,8 @@ export async function collect({ withSignatures = false } = {}) {
     tokens: pick(readJson(conns.tokensOf(c)) || {}, TOKEN_FIELDS[c.platform] || []),
   }))
   const chief = {}
-  for (const f of CHIEF_FILES) { try { chief[f] = fs.readFileSync(path.join(chiefState(), f), 'utf8') } catch { /* not made yet */ } }
+  // (Its playbook and ledger as you last had them, without a change that waits for you: agentmemory.js.)
+  for (const f of CHIEF_FILES) { try { chief[f] = agentMemory.asKept(f) ?? fs.readFileSync(path.join(chiefState(), f), 'utf8') } catch { /* not made yet */ } }
   return {
     kind: KIND, v: 1, madeAt: new Date().toISOString(), from: h.computer?.() || 'another computer', app: VERSION,
     bots, connections, routines: routines.readDefs(), chief, mcp: await mcp.userServersRaw(h.installed || (async () => [])), agents: ownAgents().agents, settings: settingsOf(settings.readUser()), words: wordsHere(),
@@ -431,7 +433,11 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
       for (const y of r.filter((z) => z.skipped)) out.problems.push(`The routine ${clean(y.name, 60)} wasn't added: ${y.skipped}`)
     } catch (e) { out.problems.push(`The routines couldn't be added: ${e.message}`) }
   }
-  if (on('chief')) {
+  // The Chief of Staff's playbook, ledger and task list: only when a person applies it, since the
+  // Chief works by them (agentmemory.js asks about a change you didn't make).
+  if (on('chief') && !person) {
+    if (Object.keys(x.chief).some((f) => CHIEF_FILES.includes(f))) out.problems.push('Chief of Staff\'s playbook, ledger and task list weren\'t brought in: it works by them, so only when this is applied in Bridge AI\'s own window on this computer, or from your phone.')
+  } else if (on('chief')) {
     for (const [f, text] of Object.entries(x.chief)) {
       if (!CHIEF_FILES.includes(f) || typeof text !== 'string') continue
       try {
@@ -443,6 +449,7 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
         // (The one here kept beside it, so nothing of it is lost.)
         if (had != null) writeFileAtomic(path.join(chiefState(), f.replace(/\.md$/, '.before-restore.md')), had)
         writeFileAtomic(at, text)
+        agentMemory.yours(req, at)
         out.chief.push(f)
       } catch (e) { out.problems.push(`The Chief of Staff's ${f} couldn't be written: ${e.message}`) }
     }
@@ -699,6 +706,7 @@ export function routes(app, x) {
       incoming: [...pending.values()].filter((p) => p.kind === 'move').map((p) => ({ id: p.id, from: p.from, at: new Date(p.at).toISOString(), madeAt: p.x.madeAt || null })),
       moves: state.moves.slice(0, 10).map(viewMove),
       last: state.last ? { kind: state.last.kind, from: state.last.from, at: state.last.at, handoff: state.last.handoff || null, error: state.last.error || null, started: state.last.started || null } : null,
+      waits: agentMemory.waiting(),
       paused: { connections: pausedNow(), routines: defs.filter((d) => d.paused && (state.last?.routines || []).includes(d.id)).map((d) => ({ id: d.id, name: d.name })) },
     }
   }))

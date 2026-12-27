@@ -317,6 +317,7 @@ export const launch = after(launchNow)
 async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: given, model, pinModel, effort, access, dirs, account, resume, fork, setup, env: extraEnv, server }) {
   // (Its first message as one, never an option: spawn.js forCommandLine.)
   const opening = given ? forCommandLine(given, false) : given
+  if (kind !== 'shell') origin.starting(cwd) // (Chief of Staff's folder: agentmemory.js)
   // (A bot's agent, kept to its folders: herdr starts it with its shell's environment, so every
   // variable there that holds a key, and isn't this agent's own sign-in, is set empty for it: botenv.js.)
   const kept = access === 'read' || access === 'change'

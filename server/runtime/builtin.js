@@ -191,6 +191,8 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     await hostLink()
     if (!wanted()) throw new Error('not wanted any more')
   }
+  // (Chief of Staff's folder: what it reads as it starts is looked at first, agentmemory.js.)
+  if (kind !== 'shell') origin.starting(cwd)
   // (A bot's run that changes files, on Windows: its terminal takes Windows' backup and restore
   // rights out of its own token before it starts the agent, so the agent never has them: winpriv.js.)
   // (A bot's agent, kept to its folders (read or change): started with only what it needs of your
