@@ -40,6 +40,7 @@ function calling(kind, turn, tools) {
   }
   // (Antigravity CLI's: antigravity.google/docs/hooks, Supported tools.)
   if (kind === 'agy') {
+    if (turn.does === 'many') return { calls: Array.from({ length: 250 }, (_, i) => ({ name: 'run_command', input: { CommandLine: `echo lamp ${i}`, WaitMsBeforeAsync: 5000 } })) }
     if (turn.does === 'command') return has('run_command') ? { calls: [{ name: 'run_command', input: { CommandLine: turn.command, WaitMsBeforeAsync: 10000, toolSummary: 'Run the check' } }] } : none()
     const read = has('read_file') ? [{ name: 'read_file', input: { Path: turn.path } }] : []
     if (has('edit_file')) return { calls: [...read, { name: 'edit_file', input: { Path: turn.path, Target: turn.from, Replacement: turn.to } }] }
@@ -85,6 +86,7 @@ export async function startModel(kind) {
   function answer(req, res, raw) {
     const at = new URL(req.url, 'http://127.0.0.1').pathname
     const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(req.method === 'HEAD' ? '' : JSON.stringify(o)) }
+    if (kind === 'agy' && !answer.seen && raw.includes('generationConfig')) { answer.seen = true; const b = JSON.parse(raw); console.log('asks with', JSON.stringify(b.generationConfig), Object.keys(b).join(), at) }
     const [, named, does] = (kind === 'agy' && GEMINI.exec(at)) || []
     const asks = req.method === 'POST' && (kind === 'claude' ? at === '/v1/messages' : kind === 'agy' ? /^(?:streamG|g)enerateContent$/.test(does || '') : at === '/v1/responses')
     if (req.method === 'POST' && at === '/v1/messages/count_tokens') return json(200, { input_tokens: 1000 })

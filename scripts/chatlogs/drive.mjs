@@ -54,6 +54,8 @@ function setUp(kind, home, cwd, url) {
   if (kind === 'agy') {
     fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true })
     fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), JSON.stringify({ modelProvider: 'gemini', trustedWorkspaces: [cwd], showTips: false, showFeedbackSurvey: false }))
+    fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli', 'cache'))
+    fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'cache', 'onboarding.json'), JSON.stringify({ consumerOnboardingComplete: true, enterpriseOnboardingComplete: false, onboardingComplete: true }))
     return { GEMINI_API_KEY: 'stand-in', GOOGLE_GEMINI_BASE_URL: url, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', ...adapter(kind).env }
   }
   fs.mkdirSync(path.join(home, '.codex'), { recursive: true })
@@ -122,20 +124,6 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
       for (let i = 0; i < 100 && term.ended == null; i++) await sleep(100)
       if (term.ended == null) { try { term.p.kill() } catch { /* gone */ } for (let i = 0; i < 30 && term.ended == null; i++) await sleep(100) }
     }
-    // Antigravity CLI's first start: pages to go through before it takes the first message (a colour
-    // scheme, then its terms, whose box to hand your conversations to Google stays as it comes).
-    const welcome = async (begun) => {
-      for (let n = 0, tries = 0; n < 10 && !begun() && term.ended == null; n++) {
-        await still()
-        const now = () => onScreen().join('\n')
-        look(`its first start, page ${n + 1}`, onScreen())
-        if (begun() || !/\[\s*(?:Next|Continue|Done|Previous)\s*\]/i.test(now())) { if (n > 2) return; continue }
-        if (!/\[\s*Done\s*\]/i.test(now())) { await keys('\r'); continue }
-        for (let d = 0; d < 5 && /enter Toggle/i.test(now()); d++) { await keys('\x1b[B'); await sleep(500); look(`its first start, down ${d + 1}`, onScreen()) }
-        if (tries++ % 2 === 0) { await keys('\x1b[C'); await sleep(500); look('its first start, right', onScreen()) }
-        await keys('\r')
-      }
-    }
     // The conversation it's in now, by the log that has what was said last; else the id it was given.
     const idNow = (text) => {
       const found = []
@@ -165,7 +153,6 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
           const id = kind === 'claude' ? crypto.randomUUID() : null
           at = Date.now()
           await start(startsWith(kind, { model: set, id, prompt: t.text, cwd, version }), id)
-          if (kind === 'agy') await welcome(() => turn.model)
         } else if (t.before === 'resume') {
           const id = idNow(words)
           await close()
@@ -195,7 +182,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         await still()
         const did = !turn.answered ? null : !t.does || (t.does === 'command' ? /lantern-ok/.test(turn.came) : fs.readFileSync(turn.path, 'utf8') === turn.after)
         said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...(i === 0 && { opening: true }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does }) }) })
-        if (!did || kind === 'agy') look(t.step, onScreen())
+        if (!did) look(t.step, onScreen())
         if (!turn.answered) {
           untried(t.step, term.ended != null ? `it closed by itself (code ${Number(term.ended)})` : turn.model ? 'it never came back for the answer' : 'the model was never asked')
           skip(i)
@@ -208,12 +195,15 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         words = t.text
         record()
       }
+      if (kind === 'agy') { // (For now: a long conversation, to see how its logs are split.)
+        const sizes = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) sizes(f); else if (/\.jsonl$/.test(f)) { const rows = fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l).step_index } catch { return 'broken' } }); say(`  ${path.relative(path.join(home, '.gemini', 'antigravity-cli', 'brain'), f).slice(0, 8)} ${path.relative(home, f).slice(-50)} ${fs.statSync(f).size} bytes, ${rows.length} lines, steps ${rows[0]} to ${rows.at(-1)}`) } } }
+        const more = async (t) => { model.expect(t); await send(t.text); for (const from = Date.now(); !t.answered && term.ended == null && Date.now() - from < 90000;) await sleep(50); await still(); say(`${t.step}: ${t.answered ? 'answered' : 'no answer'}`) }
+        for (let k = 1; k <= 14; k++) { await more({ step: `long ${k}`, text: `Tell the long story number ${k} of the lighthouse.`, reply: `Story ${k}. ${'The lamp was lit and the boats came in again. '.repeat(6000)}` }); if (k % 3 === 0) sizes(path.join(home, '.gemini', 'antigravity-cli', 'brain')) }
+        await more({ step: 'many steps', does: 'many', text: 'Count the lamps one after the other.', reply: 'All the lamps are counted.' })
+        sizes(path.join(home, '.gemini', 'antigravity-cli', 'brain'))
+      }
     } finally {
       await close()
-      if (kind === 'agy') { // (For now: what it keeps, to see its form once.)
-        const dump = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) dump(f); else { const st = fs.statSync(f); say(`file ${path.relative(home, f)} ${st.size}`); if (/\.jsonl$/.test(f) && st.size < 400000) fs.readFileSync(f, 'utf8').split('\n').forEach((l) => l && say(`  > ${l.slice(0, 900).replace(/::/g, ': :')}`)); else if (/\.json$/.test(f) && st.size < 4000) say(`  = ${fs.readFileSync(f, 'utf8').replace(/\s+/g, ' ')}`) } } }
-        try { dump(path.join(home, '.gemini')) } catch (e) { say(e.message) }
-      }
       if (model.other().length) say(`it asked the model for these too, which aren't there: ${model.other().slice(0, 20).join(', ')}`)
       fs.writeFileSync(path.join(folder, 'said.json'), JSON.stringify(said, null, 1))
     }
