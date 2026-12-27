@@ -1326,15 +1326,20 @@ app.put('/api/agents/:pane/subagent-models', wrap(async (req) => {
   }
   return { workers, canHaveMcp, attached: !!a.subagentTools, needsRestart: workers.length > 0 && canHaveMcp && !a.subagentTools }
 }))
-// From the Subagents card: apply (anyway: without a passing check, or over what changed since; a
-// person's), not apply (decline), or discard.
+// From the Subagents card: apply (anyway: without a passing check, or over what changed since; all: one
+// longer than what was shown of it; a person's), not apply (decline), or discard.
 app.post('/api/agents/:pane/subagents/:id/apply', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   const b = req.body || {}
   if (b.discard) return multiSubagent.applySubagent(a.paneId, req.params.id, { discard: true })
   if (b.decline) return multiSubagent.applySubagent(a.paneId, req.params.id, { decline: true })
   subagentPerson(req, "A subagent's changes are applied")
-  return multiSubagent.applySubagent(a.paneId, req.params.id, { by: 'person', anyway: !!b.anyway })
+  return multiSubagent.applySubagent(a.paneId, req.params.id, { by: 'person', anyway: !!b.anyway, all: !!b.all })
+}))
+// ...its changes to read, a part at a time (from), or whole, as a patch to copy.
+app.get('/api/agents/:pane/subagents/:id/diff', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  return multiSubagent.diffOf(a.paneId, req.params.id, { from: Number(req.query.from) || 0, whole: req.query.whole === '1' })
 }))
 // ...run its check (a person's OK), or skip it.
 app.post('/api/agents/:pane/subagents/:id/verify', wrap(async (req) => {
@@ -1370,7 +1375,7 @@ app.post('/api/subagents/mcp/:action', wrap(async (req) => {
     }
   }
   if (action === 'run_subagent') return multiSubagent.runSubagent(pane, b)
-  if (action === 'get_subagent') return multiSubagent.getSubagent(pane, b.id, { wait: !!b.wait })
+  if (action === 'get_subagent') return multiSubagent.getSubagent(pane, b.id, { wait: !!b.wait, diffFrom: Number(b.diffFrom) || 0 })
   if (action === 'apply_subagent') return multiSubagent.applySubagent(pane, b.id, { discard: !!b.discard, by: 'agent' })
   if (action === 'cancel_subagent') return multiSubagent.cancelSubagent(pane, b.id)
   throw Object.assign(new Error(`Unknown subagent action: ${action.slice(0, 40)}`), { status: 400 })

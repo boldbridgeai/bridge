@@ -30,7 +30,7 @@ const INSTRUCTIONS = [
   'You can hand parts of the job to other AI agents the person has signed in to on this computer (workers). Call list_worker_models first, and use only the workers and modes it lists.',
   'A worker starts from nothing but your prompt and its own copy of this folder: give it a clear scope, exact paths and what counts as done. Starting one takes about 4,000 tokens of instructions on Claude Code and 12,000 on Codex before it reads a file, so keep what you can do in a few steps yourself.',
   'mode="readonly" for research, review and planning; mode="worktree" for code changes, which come back as a diff. Nothing reaches the person\'s folder until it is applied.',
-  'For code changes, pass a verifyCommand (a test or build check). The person sees it, and in most sessions it runs only once they OK it on the Subagents card.',
+  'For code changes, pass a verifyCommand (a test or build check). It runs only once the person OKs it on the Subagents card.',
   'Look at the diff and the check\'s result before you call apply_subagent. Changes without a passing check, or that overlap what changed in the folder since, are applied only by the person. If a tool says it is waiting for the person, tell them what for, then call get_subagent with wait=true.',
 ].join(' ')
 
@@ -72,6 +72,7 @@ const TOOLS = [
       properties: {
         id: { type: 'string', minLength: 1, maxLength: 80, description: 'Subagent ID returned by run_subagent.' },
         wait: { type: 'boolean', description: 'Wait until the subagent finishes before returning.' },
+        diffFrom: { type: 'integer', minimum: 0, description: 'Where in a long diff to go on from, as diffShown gives it.' },
       },
       required: ['id'],
       additionalProperties: false,
@@ -81,7 +82,7 @@ const TOOLS = [
   {
     name: 'apply_subagent',
     title: 'Apply or discard a subagent\'s changes',
-    description: 'After you have looked at its diff and its check, applies a worktree subagent\'s changes to the folder (only if they still fit; nothing is written otherwise) and removes its copy. On Ask first, and for changes without a passing check, this waits for the person\'s OK. discard=true throws its changes away.',
+    description: 'After you have looked at its diff and its check, applies a worktree subagent\'s changes to the folder (only if they still fit; nothing is written otherwise) and removes its copy. On Ask first, and for changes without a passing check, this waits for the person\'s OK. On a Mac only, for now. discard=true throws its changes away.',
     inputSchema: {
       type: 'object',
       properties: {
