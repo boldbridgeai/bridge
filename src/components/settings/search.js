@@ -12,8 +12,8 @@ import { fold } from '../../../shared/findwords.js'
 // data-setting Settings shows is one of these (test/suites/settings-ui.mjs checks), so nothing in
 // Settings is out of ⌘K's reach. near: what to show instead when it isn't there just now. when:
 // only in the desktop app ('desktop'), with the desktop's top bar ('wide'), on a Mac ('mac'), on a
-// phone through the relay ('phone'), or with
-// a beta feature on (its id, src/trials.js), or a feature out of beta (Scheduled Routines: routines;
+// computer that asks before an app uses its microphone and the like ('asks': not Linux), on a phone
+// through the relay ('phone'), or with a beta feature on (its id, src/trials.js), or a feature out of beta (Scheduled Routines: routines;
 // /config features). A setting that needs another on, shown greyed with Turn On (Advanced.jsx Needs),
 // is found either way. Where it is: a section, or the tab it's in (shared/places.js).
 const at = (section, list) => list.map(([id, label, keywords = '', o = {}]) => ({ section, id, label, keywords, ...o }))
@@ -49,7 +49,7 @@ export const SETTINGS = [
     ['terminal-font', tx('Terminal Font'), 'terminal text size code font terminal font monospace size jetbrains mono sf mono menlo code'],
     ['theme-file', tx('Theme File'), 'share my theme theme file export import json share copy paste'],
     ['topbar', tx('In the Top Bar'), 'hide clock hide weather pin unpin top bar status weather clock usage sounds', { when: 'wide' }],
-    ['permissions', tx('Permissions'), 'microphone mic camera screen recording access allow allow access microphone accessibility calendars reminders full disk files automation notifications privacy macos', { near: 'name' }],
+    ['permissions', tx('Permissions'), 'microphone mic camera screen recording access allow allow access microphone accessibility calendars reminders full disk files automation notifications privacy macos', { when: 'asks', near: 'name' }],
     ['computer-use-setup', tx('Set Up Computer Use'), 'let ai use my computer computer use setup set up permissions screen recording accessibility bridge ai screen helper control my computer let ai use my mac use my screen model that can see pictures vision', { when: 'mac', near: 'permissions' }],
   ]),
   ...at('agents', [
@@ -275,8 +275,8 @@ export const placeOf = (x) => placePath(x.section, { accounts: !!x.accounts }).s
 // beta's) while it's on.
 // (Each says whether there are accounts, for its section's name.)
 export const findable = (conf) => (cloudOnly ? [] : SETTINGS.filter((x) => (x.section !== 'mail' || conf?.mail) && (x.section !== 'account' || conf?.accounts)
-  && (x.when !== 'desktop' || !!window.bridgeApp?.desktop) && (x.when !== 'wide' || matchMedia('(min-width: 900px)').matches) && (x.when !== 'mac' || conf?.platform === 'darwin') && (x.when !== 'phone' || viaRelay)
-  && (!x.when || ['desktop', 'wide', 'mac', 'phone'].includes(x.when) || conf?.trials?.[x.when] === true || conf?.features?.[x.when] === true)).map((x) => ({ ...x, accounts: !!conf?.accounts })))
+  && (x.when !== 'desktop' || !!window.bridgeApp?.desktop) && (x.when !== 'wide' || matchMedia('(min-width: 900px)').matches) && (x.when !== 'mac' || conf?.platform === 'darwin') && (x.when !== 'asks' || conf?.platform !== 'linux') && (x.when !== 'phone' || viaRelay)
+  && (!x.when || ['desktop', 'wide', 'mac', 'asks', 'phone'].includes(x.when) || conf?.trials?.[x.when] === true || conf?.features?.[x.when] === true)).map((x) => ({ ...x, accounts: !!conf?.accounts })))
 
 // ---------- What's typed, in everyday words ----------
 // Words that say nothing of which setting ("how do I turn off the …"), let go unless they're all

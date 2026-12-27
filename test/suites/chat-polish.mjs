@@ -100,7 +100,10 @@ try {
       await p.evaluate(() => { const c = document.querySelector('.chat'); window.__up = 0; const from = c.scrollTop; c.addEventListener('scroll', () => { window.__up = Math.max(window.__up, from - c.scrollTop) }) })
       const cdp = await ctx.newCDPSession(p)
       for (let i = 0; i < 3 && (await p.evaluate(() => window.__up)) < 3; i++) {
-        await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height * [0.5, 0.35, 0.65][i]), yDistance: 40, gestureSourceType: 'touch', speed: 300 })
+        const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height * [0.5, 0.35, 0.65][i])
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        for (let d = 8; d <= 56; d += 8) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + d }] }); await sleep(20) }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         await sleep(400)
       }
       await cdp.detach()

@@ -455,7 +455,7 @@ try {
   }
 
   // ---------- Settings' search, in everyday words ----------
-  const ASKS = [['dark mode', 'color-mode'], ['font size', 'text-size'], ['microphone', 'permissions'], ['stop notifications', 'this-device'], ['delete my data', 'privacy'], ['api key', 'providers-labs'], ['sign out', 'accounts'],
+  const ASKS = [['dark mode', 'color-mode'], ['font size', 'text-size'], ['microphone', process.platform === 'linux' ? 'dictation' : 'permissions'], ['stop notifications', 'this-device'], ['delete my data', 'privacy'], ['api key', 'providers-labs'], ['sign out', 'accounts'],
     ['language', 'language'], ['beta', 'beta'], ['startup', 'home'], ['How do I turn off sounds?', 'notify-sounds'], ['notifcations', 'this-device'], ['make the text bigger', 'text-size'], ['obsidian', 'obsidian-sync'], ['backup', 'backup'], ['update', 'version'], ['disk space', 'reduce-videos']]
   // Opened at it: marked, in sight at the top of the panel, and Advanced open when it's in there.
   const landed = (p, id) => until(() => p.evaluate((id) => {
@@ -545,6 +545,16 @@ try {
     const out = await until(async () => { const l = await first('sign out'); return l[0] === 'bold-bridge' && l }, 20000)
     const del = await first('delete my account')
     ok(JSON.stringify(out) === '["bold-bridge","accounts"]' && del[0] === 'delete-account', 'with accounts: "sign out" is the Bold Bridge account\'s, then the agents\' accounts; "delete my account" is Delete account', { out, del })
+    await ctx.close()
+  }
+  // On Linux nothing asks before an app uses the microphone, so there's no Permissions to be sent to.
+  {
+    const { ctx, p } = await page(b, kit.url, { before: async (ctx) => { await noServiceWorker(ctx); await ctx.route(/\/api\/config$/, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...(await a.json()), platform: 'linux' } }) }) } })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+    await p.locator('button[aria-label="Settings"]').first().click()
+    await p.locator('.modal.settings .st-find input').fill('microphone')
+    const hits = () => p.locator('.st-hit').evaluateAll((l) => l.map((e) => e.dataset.hit))
+    ok(!!(await until(async () => (await hits())[0] === 'dictation', 20000)) && !(await hits()).includes('permissions'), 'on Linux, "microphone" is Dictation\'s, and no Permissions is offered', await hits())
     await ctx.close()
   }
   for (const [w, h, look] of [[390, 844, { mode: 'light', theme: 'sky' }], [320, 568, { mode: 'dark', theme: 'midnight' }]]) {
