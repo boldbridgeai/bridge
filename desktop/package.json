@@ -69,6 +69,7 @@
       "serverflags.js",
       "servergate.js",
       "serverkeep.js",
+      "cacerts.js",
       "startgate.js",
       "rootlist.js",
       "codesig.js",

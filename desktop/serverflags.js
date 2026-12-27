@@ -42,10 +42,10 @@ const KEEP = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR', 'TER
   // A "no" to usage stats and crash reports said for every program (DO_NOT_TRACK=1, BRIDGE_TELEMETRY=0)
   // always reaches the server: dropping it would send what you said not to (server/counts.js).
   'DO_NOT_TRACK', 'BRIDGE_TELEMETRY',
-  // The certificates this computer's network needs (a company's proxy that looks inside HTTPS): without
-  // them the relay, Tailscale's check and every provider are out of reach from the server, as they
-  // weren't before 3.22.0. They add trust in a certificate only; they load no code.
-  'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+  // The certificates this computer's network needs (a company's proxy that looks inside HTTPS), for
+  // what the agents run. They add trust in a certificate only; they load no code. The server's own are
+  // NODE_EXTRA_CA_CERTS, which Electron takes out of its environment: cacerts.js hands it on.
+  'SSL_CERT_FILE', 'SSL_CERT_DIR',
   // Where the agent CLIs the server starts keep their sign-ins and settings, when you've moved them.
   'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'COPILOT_HOME', 'QWEN_HOME', 'CURSOR_DATA_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']
 const PROXY = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY']

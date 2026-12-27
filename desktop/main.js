@@ -81,6 +81,7 @@ const CONFIG = (() => {
 const DEV = !app.isPackaged && process.env.BRIDGE_DEV === '1'
 const PID = path.join(DATA, 'cache', 'server.pid')
 const serverFlags = require('./serverflags.js')
+const caCerts = require('./cacerts.js')
 // The smoke test's own Mac build (startgate.js, by its bundle id): its server gets its BRIDGE_ settings.
 const SMOKE_BUILD = app.isPackaged && require('./startgate.js').smokeBuild(require('./startgate.js').bundleId())
 // The built app's windows never run a script from a cache on disk (Chromium's HTTP cache and V8's code
@@ -516,6 +517,13 @@ async function startServer(ok = () => true) {
       showInMain('changed')
       return null
     }
+  }
+  // Your network's certificates (NODE_EXTRA_CA_CERTS), kept for the app's own restart too.
+  if (BUNDLED) {
+    const set = await caCerts.given().catch(() => null)
+    const certs = caCerts.usable(set)
+    if (certs.file) env[caCerts.NAME] = process.env[caCerts.NAME] = certs.file
+    else if (certs.why) desktopLog(`${caCerts.WANT} isn't used: ${String(set).slice(0, 300)}: ${certs.why}. Behind a proxy that looks inside HTTPS, Bridge AI can't reach anything until it is.`)
   }
   const [cmd, args] = BUNDLED
     ? [NODE_BIN, serverFlags.serverArgs(ROOT, { lockdown })]

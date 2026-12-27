@@ -4,6 +4,7 @@
 // (appkeys.js).
 import { listed } from './lockdown.js'
 import { appKeys } from './appkeys.js'
+import './netcerts.js'
 import { servePage, noScriptsFromApi } from './builtpage.js'
 import * as frames from './frames.js'
 import * as webPics from './webpics.js'
