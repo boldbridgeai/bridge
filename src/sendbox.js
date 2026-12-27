@@ -10,6 +10,7 @@ import { useSyncExternalStore } from 'react'
 import { api, BASE } from './api.js'
 import { t } from './i18n/index.js'
 import { isCommand } from '../shared/newchat.js'
+import { unasked } from '../shared/remote.js'
 
 const KEY = `cc-sending${BASE}`
 const OLD_MS = 20 * 60 * 1000 // the computer remembers an id for 30 minutes
@@ -117,7 +118,8 @@ const draftKey = (pane) => `cc-draft-${pane}`
 function backInBox(x) {
   try {
     const d = JSON.parse(localStorage.getItem(draftKey(x.pane))) || { text: '', files: [] }
-    d.text = d.text.trim() ? `${x.text}\n\n${d.text}` : x.text
+    const text = x.screen === false ? unasked(x.text) : x.text
+    d.text = d.text.trim() ? `${text}\n\n${d.text}` : text
     localStorage.setItem(draftKey(x.pane), JSON.stringify(d))
   } catch { /* private mode */ }
 }

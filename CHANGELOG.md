@@ -110,7 +110,7 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 
 ### Security
 
-- **Computer Use**: `@screen` gives an agent the screen only from your own words. Quoted in a message (an agent's line in a comment on its change, a block of code, a file's name, something shared from another app), it gives nothing.
+- **Computer Use**: `@screen` gives an agent the screen only from your own words. In the name of a file, an email or a meeting you add with @, in a comment that quotes an agent's change, in a block of code, or in a program's message that you send again, it gives nothing. The message box says so.
 - **On a Mac**, another program can't have Bridge AI's own executable run its code, so it can't use Bridge AI's Accessibility or Input Monitoring that way. Each Mac build is checked for this, its fuses and its signature before it's released.
 - Bridge AI refuses a switch given with whitespace before it as it starts, like any other switch. On a Mac it ignores `SSLKEYLOGFILE`.
 - postcss-selector-parser 7.1.8. For building and tests: cross-spawn 7.1.2, tar 8.0.2, unzipper 0.12.5 and minimatch 11.0.10.
