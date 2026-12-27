@@ -1,10 +1,11 @@
 // Chat for agents beyond Claude Code and Codex, from the conversation logs they write themselves:
-// Gemini CLI, Qwen Code, GitHub Copilot CLI, Cursor Agent and Antigravity CLI. For each: where its
+// Gemini CLI, Qwen Code, GitHub Copilot CLI, Cursor Agent, Antigravity CLI and Grok Build. For each: where its
 // log for a folder is, the session it started after a time (agents.js sessionId 'discover': no new flags, so an
 // older version still starts), and its messages in the shape Chat shows (transcripts.js).
 // Formats as of Gemini CLI 0.72, Qwen Code 0.29, Copilot CLI 1.0.124 and Cursor Agent 2026.12.04,
-// read from their published source; Antigravity CLI's (1.5.27) as its docs and others' readers of it
-// say. OpenCode, Crush, Goose, Kiro CLI and Grok keep theirs in SQLite and Amp on its servers: their
+// read from their published source; Grok Build's (1.0) as its user guide and its source say; Antigravity
+// CLI's (1.5.27) as its docs and others' readers of it
+// say. OpenCode, Crush, Goose and Kiro CLI keep theirs in SQLite and Amp on its servers: their
 // Chat is made from their terminal (termchat.js), as is any of these whose log isn't found. A log
 // that can't be read is said so in Chat, which shows what the terminal showed instead (index.js chatOf).
 import fs from 'node:fs'
@@ -537,12 +538,117 @@ export function agySince(since) {
   return list(root).filter((id) => { if (!/^[\w-]{8,64}$/.test(id)) return false; const f = agyFile(id); try { return !!f && fs.statSync(f).mtimeMs >= since } catch { return false } })
 }
 
-export const OTHER = { gemini, agy, qwen, copilot, cursor }
+// ---------- Grok Build ----------
+// ~/.grok/sessions/<folder>/<id>/updates.jsonl (or under GROK_HOME): { timestamp (seconds), method,
+// params: { update } } lines, an older version's without the envelope. <folder> is the folder's path,
+// URL-encoded, or for a very long one a short name with the path in a .cwd file in it (its user guide,
+// 17-sessions; its source, xai-grok-shell/src/session/storage and xai-grok-config/src/paths.rs). What
+// you said comes in pieces, those of one message with the same promptIndex; once a log has that, a
+// piece without it isn't yours, nor one marked hostTurn. A reply comes in pieces too; a tool's call,
+// then its updates; and a rewind (rewind_marker) takes the conversation back to before a message, by its
+// number from 0.
+const grokRoot = () => path.join(process.env.GROK_HOME || path.join(HOME, '.grok'), 'sessions')
+const grokName = (cwd) => encodeURIComponent(cwd).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+// The folder one of its folders of conversations is for, or null.
+export function grokFolder(name) {
+  try { return fs.readFileSync(path.join(grokRoot(), name, '.cwd'), 'utf8').trim() || null } catch { /* a short one: its name says it */ }
+  try { const p = decodeURIComponent(name); return path.isAbsolute(p) ? p : null } catch { return null }
+}
+function grokDirs(cwd) {
+  const at = path.resolve(cwd)
+  const all = [...new Set([at, (() => { try { return fs.realpathSync(at) } catch { return at } })()])]
+  const named = all.map((p) => path.join(grokRoot(), grokName(p))).filter((d) => fs.existsSync(d))
+  return named.length ? named : list(grokRoot()).filter((n) => /-[0-9a-f]{16}$/.test(n) && all.includes(grokFolder(n))).map((n) => path.join(grokRoot(), n))
+}
+// What began one, as the summary.json beside its log says (session_kind; null: you did): its subagents'
+// ('subagent…') are kept beside yours, and so are one-off runs' ('headless', grok -p).
+export function grokBegan(file) {
+  try { const k = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'summary.json'), 'utf8')).session_kind; return typeof k === 'string' ? k : null } catch { return null }
+}
+const theirs = (file) => /^(?:subagent|headless)/.test(grokBegan(file) || '')
+const GROK_ID = /^[\w-]{8,64}$/
+const GROK_TOOLS = { read: 'Read', edit: 'Edit', delete: 'Delete', move: 'Move', search: 'Search', execute: 'Bash', fetch: 'WebFetch' }
+// What a copy of a conversation, or a subagent, is given in your words' place.
+const GROK_CONTEXT = /<(fork-context|resume-context)>[\s\S]*?<\/\1>\s*/g
+function grokRead(file) {
+  const out = []
+  const begins = new Map() // a message's number -> where it is in out
+  const calls = new Map()
+  let run = null // what's being said in pieces: { who, n }
+  let numbered = false
+  for (const e of readLines(file)) {
+    const p = e?.params || e
+    const u = p?.update
+    if (!u) continue
+    const ts = Number(e.timestamp) > 0 ? new Date(Number(e.timestamp) * 1000).toISOString() : undefined
+    const words = u.content?.type === 'text' ? String(u.content.text || '') : ''
+    if (u.sessionUpdate === 'user_message_chunk') {
+      const about = { ...p._meta, ...u._meta }
+      const n = Number.isInteger(about.promptIndex) ? about.promptIndex : null
+      if (n != null) numbered = true
+      if (about.hostTurn || (numbered && n == null)) { run = null; continue }
+      if (run?.who === 'user' && run.n === n) { out.at(-1).text += words; continue }
+      run = { who: 'user', n }
+      begins.set(n ?? begins.size, out.length)
+      out.push({ role: 'user', text: words, ts })
+    } else if (u.sessionUpdate === 'agent_message_chunk') {
+      if (run?.who === 'assistant') { out.at(-1).text += words; continue }
+      run = { who: 'assistant' }
+      out.push({ role: 'assistant', text: words, ts })
+    } else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
+      const was = calls.get(u.toolCallId)
+      if (was) { for (const k of ['title', 'kind', 'status', 'content', 'rawInput', 'locations']) if (u[k] != null) was[k] = u[k]; continue }
+      if (u.sessionUpdate === 'tool_call_update') continue
+      run = null
+      const call = { ...u }
+      calls.set(u.toolCallId, call)
+      out.push({ call, ts })
+    } else if (u.sessionUpdate === 'plan' && Array.isArray(u.entries)) {
+      run = null
+      out.push({ plan: u.entries, ts })
+    } else if (u.sessionUpdate === 'rewind_marker' && Number.isInteger(u.target_prompt_index)) {
+      run = null
+      // (Rewound to one before the part of a long log that's read: nothing of that part is left.)
+      out.length = Math.min(out.length, begins.get(u.target_prompt_index) ?? 0)
+      for (const [n, i] of begins) if (i >= out.length) begins.delete(n)
+    }
+  }
+  return out.map((m) => {
+    if (m.call) return grokTool(m.call, m.ts)
+    if (m.plan) return tool('Plan', { todos: m.plan }, m.ts, null, '', 'TodoWrite')
+    const text = (m.role === 'user' ? m.text.replace(GROK_CONTEXT, '') : m.text).trim()
+    return text ? { ...m, text } : null
+  }).filter(Boolean)
+}
+function grokTool(c, ts) {
+  const input = c.rawInput && typeof c.rawInput === 'object' && !Array.isArray(c.rawInput) ? c.rawInput : {}
+  const args = { ...input, ...(!fileOf(input) && c.locations?.[0]?.path ? { path: String(c.locations[0].path) } : {}) }
+  const title = String(c.title || '').split('\n')[0].slice(0, 140)
+  const edits = c.status === 'failed' || !Array.isArray(c.content) ? [] : c.content.filter((x) => x?.type === 'diff' && x.path)
+    .map((x) => (x.oldText == null ? claudeEdit('Write', { file_path: x.path, content: String(x.newText ?? '') }) : claudeEdit('Edit', { file_path: x.path, old_string: String(x.oldText), new_string: String(x.newText ?? '') })))
+  return tool(GROK_TOOLS[c.kind] || title || 'Tool', args, ts, edits, hintOf(args) || (GROK_TOOLS[c.kind] ? title : ''))
+}
+const grok = {
+  discover(cwd, since, taken) {
+    const found = grokDirs(cwd).flatMap((d) => list(d).filter((id) => GROK_ID.test(id) && !taken?.has(id)).map((id) => ({ id, file: path.join(d, id, 'updates.jsonl') })).map((x) => ({ ...x, at: born(x.file) })))
+    return found.filter((x) => x.at >= since - 5000 && !theirs(x.file)).sort((a, b) => a.at - b.at)[0]?.id || null
+  },
+  // (By its id wherever it is when it isn't in its folder's: a conversation's id is its own.)
+  locate(id, cwd) {
+    if (!GROK_ID.test(id)) return null
+    for (const d of cwd ? grokDirs(cwd) : []) { const f = path.join(d, id, 'updates.jsonl'); if (fs.existsSync(f)) return f }
+    for (const n of list(grokRoot())) { const f = path.join(grokRoot(), n, id, 'updates.jsonl'); if (fs.existsSync(f)) return f }
+    return null
+  },
+  read: grokRead,
+}
+
+export const OTHER = { gemini, agy, qwen, copilot, cursor, grok }
 // Where each keeps its logs, every folder's together (agenttokens.js reads the tokens in them):
 // Gemini CLI's tmp/<project>/chats, Antigravity CLI's brain/<id>/.system_generated/logs, Qwen
 // Code's projects/<folder>/chats, Copilot CLI's session-state/<id>, Cursor Agent's
-// projects/<folder>/agent-transcripts/<id>.
-export const ROOTS = { gemini: () => path.join(geminiRoot(), 'tmp'), agy: agyRoot, qwen: qwenRoot, copilot: copilotDir, cursor: cursorRoot }
+// projects/<folder>/agent-transcripts/<id>, Grok Build's sessions/<folder>/<id>.
+export const ROOTS = { gemini: () => path.join(geminiRoot(), 'tmp'), agy: agyRoot, qwen: qwenRoot, copilot: copilotDir, cursor: cursorRoot, grok: grokRoot }
 // Gemini CLI's, wherever it kept them (in macOS's sandbox, under ~/.cache), and the folder each of its
 // projects is, as its own list says: [{ tmp, folders: { name: folder } }].
 export const geminiPlaces = () => geminiRoots().map((root) => {

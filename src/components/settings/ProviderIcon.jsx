@@ -123,6 +123,7 @@ const AGENT_MARKS = {
   gemini: MARKS.gemini,
   agy: MARKS.gemini,
   grok: MARKS.xai,
+  'grok-cli': { bg: '#5c6370', fg: '#ffffff', text: 'G' }, // (not xAI's, so not its mark)
   cursor: { si: siCursor, tile: 'ink' },
   copilot: { si: siGithubcopilot, tile: 'ink' },
   opencode: { si: siOpencode, tile: 'ink' },

@@ -5,7 +5,7 @@ import { DeviceCode, openSettings } from './SignIn.jsx'
 import { Failure } from './ReportThis.jsx'
 import { LiveShell } from '../lazy.jsx'
 import { api, onThisComputer, usePoll } from '../api.js'
-import { useAgents, isReady, loadAgents, startSetup, cancelSetup } from '../agentSetup.js'
+import { useAgents, isReady, loadAgents, startSetup, cancelSetup, maker } from '../agentSetup.js'
 import { t } from '../i18n/index.js'
 import './addAccount.css'
 import './agentSetup.css'
@@ -20,8 +20,11 @@ import './agentSetup.css'
 
 const LABEL = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', agy: 'Antigravity CLI', copilot: 'GitHub Copilot CLI', cursor: 'Cursor CLI', opencode: 'OpenCode' }
 // What you sign in with, said before you press Set up.
-const withWhat = (kind) => ({ claude: t('With a Claude plan'), codex: t('With a ChatGPT plan'), gemini: t('With a Google account'), agy: t('With a Google account'), copilot: t('With a GitHub Copilot plan'), cursor: t('With a Cursor account'), amp: t('With an Amp account') })[kind] || null
-const signInAt = (kind, label) => ({ claude: t('Sign in at claude.ai'), codex: t('Sign in with ChatGPT'), gemini: t('Sign in with Google'), agy: t('Sign in with Google'), copilot: t('Sign in with GitHub') })[kind] || t('Sign in to {name}', { name: label })
+const withWhat = (kind) => ({ claude: t('With a Claude plan'), grok: t('With an xAI account'), codex: t('With a ChatGPT plan'), gemini: t('With a Google account'), agy: t('With a Google account'), copilot: t('With a GitHub Copilot plan'), cursor: t('With a Cursor account'), amp: t('With an Amp account') })[kind] || null
+const signInAt = (kind, label) => ({ claude: t('Sign in at claude.ai'), codex: t('Sign in with ChatGPT'), gemini: t('Sign in with Google'), agy: t('Sign in with Google'), copilot: t('Sign in with GitHub'), grok: t('Sign in with xAI') })[kind] || t('Sign in to {name}', { name: label })
+// What setting it up does to a program of yours with the same name (server/agents.js besides).
+const besides = (b) => (!b ? null : b === 'kept' ? t('It goes beside the grok you have, which stays as it is.') : b === 'after' ? t('The grok you have stays. Typing grok in a terminal then starts this one.')
+  : t('Its installer would replace {path}, which isn\'t xAI\'s, so Bridge AI doesn\'t run it. Move or remove that one yourself, then set this up here.', { path: b.path }))
 // The ones whose sign-in Bridge AI can read as it goes (server/firstrun.js): the others' terminal is
 // shown when they've said nothing it knows after a while.
 const READ = new Set(['claude', 'codex', 'gemini', 'agy', 'copilot', 'cursor', 'amp'])
@@ -237,12 +240,14 @@ export default function AgentSetup({ kind, onReady, folded = false, onOpen, anch
       : job?.error ? null
         : ready ? (a.signedIn ? planWords(a) : t('Installed'))
           : a.installed ? (waiting ? withWhat(kind) : null) || t('Not signed in')
-            : a.canInstall ? (a.madeBy ? t('Made by {name}, not {other}', { name: a.madeBy.name, other: a.madeBy.not }) : withWhat(kind)) || t('Not installed') : t('Bridge AI can\'t install it on this computer. Its own website says how.')
+            : a.canInstall || a.besides ? maker(a.madeBy) || withWhat(kind) || t('Not installed') : t('Bridge AI can\'t install it on this computer. Its own website says how.')
+  // (Said however it is: one that isn't who you'd think, and what Set up leaves alone.)
+  const also = !a ? null : a.madeBy?.not ? maker(a.madeBy) : a.installed || installing ? null : besides(a.besides)
   return (
     <div className="as-row" data-setting={anchor ? `agent-${kind}` : undefined} data-agent={kind} data-state={!a ? 'looking' : ready ? 'ready' : job?.error ? 'failed' : installing ? job.step : waiting ? 'signin' : a.installed ? 'signedout' : 'none'}>
       <div className="as-head">
         <AgentMark kind={kind} label={label} size={30} />
-        <span className="as-name"><b title={label}>{label}</b>{small && <small role={installing ? 'status' : undefined}>{small}</small>}</span>
+        <span className="as-name"><b title={label}>{label}</b>{small && <small role={installing ? 'status' : undefined}>{small}</small>}{also && also !== small && <small className="as-also">{also}</small>}</span>
         <span className="as-acts">
           {children}
           {ready && <span className="as-ready"><Icon name="check" size={13} /> {t('Ready')}</span>}

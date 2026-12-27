@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, refetch } from './api.js'
 import { useRecheck } from './permissions.js'
+import { t } from './i18n/index.js'
 
 // Every agent Bridge AI can use here and where its setup is (server: /api/setup/agents,
 // server/agentsetup.js), looked at once for everything that shows it: setup's first page, Settings ›
@@ -40,6 +41,10 @@ export const isReady = (a) => !!a?.installed && a.signedIn !== false && !a.job
 export const startSetup = async (kinds) => { await api('/setup/agents', { method: 'POST', body: { kinds } }); await loadAgents().catch(() => {}) }
 export const cancelSetup = async (kind) => { await api(`/setup/agents/${encodeURIComponent(kind)}`, { method: 'DELETE' }); await loadAgents().catch(() => {}) }
 
+// Who makes it, where its name could be someone else's (server/agents.js madeBy).
+export const maker = (m) => (!m ? null : !m.not ? t('Made by {name}', { name: m.name }) : m.name ? t('Made by {name}, not {other}', { name: m.name, other: m.not })
+  : m.pkg ? t('From the npm package {pkg}, not from {other}', { pkg: m.pkg, other: m.not }) : t('Bridge AI can\'t tell who makes this one.'))
+
 // { agents (null while it looks), byKind(kind), error, load({ fresh }) }
 export function useAgents() {
   const [s, setS] = useState({ data: shared.data, error: shared.error })
@@ -63,14 +68,18 @@ export function useAgentGroups() {
   const kept = useRef(null)
   if (!kept.current && agents) {
     const rank = (a) => (isReady(a) ? 0 : a.installed ? 1 : 2) * 10 + (MOST_USED.includes(a.kind) ? MOST_USED.indexOf(a.kind) : 9)
-    const can = agents.filter((a) => a.installed || a.canInstall || a.job)
-    const first = can.filter((a) => a.installed || a.job || MOST_USED.includes(a.kind)).sort((a, b) => rank(a) - rank(b))
+    // (xAI's own Grok, where the one here is someone else's: the two together, whether it can be set up
+    // or its row says why not.)
+    const others = agents.some((a) => a.kind === 'grok-cli' && a.installed)
+    const beside = (a) => others && a.kind === 'grok'
+    const can = agents.filter((a) => a.installed || a.canInstall || a.job || beside(a))
+    const first = can.filter((a) => a.installed || a.job || MOST_USED.includes(a.kind) || beside(a)).sort((a, b) => rank(a) - rank(b))
     kept.current = { first: first.map((a) => a.kind), more: agents.filter((a) => !first.includes(a)).sort((a, b) => (b.canInstall ? 1 : 0) - (a.canInstall ? 1 : 0)).map((a) => a.kind) }
   }
   return kept.current || { first: null, more: [] }
 }
 
 // The one to start with, of these: the order setup has always gone by (server: GET /api/setup).
-const ORDER = ['claude', 'codex', 'agy', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'aider', 'goose', 'crush']
+const ORDER = ['claude', 'codex', 'agy', 'gemini', 'copilot', 'opencode', 'cursor', 'qwen', 'amp', 'grok', 'grok-cli', 'aider', 'goose', 'crush']
 const place = (a) => { const i = ORDER.indexOf(a.kind); return (a.signedIn === true ? 0 : 100) + (i < 0 ? 99 : i) }
 export const bestOf = (agents) => [...agents].sort((a, b) => place(a) - place(b))[0]?.kind || null

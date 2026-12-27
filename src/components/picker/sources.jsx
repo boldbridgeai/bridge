@@ -5,6 +5,7 @@ import AgentSetup, { SignInSteps } from '../AgentSetup.jsx'
 import { openSettings } from '../SignIn.jsx'
 import { asList, level, nameOf, windowsOf, limitWords, statusText } from '../AccountMenu.jsx'
 import { addAccount } from '../../addaccount.js'
+import { maker } from '../../agentSetup.js'
 import { openModels } from '../models/open.js'
 import { t, tx } from '../../i18n/index.js'
 
@@ -82,7 +83,7 @@ export function agentSources(data, { only = null, make, onReady = data.reload })
   const kinds = (data.kinds || []).filter((k) => !only || only(k))
   for (const k of kinds) {
     const g = data.groups.find((x) => x.kind === k.kind) || null
-    const base = { kind: k.kind, kindLabel: k.label, label: k.label, fav: k.kind, load: () => data.loadModels(k.kind) }
+    const base = { kind: k.kind, kindLabel: k.label, label: k.label, fav: k.kind, ...(k.madeBy?.not ? { sub: maker(k.madeBy) } : {}), load: () => data.loadModels(k.kind) }
     const list = g && asList(g) && g.accounts.length > 1 ? g.accounts : null
     if (!list) {
       const out1 = data.signedOut(k.kind)

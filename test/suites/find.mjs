@@ -38,7 +38,7 @@ try {
   const billing = h('billing')
   const find = (q, more = '') => kit.api(`/find?q=${encodeURIComponent(q)}${more}`)
   const said = writeLog(kit, 'claude', { cwd: billing, at: daysAgo(3), branch: 'fix-totals', say: [['user', 'Look at the totals page'], ['assistant', 'The Invoices were rounded twice. I fixed the rounding bug in the export.'], ['user', 'Merci, à Orléans aussi']] })
-  const LOGS = { codex: 'marmalade', gemini: 'persimmon', agy: 'tamarind', qwen: 'rambutan', copilot: 'dragonfruit', cursor: 'elderberry', chat: 'gooseberry' }
+  const LOGS = { codex: 'marmalade', gemini: 'persimmon', agy: 'tamarind', qwen: 'rambutan', copilot: 'dragonfruit', cursor: 'elderberry', grok: 'mulberry', chat: 'gooseberry' }
   const made = {}
   for (const [kind, word] of Object.entries(LOGS)) made[kind] = writeLog(kit, kind, { cwd: kind === 'chat' ? path.join(kit.data, 'chats') : h(`${kind}-work`), at: daysAgo(5), say: [['user', `Start the ${kind} job`], ['assistant', `Done: the ${word} recipe is in the second file.`]] })
   // (Antigravity CLI's logs don't say their folder: only those of agents Bridge AI has, or had.)
@@ -54,6 +54,9 @@ try {
     ok(r.length === 1 && r[0].kind === kind && r[0].sessionId === made[kind].id && r[0].why.where === 'said', `${kind}: found by what was said`, r)
   }
   ok((await find('dragonfruit')).results[0].fullCwd === path.join(kit.home, 'copilot-work') && (await find('persimmon')).results[0].fullCwd === path.join(kit.home, 'gemini-work'), 'with the folder it ran in')
+  ok((await find('mulberry')).results[0].fullCwd === path.join(kit.home, 'grok-work'), 'Grok Build\'s too, from the name of the folder it keeps them in', (await find('mulberry')).results[0])
+  writeLog(kit, 'grok', { cwd: h('grok-work'), at: daysAgo(4), say: [['user', 'Look into it'], ['assistant', 'The cloudberry jam.']], more: { session_kind: 'subagent' } })
+  ok((await find('cloudberry')).results.length === 0, 'a conversation of one of its subagents isn\'t one of yours')
   ok((await find('elderberry')).results[0].cant === 'folder', 'and one whose log doesn\'t say its folder says it can\'t be resumed from here')
   // Codex packs its older logs.
   const packed = writeLog(kit, 'codex', { cwd: h('codex-old'), at: daysAgo(40), say: [['user', 'Old one'], ['assistant', 'The quince jelly has set.']] })
