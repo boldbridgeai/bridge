@@ -194,13 +194,13 @@ try {
 
   // ---------- Stop using it: the place given back ----------
   for (const x of [s, ph]) await x.ctx.close()
-  await k.api('/relay/forget', {})
+  await k.you('/relay/forget', {})
   ok(!!(await until(async () => (await hr.stats(TOKEN)).accounts.on === 1, 10000)), 'Stop using the relay gives the account\'s place back at once', (await hr.stats(TOKEN)).accounts)
   const relayFile = () => JSON.parse(fs.readFileSync(path.join(k.data, 'relay.json'), 'utf8'))
   await until(async () => (await k.api('/account?fresh=1')).relay?.on, 8000)
-  await k.api('/relay/deploy', { method: 'hosted' })
+  await k.you('/relay/deploy', { method: 'hosted' })
   await hr.down()
-  await k.api('/relay/forget', {})
+  await k.you('/relay/forget', {})
   const held = await until(() => relayFile().leaving?.length === 1 && relayFile(), 10000, 200)
   ok(!!held && (await hr.stats(TOKEN)).accounts.on === 2 && !(await k.api('/relay')).configured, 'stopped while the relay can\'t be reached: it\'s stopped here, and Bridge AI keeps the address to tell the relay later', held?.leaving?.map((l) => l.url))
   await hr.up()

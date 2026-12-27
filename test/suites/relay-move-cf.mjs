@@ -86,7 +86,7 @@ try {
   const keyBefore = relayJson(a).key.public
 
   // ---------- Your own Cloudflare, with an API token ----------
-  const moved = await a.api('/relay/deploy', { method: 'token', token: TOKEN })
+  const moved = await a.you('/relay/deploy', { method: 'token', token: TOKEN })
   const at = moved.url
   ok(moved.method === 'token' && !moved.hosted && new RegExp(`^http://bridge-[0-9a-f]{10}\\.bridge-[0-9a-f]{8}\\.localhost:${cf.port}$`).test(at || '') && moved.moved?.from === hostedAt && moved.moved.hosted === true, 'Studio moves to a Worker of its own on Cloudflare, saying where from', { url: at, method: moved.method, moved: moved.moved })
   const ids = (list) => list.map((d) => d.id).sort().join()

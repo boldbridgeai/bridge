@@ -238,6 +238,19 @@ try {
     ok(/Side is New: .* Keep it in the Bridge AI app on Studio, or on a phone it already keeps\./.test(beside.out) && !/Keep it\?/.test(beside.out) && (await device(studio, beside.c.deviceId))?.fresh === true, 'with the app here, it says where to keep it and doesn\'t ask', beside.out.slice(0, 600))
   })
 
+  await part('the relay itself', async () => {
+    const was = (await studio.api('/relay')).url
+    const tries = []
+    for (const as of [studio.api, asPerson(studio, { cookieOnly: true })]) for (const [at, body] of [['deploy', { method: 'hosted' }], ['deploy', { method: 'token', token: 'cf-test-token-0000000000000000' }], ['forget', {}]]) tries.push(await tried(as(`/relay/${at}`, body)))
+    ok(tries.every((r) => r.status === 403 && r.code === 'person' && /in the Bridge AI app on Studio\. Not from a browser tab, a program or an agent\.$/.test(r.said || '')) && (await studio.api('/relay')).url === was, 'a program or a browser tab can\'t change which relay Studio is on, or have it stop using it', tries)
+    if (!IS_WIN) for (const args of [['relay', 'setup', '--hosted', '--yes'], ['relay', 'forget', '--yes']]) {
+      const r = spawnSync(process.execPath, [CLI, ...args], { cwd: studio.dir, env: cliEnv(studio), encoding: 'utf8', timeout: 30000 })
+      ok(r.status === 1 && /in the Bridge AI app on Studio: Settings/.test(r.stdout + r.stderr) && (await studio.api('/relay')).url === was, `bridge-ai ${args.slice(0, 2).join(' ')}: says where to do it`, r.stdout + r.stderr)
+    }
+    const forgot = await tried(asPerson(studio)('/relay/forget', {}))
+    ok(forgot.status === 200 && !(await studio.api('/relay')).configured, 'the app\'s own window can', forgot)
+  })
+
   await part('a server with no app', async () => {
     const c = await pair(home, 'Tablet')
     const no = await tried(home.api(keep(c.deviceId), {}))

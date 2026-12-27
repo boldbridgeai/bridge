@@ -535,7 +535,7 @@ try {
   const p8d = await pairWith(rb, k8, codeOf(h8.json?.link), 'Eight')
   p8d.p.close?.()
   ok(p8d.answered, 'control: a phone of Studio\'s on Desk', h8.json)
-  await a.api('/relay/forget', {})
+  await a.you('/relay/forget', {})
   ok(!(await devices(a)).some((d) => d.id === p8.deviceId), 'control: Studio stopped using its relay, forgetting its phones')
   ok(!!(await until(async () => !(await devices(b)).some((d) => d.id === p8d.p.deviceId), 20000, 300)), 'Desk forgets the phone that came through Studio too')
   const p8again = await linkAs(rb.url, { device: k8.device, hostKey: p8d.p.hostKey, name: 'Eight' })

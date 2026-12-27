@@ -31,7 +31,7 @@ export function placeOf(url, { waits = false } = {}) {
   if (bot) return `bot:${bot}`
   if (/^\/bots(\/|$)/.test(p)) return 'bots'
   if (/^\/connections\//.test(p)) return 'connections'
-  if (/^\/(relay\/devices\/[^/]+\/keep|machines)(\/|$)/.test(p)) return 'machines'
+  if (/^\/(relay\/(devices\/[^/]+\/keep|deploy|forget)|machines)(\/|$)/.test(p)) return 'machines'
   if (/^\/backup\//.test(p)) return 'backup'
   if (/^\/routines(\/|$)/.test(p)) return 'home'
   if (/^\/settings(\/|$)/.test(p)) return 'settings'

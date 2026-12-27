@@ -7747,12 +7747,20 @@ app.post('/api/home-widgets/:id/press', featureOff('home'), wrap(async (req) => 
   pushFleet()
   return { ...out, queued: true }
 }))
-app.post('/api/relay/deploy', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.deploy({ method: req.body?.method, token: req.body?.token, account: req.body?.account })) }))
+// Which relay this computer is reached by, once it keeps any device: another put in its place, or this
+// computer's key made new, cuts each of them off, so it's yours to do, as keeping one is (deviceYours).
+async function relayYours(req, what) {
+  onComputer(req)
+  if (!relay.status().devices.some((d) => !d.fresh) || await deviceYours(req)) return
+  const none = await windowkey.none()
+  throw Object.assign(new Error(`${relay.thisName()} keeps devices that reach it by its relay, so only you can ${what}: in ${none ? 'Bridge AI' : 'the Bridge AI app'} on ${relay.thisName()}. Not from ${none ? '' : 'a browser tab, '}a program or an agent.`), { status: 403, code: 'person' })
+}
+app.post('/api/relay/deploy', wrap(async (req) => { await relayYours(req, 'change it'); return relayFor(req, await relay.deploy({ method: req.body?.method, token: req.body?.token, account: req.body?.account })) }))
 app.post('/api/relay/update', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.update()) }))
 // review: the code for a computer set up for others to try (bridge-ai pair --review; relay.js).
 app.post('/api/relay/pair', wrap(async (req) => { onComputer(req); if (!req.body?.stop && !req.body?.review?.stop) agentHold(req); const rv = req.body?.review; if (rv) return rv.stop ? relay.stopReview() : relay.reviewPair(rv); return relayFor(req, await (req.body?.stop ? relay.stopPairing() : relay.pair({ window: signWindow(req) }))) }))
 app.post('/api/relay/awake', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.setAwake(!!req.body?.on)) }))
-app.post('/api/relay/forget', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.forget()) }))
+app.post('/api/relay/forget', wrap(async (req) => { await relayYours(req, 'stop using it'); return relayFor(req, await relay.forget()) }))
 // A phone can also remove itself (when it forgets this computer); another computer, only itself
 // (never a page or device through it). (Removed by you here: a phone that came through another of
 // your computers isn't paired through it again until you pair it here yourself: relay.js handCode.)
