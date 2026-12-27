@@ -235,7 +235,7 @@ try {
     await desk.api('/setup', { name: 'Tester' })
     ok(!!(await until(async () => (await kit.api('/relay')).online && (await desk.api('/relay')).online, 20000)), 'two computers, each on its relay (unchanged: the relay runs their requests with each one\'s own key)')
     const code = (await desk.api('/relay/pair', {})).pairing.code
-    await kit.api('/machines', { link: `${rd.url} ${code}` })
+    await kit.you('/machines', { link: `${rd.url} ${code}` })
     const m = await until(async () => (await kit.api('/machines')).machines.find((x) => x.name === 'Desk' && x.online && x.port), 30000, 300)
     ok(!!m, 'Studio is linked with Desk, which has a port of its own on Studio')
     const pane = (await kit.api('/panes')).panes[0]?.paneId || 'w1:p1'

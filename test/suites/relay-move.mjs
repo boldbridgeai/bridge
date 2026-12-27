@@ -75,7 +75,7 @@ try {
   await a.api('/setup', { name: 'Tester' })
   await l.api('/setup', { name: 'Tester' })
   ok(!!(await until(async () => (await a.api('/relay')).online && (await l.api('/relay')).online, 20000)), 'Studio and Laptop are each on a relay of their own')
-  await l.api('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
+  await l.you('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await other(l, 'Studio'))?.online && (await other(a, 'Laptop'))?.online, 30000)), 'Laptop is linked with Studio, each reaching the other')
 
   // Two phones: Pocket stays connected, Spare is put away. A phone is paired once Studio has its first

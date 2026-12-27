@@ -292,7 +292,7 @@ try {
   await desk.api('/account/verify', { email: 'sam@example.com', code: await acc.code('sam@example.com') })
   ok(!(await desk.api('/relay')).autoNext && (await desk.api('/relay')).configured && !(await desk.api('/relay')).hosted, 'Desk, signed in with the relay given, keeps its own relay: it has one set up, so nothing starts by itself')
   await until(async () => (await desk.api('/relay')).online, 15000)
-  await k.api('/machines', { link: (await desk.api('/relay/pair', {})).pairing.link })
+  await k.you('/machines', { link: (await desk.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await k.api('/machines')).machines.find((m) => m.name === 'Desk')?.online, 30000)), 'this computer is linked to Desk, reaching it')
   await a.p.reload()
   await a.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })

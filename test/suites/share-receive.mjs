@@ -44,7 +44,7 @@ try {
   await kit.api('/setup', { name: 'Tester' })
   ok(!!(await until(async () => (await kit.api('/relay')).online, 20000)), 'Bridge AI is connected to its relay')
   phone = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name: 'Phone', about: { name: 'Phone' } })
-  await until(() => kit.api(`/relay/devices/${phone.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
+  await until(() => kit.you(`/relay/devices/${phone.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
   const INBOX = path.join(kit.home, 'Bridge AI Inbox')
   const before = fs.readdirSync(kit.home).sort()
   // The desktop app's own feed, as the app hears it: what's said as files land in the Inbox.
@@ -147,7 +147,7 @@ try {
   // phone of its sends through it (machines.js forHeaders), and copying something of its own.
   const laptop = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name: 'Laptop', about: { name: 'Laptop', kind: 'computer' } })
   // As for the phone above: keep it once the computer has it (the pairing can land a moment after).
-  await until(() => kit.api(`/relay/devices/${laptop.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
+  await until(() => kit.you(`/relay/devices/${laptop.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
   const forPhone = [['x-bridge-for', '1'], ['x-bridge-for-id', 'pixel-1'], ['x-bridge-for-name', 'Pixel'], ['x-bridge-for-kind', 'phone']]
   const viaLaptop = async (name, bytes, h = []) => {
     const b = await laptop.request('POST', '/api/transfers/in', { key: `via-${Math.random().toString(36).slice(2)}`, name, files: [{ size: bytes.length }], to: { where: 'inbox' } }, [['content-type', 'application/json'], ...h])

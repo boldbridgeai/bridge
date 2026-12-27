@@ -104,7 +104,7 @@ try {
   await until(async () => (await a.api('/relay')).online && (await c.api('/relay')).online && (await l.api('/relay')).online, 20000)
   for (const k of [c, l]) {
     const p = (await a.api('/relay/pair', {})).pairing
-    await k.api('/machines', { link: `${ra.url} ${p.code}` })
+    await k.you('/machines', { link: `${ra.url} ${p.code}` })
   }
   const linked = await until(async () => { const ms = (await a.api('/machines')).machines; return ms.filter((m) => m.online).length === 2 && ms }, 40000)
   ok(!!linked, 'Studio, Desk and Laptop are linked')

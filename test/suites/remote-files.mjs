@@ -121,7 +121,7 @@ try {
 
   // ---------- Laptop: Studio's files through the link (/m/) ----------
   const p = (await a.api('/relay/pair', {})).pairing
-  await lap.api('/machines', { link: `${ra.url} ${p.code}` })
+  await lap.you('/machines', { link: `${ra.url} ${p.code}` })
   const studio = await until(async () => (await lap.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   ok(!!studio, 'Laptop is linked to Studio')
   const M = `${lap.url}/m/${studio.id}`

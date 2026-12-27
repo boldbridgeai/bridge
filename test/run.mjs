@@ -115,6 +115,8 @@ const SUITES = [
   // the same in the app, readable as drawn, idle with a wallpaper, and the font in every terminal.
   { name: 'look-file', build: null, covers: [/^src\/(colors|themeFile|termFont|appearance|wallpaper)\.js$/, /^src\/components\/(Terminal|LiveShell|HerdrView|ShellTab|Terminals)\.jsx$/, /^shared\/telemetry-schema\.json$/, /^server\/counts\.js$/] },
   { name: 'look-ui', build: 'dist', browser: true, minutes: 8, covers: [/^src\/(appearance|colors|themeFile|termFont|wallpaper|download|counts)\.js$/, /^src\/main\.jsx$/, /^src\/components\/(Appearance|Terminal|LiveShell|HerdrView|ShellTab|Terminals)\.jsx$/, /^src\/components\/settings\/(Advanced\.jsx|search\.js)$/, /^src\/styles\.css$/, /^desktop\/(look|preload)\.js$/, /^test\/lib\/bgdecks\.mjs$/, /^test\/stand-ins\/long-output\.cjs$/] },
+  // What's yours alone to turn on, looked for in the whole file and in one setting alike.
+  { name: 'settings-kept', build: null, covers: [/^server\/(settings|index|paths)\.js$/] },
   { name: 'settings-ui', build: 'dist', browser: true, covers: [/^src\/enter\.js$/, /^src\/components\/EnterHint\.jsx$/, /^src\/components\/settings\//, /^src\/components\/(Settings|Appearance|Palette|Machines)\.jsx$/, /^src\/(dictation|voice)\/[\w.]+\.css$/, /^src\/styles\.css$/] },
   { name: 'app-ui', build: 'dist', browser: true, minutes: 8, covers: [/^index\.html$/, /^public\//, /^vite\.config\.js$/, /^server\/(index|attach|terminal|settings)\.js$/, /^server\/runtime\//], uses: ['src/main.jsx', 'src/components/Settings.jsx', 'src/components/Terminal.jsx', 'src/components/Terminals.jsx', 'src/components/ShellTab.jsx', 'src/components/meetings/Meetings.jsx'] },
   // Every button and link you can see on the main views (Home, an agent's Chat, Terminal and Files,
@@ -285,6 +287,8 @@ const SUITES = [
   // A phone paired with one computer, on your others through their own relays: what each computer decides.
   { name: 'phone-handoff', build: null, minutes: 4, covers: [/^server\/(machines|relay|remote|letin|notify|push|index)\.js$/, /^relay\/web\/link\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/, /^test\/lib\/linkclient\.mjs$/] },
   { name: 'phone-handoff-security', build: null, minutes: 8, covers: [/^server\/(machines|relay|remote|letin|relayproof|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
+  // Who keeps a phone, allows a computer or links one: you, never a program with the key or a browser tab.
+  { name: 'device-kept', build: null, covers: [/^server\/(index|machines|relay|relayproof|remote|screenpilot|windowkey)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   // What changes who may connect or link, only from the computer itself: never through another's /m/ proxy.
   { name: 'computer-only-routes', build: null, covers: [/^server\/(index|machines|machinepages|relay|relayproof|remote|screentell|backup|account|letin|issues)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/(relay|accounts)\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   // Setting an agent up from its row, what goes wrong, and where the first run's old questions went.

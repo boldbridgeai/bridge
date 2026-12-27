@@ -76,7 +76,7 @@ try {
   await desk.api('/agents/catalog')
   ok(!!(await until(async () => (await desk.api('/relay')).online && (await studio.api('/relay')).online, 20000)), 'Desk and Studio are each connected to their own relay')
   // Studio linked with Desk.
-  await studio.api('/machines', { link: `${rd.url} ${(await desk.api('/relay/pair', {})).pairing.code}` })
+  await studio.you('/machines', { link: `${rd.url} ${(await desk.api('/relay/pair', {})).pairing.code}` })
   const deskM = await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Desk' && m.online), 30000, 300)
   ok(!!deskM, 'Studio is linked with Desk')
   const hasLink = fs.existsSync(path.join(desk.home, 'escape'))
@@ -105,7 +105,7 @@ try {
     await keepPhones()
     return { ctx, phone, f: opened ? frame() : null, errors }
   }
-  const keepPhones = async () => { for (const d of ((await desk.api('/relay')).devices || []).filter((x) => x.kind !== 'computer' && x.fresh)) await desk.api(`/relay/devices/${d.id}/keep`, {}) }
+  const keepPhones = async () => { for (const d of ((await desk.api('/relay')).devices || []).filter((x) => x.kind !== 'computer' && x.fresh)) await desk.you(`/relay/devices/${d.id}/keep`, {}) }
   // The phone paired last, by its name on Desk (the page names it: "Mac, browser").
   const newestPhone = async () => [...((await desk.api('/relay')).devices || [])].filter((d) => d.kind !== 'computer').sort((x, y) => String(x.addedAt).localeCompare(String(y.addedAt))).pop()?.name || null
   // Every section of a bot's Settings (Advanced open), each brought into view, then each tab:
@@ -327,7 +327,7 @@ try {
     ok(r.status === 403 && r.json?.code === 'person' && /^Keep this phone in Bridge AI on Desk first: only you can let Atlas do more \(who can ask\), there or on a phone it keeps\.$/.test(r.json?.error || '') && (await botOf(id)).settings.who === 'named' && (await botOf(id)).settings.limits.day !== 1, 'who may ask widened from a phone just paired, with a limit lowered beside it: refused, neither kept, saying to keep the phone on Desk first', r.json)
     r = await ask('POST', `/bots/${id}/settings`, { limits: { day: 5 }, others: 'silent' })
     ok(okay(r) && r.json.settings.limits.day === 5 && r.json.settings.others === 'silent', 'a limit lowered and what others get, from that phone: taken', r.json?.settings)
-    await desk.api(`/relay/devices/${phone.deviceId}/keep`, {})
+    await desk.you(`/relay/devices/${phone.deviceId}/keep`, {})
     r = await ask('POST', `/bots/${id}/settings`, { description: 'Answers about prices', who: 'channels', others: 'silent', auto: true, retention: '1y', memory: 'auto', limits: { day: 7, atOnce: 1, minutes: 5 }, agentsStatus: true, agentCopies: true, readsFrom: ['~/pricing', '~/launch'] })
     const s = r.json?.settings
     ok(okay(r) && s?.who === 'channels' && s.others === 'silent' && s.auto === true && s.retention === '1y' && s.memory === 'auto' && s.limits.day === 7 && s.agentsStatus && s.agentCopies && s.readsFrom.length === 2, 'its settings: who may ask, what others get, how answers go, its record, memory, limits, its folders', s)
@@ -447,7 +447,7 @@ try {
     const phone = await linkAs(rd.url, { code: (await desk.api('/relay/pair', {})).pairing.code, name: 'Pocket 3', about: { name: 'Pocket 3' } })
     // (Desk records a phone once its first sealed message (ABOUT) is opened, a moment after the welcome
     // linkAs returns on: kept once it's there, as mac-native does.)
-    ok(!!(await until(() => desk.api(`/relay/devices/${phone.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)), 'the phone kept at Desk once Desk has it', phone.deviceId)
+    ok(!!(await until(() => desk.you(`/relay/devices/${phone.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)), 'the phone kept at Desk once Desk has it', phone.deviceId)
     const ask = (m, u, body) => phone.request(m, `/api${u}`, body)
     let r = await ask('POST', '/connections', { platform: 'slack', name: 'tester_bot' })
     const c = r.json

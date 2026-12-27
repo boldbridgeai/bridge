@@ -28,7 +28,7 @@ try {
   // A phone of Studio's to pass to (paired in Node, kept).
   const pocket = await linkAs(ra.url, { code: (await a.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
   await pocket.request('GET', '/api/version')
-  await a.api(`/relay/devices/${pocket.deviceId}/keep`, {})
+  await a.you(`/relay/devices/${pocket.deviceId}/keep`, {})
   const { b, which } = await browser()
   bw = b
   const items = async () => (await a.api('/passit')).items
@@ -110,7 +110,7 @@ try {
     const opened = await until(() => app()?.evaluate(() => fetch('/api/version').then((x) => x.ok)), 30000, 200)
     ok(!!opened, `${label}: paired, and Bridge AI is open in it`, opened ? undefined : await phoneSaw(p))
     const fresh = (await a.api('/relay')).devices.find((d) => d.fresh && d.kind !== 'computer')
-    if (fresh) await a.api(`/relay/devices/${fresh.id}/keep`, {})
+    if (fresh) await a.you(`/relay/devices/${fresh.id}/keep`, {})
     // (Asked again until Bridge AI in the frame is listening: it may still be starting.)
     const shown = await until(async () => {
       await app().evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'passit' } })))

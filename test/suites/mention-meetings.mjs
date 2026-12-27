@@ -46,7 +46,7 @@ const meeting = (k, id, title, at, summary, pictures = []) => {
 // One computer linked to another with its pairing code, and seen online there.
 const link = async (from, to, rel, name) => {
   const p = (await to.api('/relay/pair', {})).pairing
-  await from.api('/machines', { link: `${rel.url} ${p.code}` })
+  await from.you('/machines', { link: `${rel.url} ${p.code}` })
   return until(async () => (await from.api('/machines')).machines.find((m) => m.name === name && m.online), 30000, 300)
 }
 

@@ -80,7 +80,7 @@ try {
   const b = await kitWith('Laptop', rb)
   ok(!!(await until(async () => (await a.api('/relay')).online && (await b.api('/relay')).online, 20000)), 'each is connected to its own relay')
   const p = (await a.api('/relay/pair', {})).pairing
-  await b.api('/machines', { link: `${ra.url} ${p.code}` })
+  await b.you('/machines', { link: `${ra.url} ${p.code}` })
   ok(!!(await online(a, 'Laptop')) && !!(await online(b, 'Studio')), 'Studio and Laptop are linked, both ways')
   const laptop = (await other(a, 'Laptop')).id
   const studio = (await other(b, 'Studio')).id
@@ -88,7 +88,7 @@ try {
   const phone = async (name, keep = true) => {
     const c = await linkAs(ra.url, { code: (await a.api('/relay/pair', {})).pairing.code, name, about: { name } })
     await c.request('GET', '/api/version')
-    if (keep) await a.api(`/relay/devices/${c.deviceId}/keep`, {})
+    if (keep) await a.you(`/relay/devices/${c.deviceId}/keep`, {})
     return c
   }
   const pocket = await phone('Pocket')

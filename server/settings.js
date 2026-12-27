@@ -56,12 +56,24 @@ export function setKey(key, value) {
   return changedKeys(before, next)
 }
 
-// Replace the whole file with text you edited. It must be a JSON object.
-export function replaceRaw(text) {
+// The groups what may not be changed from just anywhere is looked for in (index.js settingsKept). One
+// that isn't a group ("meetings": "x") is refused, never read as one with nothing in it.
+const GROUPS = ['trials', 'chief', 'updates', 'remoteScreen', 'mcpServer', 'obsidianSync', 'meetings', 'memory', 'mac', 'desktop', 'computerUse', 'usage', 'shareLinks', 'bots']
+export function groupsOk(obj) {
+  const bad = GROUPS.find((k) => obj?.[k] != null && (typeof obj[k] !== 'object' || Array.isArray(obj[k])))
+  if (bad) throw Object.assign(new Error(`"${bad}" in the settings holds a group ({ ... }), so nothing was saved.`), { status: 400 })
+}
+// The text you edited, as what the file would hold: a JSON object, its groups groups.
+export function parseRaw(text) {
   let obj
   try { obj = JSON.parse(text) } catch (e) { throw Object.assign(new Error(`Not valid JSON: ${e.message}`), { status: 400 }) }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw Object.assign(new Error('The file must hold a JSON object ({ ... })'), { status: 400 })
-  obj = outOfBeta(obj)
+  groupsOk(obj)
+  return outOfBeta(obj)
+}
+// Replace the whole file with text you edited.
+export function replaceRaw(text) {
+  const obj = parseRaw(text)
   const before = readUser()
   writeUser(obj)
   return changedKeys(before, obj)

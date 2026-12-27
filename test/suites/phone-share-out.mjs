@@ -165,7 +165,7 @@ try {
       await row(f, 'sound').locator('.so-pick').click()
       const notKept = await said(f, /Couldn't share/)
       ok(/^Couldn't share Pricing review\.(m4a|wav): Keep this phone in Bridge AI on Studio first, where it says it paired\.$/.test(notKept || ''), 'a phone not kept yet: the sound is refused, and it says to keep the phone first', notKept)
-      await api(`/relay/devices/${id}/keep`, {})
+      await kit.you(`/relay/devices/${id}/keep`, {})
 
       // Kept: the sound, as one file of both sides.
       await row(f, 'sound').locator('.so-pick').click()
@@ -229,7 +229,7 @@ try {
     const ctx = await ctxOf({ mode: 'dark', downloads: true, size: { width: 820, height: 1180 }, init: (o) => { if (window !== window.top && location.origin === o) { try { delete Navigator.prototype.share; delete Navigator.prototype.canShare } catch { /* none */ } } } })
     const { p, f, id } = await pair(ctx)
     if (f) {
-      await api(`/relay/devices/${id}/keep`, {})
+      await kit.you(`/relay/devices/${id}/keep`, {})
       await toMeeting(f)
       await openShare(f)
       await sleep(500) // (as it's come up)
@@ -295,7 +295,7 @@ try {
     const { p, f, id } = await pair(ctx)
     ok(!!f, 'the iPhone app (stood in for), paired through the relay')
     if (f) {
-      await api(`/relay/devices/${id}/keep`, {})
+      await kit.you(`/relay/devices/${id}/keep`, {})
       // From the list: a meeting's own menu has Share… too.
       await f.locator('.tabbar button', { hasText: 'Meetings' }).click({ timeout: 15000 })
       await f.locator('.mt-row-open', { hasText: 'Pricing review' }).click({ button: 'right', timeout: 15000 })
@@ -377,7 +377,7 @@ try {
     const { p, f, id } = await pair(ctx)
     ok(!!f, 'the Android app (stood in for), paired through the relay')
     if (f) {
-      await api(`/relay/devices/${id}/keep`, {})
+      await kit.you(`/relay/devices/${id}/keep`, {})
       await toMeeting(f)
       await openShare(f)
       const tools = () => p.evaluate(() => window.__tools)
@@ -413,7 +413,7 @@ try {
     const { p, f, id } = await pair(ctx)
     if (f) {
       await p.evaluate(() => { window.__tools.hasParts = false })
-      await api(`/relay/devices/${id}/keep`, {})
+      await kit.you(`/relay/devices/${id}/keep`, {})
       await toMeeting(f)
       await openShare(f)
       await row(f, 'video-2').locator('.so-pick').click()
@@ -436,7 +436,7 @@ try {
       const av = await video()
       ok(a.status === 403 && /Keep this phone in Bridge AI on Studio first/.test(a.json?.error || ''), 'not kept yet: the sound is refused (Pass It\'s rule), saying to keep it', a)
       ok(av.status === 206, 'and the video, as every download through the relay today, isn\'t (a phone paired and not kept yet can download)', av.status)
-      await api(`/relay/devices/${c.deviceId}/keep`, {})
+      await kit.you(`/relay/devices/${c.deviceId}/keep`, {})
       const b2 = await sound()
       ok(b2.status === 206, 'kept: the sound', b2.status)
       await api('/remote/devices', { id: c.deviceId, allowed: false })
@@ -468,7 +468,7 @@ try {
     const { p, f, id } = await pair(ctx)
     ok(!!f, 'a phone for Files, Studio and Tools')
     if (f) {
-      await api(`/relay/devices/${id}/keep`, {})
+      await kit.you(`/relay/devices/${id}/keep`, {})
       const shared = () => f.evaluate(() => window.__shared)
       const shareReady = async (n) => { await said(f, /^Ready\. Tap Share/, 60000); await f.locator('.so-ready button').click(); await said(f, /^Shared /); return (await shared())[n] }
       await tapPlace(f, 'studio')
