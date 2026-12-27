@@ -493,6 +493,8 @@ try {
       await openAgent(p, O)
       const card = p.locator('.sa-ask[data-subagent-ask="apply"]').first()
       const [posted, asked] = [[], []] // the messages this page sends as you, and what it asks about the screen
+      // (That's answered here, with a no: were a message to say @screen again, this computer's own isn't asked.)
+      await ctx.route('**/api/screen-use/**', (r) => (r.request().method() === 'POST' ? r.fulfill({ json: { code: 'tools', why: 'Not in this check.' } }) : r.continue()))
       p.on('request', (r) => { const at = new URL(r.url()).pathname; if (r.method() !== 'POST') return; if (/^\/api\/agents\/[^/]+\/(?:prompt|queue|steer)$/.test(at)) posted.push(r.postDataJSON()?.text); if (/^\/api\/screen-use\//.test(at)) asked.push(at) })
 
       // Ask first (as it is unless you say otherwise), a worker's new hook among the changes, no check.
