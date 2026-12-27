@@ -3,8 +3,8 @@
 // log for a folder is, the session it started after a time (agents.js sessionId 'discover': no new flags, so an
 // older version still starts), and its messages in the shape Chat shows (transcripts.js).
 // Formats as of Gemini CLI 0.72, Qwen Code 0.29, Copilot CLI 1.0.124 and Cursor Agent 2026.12.04,
-// read from their published source; Antigravity CLI's as its docs and others' readers of it say
-// (1.5.27), and as it writes them (1.6.4, .github/workflows/cli-versions.yml). OpenCode, Crush, Goose, Kiro CLI and Grok keep theirs in SQLite and Amp on its servers: their
+// read from their published source; Antigravity CLI's (1.5.27) as its docs and others' readers of it
+// say. OpenCode, Crush, Goose, Kiro CLI and Grok keep theirs in SQLite and Amp on its servers: their
 // Chat is made from their terminal (termchat.js), as is any of these whose log isn't found. A log
 // that can't be read is said so in Chat, which shows what the terminal showed instead (index.js chatOf).
 import fs from 'node:fs'
