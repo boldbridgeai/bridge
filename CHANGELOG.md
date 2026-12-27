@@ -4,26 +4,6 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 
 ## 3.31.0-beta.2
 
-xAI's own Grok, a safer Mac app, and security updates.
-
-### Changes
-
-- **Set up installs Grok Build**, xAI's own agent, in place of the community `@vibe-kit/grok-cli`. It starts with a model, effort, permission mode and first message; its conversations can be resumed or copied, and Chat and Find read them.
-- **Another maker's `grok`** is listed as Grok CLI with who makes it, and keeps working. xAI's can be set up beside it.
-- **Grok Build's questions as it starts** (signing in, trusting a folder) show under Needs You, with its answers as buttons.
-- **A file Grok Build changed** opens as a diff in Chat, and the model menu shows the model it's on, also after `/model` in its terminal.
-- **Fixed**: Chat's diff of a file Antigravity CLI changed left out the quotes of a line that is wholly in quotes.
-- Antigravity CLI and Grok Build are checked against Chat every day, on their newest versions, as Claude Code and Codex are.
-- **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
-
-### Security
-
-- **On a Mac**, another program can't have Bridge AI's own executable run its code, so it can't use Bridge AI's Accessibility or Input Monitoring that way. Each Mac build is checked for this, its fuses and its signature before it's released.
-- Bridge AI refuses a switch given with whitespace before it as it starts, like any other switch. On a Mac it ignores `SSLKEYLOGFILE`.
-- postcss-selector-parser 7.1.8. For building and tests: cross-spawn 7.1.2, tar 8.0.2, unzipper 0.12.5 and minimatch 11.0.10.
-
-## 3.31.0-beta.1
-
 Talk to the Chief of Staff out loud from anywhere, run open models on your own computer, pick any agent and model in one place, and set up an agent with one button.
 
 ### Changes
@@ -43,7 +23,7 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Setting up goes on when Bridge AI restarts**: an install or a sign-in under way is picked up in the tab it was in, so nothing is started twice. One that stopped meanwhile says so.
 - **A pasted sign-in code** is typed only while the sign-in still asks for one.
 - **A full disk** during a Node.js or model download says so on its row. Node.js's asks for 350 MB free before it starts.
-- **Who makes an agent** is on its row in Set up where the name could mislead: Grok's is made by Vibe Kit, not xAI.
+- **Who makes an agent** is on its row in Set up where the name could mislead.
 - **What an agent starts with** is one field, model and effort, in its row in Settings › Agents & Models › Agents, with where it comes from: recommended for your plan, your choice, set in the agent itself, or its default. The default agent's model is shown there, no longer a second time under Default agent.
 - **What the first run's steps asked is asked where it's needed**: What you use Bridge AI for is in Settings › You and starts as Both (agents and meetings). Keeping the computer awake is asked once, as a phone is paired. Obsidian is offered once, in a line under the first meeting's notes, at this computer. Speech models, the calendar and the rest stay in Settings › Agents & Models › Agents › Set up, or set themselves up the first time they're used.
 - **The first run ends on New** when an agent is signed in, a key is connected, or Ollama or LM Studio is running, and on Home otherwise.
@@ -119,6 +99,19 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Its own branch** is offered to an agent only where git can make one. In a repository with no commits yet, it says why not.
 - **Words you dictate** go to the end of a draft you haven't clicked in.
 - **About & Updates** says where your data is kept and how to delete it.
+- **Set up installs Grok Build**, xAI's own agent, in place of the community `@vibe-kit/grok-cli`. It starts with a model, effort, permission mode and first message; its conversations can be resumed or copied, and Chat and Find read them.
+- **Another maker's `grok`** is listed as Grok CLI with who makes it, and keeps working. xAI's can be set up beside it.
+- **Grok Build's questions as it starts** (signing in, trusting a folder) show under Needs You, with its answers as buttons.
+- **A file Grok Build changed** opens as a diff in Chat, and the model menu shows the model it's on, also after `/model` in its terminal.
+- **Fixed**: Chat's diff of a file Antigravity CLI changed left out the quotes of a line that is wholly in quotes.
+- Antigravity CLI and Grok Build are checked against Chat every day, on their newest versions, as Claude Code and Codex are.
+- **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
+
+### Security
+
+- **On a Mac**, another program can't have Bridge AI's own executable run its code, so it can't use Bridge AI's Accessibility or Input Monitoring that way. Each Mac build is checked for this, its fuses and its signature before it's released.
+- Bridge AI refuses a switch given with whitespace before it as it starts, like any other switch. On a Mac it ignores `SSLKEYLOGFILE`.
+- postcss-selector-parser 7.1.8. For building and tests: cross-spawn 7.1.2, tar 8.0.2, unzipper 0.12.5 and minimatch 11.0.10.
 
 ## 3.30.0-beta.9
 
