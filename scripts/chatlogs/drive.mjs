@@ -122,6 +122,20 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
       for (let i = 0; i < 100 && term.ended == null; i++) await sleep(100)
       if (term.ended == null) { try { term.p.kill() } catch { /* gone */ } for (let i = 0; i < 30 && term.ended == null; i++) await sleep(100) }
     }
+    // Antigravity CLI's first start: pages to go through before it takes the first message (a colour
+    // scheme, then its terms, whose box to hand your conversations to Google stays as it comes).
+    const welcome = async (begun) => {
+      for (let n = 0, tries = 0; n < 10 && !begun() && term.ended == null; n++) {
+        await still()
+        const now = () => onScreen().join('\n')
+        look(`its first start, page ${n + 1}`, onScreen())
+        if (begun() || !/\[\s*(?:Next|Continue|Done|Previous)\s*\]/i.test(now())) { if (n > 2) return; continue }
+        if (!/\[\s*Done\s*\]/i.test(now())) { await keys('\r'); continue }
+        for (let d = 0; d < 5 && /enter Toggle/i.test(now()); d++) { await keys('\x1b[B'); await sleep(500); look(`its first start, down ${d + 1}`, onScreen()) }
+        if (tries++ % 2 === 0) { await keys('\x1b[C'); await sleep(500); look('its first start, right', onScreen()) }
+        await keys('\r')
+      }
+    }
     // The conversation it's in now, by the log that has what was said last; else the id it was given.
     const idNow = (text) => {
       const found = []
@@ -151,6 +165,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
           const id = kind === 'claude' ? crypto.randomUUID() : null
           at = Date.now()
           await start(startsWith(kind, { model: set, id, prompt: t.text, cwd, version }), id)
+          if (kind === 'agy') await welcome(() => turn.model)
         } else if (t.before === 'resume') {
           const id = idNow(words)
           await close()
@@ -180,7 +195,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         await still()
         const did = !turn.answered ? null : !t.does || (t.does === 'command' ? /lantern-ok/.test(turn.came) : fs.readFileSync(turn.path, 'utf8') === turn.after)
         said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...(i === 0 && { opening: true }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does }) }) })
-        if (!did) look(t.step, onScreen())
+        if (!did || kind === 'agy') look(t.step, onScreen())
         if (!turn.answered) {
           untried(t.step, term.ended != null ? `it closed by itself (code ${Number(term.ended)})` : turn.model ? 'it never came back for the answer' : 'the model was never asked')
           skip(i)
