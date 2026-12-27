@@ -11,7 +11,7 @@ import { t } from '../i18n/index.js'
 // usual login. onCheck runs once it's signed in and when you come back to the window, so what asked for
 // it recovers by itself.
 const OWN_LOGIN = new Set(['claude', 'codex'])
-const LOGIN = new Set(['gemini', 'agy', 'copilot', 'cursor', 'opencode', 'amp', 'goose', 'crush'])
+const LOGIN = new Set(['gemini', 'agy', 'copilot', 'cursor', 'opencode', 'amp', 'goose', 'crush', 'grok'])
 export const canSignIn = (kind) => OWN_LOGIN.has(kind) || LOGIN.has(kind)
 export const openSettings = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
 export const openSignIn = (detail) => window.dispatchEvent(new CustomEvent(detail.account ? 'bridge-add-account' : 'bridge-sign-in', { detail }))

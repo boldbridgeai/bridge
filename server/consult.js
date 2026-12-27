@@ -34,7 +34,10 @@ const TIMEOUT = 4 * 60 * 1000
 export const CLI = {
   claude: (p, m) => ['-p', p, ...(m ? ['--model', m] : [])],
   codex: (p, m, out) => ['exec', '--skip-git-repo-check', '-s', 'read-only', '-o', out, ...(m ? ['-m', m] : []), p],
-  grok: (p, m) => ['-p', p, ...(m ? ['-m', m] : [])],
+  // (Grok Build: what it isn't allowed already is refused, not asked, docs.x.ai/build/enterprise; and it
+  // doesn't update itself meanwhile, docs.x.ai/build/cli/headless-scripting.)
+  grok: (p, m) => ['-p', p, '--permission-mode', 'dontAsk', '--no-auto-update', ...(m ? ['-m', m] : [])],
+  'grok-cli': (p, m) => ['-p', p, ...(m ? ['-m', m] : [])],
   cursor: (p, m) => ['-p', p, '--output-format', 'text', ...(m ? ['--model', m] : [])],
   opencode: (p, m) => ['run', ...(m ? ['-m', m] : []), p],
   agy: (p, m) => ['-p', p, ...(m ? ['--model', m] : [])],
@@ -156,10 +159,11 @@ export const API = {
 }
 
 // Who you can ask, by the name you'd use, with the routes to try in order and what each is good at.
+// orCli: another agent that asks the same models, used where cli isn't here or isn't signed in.
 export const CONSULTANTS = [
   { id: 'claude', label: 'Claude', cli: 'claude', api: 'anthropic', good: 'careful reasoning, writing, code review' },
   { id: 'gpt', label: 'GPT (OpenAI)', cli: 'codex', api: 'openai', good: 'a second opinion from a different lab, code' },
-  { id: 'grok', label: 'Grok (xAI)', cli: 'grok', api: 'xai', good: 'current events and what people are saying on X' },
+  { id: 'grok', label: 'Grok (xAI)', cli: 'grok', orCli: 'grok-cli', api: 'xai', good: 'current events and what people are saying on X' },
   { id: 'muse', label: 'Muse Spark (Meta)', api: 'meta', good: 'a different lab\'s view, very long inputs (1M tokens), images and video' },
   { id: 'gemini', label: 'Gemini (Google)', cli: 'gemini', api: 'gemini', good: 'very long documents, Google-grounded facts' },
   { id: 'agy', label: 'Antigravity', cli: 'agy', good: 'Gemini 4 and Claude models through your Google AI plan' },
@@ -204,8 +208,10 @@ export async function options() {
   const have = new Set((await installed()).map((a) => a.kind))
   const signedOut = new Set((await subscriptions().catch(() => [])).filter((s) => s.signedIn === false).map((s) => s.kind))
   const local = await localModel()
-  return CONSULTANTS.filter((c) => !hiddenConsultant(c)).map((c) => {
-    const cliReady = c.cli && have.has(c.cli) && CLI[c.cli] && !signedOut.has(c.cli)
+  const ready = (kind) => !!kind && have.has(kind) && !!CLI[kind] && !signedOut.has(kind)
+  return CONSULTANTS.filter((c) => !hiddenConsultant(c)).map(({ orCli, ...o }) => {
+    const c = !ready(o.cli) && ready(orCli) ? { ...o, cli: orCli } : o
+    const cliReady = ready(c.cli)
     if (cliReady) return { ...c, available: true, via: 'cli', route: `${adapter(c.cli).label} CLI, your subscription or sign-in` }
     if (c.api) {
       const a = API[c.api]
@@ -401,10 +407,11 @@ export async function ask({ who, prompt, model, via, env, feature = 'consult' },
   const q = String(prompt || '').trim()
   if (!q) throw new Error('Ask what?')
   if (q.length > 200_000) throw new Error('That question is too long (200k characters max)')
-  const c = CONSULTANTS.find((x) => x.id === String(who || '').toLowerCase())
+  let c = CONSULTANTS.find((x) => x.id === String(who || '').toLowerCase())
   if (!c) throw new Error(`Unknown consultant "${who}". Try: ${CONSULTANTS.filter((x) => !hiddenConsultant(x)).map((x) => x.id).join(', ')}`)
   if (hiddenConsultant(c) || (c.api && hiddenModel(`${c.api}:${model || cfg.consult?.models?.[c.api] || ''}`))) throw new Error(OFF)
   const opt = (await options()).find((x) => x.id === c.id)
+  if (opt?.cli) c = { ...c, cli: opt.cli }
   const useCli = via ? via === 'cli' : opt.via === 'cli'
   const started = Date.now()
   if (useCli && c.cli) {

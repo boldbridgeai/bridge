@@ -350,26 +350,30 @@ function useSlash(url) {
 }
 
 // "@" menu: files and folders under the agent's folder, searched as you type (while the menu shows
-// only meetings too, so going back to the files has those for what's typed).
+// only meetings too, so going back to the files has those for what's typed). While the answer for
+// what's typed is on its way (waiting), the last answer's that have it in their path.
 function useMentions(url, query) {
-  const [items, setItems] = useState(null)
+  const [got, setGot] = useState(null) // { url, q, items }
   const [cwd, setCwd] = useState(null)
   useEffect(() => {
-    if (!url || query == null) { setItems(null); return }
+    if (!url || query == null) { setGot(null); return }
     let live = true
     const t = setTimeout(() => {
-      api(`${url}?q=${encodeURIComponent(query)}`).then((d) => { if (live) { setItems(d.items || []); setCwd(d.cwd || null) } }).catch(() => { if (live) setItems([]) })
+      api(`${url}?q=${encodeURIComponent(query)}`).then((d) => { if (live) { setGot({ url, q: query, items: d.items || [] }); setCwd(d.cwd || null) } }).catch(() => { if (live) setGot({ url, q: query, items: [] }) })
     }, query ? 90 : 0)
     return () => { live = false; clearTimeout(t) }
   }, [url, query])
-  return { items, cwd }
+  if (query == null || got?.url !== url) return { items: null, waiting: true, cwd }
+  if (got.q === query) return { items: got.items, waiting: false, cwd }
+  const q = query.toLowerCase()
+  return { items: q ? got.items.filter((f) => !f.label && f.path !== query && f.path.toLowerCase().includes(q)) : [], waiting: true, cwd }
 }
 // Meetings to mention, found as you type after the meeting key (Settings › Voice & Meetings): on the
 // computer the agent runs on (its own, where the file it reads will be) and on the ones linked to it,
 // which that computer asks (one that's offline or slow is named in unreachable, not waited for).
-// While the answer for what's typed is on its way, the last answer's meetings that match it stay, so
-// the rows don't blink out and back with each letter. It asks for one more than the list shows, so
-// the list knows when there are older ones and says so.
+// While the answer for what's typed is on its way (waiting), the last answer's meetings that match it
+// stand in; asked again after the list was closed, that's so until it's answered again. It asks for
+// one more than the list shows, so the list knows when there are older ones and says so.
 const MEETINGS_N = 20
 // With a word after @, the meetings with it among the files: every one, up to this many rows; with
 // more, the latest and a row for them all (Meetings, with the word kept).
@@ -378,7 +382,7 @@ const wordsOf = (q) => String(q || '').toLowerCase().split(/\s+/).filter(Boolean
 function useMeetingMentions(query) {
   const [got, setGot] = useState(null) // { q, meetings, here, from, unreachable, update, failed }
   useEffect(() => {
-    if (query == null) return
+    if (query == null) { setGot((g) => g && { ...g, q: null }); return }
     let live = true
     const t = setTimeout(() => {
       api(`/meetings/mentions?n=${MEETINGS_N + 1}&q=${encodeURIComponent(query)}`)
@@ -395,12 +399,12 @@ function useMeetingMentions(query) {
 // Mail to mention, found as you type after @ (Mail, picked from the top of the menu, or a word after
 // @): Apple Mail's, on the computer the agent runs on and the Macs linked to it, which that computer
 // asks, as for meetings. available: there's mail to mention on one of them; setup: why there's none
-// on this one. The last answer's threads that match what's typed stay while the next is on its way.
+// on this one. The last answer's threads that match what's typed stand in while the next is on its way.
 const MAIL_N = 20
 function useMailMentions(query) {
   const [got, setGot] = useState(null) // { q, messages, available, reason, setup, here, from, unreachable, failed }
   useEffect(() => {
-    if (query == null) return
+    if (query == null) { setGot((g) => g && { ...g, q: null }); return }
     let live = true
     const t = setTimeout(() => {
       api(`/mail/mentions?n=${MAIL_N}&q=${encodeURIComponent(query)}`)
@@ -413,6 +417,57 @@ function useMailMentions(query) {
   if (got.q === query) return got
   const words = wordsOf(query)
   return { ...got, messages: got.messages.filter((m) => words.every((w) => `${m.subject} ${m.from}`.toLowerCase().includes(w))), waiting: true }
+}
+// The @ list for what's typed (word), kept still: a row someone is about to tap doesn't move because
+// another answer came. Files, meetings, mail and the screen each answer on their own, as slow as
+// their computer, so a new word's rows wait for them all (ready), STEADY_MS at most, or until what
+// goes first is in (top: the files), TOP_MS at most; the list is as it was until then (waiting: null
+// when there was none). What comes after that goes under what's shown, headed, until the word
+// changes, and what's shown stays. With no row to show yet there's none to keep still: the first that
+// come are laid out as if in time. id: a new one each time the list is laid out. made: what's in it,
+// from what has answered: { rows, jumps, title, empty, end }. scope: which list it is; another one of
+// one kind (single: Meetings, Mail) is shown as soon as it's picked. of: whose list; another agent's box
+// starts with none.
+const STEADY_MS = 300
+const TOP_MS = 600
+const sortOf = (r) => (r.file ? 'file' : r.mail ? 'mail' : r.meeting || r.key === 'meetings-more' ? 'meeting' : 'also')
+const SORTS = { file: tx('Files'), meeting: tx('Meetings'), mail: tx('Mail'), also: tx('Also mention') }
+function useSteady(word, made, { ready, top, scope, single, of }) {
+  const kept = useRef({ of, asked: null, waited: 0, word: null, scope: null, view: null, id: 0 }).current
+  const [, again] = useState(0)
+  useEffect(() => {
+    if (word == null) return
+    const timers = [STEADY_MS, TOP_MS].map((ms) => setTimeout(() => { kept.waited = ms; again((n) => n + 1) }, ms))
+    return () => timers.forEach(clearTimeout)
+  }, [word, of]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (word == null || kept.of !== of) Object.assign(kept, { of, asked: null, word: null, scope: null, view: null })
+  if (word == null) return null
+  if (kept.asked !== word) { kept.asked = word; kept.waited = 0 }
+  const same = kept.word === word
+  const wait = !ready && kept.waited < (top ? STEADY_MS : TOP_MS) && !(single && kept.view && kept.scope !== scope)
+  if (!same && wait) return kept.view && { ...kept.view, waiting: true }
+  if (!same || !kept.view.rows.length) {
+    if (!same || made.rows.length) kept.id++
+    // more: something hasn't answered as it's laid out, so there's room for it (SlashMenu's tail).
+    kept.view = { ...made, id: kept.id, below: [], more: !ready && !made.empty, looking: !ready, ticks: made.rows.some((r) => r.tick) || (!ready && scope !== 'mail') }
+  } else {
+    const { id, more, ticks, jumps, rows: shown } = kept.view
+    const now = new Map(made.rows.map((r) => [r.key, r]))
+    const rows = shown.map((r) => (now.has(r.key) ? { ...now.get(r.key), group: r.group } : r))
+    const have = new Set(shown.map((r) => r.key))
+    let last = sortOf(rows.at(-1))
+    for (const r of made.rows) {
+      if (have.has(r.key)) continue
+      const sort = sortOf(r)
+      rows.push({ ...r, group: sort === last ? undefined : t(SORTS[sort]) })
+      last = sort
+    }
+    // The places to go to (a row over the list) that come late go under it too.
+    kept.view = { ...made, id, more, ticks, rows, looking: !ready, ...(jumps.length ? { below: [] } : { jumps: [], below: made.jumps }) }
+  }
+  kept.word = word
+  kept.scope = scope
+  return kept.view
 }
 const mailWhen = (m) => new Date(m.received).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const listOf = (names) => { try { return new Intl.ListFormat(locale(), { type: 'conjunction' }).format(names) } catch { return names.join(', ') } }
@@ -457,10 +512,23 @@ const SOURCE_LABEL = { skill: tx('skill'), plugin: tx('plugin'), project: tx('pr
 // button that adds them ({ label, run }); tickKey: what ticks a row, said in the foot.
 // scopes: the tabs over an @ list (Files, Meetings, Mail: { key, icon, label, active, run }), kept at
 // its top while the rows scroll; a row with group starts a part of the list under that heading.
-function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], scopes = [], empty = null, end = null, back = false, note = '', warn = false, ticks = null, onTick = null, add = null, tickKey = null }) {
+// still: the id of a list whose rows stay where they are (useSteady): while it's the same the menu,
+// held at its foot by the message box, keeps its height, and what comes later is under its rows.
+// tail: the line after the rows for what hasn't answered yet, with room under it (LATE_ROOM) for that;
+// '' once it has, its line kept. below: jumps that came late, after the rows. canAdd: rows here can be
+// ticked, so the foot has room for Add from the start (on a phone, Add itself, not to be pressed yet)
+// and ticking the first takes none from the rows.
+const LATE_ROOM = 96
+// If the rows do move, a tap already on its way would land on another one: for this long after,
+// nothing in the menu can be pressed.
+const MOVED_MS = 250
+const placeOf = (e, list) => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { key: e.dataset.key, left, top, right, bottom, x: (left + right) / 2, y: (top + bottom) / 2, scrolls: list.contains(e) } }
+function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], below = [], scopes = [], empty = null, end = null, tail = null, back = false, note = '', warn = false, ticks = null, onTick = null, add = null, canAdd = false, tickKey = null, still = null, phone = false }) {
   const ref = useRef(null)
   const menuRef = useRef(null)
+  const kept = useRef({ still: null, height: 0, places: null, scrolled: 0, scrolledTo: 0, timer: 0 }).current
   useEffect(() => { ref.current?.querySelector('.slash-item.on')?.scrollIntoView({ block: 'nearest' }) }, [sel])
+  useEffect(() => () => clearTimeout(kept.timer), []) // eslint-disable-line react-hooks/exhaustive-deps
   // Never taller than the room between the message box and its pane's head: the tabs over the pane
   // and the agent's name stay in sight, and so does the top of the list, its tabs and jumps.
   useLayoutEffect(() => {
@@ -472,6 +540,34 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], sc
     const room = Math.floor((m.offsetParent || m.parentElement).getBoundingClientRect().top - top - 14)
     m.style.maxHeight = room > 0 ? `${Math.max(160, Math.min(420, window.innerHeight * 0.55, room))}px` : ''
   })
+  useLayoutEffect(() => {
+    const m = menuRef.current
+    const list = ref.current
+    if (!m || !list || still == null) { kept.places = null; return }
+    if (kept.still !== still) {
+      kept.still = still
+      m.style.height = ''
+      list.scrollTop = 0
+      kept.height = Math.ceil(m.getBoundingClientRect().height) + (tail != null ? LATE_ROOM : 0)
+    }
+    m.style.height = `${kept.height}px`
+    // Moved: where something to press was on the screen (as it was last scrolled), there's something
+    // else now.
+    const was = kept.places
+    const box = list.getBoundingClientRect()
+    const seen = (p, y = p.y) => !p.scrolls || (y >= box.top && y <= box.bottom)
+    const now = [...m.querySelectorAll('button')].map((e) => placeOf(e, list))
+    const moved = was?.some((w) => {
+      const y = w.scrolls ? w.y + kept.scrolled - kept.scrolledTo : w.y
+      return seen(w, y) && now.some((n) => n.key !== w.key && w.x >= n.left && w.x <= n.right && y >= n.top && y <= n.bottom && (!n.scrolls || seen(n, y)))
+    })
+    kept.places = now
+    kept.scrolled = kept.scrolledTo = list.scrollTop
+    if (!moved) return
+    m.dataset.moved = ''
+    clearTimeout(kept.timer)
+    kept.timer = setTimeout(() => { delete m.dataset.moved }, MOVED_MS)
+  })
   // Only a pointer that moved over the list chooses a row: Safari sends a mousemove as the list
   // scrolls under one resting on it, which would take the choice from ↑/↓ (and Space would tick the
   // wrong row). The first one only says where it is.
@@ -481,33 +577,34 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], sc
     if (pointer.current && at !== pointer.current) onHover(i)
     pointer.current = at
   }
-  if (!items.length && !jumps.length && !scopes.length && !empty && !add) return null
+  if (!items.length && !jumps.length && !below.length && !scopes.length && !empty && !add) return null
   const ticking = !!ticks?.size
+  const goTo = (list) => list.length > 0 && (
+    <div className="mention-jumps">
+      <span>{t('Go to')}</span>
+      {list.map((j) => <button key={j.key} data-key={`go:${j.key}`} className="mention-jump" title={j.file?.path} onClick={() => onPick(j)}><Icon name={j.back || j.label === '..' ? 'chevron' : 'folder'} size={11} className={j.back ? 'rot-back' : j.label === '..' ? 'rot-up' : ''} />{j.label === '..' ? t('Up') : j.label}</button>)}
+    </div>
+  )
   const click = (e, it) => (it.tick && onTick && (e.metaKey || e.ctrlKey || ticking || e.target.closest?.('.slash-tick')) ? onTick(it) : onPick(it))
   return (
     <div ref={menuRef} className={`slash-menu ${mention ? 'mention-menu' : ''} ${ticking ? 'ticking' : ''}`} role="listbox" aria-multiselectable={onTick ? true : undefined} onMouseDown={(e) => e.preventDefault()}>
       {scopes.length > 0 && (
         <div className="mention-scopes" role="tablist" aria-label={t('Filter mentions')}>
           {scopes.map((s) => (
-            <button key={s.key} type="button" role="tab" aria-selected={!!s.active} className={`mention-scope${s.active ? ' on' : ''}`} onClick={s.run}>
+            <button key={s.key} data-key={`tab:${s.key}`} type="button" role="tab" aria-selected={!!s.active} className={`mention-scope${s.active ? ' on' : ''}`} onClick={s.run}>
               {s.icon && <Icon name={s.icon} size={12} />}{s.label}
             </button>
           ))}
         </div>
       )}
       {/* What's in it scrolls on its own, so the foot is never over a row (a tap there would be the foot's). */}
-      <div className="slash-list" ref={ref}>
-        {jumps.length > 0 && (
-          <div className="mention-jumps">
-            <span>{t('Go to')}</span>
-            {jumps.map((j) => <button key={j.key} className="mention-jump" title={j.file?.path} onClick={() => onPick(j)}><Icon name={j.back || j.label === '..' ? 'chevron' : 'folder'} size={11} className={j.back ? 'rot-back' : j.label === '..' ? 'rot-up' : ''} />{j.label === '..' ? t('Up') : j.label}</button>)}
-          </div>
-        )}
+      <div className="slash-list" ref={ref} onScroll={(e) => { kept.scrolledTo = e.currentTarget.scrollTop }}>
+        {goTo(jumps)}
         {title && <div className="slash-title">{title}</div>}
         {items.map((it, i) => (
           <div key={it.key} className="slash-row-wrap">
             {it.group && <div className="slash-group" aria-hidden="true">{it.group}</div>}
-            <button role="option" aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}`} title={it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
+            <button role="option" data-key={it.key} aria-selected={i === sel} aria-checked={it.tick && onTick ? !!ticks?.has(it.key) : undefined} className={`slash-item${it.kind ? ` k-${it.kind}` : ''} ${i === sel ? 'on' : ''}${it.tick && onTick ? ' can-tick' : ''}${ticks?.has(it.key) ? ' ticked' : ''}${it.away ? ' away' : ''}`} aria-disabled={it.away ? true : undefined} title={it.away || it.title || undefined} onMouseMove={(e) => hover(e, i)} onClick={(e) => click(e, it)}>
               <b>{it.tick && onTick && <span className="slash-tick" aria-hidden="true"><i><Icon name="check" size={10} /></i></span>}{it.icon && <Icon name={it.icon} size={12} />}{it.label}</b>
               <span className="slash-desc">{it.description}</span>
               {it.badge && <span className={`slash-badge${it.token ? ' token' : ''}`}>{it.badge}</span>}
@@ -516,12 +613,14 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], sc
           </div>
         ))}
         {!items.length && empty && <div className="slash-empty" role="status">{empty}</div>}
+        {goTo(below)}
         {items.length > 0 && end && <div className="slash-empty slash-more" role="status">{end}</div>}
+        {tail != null && <div className="slash-tail" role="status">{tail || '\u00a0'}</div>}
       </div>
-      <div className={`slash-foot ${note ? 'has-note' : ''} ${add ? 'has-add' : ''}`}>
+      <div className={`slash-foot ${note ? 'has-note' : ''} ${canAdd ? 'can-add' : ''}`}>
         <span className="slash-keys"><kbd>↑</kbd><kbd>↓</kbd> {t('choose')} · <kbd>⏎</kbd> {t('or')} <kbd>Tab</kbd> {t('pick')} · <kbd>Esc</kbd> {back ? t('back') : t('close')}{mention && tickKey !== 'Space' && items.some((it) => it.file) && <> · <kbd>Space</kbd> {t('after a folder to use it')}</>}{tickKey && items.some((it) => it.tick) && <> · <kbd>{tickKey}</kbd> {t('tick several')}</>}</span>
         {note && <span className={`slash-note ${warn ? 'warn' : ''}`} role="status">{warn && <Icon name="alert" size={11} />}{note}</span>}
-        {add && <button className="btn small primary slash-add" onClick={add.run}>{add.label}</button>}
+        {canAdd && <span className="slash-adds">{(add || phone) && <button data-key="add" className={`btn small slash-add ${add ? 'primary' : ''}`} disabled={!add} onClick={add?.run}>{add ? add.label : t('Add')}</button>}</span>}
       </div>
     </div>
   )
@@ -889,11 +988,9 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   useEffect(() => { if (mailAt !== atStart) setMailAt(-1) }, [atStart]) // eslint-disable-line react-hooks/exhaustive-deps
   const onlyMail = mentionQ != null && mailAt === atStart && !onlyMeet
   const onlyList = onlyMeet || onlyMail
-  const { items: found, cwd: agentCwd } = useMentions(filesUrl, mentionQ)
+  const { items: found, waiting: filesWait, cwd: agentCwd } = useMentions(filesUrl, mentionQ)
   // The agent's folder by its name alone, on Windows too (C:\Users\me\launch is launch).
   const cwdName = agentCwd ? agentCwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || null : null
-  const [mentionSel, setMentionSel] = useState(0)
-  useEffect(() => { setMentionSel(0) }, [mentionQ, onlyMeet, onlyMail])
   const baseName = (p) => p.replace(/\/$/, '').split('/').pop()
   const parentOf = (p) => (p.replace(/\/$/, '').includes('/') ? p.replace(/[^/]+\/?$/, '') : '')
   const toItem = (f) => ({ key: `${f.label || ''}:${f.path}`, label: f.label || baseName(f.path) + (f.dir ? '/' : ''), description: f.hint || (mentionQ?.endsWith('/') ? '' : parentOf(f.path)), badge: f.dir && !f.label ? t('folder') : null, file: f, tick: !f.dir && !f.label })
@@ -922,14 +1019,15 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const meetsOnly = !!keyAt || onlyMeet
   const meetHits = meetQ != null && meetFound ? meetFound.meetings : []
   const meetOlder = meetHits.length > MEETINGS_N
-  const meetAmong = meetHits.length > MEETINGS_AMONG ? MEETINGS_AMONG - 1 : MEETINGS_AMONG
+  // (One fewer too while there may be more to come, so the row for them all has its place.)
+  const meetAmong = meetHits.length > MEETINGS_AMONG || meetFound?.waiting ? MEETINGS_AMONG - 1 : MEETINGS_AMONG
   const meetItems = meetHits.slice(0, meetsOnly ? MEETINGS_N : meetAmong).map((m) => ({
     key: `meeting:${m.machine || ''}:${m.id}`, kind: 'meeting', icon: 'meeting', label: m.title, badge: t('meeting'), meeting: m, tick: true,
     description: m.device ? `${meetingWhen(m)} · ${m.device}` : meetingWhen(m),
   }))
   const toMeetings = { key: 'meetings', kind: 'jump', icon: 'meeting', label: t('Meetings'), description: t('Your recorded meetings, on every computer'), toMeetings: true }
   const meetRest = Math.min(meetHits.length, MEETINGS_N) - meetItems.length
-  const meetMore = !meetsOnly && meetRest > 0 ? [{ key: 'meetings-more', kind: 'jump', icon: 'meeting', label: t('{n} more meetings', { n: meetOlder ? `${meetRest}+` : meetRest }), description: t('Every meeting matching "{query}"', { query: meetQ }), toMeetings: true }] : []
+  const meetMore = !meetsOnly && !meetFound?.waiting && meetRest > 0 ? [{ key: 'meetings-more', kind: 'jump', icon: 'meeting', label: t('{n} more meetings', { n: meetOlder ? `${meetRest}+` : meetRest }), description: t('Every meeting matching "{query}"', { query: meetQ }), toMeetings: true }] : []
   // Mail, mentioned with @ (Apple Mail, on this computer or a Mac linked to it): with @ and nothing
   // after it, Mail is a row under the files (and a tab over them), which makes the menu your latest
   // mail and then the threads that match what you type (Esc, or Backspace with nothing typed, goes
@@ -963,15 +1061,16 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // The order: this folder's files first, with @ alone or a word after it, so meetings, mail and the
   // screen never push them down; under them, headed, the rows for Meetings, Mail and the screen (@
   // alone) or the meetings and threads with the word, which come first when no file has it. A word
-  // that starts "screen" (@scr) puts the Screen row first. The tabs over the list (mentionScopes) go to
+  // that starts "screen" (@scr) puts the Screen row first. With @ alone the rows under the files come
+  // with them, however long those take (the tabs are there meanwhile). The tabs over the list (mentionScopes) go to
   // Files, Meetings or Mail in one click or tap; the rows do the same from the keyboard.
   const withGroup = (list, label) => (list.length ? [{ ...list[0], group: label }, ...list.slice(1)] : [])
   const otherJumps = [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...(screenHit ? [screenAt] : [])]
   const otherMatches = [...meetItems, ...meetMore, ...mailItems]
   const otherLabel = meetItems.length && mailItems.length ? t('Meetings and mail') : meetItems.length ? t('Meetings') : mailItems.length ? t('Mail') : t('Also mention')
-  const atItems = meetsOnly ? meetItems : onlyMail ? mailItems
+  const madeRows = meetsOnly ? meetItems : onlyMail ? mailItems
     : mentionQ === ''
-      ? [...mentionItems, ...(mentionItems.length ? withGroup(otherJumps, t('Also mention')) : otherJumps)]
+      ? filesWait ? [] : [...mentionItems, ...(mentionItems.length ? withGroup(otherJumps, t('Also mention')) : otherJumps)]
       : typedScreen
         ? [...(screenHit ? [screenAt] : []), ...mentionItems, ...(mentionItems.length ? withGroup(otherMatches, otherLabel) : otherMatches)]
         : [...mentionItems, ...(mentionItems.length ? withGroup(otherMatches, otherLabel) : otherMatches)]
@@ -982,7 +1081,6 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   ] : []
   const menuOpen = keyAt ? meetQ != null : mentionQ != null
   const menuStart = keyAt ? keyStart : atStart
-  useEffect(() => { setMentionSel(0) }, [meetQ])
   // What the menu says: what's in it (its title), and in its foot a computer whose meetings aren't
   // in it, and why (or, with only meetings, the computers they're from).
   const where = mentionQ == null ? '' : /^[~/]/.test(mentionQ) ? mentionQ.replace(/[^/]*$/, '') || '~/' : mentionQ.endsWith('/') ? mentionQ : mentionQ ? t('Matching "{query}"', { query: mentionQ }) : `${cwdName || t('This folder')}/`
@@ -1016,7 +1114,37 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // With no mail to show, after Mail is picked: on its way, why there's none here (Full Disk Access),
   // none matching, or none lately.
   const mailEmpty = onlyMail && !mailItems.length ? (!mailFound || mailFound.waiting ? t('Looking for mail…') : !mailFound.available ? (mailFound.setup || t("Couldn't get your mail just now")) : mailQ ? t('No mail matches "{query}"', { query: mailQ }) : t('No mail in your inbox in the last 30 days')) : null
-  const listEmpty = meetEmpty || mailEmpty
+  // The list as it's shown: what has answered, laid out once for what's typed and then kept still
+  // (useSteady). Its rows, chosen (mentionSel), ticked and picked, are always the ones on the screen.
+  const scope = keyAt ? 'key' : onlyMeet ? 'meetings' : onlyMail ? 'mail' : 'all'
+  const word = menuOpen ? `${scope}:${menuStart}:${keyAt ? meetQ : mentionQ}` : null
+  const meetIn = meetQ == null || !!(meetFound && !meetFound.waiting)
+  const mailIn = mailQ == null || !!(mailFound && !mailFound.waiting)
+  const screenIn = !!screenRow.asked
+  const view = useSteady(word, {
+    rows: madeRows, title: menuTitle, end: meetEnd,
+    empty: meetEmpty || mailEmpty || (scope === 'all' && mentionQ === '' && filesWait ? t('Looking…') : null),
+    jumps: keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps,
+  }, {
+    of: filesUrl, scope, single: onlyList, top: meetsOnly || onlyMail || !filesWait,
+    ready: meetsOnly ? meetIn : onlyMail ? mailIn
+      : !filesWait && (mentionQ === '' ? screenIn && (hasMail || mailIn) : meetIn && mailIn && (!typedScreen || screenIn)),
+  })
+  const steady = !!view && !view.waiting
+  // One from a computer that turns out not to answer keeps its place, but there's nothing to get: it's
+  // dimmed, and picked it says why. (Asked again, the list comes without it.)
+  const awayOf = (it) => {
+    const m = it.meeting || it.mail
+    const gone = it.meeting ? meetIn && meetFound?.unreachable : mailIn && mailFound?.unreachable
+    return m?.machine && gone && gone.includes(m.device) ? t("{name} isn't reachable", { name: m.device }) : null
+  }
+  const atItems = (view?.rows || []).map((it) => { const away = awayOf(it); return away ? { ...it, away } : it })
+  const listEmpty = view?.empty || null
+  // The row chosen, by its key in the list as it was laid out: the first in a new one, and the same
+  // one when rows come after it.
+  const [chosen, setChosen] = useState(null) // { id, key }
+  const mentionSel = view && chosen?.id === view.id ? Math.max(0, atItems.findIndex((x) => x.key === chosen.key)) : 0
+  const setMentionSel = (i) => setChosen(view && atItems[i] ? { id: view.id, key: atItems[i].key } : null)
   const pickMeeting = async (it) => {
     const m = it.meeting
     const from = menuStart
@@ -1083,6 +1211,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     caretTo(pos)
   }
   const pickMention = (it) => {
+    if (it.away) { setNote(it.away); return }
     if (it.screen) { pickScreen(it); return }
     if (it.toMeetings) { setMailAt(-1); setMeetAt(atStart); setArmed(true); return }
     if (it.toMail) { setMeetAt(-1); setMailAt(atStart); return }
@@ -1109,13 +1238,16 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   useEffect(() => { setArmed(false) }, [mentionQ, meetQ])
   const ticked = [...ticks.values()]
   const tickedN = { meeting: ticked.filter((x) => x.meeting).length, file: ticked.filter((x) => !x.meeting).length }
+  const tickIn = (was, it) => {
+    const next = new Map(was)
+    if (next.delete(it.key)) return next
+    const k = tickKind(it)
+    return [...was.values()].filter((x) => tickKind(x) === k).length >= TICK_MAX[k] ? was : next.set(it.key, it)
+  }
   const tickRow = (it) => {
     setArmed(true)
-    const k = tickKind(it)
-    if (!ticks.has(it.key) && tickedN[k] >= TICK_MAX[k]) return
-    const next = new Map(ticks)
-    if (!next.delete(it.key)) next.set(it.key, it)
-    setTicks(next)
+    if (it.away && !ticks.has(it.key)) { setNote(it.away); return }
+    setTicks(tickIn(ticks, it))
   }
   const addTicked = async () => {
     const list = [...ticks.values()]
@@ -1155,6 +1287,35 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     ...(tickedN.meeting >= TICK_MAX.meeting ? [t('Up to {n} meetings at once', { n: TICK_MAX.meeting })] : []),
     ...(tickedN.file >= TICK_MAX.file ? [t('Up to {n} files at once', { n: TICK_MAX.file })] : []),
   ].join(' · ')
+  // Keys pressed while a new word's rows are on their way (useSteady) are for those rows, not the last
+  // word's still shown: done once they're there.
+  const early = useRef([])
+  useEffect(() => { early.current = [] }, [word])
+  useEffect(() => {
+    const keys = early.current
+    if (!steady || !keys.length) return
+    early.current = []
+    let at = 0
+    let marked = ticks
+    for (const k of keys) {
+      const it = atItems[at]
+      if (k.key === 'ArrowDown') at = Math.max(0, Math.min(at + 1, atItems.length - 1))
+      else if (k.key === 'ArrowUp') at = Math.max(at - 1, 0)
+      else if (k.key === ' ') { if (it?.tick && !it.away) marked = tickIn(marked, it) }
+      else {
+        if (it) pickMention(it)
+        // None to pick: Enter does what it does in the box.
+        else if (k.key === 'Enter' && !listEmpty && enter.onKeyDown({ ...k, preventDefault() {} }, taRef.current) === 'newline') {
+          setDraft((d) => ({ ...d, text: `${d.text.slice(0, caret)}\n${d.text.slice(caret)}` }))
+          setCaret(caret + 1)
+          caretTo(caret + 1)
+        }
+        return
+      }
+    }
+    setMentionSel(at)
+    setTicks(marked)
+  }, [steady, word]) // eslint-disable-line react-hooks/exhaustive-deps
   const trackCaret = (e) => setCaret(e.currentTarget.selectionStart ?? 0)
   // Enter (src/enter.js): while it works, ⌘Enter is Send now (⌘Enter Sends: queues, as
   // Enter does in the others). A phone's keyboard on the screen makes a new line, the send button sends.
@@ -1172,11 +1333,17 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     // With some ticked, Enter adds them all (Tab too, on a row that can be ticked; on a folder or
     // Meetings it goes there, as it does).
     if (menuOpen && ticks.size && ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && (atItems[mentionSel]?.tick || !atItems.length)))) { e.preventDefault(); addTicked(); return }
+    if (menuOpen && !steady && !e.shiftKey && !e.altKey && (['ArrowDown', 'ArrowUp', 'Enter', 'Tab'].includes(e.key) || (e.key === ' ' && (armed || ticks.size)))) {
+      e.preventDefault()
+      if (e.key.startsWith('Arrow')) setArmed(true)
+      early.current.push({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey })
+      return
+    }
     if (menuOpen && listEmpty && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); return }
-    if (keyAt && meetEmpty && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMentionOff(menuStart); return }
-    if (menuOpen && (atItems.length || (!keyAt && mentionJumps.length))) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setArmed(true); setMentionSel((i) => Math.min(i + 1, atItems.length - 1)); return }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setArmed(true); setMentionSel((i) => Math.max(i - 1, 0)); return }
+    if (keyAt && listEmpty && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMentionOff(menuStart); return }
+    if (menuOpen && (!steady || listEmpty || atItems.length || (!keyAt && mentionJumps.length))) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setArmed(true); setMentionSel(Math.min(mentionSel + 1, atItems.length - 1)); return }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setArmed(true); setMentionSel(Math.max(mentionSel - 1, 0)); return }
       // Space ticks the row once you're choosing in the list; while you type it's a space, as ever
       // (after a folder it uses the folder; after a word it ends it).
       if (e.key === ' ' && (armed || ticks.size) && atItems[mentionSel]?.tick && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); tickRow(atItems[mentionSel]); return }
@@ -1218,8 +1385,8 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
         </div>
       )}
       <SlashMenu items={slashItems} sel={slashSel} onHover={setSlashSel} onPick={pickSlash} title={slashTitle} empty={slashEmpty} />
-      {menuOpen && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={menuTitle} note={[warn, tickCap].filter(Boolean).join(' · ') || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} end={meetEnd} back={onlyList}
-        scopes={mentionScopes} jumps={keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps} mention
+      {view && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={view.title} note={[warn, tickCap].filter(Boolean).join(' · ') || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} end={view.end} back={onlyList}
+        scopes={mentionScopes} jumps={view.jumps} below={view.below} mention still={view.id} tail={view.more ? (view.looking ? t('Looking…') : '') : null} canAdd={view.ticks || ticks.size > 0} phone={phone}
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
       <BoxNotes mic={mic} note={note} />
       {phone && (agentBusy || status) && (

@@ -1,15 +1,18 @@
-# Checks Chat against one version of Claude Code or Codex. Chat reads the logs they keep, whose format
-# changes without notice (Claude Code 2.1.354 moved a conversation to a new file, and people's last
-# messages were missing from Chat before we knew). This takes that version through a short made-up
-# conversation (a question, a shell command, a file edit, another model, resuming, /compact, /clear)
-# and says what's new in its logs and what Chat would miss. The report is in the run's summary: kinds
-# of entry, names of fields and counts, never contents. Red when Chat would miss something, or when
-# not everything could be tried.
+# Checks Chat against one version of Claude Code, Codex, Antigravity CLI (agy) or Grok Build (grok). Chat
+# reads the logs they keep, whose format changes without notice (Claude Code 2.1.354 moved a conversation
+# to a new file, and people's last messages were missing from Chat before we knew). This takes that
+# version through a short made-up conversation (a question, a shell command, a file edit, another model,
+# resuming, /compact, /clear; Grok Build's question about a folder too) and says what's new in its logs
+# and what Chat would miss. The report is in the run's summary: kinds of entry, names of fields and
+# counts, never contents. Red when Chat would miss something, or when not everything could be tried.
 #   By hand: Actions › CLI versions › Run workflow, or
 #   gh workflow run cli-versions.yml --repo boldbridgeai/bridge -f cli=claude -f version=2.1.354
 #   Without a version, the newest that's been out for 14 days, the wait every npm package has here.
+#   Antigravity CLI isn't on npm: Google's list has its newest version only, and not since when, so
+#   that's the one taken, and an older one can't be asked for.
 #
-# The CLI is only downloaded on the runner (no install scripts). It runs in a container of its own:
+# The CLI is only downloaded on the runner (no install scripts, and Google's installer isn't run: our own
+# script gets the program and holds it against the list's SHA-512). It runs in a container of its own:
 # no network at all, not root, nothing of the runner's but its own files to read, one folder to write
 # in, and a stand-in model on 127.0.0.1. No key and no account are there to be taken. Its logs are read
 # in another container, as shut off.
@@ -26,7 +29,7 @@ on:
       cli:
         description: Which CLI
         type: choice
-        options: [claude, codex]
+        options: [claude, codex, agy, grok]
         default: claude
       version:
         description: Its version, like 2.1.354. Empty for the newest that's been out for 14 days
@@ -44,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cli: ${{ fromJSON(inputs.cli && format('["{0}"]', inputs.cli) || '["claude","codex"]') }}
+        cli: ${{ fromJSON(inputs.cli && format('["{0}"]', inputs.cli) || '["claude","codex","agy","grok"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -64,7 +67,7 @@ jobs:
           ASKED: ${{ inputs.version }}
           ANY_AGE: ${{ inputs.any-age || github.event_name == 'schedule' }}
         run: |
-          [[ "$CLI" =~ ^(claude|codex)$ ]] || { echo "::error::Not a CLI this knows"; exit 1; }
+          [[ "$CLI" =~ ^(claude|codex|agy|grok)$ ]] || { echo "::error::Not a CLI this knows"; exit 1; }
           [[ -z "$ASKED" || "$ASKED" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$ ]] || { echo "::error::Not a version number: give one like 2.1.354"; exit 1; }
           age=()
           if [ "$ANY_AGE" = true ]; then age=(--any-age); fi
@@ -82,6 +85,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/cli" "$RUNNER_TEMP/out"
           chmod 777 "$RUNNER_TEMP/out"
+          if [ "$CLI" = agy ]; then node scripts/chatlogs.mjs download "$RUNNER_TEMP/cli"; exit; fi
           npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund "$PACKAGE@$VERSION"
 
       - name: Have the conversation

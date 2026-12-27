@@ -8,7 +8,8 @@ import { execFile } from 'node:child_process'
 import * as cli from './herdr-cli.js'
 import * as sock from './herdr-socket.js'
 import { answers } from './herdr-sessions.js'
-import { AGENTS, adapter, newSessionId, versionOf } from '../agents.js'
+import { AGENTS, adapter, newSessionId, versionOf, installed, loginPath } from '../agents.js'
+import * as groks from '../groks.js'
 import { quoteCommand, runSetup, forCommandLine } from './spawn.js'
 import { makeSeen } from './herdr-seen.js'
 import * as spaceAccounts from '../spaceaccounts.js'
@@ -324,10 +325,15 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
   const terminal = kind === 'shell' ? spaceAccounts.forTerminal({ id: newSpace ? null : workspaceId, label: newSpace || null }, { server: !!server }) : null
   const env = { ...(kept ? blanked(kind, { ...process.env, ...providerEnv() }) : {}), ...envFor(kind, account), ...envForAll(terminal), ...extraEnv } // a second account's config folder, if one was picked
   const a = adapter(kind)
+  // (herdr starts the program its shell finds by that name, which for grok can be another maker's
+  // than the one asked for: then it's run by its full path in a pane, as those herdr doesn't know.)
+  const program = a.grok ? (await installed()).find((x) => x.kind === kind)?.path : a.bin[0]
+  if (a.grok && !program) throw new Error(`${a.label} isn't installed`)
+  const known = a.herdr && (!a.grok || (await groks.find(await loginPath())).first === a.grok)
   const resumed = fork && a.fork ? a.fork(fork, a.sessionId === 'assign' ? newSessionId() : undefined) : resume && a.resume ? a.resume(resume, { cwd }) : []
   const version = a.versioned ? await versionOf(kind).catch(() => null) : null
   const allowed = [...(access && a.access ? a.access(access, { dirs, ...(a.versioned ? { version } : {}) }) : []), ...(effort && a.effort ? a.effort(effort) : []), ...agentNote.flags({ kind, access, cwd, env: extraEnv, version, codexHome: env.CODEX_HOME })] // how much it may do without asking, how hard it thinks, and that it runs in Bridge AI (agentnote.js)
-  const extra = [...allowed, ...(pinModel && model && a.model && a.herdr ? [...a.model(model), ...resumed] : resumed)]
+  const extra = [...allowed, ...(pinModel && model && a.model && known ? [...a.model(model), ...resumed] : resumed)]
   const setupError = setup ? await runSetup(setup) : null
   const name = `ba-${Date.now().toString(36)}`
   const space = String(newSpace || '').trim()
@@ -335,7 +341,7 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
   // Bridge AI's own agent: a session id of its own, and the first message as an argument.
   const sid = a.builtin ? resume || newSessionId() : null
   if (a.builtin) Object.assign(env, { BRIDGE_HOME: DATA })
-  if (a.herdr) {
+  if (known) {
     out = await cli.launchTask({ name, kind: a.herdr, cwd, label: space || label, workspaceId: space ? null : workspaceId || null, prompt: opening, env, args: extra })
   } else {
     // herdr doesn't know this agent: open a pane and run it like you would by hand.
@@ -348,7 +354,7 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
     // would read it as your shell does: fish, say), whatever it holds.
     const later = a.builtin && !resume && opening ? opening : null
     const args = a.builtin ? (resume ? a.resume(resume, { cwd }) : a.start({ sessionId: sid, prompt: later ? undefined : opening })) : [...(model && a.model ? a.model(model) : []), ...(extra.length ? extra : a.start({}))]
-    await cli.paneSendText(paneId, quoteCommand(a.bin[0], args))
+    await cli.paneSendText(paneId, quoteCommand(program, args))
     await cli.paneSendKeys(paneId, ['enter'])
     if (a.builtin) { own[paneKey(paneId)] = { kind, sessionId: sid, cwd }; saveOwn() }
     if (later) typeWhenUp(paneId, sid, later)

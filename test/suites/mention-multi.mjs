@@ -16,10 +16,18 @@
 // older one. Screenshots light and dark, at a desk and on a phone.
 // Also, at a desk: the box cleared straight after a pick, before the page's next frame, stays
 // empty, and letters typed then go where they're typed.
+// The rows stay still, at a desk and on a phone: with the files', the meetings' or the mail's answer
+// held back in turn, the others are shown without it, and as it comes no row on the screen moves, it's
+// under them, and the row chosen with the keyboard is still the one; ticking and unticking move
+// nothing; four boxes pressed where they were seen, with an answer coming halfway, are the four
+// ticked. With @ alone and the files late, the list looks for them and the tabs are there. Just after
+// a new word's rows take the last one's place, a press where another row was picks nothing. Keys
+// pressed before a word's rows are there are for those rows: Enter picks the first, ↓ ↓ and Enter the
+// third, and with none to pick Enter sends.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, browser, page, shot, phoneFaults, TEST, listening } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, phoneFaults, noServiceWorker, TEST, listening } from '../lib/harness.mjs'
 
 const { ok, done } = checks('mention-multi')
 const { b, which } = await browser()
@@ -51,6 +59,7 @@ try {
   fs.writeFileSync(path.join(work, 'notes.md'), 'notes\n')
   fs.writeFileSync(path.join(work, 'plan.md'), 'plan\n')
   fs.writeFileSync(path.join(work, 'acme-brief.md'), 'brief\n')
+  fs.writeFileSync(path.join(work, 'juniper.md'), 'juniper\n')
   spawnSync('git', ['init', '-q', work])
   await kit.api('/agents/catalog')
   const agent = await kit.api('/agents/launch', { kind: 'claude', cwd: work, label: 'Launch', newSpace: 'Launch', prompt: 'busy 1' })
@@ -374,6 +383,14 @@ try {
   meeting('2026-12-08-acme4', 'Acme weekly', '2026-12-08T10:00:00Z')
   const ACME = ['Acme weekly', 'Acme launch plan', 'Acme pricing', 'Acme kickoff']
   const firstLine = (f) => fs.readFileSync(f, 'utf8').split('\n')[0]
+  // @ and a word, the word once @'s own list is there: the files with it are known then, so on a slow
+  // computer too they're in time, and first.
+  const typeAt = async (pg, bx, word, file) => {
+    await bx.focus()
+    await bx.pressSequentially('@', { delay: 30 })
+    await until(async () => (await rowsOf(pg)).some((y) => y.label === file), 10000, 50)
+    await bx.pressSequentially(word, { delay: 30 })
+  }
   {
     const { ctx: actx, p: ap, errors: aerrors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
     await ap.waitForSelector('.rail-nav-btn', { timeout: 20000 })
@@ -386,8 +403,7 @@ try {
     const asettle = async (fn, ms = 8000) => (await until(async () => { const x = await arows(); return fn(x) ? x : null }, ms, 100)) || arows()
     const meetingsIn = (x) => x.filter((y) => y.kind === 'meeting').map((y) => y.label)
     const arow = (label) => amenu.locator('.slash-item', { has: ap.locator('b', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
-    await abox.focus()
-    await abox.pressSequentially('@acme', { delay: 30 })
+    await typeAt(ap, abox, 'acme', 'acme-brief.md')
     // (Settled once the files are the ones with the word: until their answer comes, the folder's show.)
     r = await asettle((x) => meetingsIn(x).join() === ACME.join() && x.filter((y) => y.kind === 'file').map((y) => y.label).join() === 'acme-brief.md')
     const firstMeeting = r.findIndex((x) => x.kind === 'meeting')
@@ -414,8 +430,7 @@ try {
       await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
       const pbox = ph.p.locator(`textarea[data-composer="${pane}"]`)
       await pbox.waitFor({ timeout: 20000 })
-      await pbox.focus()
-      await pbox.pressSequentially('@acme', { delay: 30 })
+      await typeAt(ph.p, pbox, 'acme', 'acme-brief.md')
       const pmenu = ph.p.locator('.mention-menu')
       let pr = await until(async () => { const x = await rowsOf(ph.p); return meetingsIn(x).join() === ACME.join() && x }, 10000, 100) || await rowsOf(ph.p)
       ok(meetingsIn(pr).join() === ACME.join() && pr.filter((x) => x.kind === 'meeting').every((x) => x.box), 'phone, @acme: all four, each with a box', pr.map((x) => `${x.kind}:${x.label}`))
@@ -439,9 +454,9 @@ try {
     meeting('2026-11-20-acme5', 'Acme hiring', '2026-11-20T10:00:00Z')
     meeting('2026-11-24-acme6', 'Acme retro', '2026-11-24T10:00:00Z')
     meeting('2026-11-28-acme7', 'Acme board prep', '2026-11-28T10:00:00Z')
-    await abox.focus()
-    await abox.pressSequentially('@acme', { delay: 30 })
-    r = await asettle((x) => x.some((y) => y.kind === 'jump') && x.some((y) => y.label === 'acme-brief.md'))
+    await typeAt(ap, abox, 'acme', 'acme-brief.md')
+    // (Until the word's own rows are there, the list is still @'s, with its Meetings row.)
+    r = await asettle((x) => x.some((y) => y.label === '3 more meetings') && x.some((y) => y.label === 'acme-brief.md'))
     const more = r.find((x) => x.kind === 'jump')
     ok(r[0]?.kind === 'file' && meetingsIn(r).join() === ACME.join() && more?.label === '3 more meetings' && r.indexOf(more) > r.findIndex((x) => x.label === 'acme-brief.md'), 'seven with it: matching files first, then the latest four meetings and a row for the 3 more', r.map((x) => `${x.kind}:${x.label}`))
     const moreDesc = await amenu.locator('.slash-item.k-jump .slash-desc').innerText().catch(() => '')
@@ -492,11 +507,8 @@ try {
     await ph.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
     const pbox = ph.p.locator(`textarea[data-composer="${pane}"]`)
     await pbox.waitFor({ timeout: 20000 })
-    await pbox.focus()
-    await pbox.pressSequentially('@acme', { delay: 30 })
+    await typeAt(ph.p, pbox, 'acme', 'acme-brief.md')
     const pmenu = ph.p.locator('.mention-menu')
-    // (As a person would: until the file with the word is in too. The meetings' answer can come first,
-    // and the list then fills in above them.)
     let pr = await until(async () => { const x = await rowsOf(ph.p); return x.some((y) => y.label === '3 more meetings') && x.some((y) => y.label === 'acme-brief.md') && x }, 15000, 100) || await rowsOf(ph.p)
     const moreH = await pmenu.locator('.slash-item.k-jump').boundingBox().then((x) => x?.height || 0, () => 0)
     ok(pr[0]?.kind === 'file' && meetingsIn(pr).join() === ACME.join() && pr.some((x) => x.kind === 'jump' && x.label === '3 more meetings') && moreH >= 44, 'phone, seven with it: matching files first, then the latest four meetings and the row for the 3 more, a whole 44 px', [pr.map((x) => `${x.kind}:${x.label}`), moreH])
@@ -522,6 +534,199 @@ try {
     await ph.p.waitForTimeout(400)
     ok(!ph.errors.length, 'no page errors on the phone', ph.errors)
     await ph.ctx.close()
+  }
+
+  // ---------- the rows stay still ----------
+  // A word a file, three meetings and an email share, each source answering when it's let.
+  meeting('2026-12-10-jun1', 'Juniper kickoff', '2026-12-10T10:00:00Z')
+  meeting('2026-12-11-jun2', 'Juniper pricing', '2026-12-11T10:00:00Z')
+  meeting('2026-12-12-jun3', 'Juniper weekly', '2026-12-12T10:00:00Z')
+  const JUNIPER = { files: ['juniper.md'], meetings: ['Juniper weekly', 'Juniper pricing', 'Juniper kickoff'], mail: ['Juniper invoice'] }
+  for (const [name, look] of [['desk', { mode: 'light', theme: 'sky' }], ['phone', { mode: 'dark', theme: 'midnight', phone: true }]]) {
+    // Held: a source's answers wait here until they're let go. Its mail is made up (the harness turns
+    // away the real one). (Through the page's service worker, WebKit's requests would pass them by.)
+    const held = new Map()
+    const hold = (what) => { let go; const until = new Promise((res) => { go = res }); held.set(what, { until, go }) }
+    const letGo = (what) => { held.get(what)?.go(); held.delete(what) }
+    const before = async (c) => {
+      await noServiceWorker(c)
+      await c.route(/\/api\/agents\/[^/]+\/mentions\?/, async (route) => { await held.get('files')?.until; await route.continue().catch(() => {}) })
+      await c.route(/\/api\/meetings\/mentions\?/, async (route) => { await held.get('meetings')?.until; await route.continue().catch(() => {}) })
+      await c.route(/\/api\/mail\/mentions\?/, async (route) => {
+        const u = new URL(route.request().url())
+        if (!u.searchParams.get('here')) await held.get('mail')?.until
+        const q = (u.searchParams.get('q') || '').toLowerCase()
+        await route.fulfill({ json: { available: true, reason: null, setup: null, here: 'Studio', from: [], unreachable: [], messages: [{ id: '91', subject: 'Juniper invoice', from: 'Kim Ito', mine: false, received: '2026-12-09T10:00:00Z' }].filter((m) => m.subject.toLowerCase().includes(q)) } }).catch(() => {})
+      })
+    }
+    const s = await page(b, kit.url, { ...look, before })
+    await s.p.waitForSelector(look.phone ? '.tabbar button' : '.rail-nav-btn', { timeout: 20000 })
+    await listening(s.p, 'bridge-open-agent')
+    await s.p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), pane)
+    const sbox = s.p.locator(`textarea[data-composer="${pane}"]`)
+    await sbox.waitFor({ timeout: 20000 })
+    // Each row where it is on the screen, and where its box to tick is.
+    const places = () => s.p.evaluate(() => {
+      const list = document.querySelector('.mention-menu .slash-list')?.getBoundingClientRect()
+      const at = (e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), x: r.left + r.width / 2, y: r.top + r.height / 2 } }
+      return [...document.querySelectorAll('.mention-menu .slash-item')].map((e) => {
+        const p = at(e)
+        const tick = e.querySelector('.slash-tick')
+        return { label: e.querySelector('b').innerText.trim(), ...p, on: e.classList.contains('on'), ticked: e.getAttribute('aria-checked') === 'true', shown: p.y > list.top && p.y < list.bottom, starts: p.top >= list.top && p.top < list.bottom - 8, tick: tick && at(tick) }
+      })
+    })
+    const labels = (x) => x.map((r) => r.label)
+    // There, and the same for a while: laid out.
+    const still = async (fn, ms = 10000) => {
+      let last = ''
+      let since = 0
+      return (await until(async () => {
+        const x = await places()
+        const now = JSON.stringify(x.map((r) => [r.label, r.top]))
+        if (now !== last) { last = now; since = Date.now() }
+        return fn(x) && Date.now() - since > 600 ? x : null
+      }, ms, 60)) || places()
+    }
+    const movedFrom = (was, now) => was.filter((r) => r.shown).map((r) => [r.label, r.top, now.find((n) => n.label === r.label)?.top]).filter(([, a, z]) => z === undefined || Math.abs(a - z) > 1)
+    const empty = async () => { await sbox.fill(''); await s.p.keyboard.press('Escape'); await s.p.waitForTimeout(400) }
+    const all = [...JUNIPER.files, ...JUNIPER.meetings, ...JUNIPER.mail]
+
+    for (const what of ['files', 'meetings', 'mail']) {
+      // (A word nothing has first, so there's no last answer whose rows would do meanwhile.)
+      await sbox.focus()
+      await sbox.pressSequentially('@zzyx', { delay: 30 })
+      await still((x) => !x.length)
+      await empty()
+      hold(what)
+      if (what === 'files') {
+        await sbox.focus()
+        await sbox.pressSequentially('@juniper', { delay: 30 })
+      } else await typeAt(s.p, sbox, 'juniper', 'juniper.md')
+      const rest = all.filter((l) => !JUNIPER[what].includes(l))
+      const was = await still((x) => labels(x).join() === rest.join())
+      ok(labels(was).join() === rest.join(), `${name}, the ${what} late: the others are shown without waiting for it`, labels(was))
+      await s.p.keyboard.press('ArrowDown')
+      await s.p.keyboard.press('ArrowDown')
+      const chosen = rest[Math.min(2, rest.length - 1)]
+      await until(async () => (await places()).find((x) => x.on)?.label === chosen, 3000, 50)
+      if (what === 'mail') await shot(s.p, `${tag}mention-multi-late-${name}`)
+      letGo(what)
+      const now = await still((x) => JUNIPER[what].every((l) => labels(x).includes(l)))
+      ok(labels(now).join() === [...rest, ...JUNIPER[what]].join() && !movedFrom(was, now).length, `${name}: as the ${what} come, no row moves, and they're under the others`, [labels(now), movedFrom(was, now)])
+      ok(now.find((x) => x.label === JUNIPER[what][0])?.starts, `${name}: the first of the ${what} is in sight, with no scrolling`, now)
+      ok(now.find((x) => x.on)?.label === chosen, `${name}: the row chosen with ↓ is still the one`, now.map((x) => `${x.label}:${x.on}`))
+      if (what === 'files') await shot(s.p, `${tag}mention-multi-late-files-${name}`)
+      await empty()
+    }
+
+    // @ alone, the files late: the tabs meanwhile, no row that would be in another place once they come.
+    hold('files')
+    await sbox.focus()
+    await sbox.pressSequentially('@', { delay: 30 })
+    await until(async () => /Looking…/.test(await s.p.locator('.mention-menu .slash-empty').innerText({ timeout: 500 }).catch(() => '')), 5000, 50)
+    const alone = labels(await places())
+    const tabs = await s.p.locator('.mention-menu .mention-scope').allInnerTexts()
+    ok(!alone.length && tabs.length === 3, `${name}, @ alone and the files late: Files, Meetings and Mail over the list, which is looking`, [alone, tabs])
+    letGo('files')
+    const listed = labels(await still((x) => labels(x).includes('juniper.md') && labels(x).includes('Meetings')))
+    ok(listed[0] === 'docs/' && listed.indexOf('Meetings') > listed.indexOf('plan.md'), `${name}: then the files, and Meetings under them`, listed)
+    await empty()
+
+    // All in time: the files first. Ticking the first and unticking it again move nothing.
+    await typeAt(s.p, sbox, 'juniper', 'juniper.md')
+    let was = await still((x) => labels(x).join() === all.join())
+    ok(labels(was).join() === all.join(), `${name}, all in time: the file first, then the meetings, then the mail`, labels(was))
+    await shot(s.p, `${tag}mention-multi-still-${name}`)
+    const press = async (at) => { if (at) await (look.phone ? s.p.touchscreen.tap(at.x, at.y) : s.p.mouse.click(at.x, at.y)) }
+    if (!look.phone) await s.p.keyboard.press('ArrowDown')
+    const tickAt = (l) => was.find((x) => x.label === l)?.tick
+    await press(tickAt('Juniper weekly'))
+    let now = await still((x) => x.find((r) => r.label === 'Juniper weekly')?.ticked)
+    const foot = () => s.p.locator('.mention-menu .slash-add').boundingBox({ timeout: 2000 }).then((x) => x?.y || 0, () => 0)
+    const footAt = await foot()
+    ok(now.find((x) => x.label === 'Juniper weekly')?.ticked && !movedFrom(was, now).length, `${name}: the first one ticked, no row moves`, movedFrom(was, now))
+    ok(footAt > Math.max(...now.filter((x) => x.shown).map((x) => x.y)), `${name}: and Add is under them`, [footAt, now])
+    await press(tickAt('Juniper weekly'))
+    now = await still((x) => !x.some((r) => r.ticked))
+    ok(!now.some((x) => x.ticked) && !movedFrom(was, now).length, `${name}: unticked, no row moves`, movedFrom(was, now))
+    await empty()
+
+    // Four boxes pressed where they were seen, one straight after the other, the file's answer coming
+    // halfway: the four ticked. (Its answer is held for the whole word, so three meetings show first;
+    // the fourth is the file, where it then is.)
+    hold('files')
+    await sbox.focus()
+    await sbox.pressSequentially('@juniper', { delay: 30 })
+    was = await still((x) => JUNIPER.meetings.every((l) => labels(x).includes(l)))
+    await press(tickAt('Juniper weekly'))
+    letGo('files')
+    await until(async () => labels(await places()).includes('juniper.md'), 8000, 20)
+    await press(tickAt('Juniper pricing'))
+    await press(tickAt('Juniper kickoff'))
+    const file = (await places()).find((x) => x.label === 'juniper.md')
+    await press(file?.tick)
+    now = await still((x) => x.filter((r) => r.ticked).length === 4)
+    ok(now.filter((x) => x.ticked).map((x) => x.label).sort().join() === [...JUNIPER.meetings, 'juniper.md'].sort().join() && await sbox.inputValue() === '@juniper', `${name}: four boxes pressed in a row with an answer coming between: those four ticked, the list still open`, [now.map((x) => `${x.label}:${x.ticked}`), await sbox.inputValue()])
+    await empty()
+
+    // A new word's rows take the place of the last one's: in the first frame they're there, and just
+    // after, a press where another row was is nobody's; a moment later it's the row's that's there.
+    await sbox.focus()
+    await sbox.pressSequentially('@', { delay: 30 })
+    await still((x) => labels(x).includes('juniper.md') && labels(x).includes('Meetings'))
+    const watched = s.p.evaluate(() => new Promise((res) => {
+      const list = () => document.querySelector('.mention-menu .slash-list')?.getBoundingClientRect()
+      const seen = () => { const l = list(); return [...document.querySelectorAll('.mention-menu .slash-item')].map((e) => { const r = e.getBoundingClientRect(); return { label: e.querySelector('b').innerText.trim(), x: r.left + r.width / 2, y: r.top + r.height / 2 } }).filter((x) => x.y > l.top && x.y < l.bottom) }
+      // The rows a press would pick now where another one was.
+      const others = (was) => was.map((w) => { const e = document.elementFromPoint(w.x, w.y)?.closest('.slash-item'); return e ? [w.label, e.querySelector('b').innerText.trim()] : null }).filter((x) => x && x[0] !== x[1])
+      const at = []
+      const changes = []
+      let was = seen()
+      let end = performance.now() + 8000
+      const look = () => {
+        const now = seen()
+        if (now.map((x) => x.label).join() !== was.map((x) => x.label).join()) {
+          changes.push(was)
+          at.push(...others(was))
+          end = performance.now() + 1500
+        }
+        was = now
+        if (performance.now() < end) requestAnimationFrame(look)
+        else res({ at, after: changes.flatMap(others) })
+      }
+      look()
+    }))
+    await s.p.waitForTimeout(100)
+    await sbox.pressSequentially('juniper', { delay: 0 })
+    const seen = await watched
+    ok(!seen.at.length && seen.after.length > 0, `${name}: as a new word's rows come, a press where another row was picks nothing, until a moment later`, seen)
+    await empty()
+
+    if (!look.phone) {
+      // Keys before the rows are there.
+      const early = async (word, keys, want) => {
+        await sbox.focus()
+        await sbox.pressSequentially('@', { delay: 30 })
+        await still((x) => labels(x).includes('juniper.md'))
+        await sbox.pressSequentially(word, { delay: 0 })
+        for (const k of keys) await s.p.keyboard.press(k)
+        await until(async () => (await sbox.inputValue()) === want, 5000, 50)
+        const v = await sbox.inputValue()
+        await empty()
+        return v
+      }
+      let v = await early('notes', ['Enter'], '@notes.md ')
+      ok(v === '@notes.md ', 'Enter straight after a word: its first row, not the last list\'s', v)
+      v = await early('src/', ['ArrowDown', 'ArrowDown', 'Enter'], '@src/app.js ')
+      ok(v === '@src/app.js ', '↓ ↓ Enter straight after: its third', v)
+      await sbox.focus()
+      await sbox.pressSequentially('thanks @zzyx', { delay: 0 })
+      await s.p.keyboard.press('Enter')
+      const sentIt = await until(() => got().find((x) => x.text === 'thanks @zzyx'), 15000, 200)
+      ok(!!sentIt && await sbox.inputValue() === '', 'a word nothing has, then Enter: sent as it is', [got().slice(-1), await sbox.inputValue()])
+    }
+    ok(!s.errors.length, `no page errors (${name}, rows still)`, s.errors)
+    await s.ctx.close()
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

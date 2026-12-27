@@ -1,7 +1,7 @@
 {
   "name": "bridge-ai-desktop",
   "productName": "Bridge AI",
-  "version": "3.31.0-beta.1",
+  "version": "3.31.0-beta.2",
   "description": "Bridge AI as a desktop app for macOS, Windows and Linux",
   "license": "Apache-2.0",
   "author": "Bold Bridge",
@@ -249,9 +249,11 @@
     "electron": "^45.4.1",
     "electron-builder": "^26.18.0"
   },
+  "//": "overrides, tar: 8.0.2, as electron-builder 26 asks for 7, whose known holes are only closed in 8. Take it out once electron-builder asks for 8.0.2 or later (27 does). node-gyp 12 is in the tree too and can't unpack with tar 8: nothing runs it here (npmRebuild is off), and node-gyp 13.2 can. overrides, minimatch: 11.0.10 (GHSA-3924-r96c-gp9w). Take it out once electron-builder asks for that or later.",
   "overrides": {
-    "minimatch@>=7.0.0 <11.0.9": "11.0.9",
-    "@isaacs/nonrecursive-glob-match": "1.1.0"
+    "minimatch@>=7.0.0 <11.0.10": "11.0.10",
+    "@isaacs/nonrecursive-glob-match": "1.1.0",
+    "tar": "8.0.2"
   },
   "homepage": "https://github.com/boldbridgeai/bridge"
 }
