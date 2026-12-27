@@ -10296,7 +10296,9 @@ const heldSays = (name, k, v, all = {}) => ({
   memory: `${name} asks you before it keeps what it learns here (the file asked for ${v === 'off' ? 'none kept' : 'kept straight away'}): change it in its settings`,
 }[k] || null)
 const heldDiffers = (k, v) => (k === 'owner' ? !!v?.id : k === 'owners' ? Object.keys(v || {}).length > 0 : ['mcp', 'answerers', 'trusted'].includes(k) ? Array.isArray(v) && v.length > 0 : k === 'agent' ? !!v : k === 'repo' || k === 'writesTo' ? false : JSON.stringify(v) !== JSON.stringify(HELD[k]))
-async function bringBot(bundle, asked, { fromFile = true, why = null } = {}) {
+// bare: brought in by a program (bridge-ai bots import, on a server with no window), it comes without
+// what only you can let it do, said, for you to set; otherwise it's refused.
+async function bringBot(bundle, asked, { fromFile = true, why = null, bare = false } = {}) {
   const req = asked || { headers: {} }
   const r = botsStore.fromBundle(bundle, botOwnerName(), { held: true })
   const problems = []
@@ -10318,7 +10320,13 @@ async function bringBot(bundle, asked, { fromFile = true, why = null } = {}) {
     try { Object.assign(next, await checkSettings({ ...r.bot, ...next }, { [k]: v }, req)) } catch (e) { problems.push(`${r.bot.name}: ${BRING_WHAT[k] || k} left out: ${e.message}`) }
   }
   // (What a bot made with nothing set couldn't do: only a person brings that in. Refused, it's not here.)
-  try { botWidened(req, r.bot.name, botsStore.widens(botsStore.plain(), { ...r.bot, ...next })) } catch (e) { botsStore.remove(r.bot.id); throw e }
+  const more = () => botsStore.widens(botsStore.plain(), { ...r.bot, ...next })
+  if (bare && !personOf(req)) {
+    const kept = more()
+    Object.assign(next, botsStore.without({ ...r.bot, ...next }, kept))
+    if (kept.length) problems.unshift(`${r.bot.name} came without what only you can let it do (${[...new Set(kept.map((k) => BRING_WHAT[k] || k))].join(', ')}): set it in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it`)
+  }
+  try { botWidened(req, r.bot.name, more()) } catch (e) { botsStore.remove(r.bot.id); throw e }
   const bot = Object.keys(next).length ? botsStore.save(r.bot.id, next).after : r.bot
   connectBot(bot.id)
   const kept = desk.memory.bring(bot.id, r.memory)
@@ -10327,7 +10335,7 @@ async function bringBot(bundle, asked, { fromFile = true, why = null } = {}) {
 }
 // A bot from a file exported on another computer (instructions, memory and settings; never tokens).
 app.post('/api/bots/import', botsGuard, wrapBot(async (req) => {
-  const r = await bringBot(req.body?.bundle, req)
+  const r = await bringBot(req.body?.bundle, req, { bare: true })
   desk.sync()
   const v = await botView(r.bot)
   const problems = [

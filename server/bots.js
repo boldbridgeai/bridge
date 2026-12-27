@@ -327,6 +327,17 @@ export function widens(before, patch) {
 }
 // A bot as one made with nothing set has it: what one brought from a file is held against (index.js bringBot).
 export const plain = () => shape('b0', {})
+// What to change in a bot so it does none of these (widens' names) beyond one made with nothing set;
+// what it's kept to below that (a lower limit) stays.
+export function without(b, more) {
+  const bare = plain(), l = b.limits
+  const out = {}
+  for (const k of more) {
+    if (k === 'limits') Object.assign(out, { max: Math.min(b.max, bare.max), limits: { ...bare.limits, ...Object.fromEntries(['day', 'atOnce', 'minutes', 'longest'].map((x) => [x, Math.min(l[x], bare.limits[x])])), atLimit: l.atLimit === 'ask' ? bare.limits.atLimit : l.atLimit } })
+    else for (const f of k === 'answerers' ? ['answerers', 'agent', 'fallback'] : k === 'readsFrom' ? ['readsFrom', 'folderIds'] : [k]) out[f] = bare[f]
+  }
+  return out
+}
 
 // Its settings changed: what they were and are, for the record.
 export function save(id, patch) {

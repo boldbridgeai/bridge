@@ -4,7 +4,8 @@
 // named by BRIDGE_TEST_BROWSER.
 //   A bot exported from your computer (its instructions, memory and settings; never its tokens) is
 //   brought into the Docker server with `bridge-ai bots import`, its Slack app connected by you (as
-//   on your paired phone: `bridge-ai bots connect` takes no tokens, and says where), and answers
+//   on your paired phone: `bridge-ai bots connect` takes no tokens, and says where), what lets it do
+//   more than a new one left for you to set there too, and answers
 //   the same question the same way. The health check tells the bots only to a program with the key.
 //   The health check (scripts/health.js, the image's HEALTHCHECK) says each bot's connection, and
 //   is unhealthy while one can't connect until something's fixed; `bridge-ai status` lists them.
@@ -65,6 +66,10 @@ try {
     fs.writeFileSync(fileOut, text)
     const imp = await cli(docker.kit, ['bots', 'import', fileOut])
     ok(imp.code === 0 && /Brought in Atlas\./.test(imp.out) && /Connect its Slack app here/.test(imp.out) && /on your phone, paired with this machine: Bots › Atlas/.test(imp.out), 'brought into the Docker server with bridge-ai bots import, which says to connect its Slack app there', imp.out)
+    // (Who may ask it and what it reads come only from you: set as on the phone paired with it.)
+    const bare = (await docker.botOf('b1')).settings
+    ok(/Atlas came without what only you can let it do \(.*who can ask.*the folders it reads.*\): set it in the Bridge AI app on .+, or on a phone paired with it/.test(imp.out) && bare.who === 'named' && !bare.askers.length && !bare.readsFrom.length, 'without who may ask it and the folders it reads, saying so and where you set them', { out: imp.out, bare })
+    await docker.kit.app('/bots/b1/settings', { who: j.settings.who, askers: j.settings.askers, readsFrom: j.settings.readsFrom, limits: j.settings.limits })
     const listed = await cli(docker.kit, ['bots'])
     ok(/Atlas\s+not connected yet/.test(listed.out), 'bridge-ai bots: it\'s there, not connected yet', listed.out)
     // Its tokens: never from a program there (an agent's could point it at another workspace), so
