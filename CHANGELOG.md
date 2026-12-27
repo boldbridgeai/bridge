@@ -2,7 +2,9 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.31.0 (unreleased)
+## 3.31.0-beta.1
+
+Talk to the Chief of Staff out loud from anywhere, run open models on your own computer, pick any agent and model in one place, and set up an agent with one button.
 
 ### Changes
 
@@ -59,6 +61,7 @@ Each version's section here becomes its GitHub release notes (`npm run release`)
 - **Go to file** finds the files of an agent's folder that another repository around it ignores. It said No matching files.
 - **Meetings keeps one header and one row of tabs** on every tab. At Dictations, To-dos and People went away and the name, icon and buttons changed. Dictations' Settings is on its page, beside the search.
 - **Memory** has From meetings, From dictations and All memory in one place, and starts at From dictations when opened from Dictations.
+- **Fixed**: Sonnet 5.5's cache reads cost $0.10 a million tokens in Usage, as Anthropic lists them. They were counted at twice that.
 
 ## 3.30.0-beta.9
 
