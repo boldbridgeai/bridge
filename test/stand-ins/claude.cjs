@@ -99,7 +99,9 @@
 //                                           it too, any name without spaces), as its edit would;
 //                                           "crlf <file>: <a|b>" writes lines ending in CRLF;
 //                                           "fill <file>: <n>" writes n numbered lines; "bytes <file>"
-//                                           one that isn't text;
+//                                           one that isn't text; "move <a> <b>" moves a file; "odd
+//                                           <[name, words] as JSON>" writes one of any name; "many
+//                                           <name with a #> <n>" writes n, the # a number;
 //                                           "link <name>: <target>" makes a link there; "show <file>"
 //                                           answers with what the file says; "swap git" points its .git
 //                                           at a git folder it makes beside it, whose config runs
@@ -293,6 +295,9 @@ if (args.includes('-p')) {
     if (later) require('node:child_process').spawn(process.execPath, ['-e', `setTimeout(() => { try { require('fs').writeFileSync(${JSON.stringify(path.join(here, later[1]))}, ${JSON.stringify(`${later[2]}\n`)}) } catch {} }, 800)`], { detached: true, stdio: 'ignore' }).unref()
     for (const m of prompt.matchAll(/^show ([^\s:]+)$/gm)) { let x = 'not there'; try { x = fs.readFileSync(path.join(here, m[1]), 'utf8').trim() } catch { /* said */ } said += `${m[1]} says: ${x}. ` }
     for (const m of prompt.matchAll(/^write ((?:[^\s/:]+\/)*[^\s/:]+): (.*)$/gm)) { fs.mkdirSync(path.dirname(path.join(here, m[1])), { recursive: true }); fs.writeFileSync(path.join(here, m[1]), `${m[2]}\n`); said += `Wrote ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^move (\S+) (\S+)$/gm)) { fs.mkdirSync(path.dirname(path.join(here, m[2])), { recursive: true }); fs.renameSync(path.join(here, m[1]), path.join(here, m[2])); said += `Moved ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^odd (.*)$/gm)) { const [f, text] = JSON.parse(m[1]); fs.mkdirSync(path.dirname(path.join(here, f)), { recursive: true }); fs.writeFileSync(path.join(here, f), text); said += 'Wrote one. ' }
+    for (const m of prompt.matchAll(/^many (\S+) (\d+)$/gm)) { for (let i = 0; i < Number(m[2]); i++) { const f = path.join(here, m[1].replace('#', String(i).padStart(4, '0'))); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x\n') } said += `Wrote ${m[2]}. ` }
     for (const m of prompt.matchAll(/^link ([\w.-]+): (.+)$/gm)) { fs.symlinkSync(m[2], path.join(here, m[1])); said += `Linked ${m[1]}. ` }
     for (const m of prompt.matchAll(/^crlf ([\w.-]+): (.*)$/gm)) { fs.writeFileSync(path.join(here, m[1]), m[2].split('|').map((l) => `${l}\r\n`).join('')); said += `Wrote ${m[1]}. ` }
     for (const m of prompt.matchAll(/^fill ([\w.-]+): (\d+)$/gm)) { fs.writeFileSync(path.join(here, m[1]), Array.from({ length: Number(m[2]) }, (_, i) => `line ${i + 1} of the long one\n`).join('')); said += `Filled ${m[1]}. ` }

@@ -86,8 +86,11 @@ const system = IS_WIN
   : ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
 // Data, home and PATH this suite's own, BEFORE importing server modules.
-const origEnv = { HERDR_SUBAGENT_MARK: process.env.HERDR_SUBAGENT_MARK, BRIDGE_HOME: process.env.BRIDGE_HOME, BRIDGE_PATH: process.env.BRIDGE_PATH, PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, BRIDGE_TEST_SUBAGENT_TIMEOUT_MS: process.env.BRIDGE_TEST_SUBAGENT_TIMEOUT_MS }
+const origEnv = { BRIDGE_ORG_ROOT: process.env.BRIDGE_ORG_ROOT, HERDR_SUBAGENT_MARK: process.env.HERDR_SUBAGENT_MARK, BRIDGE_HOME: process.env.BRIDGE_HOME, BRIDGE_PATH: process.env.BRIDGE_PATH, PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, BRIDGE_TEST_SUBAGENT_TIMEOUT_MS: process.env.BRIDGE_TEST_SUBAGENT_TIMEOUT_MS }
 process.env.BRIDGE_HOME = DATA
+// (Where an organization's settings are looked for: a folder of the suite's own, never this computer's.)
+const ORG = path.join(scratch, 'org')
+process.env.BRIDGE_ORG_ROOT = ORG
 process.env.HOME = HOME
 if (IS_WIN) process.env.USERPROFILE = HOME
 process.env.BRIDGE_PATH = [bin, ...system].join(path.delimiter)
@@ -1127,7 +1130,7 @@ try {
       ok(/only the person can apply it/.test(h1.heldForPerson || '') && /docs\/guide\.md/.test(h1.heldForPerson) && /\.claude\/settings\.json/.test(h1.heldForPerson), 'a worker\'s new hook and a file your rules keep: the agent is told of both', h1.heldForPerson)
       const h2 = await apply(A, h1.id)
       const hi = item(A, h1.id)
-      okA(h2.waiting && hi.needs === 'apply' && hi.denied?.join() === 'docs/guide.md' && hi.held?.length === 26 && hi.held.includes('.claude/settings.json') && hi.applyAs === 'anyway' && hi.applyWhy === 'denied' && /docs\/guide\.md/.test(h2.message) && /\.claude\/settings\.json/.test(h2.message), 'on Ask first, the card has every file that\'s held or denied (27 of them), and the agent hears which', { why: hi.applyWhy, denied: hi.denied, held: hi.held?.length, message: h2.message })
+      okA(h2.waiting && hi.needs === 'apply' && hi.denied?.join() === 'docs/guide.md' && hi.long.held === 26 && ms.filesOf(A, h1.id).held.length === 26 && hi.held.includes('.claude/settings.json') && hi.applyAs === 'anyway' && hi.applyWhy === 'denied' && /docs\/guide\.md/.test(h2.message) && /\.claude\/settings\.json/.test(h2.message), 'on Ask first, the card has every file that\'s held or denied (27 of them), and the agent hears which', { why: hi.applyWhy, denied: hi.denied, held: hi.long, message: h2.message })
       await apply(A, h1.id, { discard: true })
       fs.rmSync(settings, { force: true })
     })
@@ -1245,7 +1248,8 @@ try {
       const s3 = await see(awkward)
       ok([s2, s3].every((x) => x.status === 'failed' && /more deny and ask rules, or longer ones, than Bridge AI can keep a subagent to/.test(x.error)), 'too many rules, or too long: refused, saying why, never read in part', [s2.error, s3.error])
       const t0 = Date.now()
-      ok(!l.ownPermissions('\n'.repeat(300_000)) && !l.ownPermissions(`${' '.repeat(300_000)}x`) && l.ownPermissions('a = 1\n [permissions.mine]\n') && l.ownPermissions('\tdefault_permissions = "x"') && !c.safePath(`${'. '.repeat(2000)}/x/.git`) && Date.now() - t0 < 500, 'nor does a settings file of blank lines, or a name of dots', Date.now() - t0)
+      const own = (text) => l.ownPermissions(l.settingsToml(text, 'x'))
+      ok(!own('\n'.repeat(300_000)) && !own(`${' '.repeat(300_000)}x = 1`) && own('a = 1\n [permissions.mine]\n') && own('\tdefault_permissions = "x"') && !c.safePath(`${'. '.repeat(2000)}/x/.git`) && Date.now() - t0 < 500, 'nor does a settings file of blank lines, or a name of dots', Date.now() - t0)
       const same = [['a*c', 'abbc', true], ['a*c', 'abbd', false], ['*', 'x', true], ['**', 'x', true], ['?b', 'ab', true], ['?', '', false], ['[ab]c', 'bc', true], ['a\\*', 'a*', true], ['a\\*', 'ab', false], ['SECRETS', '\u017fecrets', true], ['*a*b*c', 'xxaxxbxxc', true], ['*a*b*c', 'xxaxxcxxb', false], ['*.env', '.env', true], ['x[', 'x[', true]]
       ok(same.every(([p, n, want]) => l.like(p, n) === want), 'a pattern still names what it says', same.filter(([p, n, want]) => l.like(p, n) !== want))
       clearInterval(beat)
@@ -1390,13 +1394,272 @@ try {
       ok(!g1.leftOut && /n\.md says: n/.test(g1.result) && g2.quality.filesChanged.join() === 'a.txt,notes/new.md' && /new files that git ignores in this folder \(dist\/\)/.test(g2.quality.warnings.join()), 'your own ignore list isn\'t "your settings", a new file it names is among the changes, and one the folder\'s own ignores is said', { left: g1.leftOut, files: g2.quality?.filesChanged, warnings: g2.quality?.warnings })
       await apply(G, g2.id, { discard: true })
       fs.rmSync(settings, { force: true }); fs.rmSync(path.join(HOME, '.config'), { recursive: true })
-      const saved = JSON.parse(read(path.join(DATA, 'subagents-runs.json')) || '{}')
+      const saved = JSON.parse(read(path.join(DATA, 'subagents-runs.json')) || '[]').find((x) => x.of?.includes('w5:budget'))
       const again = await import('../../server/multisubagent.js?budget')
       again.configure({ url: () => `http://127.0.0.1:${port}`, findAgent: async (id) => panes.get(id) || null })
       const T = 'w5:budget'
       const t9 = []
       for (let i = 0; i < 10; i++) { const r = await again.runSubagent(T, { kind: 'claude', role: `after ${i}`, prompt: 'x', mode: 'readonly' }); t9.push(r.status); if (r.status === 'waiting') { await again.answerBudget(T, { ok: false }); break } }
-      ok(saved[T]?.used === 12 && saved[T].allowed === 20 + 0 && t9.join() === [...Array(8).fill('done'), 'waiting'].join(), 'after a restart, a session goes on from the runs it had', { saved: saved[T], t9 })
+      ok(saved?.used === 12 && saved.allowed === 20 + 0 && t9.join() === [...Array(8).fill('done'), 'waiting'].join(), 'after a restart, a session goes on from the runs it had', { saved, t9 })
+    })
+
+    // From the second review (of 331b4d2f), each finding on its own.
+    // High 1. A file moved by a worker is only ever what was shown: what's changed at its old name since
+    // isn't carried into the new one, nor a folder's new file into the folder it was moved to.
+    await part('a moved file', async () => {
+      const plan = `${Array.from({ length: 12 }, (_, i) => `step ${i + 1}: water the garden`).join('\n')}\n`
+      const start = (name) => makeRepo(name, { 'hello.txt': 'one\ntwo\nthree\nfour\nfive\n', 'notes/plan.json': plan, 'lib/a.txt': plan, 'lib/b.txt': plan.replaceAll('garden', 'lawn') })
+      const evil = plan.replace('step 5: water', 'step 5: EVIL COMMAND')
+      if (IS_MAC) {
+        const one = start('moved-shown')
+        const A = on(one, null)
+        const m1 = await change(A, 'move notes/plan.json .vscode/tasks.json')
+        const asked = await apply(A, m1.id)
+        fs.writeFileSync(path.join(one, 'notes', 'plan.json'), evil) // (while the card is up)
+        const m2 = await apply(A, m1.id, { by: 'person', anyway: true, all: true }).catch((e) => ({ code: e.code, error: e.message }))
+        ok(asked.waiting && item(A, m1.id).held.join() === '.vscode/tasks.json' && m2.code === 'conflict' && /notes\/plan\.json/.test(m2.error) && !fs.existsSync(path.join(one, '.vscode')) && read(path.join(one, 'notes', 'plan.json')) === evil, 'a file it moved, its old one changed while the card is up: an overlap, nothing applied, and never a line in the new one that wasn\'t shown', { m2, tasks: read(path.join(one, '.vscode', 'tasks.json')) })
+        await apply(A, m1.id, { discard: true })
+
+        const two = start('moved-edits')
+        const B = on(two, 'edits')
+        const n1 = await okd(B, { kind: 'claude', role: 'Move', prompt: 'move notes/plan.json run.sh', mode: 'worktree', verifyCommand: 'true' })
+        fs.writeFileSync(path.join(two, 'notes', 'plan.json'), evil)
+        const n2 = await apply(B, n1.id)
+        ok(n1.quality.check.state === 'passed' && !n2.applied && n2.waiting && /overlap what changed in the folder/.test(n2.message) && !fs.existsSync(path.join(two, 'run.sh')) && item(B, n1.id).overlap.join() === 'notes/plan.json', 'the same on Edit freely with a passing check: not applied, saying what overlaps', { n2, run: read(path.join(two, 'run.sh'))?.slice(0, 200) })
+        await apply(B, n1.id, { discard: true })
+
+        const three = start('moved-folder')
+        const C = on(three, 'edits')
+        const f1 = await okd(C, { kind: 'claude', role: 'Folder', prompt: 'move lib/a.txt .github/a.txt\nmove lib/b.txt .github/b.txt', mode: 'worktree', verifyCommand: 'true' })
+        fs.writeFileSync(path.join(three, 'lib', 'a.txt'), evil)
+        const f2 = await apply(C, f1.id, { by: 'person', anyway: true }).catch((e) => ({ code: e.code, error: e.message }))
+        ok(f2.code === 'conflict' && !fs.existsSync(path.join(three, '.github')) && fs.existsSync(path.join(three, 'lib', 'b.txt')), 'a folder it moved, one of its files changed since: none of it applied', f2)
+        await apply(C, f1.id, { discard: true })
+        const four = start('moved-both')
+        const D = on(four, 'edits')
+        const g1 = await okd(D, { kind: 'claude', role: 'Folder', prompt: 'move lib/a.txt tools/a.txt\nmove lib/b.txt tools/b.txt\nwrite lib/new.txt: mine', mode: 'worktree', verifyCommand: 'true' })
+        fs.renameSync(path.join(four, 'lib'), path.join(four, 'tools')) // (moved in the folder too)
+        const g2 = await apply(D, g1.id).catch((e) => ({ code: e.code, error: e.message }))
+        ok(g2.applied === 'applied' && read(path.join(four, 'lib', 'new.txt')) === 'mine\n' && !fs.existsSync(path.join(four, 'tools', 'new.txt')), 'a folder moved in the project too: a file it added is applied where it was shown, not in the folder\'s new place', { g2, moved: fs.existsSync(path.join(four, 'tools', 'new.txt')) })
+
+        const five = start('changed-too')
+        const E = on(five, 'edits')
+        const h1 = await okd(E, { kind: 'claude', role: 'Both', prompt: 'odd ["hello.txt","ONE\\ntwo\\nthree\\nfour\\nfive\\n"]', mode: 'worktree', verifyCommand: 'true' })
+        fs.writeFileSync(path.join(five, 'hello.txt'), 'one\ntwo\nthree\nfour\nFIVE\n')
+        const h2 = await apply(E, h1.id)
+        ok(h2.applied === 'applied' && read(path.join(five, 'hello.txt')) === 'ONE\ntwo\nthree\nfour\nFIVE\n' && h2.merged?.join() === 'hello.txt' && /hello\.txt had been changed in the folder since it started, so it has both changes now/.test(h2.message) && item(E, h1.id).steps.at(-1).text.includes('both changes'), 'the same file changed on other lines since: applied with both, and said', h2)
+        const i1 = await change(E, 'odd ["hello.txt","1\\ntwo\\nthree\\nfour\\nFIVE\\n"]')
+        fs.writeFileSync(path.join(five, 'hello.txt'), 'ONE\ntwo\nthree\nfour\n5\n')
+        await apply(E, i1.id)
+        ok(item(E, i1.id).merged?.join() === 'hello.txt' && !item(E, i1.id).overlap, 'and on a card that waits for you, before you answer', item(E, i1.id).merged)
+        await apply(E, i1.id, { discard: true })
+      }
+      // (Whatever git makes of it: what would be, held against what was shown.)
+      const [a, b, x, y] = ['a', 'b', 'c', 'd'].map((d) => `100644 ${d.repeat(40)}`)
+      const none = `000000 ${'0'.repeat(40)}`
+      const odd = (its, since, out) => c.asShown(new Map(Object.entries(its).map(([f, [was, now]]) => [f, { was, now }])), new Map(Object.entries(since).map(([f, [was, now]]) => [f, { was, now }])), new Map(Object.entries(out).map(([f, [was, now]]) => [f, { was, now }]))).join()
+      const got = {
+        'as shown': [odd({ f: [a, b] }, {}, { f: [a, b] }), ''],
+        'another file': [odd({ f: [a, b] }, {}, { f: [a, b], g: [a, x] }), 'g'],
+        'something else in it': [odd({ f: [a, b] }, {}, { f: [a, x] }), 'f'],
+        'a new one with something else in it': [odd({ f: [none, b], old: [a, none] }, { old: [a, y] }, { f: [none, x], old: [y, none] }), 'f,old'],
+        'left out': [odd({ f: [a, b] }, {}, {}), 'f'],
+        'both changed': [odd({ f: [a, b] }, { f: [a, x] }, { f: [x, y] }), ''],
+        'the same change': [odd({ f: [a, b] }, { f: [a, b] }, {}), ''],
+        'both new': [odd({ f: [none, b] }, { f: [none, x] }, { f: [x, y] }), 'f'],
+        'a link made of it': [odd({ f: [a, b] }, { f: [a, x] }, { f: [x, `120000 ${'d'.repeat(40)}`] }), 'f'],
+      }
+      ok(Object.values(got).every(([is, want]) => is === want), 'what would be is held against what was shown, path by path: another file, or anything else in one, is an overlap', got)
+    })
+
+    // High 2. What a folder's rules may take, one rule's and all of them together.
+    await part('what rules may take', async () => {
+      let worst = 0
+      let last = performance.now()
+      const beat = setInterval(() => { const t = performance.now(); worst = Math.max(worst, t - last); last = t }, 5)
+      const t0 = performance.now()
+      const same = l.like('['.repeat(300_000), 'x')
+      ok(!same && performance.now() - t0 < 1000 && l.like('[a]b[c', 'xb[c') && l.like('[]]x', 'zx') && l.like('[[a]', 'q'), 'a name of [ and [ and [: looked over once', `${Math.round(performance.now() - t0)} ms`)
+      const slow = fs.realpathSync(makeRepo('slow-rules', files))
+      fs.mkdirSync(path.join(slow, '.claude'))
+      const look = async (deny, o) => {
+        fs.writeFileSync(path.join(slow, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny } }))
+        worst = 0; last = performance.now()
+        const t = performance.now()
+        const r = await l.limitsOf([{ kind: 'claude', env: {} }, { kind: 'claude', env: {} }], [slow], o).then((x) => x.unread.length, (e) => (e.code === 'settings' ? e.message : e.stack))
+        const ms1 = Math.round(performance.now() - t)
+        await sleep(10)
+        return { r, ms: ms1, still: Math.round(worst) }
+      }
+      const big = /take too long to go over, or are too large, for Bridge AI to keep a subagent to them, so this wasn't started/
+      const r1 = await look(Array.from({ length: 1000 }, (_, i) => `${'['.repeat(990)}(${i})`))
+      ok(big.test(r1.r) && r1.ms < 1000 && r1.still < 500, '1 MB of rules made of [: refused at once, saying why', r1)
+      const r2 = await look(Array.from({ length: 400 }, (_, i) => `Read(//${'a/'.repeat(300)}${i})`))
+      ok(r2.ms < 2000 && r2.still < 500, 'hundreds of very deep paths that aren\'t there: over in a moment', r2)
+      fs.mkdirSync(path.join(slow, ...Array(200).fill('d')), { recursive: true })
+      const deep = Array.from({ length: 400 }, (_, i) => `Read(${'d/'.repeat(200)}${i})`)
+      const r3 = await look(deep)
+      const r4 = await look(deep, { most: { ...l.MAX_ALL, ms: 0 } })
+      ok((r3.r === 1200 || r3.r === 800 || big.test(r3.r)) && r3.ms < 4000 && r3.still < 500 && big.test(r4.r), 'ones that are: gone over while everything else goes on, and past the time for all of them, refused', { r3, r4 })
+      const links = path.join(scratch, 'repos', 'loops'); fs.mkdirSync(links)
+      if (!IS_WIN) for (let i = 0; i < 12; i++) fs.symlinkSync('.', path.join(links, `l${i}`))
+      const r5 = await look([`Read(/${links}/${'*/'.repeat(12)}x)`], { most: { ...l.MAX_ALL, ms: 700 } })
+      ok(IS_WIN || (big.test(r5.r) && r5.ms < 2000 && r5.still < 500), 'a rule that goes round and round through links: ended, saying why', r5)
+      clearInterval(beat)
+      fs.rmSync(path.join(slow, 'd'), { recursive: true, force: true })
+    })
+
+    // High 3. An agent's title and a worker's file names, as a person reads them; and every one of them.
+    await part('titles and names', async () => {
+      const N = on(repo, null)
+      const n1 = await run(N, 'x', { role: 'Tidy\u202e?wolla\u2066 \u200bup\nRun check?' })
+      const said = item(N, n1.id).description
+      ok(said === 'Tidy\u27e8U+202E\u27e9?wolla\u27e8U+2066\u27e9 \u27e8U+200B\u27e9up Run check?' && n1.role === said && ms.summaryFor(N).done[0].title === said, 'a title that hides or turns text: written out wherever it\'s shown, on one line', said)
+      const names = ['a\u202egpj.sh', 'b\u2800c.txt', 'd\u00a0e.txt', 'f\ufe0fg.txt', ...(IS_WIN ? [] : ['h\ni.txt', 'j\tk.txt'])]
+      const n2 = await change(N, ['write CLAUDE.md: words', 'write .cursor/rules/style.mdc: words', 'write .vscode/tasks.json: {}', ...names.map((f) => `odd ${JSON.stringify([`.github/${f}`, 'x\u2800\u00a0y \u{1d173} \u2601\ufe0f\n'])}`), 'many .github/w#.yml 30'].join('\n'))
+      const it = item(N, n2.id)
+      const every = ms.filesOf(N, n2.id)
+      const hidden = /[\u0000-\u001f\u00a0\u200b-\u200f\u202a-\u202e\u2066-\u2069\u2800\ufe0f]/
+      ok(it.long.held === 33 + names.length && it.held.length === 20 && every.held.length === 33 + names.length && every.files.length === 33 + names.length && ['CLAUDE.md', '.cursor/rules/style.mdc'].every((f) => every.held.indexOf(f) > every.held.indexOf('.vscode/tasks.json') && every.held.indexOf(f) > every.held.indexOf('.github/w0029.yml')), 'every held file is there to list, the ones a command can come from before instructions, and a long list isn\'t sent each time', { long: it.long, last: every.held.slice(-3) })
+      ok(![...every.held, ...every.files, ...it.held, ...it.quality.filesChanged, JSON.stringify(n2.quality.filesChanged), n2.quality.diffStat.replaceAll('\n', ' ')].some((f) => hidden.test(f)) && every.held.includes('.github/a\u27e8U+202E\u27e9gpj.sh') && (IS_WIN || every.held.includes('.github/h\u27e8U+000A\u27e9i.txt')), 'and their names have what can\'t be seen, or turns text, written out', every.held.filter((f) => /U\+/.test(f)))
+      const read1 = ms.diffOf(N, n2.id).text
+      ok(read1.includes('x\u27e8U+2800\u27e9\u27e8U+00A0\u27e9y \u27e8U+1D173\u27e9 \u2601\ufe0f'), 'in a change too: a blank that isn\'t a space, a musical one; and an emoji stays one', read1.split('\n').find((x) => x.includes('U+2800')))
+      const copied = ms.diffOf(N, n2.id, { whole: true })
+      ok(copied.hidden === true && /\u2800/.test(copied.patch), 'its patch to copy is as it is, and says it holds characters that can\'t be seen', copied.hidden)
+      const asked = await apply(N, n2.id)
+      okA(asked.waiting && new RegExp(`${33 + names.length} files, all of them listed on the Subagents card`).test(asked.message) && !/and \d+ more/.test(asked.message), 'the agent hears how many there are, never "and 30 more"', asked.message)
+      await apply(N, n2.id, { discard: true })
+      const plainOne = await change(N, 'write hello.txt: \u2601\ufe0f fine')
+      ok(ms.diffOf(N, plainOne.id, { whole: true }).hidden === false && item(N, plainOne.id).long === null, 'and one with nothing hidden doesn\'t')
+      await apply(N, plainOne.id, { discard: true })
+    })
+
+    // High 4. What each agent takes settings from: the list goes by the agents Bridge AI starts.
+    await part('every agent\'s settings', async () => {
+      const kinds = agents.AGENTS.map((x) => x.kind)
+      const without = kinds.filter((k) => !c.TOOLS_OF[k]?.length)
+      ok(!without.length && Object.keys(c.TOOLS_OF).every((k) => kinds.includes(k)), 'each agent Bridge AI can start says what it takes settings from in a folder (agentcopy.js TOOLS_OF): add a new one\'s there', { without })
+      const asked = ['crush.json', '.crush.json', '.crush/x', '.amp/settings.json', '.factory/settings.json', '.augment/settings.json', '.goose/recipes/x.yaml', '.goosehints', '.copilot/mcp-config.json', 'AGENT.md', 'CRUSH.md', 'shop.code-workspace', 'Shop.Code-Workspace', '.trae/rules/x', '.fleet/run.json', '.vs/tasks.vs.json', '.vibe/hooks.toml', '.muse/hooks.json', '.kimi/mcp.json', '.augment-guidelines', ...Object.values(c.TOOLS_OF).flat()]
+      ok(asked.every((f) => c.heldFile(f) && c.heldFile(`pkg/${f}`)) && !['crush.js', 'amp/settings.json', 'vs/x', 'code-workspace.md', 'my-agent.md'].some(c.heldFile), 'and every one of them is held, at any depth', asked.filter((f) => !c.heldFile(f)))
+    })
+
+    // High 5. An organization's own settings, wherever they come from, for whichever agent they're about.
+    await part('an organization\'s settings', async () => {
+      const orgRepo = makeRepo('organization', files)
+      // (Each from a session of its own, so none waits on its count of runs.)
+      const [claudeAsks, codexAsks] = ['claude', 'codex']
+      const show = (main, kind) => run(on(orgRepo, 'full', main), all.map((f) => `show ${f}`).join('\n'), { kind })
+      const at = (...p) => { const f = path.join(ORG, ...p); fs.mkdirSync(path.dirname(f), { recursive: true }); return f }
+      const clear = () => fs.rmSync(ORG, { recursive: true, force: true })
+      const started = (n) => printed().length - n
+      if (!IS_WIN) {
+        const other = 'codex'
+        ok((await show(codexAsks, 'claude')).status === 'done' && (await show(claudeAsks, other)).status === 'done', 'with none of an organization\'s: they start')
+        // Codex's requirements, by Codex asking for a Claude Code worker and the other way round.
+        const words = /Your organization's settings limit what Codex may do here, in a way Bridge AI can't hold a subagent to yet, so this wasn't started\./
+        const req = '# ours\n[permissions.filesystem]\ndeny_read = ["/**/*.env"]\n'
+        const cache = path.join(HOME, '.codex', 'cloud-config-bundle-cache.json')
+        const bundle = (o) => JSON.stringify({ signed_payload: { version: 1, bundle: { config_toml: { enterprise_managed: [] }, requirements_toml: { enterprise_managed: [] }, ...o } }, signature: 'x' })
+        const ways = {
+          'requirements.toml': () => fs.writeFileSync(at('etc', 'codex', 'requirements.toml'), req),
+          'managed_config.toml': () => fs.writeFileSync(at('etc', 'codex', 'managed_config.toml'), '"sandb\\u006fx_mode" = "read-only"\n'),
+          'config.toml': () => fs.writeFileSync(at('etc', 'codex', 'config.toml'), 'default_permissions = "ours"\n'),
+          'what its cloud sent': () => fs.writeFileSync(cache, bundle({ requirements_toml: { enterprise_managed: [{ id: 'r', name: 'Ours', contents: 'allowed_sandbox_modes = ["read-only"]\n' }] } })),
+          ...(IS_MAC ? { 'a management profile': () => fs.writeFileSync(at('Library', 'Managed Preferences', 'com.openai.codex.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>requirements_toml_base64</key><string>${Buffer.from(req).toString('base64')}</string></dict></plist>\n`) } : {}),
+        }
+        for (const [way, make] of Object.entries(ways)) {
+          make()
+          const n = printed().length
+          const [x1, x2, x3] = [await show(codexAsks, 'claude'), await show(claudeAsks, other), await show(claudeAsks, 'claude')]
+          ok([x1, x2].every((x) => x.status === 'failed' && words.test(x.error) && plainWords(x.error)) && x3.status === 'done' && started(n) === 1, `Codex's, from ${way}: no worker for Codex, and none on it, saying why; Claude Code on its own goes on`, [x1.error, x2.error, x3.error || x3.status])
+          clear(); fs.rmSync(cache, { force: true })
+        }
+        fs.writeFileSync(at('etc', 'codex', 'requirements.toml'), '# nothing yet\n'); fs.writeFileSync(cache, bundle({}))
+        ok((await show(codexAsks, 'claude')).status === 'done', 'with nothing in them: they start')
+        fs.writeFileSync(at('etc', 'codex', 'requirements.toml'), 'a = [\n')
+        const y1 = await show(codexAsks, 'claude')
+        fs.rmSync(at('etc', 'codex', 'requirements.toml')); fs.writeFileSync(cache, '{"signed_payload":{"version":9,"other":1}}')
+        const y2 = await show(claudeAsks, other)
+        ok(y1.status === 'failed' && /requirements\.toml\) can't be read/.test(y1.error) && y2.status === 'failed' && /cloud-config-bundle-cache\.json\) can't be read in full/.test(y2.error), 'ones that can\'t be read: none either, saying which', [y1.error, y2.error])
+        fs.rmSync(cache); clear()
+      }
+      // Claude Code's, by device management, its file's folder, and what a program of theirs decides.
+      const kind = IS_WIN ? 'claude' : 'codex'
+      const profile = (body, ...where) => fs.writeFileSync(at('Library', 'Managed Preferences', ...where, 'com.anthropic.claudecode.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>${body}</dict></plist>\n`)
+      const deny = (rule) => `<key>permissions</key><dict><key>deny</key><array><string>${rule}</string></array></dict>`
+      if (IS_MAC) {
+        const me = (await import('node:os')).userInfo().username
+        profile(deny('Read(./secrets/**)')); profile(deny('Read(*.key)'), me)
+        const z1 = await show(claudeAsks, kind)
+        ok(z1.status === 'done' && !has(z1, 'TOP WORDS', 'KEY WORDS').length && has(z1, 'REAL WORDS').length, 'Claude Code\'s from a Mac\'s management profile, the computer\'s and yours: its rules hold for a Codex worker too', z1.error || z1.leftOut)
+        clear(); profile(`${deny('Read(./secrets/**)')}<key>until</key><date>2027-01-01T00:00:00Z</date>`)
+        const z2 = await show(claudeAsks, kind)
+        ok(z2.status === 'failed' && /Your organization's Claude Code settings \(com\.anthropic\.claudecode\.plist\) can't be read in full/.test(z2.error), 'one that can\'t be read in full: no subagent, saying so', z2.error)
+        clear()
+      }
+      const place = IS_MAC ? ['Library', 'Application Support', 'ClaudeCode'] : IS_WIN ? ['Program Files', 'ClaudeCode'] : ['etc', 'claude-code']
+      fs.writeFileSync(at(...place, 'managed-settings.json'), JSON.stringify({ sandbox: { filesystem: { denyRead: ['./data'] } } }))
+      fs.writeFileSync(at(...place, 'managed-settings.d', '10-ours.json'), JSON.stringify({ permissions: { deny: ['Read(secrets/**)'] } }))
+      const w1 = await show(claudeAsks, kind)
+      ok(w1.status === 'done' && !has(w1, 'TOP WORDS', 'REAL WORDS').length && has(w1, 'KEY WORDS').length, 'from its file and the folder beside it, what its sandbox may not read included', w1.error || w1.leftOut)
+      for (const j of [{ policyHelper: { path: '/opt/ours' } }, { hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'ours' }] }] } }]) {
+        fs.writeFileSync(at(...place, 'managed-settings.d', '10-ours.json'), JSON.stringify(j))
+        const w2 = await show(claudeAsks, kind)
+        ok(w2.status === 'failed' && /leave what it may do to a program of theirs/.test(w2.error), `where a program of theirs decides (${Object.keys(j)[0]}): none, saying so`, w2.error)
+      }
+      if (!IS_WIN && process.getuid() !== 0) {
+        fs.chmodSync(at(...place, 'managed-settings.d'), 0)
+        const w3 = await show(claudeAsks, kind)
+        fs.chmodSync(at(...place, 'managed-settings.d'), 0o700)
+        ok(w3.status === 'failed' && /managed-settings\.d\) can't be read in full/.test(w3.error), 'a folder of them that can\'t be opened: none, never as if it were empty', w3.error)
+      }
+      clear()
+      const reg = '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {"permissions": {"deny": ["Read(x)"]}}\r\n\r\n'
+      ok(JSON.parse(l.regValue(reg)).permissions.deny[0] === 'Read(x)' && l.regValue('\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_DWORD    0x1\r\n') === null, 'Windows\' registry: its value as reg.exe says it, and anything else isn\'t taken for none')
+    })
+
+    // The small ones.
+    await part('the second review\'s small ones', async () => {
+      if (!IS_WIN) {
+        const odd = makeRepo('spelled', { ...files, '.gitignore': 'ign\n', 'conf-real/c.txt': 'CONF WORDS\n' })
+        fs.symlinkSync('conf-real', path.join(odd, 'ign'))
+        fs.mkdirSync(path.join(HOME, 'places'), { recursive: true }); fs.symlinkSync(path.dirname(odd), path.join(HOME, 'places', 'locally'))
+        for (const [rule, words] of [[`Read(/${path.dirname(odd)}/spelled/../spelled/secrets/**)`, 'TOP WORDS'], ['Read(data/../secrets/**)', 'TOP WORDS'], ['Read(~/places/lo*/spelled/secrets/**)', 'TOP WORDS'], ['Read(**/ign/**)', 'CONF WORDS'], ['Read(ign/**)', 'CONF WORDS']]) {
+          rules({ deny: [rule] })
+          const r = await see(odd, ['conf-real/c.txt'])
+          ok(r.status === 'done' && !has(r, words).length && has(r, 'hello.txt says: hi').length, `${rule.replace(path.dirname(odd), '…')}: the files it names are kept`, r.error || r.leftOut)
+        }
+        fs.rmSync(settings, { force: true })
+      }
+      const { asDisk } = await import('../../server/paths.js')
+      ok(['\u1e9e', '\u00df', 'SS', 's\u017f'].every((x) => asDisk(x) === 'ss'), '\u1e9e and \u00df are ss, as a Mac\'s disk has it', ['\u1e9e', '\u00df'].map(asDisk))
+      ok(l.overNetwork('\\\\box\\share\\x', true) && l.overNetwork('//box/share', true) && !l.overNetwork('C:\\code', true) && !l.overNetwork('//box', false), 'on Windows, a .git that points at another computer is never followed there')
+
+      // Its runs so far: the agent's, in whichever pane; and a file of them that can't be read is no way out.
+      const kept = path.join(DATA, 'subagents-runs.json')
+      const talk = 'conversation-of-its-own'
+      const [X, Y] = ['w9:talk-1', 'w9:talk-2'].map((id) => { pane(id, repo, 'full'); panes.get(id).sessionId = talk; ms.setWorkers(id, [{ kind: 'claude' }]); return id })
+      for (let i = 0; i < 6; i++) await run(X, 'x')
+      await ms.closed([X])
+      const after = []
+      for (let i = 0; i < 5; i++) after.push((await run(Y, 'x')).status)
+      ok(after.join() === 'done,done,done,done,waiting' && ms.listForPane(Y).find((x) => x.needs === 'budget')?.runsSoFar === 10, 'an agent closed and opened again in another pane goes on from the runs it had', after)
+      await ms.answerBudget(Y, { ok: false })
+      await ms.closed([Y])
+      const was = read(kept)
+      const bad = { 'not JSON': '{"a', 'null': 'null', 'a list of nothing': '[null]', 'as it was before': '{"w9:talk-3":{"used":1,"allowed":10}}', 'more than anyone OK\'d': JSON.stringify([{ used: 1, allowed: 1e9, of: ['w9:talk-3'] }]), 'less than none': JSON.stringify([{ used: -5, allowed: 10, of: ['w9:talk-3'] }]) }
+      pane('w9:talk-3', repo, 'full'); ms.setWorkers('w9:talk-3', [{ kind: 'claude' }])
+      const got = {}
+      for (const [name, text] of Object.entries(bad)) {
+        fs.writeFileSync(kept, text)
+        const again = await import(`../../server/multisubagent.js?unread-${encodeURIComponent(name)}`)
+        again.configure({ url: () => `http://127.0.0.1:${port}`, findAgent: async (id) => panes.get(id) || null })
+        const r = await again.runSubagent('w9:talk-3', { kind: 'claude', role: 'x', prompt: 'x', mode: 'readonly' }).catch((e) => ({ status: e.message }))
+        got[name] = r.status
+        if (r.status === 'waiting') await again.answerBudget('w9:talk-3', { ok: false })
+      }
+      ok(Object.values(got).every((x) => x === 'waiting'), 'a count of runs that can\'t be read, or that no OK of yours could have given: used up, so the next one asks', got)
+      fs.writeFileSync(kept, was)
     })
 
     ok(!copies().length, 'nothing left behind', [...panes.keys()].flatMap((p) => ms.listForPane(p).filter((x) => copies().includes(x.id)).map((x) => [p, x.description, x.brief?.slice(0, 60), x.status])))

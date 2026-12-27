@@ -54,7 +54,7 @@ const SUITES = [
   // be workers, the lineup and each attachment's key, apply, cleanup, Stop and limits, the MCP
   // server's instructions and tools; with the stand-in Claude Code. And the app's side and the
   // routes held to a person (multi-subagents-ui).
-  { name: 'multi-subagents', build: null, covers: [/^server\/(multisubagent|agentcopy|agentlimits|subagentmcp|gitsafe|apiauth|usagelog|search|paths)\.js$/, /^server\/runtime\/builtin\.js$/, /^test\/stand-ins\/(claude|codex)\.cjs$/] },
+  { name: 'multi-subagents', build: null, covers: [/^server\/(multisubagent|agentcopy|agentlimits|subagentmcp|agents|gitsafe|apiauth|usagelog|search|paths)\.js$/, /^server\/runtime\/builtin\.js$/, /^test\/stand-ins\/(claude|codex)\.cjs$/] },
   { name: 'multi-subagents-ui', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(multisubagent|subagentmcp|index|apiauth)\.js$/, /^src\/components\/(Subagents|SubagentModelsPicker|ModelChip|Console|Home|NewAgent)\.jsx$/, /^src\/components\/picker\/(ChatOpen|ModelSelect|ModelPicker)\.jsx$/, /^src\/components\/subagents\.css$/, /^src\/styles\.css$/, /^test\/stand-ins\/claude\.cjs$/] },
   { name: 'conductor-ui', build: 'dist', browser: true, minutes: 4, covers: [/^server\/conductor\.js$/, /^src\/components\/(Conductor|Preview|Home|NewAgent|Rail|Console)\.jsx$/, /^src\/components\/conductor\.css$/, /^src\/App\.jsx$/] },
   { name: 'issues-ui', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(issues|pr|worktrees)\.js$/, /^src\/components\/(Issues|Board|Files|Icon)\.jsx$/, /^src\/components\/issues\.css$/, /^src\/(App|lazy)\.jsx$/, /^src\/(pwa|issuesLink)\.js$/, /^test\/stand-ins\/gh\.cjs$/] },

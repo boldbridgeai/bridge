@@ -257,6 +257,9 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // (both are on unless turned off). Nor Bridge AI's hosted relay, nor Bold Bridge's accounts: a
     // test gives a stand-in in its config.json (relay.hostedUrl, account.url), or there's none.
     BRIDGE_COUNTS_URL: '', BRIDGE_CRASHES_URL: '', BRIDGE_HOSTED_URL: '', BRIDGE_ACCOUNTS_URL: '', BRIDGE_ACCOUNTS_KEY: '',
+    // Nor an organization's settings for the agents on this computer (agentlimits.js): a folder that
+    // isn't there, unless a test makes one in it.
+    BRIDGE_ORG_ROOT: path.join(dir, 'org'),
     // Nor GitHub for a release's phone page (relaycheck.js): a test gives a stand-in, or there's none.
     BRIDGE_RELAY_SOURCE: 'http://127.0.0.1:9',
     // Nor for the update check: GitHub's releases stood in for, with this version the newest. And

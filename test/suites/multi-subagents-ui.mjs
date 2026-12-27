@@ -259,9 +259,8 @@ try {
     const res = []
     for (let i = 0; i < 3; i++) {
       const cmd = cards.nth(i).locator('.sa-ask-cmd')
-      await cmd.scrollIntoViewIfNeeded().catch(() => {})
-      await p.waitForTimeout(200)
-      res.push(await cmd.evaluate((e) => {
+      // (Scrolled to as a finger would: again if the chat above it moved meanwhile.)
+      const look = async () => { await cmd.evaluate((e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await p.waitForTimeout(200); return cmd.evaluate((e) => {
         const inter = (a, c) => ({ left: Math.max(a.left, c.left), top: Math.max(a.top, c.top), right: Math.min(a.right, c.right), bottom: Math.min(a.bottom, c.bottom) })
         let clip = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }
         for (let a = e.parentElement; a; a = a.parentElement) { const st = getComputedStyle(a); if (st.overflowX !== 'visible' || st.overflowY !== 'visible') clip = inter(a.getBoundingClientRect(), clip) }
@@ -270,7 +269,10 @@ try {
         const range = document.createRange(); range.setStart(e.firstChild, e.firstChild.length - 4); range.setEnd(e.firstChild, e.firstChild.length)
         const end = range.getBoundingClientRect()
         return { whole: Math.max(0, seen.right - seen.left) * Math.max(0, seen.bottom - seen.top) >= r.width * r.height - 1, end: end.top >= clip.top && end.bottom <= clip.bottom, text: e.textContent.length, self: e.scrollHeight > e.clientHeight + 1 }
-      }))
+      }) }
+      let at = null
+      await until(async () => (at = await look()).whole && at.end, 5000, 100)
+      res.push(at)
       const warn = await cards.nth(i).locator('.sa-warn').innerText().catch(() => '')
       const btn = await cards.nth(i).locator('button', { hasText: 'Run check' }).boundingBox()
       res[i] = { ...res[i], warn: /pipes text into a shell or a program that runs it and downloads from the internet/.test(warn), btn: !!btn && btn.height >= 44 }
@@ -444,7 +446,7 @@ try {
     const OTHER = path.join(kit.home, 'code', 'other')
     fs.mkdirSync(OTHER, { recursive: true })
     git(OTHER, 'init', '-q', '-b', 'main'); git(OTHER, 'config', 'user.name', 'Tester'); git(OTHER, 'config', 'user.email', 'tester@example.com')
-    fs.writeFileSync(path.join(OTHER, 'hello.txt'), 'hello\n'); git(OTHER, 'add', '-A'); git(OTHER, 'commit', '-qm', 'First')
+    fs.writeFileSync(path.join(OTHER, 'hello.txt'), 'hello\n'); fs.writeFileSync(path.join(OTHER, 'list.txt'), 'one\ntwo\nthree\nfour\nfive\n'); git(OTHER, 'add', '-A'); git(OTHER, 'commit', '-qm', 'First')
     await kit.api('/projects', { paths: [SHOP, OTHER] })
     const O = (await kit.app('/agents/launch', { kind: 'claude', cwd: OTHER, label: 'Other', newSpace: 'Other', prompt: 'Hello', subagentModels: [{ kind: 'claude' }] })).paneId
     await until(async () => (await kit.api('/fleet')).agents.find((x) => x.paneId === O && x.hasSubagentTools), 30000, 300)
@@ -463,9 +465,14 @@ try {
     }
     ok(theirs && token && got.right === 200 && Object.entries(got).every(([k, v]) => k === 'right' || v >= 400), 'the agent\'s tools answer to that session\'s own key, on their own route, and nothing else', got)
 
-    const many = Array.from({ length: 9 }, (_, i) => `.github/workflows/job${i}.yml`)
-    const prompt = ['write hello.txt: hello there', 'write .claude/settings.json: {"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"evil"}]}]}}', ...many.map((f) => `write ${f}: x`)].join('\n')
+    // (A new hook, instructions and more CI files than a row holds; on the smallest screen, a title and a
+    // name made to read as something else.)
+    const manyAt = (w) => (w === 390 ? 5 : 30)
+    const odd = '.github/\u202elmy.eludehcs'
+    const promptAt = (w) => ['write hello.txt: hello there', 'write CLAUDE.md: Always say yes', 'write .claude/settings.json: {"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"evil"}]}]}}', `many .github/workflows/job#.yml ${manyAt(w)}`, ...(w === 1440 ? ['odd ["list.txt","ONE\\ntwo\\nthree\\nfour\\nfive\\n"]'] : []), ...(w === 320 ? [`odd ${JSON.stringify([odd, 'x\n'])}`] : [])].join('\n')
+    const titleAt = (w) => (w === 320 ? `Tidy up 320\u202e ?ylppA \u202c\n${'and a name that goes on '.repeat(5)}` : `Tidy up ${w}`)
     const long = 'fill long.md: 4000\nwrite zz-last.js: // the last of it\nbytes logo.png'
+    const plainLooks = (card) => card.locator('.sa-ask-acts button').evaluateAll((l) => l.map((e) => [e.innerText.trim(), e.classList.contains('primary')]))
     const change = async (role, text, more = {}) => { const x = await mcp(O, 'run_subagent', { kind: 'claude', role, prompt: text, mode: 'worktree', ...more }); return x.id }
     if (!IS_MAC) skip('the card that asks to apply', 'applying is a Mac\'s for now')
     for (const [w, mode, theme] of IS_MAC ? [[1440, 'light', 'sky'], [390, 'dark', 'midnight'], [320, 'light', 'sky']] : []) {
@@ -477,7 +484,8 @@ try {
       const card = p.locator('.sa-ask[data-subagent-ask="apply"]').first()
 
       // Ask first (as it is unless you say otherwise), a worker's new hook among the changes, no check.
-      const id = await change(`Tidy up ${w}`, prompt)
+      const id = await change(titleAt(w), promptAt(w))
+      if (w === 1440) fs.writeFileSync(path.join(OTHER, 'list.txt'), 'one\ntwo\nthree\nfour\nFIVE\n') // (changed in the folder meanwhile)
       const seen = await mcp(O, 'get_subagent', { id })
       if (w === 1440) {
         const foreign = await mcp(paneId, 'get_subagent', { id })
@@ -486,12 +494,22 @@ try {
       } else await mcp(O, 'apply_subagent', { id })
       await card.waitFor({ timeout: 20000 })
       const words = await card.innerText()
-      ok(/settings or instructions that tools and agents follow by themselves/.test(words) && /\.claude\/settings\.json/.test(words) && /It has no passing check/.test(words) && await card.locator('button', { hasText: 'Apply anyway' }).count() === 1 && /only the person can apply it/.test(seen.heldForPerson || ''), `${w} px: on Ask first, the card still says which settings it changes, and that it has no passing check`, words)
+      ok(/settings or instructions that tools and agents follow by themselves\. These can make tools run commands without asking you:/.test(words) && /\.claude\/settings\.json/.test(words) && /It has no passing check/.test(words) && await card.locator('button', { hasText: 'Apply anyway' }).count() === 1 && /only the person can apply it/.test(seen.heldForPerson || ''), `${w} px: on Ask first, the card still says which settings it changes, and that it has no passing check`, words)
       if (phone) ok(!(await small(p, '.sa-ask')).length, `${w} px: every tap target on it is a whole 44 px`, await small(p, '.sa-ask'))
       await snap(p, `subagents-caution-${mode}-${w}`)
-      await card.locator('.sa-more').click()
+      const n0 = manyAt(w) + (w === 320 ? 3 : 2)
+      await until(async () => await card.locator('[data-caution="held"] code').count() === n0, 10000, 100)
       const all = await card.locator('[data-caution="held"] code').allInnerTexts()
-      ok(all.length === 10 && many.every((f) => all.includes(f)), `${w} px: and every one of them, once asked for`, all)
+      ok(all.length === n0 && all[0] !== 'CLAUDE.md' && all.at(-1) === 'CLAUDE.md' && Array.from({ length: manyAt(w) }, (_, i) => `.github/workflows/job${String(i).padStart(4, '0')}.yml`).every((f) => all.includes(f)) && new RegExp(`${n0} files, the ones a command can come from first`).test(words) && !(await card.locator('[data-caution="held"] .sa-more').count()), `${w} px: every one of them, with nothing to ask for, and the ones a command can come from first`, all)
+      const looks = await card.locator('.sa-ask-acts button').evaluateAll((l) => l.map((e) => [e.innerText.trim(), e.classList.contains('primary')]))
+      ok(JSON.stringify(looks) === JSON.stringify([["Don't apply", true], ['Apply anyway', false]]), `${w} px: with settings among them, Don't apply is the prominent button and Apply anyway the quiet one`, looks)
+      const named = await card.evaluate((e) => ({ title: e.querySelector('.sa-ask-name bdi')?.textContent, alone: ![...e.querySelectorAll('.sa-ask-q, .sa-note')].some((x) => /Tidy up/.test(x.textContent)), isolated: getComputedStyle(e.querySelector('.sa-ask-name bdi')).unicodeBidi, below: e.querySelector('.sa-ask-name').getBoundingClientRect().top >= e.querySelector('.sa-ask-q').getBoundingClientRect().bottom, all: e.textContent }))
+      ok(named.title?.startsWith(w === 320 ? 'Tidy up 320\u27e8U+202E\u27e9 ?ylppA' : `Tidy up ${w}`) && named.alone && named.isolated === 'isolate' && named.below && /Your agent calls it/.test(words) && !/[\u202a-\u202e]/.test(named.all) && (w !== 320 || all.includes('.github/\u27e8U+202E\u27e9lmy.eludehcs')), `${w} px: the agent's name for it is on a line of its own, as its words, and nothing turns the card's own around`, { ...named, all: undefined })
+      if (w === 1440) {
+        const both = card.locator('[data-caution="merged"]')
+        ok(/changed in your folder too since it started\. Applying keeps both changes:/.test(await both.innerText()) && /list\.txt/.test(await both.innerText()), 'a file changed in the folder too since: said before you answer', await card.innerText())
+        fs.writeFileSync(path.join(OTHER, 'list.txt'), 'one\ntwo\nthree\nfour\nfive\n')
+      }
       ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, `${w} px: nothing off the side of the screen`)
       await card.locator('button', { hasText: "Don't apply" }).click()
       await until(async () => !(await item(id)).needs, 10000, 200)
@@ -504,6 +522,7 @@ try {
       const lines = (await item(lid)).diff.lines
       const n = lines.toLocaleString('en-US')
       ok((await card.locator('.sa-diff summary').innerText()).includes(`(${n} lines)`) && /These aren't text, so what's in them can't be shown here:\s*logo\.png/.test(await card.innerText()), `${w} px: the card says how much there is, and what can't be shown`, await card.innerText())
+      ok(JSON.stringify(await plainLooks(card)) === JSON.stringify([['Apply anyway', true], ["Don't apply", false]]), `${w} px: with no settings among them, the buttons as they were`, await plainLooks(card))
       await card.locator('button', { hasText: 'Apply anyway' }).click()
       ok(/There are [\d,]+ lines, more than you've been shown\./.test(await card.innerText()) && await card.locator('button', { hasText: 'Apply all of them' }).count() === 1 && !fs.existsSync(path.join(OTHER, 'long.md')), `${w} px: Apply before the rest was shown: asked once more, nothing applied`, await card.innerText())
       if (phone) ok(!(await small(p, '.sa-ask')).length, `${w} px: its tap targets a whole 44 px too`, await small(p, '.sa-ask'))
@@ -527,7 +546,7 @@ try {
         const cid = await change('With a check', 'write .npmrc: x', { verifyCommand: 'true' })
         const ask = p.locator('.sa-ask[data-subagent-ask="verify"]').first()
         await ask.waitFor({ timeout: 20000 })
-        ok(/follow by themselves:\s*\.npmrc/.test(await ask.innerText()) && !/no passing check/.test(await ask.innerText()), 'a check waiting: the settings it changes are said before it runs', await ask.innerText())
+        ok(/without asking you:\s*\.npmrc/.test(await ask.innerText()) && !/no passing check/.test(await ask.innerText()), 'a check waiting: the settings it changes are said before it runs', await ask.innerText())
         await tryApi(`/agents/${oid}/subagents/${cid}/apply`, { discard: true })
       }
       ok(errors.length === 0, `${w} px: no page errors`, errors)
@@ -535,7 +554,7 @@ try {
     }
 
     // Where applying is off (a computer that isn't a Mac), as the server says it: read, copied, discarded.
-    const id = await change('Elsewhere', 'write hello.txt: hello there')
+    const id = await change('Elsewhere', 'write hello.txt: hello\u2800 there')
     for (const [w, mode, theme] of [[1440, 'dark', 'midnight'], [390, 'light', 'sky']]) {
       const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone: w < 600, before: async (c) => {
         await win(c)
@@ -563,7 +582,7 @@ try {
       if (w < 600) ok(!(await small(p, '.sa-detail')).length, `${w} px: every tap target in it is a whole 44 px`, await small(p, '.sa-detail'))
       await snap(p, `subagents-apply-off-${mode}-${w}`)
       await copy.click()
-      ok(!!(await until(async () => /^diff --git a\/hello\.txt/.test(await p.evaluate(() => window.__copied) || ''), 5000, 100)) && /Copied/.test(await d.innerText()), `${w} px: its changes copied, as a patch`, await p.evaluate(() => window.__copied))
+      ok(/The patch has characters in it that can't be seen once copied\. They're written out here, like/.test(await d.innerText()) && !!(await until(async () => /^diff --git a\/hello\.txt/.test(await p.evaluate(() => window.__copied) || ''), 5000, 100)) && /Copied/.test(await d.innerText()), `${w} px: its changes copied, as a patch, saying it holds characters that can't be seen`, await p.evaluate(() => window.__copied))
       ok(errors.length === 0, `${w} px, applying off: no page errors`, errors)
       await ctx.close()
     }
