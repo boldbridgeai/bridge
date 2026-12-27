@@ -247,6 +247,8 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   const serverFiles = (function list(d) { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? list(path.join(d, e.name)) : /\.[cm]?js$/.test(e.name) ? [path.join(d, e.name)] : [])) })(path.join(ROOT, 'server'))
   const emptyArgv = serverFiles.filter((f) => /execArgv\s*:\s*\[\s*\]/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f))
   ok(/export const OWN_NODE_FLAGS = IN_APP \? \['--disable-sigusr1', '--import', \(\(\) => \{ const i = process\.execArgv\.indexOf\('--import'\)/.test(pathsJs) && /v\.startsWith\('data:text\/javascript'\) \? v : pathToFileURL\(path\.join\(ROOT, 'server', 'lockdown\.js'\)\)\.href/.test(pathsJs) && /spawn\(NODE\.bin, \[\.\.\.OWN_NODE_FLAGS, HOST_JS, DIR, sock\]/.test(hostJs) && !emptyArgv.length, 'the terminal host starts with the server\'s own flags and lockdown.js, and nothing of the server\'s is started with an empty execArgv', { emptyArgv })
+  const ccJs = fs.readFileSync(path.join(ROOT, 'server', 'ccusage.js'), 'utf8')
+  ok(/keepRootList\(\)\n\s+const child = execFile\(NODE\.bin, \[\.\.\.OWN_NODE_FLAGS, CLI,/.test(ccJs), 'ccusage, which reads your agents\' usage on the app\'s Node, starts held to the app\'s own files too')
 
   // The keys file sealed for its data folder: another folder's copy of it is taken as one that won't
   // open (moved aside, no signatures' key); one from before takes this folder's.

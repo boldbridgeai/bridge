@@ -1,11 +1,12 @@
 // ccusage, the program that reads Claude Code's and Codex's logs for their cost and tokens (offline,
 // from its own price table): Usage's daily bars (usage.js) and its totals (usagestats.js). It's Node.js
 // code that starts a program of its own, so it runs on the Node.js Bridge AI itself is running on, and
-// needs none on your PATH. A test puts another script in its place with BRIDGE_CCUSAGE.
+// needs none on your PATH; in the app, held to the app's own files as the server is (paths.js
+// OWN_NODE_FLAGS). A test puts another script in its place with BRIDGE_CCUSAGE.
 import { execFile } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
-import { NODE, ROOT } from './paths.js'
+import { NODE, ROOT, OWN_NODE_FLAGS, keepRootList } from './paths.js'
 import * as failures from './failures.js'
 
 const CLI = process.env.BRIDGE_CCUSAGE || path.join(ROOT, 'node_modules', 'ccusage', 'src', 'cli.js')
@@ -40,7 +41,8 @@ export function tell(e) {
 // Its answer to args, as JSON. quiet: nobody is waiting for it, so it runs at a low priority.
 export function ccusage(args, quiet = false) {
   return new Promise((resolve, reject) => {
-    const child = execFile(NODE.bin, [CLI, ...args, '--json', '--offline'], { env: { ...process.env, ...NODE.env }, timeout: 120000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    keepRootList()
+    const child = execFile(NODE.bin, [...OWN_NODE_FLAGS, CLI, ...args, '--json', '--offline'], { env: { ...process.env, ...NODE.env }, timeout: 120000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       if (err && !stdout) return reject(unread(err, stderr))
       try { resolve(JSON.parse(stdout)) } catch (e) { reject(unread(e)) }
     })
