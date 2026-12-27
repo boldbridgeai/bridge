@@ -590,6 +590,7 @@ class Conn {
     this.q = Promise.resolve()
     this.out = Promise.resolve()
     this.streams = new Map() // id -> { abort, body: [], ws }
+    this.held = 0 // bytes of what a Share Link's page has sent, held here (letGo)
     this.proven = false // its first sealed record opened: it holds its key
     // Anyone can open a connection to the relay; one that hasn't shown it's a paired phone in time
     // (a sealed record that opens) is closed, so strangers can't sit on the relay's connections.
@@ -809,11 +810,12 @@ class Conn {
       const s = this.streams.get(id)
       if (!s?.body || s.ran) return
       s.size = (s.size || 0) + body.byteLength
-      const held = [...this.streams.values()].reduce((n, x) => n + (x.body && !x.ran ? x.size || 0 : 0), 0)
-      if (s.size > (s.cap ?? VIEW_ASK_BYTES) || held > VIEW_HELD_BYTES) {
+      this.held += body.byteLength
+      if (s.size > (s.cap ?? VIEW_ASK_BYTES) || this.held > VIEW_HELD_BYTES) {
         // For an app: answered now, in words (413), and the rest of it let go as it comes.
-        if (s.cap === VIEW_BODY_BYTES) { s.body = []; s.tooMuch = { several: s.size <= s.cap }; s.ran = true; s.run(); return }
+        if (s.cap === VIEW_BODY_BYTES) { s.body = []; s.tooMuch = { several: s.size <= s.cap }; s.ran = true; this.letGo(s); s.run(); return }
         s.abort?.abort()
+        this.letGo(s)
         this.streams.delete(id)
         return this.send(K.ERR, id, utf8('That\'s more than a link takes at once.'))
       }
@@ -821,7 +823,13 @@ class Conn {
       return
     }
     if (kind === K.END) { const s = this.streams.get(id); if (s?.run && !s.ran) { s.ran = true; s.run() } return }
-    if (kind === K.CANCEL) { this.streams.get(id)?.abort?.abort(); this.streams.delete(id); return }
+    if (kind === K.CANCEL) {
+      const s = this.streams.get(id)
+      s?.abort?.abort()
+      if (s?.body && !s.ran) this.letGo(s) // (one at the app already is held until that's over: s.run)
+      this.streams.delete(id)
+      return
+    }
     if (kind === K.MORE) { this.streams.get(id)?.more?.(moreOf(body)); return }
     if (kind === K.WS_OPEN) {
       if (!this.view.passed || this.streams.has(id) || this.streams.size >= SHARE_LIMITS.streams.page) return this.send(K.WS_CLOSE, id, { c: 1008, r: 'Not now' })
@@ -837,6 +845,9 @@ class Conn {
     }
     if (kind === K.WS_CLOSE) { const s = this.streams.get(id); this.streams.delete(id); try { s?.ws?.close() } catch { /* closed */ } }
   }
+
+  // What a request of its page's sent, no longer held here: it was let go, or its app has answered it.
+  letGo(s) { this.held -= s.size || 0; s.size = 0 }
 
   // Its link ended (stopped, or its time ran out): it's told so, sealed, and let go.
   endView(said) {
@@ -1027,6 +1038,7 @@ class Conn {
         if (!abort.signal.aborted) await this.send(K.ERR, sid, utf8(e.message))
       }
       if (s.idle) await this.send(K.ERR, sid, utf8('Stopped waiting for this to be read')).catch(() => {})
+      this.letGo(s)
       this.streams.delete(sid)
     }
     if (!body) { s.ran = true; s.run() }
