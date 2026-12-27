@@ -423,6 +423,13 @@ try {
     ok((await deckAnswer(lesson, '')).slides[0] === lesson, 'a code sample on a slide keeps the pictures it shows how to write', (await deckAnswer(lesson, '')).slides)
     const own = '# One\n\n```\nnpm test\n```\n\n---\n\n# Two'
     ok((await deckAnswer(own, '')).slides.length === 2 && (await deckAnswer(`Here's the deck:\n\n\`\`\`markdown\n${own}\n\`\`\``, '')).slides.join('|') === (await deckAnswer(own, '')).slides.join('|'), 'nor is one taken for the whole answer', (await deckAnswer(own, '')).slides)
+    const said = ['Sure! Here is your deck.', 'Sure!\n\nHere is the deck:', '**Your deck**'].map((x) => `${x}\n\n\`\`\`markdown\n${own}\n\`\`\`\n\nHope this helps!`)
+    const unsaid = (await Promise.all(said.map((x) => deckAnswer(x, '')))).map((x) => x.slides.join('|'))
+    ok(unsaid.every((x) => x === '# One\n\n```\nnpm test\n```|# Two'), 'a greeting before a model\'s deck isn\'t in it', unsaid)
+    const welcome = 'Welcome\n\n```md\n# A sample\n```\n\n---\n\n# Two'
+    ok((await deckAnswer(welcome, '')).slides.join('|') === 'Welcome\n\n```md\n# A sample\n```|# Two', 'and a first slide of words and a sample keeps the slides after it', (await deckAnswer(welcome, '')).slides)
+    const alone = `# One\n\n\`\`\`\nx\n\n---\n\n<!-- _backgroundImage: "\\x75rl(${E}/x.png)" -->\n# Two`
+    ok((await withoutPictures(`---\nmarp: true\n---\n\n${alone}`)).split('\n---\n').every((x) => !asks(x).length) && asks(alone.split('\n---\n')[1]).length > 0, 'nor does a slide ask for one put in another deck by itself', await withoutPictures(alone))
     const flips = `# One\n\n\`\`\`\nx\n\n---\n\n\`\`\`\n\`\`\`\n![x](${E}/x.png)\n\`\`\``
     ok((await deckAnswer(flips, '')).slides.every((x) => !asks(x).length), 'and no slide has one that shows once another is taken out', (await deckAnswer(flips, '')).slides)
   })

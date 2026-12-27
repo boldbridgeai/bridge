@@ -785,8 +785,10 @@ export async function withoutPictures(md, given = '') {
     .replace(/(url)(\(\s*(?:["']\s*)?(?:https?:)?\/\/[^)\n]{0,2000}\))|@import[^;\n]{0,2000};?/gi, (m, url, to) => (had.includes(m) ? m : url ? `${url} ${to}` : 'none'))
     .replace(/(?<!!)!+(?=\[)/g, (m, i, all) => { at.lastIndex = i + m.length - 1; const pic = at.exec(all)?.[1]; return own.has(pic) ? m : pic && m === '!' ? '' : `${m} ` })
   const out = ended(text).split(SLIDES).map((x, i) => (i % 2 ? x : butCode(x, plain))).join('')
-  const theirs = new Set(await webDrawn(had))
-  const asks = async (x) => (await webDrawn(x)).some((a) => !theirs.has(a))
+  // (All of it at once, and the first hundred slides each alone, as one's put in another deck.)
+  const each = async (x) => (await Promise.all([x, ...x.split(SLIDES).filter((s, i, a) => a.length > 1 && !(i % 2) && /<|!\[/.test(s)).slice(0, 100)].map(webDrawn))).flat()
+  const theirs = new Set(await each(had))
+  const asks = async (x) => (await each(x)).some((a) => !theirs.has(a))
   if (!await asks(out)) return out
   // Only a comment (what a slide is set to, or its notes), the front matter or a style can still name one.
   // Each comment and the front matter by itself: the ones that ask for one go, the rest stay. (Each is
@@ -848,9 +850,10 @@ async function webDrawn(md) {
 // The slides in a model's answer: its fence and front matter taken off, split at its lines of ---.
 export async function deckAnswer(text, had = '') {
   let md = lf(text).trim()
-  // (Its own fence is around all of it, maybe after a line of its own: one further on is a slide's code.)
-  const fence = /^(?:[^\n#<-][^\n]*:[ \t]*\n\s*)?```(?:markdown|md|marp)?[ \t]*\n([\s\S]*)\n```[ \t]*(?:\n|$)/.exec(md)
-  if (fence) md = fence[1].trim()
+  // (Its own fence is around all of it, maybe after a few words: one further on, or with slides after it, is
+  // a slide's code.)
+  const fence = /^(?:(?:(?![#<-]|```)[^\n]*\n)*```(?:markdown|md|marp)|(?:[^\n#<-][^\n]*:[ \t]*\n\s*)?```)[ \t]*\n([\s\S]*)\n```[ \t]*(?:\n|$)/i.exec(md)
+  if (fence && !SLIDES.test(`\n${md.slice(fence[0].length)}`)) md = fence[1].trim()
   md = md.replace(/^---[ \t]*\n[\s\S]*?\n---[ \t]*\n/, (m) => (/^\s*(marp|title|theme|paginate|pack)\s*:/m.test(m) ? '' : m))
   return { slides: slidesIn(await withoutPictures(slidesIn(md).join('\n\n---\n\n'), had)) }
 }
