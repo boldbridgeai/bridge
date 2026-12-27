@@ -479,6 +479,9 @@ const SUITES = [
   // and a meeting never lost to a crash, sleep or a full disk.
   { name: 'granola-import', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(granola|meetings|signstore|index)\.js$/, /^src\/components\/meetings\/(granola|Meetings|meetings)\.(jsx|css)$/, /^test\/stand-ins\/(granola\.mjs|open\.cjs)$/] },
   { name: 'meeting-safe', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(meetings|diskroom|index|calls)\.js$/, /^desktop\/(meetpower|main)\.js$/, /^src\/components\/meetings\/(recording|Meetings|FloatCard|recorder|meetings)\.(jsx?|css)$/, /^test\/lib\/harness\.mjs$/] },
+  // What would cut a meeting short asks first: an update, a reload, a quit, a restart or a window
+  // closed while it records, from the window that records and from another device.
+  { name: 'meeting-first', build: 'dist', browser: true, minutes: 5, covers: [/^server\/(updates|remote|index)\.js$/, /^desktop\/(meethold|main|preload)\.js$/, /^src\/components\/meetings\/(first|recording)\.(jsx|css)$/, /^src\/components\/(UpdateChip|TopNotes|RestartChip|ErrorBoundary|PermissionFix)\.jsx$/, /^src\/components\/settings\/About\.jsx$/, /^src\/(fresh|permissions)\.js$/] },
   // What the server's log says of a meeting (its last lines go with a crash report): its id, never its
   // title, through a crash, sleep and a full disk.
   { name: 'meeting-log', build: null, covers: [/^server\/(meetings|diskroom|failures)\.js$/, /^test\/stand-ins\/(disk|clock)\.mjs$/] },

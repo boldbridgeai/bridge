@@ -16,6 +16,7 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
   const { data } = useFix()
   const [open, setOpen] = useState(startOpen)
   const [busy, setBusy] = useState(false)
+  const [later, setLater] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
     const ask = () => setOpen(true)
@@ -44,7 +45,14 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
   const canRestart = !viaRelay && !!window.bridgeApp?.restart
   const desktopServer = !!data?.app?.desktop
   // Where a permission was asked for, to come back to after (src/permissions.js).
-  const restart = async () => { setBusy(true); keepReturn(); try { await window.bridgeApp.restart() } catch { setBusy(false) } }
+  // (With a meeting recording the app asks first: 'later', it restarts as the meeting ends; false, not at all.)
+  const restart = async () => {
+    setBusy(true)
+    keepReturn()
+    const r = await Promise.resolve(window.bridgeApp.restart()).catch(() => false)
+    setLater(r === 'later')
+    if (r === 'later' || r === false) setBusy(false)
+  }
   const cmd = 'npm run stop && npm start'
   return (
     <div className="update-wrap" ref={ref}>
@@ -70,6 +78,7 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
                   : t('{n} agents are working and will be interrupted. Claude Code and Codex pick up their conversations after; others start again in the same folder.', { n: working })}
               </p>
             ))}
+          {later && <p className="small" role="status">{t('Bridge AI restarts once the meeting has ended.')}</p>}
           {viaRelay ? <p className="muted small">{t('Restart Bridge AI on your computer to apply it.')}</p>
             : canRestart ? (
               <div className="update-acts">

@@ -56,6 +56,7 @@
       "callshot.js",
       "strain.js",
       "meetpower.js",
+      "meethold.js",
       "footprint.js",
       "menubar.js",
       "macmode.js",
