@@ -830,11 +830,45 @@ async function createWindow() {
 // the old one, so it's replaced with this app's own. Agents carry on (in the terminal host, or in
 // herdr); with Keep agents running off (Settings › General), built-in ones resume.
 // A server you run from source (npm start) is left alone.
-async function olderServer() {
+// Never on a guess: one that doesn't say in time what it is isn't an older one, only slow, and one
+// that is older is asked what it's running first (cutByEnding): while a meeting records, say, or when
+// it can't say, it's left, that's written in logs/desktop.log, and it's looked at again every minute.
+// (asked: you did, with Restart.)
+let olderAgain = null
+async function olderServer(asked) {
   const mine = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) } catch { return {} } })()
   const theirs = await whoAnswers()
-  if (theirs?.bundled === false || (theirs?.bundled && theirs.version === app.getVersion() && theirs.build === (mine.bridgeBuild || null))) return false
-  return bundledServer(pidFile())
+  if (!theirs || theirs.bundled === false || (theirs.bundled && theirs.version === app.getVersion() && theirs.build === (mine.bridgeBuild || null))) return false
+  const pid = pidFile()
+  if (!bundledServer(pid)) return false
+  const cut = asked ? null : await cutByEnding()
+  if (!cut) return true
+  if (!olderAgain) desktopLog(`An older Bridge AI's server (pid ${pid}) is still running: left as it is for now (${cut}), and looked at again every minute.`)
+  clearTimeout(olderAgain)
+  olderAgain = setTimeout(() => { if (!quitting) connect().catch(() => {}) }, 60_000)
+  olderAgain.unref?.()
+  return false
+}
+// What ending the server there would cut, in words, or null when nothing would (your agents carry on,
+// or resume). Asked with the key, so only once it has proved itself; one that can't (it was started
+// without this app's keys), or that has no such answer (before 3.28.0), is judged by its meetings on disk.
+async function cutByEnding() {
+  if (await proveServer()) {
+    const r = await fetch(`${URL_BASE}/api/system/busy`, { signal: AbortSignal.timeout(3000) }).catch(() => null)
+    const now = r?.ok ? await r.json().catch(() => null) : null
+    if (r?.status !== 404) {
+      if (!now?.jobs || typeof now.jobs !== 'object') return 'it didn\'t say in time what it\'s running'
+      return [...Object.entries(now.jobs).filter(([, n]) => !(Number(n) === 0)).map(([k, n]) => `${k} ${n}`), now.meeting ? 'a meeting recording' : null, now.dictation ? 'dictation' : null].filter(Boolean).join(', ') || null
+    }
+  } else if (!gate.wrong()) return 'it didn\'t answer in time'
+  return recordingOnDisk() ? 'a meeting recording' : null
+}
+// Whether a meeting in the data folder is being recorded, as its server last wrote it.
+function recordingOnDisk() {
+  const dir = path.join(DATA, 'meetings')
+  let ids = []
+  try { ids = fs.readdirSync(dir) } catch { return false }
+  return ids.some((id) => { try { return ['recording', 'paused'].includes(JSON.parse(fs.readFileSync(path.join(dir, id, 'meeting.json'), 'utf8')).status) } catch { return false } })
 }
 // Who answers at the app's address, as it says itself (its version, whether it's a built app's):
 // /api/health, asked without the key.
