@@ -29,7 +29,7 @@ import * as voices from './voices.js'
 import * as sights from './sights.js'
 import * as doctext from './doctext.js'
 import { DECK_RULES, withoutPictures } from './studio.js'
-import { unpicturedFront, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
+import { unpictured, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
 import { canOpen } from './files.js'
 import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
@@ -4870,12 +4870,11 @@ function renderNotes(id, m, o, has) {
   // was said can hold what somebody else wrote. unpictured.js.)
   const keep = keeper()
   const invited = m.event?.attendees || []
-  const plain = unpicturedFront([m.title, ...invited, ...people, ...projects, ...orgs])
   const front = (type, extra) => (o.frontmatter ? [
-    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(plain(type === 'transcript' ? `${m.title} - Transcript` : m.title))}`], ['type', ` ${type}`],
+    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(unpictured(type === 'transcript' ? `${m.title} - Transcript` : m.title))}`], ['type', ` ${type}`],
     ['created', ` ${at.toISOString()}`], ['updated', ''], ['date', ` ${dayOf(at)}`], ['duration', ` ${clock(m.seconds || 0)}`],
-    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(invited.map(plain))}`],
-    ...(o.people ? [['people', ` ${yamlList(people.map(plain).map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${plain(p)}]]`))}`], ...(orgs.length ? [['organizations', ` ${yamlList(orgs.map((p) => `[[${plain(p)}]]`))}`]] : [])] : []),
+    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(invited.map(unpictured))}`],
+    ...(o.people ? [['people', ` ${yamlList(people.map(unpictured).map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${unpictured(p)}]]`))}`], ...(orgs.length ? [['organizations', ` ${yamlList(orgs.map((p) => `[[${unpictured(p)}]]`))}`]] : [])] : []),
     ['tags', ` ${yamlList(type === 'transcript' ? ['meeting', 'transcript'] : ['meeting'])}`], ['source', ' bridge-ai'], ...extra,
   ] : null)
   // With front matter off, who it was with and what it was about go under its name instead.

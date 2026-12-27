@@ -32,7 +32,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { DATA, ROOT, dataFile, writeFileAtomic } from './paths.js'
 import { clean, cleanLines } from './meetitems.js'
-import { unpicturedFront } from '../shared/unpictured.js'
+import { unpictured } from '../shared/unpictured.js'
 import { looksLikeOrders } from './pointers.js'
 import { secretInText } from './botattach.js'
 import * as projects from './projects.js'
@@ -446,7 +446,7 @@ export function propose({ scope, type, title, body, owner, due, valid_until: unt
   const s = shaped({ title, body, quote, type: ty })
   if (s.refused) return refused(s.refused, s.code)
   // (Kept, it's written in files a notes app opens: no picture from the web in it but one of your own.)
-  if (kind !== 'vault') { const plain = unpicturedFront([s.title, s.body, s.quote || '']); Object.assign(s, { title: plain(s.title), body: plain(s.body), quote: s.quote && plain(s.quote) }) }
+  if (kind !== 'vault') Object.assign(s, { title: unpictured(s.title), body: unpictured(s.body), quote: s.quote && unpictured(s.quote) })
   const src = String(source || defaultSource(kind, by))
   if (!sourceOk(src)) return refused('Its source doesn\'t lead anywhere that can be opened', 'shape')
   if (![owner, due, until].every((x) => x == null || typeof x === 'string')) return refused('Owner and dates are words', 'shape')
