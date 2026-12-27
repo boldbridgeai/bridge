@@ -26,7 +26,7 @@
 //   in the chat.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, OUT } from '../lib/harness.mjs'
+import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, OUT, redIn } from '../lib/harness.mjs'
 
 const { ok, done } = checks('voice-chief')
 
@@ -228,6 +228,9 @@ try {
     await listens(p)
     const line = await p.locator('.ask-line').innerText()
     ok(/Listening… press Ask out loud again when you're done/.test(line), 'tapped: it listens on, and says to press Ask out loud again when you\'re done (not to let go)', line)
+    const red = await redIn(p, '.ask-btn')
+    ok(!red.length, 'listening isn\'t red: that\'s a meeting recording\'s', red)
+    await shot(p, `${tag}ask-out-loud-listening`)
     await sleep(1200)
     await p.keyboard.press('Enter')
     ok(!!(await until(() => prompts.at(-1) === '(Asked out loud) Anything new.', 8000, 100)), 'pressed again: what was said goes to the Chief of Staff', prompts.at(-1))

@@ -933,7 +933,7 @@ try {
     const after = Date.now() - t0
     await sleep(1300); await key(h, 'up')
     const words = !!(await until(async () => (await h.locator('.hud-text').innerText().catch(() => '')) === 'Held from when it listened.', 8000, 100))
-    ok(!!hearing && words && real(he).length === 0, 'and held from when it listens: the words, not "Recording too short"', [await h.locator('.hud').innerText().catch(() => ''), { hearing: !!hearing, after, late: await h.evaluate(() => window.__late).catch(() => null) }, he])
+    ok(!!hearing && words && real(he).length === 0, 'and held from when it listens: the words, not "Too short to hear"', [await h.locator('.hud').innerText().catch(() => ''), { hearing: !!hearing, after, late: await h.evaluate(() => window.__late).catch(() => null) }, he])
     // Never heard (when that fails): not left for the next dictation to be answered with.
     said.splice(0)
     await hc.close()
@@ -941,7 +941,7 @@ try {
   {
     // The mic's sound late, then a moment of it and nothing more for 1.2 s (an audio device starting
     // up): not listening on that moment, only once the sound keeps coming, so a hold timed from ✓
-    // and the bars up has the words, not "Recording too short".
+    // and the bars up has the words, not "Too short to hear".
     const { ctx: hc, p: h, errors: he } = await hudPage(null, 2000, 'light', 1200)
     await h.waitForSelector('.hud', { timeout: 10000 })
     said.push('heard once it kept coming')
@@ -957,7 +957,7 @@ try {
   }
   {
     // The page busy for a moment as you let go (on a busy computer): what was said, all of it, not
-    // "Recording too short" or its end cut off.
+    // "Too short to hear" or its end cut off.
     const { ctx: hc, p: h, errors: he } = await hudPage()
     await h.waitForSelector('.hud', { timeout: 10000 })
     said.push('said as it got busy')
@@ -967,7 +967,7 @@ try {
       setTimeout(() => { const end = performance.now() + 900; while (performance.now() < end) { /* busy */ } })
     })
     const wav = await until(() => h.evaluate(() => window.__wavs.at(-1)), 8000, 100)
-    ok(!!(await until(async () => (await h.locator('.hud-text').innerText().catch(() => '')) === 'Said as it got busy.', 8000, 100)) && wav?.length > 44 + 16000 * 0.6 * 2 && real(he).length === 0, 'the page busy as you let go: the words, all of them (not "Recording too short", nor the end cut off)', [await h.locator('.hud').innerText().catch(() => ''), wav?.length, he])
+    ok(!!(await until(async () => (await h.locator('.hud-text').innerText().catch(() => '')) === 'Said as it got busy.', 8000, 100)) && wav?.length > 44 + 16000 * 0.6 * 2 && real(he).length === 0, 'the page busy as you let go: the words, all of them (not "Too short to hear", nor the end cut off)', [await h.locator('.hud').innerText().catch(() => ''), wav?.length, he])
     // Never heard (when that fails): not left for the next dictation to be answered with.
     said.splice(0)
     await hc.close()
