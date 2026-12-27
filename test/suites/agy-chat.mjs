@@ -332,6 +332,8 @@ try {
     fs.writeFileSync(path.join(dir, 'transcript_full.jsonl'), `${JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: new Date().toISOString(), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` })}\n`)
     return its
   }
+  await kit.api(`/agents/${enc(e2.paneId)}/prompt`, { text: '/usage' }) // (a command first: it begins no conversation)
+  await sleep(800)
   const says2 = await talk(e2.paneId, 'Write the docs for the second')
   const early = new Set()
   const got2 = await until(async () => { const x = (await agentOf(e1.paneId))?.sessionId; if (x) early.add(x); return (await agentOf(e2.paneId))?.sessionId === says2 }, 15000, 200)

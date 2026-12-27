@@ -267,10 +267,11 @@ function findSoon(p) {
     setTimeout(() => { if (ms === 15000) p.discoverSoon = false; tryDiscover(p, true) }, ms).unref?.()
   }
 }
-// A message (said) just went in: an agent with no session found yet is looked at again.
+// A message (said) just went in: an agent with no session found yet is looked at again, for one that
+// begins with it (not with a command to it, /model say, which begins none).
 export function lookForSession(paneId, said = '') {
   const p = panes.get(paneId)
-  if (p && !p.sessionId) p.firstSaid ||= String(said)
+  if (p && !p.sessionId && !/^\s*[/!]/.test(said)) p.firstSaid ||= String(said)
   if (p) findSession(p, false, [1500, 5000, 12000, 30000])
 }
 
