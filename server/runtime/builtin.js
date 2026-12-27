@@ -188,7 +188,8 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     const tools = own ? [] : screenTools.flags({ kind, access, paneId })
     if (tools.length) { args = [...tools, ...args]; screen = true }
     // Its subagent tools (multisubagent.js), when workers are picked for it: a new key for each start.
-    const workers = multiSubagent.sanitizeWorkers(subagentModels || multiSubagent.getWorkers(paneId))
+    // (Not on a model of this computer's: those agents get none of Bridge AI's tools, localagents.js.)
+    const workers = own ? [] : multiSubagent.sanitizeWorkers(subagentModels || multiSubagent.getWorkers(paneId))
     if (workers.length) {
       const sFlags = multiSubagent.flags({ kind, access, paneId, workers })
       if (sFlags.length) { args = [...sFlags, ...args]; subTools = true }

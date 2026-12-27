@@ -106,7 +106,7 @@ const run = async (args, { env, timeout = 60000, input = '', bytes = false, jail
   if (IS_MAC && jail !== 'none') {
     if (!jail) return refused(`${NO_SANDBOX}: none was made for this run`)
     if (!fs.existsSync(SANDBOX)) return refused(NO_SANDBOX)
-    try { argv = ['-p', await profileOf(jail, env), gitPrograms(env.PATH).bin, ...args] } catch (e) { return refused(e.message) }
+    try { argv = ['-p', await profileOf(jail, jail.env || env), gitPrograms(env.PATH).bin, ...args] } catch (e) { return refused(e.message) }
     file = SANDBOX
     cwd = jail.cwd || here() // (started in a folder of Bridge AI's own it may read: -C says where git works)
     if (jail.tmp) env = { ...env, TMPDIR: jail.tmp }
@@ -680,7 +680,7 @@ async function within(top, dir) {
   const [realTop, realDir] = await Promise.all([realIn(top), realIn(path.resolve(dir || '.'))])
   return !!realTop && !!realDir && inside(realDir, realTop) && !!(await fs.promises.lstat(path.join(realTop, '.git')).catch(() => null))
 }
-// Its git folder must be its own too: in its top (its .git, or one an agent made in a folder there),
+// Its git folder must be its own too: its top's own .git (or the folder in it that its .git names),
 // a worktree's own folder whose gitdir names that top's .git back, or a submodule's (in a
 // superproject's .git/modules, the top inside that superproject). A .git file (or a .git that's a
 // link) pointing at another repository's git folder isn't followed.
@@ -690,7 +690,13 @@ async function within(top, dir) {
 async function ownsGit(g, t) {
   const dotGit = await realIn(path.join(t, '.git'))
   if (!g || !t) return false
-  if (inside(g, t)) return true
+  // (The git folder in its top is the one its .git is, or names: never one further down, whose
+  // core.worktree names the repository around it, another one's files.)
+  if (inside(g, t)) {
+    if (g === dotGit) return true
+    const named = dotGit && /^gitdir:\s*(.+)$/m.exec(small(dotGit) || '')?.[1]?.trim()
+    return !!named && (await realIn(path.resolve(t, named))) === g
+  }
   const back = small(path.join(g, 'gitdir'))?.trim()
   if (back && dotGit && (await realIn(path.resolve(g, back))) === dotGit) return true
   const m = /^(.*?)[\\/]\.git[\\/]modules[\\/]/.exec(g)
@@ -777,7 +783,7 @@ async function whereIs(at, dir, env, { bare = false } = {}) {
 async function checked({ gitDir, common, top, dir }) {
   const [g, c, t, d] = await Promise.all([realIn(gitDir), realIn(common), top ? realIn(top) : null, realIn(path.resolve(dir || '.'))])
   if (top != null && (!t || !d || !inside(d, t) || !fs.lstatSync(path.join(t, '.git'), { throwIfNoEntry: false }))) return { refused: 'elsewhere', skipped: 'elsewhere', err: ELSEWHERE }
-  if (top && !(await ownsGit(g, t))) return { refused: 'gitfile', skipped: 'gitfile', err: GITFILE }
+  if (top && !(await ownsGit(g, t))) return g && inside(g, t) ? { refused: 'elsewhere', skipped: 'elsewhere', err: ELSEWHERE } : { refused: 'gitfile', skipped: 'gitfile', err: GITFILE }
   const store = await ownStore(g, c)
   return store.refused ? store : { top: t, gitDir: g, common: c }
 }
@@ -1363,20 +1369,44 @@ export async function withFiles(dir, fn) {
     return { ok: false, out: '', err: `Bridge AI couldn't make its copy of the repository's settings: ${e.message}` }
   }
   const theirs = await yourFlagsFor(env, [real.gitDir, gitDir], branch ? branch.slice('refs/heads/'.length) : null).catch(() => [])
-  const inShadow = (args, { write = false, cwd = dir, env: more = {}, ...o } = {}) => run([...base, ...theirs, ...(lfsNet && write ? ['-c', 'protocol.file.allow=never'] : []), '-C', cwd, ...plainDiffs(args)], {
+  // (only: a folder in the repository (a realpath) this run may write in, and nowhere else of yours.
+  // plain: its files as they are on the disk, byte for byte: no line endings, keywords, encoding or
+  // filter of the repository's attributes, and no Git LFS.)
+  const asIs = () => { const f = path.join(shadow, 'info', 'attributes'); if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, AS_IS) } }
+  const inShadow = (args, { write = false, cwd = dir, env: more = {}, only = null, plain = false, ...o } = {}) => (plain && asIs(), run([...base, ...theirs, ...(plain ? ['-c', 'core.autocrlf=false'] : []), ...(lfsNet && write && !plain ? ['-c', 'protocol.file.allow=never'] : []), '-C', cwd, ...plainDiffs(args)], {
     ...o,
     // (Its sandbox: it writes its files and the index only when asked to, and Bridge AI's copy.)
     // (Git LFS keeps what it cleans in the repository's own lfs folder, and a change to files may
     // download some, as a fetch would.)
-    jail: repoJail(w, { read: [shadow], write: [shadow, ...(lfs ? [path.join(w.real.common, 'lfs')] : []), ...(write ? [w.real.top, w.real.gitDir] : [])], net: lfsNet && write, tmp: path.join(shadow, 'tmp'), cwd: shadow }),
+    jail: repoJail(w, { read: [shadow], write: [shadow, ...(lfs && !plain ? [path.join(w.real.common, 'lfs')] : []), ...(!write ? [] : only ? [only] : [w.real.top, w.real.gitDir])], net: lfsNet && write && !plain, tmp: path.join(shadow, 'tmp'), cwd: shadow }),
     env: { ...ENV(), GIT_DIR: shadow, GIT_WORK_TREE: top, GIT_OBJECT_DIRECTORY: path.join(common, 'objects'), GIT_INDEX_FILE: path.join(gitDir, 'index'), ...(write ? {} : { GIT_OPTIONAL_LOCKS: '0' }), ...more },
-  })
+  }))
   try {
     return await fn(inShadow, { top, gitDir, common, branch: branch ? branch.slice('refs/heads/'.length) : null, sha, own: ownFilters(c) })
   } finally {
     fs.rmSync(shadow, { recursive: true, force: true })
   }
 }
+// What a file is on the disk, whatever a .gitattributes says of it (info/attributes outranks those).
+export const AS_IS = '* -text -eol -crlf -ident -filter -working-tree-encoding !diff !merge !whitespace !conflict-marker-size\n'
+
+// git in a repository Bridge AI made itself, for a subagent's copy (agentcopy.js): its git folder and
+// the folder its files are in now, both Bridge AI's own. It has no settings but the ones Bridge AI
+// wrote there: not yours, the system's or any project's, and on a Mac its sandbox reads and writes
+// that git folder, and reads (write: writes too) that folder of files, and nothing else of yours.
+// index: another index than its own.
+export async function ownRepo(gitDir, work, args, { write = false, index = null, env = {}, ...o } = {}) {
+  if (!(await gitReady())) return { ok: false, out: '', err: NO_GIT, noGit: true }
+  let base
+  try { base = SAFE({ attributes: 'repo' }) } catch (e) { return { ok: false, out: '', err: e.message } }
+  const mine = ENV()
+  return run([...base, '-C', work || gitDir, ...plainDiffs(args)], {
+    ...o,
+    jail: { read: [gitDir, work], write: [gitDir, ...(write ? [work] : [])], cwd: gitDir, tmp: path.join(gitDir, 'tmp'), env: mine },
+    env: { ...mine, ...more(env), GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_DIR: gitDir, GIT_WORK_TREE: work || gitDir, ...(index ? { GIT_INDEX_FILE: index } : {}) },
+  })
+}
+
 // One command on dir's files (withFiles): { ok, out, err, notRepo, skipped }.
 export const files = (dir, args, o = {}) => withFiles(dir, (run) => run(args, o))
 

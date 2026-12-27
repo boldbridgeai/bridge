@@ -368,6 +368,8 @@ multiSubagent.configure({
     const { models, labels } = await modelsFor(kind)
     return { models, labels, defaultModel: cfg.agents?.[kind]?.model || null }
   },
+  // (Its space's own accounts, so a worker never runs on another.)
+  accountsOf: (pane) => ownFor([{ pane }]),
   onUpdate: () => pushFleet(),
 })
 // (Each attachment's key back from its file; what waited on you said to be set aside; the copies
@@ -1123,7 +1125,7 @@ async function fleetView() {
     const workers = multiSubagent.getWorkers(a.paneId)
     if (workers.length) a.subagentModels = workers
     // (Whether its subagent tools can be attached at all: Bridge AI's own terminals only, spawnPane.)
-    if (rt.name === 'builtin' && multiSubagent.canHaveMcp(a.kind, a.access)) a.canSubagentModels = true
+    if (rt.name === 'builtin' && multiSubagent.canHaveMcp(a.kind, a.access) && !localAgents.isLocal(a.accountId)) a.canSubagentModels = true
     if (a.subagentTools) a.hasSubagentTools = true
   }
   forgetExcept(new Set(f.agents.map((a) => a.paneId)))
@@ -1305,14 +1307,14 @@ app.get('/api/agents/:pane/subagent-models', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   return {
     workers: multiSubagent.getWorkers(a.paneId),
-    canHaveMcp: multiSubagent.canHaveMcp(a.kind, a.access),
+    canHaveMcp: multiSubagent.canHaveMcp(a.kind, a.access) && !localAgents.isLocal(a.accountId),
     attached: !!a.subagentTools,
     canOk: !!personOf(req, { look: true }),
   }
 }))
 app.put('/api/agents/:pane/subagent-models', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
-  const canHaveMcp = multiSubagent.canHaveMcp(a.kind, a.access)
+  const canHaveMcp = multiSubagent.canHaveMcp(a.kind, a.access) && !localAgents.isLocal(a.accountId)
   const next = multiSubagent.sanitizeWorkers(req.body?.workers)
   const restart = !!req.body?.restart && next.length > 0 && canHaveMcp && !a.subagentTools && !!a.sessionId && rt.name === 'builtin'
   if (multiSubagent.widens(multiSubagent.getWorkers(a.paneId), next) || req.body?.restart) subagentPerson(req, 'Subagents are picked')

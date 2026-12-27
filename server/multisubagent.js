@@ -1,8 +1,8 @@
 // Subagents on your other models: an agent you started in Bridge AI (Claude Code, Codex or
 // Antigravity CLI, the orchestrator) gives part of its job to another agent CLI signed in here (a
 // worker), through Bridge AI's MCP server for it (subagentmcp.js), on that CLI's own sign-in. Each
-// worker runs once (claude -p, codex exec) in a copy of the folder of its own, and what
-// it changed comes back as a diff for the orchestrator to look at.
+// worker runs once (claude -p, codex exec) in a copy of the folder of its own, and what it changed
+// comes back as a diff for the orchestrator to look at.
 //
 // What holds it:
 //   Who        Only the workers the person picked for that session (its lineup, the Subagents menu),
@@ -19,34 +19,26 @@
 //              Ask first and Edit freely, and runs by itself only on Full access. A result without a
 //              passing check, or one that overlaps what changed in the folder since, is applied only
 //              by a person choosing to.
-//   Workers    Only kinds that can be held to it (WORKERS): read-only with a flag of their own that
-//              keeps them to reading, and in a copy only with a mode that keeps their edits in the
-//              folder they start in and runs no commands, and in both without the folder's own
-//              settings (which a worker's copy has, from your repository). Both run in a fresh
-//              worktree, never your checkout, started from your folder's tracked files as they are
-//              now (uncommitted changes too), on a branch of its own (bridge-subagent/<id>). Once a
-//              worker is done, what it changed is kept as a commit on that branch and its copy goes:
-//              its check runs in a fresh checkout of that commit, made once it's OK'd, and that
-//              commit is what's applied, so nothing the worker left running changes what's checked.
-//   Git        All of it through gitsafe.js, in your repository and in a copy: nothing its own
-//              settings name (hooks, hook.<name>.command, clean, smudge and process filters, merge
-//              drivers, a file-system monitor, diff programs) is run, since an agent that may write
-//              only in its folder can write its .git/config and a .gitattributes. What reads or writes
-//              files (your folder as it is, what a worker changed, git apply) uses Bridge AI's own copy
-//              of the repository's settings; making a copy is refused, saying why, where gitsafe
-//              won't (a filter that writes files as they're checked out, settings that bring in
-//              another file). In a copy, only with its git folder as recorded when it was made:
-//              nothing a worker writes in its copy (a .git file pointing elsewhere, a config of its
-//              own) is run by the server, and a copy whose .git changed is set aside. Applied after a
-//              merge check that touches nothing (git merge-tree --write-tree), with plain git apply
-//              (all or nothing, never conflict markers); a link that points out of the repository is
-//              refused.
+//   Workers    Only kinds that can be held to it (WORKERS), and only as far as the agent that asked
+//              may go itself: they read their copy of its folder and nothing else of yours, change
+//              nothing but that copy, have no web, no MCP servers, none of your hooks or plugins, and
+//              no way to start agents of their own. A read-only one can't change its copy either.
+//              What each is started with is beside WORKERS below. The person's own limits hold too:
+//              their Claude Code's deny rules, their Codex set to read only.
+//   The copy   agentcopy.js: a repository Bridge AI makes itself, with none of the project's git
+//              settings, hooks, attributes or worktrees in it, from the agent's folder as it is on the
+//              disk now (uncommitted changes too). Nothing is written in the project until a change
+//              is applied. Once a worker is over, what it left is taken out of its copy and kept
+//              there; its check runs in a fresh checkout of that, and that is what's applied.
+//   Account    One: the one its space has for that agent; else the main agent's own, for a worker of
+//              the same kind; else your default. Never another by itself, at a usage limit neither:
+//              it stops and says so. Its tokens count in Usage, under that account.
 //   Held       Changes that add a link out of the project are never applied; ones to settings that
 //              tools run commands from (.claude, .mcp.json, .vscode, git hooks and attributes...) only
 //              by a person choosing to. At most 5 workers' changes wait in a session at once.
-//   Cleanup    A copy and its branch go once it's applied, discarded or stopped (a read-only one
-//              once it has answered), and at start any left from before, by records kept beside the
-//              copies (never by what's in them). Turning a session's subagents off stops its runs.
+//   Cleanup    A run's folder goes once it's applied, discarded or stopped (a read-only one once it
+//              has answered), and at start any left from before. Turning a session's subagents off
+//              stops its runs.
 //   Processes  Each worker and check in a process group of its own: Stop and a timeout end all of
 //              it. At most 3 at once for a session and 6 in all, counted by what's really running.
 import fs from 'node:fs'
@@ -54,13 +46,13 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import { ROOT, NODE, IS_WIN, DATA, HOME, dataFile, ensureDir, writeFileAtomic } from './paths.js'
-import { installed, adapter, loginPath, writeKeptSettings } from './agents.js'
+import { installed, adapter, loginPath, KEPT_SETTINGS } from './agents.js'
 import { providerEnv, subscriptions, HINTS } from './providers.js'
 import { agentEnv } from './runtime/spawn.js'
 import { launch as launchCli, isLimit } from './consult.js'
 import * as accounts from './accounts.js'
-import { copyIncluded } from './worktrees.js'
-import { git as gitSafe, withFiles } from './gitsafe.js'
+import * as copy from './agentcopy.js'
+import * as localHome from './localhome.js'
 import * as usagelog from './usagelog.js'
 import * as aiConsent from './aiconsent.js'
 
@@ -68,10 +60,6 @@ export const SERVER = 'bridge_subagents'
 export const DIR = dataFile('subagent-tools')
 export const SCRIPT = path.join(ROOT, 'server', 'subagentmcp.js')
 const CONFIG_FILE = path.join(DATA, 'subagents-config.json')
-// Each run's copy of the folder (<id>/) with its record beside it (<id>.json), and what a run writes
-// for a moment (Codex's answer, a git index): Bridge AI's own folders, not the shared temp folder.
-const TREES = dataFile('subagent-worktrees')
-const TMP = dataFile('subagent-tmp')
 const BOT_RUNS = new Set(['read', 'change', 'owner'])
 const VALID_MODEL = /^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/
 export const MAX_PER_PANE = 3
@@ -110,37 +98,53 @@ const PREVIEW_PATCH_CHARS = 12_000
 const PERSON_WAIT_MS = 5 * 60 * 1000
 // Claude Code's tools allowed without asking: the two that only look.
 export const PRE_APPROVED = ['list_worker_models', 'get_subagent']
-// Who the commits of a subagent's work and of your folder as it was are by (they stay on this
-// computer: never on a branch of yours, gone with the copy).
-const IDENT = { GIT_AUTHOR_NAME: 'Bridge AI', GIT_AUTHOR_EMAIL: 'subagent@bridge-ai.invalid', GIT_COMMITTER_NAME: 'Bridge AI', GIT_COMMITTER_EMAIL: 'subagent@bridge-ai.invalid' } // private-ok: a made-up address on a reserved domain, for commits that never leave this computer
-
 // Orchestrator CLIs that take an MCP server for one session without changing their settings.
 const MCP_KINDS = { claude: true, agy: true, codex: !IS_WIN }
 
-// Worker CLIs, by what each can be held to, with flags the app already gives these CLIs elsewhere:
-//   readonly  reads and answers, nothing else: Claude Code as a bot's answer runs (agents.js
-//             access('read'): only Read, Grep and Glob, the rest refused, none of the folder's own
-//             settings or MCP servers, Bridge AI's kept settings); Codex's read-only sandbox.
-//   worktree  edits held to the folder it starts in, and no commands: Claude Code as a bot's change
-//             runs (access('change'): file tools only, edits allowed in its own folder alone, the
-//             rest refused, the same settings); Codex's workspace-write sandbox.
-//   Codex has none of your MCP servers either, and its sandbox no network, whatever your Codex
-//   settings say (-c, as the screen tools' -c is given).
+// Worker CLIs, by what each can be held to. o: { dir (the run's own folder, Bridge AI's), out (where
+// Codex writes its answer), session, codex (what codexHeld says) }.
+//   Claude Code  Its file tools alone (Read, Grep, Glob; Edit and Write in a copy), so no commands, web
+//                or agents of its own, and what isn't allowed refused rather than asked (dontAsk).
+//                --restricted: kept to the folder it starts in, reads and writes both, whatever your
+//                settings allow (they aren't loaded), no plugin's language server started, and no
+//                change to files tools take settings from. --safe-mode: none of your hooks, plugins,
+//                skills or CLAUDE.md, whose programs would run in a folder an agent wrote (a formatter
+//                hook reading the project's own config, say), nor their words, paid for each time.
+//                --strict-mcp-config: no MCP servers. Your deny rules and how you sign in come along in
+//                its settings file (claudeSettings). code.claude.com/docs/en/cli-reference. One too old
+//                for a flag refuses it and never starts.
+//   Codex        A permission profile of Bridge AI's (developers.openai.com/codex/permissions): its
+//                commands read its copy and what programs need (:minimal), write its copy and a
+//                temporary folder of its own (read-only: only that folder), and have no network. Not its
+//                older sandbox modes, which read the whole disk. Held to it before every run
+//                (codexHolds). Your config.toml isn't loaded (--ignore-user-config: your MCP servers,
+//                hooks and trusted folders), nor any rules; its apps, plugins, web search, browser,
+//                computer use and agents are off. Not on Windows yet, where that can't be checked.
 // The others (Antigravity CLI, Gemini CLI, Grok, Cursor Agent, OpenCode, Copilot, Qwen Code) aren't
 // offered as workers: there's no flag the app knows for them that keeps them so, or keeps them
 // from the folder's own settings and MCP servers.
 const withModel = (flag, model) => (model ? [flag, model] : [])
-const claudeAs = (lvl) => adapter('claude').access(lvl, { dirs: [] })
-const CODEX_HELD = ['-c', 'mcp_servers={}', '-c', 'sandbox_workspace_write.network_access=false']
+const claudeRun = (lvl) => (prompt, model, o) => {
+  const args = adapter('claude').access(lvl, { dirs: [] })
+  // (As a bot's run is kept to its folder, but for the settings: the run's own file, and none of yours.)
+  const drop = new Set([args.indexOf('--setting-sources'), args.indexOf('--settings')].filter((i) => i >= 0).flatMap((i) => [i, i + 1]))
+  return ['-p', prompt, '--output-format', 'json', '--session-id', o.session, ...withModel('--model', model), ...args.filter((_, i) => !drop.has(i)), '--restricted', '--safe-mode', '--settings', path.join(o.dir, 'claude-settings.json')]
+}
+const PROFILE = 'bridge_subagent'
+const CODEX_OFF = ['apps', 'plugins', 'multi_agent', 'hooks', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'image_generation', 'goals', 'tool_suggest', 'sleep_tool', 'skill_mcp_dependency_install']
+const codexProfile = (mode, reads) => {
+  const own = mode === 'readonly' ? 'read' : 'write'
+  const files = { ':root': 'deny', ':minimal': 'read', ':workspace_roots': `{"."="${own}"}`, ':tmpdir': 'write', ':slash_tmp': 'deny', ...Object.fromEntries(reads.map((p) => [p, 'read'])) }
+  return `permissions.${PROFILE}={extends=":read-only",filesystem={${Object.entries(files).map(([k, v]) => `${JSON.stringify(k)}=${v.startsWith('{') ? v : JSON.stringify(v)}`).join(',')}},network={enabled=false}}`
+}
+const codexHeld = (mode, o) => ['-c', codexProfile(mode, o.codex.reads), '-c', `default_permissions="${PROFILE}"`]
+const codexRun = (mode) => (prompt, model, o) => ['exec', '--json', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', ...codexHeld(mode, o),
+  '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'agents.enabled=false', '-c', 'shell_environment_policy.inherit="core"', '-c', 'skills.include_instructions=false', '-c', 'skills.bundled.enabled=false',
+  ...CODEX_OFF.flatMap((f) => ['-c', `features.${f}=false`]), ...o.codex.keep.flatMap(([k, v]) => ['-c', `${k}=${JSON.stringify(v)}`]),
+  '-o', o.out, ...withModel('-m', model || o.codex.model), prompt]
 export const WORKERS = {
-  claude: {
-    readonly: (prompt, model) => ['-p', prompt, '--output-format', 'json', ...withModel('--model', model), ...claudeAs('read')],
-    worktree: (prompt, model) => ['-p', prompt, '--output-format', 'json', ...withModel('--model', model), ...claudeAs('change')],
-  },
-  codex: {
-    readonly: (prompt, model, outFile) => ['exec', '--json', '--skip-git-repo-check', '-s', 'read-only', ...CODEX_HELD, '-o', outFile, ...withModel('-m', model), prompt],
-    worktree: (prompt, model, outFile) => ['exec', '--json', '--skip-git-repo-check', '-s', 'workspace-write', ...CODEX_HELD, '-o', outFile, ...withModel('-m', model), prompt],
-  },
+  claude: { readonly: claudeRun('read'), worktree: claudeRun('change') },
+  ...(IS_WIN ? {} : { codex: { readonly: codexRun('readonly'), worktree: codexRun('worktree') } }),
 }
 export const modesOf = (kind) => Object.keys(WORKERS[kind] || {})
 const MODE_NAME = { readonly: 'read-only', worktree: 'in its own copy of the folder' }
@@ -149,13 +153,16 @@ let reach = () => null
 let findAgentFn = async () => null
 let modelsForFn = async () => ({ models: [], labels: {}, defaultModel: null })
 let notifyFleet = () => {}
+let accountsOfFn = async () => null
 
 // (key: Bridge AI's own, no longer used here: each attachment has a key of its own.)
-export function configure({ url, findAgent, modelsFor, onUpdate } = {}) {
+// (accountsOf: a session's space's own accounts, { claude: { id, label, problem } } or null: index.js.)
+export function configure({ url, findAgent, modelsFor, onUpdate, accountsOf } = {}) {
   if (url) reach = url
   if (findAgent) findAgentFn = findAgent
   if (modelsFor) modelsForFn = modelsFor
   if (onUpdate) notifyFleet = onUpdate
+  if (accountsOf) accountsOfFn = accountsOf
 }
 
 // What the pane may do without asking, as it was started: 'full', 'edits' or 'ask' (its level from
@@ -187,7 +194,8 @@ function persistConfigs() {
   } catch { /* kept in memory until the next change */ }
 }
 
-// A lineup as kept: [{ kind, model?, account? }], only kinds that can be workers.
+// A lineup as kept: [{ kind, model? }], only kinds that can be workers. (Which account is its space's to
+// say, never the lineup's: accountFor.)
 export function sanitizeWorkers(list) {
   if (!Array.isArray(list)) return []
   const seen = new Set()
@@ -198,11 +206,10 @@ export function sanitizeWorkers(list) {
     if (!kind || !WORKERS[kind]) continue
     const rawModel = typeof item.model === 'string' ? item.model.trim() : ''
     const model = rawModel && rawModel !== 'default' && VALID_MODEL.test(rawModel) ? rawModel : ''
-    const account = typeof item.account === 'string' && item.account.trim() ? item.account.trim().slice(0, 80) : ''
     const dedupe = `${kind}:${model}`
     if (seen.has(dedupe)) continue
     seen.add(dedupe)
-    out.push({ kind, ...(model ? { model } : {}), ...(account ? { account } : {}) })
+    out.push({ kind, ...(model ? { model } : {}) })
     if (out.length >= 8) break
   }
   return out
@@ -213,8 +220,8 @@ export function getWorkers(paneId) {
   return sanitizeWorkers(loadConfigs()[String(paneId)] || [])
 }
 
-// Whether `next` has a worker (kind, model and account) that `prev` hasn't: a person's to add.
-const workerKey = (w) => `${w.kind}:${w.model || ''}:${w.account || ''}`
+// Whether `next` has a worker (kind and model) that `prev` hasn't: a person's to add.
+const workerKey = (w) => `${w.kind}:${w.model || ''}`
 export function widens(prev, next) {
   const had = new Set(sanitizeWorkers(prev).map(workerKey))
   return sanitizeWorkers(next).some((w) => !had.has(workerKey(w)))
@@ -379,7 +386,7 @@ const findRun = (paneId, id) => {
 function trimHistory(paneId) {
   const m = paneRuns(paneId)
   if (m.size <= MAX_HISTORY_PER_PANE) return
-  const old = [...m.values()].filter((r) => ['done', 'failed', 'stopped', 'setAside'].includes(r.status) && !r.tree && !r.kept).sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))
+  const old = [...m.values()].filter((r) => ['done', 'failed', 'stopped', 'setAside'].includes(r.status) && !r.copy).sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))
   while (m.size > MAX_HISTORY_PER_PANE && old.length) m.delete(old.shift().id)
 }
 const now = () => new Date().toISOString()
@@ -431,7 +438,7 @@ export async function answerBudget(paneId, { ok }) {
 let asideSaid = null
 function keepAside() {
   const list = []
-  for (const [pane, m] of runsByPane) for (const r of m.values()) if (r.status === 'waiting' || (r.kept && !r.applied)) list.push({ id: r.id, pane, title: r.role, at: r.updatedAt })
+  for (const [pane, m] of runsByPane) for (const r of m.values()) if (r.status === 'waiting' || (r.work && !r.applied)) list.push({ id: r.id, pane, title: r.role, at: r.updatedAt })
   const text = `${JSON.stringify(list)}\n`
   if (text === asideSaid) return
   asideSaid = text
@@ -448,7 +455,7 @@ export function restoreSetAside() {
     paneRuns(x.pane).set(x.id, {
       id: x.id, paneId: x.pane, provider: null, providerLabel: 'Subagent', model: null, role: String(x.title || 'Subagent').slice(0, 80), mode: null, brief: null,
       status: 'setAside', needs: null, startedAt: at, updatedAt: at, steps: [{ kind: 'text', text: 'Set aside when Bridge AI restarted.', ts: now() }],
-      result: null, usage: null, error: null, quality: null, check: null, blocked: null, applied: null, tree: null, kept: null, commit: null, patch: null, patchPreview: null,
+      result: null, usage: null, error: null, quality: null, check: null, blocked: null, applied: null, copy: null, work: null, patchPreview: null,
     })
     n++
   }
@@ -456,7 +463,7 @@ export function restoreSetAside() {
   keepAside()
   return n
 }
-const keptIn = (paneId) => [...paneRuns(paneId).values()].filter((r) => r.mode === 'worktree' && !r.applied && (r.tree || r.kept)).length
+const keptIn = (paneId) => [...paneRuns(paneId).values()].filter((r) => r.mode === 'worktree' && !r.applied && r.copy).length
 const busyIn = (paneId) => [...holding].filter((id) => paneRuns(paneId).has(id)).length
 function hold(paneId, id) {
   if (busyIn(paneId) >= MAX_PER_PANE) throw plain(`${MAX_PER_PANE} subagents are already at work for this session. Wait for one to finish, or stop one.`, 'limit', 429)
@@ -464,71 +471,13 @@ function hold(paneId, id) {
   holding.add(id)
 }
 
-// ---------- git ----------
+// ---------- Where the copies are ----------
 
-// Every git run here is gitsafe.js's: nothing a repository's own settings name runs (an agent that
-// may write only in its own folder can write those: its .git/config, a .gitattributes), whether in
-// your repository or in a subagent's copy. git(dir, args): what git keeps (refs, commits, a worktree
-// made or removed), never a file's contents: { ok, out, err, refused }, with refused (and why in err)
-// when gitsafe wouldn't run it. What reads or writes the folder's files goes through withFiles, with
-// Bridge AI's own copy of the repository's settings, so none of its filters or merge drivers run.
-const git = (dir, args, o = {}) => gitSafe(dir, args, o)
-// In a repository's own git folder: a subagent's kept work, by its ref.
-const inGitDir = (common, args, o = {}) => gitSafe(null, args, { ...o, prefix: [`--git-dir=${common}`] })
-// What git keeps of a subagent's copy, by its git folder as recorded when it was made: never by what's
-// in it (its .git file).
-const gitIn = (t, args, o = {}) => gitSafe(t.folder, [`--git-dir=${t.admin}`, `--work-tree=${t.folder}`, ...args], o)
-const realOf = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
-
-// Why gitsafe wouldn't make a copy (git()'s { refused, err }), in a subagent's words: what isn't made.
-function refusedCopy(r, what) {
-  const filter = /filter "([^"]+)"/.exec(r.err || '')?.[1]
-  const why = r.refused === 'filters' ? `This repository's own git settings have a program of their own write its files as they're checked out${filter ? ` (filter "${filter}")` : ''}, which Bridge AI doesn't run`
-    : r.refused === 'brings' ? 'This repository\'s own git settings bring in another file of settings, which could have git run a program of theirs'
-      : r.refused === 'many' ? 'This repository\'s own git settings name more hooks and filters than Bridge AI turns off'
-        : 'Git couldn\'t read this repository\'s settings'
-  return plain(`${why}, so ${what}. Change those settings in a terminal to use subagents here.`, 'gitSafe')
-}
-const ELSEWHERE = 'This repository\'s git settings keep its files in another folder, so a subagent can\'t have its own copy of it.'
-
-const tmpFile = (what) => { fs.mkdirSync(TMP, { recursive: true, mode: 0o700 }); return path.join(TMP, `${what}-${crypto.randomBytes(6).toString('hex')}`) }
-const inside = (p, root) => path.resolve(p).startsWith(path.resolve(root) + path.sep)
-
-// Your folder's tracked files as they are now, uncommitted changes too, as a commit (HEAD itself
-// when nothing changed), made with an index of its own: your checkout and its index untouched. Its
-// files are read with Bridge AI's own copy of the repository's settings (withFiles): none of the
-// repository's filters run on them. (No signature on it: it never leaves this computer.)
-async function snapshot(top) {
-  const idx = tmpFile('index')
-  try {
-    const r = await withFiles(top, async (run, { gitDir, sha }) => {
-      if (!sha) return { noCommit: true }
-      try { fs.copyFileSync(path.join(gitDir, 'index'), idx) } catch { /* none yet */ }
-      const env = { GIT_INDEX_FILE: idx }
-      if (!(await run(['add', '-u'], { write: true, env })).ok) return { head: sha }
-      const tree = (await run(['write-tree'], { write: true, env })).out.trim()
-      if (!tree || tree === (await run(['rev-parse', `${sha}^{tree}`])).out.trim()) return { head: sha }
-      const c = await run(['commit-tree', '--no-gpg-sign', tree, '-p', sha, '-m', 'Your folder as it was (Bridge AI subagent)'], { write: true, env: IDENT })
-      return { head: c.ok ? c.out.trim() : sha }
-    })
-    if (r.noCommit) throw plain("This folder's repository has no commits yet, so a subagent has nothing to start from.", 'noCommit')
-    if (r.skipped) throw plain(ELSEWHERE, 'copy')
-    if (!r.head) {
-      console.log(`Subagent snapshot: ${r.err || 'no answer'}`)
-      throw plain("Git couldn't make the subagent its own copy of this folder.", 'copy')
-    }
-    return r.head
-  } finally {
-    fs.rmSync(idx, { force: true })
-  }
-}
-
-// Where the copies are: outside Bridge AI's data folder (its keys and every session's subagent
-// tools' files), in your own cache folder, a folder for each session, each 0700: on a Mac
+// Outside Bridge AI's data folder (its keys and every session's subagent tools' files), in your own
+// cache folder, a folder for each session and each run in it (agentcopy.js), 0700: on a Mac
 // ~/Library/Caches/Bridge AI/subagents, on Linux $XDG_CACHE_HOME (~/.cache)/bridge-ai/subagents,
 // on Windows %LOCALAPPDATA%\Bridge AI\subagents. (A data folder moved with BRIDGE_HOME has them
-// beside it instead, <data>-subagents: never the shared temp folder.) Their records stay in the
-// data folder (TREES), for the sweep.
+// beside it instead, <data>-subagents: never the shared temp folder.)
 function copiesRoot() {
   const base = process.env.BRIDGE_HOME ? `${DATA}-subagents`
     : process.platform === 'darwin' ? path.join(HOME, 'Library', 'Caches', 'Bridge AI', 'subagents')
@@ -538,196 +487,41 @@ function copiesRoot() {
   try { fs.chmodSync(base, 0o700) } catch { /* Windows */ }
   return fs.realpathSync(base)
 }
-const sessionDir = (paneId) => {
-  const dir = path.join(copiesRoot(), safe(paneId))
+const runDir = (run) => {
+  const dir = path.join(copiesRoot(), safe(run.paneId))
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  return dir
+  return path.join(dir, run.id)
 }
-const recordsDir = () => { fs.mkdirSync(TREES, { recursive: true, mode: 0o700 }); return fs.realpathSync(TREES) }
-// What a worker's work is kept as until it's applied or discarded: a ref of its own, never a branch
-// (git push --all, branch lists and git apps don't show it).
-const REF = (id) => `refs/bridge-subagent/${id}`
-
-// A subagent's own copy of the folder: a worktree (no branch) from your folder as it is now, in its
-// session's folder (copiesRoot), with its record in the data folder (for the sweep).
-async function makeCopy(run, cwd, { includes = false } = {}) {
-  const top0 = await git(cwd, ['rev-parse', '--show-toplevel'])
-  if (!top0.ok) throw plain('A subagent works in a copy of a git repository, and this folder is not in one.', 'noRepo')
-  const top = path.resolve(top0.out.trim())
-  const real = realOf
-  const common = real((await git(top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).out.trim())
-  const base = await snapshot(top)
-  const folder = path.join(sessionDir(run.paneId), run.id)
-  const ref = REF(run.id)
-  const record = path.join(recordsDir(), `${run.id}.json`)
-  // (Written first: a server stopped midway leaves what the sweep needs to tidy it.)
-  writeFileAtomic(record, `${JSON.stringify({ top, common, folder, ref, admin: null })}\n`, { mode: 0o600 })
-  // (gitsafe: none of the repository's hooks or filters run as it's checked out, or it isn't made.)
-  const add = await git(top, ['worktree', 'add', '--detach', folder, base])
-  if (!add.ok) {
-    console.log(`Subagent ${run.id}: git worktree add: ${add.err}`)
-    await removeCopy({ top, common, folder, ref, admin: null, record })
-    throw add.refused ? refusedCopy(add, 'a subagent can\'t have its own copy of this folder') : plain("Git couldn't make the subagent its own copy of this folder.", 'copy')
-  }
-  let dotgit = ''
-  try { dotgit = fs.readFileSync(path.join(folder, '.git'), 'utf8') } catch { /* below */ }
-  const admin = /^gitdir: (.+)$/m.exec(dotgit)?.[1]?.trim()
-  const t = { top, common, folder, ref, base, record, dotgit, admin: admin ? real(path.resolve(folder, admin)) : null }
-  writeFileAtomic(record, `${JSON.stringify({ top, common, folder, ref, admin: t.admin })}\n`, { mode: 0o600 })
-  if (!t.admin || !inside(t.admin, path.join(common, 'worktrees'))) {
-    await removeCopy(t)
-    throw plain("Git couldn't make the subagent its own copy of this folder.", 'copy')
-  }
-  if (includes) await copyIncluded(top, folder).catch(() => 0)
-  t.sub = path.relative(top, real(cwd))
-  const sub = path.join(folder, t.sub)
-  t.cwd = fs.existsSync(sub) && inside(sub, folder) ? sub : folder
-  return t
+async function dropCopy(run) {
+  const c = run.copy
+  run.copy = null
+  run.work = null
+  await copy.dropCopy(c)
 }
-// Once the worker is done (its process group gone) and its work is a commit: its copy goes, and its
-// ref keeps that commit until it's applied or discarded. Nothing the worker left behind in its
-// copy, or left running there, is checked or applied from then on.
-async function keepOnly(run) {
-  const t = run.tree
-  if (inside(t.folder, copiesRoot())) await fs.promises.rm(t.folder, { recursive: true, force: true }).catch(() => {})
-  if (t.admin && inside(t.admin, path.join(t.common, 'worktrees'))) await fs.promises.rm(t.admin, { recursive: true, force: true }).catch(() => {})
-  const kept = await inGitDir(t.common, ['update-ref', t.ref, run.commit])
-  if (!kept.ok) throw kept.refused ? refusedCopy(kept, 'Bridge AI couldn\'t keep what the subagent changed') : plain("Git couldn't keep what the subagent changed.", 'git')
-  writeFileAtomic(t.record, `${JSON.stringify({ top: t.top, common: t.common, folder: null, ref: t.ref, admin: null })}\n`, { mode: 0o600 })
-  run.kept = { top: t.top, common: t.common, ref: t.ref, base: t.base, record: t.record, sub: t.sub }
-  run.tree = null
-}
-// A fresh checkout of what's kept, for its check: made once it's OK'd, with the files your own
-// agents' copies get (.worktreeinclude), and gone once the check has run.
-async function makeCheckout(run) {
-  const k = run.kept
-  const name = `${run.id}-check`
-  const folder = path.join(sessionDir(run.paneId), name)
-  const record = path.join(recordsDir(), `${name}.json`)
-  writeFileAtomic(record, `${JSON.stringify({ top: k.top, common: k.common, folder, ref: null, admin: null })}\n`, { mode: 0o600 })
-  const add = await git(k.top, ['worktree', 'add', '--detach', folder, run.commit])
-  const real = realOf
-  let admin = null
-  try { admin = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(folder, '.git'), 'utf8'))?.[1]?.trim() } catch { /* below */ }
-  const t = { top: k.top, common: k.common, folder, ref: null, record, admin: admin ? real(path.resolve(folder, admin)) : null }
-  writeFileAtomic(record, `${JSON.stringify({ top: k.top, common: k.common, folder, ref: null, admin: t.admin })}\n`, { mode: 0o600 })
-  if (!add.ok || !t.admin || !inside(t.admin, path.join(k.common, 'worktrees'))) {
-    console.log(`Subagent ${run.id}: git worktree add for its check: ${add.err}`)
-    await removeCopy(t)
-    throw add.refused ? refusedCopy(add, 'its check has no fresh copy of its changes to run in') : plain("Git couldn't make a fresh copy of its changes for the check.", 'copy')
-  }
-  await copyIncluded(k.top, folder).catch(() => 0)
-  const sub = path.join(folder, k.sub || '')
-  t.cwd = k.sub && fs.existsSync(sub) && inside(sub, folder) ? sub : folder
-  return t
-}
-// Its .git file as it was made (a worker rewriting it is set aside).
-const unchanged = (t) => {
-  try { return fs.lstatSync(path.join(t.folder, '.git')).isFile() && fs.readFileSync(path.join(t.folder, '.git'), 'utf8') === t.dotgit } catch { return false }
-}
-// The copy, its worktree entry and its ref, gone: by its record, never by its .git file. (A record
-// from before kept work had a ref of its own names a branch instead: that goes too.)
-async function removeCopy(t) {
-  if (!t) return
-  if (t.folder && inside(t.folder, copiesRoot())) await fs.promises.rm(t.folder, { recursive: true, force: true }).catch(() => {})
-  if (t.admin && t.common && inside(t.admin, path.join(t.common, 'worktrees'))) await fs.promises.rm(t.admin, { recursive: true, force: true }).catch(() => {})
-  if (t.common && fs.existsSync(t.common)) {
-    if (/^refs\/bridge-subagent\/ms-[\w-]+$/.test(t.ref || '')) await inGitDir(t.common, ['update-ref', '-d', t.ref])
-    if (/^bridge-subagent\/ms-[\w-]+$/.test(t.branch || '')) await inGitDir(t.common, ['branch', '-D', t.branch])
-  }
-  if (t.record && inside(t.record, recordsDir())) fs.rmSync(t.record, { force: true })
-}
-// At start: the copies left from before (a run is kept in memory only, so none is in use), by their
-// records; then any folder left in the copies' own folder.
+// At start: the copies left from before (a run is kept in memory only, so none is in use).
 export async function sweep() {
-  let names = []
-  try { names = await fs.promises.readdir(TREES) } catch { names = [] }
-  const records = names.length ? recordsDir() : null
   const root = copiesRoot()
   let n = 0
-  for (const f of names.filter((x) => /^ms-[\w-]+\.json$/.test(x))) {
-    try {
-      const r = JSON.parse(fs.readFileSync(path.join(records, f), 'utf8'))
-      const id = f.slice(0, -5)
-      // (Only what the record says of itself: its own folder (none once only its commit is kept),
-      // entry and ref; a check's checkout has no ref.)
-      const check = id.endsWith('-check')
-      const folderOk = r.folder === null || (typeof r.folder === 'string' && path.basename(r.folder) === id && inside(r.folder, root))
-      const refOk = check ? !r.ref && !r.branch : r.ref === REF(id) || r.branch === `bridge-subagent/${id}`
-      if (!folderOk || !refOk) { fs.rmSync(path.join(records, f), { force: true }); continue }
-      await removeCopy({ ...r, record: path.join(records, f) })
-      n++
-    } catch { fs.rmSync(path.join(records, f), { force: true }) }
-  }
   for (const s0 of await fs.promises.readdir(root).catch(() => [])) {
     const dir = path.join(root, s0)
-    for (const d of await fs.promises.readdir(dir).catch(() => [])) if (/^ms-[\w-]+$/.test(d)) await fs.promises.rm(path.join(dir, d), { recursive: true, force: true }).catch(() => {})
+    for (const d of await fs.promises.readdir(dir).catch(() => [])) {
+      if (!/^ms-[\w-]+$/.test(d)) continue
+      await fs.promises.rm(path.join(dir, d), { recursive: true, force: true }).catch(() => {})
+      n++
+    }
     await fs.promises.rmdir(dir).catch(() => {})
   }
   return n
 }
-
-// What the worker made, as a commit from where it started (built with an index of its own, its files
-// read with Bridge AI's own copy of the repository's settings: nothing of the copy or the repository
-// run); null when it changed nothing. Only with the git folders recorded when the copy was made.
-async function commitOf(t, role) {
-  const idx = tmpFile('index')
-  const READ = "Git couldn't read what the subagent changed."
-  const KEEP = "Git couldn't keep what the subagent changed."
-  try {
-    const r = await withFiles(t.folder, async (run, at) => {
-      if (realOf(at.top) !== realOf(t.folder) || realOf(at.gitDir) !== realOf(t.admin) || realOf(at.common) !== realOf(t.common)) return { tampered: true }
-      const env = { GIT_INDEX_FILE: idx }
-      if (!(await run(['read-tree', t.base], { write: true, env })).ok) return { err: READ }
-      if (!(await run(['add', '-A', '--', '.'], { write: true, env, timeout: 120_000 })).ok) return { err: READ }
-      const tree = (await run(['write-tree'], { write: true, env })).out.trim()
-      if (!tree) return { err: READ }
-      if (tree === (await run(['rev-parse', `${t.base}^{tree}`])).out.trim()) return { commit: null }
-      const c = await run(['commit-tree', '--no-gpg-sign', tree, '-p', t.base, '-m', `Subagent: ${role}`], { write: true, env: IDENT })
-      return c.ok ? { commit: c.out.trim() } : { err: KEEP }
-    })
-    // (Its git folders not the ones recorded, or kept somewhere else: what's there isn't read.)
-    if (r.tampered || r.skipped) throw plain('The subagent changed its copy\'s own git settings, so its work was set aside.', 'tampered')
-    if (!('commit' in r)) throw plain(r.err === KEEP ? KEEP : READ, 'git')
-    return r.commit
-  } finally {
-    fs.rmSync(idx, { force: true })
-  }
-}
-
-// Links it adds or changes that point out of the repository, and repositories put inside it: never
-// applied.
-async function outsideLinks(t, commit) {
-  const raw = await gitIn(t, ['diff', '--raw', '-z', '--no-abbrev', '--no-renames', `${t.base}..${commit}`])
-  const parts = raw.out.split('\0')
-  const bad = []
-  for (let i = 0; i + 1 < parts.length; i += 2) {
-    const m = /^:\d+ (\d+) [0-9a-f]+ ([0-9a-f]+) ([A-Z])/.exec(parts[i])
-    const file = parts[i + 1]
-    if (!m || m[3] === 'D') continue
-    if (m[1] === '160000') { bad.push(file); continue }
-    if (m[1] !== '120000') continue
-    const to = (await gitIn(t, ['cat-file', 'blob', m[2]])).out
-    const at = path.posix.normalize(path.posix.join(path.posix.dirname(file), to.replace(/\\/g, '/')))
-    if (!to || path.posix.isAbsolute(to) || /^[A-Za-z]:/.test(to) || at === '..' || at.startsWith('../')) bad.push(file)
-  }
-  return bad
-}
-
-// Whether it still fits your folder: git merge-tree against your folder as it is now, from where it
-// started (nothing touched; with Bridge AI's own copy of the repository's settings, so no merge
-// driver of the repository's runs). { clean, files }; clean with checked false where git can't tell
-// (before 2.40), and git apply --check is all there is.
-async function overlap(run) {
-  const t = run.kept
-  const head = await snapshot(t.top).catch(() => null)
-  if (!head) return { clean: true, checked: false, files: [] }
-  const r = await withFiles(t.top, (g) => g(['-c', 'core.quotePath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', `--merge-base=${t.base}`, head, run.commit], { write: true }))
-  if (r.ok) return { clean: true, checked: true, files: [] }
-  // (A conflict: the tree it would make first, then the files; anything else, git couldn't tell.)
-  const lines = String(r.out || '').split('\n')
-  if (/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(lines[0].trim())) return { clean: false, checked: true, files: lines.slice(1).map((l) => l.trim()).filter(Boolean).slice(0, 20) }
-  return { clean: true, checked: false, files: [] }
+const few = (list, n = 3) => `${list.slice(0, n).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`
+// What of the folder isn't in a worker's copy, in a line, or null.
+const leftOut = (left) => {
+  const said = [
+    left?.outside.length ? `links that lead outside the folder (${few(left.outside)})` : null,
+    left?.inner.length ? `repositories inside it (${few(left.inner)})` : null,
+    left?.missed.length ? `files that couldn't be read (${few(left.missed)})` : null,
+  ].filter(Boolean)
+  return said.length ? `Not in its copy: ${said.join('; ')}.` : null
 }
 
 // ---------- Processes ----------
@@ -827,35 +621,20 @@ function parseWorkerOutput(kind, stdout, fromFile) {
     const said = events.filter((e) => e.type === 'item.completed' && e.item?.type === 'agent_message').map((e) => e.item.text).filter(Boolean)
     const add = (k) => turns.reduce((s, e) => s + (Number(e.usage[k]) || 0), 0)
     const usage = turns.length ? { in: add('input_tokens'), out: add('output_tokens'), cached: add('cached_input_tokens'), written: 0, model: null } : null
-    return { text: fromFile ?? (events.length ? said.at(-1) || '' : out), usage, model: null }
+    return { text: fromFile ?? (events.length ? said.at(-1) || '' : out), usage, model: null, session: events.find((e) => e.type === 'thread.started')?.thread_id || null }
   }
   return { text: fromFile ?? out, usage: null, model: null }
 }
 
-// git diff --numstat -z --no-renames: "<added>\t<deleted>\t<path>\0" for each file, the path as it
-// is (never quoted or escaped, whatever it's called).
-function parseDiffNumstat(numstat) {
-  let insertions = 0
-  let deletions = 0
-  const files = []
-  for (const rec of String(numstat || '').split('\0')) {
-    const m = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(rec.replace(/^\n/, ''))
-    if (!m) continue
-    files.push(m[3])
-    if (/^\d+$/.test(m[1])) insertions += Number(m[1])
-    if (/^\d+$/.test(m[2])) deletions += Number(m[2])
-  }
-  return { files, insertions, deletions }
-}
-
-function workerPromptWithGuardrails(prompt, { role, mode, verifyCommand }) {
+// What a worker is told: its part, and how it works here. Short, since each run pays for it.
+function workerPrompt(prompt, { role, mode, verifyCommand }) {
   const rules = [
     `Role: ${role}`,
     mode === 'readonly'
-      ? 'Mode: READ-ONLY. Do not modify files. Return a concise, concrete, high-signal technical response with exact file paths and line numbers.'
-      : 'Mode: ISOLATED WORKTREE. Make only the scoped changes required for this subtask. Keep code clean, idiomatic, and well-tested. Do not touch unrelated files or git remotes. You cannot run commands here.',
-    verifyCommand ? `After you finish, this check will be run on your changes (once the person allows it): ${verifyCommand}` : null,
-    'In your final response, summarize: (1) what you did, (2) files touched or inspected, and (3) any edge cases or follow-ups the orchestrator should review.',
+      ? 'Read only: change no files. Answer briefly and concretely, with exact file paths and line numbers.'
+      : 'You are in a copy of the folder made for this task. Change only what the task needs. Don\'t use git: there is no repository here.',
+    verifyCommand ? `This check runs on your changes afterwards, once the person allows it: ${verifyCommand}` : null,
+    `End with a short summary: what you ${mode === 'readonly' ? 'found and which files you read' : 'did, which files you changed'}, and anything left to look at.`,
   ].filter(Boolean).join('\n')
   return `${rules}\n\nTask:\n${prompt}`
 }
@@ -863,46 +642,153 @@ function workerPromptWithGuardrails(prompt, { role, mode, verifyCommand }) {
 // A worker's message, for the tray: its first line, no paths.
 const said = (text) => String(text || '').split('\n').map((l) => l.trim()).find(Boolean)?.replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/:'"]+){2,}[\\/]?/g, '…').slice(0, 200) || ''
 
-async function execWorkerOnce(run, { bin, prompt, model, cwd, extraEnv, timeoutMs }) {
-  const kind = run.provider
-  const outFile = kind === 'codex' ? tmpFile(`codex-${run.id}`) : null
-  // (Claude Code's kept settings, in their file: agents.js keptFlags.)
-  if (kind === 'claude') writeKeptSettings()
-  const args = WORKERS[kind][run.mode](prompt, model || null, outFile)
-  const env = agentEnv(await loginPath(), { ...providerEnv(), ...extraEnv })
-  const r = await runGroup(run.id, bin, args, { cwd, env, timeoutMs })
-  let fromFile = null
-  if (outFile) {
-    try { fromFile = fs.readFileSync(outFile, 'utf8') } catch { /* not written */ }
-    fs.rmSync(outFile, { force: true })
+// Claude Code's settings for one worker: Bridge AI's, and of the person's own only what limits it
+// (their deny and ask rules: nobody is asked here, so an ask is a no) and how it signs in and which
+// models it may use. Never what widens it (allow rules, other folders) or runs something (hooks).
+const SIGN_IN = ['env', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'gcpAuthRefresh', 'forceLoginMethod', 'forceLoginOrgUUID', 'availableModels', 'modelOverrides', 'model']
+function claudeSettings(env) {
+  let mine = {}
+  const file = path.join(env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json')
+  try { mine = JSON.parse(fs.readFileSync(file, 'utf8')) || {} } catch (e) {
+    // (Not one that can't be read: its limits would be left out without a word.)
+    if (e.code !== 'ENOENT') throw plain("Claude Code's own settings file (settings.json) can't be read, so Bridge AI can't keep a subagent to the limits in it. Check it for a typing mistake.", 'settings')
   }
-  if (run.aborted) throw plain('Stopped.', 'aborted')
-  const parsed = parseWorkerOutput(kind, r.stdout, fromFile)
-  const text = String(parsed.text || '').trim()
-  if (isLimit(text) || isLimit(r.stderr)) throw Object.assign(plain(`${adapter(kind).label} is at its usage limit.`, 'limit'), { said: (text || r.stderr).slice(0, 200) })
-  if (r.timedOut) throw plain(`${adapter(kind).label} took longer than ${howLong(timeoutMs)}, so it was stopped.`, 'timeout')
-  if (r.err) {
-    const why = said(r.stderr) || said(text)
-    throw Object.assign(plain(why ? `${adapter(kind).label} stopped with an error: ${why}` : `${adapter(kind).label} stopped with an error.`, 'exit'), { detail: String(r.stderr || text || '').trim().slice(0, 600) })
+  const rules = (k) => (Array.isArray(mine.permissions?.[k]) ? mine.permissions[k].filter((r) => typeof r === 'string') : [])
+  return {
+    ...Object.fromEntries(SIGN_IN.filter((k) => mine[k] !== undefined).map((k) => [k, mine[k]])),
+    permissions: { ...KEPT_SETTINGS.permissions, blockWritesOutsideWorkingDirectories: true, disableBypassPermissionsMode: 'disable', deny: [...rules('deny'), ...rules('ask')] },
+    disableAllHooks: true, disableClaudeAiConnectors: true, autoMemoryEnabled: false,
   }
-  return { text: text || '(no output)', usage: parsed.usage, model: parsed.model }
 }
 
-// The pane's own account for a worker of its own kind; else the one new agents start on, then the
-// next with room at a limit.
-async function runWorker(run, opts) {
-  aiConsent.needAgent(run.provider, 'subagent')
-  const ids = opts.account ? [opts.account] : accounts.supports(run.provider) ? accounts.forRun(run.provider) : [null]
-  let lastErr = null
-  for (const acctId of ids) {
-    try {
-      return await execWorkerOnce(run, { ...opts, extraEnv: acctId ? accounts.envFor(run.provider, acctId) : {} })
-    } catch (e) {
-      if (e.code !== 'limit') throw e
-      lastErr = e
-    }
+// What Codex needs and says for one worker: { bin (its own program), reads (where that is, which its
+// sandbox starts again inside it), model, keep (settings of the person's that say how it signs in,
+// carried over, their config.toml not being loaded) }. Refused, saying why, where that would leave
+// out something of theirs that matters: another provider for its models, a permission profile of
+// their own, or an organization's settings that set Codex's older sandbox, which would replace this one.
+const topLevel = (text) => {
+  const out = {}
+  for (const raw of String(text).split('\n')) {
+    if (/^\s*\[/.test(raw)) break
+    const m = /^\s*"?([A-Za-z_]+)"?\s*=\s*(?:"([^"\\]*)"|'([^']*)')\s*(?:#.*)?$/.exec(raw)
+    if (m) out[m[1]] = m[2] ?? m[3]
+    else { const k = /^\s*"?([A-Za-z_]+)"?\s*=/.exec(raw)?.[1]; if (k) out[k] = out[k] ?? '' }
   }
-  throw lastErr || plain(`${adapter(run.provider).label} is at its usage limit.`, 'limit')
+  return out
+}
+const textOf = (f) => { try { return fs.readFileSync(f, 'utf8') } catch (e) { return e.code === 'ENOENT' || e.code === 'ENOTDIR' ? '' : null } }
+function codexHere(found, env, mode) {
+  const home = env.CODEX_HOME || path.join(HOME, '.codex')
+  const text = textOf(path.join(home, 'config.toml'))
+  if (text === null) throw plain("Codex's own settings (config.toml) can't be read, so Bridge AI can't keep a subagent to what they say.", 'settings')
+  const mine = topLevel(text)
+  if ((mine.model_provider !== undefined && mine.model_provider !== 'openai') || mine.openai_base_url !== undefined || mine.chatgpt_base_url !== undefined || mine.oss_provider !== undefined || mine.profile !== undefined) {
+    throw plain('Your Codex settings send its work through a provider or profile of your own, which a subagent can\'t use yet. Pick Claude Code for this session\'s subagents instead.', 'settings')
+  }
+  if (mine.default_permissions !== undefined || /^\s*\[+\s*"?permissions"?\s*[.\]]/m.test(text)) {
+    throw plain('Your Codex settings have permissions of your own, which a subagent can\'t be held to yet. Pick Claude Code for this session\'s subagents instead.', 'settings')
+  }
+  if (mode === 'worktree' && mine.sandbox_mode === 'read-only') throw plain('Your Codex settings keep it read-only, so it can\'t change files as a subagent either. Ask it for a read-only answer, or change that in Codex.', 'settings')
+  for (const f of IS_WIN ? [] : ['/etc/codex/config.toml', '/etc/codex/managed_config.toml', path.join(home, 'managed_config.toml')]) {
+    const t = textOf(f)
+    if (t === null || /sandbox_(?:mode|workspace_write)/.test(t)) throw plain("Your organization's Codex settings choose how it's held here, so Bridge AI can't hold a subagent to its own copy.", 'settings')
+  }
+  const bin = realOf(found)
+  // (npm's: a script beside the program it starts, in a package of its own.)
+  const pkg = /^(.*[\\/]node_modules[\\/]@openai)[\\/]/.exec(bin)?.[1]
+  const beside = path.dirname(bin)
+  return {
+    bin,
+    reads: [pkg || (HOME === beside || HOME.startsWith(beside + path.sep) ? bin : beside)],
+    model: VALID_MODEL.test(mine.model || '') ? mine.model : null,
+    keep: ['cli_auth_credentials_store', 'forced_login_method', 'forced_chatgpt_workspace_id', 'model_reasoning_effort'].filter((k) => mine[k]).map((k) => [k, mine[k]]),
+  }
+}
+const realOf = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+// Whether Codex really holds commands to what a worker is given, asked of Codex itself before each
+// run (codex sandbox: no model, nothing spent): a file just outside the copy can't be read or
+// written, and one in it can be read. A Codex too old for the profile, or one whose settings
+// put another in its place, doesn't pass, and isn't started.
+async function codexHolds(run, mode, o, env) {
+  const canary = path.join(o.dir, 'canary')
+  const home = path.join(o.dir, 'codex-home')
+  const inside = path.join(run.copy.work, `.bridge-${crypto.randomBytes(6).toString('hex')}`)
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 })
+  fs.writeFileSync(canary, 'outside\n', { mode: 0o600 })
+  fs.writeFileSync(inside, 'inside\n', { mode: 0o600 })
+  try {
+    const look = 'cat "$1" >/dev/null 2>&1 && exit 21; (echo x > "$1") 2>/dev/null && exit 22; cat "$2" >/dev/null || exit 23; [ "$3" = worktree ] || { (echo x > "$2") 2>/dev/null && exit 24; }; exit 0'
+    const r = await runGroup(run.id, o.codex.bin, ['sandbox', ...codexHeld(mode, o), '-P', PROFILE, '-C', run.copy.work, '--', '/bin/sh', '-c', look, 'sh', canary, inside, mode], { cwd: run.copy.work, env: { ...env, CODEX_HOME: home }, timeoutMs: 30_000 })
+    if (run.aborted) throw plain('Stopped.', 'aborted')
+    if (!r.err && fs.readFileSync(canary, 'utf8') === 'outside\n') return
+    console.log(`Subagent ${run.id}: Codex isn't held to its copy: ${r.err?.code ?? ''} ${String(r.stderr).trim().split('\n')[0].slice(0, 300)}`)
+    throw plain('Codex on this computer can\'t be held to its own copy of your folder, so it wasn\'t started. Update Codex, or pick Claude Code for this session\'s subagents.', 'held')
+  } finally {
+    fs.rmSync(inside, { force: true })
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+}
+
+// The one account a worker runs on: { id, label, space } (space: it's the space's own). Its space's
+// for that agent; else the main agent's, for a worker of its own kind; else your default. (null: an
+// agent Bridge AI keeps no accounts for.)
+async function accountFor(agent, kind) {
+  if (!accounts.supports(kind)) return { id: null, label: null, space: false }
+  const own = (await accountsOfFn(agent.paneId))?.[kind]
+  if (own?.problem) throw plain(own.problem, 'spaceAccount')
+  const id = own?.id || (kind === agent.kind && agent.accountId && !localHome.isLocal(agent.accountId) ? agent.accountId : accounts.activeId(kind))
+  if (id && !accounts.there(kind, id)) throw plain(`The ${adapter(kind).label} account for this session was removed. Choose another in the space's menu.`, 'spaceAccount')
+  return { id, label: accounts.nameOf(kind, id), space: !!own?.id }
+}
+
+// A worker, run once, on that account and no other: { text, usage, model }.
+async function runWorker(run, agent, { bin, prompt, model, timeoutMs }) {
+  const kind = run.provider
+  const label = adapter(kind).label
+  aiConsent.needAgent(kind, 'subagent')
+  const acct = await accountFor(agent, kind)
+  run.account = acct.id ? { id: acct.id, label: acct.label } : null
+  const c = run.copy
+  const tmp = path.join(c.dir, 'tmp')
+  fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
+  const env = agentEnv(await loginPath(), { ...providerEnv(), ...(acct.id ? accounts.envFor(kind, acct.id) : {}), TMPDIR: tmp, ...(kind === 'claude' ? { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' } : {}) })
+  const o = { dir: c.dir, out: path.join(c.dir, 'answer.txt'), session: crypto.randomUUID(), codex: null }
+  if (kind === 'claude') writeFileAtomic(path.join(c.dir, 'claude-settings.json'), `${JSON.stringify(claudeSettings(env))}\n`, { mode: 0o600 })
+  if (kind === 'codex') {
+    o.codex = codexHere(bin, env, run.mode)
+    await codexHolds(run, run.mode, o, env)
+  }
+  const on = accounts.supports(kind) ? accounts.idOfEnv(kind, env) : null
+  // (Not while a renewal of its sign-in runs, and none starts while this does: accounts.js.)
+  const over = await accounts.starting([on])
+  const started = Date.now()
+  let r
+  try {
+    if (run.aborted) throw plain('Stopped.', 'aborted')
+    r = await runGroup(run.id, o.codex?.bin || bin, WORKERS[kind][run.mode](prompt, model || null, o), { cwd: c.work, env, timeoutMs })
+  } finally { over() }
+  let fromFile = null
+  try { fromFile = fs.readFileSync(o.out, 'utf8') } catch { /* not written */ }
+  const parsed = parseWorkerOutput(kind, r.stdout, fromFile)
+  // What it took, under the account it ran on, also when it was stopped or failed on the way.
+  const session = kind === 'claude' ? o.session : parsed.session
+  if (session && on) accounts.ranOn(session, on, started)
+  if (parsed.usage) {
+    run.usage = parsed.usage
+    usagelog.record({ id: `cli:${kind}`, feature: 'subagent', usage: { ...parsed.usage, model: parsed.model || model || null }, ms: Date.now() - started })
+  }
+  if (run.aborted) throw plain('Stopped.', 'aborted')
+  const text = String(parsed.text || '').trim()
+  if (isLimit(text) || isLimit(r.stderr)) {
+    throw plain(`${label} is at its usage limit${acct.label ? ` on ${acct.label}` : ''}. ${acct.space ? 'This space stays on that account' : 'Bridge AI doesn\'t move a subagent to another of your accounts by itself'}, so this one stopped.`, 'limit')
+  }
+  if (r.timedOut) throw plain(`${label} took longer than ${howLong(timeoutMs)}, so it was stopped.`, 'timeout')
+  if (r.err) {
+    if (/unknown option|unexpected argument|unrecognized/i.test(r.stderr)) throw plain(`${label} on this computer is too old to be a subagent: it can't be held to its own copy of your folder. Update it, then ask again.`, 'held')
+    const why = said(r.stderr) || said(text)
+    throw Object.assign(plain(why ? `${label} stopped with an error: ${why}` : `${label} stopped with an error.`, 'exit'), { detail: String(r.stderr || text || '').trim().slice(0, 600) })
+  }
+  return { text: text || '(no output)', model: parsed.model }
 }
 
 // Which of the person's workers a call means: by kind and model, only from the lineup.
@@ -973,13 +859,12 @@ export async function runSubagent(paneId, input = {}) {
     usage: null,
     error: null,
     detail: null,
-    tree: null,
-    kept: null,
-    checkTree: null,
+    account: null,
+    copy: null, // its copy of the folder and Bridge AI's repository for it (agentcopy.js makeCopy)
+    work: null, // what it changed, once it's over (agentcopy.js takeWork)
+    left: null, // what of the folder wasn't in its copy
     held: null,
     runs: null,
-    commit: null,
-    patch: null,
     patchPreview: null,
     quality: null,
     check: null,
@@ -991,44 +876,32 @@ export async function runSubagent(paneId, input = {}) {
   trimHistory(paneId)
   const starting = mode === 'worktree' ? `Starting ${label}${w.model ? ` (${w.model})` : ''} in its own copy of your folder…` : `Starting ${label}${w.model ? ` (${w.model})` : ''}, read-only…`
 
+  const stopped = () => run.aborted
   const go = async () => {
     try {
-      run.tree = await makeCopy(run, agent.cwd, { includes: mode === 'worktree' })
+      run.copy = await copy.makeCopy(agent.cwd, runDir(run), { stopped })
       if (run.aborted) throw plain('Stopped.', 'aborted')
+      run.left = leftOut(run.copy.left)
       note(run, { kind: 'tool', tool: mode === 'worktree' ? 'Copy' : 'Read-only copy', hint: 'Your folder as it is now' })
-      const res = await runWorker(run, {
-        bin: found.path,
-        prompt: workerPromptWithGuardrails(prompt, { role, mode, verifyCommand }),
-        model: w.model,
-        cwd: run.tree.cwd,
-        account: w.account || (kind === agent.kind && agent.accountId ? agent.accountId : null),
-        timeoutMs,
-      })
+      if (run.left) note(run, { kind: 'text', text: run.left })
+      const res = await runWorker(run, { ...agent, paneId: String(run.paneId) }, { bin: found.path, prompt: workerPrompt(prompt, { role, mode, verifyCommand }), model: w.model, timeoutMs })
       if (run.aborted) throw plain('Stopped.', 'aborted')
       run.result = res.text.slice(0, 16_000)
-      run.usage = res.usage || null
       if (res.model) run.model = res.model
-      if (res.usage) {
-        try { usagelog.record({ id: `${kind}:${res.model || w.model || 'default'}`, feature: 'subagent', usage: res.usage, ms: Date.now() - Date.parse(run.startedAt) }) } catch { /* not counted */ }
-      }
       if (mode === 'readonly') {
-        await removeCopy(run.tree)
-        run.tree = null
+        await dropCopy(run)
         return settle(run, 'done', 'Answered, read-only.')
       }
       await collect(run)
       if (run.aborted) throw plain('Stopped.', 'aborted')
-      if (!run.commit) {
-        await removeCopy(run.tree)
-        run.tree = null
+      if (!run.work) {
+        await dropCopy(run)
         return settle(run, 'done', 'Finished without changing any files.')
       }
-      await keepOnly(run)
-      if (run.aborted) throw plain('Stopped.', 'aborted')
-      if (!verifyCommand) return settle(run, 'done', `Finished: ${changedLine(run)}. No check was given.`)
+      if (run.blocked || !verifyCommand) return settle(run, 'done', `Finished: ${changedLine(run)}. ${run.blocked || 'No check was given.'}`)
       run.check = { command: verifyCommand, state: 'waiting', exitCode: null, output: null, warn: warningsOf(verifyCommand) }
       // (On Full access it runs now, in the place this run holds; else it waits for a person.)
-      if (levelOf(await findAgentFn(String(paneId)).catch(() => agent)) === 'full') return await verify(run)
+      if (levelOf(await findAgentFn(String(run.paneId)).catch(() => null)) === 'full') return await verify(run)
       if (run.aborted) throw plain('Stopped.', 'aborted')
       run.status = 'waiting'
       run.needs = 'verify'
@@ -1046,8 +919,7 @@ export async function runSubagent(paneId, input = {}) {
     run.status = 'running'
     run.needs = null
     note(run, { kind: 'text', text: starting })
-    run.work = go()
-    return run.work
+    return go()
   }
   if (overBudget) {
     note(run, { kind: 'text', text: `${budget.used} subagent runs this session: this one waits for your OK to keep going.` })
@@ -1079,35 +951,23 @@ function settle(run, status, text) {
 const filesSaid = (n) => `${n} file${n === 1 ? '' : 's'}`
 const changedLine = (run) => `${filesSaid(run.quality?.filesChanged?.length || 0)} (+${run.quality?.insertions || 0} -${run.quality?.deletions || 0})`
 
-// What a worker changed, from its copy: the commit, the diff, and whether it can be applied at all.
+// What a worker changed, taken out of its copy: the diff, and whether it can be applied at all.
 async function collect(run) {
-  const t = run.tree
-  if (!unchanged(t)) {
-    run.blocked = 'The subagent changed its copy\'s own git settings, so its work was set aside.'
-    throw plain(run.blocked, 'tampered')
-  }
-  run.commit = await commitOf(t, run.role)
-  if (!run.commit) { run.quality = { filesChanged: [], insertions: 0, deletions: 0, diffStat: '', warnings: [] }; return }
-  const range = [`${t.base}..${run.commit}`]
-  const NO_PROG = ['--no-ext-diff', '--no-textconv', '--no-color']
-  const [statRes, numRes, diffRes] = await Promise.all([
-    gitIn(t, ['-c', 'core.quotePath=false', 'diff', ...NO_PROG, '--stat', ...range]),
-    gitIn(t, ['diff', ...NO_PROG, '--numstat', '-z', '--no-renames', ...range]),
-    gitIn(t, ['diff', ...NO_PROG, '--binary', ...range]),
-  ])
-  const { files, insertions, deletions } = parseDiffNumstat(numRes.out)
-  const patch = diffRes.ok ? diffRes.out : ''
-  const big = Buffer.byteLength(patch, 'utf8') > MAX_PATCH_BYTES
-  run.patch = big ? null : patch
-  run.patchPreview = patch ? patch.slice(0, PREVIEW_PATCH_CHARS) : null
+  const w = await copy.takeWork(run.copy, { stopped: () => run.aborted })
   const warnings = []
-  if (big) warnings.push('Its changes are over 256 KB, too large to apply from here.')
-  const links = await outsideLinks(t, run.commit)
-  if (links.length) run.blocked = `It adds a link to somewhere outside your project (${links.slice(0, 3).join(', ')}), so it can't be applied.`
+  if (w.git.length || w.inner.length) warnings.push(`It made a git repository of its own in its copy (${few([...w.git, ...w.inner])}), which isn't part of its changes.`)
+  if (w.missed.length) warnings.push(`Bridge AI couldn't read some files it left (${few(w.missed)}), so they aren't part of its changes.`)
+  const big = Buffer.byteLength(w.patch, 'utf8') > MAX_PATCH_BYTES
+  if (w.outside.length) run.blocked = `It adds a link to somewhere outside your project (${few(w.outside)}), so it can't be applied.`
   else if (big) run.blocked = 'Its changes are over 256 KB, too large to apply from here.'
-  run.quality = { filesChanged: files, insertions, deletions, diffStat: statRes.out.trim().slice(0, 2000), warnings }
-  run.held = files.filter(heldFile).slice(0, 20)
-  run.runs = files.filter(runnableFile).slice(0, 40)
+  if (big) warnings.push('Its changes are over 256 KB, too large to apply from here.')
+  run.quality = { filesChanged: w.files, insertions: w.insertions, deletions: w.deletions, diffStat: w.stat.slice(0, 2000), warnings }
+  for (const text of warnings) run.steps.push({ kind: 'text', text, ts: now() })
+  if (!w.commit && !run.blocked) return
+  run.work = w
+  run.patchPreview = w.patch ? w.patch.slice(0, PREVIEW_PATCH_CHARS) : null
+  run.held = w.files.filter(heldFile).slice(0, 20)
+  run.runs = w.files.filter(runnableFile).slice(0, 40)
 }
 // A path as a disk that ignores case and Unicode's forms would take it: .Claude/settings.json is
 // .claude/settings.json on a Mac.
@@ -1137,17 +997,17 @@ async function failed(run, e) {
     run.needs = null
     run.error = e.message || String(e)
     run.detail = e.detail || null
-    if (!['notFound', 'off', 'notPicked', 'mode', 'limit', 'timeout', 'exit', 'tampered', 'noRepo', 'noCommit', 'copy', 'git', 'gitSafe'].includes(e.code)) console.log(`Subagent ${run.id}: ${e.stack || e.message}`)
+    if (!['notFound', 'off', 'notPicked', 'mode', 'limit', 'timeout', 'exit', 'held', 'settings', 'spaceAccount', 'noRepo', 'noFiles', 'tooMuch', 'copy', 'git'].includes(e.code)) console.log(`Subagent ${run.id}: ${e.stack || e.message}`)
     run.steps.push({ kind: 'text', text: `Error: ${run.error.slice(0, 240)}`, ts: now() })
   }
-  if (run.tree) { await removeCopy(run.tree); run.tree = null }
-  if (run.kept && run.status === 'stopped') { await removeCopy(run.kept); run.kept = null }
+  // (Its work kept only when there is some: a check that couldn't run leaves it to look at.)
+  if (run.copy && (run.status === 'stopped' || !run.work)) await dropCopy(run)
   note(run)
   return packet(run)
 }
 
-// The check: in a fresh checkout of the commit that would be applied (its subfolder as the agent's,
-// the agents' environment, a group of its own), after a person's OK or by itself on Full access, and
+// The check: in a fresh checkout of what would be applied (the agents' environment, a group of its
+// own), after a person's OK or by itself on Full access, and
 // that checkout gone after. Its caller holds its place (hold).
 async function verify(run) {
   try {
@@ -1155,12 +1015,12 @@ async function verify(run) {
     run.needs = null
     run.check = { ...run.check, state: 'running' }
     note(run, { kind: 'tool', tool: 'Check', hint: run.check.command })
-    run.checkTree = await makeCheckout(run)
+    const folder = await copy.checkout(run.copy, run.work.commit, { stopped: () => run.aborted })
     if (run.aborted) throw plain('Stopped.', 'aborted')
     const shell = IS_WIN ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh'
     const args = IS_WIN ? ['/d', '/s', '/c', run.check.command] : ['-c', run.check.command]
     const timeoutMs = testTimeout() || VERIFY_TIMEOUT_MS
-    const r = await runGroup(run.id, shell, args, { cwd: run.checkTree.cwd, env: agentEnv(await loginPath(), { CI: '1' }), timeoutMs, maxBuffer: 4 * 1024 * 1024 })
+    const r = await runGroup(run.id, shell, args, { cwd: folder, env: agentEnv(await loginPath(), { CI: '1' }), timeoutMs, maxBuffer: 4 * 1024 * 1024 })
     if (run.aborted) throw plain('Stopped.', 'aborted')
     const exitCode = r.err ? (typeof r.err.code === 'number' ? r.err.code : 1) : 0
     const output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim().slice(-6000)
@@ -1171,7 +1031,7 @@ async function verify(run) {
   } catch (e) {
     return failed(run, e)
   } finally {
-    if (run.checkTree) { await removeCopy(run.checkTree); run.checkTree = null }
+    if (run.copy) await fs.promises.rm(path.join(run.copy.dir, 'check'), { recursive: true, force: true }).catch(() => {})
     holding.delete(run.id)
   }
 }
@@ -1187,9 +1047,9 @@ export async function answerCheck(paneId, id, { ok }) {
     note(run, { kind: 'text', text: 'You skipped its check.' })
     return { id: run.id, check: 'skipped', message: 'Check skipped.' }
   }
-  if (!run.kept || procs.has(run.id)) throw plain('Its changes are gone, so the check can\'t run.', 'gone', 409)
+  if (!run.work || procs.has(run.id)) throw plain('Its changes are gone, so the check can\'t run.', 'gone', 409)
   hold(paneId, run.id) // (room for it now, or the person is told why not)
-  run.work = verify(run)
+  verify(run)
   return { id: run.id, check: 'running', message: 'Running its check.' }
 }
 
@@ -1215,8 +1075,8 @@ export async function applySubagent(paneId, id, { discard = false, by = 'agent',
   if (run.mode !== 'worktree') throw plain('A read-only subagent has no changes to apply.', 'readonly', 400)
   if (run.applied) return { id: run.id, applied: run.applied, message: `Already ${run.applied}.` }
   if (discard) {
-    if (run.tree) { await removeCopy(run.tree); run.tree = null }
-    if (run.kept) { await removeCopy(run.kept); run.kept = null }
+    if (run.applying) throw plain('Its changes are being applied already.', 'applying', 409)
+    await dropCopy(run)
     run.applied = 'discarded'
     run.needs = null
     if (run.status === 'waiting') run.status = 'done'
@@ -1231,18 +1091,22 @@ export async function applySubagent(paneId, id, { discard = false, by = 'agent',
     note(run, { kind: 'text', text: 'You chose not to apply its changes.' })
     return { id: run.id, applied: null, declined: true, message: 'Not applied.' }
   }
-  if (!run.commit || !run.patch?.trim()) throw plain(run.blocked || 'This subagent made no changes to apply.', 'empty', 409)
   if (run.blocked) throw plain(run.blocked, 'blocked', 409)
-  if (!run.kept) throw plain('Its changes are gone, so there is nothing to apply.', 'gone', 409)
+  if (!run.work) throw plain('This subagent made no changes to apply.', 'empty', 409)
+  if (run.applying) throw plain('Its changes are being applied already.', 'applying', 409)
+  run.applying = true
+  try { return await applyNow(run, { by, anyway }) } finally { run.applying = false }
+}
+async function applyNow(run, { by, anyway }) {
   const passed = run.check?.state === 'passed'
   const held = run.held?.length ? run.held : null
   if (by === 'agent' && run.needs === 'verify') {
     // (Its check's question stays the question: applying comes after it's answered.)
     return { id: run.id, applied: null, waiting: true, message: "Its check is still waiting for the person's OK. Once it has run (or been skipped), call apply_subagent again." }
   }
-  const agent = by === 'agent' ? await findAgentFn(String(paneId)).catch(() => null) : null
+  const agent = by === 'agent' ? await findAgentFn(run.paneId).catch(() => null) : null
   const asks = by === 'agent' && (levelOf(agent) === 'ask' || !passed || held)
-  const fit = asks ? { clean: true, files: [] } : await overlap(run)
+  const fit = asks ? { clean: true, files: [], patch: null } : await copy.fits(run.copy, run.work)
   if (by === 'agent') {
     const why = levelOf(agent) === 'ask' ? 'ask'
       : held ? 'settings'
@@ -1259,24 +1123,18 @@ export async function applySubagent(paneId, id, { discard = false, by = 'agent',
   } else if ((!passed || !fit.clean || held) && !anyway) {
     throw plain(held ? `It changes settings that tools run commands from (${held.slice(0, 3).join(', ')}). Apply anyway once you've read them.` : !fit.clean ? 'Its changes overlap what changed in your folder since it started. Apply anyway to try.' : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
   }
-  // (git apply with Bridge AI's own copy of the repository's settings: none of its filters run as your
-  // files are read and written.)
-  const check = await withFiles(run.kept.top, (g) => g(['apply', '--check'], { input: run.patch }))
-  if (!check.ok) {
-    console.log(`Subagent ${run.id}: git apply --check: ${check.err}`)
-    run.blocked = `Lines it changes were changed in your folder since it started${fit.files.length ? ` (${fit.files.slice(0, 3).join(', ')})` : ''}, so it can't be applied. Discard it, or ask for it again.`
+  // (What fits is applied as the two merged: the difference from your folder as it is now.)
+  const applied = await copy.applyTo(run.copy, fit.patch ?? run.work.patch)
+  if (!applied.ok) {
+    console.log(`Subagent ${run.id}: git apply: ${String(applied.err || '').split('\n')[0].slice(0, 300)}`)
+    if (applied.fits) throw plain("Git couldn't apply its changes. Look at your folder's changes before trying again.", 'apply', 409)
+    run.blocked = `Lines it changes were changed in your folder since it started${fit.files.length ? ` (${few(fit.files)})` : ''}, so it can't be applied. Discard it, or ask for it again.`
     run.needs = null
     if (run.status === 'waiting') run.status = 'done'
     note(run, { kind: 'text', text: 'It no longer fits your folder.' })
     throw plain(run.blocked, 'conflict', 409)
   }
-  const applied = await withFiles(run.kept.top, (g) => g(['apply'], { input: run.patch, write: true }))
-  if (!applied.ok) {
-    console.log(`Subagent ${run.id}: git apply: ${applied.err}`)
-    throw plain("Git couldn't apply its changes, so nothing in your folder changed.", 'apply', 409)
-  }
-  await removeCopy(run.kept)
-  run.kept = null
+  await dropCopy(run)
   run.applied = 'applied'
   run.needs = null
   if (run.status === 'waiting') run.status = ['failed', 'timeout'].includes(run.check?.state) ? 'failed' : 'done'
@@ -1316,6 +1174,8 @@ function packet(run) {
     error: run.error,
     ...(run.detail ? { detail: run.detail } : {}),
     usage: run.usage,
+    ...(run.account ? { account: run.account.label } : {}),
+    ...(run.left ? { leftOut: run.left } : {}),
     quality: q ? { ...q, check: run.check } : run.check ? { check: run.check } : null,
     patchPreview: run.patchPreview,
     applied: run.applied,
@@ -1331,7 +1191,7 @@ function packet(run) {
 
 // How a person can apply it: 'apply', 'anyway' (no passing check), or null (they can't: nothing to
 // apply, or it can't be).
-const applyAs = (r) => (r.mode !== 'worktree' || r.status === 'running' || r.status === 'stopped' || r.applied || r.blocked || !r.kept || !r.commit || !r.patch?.trim() ? null : r.check?.state === 'passed' && !r.held?.length ? 'apply' : 'anyway')
+const applyAs = (r) => (r.mode !== 'worktree' || r.status === 'running' || r.status === 'stopped' || r.applied || r.blocked || !r.work ? null : r.check?.state === 'passed' && !r.held?.length ? 'apply' : 'anyway')
 
 export function listForPane(paneId) {
   const map = runsByPane.get(String(paneId))
@@ -1360,12 +1220,13 @@ export function listForPane(paneId) {
       result: r.result ? r.result.slice(0, 4000) : null,
       error: r.error,
       usage: r.usage,
+      account: r.account,
       quality: r.quality,
       check: r.check,
       blocked: r.blocked,
       held: r.held?.length ? r.held : null,
       runs: r.runs?.length ? r.runs : null,
-      canDiscard: r.mode === 'worktree' && !r.applied && !!(r.kept || r.tree) && r.status !== 'running',
+      canDiscard: r.mode === 'worktree' && !r.applied && !!r.work && r.status !== 'running',
       patchPreview: r.patchPreview,
       applied: r.applied,
       applyAs: applyAs(r),
@@ -1424,8 +1285,7 @@ export async function closed(paneIds) {
     if (!map) continue
     for (const r of map.values()) {
       if (r.status === 'running' || r.status === 'waiting') await cancelSubagent(pid, r.id).catch(() => {})
-      if (r.tree && !procs.has(r.id)) { await removeCopy(r.tree); r.tree = null }
-      if (r.kept && !procs.has(r.id)) { await removeCopy(r.kept); r.kept = null }
+      if (r.copy && !holding.has(r.id) && !r.applying) await dropCopy(r)
     }
     if (![...map.values()].some((r) => procs.has(r.id))) { runsByPane.delete(pid); budgets.delete(pid) }
     keepAside()

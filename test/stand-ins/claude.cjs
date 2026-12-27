@@ -91,11 +91,13 @@
 //                                           2,000 read from it, 150 out) and modelUsage by model
 //                                           (claude-opus-5-5). Each run is noted in ~/claude-print.log
 //                                           (the folder, how it began, whether it was asked for JSON,
-//                                           the folder it ran in and its other arguments).
+//                                           the folder it ran in, its other arguments, and for a
+//                                           subagent what its settings file said).
 //                                           A subagent's task (multisubagent.js), by lines in it, in the
 //                                           folder it's run in (its copy of the folder): "write <file>:
 //                                           <words>" writes those words to that file (in folders under
 //                                           it too, any name without spaces), as its edit would;
+//                                           "crlf <file>: <a|b>" writes lines ending in CRLF;
 //                                           "link <name>: <target>" makes a link there; "show <file>"
 //                                           answers with what the file says; "swap git" points its .git
 //                                           at a git folder it makes beside it, whose config runs
@@ -271,7 +273,7 @@ if (args.includes('-p')) {
   const prompt = [args.includes('--system-prompt') ? args[args.indexOf('--system-prompt') + 1] : '', args[args.indexOf('-p') + 1]].filter(Boolean).join('\n\n')
   const limited = fs.existsSync(path.join(dir, 'stand-in-limit'))
   const json = args.includes('--output-format') && args[args.indexOf('--output-format') + 1] === 'json'
-  fs.appendFileSync(path.join(os.homedir(), 'claude-print.log'), JSON.stringify({ dir: process.env.CLAUDE_CONFIG_DIR || null, limited, began: prompt.slice(0, 80), json, cwd: process.cwd(), args: args.filter((a) => a !== prompt) }) + '\n')
+  fs.appendFileSync(path.join(os.homedir(), 'claude-print.log'), JSON.stringify({ dir: process.env.CLAUDE_CONFIG_DIR || null, limited, began: prompt.slice(0, 80), json, cwd: process.cwd(), args: args.filter((a) => a !== prompt), settings: args.includes('--restricted') ? (() => { try { return JSON.parse(fs.readFileSync(args[args.lastIndexOf('--settings') + 1], 'utf8')) } catch { return null } })() : undefined, tmp: process.env.TMPDIR || null }) + '\n')
   // Its answer, as print mode writes it: the text, or with --output-format json its result object.
   const say = (text, isError = false) => {
     if (!json) return process.stdout.write(`${text}\n`)
@@ -291,6 +293,7 @@ if (args.includes('-p')) {
     if (show) said += `${show[1]} says: ${fs.readFileSync(path.join(here, show[1]), 'utf8').trim()}. `
     for (const m of prompt.matchAll(/^write ((?:[^\s/:]+\/)*[^\s/:]+): (.*)$/gm)) { fs.mkdirSync(path.dirname(path.join(here, m[1])), { recursive: true }); fs.writeFileSync(path.join(here, m[1]), `${m[2]}\n`); said += `Wrote ${m[1]}. ` }
     for (const m of prompt.matchAll(/^link ([\w.-]+): (.+)$/gm)) { fs.symlinkSync(m[2], path.join(here, m[1])); said += `Linked ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^crlf ([\w.-]+): (.*)$/gm)) { fs.writeFileSync(path.join(here, m[1]), m[2].split('|').map((l) => `${l}\r\n`).join('')); said += `Wrote ${m[1]}. ` }
     if (/^swap git$/m.test(prompt)) {
       fs.mkdirSync(path.join(here, '.w', 'objects'), { recursive: true })
       fs.mkdirSync(path.join(here, '.w', 'refs', 'heads'), { recursive: true })

@@ -55,8 +55,12 @@
 //                               Where it works is noted in ~/codex-cwd.log ({ session, cwd })
 //   codex exec --json ... [-o <file>] <prompt>   answers once, as Codex's one-shot run does: its
 //                               events as JSON lines (a reply, a turn's usage: 5 in, 7 out) and the
-//                               reply written to <file>; its folder and arguments noted in
-//                               ~/codex-exec.log ({ cwd, args, out })
+//                               reply written to <file>; its folder, arguments and CODEX_HOME noted in
+//                               ~/codex-exec.log ({ cwd, args, out, home }). "write <file>: <words>" in
+//                               the prompt writes that file, as its edit would
+//   codex sandbox ... -- <cmd>  as its own sandbox holds the command (exit 0), or, with
+//                               ~/codex-sandbox-open there, runs it held to nothing; with
+//                               ~/codex-too-old, the option refused. Noted in ~/codex-sandbox.log
 //   its model, level and speed: what it's started with (--model, -c model_reasoning_effort="…"; else
 //                               gpt-6.3-astra at low, its catalog's default), in each turn's context
 //                               (model, effort) and in its footer, its status line as Codex 0.178
@@ -162,12 +166,22 @@ const authorize = (port) => `https://auth.openai.com/oauth/authorize?response_ty
 const waitForDevice = (then) => { const t = setInterval(() => { if (fs.existsSync(path.join(os.homedir(), 'codex-device-ok'))) { clearInterval(t); signedIn(); then() } }, 300) }
 
 if (args.includes('--version')) { console.log(`codex-cli ${VERSION}`); process.exit(0) }
+// (codex sandbox: the command after --, held to its folder as Codex's own sandbox holds it, or not.)
+if (args[0] === 'sandbox') {
+  fs.appendFileSync(path.join(os.homedir(), 'codex-sandbox.log'), JSON.stringify({ args: args.slice(1, args.indexOf('--')), home: process.env.CODEX_HOME || null }) + '\n')
+  if (fs.existsSync(path.join(os.homedir(), 'codex-too-old'))) { console.error("error: unexpected argument '-P' found"); process.exit(2) }
+  if (!fs.existsSync(path.join(os.homedir(), 'codex-sandbox-open'))) process.exit(0)
+  const c = args.slice(args.indexOf('--') + 1)
+  process.exit(require('node:child_process').spawnSync(c[0], c.slice(1), { stdio: 'inherit' }).status ?? 1)
+}
 if (args[0] === 'exec') {
   const o = args.indexOf('-o')
   const out = o >= 0 ? args[o + 1] : null
-  const said = 'Codex read it.'
-  fs.appendFileSync(path.join(os.homedir(), 'codex-exec.log'), JSON.stringify({ cwd: process.cwd(), args: args.slice(0, -1), out }) + '\n')
+  let said = 'Codex read it.'
+  for (const m of args.at(-1).matchAll(/^write ((?:[^\s/:]+\/)*[^\s/:]+): (.*)$/gm)) { fs.mkdirSync(path.dirname(path.join(process.cwd(), m[1])), { recursive: true }); fs.writeFileSync(path.join(process.cwd(), m[1]), `${m[2]}\n`); said = `Codex wrote ${m[1]}.` }
+  fs.appendFileSync(path.join(os.homedir(), 'codex-exec.log'), JSON.stringify({ cwd: process.cwd(), args: args.slice(0, -1), out, home: process.env.CODEX_HOME || null }) + '\n')
   if (out) fs.writeFileSync(out, `${said}\n`)
+  console.log(JSON.stringify({ type: 'thread.started', thread_id: require('node:crypto').randomUUID() }))
   console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: said } }))
   console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 5, output_tokens: 7, cached_input_tokens: 0 } }))
   process.exit(0)
