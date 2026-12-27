@@ -474,6 +474,7 @@ const remote = makeRemote({
   onTick: (id) => relay.letBackIn(id),
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
   version: VERSION, openApp: (go) => fixes.openBridge(go), here: (req) => atThisComputer(req),
+  meetingNow: () => meetings.recording(),
   // (Insights' count last: it never comes before an agent's use of the screen ending.)
   onAgentEnd: (x) => { screenUse.onRemoteEnd(x); screenPilot.onRemoteEnd(x); mytime.ran(x.started, x.seconds) },
 })
@@ -7210,11 +7211,11 @@ const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) =
 // minute apart), an issue assigned to you (looked for in the background, at most every ten minutes),
 // an agent, another computer, a meeting, what models cost (once something this week has a cost: a
 // plan has none, so it would say only that no price is known).
-const homeHas = { issues: false, issuesAt: 0, todos: false, todosAt: 0, usage: false, usageAt: 0 }
+const homeHas = { issues: false, issuesAt: 0, todos: 0, todosAt: 0, usage: false, usageAt: 0 }
 function tilesThatHave(items) {
   const now = Date.now()
   if (now - homeHas.issuesAt > 10 * 60e3) { homeHas.issuesAt = now; issues.list().then((r) => { homeHas.issues = (r.issues || []).some((i) => i.assigned) }, () => {}) }
-  if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() > 0 } catch { /* none */ } }
+  todosOpen()
   if (now - homeHas.usageAt > 10 * 60e3) { homeHas.usageAt = now; costSince(new Date(now - 7 * 864e5)).then((x) => { homeHas.usage = x }, () => {}) }
   const agents = (lastFleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
   const cal = calendar.cached()
@@ -7230,6 +7231,12 @@ function tilesThatHave(items) {
   if (homeHas.usage) has.push('usage')
   return has
 }
+// How many of your to-dos are open, a minute apart.
+function todosOpen() {
+  const now = Date.now()
+  if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() } catch { homeHas.todos = 0 } }
+  return homeHas.todos
+}
 // The Now tile's answer (shared/now.js), from what this computer has: a meeting recording, today's and
 // tomorrow's calendar as last read for the app (never a read of its own, so it asks macOS nothing),
 // what waits on you in focus order, the agents at work.
@@ -7241,7 +7248,7 @@ function homeNow(items) {
   const working = (lastFleet?.agents || []).filter((a) => a.status === 'working' && !a.shellTab && !a.chief)
   let said = null
   if (rec) { try { said = meetings.lastSaid(rec.id) } catch { /* not yet */ } }
-  return nowOf({ recording: rec ? { ...rec, said } : null, events: cal ? [...(cal.today || []), ...(cal.tomorrow || [])] : [], waits, working, calendar: !IS_MAC ? 'none' : cal ? 'ok' : calendar.state() })
+  return nowOf({ recording: rec ? { ...rec, said } : null, events: cal ? [...(cal.today || []), ...(cal.tomorrow || [])] : [], waits, working, todos: todosOpen(), calendar: !IS_MAC ? 'none' : cal ? 'ok' : calendar.unasked() ? 'setup' : calendar.state() })
 }
 // An Agent widget whose last run failed (and hasn't run since) waits on you, as Home's other failed runs do.
 function widgetsFailed() {
@@ -7764,8 +7771,23 @@ app.post('/api/updates/install', wrap((req) => {
   const forId = d?.kind === 'computer' && /^[\w-]{1,40}$/.test(String(req.headers['x-bridge-for-id'] || '')) ? String(req.headers['x-bridge-for-id']) : null
   const no = d ? remote.mayUpdate(d.id, forId) : null
   if (no) throw Object.assign(new Error(no), { status: 403, code: 'remoteAccess' })
-  return updates.install({ app: req.body?.app === true, auto: req.body?.auto === true })
+  const app = req.body?.app === true
+  if (req.body?.auto === true) return updates.install({ app, auto: true })
+  // A meeting recording to this computer, from here or from a phone: an update stops it, so it's asked
+  // about first (code 'recording', with the meeting). meeting: 'wait', the update goes in once it has
+  // ended (updates.js afterMeeting); 'now', it's stopped as Stop does, everything recorded kept, right
+  // before the update starts.
+  const rec = meetings.recording()
+  if (req.body?.meeting === 'wait' && (rec || meetings.busy())) return updates.afterMeeting({ app, title: rec?.title })
+  if (rec && req.body?.meeting !== 'now') throw Object.assign(new Error(`"${rec.title}" is recording, and updating stops it. Stop the recording first, then update.`), { status: 409, code: 'recording', data: { meeting: { id: rec.id, title: rec.title } } })
+  return updates.install({ app, before: stopRecordings })
 }))
+async function stopRecordings() {
+  const done = new Set()
+  for (let m; (m = meetings.recording()) && !done.has(m.id);) { done.add(m.id); await meetings.stop(m.id) }
+}
+// Not once the meeting ends after all.
+app.delete('/api/updates/after-meeting', wrap(() => updates.notAfter()))
 app.post('/api/updates/relaunch-dismiss', wrap(() => updates.dismissRelaunchFailed()))
 // Updating by itself while you're away (updates.js autoView): whether it's the time, and what it
 // waits for. The desktop app says what it waits for itself (POST, from this computer).

@@ -3,7 +3,7 @@
    page's style worked out and drawn again sixty times a second for as long as a meeting recorded, in
    the window and in the floating card. */
 .rec-dot { position: relative; display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #e5484d; }
-/* (Only the ring pulses: the dot itself fading too, as styles.css has it for dictation's, took the
+/* (Only the ring pulses: the dot itself fading too, as styles.css has it, took the
    ring's pulse off the GPU.) */
 span.rec-dot { animation: none; }
 .rec-dot::after { content: ""; position: absolute; inset: -3px; border: 3px solid color-mix(in srgb, #e5484d 22%, transparent); border-radius: 50%; animation: rec-pulse 1.6s ease-in-out infinite; pointer-events: none; }
@@ -98,7 +98,7 @@ span.rec-dot { animation: none; }
 .mt-recbar.paused { border-color: var(--line-2); background: var(--pane-2); }
 .mt-rectime { font: 600 15px var(--font); font-variant-numeric: tabular-nums; }
 /* A time ticking each second, laid out on its own (recording.jsx Tick). */
-.tick.sized { display: inline-block; contain: strict; height: 1lh; vertical-align: top; white-space: nowrap; }
+.rec-tick.sized { display: inline-block; contain: strict; height: 1lh; vertical-align: top; white-space: nowrap; }
 .mt-recstate { font-size: 12.5px; color: var(--ink-2); }
 .mt-grow { flex: 1; }
 .mt-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
@@ -1086,6 +1086,16 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .pane-titles .mt-title { field-sizing: fixed; width: 100%; height: 44px; margin-left: 0; font-size: 16px; }
 .app.narrow .mt-view .pane-sub .path-chip { display: none; } /* the list's notes folder: it opens on the computer, not here */
 .app.narrow .mt-view .pane-head > .state-tag { align-self: center; }
+/* A finished meeting's one row over its summary: when it was and how long, and the way to its details
+   and the summary's controls, which open under it. */
+.mt-top { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; margin: -4px 0 0; padding: 0; color: var(--ink-2); font: 13px/18px var(--font); text-align: left; -webkit-tap-highlight-color: transparent; }
+.mt-top-when { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-top-warn { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; color: var(--warning); }
+.mt-top-warn > .icon, .mt-top > .icon { flex: none; }
+.mt-top-more { flex: none; color: var(--ink); font-weight: 500; }
+.mt-top > .icon { color: var(--ink-3); transition: transform .15s; }
+.mt-top.open > .icon { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .mt-top > .icon { transition: none; } }
 /* When, who and where it's saved, under the header: each a whole target, wrapping rather than cut
    off, its icon beside its first line. Tapped, each changes in place as it does on the computer. */
 .mt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin: 0 0 0 -8px; color: var(--ink-3); font-size: 13px; }

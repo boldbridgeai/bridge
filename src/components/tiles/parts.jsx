@@ -88,10 +88,13 @@ export function switchItems(id, { conf, setNote, mac, fromApps }) {
 // What the computer says Now shows (shared/now.js): a meeting recording (its time, the last thing
 // said, Ask About It, Stop), one within 30 minutes (when, who's coming, Prep Me, Record, Join), an
 // agent stopped on you (its question, answered here: card), or a quiet hour (the next meeting,
-// what's working, Plan My Day).
+// what's working, Plan My Day; with no to-do open to plan, Start an Agent and Take Notes instead).
+// cal: the page's own look at the calendar ({ read, refresh }), newer than the computer's word on it
+// (now.calendar): not read yet, not allowed, a read that failed and none connected are each said as
+// what they are, and Connect is offered for the last alone.
 // waiting: what needs you as Home's heading counts it (the computers shown, nothing gone quiet), so the
 // two never say different numbers.
-export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCalendar, calendarHere, setNote }) {
+export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCalendar, calendarHere, cal = null, onStart, setNote }) {
   const meet = useMeetings()
   const [prep, setPrep] = useState(false)
   const [busy, setBusy] = useState(null)
@@ -142,8 +145,20 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
     const it = items.find((i) => i.id === now.id && (i.machine || null) === (now.machine || null))
     if (it) return <div className="hn hn-stuck" data-now="stuck"><div className="hn-eyebrow"><span className="hn-dot waits" />{t('Waiting on you for {time}', { time: mins(tick - Date.parse(it.since || it.at)) })}</div>{card(it)}</div>
   }
-  const q = { ...(now.show === 'quiet' ? now : { next: null, upcoming: [], moreCount: 0, working: [], workingCount: 0, calendar: 'ok' }), ...(waiting != null ? { waiting } : {}) }
+  const q = { ...(now.show === 'quiet' ? now : { next: null, upcoming: [], moreCount: 0, working: [], workingCount: 0, todos: 0, calendar: 'ok' }), ...(waiting != null ? { waiting } : {}) }
   const todayStr = new Date().toDateString()
+  const calendar = !calendarHere || cal?.read ? 'ok' : q.calendar
+  const look = async () => { setBusy('cal'); try { await cal?.refresh('?refresh=1') } finally { setBusy(null) } }
+  const calLine = {
+    unread: [t('Looking at your calendar…')],
+    access: [t("Bridge AI isn't allowed to see your calendar."), t('Allow It'), onCalendar],
+    error: [t("Your calendar couldn't be read just now."), t('Try Again'), look],
+    setup: [t('Connect a calendar to see your next meeting here.'), t('Connect'), onCalendar],
+  }[q.next ? 'ok' : busy === 'cal' ? 'unread' : calendar]
+  const notes = async () => {
+    setBusy('rec')
+    try { await meet.start({}) } catch (x) { setNote({ text: x.message }) } finally { setBusy(null) }
+  }
   const restMeetings = (Array.isArray(q.upcoming) ? q.upcoming : []).slice(1, 4)
   const plan = async () => {
     setBusy('plan')
@@ -159,7 +174,7 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
       <p className="hn-s if-h2 muted small">
         {q.next && <span>{new Date(q.next.start).toDateString() === todayStr ? t('At {time}', { time: fmtTime(q.next.start) }) : t('Tomorrow at {time}', { time: fmtTime(q.next.start) })}</span>}
         {q.workingCount > 0 && <span>{q.workingCount === 1 ? (q.working?.[0]?.title ? t('1 agent working: {name}', { name: q.working[0].title }) : t('1 agent working')) : t('{n} agents working', { n: q.workingCount })}</span>}
-        {!q.next && q.calendar !== 'ok' && calendarHere && <span>{t('Connect a calendar to see your next meeting here.')} <button type="button" className="link-btn" onClick={onCalendar}>{t('Calendar')}</button></span>}
+        {calLine && <span data-cal={calendar}>{calLine[0]}{calLine[1] && <> <button type="button" className="link-btn" onClick={calLine[2]}>{calLine[1]}</button></>}</span>}
       </p>
       {restMeetings.length > 0 && (
         <ul className="hn-upcoming if-h2">
@@ -175,7 +190,14 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
           {q.moreCount > 0 && <li className="hn-up-more muted small">{t('{n} more', { n: q.moreCount })}</li>}
         </ul>
       )}
-      <div className="hn-btns"><button type="button" className="btn small primary" disabled={busy === 'plan'} onClick={plan}><Icon name="calendar" size={12} /> {busy === 'plan' ? t('Planning…') : t('Plan My Day')}</button></div>
+      <div className="hn-btns">
+        {q.todos === 0 ? (
+          <>
+            <button type="button" className="btn small primary" onClick={onStart}><Icon name="agent-plus" size={12} /> {t('Start an Agent')}</button>
+            {meet && !meet.rec && <button type="button" className="btn small" disabled={busy === 'rec'} onClick={notes}><Icon name="meeting" size={12} /> {busy === 'rec' ? t('Starting…') : t('Take Notes')}</button>}
+          </>
+        ) : <button type="button" className="btn small primary" disabled={busy === 'plan'} onClick={plan}><Icon name="calendar" size={12} /> {busy === 'plan' ? t('Planning…') : t('Plan My Day')}</button>}
+      </div>
     </div>
   )
 }

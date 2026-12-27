@@ -831,6 +831,12 @@ export const changeAnswer = (ctx, url, change, { orElse } = {}) => ctx.route(url
   }
 })
 export const noServiceWorker = (ctx) => ctx.addInitScript(() => { try { delete Navigator.prototype.serviceWorker } catch { /* none */ } })
+// What's drawn red (a meeting recording's own colour) in what's shown of sel: "<class>: <property>".
+export const redIn = (p, sel) => p.evaluate((sel) => {
+  const cx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+  const red = (v) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = v; cx.fillRect(0, 0, 1, 1); const [r, g, b, a] = cx.getImageData(0, 0, 1, 1).data; return a > 60 && r > 120 && r > g * 1.5 && r > b * 1.5 }
+  return [...document.querySelectorAll(`${sel}, ${sel} *`)].filter((e) => e.getClientRects().length).flatMap((e) => { const c = getComputedStyle(e); return ['color', 'backgroundColor', 'borderTopColor'].filter((k) => (k !== 'borderTopColor' || parseFloat(c.borderTopWidth) > 0) && red(c[k])).map((k) => `${e.getAttribute('class') || e.tagName}: ${k}`) })
+}, sel)
 
 // ---------- The desktop app's own window (server/appkeys.js, windowkey.js) ----------
 // What the app hands the server it starts on fd 3 (its window secret, the signatures' key, this

@@ -3,6 +3,7 @@ import { apiUrl, viaRelay, machineId, cloudOnly } from './api.js'
 import { getState as dictation } from './dictation/controller.js'
 import { checkMoved } from './moved.js'
 import { partMissing } from './lazyRetry.js'
+import { recordingHere, reloadFirst } from './components/meetings/first.jsx'
 
 // Keeping up with the computer. A phone keeps Bridge AI's page open for days (the phone app in the
 // background, a home-screen app the phone holds in memory, what the phone kept while the computer
@@ -46,7 +47,7 @@ const typing = () => {
   return /^(TEXTAREA|INPUT)$/.test(el.tagName) && !!el.value
 }
 // Something that would be lost or cut short by a reload: never then.
-const held = (hold) => !!hold || dictation().phase !== 'idle'
+const held = (hold) => !!hold || !!recordingHere() || dictation().phase !== 'idle'
 // No field being typed in and no dialog open, and off the screen or back on it with nothing touched
 // since: a reload goes unnoticed (a message's draft is kept anyway: Composer.jsx).
 export const quiet = (hold) => !held(hold) && !typing() && !document.querySelector('[role="dialog"], [aria-modal="true"]') && (document.hidden || touchedAt < shownAt)
@@ -83,9 +84,11 @@ const reloadFor = (ui) => { try { sessionStorage.setItem(TRIED, JSON.stringify({
 const EVERY = 3 * 60 * 1000
 const FIRST = 15 * 1000
 
-// { stale: { ui, version, computer } | null, reload }. hold: a meeting is recording in this page.
+// { stale: { ui, version, computer } | null, reload, waits }. hold: a meeting is recording in this
+// page. reload: asked first then (first.jsx); waits: it was asked for, and goes as the meeting ends.
 export function useFresh({ hold = false } = {}) {
   const [stale, setStale] = useState(null)
+  const [waits, setWaits] = useState(false)
   const holdRef = useRef(hold)
   holdRef.current = hold
   const staleRef = useRef(null)
@@ -140,7 +143,7 @@ export function useFresh({ hold = false } = {}) {
   }, [])
   // Hidden while it waits (a recording ended, say): now's the time.
   useEffect(() => { if (stale && !stale.waiting && !hold && document.hidden && quiet(false) && !tried(stale.ui)) reloadFor(stale.ui) }, [stale, hold])
-  return { stale, reload }
+  return { stale, waits, reload: () => { if (!waits) reloadFirst(reload, { onWait: () => setWaits(true) }) } }
 }
 
 // ---------- the phone apps themselves ----------

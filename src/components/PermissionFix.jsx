@@ -57,12 +57,13 @@ export const askRestart = () => window.dispatchEvent(new Event('bridge-restart')
 export function UpdateApp({ why }) {
   const [st, setSt] = useState(null) // going | { error }
   const v = appVersion()
-  const go = async () => { setSt('going'); try { await updateApp() } catch (e) { setSt({ error: e.message }) } }
+  const go = async () => { setSt('going'); try { const r = await updateApp({ onAsk: () => setSt(null) }); setSt(r.started ? 'going' : r.waiting ? 'after' : null) } catch (e) { setSt({ error: e.message }) } }
   return (
     <div className="perm-update">
       <p className="small">{why || t('This needs a newer Bridge AI desktop app.')}{v ? ` ${t('This one is {version}.', { version: v })}` : ''}</p>
       {st === 'going'
         ? <p className="st-note ok small"><Icon name="refresh" size={12} className="spin" /> {t('Updating. Bridge AI closes and reopens by itself in a few seconds; your agents carry on.')}</p>
+        : st === 'after' ? <p className="muted small" role="status">{t('Bridge AI updates once the meeting has ended and its notes are written.')}</p>
         : <div className="perm-acts"><button type="button" className="btn small primary" onClick={go}><Icon name="download" size={12} /> {t('Update Bridge AI')}</button></div>}
       {st?.error && <p className="error-text small">{st.error}</p>}
     </div>

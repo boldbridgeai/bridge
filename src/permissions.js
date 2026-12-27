@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, machineId, viaRelay, refetch, usePoll } from './api.js'
 import { SettingsAt } from './components/settings/where.js'
 import { tx } from './i18n/index.js'
+import { installAsked } from './components/meetings/first.jsx'
 
 // Every permission Bridge AI may ask a computer for, and one way to get each, wherever it comes up
 // (PermissionFix.jsx shows it; Settings › General › Permissions lists them all):
@@ -303,4 +304,4 @@ export function usePermission(pane, { folder = null, onAllowed, stale = false, q
 
 // The desktop app updated, for one too old for something this page asks of it: the server runs the
 // installer, which replaces the app where it is and opens it again (server/updates.js).
-export const updateApp = () => api('/updates/install', { method: 'POST', body: { app: true } })
+export const updateApp = (o) => installAsked({ app: true }, o)

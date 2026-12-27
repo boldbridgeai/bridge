@@ -4,15 +4,17 @@
 //   permission, not a failed run or one on a computer that's off), and a quiet hour (the next
 //   meeting, what's working, what waits); the edges (29 and 31 minutes, 9 and 11), a meeting declined,
 //   cancelled or all day left out, and the order between all four.
-//   In the app, worked out on the computer (/api/home's now): a quiet hour with Plan My Day (and, on a
-//   Mac with no calendar read, Connect a calendar, asking nothing); a meeting in 20 minutes from the
+//   In the app, worked out on the computer (/api/home's now): a quiet hour with, on a new install,
+//   Start an Agent and Take Notes, and Plan My Day once there's a to-do open to plan; on a Mac, the
+//   calendar still being looked at, not allowed, one that couldn't be read and none connected each
+//   said as what it is, with Connect for the last alone (asking nothing); a meeting in 20 minutes from the
 //   calendar (a stand-in for Bridge AI's calendar helper, on a Mac), with who's coming, Prep Me,
 //   Record and Join; a meeting recording, with its time, the last thing said, Ask About It and Stop;
 //   an agent stopped on you, its question answered in the tile. Each changes what Now shows, never
 //   the order or size of the other tiles; the phone shows the same.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, changeAnswer, noServiceWorker, IS_MAC, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, changeAnswer, noServiceWorker, phoneFaults, IS_MAC, TEST } from '../lib/harness.mjs'
 import { nowOf, SOON, STUCK } from '../../shared/now.js'
 
 const { ok, done } = checks('home-now')
@@ -40,7 +42,7 @@ const six = nowOf({ at, events: ['A', 'B', 'C', 'D', 'E', 'F'].map((x, i) => ev(
 ok(six.upcoming.length === 4 && six.upcoming.map((e) => e.title).join() === 'A,B,C,D' && six.moreCount === 2, 'the next four meetings, and how many more', six)
 const qTab = nowOf({ at, working: [{ tab: 'Add CSV export', workspace: 'acme-shop' }, { tab: '2', workspace: 'acme-shop' }, {}] })
 ok(qTab.working[0].title === 'Add CSV export' && qTab.working[1].title === 'acme-shop' && qTab.working[2].title === '', 'an agent at work with no title goes by its tab\'s name (not a tab only numbered), else its space\'s', qTab)
-ok(nowOf({ at, calendar: 'access' }).calendar === 'access', 'and whether there\'s a calendar to read')
+ok(nowOf({ at, calendar: 'access' }).calendar === 'access' && nowOf({ at }).todos === 0 && nowOf({ at, todos: 3 }).todos === 3, 'and whether there\'s a calendar to read, and how many to-dos are open')
 
 // ---------- in the app ----------
 const EVENTS = []
@@ -52,7 +54,7 @@ if (cmd === 'events' && c.status === 'granted') { process.stdout.write(JSON.stri
 process.stdout.write(c.status + '\\n')
 process.exit(cmd === 'events' ? 3 : 0)`)
   fs.writeFileSync(path.join(bin, 'bridgecal'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'bridgecal.cjs')}" "$@"\n`, { mode: 0o755 })
-  fs.writeFileSync(path.join(bin, 'bridgecal.json'), JSON.stringify({ status: 'not_determined', events: EVENTS }))
+  fs.writeFileSync(path.join(bin, 'bridgecal.json'), JSON.stringify({ status: 'unknown', events: EVENTS }))
   return path.join(bin, 'bridgecal')
 }
 const kit = await startKit('home-now', { config: { home: { on: true } }, env: ({ bin }) => ({ BRIDGE_CALASK: helper(bin) }) })
@@ -64,6 +66,7 @@ const nowText = (p) => p.locator('[data-tile="now"] .ht-b').innerText()
 // tile moving anything).
 const FIRST = ['needs', 'start', 'tools', 'studio', 'meetings']
 const others = (p) => p.$$eval('.ht-grid > [data-tile]', (xs, keep) => xs.filter((x) => keep.includes(x.dataset.tile)).map((x) => `${x.dataset.tile}:${x.style.gridColumn}/${x.style.gridRow}`).join(), FIRST)
+const calSays = (status) => fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status, events: [] }))
 const setEvents = (list) => fs.writeFileSync(path.join(kit.bin, 'bridgecal.json'), JSON.stringify({ status: 'granted', events: list }))
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -76,10 +79,59 @@ try {
   await part('a quiet hour', async () => {
     await until(async () => /A quiet hour/.test(await nowText(p)), 10000)
     const text = await nowText(p)
-    ok(/A quiet hour/.test(text) && /Plan My Day/.test(text) && (!IS_MAC || /Connect a calendar/.test(text)), 'a quiet hour, with Plan My Day (and on a Mac with no calendar read, Connect a calendar: nothing asked)', text)
-    await p.click('[data-tile="now"] button:has-text("Plan My Day")')
-    await p.waitForSelector('.hm-toast', { timeout: 10000 })
-    ok(/No open to-dos to plan|to-dos? placed/.test(await p.textContent('.hm-toast')), 'Plan My Day plans the day, and says what came of it', await p.textContent('.hm-toast'))
+    const btns = () => p.locator('[data-tile="now"] .hn-btns button').allInnerTexts().then((x) => x.map((y) => y.trim()).join('|'))
+    ok(/A quiet hour/.test(text) && await btns() === 'Start an Agent|Take Notes', 'a quiet hour with nothing to plan: Start an Agent and Take Notes, not Plan My Day', { text, btns: await btns() })
+    await shot(p, `${tag}home-now-new`)
+    await p.click('[data-tile="now"] button:has-text("Start an Agent")')
+    ok(!!(await until(() => p.locator('.na-field').first().isVisible(), 8000)), 'Start an Agent opens where one is started')
+    await p.keyboard.press('Escape')
+  })
+  await part('with a to-do open', async () => {
+    const c = await b.newContext({ viewport: { width: 1440, height: 1000 } })
+    await noServiceWorker(c)
+    await changeAnswer(c, /\/api\/home(\?|$)/, (real) => ({ ...real, now: { ...real.now, todos: 2 } }))
+    await c.addInitScript(() => { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) })
+    const q = await c.newPage()
+    await q.goto(kit.url, { waitUntil: 'domcontentloaded' })
+    const plan = q.locator('[data-tile="now"] button', { hasText: 'Plan My Day' })
+    await plan.waitFor({ timeout: 30000 })
+    ok(!(await q.locator('[data-tile="now"] button', { hasText: 'Take Notes' }).count()), 'with to-dos open: Plan My Day')
+    await plan.click()
+    await q.waitForSelector('.hm-toast', { timeout: 10000 })
+    ok(/No open to-dos to plan|to-dos? placed/.test(await q.textContent('.hm-toast')), 'Plan My Day plans the day, and says what came of it', await q.textContent('.hm-toast'))
+    await c.close()
+  })
+  // The calendar, on a Mac: what Now says of it, as the computer's own reads go.
+  await part('the calendar', async () => {
+    if (!IS_MAC) { ok(!/calendar/i.test(await nowText(p)), 'no calendar off a Mac: nothing said of one'); return }
+    const line = () => p.locator('[data-tile="now"] [data-cal]').innerText({ timeout: 2000 }).catch(() => '')
+    const says = (re) => until(async () => re.test(await line()), 15000)
+    ok(!!(await says(/^Connect a calendar to see your next meeting here\. Connect$/)), 'none connected (never asked): Connect, asking nothing', await line())
+    calSays('denied')
+    await kit.api('/calendar?refresh=1').catch(() => {})
+    ok(!!(await says(/^Bridge AI isn't allowed to see your calendar\. Allow It$/)), 'not allowed: said so, with the way to allow it, not Connect', await line())
+    calSays('broken')
+    await kit.api('/calendar?refresh=1').catch(() => {})
+    ok(!!(await says(/^Your calendar couldn't be read just now\. Try Again$/)), 'a read that failed: said so, with Try Again, not Connect', await line())
+    await shot(p, `${tag}home-now-calendar-failed`)
+    setEvents([])
+    await p.locator('[data-tile="now"] [data-cal] button').click()
+    ok(!!(await until(async () => !(await line()), 10000)), 'Try Again reads it, and the line goes', await line())
+    // A page opened just after Bridge AI starts: the computer hasn't read the calendar yet, and it's connected.
+    const c = await b.newContext({ viewport: { width: 1440, height: 1000 } })
+    await noServiceWorker(c)
+    let hold = true
+    await changeAnswer(c, /\/api\/home(\?|$)/, (real) => ({ ...real, now: { show: 'quiet', next: null, working: [], workingCount: 0, waiting: 0, todos: 0, calendar: 'unread' } }))
+    await changeAnswer(c, /\/api\/calendar(\?|$)/, async (real) => { await until(() => !hold, 30000, 50); return real })
+    await c.addInitScript(() => { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) })
+    const q = await c.newPage()
+    await q.goto(kit.url, { waitUntil: 'domcontentloaded' })
+    const at2 = q.locator('[data-tile="now"] .ht-b')
+    await q.waitForSelector('[data-tile="now"] [data-now="quiet"]', { timeout: 30000 })
+    ok(!!(await until(async () => /Looking at your calendar…/.test(await at2.innerText()), 5000)) && !/Connect/.test(await at2.innerText()), 'not read yet: it\'s being looked at, not Connect', await at2.innerText())
+    hold = false
+    ok(!!(await until(async () => !/calendar/i.test(await at2.innerText()), 15000)), 'read: nothing more said of it, with the computer\'s last word on it from before', await at2.innerText())
+    await c.close()
   })
 
   await part('one agent working', async () => {
@@ -159,16 +211,28 @@ try {
   })
 
   await part('the phone', async () => {
-    const v = await page(b, kit.url, { phone: true })
+    // (With a calendar it isn't allowed to see: the most Now has to say in a quiet hour.)
+    const v = await page(b, kit.url, { phone: true, before: async (c) => {
+      await noServiceWorker(c)
+      await changeAnswer(c, /\/api\/home(\?|$)/, (real) => (real.now?.show === 'quiet' ? { ...real, now: { ...real.now, next: null, calendar: IS_MAC ? 'access' : 'none' } } : real))
+      await c.route(/\/api\/calendar(\?|$)/, (x) => x.fulfill({ status: 403, json: { error: "Bridge AI isn't allowed to see your calendars yet.", code: 'calendarAccess' } }))
+    } })
     await v.p.waitForSelector('[data-tile="now"] [data-now]', { timeout: 20000 })
     const a = await kit.api('/home')
     const shown = await v.p.$eval('[data-tile="now"] [data-now]', (x) => x.dataset.now)
     ok(shown === a.now.show, 'the phone\'s Now shows what the computer says, as the computer\'s window does', [shown, a.now.show])
+    await until(async () => (await v.p.locator('[data-tile="now"] .hn-btns button').count()) === 2 && (!IS_MAC || /Allow It/.test(await v.p.locator('[data-tile="now"]').innerText())), 15000)
+    for (const width of [390, 320]) {
+      await v.p.setViewportSize({ width, height: 844 })
+      await sleep(400)
+      const f = await phoneFaults(v.p, '[data-tile="now"]')
+      ok(!Object.keys(f).length && (await v.p.locator('[data-tile="now"] .hn-btns button').allInnerTexts()).map((x) => x.trim()).join('|') === 'Start an Agent|Take Notes', `on a phone, ${width} px: a quiet hour's words and buttons fit, each a whole target`, f)
+      await shot(v.p, `${tag}home-now-phone-${width}`)
+    }
     await v.ctx.close()
   })
   ok(!errors.filter((e) => !/access control checks/.test(e)).length, 'no page errors', errors)
   await ctx.close()
-  void sleep
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-3000))
