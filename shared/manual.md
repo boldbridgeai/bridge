@@ -95,7 +95,7 @@ bridge-ai start / stop
 bridge-ai status            # is it running, which agents, the relay and paired phones
 bridge-ai relay setup       # your phone relay, with a Cloudflare API token (no browser needed)
 bridge-ai pair              # pair a phone: QR code, link and code, right in the terminal
-bridge-ai phones            # paired phones (bridge-ai phones remove <name>)
+bridge-ai phones            # paired phones (bridge-ai phones keep <name>, remove <name>)
 ```
 
 Attaching gives you the agent's real terminal, in your terminal app, with its keys, fonts and scrollback, the way `tmux attach` or `herdr` does. The agent keeps running in Bridge AI when you detach, and the app stays in sync. The terminal button on each agent (and "Open in terminal app" in the sidebar menu) opens the same thing in Ghostty, iTerm, Warp, WezTerm, kitty, Alacritty or Terminal on macOS, your terminal on Linux, or Windows Terminal; pick which in Settings › Agents & Models › Agents (under Advanced). With the herdr runtime, `attach` focuses the agent and opens herdr.

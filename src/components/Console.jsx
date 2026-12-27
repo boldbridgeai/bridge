@@ -1142,9 +1142,11 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   giveBackRef.current = giveBack
 
   // review: a review from the Changes tab, always a new message (never the edit you have open).
-  const send = async (text, { now = false, review = false } = {}) => {
+  // asks: whether your own words in it ask for the computer's screen (@screen). Only what you wrote
+  // yourself can: the message box and a review's comments say so, anything else the app sends doesn't.
+  const send = async (text, { now = false, review = false, asks = false } = {}) => {
     if (steer) return steer.send(text)
-    const screen = await screenGate.check(text)
+    const screen = await screenGate.check(text, asks)
     if (!screen) return false
     // Whatever was mirrored is replaced by this send (the agent's box is cleared first).
     clearTimeout(mirrorTimer.current)
@@ -1153,7 +1155,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     draftNow.current = ''
     setUndone(null)
     if (editTarget && !review) {
-      const ok = await editSent({ ...editTarget, text, screenNonce: screen.nonce })
+      const ok = await editSent({ ...editTarget, text, asks, screenNonce: screen.nonce })
       if (ok) setEditTarget(null)
       return ok
     }
@@ -1161,7 +1163,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     if (agent.caps?.btw && /^\/btw\s/.test(text)) {
       setBtw({ q: text.replace(/^\/btw\s+/, ''), a: null })
       try {
-        const r = await api(`/agents/${pid}/prompt`, { method: 'POST', body: { text, typed: 'message', ...(screen.nonce ? { screenNonce: screen.nonce } : {}) } })
+        const r = await api(`/agents/${pid}/prompt`, { method: 'POST', body: { text, typed: 'message', ...(asks ? {} : { screen: false }), ...(screen.nonce ? { screenNonce: screen.nonce } : {}) } })
         if (r?.queued) { setBtw(null); setFlash(t('Held, not lost: {reason} in the agent.', { reason: heldWhy(r.reason) })); return true }
         setBtw({ q: text.replace(/^\/btw\s+/, ''), a: r?.btw || t('No answer came back. Check the Terminal tab.') })
         return true
@@ -1176,7 +1178,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     // all and holds it.
     const behind = queued.length > 0 || going.some(toBeHeld)
     const way = now && agent.status === 'working' ? 'steer' : isWorking(agent) || agent.reopening || behind ? 'queue' : 'prompt'
-    const { sent } = sendMessage(agent.paneId, way, text, undefined, { typed: review ? null : 'message', screenNonce: screen.nonce })
+    const { sent } = sendMessage(agent.paneId, way, text, undefined, { typed: review ? null : 'message', screenNonce: screen.nonce, screen: asks })
     // Typed in the Terminal tab's input line as you wrote (mirrored), but held: cleared there.
     const unmirror = () => { if (wasMirrored) { mirrored.current = wasMirrored; syncMirror() } }
     if (way !== 'prompt') unmirror()
@@ -1198,9 +1200,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   }
 
   // Edit a message you sent: the agent rewinds to just before it and gets the new text instead.
-  const editSent = async ({ original, back, text, undoFiles, screenNonce = null }) => {
+  const editSent = async ({ original, back, text, undoFiles, asks = false, screenNonce = null }) => {
     try {
-      await api(`/agents/${pid}/rewind`, { method: 'POST', body: { original, back, text, undoFiles, ...(screenNonce ? { screenNonce } : {}) } })
+      await api(`/agents/${pid}/rewind`, { method: 'POST', body: { original, back, text, undoFiles, ...(asks ? {} : { screen: false }), ...(screenNonce ? { screenNonce } : {}) } })
       setFlash(undoFiles ? t('Rewound (files too) and sent your edit') : t('Rewound and sent your edit'))
       return true
     } catch (e) { setFlash(e.message); return false }
@@ -1391,7 +1393,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}
             {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={(p) => { setOpenPath(p); setView('files') }}
-              onSendReview={async (t) => { const ok = await send(t, { review: true }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />}
+              onSendReview={async (t, asks) => { const ok = await send(t, { review: true, asks }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />}
             {view === 'preview' && <PreviewView agent={agent} onSendToAgent={({ text, files }) => { setView('chat'); setPrefill({ text, files, append: true, n: Date.now() }) }} />}
             {view === 'tasks' && agent.chief && <ChiefBoard agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} />}
           </div>

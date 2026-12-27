@@ -1124,6 +1124,7 @@
   "Another computer's window can't use this computer's microphone. Hold the dictation key instead: the words go where you're typing here.": "另一台电脑的窗口无法使用这台电脑的麦克风。请改为按住听写键：文字会出现在你在这里输入的位置。",
   "Another computer:": "另一台电脑：",
   "Another copy of Bridge AI is connected to this app too ({n} in all), so each message reaches only one of them. Disconnect the other copy, or give it an app of its own.": "另一个 Bridge AI 副本也连接到了这个应用（共 {n} 个），所以每条消息只会到达其中一个。断开另一个副本，或给它一个专属应用。",
+  "Another device here is already called {name}. If you didn't just pair this one, remove it.": "这里已有另一台设备名为 {name}。如果这台不是你刚刚配对的，请将其移除。",
   "Another folder…": "其他文件夹…",
   "Another font…": "其他字体…",
   "Another meeting?": "其他会议？",

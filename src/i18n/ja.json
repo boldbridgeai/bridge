@@ -1124,6 +1124,7 @@
   "Another computer's window can't use this computer's microphone. Hold the dictation key instead: the words go where you're typing here.": "別のコンピューターのウィンドウからはこのコンピューターのマイクを使えません。代わりに音声入力キーを押してください。言葉はここで入力中の場所に入ります。",
   "Another computer:": "別のコンピューター：",
   "Another copy of Bridge AI is connected to this app too ({n} in all), so each message reaches only one of them. Disconnect the other copy, or give it an app of its own.": "このアプリには別の Bridge AI も接続しているため（合計 {n} 個）、各メッセージはそのうち 1 つにしか届きません。もう一方の接続を切るか、専用のアプリを用意してください。",
+  "Another device here is already called {name}. If you didn't just pair this one, remove it.": "ここにはすでに {name} という名前の別のデバイスがあります。たった今ペアリングしたものでなければ、削除してください。",
   "Another folder…": "別のフォルダ…",
   "Another font…": "ほかのフォント…",
   "Another meeting?": "別の会議？",

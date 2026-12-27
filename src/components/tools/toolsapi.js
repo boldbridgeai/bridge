@@ -347,7 +347,7 @@ export async function askChief(ask, values = {}) {
     if (!pane) pane = (await api('/chief/launch', { method: 'POST' })).paneId
   } catch (e) { throw new Error(e.message) }
   if (!pane) throw new Error(t('Chief of Staff couldn\'t start.'))
-  if (ready) await api(`/agents/${encodeURIComponent(pane)}/prompt`, { method: 'POST', body: { text, typed: true } })
+  if (ready) await api(`/agents/${encodeURIComponent(pane)}/prompt`, { method: 'POST', body: { text, typed: true, screen: false } })
   else {
     try {
       const key = `cc-draft-${pane}`

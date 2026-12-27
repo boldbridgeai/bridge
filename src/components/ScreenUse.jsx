@@ -121,8 +121,9 @@ export function useScreenGate(pane, note) {
   const answer = useRef(null)
   useEffect(() => () => answer.current?.(null), [])
   const ask = (c) => new Promise((resolve) => { answer.current = resolve; setCard(c) })
-  async function check(text) {
-    if (!hasScreen(text)) return { nonce: null }
+  // asks: whether the person's own words are what ask (false: a message the app wrote round them).
+  async function check(text, asks = true) {
+    if (!asks || !hasScreen(text)) return { nonce: null }
     let st = null
     try { st = await api(`/screen-use/status?pane=${encodeURIComponent(pane)}`) } catch { /* the send says why */ }
     let password = null

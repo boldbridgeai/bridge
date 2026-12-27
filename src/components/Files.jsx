@@ -42,6 +42,7 @@ import { FindFile } from './FileLinks.jsx'
 import { MidName, holdName } from './files/names.jsx'
 import { STUDIO_OPENS } from './files/fsapi.js'
 import { plainError } from '../../shared/failures.js'
+import { hasScreen } from '../../shared/remote.js'
 export { STUDIO_OPENS }
 
 Object.entries({ javascript, typescript, python, json, bash, css, xml, markdown, yaml, sql, go, rust, java, ini, diff: diffLang, dockerfile })
@@ -871,7 +872,7 @@ function ReviewTray({ notes, onDrop, onClear, onSend, onShow }) {
   const [sending, setSending] = useState(false)
   const send = async () => {
     setSending(true)
-    try { if (await onSend(reviewMessage(notes))) onClear() } finally { setSending(false) }
+    try { if (await onSend(reviewMessage(notes), notes.some((c) => hasScreen(c.text)))) onClear() } finally { setSending(false) }
   }
   return (
     <div className="rv-tray">

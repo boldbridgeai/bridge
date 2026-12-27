@@ -1124,6 +1124,7 @@
   "Another computer's window can't use this computer's microphone. Hold the dictation key instead: the words go where you're typing here.": "La fenêtre d'un autre ordinateur ne peut pas utiliser le micro de cet ordinateur. Maintenez plutôt la touche de dictée : les mots vont là où vous écrivez ici.",
   "Another computer:": "Un autre ordinateur :",
   "Another copy of Bridge AI is connected to this app too ({n} in all), so each message reaches only one of them. Disconnect the other copy, or give it an app of its own.": "Une autre copie de Bridge AI est aussi connectée à cette app ({n} en tout), donc chaque message n'atteint que l'une d'elles. Déconnectez l'autre copie, ou donnez-lui sa propre app.",
+  "Another device here is already called {name}. If you didn't just pair this one, remove it.": "Un autre appareil s'appelle déjà {name} ici. Si vous ne venez pas de jumeler celui-ci, retirez-le.",
   "Another folder…": "Un autre dossier…",
   "Another font…": "Une autre police…",
   "Another meeting?": "Une autre réunion ?",

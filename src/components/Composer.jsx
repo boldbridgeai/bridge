@@ -9,6 +9,7 @@ import PermissionFix from './PermissionFix.jsx'
 import { openSettings } from './SignIn.jsx'
 import { t, tx, locale } from '../i18n/index.js'
 import { keyLabel } from '../../shared/dictation/keys.js'
+import { hasScreen } from '../../shared/remote.js'
 import { LiveWords } from '../dictation/Pill.jsx'
 import { useDictation, registerBox, noteBoxFocus, press, release, finish, cancel, dismiss, retry, settings, keysPlatform, dictationKey, listeningHint, eventTime } from '../dictation/controller.js'
 import { useBusy } from '../busy.js'
@@ -624,7 +625,8 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     setDraft({ text: '', files: [] })
     saveDraft(id, { text: '', files: [] })
     const wasEditing = !!editing
-    const ok = await onSend(message, { now: now === true })
+    // (@screen asks only from what's written here, never from an attached file's name.)
+    const ok = await onSend(message, { now: now === true, asks: hasScreen(text) })
     // Not sent: what you wrote comes back, in front of anything you've written since.
     if (ok === false) setDraft((d) => (d.text.trim() || d.files.length ? { text: `${prev.text}\n\n${d.text}`.trim(), files: [...prev.files, ...d.files] } : prev))
     else if (wasEditing) endEdit(false)

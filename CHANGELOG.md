@@ -95,6 +95,10 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **A large upload to an app you share**, refused partway by that app, no longer stops Bridge AI.
 - **Opening Bridge AI with start options it doesn't take** is refused, however they're written.
 - **Only you can keep a phone or a computer that pairs**: in the Bridge AI app's own window, or on a phone you already keep. On a server with no app, its own page can. Phones and computers you've kept already stay kept.
+- **Keep is offered where it works**: a phone you've kept can keep or turn away a new device, a browser tab says where to do it, and on a computer with no app `bridge-ai pair` asks, or `bridge-ai phones keep <name>` does it later.
+- **A new device that uses the name of one you have** is pointed out, and a pairing code shows only where it was asked for.
+- **A backup's settings** go through the same checks as Settings.
+- **Computer Use**: `@screen` gives an agent the screen only from your own words. Quoted in a message (an agent's line in a comment on its change, a block of code, a file's name, something shared from another app), it gives nothing.
 - **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
 - **Settings saved as a whole file** go through the same checks as each one does in Settings.
 
