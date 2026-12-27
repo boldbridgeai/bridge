@@ -22,6 +22,7 @@
 // too ("Open in a browser").
 import http from 'node:http'
 import WebSocket, { WebSocketServer } from 'ws'
+import { heardOut } from './localfetch.js'
 import { PREVIEW, PREVIEW_HEADERS as H } from '../shared/remote.js'
 import { placeEn } from '../shared/places.js'
 import { provenDevice } from './relayproof.js'
@@ -100,7 +101,7 @@ export function serve({ trialOn, deviceOf, may: maySee = () => null, isDevPort, 
       }
       r.pipe(res)
     })
-    up.on('error', (e) => json(res, 502, { error: `Nothing answered on port ${c.port} on ${thisName()} (${e.code || e.message}). Is the app still running there?`, code: 'down' }))
+    heardOut(up).on('error', (e) => json(res, 502, { error: `Nothing answered on port ${c.port} on ${thisName()} (${e.code || e.message}). Is the app still running there?`, code: 'down' }))
     up.on('timeout', () => up.destroy(new Error('it took too long')))
     res.on('close', () => { if (!res.writableFinished) up.destroy() })
     req.pipe(up)

@@ -41,6 +41,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { ensureDir, writeFileAtomic } from './paths.js'
 import { DIR, CHATS, chatFile } from './localhome.js'
+import { heardOut } from './localfetch.js'
 import * as llm from './llm.js'
 import * as letGo from './letgo.js'
 import * as usagelog from './usagelog.js'
@@ -369,7 +370,7 @@ async function pass(a, req, to, res, how, body, raw) {
       }
       const stopLooking = () => { clearTimeout(looking); looking = null }
       const failed = (e) => { stopLooking(); upstreams.delete(up); if (over) resolve(); else if (res.headersSent) { res.destroy(); reject(Object.assign(e, { sent: true })) } else reject(e) }
-      up.on('error', failed)
+      heardOut(up).on('error', failed)
       up.on('response', (r) => {
         r.on('error', failed)
         if (r.statusCode >= 400) {

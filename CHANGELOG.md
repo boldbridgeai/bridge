@@ -87,6 +87,7 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **A deck a model writes** has no pictures from the web put in it, and keeps its code samples.
 - **Saved, exported and copied notes** keep every word of code, formulas and HTML. A diagram that could load something from the web is there as text.
 - **Screenshots in a saved note** open when the meeting's name has a # in it.
+- **Fixed**: an upload to a shared app that the app refused halfway could stop Bridge AI on the computer sharing it.
 - **A picture from the web that never finishes loading** is stopped, and a file with many slow ones doesn't hold up the next.
 - **On a phone, what you ask of a meeting's AI** goes only to the providers you allowed there.
 - **A whiteboard or meeting you delete** is off Home at once.

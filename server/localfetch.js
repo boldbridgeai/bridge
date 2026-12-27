@@ -4,6 +4,12 @@
 // answer to begin.
 import http from 'node:http'
 
+// A request of http's, with its connection's own errors heard. One that's answered before all of it was
+// sent (an upload that's turned down) has its answer, and Node tells the break that follows to the
+// connection alone: with nobody listening there, it would stop the server.
+const heard = new WeakSet()
+export const heardOut = (req) => req.on('socket', (s) => { if (!heard.has(s)) { heard.add(s); s.on('error', () => {}) } })
+
 // An answer that's sent as it's written (text/event-stream) is there from its first line (body, to
 // read as it comes); any other once it's whole, so one cut off in the middle is an error, never half
 // of one. o.socketPath: that socket, whatever the address says. o.agent, o.onSocket: which connection
@@ -17,7 +23,7 @@ export function localFetch(url, { method = 'GET', headers = {}, body = null, sig
       if (o.ok && /event-stream/.test(x.headers['content-type'] || '')) return resolve({ ...o, text: whole, json: async () => JSON.parse(await whole()) })
       whole().then((s) => resolve({ ...o, text: async () => s, json: async () => JSON.parse(s) }), reject)
     })
-    r.on('error', reject)
+    heardOut(r).on('error', reject)
     if (!onSocket) return r.end(body ?? undefined)
     r.once('socket', (s) => { if (onSocket(s) === false) r.destroy(Object.assign(new Error('another connection'), { code: 'ECONNRESET' })); else r.end(body ?? undefined) })
   })
