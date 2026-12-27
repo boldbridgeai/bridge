@@ -209,9 +209,14 @@ export const thisName = () => computerName()
 // This device's public key, for the security code your devices show for it.
 export const publicKey = () => conf.key?.public || null
 
-export function status() {
+// A code that pairs a device is in it only for who asked for it: the app's own window (window), or by
+// the word given with it (asked). Anyone else is told of none: a program or another device that read a
+// code meant for your phone could pair in its place. And the window never shows one asked for
+// elsewhere, nor says what that paired.
+export function status({ window = false, asked = null, review: reviewed = false } = {}) {
   const live = new Set([...conns.values(), ...prior.conns.values()].filter((c) => c.proven).map((c) => c.device?.id))
   const m = conf.moved
+  const theirs = !!pairing && ((window && pairing.window) || (!!asked && asked === pairing.asked))
   return {
     configured: !!(conf.url && conf.token),
     computer: computerName(),
@@ -248,11 +253,12 @@ export function status() {
     // devices not seen here yet, and whether it is now.
     moved: m ? { from: m.url, hosted: !!m.hosted, at: m.at, until: m.until, connected: prior.ws?.readyState === 1 } : null,
     asks: [...asks.values()].filter((a) => a.code && a.at > Date.now() - ASK_MINUTES * 60000).map(({ id, name, os, relay, at, code }) => ({ id, name, os, relay, at, code })),
-    pairing: pairing && pairing.expires > Date.now() && pairing.uses < PAIR_USES ? { code: pairing.code, expires: pairing.expires, link: pairing.link, qr: pairing.qr } : null,
+    pairing: theirs && pairing.expires > Date.now() && pairing.uses < PAIR_USES ? { code: pairing.code, expires: pairing.expires, link: pairing.link, qr: pairing.qr, asked: pairing.asked } : null,
     // The code was used: which device it paired, for "Add another device" (its QR is gone).
-    paired: pairing?.paired && pairing.paired.at > Date.now() - PAIR_MINUTES * 60000 ? pairing.paired : null,
+    paired: theirs && pairing.paired && pairing.paired.at > Date.now() - PAIR_MINUTES * 60000 ? pairing.paired : null,
     // The code for people trying this computer (bridge-ai pair --review), and how many it has paired.
-    review: review() ? (({ code, link, expires, uses, max }) => ({ code, link, expires, uses, max }))(review()) : null,
+    // (review: asked at this computer, where relay.json has it. A phone or another computer hears only when it ends.)
+    review: review() ? (({ code, link, expires, uses, max }) => ({ ...(reviewed ? { code, link } : {}), expires, uses, max }))(review()) : null,
     awake: conf.awake !== false,
     awakeNow: !!awakeProc,
     canAwake: CAN_AWAKE,
@@ -1046,7 +1052,8 @@ class Conn {
 }
 
 // ---------- pairing a phone ----------
-export async function pair() {
+// window: asked for in the app's own window (status, above).
+export async function pair({ window = false } = {}) {
   if (!conf.url) throw new Error('Set up the relay first')
   await key()
   const code = newPairCode()
@@ -1054,9 +1061,10 @@ export async function pair() {
   // This computer's name after the code, for the phone's "Pair with …?" (one from before, or an
   // app that reads only the code, leaves it).
   const link = `${conf.url.replace(/\/$/, '')}/#pair=${formatCode(code)}&name=${encodeURIComponent(computerName())}`
-  pairing = { id, secret, code: formatCode(code), link, expires: Date.now() + PAIR_MINUTES * 60000, uses: 0, tries: 0 }
-  pairing.qr = await QRCode.toString(link, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
-  return status()
+  const made = { id, secret, code: formatCode(code), link, expires: Date.now() + PAIR_MINUTES * 60000, uses: 0, tries: 0, window, asked: randomBytes(18).toString('base64url') }
+  made.qr = await QRCode.toString(link, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
+  pairing = made
+  return status({ asked: made.asked })
 }
 
 export function stopPairing() { pairing = null; return status() }
@@ -1075,14 +1083,14 @@ export async function reviewPair({ days, uses, fresh } = {}) {
     if (days != null) now.expires = Date.now() + within(days, REVIEW_DAYS, REVIEW_MAX_DAYS) * 86400000
     if (uses != null) now.max = within(uses, REVIEW_USES, 100)
     save()
-    return status()
+    return status({ review: true })
   }
   const code = newPairCode()
   const { id, secret } = splitCode(code)
   const link = `${conf.url.replace(/\/$/, '')}/#pair=${formatCode(code)}&name=${encodeURIComponent(computerName())}`
   conf.review = { id, secret, code: formatCode(code), link, expires: Date.now() + within(days, REVIEW_DAYS, REVIEW_MAX_DAYS) * 86400000, uses: 0, max: within(uses, REVIEW_USES, 100) }
   save()
-  return status()
+  return status({ review: true })
 }
 export function stopReview() { delete conf.review; save(); return status() }
 
