@@ -71,6 +71,7 @@ import { rootSays } from './botattach.js'
 import * as conns from './connections.js'
 import * as routines from './routines.js'
 import * as settings from './settings.js'
+import { reservedIn } from './reserved.js'
 import * as mcp from './mcp.js'
 import * as machines from './machines.js'
 import { placeEn } from '../shared/places.js'
@@ -226,6 +227,7 @@ export async function unseal(file, passphrase) {
   } catch { throw fail('That passphrase doesn\'t open this backup', 403, 'passphrase') }
   let x
   try { x = JSON.parse(zlib.gunzipSync(raw, { maxOutputLength: OPEN_MAX }).toString('utf8')) } catch { throw fail('That backup is damaged', 400, 'damaged') }
+  if (reservedIn(x, ['__proto__'])) throw fail('That backup is damaged', 400, 'damaged') // no backup of Bridge AI's has one (reserved.js)
   return checked(x)
 }
 const checked = (x) => {

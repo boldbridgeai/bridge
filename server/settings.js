@@ -6,12 +6,13 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { ROOT, dataFile, ensureDir, DATA, IS_MAC, writeFileAtomic, outOfBeta } from './paths.js'
 import { gitReady } from './gitready.js'
+import { reservedIn, parseWithout } from './reserved.js'
 
 export const FILE = dataFile('config.json')
 // Changes to these only take effect when the server starts again. (herdr.session applies at once.)
 export const RESTART_KEYS = ['port', 'host', 'runtime', 'allowedHosts']
 
-const readJSON = (f, d = {}) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return d } }
+const readJSON = (f, d = {}) => { try { return parseWithout(fs.readFileSync(f, 'utf8')) } catch { return d } }
 export const readUser = () => readJSON(FILE)
 export const readRaw = () => { try { return fs.readFileSync(FILE, 'utf8') } catch { return '{\n}\n' } }
 export const defaults = () => readJSON(path.join(ROOT, 'config.example.json'))
@@ -39,6 +40,7 @@ export function merged(before, p) {
 // ...saved.
 export function patch(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('Settings must be an object')
+  namesOk(p)
   const before = readUser()
   const next = merged(before, p)
   writeUser(next)
@@ -56,10 +58,16 @@ export function setKey(key, value) {
   return changedKeys(before, next)
 }
 
+// A name every object has already (reserved.js), as a setting's at any depth: refused, saying which.
+function namesOk(obj) {
+  const bad = reservedIn(obj)
+  if (bad) throw Object.assign(new Error(`"${bad}" can't be the name of a setting, so nothing was saved.`), { status: 400 })
+}
 // The groups what may not be changed from just anywhere is looked for in (index.js settingsKept). One
 // that isn't a group ("meetings": "x") is refused, never read as one with nothing in it.
 const GROUPS = ['trials', 'chief', 'updates', 'remoteScreen', 'mcpServer', 'obsidianSync', 'meetings', 'memory', 'mac', 'desktop', 'computerUse', 'usage', 'shareLinks', 'bots']
 export function groupsOk(obj) {
+  namesOk(obj)
   const bad = GROUPS.find((k) => obj?.[k] != null && (typeof obj[k] !== 'object' || Array.isArray(obj[k])))
   if (bad) throw Object.assign(new Error(`"${bad}" in the settings holds a group ({ ... }), so nothing was saved.`), { status: 400 })
 }

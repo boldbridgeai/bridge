@@ -109,6 +109,7 @@ import { providerRoutes, providerEnv, subscriptions, signedInNow, agySignedIn } 
 import { signInScreen, SIGN_IN_ENDED, INSTALL_ENDED, firstRun, knows } from './firstrun.js'
 import { codeIn, waitsForCode } from './signincode.js'
 import * as settings from './settings.js'
+import { reservedIn, takeAll } from './reserved.js'
 import * as aiConsent from './aiconsent.js'
 import * as consult from './consult.js'
 import * as insights from './insights.js'
@@ -647,6 +648,9 @@ const jsonFor = (req) => (req.method === 'PUT' && /^\/api\/agents\/[^/]+\/file$/
   : req.method === 'POST' && req.path === '/api/studio/deck/ai' ? jsonDeckAi
   : jsonSmall)
 app.use((req, res, next) => jsonFor(req)(req, res, next))
+// A field named __proto__, at any depth (reserved.js): none of Bridge AI's own requests has one, and
+// whatever it's merged into would take it for more than a field. Refused, for every route below.
+app.use((req, res, next) => (reservedIn(req.body, ['__proto__']) ? res.status(400).json({ error: 'A field can\'t be named "__proto__", so nothing was done.' }) : next()))
 // A bot's files (botfiles: roots, botfiles.js) are only opened, shown in Finder and sent on: any
 // route that would write through one of them (Studio's, signing's, a file's save) is turned away
 // here, before it's reached, whichever names the root (its query or its body).
@@ -8214,7 +8218,7 @@ app.post('/api/focus', wrap((req) => {
 function applyConfig() {
   const fresh = loadConfig()
   for (const k of Object.keys(cfg)) if (!(k in fresh)) delete cfg[k]
-  Object.assign(cfg, fresh)
+  takeAll(cfg, fresh)
   // (Started by the app: still where the app talks to it, whatever config.json says now.)
   if (appKeys().listen) Object.assign(cfg, appKeys().listen)
   TZ = cfg.location?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
