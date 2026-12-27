@@ -13,6 +13,7 @@ import { where } from './settings/search.js'
 import { useEnter, EnterAt } from './EnterHint.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { Dialog } from './meetings/tools.jsx'
+import { useStartBox, boxProps, StartFiles, StartWords, StartNotes, StartActs } from './StartBox.jsx'
 import './home.css'
 
 // Home: "What should we build in <project>?" and one message box, like starting a thread in T3
@@ -121,7 +122,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [kinds, setKinds] = useState(() => known('/agent-kinds'))
   const [pref, setPref] = usePersisted('cc-home', { project: null, kind: null, model: '', access: 'ask' })
   const [noProject, setNoProject] = useState(false)
-  const [text, setText] = useState('')
+  const start = useStartBox() // what you write, say or attach (StartBox.jsx)
+  const text = start.text
   const [open, setOpen] = useState(null) // which one's open: project | pick | access | where
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -132,7 +134,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [cdOpen, setCdOpen] = useState(false)
   const [effort, setEffort] = useState(null) // the effort picked for this message (null: as suggested)
   const [accounts, setAccounts] = useState({}) // kind -> the account picked for this message (none: its space's, else your default)
-  const box = useRef(null)
+  const box = start.ta
   const pickFolder = window.bridgeApp?.pickFolder
 
   useEffect(() => {
@@ -194,8 +196,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   // on: started all the same with little memory free (a model: on that one instead).
   const go = async (e, on) => {
     e?.preventDefault?.()
-    const prompt = text.trim()
-    if (!prompt || busy) return
+    const prompt = start.message
+    if (!prompt || busy || !start.ready) return
     // Sent before your projects or the agents here are known (just opened): it goes once they are,
     // where it would have, rather than as a chat with no project.
     if (!ready) { setSoon(true); return }
@@ -216,11 +218,11 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
           kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...send,
-          workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
+          workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: start.words.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo ? { remember: true, ownBranch: own } : {}),
         } })
-        : await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...send } })
-      setText('')
+        : await api('/chats', { method: 'POST', body: { kind, prompt, title: start.words, typed: 'new', ...send } })
+      start.clear()
       setEffort(null)
       setAccounts({})
       onLaunched?.(out)
@@ -263,12 +265,18 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             ? <button type="button" className="link-btn home-sub" onClick={() => setNoProject(false)}>{t('or work in a project')}</button>
             : !pj ? <span className="link-btn home-sub" aria-hidden="true">{'\u00a0'}</span> : !projects.length && <p className="muted small home-sub">{pickFolder ? tn('Type anything below to start right away, or {choose}.', { choose: <button type="button" className="link-btn" onClick={async () => { const d = await pickFolder().catch(() => null); if (d) addProject(d) }}>{t('choose a folder')}</button> }) : t('Type anything below to start right away, or pick a folder in More options.')}</p>}
 
-        <form className="home-box" onSubmit={go}>
-          <EnterAt show={enter.mid}>
-            <textarea ref={box} rows={tile ? 1 : 3} value={text} onChange={(e) => { setText(e.target.value); setErr(null); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
-              onKeyDown={enter.onKeyDown} {...enter.box} aria-label={t('Your message')} />
-          </EnterAt>
+        <StartNotes box={start} />
+        {start.said && <p className="muted small home-said" role="status">{start.said}</p>}
+        <form ref={start.root} className={`home-box${start.look}`} {...start.takes} onSubmit={(e) => { if (e.target === e.currentTarget) go(e) }}>
+          <StartFiles box={start} />
+          <StartWords box={start}>
+            <EnterAt show={enter.mid}>
+              <textarea {...boxProps(start)} rows={tile ? 1 : 3} onChange={(e) => { start.setText(e.target.value); setErr(null); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
+                onKeyDown={enter.onKeyDown} {...enter.box} onFocus={(e) => { boxProps(start).onFocus(e); enter.box.onFocus(e) }} aria-label={t('Your message')} />
+            </EnterAt>
+          </StartWords>
           <div className="home-chips">
+            <StartActs box={start}>
             <LaunchPicker pick={pick} onPick={setPick} open={open === 'pick'} setOpen={(on) => setOpen(on ? 'pick' : null)} className="home-chip home-chip-model" />
             {project && (
               <span className="home-chip-wrap">
@@ -293,7 +301,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               </button>
             )}
             <span className="home-grow" />
-            <button type="submit" className="home-send" disabled={!text.trim() || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'send'} size={15} className={busy || soon ? 'spin' : ''} /></button>
+            <button type="submit" className="home-send" disabled={!start.message || !start.ready || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'send'} size={15} className={busy || soon ? 'spin' : ''} /></button>
+            </StartActs>
           </div>
         </form>
         <div className="home-under">

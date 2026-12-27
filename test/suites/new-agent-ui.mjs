@@ -4,14 +4,19 @@
 // its narrowest, first by Tab; each space has its own, always there and not a +, and New Space says
 // so and looks quieter. Either opens a box to type in within 100 ms, with the cursor in it; what's
 // typed before the rest has come stays, nothing moves the box as it comes, and Start pressed early
-// waits for what it needs, then starts it where it said. On a phone: New Agent by name.
+// waits for what it needs, then starts it where it said. On a phone: New Agent by name; its box, and
+// the sheet's First message, take what you say and attach as a chat's box does (StartBox.jsx), at 390
+// and 320 px and with the keyboard up: +, the mic, listening, a file too big, an upload that fails,
+// the mic refused, the speech model not there yet. What's typed, said or attached is there again
+// after the sheet is closed (while it listens too) and after a reload, goes with the first message,
+// and is each computer's own, its files on that computer.
 // Where the order matters those answers are held until the test lets them go (held), so a slow
 // computer can't have them come first. GitHub's Macs stall for a second at a time: there the limit
 // is 3 s, and that the box opens with every answer still held is what's checked.
 //   BRIDGE_TEST_MEASURE=1: only the times, with whichever build this is (for before and after).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, browser, page, shot, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, phoneFaults, noServiceWorker, withoutCutOff, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('new-agent-ui')
 const kit = await startKit('new-agent-ui')
@@ -43,6 +48,21 @@ const timed = (p, click, box, focus) => p.evaluate(([click, box, focus]) => new 
   document.querySelector(click).click()
   requestAnimationFrame(look)
 }), [click, box, focus])
+// Speech to text, by a stand-in: what each recording is answered with (said), and what's asked on the
+// way (asked). WebKit has no fake mic: a tone made in the page stands in for one.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64')
+const said = []
+const listens = async (ctx) => {
+  await noServiceWorker(ctx)
+  if (which === 'webkit') {
+    await ctx.addInitScript(() => {
+      const tone = async () => { const ac = new AudioContext(); const o = ac.createOscillator(); const dest = ac.createMediaStreamDestination(); o.connect(dest); o.start(); return dest.stream }
+      Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: tone, configurable: true, writable: true })
+    })
+  }
+  await ctx.route('**/api/transcribe', (r) => r.fulfill({ json: { text: said.shift() ?? 'hello there' } }))
+  await ctx.route('**/api/voice', (r) => r.fulfill({ json: { ready: true, model: true, missing: [] } }))
+}
 const median = (l) => [...l].sort((x, y) => (x ?? 1e9) - (y ?? 1e9))[Math.floor(l.length / 2)]
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -229,6 +249,173 @@ try {
     await shot(ph.p, `${tag}new-agent-ui-phone`)
     ok(ph.errors.length === 0, 'no page errors on the phone', ph.errors)
     await ph.ctx.close()
+
+    // ---------- Talk and attach ----------
+    // The sheet, on a phone: from Agents, the space's New agent here.
+    const sheet = async (p) => {
+      if (await p.locator('.modal.new-agent').count()) return
+      await p.locator('.tabbar [role="tab"][data-tab="agents"]').click({ timeout: 20000 })
+      const chip = p.locator('.bspace-chip', { hasText: 'Office' })
+      if (await chip.getAttribute('aria-selected') !== 'true') await chip.click()
+      await p.locator('.bspace-here button', { hasText: 'New agent here' }).click()
+      await p.locator('.start-box textarea').waitFor({ timeout: 5000 })
+    }
+    const talk = async (p, words) => {
+      said.push(words)
+      await p.locator('.start-box .mic-btn').tap()
+      await p.locator('.start-box .rec-stop:enabled').waitFor({ timeout: 15000 })
+      await p.waitForTimeout(700)
+    }
+    const text = (p) => p.locator('.start-box textarea').inputValue({ timeout: 2000 }).catch(() => null)
+    const chips = (p) => p.locator('.start-box .attach-name').allInnerTexts()
+    for (const [w, h, look] of [[390, 844, { mode: 'light', theme: 'sky' }], [320, 568, { mode: 'dark', theme: 'midnight' }]]) {
+      const at = `${w} px, ${look.mode}`
+      const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: listens })
+      await p.setViewportSize({ width: w, height: h })
+      await sheet(p)
+      const row = () => p.evaluate(() => [...document.querySelectorAll('.start-box .comp-tools button')].filter((e) => e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height) } }))
+      const r0 = await row()
+      ok(r0.length === 2 && r0[1].name === 'Dictate' && r0.every((x) => x.w >= 40 && x.h >= 40), `${at}: First message has + and the mic, each a whole 40 px`, r0)
+      // The same two in New Agent's own page, and where Start is.
+      const boxes = p.locator('.start-box')
+      await boxes.locator('textarea').fill('Read these.')
+      await boxes.locator('input[type=file]').setInputFiles([{ name: 'receipt.png', mimeType: 'image/png', buffer: PNG }, { name: 'totals for March.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2') }])
+      ok(!!(await until(async () => (await chips(p)).length === 2, 8000, 100)) && await p.locator('.start-box .attach-thumb').count() === 1, `${at}: a photo and a file attached, as chips`, await chips(p))
+      await talk(p, 'check the totals and tell me what changed')
+      const h1 = await boxes.evaluate((e) => ({ h: Math.round(e.getBoundingClientRect().height), rec: e.classList.contains('rec') }))
+      const start = p.locator('.modal.new-agent button[type="submit"]')
+      ok(h1.rec && await start.isDisabled(), `${at}: listening shows in the box, and Start waits for the words`, h1)
+      await shot(p, `${tag}new-agent-ui-talk-${w}`)
+      await p.locator('.start-box .rec-stop').tap()
+      ok(!!(await until(async () => await text(p) === 'Read these. Check the totals and tell me what changed.', 8000, 100)), `${at}: what was said goes after what was typed`, await text(p))
+      const fits = async (what) => { const f = await phoneFaults(p, '.modal.new-agent .start-stack'); ok(!Object.keys(f).filter((k) => k !== 'cut').length, `${at}: ${what} fits the phone, every button a whole 40 px and uncovered`, f) }
+      await fits('the box')
+      // With the keyboard up: what you write and the mic are in reach.
+      await p.setViewportSize({ width: w, height: h - 280 })
+      await p.locator('.start-box .mic-btn').scrollIntoViewIfNeeded()
+      await p.waitForTimeout(200)
+      const up = await p.evaluate(() => { const m = document.querySelector('.start-box .mic-btn').getBoundingClientRect(); return document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2)?.closest('.mic-btn') != null })
+      ok(up, `${at}: with the keyboard up, the mic can be reached`, up)
+      await shot(p, `${tag}new-agent-ui-keyboard-${w}`)
+      await p.locator('.start-box .comp-more > button').tap()
+      await p.locator('.start-box .menu-item', { hasText: 'Attach a photo or file' }).waitFor({ timeout: 3000 })
+      await p.keyboard.press('Escape')
+      ok(await p.locator('.start-box .menu').count() === 0 && await p.locator('.modal.new-agent').count() === 1, `${at}: Escape closes the + menu, not the sheet`)
+      await p.setViewportSize({ width: w, height: h })
+
+      // Closed and opened again, and after a reload: all of it is there.
+      const all = async () => await text(p) === 'Read these. Check the totals and tell me what changed.' && (await chips(p)).length === 2
+      await p.locator('.modal.new-agent .modal-head button').tap()
+      await p.locator('.modal.new-agent').waitFor({ state: 'detached' })
+      await sheet(p)
+      ok(await all(), `${at}: closed and opened again, what was typed, said and attached is there`, { text: await text(p), chips: await chips(p) })
+      await p.reload()
+      await sheet(p)
+      ok(await all(), `${at}: and after a reload`, { text: await text(p), chips: await chips(p) })
+      // Closed while it listens: what was said so far goes in, with a word that it did.
+      await talk(p, 'and the VAT')
+      await p.locator('.modal.new-agent .modal-head button').tap()
+      const kept = await until(async () => /Kept in New Agent/.test(await p.locator('.dict-dock').innerText({ timeout: 500 }).catch(() => '')), 6000, 100)
+      await sheet(p)
+      ok(!!kept && /what changed\. And the VAT\.?$/.test(await text(p)), `${at}: closed while it listens, the words are kept too, and it says so`, { kept, text: await text(p) })
+
+      // What can't be done is said, and nothing already there goes.
+      const note = (re) => until(async () => re.test(await p.locator('.start-stack').innerText()), 6000, 100)
+      let sent = 0
+      await ctx.route('**/api/upload?**', (r) => { sent++; return r.fulfill({ status: 500, json: { error: 'The disk is full' } }) })
+      await p.locator('.start-box input[type=file]').evaluate((i) => { const f = new File([new Uint8Array(10)], 'demo.mov'); Object.defineProperty(f, 'size', { value: 80 * 1048576 }); Object.defineProperty(i, 'files', { value: [f], configurable: true }); i.dispatchEvent(new Event('change', { bubbles: true })); delete i.files })
+      ok(!!(await note(/demo\.mov is too big to attach: a file can be up to 50 MB/)) && sent === 0, `${at}: a file too big is said, without sending it`, { sent, said: await p.locator('.start-stack').innerText() })
+      await p.locator('.start-box input[type=file]').setInputFiles([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }])
+      ok(!!(await note(/Upload failed: The disk is full/)) && (await chips(p)).length === 2 && await start.isEnabled(), `${at}: an upload that fails is said, and the rest stays`, await p.locator('.start-stack').innerText())
+      await ctx.unroute('**/api/upload?**')
+      await p.evaluate(() => Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: async () => { throw new DOMException('Permission denied', 'NotAllowedError') }, configurable: true, writable: true }))
+      await p.locator('.start-box .mic-btn').tap()
+      ok(!!(await note(/[Mm]icrophone/)) && await start.isEnabled() && await p.locator('.start-box textarea').isVisible(), `${at}: the mic refused is said, and it can still be typed`, await p.locator('.start-stack').innerText())
+      await fits('and what it says')
+
+      // Started: the first message is all of it, its files on the computer, and the box is empty after.
+      const go = p.waitForRequest((r) => /\/api\/agents\/launch$/.test(r.url()))
+      await start.tap()
+      const body = (await go).postDataJSON()
+      const files = /\n\nAttached: (.+)$/.exec(body.prompt)?.[1].split(' ') || []
+      ok(/^Read these\. Check the totals[^\n]+\n\nAttached: /.test(body.prompt) && files.length === 2 && files.every((f) => fs.existsSync(f)) && fs.readFileSync(files[1], 'utf8') === 'a,b\n1,2', `${at}: started with what was written and its files, which are on the computer`, body.prompt)
+      await p.locator('.modal.new-agent').waitFor({ state: 'detached', timeout: 20000 })
+      await p.locator('.tabbar [role="tab"][data-tab="agents"]').click()
+      await sheet(p)
+      ok(await text(p) === '' && (await chips(p)).length === 0, `${at}: and the box is empty for the next one`, { text: await text(p), chips: await chips(p) })
+      ok(withoutCutOff(errors).length === 0, `${at}: no page errors`, errors)
+      await ctx.close()
+    }
+
+    // New Agent's own page on a phone: the mic and + there too, a tap on it landing on nothing else;
+    // the same words under More options; the speech model asked for first when there's none.
+    {
+      const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', phone: true, before: listens })
+      await p.locator('.tabbar [role="tab"][data-tab="agents"]').click({ timeout: 20000 })
+      await p.locator('.m-acts button', { hasText: 'New Agent' }).click()
+      await p.locator('.home-box textarea').waitFor()
+      await p.waitForTimeout(600)
+      const h0 = await p.locator('.home-box').evaluate((e) => Math.round(e.getBoundingClientRect().height))
+      said.push('plan the next release')
+      await p.locator('.home-box .mic-btn').tap()
+      await p.locator('.home-box .rec-stop:enabled').waitFor({ timeout: 15000 })
+      const h2 = await p.locator('.home-box').evaluate((e) => Math.round(e.getBoundingClientRect().height))
+      ok(Math.abs(h0 - h2) <= 1 && await p.locator('.home-pop').count() === 0, 'New Agent on a phone: a tap on the mic listens, the box as tall as it was and nothing else opened', { h0, h2 })
+      await p.waitForTimeout(700)
+      await p.locator('.home-box .rec-stop').tap()
+      ok(!!(await until(async () => await p.locator('.home-box textarea').inputValue() === 'Plan the next release.', 8000, 100)), 'and what was said is in it', await p.locator('.home-box textarea').inputValue())
+      await p.locator('.home-more').click()
+      await p.locator('.start-box textarea').waitFor()
+      ok(await text(p) === 'Plan the next release.', 'More options opens with the same words', await text(p))
+      await p.locator('.start-box textarea').fill('')
+      await ctx.route('**/api/voice', (r) => r.fulfill({ json: { ready: false, needs: 'model', model: { id: 'parakeet-v3', label: 'Parakeet', mb: 670, have: false }, missing: [], downloading: null, error: null } }))
+      await ctx.route('**/api/transcribe', (r) => r.fulfill({ status: 409, json: { error: 'Speech to text needs a one-time download: Parakeet, 670 MB.', code: 'needs-model' } }))
+      await talk(p, 'x')
+      await p.locator('.start-box .rec-stop').tap()
+      const ask = await until(async () => /one-time download: Parakeet, 670 MB/.test(await p.locator('.start-stack .voice-setup').innerText({ timeout: 500 }).catch(() => '')), 8000, 100)
+      ok(!!ask && await p.locator('.start-stack .voice-setup button', { hasText: 'Download, then transcribe' }).count() === 1, 'no speech model yet: the sheet offers its download, what was said kept', await p.locator('.start-stack').innerText())
+      ok(await p.locator('.voice-setup').count() === 1, 'once: not under it too, in New Agent\'s own page')
+      await p.locator('.start-stack .voice-setup button', { hasText: 'Not now' }).click()
+      ok(!!(await until(async () => await p.locator('.voice-setup').count() === 0, 3000, 50)) && await p.locator('.modal.new-agent').count() === 1, 'and Not now closes only that')
+      ok(errors.length === 0, 'no page errors there', errors)
+      await ctx.close()
+    }
+
+    // Another of your computers, shown here (/m/<id>/, answered by this one): its own draft, its files
+    // and its speech to text.
+    {
+      const asked = []
+      const { ctx, p } = await page(b, 'about:blank', { mode: 'light', theme: 'sky', phone: true, before: async (ctx) => {
+        await listens(ctx)
+        // (What the page can't be answered with from here: its sound code isn't asked for through the
+        // test, so it's this computer's; and the page's own script policy names one place for both.)
+        await ctx.addInitScript(() => { if (!window.AudioWorklet) return; const add = AudioWorklet.prototype.addModule; AudioWorklet.prototype.addModule = function (u, o) { return add.call(this, String(u).replace('/m/studio2/', '/'), o) } })
+        await ctx.route(/\/m\/studio2\//, async (r) => {
+          const u = r.request().url().replace('/m/studio2/', '/')
+          if (/\/api\/(upload|transcribe)/.test(u)) asked.push(new URL(r.request().url()).pathname)
+          if (/\/api\/voice$/.test(u)) return r.fulfill({ json: { ready: true, model: true, missing: [] } })
+          if (/\/api\/transcribe/.test(u)) return r.fulfill({ json: { text: 'from the other one' } })
+          if (r.request().isNavigationRequest()) { const res = await r.fetch({ url: u }).catch(() => null); return (res ? r.fulfill({ status: 200, contentType: 'text/html', body: await res.text() }) : r.abort()).catch(() => {}) }
+          return r.continue({ url: u }).catch(() => {})
+        })
+      } })
+      await p.goto(kit.url)
+      await sheet(p)
+      await p.locator('.start-box textarea').fill('For this computer')
+      await p.goto(`${kit.url}/m/studio2/`)
+      await sheet(p)
+      const empty = await text(p)
+      await p.locator('.start-box input[type=file]').setInputFiles([{ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }])
+      await until(async () => (await chips(p)).length === 1, 8000, 100)
+      await talk(p, '')
+      await p.locator('.start-box .rec-stop').tap()
+      await until(async () => /other one/.test(await text(p)), 8000, 100)
+      ok(empty === '' && asked.join() === '/m/studio2/api/upload,/m/studio2/api/transcribe' && /^From the other one/.test(await text(p)), 'on another computer: its own draft, and what\'s attached and said goes to that one', { empty, asked, text: await text(p) })
+      await p.goto(kit.url)
+      await sheet(p)
+      ok(await text(p) === 'For this computer' && (await chips(p)).length === 0, 'and back on this one, what was written here', { text: await text(p), chips: await chips(p) })
+      await ctx.close()
+    }
   }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)

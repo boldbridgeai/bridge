@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toolInWords, openTool, atOnce } from './tools/toolsapi.js'
 import Icon from './Icon.jsx'
-import { api, BASE, usePoll } from '../api.js'
+import { api, apiUrl, failedAnswer, noAnswer, usePoll } from '../api.js'
 import { usePersisted } from './layout.jsx'
 import Lightbox from './Lightbox.jsx'
 import { Menu } from './Rail.jsx'
@@ -100,17 +100,17 @@ export function VoiceSetup({ initial, onReady, onClose }) {
   let text, actions = null
   if (v.ready && audio) text = t('Turning what you said into text…')
   else if (v.ready) text = t('Voice notes are ready. Tap the mic and talk.')
-  else if (v.error) { text = <>{t("The speech model didn't download: {error}", { error: v.error })} <ReportThis cause={v.cause} /></>; actions = <button className="btn small primary" onClick={setup}>{t('Try again')}</button> }
+  else if (v.error) { text = <>{t("The speech model didn't download: {error}", { error: v.error })} <ReportThis cause={v.cause} /></>; actions = <button type="button" className="btn small primary" onClick={setup}>{t('Try again')}</button> }
   else if (v.downloading) text = audio ? t("Downloading {model}… {percent}%. What you said is kept, and turned into text when it's done.", { model: model.label, percent: v.downloading.percent }) : t('Downloading {model}… {percent}%', { model: model.label, percent: v.downloading.percent })
   else if (model.partly) {
     // Downloaded before, and its files since cut short or found damaged (set aside): downloaded again.
     text = t("{model}'s files are incomplete or damaged, so it can't run. Download it again to fix it ({mb} MB).", { model: model.label, mb: model.mb })
-    actions = <button className="btn small primary" onClick={setup}><Icon name="download" size={12} /> {audio ? t('Download again, then transcribe') : t('Download again')}</button>
+    actions = <button type="button" className="btn small primary" onClick={setup}><Icon name="download" size={12} /> {audio ? t('Download again, then transcribe') : t('Download again')}</button>
   } else {
     // In your language from what's needed; else the server's own words from its answer.
     text = model.label ? t('Speech to text needs a one-time download: {model}, {mb} MB. It stays on this computer, and so does what you say.', { model: model.label, mb: model.mb }) : initial.ask || t('Speech to text needs a one-time download.')
     if (touch && !audio) text = `${text} ${t("Your keyboard's own mic works meanwhile.")}`
-    actions = <button className="btn small primary" onClick={setup}><Icon name="download" size={12} /> {audio ? t('Download, then transcribe') : t('Download')}</button>
+    actions = <button type="button" className="btn small primary" onClick={setup}><Icon name="download" size={12} /> {audio ? t('Download, then transcribe') : t('Download')}</button>
   }
   return (
     <div className="voice-setup" role="status" aria-live="polite">
@@ -118,7 +118,7 @@ export function VoiceSetup({ initial, onReady, onClose }) {
       {v.downloading && !v.ready && <span className="vs-bar" role="progressbar" aria-valuenow={v.downloading.percent} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${v.downloading.percent}%` }} /></span>}
       {err && <p className="error-text small"><Failure error={err} /></p>}
       <div className="vs-actions">
-        <button className="ghost-btn" onClick={onClose}>{v.ready || started ? t('Close') : t('Not now')}</button>
+        <button type="button" className="ghost-btn" onClick={onClose}>{v.ready || started ? t('Close') : t('Not now')}</button>
         {actions}
       </div>
     </div>
@@ -138,9 +138,207 @@ export function MicFix({ onClose, stale = false, onAllowed }) {
         : <PermissionFix pane="microphone" stale={stale} onCheck={() => { setOk(true); onAllowed?.() }}><p>{stale
           ? t('macOS shows Bridge AI as allowed to use the microphone, but that answer is from an earlier version of the app and still blocks it. Reset it, then choose Allow when macOS asks.')
           : t('Bridge AI needs the microphone for voice notes, dictation and meetings. What you say is turned into text on this computer.')}</p></PermissionFix>}
-      <div className="vs-actions"><button className="ghost-btn" onClick={onClose}>{ok ? t('Close') : t('Not now')}</button></div>
+      <div className="vs-actions"><button type="button" className="ghost-btn" onClick={onClose}>{ok ? t('Close') : t('Not now')}</button></div>
     </div>
   )
+}
+
+// ---------- What every message box has: attaching and talking ----------
+// The chat's box (Composer, below) and the first message of a new agent (StartBox.jsx) are made of
+// these, so both look and act the same, also when something can't be done.
+
+// The most one file can be (server/index.js /api/upload).
+const ATTACH_MB = 50
+// Photos and files for a message, picked, pasted or dropped: each goes to the computer the box is for
+// (another of your devices', when its page is shown) and into the draft (setDraft) as a chip. What
+// couldn't be is said (setNote). count, setCount: how many are on their way.
+export function useAttach({ setDraft, setNote, count, setCount }) {
+  const [dragging, setDragging] = useState(false)
+  const upload = async (fileList) => {
+    for (const f of Array.from(fileList || [])) {
+      const name = f.name || 'photo.jpg'
+      if (f.size > ATTACH_MB * 1024 * 1024) { setNote(t("{name} is too big to attach: a file can be up to {n} MB. If it's on the computer already, say where it is instead.", { name, n: ATTACH_MB })); continue }
+      setCount((n) => n + 1)
+      const url = apiUrl(`/upload?name=${encodeURIComponent(name)}`)
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f }).catch((e) => { throw noAnswer(url, e) })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.path) throw failedAnswer(url, res, data)
+        const image = f.type.startsWith('image/')
+        setDraft((d) => ({ ...d, files: [...d.files, { name, path: data.path, image, size: f.size, preview: image ? apiUrl(`/upload/raw?path=${encodeURIComponent(data.path)}`) : null }] }))
+      } catch (e) { setNote(t('Upload failed: {error}', { error: e.message })) } finally { setCount((n) => n - 1) }
+    }
+  }
+  // Pasted screenshots/photos and dropped files upload like the paperclip.
+  const filesFrom = (dt) => {
+    const out = [...(dt?.files || [])]
+    if (!out.length) for (const it of dt?.items || []) if (it.kind === 'file') { const f = it.getAsFile(); if (f) out.push(f) }
+    return out.map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `pasted-${Date.now()}${i ? `-${i}` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })))
+  }
+  const onPaste = (e) => {
+    const files = filesFrom(e.clipboardData)
+    if (!files.length) return // plain text pastes normally
+    e.preventDefault()
+    upload(files)
+  }
+  const dropProps = {
+    onDragOver: (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDragging(true) } },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) },
+    onDrop: (e) => { const files = filesFrom(e.dataTransfer); setDragging(false); if (files.length) { e.preventDefault(); upload(files) } },
+  }
+  const said = !count ? null : count > 1 ? t('Uploading {n} files…', { n: count }) : t('Uploading {n} file…', { n: count })
+  return { upload, onPaste, dropProps, dragging, said }
+}
+// How the files go with a message: plain paths, in the order of the chips. Claude turns each into an
+// image in that order, so "image 2" means the same to it as the second chip. (Labels between the
+// paths stop that.)
+export const withFiles = (text, files) => `${text}${files.length ? `\n\nAttached: ${files.map((f) => f.path).join(' ')}` : ''}`.trim()
+
+// The files attached, as chips over what's written; an image opens full size.
+export function Attached({ files, onRemove }) {
+  const [viewing, setViewing] = useState(null) // index of the attached image shown full size
+  const nums = numbered(files)
+  const pics = files.filter((f) => f.image && f.preview).map((f) => ({ path: f.path, src: f.preview, name: nums.count > 1 ? t('Image {n} · {name}', { n: nums.of(f), name: f.name }) : f.name }))
+  return (
+    <>
+      {files.length > 0 && (
+        <div className="attach-row">
+          {files.map((f) => {
+            const n = nums.count > 1 ? nums.of(f) : null
+            const label = f.image ? (n ? t('Image {n}', { n }) : f.name) : f.name
+            return (
+              <span key={f.path} className={`attach-chip ${f.image && f.preview ? 'pic' : ''}`} title={f.image ? (n ? t('{name} · click to view. Call it "image {n}" in your message.', { name: f.name, n }) : t('{name} · click to view', { name: f.name })) : f.path}>
+                {f.image && f.preview
+                  ? <button type="button" className="attach-view" onClick={() => setViewing(pics.findIndex((p) => p.path === f.path))} aria-label={t('View {name}', { name: label })}><img className="attach-thumb" src={f.preview} alt="" />{n && <span className="pic-num">{n}</span>}</button>
+                  : <Icon name={f.image ? 'image' : 'file'} size={12} />}
+                <span className="attach-name">{label}</span>
+                <button type="button" aria-label={t('Remove {name}', { name: label })} onClick={() => onRemove(f)}><Icon name="x" size={11} /></button>
+              </span>
+            )
+          })}
+        </div>
+      )}
+      {viewing != null && pics[viewing] && <Lightbox pics={pics} at={viewing} onAt={setViewing} onClose={() => setViewing(null)} />}
+    </>
+  )
+}
+
+// Where the words said go: at the cursor, or at the end in a box you haven't been in yet (a draft
+// that was there already: its cursor is before the first word, where nobody put it).
+const been = new WeakSet()
+export const beenIn = (el) => { been.add(el) }
+export const caretIn = (el) => (el && been.has(el) ? [el.selectionStart, el.selectionEnd] : null)
+// Dictation (dictation/controller.js) as the box registered by this id has it: the mic button or the
+// dictation key, held to talk or tapped to keep listening. caretNow: where in the box the words go.
+export function useBoxMic(id, caretNow) {
+  const dict = useDictation((s) => (s.target?.kind === 'composer' && s.target.id === id ? s : QUIET))
+  const mine = dict !== QUIET
+  const [setup, setSetup] = useState(null)
+  const closeSetup = useCallback(() => { setSetup(null); dismiss() }, [])
+  useEffect(() => { setSetup(mine && dict.setup ? dict.setup : null) }, [mine, dict.setup])
+  // The mic button: held, it listens until let go (wherever the pointer is by then); a click or a
+  // tap keeps listening until ✓.
+  const down = (e) => {
+    if (e.button !== 0 || dict.phase === 'working') return
+    e.preventDefault()
+    press({ kind: 'composer', id, caret: caretNow() }, eventTime(e))
+    const up = (u) => { window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true); release(eventTime(u)) }
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+  }
+  const recording = mine && (dict.phase === 'opening' || dict.phase === 'listening')
+  const busy = mine && dict.phase === 'working'
+  const [, tick] = useState(0)
+  useEffect(() => { if (!recording) return; const t = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(t) }, [recording])
+  return {
+    dict, recording, busy, setup, closeSetup, down,
+    // (A key pressed on the button: no pointer to hold.)
+    click: (e) => { if (e.detail === 0) { press({ kind: 'composer', id, caret: caretNow() }); release() } },
+    secs: recording ? Math.max(0, Math.floor((Date.now() - dict.since) / 1000)) : 0,
+    touch: matchMedia('(pointer: coarse)').matches,
+    keyName: keyLabel(dictationKey(settings()), keysPlatform()),
+    said: !busy ? null : dict.early ? t('Still writing out the last one…') : t('Transcribing on your computer…'),
+    note: mine && dict.phase === 'idle' && !dict.setup && dict.note,
+  }
+}
+// What the mic needs first, or what became of it, and the box's own note, over the box.
+export function BoxNotes({ mic, note }) {
+  const { dict, setup } = mic
+  return (
+    <>
+      {setup && (setup.mic ? <MicFix stale={setup.stale} onClose={mic.closeSetup} /> : <VoiceSetup initial={setup} onReady={retry} onClose={mic.closeSetup} />)}
+      {note && <div className="comp-note" role="status">{note}</div>}
+      {mic.note && <div className="comp-note" role="status">{mic.note} {dict.noteCause && <ReportThis cause={dict.noteCause} />} {dict.retry && <button type="button" className="link-btn" onClick={() => retry()}>{t('Try again')}</button>} {dict.useService && <button type="button" className="link-btn" onClick={() => retry(dict.useService.id)}>{t('Use {service} for this', { service: dict.useService.label })}</button>} <FellBack fb={dict.fellBack} /> <button type="button" className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
+    </>
+  )
+}
+// While it listens, in place of what's written: how long, and the live words (dictation/controller.js)
+// or how loud.
+export function RecBar({ mic }) {
+  const { dict, secs } = mic
+  return (
+    <div className="rec-bar" role="status" aria-live="polite">
+      <Icon name="mic" size={14} className="listen-mic" />
+      <span className="rec-time">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
+      {dict.live ? <LiveWords text={dict.live} className="rec-live" />
+        : <span className="rec-meter"><span style={{ transform: `scaleX(${0.08 + dict.level * 0.92})` }} /></span>}
+    </div>
+  )
+}
+// ...and in place of its buttons: Cancel, and ✓ to stop.
+export function RecActs({ mic }) {
+  const { dict } = mic
+  return (
+    <>
+      <span className="comp-hint">{mic.touch ? (dict.mode === 'free' ? t("Listening… tap ✓ when you're done") : t('Talking… let go to add it')) : listeningHint(dict.mode, mic.keyName)}</span>
+      <button type="button" className="comp-text-btn" onClick={cancel}>{t('Cancel')}</button>
+      <button type="button" className="send rec-stop" onClick={finish} disabled={dict.phase !== 'listening'} aria-label={t('Stop and transcribe')} title={t('Stop and transcribe')}><Icon name="check" size={16} /></button>
+    </>
+  )
+}
+export function MicButton({ mic }) {
+  return (
+    <button type="button" className={`comp-btn mic-btn ${mic.busy ? 'busy' : ''}`} onPointerDown={mic.down} onContextMenu={(e) => e.preventDefault()} disabled={mic.busy} aria-label={t('Dictate')} onClick={mic.click}
+      title={mic.touch ? t('Hold to talk, or tap and talk. Turned into text on your computer.') : t('Hold to talk, or click and talk. {key} works too. Turned into text on your computer.', { key: mic.keyName })}>
+      <Icon name={mic.busy ? 'refresh' : 'mic'} size={16} className={mic.busy ? 'spin' : ''} />
+    </button>
+  )
+}
+// Attaching, and whatever else the box has (items), under one +. Escape closes only its menu, not a
+// sheet the box is in.
+export function BoxPlus({ label, title, items }) {
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    if (!more) return undefined
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setMore(false) } }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [more])
+  return (
+    <span className="comp-more">
+      <button type="button" className={`comp-btn ${more ? 'on' : ''}`} onClick={() => setMore((v) => !v)} aria-label={label} aria-haspopup="menu" aria-expanded={more} title={title}><Icon name="plus" size={17} /></button>
+      {more && <Menu align="left up" onClose={() => setMore(false)} items={items} />}
+    </span>
+  )
+}
+// Words said into what's written, where the cursor was (or over what was selected): the text then,
+// and where the cursor goes.
+export function saidInto(was, said, caret) {
+  const a = Math.min(caret?.[0] ?? was.length, was.length)
+  const b = Math.min(Math.max(caret?.[1] ?? a, a), was.length)
+  const before = was.slice(0, a), after = was.slice(b)
+  const ins = `${before && !/\s$/.test(before) ? ' ' : ''}${said}${after && !/^\s/.test(after) ? ' ' : ''}`
+  return { text: before + ins + after, at: a + ins.length }
+}
+// A saved prompt after what's written: the text then, and what's selected in it (its first {{blank}},
+// to type over; else its end).
+export function promptInto(was, text) {
+  const before = was.trim() ? `${was.replace(/\s+$/, '')}\n\n` : ''
+  const all = before + text
+  BLANK.lastIndex = before.length
+  const m = BLANK.exec(all)
+  BLANK.lastIndex = 0
+  return { text: all, from: m ? m.index : all.length, to: m ? m.index + m[0].length : all.length }
 }
 
 // "/" menu: built-ins, skills and plugin commands, with choices for commands that take one.
@@ -331,7 +529,7 @@ function SlashMenu({ items, sel, onPick, onHover, title, mention, jumps = [], sc
 
 // Saved prompts: pick one to put in the box, save what's in the box as one, rename or delete.
 const BLANK = /\{\{[^{}\n]{0,40}\}\}/g
-function SavedPrompts({ current, onPick, onClose }) {
+export function SavedPrompts({ current, onPick, onClose }) {
   const [list, setList] = useState(null)
   const [q, setQ] = useState('')
   const [naming, setNaming] = useState(null) // { id?, name } while saving or renaming
@@ -356,7 +554,7 @@ function SavedPrompts({ current, onPick, onClose }) {
   return (
     <div className="saved-pop" ref={ref} role="dialog" aria-label={t('Saved prompts')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <div className="saved-head">
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Saved prompts')} aria-label={t('Find a saved prompt')} />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Saved prompts')} aria-label={t('Find a saved prompt')} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
       </div>
       <div className="saved-list">
         {list && !list.length && <p className="muted small pad">{t('Nothing saved yet. Write a message you send often, then save it below. Use {blank}-style blanks for the parts that change.', { blank: '{{week}}' })}</p>}
@@ -364,18 +562,18 @@ function SavedPrompts({ current, onPick, onClose }) {
           <form key={p.id} className="saved-name" onSubmit={saveName}><input autoFocus value={naming.name} onChange={(e) => setNaming({ ...naming, name: e.target.value })} aria-label={t('Prompt name')} /><button className="btn small">{t('Save')}</button></form>
         ) : (
           <div key={p.id} className="saved-item">
-            <button className="saved-pick" onClick={() => { onPick(p); api(`/prompts/${p.id}/used`, { method: 'POST' }).catch(() => {}) }} title={p.text}>
+            <button type="button" className="saved-pick" onClick={() => { onPick(p); api(`/prompts/${p.id}/used`, { method: 'POST' }).catch(() => {}) }} title={p.text}>
               <b>{p.name}</b><span className="muted small">{p.text.replace(/\s+/g, ' ').slice(0, 90)}</span>
             </button>
-            <button className="win-btn" onClick={() => setNaming({ id: p.id, name: p.name })} aria-label={t('Rename {name}', { name: p.name })} title={t('Rename')}><Icon name="edit" size={12} /></button>
-            <button className="win-btn" onClick={async () => { if (window.confirm(t('Delete the saved prompt "{name}"?', { name: p.name }))) { setErr(null); await api(`/prompts/${p.id}`, { method: 'DELETE' }).catch((e) => setErr(t("Couldn't delete it: {error}", { error: e.message }))); load() } }} aria-label={t('Delete {name}', { name: p.name })} title={t('Delete')}><Icon name="trash" size={12} /></button>
+            <button type="button" className="win-btn" onClick={() => setNaming({ id: p.id, name: p.name })} aria-label={t('Rename {name}', { name: p.name })} title={t('Rename')}><Icon name="edit" size={12} /></button>
+            <button type="button" className="win-btn" onClick={async () => { if (window.confirm(t('Delete the saved prompt "{name}"?', { name: p.name }))) { setErr(null); await api(`/prompts/${p.id}`, { method: 'DELETE' }).catch((e) => setErr(t("Couldn't delete it: {error}", { error: e.message }))); load() } }} aria-label={t('Delete {name}', { name: p.name })} title={t('Delete')}><Icon name="trash" size={12} /></button>
           </div>
         ))}
       </div>
       {err && <p className="error-text small pad">{err}</p>}
       {naming && !naming.id
         ? <form className="saved-name saved-foot" onSubmit={saveName}><input autoFocus value={naming.name} onChange={(e) => setNaming({ ...naming, name: e.target.value })} placeholder={t('Name it, like Weekly update')} aria-label={t('Prompt name')} /><button className="btn small primary" disabled={!naming.name.trim()}>{t('Save')}</button></form>
-        : <button className="saved-foot ghost-btn" disabled={!current.trim()} onClick={() => setNaming({ name: '' })} title={current.trim() ? t('Save what you wrote as a prompt') : t('Write something in the message box first')}><Icon name="plus" size={12} /> {t('Save the message box as a prompt')}</button>}
+        : <button type="button" className="saved-foot ghost-btn" disabled={!current.trim()} onClick={() => setNaming({ name: '' })} title={current.trim() ? t('Save what you wrote as a prompt') : t('Write something in the message box first')}><Icon name="plus" size={12} /> {t('Save the message box as a prompt')}</button>}
     </div>
   )
 }
@@ -388,20 +586,13 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const [draft, setDraft] = useState(() => loadDraft(id))
   const [note, setNote] = useState(null)
   const [uploading, setUploading] = useState(0)
-  const [viewing, setViewing] = useState(null) // index of the attached image shown full size
   const [savedOpen, setSavedOpen] = useState(false)
-  const [more, setMore] = useState(false) // the + on a narrow box
   // A saved prompt goes in the box (after what's there); its first {{blank}} is selected to type over.
   const pickSaved = (p) => {
     setSavedOpen(false)
-    const before = draft.text.trim() ? `${draft.text.replace(/\s+$/, '')}\n\n` : ''
-    const text = before + p.text
+    const { text, from, to } = promptInto(draft.text, p.text)
     setDraft((d) => ({ ...d, text }))
-    BLANK.lastIndex = before.length
-    const m = BLANK.exec(text)
-    BLANK.lastIndex = 0
-    if (m) caretTo(m.index, m.index + m[0].length)
-    else caretTo(text.length)
+    caretTo(from, to)
   }
   // Tab jumps to the next {{blank}} (wrapping around) while there is one.
   const nextBlank = (el) => {
@@ -545,14 +736,11 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const onGripUp = () => { grip.current = null }
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 6000); return () => clearTimeout(t) }, [note])
 
-  // Dictation (dictation/controller.js): the mic button or the dictation key, held to talk or tapped
-  // to keep listening. What's said goes in this box at its cursor; a file said as "at payments dot
-  // ts" becomes a mention of the one file of that name in the agent's folder.
-  const dict = useDictation((s) => (s.target?.kind === 'composer' && s.target.id === id ? s : QUIET))
-  const mine = dict !== QUIET
-  const [voiceSetup, setVoiceSetup] = useState(null)
-  const closeVoiceSetup = useCallback(() => { setVoiceSetup(null); dismiss() }, [])
-  useEffect(() => { setVoiceSetup(mine && dict.setup ? dict.setup : null) }, [mine, dict.setup])
+  // Dictation: what's said goes in this box at its cursor; a file said as "at payments dot ts" becomes
+  // a mention of the one file of that name in the agent's folder.
+  const caretNow = () => caretIn(taRef.current)
+  const mic = useBoxMic(id, caretNow)
+  const { recording } = mic
   const [dictated, setDictated] = useState(false)
   useEffect(() => { if (!dictated) return; const t = setTimeout(() => setDictated(false), 1200); return () => clearTimeout(t) }, [dictated])
   const filesRef = useRef(filesUrl)
@@ -562,41 +750,14 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     visible: () => !!rootRef.current?.getClientRects().length,
     insert: async (said, caret) => {
       const text = await mentionFiles(said, filesRef.current)
-      const d = draftRef.current
-      const a = Math.min(caret?.[0] ?? d.text.length, d.text.length)
-      const b = Math.min(Math.max(caret?.[1] ?? a, a), d.text.length)
-      const before = d.text.slice(0, a), after = d.text.slice(b)
-      const ins = `${before && !/\s$/.test(before) ? ' ' : ''}${text}${after && !/^\s/.test(after) ? ' ' : ''}`
+      const next = saidInto(draftRef.current.text, text, caret)
       hist.current = null
-      setDraft({ ...draftRef.current, text: before + ins + after })
+      setDraft({ ...draftRef.current, text: next.text })
       setDictated(true)
-      caretTo(a + ins.length)
+      caretTo(next.at)
     },
   }), [id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const caretNow = () => { const el = taRef.current; return el ? [el.selectionStart, el.selectionEnd] : null }
-  // The mic button: held, it listens until let go (wherever the pointer is by then); a click or a
-  // tap keeps listening until ✓.
-  const micDown = (e) => {
-    if (e.button !== 0 || dict.phase === 'working') return
-    e.preventDefault()
-    press({ kind: 'composer', id, caret: caretNow() }, eventTime(e))
-    const up = (u) => { window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true); release(eventTime(u)) }
-    window.addEventListener('pointerup', up, true)
-    window.addEventListener('pointercancel', up, true)
-  }
-  const [, tick] = useState(0)
-
-  const upload = async (fileList) => {
-    for (const f of Array.from(fileList || [])) {
-      setUploading((n) => n + 1)
-      try {
-        const res = await fetch(`${BASE}/api/upload?name=${encodeURIComponent(f.name || 'photo.jpg')}`, { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error)
-        setDraft((d) => ({ ...d, files: [...d.files, { name: f.name, path: data.path, image: f.type.startsWith('image/'), size: f.size, preview: f.type.startsWith('image/') ? `${BASE}/api/upload/raw?path=${encodeURIComponent(data.path)}` : null }] }))
-      } catch (e) { setNote(t('Upload failed: {error}', { error: e.message })) } finally { setUploading((n) => n - 1) }
-    }
-  }
+  const attach = useAttach({ setDraft, setNote, count: uploading, setCount: setUploading })
 
   // now: while the agent is working, send this now (Send now) rather than in its turn, never stopping it.
   const send = async (now = false) => {
@@ -614,10 +775,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       openTool(tool.id, files, 'say', { now: atOnce(tool) })
       return
     }
-    // Plain paths, in the order of the chips: Claude turns each into an image in that order, so
-    // "image 2" means the same to it as the second chip. (Labels between the paths stop that.)
-    const attach = draft.files.length ? `\n\nAttached: ${draft.files.map((f) => f.path).join(' ')}` : ''
-    const message = `${text}${attach}`.trim()
+    const message = withFiles(text, draft.files)
     const prev = draft
     pushHist(id, text)
     hist.current = null
@@ -628,25 +786,6 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     // Not sent: what you wrote comes back, in front of anything you've written since.
     if (ok === false) setDraft((d) => (d.text.trim() || d.files.length ? { text: `${prev.text}\n\n${d.text}`.trim(), files: [...prev.files, ...d.files] } : prev))
     else if (wasEditing) endEdit(false)
-  }
-
-  // Pasted screenshots/photos and dropped files upload like the paperclip.
-  const filesFrom = (dt) => {
-    const out = [...(dt?.files || [])]
-    if (!out.length) for (const it of dt?.items || []) if (it.kind === 'file') { const f = it.getAsFile(); if (f) out.push(f) }
-    return out.map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `pasted-${Date.now()}${i ? `-${i}` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })))
-  }
-  const onPaste = (e) => {
-    const files = filesFrom(e.clipboardData)
-    if (!files.length) return // plain text pastes normally
-    e.preventDefault()
-    upload(files)
-  }
-  const [dragging, setDragging] = useState(false)
-  const dropProps = {
-    onDragOver: (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDragging(true) } },
-    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) },
-    onDrop: (e) => { const files = filesFrom(e.dataTransfer); setDragging(false); if (files.length) { e.preventDefault(); upload(files) } },
   }
 
   // Slash menu state: shown while the box holds just "/word", while picking an argument, or when
@@ -1057,21 +1196,12 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     enter.onKeyDown(e, hist.current ? { value: v, selectionStart: v.length, selectionEnd: v.length } : e.currentTarget)
   }
 
-  const recording = mine && (dict.phase === 'opening' || dict.phase === 'listening')
-  const busy = mine && dict.phase === 'working'
-  useEffect(() => { if (!recording) return; const t = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(t) }, [recording])
-  const secs = recording ? Math.max(0, Math.floor((Date.now() - dict.since) / 1000)) : 0
-  const touch = matchMedia('(pointer: coarse)').matches
-  const keyName = keyLabel(dictationKey(settings()), keysPlatform())
-  const dictNote = mine && dict.phase === 'idle' && !dict.setup && dict.note
   const canSend = !!(draft.text.trim() || draft.files.length) && !uploading
   // Sending now waits its turn: the agent is working (a sent message's edit goes in at once).
   const queues = agentBusy && !editing
   // The caret back in what's written (src/enter.js), so Enter is a new line there (not after ↑).
   const keys = { mode: enter.mode, mid: enter.mid && !hist.current }
-  const attachNums = numbered(draft.files)
-  const attachPics = draft.files.filter((f) => f.image && f.preview).map((f) => ({ path: f.path, src: f.preview, name: attachNums.count > 1 ? t('Image {n} · {name}', { n: attachNums.of(f), name: f.name }) : f.name }))
-  const status = busy ? (dict.early ? t('Still writing out the last one…') : t('Transcribing on your computer…')) : uploading ? (uploading > 1 ? t('Uploading {n} files…', { n: uploading }) : t('Uploading {n} file…', { n: uploading })) : null
+  const status = mic.said || attach.said
   const stopBtn = onStop && <button className="stop-btn" onClick={onStop} title={t('Stop what the agent is doing')} aria-label={t('Stop the agent')}><Icon name="stop" size={phone ? 13 : 11} /> {t('Stop')}</button>
   // Send now never stops what the agent is doing (Stop does): it takes it in as it works, or it goes
   // first the moment the agent is free (server/index.js steer).
@@ -1091,9 +1221,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       {menuOpen && <SlashMenu items={atItems} sel={mentionSel} onHover={setMentionSel} onPick={pickMention} title={menuTitle} note={[warn, tickCap].filter(Boolean).join(' · ') || meetFrom || mailFrom} warn={!!warn} empty={listEmpty} end={meetEnd} back={onlyList}
         scopes={mentionScopes} jumps={keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps} mention
         ticks={ticks} onTick={tickRow} tickKey={armed || ticks.size ? 'Space' : `${modKey()}-click`} add={addLabel && { label: addLabel, run: addTicked }} />}
-      {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
-      {note && <div className="comp-note" role="status">{note}</div>}
-      {dictNote && <div className="comp-note" role="status">{dictNote} {dict.noteCause && <ReportThis cause={dict.noteCause} />} {dict.retry && <button className="link-btn" onClick={() => retry()}>{t('Try again')}</button>} {dict.useService && <button className="link-btn" onClick={() => retry(dict.useService.id)}>{t('Use {service} for this', { service: dict.useService.label })}</button>} <FellBack fb={dict.fellBack} /> <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
+      <BoxNotes mic={mic} note={note} />
       {phone && (agentBusy || status) && (
         <div className="comp-busy">
           <span className="comp-busy-text" role="status">
@@ -1104,40 +1232,15 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
           {agentBusy && stopBtn}
         </div>
       )}
-      <div ref={rootRef} className={`composer ${recording ? 'rec' : ''} ${dragging ? 'drop' : ''} ${manualH ? 'sized' : ''} ${dictated ? 'dictated' : ''}`} {...dropProps} onPaste={onPaste}>
+      <div ref={rootRef} className={`composer ${recording ? 'rec' : ''} ${attach.dragging ? 'drop' : ''} ${manualH ? 'sized' : ''} ${dictated ? 'dictated' : ''}`} {...attach.dropProps} onPaste={attach.onPaste}>
         <div className="comp-grip" role="separator" aria-orientation="horizontal" aria-label={t('Resize the message box')} title={manualH ? t('Drag to resize · double-click to fit the text again') : t('Drag to make the box taller')}
           onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp} onDoubleClick={() => setManualH(null)}
           tabIndex={0} onKeyDown={(e) => {
             if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const cur = taRef.current?.offsetHeight || 40; setManualH(Math.max(40, Math.min(window.innerHeight * 0.7, cur + (e.key === 'ArrowUp' ? 40 : -40)))) }
             if (e.key === 'Escape' || e.key === 'Enter') setManualH(null)
           }}><span /></div>
-        {draft.files.length > 0 && (
-          <div className="attach-row">
-            {draft.files.map((f) => {
-              const n = attachNums.count > 1 ? attachNums.of(f) : null
-              const label = f.image ? (n ? t('Image {n}', { n }) : f.name) : f.name
-              return (
-                <span key={f.path} className={`attach-chip ${f.image && f.preview ? 'pic' : ''}`} title={f.image ? (n ? t('{name} · click to view. Call it "image {n}" in your message.', { name: f.name, n }) : t('{name} · click to view', { name: f.name })) : f.path}>
-                  {f.image && f.preview
-                    ? <button type="button" className="attach-view" onClick={() => setViewing(attachPics.findIndex((p) => p.path === f.path))} aria-label={t('View {name}', { name: label })}><img className="attach-thumb" src={f.preview} alt="" />{n && <span className="pic-num">{n}</span>}</button>
-                    : <Icon name={f.image ? 'image' : 'file'} size={12} />}
-                  <span className="attach-name">{label}</span>
-                  <button type="button" aria-label={t('Remove {name}', { name: label })} onClick={() => setDraft((d) => ({ ...d, files: d.files.filter((x) => x.path !== f.path) }))}><Icon name="x" size={11} /></button>
-                </span>
-              )
-            })}
-          </div>
-        )}
-        {viewing != null && attachPics[viewing] && <Lightbox pics={attachPics} at={viewing} onAt={setViewing} onClose={() => setViewing(null)} />}
-        {recording ? (
-          <div className="rec-bar" role="status" aria-live="polite">
-            <span className="rec-dot" />
-            <span className="rec-time">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
-            {/* Live words (dictation/controller.js): what's been heard so far, in place of the meter. */}
-            {dict.live ? <LiveWords text={dict.live} className="rec-live" />
-              : <span className="rec-meter"><span style={{ transform: `scaleX(${0.08 + dict.level * 0.92})` }} /></span>}
-          </div>
-        ) : (
+        <Attached files={draft.files} onRemove={(f) => setDraft((d) => ({ ...d, files: d.files.filter((x) => x.path !== f.path) }))} />
+        {recording ? <RecBar mic={mic} /> : (
           <textarea
             ref={taRef}
             value={draft.text}
@@ -1146,44 +1249,31 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
             onChange={(e) => { moved(); hist.current = null; setDraft((d) => ({ ...d, text: e.target.value })); trackCaret(e); enter.box.onSelect(e) }}
             onSelect={(e) => { trackCaret(e); enter.box.onSelect(e) }}
             onPointerDown={moved}
-            onFocus={(e) => { loadPast(); noteBoxFocus(id); enter.box.onFocus(e) }}
+            onFocus={(e) => { loadPast(); noteBoxFocus(id); beenIn(e.currentTarget); enter.box.onFocus(e) }}
             onBlur={enter.box.onBlur}
             onKeyDown={onKeyDown}
             data-composer={id}
           />
         )}
         <div className="comp-tools">
-          {recording ? (
-            <>
-              <span className="comp-hint">{touch ? (dict.mode === 'free' ? t("Listening… tap ✓ when you're done") : t('Talking… let go to add it')) : listeningHint(dict.mode, keyName)}</span>
-              <button className="comp-text-btn" onClick={cancel}>{t('Cancel')}</button>
-              <button className="send rec-stop" onClick={finish} disabled={dict.phase !== 'listening'} aria-label={t('Stop and transcribe')} title={t('Stop and transcribe')}><Icon name="check" size={16} /></button>
-            </>
-          ) : (
+          {recording ? <RecActs mic={mic} /> : (
             <>
               {/* Slash commands, attaching, saved prompts and the keys under one +; @ beside it where
                   there's room (a narrow box, a phone's, has it in the + too). */}
-              <span className="comp-more">
-                <button className={`comp-btn ${more ? 'on' : ''}`} onClick={() => setMore((v) => !v)} aria-label={t('Attach, saved prompts and keys')} aria-haspopup="menu" aria-expanded={more} title={t('Attach, slash commands, saved prompts, keys')}><Icon name="plus" size={17} /></button>
-                {more && <Menu align="left up" onClose={() => setMore(false)} items={[
-                  { icon: 'paperclip', label: t('Attach a photo or file'), run: () => fileRef.current?.click() },
-                  commandsUrl && { icon: 'slash', label: t('Slash commands'), run: toggleSlash },
-                  filesUrl && { icon: 'at', label: t('Mention: files, meetings, Computer Use'), run: mentionNow },
-                  { icon: 'star', label: t('Saved prompts'), run: () => setSavedOpen(true) },
-                  onToggleKeys && { icon: 'keyboard', label: keysOpen ? t('Hide the keys') : t('Keys: Esc, arrows, 1, 2, 3'), run: onToggleKeys },
-                ]} />}
-              </span>
+              <BoxPlus label={t('Attach, saved prompts and keys')} title={t('Attach, slash commands, saved prompts, keys')} items={[
+                { icon: 'paperclip', label: t('Attach a photo or file'), run: () => fileRef.current?.click() },
+                commandsUrl && { icon: 'slash', label: t('Slash commands'), run: toggleSlash },
+                filesUrl && { icon: 'at', label: t('Mention: files, meetings, Computer Use'), run: mentionNow },
+                { icon: 'star', label: t('Saved prompts'), run: () => setSavedOpen(true) },
+                onToggleKeys && { icon: 'keyboard', label: keysOpen ? t('Hide the keys') : t('Keys: Esc, arrows, 1, 2, 3'), run: onToggleKeys },
+              ]} />
               {filesUrl && <button className={`comp-btn comp-wide at-btn ${mentionQ != null ? 'on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={mentionNow} aria-label={t('Mention')} title={t('Mention a file, a meeting or Computer Use (@)')}><Icon name="at" size={16} /></button>}
               <span className="saved-wrap">
                 {savedOpen && <SavedPrompts current={draft.text} onPick={pickSaved} onClose={() => setSavedOpen(false)} />}
               </span>
-              <button className={`comp-btn mic-btn ${busy ? 'busy' : ''}`} onPointerDown={micDown} onContextMenu={(e) => e.preventDefault()} disabled={busy} aria-label={t('Dictate')}
-                onClick={(e) => { if (e.detail === 0) { press({ kind: 'composer', id, caret: caretNow() }); release() } }}
-                title={touch ? t('Hold to talk, or tap and talk. Turned into text on your computer.') : t('Hold to talk, or click and talk. {key} works too. Turned into text on your computer.', { key: keyName })}>
-                <Icon name={busy ? 'refresh' : 'mic'} size={16} className={busy ? 'spin' : ''} />
-              </button>
+              <MicButton mic={mic} />
               {tools}
-              <input ref={fileRef} type="file" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+              <input ref={fileRef} type="file" multiple hidden onChange={(e) => { attach.upload(e.target.files); e.target.value = '' }} />
               {phone ? <span className="comp-hint" /> : <>
               <span className={`comp-hint ${status ? 'status' : ''}`}>{status || (agentBusy
                 // While it works, a message waits its turn (held by your computer), or goes now
