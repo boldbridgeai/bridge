@@ -14,6 +14,7 @@ xAI's own Grok, a safer Mac app, and security updates.
 - **A file Grok Build changed** opens as a diff in Chat, and the model menu shows the model it's on, also after `/model` in its terminal.
 - **Fixed**: Chat's diff of a file Antigravity CLI changed left out the quotes of a line that is wholly in quotes.
 - Antigravity CLI and Grok Build are checked against Chat every day, on their newest versions, as Claude Code and Codex are.
+- **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
 
 ### Security
 
@@ -117,7 +118,6 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **An agent started from a meeting's action item** opens in the project's own space.
 - **Its own branch** is offered to an agent only where git can make one. In a repository with no commits yet, it says why not.
 - **Words you dictate** go to the end of a draft you haven't clicked in.
-- **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
 - **About & Updates** says where your data is kept and how to delete it.
 
 ## 3.30.0-beta.9
