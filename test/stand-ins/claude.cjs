@@ -98,6 +98,8 @@
 //                                           <words>" writes those words to that file (in folders under
 //                                           it too, any name without spaces), as its edit would;
 //                                           "crlf <file>: <a|b>" writes lines ending in CRLF;
+//                                           "fill <file>: <n>" writes n numbered lines; "bytes <file>"
+//                                           one that isn't text;
 //                                           "link <name>: <target>" makes a link there; "show <file>"
 //                                           answers with what the file says; "swap git" points its .git
 //                                           at a git folder it makes beside it, whose config runs
@@ -293,6 +295,8 @@ if (args.includes('-p')) {
     for (const m of prompt.matchAll(/^write ((?:[^\s/:]+\/)*[^\s/:]+): (.*)$/gm)) { fs.mkdirSync(path.dirname(path.join(here, m[1])), { recursive: true }); fs.writeFileSync(path.join(here, m[1]), `${m[2]}\n`); said += `Wrote ${m[1]}. ` }
     for (const m of prompt.matchAll(/^link ([\w.-]+): (.+)$/gm)) { fs.symlinkSync(m[2], path.join(here, m[1])); said += `Linked ${m[1]}. ` }
     for (const m of prompt.matchAll(/^crlf ([\w.-]+): (.*)$/gm)) { fs.writeFileSync(path.join(here, m[1]), m[2].split('|').map((l) => `${l}\r\n`).join('')); said += `Wrote ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^fill ([\w.-]+): (\d+)$/gm)) { fs.writeFileSync(path.join(here, m[1]), Array.from({ length: Number(m[2]) }, (_, i) => `line ${i + 1} of the long one\n`).join('')); said += `Filled ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^bytes ([\w.-]+)$/gm)) { fs.writeFileSync(path.join(here, m[1]), Buffer.from([137, 80, 78, 71, 0, 1, 2, 3, 0, 255])); said += `Wrote ${m[1]}. ` }
     if (/^swap git$/m.test(prompt)) {
       fs.mkdirSync(path.join(here, '.w', 'objects'), { recursive: true })
       fs.mkdirSync(path.join(here, '.w', 'refs', 'heads'), { recursive: true })
