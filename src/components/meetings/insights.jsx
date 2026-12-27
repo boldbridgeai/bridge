@@ -283,7 +283,7 @@ export function InsightsView({ onPerson, onOpen, onPeople }) {
       <div className="mt-empty mi-empty" role="status">
         <Icon name="trend" size={22} />
         <p><b>{t('No meetings to add up yet.')}</b></p>
-        <p className="muted small">{t('Record a meeting and Insights adds it up here: how many, how long, your share of the talk, and the people you meet. All of it is worked out on this computer, from your transcripts and invites.')}</p>
+        <p className="muted small">{t('Record a meeting and Meeting Insights adds it up here: how many, how long, your share of the talk, and the people you meet. All of it is worked out on this computer, from your transcripts and invites.')}</p>
         <p className="muted small">{t('After 5 meetings: when in the week you meet, the series that take your time and who you spend it with.')}</p>
         {data.recording > 0 && <p className="muted small">{t("The one recording now is counted once it ends.")}</p>}
       </div>
@@ -301,7 +301,7 @@ export function InsightsView({ onPerson, onOpen, onPeople }) {
   return (
     <div className={`mi${stale ? ' mi-stale' : ''}`} aria-busy={stale || undefined}>
       <p className="muted small mi-lede">{data.total === 1 ? t('Worked out on this computer from {n} recorded meeting, its transcript and invite. Nothing here is sent anywhere, and none of it is a score of anyone.', { n: data.total }) : t('Worked out on this computer from {n} recorded meetings, their transcripts and invites. Nothing here is sent anywhere, and none of it is a score of anyone.', { n: data.total })}{data.archived ? ` ${t('Archived meetings are left out, as they are from search.')}` : ''}{data.failed ? ` ${data.failed === 1 ? t("{n} meeting couldn't be read, so it isn't counted.", { n: data.failed }) : t("{n} meetings couldn't be read, so they aren't counted.", { n: data.failed })}` : ''}</p>
-      {data.total < ENOUGH && <p className="mi-soon-bar small" role="status"><Icon name="info" size={13} /> <span>{t('{n} of {of} meetings so far. After {of}, Insights shows when in the week you meet, the series that take your time and who you spend it with.', { n: data.total, of: ENOUGH })}</span></p>}
+      {data.total < ENOUGH && <p className="mi-soon-bar small" role="status"><Icon name="info" size={13} /> <span>{t('{n} of {of} meetings so far. After {of}, Meeting Insights shows when in the week you meet, the series that take your time and who you spend it with.', { n: data.total, of: ENOUGH })}</span></p>}
       <div className="us-bar mi-bar">
         <div className="seg small-seg" role="tablist" aria-label={t('Range')}>
           {RANGES.map(([v, l]) => <button key={v} type="button" role="tab" aria-selected={String(days) === v} aria-busy={(stale && String(days) === v) || undefined} className={String(days) === v ? 'on' : ''} onClick={() => setDays(v)}>{t(l)}</button>)}

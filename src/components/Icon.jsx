@@ -227,7 +227,7 @@ export const areaColor = (icon) => AREA_COLOR[icon] || 'gray'
 export const NavIcon = ({ icon, color }) => <Gi icon={icon} color={color || areaColor(icon)} size={12} className="gi-s" />
 
 const STATUS = {
-  blocked: { icon: 'alert', label: 'Needs you' },
+  blocked: { icon: 'alert', label: 'Needs You' },
   done: { icon: 'check', label: 'Done' },
   working: { icon: 'refresh', label: 'Working' },
   idle: { icon: 'pause', label: 'Idle' },

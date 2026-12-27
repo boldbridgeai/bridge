@@ -303,7 +303,7 @@ export function editHome() {
 
 // The order, picked once and kept in this browser: what needs you first, newest, oldest, or in a
 // group for each computer or each kind.
-const SORTS = [['needs', tx('Needs you first')], ['newest', tx('Newest first')], ['oldest', tx('Oldest first')], ['device', tx('By computer')], ['kind', tx('By kind')]]
+const SORTS = [['needs', tx('Needs You first')], ['newest', tx('Newest first')], ['oldest', tx('Oldest first')], ['device', tx('By computer')], ['kind', tx('By kind')]]
 function useSort() {
   const [by, setBy] = useState(() => { try { const v = localStorage.getItem('cc-home-sort'); return SORTS.some(([k]) => k === v) ? v : 'needs' } catch { return 'needs' } })
   const pick = (v) => { setBy(v); try { localStorage.setItem('cc-home-sort', v) } catch { /* no storage */ } }
@@ -794,7 +794,7 @@ function Away({ rows, open, setOpen, cards, askCards, list, task, quiet }) {
                 <Icon name="chevron" size={12} className={`caret ${on ? 'rot90' : ''}`} />
                 <span className={`mc-dot ${r.d.online ? 'on' : ''}`} />
                 <b className="hm-away-name">{r.d.name}</b>
-                <span className="hm-away-sub">{bits.length ? bits.join(' · ') : t('Nothing waiting on you there')}{r.d.online ? '' : ` · ${t('offline')}`}</span>
+                <span className="hm-away-sub">{bits.length ? bits.join(' · ') : t('Nothing needs you there')}{r.d.online ? '' : ` · ${t('offline')}`}</span>
                 {some && <span className="hm-away-show">{on ? t('Hide') : t('Show')}</span>}
               </button>
               {r.d.partial && r.d.online && <p className="muted small hm-away-note">{t('Only what needs you, for now: update Bridge AI on it to see its meetings, tasks and whiteboards here.')}</p>}
@@ -1156,7 +1156,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
         {needs.length > 0 ? grouped(needs, sort, devices, cards) : asksHere ? null
           : pinnedOf('needs') ? <p className="muted small hm-none">{t('Pinned, at the top.')}</p>
             : (
-              <NextStep inline className="hm-empty" icon="check" color="green" title={on ? t('Nothing needs you on {name} right now.', { name: on }) : t('Nothing waits on you.')}
+              <NextStep inline className="hm-empty" icon="check" color="green" title={on ? t('Nothing needs you on {name} right now.', { name: on }) : t('Nothing needs you right now.')}
                 actions={<button type="button" className="btn small" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
                 {t('Questions, approvals and finished work appear here.')}
               </NextStep>
@@ -1230,7 +1230,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     ),
     away: awayBy.length > 0
       ? <Away rows={awayBy} open={awayOpen} setOpen={setAwayOpen} cards={cards} askCards={askCards} list={rows} task={(i) => taskRow(i, i.task.due ? lead(i) : i.task.status === 'doing' ? { text: t('On it'), cls: 'doing' } : null)} quiet={(list) => <QuietThere items={list} {...quietProps} multi={false} />} onShowAll={() => setDevice('all')} />
-      : <p className="ht-none">{!multi ? t('No other computer is linked to this one.') : !focus ? t("Shown while Home shows this computer's things") : t('Nothing waiting on you on your other computers.')}</p>,
+      : <p className="ht-none">{!multi ? t('No other computer is linked to this one.') : !focus ? t("Shown while Home shows this computer's things") : t('Nothing needs you on your other computers.')}</p>,
   }
   const [emptyTiles, setEmptyTiles] = useState({})
   const markEmpty = useCallback((id, val) => setEmptyTiles((s) => (!!s[id] === !!val ? s : { ...s, [id]: !!val })), [])
@@ -1693,7 +1693,7 @@ export function Everything({ phone = false, onOpenAgent, onOpenMeeting, onOpenBo
         {/* Nothing anywhere yet, on the only computer: what shows here, and the way to start. A
             filter that lets nothing through: said, with the way back to everything. */}
         {error && !things.length ? null : settled && !things.length && devices.length <= 1 ? (
-          <NextStep className="ey-empty" icon="grid" title={t('Nothing running or waiting on you yet.')}
+          <NextStep className="ey-empty" icon="grid" title={t('No agents, and nothing needs you yet.')}
             actions={onView && <>
               <button type="button" className="btn small primary" onClick={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>
               <button type="button" className="btn small" onClick={() => onView('view:tools')}><Icon name="toolbox" size={12} /> {t('Open Tools')}</button>

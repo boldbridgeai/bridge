@@ -6,6 +6,7 @@ import { PaneHeader, useMedia, store } from '../layout.jsx'
 import { WhiteboardPage } from '../../lazy.jsx'
 import { Menu, fileOp } from '../FileExtras.jsx'
 import { t, tx, locale } from '../../i18n/index.js'
+import { agentName } from '../../agentTitle.js'
 import { openFile, bytesOf, loadFile, rawUrl, slimUrl, versionUrl, saveFile, changedSince, restoreVersion, base64, extOf, movedTo, saveCopy, wholeFile, keepDraft, draftOf, draftBytes, dropDraft } from './files.js'
 import { MidName } from '../files/names.jsx'
 import { useDesignPacks, PacksSection, packFor } from './packs.jsx'
@@ -1025,7 +1026,7 @@ function AskAgent({ f, meta, selection, onClose, onSent }) {
         <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={t('What to change: "make this shorter", "add a column for Q4 totals", "a slide on pricing after this one"')} rows={4} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e) }} />
         <label className="sd-ask-to">{t('To')}
           <select value={to} onChange={(e) => setTo(e.target.value)}>
-            {agents.map((a) => <option key={a.paneId} value={a.paneId}>{a.title || a.kindLabel} · {a.kindLabel}{a.status === 'working' ? ` (${t('working')})` : ''}</option>)}
+            {agents.map((a) => <option key={a.paneId} value={a.paneId}>{agentName(a)} · {a.kindLabel}{a.status === 'working' ? ` (${t('working')})` : ''}</option>)}
             <option value="new">{t('A new agent in this folder')}</option>
           </select>
         </label>

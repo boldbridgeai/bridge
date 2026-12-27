@@ -22,6 +22,7 @@ import { question, pick } from './notify.js'
 import { preview } from './transcripts.js'
 import { latest, rank } from '../shared/focus.js'
 import { detectLimitOrOffline } from '../shared/router.js'
+import { agentName } from '../shared/agentname.js'
 
 const FILE = cacheFile('needs-you.json')
 const MAX = 60
@@ -29,10 +30,10 @@ const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || ''
 // Cut at a whole word: an agent's last message never ends in half of one ("…on your list, fr…").
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); if (t.length <= n) return t; const c = t.slice(0, n); return `${(c.slice(0, c.lastIndexOf(' ')) || c).replace(/[\s,;:.-]+$/, '')}…` }
 
-// What the inbox calls an agent: its tab's name, as the sidebar does (on Windows its terminal's
-// title can be the shell's, the same for every agent), else its title; and the project it works on.
+// What the inbox calls an agent, as every list does (shared/agentname.js), a Chief of Staff thread
+// with its topic; and the project it works on.
 export const nameOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.thread.name}` : 'Chief of Staff')
-  : (a.tab && !/^\d+$/.test(a.tab) ? a.tab : null) || a.title || a.kindLabel || 'Agent')
+  : agentName(a))
 export function projectOf(a) {
   if (a.cloud) return a.cloud.repo ? base(a.cloud.repo) : null
   if (a.chief || a.plainChat) return null
@@ -103,7 +104,7 @@ export function order(items, by = 'urgent') {
 // you, with nothing to answer from here (opening it does), and what finished.
 export function fromAgents(agents) {
   return (Array.isArray(agents) ? agents : []).map((a) => (a?.status === 'blocked' || a?.status === 'done'
-    ? { id: `${a.paneId}@old`, paneId: a.paneId, seq: null, type: a.status === 'blocked' ? 'question' : 'review', text: null, answers: null, agent: { title: a.title || a.kindLabel || 'Agent', kind: a.kind, kindLabel: a.kindLabel || a.kind, chief: !!a.chief, project: null } }
+    ? { id: `${a.paneId}@old`, paneId: a.paneId, seq: null, type: a.status === 'blocked' ? 'question' : 'review', text: null, answers: null, agent: { title: a.name || nameOf(a), kind: a.kind, kindLabel: a.kindLabel || a.kind, chief: !!a.chief, project: null } }
     : null)).filter(Boolean)
 }
 

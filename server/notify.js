@@ -13,6 +13,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
+import { agentName } from '../shared/agentname.js'
 import { parseScreen } from '../src/components/questionParse.js'
 
 const channels = new Set()
@@ -228,7 +229,7 @@ export function onFleet(fleet, cfg = {}) {
     const changed = before ? before.status !== a.status || before.seq !== a.seq : primed
     // (Not the Slack Bot's answering agents: the front desk says when an answer waits, frontdesk.js.)
     if (!changed || isMuted(a.paneId) || a.helper?.list || (a.status !== 'blocked' && quiet(a.paneId))) continue
-    const label = a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.thread.name}` : 'Chief of Staff') : a.title || a.tab || a.workspace || 'An agent'
+    const label = a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.thread.name}` : 'Chief of Staff') : agentName(a)
     const where = a.cloud ? [`${a.cloud.label} cloud`, a.cloud.repo].filter(Boolean).join(' · ') : [a.workspace, a.tab && a.tab !== label ? a.tab : null].filter(Boolean).join(' › ')
     if (a.status === 'blocked' && want.needsYou !== false) {
       // Say what it's asking, so you know whether it can wait, and what else waits (the inbox it

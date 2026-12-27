@@ -12,6 +12,7 @@ import { add as countUse } from '../counts.js'
 import { screenActions } from '../screenActions.js'
 import { useFinder, openThread, cantResume, targetsOf } from '../finder.js'
 import { useMine } from '../mine.js'
+import { agentName } from '../agentTitle.js'
 import { FoundWhy, FinderNotes, Marked, placeOfThread, ago } from './FoundThread.jsx'
 import { openMeeting } from './meetings/recording.jsx'
 import { meetingsAt } from './memory/open.js'
@@ -98,7 +99,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
   // Where file search looks: the open agent's folder, or the open shell tab's first pane.
   const active = (() => {
     const a = fleet?.agents?.find((x) => x.paneId === activeId)
-    if (a) return { id: a.paneId, paneId: a.paneId, label: a.chief ? chiefName(a) : a.title || a.tab }
+    if (a) return { id: a.paneId, paneId: a.paneId, label: a.chief ? chiefName(a) : agentName(a) }
     const t = activeId?.startsWith('tab:') && fleet?.tabs?.find((x) => `tab:${x.tabId}` === activeId)
     const p = t && (t.panes.find((x) => !x.agent) || t.panes[0])
     return p ? { id: activeId, paneId: p.paneId, label: t.label } : null
@@ -143,13 +144,13 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     const main = (fleet?.agents || []).find((a) => a.chief && a.thread?.main)
     for (const a of fleet?.agents || []) {
       if (a === main && actions.some((x) => x.id === 'a:mate')) continue
-      const label = a.chief ? chiefName(a) : a.title || a.tab
-      out.push({ id: a.paneId, group: t('Agents'), label, sub: [mine, `${a.workspace} › ${a.tab}`, tildePath(a.cwd)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.workspace} ${a.tab} ${a.cwd} ${a.worktree?.branch || ''} ${mine || ''}`, run: () => onOpen(a.paneId) })
+      const label = a.chief ? chiefName(a) : agentName(a)
+      out.push({ id: a.paneId, group: t('Agents'), label, sub: [mine, `${a.workspace} › ${a.tab}`, tildePath(a.cwd)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.title || ''} ${a.workspace} ${a.tab} ${a.cwd} ${a.worktree?.branch || ''} ${mine || ''}`, run: () => onOpen(a.paneId) })
     }
     // Your other computers', as this one last heard of them (only those that are on).
     for (const m of elsewhere) for (const a of m.agents) {
-      const label = a.name || a.title || a.kindLabel
-      out.push({ id: `m:${m.id || ''}:${a.paneId}`, group: t('Agents'), label, sub: [m.name, [a.workspace, a.project].filter(Boolean).join(' › '), ago(a.doing?.at || a.statusSince)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.workspace || ''} ${a.project || ''} ${a.branch || ''} ${m.name}`, run: () => onOpenOn(m.id, a.paneId, { device: m.name, title: label, kind: a.kind }) })
+      const label = a.name || agentName(a)
+      out.push({ id: `m:${m.id || ''}:${a.paneId}`, group: t('Agents'), label, sub: [m.name, [a.workspace, a.project].filter(Boolean).join(' › '), ago(a.doing?.at || a.statusSince)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.title || ''} ${a.workspace || ''} ${a.project || ''} ${a.branch || ''} ${m.name}`, run: () => onOpenOn(m.id, a.paneId, { device: m.name, title: label, kind: a.kind }) })
     }
     for (const tab of fleet?.tabs || []) {
       if (!tab.panes.some((p) => !p.agent) || tab.panes.some((p) => p.agent)) continue

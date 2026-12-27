@@ -10,7 +10,7 @@ export function CloudMark({ provider, label, size = 16 }) {
   return <span className="cloud-mark" style={{ width: size, height: size, fontSize: Math.round(size * 0.55) }} aria-hidden="true">{(label || provider || '?').slice(0, 1)}</span>
 }
 
-const STATE_LABEL = { blocked: tx('Needs you'), done: tx('Done'), working: tx('Working'), idle: tx('Idle') }
+const STATE_LABEL = { blocked: tx('Needs You'), done: tx('Done'), working: tx('Working'), idle: tx('Idle') }
 export const stateLabel = (a) => (a.cloud?.failed ? t('Failed') : STATE_LABEL[a.status] ? t(STATE_LABEL[a.status]) : t('Unknown'))
 
 // The pull request, or else the provider's own page for it.

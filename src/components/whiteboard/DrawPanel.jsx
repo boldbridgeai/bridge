@@ -5,6 +5,7 @@ import { AssistHead } from '../AiAssist.jsx'
 import { usePersisted } from '../layout.jsx'
 import { api, usePoll, fmtRelative } from '../../api.js'
 import { t, tx } from '../../i18n/index.js'
+import { agentName } from '../../agentTitle.js'
 import { defaultKey, keyLabel } from '../../../shared/dictation/keys.js'
 import { fromMermaid, placeBeside, describe, applyOps, groupBy } from './convert.js'
 import { fromSpec } from './spec.js'
@@ -54,7 +55,7 @@ function useChoices(from) {
     if (!from || from === 'board') return
     const get = from === 'meeting' ? api('/meetings').then((r) => (r.meetings || []).filter((m) => !m.archived).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))).slice(0, 40).map((m) => ({ id: m.id, label: `${m.title} · ${new Date(m.startedAt).toLocaleDateString()}` })))
       : from === 'project' ? api('/projects').then((r) => (r.projects || []).map((p) => ({ id: p.path, label: p.name })))
-        : api('/fleet').then((f) => (f.agents || []).filter((a) => !a.chief && !a.cloud && !a.shellTab).map((a) => ({ id: a.paneId, label: `${a.title || a.kind}${a.workspace ? ` · ${a.workspace}` : ''}` })))
+        : api('/fleet').then((f) => (f.agents || []).filter((a) => !a.chief && !a.cloud && !a.shellTab).map((a) => ({ id: a.paneId, label: `${agentName(a)}${a.workspace ? ` · ${a.workspace}` : ''}` })))
     get.then(setItems).catch(() => setItems([]))
   }, [from])
   return items

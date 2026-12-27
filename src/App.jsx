@@ -581,7 +581,7 @@ function App() {
     const live = d?.agents?.find((x) => x.paneId === r.pane)
     const info = remoteInfo[id] || {}
     // name: what that device's sidebar calls it (its tab's name; older devices send only a title).
-    return { paneId: id, remote: r, title: live?.name || live?.title || info.title || t('Agent'), device: d?.name || info.device || '', kind: live?.kind || info.kind, status: live?.status || (d && !d.online ? 'unknown' : info.status || 'unknown') }
+    return { paneId: id, remote: r, title: live ? live.name || agentName(live) : info.title || t('Agent'), device: d?.name || info.device || '', kind: live?.kind || info.kind, status: live?.status || (d && !d.online ? 'unknown' : info.status || 'unknown') }
   })
   const byId = Object.fromEntries([...shellTabs, ...agents, ...views, ...remotes].map((a) => [a.paneId, a]))
   // The chief of staff: Main, of its threads (each thread is a chief of its own).
@@ -713,7 +713,7 @@ function App() {
       // In the Mac app, Bridge itself posts these (so they work while the window is hidden).
       if (before && before !== a.status && (a.status === 'blocked' || a.status === 'done') && document.hidden && !window.bridgeApp && !a.muted &&
         'Notification' in window && Notification.permission === 'granted') {
-        const name = a.title || a.workspace
+        const name = a.chief ? nameOf(a) : agentName(a)
         const show = (q) => {
           const n = new Notification(a.status === 'blocked' ? (q?.text ? t('{name} needs you', { name }) : t('Agent needs you')) : t('Agent finished'), { body: q?.text || name, tag: a.paneId, silent: conf?.alertSounds === false })
           n.onclick = () => { window.focus(); if (a.status === 'blocked') showChat(a.paneId); openAgentRef.current?.(a.paneId); n.close() }
@@ -748,7 +748,7 @@ function App() {
   useEffect(() => {
     if (!relayActivity || !fleet || fleet.down) return
     const there = machineId ? [] : (macs?.machines || []).filter((m) => m.state === 'linked' && m.online && !m.notLetIn && Array.isArray(m.agents))
-      .flatMap((m) => m.agents.filter((a) => a?.paneId && (a.status === 'working' || a.status === 'blocked')).map((a) => ({ id: `${m.id}:${a.paneId}`, name: `${a.name || a.title || 'Agent'} · ${m.name}`, status: a.status, computer: m.name })))
+      .flatMap((m) => m.agents.filter((a) => a?.paneId && (a.status === 'working' || a.status === 'blocked')).map((a) => ({ id: `${m.id}:${a.paneId}`, name: `${a.name || agentName(a)} · ${m.name}`, status: a.status, computer: m.name })))
     // With the herdr session: another session's agents left the view, they didn't finish.
     relayActivity([...agents.map((a) => ({ id: a.paneId, name: nameOf(a), status: a.subagents?.running && (a.status === 'done' || a.status === 'idle') ? 'working' : a.status })), ...there], { session: fleet.session || null })
   }, [fleet, macs]) // eslint-disable-line react-hooks/exhaustive-deps

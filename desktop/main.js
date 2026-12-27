@@ -1617,13 +1617,13 @@ function notifyWeek(x) {
 const seen = new Map() // paneId -> { status, seq } last seen
 const live = new Map() // paneId -> Notification (kept so macOS doesn't drop the click handler)
 async function notifyFor(a) {
-  const label = a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace
+  const label = a.chief ? 'Chief of Staff' : await rootImport(path.join('shared', 'agentname.js')).then((m) => m.agentName(a), () => a.title || a.tab || a.kindLabel || 'Agent')
   const blocked = a.status === 'blocked'
   const q = blocked ? await fetch(`${URL_BASE}/api/agents/${encodeURIComponent(a.paneId)}/question`).then((r) => r.json(), () => null).catch(() => null) : null
   // Bridge AI's sounds off (the speaker in the top bar): it still shows, quietly.
   const quiet = await fetch(`${URL_BASE}/api/config`).then((r) => r.json()).then((c) => c.alertSounds === false, () => false).catch(() => false)
   const n = new Notification({
-    title: blocked ? (q?.text ? `${label} needs you` : 'Needs you') : 'Finished',
+    title: blocked ? (q?.text ? `${label} needs you` : 'Needs You') : 'Finished',
     subtitle: `${a.workspace}${a.tab && a.tab !== label ? ` › ${a.tab}` : ''}`,
     body: q?.text || label,
     silent: !blocked || quiet,

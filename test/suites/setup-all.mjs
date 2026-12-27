@@ -91,7 +91,7 @@ try {
     ok(!!(await until(async () => (await kit.api('/setup/plan')).needsYou === 'password', 15000)), 'the tab asks for the Mac\'s password: setup needs you')
     const term = await until(() => p.$('.sa-you .sa-term .xterm'), 15000)
     const you = await p.innerText('.sa-you').catch(() => '')
-    ok(!!term && /Needs you/.test(you) && /Mac's password, once: the one you log in to this Mac with/.test(you) && /Nothing shows as you type/.test(you), 'setup says it needs your password (the one you log in with, nothing showing as you type), with the terminal to type it in right there (not behind setup)', you)
+    ok(!!term && /Needs You/.test(you) && /Mac's password, once: the one you log in to this Mac with/.test(you) && /Nothing shows as you type/.test(you), 'setup says it needs your password (the one you log in with, nothing showing as you type), with the terminal to type it in right there (not behind setup)', you)
     ok(!!(await until(async () => /Password for this Mac, to set up Bridge AI:/.test(await p.innerText('.sa-you .sa-term').catch(() => '')), 5000)), 'and the question is in view in that terminal', await p.innerText('.sa-you .sa-term').catch(() => ''))
     await shot(p, `${tag}setup-all-needs-you`)
     if (term) {

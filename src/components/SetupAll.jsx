@@ -57,7 +57,7 @@ export function NeedsYou({ plan, onOpen }) {
   }[what]
   return (
     <div className="sa-you" role="status">
-      <p className="sa-you-say"><span className="sa-you-dot" aria-hidden="true" /><b>{t('Needs you')}</b> <span>{say}</span>
+      <p className="sa-you-say"><span className="sa-you-dot" aria-hidden="true" /><b>{t('Needs You')}</b> <span>{say}</span>
         {onOpen && plan.openId && <button type="button" className="link-btn small" onClick={() => onOpen(plan.openId)}>{t('Show it')}</button>}
       </p>
       {here && <div className="sa-term"><LiveShell key={plan.paneId} paneId={plan.paneId} /></div>}

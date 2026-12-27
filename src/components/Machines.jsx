@@ -271,7 +271,7 @@ export function MachineMenu({ phone = false }) {
           {paired.filter((c) => !linked.some((m) => bare(m.relay) === bare(c.relay))).map((c) => row(c.relay, c.name, phoneSays(c), c.online, false, close(() => pc.open(c.relay)), null, false, c.why === 'unreachable' ? t("This phone can't reach {name}'s relay just now. Check this phone's connection; it keeps trying.", { name: c.name }) : null))}
           <div className="menu-sep" />
           <button type="button" role="menuitem" className="menu-item" onClick={close(openMap)}>
-            <Icon name="grid" size={13} /> {t("What's running where")}
+            <Icon name="grid" size={13} /> {t('Agent Map')}
           </button>
           <button type="button" role="menuitem" className="menu-item" onClick={close(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'machines' } })))}>
             <Icon name="link" size={13} /> {t('Link a device…')}

@@ -435,7 +435,7 @@ export default function Onboarding({ onDone }) {
             {setup.plan.running ? t('Setting up in the background: {n} of {total} ready', { n: progress.ready, total: progress.total })
               : progress.left.length ? t('Set up: {n} of {total} ready. What\'s left is in {place}.', { place: where('setup'), n: progress.ready, total: progress.total })
                 : `${readyLine(progress.ids)}${progress.more ? ` ${t('More to set up is in {place}.', { place: where('setup') })}` : ''}`}
-            {WAITS[setup.plan.needsYou] && <span className="wiz-you"><span className="sa-you-dot" aria-hidden="true" /><b>{t('Needs you')}</b> <button type="button" className="link-btn small" onClick={() => setStep(steps.indexOf('setup'))}>{t(WAITS[setup.plan.needsYou])}</button></span>}
+            {WAITS[setup.plan.needsYou] && <span className="wiz-you"><span className="sa-you-dot" aria-hidden="true" /><b>{t('Needs You')}</b> <button type="button" className="link-btn small" onClick={() => setStep(steps.indexOf('setup'))}>{t(WAITS[setup.plan.needsYou])}</button></span>}
           </p>
         )}
         <footer className="wiz-foot">

@@ -7,7 +7,7 @@ import { t, tx } from '../i18n/index.js'
 import { whyNot } from './machineWhy.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { NextStep } from './layout.jsx'
-import { useNeeds, stateOf, HERE } from '../needs.js'
+import { useNeeds, stateOf, needWords, HERE } from '../needs.js'
 import './agentmap.css'
 
 // The agent map: what's running on which of your computers (server/agentmap.js), and in the
@@ -24,8 +24,8 @@ import './agentmap.css'
 // almost always stay on one computer, so they're shown in the rows themselves.
 
 const RANK = { blocked: 0, working: 1, done: 2, idle: 3, unknown: 4 }
-const STATE = { blocked: tx('Waiting on you'), working: tx('Working'), done: tx('Done'), idle: tx('Idle'), unknown: tx('Unknown') }
-const FILTERS = [['all', tx('All')], ['blocked', tx('Waiting')], ['working', tx('Working')], ['done', tx('Done')], ['idle', tx('Idle')]]
+const STATE = { blocked: tx('Needs You'), working: tx('Working'), done: tx('Done'), idle: tx('Idle'), unknown: tx('Unknown') }
+const FILTERS = [['all', tx('All')], ['blocked', tx('Needs You')], ['working', tx('Working')], ['done', tx('Done')], ['idle', tx('Idle')]]
 const OS = { mac: 'Mac', windows: 'Windows', linux: 'Linux' }
 const secs = (iso) => (iso ? Math.max(0, (Date.now() - Date.parse(iso)) / 1000) : null)
 
@@ -116,7 +116,7 @@ function Lane({ d, list, cloud = false, filter, hl, onOpen, onShow }) {
     xs: xs.sort((x, y) => (RANK[x.state] ?? 9) - (RANK[y.state] ?? 9) || (Date.parse(x.since || 0) || 0) - (Date.parse(y.since || 0) || 0)),
   })).sort((x, y) => place(x) - place(y) || x.label.localeCompare(y.label))
   const counts = list.reduce((c, a) => ({ ...c, [a.state]: (c[a.state] || 0) + 1 }), {})
-  const said = [counts.blocked && t('{n} waiting', { n: counts.blocked }), counts.working && t('{n} working', { n: counts.working })].filter(Boolean).join(' · ')
+  const said = [counts.blocked && needWords(counts.blocked), counts.working && t('{n} working', { n: counts.working })].filter(Boolean).join(' · ')
   // Who each Chief of Staff thread handed work to, by thread name.
   const handed = (name) => list.filter((x) => x.from?.includes(name))
   return (
@@ -135,7 +135,7 @@ function Lane({ d, list, cloud = false, filter, hl, onOpen, onShow }) {
       </header>
       {said && !off && <p className="am-said">{said}</p>}
       {off && list.length > 0 && <p className="am-said">{t('What it last said. It may have moved on since.')}</p>}
-      {!shown.length && <p className="muted am-none">{list.length ? t('Nothing here right now.') : cloud ? t('No cloud agents running.') : t('No agents')}</p>}
+      {!shown.length && <p className="muted am-none">{list.length ? t('Nothing here right now.') : cloud ? t('No cloud agents.') : t('No agents')}</p>}
       {groups.map((g) => (
         <div key={g.k} className="am-group">
           <h4><Icon name={g.k === 'chief' ? 'helm' : g.k === 'chat' ? 'chat' : 'folder'} size={11} /><span>{g.label}</span><span className="fcount">{g.xs.length}</span></h4>
@@ -219,7 +219,7 @@ export default function AgentMap({ onOpen, phone = false, controls = null }) {
           {t('Clear the search or filter to see every agent across your computers.')}
         </NextStep>
       ) : data && !everyone.length && devices.length <= 1 ? (
-        <NextStep className="am-empty" icon="grid" title={t('No agents running yet.')}
+        <NextStep className="am-empty" icon="grid" title={t('No agents yet.')}
           actions={<button type="button" className="btn small primary" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } }))}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
           {t('Start an agent in any folder and watch its live status across your computers here.')}
         </NextStep>

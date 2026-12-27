@@ -22,13 +22,14 @@ import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { openComputerUse } from './remote/remote.js'
 import { openProjectMemory, openSpaceMemory } from './memory/open.js'
+import { agentName as plainName } from '../agentTitle.js'
 import { useFocus } from '../focusmode.js'
 import { tucked, say, split, settleItems, EarlierFold, Since } from '../settled.jsx'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
 const RANK = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
-const STATUS_LABEL = { blocked: tx('Needs you'), done: tx('Done'), working: tx('Working'), idle: tx('Idle'), unknown: tx('Unknown') }
+const STATUS_LABEL = { blocked: tx('Needs You'), done: tx('Done'), working: tx('Working'), idle: tx('Idle'), unknown: tx('Unknown') }
 
 function worst(agents) {
   return agents.reduce((w, a) => ((RANK[a.status] ?? 9) < (RANK[w] ?? 9) ? a.status : w), 'unknown')
@@ -67,11 +68,9 @@ export function groupByWorkspace(fleet) {
 const rowCwd = (r) => (r.kind === 'agent' ? r.agent.cwd : r.tab?.panes.find((p) => !p.agent)?.cwd || r.tab?.panes[0]?.cwd)
 // On its own branch (a worktree Bridge AI made): { repo, branch, base }, else null.
 const rowTree = (r) => (r.kind === 'agent' ? r.agent.worktree : (r.tab?.panes.find((p) => !p.agent) || r.tab?.panes[0])?.worktree) || null
-// What an agent is called wherever it's listed: the tab's name you gave it (not a bare number), else
-// its own title; a Chief of Staff thread by its topic. One rule, so the sidebar, Dictations and the
-// dictation window can't name it differently (on Windows a terminal's title can be the shell's own,
-// "Administrator: C:\Windows\…").
-export const agentName = (a) => (a.chief ? (a.thread && !a.thread.main ? a.title : t('Chief of Staff')) : a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || t('agent'))
+// What an agent is called wherever it's listed (shared/agentname.js); a Chief of Staff thread by its
+// topic.
+export const agentName = (a) => (a.chief ? (a.thread && !a.thread.main ? a.title : t('Chief of Staff')) : plainName(a))
 const rowName = (r) => (r.kind === 'agent' ? agentName(r.agent) : (r.tab.label && !/^\d+$/.test(r.tab.label) ? r.tab.label : t('shell')))
 
 // own: it works on its own branch, in a worktree Bridge AI made.
@@ -144,7 +143,7 @@ function HoverCard({ row, rect, git, preview }) {
       <div className="hc-crumb">{row.tab?.workspace || a?.workspace}{row.tab && ` › ${row.tab.label}`}</div>
       <div className="hc-title">
         {a ? <StatusDot status={a.status} size={8} /> : <Icon name="terminal" size={12} />}
-        <b>{a ? (a.chief ? rowName(row) : a.title || rowName(row)) : rowName(row)}</b>
+        <b>{rowName(row)}</b>
       </div>
       <div className="hc-meta">
         {a ? <span>{a.cloud?.failed ? t('Failed') : awayWord(a) || t(STATUS_LABEL[a.status])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
@@ -435,7 +434,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                   <span>{launching ? t('Starting…') : t('Chief of Staff')}</span>
                   {!chiefKnown && <small>{t('Hands work to the right agent')}</small>}
                 </span>
-                {chief?.status === 'blocked' && <span className="rm-badge" title={t('Needs you')}>!</span>}
+                {chief?.status === 'blocked' && <span className="rm-badge" title={t('Needs You')}>!</span>}
               </button>
               {chief && (
                 <button type="button" className={`rail-board${helpersAtWork ? ' busy' : ''}`} onClick={goBoard} aria-label={t('Tasks board')}

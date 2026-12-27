@@ -11,7 +11,7 @@ import { makeRoutine, nameFrom, scheduleNear, shortDir } from './routineDraft.js
 import { t, tx, locale } from '../i18n/index.js'
 import { where } from './settings/search.js'
 
-const BOX = { message: tx('Message box'), new: tx('New'), tasks: tx('Tasks'), reply: tx('Needs you') }
+const BOX = { message: tx('Message box'), new: tx('New'), tasks: tx('Tasks'), reply: tx('Needs You') }
 const KEEP = { '30d': tx('30 days'), '90d': tx('90 days'), '1y': tx('a year') }
 const dayOf = (iso) => new Date(iso).toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' })
 const timeOf = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })

@@ -1176,7 +1176,7 @@ try {
     hold = false
     const text = await until(async () => { const x = await hm.innerText(); return /Nothing new to look at/.test(x) && x }, 10000)
     ok(!(await hm.locator('.hm-sort').count()), 'nothing at all: nothing to sort, so no order to pick')
-    ok(!!text && /Nothing waits on you/.test(text) && /A quiet hour/.test(text) && /Finished work, meeting notes and whiteboards an agent changed show here/.test(text) && /Nothing on your calendar for the rest of today or tomorrow, and no task with a day/.test(text) && /Nothing on Chief of Staff's list/.test(text), 'nothing at all: each part says there is nothing, and what would show there', text)
+    ok(!!text && /Nothing needs you/.test(text) && /A quiet hour/.test(text) && /Finished work, meeting notes and whiteboards an agent changed show here/.test(text) && /Nothing on your calendar for the rest of today or tomorrow, and no task with a day/.test(text) && /Nothing on Chief of Staff's list/.test(text), 'nothing at all: each part says there is nothing, and what would show there', text)
     await shot(p, `${tag}home-empty`)
     fail = true
     ok(!!(await until(async () => /Home couldn't update: the disk is full\. This is what it had last/.test(await hm.innerText()) && /Nothing new to look at/.test(await hm.innerText()), 12000)), "a look that fails: it says it couldn't update, and keeps what it had", await hm.innerText())

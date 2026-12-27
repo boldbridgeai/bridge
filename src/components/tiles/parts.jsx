@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot, Gi } from '../Icon.jsx'
 import { api, usePoll, onThisComputer, settingsChanged } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
+import { agentName } from '../../agentTitle.js'
 import { useMeetings } from '../meetings/recording.jsx'
 import { PrepCard } from '../meetings/prep.jsx'
 import { useTools, useOffered, groupName, offerTools, openTool, useRunning, fractionOf } from '../tools/toolsapi.js'
@@ -334,14 +335,14 @@ export function AgentsBody({ fleet, onOpen }) {
   const need = useNeeds()
   const waits = list.filter((a) => agentNeeds(a, need)).length
   if (!fleet) return <Loading />
-  if (!list.length) return <p className="ht-none">{t('No agents running.')}</p>
+  if (!list.length) return <p className="ht-none">{t('No agents yet.')}</p>
   return (
     <>
-      <p className="ht-big-s"><b>{working}</b> {t('working')}{waits > 0 && <> · <b>{waits}</b> {t('waiting')}</>}</p>
+      <p className="ht-big-s"><b>{working}</b> {t('working')}{waits > 0 && <> · <b>{waits}</b> {waits === 1 ? t('needs you') : t('need you')}</>}</p>
       <ul className="ht-list ht-agents if-h2">
         {list.slice(0, 6).map((a, i) => (
           <li key={a.paneId} className={`ht-row${i >= 3 ? ' if-h3' : ''}`}>
-            <button type="button" className="ht-row-t" onClick={() => onOpen(a.paneId)}><StatusDot status={a.status} size={7} /><span>{[a.project && a.project !== a.title ? a.project : null, a.title].filter(Boolean).join(' · ')}</span></button>
+            <button type="button" className="ht-row-t" onClick={() => onOpen(a.paneId)}><StatusDot status={a.status} size={7} /><span>{[a.project && a.project !== agentName(a) ? a.project : null, agentName(a)].filter(Boolean).join(' · ')}</span></button>
           </li>
         ))}
       </ul>

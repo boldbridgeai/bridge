@@ -3848,7 +3848,7 @@ app.get('/api/dictation/fixes', wrap(() => ({ words: dictation.fixes() })))
 // Your dictations, kept on this computer (dictations.js): listed and searched, one whole, what
 // became of it, deleted (and put back, for Undo), all of them deleted, a recording kept and played,
 // an app's icon. An agent named by its pane only is named from the fleet.
-dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace || '', chief: !!a.chief } : null } })
+dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : needsYou.nameOf(a), chief: !!a.chief } : null } })
 const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) } }
 app.get('/api/dictations', said((req) => dictations.list({ q: String(req.query.q || ''), before: req.query.before || null, limit: req.query.limit })))
 // The names said in each one kept go on memory's names (memoryview.js said).
@@ -6084,7 +6084,7 @@ app.get('/api/brief', wrap(async (req) => {
     lines.push({
       key: 'agents',
       text: f.down ? `${f.session ? `The herdr session ${f.session}` : 'herdr'} isn't running.${away}` : `${where}${working.length} working, ${needs.length} waiting on you, ${done.length} finished and unread.${away}`,
-      items: [...needs, ...done].slice(0, 5).map((a) => ({ paneId: a.paneId, status: a.status, label: a.title || a.tab || a.workspace })),
+      items: [...needs, ...done].slice(0, 5).map((a) => ({ paneId: a.paneId, status: a.status, label: needsYou.nameOf(a) })),
     })
   }
   // The chief of staff's own open tasks, the ones waiting on you first.

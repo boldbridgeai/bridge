@@ -6,13 +6,14 @@ import { onFor } from './Machines.jsx'
 import { locale, t, tx } from '../i18n/index.js'
 import { runSaid } from './meetings/handon.js'
 import { plainOf } from '../../shared/excerpt.js'
+import { needWords } from '../needs.js'
 
 // The chief of staff's task list (state/tasks.md, kept through `bridge task` and `bridge
 // delegate`), in a tray on its message box like Subagents: open tasks first, done ones folded away.
 // Adding one here also sends it to the chief. What a finished task produced opens in Files (or as a
 // link). A task it handed to a helper says the helper's role. Board opens them all as a board
 // (ChiefBoard, below), the chief's Tasks view.
-const LABEL = { open: tx('Open'), doing: tx('Doing'), waiting: tx('Waiting on you'), done: tx('Done') }
+const LABEL = { open: tx('Open'), doing: tx('Doing'), waiting: tx('Needs You'), done: tx('Done') }
 const DOT = { open: 'idle', doing: 'working', waiting: 'blocked', done: 'done' }
 const day = (d) => {
   if (!d) return ''
@@ -146,7 +147,7 @@ export default function ChiefTasks({ agent, onOpenPath, onBoard }) {
   }
 
   const summary = open.length
-    ? [t('{n} open', { n: open.length }), waiting && t('{n} needs you', { n: waiting }), doing && t('{n} doing', { n: doing })].filter(Boolean).join(' · ')
+    ? [t('{n} open', { n: open.length }), waiting && needWords(waiting), doing && t('{n} doing', { n: doing })].filter(Boolean).join(' · ')
     : t('all done')
   const row = (it) => {
     const isDone = it.status === 'done'
@@ -155,14 +156,14 @@ export default function ChiefTasks({ agent, onOpenPath, onBoard }) {
     const asks = !isDone && columnOf(it) === 'needs' && it.status !== 'waiting'
     return (
       <li key={it.id} className={`ct-item s-${asks ? 'waiting' : it.status}`}>
-        <span className={`sdot sdot-${asks ? 'blocked' : DOT[it.status]}`} style={{ '--d': '8px' }} role="img" aria-label={asks ? t('Needs you') : t(LABEL[it.status])} title={asks ? t('Needs you') : t(LABEL[it.status])} />
+        <span className={`sdot sdot-${asks ? 'blocked' : DOT[it.status]}`} style={{ '--d': '8px' }} role="img" aria-label={asks ? t('Needs You') : t(LABEL[it.status])} title={asks ? t('Needs You') : t(LABEL[it.status])} />
         <div className="ct-main">
           <span className="ct-title"><span className="ct-id">{it.id}</span>{it.role && <span className="ct-role">{roleName(it.role)}</span>}{it.shown || it.title}</span>
           {it.status === 'waiting' && it.needs && <span className="ct-needs">{t('Needs: {needs}', { needs: it.needs })}</span>}
           {isDone && it.outcome && <span className="ct-outcome">{plainOf(outcomeOf(it.outcome))}</span>}
           {it.link && <span className="ct-links"><Result link={it.link} cwd={agent.cwd} onOpenPath={onOpenPath} /></span>}
         </div>
-        <span className="ct-meta">{isDone ? t('Done {day}', { day: day(it.done) }) : queued ? t('Queued') : asks ? t('Needs you') : `${it.status === 'open' ? '' : `${t(LABEL[it.status])} · `}${it.from === 'you' ? t('from you, {day}', { day: day(it.added) }) : day(it.added)}`}</span>
+        <span className="ct-meta">{isDone ? t('Done {day}', { day: day(it.done) }) : queued ? t('Queued') : asks ? t('Needs You') : `${it.status === 'open' ? '' : `${t(LABEL[it.status])} · `}${it.from === 'you' ? t('from you, {day}', { day: day(it.added) }) : day(it.added)}`}</span>
         {isDone
           ? <button className="ct-act" onClick={() => set(it, { status: 'open' })} disabled={busy === it.id} title={t('Reopen')} aria-label={t('Reopen task {id}', { id: it.id })}><Icon name="undo" size={12} /><span>{t('Reopen')}</span></button>
           : <button className="ct-act" onClick={() => set(it, { status: 'done', outcome: DONE_HERE })} disabled={busy === it.id} title={t('Mark done')} aria-label={t('Mark task {id} done', { id: it.id })}><Icon name="check" size={12} /><span>{t('Done')}</span></button>}
@@ -206,7 +207,7 @@ export default function ChiefTasks({ agent, onOpenPath, onBoard }) {
 // long it's been at it, and opens the helper; a finished one has the outcome and the file it made.
 // A task the chief does itself shows the same, with no role. In a narrow pane (a phone), one
 // column at a time, picked above them.
-const COLS = [['queued', tx('Queued')], ['working', tx('Working')], ['needs', tx('Needs you')], ['done', tx('Done')]]
+const COLS = [['queued', tx('Queued')], ['working', tx('Working')], ['needs', tx('Needs You')], ['done', tx('Done')]]
 const COL_DOT = { queued: 'idle', working: 'working', needs: 'blocked', done: 'done' }
 const EMPTY = { queued: tx('Nothing waiting to start.'), working: tx('Nothing at work right now.'), needs: tx('Nothing needs you.'), done: tx('Nothing finished yet.') }
 const DONE_SHOWN = 12

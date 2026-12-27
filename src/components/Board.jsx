@@ -6,7 +6,7 @@ import { PaneHeader, NextStep, usePersisted } from './layout.jsx'
 import { Menu } from './Rail.jsx'
 import { api, usePoll, fmtRelative } from '../api.js'
 import { t, tx, renamed } from '../i18n/index.js'
-import { ownTitle } from '../agentTitle.js'
+import { agentName } from '../agentTitle.js'
 import { useNeeds, stateOf, agentFailed, needWords, SHOWN, HERE } from '../needs.js'
 import AgentFind, { SearchEverything, matchesAgent } from './AgentFind.jsx'
 import { plainOf } from '../../shared/excerpt.js'
@@ -16,7 +16,7 @@ import './board-mobile.css'
 
 const FILTERS = [
   ['all', tx('All')],
-  ['blocked', tx('Needs you')],
+  ['blocked', tx('Needs You')],
   ['working', tx('Working')],
   ['done', tx('Done')],
   ['idle', tx('Idle')],
@@ -27,7 +27,7 @@ const GROUP_MODES = [
   ['none', tx('None')],
 ]
 const SORT_MODES = [
-  ['needs', tx('Needs you')],
+  ['needs', tx('Needs You')],
   ['recent', tx('Recent')],
   ['name', tx('Name A–Z')],
   ['space', tx('Space')],
@@ -67,7 +67,7 @@ function Line({ a, selected, onOpen }) {
     <div className={`aline ${selected ? 'on' : ''} ${a.settled || a.snoozed ? 'tucked' : ''}`} data-agent-line={a.paneId}>
       <button type="button" className="aline-main" onClick={() => onOpen(a.paneId)} title={awayWord(a) || undefined}>
         <StatusDot status={a.status} />
-        <span className="tile-title">{ownTitle(a) || a.tab || t('Untitled')}</span>
+        <span className="tile-title">{agentName(a)}</span>
         <span className="aline-where">{awayWord(a) || a.workspace}</span>
         <Since agent={a} />
       </button>
@@ -77,11 +77,11 @@ function Line({ a, selected, onOpen }) {
 }
 function AgentMenu({ a }) {
   const [open, setOpen] = useState(false)
-  const items = settleItems({ ...a, name: ownTitle(a) || a.tab || a.title })
+  const items = settleItems({ ...a, name: agentName(a) })
   if (!items.length) return null
   return (
     <span className="menu-anchor">
-      <button type="button" className="ghost-btn aline-more" onClick={() => setOpen(!open)} aria-label={t('{name} actions', { name: ownTitle(a) || a.tab || t('Untitled') })} aria-haspopup="menu" aria-expanded={open} title={t('More')}><Icon name="more" size={14} /></button>
+      <button type="button" className="ghost-btn aline-more" onClick={() => setOpen(!open)} aria-label={t('{name} actions', { name: agentName(a) })} aria-haspopup="menu" aria-expanded={open} title={t('More')}><Icon name="more" size={14} /></button>
       {open && <Menu onClose={() => setOpen(false)} items={items} />}
     </span>
   )
@@ -94,7 +94,7 @@ function Tile({ a, p, failed = false, selected, onOpen, onOpenInHerdr, onOpenSid
       <button className="tile-main" onClick={() => onOpen(a.paneId)}>
         <div className="tile-top">
           <StatusDot status={a.status} />
-          <span className="tile-title">{ownTitle(a) || a.tab || t('Untitled')}</span>
+          <span className="tile-title">{agentName(a)}</span>
           {failed && <span className="tile-failed">{t('Failed')}</span>}
         </div>
         <div className="tile-meta">
@@ -183,7 +183,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
     const n = typeof raw === 'number' ? raw : Date.parse(raw)
     return Number.isFinite(n) ? n : 0
   }
-  const titleOf = (a) => (ownTitle(a) || a.tab || '').toLowerCase()
+  const titleOf = (a) => agentName(a).toLowerCase()
   const spaceIdxOf = (a) => (spaceOrder.has(a.workspaceId) ? spaceOrder.get(a.workspaceId) : 9999)
 
   const shown = (finding ? all.filter((a) => matchesAgent(a, find)) : filter === 'all' ? inSpace : inSpace.filter((a) => bucket(a) === filter))
@@ -299,7 +299,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
 
   return (
     <section className={`pane board ${minimized ? 'is-min' : ''}`} aria-label={t('Agents')}>
-      <PaneHeader icon={icon} title={title} subtitle={[on && t('On {name}', { name: on }), minimized || tally ? summary(counts) : t('{n} running', { n: inSpace.length })].filter(Boolean).join(' · ')}
+      <PaneHeader icon={icon} title={title} subtitle={[on && t('On {name}', { name: on }), minimized || tally ? summary(counts) : agentsSaid(inSpace.length)].filter(Boolean).join(' · ')}
         minimized={minimized} maximized={maximized} onMinimize={onMinimize} onMaximize={onMaximize}>
         {!minimized && !compact && (
           <div className="chips" role="tablist" aria-label={t('Filter agents')}>
@@ -405,7 +405,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
                 {t('Start an agent in it, or pick another space.')}
               </NextStep>
             ) : filter === 'all' ? (
-              <NextStep inline icon="grid" color="blue" title={t('No other agents running.')}
+              <NextStep inline icon="grid" color="blue" title={t('No other agents yet.')}
                 actions={<button type="button" className="btn small primary" onClick={() => onOpen('view:new')}><Icon name="agent-plus" size={13} /> {t('Start an agent')}</button>}>
                 {t('Give one a task in a folder of yours, or ask Chief of Staff to hand it to the right one.')}
               </NextStep>
@@ -421,13 +421,14 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
   )
 }
 
+const agentsSaid = (n) => (n === 0 ? t('No agents') : n === 1 ? t('1 agent') : t('{n} agents', { n }))
 function summary(c) {
   const parts = []
   if (c.blocked) parts.push(needWords(c.blocked))
   if (c.working) parts.push(t('{n} working', { n: c.working }))
   if (c.done) parts.push(t('{n} done', { n: c.done }))
   if (c.idle) parts.push(t('{n} idle', { n: c.idle }))
-  return parts.join(' · ') || t('none running')
+  return parts.join(' · ') || t('No agents')
 }
 
 // The phone's Agents tab: New, its one main action, and Issues and the Agent Map under ⋯ (in ⌘K too).
