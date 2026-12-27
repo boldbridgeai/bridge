@@ -14,6 +14,8 @@ import { useEnter, EnterAt } from './EnterHint.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { Dialog } from './meetings/tools.jsx'
 import { useStartBox, boxProps, StartFiles, StartWords, StartNotes, StartActs } from './StartBox.jsx'
+import { noBranchWhy, useLookAgain } from '../ownbranch.js'
+import { projectSpace, spaceName } from '../../shared/projectspace.js'
 import './home.css'
 
 // Home: "What should we build in <project>?" and one message box, like starting a thread in T3
@@ -162,9 +164,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const agent = choices.find((k) => k.kind === kind) || ANY
   // The space it goes in: the one already working in this project, else a new one named for it.
   const space = useMemo(() => {
-    if (!project) return null
-    const a = (fleet?.agents || []).find((x) => !x.chief && !x.cloud && (x.cwd === project.path || x.worktree?.repo === project.path))
-    return a?.workspaceId || null
+    return project ? projectSpace(fleet, { paths: project.path, name: spaceName(project.name) }) : null
   }, [fleet, project])
   // Any model: in a project it needs a model that can use tools (not a sign-in's one-shot mode).
   const pick = useLaunch({
@@ -186,6 +186,9 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     const at = project.path
     api(`/repo?dir=${encodeURIComponent(at)}`).then((r) => { setRepo(r.repo ? r : null); if (ownOf.current !== at) setOwn(!!r.own); ownOf.current = at }).catch(() => setRepo(null))
   }, [project?.path, cdTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Why an agent can't have its own branch in it (a new repository, with no commits yet).
+  const noOwn = project ? noBranchWhy(repo) : null
+  useLookAgain(!!noOwn, () => api(`/repo?dir=${encodeURIComponent(project.path)}`).then((r) => { if (r.repo && ownOf.current === project.path) setRepo(r) }).catch(() => {}))
   // (Not from a dialog over it, or another box being typed in: its projects can come in late.)
   useEffect(() => { const at = document.activeElement; if (autoFocus && !document.querySelector('.modal-backdrop') && !(at !== box.current && at?.matches?.('input, textarea, [contenteditable]'))) box.current?.focus() }, [autoFocus, project?.path])
 
@@ -218,8 +221,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
           kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...send,
-          workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: start.words.replace(/\s+/g, ' ').slice(0, 40),
-          ...(repo ? { remember: true, ownBranch: own } : {}),
+          workspaceId: space, newSpace: space ? null : spaceName(project.name), label: start.words.replace(/\s+/g, ' ').slice(0, 40),
+          ...(repo && !noOwn ? { remember: true, ownBranch: own } : {}),
         } })
         : await api('/chats', { method: 'POST', body: { kind, prompt, title: start.words, typed: 'new', ...send } })
       start.clear()
@@ -313,7 +316,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               </button>
               <Pop open={open === 'where'} onClose={() => setOpen(null)} className="home-pop-up" portal={tile}>
                 <button type="button" role="menuitemradio" aria-checked={!own} className={!own ? 'on' : ''} onClick={() => { setOwn(false); setOpen(null) }}><Icon name="folder" size={13} /><span className="home-pop-main"><b>{t('This folder')}</b><small>{t('Works on {branch} as it is.', { branch: repo.current || t('the checkout') })}</small></span></button>
-                <button type="button" role="menuitemradio" aria-checked={own} className={own ? 'on' : ''} onClick={() => { setOwn(true); setOpen(null) }}><Icon name="branch" size={13} /><span className="home-pop-main"><b>{t('Its own branch')}</b><small>{t("A copy on a new branch, so it can't clash with other agents.")}</small></span></button>
+                <button type="button" role="menuitemradio" aria-checked={own} className={own ? 'on' : ''} onClick={() => { setOwn(true); setOpen(null) }} disabled={!!noOwn}><Icon name="branch" size={13} /><span className="home-pop-main"><b>{t('Its own branch')}</b><small>{noOwn || t("A copy on a new branch, so it can't clash with other agents.")}</small></span></button>
               </Pop>
             </span>
           )}

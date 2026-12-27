@@ -3086,6 +3086,8 @@ select.st-input:hover { border-color: var(--ink-3); }
 .na-check { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; line-height: 1.4; cursor: pointer; }
 .na-check input[type=checkbox] { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--accent); }
 .na-check .muted { font-size: 12px; }
+.na-check.off { cursor: default; }
+.na-check.off b { color: var(--ink-3); }
 
 /* ============ First-run setup ============ */
 .onb { position: fixed; inset: 0; z-index: 120; overflow-y: auto; display: grid; place-items: start center; padding: 7vh 16px 32px;

@@ -7,6 +7,7 @@ import { md } from './ask.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { where as placeIn } from '../settings/search.js'
 import { runSaid } from './handon.js'
+import { noBranchWhy, useLookAgain } from '../../ownbranch.js'
 import { RemindersAsk, RemindersRun, InReminders, toReminders, addedSaid } from './reminders.jsx'
 
 // A meeting's action items, each turned into work in one click: Start an agent (in the project
@@ -228,20 +229,25 @@ function StartAgent({ id, item, onStarted, onCancel }) {
   useEffect(() => { if (kinds?.length && !kinds.some((k) => k.kind === kind)) setKind(kinds[0].kind) }, [kinds]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (prep && !all.length && !prep.projects.length) setWhere(':other') }, [prep, all.length])
   const dir = where === ':other' ? other.trim() : where
-  // Whether it's a git repo (so it can have a branch of its own), and that branch's name.
+  const look = () => api(`/repo?dir=${encodeURIComponent(dir)}&label=${encodeURIComponent(prep.label)}`)
+  // Whether it can have a branch of its own there (why not, otherwise: ownbranch.js), and that
+  // branch's name. Not known yet: null.
   useEffect(() => {
     setRepo(null)
     if (!dir || !prep) return
-    const tm = setTimeout(() => api(`/repo?dir=${encodeURIComponent(dir)}&label=${encodeURIComponent(prep.label)}`).then((r) => setRepo(r.repo ? r : false)).catch(() => setRepo(false)), 200)
-    return () => clearTimeout(tm)
-  }, [dir, prep])
+    let on = true
+    const tm = setTimeout(() => look().then((r) => on && setRepo(r)).catch(() => on && setRepo({})), 200)
+    return () => { on = false; clearTimeout(tm) }
+  }, [dir, prep]) // eslint-disable-line react-hooks/exhaustive-deps
+  const noOwn = noBranchWhy(repo)
+  useLookAgain(!!noOwn, () => look().then(setRepo).catch(() => {}))
   const why = (w) => (w === 'item' ? t('Named in this item') : w === 'title' ? t("In the meeting's name") : w === 'notes' ? t('In the notes') : w === 'said' ? t('Said in the meeting') : /^said:/.test(w) ? t('Said {n} times in the meeting', { n: w.slice(5) }) : w === 'before' ? t('Used for this meeting before') : t('Where you worked last'))
   const picked = prep?.projects.find((p) => p.path === where)
   const rest = all.filter((p) => !prep?.projects.some((x) => x.path === p.path))
   const go = async () => {
     setBusy(true); setErr(null)
     try {
-      const r = await api(`/meetings/${encodeURIComponent(id)}/work/${item.key}/agent`, { method: 'POST', body: { cwd: dir, kind, own: !!repo && own, ...(prompt != null && prompt !== prep.prompt ? { prompt } : {}) } })
+      const r = await api(`/meetings/${encodeURIComponent(id)}/work/${item.key}/agent`, { method: 'POST', body: { cwd: dir, kind, own: !own ? false : repo ? !!repo.repo && !noOwn : undefined, ...(prompt != null && prompt !== prep.prompt ? { prompt } : {}) } })
       onStarted(r)
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
@@ -265,7 +271,8 @@ function StartAgent({ id, item, onStarted, onCancel }) {
           <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label={t('Agent')}>{(kinds || []).map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}</select>
         </label>
       )}
-      {repo && <label className="mt-start-own"><input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} /> <span>{t('On its own branch')} <code>{repo.branch}</code></span></label>}
+      {noOwn && <label className="mt-start-own off"><input type="checkbox" checked={false} disabled readOnly /> <span>{t('On its own branch')} <small className="muted">{noOwn}</small></span></label>}
+      {repo?.repo && !noOwn && <label className="mt-start-own"><input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} /> <span>{t('On its own branch')} <code>{repo.branch}</code></span></label>}
       <details className="mt-start-told">
         <summary className="small">{t('What it will be told')}</summary>
         <textarea value={prompt ?? prep.prompt} onChange={(e) => setPrompt(e.target.value)} rows={8} aria-label={t('What it will be told')} />
@@ -366,7 +373,7 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
                   {open === x.key && (
                     <StartAgent id={id} item={x} onCancel={() => setOpen(null)} onStarted={(r) => {
                       setOpen(null); refresh()
-                      onMsg?.({ text: t('Started {agent} in {project}.', { agent: r.agent.label, project: r.agent.projectName }), act: r.paneId ? { label: t('Open'), run: () => openAgent(r.paneId) } : null })
+                      onMsg?.({ text: r.space ? t('Started {agent} in {project}, in your space {space}.', { agent: r.agent.label, project: r.agent.projectName, space: r.space }) : t('Started {agent} in {project}.', { agent: r.agent.label, project: r.agent.projectName }), act: r.paneId ? { label: t('Open'), run: () => openAgent(r.paneId) } : null })
                     }} />
                   )}
                 </div>

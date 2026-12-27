@@ -17,6 +17,7 @@ import { where } from './settings/search.js'
 import { AGENT_LABEL } from './settings/providerCatalog.js'
 import StartBox, { useStartBox } from './StartBox.jsx'
 import { Failure } from './ReportThis.jsx'
+import { noBranchWhy, useLookAgain } from '../ownbranch.js'
 
 // Start pressed before the agents here were known, for one that isn't: said, and it waits for you.
 export const notHere = (kind) => t('{name} isn\'t installed on this computer, so nothing was started. Check the agent picked now, then start.', { name: named(kind) })
@@ -117,6 +118,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && kind !== 'chat' && !ks.some((k) => k.kind === kind)) swapKind(ks[0].kind) }).catch(() => {})
   // Own branch, for a folder in a git repo: off unless you turned it on there last time.
   const [repo, setRepo] = useState(null)
+  const [notRepo, setNotRepo] = useState(null) // what's known of a folder that isn't one
   const [own, setOwn] = useState(false)
   const [branch, setBranch] = useState('')
   const [base, setBase] = useState('')
@@ -151,12 +153,16 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
     setLooking(true)
     const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(whole(cwd))}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
       setRepo(r.repo ? r : null)
-      if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own || !!initial.own); setSetup(r.setup); setBase('') }
+      setNotRepo(r.repo ? null : r)
+      if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own || (!!initial.own && !r.noBranch)); setSetup(r.setup); setBase('') }
       repoSeen.current = r.repo
     }).catch(() => setRepo(null)).finally(() => setLooking(false)), 250)
     return () => clearTimeout(t)
   }, [cwd, name, branch, mode, folderName, repoTick])
-  const ownOn = mode === 'project' && !!repo && own
+  // Why it can't have one there: said in a repository, and in any folder when an own branch is what this was opened for.
+  const noOwn = mode === 'project' && (repo || initial.own || notRepo?.noBranch === 'other') ? noBranchWhy(repo || notRepo) : null
+  useLookAgain(!!noOwn, () => setRepoTick((n) => n + 1))
+  const ownOn = mode === 'project' && !!repo && !noOwn && own
   // Folders agents already work in (the repo, for one on its own branch), then ones you've launched into before.
   // Not the chief of staff's or the chats' folders: those are Bridge AI's own.
   const suggestions = [...new Set([...recent, ...(fleet?.agents || []).filter((a) => !a.cloud && !a.chief && !a.plainChat).map((a) => short(a.worktree?.repo || a.cwd))])].slice(0, 8)
@@ -198,7 +204,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
         workspaceId: space === '__new' ? null : space,
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
         alsoKind: also && prompt ? also : undefined,
-        ...(repo ? { remember: true, ownBranch: own, ...(own ? { branch: branch.trim() || undefined, base: base || undefined, setup } : {}) } : {}),
+        ...(repo && !noOwn ? { remember: true, ownBranch: own, ...(own ? { branch: branch.trim() || undefined, base: base || undefined, setup } : {}) } : {}),
       } })
       first.clear()
       const clean = tildePath(dirs.path || cwd).replace(/\/$/, '')
@@ -327,7 +333,15 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
           </label>
         )}
 
-        {mode === 'project' && repo && (
+        {noOwn && (
+          <div className="na-own">
+            <label className="na-check off">
+              <input type="checkbox" checked={false} disabled readOnly />
+              <span><b>{t('Own branch')}</b> <span className="muted">{noOwn}</span></span>
+            </label>
+          </div>
+        )}
+        {mode === 'project' && repo && !noOwn && (
           <div className={`na-own ${own ? 'on' : ''}`}>
             <label className="na-check">
               <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />

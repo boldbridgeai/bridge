@@ -16,6 +16,7 @@
 //   BRIDGE_TEST_MEASURE=1: only the times, with whichever build this is (for before and after).
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { startKit, checks, until, browser, page, shot, phoneFaults, noServiceWorker, withoutCutOff, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('new-agent-ui')
@@ -249,6 +250,48 @@ try {
     await shot(ph.p, `${tag}new-agent-ui-phone`)
     ok(ph.errors.length === 0, 'no page errors on the phone', ph.errors)
     await ph.ctx.close()
+
+    // ---------- Its own branch, only where git can make one ----------
+    // A new repository, with no commits: the choice is off and says why, on New Agent and in its
+    // sheet; one started there works in the folder. After the first commit, back in the window, it's on.
+    {
+      const labs = path.join(kit.home, 'code', `labs-${which}`)
+      const plain = path.join(kit.home, 'code', 'plain')
+      for (const d of [labs, plain]) fs.mkdirSync(d, { recursive: true })
+      const git = (...a) => spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'init.defaultBranch=main', ...a], { cwd: labs }).status === 0
+      const has = git('init', '-q') && !!(await kit.api(`/repo?dir=${encodeURIComponent(labs)}`)).repo
+      if (!has) ok(true, 'no git on the server here: nothing to check about branches')
+      else {
+        const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', before: noServiceWorker })
+        const why = /labs-\w+ has no commits yet, and a branch starts from one/
+        await p.evaluate((d) => window.dispatchEvent(new CustomEvent('bridge-new-agent', { detail: { own: true, cwd: d } })), labs)
+        const row = p.locator('.modal.new-agent .na-own')
+        const at = async () => ({ text: await row.innerText({ timeout: 300 }).catch(() => ''), off: await row.locator('input[type=checkbox]').first().isDisabled({ timeout: 300 }).catch(() => null), on: await row.locator('input[type=checkbox]').first().isChecked({ timeout: 300 }).catch(() => null) })
+        ok(!!(await until(async () => { const r = await at(); return r.off && !r.on && why.test(r.text) }, 8000, 100)), 'a repository with no commits: Own branch is off, and says why', await at())
+        await shot(p, `${tag}new-agent-ui-no-commits`)
+        // (Answered for the test: its folders are all inside a repository, Bridge AI's.)
+        await ctx.route((u) => u.pathname === '/api/repo' && u.searchParams.get('dir').endsWith('/plain'), (r) => r.fulfill({ json: { repo: null, noBranch: 'git' } }))
+        await p.locator('.modal.new-agent .na-dir input').first().fill(plain)
+        ok(!!(await until(async () => { const r = await at(); return r.off && /isn't a git repository/.test(r.text) }, 8000, 100)), 'opened for an own branch, in a folder that isn\'t a repository: that too', await at())
+        await p.keyboard.press('Escape')
+        await kit.api('/projects', { path: labs })
+        await p.reload()
+        await p.locator('.rail button', { hasText: 'New Agent' }).click({ timeout: 20000 })
+        await p.locator('.home-proj-btn').click()
+        await p.locator('.home-pop button', { hasText: `labs-${which}` }).click()
+        await p.locator('.home-where').click()
+        const mine = p.locator('.home-pop button', { hasText: 'Its own branch' })
+        ok(await mine.isDisabled() && why.test(await mine.innerText()), 'and in New Agent\'s box', await mine.innerText())
+        await shot(p, `${tag}new-agent-ui-no-commits-box`)
+        git('commit', '-q', '--allow-empty', '-m', 'start')
+        await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+        ok(!!(await until(() => mine.isEnabled(), 8000, 100)), 'after its first commit, back in the window: it can be picked', await mine.innerText().catch(() => ''))
+        await mine.click()
+        ok(/Its own branch/.test(await p.locator('.home-where').innerText()), 'and is', await p.locator('.home-where').innerText())
+        ok(withoutCutOff(errors).length === 0, 'no page errors with it', errors)
+        await ctx.close()
+      }
+    }
 
     // ---------- Talk and attach ----------
     // The sheet, on a phone: from Agents, the space's New agent here.
