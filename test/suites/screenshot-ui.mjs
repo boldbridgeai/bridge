@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
-import { startKit, checks, browser, page, shot as shotNow, phoneFaults, tapPlace } from '../lib/harness.mjs'
+import { startKit, checks, browser, page, shot as shotNow, phoneFaults, tapPlace, until } from '../lib/harness.mjs'
 
 const { ok, done } = checks('screenshot-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -114,7 +114,10 @@ async function openStudio(p) {
 }
 // A drag over the picture, in parts of its shown size (0 to 1).
 async function drag(p, a, z) {
-  const box = await p.locator('.shot-canvas').boundingBox()
+  // (Once the picture has its place: on a busy machine the tools beside it can still be laying out, and a
+  // mark a pixel off is another picture.)
+  let box = null
+  await until(async () => { const was = box; box = await p.locator('.shot-canvas').boundingBox(); return !!was && !!box && ['x', 'y', 'width', 'height'].every((k) => was[k] === box[k]) }, 5000, 120)
   await p.mouse.move(box.x + box.width * a[0], box.y + box.height * a[1])
   await p.mouse.down()
   await p.mouse.move(box.x + box.width * ((a[0] + z[0]) / 2), box.y + box.height * ((a[1] + z[1]) / 2), { steps: 3 })
@@ -187,15 +190,43 @@ try {
     await mark(p, 'arrow'); await drag(p, [0.1, 0.9], [0.4, 0.7])
     return saved(p)
   }
+  await part('Blur and Redact, drawn and let go in an instant', async () => {
+    // The whole drag before the page draws again, as a quick one on a busy computer is: each covers
+    // all it was drawn over, to where it was let go.
+    await p.evaluate(() => { window.__secret = 181 })
+    await p.locator('.shot-again').click()
+    await p.locator('.shot-kind[data-kind="area"]').click()
+    await p.locator('.shot-canvas').waitFor({ timeout: 8000 })
+    for (const [id, from, to] of [['blur', [395 / 640, 140 / 400], [560 / 640, 200 / 400]], ['redact', [410 / 640, 250 / 400], [520 / 640, 290 / 400]]]) {
+      await mark(p, id)
+      await p.evaluate(([a, z]) => {
+        const c = document.querySelector('.shot-canvas')
+        const b = c.getBoundingClientRect()
+        const send = (type, [x, y], buttons) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons, clientX: b.x + b.width * x, clientY: b.y + b.height * y }))
+        c.setPointerCapture = () => {} // (No real pointer is down.)
+        send('pointerdown', a, 1)
+        send('pointermove', [(a[0] + z[0]) / 2, (a[1] + z[1]) / 2], 1)
+        send('pointerup', z, 0)
+        delete c.setPointerCapture
+      }, [from, to])
+    }
+    const n = await marks(p)
+    const { data } = await rawOf(await saved(p))
+    let seen = 0
+    for (let i = 0; i < data.length; i += 4) if ((data[i] < 40 && data[i + 1] > 215 && data[i + 2] < 40) || (data[i] > 215 && data[i + 1] < 40 && data[i + 2] > 215)) seen++
+    ok(n === 2 && seen === 0, 'both marks are there, and none of the secret is left', { marks: n, seen })
+  })
   await part('Blur and Redact, as an attacker reads the PNG', async () => {
     const one = await hideAndSave(3)
     const two = await hideAndSave(181)
     const [a, z] = [await rawOf(one), await rawOf(two)]
-    ok(a.info.width === 640 && a.info.height === 400 && a.data.equals(z.data), 'two pictures with different secrets under Blur and Redact come out the same, pixel for pixel: nothing under them is left to read, sharpen or undo', { a: a.info, z: z.info })
-    let green = 0
-    let magenta = 0
-    for (let i = 0; i < a.data.length; i += 4) { if (a.data[i] < 40 && a.data[i + 1] > 215 && a.data[i + 2] < 40) green++; if (a.data[i] > 215 && a.data[i + 1] < 40 && a.data[i + 2] > 215) magenta++ }
-    ok(green === 0 && magenta === 0, 'none of the secret\'s colours is anywhere in it', { green, magenta })
+    // Where they differ, if they do (the marks a pixel off, or something from under them).
+    const off = { n: 0, x: [640, -1], y: [400, -1] }
+    for (let i = 0; i < Math.min(a.data.length, z.data.length); i += 4) if ([0, 1, 2, 3].some((k) => a.data[i + k] !== z.data[i + k])) { const x = (i / 4) % a.info.width; const y = Math.floor(i / 4 / a.info.width); off.n++; off.x = [Math.min(off.x[0], x), Math.max(off.x[1], x)]; off.y = [Math.min(off.y[0], y), Math.max(off.y[1], y)] }
+    ok(a.info.width === 640 && a.info.height === 400 && a.data.equals(z.data), 'two pictures with different secrets under Blur and Redact come out the same, pixel for pixel: nothing under them is left to read, sharpen or undo', { a: a.info, z: z.info, off })
+    const left = (d) => { let green = 0; let magenta = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] < 40 && d[i + 1] > 215 && d[i + 2] < 40) green++; if (d[i] > 215 && d[i + 1] < 40 && d[i + 2] > 215) magenta++ } return { green, magenta } }
+    const none = [left(a.data), left(z.data)]
+    ok(none.every((x) => x.green === 0 && x.magenta === 0), 'none of the secret\'s colours is anywhere in either', none)
     const c = pngChunks(one)
     ok(c.after === 0 && c.chunks.every((x) => ['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND', 'sRGB', 'gAMA', 'cHRM'].includes(x.type)), 'only the picture\'s own chunks (no text, time, place or profile), and nothing after its end', c.chunks.map((x) => x.type))
     // Away from every mark, exactly what was taken.
