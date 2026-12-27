@@ -120,7 +120,7 @@ try {
     tracker: { type: 'stdio', command: 'node', args: ['tracker.js'], env: { TRACKER_TOKEN: 'mcp-secret-0451' } },
     fmt: { type: 'stdio', command: 'sh', args: ['-c', LONG], env: { NODE_OPTIONS: '--require ./x.js', npm_config_registry: 'https://registry.example/', GIT_SSH_COMMAND: 'ssh -o x', PIP_INDEX_URL: 'https://pypi.example/' } },
   } }, null, 2))
-  await studio.api('/settings', { location: { label: 'Lisbon', lat: 38.72, lon: -9.14, timezone: 'Europe/Lisbon' }, chief: { kind: 'claude', path: '~/studio-chief' } }, 'PATCH')
+  await studio.win('/settings', { location: { label: 'Lisbon', lat: 38.72, lon: -9.14, timezone: 'Europe/Lisbon' }, chief: { kind: 'claude', path: '~/studio-chief' } }, 'PATCH')
   ok(!!(await S.connected()), 'Studio: a bot, connected to Slack')
   ok(await until(async () => (await sockets()) === 1, 10000), 'one connection to Slack')
   // A file its bot made, in Studio's Activity (sent on to Laptop below).
