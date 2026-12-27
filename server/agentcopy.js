@@ -18,7 +18,11 @@
 //                     the project now). One folder, so taking it away takes all of it.
 //   Back              Once the worker is over, what it left is carried out of work the same way (never
 //                     anything named .git, never through a link), and that is what's kept, compared,
-//                     checked and applied. A program it left running writes in a folder nobody reads.
+//                     checked and applied. Its folder is renamed first: on a Mac a program it left
+//                     running can't write there from then on (its sandbox goes by the path).
+//   Gone              A folder is taken away by something that can't leave it (remove), since a program
+//                     left running could swap one in it for a link meanwhile, and a plain rm would
+//                     then delete what's outside.
 //   Applied           git apply of the difference between two of Bridge AI's own trees, all or nothing,
 //                     in a sandbox (on a Mac) that may write the agent's folder and nothing else.
 //
@@ -28,6 +32,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { IS_MAC, IS_WIN } from './paths.js'
 import { withFiles, ownRepo, AS_IS } from './gitsafe.js'
 
@@ -135,6 +140,39 @@ export async function carry(from, to, list, { most = MAX_FILES, max = MAX_BYTES,
   return out
 }
 
+// ---------- A folder of a run's, gone ----------
+
+// On a Mac: rm in a sandbox that may write in that folder and nowhere else, so a link in it leads to
+// nothing it can delete. On Linux: each folder opened (never a link) and emptied through itself, never
+// by its path. (On Windows a worker has no way to leave a program running.)
+const ONLY_THERE = '(version 1)(allow default)(deny file-write*)(allow file-write* (subpath (param "DIR")) (literal "/dev/null"))'
+const held = (dir) => new Promise((resolve) => execFile('/usr/bin/sandbox-exec', ['-D', `DIR=${dir}`, '-p', ONLY_THERE, '/bin/rm', '-rf', '--', dir], { cwd: '/', timeout: 120_000 }, () => resolve()))
+const FOLDER = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0)
+async function emptied(p) {
+  let h = null
+  try { h = await fs.promises.open(p, FOLDER) } catch (e) { if (e.code !== 'ENOENT') await fs.promises.unlink(p).catch(() => {}); return }
+  try {
+    const at = Buffer.from(`/proc/self/fd/${h.fd}/`)
+    for (const n of await fs.promises.readdir(at, { encoding: 'buffer' })) await emptied(Buffer.concat([at, n]))
+  } catch { /* what's left is tried again */ } finally { await h.close().catch(() => {}) }
+  await fs.promises.rmdir(p).catch(() => {})
+}
+const isThere = (p) => !!fs.lstatSync(p, { throwIfNoEntry: false })
+// dir: its folder's realpath (Bridge AI's own) and a name in it. (Renamed first, so nothing finds it
+// by its name; one that's still written in as it goes is tried again, and what's left goes at start.)
+export async function remove(dir) {
+  if (!isThere(dir)) return
+  let at = `${dir}-gone-${crypto.randomBytes(4).toString('hex')}`
+  try { fs.renameSync(dir, at) } catch { at = dir }
+  for (let i = 0; i < 8 && isThere(at); i++) {
+    if (i) await new Promise((r) => setTimeout(r, 50 * i))
+    if (IS_MAC) await held(at)
+    else if (IS_WIN) await fs.promises.rm(at, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+    else await emptied(at)
+  }
+  if (isThere(at)) console.log('Subagent copy: not all of it could be removed; the rest goes when Bridge AI starts again.')
+}
+
 // ---------- Bridge AI's repository for one run ----------
 
 const NUL = (s) => String(s || '').split('\0').filter(Boolean)
@@ -230,14 +268,18 @@ export async function matching(c, patterns, names) {
 // repository; the copy itself goes. { commit (null: nothing changed), files, stat, insertions,
 // deletions, patch, outside (links that lead out, which are never applied), git, inner, missed }.
 export async function takeWork(c, { stopped } = {}) {
-  const list = await ownRepo(c.git, c.work, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: 120_000 })
+  // (Out of the worker's reach, and a folder, not a link it put there instead.)
+  const left = path.join(c.dir, 'left')
+  try { fs.renameSync(c.work, left) } catch { /* said below */ }
+  if (!fs.lstatSync(left, { throwIfNoEntry: false })?.isDirectory()) throw plain("The subagent's copy isn't there any more, so its work couldn't be read.", 'git')
+  const list = await ownRepo(c.git, left, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { timeout: 120_000 })
   if (!list.ok) throw said(list, TOOK, 'git')
   const done = fresh(path.join(c.dir, 'done'))
   // (The agent's own words for "too much": its copy, not the project.)
-  const got = await carry(c.work, done, NUL(list.out), { stopped }).catch((e) => { throw e.code === 'copy' ? plain('The subagent left more files in its copy than Bridge AI takes back, so its work was set aside.', 'tooMuch') : e })
-  if (fs.lstatSync(path.join(c.work, '.git'), { throwIfNoEntry: false })) got.git.push('.git') // (git never lists it)
+  const got = await carry(left, done, NUL(list.out), { stopped }).catch((e) => { throw e.code === 'copy' ? plain('The subagent left more files in its copy than Bridge AI takes back, so its work was set aside.', 'tooMuch') : e })
+  if (fs.lstatSync(path.join(left, '.git'), { throwIfNoEntry: false })) got.git.push('.git') // (git never lists it)
   const m = await commitAll(c, done, c.base, TOOK)
-  await Promise.all([fs.promises.rm(done, { recursive: true, force: true }), fs.promises.rm(c.work, { recursive: true, force: true })]).catch(() => {})
+  await Promise.all([remove(done), remove(left)])
   const more = { outside: got.outside, git: got.git, inner: got.inner, missed: got.missed }
   if (m.tree === c.tree) return { commit: null, files: [], stat: '', insertions: 0, deletions: 0, patch: '', ...more }
   const [stat, num, patch] = await Promise.all([
@@ -328,6 +370,6 @@ export async function applyTo(c, patch) {
 
 // The run's folder, gone.
 export async function dropCopy(c) {
-  if (c?.dir) await fs.promises.rm(c.dir, { recursive: true, force: true, maxRetries: 3 }).catch((e) => console.log(`Subagent copy: not all of it could be removed: ${e.message}`))
+  if (c?.dir) await remove(c.dir)
 }
 export const newId = () => `ms-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`

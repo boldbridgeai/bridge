@@ -511,7 +511,7 @@ export async function sweep() {
     const dir = path.join(root, s0)
     for (const d of await fs.promises.readdir(dir).catch(() => [])) {
       if (!/^ms-[\w-]+$/.test(d)) continue
-      await fs.promises.rm(path.join(dir, d), { recursive: true, force: true }).catch(() => {})
+      await copy.remove(path.join(dir, d))
       n++
     }
     await fs.promises.rmdir(dir).catch(() => {})
@@ -1038,7 +1038,7 @@ async function verify(run) {
     const args = IS_WIN ? ['/d', '/s', '/c', run.check.command] : ['-c', run.check.command]
     const timeoutMs = testTimeout() || VERIFY_TIMEOUT_MS
     const r = await runGroup(run.id, shell, args, { cwd: folder, env: agentEnv(await loginPath(), { CI: '1' }), timeoutMs, maxBuffer: 4 * 1024 * 1024 })
-    await fs.promises.rm(folder, { recursive: true, force: true }).catch(() => {}) // (gone before it's said to be over)
+    await copy.remove(folder) // (gone before it's said to be over)
     if (run.aborted) throw plain('Stopped.', 'aborted')
     const exitCode = r.err ? (typeof r.err.code === 'number' ? r.err.code : 1) : 0
     const output = [r.stdout, r.stderr].filter(Boolean).join('\n').trim().slice(-6000)
@@ -1049,7 +1049,7 @@ async function verify(run) {
   } catch (e) {
     return failed(run, e)
   } finally {
-    if (run.copy) await fs.promises.rm(path.join(run.copy.dir, 'check'), { recursive: true, force: true }).catch(() => {})
+    if (run.copy) await copy.remove(path.join(run.copy.dir, 'check'))
     holding.delete(run.id)
   }
 }

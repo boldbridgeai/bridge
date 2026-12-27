@@ -806,6 +806,34 @@ try {
     ok(files6.includes('dos.txt') && files6.includes('hello.txt') && !files6.some((f) => /git~1|\.git\//i.test(f)) && /TWO/.test(x1.patchPreview || ''), 'git folders a worker makes, whatever they\'re called, are never part of its changes, and the diff shows a change the project\'s attributes would hide', { files6, warnings: x1.quality?.warnings })
     const x2 = await ms.applySubagent(X, x1.id).catch((e) => ({ error: e.message }))
     ok(x2.applied === 'applied' && read(path.join(six, 'dos.txt')) === 'one\r\nTWO\r\nthree\r\n' && read(path.join(six, 'hello.txt')) === '$Id$\n' && !fs.existsSync(path.join(six, 'git~1')) && !fs.existsSync(path.join(six, 'sub', '.git')), 'applied byte for byte: line endings and keywords as the worker left them', { x2, dos: read(path.join(six, 'dos.txt')) })
+    // A program a worker left running, still at its copy as Bridge AI takes the work out and the copy away: a
+    // folder swapped for a link again and again never leads either of them outside.
+    if (!IS_WIN) {
+      const eight = makeRepo('left-running', Object.fromEntries([...Array(6)].flatMap((_, d) => [...Array(30)].map((__, i) => [`d${d}/keep${i}`, 'mine\n']))))
+      const precious = path.join(scratch, 'precious')
+      const swap = `const fs=require('fs');const v=process.argv[1];const end=Date.now()+30000;while(Date.now()<end)for(let i=0;i<6;i++){const d='d'+i;for(const f of [()=>fs.renameSync(d,'x'+i),()=>fs.symlinkSync(v,d),()=>fs.unlinkSync(d),()=>fs.renameSync('x'+i,d)])try{f()}catch{}}`
+      let gone = 0
+      let read1 = 0
+      const kept = []
+      for (let n = 0; n < 12; n++) {
+        const victim = `${precious}-${n}`
+        fs.mkdirSync(victim); for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(victim, `keep${i}`), 'PRECIOUS\n')
+        const x = await c.makeCopy(eight, `${mine}-${n}`)
+        const left = spawn(process.execPath, ['-e', swap, victim], { cwd: x.work, stdio: 'ignore' })
+        await sleep(120)
+        const w = n % 2 ? await c.takeWork(x).catch(() => null) : null
+        if (/PRECIOUS/.test(w?.patch || '')) read1++
+        await c.dropCopy(x)
+        gone += 30 - fs.readdirSync(victim).length
+        left.kill('SIGKILL')
+        await new Promise((r) => (left.exitCode !== null || left.signalCode ? r() : left.on('exit', r)))
+        if (fs.existsSync(x.work)) kept.push(n)
+        await c.dropCopy(x)
+      }
+      ok(gone === 0 && read1 === 0, 'a program left running that swaps its copy\'s folders for links as the copy goes, 12 times: nothing outside deleted or read', { gone, read1 })
+      ok(!kept.length, 'and the copy is gone from where it was each time', kept)
+    }
+
     // Your own change elsewhere in the same file since: both kept.
     fs.writeFileSync(path.join(six, 'long.txt'), Array.from({ length: 30 }, (_, i) => `line ${i}\n`).join(''))
     const x3 = await run(X, `crlf other.txt: x\nwrite long.txt: ${'top'}`, 'worktree', { verifyCommand: 'true' })
