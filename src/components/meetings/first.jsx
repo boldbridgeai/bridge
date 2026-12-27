@@ -113,7 +113,7 @@ export function AfterMeeting({ u, onNow, onError, className = '' }) {
       <p className="small">{u.after.title ? t('Bridge AI updates once "{title}" has ended and its notes are written.', { title: u.after.title }) : t('Bridge AI updates once the meeting has ended and its notes are written.')}</p>
       <div className="update-acts">
         <button type="button" className="btn small" onClick={onNow}>{t('Update now')}</button>
-        <button type="button" className="ghost-btn" onClick={() => notAfterMeeting().catch(onError)}>{t("Don't update then")}</button>
+        <button type="button" className="ghost-btn" onClick={() => notAfterMeeting().catch(onError)}>{t('Cancel the Update')}</button>
       </div>
     </div>
   )

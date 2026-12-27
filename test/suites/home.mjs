@@ -64,7 +64,25 @@ const needsJs = await import('../../server/needsyou.js')
 const engagedJs = await import('../../server/engaged.js')
 const chiefJs = await import('../../server/chieftasks.js')
 const focus = await import('../../shared/focus.js')
+const { projectSpace, spaceName } = await import('../../shared/projectspace.js')
 for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+// The space a project already has, for a new agent on it: where its agents work (by its name first,
+// else most of them; on their own branches too), else one with its name; not the helpers', nor
+// another project's of the same name.
+{
+  const shop = '/x/code/shop'
+  const own = { repo: shop, folder: '/x/data/worktrees/shop-1/fix' }
+  const at = (list, spaces, name = 'shop') => projectSpace({ agents: list.map(([workspaceId, cwd, more]) => ({ workspaceId, cwd, ...more })), workspaces: spaces.map(([id, label]) => ({ id, label })) }, { paths: shop, name })
+  const got = [
+    at([['w1', '/x/code/other'], ['w2', shop]], [['w1', 'shop notes'], ['w2', 'Office']]),
+    at([['w1', shop], ['w1', shop], ['w2', own.folder, { worktree: own }]], [['w1', 'Weekly sync'], ['w2', 'Shop']]),
+    at([['w1', shop], ['w2', shop], ['w2', own.folder, { worktree: own }]], [['w1', 'Weekly sync'], ['w2', 'Office']]),
+    at([['w1', shop, { helper: { list: 'chief' } }], ['w2', shop, { chief: true }], ['w3', shop, { cloud: 'Cursor' }]], [['w1', 'Helpers'], ['w2', 'Chief of Staff'], ['w3', 'Cloud']]),
+    at([], [['w1', 'Other'], ['w2', 'shop']]),
+    at([['w2', '/y/shop']], [['w2', 'shop']]),
+  ]
+  ok(got.join() === 'w2,w2,w2,,w2,' && spaceName('acme/shop') === 'shop' && projectSpace(null, { paths: shop, name: 'shop' }) === null, 'the space a project already has: its agents\' (by its name, else most of them), else the one with its name; never the helpers\' or a namesake\'s', got)
+}
 {
   const day = 864e5
   const ago = (ms) => new Date(Date.now() - ms).toISOString()

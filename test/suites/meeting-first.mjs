@@ -181,7 +181,7 @@ try {
     await st.locator('.rec-first-after').scrollIntoViewIfNeeded()
     await sleep(300)
     await shot(o.p, `${tag}meeting-first-about-phone`)
-    await st.locator('button', { hasText: "Don't update then" }).tap()
+    await st.locator('button', { hasText: "Cancel the Update" }).tap()
     const again = st.locator('button', { hasText: 'Update to 99.0.0' })
     ok(!!(await until(() => again.isVisible(), 5000)) && (await k.api('/updates')).after === null, 'Don\'t update then: back to Update')
     await again.tap()

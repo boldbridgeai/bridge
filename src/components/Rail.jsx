@@ -113,7 +113,7 @@ export function Menu({ items, onClose, align = 'right' }) {
   return (
     <div className={`menu ${align}${up ? ' up' : ''}`} ref={ref} role="menu">
       {items.filter(Boolean).map((it, i) => it === '-' ? <div key={i} className="menu-sep" /> : (
-        <button key={it.label} role="menuitem" className={`menu-item ${it.danger ? 'danger' : ''}`} disabled={!!it.disabled} aria-busy={it.busy || undefined} onClick={() => { onClose(); it.run() }}>
+        <button key={it.label} type="button" role="menuitem" className={`menu-item ${it.danger ? 'danger' : ''}`} disabled={!!it.disabled} aria-busy={it.busy || undefined} onClick={() => { onClose(); it.run() }}>
           <Icon name={it.icon} size={13} /> {it.label}
         </button>
       ))}

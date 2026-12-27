@@ -521,7 +521,7 @@ function App() {
     leftTab.current = mtab
     if (was === mtab) return
     if (was === 'settings') setSettingsTab((x) => ({ ...x, at: x.via === 'devices' ? devicesWas.current : settingsWas.current }))
-    if (was === 'help') setHelpTab((x) => ({ ...x, at: helpWas.current }))
+    if (was === 'help') setHelpTab((x) => ({ ...x, at: helpWas.current, q: '' }))
     if (was === 'needs') setNeedsTab((x) => (x.focus ? { ...x, focus: null } : x))
   }, [mtab])
   const [mateId, setMateId] = useState(null) // the phone's Chief tab: which thread it shows
@@ -599,7 +599,7 @@ function App() {
   useEffect(() => {
     if (!phoneTabs) return
     if (settings) { setSettingsTab((x) => ({ at: settings, n: x.n + 1, via: 'settings' })); setMtab('settings'); setSettings(null) }
-    if (manual) { setHelpTab((x) => ({ at: manual.at || null, n: x.n + 1 })); setMtab('help'); setManual(null) }
+    if (manual) { setHelpTab((x) => ({ at: manual.at || null, q: manual.q || '', n: x.n + 1 })); setMtab('help'); setManual(null) }
     if (history) { setHistoryN((n) => n + 1); setMtab('history'); setHistory(false) }
     if (inbox) { setNeedsTab((x) => ({ focus: inbox.focus || null, n: x.n + 1 })); setMtab('needs'); setInbox(null) }
   }, [phoneTabs, settings, manual, history, inbox]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1041,7 +1041,7 @@ function App() {
   }, [])
   // ...or Help, at a part of the manual (⌘K's answers to a question: Palette.jsx).
   useEffect(() => {
-    const on = (e) => { picked.current = true; setSettings(null); setManual({ at: e.detail?.at || null }) }
+    const on = (e) => { picked.current = true; setSettings(null); setManual({ at: e.detail?.at || null, q: e.detail?.q || '' }) }
     window.addEventListener('bridge-open-manual', on)
     return () => window.removeEventListener('bridge-open-manual', on)
   }, [])
@@ -1415,7 +1415,7 @@ function App() {
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}
       {fileMap && <FileMapPanel onClose={() => setFileMap(false)} />}
       {settings && !phoneTabs && <Settings section={settings} onClose={closeSettings} onOpenAgent={openAgent} />}
-      {manual && !phoneTabs && <Manual at={manual.at} onClose={() => setManual(null)} />}
+      {manual && !phoneTabs && <Manual at={manual.at} ask={manual.q} onClose={() => setManual(null)} />}
       {(fleet?.agents || []).filter((a) => a.chief && a.setup).map((a) => <FirstRunAnswers key={a.paneId} agent={a} />)}
       <SettleHost />
       {fleet && !cloudOnly && <PinsSaid panes={(W.pinned || []).filter((id) => byId[id] && !byId[id].remote && !byId[id].view)} />}
@@ -1832,7 +1832,7 @@ function App() {
           {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageNow /></ErrorBoundary></div>}
           {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpenOn={openOn} commands={routinesOn} />}
           {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={settingsAt} onClose={noop} onOpenAgent={openAgent} />}
-          {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
+          {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} ask={helpTab.q} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
         </main>
         {/* (On a first open, held until the settings say which tabs it has: homeSaid.) */}
         {/* (The Chief tab held down: Talk to Chief of Staff, without leaving what's on screen.) */}

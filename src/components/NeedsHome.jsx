@@ -391,7 +391,7 @@ function NeedCount({ list, asks = 0, on: name = null, devices, quiet = 0 }) {
   const away = () => { setStuck(false); setHover(false); setFocus(false) }
   const on = devices.map((d) => ({ d, n: list.filter((i) => (i.machine || 'here') === (d.id || 'here')).length + (d.id ? 0 : asks) })).filter((x) => x.n)
   const gaps = name ? [] : devices.map((d) => (d.notLetIn ? t("{name} doesn't let this device in, so it isn't counted.", { name: d.name })
-    : !d.online && d.at ? t('{name} is offline: counted as it last said, {when}.', { name: d.name, when: ago(d.at) })
+    : !d.online && d.at ? t('{name} is offline. Its count is from {when}.', { name: d.name, when: ago(d.at) })
       : !d.online ? t("{name} is offline and hasn't said what needs you there.", { name: d.name })
         : d.partial ? t('{name} has an older Bridge AI: only its agents are counted.', { name: d.name }) : null)).filter(Boolean)
   const kinds = [...NEED_KINDS.map(([k, label]) => ({ k, label, n: list.filter((i) => (i.kind === 'task' || i.kind === 'meeting' ? i.kind : i.type) === k).length })), { k: 'asks', label: tx('Other requests'), n: asks }].filter((x) => x.n)

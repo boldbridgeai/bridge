@@ -107,14 +107,16 @@ export default function Dictation({ conf, onScreen, looking = null }) {
   const frame = (k === 'composer' && box(last.current.id)?.frame) || (k === 'frame' && !last.current.ask)
   // (Computer Use's own task box shows the words in place, and starts or steers with them: no pill.)
   const inBox = k === 'field' && !!last.current?.el?.closest?.('.sp-panel')
-  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !inBox && (k === 'terminal' || k === 'field' || k === 'list' || frame)
-    ? (k === 'terminal' ? t('Typed into the terminal') : k === 'list' ? t('Kept in Dictations') : t('Added where you were typing')) : null
+  // (A new agent's box, closed meanwhile: the words are in its draft.)
+  const away = k === 'composer' && !!box(last.current.id)?.away?.()
+  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !inBox && (k === 'terminal' || k === 'field' || k === 'list' || frame || away)
+    ? (away ? t('Kept in New Agent') : k === 'terminal' ? t('Typed into the terminal') : k === 'list' ? t('Kept in Dictations') : t('Added where you were typing')) : null
 
   const label = keyLabel(key, keysPlatform())
   if (s.offer && s.phase === 'idle') return <Dock card><Offer s={s.offer} label={label} /></Dock>
   // The message box shows its own (another device's agent in a tab can't: the pill, with its name).
   const into = s.target?.kind === 'composer' || s.target?.kind === 'frame' ? box(s.target.id) : null
-  if ((into && !into.frame) || (s.phase === 'idle' && !s.note && !s.setup && !done)) return null
+  if ((into && !into.frame && !into.away?.()) || (s.phase === 'idle' && !s.note && !s.setup && !done)) return null
   const listening = s.phase === 'opening' || s.phase === 'listening'
   // Talk to Chief of Staff's card shows its own listening (voice/Talk.jsx); what to set up or what
   // went wrong is said here, as for any dictation.

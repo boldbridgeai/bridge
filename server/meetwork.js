@@ -14,6 +14,7 @@ import path from 'node:path'
 import * as meetings from './meetings.js'
 import * as memory from './meetmemory.js'
 import { notPerson } from './notpeople.js'
+import { projectSpace, spaceName } from '../shared/projectspace.js'
 
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
@@ -22,7 +23,7 @@ export const configure = (c) => { cfg = c || {} }
 // pull request for a branch (null: the one dir is on); launch(body): an agent started as New agent
 // does.
 // tree(folder): the repo and branch of a worktree Bridge AI made; kindLabel(kind): "Claude Code".
-let helpers = { fleet: async () => null, projects: async () => [], tasks: () => ({ items: [] }), pr: async () => null, tree: () => null, kindLabel: (k) => k, launch: async () => { throw new Error('Agents can\'t start here') } }
+let helpers = { fleet: async () => null, now: async () => null, canBranch: async () => false, projects: async () => [], tasks: () => ({ items: [] }), pr: async () => null, tree: () => null, kindLabel: (k) => k, launch: async () => { throw new Error('Agents can\'t start here') } }
 export const setHelpers = (h) => { helpers = { ...helpers, ...h } }
 
 // ---------- The items ----------
@@ -179,27 +180,30 @@ export async function prepare(id, key) {
   return { item: { key: item.key, text: item.text, who: item.who, yours: item.yours }, projects, label: labelOf(item), prompt: brief(m, item, { lines, summary: m.summary }) }
 }
 
-// Start an agent on it: in cwd (a project), on its own branch unless own is false, in a space
-// named after the meeting (so a series' agents are together), told prompt (what prepare wrote,
-// or your edit of it). The item keeps the agent, to show what became of it.
-export async function start(id, key, { cwd, kind, own = true, prompt, label } = {}) {
+// Start an agent on it: in cwd (a project), on its own branch (own: true or false as you chose; left
+// out, wherever git can make one), in the space that project already has, or a new one with its name,
+// told prompt (what prepare wrote, or your edit of it). The item keeps the agent, to show what became
+// of it.
+export async function start(id, key, { cwd, kind, own, prompt, label } = {}) {
   const prep = await prepare(id, key)
   if (!String(cwd || '').trim()) throw new Error('Pick the project it\'s for')
-  const m = read(id)
-  const fleet = await helpers.fleet().catch(() => null)
-  const space = String(m.title || 'Meeting').slice(0, 60)
-  const ws = (fleet?.workspaces || []).find((w) => w.label === space)
+  const dir = path.resolve(String(cwd).replace(/^~(?=$|\/)/, process.env.HOME || ''))
+  const project = (await helpers.projects().catch(() => [])).find((p) => p.path === dir) || null
+  const fleet = await helpers.now().catch(() => null)
+  const space = spaceName(project?.name || dir) || 'Project'
+  const ws = projectSpace(fleet, { paths: [dir, await fs.promises.realpath(dir).catch(() => dir)], name: space })
   const name = String(label || prep.label).trim().slice(0, 60) || prep.label
   const text = String(prompt || '').trim() || prep.prompt
-  const out = await helpers.launch({ kind, cwd, label: name, prompt: text, ownBranch: own !== false, ...(ws ? { workspaceId: ws.id } : { newSpace: space }) })
-  const project = (await helpers.projects().catch(() => [])).find((p) => p.path === path.resolve(String(cwd).replace(/^~(?=$|\/)/, process.env.HOME || ''))) || null
+  const out = await helpers.launch({ kind, cwd, label: name, prompt: text, ownBranch: own ?? await helpers.canBranch(cwd).catch(() => false), ...(ws ? { workspaceId: ws } : { newSpace: space }) })
   const agent = {
     paneId: out.paneId, kind: kind || cfg.defaultAgent || 'claude', label: name, at: new Date().toISOString(),
     cwd: out.worktree?.folder || out.cwd || cwd, project: project?.path || null, projectName: project?.name || path.basename(String(cwd).replace(/[\\/]+$/, '')),
     ...(out.worktree ? { folder: out.worktree.folder, branch: out.worktree.branch, base: out.worktree.base, repo: helpers.tree(out.worktree.folder)?.repo || null } : {}),
   }
   meetings.setWork(id, prep.item.key, { text: prep.item.text, agent })
-  return { ...out, agent }
+  // (The space's name, when it isn't the project's: said where it was started.)
+  const called = ws && fleet.workspaces.find((w) => w.id === ws)?.label
+  return { ...out, agent, space: called && called !== space ? called : null }
 }
 
 // What became of an item: the agent (working, needs you, finished, closed; its pull request) and

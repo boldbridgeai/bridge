@@ -10,7 +10,13 @@
 // it, Advanced opened to show it near the top, and that opening isn't kept. A link to one
 // (bridge-open-settings) does the same, and the ids that opened a section before it moved (general,
 // appearance, voice, sharing, slack-bot…) land where it is now. Every data-setting any section shows
-// is one ⌘K knows (settings/search.js), so nothing in Settings is out of its reach; a beta feature's
+// is one ⌘K knows (settings/search.js), so nothing in Settings is out of its reach. Settings has its
+// own search over the sections (settings/Find.jsx), going by the same list: every setting in it has
+// everyday words of its own beside it and is drawn somewhere (a line without either is caught), and
+// "dark mode", "font size", "microphone", "stop notifications", "delete my data", "api key", "sign
+// out", "language", "beta", "startup" and the like, a slip of the finger too, open at the right one,
+// marked, by keyboard alone on a computer and by touch on a phone (390 and 320 px), sending none of
+// what's typed; what matches nothing says so, with a way to ask in Help; a beta feature's
 // own settings it finds only while it's on, its switch always (Share Links'). What's on unless
 // turned off and sends what it reads off the computer is never under Advanced: Meetings' cleanup,
 // naming who spoke and preparing (with which model writes the notes and where it runs said there:
@@ -144,6 +150,30 @@ const OUT_AT = { home: 'You', 'scheduled-routines': 'Agents', 'meeting-insights'
 const SEARCH = fs.readFileSync(path.join(ROOT, 'src', 'components', 'settings', 'search.js'), 'utf8')
 const KNOWN = new Set([...SEARCH.matchAll(/^\s+\['([\w-]+)', tx\(/gm)].map((m) => m[1]))
 const FAMILIES = JSON.parse((/export const FAMILIES = (\[[^\]]*\])/.exec(SEARCH)?.[1] || '[]').replace(/'/g, '"'))
+// Each line of it: [id, its section, its name, its words, only where].
+const lines = (text) => {
+  const out = []
+  let section = null
+  for (const l of text.split('\n')) {
+    section = /^ {2}\.\.\.at\('([\w-]+)'/.exec(l)?.[1] || section
+    const m = /^\s+\['([\w-]+)', tx\((?:'((?:\\'|[^'])*)'|"([^"]*)")\)(?:, '((?:\\'|[^'])*)')?(?:, \{(.*)\})?\],$/.exec(l)
+    if (m) out.push({ id: m[1], section, label: m[2] ?? m[3], words: m[4] || '', when: /when: '([\w-]+)'/.exec(m[5] || '')?.[1] || null, near: /near: '([\w-]+)'/.exec(m[5] || '')?.[1] || null })
+  }
+  return out
+}
+// The ones with no words of their own (none, or only their name's again), and the ones no part of the
+// app draws, or whose near isn't one of them.
+const DRAWN = (() => {
+  const all = []
+  const read = (dir) => { for (const f of fs.readdirSync(dir, { withFileTypes: true })) { if (f.isDirectory()) read(path.join(dir, f.name)); else if (f.name.endsWith('.jsx')) all.push(fs.readFileSync(path.join(dir, f.name), 'utf8')) } }
+  read(path.join(ROOT, 'src'))
+  return new Set(all.flatMap((x) => [...x.matchAll(/<BetaSwitch id="([\w-]+)"/g)].map((m) => `beta-${m[1]}`).concat([...x.matchAll(/\b(?:data-setting|setting|anchor)=(?:"([^"]+)"|\{([^}]*)\})/g)].flatMap((m) => (m[1] ? m[1].split(/\s+/) : [...m[2].matchAll(/'([\w-]+)'/g)].map((y) => y[1]))))))
+})()
+const wrongLines = (list) => list.flatMap((x) => {
+  const plain = (y) => y.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  const own = plain(x.words).filter((w) => !plain(x.label).includes(w))
+  return [own.length < 2 && `${x.id}: no everyday words`, !DRAWN.has(x.id) && !FAMILIES.some((f) => x.id.startsWith(f)) && `${x.id}: nothing drawn`, x.near && !list.some((y) => y.id === x.near) && `${x.id}: near ${x.near}, which isn't one`].filter(Boolean)
+})
 const known = (id) => KNOWN.has(id) || FAMILIES.some((f) => id.startsWith(f))
 const unknownSettings = (p) => p.evaluate(() => [...new Set([...document.querySelectorAll('.modal.settings [data-setting]')].flatMap((e) => e.dataset.setting.split(/\s+/)).filter(Boolean))])
 
@@ -208,6 +238,15 @@ try {
     const { strings } = await import('../../scripts/i18n.js')
     const hard = [...strings()].filter(([k]) => /(?<!System |iPhone |Android |phone's |GitHub's |GitHub › |its )Settings › (?:General|Voice & Meetings|Account & Devices|Devices\b(?! &)|Sharing|Appearance|Config File|Remote Access|Model Providers|MCP Servers|Agents\b(?! &)|Mail\b(?! &)|About\b|Account\b(?! &))/.test(k)).map(([k, f]) => `${[...f].join(', ')}: ${k.slice(0, 100)}`)
     ok(!hard.length, 'no string in the app names a place in Settings by hand (each takes {place} from where())', hard)
+  }
+
+  // ---------- What Settings' search and ⌘K go by: words for each, and somewhere it is ----------
+  {
+    const list = lines(SEARCH)
+    ok(list.length === KNOWN.size && list.length > 150, 'every line of settings/search.js is read', { lines: list.length, known: KNOWN.size })
+    ok(!wrongLines(list).length, 'every setting has everyday words beside it, and is drawn somewhere', wrongLines(list))
+    const bad = wrongLines([...list, { id: 'text-size', label: 'Text Size', words: 'text size' }, { id: 'no-such-setting', label: 'None', words: 'words people say' }, { id: 'font', label: 'Font', words: 'words people say', near: 'gone' }])
+    ok(bad.join() === "text-size: no everyday words,no-such-setting: nothing drawn,font: near gone, which isn't one", '(and one with no words, nothing drawn, or a near that is gone is caught)', bad)
   }
 
   // ---------- You first, then each section: its essentials, Advanced closed; and nothing lost ----------
@@ -412,6 +451,131 @@ try {
     ok(!!(await until(async () => (await kit.api('/settings')).effective.dictation?.on !== false && !(await needs.count()), 5000)), 'and Turn On turns dictation on, and they\'re usable')
     await shot(p, `${tag}settings-ui-needs`)
     ok(withoutCutOff(errors).length === 0, 'links: no page errors (besides what a reload cut off in WebKit)', errors)
+    await ctx.close()
+  }
+
+  // ---------- Settings' search, in everyday words ----------
+  const ASKS = [['dark mode', 'color-mode'], ['font size', 'text-size'], ['microphone', 'permissions'], ['stop notifications', 'this-device'], ['delete my data', 'privacy'], ['api key', 'providers-labs'], ['sign out', 'accounts'],
+    ['language', 'language'], ['beta', 'beta'], ['startup', 'home'], ['How do I turn off sounds?', 'notify-sounds'], ['notifcations', 'this-device'], ['make the text bigger', 'text-size'], ['obsidian', 'obsidian-sync'], ['backup', 'backup'], ['update', 'version'], ['disk space', 'reduce-videos']]
+  // Opened at it: marked, in sight at the top of the panel, and Advanced open when it's in there.
+  const landed = (p, id) => until(() => p.evaluate((id) => {
+    const e = document.querySelector('.modal.settings .st-found')
+    if (!e?.dataset.setting?.split(' ').includes(id)) return false
+    const s = e.closest('.st-scroll').getBoundingClientRect(), r = e.getBoundingClientRect()
+    return r.height > 0 && r.top >= s.top - 1 && r.top < s.bottom - 20
+  }, id), 9000, 50)
+  {
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'dark', theme: 'midnight', before: async (ctx) => {
+      await asWindow(ctx)
+      await noServiceWorker(ctx)
+      // (An agent here, for its accounts to show.)
+      await ctx.route(/\/api\/accounts$/, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: (await a.json()).map((k) => (k.kind === 'claude' ? { ...k, installed: true } : k)) }) })
+    } })
+    const sent = []
+    p.on('request', (r) => sent.push(`${r.url()} ${r.postData() || ''}`))
+    await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+    await p.locator('button[aria-label="Settings"]').first().click()
+    const box = p.locator('.modal.settings .st-find input')
+    await box.waitFor({ timeout: 8000 })
+    const picked = () => p.locator('.st-hit[aria-selected="true"]').getAttribute('data-hit')
+    ok(await box.getAttribute('placeholder') === 'Search Settings' && await p.locator('.st-nav-item').count() > 8, 'Settings has a search over its sections')
+    const missed = []
+    for (const [words, id] of ASKS) {
+      await p.keyboard.press('/')
+      await p.keyboard.press('ControlOrMeta+A')
+      await p.keyboard.type(words)
+      const first = await picked()
+      await p.keyboard.press('Enter')
+      const at = await landed(p, id)
+      const focus = await p.evaluate(() => document.activeElement?.dataset?.setting || document.activeElement?.className)
+      if (first !== id || !at || !String(focus).split(' ').includes(id)) missed.push({ words, first, at, focus })
+      if (id === 'obsidian-sync') await shot(p, `${tag}settings-ui-search`)
+    }
+    ok(!missed.length, `by keyboard alone (/, the words, Enter), ${ASKS.length} everyday asks each open at the right setting, marked, with the focus on it: ${ASKS.map(([w]) => `"${w}"`).join(', ')}`, missed)
+    const leaks = sent.filter((x) => /(dark|font|stop|delete|everyday)(%20|\+| )(mode|size|notifications|my)|notifcations/i.test(x))
+    ok(!leaks.length, 'and nothing typed there is sent anywhere, not even to this computer\'s Bridge AI', leaks)
+    // Up and Down, ⌘F, Escape.
+    await p.keyboard.press('ControlOrMeta+F')
+    await p.keyboard.type('notifications')
+    const all = await p.locator('.st-hit').evaluateAll((l) => l.map((e) => e.dataset.hit))
+    await p.keyboard.press('ArrowDown')
+    const down = await picked()
+    await p.keyboard.press('ArrowUp')
+    await p.keyboard.press('ArrowUp')
+    ok(all.length > 3 && all.at(-1) === ':help' && down === all[1] && await picked() === ':help', '⌘F comes back to it, its words picked to type over; Down and Up go through what was found, round to Ask in Help', { all, down, up: await picked() })
+    await p.keyboard.press('Escape')
+    ok(await box.inputValue() === '' && await p.locator('.st-nav-item').count() > 8 && await p.locator('.modal.settings').count() === 1, 'Escape empties it, and the sections are back')
+    await p.keyboard.type('wifi')
+    const none = await p.locator('.st-nav').innerText()
+    ok(/Nothing in Settings matches “wifi”/.test(none) && JSON.stringify(await p.locator('.st-hit').evaluateAll((l) => l.map((e) => e.dataset.hit))) === '[":help"]', 'what matches nothing says so, with Ask in Help', none)
+    await shot(p, `${tag}settings-ui-search-none`)
+    await p.keyboard.press('Enter')
+    const help = p.locator('.modal.manual .mn-find input')
+    await help.waitFor({ timeout: 8000 })
+    ok(await help.inputValue() === 'wifi' && await p.locator('.modal.settings').count() === 0 && await p.locator('.modal.manual .mn-hits').isVisible(), 'which opens Help, looking for the same words', await help.inputValue())
+    await p.locator('.modal.manual button[aria-label="Close Help"]').click()
+    // By mouse; and what's found stays, to try the next. A link from in Settings puts the sections back.
+    await p.locator('button[aria-label="Settings"]').first().click()
+    await box.fill('voice')
+    const hits = p.locator('.st-hit:not([data-hit=":help"])')
+    const second = await hits.nth(1).getAttribute('data-hit')
+    await hits.nth(1).click()
+    ok(!!(await landed(p, second)) && await hits.count() > 1 && await picked() === second, 'clicked, it opens too, with what was found still there', second)
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'mcp' } })))
+    ok(!!(await until(async () => await p.locator('.st-nav-item.on').count() === 1 && await box.inputValue() === '', 5000)), 'a link to somewhere else in Settings: the sections again, at it')
+    await box.focus()
+    await p.keyboard.press('Escape')
+    ok(await p.locator('.modal.settings').count() === 0, 'and Escape in the empty search closes Settings')
+    // ⌘K goes by the same words, in the same order.
+    await p.keyboard.press('ControlOrMeta+K')
+    // (Typed, not filled: set all at once just as the box opens, WebKit can lose it.)
+    await p.locator('.palette input').pressSequentially('dark mode')
+    await until(() => p.locator('.pal-item[data-id^="s:"]').first().isVisible(), 4000)
+    ok(await p.locator('.pal-item[data-id^="s:"]').first().getAttribute('data-id') === 's:color-mode', '⌘K "dark mode": Color Mode')
+    await p.keyboard.press('Escape')
+    ok(errors.length === 0, 'search: no page errors', errors)
+    await ctx.close()
+  }
+  // With Bold Bridge accounts (as the app hears of them), signing out is of that account first.
+  {
+    const { ctx, p } = await page(b, kit.url, { before: async (ctx) => { await noServiceWorker(ctx); await ctx.route(/\/api\/config$/, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...(await a.json()), accounts: true } }) }) } })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+    await p.locator('button[aria-label="Settings"]').first().click()
+    const first = async (words) => { await p.locator('.modal.settings .st-find input').fill(words); return p.locator('.st-hit').evaluateAll((l) => l.slice(0, 2).map((e) => e.dataset.hit)) }
+    const out = await until(async () => { const l = await first('sign out'); return l[0] === 'bold-bridge' && l }, 20000)
+    const del = await first('delete my account')
+    ok(JSON.stringify(out) === '["bold-bridge","accounts"]' && del[0] === 'delete-account', 'with accounts: "sign out" is the Bold Bridge account\'s, then the agents\' accounts; "delete my account" is Delete account', { out, del })
+    await ctx.close()
+  }
+  for (const [w, h, look] of [[390, 844, { mode: 'light', theme: 'sky' }], [320, 568, { mode: 'dark', theme: 'midnight' }]]) {
+    const at = `${w} px, ${look.mode}`
+    const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: noServiceWorker })
+    await p.setViewportSize({ width: w, height: h })
+    await p.locator('button[aria-label="Settings"]').first().click({ timeout: 20000 })
+    const box = p.locator('.modal.settings .st-find input')
+    await box.waitFor({ timeout: 8000 })
+    ok(await box.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 16 && await box.evaluate((e) => document.activeElement !== e), `${at}: the search is over the list, with no keyboard up until it's tapped`)
+    await box.tap()
+    await box.fill('stop notifications')
+    // (With the keyboard up.)
+    await p.setViewportSize({ width: w, height: h - 260 })
+    let faults = await phoneFaults(p, '.modal.settings')
+    ok(!Object.keys(faults).length && await p.locator('.st-hit').first().getAttribute('data-hit') === 'this-device', `${at}: what it finds fits, every row a whole target`, faults)
+    await shot(p, `${tag}settings-ui-search-${w}`)
+    await p.locator('.st-hit').first().tap()
+    await p.setViewportSize({ width: w, height: h })
+    ok(!!(await landed(p, 'this-device')), `${at}: tapped, it opens at that setting, marked`)
+    await p.locator('.st-back').tap()
+    ok(await box.inputValue() === 'stop notifications' && await p.locator('.st-hit').count() > 2, `${at}: ‹ Settings, and what was found is still there`)
+    await box.fill('wifi')
+    faults = await phoneFaults(p, '.modal.settings')
+    ok(/Nothing in Settings matches “wifi”/.test(await p.locator('.st-list').innerText()) && !Object.keys(faults).length, `${at}: nothing matches, and it says so`, faults)
+    await p.locator('.st-find-x').tap()
+    ok(await p.locator('.st-list-row').count() > 8, `${at}: × empties it, and the sections are back`)
+    await box.fill('wifi')
+    await p.locator('.st-hit[data-hit=":help"]').tap()
+    ok(!!(await until(async () => await p.locator('.modal.manual .mn-find input').inputValue({ timeout: 500 }).catch(() => '') === 'wifi', 8000)), `${at}: Ask in Help opens Help, looking for the same words`)
+    ok(errors.length === 0, `${at}: no page errors`, errors)
     await ctx.close()
   }
 

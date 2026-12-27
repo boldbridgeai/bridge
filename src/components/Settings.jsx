@@ -26,6 +26,7 @@ import { RemoteAccess } from './remote/Settings.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import { SettingsAt } from './settings/where.js'
 import { AdvancedFrame, reveal } from './settings/Advanced.jsx'
+import Find from './settings/Find.jsx'
 import { SETTINGS } from './settings/search.js'
 import { cloudOnly, usePoll } from '../api.js'
 import { sayPlace } from '../backForward.js'
@@ -47,6 +48,8 @@ import { t, tx } from '../i18n/index.js'
 // rest under Advanced at its end (settings/Advanced.jsx) and the longer words under More.
 // A section with tabs has no line under its name there (it would say the tabs again); the phone's
 // list of sections keeps it.
+// Over the list, a search in everyday words (settings/Find.jsx): one picked opens at that setting,
+// marked, with what was found still there, to try the next (on a phone, under ‹ Settings).
 export const SECTIONS = [
   { id: 'you', label: tx('You'), icon: 'user', hint: tx('Your name and place, and how Bridge AI looks') },
   { id: 'agents-models', label: tx('Agents & Models'), icon: 'bot', hint: tx('Your agents, model providers, which model does what, and MCP servers'),
@@ -122,8 +125,10 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
   const to = sectionFor(section, sections)
   const [at, setAt] = useState(to || sections[0].id) // the section showing, or its tab
   const [list, setList] = useState(!to) // on a phone: the list of sections, rather than one of them
+  const [q, setQ] = useState('') // what's looked for, and the one marked in what's found
+  const [mark, setMark] = useState(null)
   const go = (id) => { setAt(id); setList(false) }
-  const show = (id) => { const s = settingOf(id); if (s) reveal(ALIAS[id] || id, s.near) }
+  const show = (id) => { const s = settingOf(id); return s ? reveal(ALIAS[id] || id, s.near) : Promise.resolve(false) }
   useEffect(() => { if (to) go(to) }, [to]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (to) show(section) }, [section]) // eslint-disable-line react-hooks/exhaustive-deps
   // A link to a section from inside Settings (Meetings' Model Providers, a tile's Settings), even
@@ -134,6 +139,7 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
     const on = (e) => {
       const s = sectionFor(e.detail?.section, shown.current)
       if (!s) return
+      setQ('')
       go(s)
       show(e.detail.section)
     }
@@ -164,9 +170,20 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
   useEffect(() => {
     if (was.current === showList) return
     was.current = showList
-    sheet.current?.querySelector(showList ? `.st-list-row[data-id="${cur.id}"]` : '.st-back')?.focus()
+    sheet.current?.querySelector(showList ? (q.trim() ? '.st-hit.on' : `.st-list-row[data-id="${cur.id}"]`) : '.st-back')?.focus()
   }, [showList]) // eslint-disable-line react-hooks/exhaustive-deps
   const agent = (id) => { onOpenAgent?.(id); onClose() }
+  // One found, opened: its section, at it. By Enter, the focus goes to it too, so Tab is its control.
+  const pick = (x, { keys } = {}) => {
+    // (Marked too when it's a tab's own name, Dictation: a link to that is to the tab.)
+    go(sectionFor(x.section, sections))
+    reveal(x.id, x.near).then((ok) => {
+      const el = ok && keys && document.querySelector('.modal.settings .st-found')
+      if (el) { el.tabIndex = -1; el.focus({ preventScroll: true }) }
+    })
+  }
+  // (Not in the phone's Cloud agents: two sections, and none of a computer's settings.)
+  const find = (list) => (cloudOnly ? list : <Find q={q} setQ={setQ} conf={conf} sections={sections} color={COLOR} mark={mark} setMark={setMark} onPick={pick} onEscape={inline ? undefined : onClose} phone={phone}>{list}</Find>)
 
   const body = (
     <SettingsAt.Provider value={at}>
@@ -217,17 +234,19 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
         </header>
         {showList ? (
           <nav className="st-scroll st-list" aria-label={t('Settings sections')}>
-            <ul className="m-more-list">
-              {sections.map((s) => (
-                <li key={s.id}>
-                  <button type="button" className="m-more-row st-list-row" data-id={s.id} onClick={() => open(s)}>
-                    <Gi icon={s.icon} color={COLOR[s.id]} size={16} className="gi-m" />
-                    <span className="m-more-text"><b>{t(s.label)}{beta(s)}</b>{s.hint && <span>{t(s.hint)}</span>}</span>
-                    <Icon name="chevron" size={13} className="muted" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {find(
+              <ul className="m-more-list">
+                {sections.map((s) => (
+                  <li key={s.id}>
+                    <button type="button" className="m-more-row st-list-row" data-id={s.id} onClick={() => open(s)}>
+                      <Gi icon={s.icon} color={COLOR[s.id]} size={16} className="gi-m" />
+                      <span className="m-more-text"><b>{t(s.label)}{beta(s)}</b>{s.hint && <span>{t(s.hint)}</span>}</span>
+                      <Icon name="chevron" size={13} className="muted" />
+                    </button>
+                  </li>
+                ))}
+              </ul>,
+            )}
           </nav>
         ) : (
           <div className="st-scroll" key={at}>
@@ -246,11 +265,11 @@ export default function Settings({ section = 'all', onClose, onOpenAgent, inline
       <div className="modal settings" data-area="settings" role="dialog" aria-label={t('Settings')}>
         <nav className="st-nav" aria-label={t('Settings sections')}>
           <div className="st-nav-title">{t('Settings')}</div>
-          {sections.map((s) => (
+          {find(sections.map((s) => (
             <button key={s.id} type="button" className={`st-nav-item ${cur === s ? 'on' : ''}`} aria-current={cur === s ? 'page' : undefined} onClick={() => open(s)}>
               <Gi icon={s.icon} color={COLOR[s.id]} size={12} className="gi-s" /><span>{t(s.label)}</span>{beta(s)}
             </button>
-          ))}
+          )))}
         </nav>
         <section className="st-body">
           {/* Its icon, name and close on a row; its tabs under them, from the edge its page starts at. */}

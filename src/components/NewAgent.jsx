@@ -15,7 +15,9 @@ import { ConductorScripts } from './Conductor.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { AGENT_LABEL } from './settings/providerCatalog.js'
+import StartBox, { useStartBox } from './StartBox.jsx'
 import { Failure } from './ReportThis.jsx'
+import { noBranchWhy, useLookAgain } from '../ownbranch.js'
 
 // Start pressed before the agents here were known, for one that isn't: said, and it waits for you.
 export const notHere = (kind) => t('{name} isn\'t installed on this computer, so nothing was started. Check the agent picked now, then start.', { name: named(kind) })
@@ -31,7 +33,8 @@ const named = (kind) => AGENT_LABEL[kind] || kind
 // one button, with one picker behind it (picker/LaunchPicker.jsx).
 export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onCloudSettings }) {
   const [kinds, setKinds] = useState(() => known('/agent-kinds'))
-  const box = useRef(null)
+  // The first message: typed, said or attached, kept when this closes (StartBox.jsx).
+  const first = useStartBox()
   const coarse = useRef(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches).current // (a phone: its keyboard would cover the rest)
   const [recent, setRecent] = usePersisted('cc-recent-dirs', [])
   // The agent you last started, and when it isn't here any more, that one's kind until you've been
@@ -54,7 +57,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const [space, setSpace] = useState(initial.workspaceId || '__new')
   const [spaceName, setSpaceName] = useState('')
   const [name, setName] = useState('')
-  const [prompt, setPrompt] = useState('')
+  const prompt = first.message
   const [effort, setEffort] = useState(null) // the effort picked (null: as suggested from the first message)
   const [picking, setPicking] = useState(false) // the picker shows
   // Compare: the same first message to a second agent, side by side.
@@ -103,7 +106,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const spaceAcct = spaces?.[kind] || null
   const [cliModel, setCliModel] = useState(initial.kind && initial.model ? { [initial.kind]: initial.model } : {}) // kind -> '' (what it starts with anyway) | model id
   const pick = useLaunch({
-    text: prompt, files: mode !== 'chat', enabled: !cloudOnly && mode !== 'cloud', open: picking, spaces,
+    text: first.text, files: mode !== 'chat', enabled: !cloudOnly && mode !== 'cloud', open: picking, spaces,
     value: { kind, model: kind === 'chat' ? chatModel : cliModel[kind] || '', account: account[kind] || null, effort, models: { ...cliModel, chat: chatModel } },
   })
   const setPick = (x) => {
@@ -115,6 +118,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && kind !== 'chat' && !ks.some((k) => k.kind === kind)) swapKind(ks[0].kind) }).catch(() => {})
   // Own branch, for a folder in a git repo: off unless you turned it on there last time.
   const [repo, setRepo] = useState(null)
+  const [notRepo, setNotRepo] = useState(null) // what's known of a folder that isn't one
   const [own, setOwn] = useState(false)
   const [branch, setBranch] = useState('')
   const [base, setBase] = useState('')
@@ -134,7 +138,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
     return () => { live = false; clearTimeout(t) }
   }, [cwd, dirsVer])
   useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose() }
+    const k = (e) => { if (e.key === 'Escape' && !document.querySelector('.lightbox')) onClose() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [onClose])
@@ -145,16 +149,22 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const [repoTick, setRepoTick] = useState(0)
   const [looking, setLooking] = useState(mode === 'project') // whether it's a repo isn't known yet
   useEffect(() => {
-    if (mode !== 'project') return
+    if (mode !== 'project') return undefined
+    let on = true // (an answer about the folder before is let go)
     setLooking(true)
     const t = setTimeout(() => api(`/repo?dir=${encodeURIComponent(whole(cwd))}&label=${encodeURIComponent(name || folderName)}&branch=${encodeURIComponent(branch)}`).then((r) => {
+      if (!on) return
       setRepo(r.repo ? r : null)
-      if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own || !!initial.own); setSetup(r.setup); setBase('') }
+      setNotRepo(r.repo ? null : r)
+      if (r.repo && r.repo !== repoSeen.current) { setOwn(r.own || (!!initial.own && !r.noBranch)); setSetup(r.setup); setBase('') }
       repoSeen.current = r.repo
-    }).catch(() => setRepo(null)).finally(() => setLooking(false)), 250)
-    return () => clearTimeout(t)
+    }).catch(() => on && setRepo(null)).finally(() => on && setLooking(false)), 250)
+    return () => { on = false; clearTimeout(t) }
   }, [cwd, name, branch, mode, folderName, repoTick])
-  const ownOn = mode === 'project' && !!repo && own
+  // Why it can't have one there: said in a repository, and in any folder when an own branch is what this was opened for.
+  const noOwn = mode === 'project' && (repo || initial.own || notRepo?.noBranch === 'other') ? noBranchWhy(repo || notRepo) : null
+  useLookAgain(!!noOwn, () => setRepoTick((n) => n + 1))
+  const ownOn = mode === 'project' && !!repo && !noOwn && own
   // Folders agents already work in (the repo, for one on its own branch), then ones you've launched into before.
   // Not the chief of staff's or the chats' folders: those are Bridge AI's own.
   const suggestions = [...new Set([...recent, ...(fleet?.agents || []).filter((a) => !a.cloud && !a.chief && !a.plainChat).map((a) => short(a.worktree?.repo || a.cwd))])].slice(0, 8)
@@ -176,7 +186,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const launch = async (e, waited = false, on) => {
     e?.preventDefault()
     if (busy || (soon && !waited)) return
-    if (none) return
+    if (none || !first.ready) return
     if (notReady) { setError(null); setSoon(kind); return }
     if (cant) return
     // (Another picked in place of the one you use, however long ago: said once, as above.)
@@ -187,16 +197,18 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
       if (on === undefined && !await memory.enough()) return
       const send = { ...pick.send, ...(on && { model: on }) }
       if (mode === 'chat') {
-        onLaunched(await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...send } }))
+        onLaunched(await api('/chats', { method: 'POST', body: { kind, prompt, title: first.words, typed: 'new', ...send } }))
+        first.clear()
         return
       }
       const out = await api('/agents/launch', { method: 'POST', body: {
         kind, cwd: whole(cwd), label: name || folderName, prompt, typed: 'new', ...send,
         workspaceId: space === '__new' ? null : space,
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
-        alsoKind: also && prompt.trim() ? also : undefined,
-        ...(repo ? { remember: true, ownBranch: own, ...(own ? { branch: branch.trim() || undefined, base: base || undefined, setup } : {}) } : {}),
+        alsoKind: also && prompt ? also : undefined,
+        ...(repo && !noOwn ? { remember: true, ownBranch: own, ...(own ? { branch: branch.trim() || undefined, base: base || undefined, setup } : {}) } : {}),
       } })
+      first.clear()
       const clean = tildePath(dirs.path || cwd).replace(/\/$/, '')
       setRecent([clean, ...recent.filter((r) => r !== clean)].slice(0, 8))
       if (out.setupError) window.alert(t('The agent started, but the setup command failed:\n\n{error}', { error: out.setupError }))
@@ -206,7 +218,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <form className={`modal new-agent ${mode === 'project' ? 'na-project' : ''}`} onSubmit={(e) => { if (mode === 'cloud') e.preventDefault(); else launch(e) }} role="dialog" aria-label={mode === 'chat' ? t('New chat') : mode === 'cloud' ? t('New cloud agent') : t('New agent')}>
+      <form className={`modal new-agent ${mode === 'project' ? 'na-project' : ''}`} onSubmit={(e) => { if (e.target !== e.currentTarget) return; if (mode === 'cloud') e.preventDefault(); else launch(e) }} role="dialog" aria-label={mode === 'chat' ? t('New chat') : mode === 'cloud' ? t('New cloud agent') : t('New agent')}>
         <header className="modal-head">
           <Icon name={mode === 'chat' ? 'chat' : mode === 'cloud' ? 'cloud' : 'bot'} size={16} />
           <h3>{mode === 'chat' ? t('New chat') : mode === 'cloud' ? t('New cloud agent') : t('New agent')}</h3>
@@ -222,11 +234,11 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
 
         {mode === 'cloud' ? <NewCloudAgent onLaunched={onLaunched} onClose={onClose} onSettings={onCloudSettings} /> : <>
 
-        <label className="na-field">
+        <div className="na-field">
           <span className="na-label">{t('First message')} <i>{t('optional')}</i></span>
-          <textarea ref={box} rows={3} autoFocus={!coarse} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={mode === 'chat' ? t('What do you want to talk about?') : t('e.g. /review, or describe the task')}
+          <StartBox box={first} label={t('First message')} autoFocus={!coarse} placeholder={mode === 'chat' ? t('What do you want to talk about?') : t('e.g. /review, or describe the task')}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) launch(e) }} />
-        </label>
+        </div>
 
         <div className="na-field">
           <span className="na-label">{t('Agent')}</span>
@@ -319,11 +331,19 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
               <option value="">{t('No, just this agent')}</option>
               {(kinds || []).filter((k) => k.kind !== kind).map((k) => <option key={k.kind} value={k.kind}>{t('{agent}, same first message, side by side', { agent: k.label })}</option>)}
             </select>
-            {also && !prompt.trim() && <span className="muted small">{t('Write a first message to compare their answers.')}</span>}
+            {also && !prompt && <span className="muted small">{t('Write a first message to compare their answers.')}</span>}
           </label>
         )}
 
-        {mode === 'project' && repo && (
+        {noOwn && (
+          <div className="na-own">
+            <label className="na-check off">
+              <input type="checkbox" checked={false} disabled readOnly />
+              <span><b>{t('Own branch')}</b> <span className="muted">{noOwn}</span></span>
+            </label>
+          </div>
+        )}
+        {mode === 'project' && repo && !noOwn && (
           <div className={`na-own ${own ? 'on' : ''}`}>
             <label className="na-check">
               <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />
@@ -363,7 +383,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
           {memory.short ? <AskMemory memory={memory} busy={busy} start={(on) => launch(null, false, on)} /> : <>
           <span className="muted small hide-touch">{t('⌘⏎ to start')}</span>
           <button type="button" className="btn" onClick={onClose}>{t('Cancel')}</button>
-          <button type="submit" className="btn primary" disabled={busy || soon || none || (!notReady && cant)}>{busy || soon ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
+          <button type="submit" className="btn primary" disabled={busy || soon || none || !first.ready || (!notReady && cant)}>{busy || soon ? t('Starting…') : mode === 'chat' ? t('Start chat') : t('Start agent')}</button>
           </>}
         </footer>
         </>}

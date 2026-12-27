@@ -4424,7 +4424,7 @@ meetings.setHelpers({
 })
 // A meeting's action items as agents and Chief of Staff's tasks (meetwork.js).
 meetWork.configure(cfg)
-meetWork.setHelpers({ fleet: () => (lastFleet ? Promise.resolve(lastFleet) : fleetView()), projects: () => projects.list(), tasks: () => delegate.board(chiefTasks.list(), { agents: lastFleet?.agents || [] }), pr: (dir, branch) => pr.status(dir, { branch }), tree: (folder) => worktrees.describe(folder), kindLabel: (k) => adapter(k).label || k, launch: (body) => launchFrom(body) })
+meetWork.setHelpers({ fleet: () => (lastFleet ? Promise.resolve(lastFleet) : fleetView()), now: () => fleetView(), canBranch: async (dir) => worktrees.canBranch(await places.resolveDir(dir)), projects: () => projects.list(), tasks: () => delegate.board(chiefTasks.list(), { agents: lastFleet?.agents || [] }), pr: (dir, branch) => pr.status(dir, { branch }), tree: (folder) => worktrees.describe(folder), kindLabel: (k) => adapter(k).label || k, launch: (body) => launchFrom(body) })
 // Whether an agent CLI's own settings in your home folder let it act without asking first, for a
 // meeting's action item to wait for your OK before it goes to one (meetitems.js): Claude Code's
 // default mode and its rules that allow any command, or one that can send, fetch, publish or
@@ -5559,7 +5559,7 @@ app.get('/api/meetings/:id/work', wrap(async (req) => {
 // question the first time, on this computer; from a phone it's said where to allow it.
 app.post('/api/meetings/:id/reminders', wrap((req) => todos.add(req.params.id, { keys: Array.isArray(req.body?.keys) ? req.body.keys.map(String).slice(0, 50) : null, list: typeof req.body?.list === 'string' ? req.body.list : null, here: fromHere(req) })))
 app.get('/api/meetings/:id/work/:key', wrap((req) => meetWork.prepare(req.params.id, req.params.key)))
-app.post('/api/meetings/:id/work/:key/agent', wrap((req) => { counts.add('meetings.toAgents'); return meetWork.start(req.params.id, req.params.key, { cwd: req.body?.cwd, kind: req.body?.kind, own: req.body?.own !== false, prompt: req.body?.prompt, label: req.body?.label }) }))
+app.post('/api/meetings/:id/work/:key/agent', wrap((req) => { counts.add('meetings.toAgents'); return meetWork.start(req.params.id, req.params.key, { cwd: req.body?.cwd, kind: req.body?.kind, own: typeof req.body?.own === 'boolean' ? req.body.own : undefined, prompt: req.body?.prompt, label: req.body?.label }) }))
 app.post('/api/meetings/:id/work/:key/done', wrap(async (req) => {
   const on = req.body?.done !== false
   const r = meetWork.tick(req.params.id, req.params.key, on)

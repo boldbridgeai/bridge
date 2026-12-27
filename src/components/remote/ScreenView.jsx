@@ -513,7 +513,7 @@ export default function ScreenView({ machine, name, onClose, windowed = false, p
     // (A meeting recording there is asked about first.)
     let r
     try { r = await installAsked({}, { post }) } catch (e) { r = { why: e.message } }
-    if (!r?.started) { setWait(null); setErr({ code: 'updateFailed', why: r?.why || (r?.waiting ? t('{name} updates once its meeting has ended and its notes are written.', { name }) : t("{name} wasn't updated: a meeting is recording there.", { name })) }); return }
+    if (!r?.started) { setWait(null); setErr({ code: 'updateFailed', why: r?.why || (r?.waiting ? t('Bridge AI on {name} updates once its meeting has ended and its notes are written.', { name }) : t("{name} wasn't updated: a meeting is recording there.", { name })) }); return }
     const from = st?.version || null
     const end = Date.now() + UPDATE_MS
     let away = false

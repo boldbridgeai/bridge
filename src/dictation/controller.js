@@ -92,7 +92,9 @@ export const pause = (on) => { paused = !!on }
 export const isPaused = () => paused
 
 // ---------- Where the text goes ----------
-// Message boxes say they're there (Composer.jsx): { insert(text, caret), visible() }. So does
+// Message boxes say they're there (Composer.jsx): { insert(text, caret), visible() }; a new agent's
+// (StartBox.jsx) has start: true, and also over() (it's in a sheet over the page) and away() (none
+// of it is on screen, while its words are still on their way into its draft). So does
 // another device's agent in a tab (RemoteAgent.jsx): { frame: true, name, origin, el(), win(),
 // insert(text), visible() }, its insert a promise of whether its page took them (origin null while
 // its page's address isn't known here: nothing goes to that page, nor is heard from it).
@@ -120,6 +122,7 @@ export function keepHere(k) { keeper = k; return () => { if (keeper === k) keepe
 let talker = null
 export function registerTalk(fn) { talker = fn; return () => { if (talker === fn) talker = null } }
 function fallbackBox() {
+  for (const [id, b] of boxes) if (b.over?.()) return id
   const a = onScreen()
   if (a && boxes.get(a)?.visible()) return a
   if (lastBox && boxes.get(lastBox)?.visible()) return lastBox
@@ -687,7 +690,8 @@ function keep(at, target, put, said, blob) {
     // in Bridge AI.
     if (put && target?.kind !== 'list') body.how = 'typed'
     // Another device's agent: by the name its tab has here (this device doesn't know it).
-    if (put && (target.kind === 'composer' || (target.kind === 'frame' && tab))) body.agent = { id: target.id, ...(tab?.name ? { name: tab.name } : {}) }
+    // (A new agent's first message: there's no agent yet.)
+    if (put && !tab?.start && (target.kind === 'composer' || (target.kind === 'frame' && tab))) body.agent = { id: target.id, ...(tab?.name ? { name: tab.name } : {}) }
     else body.place = target?.kind === 'terminal' ? 'terminal' : 'field'
   }
   const p = api('/dictations', { method: 'POST', body }).then(async (r) => {

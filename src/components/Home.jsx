@@ -13,6 +13,9 @@ import { where } from './settings/search.js'
 import { useEnter, EnterAt } from './EnterHint.jsx'
 import { ConductorScripts } from './Conductor.jsx'
 import { Dialog } from './meetings/tools.jsx'
+import { useStartBox, boxProps, StartFiles, StartWords, StartNotes, StartActs } from './StartBox.jsx'
+import { noBranchWhy, useLookAgain } from '../ownbranch.js'
+import { projectSpace, spaceName } from '../../shared/projectspace.js'
 import './home.css'
 
 // Home: "What should we build in <project>?" and one message box, like starting a thread in T3
@@ -121,7 +124,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [kinds, setKinds] = useState(() => known('/agent-kinds'))
   const [pref, setPref] = usePersisted('cc-home', { project: null, kind: null, model: '', access: 'ask' })
   const [noProject, setNoProject] = useState(false)
-  const [text, setText] = useState('')
+  const start = useStartBox() // what you write, say or attach (StartBox.jsx)
+  const text = start.text
   const [open, setOpen] = useState(null) // which one's open: project | pick | access | where
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -132,7 +136,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [cdOpen, setCdOpen] = useState(false)
   const [effort, setEffort] = useState(null) // the effort picked for this message (null: as suggested)
   const [accounts, setAccounts] = useState({}) // kind -> the account picked for this message (none: its space's, else your default)
-  const box = useRef(null)
+  const box = start.ta
   const pickFolder = window.bridgeApp?.pickFolder
 
   useEffect(() => {
@@ -160,9 +164,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const agent = choices.find((k) => k.kind === kind) || ANY
   // The space it goes in: the one already working in this project, else a new one named for it.
   const space = useMemo(() => {
-    if (!project) return null
-    const a = (fleet?.agents || []).find((x) => !x.chief && !x.cloud && (x.cwd === project.path || x.worktree?.repo === project.path))
-    return a?.workspaceId || null
+    return project ? projectSpace(fleet, { paths: project.path, name: spaceName(project.name) }) : null
   }, [fleet, project])
   // Any model: in a project it needs a model that can use tools (not a sign-in's one-shot mode).
   const pick = useLaunch({
@@ -179,11 +181,18 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   }
   const access = agent.access && project ? (ACCESS.find((a) => a.id === pref.access) || ACCESS[0]) : ACCESS[0]
   useEffect(() => {
-    if (!project) { setRepo(null); return }
+    if (!project) { setRepo(null); return undefined }
     setRepo(undefined)
     const at = project.path
-    api(`/repo?dir=${encodeURIComponent(at)}`).then((r) => { setRepo(r.repo ? r : null); if (ownOf.current !== at) setOwn(!!r.own); ownOf.current = at }).catch(() => setRepo(null))
+    let on = true // (an answer about the project picked before is let go)
+    api(`/repo?dir=${encodeURIComponent(at)}`).then((r) => { if (!on) return; setRepo(r.repo ? r : null); if (ownOf.current !== at) setOwn(!!r.own); ownOf.current = at }).catch(() => on && setRepo(null))
+    return () => { on = false }
   }, [project?.path, cdTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Why an agent can't have its own branch in it (a new repository, with no commits yet).
+  const noOwn = project ? noBranchWhy(repo) : null
+  const now = useRef(null)
+  now.current = project?.path
+  useLookAgain(!!noOwn, () => api(`/repo?dir=${encodeURIComponent(project.path)}`).then((r) => { if (r.repo && now.current === project.path) setRepo(r) }).catch(() => {}))
   // (Not from a dialog over it, or another box being typed in: its projects can come in late.)
   useEffect(() => { const at = document.activeElement; if (autoFocus && !document.querySelector('.modal-backdrop') && !(at !== box.current && at?.matches?.('input, textarea, [contenteditable]'))) box.current?.focus() }, [autoFocus, project?.path])
 
@@ -194,8 +203,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   // on: started all the same with little memory free (a model: on that one instead).
   const go = async (e, on) => {
     e?.preventDefault?.()
-    const prompt = text.trim()
-    if (!prompt || busy) return
+    const prompt = start.message
+    if (!prompt || busy || !start.ready) return
     // Sent before your projects or the agents here are known (just opened): it goes once they are,
     // where it would have, rather than as a chat with no project.
     if (!ready) { setSoon(true); return }
@@ -216,11 +225,11 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
       const out = project
         ? await api('/agents/launch', { method: 'POST', body: {
           kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...send,
-          workspaceId: space, newSpace: space ? null : project.name.split('/').pop(), label: prompt.replace(/\s+/g, ' ').slice(0, 40),
-          ...(repo ? { remember: true, ownBranch: own } : {}),
+          workspaceId: space, newSpace: space ? null : spaceName(project.name), label: start.words.replace(/\s+/g, ' ').slice(0, 40),
+          ...(repo && !noOwn ? { remember: true, ownBranch: own } : {}),
         } })
-        : await api('/chats', { method: 'POST', body: { kind, prompt, typed: 'new', ...send } })
-      setText('')
+        : await api('/chats', { method: 'POST', body: { kind, prompt, title: start.words, typed: 'new', ...send } })
+      start.clear()
       setEffort(null)
       setAccounts({})
       onLaunched?.(out)
@@ -263,12 +272,18 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
             ? <button type="button" className="link-btn home-sub" onClick={() => setNoProject(false)}>{t('or work in a project')}</button>
             : !pj ? <span className="link-btn home-sub" aria-hidden="true">{'\u00a0'}</span> : !projects.length && <p className="muted small home-sub">{pickFolder ? tn('Type anything below to start right away, or {choose}.', { choose: <button type="button" className="link-btn" onClick={async () => { const d = await pickFolder().catch(() => null); if (d) addProject(d) }}>{t('choose a folder')}</button> }) : t('Type anything below to start right away, or pick a folder in More options.')}</p>}
 
-        <form className="home-box" onSubmit={go}>
-          <EnterAt show={enter.mid}>
-            <textarea ref={box} rows={tile ? 1 : 3} value={text} onChange={(e) => { setText(e.target.value); setErr(null); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
-              onKeyDown={enter.onKeyDown} {...enter.box} aria-label={t('Your message')} />
-          </EnterAt>
+        <StartNotes box={start} />
+        {start.said && <p className="muted small home-said" role="status">{start.said}</p>}
+        <form ref={start.root} className={`home-box${start.look}`} {...start.takes} onSubmit={(e) => { if (e.target === e.currentTarget) go(e) }}>
+          <StartFiles box={start} />
+          <StartWords box={start}>
+            <EnterAt show={enter.mid}>
+              <textarea {...boxProps(start)} rows={tile ? 1 : 3} onChange={(e) => { start.setText(e.target.value); setErr(null); enter.box.onSelect(e) }} placeholder={project ? t('Ask for a change, a fix, a plan, anything') : t('Ask anything')}
+                onKeyDown={enter.onKeyDown} {...enter.box} onFocus={(e) => { boxProps(start).onFocus(e); enter.box.onFocus(e) }} aria-label={t('Your message')} />
+            </EnterAt>
+          </StartWords>
           <div className="home-chips">
+            <StartActs box={start}>
             <LaunchPicker pick={pick} onPick={setPick} open={open === 'pick'} setOpen={(on) => setOpen(on ? 'pick' : null)} className="home-chip home-chip-model" />
             {project && (
               <span className="home-chip-wrap">
@@ -293,7 +308,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               </button>
             )}
             <span className="home-grow" />
-            <button type="submit" className="home-send" disabled={!text.trim() || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'send'} size={15} className={busy || soon ? 'spin' : ''} /></button>
+            <button type="submit" className="home-send" disabled={!start.message || !start.ready || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'send'} size={15} className={busy || soon ? 'spin' : ''} /></button>
+            </StartActs>
           </div>
         </form>
         <div className="home-under">
@@ -304,7 +320,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               </button>
               <Pop open={open === 'where'} onClose={() => setOpen(null)} className="home-pop-up" portal={tile}>
                 <button type="button" role="menuitemradio" aria-checked={!own} className={!own ? 'on' : ''} onClick={() => { setOwn(false); setOpen(null) }}><Icon name="folder" size={13} /><span className="home-pop-main"><b>{t('This folder')}</b><small>{t('Works on {branch} as it is.', { branch: repo.current || t('the checkout') })}</small></span></button>
-                <button type="button" role="menuitemradio" aria-checked={own} className={own ? 'on' : ''} onClick={() => { setOwn(true); setOpen(null) }}><Icon name="branch" size={13} /><span className="home-pop-main"><b>{t('Its own branch')}</b><small>{t("A copy on a new branch, so it can't clash with other agents.")}</small></span></button>
+                <button type="button" role="menuitemradio" aria-checked={own} className={own ? 'on' : ''} onClick={() => { setOwn(true); setOpen(null) }} disabled={!!noOwn}><Icon name="branch" size={13} /><span className="home-pop-main"><b>{t('Its own branch')}</b><small>{noOwn || t("A copy on a new branch, so it can't clash with other agents.")}</small></span></button>
               </Pop>
             </span>
           )}
