@@ -1061,7 +1061,8 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   // The order: this folder's files first, with @ alone or a word after it, so meetings, mail and the
   // screen never push them down; under them, headed, the rows for Meetings, Mail and the screen (@
   // alone) or the meetings and threads with the word, which come first when no file has it. A word
-  // that starts "screen" (@scr) puts the Screen row first. The tabs over the list (mentionScopes) go to
+  // that starts "screen" (@scr) puts the Screen row first. With @ alone the rows under the files come
+  // with them, however long those take (the tabs are there meanwhile). The tabs over the list (mentionScopes) go to
   // Files, Meetings or Mail in one click or tap; the rows do the same from the keyboard.
   const withGroup = (list, label) => (list.length ? [{ ...list[0], group: label }, ...list.slice(1)] : [])
   const otherJumps = [...(meetKey === '@' ? [toMeetings] : []), ...(hasMail ? [toMail] : []), ...(screenHit ? [screenAt] : [])]
@@ -1069,7 +1070,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const otherLabel = meetItems.length && mailItems.length ? t('Meetings and mail') : meetItems.length ? t('Meetings') : mailItems.length ? t('Mail') : t('Also mention')
   const madeRows = meetsOnly ? meetItems : onlyMail ? mailItems
     : mentionQ === ''
-      ? [...mentionItems, ...(mentionItems.length ? withGroup(otherJumps, t('Also mention')) : otherJumps)]
+      ? filesWait ? [] : [...mentionItems, ...(mentionItems.length ? withGroup(otherJumps, t('Also mention')) : otherJumps)]
       : typedScreen
         ? [...(screenHit ? [screenAt] : []), ...mentionItems, ...(mentionItems.length ? withGroup(otherMatches, otherLabel) : otherMatches)]
         : [...mentionItems, ...(mentionItems.length ? withGroup(otherMatches, otherLabel) : otherMatches)]
@@ -1121,7 +1122,8 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const mailIn = mailQ == null || !!(mailFound && !mailFound.waiting)
   const screenIn = !!screenRow.asked
   const view = useSteady(word, {
-    rows: madeRows, title: menuTitle, empty: meetEmpty || mailEmpty, end: meetEnd,
+    rows: madeRows, title: menuTitle, end: meetEnd,
+    empty: meetEmpty || mailEmpty || (scope === 'all' && mentionQ === '' && filesWait ? t('Looking…') : null),
     jumps: keyAt ? [] : onlyList ? [{ key: 'back', label: allTitle, back: true }] : mentionJumps,
   }, {
     of: filesUrl, scope, single: onlyList, top: meetsOnly || onlyMail || !filesWait,
@@ -1327,7 +1329,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     }
     if (menuOpen && listEmpty && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); return }
     if (keyAt && listEmpty && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMentionOff(menuStart); return }
-    if (menuOpen && (!steady || atItems.length || (!keyAt && mentionJumps.length))) {
+    if (menuOpen && (!steady || listEmpty || atItems.length || (!keyAt && mentionJumps.length))) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setArmed(true); setMentionSel(Math.min(mentionSel + 1, atItems.length - 1)); return }
       if (e.key === 'ArrowUp') { e.preventDefault(); setArmed(true); setMentionSel(Math.max(mentionSel - 1, 0)); return }
       // Space ticks the row once you're choosing in the list; while you type it's a space, as ever

@@ -20,9 +20,10 @@
 // held back in turn, the others are shown without it, and as it comes no row on the screen moves, it's
 // under them, and the row chosen with the keyboard is still the one; ticking and unticking move
 // nothing; four boxes pressed where they were seen, with an answer coming halfway, are the four
-// ticked. Just after a new word's rows take the last one's place, a press where another row was picks
-// nothing. Keys pressed before a word's rows are there are for those rows: Enter picks the first, ↓ ↓
-// and Enter the third, and with none to pick Enter sends.
+// ticked. With @ alone and the files late, the list looks for them and the tabs are there. Just after
+// a new word's rows take the last one's place, a press where another row was picks nothing. Keys
+// pressed before a word's rows are there are for those rows: Enter picks the first, ↓ ↓ and Enter the
+// third, and with none to pick Enter sends.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -617,6 +618,19 @@ try {
       if (what === 'files') await shot(s.p, `${tag}mention-multi-late-files-${name}`)
       await empty()
     }
+
+    // @ alone, the files late: the tabs meanwhile, no row that would be in another place once they come.
+    hold('files')
+    await sbox.focus()
+    await sbox.pressSequentially('@', { delay: 30 })
+    await until(async () => /Looking…/.test(await s.p.locator('.mention-menu .slash-empty').innerText({ timeout: 500 }).catch(() => '')), 5000, 50)
+    const alone = labels(await places())
+    const tabs = await s.p.locator('.mention-menu .mention-scope').allInnerTexts()
+    ok(!alone.length && tabs.length === 3, `${name}, @ alone and the files late: Files, Meetings and Mail over the list, which is looking`, [alone, tabs])
+    letGo('files')
+    const listed = labels(await still((x) => labels(x).includes('juniper.md') && labels(x).includes('Meetings')))
+    ok(listed[0] === 'docs/' && listed.indexOf('Meetings') > listed.indexOf('plan.md'), `${name}: then the files, and Meetings under them`, listed)
+    await empty()
 
     // All in time: the files first. Ticking the first and unticking it again move nothing.
     await typeAt(s.p, sbox, 'juniper', 'juniper.md')
