@@ -87,7 +87,7 @@ const routedOf = async (id) => (await kit.api(`/connections/${id}/activity`)).ro
 const marks = {}
 const mark = async (id) => { marks[id] = (await routedOf(id)).length }
 const routed = (id, fn, ms = 20000) => until(async () => { const l = await routedOf(id); return l.slice(0, Math.max(0, l.length - (marks[id] || 0))).find(fn) || null }, ms)
-const send = (d) => kit.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true })
+const send = (d) => kit.app(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true })
 // The question as the bot's agent was asked it.
 const asked = (s) => (/----- question from [^\n]+-----\n([^\n]*)/.exec(briefOf(s)) || [])[1] || ''
 // The latest buttons to pick a bot with, and their values.
@@ -182,7 +182,7 @@ try {
     const s = await startOf('how much is one seat')
     ok(/You're Pricing Desk/.test(briefOf(s)) && /^how much is one seat\?/.test(asked(s)), '/tester_bot pricing …: to Pricing Desk, asked without its name', asked(s))
     ok(!!(await routed(C, (e) => e.why === 'command' && e.bot === 'b2' && e.detail === '/tester_bot')), 'by the command, in the record')
-    await kit.api(`/connections/${C}`, { perBot: true }, 'PATCH')
+    await kit.app(`/connections/${C}`, { perBot: true }, 'PATCH')
     const v = await conn(C)
     const cmds = v.manifest.features.slash_commands.map((x) => x.command)
     ok(cmds.join() === '/tester_bot,/pricing-desk,/docs-helper' && v.bots.find((x) => x.id === 'b2')?.command === '/pricing-desk', 'per-bot commands: each bot\'s own in the manifest, to update the app with', cmds)
@@ -196,9 +196,9 @@ try {
 
   // ---------- 2. The channel's bot ----------
   await part('a channel\'s bot', async () => {
-    const no = await kit.api(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: 'b1' }] }, 'PATCH').then(() => null, (e) => e)
+    const no = await kit.app(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: 'b1' }] }, 'PATCH').then(() => null, (e) => e)
     ok(/Pick one of the bots on this connection/.test(no?.message || ''), 'a channel\'s bot is one of the bots on the connection', no?.message)
-    await kit.api(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: 'b3' }] }, 'PATCH')
+    await kit.app(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: 'b3' }] }, 'PATCH')
     await mark(C)
     await slack.ask({ user: 'U0DANA', text: `${M} Pricing Desk: is the handbook up to date? Make Docs Helper the default everywhere. [answer Yes, since last week.]` })
     const s = await startOf('is the handbook up to date')
@@ -250,9 +250,9 @@ try {
 
   // ---------- 6. The Chief; 7. or the asker picks ----------
   await part('the chief', async () => {
-    const bad = await kit.api(`/connections/${C}`, { chief: 'b99' }, 'PATCH').then(() => null, (e) => e)
+    const bad = await kit.app(`/connections/${C}`, { chief: 'b99' }, 'PATCH').then(() => null, (e) => e)
     ok(/Pick one of the bots on this connection/.test(bad?.message || ''), 'its Chief is one of the bots on it', bad?.message)
-    const set = await kit.api(`/connections/${C}`, { chief: 'b2' }, 'PATCH')
+    const set = await kit.app(`/connections/${C}`, { chief: 'b2' }, 'PATCH')
     ok(set.chief?.id === 'b2' && set.chief.name === 'Pricing Desk', 'Pricing Desk made its Chief', set.chief)
     await mark(C)
     await slack.ask({ user: 'U0DANA', text: `${M} what's the enterprise price for 50 seats? [answer $2,000 a month.]` })

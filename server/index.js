@@ -3356,13 +3356,24 @@ app.post('/api/agents/:pane/folder', wrap(async (req) => {
 // With Scheduled Routines on, each can also run by itself at its time, on this computer (named, so
 // the page says where it runs), and says what became of each run (routines.js).
 app.get('/api/routines', wrap(async (req) => ({ ...(await routines.list(req.query.refresh === '1')), computer: relay.thisName() })))
-app.post('/api/routines', wrap((req) => routines.add(req.body || {})))
-app.patch('/api/routines/:id', wrap((req) => routines.update(req.params.id, req.body || {})))
+// A bot's post (to: 'bot') goes out as from you, without asking where the bot may: made, changed, or
+// run now by you (botsSaid); paused, its own time turned off or deleted by anyone.
+const botPost = (id) => routines.readDefs().find((d) => d.id === String(id))?.to === 'bot'
+app.post('/api/routines', wrap((req) => {
+  if (req.body?.to === 'bot') botsSaid(req, 'schedule what a bot posts')
+  return routines.add(req.body || {})
+}))
+app.patch('/api/routines/:id', wrap((req) => {
+  const x = req.body || {}
+  if ((botPost(req.params.id) || x.to === 'bot') && Object.entries(x).some(([k, v]) => !((k === 'paused' && v === true) || (k === 'auto' && v === false)))) botsSaid(req, 'change what a bot posts, or when')
+  return routines.update(req.params.id, x)
+}))
 app.delete('/api/routines/:id', wrap((req) => { routines.remove(req.params.id); return { ok: true } }))
 app.post('/api/routines/:id/done', wrap((req) => { routines.markDone(req.params.id); return { ok: true } }))
 app.post('/api/routines/:id/run', wrap(async (req) => {
   const def = routines.readDefs().find((d) => d.id === req.params.id)
   if (!def) throw new Error('No such routine')
+  if (def.to === 'bot') botsSaid(req, 'have a bot post now')
   try {
     const out = await startRoutine(def)
     if (out.skipped) throw Object.assign(new Error(`It didn't run: ${out.skipped}`), { status: 409, skipped: true })
@@ -9393,7 +9404,7 @@ const desk = makeFrontDesk({
 })
 // Each bot's proposed memory in Memory's To Keep too, kept there as Settings › Bots › Memory keeps it
 // (botmemory.js reviewAdapter, through agentmemory.js).
-agentMemory.useBots({ bots: () => botsStore.live().map((b) => ({ id: b.id, name: b.name })), memory: desk.memory, on: () => featureOn('bots'), you: () => String(cfg.name || '').trim() || 'the owner' })
+agentMemory.useBots({ bots: () => botsStore.live().map((b) => ({ id: b.id, name: b.name })), memory: desk.memory, on: () => featureOn('bots'), you: () => String(cfg.name || '').trim() || 'the owner', may: (req) => !!personHere(req) })
 tidy = makeTidy({
   rt, fleet: fleetView, locate: (a) => locate(a.kind, a.sessionId, a.cwd),
   onPane, typeIn: (paneId, text, agent) => typeIn(rt, paneId, text, agent), draftIn,
@@ -9470,15 +9481,48 @@ function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /*
 // So is any change that lets a bot do more than it could (bots.js widens: who may ask, what it reads
 // and changes, answering without asking and the rest), however it's asked for: its settings, a change
 // AI Assist proposed, a bot made from a template or brought in from a file or a backup (botWidened).
-// One that only takes away is anyone's; one that does both widens it.
+// One that only takes away is anyone's; one that does both widens it. What a bot is told (its
+// instructions, what it says it's for, what it remembers, a post of its on a schedule), and every
+// answer to what one waits on you for (a draft sent, a push, a Share Link, more time, a change
+// allowed), is yours too, never a program's here (botsSaid).
 function botsPerson(req, what) {
   if (personOf(req)) return
-  throw Object.assign(new Error(keepFirst(req) ? `Keep this phone in Bridge AI on ${relay.thisName()} first: only you can ${what}, there or on a phone it keeps.` : `Only you can ${what}: in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it. Not from a browser tab, a program, an agent or another computer.`), { status: 403, code: 'person' })
+  botsNo(req, what, windowkey.noneNow() === true
+    ? `Only you can ${what}, on a phone paired with ${relay.thisName()}: there's no Bridge AI app running here to do it in. Not from a browser, a program, an agent or another computer.`
+    : null)
 }
-function botWidened(req, name, more) {
+// (Where there's no app, Bridge AI's own page may too: pageHere. It could before, and there's no other.)
+function botsYours(req, what, or = '') {
+  if (personOf(req) || pageHere(req)) return
+  botsNo(req, what, windowkey.noneNow() === true
+    ? `Only you can ${what}: in Bridge AI on ${relay.thisName()} itself, or on a phone paired with it. Not from another computer, a program or an agent.`
+    : null, req.viaPage ? '' : or)
+}
+// (From another of your computers too, as it was: what came through its link is as much as can be told
+// of who pressed there. What lets a bot do more isn't taken from there: botsYours.)
+const saidByYou = (req) => !!(personOf(req) || pageHere(req) || (relay.deviceOf(provenDevice(req))?.kind === 'computer' && !req.headers[ITSELF]))
+function botsSaid(req, what, or = '') {
+  if (saidByYou(req)) return
+  const none = windowkey.noneNow() === true
+  botsNo(req, what, `Only you can ${what}: in ${none ? 'Bridge AI' : 'the Bridge AI app'} on ${relay.thisName()}, on a phone paired with it, or from another of your computers. Not from ${none ? '' : 'a browser tab, '}a program or an agent.`, req.viaPage ? '' : or)
+}
+// (A phone let in over Tailscale, beside an app: what tells it from a program here is only what the
+// request says of itself, so it's told to pair.)
+function botsNo(req, what, noApp, or = '') {
+  if (guard.viaTailnet(req) && windowkey.noneNow() !== true) throw Object.assign(new Error(`Only you can ${what}, and over Tailscale Bridge AI can't tell it's you. Pair this phone with ${relay.thisName()} (Settings › Account & Devices › Phone, there), or do it in the Bridge AI app on ${relay.thisName()}.`), { status: 403, code: 'person' })
+  throw Object.assign(new Error(keepFirst(req) ? `Keep this phone in Bridge AI on ${relay.thisName()} first: only you can ${what}, there or on a phone it keeps.` : `${noApp || `Only you can ${what}: in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it. Not from a browser tab, a program, an agent or another computer.`}${or}`), { status: 403, code: 'person' })
+}
+// more: what of it changes, by its setting. (What it's told is changed, not more it may do: said so.
+// A program is told how to propose it instead.)
+const TOLD = ['instructions', 'instructionsFile', 'description', 'retention']
+const SAID = TOLD.filter((k) => k !== 'instructionsFile') // (a file of yours it reads from then on: more than words)
+function botWidened(req, name, more, id = null) {
   if (!more.length) return
-  const said = [...new Set(more.map((k) => BRING_WHAT[k] || k))]
-  botsPerson(req, `let ${name} do more (${said.length > 4 ? `${said.slice(0, 3).join(', ')} and ${said.length - 3} more` : said.join(', ')})`)
+  const say = (ks) => { const l = [...new Set(ks.map((k) => BRING_WHAT[k] || k))]; return l.length > 4 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.join(', ') }
+  const does = more.filter((k) => !TOLD.includes(k)), told = more.filter((k) => TOLD.includes(k))
+  const ask = more.every((k) => SAID.includes(k)) ? botsSaid : botsYours
+  ask(req, [does.length ? `let ${name} do more (${say(does)})` : null, told.length ? `change ${does.length ? 'it' : name} (${say(told)})` : null].filter(Boolean).join(' and '),
+    id ? ` To propose it, say it in words to AI Assist (POST /api/bots/${id}/assist, { "text": "…" }): it waits on ${name}'s page for Apply.` : '')
 }
 const botOr404 = (id, { draft = false } = {}) => {
   const b = botsStore.get(id)
@@ -9597,7 +9641,7 @@ function recordChanges(id, before, after, who) {
   }
 }
 
-makeBotSessions({ desk, rt, guard: botsGuard, wrap: wrapBot, connect: (id) => connectBot(id), resolve: (p) => places.resolveDir(p), view: (b) => botView(b), you: () => botOwnerName(), changed: () => pushFleet() }).routes(app)
+makeBotSessions({ desk, rt, guard: botsGuard, wrap: wrapBot, connect: (id) => connectBot(id), resolve: (p) => places.resolveDir(p), view: (b) => botView(b), you: () => botOwnerName(), changed: () => pushFleet(), yours: (req, what) => botsSaid(req, what) }).routes(app)
 app.get('/api/bots', botsGuard, wrapBot(async () => ({
   bots: await Promise.all(botsStore.list().map((b) => botView(b, { brief: true }))),
   // Bots deleted whose record is kept, to look at in Activity until its time runs out.
@@ -9745,7 +9789,8 @@ async function seeSteps(b, s, v) {
   }
   return changed
 }
-const setupShown = async (b, s) => ({ messages: s.messages, proposal: s.proposal, change: s.change ? { id: s.change.id, lines: s.change.lines, found: !!s.change.found } : null, pending: s.pending, platform: s.platform, draft: !!b?.draft, from: b?.from || 'you', options: b?.draft || !b ? await setupContext() : null, assist: await assistState() })
+const revOf = (p) => (p ? createHash('sha256').update(JSON.stringify(p)).digest('hex').slice(0, 16) : null)
+const setupShown = async (b, s) => ({ messages: s.messages, proposal: s.proposal, rev: revOf(s.proposal), change: s.change ? { id: s.change.id, lines: s.change.lines, found: !!s.change.found } : null, pending: s.pending, platform: s.platform, draft: !!b?.draft, from: b?.from || 'you', options: b?.draft || !b ? await setupContext() : null, assist: await assistState() })
 // A new chat: what AI Assist would set it up with, and what it can pick from.
 app.get('/api/bots/assist', botsGuard, wrapBot(async () => setupShown(null, botSetup.read('-'))))
 // Your words: a draft, with what AI Assist proposes (or the chat saying why there's none, and
@@ -9783,6 +9828,8 @@ app.post('/api/bots/:id/create', botsGuard, wrapBot(async (req) => {
   const s = botSetup.read(b.id)
   const p = s.proposal
   if (!p) throw Object.assign(new Error('Say what it should do first'), { status: 400 })
+  // (The draft as you were shown it: one a program changed since isn't made until you've seen it.)
+  if (req.body?.rev !== undefined && String(req.body.rev) !== revOf(p)) throw Object.assign(new Error(`${b.name}'s draft changed since you looked at it: look it over again, then press Create`), { status: 409, code: 'changed' })
   const you = botOwnerName()
   const tpl = p.template ? templateOf(p.template) : null
   const instructions = String(p.instructions || '').trim() ? p.instructions : tpl ? tpl.instructions(p.name, you) : botsStore.defaultInstructions(p.name, you === 'the owner' ? '' : you)
@@ -10145,7 +10192,8 @@ async function checkSettings(b, x, req) {
 // held against the bot as it is this moment (the checks took a while), and before any of it is kept.
 async function applySettings(b, x, req, more = null) {
   const next = { ...await checkSettings(b, x, req), ...(more || {}) }
-  botWidened(req, b.name, botsStore.widens(botOr404(b.id), next))
+  const told = x.instructions !== undefined && !botsStore.sameInstructions(b.id, x.instructions)
+  botWidened(req, b.name, [...botsStore.widens(botOr404(b.id), next), ...(told ? ['instructions'] : [])], b.id)
   const who = changedBy(req)
   if (x.instructions !== undefined) {
     const before = botsStore.readOwn(b.id)
@@ -10377,7 +10425,9 @@ app.patch('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
   const x = req.body || {}
   const next = {}
   if (x.name !== undefined) { if (!String(x.name).trim()) throw new Error('Give it a name: it\'s the app\'s name there'); next.name = String(x.name) }
-  if (x.perBot !== undefined) next.perBot = x.perBot === true
+  // (A command for each bot turned on, a channel's bot picked or changed, and its Chief: each sends
+  // people's questions to a bot that didn't have them. Taken away, anyone's.)
+  if (x.perBot !== undefined) { next.perBot = x.perBot === true; if (next.perBot && !c.perBot) botsYours(req, `give each bot on ${c.name} a command of its own`) }
   if (x.owner !== undefined) {
     botsPerson(req, 'say who you are there')
     const o = x.owner
@@ -10397,6 +10447,7 @@ app.patch('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
       seen.add(id)
       next.defaults.push({ id, name: String(d?.name || '').replace(/^#/, '').trim().slice(0, 80) || null, bot: String(d.bot) })
     }
+    if (next.defaults.some((d) => !(c.defaults || []).some((y) => y.id === d.id && y.bot === d.bot))) botsYours(req, `say which bot answers in a channel on ${c.name}`)
   }
   // Every bot without its own there, on one made for some only (only: null): Use It for All Your
   // Bots, after its card has listed them (joiners) with who may ask each.
@@ -10415,6 +10466,7 @@ app.patch('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
   if (chief !== undefined) {
     if (chief && !conns.botsOn(c, botsStore.live()).some((b) => b.id === String(chief))) throw new Error('Pick one of the bots on this connection')
     next.chief = chief ? String(chief) : null
+    if (next.chief && next.chief !== c.chief) botsYours(req, `pick the bot that takes what no other does on ${c.name}`)
   }
   const { before, after } = conns.save(c.id, next)
   const said = (k, v) => settingSaid(k === 'defaults' ? v.map((d) => `${d.name || d.id}: ${botsStore.get(d.bot)?.name || d.bot}`) : k === 'chief' && v ? botsStore.get(v)?.name || v : v)
@@ -10460,6 +10512,7 @@ app.post('/api/connections/:cid/discord/server', botsGuard, wrapBot(async (req) 
 app.post('/api/connections/:cid/teams/endpoint', botsGuard, wrapBot(async (req) => {
   const c = connOr404(req.params.cid)
   if (c.platform !== 'teams') throw new Error('That\'s for a Microsoft Teams connection')
+  botsYours(req, `set the address Teams reaches ${c.name} at`)
   await hubs.connectorOf(c.id).setEndpoint({ ...(req.body?.publicUrl !== undefined ? { publicUrl: req.body.publicUrl } : {}), ...(req.body?.port !== undefined ? { port: req.body.port } : {}) })
   connRecord(c, 'teams.endpoint', req)
   // (Not connected again: a new port is listened on by the connector itself, and a new address needs nothing.)
@@ -10651,7 +10704,7 @@ app.post('/api/bots/:id/connect', botsGuard, wrapBot(async (req) => { const b = 
 // A test message, the last step of setting a bot up: it says hello in a channel its app is in, as
 // itself (its name on a shared one), so you see it's live there and everyone sees how to ask it. Its
 // words are always these, never anything sent with the request; only a channel the app is in now
-// (as the platform lists them), and only from you (on this computer or another of your devices).
+// (as the platform lists them), and only from you (botsSaid).
 // Once a minute at most in a channel, and never where it's been muted (!mute there). In its record,
 // and its connection's.
 const HELLO_EVERY = 60_000
@@ -10660,6 +10713,7 @@ app.post('/api/bots/:id/hello', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
   const channel = String(req.body?.channel || '')
   if (!botsStore.CHANNEL_ID.test(channel)) throw new Error('Pick a channel it\'s in')
+  botsSaid(req, `have ${b.name} say hello in a channel`)
   const p = platformOf(channel)
   const c = conns.of(b.id, p)
   const view = hubs.view(b.id, p)
@@ -10740,6 +10794,7 @@ app.post('/api/bots/:id/people/:pid/:act', botsGuard, wrapBot(async (req) => {
   const b = recordOr404(req.params.id)
   const act = String(req.params.act)
   if (!['keep', 'drop', 'forget'].includes(act)) throw Object.assign(new Error('Keep, drop or forget'), { status: 400 })
+  if (act === 'keep') botsSaid(req, `keep what ${b.name} noted about someone`)
   return { context: desk.context[act](b.id, String(req.params.pid), { device: deviceOfReq(req) }) }
 }))
 app.get('/api/bots/:id/activity/:conv', botsGuard, wrapBot(async (req) => {
@@ -10766,12 +10821,14 @@ app.get('/api/bots/:id/export', botsGuard, (req, res) => {
 // (A change to files waiting on you goes with it: write names the one you were shown, { id, hash }, and
 // one that isn't the change waiting now isn't made: 409.)
 app.post('/api/bots/questions/:id', botsGuard, wrapBot((req) => {
-  if (req.body?.send === true) agentHold(req)
+  // (Sent, it's yours to say, wherever you answer it: here, on your phone, or its buttons in Slack.
+  // Discarded, nothing goes, and that's anyone's: every answer below is the same.)
+  if (req.body?.send === true) botsSaid(req, 'send what a bot wrote, or let it make its change')
   const w = req.body?.write && typeof req.body.write === 'object' ? { id: String(req.body.write.id || ''), hash: String(req.body.write.hash || '') } : null
   return desk.decide(req.params.id, { send: req.body?.send === true, text: req.body?.text, write: w && w.id && /^[0-9a-f]{64}$/.test(w.hash) ? w : null, ...changedBy(req) })
 }))
 // A request to a bot that changes files, held before it started: Allow Once, or Deny.
-app.post('/api/bots/questions/:id/screen', botsGuard, wrapBot((req) => { if (req.body?.allow === true) agentHold(req); return desk.screenAct(req.params.id, req.body?.allow === true, { via: 'app', ...changedBy(req) }) }))
+app.post('/api/bots/questions/:id/screen', botsGuard, wrapBot((req) => { if (req.body?.allow === true) botsSaid(req, 'allow a request a bot is holding'); return desk.screenAct(req.params.id, req.body?.allow === true, { via: 'app', ...changedBy(req) }) }))
 // A bot's changes to files, for Activity (the latest first), one with its whole diff, and Undo.
 app.get('/api/bots/:id/writes', botsGuard, wrapBot(async (req) => ({ writes: desk.writes(recordOr404(req.params.id).id) })))
 app.get('/api/bots/:id/writes/:cid', botsGuard, wrapBot(async (req) => {
@@ -10782,7 +10839,7 @@ app.get('/api/bots/:id/writes/:cid', botsGuard, wrapBot(async (req) => {
 app.post('/api/bots/:id/writes/:cid/undo', botsGuard, wrapBot((req) => desk.undoWrite(recordOr404(req.params.id).id, String(req.params.cid), { via: 'app', ...changedBy(req) })))
 // Your decision about a run at its time limit, from Needs You (on a computer, or the phone through
 // the relay, which says which device): Continue (minutes: 10 or 30) or Stop.
-app.post('/api/bots/questions/:id/limit', botsGuard, wrapBot((req) => desk.limitAct(req.params.id, String(req.body?.act || ''), { minutes: req.body?.minutes, via: 'app', ...changedBy(req) })))
+app.post('/api/bots/questions/:id/limit', botsGuard, wrapBot((req) => { if (req.body?.act !== 'stop') botsSaid(req, 'give a bot more time'); return desk.limitAct(req.params.id, String(req.body?.act || ''), { minutes: req.body?.minutes, via: 'app', ...changedBy(req) }) }))
 // A bot from another computer: its own export, a backup or a move (backup.js). Made with its plain
 // settings, then each of the rest checked as Settings checks it (checkSettings: a folder there, inside
 // your home folder and not Bridge AI's own; people by their ids; what answers; its MCP servers here)
@@ -10796,7 +10853,7 @@ app.post('/api/bots/questions/:id/limit', botsGuard, wrapBot((req) => desk.limit
 // your agents are doing, keeping what it learns without asking, sending files from its folders
 // without asking and data and config files from them): each said. A move between your own
 // computers keeps them (backup.js shows them first). { bot, renamed, problems, memory }
-const BRING_WHAT = { who: 'who can ask', askers: 'who can ask', owner: 'you in Slack', owners: 'you in Discord and Teams', instructionsFile: 'its instructions file', repo: 'its repository', writesTo: 'the folders it changes files in', trusted: 'who may change files without asking you', trustYou: 'whether your own changes wait for you', agent: 'what answers', answerers: 'what answers', changes: 'its changes', mcp: 'its MCP servers', muted: 'its muted channels', listen: 'the channels it listens in', agentCopies: 'copies of your agents\' conversations', agentsStatus: 'saying what your agents are doing', memory: 'what it remembers', attachAuto: 'sending files from its folders without asking', attachConfig: 'sending data and config files from its folders', replies: 'replies that don\'t mention it', domains: 'the domains its commands reach', bash: 'its commands', fullAccess: 'Full Access When You Ask', readsFrom: 'the folders it reads', handsTo: 'the bots it hands changes to', auto: 'answering without asking', limits: 'its limits', paused: 'answering again' }
+const BRING_WHAT = { instructions: 'its instructions', description: 'what it says it\'s for', retention: 'how long its record is kept', who: 'who can ask', askers: 'who can ask', owner: 'you in Slack', owners: 'you in Discord and Teams', instructionsFile: 'its instructions file', repo: 'its repository', writesTo: 'the folders it changes files in', trusted: 'who may change files without asking you', trustYou: 'whether your own changes wait for you', agent: 'what answers', answerers: 'what answers', changes: 'its changes', mcp: 'its MCP servers', muted: 'its muted channels', listen: 'the channels it listens in', agentCopies: 'copies of your agents\' conversations', agentsStatus: 'saying what your agents are doing', memory: 'what it remembers', attachAuto: 'sending files from its folders without asking', attachConfig: 'sending data and config files from its folders', replies: 'replies that don\'t mention it', domains: 'the domains its commands reach', bash: 'its commands', fullAccess: 'Full Access When You Ask', readsFrom: 'the folders it reads', handsTo: 'the bots it hands changes to', auto: 'answering without asking', limits: 'its limits', paused: 'answering again' }
 const HELD = { auto: false, owner: null, owners: null, agent: null, answerers: null, changes: 'none', repo: null, writesTo: [], trusted: [], mcp: [], agentCopies: false, agentsStatus: false, memory: 'approve', attachAuto: 'no', attachConfig: false }
 const heldSays = (name, k, v, all = {}) => ({
   auto: `${name} doesn't answer without asking here: turn that on in its settings once you've looked it over`,
@@ -10836,11 +10893,12 @@ async function bringBot(bundle, asked, { fromFile = true, why = null, bare = fal
     try { Object.assign(next, await checkSettings({ ...r.bot, ...next }, { [k]: v }, req)) } catch (e) { problems.push(`${r.bot.name}: ${BRING_WHAT[k] || k} left out: ${e.message}`) }
   }
   // (What a bot made with nothing set couldn't do: only a person brings that in. Refused, it's not here.)
-  const more = () => botsStore.widens(botsStore.plain(), { ...r.bot, ...next })
-  if (bare && !personOf(req)) {
+  // (What it says it's for and how long its record is kept come with it: it's a new bot, not one of yours changed.)
+  const more = () => botsStore.widens(botsStore.plain(), { ...r.bot, ...next }).filter((k) => !TOLD.includes(k) || k === 'instructionsFile')
+  if (bare && !personOf(req) && !pageHere(req)) {
     const kept = more()
     Object.assign(next, botsStore.without({ ...r.bot, ...next }, kept))
-    if (kept.length) problems.unshift(`${r.bot.name} came without what only you can let it do (${[...new Set(kept.map((k) => BRING_WHAT[k] || k))].join(', ')}): set it in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it`)
+    if (kept.length) problems.unshift(`${r.bot.name} came without what only you can let it do (${[...new Set(kept.map((k) => BRING_WHAT[k] || k))].join(', ')}): set it in ${windowkey.noneNow() === true ? 'Bridge AI' : 'the Bridge AI app'} on ${relay.thisName()}, or on a phone paired with it`)
   }
   try { botWidened(req, r.bot.name, more()) } catch (e) { botsStore.remove(r.bot.id); throw e }
   const bot = Object.keys(next).length ? botsStore.save(r.bot.id, next).after : r.bot
@@ -10882,16 +10940,29 @@ app.get('/api/bots/:id/bundle', botsGuard, (req, res) => {
 })
 // What it remembers: every item, and yours to add, keep, edit and delete.
 app.get('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return { mode: b.memory, items: desk.memory.list(b.id) } }))
-app.post('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return desk.memory.add(b.id, { kind: req.body?.kind, of: req.body?.of, ofName: req.body?.ofName, text: req.body?.text }, { device: deviceOfReq(req) }) }))
+// (Added by you, kept at once; by a program, or in a browser tab beside the app, it's proposed.)
+app.post('/api/bots/:id/memory', botsGuard, wrapBot(async (req) => {
+  const b = botOr404(req.params.id)
+  const yours = saidByYou(req)
+  const item = desk.memory.add(b.id, { kind: req.body?.kind, of: req.body?.of, ofName: req.body?.ofName, text: req.body?.text }, { device: deviceOfReq(req), yours })
+  return yours || !req.viaPage || item?.state !== 'proposed' ? item : { ...item, waits: `Added, and waiting for you in To Keep: ${b.name} uses it once you keep it, in Bridge AI's own window on ${relay.thisName()} or on your phone. From a browser tab, Bridge AI can't tell it was you.` }
+}))
 app.patch('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
   const from = { device: deviceOfReq(req) }
+  if (req.body?.keep !== undefined || req.body?.text !== undefined) botsSaid(req, `keep or change what ${b.name} remembers`, ' To propose something, add it (POST): it waits for them in To Keep.')
   if (req.body?.keep === true) desk.memory.keep(b.id, req.params.mid, from)
   // (A place's own learning, used everywhere: only when you say so.)
-  if (req.body?.widen === true) { botsPerson(req, 'let a bot use everywhere what it learned in one place'); desk.memory.widen(b.id, req.params.mid, from) }
+  if (req.body?.widen === true) { botsYours(req, 'let a bot use everywhere what it learned in one place'); desk.memory.widen(b.id, req.params.mid, from) }
   return req.body?.text !== undefined ? desk.memory.edit(b.id, req.params.mid, req.body.text, from) : desk.memory.list(b.id).find((x) => x.id === req.params.mid) || null
 }))
-app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => { desk.memory.remove(botOr404(req.params.id).id, req.params.mid, { device: deviceOfReq(req) }); return { ok: true } }))
+// (One you kept is deleted by you; one only proposed, by anyone.)
+app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
+  const b = botOr404(req.params.id)
+  if (desk.memory.list(b.id).find((x) => x.id === req.params.mid)?.state === 'kept') botsSaid(req, `delete what ${b.name} remembers`)
+  desk.memory.remove(b.id, req.params.mid, { device: deviceOfReq(req) })
+  return { ok: true }
+}))
 // Try It: a question asked here as someone who may ask, answered the whole way but to Slack.
 app.post('/api/bots/:id/try', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return desk.tryIt(b.id, { text: req.body?.text, as: req.body?.as || null }) }))
 app.get('/api/bots/:id/try/:q', botsGuard, wrapBot(async (req) => {

@@ -22,7 +22,7 @@ const brief = (x) => String(x?.message || '').replace(/ · /g, '\n')
 const block = (b) => (/----- pointers -----\n([\s\S]*?)\n----- end of pointers -----/.exec(b) || [])[1] || ''
 const pointers = async () => (await kit.api('/pointers')).items
 const agentsFile = () => { try { return fs.readFileSync(path.join(kit.data, 'for-agents', 'pointers.md'), 'utf8') } catch { return '' } }
-const send = async (d) => { if (d) await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft }).catch(() => {}) }
+const send = async (d) => { if (d) await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft }).catch(() => {}) }
 try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')

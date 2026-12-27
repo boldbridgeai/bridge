@@ -41,7 +41,7 @@ try {
   ok(!!(await until(async () => (await kit.api(`/connections/${C}`)).state === 'connected', 20000)), 'a shared connection reaching Chief, Marketing and Hiring')
   // (Its Chief, as Connections keeps it: set there where it can be, else written as it's kept.)
   const cf = path.join(kit.data, 'connections', C, 'connection.json')
-  await kit.api(`/connections/${C}`, { chief: ids.Chief }, 'PATCH').catch(() => null)
+  await kit.app(`/connections/${C}`, { chief: ids.Chief }, 'PATCH').catch(() => null)
   await sleep(1500)
   if (JSON.parse(fs.readFileSync(cf, 'utf8')).chief !== ids.Chief) fs.writeFileSync(cf, JSON.stringify({ ...JSON.parse(fs.readFileSync(cf, 'utf8')), chief: ids.Chief }, null, 2))
   await sleep(1500)
@@ -65,7 +65,7 @@ try {
     const thread = await inThread(q1.ts)
     ok(!thread.some((x) => /Here is what I found/.test(x.text || '') && !/Marketing says/.test(x.text || '')), 'Marketing posted nothing of its own', thread.map((x) => x.text))
     ok(events(ids.Chief).some((e) => e.type === 'consult.asked' && e.to?.id === ids.Marketing) && events(ids.Marketing).some((e) => e.type === 'consult.answered'), 'both records say so')
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
   })
 
   // ---------- ask_bot, of a bot that doesn't answer them ----------
@@ -84,7 +84,7 @@ try {
   await part('ask_bot for everyone in it', async () => {
     const q = await slack.ask({ user: 'U0DANA', text: `${M} Quick one about roles. [answer Sure.]` })
     const d0 = await draftOf('Quick one about roles')
-    if (d0) await kit.api(`/bots/questions/${d0.id}`, { send: true, text: d0.draft })
+    if (d0) await kit.app(`/bots/questions/${d0.id}`, { send: true, text: d0.draft })
     await until(async () => (await inThread(q.ts)).length > 0, 15000)
     await slack.ask({ user: OWNER.id, thread: q.ts, text: 'Thanks. [ask-bot Hiring Which roles are open now?] [answer Here it is.]' })
     const d = await draftOf('Thanks.')
@@ -145,7 +145,7 @@ try {
     ok(!!ms && /\(Chief handed this to you: Dana wants the campaign brief\)/.test(briefOf(ms)) && /----- question from Dana -----/.test(briefOf(ms)), 'Marketing takes it, as Dana\'s question, with Chief\'s note', briefOf(ms).slice(-800))
     ok(events(ids.Chief).some((e) => e.type === 'handed' && e.to?.id === ids.Marketing && e.note === 'Dana wants the campaign brief'), 'Chief\'s record: handed to Marketing, with its note')
     const d = await draftOf('Can someone send me the campaign brief')
-    if (d) await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    if (d) await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     await until(async () => (await inThread(q.ts)).length > 0, 15000)
     // The next reply in that thread: Marketing's.
     await slack.ask({ user: 'U0DANA', thread: q.ts, text: 'And the logo? [answer The logo is in the brief.]' })

@@ -4725,12 +4725,21 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // the one of yours Settings was open on, when it isn't this computer).
     memory: {
       list: (id) => bots.get(id)?.memory.list() || [],
-      add(id, x, { device = null } = {}) {
+      // (yours: false, a program's: proposed, for you to keep in To Keep or Settings › Bots › Memory.)
+      add(id, x, { device = null, yours = true } = {}) {
         const b = bots.get(id)
         if (!b) throw Object.assign(new Error('No such bot'), { status: 404 })
-        const r = b.memory.add({ ...x, source: x.source || 'owner', keep: true, by: you() })
         const from = device ? { device } : {}
+        if (!yours) {
+          const r = b.memory.add({ ...x, source: 'program' })
+          if (r.added) record(id, 'memory.proposed', { item: pub(r.item), by: 'a program', ...from })
+          changed()
+          return r.item
+        }
+        const r = b.memory.add({ ...x, source: x.source || 'owner', keep: true, by: you() })
         if (r.added) { record(id, 'memory.proposed', { item: pub(r.item), by: you(), ...from }); record(id, 'memory.kept', { item: pub(r.item), by: you(), ...from }) }
+        // (Proposed already, in the same words: you've kept it.)
+        else if (r.item.state === 'proposed') memoryAct(id, r.item.id, 'keep', { device })
         changed()
         return r.item
       },

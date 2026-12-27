@@ -22,11 +22,12 @@
 //   Through Studio's link (/m/<id>/): the same for another bot, its record naming Studio; and Studio's
 //   window on Desk, its Bots working there, a folder picked from Desk's, the export downloaded.
 //   What widens a bot (who may ask, a folder it reads): taken from the kept phone, refused from Studio.
+//   What it waits on you for: sent from the kept phone and from Studio, never by a program on Desk.
 //   Bots off: none of it there, from the phone or Studio.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startRelay, startDiscord, startTeams, checks, until, sleep, browser, page, shot, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, IS_WIN, tapPlace } from '../lib/harness.mjs'
-import { botKit, openBot, askOnce, answerIn, newBotChat } from '../lib/bots.mjs'
+import { botKit, openBot, askOnce, answerIn, newBotChat, M2 } from '../lib/bots.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('bots-remote')
@@ -66,7 +67,7 @@ try {
   const desk = made.kit
   slack = made.slack
   kits.push(desk)
-  const { events, botOf } = made
+  const { events, botOf, draftOf } = made
   const studio = await startKit('bots-remote-studio', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rs.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio' } } })
   kits.push(studio)
   await desk.api('/setup', { name: 'Tester' })
@@ -382,6 +383,19 @@ try {
     }
     const answered = r.json?.q && await until(async () => { const x = (await ask('GET', `/bots/${id}/try/${encodeURIComponent(r.json.q)}`)).json; return x?.item?.draft && x }, 40000)
     ok(okay(r) && /on the 3rd/.test(answered?.item?.draft || ''), 'Try It, from the phone: answered', answered?.item || r.json)
+    // What it waits on you for: sent from the phone, and from Studio's page on Desk; never by a program.
+    await ask('POST', `/bots/${id}/settings`, { auto: false })
+    for (const [who, words, send] of [
+      ['the phone', 'Is the hall booked', (d) => ask('POST', `/bots/questions/${encodeURIComponent(d.id)}`, { send: true, text: d.draft })],
+      ['Studio', 'Is the van booked', (d) => fetch(`${studio.url}/m/${deskM.id}/api/bots/questions/${encodeURIComponent(d.id)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ send: true, text: d.draft }) }).then(async (x) => ({ status: x.status, json: await x.json() }))],
+    ]) {
+      await slack.ask({ user: 'U0DANA', text: `${M2} ${words}? [answer Yes, for ${who}.]` })
+      const d = await draftOf(words)
+      const prog = d && await desk.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true, text: d.draft }).then((x) => ({ took: x }), (e) => ({ status: e.status, code: e.j?.code, said: e.message }))
+      ok(prog?.status === 403 && prog.code === 'person' && /on a phone paired with it, or from another of your computers/.test(prog.said), `an answer waiting for you, sent by a program on Desk: refused, saying where (${who})`, prog || d)
+      const sent = d && await send(d)
+      ok(sent?.status === 200 && !!(await until(async () => (await slack.state()).posted.find((x) => x.text?.startsWith(`Yes, for ${who}.`)), 15000)), `sent from ${who}: posted`, sent?.json)
+    }
     r = await ask('POST', `/bots/${id}/memory`, { kind: 'bot', text: 'Prices are in euros' })
     const mid = r.json?.id
     const edited = await ask('PATCH', `/bots/${id}/memory/${mid}`, { text: 'Prices are in dollars' })

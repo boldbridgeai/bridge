@@ -67,7 +67,7 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 const month = () => new Date().toISOString().slice(0, 7)
-const send = (d) => kit.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true })
+const send = (d) => kit.app(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true })
 const madeOf = (q) => events().find((e) => e.type === 'files.made' && e.q === q) || null
 const SECRET = path.join(kit.home, 'notes', 'secret.md')
 fs.writeFileSync(SECRET, '# Secret\n\nThe launch is on the ninth.\n')
@@ -233,7 +233,7 @@ try {
   // ---------- A file in its folders, attached as it is: two resume PDFs, to Slack ----------
   await part('attached from its folders, to Slack', async () => {
     // (What it remembers says it can't: a note, which what its brief says it can send overrides.)
-    await kit.api('/bots/b1/memory', { kind: 'bot', text: 'Reports can\'t attach PDFs in Slack, only text files like csv, html or txt.' }).catch(() => null)
+    await kit.app('/bots/b1/memory', { kind: 'bot', text: 'Reports can\'t attach PDFs in Slack, only text files like csv, html or txt.' }).catch(() => null)
     // (You in Slack, so its drafts come to your direct messages too.)
     await kit.app('/bots/b1/settings', { owner: OWNER })
     const q = await slack.ask({ user: 'U0DANA', text: `${M} The CMU and UCB resume books please [attach ~/notes/hiring/CMU_All_Resumes.pdf] [attach ${path.join(HIRING, 'UCB_All_Resumes.pdf')}] [answer Here are both resume books.]` })

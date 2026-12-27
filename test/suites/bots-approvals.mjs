@@ -135,7 +135,9 @@ try {
     await slack.ask({ user: 'U0DANA', text: `${M} Who runs support? [answer Sam does.]` })
     const d4 = await draftOf('Who runs support')
     const dm4 = await until(() => dmOf('Who runs support'), 10000)
-    await kit.api(`/bots/questions/${d4.id}`, { send: true, text: d4.draft })
+    const prog = await kit.api(`/bots/questions/${d4.id}`, { send: true, text: 'Eve does.' }).then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code }))
+    ok(prog.status === 403 && prog.code === 'person' && (await needs()).some((x) => x.id === d4.id), 'sent by a program: refused, still waiting for you', prog)
+    await kit.app(`/bots/questions/${d4.id}`, { send: true, text: d4.draft })
     ok(/Sent by Tester/.test((await until(() => updatedOf(dm4.ts), 10000))?.text || ''), 'sent from Needs You: the DM says it went too')
 
     // Nothing could answer it: in your DM to write.
@@ -181,10 +183,10 @@ try {
     const inTk = (await toKeep()).find((x) => x.id === pref.id)
     ok(inTk?.by === 'bot' && /prefers short answers/.test(inTk.body) && inTk.scope === 'b.b1', 'a bot\'s proposed item is in Memory\'s To Keep too', inTk)
     // Kept, edited and deleted in Settings (the API under it here; the page below).
-    await kit.api(`/bots/b1/memory/${pref.id}`, { keep: true }, 'PATCH')
-    await kit.api(`/bots/b1/memory/${pref.id}`, { text: 'Dana prefers short answers, in bullet points' }, 'PATCH')
-    const added = await kit.api('/bots/b1/memory', { kind: 'bot', text: 'Support moved to the third floor in October.' })
-    await kit.api(`/bots/b1/memory/${added.id}`, null, 'DELETE')
+    await kit.app(`/bots/b1/memory/${pref.id}`, { keep: true }, 'PATCH')
+    await kit.app(`/bots/b1/memory/${pref.id}`, { text: 'Dana prefers short answers, in bullet points' }, 'PATCH')
+    const added = await kit.app('/bots/b1/memory', { kind: 'bot', text: 'Support moved to the third floor in October.' })
+    await kit.app(`/bots/b1/memory/${added.id}`, null, 'DELETE')
     const evs = events()
     ok(evs.some((e) => e.type === 'memory.kept' && e.item?.id === pref.id && e.by === 'Tester') && evs.some((e) => e.type === 'memory.edited' && e.before === 'Dana prefers short answers' && e.item?.text === 'Dana prefers short answers, in bullet points') && evs.some((e) => e.type === 'memory.deleted' && e.item?.id === added.id), 'kept, edited and deleted from Settings, each in the record')
     // !what do you know about me: to them only.
@@ -342,7 +344,7 @@ try {
     const tl = await timelineOf('b1', 'Compare every FAQ answer')
     ok(d?.draft === 'All consistent.' && !d.needsOwner && tl.filter((e) => e.type === 'limit.asked').length === 1 && !tl.some((e) => e.type === 'run.finished' && e.end === 'timeout'), 'it answers in the end, asked about once, never stopped', { draft: d?.draft, events: tl.map((e) => e.type) })
     ok(!(await inThread(q.ts)).some((x) => /stopped for now/.test(x.text || '')), 'and Dana isn\'t told it stopped')
-    await kit.api(`/bots/questions/${d.id}`, { send: true })
+    await kit.app(`/bots/questions/${d.id}`, { send: true })
     ok(!!(await until(async () => (await inThread(q.ts)).find((x) => x.text === 'All consistent.'), 15000)), 'sent where it was asked')
     // The record's lines, in Activity.
     const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', theme: 'sky' })
@@ -371,7 +373,9 @@ try {
     const rq = await slack.ask({ user: 'U0SAM', text: `${M} Rewrite every FAQ answer [work 40] [answer Rewritten.]` })
     const n = await asking('Rewrite every FAQ answer')
     ok(n?.limit.choices.length === 1 && n.limit.choices[0] < 10 && n.limit.longest === 5, 'near its Longest Run, Continue offers only what\'s left', n?.limit)
-    const r = await kit.api(`/bots/questions/${n.id}/limit`, { act: 'continue', minutes: 10 })
+    const prog = await kit.api(`/bots/questions/${n.id}/limit`, { act: 'continue', minutes: 10 }).then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code }))
+    ok(prog.status === 403 && prog.code === 'person', 'more time given by a program: refused', prog)
+    const r = await kit.app(`/bots/questions/${n.id}/limit`, { act: 'continue', minutes: 10 })
     ok(r.given >= 1 && r.given < 10, 'Continue 10 gives what\'s left of its Longest Run', r)
     const told = await until(async () => (await inThread(rq.ts)).find((x) => /\(my longest run\)\. Say “carry on” to continue\./.test(x.text || '')), 30000)
     const tl2 = await timelineOf('b1', 'Rewrite every FAQ answer')
@@ -458,7 +462,7 @@ try {
     await kit.app('/bots/b1/settings', { memory: 'auto', limits: { day: 200, atOnce: 2, minutes: 10 } })
     const people = () => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'bots', 'b1', 'people.json'), 'utf8')).people } catch { return {} } }
     const earlier = (x) => (/----- earlier conversations -----([\s\S]*?)----- end of earlier conversations -----/.exec(briefOf(x)) || [])[1] ?? null
-    const send = async (words, text) => { const d = await draftOf(words); await kit.api(`/bots/questions/${d.id}`, { send: true, ...(text ? { text } : {}) }); return d }
+    const send = async (words, text) => { const d = await draftOf(words); await kit.app(`/bots/questions/${d.id}`, { send: true, ...(text ? { text } : {}) }); return d }
     const sidOf = (x) => { const i = (x?.args || []).indexOf('--session-id'); return i >= 0 ? x.args[i + 1] : null }
     // A direct message: answered at once, and one session, its next question that session's next turn.
     await slack.ask({ user: 'U0DANA', dm: true, text: 'Which floor is support on? [answer The third floor.] [remember Which floor is support on: the third floor, by the lifts]' })

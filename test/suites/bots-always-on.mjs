@@ -51,7 +51,7 @@ try {
   await kit.api('/bots', { name: 'Atlas' })
   await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.app('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/docs'], owner: OWNER, instructions: '# Atlas\n\nAnswer from the handbook. [sign — Atlas]\n', limits: { day: 50, atOnce: 2, minutes: 10 } })
-  await kit.api('/bots/b1/memory', { kind: 'bot', text: 'Atlas speaks for the people team.' })
+  await kit.app('/bots/b1/memory', { kind: 'bot', text: 'Atlas speaks for the people team.' })
   ok(!!(await mac.connected()), 'a bot on your computer, connected')
 
   // ---------- Exported here, imported into the Docker server ----------
@@ -127,12 +127,18 @@ try {
   // ---------- Scheduled posts, through Routines ----------
   let timed = null
   await part('scheduled posts', async () => {
-    const made = await kit.api('/routines', { name: 'Morning post', command: 'Write the morning post [answer Good morning, team.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } })
+    const post = { name: 'Morning post', command: 'Write the morning post [answer Good morning, team.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } }
+    const no = (p) => p.then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code }))
+    const prog = await no(kit.api('/routines', post))
+    ok(prog.status === 403 && prog.code === 'person' && !(await kit.api('/routines')).routines.some((r) => r.to === 'bot'), 'a post scheduled by a program: refused, none made', prog)
+    const made = await kit.app('/routines', post)
+    const tried = [await no(kit.api(`/routines/${made.id}`, { command: 'Say something else' }, 'PATCH')), await no(kit.api(`/routines/${made.id}/run`, {}))]
+    ok(tried.every((x) => x.status === 403 && x.code === 'person') && (await kit.api('/routines')).routines.find((r) => r.id === made.id)?.command === post.command, 'changed, or run now, by a program: refused', tried)
     ok(made.to === 'bot' && made.bot === 'b1' && made.channel?.id === 'C0LAUNCH' && !made.cwd, 'a scheduled post is a routine: its bot and channel', made)
-    await kit.api(`/routines/${made.id}/run`, {})
+    await kit.app(`/routines/${made.id}/run`, {})
     const d = await mac.draftOf('Write the morning post')
     ok(d?.how === 'scheduled' && d.draft === 'Good morning, team. — Atlas' && d.place?.id === 'C0LAUNCH' && d.from?.id === OWNER.id, 'run: its bot writes the post, as from you, waiting for you first', d && { how: d.how, draft: d.draft })
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     const top = await until(async () => (await slack.state()).posted.find((x) => x.text === 'Good morning, team. — Atlas'), 15000)
     ok(top && !top.thread_ts && top.channel === 'C0LAUNCH', 'sent: posted at the top of the channel, not in a thread', top)
     ok(mac.events().some((e) => e.type === 'received' && e.how === 'scheduled' && e.routine?.id === made.id), 'its record says which routine it was')
@@ -148,7 +154,7 @@ try {
     const d = await mac.draftOf('our leave policy')
     ok(d?.how === 'listen' && d.draft === 'Ten days. — Atlas', 'in a channel you picked, someone who may ask is answered without a mention', d && { how: d.how, draft: d.draft })
     ok(/without mentioning you: if it isn't a question for you/.test(mac.briefOf(await mac.startOf('our leave policy'))), 'its agent is told to stay quiet when it isn\'t for it')
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     await until(async () => (await inThread(listened.ts)).some((x) => x.text === 'Ten days. — Atlas'), 15000)
     await slack.ask({ user: 'U0EVE', text: 'Does anyone know the leave policy? [answer Twenty days.]' })
     await slack.ask({ user: 'U0DANA', text: 'Lunch anyone? [notforme]' })
@@ -169,8 +175,8 @@ try {
   await part('a post that sums up the channel', async () => {
     await kit.app('/bots/b1/settings', { auto: true })
     try {
-      const made = await kit.api('/routines', { name: 'Channel digest', command: 'Sum up the channel today [run ls] [answer Here is the digest.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } })
-      await kit.api(`/routines/${made.id}/run`, {})
+      const made = await kit.app('/routines', { name: 'Channel digest', command: 'Sum up the channel today [run ls] [answer Here is the digest.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } })
+      await kit.app(`/routines/${made.id}/run`, {})
       const s = await mac.startOf('Sum up the channel today', 30000)
       const brief = mac.briefOf(s)
       ok(!!s && /latest messages from the people who may ask you/.test(brief) && /Lunch anyone\?/.test(brief) && !/Does anyone know the leave policy/.test(brief) && !/Eve:/.test(brief), 'it reads the channel\'s recent messages from those who may ask it, and nobody else\'s', brief.slice(0, 1200))
@@ -206,7 +212,7 @@ try {
   await part('a post at its time, set', async () => {
     const slot = new Date(Math.ceil((Date.now() + 15000) / 60000) * 60000)
     const hhmm = `${String(slot.getHours()).padStart(2, '0')}:${String(slot.getMinutes()).padStart(2, '0')}`
-    timed = await kit.api('/routines', { name: 'Noon post', command: 'Write the noon post [answer Lunch is at noon.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' }, schedule: `every day at ${hhmm}` })
+    timed = await kit.app('/routines', { name: 'Noon post', command: 'Write the noon post [answer Lunch is at noon.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' }, schedule: `every day at ${hhmm}` })
     ok(timed.auto && timed.at === hhmm && Date.parse(timed.since) < slot, 'one with a time of its own, still to come today', { at: timed.at, auto: timed.auto, since: timed.since, slot: slot.toISOString() })
   })
 
@@ -243,7 +249,7 @@ try {
   await part('at its time', async () => {
     const d = await mac.draftOf('Write the noon post', 130000)
     ok(d?.how === 'scheduled' && d.draft === 'Lunch is at noon. — Atlas', 'at its time, by itself: its bot writes the post, and it waits for you', d && { how: d.how, draft: d.draft })
-    if (d) await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    if (d) await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     const noon = await until(async () => (await slack.state()).posted.find((x) => x.text === 'Lunch is at noon. — Atlas'), 15000)
     ok(noon && !noon.thread_ts && noon.channel === 'C0LAUNCH', 'sent: at the top of the channel', noon)
     const run = (await kit.api('/routines')).routines.find((r) => r.id === timed?.id)?.runs?.[0]

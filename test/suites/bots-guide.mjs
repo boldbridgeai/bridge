@@ -31,7 +31,7 @@ const { draftOf, botOf } = lookers(kit, slack)
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
-const send = async (words) => { const d = await draftOf(words); if (d) await kit.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true }); return d }
+const send = async (words) => { const d = await draftOf(words); if (d) await kit.app(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true }); return d }
 
 try {
   await kit.api('/setup', { name: 'Tester' })

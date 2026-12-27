@@ -289,7 +289,7 @@ export function fromBundle(j, you = '', { held: hold = false } = {}) {
 
 // What a change lets a bot do that it couldn't before, as the settings that do it (none: it only
 // takes away, or changes how it sounds). before: the bot as it is; patch: what would change. Only a
-// person widens a bot (index.js botsPerson); anyone may narrow one, and a change that does both is
+// person widens a bot (index.js botWidened); anyone may narrow one, and a change that does both is
 // one that widens. Widened by:
 //   who may ask (named to its channels, someone added), a channel it isn't muted in any more or
 //     answers in without a mention, replies it hears that don't mention it, and a pause taken off;
@@ -302,7 +302,9 @@ export function fromBundle(j, you = '', { held: hold = false } = {}) {
 //     kept with less asking;
 //   what answers: an agent or a model that couldn't before (your questions and its folders go to it),
 //     Automatic from a list of your own too, and the next one tried when the first can't;
-//   its limits, and who you are there.
+//   its limits, and who you are there;
+//   and any other setting (what it says it's for, its instructions file, how long its record is kept,
+//     one added here later), but for the few known to give it nothing (FREE).
 const RANK = { who: ['named', 'channels'], replies: ['mention', 'thread'], attachAuto: ATTACH_AUTO, memory: ['off', 'approve', 'auto'], bash: BASH }
 const answersWith = (b) => { const l = b.answerers || ['automatic', ...(b.agent ? [`agent:${b.agent}`] : [])]; return b.answerers && !b.fallback ? l.slice(0, 1) : l }
 export function widens(before, patch) {
@@ -323,8 +325,15 @@ export function widens(before, patch) {
   say('limits', ['day', 'atOnce', 'minutes', 'longest'].some((k) => after.limits[k] > before.limits[k]) || (after.limits.atLimit === 'ask' && before.limits.atLimit !== 'ask') || after.max > before.max)
   say('owner', !!after.owner && after.owner.id !== before.owner?.id)
   say('owners', Object.entries(after.owners).some(([k, o]) => o.id !== before.owners[k]?.id))
+  // Anything else that changed is a person's too, but for what's known to give it nothing (FREE).
+  for (const k of Object.keys(after)) if (!WEIGHED.has(k) && !FREE.has(k)) say(k, JSON.stringify(after[k]) !== JSON.stringify(shape(before.id, before)[k]))
   return out
 }
+// The settings held to a direction above, and those anyone may change: its name, its icon, a polite
+// word to someone who may not ask, or silence, and answering in the thread or the channel. A setting
+// that's new here is in neither, so it's a person's until it's looked at.
+const WEIGHED = new Set([...Object.keys(RANK), 'askers', 'readsFrom', 'folderIds', 'writesTo', 'trusted', 'handsTo', 'listen', 'mcp', 'domains', 'auto', 'agentCopies', 'agentsStatus', 'attachConfig', 'trustYou', 'fullAccess', 'muted', 'paused', 'changes', 'repo', 'answerers', 'agent', 'fallback', 'limits', 'max', 'owner', 'owners'])
+const FREE = new Set(['id', 'name', 'icon', 'others', 'answerIn', 'template', 'draft', 'createdAt'])
 // A bot as one made with nothing set has it: what one brought from a file is held against (index.js bringBot).
 export const plain = () => shape('b0', {})
 // What to change in a bot so it does none of these (widens' names) beyond one made with nothing set;
@@ -392,8 +401,10 @@ export function forgetRecord(id) {
 
 // ---------- Instructions ----------
 export const readOwn = (id) => { try { return fs.readFileSync(fileOf(id, 'instructions.md'), 'utf8') } catch { return '' } }
+const written = (text) => String(text ?? '').replace(/\r\n/g, '\n')
+export const sameInstructions = (id, text) => written(text) === readOwn(id)
 export function writeInstructions(id, text) {
-  const t = String(text ?? '').replace(/\r\n/g, '\n')
+  const t = written(text)
   if (t.length > INSTRUCTIONS_MAX) throw new Error(`Keep the instructions under ${INSTRUCTIONS_MAX.toLocaleString('en')} characters`)
   fs.mkdirSync(path.join(DIR, id), { recursive: true, mode: 0o700 })
   writeFileAtomic(fileOf(id, 'instructions.md'), t, { mode: 0o600 })

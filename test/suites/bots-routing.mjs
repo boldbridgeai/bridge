@@ -92,7 +92,7 @@ try {
     const r = await kit.api(`/connections/${C}/routing`)
     ok(r.rules.join() === 'command,default,name,thread,last,chief', 'its rules, in connhub\'s order: its Chief where the AI Assist router and the bot for when nothing says which were', r.rules)
     ok(r.chief === null && r.assist === undefined && r.unsure === undefined && r.assistModel === undefined, 'no Chief yet (so when nothing says which, it asks), and nothing of AI Assist picking', { chief: r.chief, assist: r.assist, unsure: r.unsure })
-    const bad = await kit.api(`/connections/${C}`, { chief: 'b99' }, 'PATCH').then(() => null, (e) => e)
+    const bad = await kit.app(`/connections/${C}`, { chief: 'b99' }, 'PATCH').then(() => null, (e) => e)
     ok(/Pick one of the bots on this connection/.test(bad?.message || ''), 'its Chief is one of its bots', bad?.message)
   })
 
@@ -120,11 +120,14 @@ try {
     ok(x.rule === 'command' && x.bot?.id === PD && x.detail === '/tester_bot' && x.asked === 'how much is a seat?' && x.then?.may === null, '1. /tester_bot pricing …: Pricing Desk by its command, asked without its name', x)
     x = await tryIt(C, { text: '/pricing-desk how much?', channel: 'C0PRIV', person: DANA })
     ok(x.rule === 'nothing' && x.detail === 'no-command', 'a bot\'s own command, before there\'s one for each: not one of the app\'s, so Slack wouldn\'t send it', x)
-    await kit.api(`/connections/${C}`, { perBot: true }, 'PATCH')
+    const no = (x) => kit.api(`/connections/${C}`, x, 'PATCH').then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code }))
+    const prog = [await no({ perBot: true }), await no({ defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: MK }] }), await no({ chief: PD })]
+    ok(prog.every((x) => x.status === 403 && x.code === 'person') && !(await conn(C)).perBot && !(await conn(C)).chief, 'which bot gets which questions (a command each, a channel\'s bot, its Chief), set by a program: refused', prog)
+    await kit.app(`/connections/${C}`, { perBot: true }, 'PATCH')
     x = await tryIt(C, { text: '/pricing-desk how much?', channel: 'C0PRIV', person: DANA })
     ok(x.rule === 'command' && x.bot?.id === PD && x.detail === '/pricing-desk', 'with one for each: /pricing-desk is Pricing Desk\'s', x)
     await kit.api(`/connections/${C}`, { perBot: false }, 'PATCH')
-    await kit.api(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: MK }] }, 'PATCH')
+    await kit.app(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: MK }] }, 'PATCH')
     x = await tryIt(C, { text: 'Pricing Desk: what does the team plan cost?', channel: 'C0LAUNCH', channelName: 'launch', person: DANA })
     ok(x.rule === 'default' && x.bot?.id === MK && x.detail === 'launch', '2. in #launch, whatever it names: Marketing, the channel\'s bot', x)
     await kit.api(`/connections/${C}`, { defaults: [] }, 'PATCH')
@@ -151,7 +154,7 @@ try {
     x = await tryIt(C, { text: 'anything new this week?', channel: 'C0PRIV', person: EVE })
     ok(x.rule === 'only' && x.bot?.id === MK && x.may.map((b) => b.id).join() === MK, '6. Eve may ask only Marketing: Marketing', x)
     const asked = model.asked(/^The bots \(an id/).length
-    await kit.api(`/connections/${C}`, { chief: PD }, 'PATCH')
+    await kit.app(`/connections/${C}`, { chief: PD }, 'PATCH')
     x = await tryIt(C, { text: 'what\'s the enterprise price for 50 seats?', channel: 'C0PRIV', person: DANA })
     ok(x.rule === 'chief' && x.bot?.id === PD && x.chief?.id === PD && x.then?.may === null, '6. its Chief, Pricing Desk, which Dana may ask', x)
     x = await tryIt(C, { text: 'can you check something for me?', channel: 'C0PRIV', person: DANA })
@@ -160,7 +163,7 @@ try {
     x = await tryIt(C, { text: 'anything new this week?', channel: 'C0PRIV', person: EVE })
     ok(x.rule === 'only' && x.bot?.id === MK, '7. Eve may not ask the Chief: the only bot she may ask, Marketing', x)
     // (unsure, as the bot for that was called before, is the chief now.)
-    await kit.api(`/connections/${C}`, { unsure: MK }, 'PATCH')
+    await kit.app(`/connections/${C}`, { unsure: MK }, 'PATCH')
     x = await tryIt(C, { text: 'can you check something for me?', channel: 'C0PRIV', person: DANA })
     ok(x.rule === 'chief' && x.bot?.id === MK && (await conn(C)).chief?.id === MK, 'unsure set, as an older page would: Marketing is the Chief', x)
     await kit.api(`/connections/${C}`, { chief: null }, 'PATCH')
@@ -187,7 +190,7 @@ try {
     ok(/Type a message/.test(empty?.message || ''), 'an empty message: said', empty?.message)
   })
   // (Pricing Desk its Chief from here on.)
-  await kit.api(`/connections/${C}`, { chief: PD }, 'PATCH')
+  await kit.app(`/connections/${C}`, { chief: PD }, 'PATCH')
 
   // Claude Code to answer from now on.
   kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))

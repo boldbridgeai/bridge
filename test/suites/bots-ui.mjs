@@ -441,7 +441,7 @@ try {
     await p.locator('.bh-turn[data-turn="qlimit"] button', { hasText: 'Carry on' }).click()
     ok((await called(S.st, 'limit'))?.[2]?.act === 'continue', 'Carry on')
     // Your step in, while it's idle: a turn of its own, its answer kept here until you post it.
-    const r = await kit.api(`/bots/sessions/${sA.id}/steer`, { text: 'Use the March notes too [answer Done: the March notes are in.]' })
+    const r = await kit.app(`/bots/sessions/${sA.id}/steer`, { text: 'Use the March notes too [answer Done: the March notes are in.]' })
     ok(r.ok && r.into === 'new' && !!r.q, 'stepping in while it\'s idle: a turn of its own', r)
     ok(!!(await until(async () => /You stepped in/.test(await textOf(p, `.bh-turn[data-turn="${r.q}"]`)) && /Done: the March notes are in\./.test(await textOf(p, `.bh-turn[data-turn="${r.q}"]`)), 30000)), 'your step in, and its answer to you, kept here')
     const after = await until(async () => { const x = await stateOf(sA.id); return x?.state === 'idle' ? x : null }, 15000, 500)

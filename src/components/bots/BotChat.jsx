@@ -392,8 +392,9 @@ export default function BotChat({ id = null, draft = false, phone = false, d = n
   const create = async () => {
     setBusy('create')
     setError(null)
-    // (The chat stays open once it's made, on its page, to carry on: Bots.jsx Bot.)
-    try { await api(`/bots/${id}/create`, { method: 'POST' }); try { localStorage.setItem(`cc-bot-assist-${id}`, 'open') } catch { /* private window */ } onCreated?.() } catch (e) { setError(e.message) }
+    // (The chat stays open once it's made, on its page, to carry on: Bots.jsx Bot. rev: the draft as
+    // it's shown here; one changed since isn't made, and is shown as it is now.)
+    try { await api(`/bots/${id}/create`, { method: 'POST', body: s?.rev ? { rev: s.rev } : {} }); try { localStorage.setItem(`cc-bot-assist-${id}`, 'open') } catch { /* private window */ } onCreated?.() } catch (e) { setError(e.message); if (e.code === 'changed') load() }
     setBusy(null)
   }
   const discardDraft = async () => {

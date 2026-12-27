@@ -172,7 +172,7 @@ try {
   // (A bot named with no Latin letters: its own command, unique on the app, said on its page.)
   await part('its own command', async () => {
     const shared = (await botOf(S)).connections.slack.id
-    await kit.api(`/connections/${shared}`, { perBot: true }, 'PATCH')
+    await kit.app(`/connections/${shared}`, { perBot: true }, 'PATCH')
     const JB = (await kit.api('/bots', { name: '採用ボット', description: 'Answers hiring questions' })).id
     const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', store: { [`cc-bot-assist-${JB}`]: 'shut' } })
     await p.locator('.rail').waitFor({ timeout: 20000 })

@@ -307,7 +307,7 @@ try {
   ok(!!session3 && s3b?.session === session3 && /While you were answering, more came in this Slack thread[\s\S]*----- question from Sam -----\nAlso, is the press kit done\?/.test(s3b.text), 'once it has answered, the reply is that answer\'s session\'s next turn', s3b && { session: s3b.session, text: s3b.text.slice(-600) })
   const d3 = await draftOf('Summarize the launch checklist')
   ok(d3?.draft === 'The press kit is done, and two items are left. — the Pricing Desk' && d3.more?.[0]?.text.includes('press kit') && (await needs()).filter((x) => x.conv === d3.conv).length === 1, 'one answer to both, waiting as one', d3)
-  await kit.api(`/bots/questions/${d3.id}`, { send: true, text: d3.draft })
+  await kit.app(`/bots/questions/${d3.id}`, { send: true, text: d3.draft })
   await postedLike(/press kit is done/)
   ok(!!(await until(async () => (await reacted(q3.ts, 'white_check_mark')) && (await reacted(f3.ts, 'white_check_mark')), 8000)), '✅ on both once sent')
 
@@ -361,9 +361,9 @@ try {
   ok(d6?.needsOwner && d6.draft === '' && /Nothing it could read answers it: Nothing in this folder says/.test(d6.why || ''), 'nothing can answer: to you, with an empty reply and why', d6)
   const hold = await postedLike(/passed this on/)
   ok(hold?.text === 'I\'ve passed this on to Tester, who\'ll answer here.' && hold.thread_ts === q6.ts, 'and the asker is told it\'s been passed on, in the thread', hold)
-  const empty = await kit.api(`/bots/questions/${d6.id}`, { send: true, text: '  ' }).then(() => null, (e) => e.message)
+  const empty = await kit.app(`/bots/questions/${d6.id}`, { send: true, text: '  ' }).then(() => null, (e) => e.message)
   ok(/Write the reply first/.test(empty || ''), 'an empty reply isn\'t sent', empty)
-  await kit.api(`/bots/questions/${d6.id}`, { send: true, text: 'We don\'t sell on Mars yet.' })
+  await kit.app(`/bots/questions/${d6.id}`, { send: true, text: 'We don\'t sell on Mars yet.' })
   ok((await postedLike(/sell on Mars/))?.thread_ts === q6.ts, 'your reply goes in the thread')
 
   // ---------- Who may ask ----------
@@ -378,7 +378,7 @@ try {
   const d7 = await draftOf('good name for a cat')
   ok(d7?.draft === 'Try Miso. — Atlas' && d7.bot?.id === 'b2', 'its own instructions steer its answer', d7)
   ok(!(await convs('b1', 'cat')).length, 'the first bot, in the same channel, kept nothing of it')
-  await kit.api(`/bots/questions/${d7.id}`, { send: true, text: d7.draft })
+  await kit.app(`/bots/questions/${d7.id}`, { send: true, text: d7.draft })
   ok((await postedLike(/Try Miso/))?.app === 'A2' && !!(await until(() => reacted(cat.ts, 'white_check_mark', 'A2'), 8000)), 'posted by the second bot, with its ✅')
   await slack.ask({ user: 'U0GUS', text: `${M2} Can you share the pricing sheet?` })
   const guest = await postedLike(/don't answer guests or people from other organizations/)

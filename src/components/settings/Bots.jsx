@@ -2080,7 +2080,7 @@ export function TryResult({ d, q, onGone }) {
 // is kept only once you keep it, unless you said straight away. You see, edit and delete each one.
 // One from a direct message or a private channel is that place's: it always waits for you, says where
 // it came from, and is used only there until you use it everywhere.
-const SOURCE = () => ({ remember: t('from one of its answers'), edit: t('from your edit to a draft'), asked: t('someone asked it to remember'), owner: t('added by you'), import: t('imported') })
+const SOURCE = () => ({ remember: t('from one of its answers'), edit: t('from your edit to a draft'), asked: t('someone asked it to remember'), owner: t('added by you'), import: t('imported'), program: t('added by a program on this computer, or from a browser tab') })
 // (Where a place's own learning came from: a direct message with someone, or a private channel.)
 const fromPlace = (it) => (it.place?.kind === 'dm' ? t('Direct messages with {name}', { name: it.place.name || t('someone') }) : `#${it.ofName || it.of}`)
 function MemItem({ it, onSave, onDelete, onKeep, onWiden, about = null }) {
