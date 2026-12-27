@@ -117,6 +117,7 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **An agent started from a meeting's action item** opens in the project's own space.
 - **Its own branch** is offered to an agent only where git can make one. In a repository with no commits yet, it says why not.
 - **Words you dictate** go to the end of a draft you haven't clicked in.
+- **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
 - **About & Updates** says where your data is kept and how to delete it.
 
 ## 3.30.0-beta.9
