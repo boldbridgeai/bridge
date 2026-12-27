@@ -259,7 +259,9 @@ export async function carry(from, to, list, { most = MAX_FILES, max = MAX_BYTES,
   await lanes(names, one)
   for (const rel of links) {
     const p = path.join(from, ...rel.split('/'))
-    const target = await fs.promises.readlink(p).catch(() => null)
+    // (Its bytes as they are, or not at all: one that isn't UTF-8 would come out as another target.)
+    const bytes = await fs.promises.readlink(p, { encoding: 'buffer' }).catch(() => null)
+    const target = bytes && Buffer.from(bytes.toString('utf8')).equals(bytes) ? bytes.toString('utf8') : null
     // (Its folder still the one it was: what a folder swapped for a link holds isn't this one's.)
     if (target === null || realOf(path.dirname(p)) !== path.dirname(p)) { out.missed.push(rel); continue }
     if (!staysIn(rel, target)) { out.outside.push(rel); continue }
@@ -383,14 +385,17 @@ const wontRead = (r) => (r.notRepo && /not a git repository/i.test(r.err || '') 
 // Bridge AI's): { dir, from, work, git, base, tree, left }. left: what isn't in it.
 // limits: gitignore patterns of files the agents' own settings keep from them (agentlimits.js): unread,
 // never in it, nor in what's said of it but by name; and unwritten (matching, once it's over).
-export async function makeCopy(cwd, dir, { stopped, limits = { unread: [], unwritten: [] } } = {}) {
+// changes: it's to change files, which can be put back only where git names contents as Bridge AI's own
+// repository does (SHA-1).
+export async function makeCopy(cwd, dir, { stopped, limits = { unread: [], unwritten: [] }, changes = false } = {}) {
   const from = realOf(cwd)
   if (!from) throw plain("This agent's folder isn't there any more.", 'copy')
   const home = realOf(fresh(dir))
   const c = { dir: home, from, work: path.join(home, 'work'), git: path.join(home, 'git'), base: null, tree: null, left: null, links: new Map(), unread: limits.unread }
   try {
-    const list = await withFiles(from, (g) => g(['ls-files', '-z', '--cached', '--others', '--exclude-standard']))
+    const list = await withFiles(from, async (g, at) => ({ ...await g(['ls-files', '-z', '--cached', '--others', '--exclude-standard']), format: at.format }))
     if (!list.ok) throw wontRead(list)
+    if (changes && list.format !== 'sha1') throw plain("This repository uses SHA-256, and Bridge AI can't apply a subagent's changes in one yet, so it wasn't started. A read-only subagent works here.", 'copy')
     const all = NUL(list.out)
     if (!all.length) throw plain('This folder has no files yet, so a subagent has nothing to start from.', 'noFiles')
     fs.mkdirSync(c.work, { mode: 0o700 })
@@ -455,7 +460,7 @@ export async function matching(c, patterns, names) {
 // repository; the copy itself goes. { commit (null: nothing changed), files, each ([{ path, ins, del,
 // text (false: not text, so it can't be shown) }]), insertions, deletions, patch (what's applied), diff
 // (the same as a person reads it: asRead), outside (links that lead out, which are never applied), git,
-// inner, missed, ignored (new files the project's own .gitignore names, which aren't part of it), kept
+// inner, missed, lost (of those, ones its copy had: nothing is applied then), ignored (new files the project's own .gitignore names, which aren't part of it), kept
 // ([name, the name it gave it]: ones that keep theirs, see namesKept) }.
 export async function takeWork(c, { stopped } = {}) {
   // (Out of the worker's reach, and a folder, not a link it put there instead.)
@@ -474,7 +479,7 @@ export async function takeWork(c, { stopped } = {}) {
   const { m, kept } = await namesKept(c, all)
   await Promise.all([remove(done), remove(left)])
   const more = { outside: got.outside, git: got.git, inner: got.inner, missed: got.missed, kept, ignored: NUL(others.out).filter((f) => !f.split('/').some(isGit)) }
-  if (m.tree === c.tree) return { commit: null, files: [], each: [], insertions: 0, deletions: 0, patch: '', diff: '', ...more }
+  if (m.tree === c.tree) return { commit: null, files: [], each: [], insertions: 0, deletions: 0, patch: '', diff: '', ...more, lost: [] }
   const [num, patch, read] = await Promise.all([
     ownRepo(c.git, null, ['diff', '--numstat', '-z', '--no-renames', c.base, m.commit]),
     ownRepo(c.git, null, ['diff', '--binary', '--full-index', '--no-renames', c.base, m.commit]),
@@ -493,7 +498,10 @@ export async function takeWork(c, { stopped } = {}) {
     insertions += f.ins
     deletions += f.del
   }
-  return { commit: m.commit, files: each.map((f) => f.path), each, insertions, deletions, patch: patch.out, diff: asRead(read.out), ...more }
+  const files = each.map((f) => f.path)
+  // (One its copy had and it left as something that can't be read isn't one it took away.)
+  const lost = files.filter((f) => got.missed.includes(f))
+  return { commit: m.commit, files, each, insertions, deletions, patch: patch.out, diff: asRead(read.out), ...more, lost }
 }
 // On a disk that ignores case (a Mac's), Readme.md and README.md are one file, which no patch can both take
 // away and make. So a file whose name the worker only wrote another way keeps the name it has, with what
@@ -666,6 +674,7 @@ export async function putIn(c, patch, { files = [], look = async () => null } = 
   const never = ['.git', ...[...TOOL_ANY].filter((n) => !own.has(n))]
   return withFiles(c.from, async (g, at) => {
     const top = realOf(at.top)
+    if (at.format !== 'sha1') return { ok: false, fits: true, files: [], err: 'the repository uses SHA-256' }
     if (!top || !isInside(c.from, top)) return { ok: false, fits: false, files: [], err: 'the folder is not in its repository' }
     const below = path.relative(top, c.from).split(path.sep).join('/')
     const args = ['--whitespace=nowarn', '--no-ignore-whitespace', ...(below ? [`--directory=${below}`] : [])]

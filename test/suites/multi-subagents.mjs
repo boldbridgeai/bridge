@@ -55,6 +55,7 @@
 //   From the third review: a change in a file of look-alike functions goes where it was shown or
 //   nowhere; an overlap is applied by nobody; the gap between comparing and writing; an older git, a
 //   merge that fails or is stopped; a name that only changes case.
+//   From the last check: a SHA-256 repository, said before it starts; a link whose target isn't UTF-8.
 //   Applying is a Mac's for now: elsewhere the checks of what it does are skipped, and that it's
 //   refused, saying so, is checked everywhere.
 import fs from 'node:fs'
@@ -1623,6 +1624,46 @@ try {
         const g1 = await okd(E, { kind: 'claude', role: 'Names', prompt: 'move Readme.md README.md\nwrite README.md: three', mode: 'worktree', ...passed })
         const g2 = await apply(E, g1.id)
         ok(g1.quality.filesChanged.join() === 'Readme.md' && g2.applied === 'applied' && read(path.join(repo, 'Readme.md')) === 'three\n' && fs.readdirSync(repo).includes('Readme.md'), 'and what it wrote in it is in the file, under the name it has', { q: g1.quality, g2, there: fs.readdirSync(repo) })
+      }
+    })
+
+    // From the last check: a repository its changes can't be put back in, and a link's target byte for byte.
+    await part('SHA-256, and odd links', async () => {
+      const go = (P, input) => ms.runSubagent(P, input).catch((e) => ({ error: e.message, code: e.code }))
+      const yes = (P, id) => apply(P, id, { by: 'person', anyway: true, all: true }).catch((e) => ({ code: e.code, error: e.message }))
+      const passed = { verifyCommand: IS_WIN ? 'ver' : 'true' }
+      const repo = path.join(HOME, 'code', 'sha256')
+      fs.mkdirSync(repo, { recursive: true })
+      git(repo, 'init', '-q', '-b', 'main', '--object-format=sha256'); git(repo, 'config', 'user.name', 'Tester'); git(repo, 'config', 'user.email', 'tester@example.com')
+      fs.writeFileSync(path.join(repo, 'hello.txt'), 'hi\n'); git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'one')
+      const S = on(repo, 'edits')
+      const runs = () => read(path.join(HOME, 'claude-print.log')).split('\n').length
+      const before = runs()
+      const a1 = await go(S, { kind: 'claude', role: 'Change it', prompt: 'write hello.txt: x', mode: 'worktree', ...passed })
+      ok(a1.status === 'failed' && a1.error === "This repository uses SHA-256, and Bridge AI can't apply a subagent's changes in one yet, so it wasn't started. A read-only subagent works here." && runs() === before && !item(S, a1.id).canApply && !item(S, a1.id).overlap, 'a SHA-256 repository: said before it starts, and nothing is run', { a1, ran: runs() - before })
+      const a2 = await go(S, { kind: 'claude', role: 'Read it', prompt: 'show hello.txt', mode: 'readonly' })
+      ok(a2.status === 'done' && /hello\.txt says: hi/.test(a2.result), 'and a read-only one works there, as it says', a2)
+
+      // A link's target that isn't UTF-8: never another one in its place.
+      if (IS_MAC) {
+        const at = makeRepo('odd-links', { 'other.txt': 'x\n', 'b.txt': 'b\n' })
+        fs.symlinkSync('other.txt', path.join(at, 'link')); git(at, 'add', '-A'); git(at, 'commit', '-qm', 'link')
+        const L = on(at, 'edits')
+        const [is, there] = [() => fs.readlinkSync(path.join(at, 'link')), (f) => fs.lstatSync(path.join(at, f), { throwIfNoEntry: false })]
+        const b1 = await okd(L, { kind: 'claude', role: 'New link', prompt: 'badlink fresh\nwrite b.txt: more', mode: 'worktree', ...passed })
+        const b2 = await apply(L, b1.id)
+        ok(/couldn't read some files it left \(fresh\)/.test(b1.quality.warnings.join()) && b1.quality.filesChanged.join() === 'b.txt' && b2.applied === 'applied' && !there('fresh') && read(path.join(at, 'b.txt')) === 'more\n', "a new link whose target isn't UTF-8: left out, and said", { q: b1.quality, b2, link: there('fresh') && fs.readlinkSync(path.join(at, 'fresh')) })
+        git(at, 'checkout', '-q', '--', '.')
+        const c1 = await go(L, { kind: 'claude', role: 'Changed link', prompt: 'badlink link\nwrite b.txt: more', mode: 'worktree', ...passed })
+        const c2 = await yes(L, c1.id)
+        ok(c1.blocked === "Bridge AI couldn't read link as the subagent left it, so its changes can't be applied." && c2.code === 'blocked' && !item(L, c1.id).canApply && is() === 'other.txt' && read(path.join(at, 'b.txt')) === 'b\n', 'one of yours given such a target: nothing is applied, by anyone, and it says why', { c1, c2, is: there('link') && is() })
+        await apply(L, c1.id, { discard: true })
+        // One you have already: left out of its copy, and said; never written over.
+        fs.symlinkSync(Buffer.from('oth\xffer.txt', 'latin1'), path.join(at, 'mine'))
+        const d1 = await okd(L, { kind: 'claude', role: 'Yours', prompt: 'write mine: x', mode: 'worktree', ...passed })
+        const d2 = await yes(L, d1.id)
+        ok(/files that couldn't be read \(mine\)/.test(d1.leftOut || '') && d2.code === 'conflict' && fs.readlinkSync(path.join(at, 'mine'), { encoding: 'latin1' }) === 'oth\xffer.txt', 'one of yours already: not in its copy, said, and never written over', { d1, d2 })
+        await apply(L, d1.id, { discard: true })
       }
     })
 

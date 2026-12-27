@@ -510,12 +510,13 @@ function keepAside() {
   try { ensureDir(DATA); writeFileAtomic(ASIDE_FILE, text, { mode: 0o600 }) } catch { /* said next time */ }
 }
 // As the server starts: what was waiting then, shown as set aside (the sweep removes its work).
+const RUN_ID = /^ms-[0-9a-z]{6,12}-[0-9a-f]{6}$/ // (as runSubagent makes them)
 export function restoreSetAside() {
   let list = []
   try { list = JSON.parse(fs.readFileSync(ASIDE_FILE, 'utf8')) } catch { return 0 }
   let n = 0
   for (const x of Array.isArray(list) ? list : []) {
-    if (typeof x?.id !== 'string' || !/^ms-[\w-]+$/.test(x.id) || typeof x.pane !== 'string' || paneRuns(x.pane).has(x.id)) continue
+    if (typeof x?.id !== 'string' || !RUN_ID.test(x.id) || typeof x.pane !== 'string' || paneRuns(x.pane).has(x.id)) continue
     const at = typeof x.at === 'string' && !Number.isNaN(Date.parse(x.at)) ? x.at : now()
     paneRuns(x.pane).set(x.id, {
       id: x.id, paneId: x.pane, provider: null, providerLabel: 'Subagent', model: null, role: asLine(x.title || 'Subagent', 800), mode: null, brief: null,
@@ -968,7 +969,7 @@ export async function runSubagent(paneId, input = {}) {
       const acct = await accountFor({ ...agent, paneId: String(run.paneId) }, kind)
       run.account = acct.id ? { id: acct.id, label: acct.label } : null
       run.limits = await limitsHere(agent, kind, acct)
-      run.copy = await copy.makeCopy(agent.cwd, runDir(run), { stopped, limits: run.limits })
+      run.copy = await copy.makeCopy(agent.cwd, runDir(run), { stopped, limits: run.limits, changes: mode === 'worktree' })
       if (run.aborted) throw plain('Stopped.', 'aborted')
       run.left = leftOut(run.copy.left)
       note(run, { kind: 'tool', tool: mode === 'worktree' ? 'Copy' : 'Read-only copy', hint: 'Your folder as it is now' })
@@ -1050,6 +1051,7 @@ async function collect(run) {
   // (A new file where one the settings keep from them is counts too: it isn't theirs to know of.)
   run.denied = asListed(await copy.matching(run.copy, [...run.limits.unwritten, ...run.limits.unread], w.files))
   if (w.outside.length) run.blocked = `It adds a link to somewhere outside your project (${few(w.outside)}), so it can't be applied.`
+  else if (w.lost.length) run.blocked = `Bridge AI couldn't read ${few(w.lost)} as the subagent left ${w.lost.length === 1 ? 'it' : 'them'}, so its changes can't be applied.`
   else if (big) run.blocked = 'Its changes are over 256 KB, too large to apply from here.'
   if (big) warnings.push('Its changes are over 256 KB, too large to apply from here.')
   run.quality = { filesChanged: w.files.map(copy.nameRead), insertions: w.insertions, deletions: w.deletions, diffStat: w.each.slice(0, 40).map((f) => `${copy.nameRead(f.path)} | ${f.text ? `+${f.ins} -${f.del}` : 'not text'}`).join('\n') + (w.each.length > 40 ? `\nand ${w.each.length - 40} more files` : ''), warnings }

@@ -1310,7 +1310,7 @@ export const SKIPPED_WHY = { gitfile: WHY.gitfile, common: WHY.common, linked: W
 // fn(run, facts) with a copy of the repository's settings made for it, gone after: run(args, o) is
 // git on dir's files with it (o.write: it may change them and the index; o.cwd: entered there, the
 // repository's top, say, rather than dir). facts: { top, gitDir,
-// common, branch (null when detached), sha (null before the first commit), own (filters only the
+// common, format (how it names contents: 'sha1' or 'sha256'), branch (null when detached), sha (null before the first commit), own (filters only the
 // repository names, which aren't run: a file that goes through one may read as changed) }. Not a
 // repository: { ok: false, notRepo }. One whose settings keep its files elsewhere: { ok: false,
 // skipped: 'elsewhere' } (never followed: that could be any folder of yours); one whose git folder,
@@ -1391,7 +1391,7 @@ export async function withFiles(dir, fn) {
     env: { ...ENV(), GIT_DIR: shadow, GIT_WORK_TREE: top, GIT_OBJECT_DIRECTORY: objects || path.join(common, 'objects'), GIT_INDEX_FILE: path.join(gitDir, 'index'), ...(write ? {} : { GIT_OPTIONAL_LOCKS: '0' }), ...more },
   }))
   try {
-    return await fn(inShadow, { top, gitDir, common, branch: branch ? branch.slice('refs/heads/'.length) : null, sha, own: ownFilters(c) })
+    return await fn(inShadow, { top, gitDir, common, format: format === 'sha256' ? 'sha256' : 'sha1', branch: branch ? branch.slice('refs/heads/'.length) : null, sha, own: ownFilters(c) })
   } finally {
     fs.rmSync(shadow, { recursive: true, force: true })
   }

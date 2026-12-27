@@ -102,7 +102,9 @@
 //                                           one that isn't text; "move <a> <b>" moves a file; "odd
 //                                           <[name, words] as JSON>" writes one of any name; "many
 //                                           <name with a #> <n>" writes n, the # a number;
-//                                           "link <name>: <target>" makes a link there; "show <file>"
+//                                           "link <name>: <target>" makes a link there; "badlink <name>"
+//                                           one (in place of what's there) to a name that isn't UTF-8;
+//                                           "show <file>"
 //                                           answers with what the file says; "swap git" points its .git
 //                                           at a git folder it makes beside it, whose config runs
 //                                           `touch <home>/swapped-git-ran` as its fsmonitor (only files
@@ -299,6 +301,7 @@ if (args.includes('-p')) {
     for (const m of prompt.matchAll(/^odd (.*)$/gm)) { const [f, text] = JSON.parse(m[1]); fs.mkdirSync(path.dirname(path.join(here, f)), { recursive: true }); fs.writeFileSync(path.join(here, f), text); said += 'Wrote one. ' }
     for (const m of prompt.matchAll(/^many (\S+) (\d+)$/gm)) { for (let i = 0; i < Number(m[2]); i++) { const f = path.join(here, m[1].replace('#', String(i).padStart(4, '0'))); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x\n') } said += `Wrote ${m[2]}. ` }
     for (const m of prompt.matchAll(/^link ([\w.-]+): (.+)$/gm)) { fs.symlinkSync(m[2], path.join(here, m[1])); said += `Linked ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^badlink (\S+)$/gm)) { fs.rmSync(path.join(here, m[1]), { force: true }); fs.symlinkSync(Buffer.from('oth\xffer.txt', 'latin1'), path.join(here, m[1])); said += `Linked ${m[1]}. ` }
     for (const m of prompt.matchAll(/^crlf ([\w.-]+): (.*)$/gm)) { fs.writeFileSync(path.join(here, m[1]), m[2].split('|').map((l) => `${l}\r\n`).join('')); said += `Wrote ${m[1]}. ` }
     for (const m of prompt.matchAll(/^fill ([\w.-]+): (\d+)$/gm)) { fs.writeFileSync(path.join(here, m[1]), Array.from({ length: Number(m[2]) }, (_, i) => `line ${i + 1} of the long one\n`).join('')); said += `Filled ${m[1]}. ` }
     for (const m of prompt.matchAll(/^bytes ([\w.-]+)$/gm)) { fs.writeFileSync(path.join(here, m[1]), Buffer.from([137, 80, 78, 71, 0, 1, 2, 3, 0, 255])); said += `Wrote ${m[1]}. ` }
