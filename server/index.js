@@ -8270,6 +8270,11 @@ const shareKept = (req, next) => {
 const chiefKept = (req, next) => {
   if ((next?.chief?.path || null) !== (settings.readUser()?.chief?.path || null) && !projMemory.canKeep(req)) throw Object.assign(new Error('Chief of Staff\'s folder is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
 }
+// Bots turned back on, with any here to answer: each of them does again, so it's yours to do, as taking
+// off one bot's pause is (botsYours).
+const botsKept = (req, next) => {
+  if (outOfBeta(settings.readUser())?.bots?.on === false && outOfBeta(next)?.bots?.on !== false && botsStore.live().length) botsYours(req, 'turn your bots back on')
+}
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
@@ -8338,6 +8343,7 @@ app.patch('/api/settings', async (req, res) => {
       }
       // (A switch turned on, or a key picked or changed: the Tools key's is a key, not true.)
       if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => { const v = next?.[k]?.[f]; return !!v && v !== (was[k]?.[f] ?? dflt) })) agentHold(req)
+      botsKept(req, next)
     }
     const changed = settings.patch(req.body || {})
     res.json(afterChange(plus(changed, await moveNotesModel())))
@@ -8346,7 +8352,7 @@ app.patch('/api/settings', async (req, res) => {
 app.put('/api/settings/raw', async (req, res) => {
   try {
     const text = String(req.body?.text ?? '')
-    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next); shareKept(req, next); chiefKept(req, next) } catch (e) { if (e.status) throw e }
+    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next); shareKept(req, next); chiefKept(req, next); botsKept(req, next) } catch (e) { if (e.status) throw e }
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
@@ -8533,7 +8539,7 @@ app.post('/api/setup/use', wrap((req) => {
     if (JSON.stringify(now) !== JSON.stringify(mine[k] || {})) p[k] = now
   }
   // (Bots turned on while an agent has this screen: with someone at it, as in the settings.)
-  if (p.bots && p.bots.on !== false && mine.bots?.on === false) agentHold(req)
+  if (p.bots && p.bots.on !== false && mine.bots?.on === false) { agentHold(req); botsKept(req, p) }
   const changed = []
   for (const [k, v] of Object.entries(p)) changed.push(...settings.setKey(k, v))
   return afterChange(changed)
@@ -10278,6 +10284,7 @@ app.post('/api/bots/:id/teams', botsGuard, wrapBot(async (req) => {
 app.post('/api/bots/:id/teams/endpoint', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
   const ch = partOf(b.id, 'teams')
+  botsYours(req, `set the address Teams reaches ${b.name} at`)
   const was = ch.state()
   const r = await ch.setEndpoint({ ...(req.body?.publicUrl !== undefined ? { publicUrl: req.body.publicUrl } : {}), ...(req.body?.port !== undefined ? { port: req.body.port } : {}) })
   desk.record(b.id, 'settings.changed', { setting: 'teams.endpoint', old: { url: was.endpoint?.url || null, port: was.port }, new: { url: r.endpoint?.url || null, port: r.port }, ...changedBy(req) })

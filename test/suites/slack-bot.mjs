@@ -120,7 +120,7 @@ try {
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
   })
-  await kit.api('/settings', { bots: { on: true } }, 'PATCH')
+  await kit.app('/settings', { bots: { on: true } }, 'PATCH')
 
   // ---------- The Slack Bot, carried over ----------
   const list = (await kit.api('/bots')).bots

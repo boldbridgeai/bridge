@@ -10,6 +10,7 @@ const EVENTS = {
   bots: ['bridge-open-bots', { tab: 'bots' }],
   connections: ['bridge-open-bots', { tab: 'connections' }],
   backup: ['bridge-open-settings', { section: 'backup' }],
+  settings: ['bridge-open-settings', {}],
 }
 export const isPlace = (place) => typeof place === 'string' && (Object.hasOwn(EVENTS, place) || BOT.test(place))
 // What the app runs in its main window to show one (desktop/main.js), or null.
@@ -31,5 +32,6 @@ export function placeOf(url, { waits = false } = {}) {
   if (/^\/connections\//.test(p)) return 'connections'
   if (/^\/backup\//.test(p)) return 'backup'
   if (/^\/routines(\/|$)/.test(p)) return 'home'
+  if (/^\/settings(\/|$)/.test(p)) return 'settings'
   return null
 }

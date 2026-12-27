@@ -22,7 +22,8 @@
 //   Through Studio's link (/m/<id>/): the same for another bot, its record naming Studio; and Studio's
 //   window on Desk, its Bots working there, a folder picked from Desk's, the export downloaded.
 //   What widens a bot (who may ask, a folder it reads): taken from the kept phone, refused from Studio.
-//   What it waits on you for: sent from the kept phone and from Studio, never by a program on Desk.
+//   What it waits on you for: sent from the kept phone and from Studio, never by a program on Desk;
+//   and a change to Chief of Staff's playbook kept from the phone.
 //   Bots off: none of it there, from the phone or Studio.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -366,6 +367,8 @@ try {
     r = await ask('POST', `/bots/${id}/teams`, tm.app)
     ok(okay(r), 'its Teams IDs and client secret, checked and kept', r.json?.error)
     const port = (await botOf(id)).where?.teams?.port
+    const byProgram = await desk.api(`/bots/${id}/teams/endpoint`, { publicUrl: 'https://elsewhere.example' }).then(() => null, (e) => e)
+    ok(byProgram?.status === 403 && byProgram.j?.code === 'person', 'the address Teams reaches it at, set by a program: refused', byProgram?.j)
     r = await ask('POST', `/bots/${id}/teams/endpoint`, { publicUrl: `http://127.0.0.1:${port}` })
     const checked = await ask('POST', `/bots/${id}/teams/check`, {})
     ok(okay(r) && okay(checked) && checked.json?.where?.teams?.endpoint?.ok === true, 'its tunnel\'s address saved, and Check reaches it', checked.json?.where?.teams?.endpoint)
@@ -396,6 +399,15 @@ try {
       const sent = d && await send(d)
       ok(sent?.status === 200 && !!(await until(async () => (await slack.state()).posted.find((x) => x.text?.startsWith(`Yes, for ${who}.`)), 15000)), `sent from ${who}: posted`, sent?.json)
     }
+    // And a change to Chief of Staff's playbook that you didn't make in Bridge AI: kept from the phone.
+    const playbook = path.join(desk.data, 'chief', 'state', 'playbook.md')
+    fs.appendFileSync(playbook, '- Reply by noon\n')
+    const toKeep = async () => (await ask('GET', '/memory/review')).json?.scopes?.find((x) => x.scope === 'c.playbook')?.groups.flatMap((g) => g.items) || []
+    const change = (await toKeep())[0]
+    const keepIt = `/memory/review/c.playbook/${change?.id}/keep`
+    const byKey = await desk.api(keepIt, {}).then((x) => ({ took: x }), (e) => ({ status: e.status }))
+    r = await ask('POST', keepIt, {})
+    ok(/Reply by noon/.test(change?.body || '') && byKey.status === 403 && okay(r) && !(await toKeep()).length && fs.readFileSync(playbook, 'utf8').endsWith('- Reply by noon\n'), 'a change to Chief of Staff\'s playbook that waits: kept from the phone, not by a program', { change, byKey, r: r.json })
     r = await ask('POST', `/bots/${id}/memory`, { kind: 'bot', text: 'Prices are in euros' })
     const mid = r.json?.id
     const edited = await ask('PATCH', `/bots/${id}/memory/${mid}`, { text: 'Prices are in dollars' })

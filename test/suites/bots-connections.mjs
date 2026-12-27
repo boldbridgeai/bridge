@@ -395,6 +395,11 @@ try {
     const on = await until(async () => { const x = await conn(c.id); return x.state === 'connected' && x.status?.listening?.port ? x : null }, 20000)
     ok(!!on && !JSON.stringify(on).includes(tm.app.password), 'a shared Teams connection, listening; its secret never shown', on?.status?.listening)
     await tm.endpoint(`http://127.0.0.1:${on.status.listening.port}/api/messages`)
+    // (The address Teams reaches it at is yours to set, through the connection or a bot that's on it.)
+    const elsewhere = { publicUrl: 'https://elsewhere.example' }
+    const tries = []
+    for (const at of [`/connections/${c.id}`, '/bots/b1', '/bots/b2']) tries.push(await kit.api(`${at}/teams/endpoint`, elsewhere).then(() => 'taken', (e) => e.j?.code))
+    ok(tries.every((x) => x === 'person'), 'the address Teams reaches it at, set by a program: refused, through a bot on it too', tries)
     const r = await tm.say({ user: 'dana', text: 'Docs Helper: where is the handbook? [answer On the wiki.]' })
     ok(r.status === 200 && /You're Docs Helper, Tester's bot in Microsoft Teams/.test(briefOf(await startOf('where is the handbook?'))), 'its name first: Docs Helper')
     // (A chat with the bot is a direct message: its answer goes at once.)

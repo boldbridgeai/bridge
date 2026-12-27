@@ -740,7 +740,7 @@ try {
     const { appId, password, tenantId } = tm.app
     await kit.app('/bots/b1/teams', { appId, password, tenantId })
     const port = await until(async () => (await botOf()).where?.teams?.port, 15000)
-    await kit.api('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}/api/messages` })
+    await kit.app('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}/api/messages` })
     await tm.endpoint(`http://127.0.0.1:${port}/api/messages`)
     await tm.install()
     await kit.app('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'discord:2001', name: 'Dana' }, { id: 'teams:aad-dana-0001', name: 'Dana Reyes' }] })

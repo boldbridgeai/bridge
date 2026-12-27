@@ -131,7 +131,7 @@ try {
     await kit.app('/bots/b1/teams', tm.app)
     ok(!!(await ticked('teams', 3)), 'its IDs and secret pasted: ticked')
     const port = (await botOf()).where.teams.port
-    await kit.api('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}` })
+    await kit.app('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}` })
     await kit.api('/bots/b1/teams/check', {})
     ok(!!(await ticked('teams', 4)), 'its tunnel checked: reachable, ticked')
     ok(await guide('teams').locator('a', { hasText: 'Download the Teams app' }).count() === 1, 'its Teams app to download, in the step that needs it')

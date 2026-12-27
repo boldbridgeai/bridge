@@ -597,6 +597,16 @@ try {
       await shot(p, `${tag}bots-setup-tab-${mode}`)
       await l.getByRole('button', { name: 'Close' }).click()
       ok(!(await l.count()), `${mode}: Close closes it`)
+      if (mode === 'light') {
+        await kit.api('/settings', { bots: { on: false } }, 'PATCH')
+        try {
+          await openSettings(p, 'bots', '.modal.settings [data-setting="bots-on"]')
+          await p.locator('.modal.settings [data-setting="bots-on"] input[type="checkbox"]').click()
+          ok(await shown(p, '.aic-line[data-place="settings"]') && await until(async () => /Only you can turn your bots back on: in the Bridge AI app on /.test(await p.locator('.modal.settings').innerText()), 8000) && !(await p.locator('.modal.settings [data-setting="bots-on"] input[role="switch"]').isChecked()) && (await kit.api('/config')).features?.bots === false, 'Bots turned back on in a tab: not done, said there, with Open in Bridge AI', await p.locator('.modal.settings').innerText())
+          await sleep(600)
+          await shot(p, `${tag}bots-setup-tab-on`)
+        } finally { await kit.app('/settings', { bots: { on: true } }, 'PATCH') }
+      }
       ok(!errors.filter((e) => !/403/.test(e)).length, `${mode}: no page errors`, errors)
       crashPage = null
       await ctx.close()
@@ -815,7 +825,11 @@ try {
     // as it does any feature, without waiting for its next look; and shows it again when it's on.
     await kit.api('/settings', { bots: { on: false } }, 'PATCH')
     ok(await until(async () => !(await p.locator('[data-setting="rail-bots"]').count()), 4000, 100), 'Bots turned off elsewhere: gone from this window\'s sidebar at once')
-    await kit.api('/settings', { bots: { on: true } }, 'PATCH')
+    // (Each bot answers again with it, so it's turned back on by you, as a bot's pause is taken off.)
+    const byProgram = []
+    for (const ask of [() => kit.api('/settings', { bots: { on: true } }, 'PATCH'), () => kit.api('/settings', { bots: null }, 'PATCH'), () => kit.api('/settings', { trials: { 'slack-bot': true } }, 'PATCH'), () => kit.api('/settings/raw', { text: '{}' }, 'PUT')]) byProgram.push(await ask().then(() => 'taken', (e) => e.j?.code || e.message))
+    ok(byProgram.every((x) => x === 'person') && (await kit.api('/config')).features?.bots === false, 'turned back on by a program, however it asks: refused', byProgram)
+    await kit.app('/settings', { bots: { on: true } }, 'PATCH')
     ok(await until(async () => (await p.locator('[data-setting="rail-bots"] .rail-nav-btn').count()) > 0, 4000, 100), 'and back at once when it\'s on again')
   })
   ok(errors.length === 0, 'no page errors', errors)
