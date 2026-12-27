@@ -19,7 +19,7 @@ import net from 'node:net'
 import { createRequire } from 'node:module'
 import { spawn, spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { checks, electronBin, until, sleep, ROOT, TEST } from '../lib/harness.mjs'
+import { checks, electronBin, until, sleep, ROOT, TEST, OUT, IS_MAC, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('app-gate')
 const require = createRequire(import.meta.url)
@@ -340,7 +340,11 @@ process.stdout.write(JSON.stringify({ direct, ws: typeof ws.WebSocketServer }))`
   const ca = require(path.join(ROOT, 'desktop', 'cacerts.js'))
   const flags = require(path.join(ROOT, 'desktop', 'serverflags.js'))
   const startgate = require(path.join(ROOT, 'desktop', 'startgate.js'))
-  const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-certs-')))
+  // (In a folder nobody else here can change, all the way up, as one has to be: /tmp isn't.)
+  const { whoElse } = await import(pathToFileURL(path.join(ROOT, 'server', 'whoelse.js')).href)
+  const mineAlone = (d) => { fs.mkdirSync(d, { recursive: true }); return !whoElse(d) }
+  const base = [os.tmpdir(), IS_MAC ? spawnSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).stdout.trim() : null, OUT].filter(Boolean).find(mineAlone) || os.tmpdir()
+  const t = fs.realpathSync(fs.mkdtempSync(path.join(base, 'bridge-certs-')))
   const at = (n) => path.join(t, n)
   const reg = (hkcu, hklm = '') => async (key) => (key.startsWith('HKCU') ? hkcu : hklm)
   const row = (type, v) => `\r\nHKEY_CURRENT_USER\\Environment\r\n    NODE_EXTRA_CA_CERTS    ${type}    ${v}\r\n\r\n`
@@ -385,12 +389,12 @@ process.stdout.write(JSON.stringify({ direct, ws: typeof ws.WebSocketServer }))`
     const sites = await Promise.all(['corp', 'other'].map((who) => new Promise((r) => { const s = https.createServer({ key: fs.readFileSync(at(`${who}-site.key`)), cert: fs.readFileSync(at(`${who}-site.pem`)) }, (q, x) => x.end('hello')); s.on('tlsClientError', () => {}); s.listen(0, '127.0.0.1', () => r(s)) })))
     const urls = sites.map((s) => `https://localhost:${s.address().port}/`)
     fs.writeFileSync(at('ask.mjs'), `import https from 'node:https'
-import { fromShell } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'netcerts.js')).href)}
+import { fromShell, state } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'netcerts.js')).href)}
 if (process.env.TEST_SHELL) fromShell(process.env.TEST_SHELL)
 const viaFetch = (u) => fetch(u).then((r) => r.text(), (e) => e.cause?.code || e.message)
 const viaHttps = (u) => new Promise((ok) => https.get(u, (r) => { let s = ''; r.on('data', (d) => { s += d }); r.on('end', () => ok(s)) }).on('error', (e) => ok(e.code)))
 const [corp, other] = ${JSON.stringify(urls)}
-process.stdout.write('\\n' + JSON.stringify({ fetch: await viaFetch(corp), https: await viaHttps(corp), other: await viaFetch(other), forAgents: process.env.NODE_EXTRA_CA_CERTS || null, left: process.env.BRIDGE_NET_CA_CERTS || null }))
+process.stdout.write('\\n' + JSON.stringify({ fetch: await viaFetch(corp), https: await viaHttps(corp), other: await viaFetch(other), forAgents: process.env.NODE_EXTRA_CA_CERTS || null, left: process.env.BRIDGE_NET_CA_CERTS || null, state: state() }))
 `)
     const ask = (bin, extra) => new Promise((resolve) => {
       const c = spawn(bin, [at('ask.mjs')], { env: { PATH: process.env.PATH, HOME: t, SystemRoot: process.env.SystemRoot || '', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -402,18 +406,52 @@ process.stdout.write('\\n' + JSON.stringify({ fetch: await viaFetch(corp), https
     })
     const no = /UNABLE_TO|SELF_SIGNED|unable to/
     const corp = at('corp.pem')
-    const trusts = (r) => r.fetch === 'hello' && r.https === 'hello' && no.test(r.other) && r.forAgents === corp && !r.left && /Trusting 1 more certificate, your network's own/.test(r.said)
+    // (What it starts gets a copy of what was checked, that only you can read.)
+    const copied = (f) => { try { return fs.readFileSync(f, 'utf8').trim() === fs.readFileSync(corp, 'utf8').trim() && (IS_WIN || (fs.statSync(f).mode & 0o777) === 0o600) } catch { return false } }
+    const trusts = (r) => r.fetch === 'hello' && r.https === 'hello' && no.test(r.other) && r.forAgents === at('.bridge-ai/cache/network-certificates.pem') && copied(r.forAgents) && !r.left && r.state?.file === corp && r.state.why === null && /Trusting 1 more certificate, your network's own/.test(r.said)
     const plain = await ask(process.execPath, {})
     const given = await ask(process.execPath, { BRIDGE_NET_CA_CERTS: corp })
     const shell = await ask(process.execPath, { TEST_SHELL: corp })
-    ok(no.test(plain.fetch) && no.test(plain.https) && !plain.said && trusts(given) && trusts(shell), 'the server reaches a site your network\'s own authority signed, by fetch and https, told as the app starts it or by your login shell; another authority\'s still isn\'t trusted; what it starts gets NODE_EXTRA_CA_CERTS as you set it', { plain, given, shell })
+    ok(no.test(plain.fetch) && no.test(plain.https) && !plain.said && trusts(given) && trusts(shell), 'the server reaches a site your network\'s own authority signed, by fetch and https, told as the app starts it or by your login shell; another authority\'s still isn\'t trusted; what it starts gets a copy of what was checked, and Settings is told the file', { plain, given, shell })
     // One that can't be used: said why, nothing trusted, and the server goes on.
     fs.writeFileSync(at('cut.pem'), fs.readFileSync(corp, 'utf8').slice(0, 300))
     fs.copyFileSync(corp, at('anyone.pem'))
     if (process.platform !== 'win32') fs.chmodSync(at('anyone.pem'), 0o666)
     const bad = {}
     for (const [k, f] of [['text', at('ca-text.txt')], ['missing', at('no.pem')], ['folder', t], ['cut', at('cut.pem')], ...(process.platform === 'win32' ? [] : [['anyone', at('anyone.pem')]])]) bad[k] = await ask(process.execPath, { BRIDGE_NET_CA_CERTS: f })
-    ok(Object.values(bad).every((r) => no.test(r.fetch) && !r.forAgents && /NODE_EXTRA_CA_CERTS \(as Bridge AI was started\) isn't used: .+: (it|there|other)/.test(r.said)), 'a file with no certificate in it, a missing one, a folder, one cut short, or one anyone here can change: not used, and the log says why', bad)
+    // Anyone else who can change it could have sites of their own trusted: the file, a link to it, or a
+    // folder on the way to either.
+    if (IS_WIN) skip('certificates someone else could change', 'Windows\' rules aren\'t looked at, and SECURITY.md says so')
+    else if (base === os.tmpdir() && !mineAlone(base)) skip('certificates someone else could change', 'every folder to try it in here is one others can write to')
+    else {
+      const put = (dir, mode, link) => { fs.mkdirSync(at(dir)); if (link) fs.symlinkSync(link, at(`${dir}/corp.pem`)); else fs.copyFileSync(corp, at(`${dir}/corp.pem`)); fs.chmodSync(at(dir), mode); return at(`${dir}/corp.pem`) }
+      const inGroup = at('group.pem')
+      fs.copyFileSync(corp, inGroup)
+      fs.chmodSync(inGroup, 0o664)
+      fs.mkdirSync(at('deep'))
+      const cases = {
+        folder: [put('open', 0o777), 'above'], sticky: [put('sticky', 0o1777), 'above'], link: [put('links', 0o777, corp), 'above'],
+        above: [(() => { fs.mkdirSync(at('deep/in')); fs.copyFileSync(corp, at('deep/in/corp.pem')); fs.chmodSync(at('deep'), 0o777); return at('deep/in/corp.pem') })(), 'above'],
+        linked: [(() => { fs.symlinkSync(at('open/corp.pem'), at('to-open.pem')); return at('to-open.pem') })(), 'above'],
+        ...(IS_MAC ? {
+          group: [inGroup, 'others'],
+          rule: [(() => { fs.copyFileSync(corp, at('rule.pem')); spawnSync('/bin/chmod', ['+a', 'everyone allow write', at('rule.pem')]); return at('rule.pem') })(), 'others'],
+          folderRule: [(() => { const f = put('ruled', 0o755); spawnSync('/bin/chmod', ['+a', 'group:staff allow add_file,delete_child', at('ruled')]); return f })(), 'above'],
+        } : {}),
+      }
+      const who = {}
+      for (const [k, [f, why]] of Object.entries(cases)) { const r = await ask(process.execPath, { BRIDGE_NET_CA_CERTS: f }); who[k] = no.test(r.fetch) && !r.forAgents && r.state?.why === why && r.state.file === f ? 'refused' : r }
+      fs.symlinkSync(corp, at('mine.pem'))
+      const fine = await ask(process.execPath, { BRIDGE_NET_CA_CERTS: at('mine.pem') })
+      const ruled = IS_MAC ? (() => { fs.copyFileSync(corp, at('deny.pem')); spawnSync('/bin/chmod', ['+a', 'everyone deny delete', at('deny.pem')]); return at('deny.pem') })() : corp
+      const deny = await ask(process.execPath, { BRIDGE_NET_CA_CERTS: ruled })
+      if (IS_MAC) spawnSync('/bin/chmod', ['-N', at('deny.pem')]) // (or it couldn't be cleared away)
+      ok(Object.values(who).every((x) => x === 'refused') && fine.fetch === 'hello' && deny.fetch === 'hello', 'certificates someone else here could change are refused: the file, a link, or any folder on the way to it, by its group and a Mac\'s own access rules too; your own link, and a rule that only denies, are fine', { who, fine: fine.fetch, deny: deny.fetch })
+    }
+    // Not handed on by the app (not a file, say): Settings is told, on the pipe of the app's keys.
+    const said = await ask(process.execPath, { BRIDGE_FIX_DRYRUN: '1', BRIDGE_TEST_WINDOW_FILE: (() => { fs.writeFileSync(at('pipe.json'), JSON.stringify({ window: null, certs: { file: '/no/such\nfile.pem', why: 'missing' } })); return at('pipe.json') })() })
+    ok(said.state?.file === '/no/such file.pem' && said.state.why === 'missing' && !said.forAgents, 'a file the app couldn\'t hand on: Settings is told which and why', said.state)
+    ok(Object.values(bad).every((r) => no.test(r.fetch) && !!r.state?.why && !r.forAgents && /NODE_EXTRA_CA_CERTS \(as Bridge AI was started\) isn't used: .+: (it|there|other)/.test(r.said)), 'a file with no certificate in it, a missing one, a folder, one cut short, or one anyone here can change: not used, and the log says why', bad)
     // The app's own Node, where Electron takes the setting away.
     const electron = electronBin()
     if (!electron) skip('...on the app\'s own Node', 'Electron isn\'t installed (npm install in desktop/)')
@@ -430,7 +468,7 @@ process.stdout.write('\\n' + JSON.stringify({ fetch: await viaFetch(corp), https
       const asked = (extra) => new Promise((resolve) => { const c = spawn(process.execPath, [at('shell.mjs')], { env: { PATH: '/usr/bin:/bin', HOME: t, BRIDGE_HOME: at('home'), SHELL: at('sh'), ...extra }, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; c.stdout.on('data', (d) => { out += d }); c.stderr.on('data', (d) => { out += d }); c.on('close', () => { try { resolve(JSON.parse(out.trim().split('\n').pop())) } catch { resolve({ error: out.slice(-400) }) } }) })
       const set = await asked({ SETS: corp })
       const unset = await asked({})
-      ok(set.path && set.certs === corp && set.fetch === 'hello' && unset.path && !unset.certs && no.test(unset.fetch), 'opened from the Dock, the certificates your login shell sets are used, asked for with your PATH; one that sets none changes nothing', { set, unset })
+      ok(set.path && set.certs === at('home/cache/network-certificates.pem') && set.fetch === 'hello' && unset.path && !unset.certs && no.test(unset.fetch), 'opened from the Dock, the certificates your login shell sets are used, asked for with your PATH; one that sets none changes nothing', { set, unset })
     }
     for (const s of sites) s.close()
   }

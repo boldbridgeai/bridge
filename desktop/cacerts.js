@@ -36,15 +36,16 @@ async function given({ env = process.env, platform = process.platform, started =
   return null
 }
 
-// { file } when it's a file that can be handed on; { why } when it isn't; {} when it isn't set.
+// { file } when it's a file that can be handed on; { why, code } when it isn't (code: as the server names
+// it, netcerts.js WHY); {} when it isn't set.
 function usable(file, { platform = process.platform } = {}) {
   if (!file) return {}
-  if (!(platform === 'win32' ? path.win32 : path.posix).isAbsolute(file) || /[\0\r\n]/.test(file)) return { why: 'it isn\'t a full path to a file' }
+  if (!(platform === 'win32' ? path.win32 : path.posix).isAbsolute(file) || /[\0\r\n]/.test(file)) return { why: 'it isn\'t a full path to a file', code: 'path' }
   try {
-    if (!fs.statSync(file).isFile()) return { why: 'it isn\'t a file' }
+    if (!fs.statSync(file).isFile()) return { why: 'it isn\'t a file', code: 'folder' }
     fs.accessSync(file, fs.constants.R_OK)
     return { file }
-  } catch (e) { return { why: e.code === 'ENOENT' ? 'there\'s no such file' : `it can't be read (${e.code || e.message})` } }
+  } catch (e) { return e.code === 'ENOENT' ? { why: 'there\'s no such file', code: 'missing' } : { why: `it can't be read (${e.code || e.message})`, code: 'unreadable' } }
 }
 
 module.exports = { NAME, WANT, given, usable, fromReg }

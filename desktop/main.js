@@ -547,11 +547,15 @@ async function startServer(ok = () => true) {
     }
   }
   // Your network's certificates (NODE_EXTRA_CA_CERTS), kept for the app's own restart too.
+  let certsWhy = null
   if (BUNDLED) {
     const set = await caCerts.given().catch(() => null)
     const certs = caCerts.usable(set)
     if (certs.file) env[caCerts.NAME] = process.env[caCerts.NAME] = certs.file
-    else if (certs.why) desktopLog(`${caCerts.WANT} isn't used: ${String(set).slice(0, 300)}: ${certs.why}. Behind a proxy that looks inside HTTPS, Bridge AI can't reach anything until it is.`)
+    else if (certs.why) {
+      certsWhy = { file: String(set), why: certs.code } // (Settings says it: server/netcerts.js state)
+      desktopLog(`${caCerts.WANT} isn't used: ${String(set).slice(0, 300)}: ${certs.why}. Behind a proxy that looks inside HTTPS, Bridge AI can't reach anything until it is.`)
+    }
   }
   const [cmd, args] = BUNDLED
     ? [NODE_BIN, serverFlags.serverArgs(ROOT, { lockdown })]
@@ -561,7 +565,7 @@ async function startServer(ok = () => true) {
   // The app's keys (above), on the server's fd 3, with a secret for this start only. From source (npm
   // run desktop:dev) the server runs under npm and node --watch, which don't pass a pipe on: there it
   // takes the first window secret the app gives (BRIDGE_WINDOW_TOFU), once, and then only that.
-  const given = BUNDLED ? appKeys().forStart({ code: codeReq() }) : null
+  const given = BUNDLED ? appKeys().forStart({ code: codeReq(), certs: certsWhy }) : null
   delete env.BRIDGE_WINDOW_FD
   delete env.BRIDGE_WINDOW_TOFU
   delete env.BRIDGE_SCREEN_FD
