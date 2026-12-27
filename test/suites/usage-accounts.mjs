@@ -730,6 +730,10 @@ try {
   const none = await startKit('usage-accounts-unread', { env: ({ data, home, bin }) => {
     does = path.join(path.dirname(bin), 'ccusage-does')
     fs.writeFileSync(does, 'no start')
+    // (Claude Code installed, a stand-in, before the server first looks for agents.)
+    const cc = path.join(TEST, 'stand-ins', 'claude.cjs')
+    if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "${cc}" %*\r\n`)
+    else fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${cc}" "$@"\n`, { mode: 0o755 })
     fs.mkdirSync(path.join(home, '.claude', 'projects', '-work-app'), { recursive: true })
     const session = sid()
     fs.writeFileSync(path.join(home, '.claude', 'projects', '-work-app', `${session}.jsonl`), `${JSON.stringify(reply(session, new Date(), SONNET))}\n`)
