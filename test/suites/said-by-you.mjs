@@ -194,6 +194,13 @@ try {
     ok(no.status === 403 && no.code === 'person' && (await posts()).length === had, 'applied by a program: refused, and nothing scheduled', no)
     const yes = await tried(you(`/bots/${id}/assist/apply`, { change: s.change.id }))
     ok(yes.status === 200 && (await posts()).length === had + 1, 'by you: scheduled', yes.said)
+    const firsts = async () => (await desk.api('/connections')).connections.find((c) => c.id === conn.id)?.defaults || []
+    const d = await propose('be the default bot in #launch')
+    ok(d?.change?.lines?.map((l) => l.key).join() === 'defaults', 'setup: a change that only has it answer in a channel by default', d?.change?.lines)
+    const noD = await tried(desk.api(`/bots/${id}/assist/apply`, { change: d.change.id }))
+    ok(noD.status === 403 && noD.code === 'person' && !(await firsts()).length, 'applied by a program: refused, and the channel is as it was', [noD, await firsts()])
+    const yesD = await tried(you(`/bots/${id}/assist/apply`, { change: d.change.id }))
+    ok(yesD.status === 200 && (await firsts()).some((x) => x.id === 'C0LAUNCH' && x.bot === id), 'by you: it answers there', [yesD.said, await firsts()])
   })
   await part('a backup\'s settings', async () => {
     const file = path.join(desk.data, 'config.json')

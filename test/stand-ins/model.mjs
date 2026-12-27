@@ -215,7 +215,7 @@ function bookOf(text) {
 // known folders and ~/paths it names; the people after "for" (capitalised names) and in "let <Name>
 // ask"; #channels, every message there with "without a mention"; the MCP servers it names; Discord
 // or Teams when it says so; everyone in its channels for "anyone" or "everyone"; answering without
-// asking when it says "without asking". Given the bot so far, the words change it: what they name is
+// asking when it says "without asking"; the default bot of a channel for "the default bot in #name". Given the bot so far, the words change it: what they name is
 // added, "don't use <server>" takes one out, "rename it <Name>" renames it. "gibberish" gets an
 // answer that isn't JSON.
 function botSetup(first) {
@@ -230,7 +230,8 @@ function botSetup(first) {
   const paths = [...said.matchAll(/(~\/[\w./-]*\w|~(?=[\s,.]|$))/g)].map((m) => m[1])
   const people = [...((/\bfor ((?:[A-Z][a-z]+)(?:(?:, | and )(?:[A-Z][a-z]+))*)/.exec(said) || [])[1] || '').split(/, | and /), ...[...said.matchAll(/\blet ([A-Z][a-z]+) ask/g)].map((m) => m[1])].filter((n) => n && !/^(Slack|Discord|Teams|Microsoft)$/.test(n))
   const listen = /without (?:a )?mention|every message/i.test(said)
-  const channels = [...said.matchAll(/#([\w-]+)/g)].map((m) => ({ name: m[1], listen }))
+  const dflt = [...said.matchAll(/\bdefault bot in #([\w-]+)/gi)].map((m) => m[1])
+  const channels = [...said.matchAll(/#([\w-]+)/g)].filter((m) => !dflt.includes(m[1])).map((m) => ({ name: m[1], listen }))
   const mcp = servers.filter((s) => new RegExp(`\\b${s}\\b`, 'i').test(said) && !new RegExp(`don't use (the )?${s}`, 'i').test(said))
   const platform = /discord/i.test(said) ? 'discord' : /\bteams\b/i.test(said) ? 'teams' : null
   const can = section(/^What can answer here/).map((l) => ({ id: l.split(': ')[0], local: /\(Local\)$/.test(l) }))
@@ -245,6 +246,7 @@ function botSetup(first) {
   b.channels = [...(b.channels || []).filter((c) => !channels.some((x) => x.name === c.name)), ...channels]
   b.mcp = [...new Set([...(b.mcp || []).filter((s) => !new RegExp(`don't use (the )?${s}`, 'i').test(said)), ...mcp])]
   if (platform) b.platform = platform
+  if (dflt.length) b.defaults = [...new Set([...(b.defaults || []), ...dflt])]
   if (/\b(anyone|everyone)\b/i.test(said)) b.who = 'channels'
   if (/without asking/i.test(said)) b.auto = true
   if (answerers) b.answerers = answerers
