@@ -1016,7 +1016,7 @@ function leafOf(sessionId, entries) {
 // (Kept while its log stays as it is: kept(), above.)
 const models = kept(200)
 export function modelOf({ kind, sessionId, cwd }) {
-  if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && kind !== 'agy')) return null
+  if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && kind !== 'agy' && kind !== 'grok')) return null
   const file = locate(kind, sessionId, cwd)
   if (!file) return null
   const m = models(file, null, kind, () => modelIn(kind, file))
@@ -1034,6 +1034,12 @@ function modelIn(kind, file) {
   for (const e of entries) {
     if (kind === 'agy') {
       if (e.type === 'PLANNER_RESPONSE' && e.model) reply = { model: String(e.model), at: e.created_at || null }
+      continue
+    }
+    // (Grok Build's goes with each message of yours: the one that answers it.)
+    if (kind === 'grok') {
+      const u = (e.params || e).update
+      if (u?.sessionUpdate === 'user_message_chunk' && u._meta?.modelId) reply = { model: String(u._meta.modelId), at: Number(e.timestamp) > 0 ? new Date(Number(e.timestamp) * 1000).toISOString() : null }
       continue
     }
     if (kind !== 'claude') {

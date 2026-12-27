@@ -4,7 +4,7 @@
 // name somebody chose (a folder, a file, a group's own names), so a report can be published.
 //
 // The folder: home/, the home the CLI ran in, and said.json, what was said to it and what it
-// answered ({ kind, version, cwd, runs: [{ startedAt, sessionId, sent: [{ step, text, in, reply … }] }],
+// answered ({ kind, version, cwd, runs: [{ startedAt, sessionId, cwd?, sent: [{ step, text, in, reply … }] }],
 // untried }; drive.mjs writes it). Without said.json, the shapes alone.
 //
 // The readers take their folders from the home they're loaded in: compare() sets HOME for its whole
@@ -29,7 +29,7 @@ const times = (n) => `${n} time${n === 1 ? '' : 's'}`
 // An entry's kind, in full: "user", "system compact_boundary", "event_msg item_completed FileChange".
 export function kindOf(kind, e) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return 'not an entry'
-  const words = kind === 'codex' ? [e.type, ...(['response_item', 'event_msg'].includes(e.type) ? [e.payload?.type, ...(e.payload?.type === 'item_completed' ? [e.payload.item?.type] : [])] : [])]
+  const words = kind === 'agy' ? [e.type] : kind === 'grok' ? [(e.params || e).update?.sessionUpdate] : kind === 'codex' ? [e.type, ...(['response_item', 'event_msg'].includes(e.type) ? [e.payload?.type, ...(e.payload?.type === 'item_completed' ? [e.payload.item?.type] : [])] : [])]
     : [e.type, ...(e.type === 'system' && e.subtype ? [e.subtype] : e.type === 'attachment' ? [e.attachment?.type] : [])]
   return words.map((w) => (w == null ? '(none)' : nameOf(w))).join(' ')
 }
@@ -60,7 +60,7 @@ function valuesAt(o, at, listed) {
   return here
 }
 const covers = (list, field) => list.some((s) => s === field || s.startsWith(`${field}.`) || s.startsWith(`${field}[`) || (s.endsWith('.*') && field.startsWith(s.slice(0, -1))))
-const INSIDE = ['', 'message', 'payload', 'payload.item', 'attachment', 'compactMetadata']
+const INSIDE = ['', 'message', 'payload', 'payload.item', 'attachment', 'compactMetadata', 'params', 'params.update']
 
 // Tallies one thing (an entry, or a block inside one) against its spec.
 function hold(o, label, spec, K, tally, entry) {
@@ -99,7 +99,7 @@ export function shapesOf(kind, entries, K = KNOWN[kind]) {
     if (!spec.lists) continue
     const blocks = valuesAt(e, spec.lists.at, new Set())[0]
     for (const b of Array.isArray(blocks) ? blocks : []) {
-      const t = nameOf(b?.type)
+      const t = spec.lists.as || nameOf(b?.type)
       const of = [spec.lists.types[t] && t, b?.name && spec.lists.types[`${t} ${b.name}`] && `${t} ${b.name}`].filter(Boolean)
       if (!of.length && !spec.lists.passes.includes(t)) tally.blocks.set(`${k}\n${t}`, (tally.blocks.get(`${k}\n${t}`) || 0) + 1)
       // (What a tool was given, by its name: its fields are held once, with every tool's.)
@@ -119,14 +119,16 @@ const fits = (rel, pattern) => {
 // Where a file is, in words that are the CLI's or ours: ids and times said as such, the names it's
 // known to use, the first folder's own, and * for the rest.
 function placeOf(K, home, file) {
-  const said = new Set([K.folder, ...[...K.named, ...K.also].flatMap((p) => p.split(/[/._*<>-]+/))].filter(Boolean))
+  const said = new Set([...[...K.named, ...K.also].flatMap((p) => p.split(/[/._*<>-]+/))].filter(Boolean))
   const rel = path.relative(home, file).split(path.sep)
-  const inside = rel[0] === K.folder ? rel.slice(1) : rel
+  const own = K.folder.split('/')
+  const inside = own.every((x, i) => rel[i] === x) ? rel.slice(own.length) : rel
   const out = inside.map((seg, i) => {
     const last = i === inside.length - 1
     const ext = last ? /\.[a-z0-9]{1,8}(?:\.zst)?$/.exec(seg)?.[0] || '' : ''
-    const own = (inside !== rel ? i === 0 : i === 0 && seg.startsWith('.')) && (!last || !!ext) && /^\.?[a-z][a-z_-]{0,23}$/.test(seg.slice(0, seg.length - ext.length))
-    if (own) return seg
+    const its = (inside !== rel ? i === 0 : i === 0 && seg.startsWith('.')) && (!last || !!ext) && /^\.?[a-z][a-z_-]{0,23}$/.test(seg.slice(0, seg.length - ext.length))
+    if (its) return seg
+    if (/%2F/i.test(seg)) return `*${ext}` // (a folder's whole path)
     return seg.slice(0, seg.length - ext.length).replace(ID, '\u0001').replace(/\d{4}-\d{2}-\d{2}(?:T[\d:-]*\d)?|^\d{1,4}$/g, '\u0002').split(/([-_.])/).map((w) => (w === '\u0001' ? '<id>' : w === '\u0002' ? '<time>' : /^[-_.]$/.test(w) || !w || said.has(w) ? w : '*')).join('').replace(/\*(?:[-_.]?\*)+/g, '*') + ext
   })
   return `~/${inside !== rel ? `${K.folder}/` : ''}${out.join('/')}`
@@ -164,27 +166,43 @@ async function readersIn(home) {
   Object.assign(process.env, { HOME: home, USERPROFILE: home, BRIDGE_HOME: data })
   delete process.env.CODEX_HOME
   delete process.env.CLAUDE_CONFIG_DIR
+  delete process.env.AGY_HOME
+  delete process.env.GROK_HOME
   if (os.homedir() !== home) throw new Error('the home of these logs couldn\'t be set')
-  const [t, w] = [await import('../../server/transcripts.js'), await import('../../server/whosechat.js')]
-  return (loaded = { home, ...t, makeWhoseChat: w.makeWhoseChat })
+  const [t, w, g] = [await import('../../server/transcripts.js'), await import('../../server/whosechat.js'), await import('../../server/agychat.js')]
+  return (loaded = { home, ...t, makeWhoseChat: w.makeWhoseChat, makeAgyChat: g.makeAgyChat })
 }
 // Each conversation of it, gone through as Bridge AI goes through it: which log is the agent's found
-// by what was sent to it (whosechat.js), after each start and each /clear, then read.
-async function conversations(kind, said, R) {
-  const all = [{ sent: [], id: null }]
+// by what was sent to it, how it was started or the id it was given (known.js finds), after each start and each /clear,
+// then read.
+async function conversations(kind, said, R, K) {
+  const all = [{ sent: [], id: null, cwd: said.cwd }]
   for (const run of said.runs) {
-    const a = { paneId: 'p', kind, cwd: said.cwd, status: 'idle', sessionId: run.sessionId || null }
+    const cwd = run.cwd || said.cwd
+    if (cwd !== all.at(-1).cwd) all.push({ sent: [], id: null, cwd })
+    const a = { paneId: 'p', kind, cwd, status: 'idle', sessionId: run.sessionId || null }
     const w = { startedAt: run.startedAt, left: null, submittedAt: 0, given: !!run.sessionId }
     const sent = []
     const rt = { fleet: async () => ({ agents: [{ ...a }] }), read: async () => '', whence: () => w, setSession: async (_, id) => { a.sessionId = id; w.given = false } }
-    const whose = R.makeWhoseChat({ rt, sentTo: () => sent })
-    const settle = async () => { if (sent.length) await whose.look({ ...a }, { now: true }); all.at(-1).id = a.sessionId }
+    const starts = K.finds === 'starts'
+    const whose = K.finds === 'sent' ? R.makeWhoseChat({ rt, sentTo: () => sent }) : null
+    const others = () => new Set(all.map((c) => c.id).filter(Boolean))
+    const settle = async () => {
+      if (sent.length) {
+        // (runtime/builtin.js tryDiscover)
+        if (starts && !a.sessionId && !w.left) a.sessionId = R.discoverSession(kind, cwd, run.startedAt, others(), { said: sent[0].text })
+        if (K.finds === 'named' && !a.sessionId && w.left) a.sessionId = R.discoverSession(kind, cwd, w.left.at, others(), { said: sent.at(-1).text })
+        // (A new one each time: it takes no second look within a moment of the first.)
+        await (whose || (starts ? R.makeAgyChat({ rt, sentTo: () => sent }) : null))?.look({ ...a }, { now: true })
+      }
+      all.at(-1).id = a.sessionId
+    }
     for (const s of run.sent) {
       if (s.clear) { // (runtime/builtin.js leave)
         await settle()
         w.left = { id: a.sessionId, at: s.in }
         a.sessionId = null
-        all.push({ sent: [], id: null })
+        all.push({ sent: [], id: null, cwd })
       }
       sent.push({ text: s.text, in: s.in, mid: false, opening: !!s.opening })
       w.submittedAt = s.in
@@ -210,9 +228,9 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
   try { said = JSON.parse(fs.readFileSync(path.join(folder, 'said.json'), 'utf8')) } catch { /* the shapes alone */ }
   kind = said?.kind || kind
   const K = known[kind]
-  if (!K) throw new Error('Say which CLI wrote these logs: claude or codex.')
+  if (!K) throw new Error(`Say which CLI wrote these logs: ${Object.keys(known).join(', ')}.`)
   const home = fs.realpathSync(said ? path.join(folder, 'home') : folder)
-  const out = { cli: kind, name: K.name, version: /^\d+(\.\d+){1,3}$/.test(said?.version || '') ? said.version : null, scripted: !!said, miss: [], news: [], untried: [], kinds: [], files: [] }
+  const out = { cli: kind, name: K.name, version: /^\d+(\.\d+){1,3}$/.test(said?.version || '') ? said.version : null, scripted: !!said, miss: [], news: [], untried: [], seen: [], kinds: [], files: [] }
   const miss = (s) => { if (!out.miss.includes(s)) out.miss.push(s) }
   const news = (s) => { if (!out.news.includes(s)) out.news.push(s) }
 
@@ -224,6 +242,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
     const known = own && K.named.find((p) => fits(rel, p))
     return { f, own, log: own && K.where.some((p) => fits(rel, p)), named: !!known, also: own && K.also.some((p) => fits(rel, p)), place: known ? `~/${K.folder}/${known}` : placeOf(K, home, f) }
   })
+  for (const x of files) { const fuller = x.log && K.instead?.[path.basename(x.f)]; if (fuller && files.some((y) => y.f === path.join(path.dirname(x.f), fuller))) Object.assign(x, { log: false, also: true }) }
   const logs = files.filter((x) => x.log)
   for (const x of files) if (said || x.log) x.bytes = bytesOf(x.f)
   const entriesOf = (x) => {
@@ -265,8 +284,22 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
       if (is) miss(`\`${f}\` in what it keeps of which conversation it's in (\`~/${K.folder}/${K.record.where}\`) is ${types(is)}. Chat takes ${types(want)}.`)
     }
   }
+  // What Bridge AI made of its screen meanwhile (drive.mjs seesIt).
+  const looked = said.runs.flatMap((r) => r.sent).filter((s) => s.saw)
+  const where = (list) => list.map((s) => s.step).join('; ')
+  const unseen = looked.filter((s) => s.saw.working === false)
+  const restless = looked.filter((s) => s.saw.rests === false)
+  if (unseen.length) miss(`Bridge AI wouldn't see on its screen that it's working (${where(unseen)}).`)
+  if (restless.length) miss(`Bridge AI would take it for working, or asking you something, when it's done (${where(restless)}).`)
+  if (!unseen.length && !restless.length && looked.some((s) => s.saw.working)) out.seen.push('Bridge AI sees on its screen when it\'s working and when it\'s done.')
+  for (const s of looked.filter((x) => x.saw.asked != null)) {
+    if (!s.saw.asked) news('It doesn\'t ask about a folder with instructions for agents in it.')
+    else if (!s.saw.asking) miss('Bridge AI wouldn\'t see on its screen that it asks about the folder.')
+    if (s.lost) miss('The message it was started with never goes in when it asks about the folder first.')
+    else if (s.saw.asked && s.saw.asking && s.reply) out.seen.push('It asks about a folder with instructions for agents in it, and Bridge AI sees that it does. The message it was started with goes in by itself once that\'s answered.')
+  }
   const R = await readersIn(home)
-  const convs = await conversations(kind, said, R)
+  const convs = await conversations(kind, said, R, K)
   const turns = said.runs.flatMap((r) => r.sent).filter((s) => !s.command && s.reply)
   if (!turns.length) out.untried.push('Nothing was said to it, so there was nothing to look for.')
   // Where a message's words are: in its logs, by the kind of entry, or in some other file.
@@ -279,18 +312,18 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
   for (const c of convs) {
     const sent = c.sent.filter((s) => !s.command && s.reply)
     if (!sent.length) continue
-    const got = c.id ? wholeOf(R, { kind, sessionId: c.id, cwd: said.cwd }) : { messages: [], why: 'no-session' }
+    const got = c.id ? wholeOf(R, { kind, sessionId: c.id, cwd: c.cwd }) : { messages: [], why: 'no-session' }
     const m = got.messages
     // The files this conversation is in, in the order it went through them.
     const held = sent.map((s) => logs.filter((x) => x.bytes.includes(written(s.text))))
     const through = [...new Set(held.flatMap((h) => (h.length ? [h.toSorted((a, b) => entriesOf(a).length - entriesOf(b).length)[0]] : [])))]
-    const at = R.locate(kind, c.id || '', said.cwd)
+    const at = R.locate(kind, c.id || '', c.cwd)
     if (through.length > 1) {
       const last = through.at(-1)
       const first = sent[held.findIndex((h) => h.length && !h.includes(through[0]))]
       const followed = !!at && fs.realpathSync(at) === last.f
       const whole = sent.slice(0, -1).every((s) => last.bytes.includes(written(s.text)))
-      const link = last.bytes.includes(Buffer.from(`"${K.carriesOn}"`))
+      const link = !!K.carriesOn && last.bytes.includes(Buffer.from(`"${K.carriesOn}"`))
       news(`A conversation is split over ${through.length} files: it goes on in another one from ${first?.step || 'some message'} on. The new file ${link ? 'says which one it carries on' : 'doesn\'t say that it carries another on'}, and ${whole ? 'has what came before too' : 'doesn\'t have what came before'}. Chat ${followed ? 'follows it there' : 'doesn\'t go on to it'}.`)
     }
     if (!c.id) miss(`Chat doesn't find the conversation that begins with ${sent[0].step}.`)
@@ -316,7 +349,11 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
           const [ch] = ed?.changes || []
           if (!ch) miss('Chat doesn\'t show the file it changed.')
           else if (ch.add !== 1 || ch.del !== 1) miss('Chat counts the lines it changed wrong.')
-          else if (!R.replyDiffs({ kind, sessionId: c.id, cwd: said.cwd }, [ed.call]).files.length) miss('Chat has no diff for the file it changed.')
+          else {
+            const [d] = R.replyDiffs({ kind, sessionId: c.id, cwd: c.cwd }, [ed.call]).files
+            if (!d) miss('Chat has no diff for the file it changed.')
+            else if (s.from && !(d.lines.includes(`-${s.from}`) && d.lines.includes(`+${s.to}`))) miss('Chat\'s diff of the file it changed doesn\'t have the lines as they are.')
+          }
         }
       }
       from = Math.max(from, ask, answer)
@@ -338,11 +375,11 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
     if (failed) miss(`Chat says something failed (${times(failed)}) in a conversation where nothing did.`)
     if (got.limit || got.signIn?.ended) miss('Chat says it\'s at a limit or signed out, which it isn\'t.')
     // What happened in its terminal between them.
-    if (kind === 'claude' && c.sent.some((s) => s.before === 'model') && !m.some((x) => x.role === 'event' && /^set model to/i.test(x.text))) miss('Chat doesn\'t say that the model was switched.')
-    if (kind === 'claude' && c.sent.some((s) => s.before === 'compact') && !m.some((x) => x.role === 'event' && x.summary)) miss('Chat doesn\'t say that the conversation was summed up (/compact).')
+    if (K.shows.includes('model') && c.sent.some((s) => s.before === 'model') && !m.some((x) => x.role === 'event' && /^set model to/i.test(x.text))) miss('Chat doesn\'t say that the model was switched.')
+    if (K.shows.includes('compact') && c.sent.some((s) => s.before === 'compact') && !m.some((x) => x.role === 'event' && x.summary)) miss('Chat doesn\'t say that the conversation was summed up (/compact).')
     const on = sent.at(-1).model
-    if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}).`)
-    if (c.id && !lost.its.some((l) => l.s === sent.at(-1)) && !R.preview({ kind, sessionId: c.id, cwd: said.cwd })?.text) miss('Its tile has nothing to show for what it said last.')
+    if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: c.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}).`)
+    if (c.id && !lost.its.some((l) => l.s === sent.at(-1)) && !R.preview({ kind, sessionId: c.id, cwd: c.cwd })?.text) miss('Its tile has nothing to show for what it said last.')
   }
   // The conversation kept in a place not known, beside the one that is (where it's going, maybe).
   for (const x of files) if (!x.log && !x.also && turns.filter((s) => x.bytes.includes(written(s.reply))).length * 2 >= turns.length && turns.length) news(`The conversation is kept in a place not known: \`${x.place}\`.`)
@@ -359,6 +396,7 @@ export function report(r) {
   part('What Chat would miss', r.miss)
   part('Not tried', r.untried)
   part(ok ? 'New, with nothing missing because of it' : 'New', r.news)
+  part('In its terminal', r.seen)
   if (r.files.length) part('Its logs', r.files.map((f) => `\`${f.place}\`${f.n > 1 ? ` (${f.n})` : ''}`))
   if (r.kinds.length) lines.push('### Kinds of entry', '', '| Kind | How many | |', '|---|---|---|', ...r.kinds.map((k) => `| \`${k.kind}\` | ${k.n} | ${k.how} |`), '')
   return lines.join('\n')
