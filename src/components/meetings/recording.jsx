@@ -19,6 +19,7 @@ import { plainError } from '../../../shared/failures.js'
 import { failed as countFailed } from '../../counts.js'
 import { ruleFor, cleanRules } from '../../../shared/capture.js'
 import { CallChoice, Skipped, choose, startWords } from './choice.jsx'
+import { setRecordingHere } from './first.jsx'
 
 // The top bar's pill says a long title in short, not cut off by the pill (the whole is in its tooltip).
 const shortTitle = (s, n = 24) => { const x = String(s || '').trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x }
@@ -75,7 +76,7 @@ export function Tick({ text }) {
     const fs = parseFloat(getComputedStyle(el).fontSize) || 0
     if (px > 0 && fs > 0) setW({ shape, em: Math.ceil(((px + 1) / fs) * 1000) / 1000 })
   })
-  return <span ref={ref} className={`tick${sized ? ' sized' : ''}`} style={sized ? { width: `${w.em}em` } : undefined}>{text}</span>
+  return <span ref={ref} className={`rec-tick${sized ? ' sized' : ''}`} style={sized ? { width: `${w.em}em` } : undefined}>{text}</span>
 }
 // The screen's video while the computer is under strain (server/strain.js): 5 frames a second and
 // no wider than 1280, which is most of what making it costs.
@@ -1073,7 +1074,6 @@ export function MeetingsProvider({ children }) {
   // In the desktop app, closing the window mid-meeting hides it instead, so the recording goes on.
   // On a phone the screen stays on while it records: locked, the phone stops the mic.
   useEffect(() => {
-    window.bridgeApp?.recording?.(!!rec, { id: rec?.id })
     window.bridgeNative?.post?.({ type: 'recording', on: !!rec })
     window.bridgeAndroid?.recording?.(!!rec)
     if (!rec) return
@@ -1087,6 +1087,26 @@ export function MeetingsProvider({ children }) {
     document.addEventListener('visibilitychange', hold)
     return () => { document.removeEventListener('visibilitychange', hold); lock?.release().catch(() => {}) }
   }, [!!rec]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What this window records, until the meeting is stopped on the computer and its last sound is
+  // there: for what would cut it short to say so first (first.jsx, and the desktop app's own menu,
+  // quit and restart: desktop/meethold.js).
+  const holds = rec?.id || stopping
+  const holdsTitle = useRef('')
+  if (rec) holdsTitle.current = rec.title
+  useEffect(() => {
+    window.bridgeApp?.recording?.(!!holds, { id: holds, title: holdsTitle.current })
+    setRecordingHere(holds ? { id: holds, title: holdsTitle.current, stop: () => fns.current.stop() } : null)
+  }, [holds, rec?.title])
+  useEffect(() => () => setRecordingHere(null), [])
+  // The page closed or loaded again with the browser's own buttons mid-meeting: the browser asks
+  // first, in its own words (it takes none of a page's). Not in the desktop app, where a page saying
+  // no is never shown: the app asks itself.
+  useEffect(() => {
+    if (window.bridgeApp) return
+    const ask = (e) => { if (handle.current) { e.preventDefault(); e.returnValue = '' } }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [])
   // Closing the window mid-meeting: what's been sent is kept, and the meeting is stopped there.
   useEffect(() => {
     const bye = () => { if (handle.current && rec) navigator.sendBeacon?.(`${BASE}/api/meetings/${rec.id}/stop`) }
