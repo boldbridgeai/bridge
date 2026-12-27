@@ -40,8 +40,15 @@ const LINUX_PROXY = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']
 
 // An argument as Chromium reads it (base/command_line.cc): without the whitespace around it, ASCII's,
 // and on Windows Unicode's too (JavaScript's \s, and U+0085, which that leaves out).
-const ENDS = { win32: /^[\s\u0085]+|[\s\u0085]+$/g, others: /^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g }
-const read = (a, platform) => a.replace(ENDS[platform] || ENDS.others, '')
+// (Character by character from each end: a pattern looks again from each space of a long run of them.)
+const SPACE = { win32: /[\s\u0085]/, others: /[\t\n\v\f\r ]/ }
+function read(a, platform) {
+  const space = SPACE[platform] || SPACE.others
+  let from = 0, to = a.length
+  while (from < to && space.test(a[from])) from++
+  while (to > from && space.test(a[to - 1])) to--
+  return a.slice(from, to)
+}
 // The arguments a built app refuses: every switch but what the system adds (as it writes it).
 function given({ argv = [], platform = process.platform } = {}) {
   const lead = platform === 'win32' ? /^[-/]/ : /^-/
