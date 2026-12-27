@@ -578,7 +578,10 @@ try {
       ok(!!opened && !!dev, `paired through the relay: the phone shows Bridge AI from the computer (${mode})`, opened && dev ? null : await phoneSaw(ph))
       if (!opened || !dev) { await ctx.close(); continue }
       const chip = fr.locator('.mt-video-reduce')
-      await until(async () => { await fr.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), P.id); return chip.isVisible() }, 20000, 1000)
+      await until(async () => { await fr.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), P.id); return fr.locator('.mt-top').isVisible() }, 20000, 1000)
+      // (A finished meeting opens on its summary there: its details are under the row over it.)
+      if (!(await chip.isVisible())) await fr.locator('.mt-top').click({ timeout: 10000 }).catch(() => {})
+      await until(() => chip.isVisible(), 8000)
       ok(await chip.isVisible() && /Reduce size/.test(await chip.innerText()), `on the phone: Reduce size in the meeting's details (${mode})`)
       await chip.click()
       const panel = fr.locator('.mt-video-view .mt-reduce')

@@ -85,6 +85,8 @@ try {
       await c.route(/\/api\/previews(\?|$)/, (r) => { seen.push(Date.now()); return seen.length === 1 ? null : r.continue() })
     } })
     await p.locator('.rail-nav-btn').first().waitFor({ timeout: 20000 })
+    // (Asked for by the Agents board, which shows under an agent.)
+    await p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), ag.paneId)
     ok(!!(await until(() => seen.length >= 1, 15000, 100)), 'a look is asked for, its answer never coming')
     ok(!!(await until(() => seen.length >= 2, 40000, 200)), 'and it\'s asked again by itself', seen.map((x) => x - seen[0]))
     await ctx.close()

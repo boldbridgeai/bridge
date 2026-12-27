@@ -1555,6 +1555,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 
 /* Folder + branch chip in agent headers */
 .pane-sub { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sub-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub-where { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .path-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 18px; padding: 0 6px; margin-left: -2px; border-radius: 6px; font: 10.5px var(--font-mono); color: var(--ink-3); }
 .path-chip > span:not(.pc-git) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

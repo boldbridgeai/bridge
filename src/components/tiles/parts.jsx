@@ -171,7 +171,7 @@ export function NowBody({ now, card, items, waiting = null, on = null, onOpenMee
   }
   return (
     <div className="hn hn-quiet" data-now="quiet">
-      <div className="hn-eyebrow"><span className={`hn-dot ${q.waiting ? 'waits' : 'calm'}`} />{q.waiting ? thingsNeed(q.waiting, on) : q.next && new Date(q.next.start).toDateString() === todayStr ? t('Free until {time}', { time: fmtTime(q.next.start) }) : t('All quiet')}</div>
+      <div className="hn-eyebrow"><span className={`hn-dot ${q.waiting ? 'waits' : 'calm'}`} />{q.waiting ? <span className="hn-words" title={on ? thingsNeed(q.waiting, on) : undefined}>{thingsNeed(q.waiting, on)}</span> : q.next && new Date(q.next.start).toDateString() === todayStr ? t('Free until {time}', { time: fmtTime(q.next.start) }) : t('All quiet')}</div>
       <div className="hn-t">{q.next ? t('Next: {title}', { title: q.next.title }) : t('A quiet hour')}</div>
       <p className="hn-s if-h2 muted small">
         {q.next && <span>{new Date(q.next.start).toDateString() === todayStr ? t('At {time}', { time: fmtTime(q.next.start) }) : t('Tomorrow at {time}', { time: fmtTime(q.next.start) })}</span>}

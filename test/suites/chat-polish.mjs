@@ -95,8 +95,14 @@ try {
     const ups = o.phone ? [['a finger', async () => {
       if (which === 'webkit') return p.evaluate(() => { document.querySelector('.chat').scrollBy(0, -36) })
       const r = await p.locator('.chat').boundingBox()
+      // (A gesture Chromium drops, on a busy computer, is made again; one that moved Chat isn't, as
+      // Chat going back to its end by itself is what this would catch.)
+      await p.evaluate(() => { const c = document.querySelector('.chat'); window.__up = 0; const from = c.scrollTop; c.addEventListener('scroll', () => { window.__up = Math.max(window.__up, from - c.scrollTop) }) })
       const cdp = await ctx.newCDPSession(p)
-      await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), yDistance: 40, gestureSourceType: 'touch', speed: 300 })
+      for (let i = 0; i < 3 && (await p.evaluate(() => window.__up)) < 3; i++) {
+        await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height * [0.5, 0.35, 0.65][i]), yDistance: 40, gestureSourceType: 'touch', speed: 300 })
+        await sleep(400)
+      }
       await cdp.detach()
     }]] : [['the wheel', async () => { const r = await p.locator('.chat').boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await until(async () => { await p.mouse.wheel(0, -30); await sleep(250); return (await at(p)).under > 2 }, 4000, 50) }],
       ['the keyboard', async () => { await p.locator('.chat .msg.assistant .msg-text').last().click(); await until(async () => { await p.keyboard.press('ArrowUp'); await sleep(300); return (await at(p)).under > 10 }, 3000, 50) }]]
@@ -112,7 +118,7 @@ try {
       await until(async () => (await at(p)).under > 2, 3000, 50)
       await sleep(500)
       const was = await at(p)
-      ok(was.under > 2 && was.under < 80 && was.button === '', `${name}, a little up with ${by}: the button to the newest message shows`, was)
+      ok(was.under > 2 && was.under < 80 && was.button === '', `${name}, a little up with ${by}: the button to the newest message shows`, { ...was, moved: await p.evaluate(() => window.__up) })
       const now = await more(p)
       ok(now.top <= was.top + 1 && now.under > was.under && now.button === 'New messages', `${name}, a little up with ${by}: the next reply leaves it where it is, and the button says there's more`, { was, now })
       await shot(p, `${tag}chat-newest-${name}`)

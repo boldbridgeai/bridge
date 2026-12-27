@@ -357,7 +357,7 @@ try {
     ok((await k.api(`/sync/offer?meeting=${SECOND}`)).offer === false && (await k.api(`/sync/offer?meeting=${FIRST}`)).offer === true, 'it stays with that meeting: not offered with the next')
     await line.locator('select').selectOption(V[1])
     await line.locator('button', { hasText: 'Use Obsidian' }).click()
-    ok(!!(await until(async () => { const s = (await k.api('/settings')).effective.obsidianSync; return s?.on === true && s.vault === V[1] }, 8000)) && /In Obsidian, open Settings › Community plugins, find Bridge AI Sync and turn it on/.test(await line.innerText()), 'Use Obsidian: Bridge AI Sync on with the vault picked, and what to do in Obsidian', await line.innerText().catch(() => ''))
+    ok(!!(await until(async () => { const s = (await k.api('/settings')).effective.obsidianSync; return s?.on === true && s.vault === V[1] && /find Bridge AI Sync/.test(await line.innerText().catch(() => '')) }, 8000)) && /In Obsidian, open Settings › Community plugins, find Bridge AI Sync and turn it on/.test(await line.innerText()), 'Use Obsidian: Bridge AI Sync on with the vault picked, and what to do in Obsidian', await line.innerText().catch(() => ''))
     ok((await k.api('/sync')).ready === true, 'its key ready for the plugin')
     ok(errs.length === 0, 'Obsidian: no page errors', errs)
     await c5.close()

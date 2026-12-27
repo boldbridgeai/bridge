@@ -52,6 +52,8 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
   const pid = encodeURIComponent(agent.paneId)
   const ref = useRef(null)
   const [view, setView] = useState(first)
+  // (Asked again as the agent finishes, stops on you or starts: what holds this back goes with it.)
+  useEffect(() => { setView((v) => (v === first ? v : { ...v, busy: first.busy, tabMates: first.tabMates, canAsk: first.canAsk })) }, [first])
   const from = view.from
   const chief = from.chief
   // Its space's own account, else your default; sent only once you pick one, as only a pick of yours
