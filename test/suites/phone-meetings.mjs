@@ -11,7 +11,8 @@
 // room's speakers named from a list. On each: nothing wider than the phone or past its edge, nothing
 // scrolling sideways or cut off, every button, link, tick and field a whole 40 px target that
 // nothing covers, and fields at 16 px (iOS zooms into a smaller one). The header is the name and the
-// views; when, who and where it's saved are at the top of the page; a finished meeting is one page
+// views; a finished meeting opens on its summary, when, who, where it's saved and the summary's
+// controls under one row over it, a tap away, and is one page
 // that scrolls, with Ask under it; a meeting fills the tab. WebKit records too here, from a tone
 // standing in for its mic. Then a meeting with a video of the screen (and Suggestions too), at 390
 // and 320 px: its header the two rows a meeting without one has, nothing in it overlapping, cut off
@@ -254,7 +255,15 @@ try {
     await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
     await tab.locator('.mt-row-open', { hasText: these.done }).click()
     await tab.locator('.mt-items .mt-item').first().waitFor({ timeout: 10000 })
+    // It opens on its summary: the first screen is the summary, its details and controls one row over
+    // it, and everything under that row a tap away.
+    const opened = await tab.evaluate((el) => { const r = (s) => el.querySelector(s)?.getBoundingClientRect(); const bar = document.querySelector('.tabbar').getBoundingClientRect().top, sum = r('.mt-summary'); return { row: r('.mt-top')?.height, summary: Math.round(sum?.top), room: Math.round(bar - sum?.top), screen: Math.round(bar), folded: !el.querySelector('.mt-meta, .mt-tools, .sm-halves') } })
+    ok(opened.folded && opened.row >= 44 && opened.summary <= 240 && opened.room >= opened.screen * 0.65, `${at}: a finished meeting opens on its summary, its details and controls in one row over it`, opened)
+    ok(/\d:\d\d.* · .*Details/s.test(await tab.locator('.mt-top').innerText()), `${at}: the row says when it was and how long`, await tab.locator('.mt-top').innerText())
     await fits('a finished meeting\'s summary', 'meeting-summary')
+    await tab.locator('.mt-top').tap()
+    ok(await tab.locator('.mt-meta').isVisible() && await tab.locator('.sm-halves').isVisible() && await tab.locator('.mt-tools').isVisible(), `${at}: one tap shows its details, Smart Summary and the summary's controls`)
+    await fits('its details and the summary\'s controls', 'meeting-details')
     tidyOk(at, await tidy(p), { tags: 3, acts: ['History', 'Copy'] })
     const head = await tab.locator('.pane-head').evaluate((e) => ({ h: Math.round(e.getBoundingClientRect().height), sub: !!e.querySelector('.pane-sub'), title: e.querySelector('.mt-title').getBoundingClientRect().bottom, views: e.querySelector('.seg').getBoundingClientRect().top }))
     ok(!head.sub && head.views >= head.title && head.h <= 120, `${at}: the header is the name (with Back, its state and ⋯) and the views under it`, head)
@@ -458,6 +467,7 @@ try {
     // Many people, four tags, a video and a summary: when, who, its tags, its size and where it's
     // saved wrap inside the screen, and the summary's tools are whole rows.
     ok(!!(await openMeeting(p, film.tagged)), `${at}, a meeting with four tags: opens`)
+    await p.locator('.m-meetings .mt-top').tap()
     await p.locator('.m-meetings .mt-meta .mt-tag').first().waitFor({ timeout: 8000 })
     await sleep(400)
     tidyOk(`${at}, a meeting with four tags`, await tidy(p), { tags: 4, acts: ['Copy'] })
