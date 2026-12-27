@@ -71,13 +71,39 @@ export function staysIn(rel, target) {
 // agents, editors, git, package managers and shells take settings or instructions from by themselves.
 // (Claude Code's own protected paths, code.claude.com/docs/en/permission-modes#protected-paths, and the
 // other agents', CI's and commit hooks'.) By name, anywhere in the path, as a disk takes a name (bare).
-const TOOL_DIRS = ['.claude', '.gemini', '.codex', '.cursor', '.windsurf', '.zed', '.continue', '.opencode', '.qwen', '.grok', '.agents', '.agent', '.kiro', '.roo', '.antigravity', '.cline', '.amazonq', '.junie', '.vscode', '.idea', '.devcontainer', '.husky', '.githooks', '.github', '.gitlab', '.circleci', '.cargo', '.yarn', '.mvn', '.mise', '.direnv', '.config']
-const TOOL_NAMES = ['.mcp.json', '.claude.json', 'claude.md', 'claude.local.md', 'agents.md', 'agents.override.md', 'gemini.md', 'qwen.md', 'opencode.json', 'opencode.jsonc', '.cursorrules', '.windsurfrules', '.clinerules', '.roorules', '.aider.conf.yml',
-  '.gitattributes', '.gitmodules', '.gitconfig', '.overcommit.yml', '.overcommit.yaml', '.pre-commit-config.yml', '.pre-commit-config.yaml', '.gitlab-ci.yml', '.gitlab-ci.yaml', '.devcontainer.json',
+// What each agent Bridge AI can start (agents.js AGENTS) reads in a folder, by its kind, from its own
+// docs. One there that isn't here fails a check (test/suites/multi-subagents.mjs).
+export const TOOLS_OF = {
+  claude: ['.claude', '.mcp.json', '.claude.json', 'claude.md', 'claude.local.md', 'remote-settings.json'],
+  codex: ['.codex', '.agents', 'agents.md', 'agents.override.md'],
+  gemini: ['.gemini', 'gemini.md'],
+  agy: ['.antigravity', '.agent', '.agents', '.gemini', 'gemini.md'],
+  grok: ['.grok', 'agents.md'],
+  'grok-cli': ['.grok', 'agents.md'],
+  cursor: ['.cursor', '.cursorrules'],
+  copilot: ['.copilot', '.github', '.mcp.json', '.vscode'],
+  opencode: ['.opencode', 'opencode.json', 'opencode.jsonc'],
+  amp: ['.amp', '.agents', 'agents.md', 'agent.md'],
+  qwen: ['.qwen', 'qwen.md'],
+  aider: ['.aider.conf.yml', '.aider.conf.yaml', '.aider.model.settings.yml', '.aider.model.metadata.json'],
+  goose: ['.goose', '.goosehints'],
+  muse: ['.muse', 'muse.md'],
+  crush: ['.crush', 'crush.json', '.crush.json', 'crush.md', 'crush.local.md'],
+  kiro: ['.kiro', '.amazonq'],
+  kimi: ['.kimi', '.kimi-code'],
+  auggie: ['.augment', '.augment-guidelines'],
+  droid: ['.factory', '.droid.yaml'],
+  vibe: ['.vibe'],
+}
+const TOOL_DIRS = ['.windsurf', '.zed', '.continue', '.roo', '.cline', '.junie', '.trae', '.fleet', '.vscode', '.vs', '.idea', '.devcontainer', '.husky', '.githooks', '.git-hooks', '.lefthook', '.nova', '.codeium', '.github', '.gitlab', '.circleci', '.cargo', '.yarn', '.mvn', '.mise', '.direnv', '.config']
+const TOOL_NAMES = ['mcp.json', '.windsurfrules', '.clinerules', '.roorules',
+  '.gitattributes', '.gitmodules', '.gitconfig', '.overcommit.yml', '.overcommit.yaml', '.pre-commit-config.yml', '.pre-commit-config.yaml', '.simple-git-hooks.json', '.simple-git-hooks.js', '.simple-git-hooks.cjs', '.gitlab-ci.yml', '.gitlab-ci.yaml', '.devcontainer.json',
   '.envrc', 'mise.toml', 'mise.local.toml', '.mise.toml', '.npmrc', '.yarnrc', '.yarnrc.yml', '.yarnrc.yaml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', '.pnpmfile.mjs', 'bunfig.toml', '.bunfig.toml', '.bazelrc', '.bazelversion', '.bazeliskrc', 'gradle-wrapper.properties', 'maven-wrapper.properties',
-  '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin', '.zlogout', '.profile', '.ripgreprc', '.vimrc', '.exrc', '.nvim.lua', '.lldbinit', '.gdbinit', 'pyrightconfig.json', 'remote-settings.json']
-const TOOL_ANY = new Set([...TOOL_DIRS, ...TOOL_NAMES])
-export const heldFile = (f) => String(f).split('/').some((seg) => { const x = bare(seg); return TOOL_ANY.has(x) || ((x.startsWith('lefthook') || x.startsWith('.lefthook')) && /\.(?:ya?ml|toml|json)$/.test(x)) })
+  '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin', '.zlogout', '.profile', '.ripgreprc', '.vimrc', '.exrc', '.nvim.lua', '.lldbinit', '.gdbinit', 'pyrightconfig.json']
+const TOOL_ANY = new Set([...TOOL_DIRS, ...TOOL_NAMES, ...Object.values(TOOLS_OF).flat()])
+// (...and by how it ends: Lefthook's, and a VS Code workspace, whose tasks and settings are as .vscode's.)
+const isTool = (x) => TOOL_ANY.has(x) || x.endsWith('.code-workspace') || ((x.startsWith('lefthook') || x.startsWith('.lefthook')) && /\.(?:ya?ml|toml|json)$/.test(x))
+export const heldFile = (f) => String(f).split('/').some((seg) => isTool(bare(seg)))
 // ...and a git folder with no .git around it (a bare repository, whose settings git runs programs from
 // once something asks git about that folder): its HEAD, or anything beside or below one.
 const inBare = (from, f, seen) => {
@@ -360,7 +386,14 @@ export async function makeCopy(cwd, dir, { stopped, limits = { unread: [], unwri
     if (!all.length) throw plain('This folder has no files yet, so a subagent has nothing to start from.', 'noFiles')
     fs.mkdirSync(c.work, { mode: 0o700 })
     newRepo(c.git)
-    const but = async (names) => { if (limits.unread.length || limits.unwritten.length) c.links = await linksIn(from, names); return matching(c, limits.unread, names) }
+    const but = async (names) => {
+      if (!limits.unread.length && !limits.unwritten.length) return []
+      // (Links git ignores too, which are files' other names all the same; not what's in an ignored folder.)
+      const ignored = await withFiles(from, (g) => g(['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']))
+      if (!ignored.ok) throw wontRead(ignored)
+      c.links = await linksIn(from, [...new Set([...names, ...NUL(ignored.out).filter((f) => safePath(f))])])
+      return matching(c, limits.unread, names)
+    }
     c.left = await carry(from, c.work, all, { stopped, but })
     if (c.left.kept.length && !c.left.files && !c.left.links) throw plain("Your own settings keep your agents from reading this folder's files, so a subagent isn't given them either.", 'copy')
     const made = await commitAll(c, c.work, null, MADE)
@@ -377,16 +410,24 @@ export async function makeCopy(cwd, dir, { stopped, limits = { unread: [], unwri
 // the disk takes it (asDisk: case and Unicode's forms aside), and by the names it has through the
 // folder's own links, up to two of them (c.links). Looked up by name alone: no folder of files is read.
 const TOO_MANY = 400_000
+const TOO_LONG = 40_000_000
 export async function matching(c, patterns, names) {
   if (!patterns.length || !names.length) return []
   const info = path.join(c.git, 'info', 'exclude')
   const none = fresh(path.join(c.git, 'names'))
   const words = "Git couldn't tell which files your own settings keep from your agents, so a subagent isn't started."
   const of = new Map() // a name as it's asked about -> those of `names` it's one of
-  const ask = (n, name) => { for (const x of new Set([n, asDisk(n)])) { if (!of.has(x)) of.set(x, new Set()); of.get(x).add(name) } if (of.size > TOO_MANY) throw plain("This folder's links give its files too many names for Bridge AI to keep a subagent to your own settings, so it isn't started.", 'copy') }
+  let long = 0
+  const ask = (n, name) => {
+    for (const x of new Set([n, asDisk(n)])) { if (!of.has(x)) { of.set(x, new Set()); long += x.length } of.get(x).add(name) }
+    if (of.size > TOO_MANY || long > TOO_LONG) throw plain("This folder's links give its files too many names for Bridge AI to keep a subagent to your own settings, so it isn't started.", 'copy')
+  }
+  let last = performance.now()
   for (const name of names) {
     ask(name, name)
     if (c.links.size) for (const one of through(c.links, name)) { ask(one, name); for (const two of through(c.links, one)) if (two.length <= 4096) ask(two, name) }
+    // (Everything else Bridge AI does gets a turn too.)
+    if (performance.now() - last > 10) { await new Promise((r) => setImmediate(r)); last = performance.now() }
   }
   fs.writeFileSync(info, `${[...new Set(patterns.flatMap((p) => [p, asDisk(p)]))].join('\n')}\n`)
   try {
@@ -443,10 +484,14 @@ export async function takeWork(c, { stopped } = {}) {
   }
   return { commit: m.commit, files: each.map((f) => f.path), each, insertions, deletions, patch: patch.out, diff: asRead(read.out), ...more }
 }
-// A diff as a person reads it: a character that can't be seen, or that turns the text after it around,
-// is written out (a line's own ending left as it is).
-const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202f\u205f-\u206f\u3164\ufe00-\ufe0d\ufeff\uffa0\ufff9-\ufffb]|\r(?!\n)|[\u{e0000}-\u{e0fff}]/gu
-export const asRead = (text) => text.replace(HIDDEN, (x) => `\u27e8U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}\u27e9`)
+// Words as a person reads them: a character that can't be seen, that looks like a space and isn't one, or
+// that turns the text after it around, is written out (a line's own ending left as it is, and the one
+// that makes an emoji of the character before it).
+const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u00a0\u2028-\u202f\u2800\ufff9-\ufffb]|\r(?!\n)|\p{Default_Ignorable_Code_Point}/gu
+const written = (x) => `\u27e8U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}\u27e9`
+export const asRead = (text) => String(text).replace(HIDDEN, (x, at, all) => (x === '\ufe0f' && /[\p{Extended_Pictographic}0-9#*]$/u.test(all.slice(Math.max(0, at - 2), at)) ? x : written(x)))
+// ...and a file's name: on one line, its only spaces plain ones.
+export const nameRead = (f) => asRead(f).replace(/[\t\r\n]|(?! )\p{Zs}/gu, written)
 
 // A fresh checkout of what's kept, for its check, with the ignored files the project asks for in a
 // copy (.worktreeinclude, as Own branch's: read as every other file is, and never one the person's
@@ -471,31 +516,75 @@ export async function checkout(c, commit, { stopped } = {}) {
 
 // Whether it still fits the project as it is now: the files it touches carried again, and the two
 // merged in Bridge AI's repository. { clean, checked, files (that overlap), patch (from the project as
-// it is now, when clean) }; checked false where this git can't tell (before 2.40).
+// it is now, when clean), merged (files that would hold a change made in the project since as well as
+// its own) }; checked false where this git can't tell (before 2.40).
+//   No file is followed to another name: git takes a file moved, or a whole folder, for the same one, and
+//   puts what's changed at the old path since into the new one, which nobody was shown (a command in
+//   notes/plan.json, once it's .vscode/tasks.json). Switched off, and what comes out is then held against
+//   what was shown, path by path (asShown), whatever git made of it.
+const NO_RENAMES = ['-c', 'merge.renames=false', '-c', 'merge.directoryRenames=false', '-c', 'diff.renames=false']
 export async function fits(c, w) {
   const now = fresh(path.join(c.dir, 'now'))
   const index = path.join(c.git, 'now-index')
+  const no = (files) => ({ clean: false, checked: true, files: files.slice(0, 20), patch: null, merged: [] })
   try {
-    if (realOf(c.from) !== c.from) return { clean: false, checked: true, files: [], patch: null }
+    if (realOf(c.from) !== c.from) return no([])
     const got = await carry(c.from, now, w.files)
     // (One that's a link out, or can't be read, now: it isn't the file the change was made to.)
     const odd = [...got.outside, ...got.inner, ...got.missed]
-    if (odd.length) return { clean: false, checked: true, files: odd.slice(0, 20), patch: null }
+    if (odd.length) return no(odd)
     fs.rmSync(index, { force: true })
     const words = "Git couldn't compare its changes with your folder."
     const r = await ownRepo(c.git, now, ['read-tree', c.base], { index })
     const u = r.ok ? await ownRepo(c.git, now, [...FAST, 'update-index', '-z', '--add', '--remove', '--replace', '--stdin'], { index, input: w.files.map((f) => `${f}\0`).join('') }) : r
     if (!u.ok) throw said(u, words, 'git')
     const mine = await commitIndex(c, c.base, words, index)
-    const m = await ownRepo(c.git, null, [...FAST, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', `--merge-base=${c.base}`, mine.commit, w.commit])
+    const [its, since] = [await changedIn(c, c.base, w.commit, words), await changedIn(c, c.base, mine.commit, words)]
+    const both = [...its.keys()].filter((f) => since.has(f) && since.get(f).now !== its.get(f).now)
+    const m = await ownRepo(c.git, null, [...FAST, ...NO_RENAMES, 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', `--merge-base=${c.base}`, mine.commit, w.commit])
     const [tree, ...files] = NUL(m.out)
-    if (!SHA.test(tree || '')) return { clean: true, checked: false, files: [], patch: null }
-    if (!m.ok) return { clean: false, checked: true, files: files.slice(0, 20), patch: null }
+    // (Its own patch then, which git apply puts where it fits, file by file and by no other name.)
+    if (!SHA.test(tree || '')) return { clean: true, checked: false, files: [], patch: null, merged: both }
+    if (!m.ok) return no(files)
+    const other = asShown(its, since, await changedIn(c, mine.commit, tree, words))
+    if (other.length) return no(other)
     const d = await ownRepo(c.git, null, ['diff', '--binary', '--full-index', '--no-renames', mine.commit, tree])
-    return { clean: true, checked: true, files: [], patch: d.ok ? d.out : null }
+    if (!d.ok) throw said(d, words, 'git')
+    return { clean: true, checked: true, files: [], patch: d.out, merged: both }
   } finally {
     fs.rmSync(now, { recursive: true, force: true })
   }
+}
+// What differs between two of Bridge AI's own trees: Map(path -> { was, now }), each a file's kind and
+// contents ('100644 <sha>', GONE where there's none).
+const GONE = `000000 ${'0'.repeat(40)}`
+async function changedIn(c, a, b, words) {
+  const r = await ownRepo(c.git, null, ['diff-tree', '-r', '-z', '--raw', '--full-index', '--no-renames', a, b])
+  if (!r.ok) throw said(r, words, 'git')
+  const out = new Map()
+  const rec = NUL(r.out)
+  for (let i = 0; i + 1 < rec.length; i += 2) {
+    const x = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) [A-Z]\d*$/.exec(rec[i])
+    if (!x) throw plain(words, 'git')
+    out.set(rec[i + 1], { was: `${x[1]} ${x[3]}`, now: `${x[2]} ${x[4]}` })
+  }
+  return out
+}
+// The files that applying would make something else than what was shown: each one it changes must come
+// out as it left it, or, where the project's own changed since too, as a file made of those two; and no
+// other may change at all. (its, since: what it changed, what the project did; done: what would be.)
+const PLAIN_FILE = /^100(?:644|755) /
+export function asShown(its, since, done) {
+  const odd = [...done.keys()].filter((f) => !its.has(f))
+  for (const [f, x] of its) {
+    const here = since.get(f)?.now ?? x.was
+    const then = done.get(f)?.now ?? here
+    // (Gone, with what the project had changed in it: not something git may settle.)
+    if (then === x.now && !(then === GONE && here !== GONE && here !== x.was)) continue
+    if (since.has(f) && here !== x.now && [x.was, here, x.now, then].every((v) => PLAIN_FILE.test(v))) continue
+    odd.push(f)
+  }
+  return odd
 }
 
 // The change put in the agent's folder: all of it, or (when it doesn't fit) none. { ok, fits, err }.
