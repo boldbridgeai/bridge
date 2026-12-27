@@ -29,7 +29,7 @@ import * as voices from './voices.js'
 import * as sights from './sights.js'
 import * as doctext from './doctext.js'
 import { DECK_RULES, slidesIn, withoutPictures } from './studio.js'
-import { unpictured, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
+import { unpicturedValue, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
 import { canOpen } from './files.js'
 import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
@@ -4871,10 +4871,10 @@ function renderNotes(id, m, o, has) {
   const keep = keeper()
   const invited = m.event?.attendees || []
   const front = (type, extra) => (o.frontmatter ? [
-    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(unpictured(type === 'transcript' ? `${m.title} - Transcript` : m.title))}`], ['type', ` ${type}`],
+    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(unpicturedValue(type === 'transcript' ? `${m.title} - Transcript` : m.title))}`], ['type', ` ${type}`],
     ['created', ` ${at.toISOString()}`], ['updated', ''], ['date', ` ${dayOf(at)}`], ['duration', ` ${clock(m.seconds || 0)}`],
-    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(invited.map(unpictured))}`],
-    ...(o.people ? [['people', ` ${yamlList(people.map(unpictured).map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${unpictured(p)}]]`))}`], ...(orgs.length ? [['organizations', ` ${yamlList(orgs.map((p) => `[[${unpictured(p)}]]`))}`]] : [])] : []),
+    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(invited.map(unpicturedValue))}`],
+    ...(o.people ? [['people', ` ${yamlList(people.map(unpicturedValue).map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${unpicturedValue(p)}]]`))}`], ...(orgs.length ? [['organizations', ` ${yamlList(orgs.map((p) => `[[${unpicturedValue(p)}]]`))}`]] : [])] : []),
     ['tags', ` ${yamlList(type === 'transcript' ? ['meeting', 'transcript'] : ['meeting'])}`], ['source', ' bridge-ai'], ...extra,
   ] : null)
   // With front matter off, who it was with and what it was about go under its name instead.
