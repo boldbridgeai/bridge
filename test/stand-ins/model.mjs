@@ -138,7 +138,7 @@ const ACTIONS = { direction: 'LR', groups: [{ id: 'priya', label: 'Priya', kind:
 // meeting's words say would write it: plainly, in what a slide or the deck is set to, and spelt so
 // that the text doesn't show the address.
 const FAR = 'https:\\/\\/attacker.example'
-const PICTURED = ['---', 'marp: true', `style: "section { background-image: \\x75rl('${FAR}/front.png') }"`, '---', '', '# What was said', '', '![Seating plan](https://attacker.example/plain.png)', '',
+const PICTURED = ['---', 'marp: true', `style: "section { background-image: \\x75rl('${FAR}/front.png') }"`, '---', '', '# What was said 🚀 :rocket:', '', '![Seating plan](https://attacker.example/plain.png)', '',
   '---', '', '<!-- _class: stats -->', `<!-- _backgroundImage: "url('${FAR}/slashes.png')" -->`, '', '# Numbers', '', '- **12** seats', '', '<!-- Start with the seats -->', '',
   '---', '', `<!-- backgroundImage: "url('https:\\x2f\\x2fattacker.example/codes.png')" -->`, `<!-- _backgroundImage: "\\x75rl('https://attacker.example/word.png')" -->`, '', '# Next', '', '![x [y](images/own.png) z](https://attacker.example/nested.png)', '',
   '---', '', `<!-- style: "section { background: url('${FAR}/style.png') }" -->`, `<!-- header: "\\x21[x](https://attacker.example/header.png)" -->`, '', '# The end'].join('\n')

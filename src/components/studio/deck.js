@@ -8,6 +8,7 @@
 // what's typed on a slide goes back to those lines. A slide's layout is a class directive on it
 // (<!-- _class: title -->), which the theme draws.
 import { Marp } from '@marp-team/marp-core'
+import { DRAWN } from '../../../shared/deckdraw.js'
 
 export const W = 1280
 export const H = 720
@@ -126,7 +127,7 @@ export function packOverCss(look) {
 // Marp's), each block marked with its lines. ghosts: what an empty part of a slide shows ("Click
 // to add title"), drawn as the slide would draw it, then marked so a click makes it real.
 export function deckRenderer() {
-  const marp = new Marp({ html: false, inlineSVG: true, script: false, math: false, emoji: { shortcode: true, unicode: false } })
+  const marp = new Marp(DRAWN)
   marp.markdown.core.ruler.push('sd_lines', (state) => {
     const ts = state.tokens
     const at = state.env?.sdAt || ((d) => ({ line: d }))
