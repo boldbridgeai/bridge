@@ -151,7 +151,7 @@ const SUITES = [
   // dropped connection, a message not taken in yet.
   { name: 'chat-right', build: 'dist', browser: true, minutes: 8, covers: [/^server\/(whosechat|transcripts|termchat|queue|promptsafe|index)\.js$/, /^server\/runtime\/builtin\.js$/, /^shared\/newchat\.js$/, /^src\/(sendbox|api)\.js$/, /^src\/components\/Console\.jsx$/, /^test\/stand-ins\/(claude|codex)\.cjs$/] },
   // The rules a log is told to be an agent's by, case by case, with no server.
-  { name: 'cli-versions', build: null, covers: [/^scripts\/chatlogs/, /^server\/(transcripts|codexcode|whosechat|edits)\.js$/, /^test\/lib\/(clilogs|logreads)\.mjs$/, /^test\/stand-ins\/chat-cli\.mjs$/, /^\.github\/workflows\/cli-versions\.yml$/] },
+  { name: 'cli-versions', build: null, covers: [/^scripts\/chatlogs/, /^server\/(transcripts|otherlogs|codexcode|whosechat|agychat|edits|agents)\.js$/, /^test\/lib\/(clilogs|logreads)\.mjs$/, /^test\/stand-ins\/chat-cli\.mjs$/, /^\.github\/workflows\/cli-versions\.yml$/] },
   { name: 'whose-chat', build: null, covers: [/^server\/(whosechat|transcripts)\.js$/, /^server\/runtime\/(spawn|herdr[\w-]*)\.js$/, /^shared\/(newchat|plaintext)\.js$/] },
   // Bridge AI restarted while its agents take longer to reopen than it waits for them: their tabs, a
   // split, what was being written and what's sent meanwhile, on a window and a phone; and one that can't be.

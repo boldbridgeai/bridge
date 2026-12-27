@@ -1,10 +1,9 @@
 // The stand-in model a CLI is taken through a conversation against (drive.mjs): the APIs the CLIs
-// speak (Claude Code's /v1/messages, Codex's /v1/responses, Antigravity CLI's the Gemini API's
-// generateContent and streamGenerateContent, ai.google.dev/api/generate-content, Grok Build's
-// /v1/chat/completions, docs.x.ai), answering from the
-// script alone (conversation.js), on 127.0.0.1 and nowhere else. For a step that runs a command or
-// edits a file it asks for that with whichever tool the CLI offers for it, then answers once what came
-// back is in. Whatever else a CLI asks for itself (a title, a summary for /compact, whether a model is
+// speak (Claude Code's /v1/messages; Codex's /v1/responses; Antigravity CLI's, the Gemini API's
+// generateContent and streamGenerateContent, ai.google.dev/api/generate-content; Grok Build's
+// /v1/chat/completions, docs.x.ai), answering from the script alone (conversation.js), on 127.0.0.1 and
+// nowhere else. For a step that runs a command or edits a file it asks for that with whichever tool the
+// CLI offers for it, then answers once what came back is in. Whatever else a CLI asks for itself (a title, a summary for /compact, whether a model is
 // there) gets a short made-up answer.
 import http from 'node:http'
 

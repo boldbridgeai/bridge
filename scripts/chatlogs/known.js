@@ -1,8 +1,9 @@
-// What Chat knows of the logs Claude Code, Codex, Antigravity CLI and Grok Build keep: the kinds of entry it
-// reads and which of their fields, the kinds it passes over on purpose, where the files are and how they're named. Data
-// only: compare.mjs holds a new version's logs against it, and the cli-versions suite fails when it
-// and the readers (server/transcripts.js, codexcode.js, otherlogs.js, whosechat.js, agychat.js,
-// edits.js) no longer say the same. So a reader that starts or stops reading something changes this file with it.
+// What Chat knows of the logs Claude Code, Codex, Antigravity CLI and Grok Build keep: the kinds of entry
+// it reads and which of their fields, the kinds it passes over on purpose, where the files are and how
+// they're named. Data only: compare.mjs holds a new version's logs against it, and the cli-versions suite
+// fails when it and the readers (server/transcripts.js, codexcode.js, otherlogs.js, whosechat.js,
+// agychat.js, edits.js) no longer say the same. So a reader that starts or stops reading something
+// changes this file with it.
 //
 //   reads    kind -> { needs, may, lists }. needs: on every entry of that kind, or Chat misses it. may:
 //            read when it's there. Each field with the types Chat can take: text, number, yesno, list,
