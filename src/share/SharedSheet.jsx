@@ -144,7 +144,7 @@ function SharedSheet({ batch, onClose }) {
         if (who === 'chief') await askChief(OTHER, values)
         else {
           const { text } = askText({ ...OTHER, prompt: t(OTHER.prompt) }, { files: values.files.list, what: asked })
-          await api(`/agents/${encodeURIComponent(who)}/prompt`, { method: 'POST', body: { text, typed: true } })
+          await api(`/agents/${encodeURIComponent(who)}/prompt`, { method: 'POST', body: { text, typed: true, screen: false } })
           window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: who, view: 'chat' } }))
           refetch('/fleet')
         }

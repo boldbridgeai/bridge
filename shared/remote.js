@@ -35,7 +35,20 @@ export const SCREEN_USE_MINUTES = 30
 export const AGENT_SHOT = { w: 1280, h: 800 }
 // @screen in a message, as a word of its own (not a file's @screen.png, nor an address's).
 export const SCREEN_MENTION = /(^|\s)@screen(?=$|\s|[,;:!?)](?:\s|$)|\.(?:\s|$))/
-export const hasScreen = (text) => SCREEN_MENTION.test(String(text || ''))
+// Asked in the message's own words only. What's quoted in it is someone else's: a line quoted with >
+// (a comment on a change holds the agent's own lines), and code between ``` lines, from the first of
+// them to the last (what's quoted can hold such a line itself), or to the end with only one.
+const QUOTED = /^\s*>/
+const FENCE = /^\s*(?:```|~~~)/
+const ownWords = (text) => {
+  const lines = String(text || '').split('\n')
+  const first = lines.findIndex((l) => FENCE.test(l))
+  let last = lines.length - 1
+  while (last > first && !FENCE.test(lines[last])) last--
+  if (last === first) last = lines.length - 1
+  return lines.filter((l, i) => !QUOTED.test(l) && !(first >= 0 && i >= first && i <= last)).join('\n')
+}
+export const hasScreen = (text) => SCREEN_MENTION.test(String(text || '')) && SCREEN_MENTION.test(ownWords(text))
 
 // ---------- the guardrails (server/remote.js) ----------
 // The Remote Access Password: this many wrong tries lock a device out for lockMinutes; Ask Here
