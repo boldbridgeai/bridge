@@ -5581,7 +5581,7 @@ app.get('/api/meetings/:id/since', wrap((req) => meetWork.since(meetings.get(req
 app.get('/api/meetings/:id/suggest', wrap((req) => meetings.suggest(req.params.id, { ask: req.query.ask === '1' })))
 app.post('/api/meetings/:id/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealSaved(req.params.id, req.body?.format || null) }))
 // Deleted for good: a person's press only (deletePerson).
-app.delete('/api/meetings/:id', wrap((req) => { deletePerson(req, 'meetings'); meetShrink.forget(req.params.id); meetSmart.forget(req.params.id); return meetings.remove(req.params.id) }))
+app.delete('/api/meetings/:id', wrap(async (req) => { deletePerson(req, 'meetings'); meetShrink.forget(req.params.id); meetSmart.forget(req.params.id); try { return await meetings.remove(req.params.id) } finally { homeList.forget() } }))
 // The action items (all of them, or the ones given), on the chief of staff's task list, and the
 // chief told once about all of them. Each item keeps its task, to show what became of it.
 app.post('/api/meetings/:id/chief', wrap(async (req) => {
@@ -10811,6 +10811,11 @@ app.use('/api/boards', (req, res, next) => {
   if ((one && ['GET', 'PUT', 'PATCH'].includes(req.method)) || (req.method === 'POST' && req.path === '/' && !req.body?.source)) {
     const json = res.json.bind(res)
     res.json = (b) => { if (res.statusCode < 400) homeList.looked('board', b?.id || (one && decodeURIComponent(one[1]))); return json(b) }
+  }
+  // One deleted is off Home at once.
+  if (one && req.method === 'DELETE') {
+    const json = res.json.bind(res)
+    res.json = (b) => { homeList.forget(); return json(b) }
   }
   next()
 })

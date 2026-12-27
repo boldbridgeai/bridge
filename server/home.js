@@ -213,14 +213,17 @@ export function make({ waiting, tasks, meetings, unsent, boards, chief, engaged 
     return [...needs.map(fromNeeds), ...taskItems(pane), ...reminderItems(), ...meetingItems(), ...await boardItems()]
   }
   // Asked for by Home and your other devices at once: one look serves them for a moment.
+  // (A look begun before something in it changed, forget, isn't the one kept.)
   let last = { at: 0, items: null, p: null }
+  let turn = 0
   function items() {
     if (last.p) return last.p
     if (last.items && Date.now() - last.at < 3000) return Promise.resolve(last.items)
-    last.p = build().then((x) => { last = { at: Date.now(), items: x, p: null }; return x }, (e) => { last.p = null; throw e })
+    const mine = turn
+    last.p = build().then((x) => { if (mine === turn) last = { at: Date.now(), items: x, p: null }; return x }, (e) => { if (mine === turn) last.p = null; throw e })
     return last.p
   }
-  function forget() { last = { at: 0, items: null, p: null } }
+  function forget() { turn++; last = { at: 0, items: null, p: null } }
 
   // Pinned: what you put at the top of Home, newest first. One that's gone (answered, cleared, a
   // meeting a week old) shows no more; the list keeps the newest 200.

@@ -1278,12 +1278,16 @@ try {
       ok(there && await onIt(), 'restarted, the app opened again: where it was left, the whiteboard, and Home not put over it', await p.locator('.ws-tab.main').innerText().catch(() => ''))
       await ctx.close()
     }
+    // (Home asked for just before, as another window or phone does: what it said then isn't said again.)
+    const onHome = async () => (await a.api('/home')).items.some((i) => i.kind === 'board' && i.board?.id === soon.id)
+    const listed = await onHome()
     await a.api(`/boards/${encodeURIComponent(soon.id)}`, null, 'DELETE')
+    ok(listed && !(await onHome()), 'a whiteboard deleted is off Home at once', { listed })
     {
       const { ctx, p, errors } = await pageAt(b, a.url, { width: 1440, store: leftAt(boardTab(soon.id)) })
       const home = !!(await until(() => atHome(p), 20000))
-      const said = await p.locator('body').innerText().catch(() => '')
-      ok(home && !/Gone soon|No such whiteboard/.test(said), 'left at a whiteboard deleted since: Home, saying nothing about it', { home, said: said.slice(0, 300) })
+      const said = /.{0,80}(Gone soon|No such whiteboard).{0,80}/s.exec(await p.locator('body').innerText().catch(() => ''))?.[0] || null
+      ok(home && !said, 'left at a whiteboard deleted since: Home, saying nothing about it', { home, said })
       ok(!withoutCutOff(errors).length, 'and no page errors', errors)
       await ctx.close()
     }

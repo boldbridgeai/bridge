@@ -768,14 +768,8 @@ process.exit(1)`)
   ok(!!t0 && !!(await until(async () => (await tagsNow()) === t0 + 1, 10000)), 'the board open while the meeting adds to it: what it adds comes in by itself', { t0, now: await tagsNow() })
   const wbox = await wx.p.locator('.wb-canvas').boundingBox()
   const wFrame = () => wx.p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  const drawBox = async (x, y) => {
-    await until(async () => { await wx.p.locator('[data-testid="toolbar-rectangle"]').click({ force: true }); return wx.p.locator('input[data-testid="toolbar-rectangle"]:checked').count() }, 5000, 200)
-    await wx.p.mouse.move(x, y); await wFrame(); await wx.p.mouse.down(); await wFrame()
-    for (let i = 1; i <= 4; i++) { await wx.p.mouse.move(x + i * 15, y + i * 8); await wFrame() }
-    await wx.p.mouse.up(); await wFrame(); await wx.p.keyboard.press('Escape')
-  }
-  const handDrawn = () => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'boards', `${lbId}.excalidraw`), 'utf8')).elements.filter((e) => e.type === 'rectangle' && !e.customData?.bridge?.meeting).length } catch { return -1 } }
-  // (Drawn where the canvas is clear, whatever the board's height puts its suggestions' buttons over.)
+  // Where the canvas is clear once the tool is picked: its own panel comes in over the left of it, as
+  // far down as the board's height lets it, and suggestions have their buttons.
   const used = []
   const clear = async () => {
     const at = await wx.p.evaluate(({ b, used }) => {
@@ -789,19 +783,23 @@ process.exit(1)`)
     if (at) used.push(at)
     return at || { x: wbox.x + 40, y: wbox.y + wbox.height - 140 }
   }
-  console.log('board: the old spot was over', await wx.p.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return e?.outerHTML.slice(0, 160) }, { x: wbox.x + 40, y: wbox.y + wbox.height - 140 }))
-  await shot(wx.p, `${tag}meeting-board-before-edit`)
+  const drawBox = async () => {
+    await until(async () => { await wx.p.locator('[data-testid="toolbar-rectangle"]').click({ force: true }); return wx.p.locator('input[data-testid="toolbar-rectangle"]:checked').count() }, 5000, 200)
+    await wFrame()
+    const { x, y } = await clear()
+    await wx.p.mouse.move(x, y); await wFrame(); await wx.p.mouse.down(); await wFrame()
+    for (let i = 1; i <= 4; i++) { await wx.p.mouse.move(x + i * 15, y + i * 8); await wFrame() }
+    await wx.p.mouse.up(); await wFrame(); await wx.p.keyboard.press('Escape')
+  }
+  const handDrawn = () => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'boards', `${lbId}.excalidraw`), 'utf8')).elements.filter((e) => e.type === 'rectangle' && !e.customData?.bridge?.meeting).length } catch { return -1 } }
   holdSave = true
-  const was = await wx.p.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName}.${String(e.className?.baseVal ?? e.className)}` : null }, { x: wbox.x + 40, y: wbox.y + wbox.height - 140 })
-  const d1 = await clear()
-  await drawBox(d1.x, d1.y)
-  ok(!!(await until(() => wx.p.locator('.wb-state.bad').count(), 6000)), '(an edit on the board, its save held back)', { at: d1, was })
+  await drawBox()
+  ok(!!(await until(() => wx.p.locator('.wb-state.bad').count(), 6000)), '(an edit on the board, its save held back)', used)
   said(LB.id, [['them', 140, 'Leo will order the launch swag by Tuesday. The team went through the plan for the next two weeks in some detail.']])
   await api(`/meetings/${LB.id}/board`, {})
   ok(!!(await until(async () => (await tagsNow()) === t0 + 2, 10000)) && !(await wx.p.locator('.wb-conflict').count()), 'with an edit not saved yet, what the meeting adds comes in too, without asking which to keep', { now: await tagsNow(), asked: await wx.p.locator('.wb-conflict').count() })
   holdSave = false
-  const d2 = await clear()
-  await drawBox(d2.x, d2.y)
+  await drawBox()
   ok(!!(await until(() => handDrawn() === 2 && /Leo: Order the launch swag/.test(boardText(lbId)), 10000)), 'and once it saves, the board has both: your edits and the meeting\'s notes', { handDrawn: handDrawn(), leo: /Leo/.test(boardText(lbId)) })
   ok(wx.errors.length === 0, 'the open board: no page errors', wx.errors)
   await wx.ctx.close()

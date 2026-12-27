@@ -87,6 +87,9 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **A deck a model writes** has no pictures from the web put in it.
 - **A picture from the web that never finishes loading** is stopped, and only a few are fetched at a time.
 - **On a phone, what you ask of a meeting's AI** goes only to the providers you allowed there.
+- **A whiteboard or meeting you delete** is off Home at once.
+- **Hand Off's button** comes on when the agent finishes, with its panel already open.
+- **Long computer names** end in "…" on Home and the Agents board.
 
 ## 3.30.0-beta.9
 
