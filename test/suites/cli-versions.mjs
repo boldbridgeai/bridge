@@ -1,5 +1,5 @@
-// Chat against each new version of Claude Code, Codex and Antigravity CLI (scripts/chatlogs.mjs, cli-versions.yml):
-// what Chat knows of their logs against what its readers really look at; made-up logs, as they are
+// Chat against each new version of Claude Code, Codex, Antigravity CLI and Grok Build (scripts/chatlogs.mjs,
+// cli-versions.yml): what Chat knows of their logs against what its readers really look at; made-up logs, as they are
 // and changed as a new version might change them, each held against Chat; the stand-in CLIs taken
 // through the whole conversation; which version is taken, where a real CLI may run, and the workflow.
 // No real CLI, no network and nothing of this computer's.
@@ -20,6 +20,7 @@ Object.assign(process.env, { HOME: home, USERPROFILE: home, BRIDGE_HOME: path.jo
 delete process.env.CODEX_HOME
 delete process.env.CLAUDE_CONFIG_DIR
 delete process.env.AGY_HOME
+delete process.env.GROK_HOME
 if (os.homedir() !== home) throw new Error('the home isn\'t this suite\'s')
 const { KNOWN } = await import('../../scripts/chatlogs/known.js')
 const { shapesOf } = await import('../../scripts/chatlogs/compare.mjs')
@@ -47,8 +48,12 @@ const without = (kind, change) => { const k = structuredClone(KNOWN); change(k[k
   ok(driftOf(seen, more).some((d) => /says Chat reads payload\.mood of "turn_context" entries, and it doesn't/.test(d)), 'so is one it says is read that nobody reads')
   const args = without('agy', (k) => { delete k.reads.PLANNER_RESPONSE.lists.types.call.may['args.Replacement'] })
   ok(driftOf(seen, args).some((d) => /Antigravity CLI: Chat reads args\.Replacement of call blocks/.test(d)), 'also what a tool was given, which its reader copies before it looks', driftOf(seen, args).join('\n'))
+  const step = without('grok', (k) => { delete k.reads.tool_call_update.lists.types.diff.may.oldText })
+  ok(driftOf(seen, step).some((d) => /Grok Build: Chat reads oldText of diff blocks in "tool_call_update"/.test(d)), 'and the diff of a file one changed', driftOf(seen, step).join('\n'))
   const kind = without('codex', (k) => { delete k.reads['event_msg thread_rolled_back'] })
   ok(kindsNamed(readers, kind, OTHERS).join() === 'thread_rolled_back', 'and a kind the readers name that it doesn\'t have')
+  const back = without('grok', (k) => { delete k.reads.rewind_marker })
+  ok(kindsNamed(readers, back, OTHERS).join() === 'rewind_marker', 'Grok Build\'s too', kindsNamed(readers, back, OTHERS).join())
 }
 
 // ---------- Logs, changed as a new version might change them ----------
@@ -69,6 +74,12 @@ const fork = (was, id) => ({ type: 'derived-from', v: 1, sessionId: id, sessions
 const item = (type) => (e) => e.payload?.item?.type === type
 // Antigravity CLI's: each tool call of an entry, changed.
 const calls = (f) => (e) => (e.tool_calls ? { ...e, tool_calls: e.tool_calls.map(f) } : e)
+// Grok Build's: what one kind of its entries says, changed.
+const says = (kind, f) => (e) => (e.params.update.sessionUpdate === kind ? { ...e, params: { ...e.params, update: f(e.params.update) } } : e)
+const halves = (e) => { // (a message in two pieces, as it's written while a model still says it)
+  const { content: c, sessionUpdate: k } = e.params.update
+  return /^(?:user|agent)_message_chunk$/.test(k) ? [c.text.slice(0, 9), c.text.slice(9)].map((text) => ({ ...e, params: { ...e.params, update: { ...e.params.update, content: { ...c, text } } } })) : e
+}
 const CASES = [
   // As they are now, and what each has done before that Chat follows since.
   { name: 'Claude Code as it is', kind: 'claude', green: true, quiet: true },
@@ -79,6 +90,8 @@ const CASES = [
   { name: 'like 1.5: each thing a tool was given as JSON', kind: 'agy', green: true, quiet: true, change: { entry: calls((c) => ({ ...c, args: asJson(c.args) })) } },
   { name: 'resumed, it goes on in another conversation that has it all', kind: 'agy', green: true, change: { resume: (l) => l.moveTo({ all: true }) }, news: [/split over 2 files: .*doesn't say that it carries another on, and has what came before too\. Chat follows it there/] },
   { name: 'only its short log', kind: 'agy', green: true, change: { file: (f) => f.replace('_full', ''), entry: calls((c) => ({ ...c, args: asJson(c.args) })) }, news: [/^A log named another way: `~\/\.gemini\/antigravity-cli\/brain\/<id>\/\.system_generated\/logs\/transcript\.jsonl`/] },
+  { name: 'Grok Build as it is', kind: 'grok', green: true, quiet: true },
+  { name: 'what\'s said in pieces', kind: 'grok', green: true, quiet: true, change: { entry: halves } },
   { name: 'a message sent while it worked, logged as an attachment', kind: 'claude', green: true, change: { entry: (e) => (said(e) && e.message.content === TURNS[3].text ? { ...e, type: 'attachment', message: undefined, attachment: { type: 'queued_command', prompt: e.message.content, commandMode: 'prompt' } } : e) } },
   { name: '/model logged as a system entry', kind: 'claude', green: true, change: { entry: (e) => (/command-name>\/model|Set model to/.test(e.message?.content || '') ? { ...e, type: 'system', subtype: 'local_command', content: e.message.content, message: undefined } : e) } },
   { name: 'big lines of its own between the messages', kind: 'claude', green: true, quiet: true, change: { entry: (e) => (said(e) ? [{ type: 'api-request-blob', data: 'x'.repeat(600000) }, e] : e) } },
@@ -99,6 +112,7 @@ const CASES = [
   { name: 'names somebody chose where a kind and a field are', kind: 'codex', green: true, change: { entry: (e) => (e.type === 'turn_context' ? [{ type: 'event_msg', timestamp: e.timestamp, payload: { type: 'the secret plan.txt' } }, { ...e, 'my secret/file': 1 }] : e) }, news: [/A kind of entry never seen before: `event_msg \(a name not shown\)`/, /Fields never seen before in `turn_context` entries: `\(a name not shown\)` \(a number\)/] },
   { name: 'the logs under another name', kind: 'codex', green: true, change: { file: (f) => f.replace('rollout-', 'thread-') }, news: [/^A log named another way: `~\/\.codex\/sessions\/<time>\/<time>\/<time>\/\*-<time>-<id>\.jsonl`/] },
   { name: 'a new kind of step and a new field', kind: 'agy', green: true, change: { entry: (e) => (e.type === 'USER_INPUT' ? [e, { type: 'MOOD_RING', source: 'SYSTEM', status: 'DONE', content: 'secret blue' }] : e.type === 'GENERIC' ? { ...e, weather: 'secret rain' } : e) }, news: [/A kind of entry never seen before: `MOOD_RING` \(9 times\)/, /Fields never seen before in `GENERIC` entries: `weather` \(text\)/] },
+  { name: 'a new kind of entry and a new field', kind: 'grok', green: true, change: { entry: (e) => (e.params.update.sessionUpdate === 'user_message_chunk' ? [{ ...e, params: { ...e.params, update: { sessionUpdate: 'mood_ring', colour: 'secret blue' } } }, says('user_message_chunk', (u) => ({ ...u, weather: 'secret rain' }))(e)] : e) }, news: [/A kind of entry never seen before: `mood_ring` \(8 times\)/, /Fields never seen before in `user_message_chunk` entries: `params\.update\.weather` \(text\)/] },
   // What Chat would miss.
   { name: 'on in a new file that doesn\'t say so', kind: 'codex', change: { resume: (l) => l.moveTo({ all: true }) }, miss: [/^Your messages would be missing from Chat \(a message after resuming; a message after \/compact\): in another file than the one Chat reads/, /^Its answers would be missing/], news: [/doesn't say that it carries another on, and has what came before too\. Chat doesn't go on to it/] },
   { name: 'your messages under another kind', kind: 'claude', change: { entry: (e) => (said(e) ? { ...e, type: 'human_turn' } : e) }, miss: [/^Your messages would be missing from Chat \(the first message; .*\): logged in `human_turn` entries/], news: [/never seen before: `human_turn` \(8 times\)/] },
@@ -118,6 +132,12 @@ const CASES = [
   { name: 'the lines it changed kept another way', kind: 'agy', change: { entry: calls((c) => (c.name === 'edit_file' ? { ...c, args: { ...c.args, Target: c.args.Target.toUpperCase() } } : c)) }, miss: [/^Chat's diff of the file it changed doesn't have the lines as they are/] },
   { name: 'the model by another name', kind: 'agy', change: { entry: (e) => (e.model ? { ...e, model: e.model.replace(/-high$/, '') } : e) }, miss: [/^Chat doesn't know the model it was on last \(after a message after \/clear\)/] },
   { name: 'the logs in another folder', kind: 'agy', change: { file: (f) => f.replace('brain', 'threads') }, miss: [/^No log where Chat looks for one \(`~\/\.gemini\/antigravity-cli\/brain\/<id>\/\.system_generated\/logs\/transcript_full\.jsonl`\)/, /kept in `~\/\.gemini\/antigravity-cli\/threads\/<id>\/[^`]*\.jsonl`, where Chat doesn't look/] },
+  { name: 'your messages under another kind', kind: 'grok', change: { entry: says('user_message_chunk', (u) => ({ ...u, sessionUpdate: 'human_turn' })) }, miss: [/^Your messages would be missing from Chat \(the first message; .*\): logged in `human_turn` entries/], news: [/never seen before: `human_turn` \(8 times\)/] },
+  { name: 'which message is which is gone', kind: 'grok', change: { entry: says('user_message_chunk', (u) => ({ ...u, _meta: { modelId: u._meta.modelId } })) }, miss: [/^`user_message_chunk` entries have no `params\.update\._meta\.promptIndex` \(8 of 8\)\. Chat needs it/] },
+  { name: 'the lines it changed as another kind of block', kind: 'grok', change: { entry: says('tool_call_update', (u) => ({ ...u, content: u.content.map((c) => (c.type === 'diff' ? { type: 'patch', path: c.path, text: 'secret' } : c)) })) }, miss: [/^Chat doesn't show the file it changed/], news: [/A kind of block never seen before in `tool_call_update` entries: `patch` \(2 times\)/] },
+  { name: 'the model nowhere', kind: 'grok', change: { entry: says('user_message_chunk', (u) => ({ ...u, _meta: { promptIndex: u._meta.promptIndex } })) }, miss: [/^Chat doesn't know the model it was on last \(after a message after \/clear\)/] },
+  { name: 'resumed, it goes on in another conversation that has it all', kind: 'grok', change: { resume: (l) => l.moveTo({ all: true }) }, miss: [/^Your messages would be missing from Chat \(a message after resuming; a message after \/compact\): in another file than the one Chat reads/], news: [/doesn't say that it carries another on, and has what came before too\. Chat doesn't go on to it/] },
+  { name: 'the logs in another folder', kind: 'grok', change: { file: (f) => f.replace('sessions', 'threads') }, miss: [/^No log where Chat looks for one \(`~\/\.grok\/sessions\/\*\/<id>\/updates\.jsonl`\)/, /kept in `~\/\.grok\/threads\/\*\/<id>\/updates\.jsonl`, where Chat doesn't look/] },
   { name: 'lines that aren\'t JSON', kind: 'codex', change: { entry: (e) => (item('AgentMessage')(e) ? '{"type": secret\n' : e) }, miss: [/^8 lines of its logs can't be read as JSON/] },
 ]
 const run = async (c) => {
@@ -139,7 +159,7 @@ const queue = [...CASES]
 await Promise.all([1, 2, 3].map(async () => { for (let c; (c = queue.shift());) await run(c) }))
 
 // What's written down is what finds a new kind: with one taken out of it, it shows as new.
-for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', sessions: [] }], ['codex', 'event_msg thread_rolled_back', { type: 'event_msg', payload: { type: 'thread_rolled_back', num_turns: 1 } }], ['agy', 'CHECKPOINT', { type: 'CHECKPOINT' }]]) {
+for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', sessions: [] }], ['codex', 'event_msg thread_rolled_back', { type: 'event_msg', payload: { type: 'thread_rolled_back', num_turns: 1 } }], ['agy', 'CHECKPOINT', { type: 'CHECKPOINT' }], ['grok', 'rewind_marker', { params: { update: { sessionUpdate: 'rewind_marker', target_prompt_index: 1 } } }]]) {
   const less = without(kind, (K) => { delete K.reads[k] })
   ok(shapesOf(kind, [e]).kinds.get(k).how === 'read' && shapesOf(kind, [e], less[kind]).kinds.get(k).how === 'new', `${k} would have been new before Chat knew it`)
 }
@@ -160,6 +180,7 @@ for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', s
   ok(pick(times, { now, asked: '2.1.340' }).version === '2.1.340', 'or the one asked for')
   ok(/has been out for 0 days\. Packages wait 14 days/.test(no(() => pick(times, { now, asked: '2.1.358' }))), 'one that\'s too new is refused, with why')
   ok(pick(times, { now, asked: '2.1.358', anyAge: true }).version === '2.1.358' && pick(times, { now, anyAge: true }).version === '2.1.358', 'unless any age was asked for')
+  ok(pick(times, { now, anyAge: true, latest: '2.1.350' }).version === '2.1.350' && pick(times, { now, latest: '2.1.340' }).version === '2.1.340' && pick(times, { now, asked: '2.1.358', anyAge: true, latest: '2.1.350' }).version === '2.1.358', 'never one past what npm gives everybody (its makers\' own to try), unless it\'s asked for')
   ok(/no version 3\.0\.0/.test(no(() => pick(times, { now, asked: '3.0.0' }))), 'one npm doesn\'t have is refused')
   const odd = ['latest', '2.1', '2.1.350-linux-x64', '2.1.350 && id', '$(id)', '../../x', '--any-age', 'constructor', '2.1.350\n', '']
   ok(odd.every((v) => /Not a version number/.test(no(() => pick({ ...times, [v]: ago(90) }, { now, asked: v })))), 'and anything but a plain version number is', odd.filter((v) => !/Not a version number/.test(no(() => pick({ ...times, [v]: ago(90) }, { now, asked: v })))).join(' | '))
@@ -228,6 +249,14 @@ for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', s
   ok(names('agy', cmd, [{ name: 'run_command' }]) === 'run_command' && names('agy', edit, [{ name: 'read_file' }, { name: 'edit_file' }]) === 'read_file,edit_file' && names('agy', edit, [{ name: 'write_file' }]) === 'write_file', 'Antigravity CLI\'s by its own names')
   const [starts, goes] = [{ prompt: 'Hi' }, { resume: 'an-id' }].map((x) => startsWith('agy', { model: 'gemini-4-neon-high', cwd: '/x', version: '1.6.4', ...x }).join(' '))
   ok(/^--dangerously-skip-permissions .*--model gemini-4-neon-high -i Hi$/.test(starts) && /--model gemini-4-neon-high --conversation an-id$/.test(goes), 'and it\'s started as Bridge AI starts it (agents.js)', `${starts}\n${goes}`)
+  {
+    const takes = (...names) => ({ type: 'object', properties: Object.fromEntries(names.map((n) => [n, { type: n === 'timeout' ? 'integer' : 'string' }])), required: names })
+    const its = [{ name: 'run_terminal_command', parameters: takes('command', 'description', 'timeout') }, { name: 'read_file', parameters: takes('target_file') }, { name: 'search_replace', parameters: takes('file_path', 'old_string', 'new_string') }]
+    const [ran, changed] = [callsFor('grok', cmd, its).calls, callsFor('grok', edit, its).calls]
+    ok(JSON.stringify(ran) === JSON.stringify([{ name: 'run_terminal_command', input: { command: 'echo hi', description: 'Run the check', timeout: 0 } }]) && JSON.stringify(changed.map((x) => x.input)) === JSON.stringify([{ target_file: '/a' }, { file_path: '/a', old_string: 'x', new_string: 'y' }]), 'Grok Build\'s by its own names, each given what it says it takes', JSON.stringify([ran, changed]))
+    const [begins, on] = [{ id: 'an-id', prompt: 'Hi' }, { resume: 'an-id' }].map((x) => startsWith('grok', { model: 'grok-stand-in', cwd: '/x', version: '1.0.116', ...x }).join(' '))
+    ok(begins === '--always-approve --model grok-stand-in --session-id an-id Hi' && on === '--always-approve --model grok-stand-in --resume an-id', 'and it\'s started as Bridge AI starts it too', `${begins}\n${on}`)
+  }
   const why = callsFor('claude', cmd, [{ name: 'Terminal' }, { type: 'custom', name: 'my secret\n::error::x' }]).why
   ok(/offers no tool/.test(why) && /Terminal \(tool\), \* \(custom\)\)/.test(why), 'and says so when it knows none of them, with which it offers', why)
 }
@@ -243,17 +272,17 @@ else {
     await drive({ kind: name.split('.')[0], program, folder, version: '9.9.9', pace: { quiet: 400, answer: 20000, again: 3000 }, say: (s) => told.push(s), look: (step, lines) => seen.push({ step, lines }) })
     return { told, seen, folder, ...(await check(folder)) }
   }
-  const [c, x, m, r, q, s, a, g, w] = await Promise.all(['claude', 'codex', 'claude.moves', 'codex.renamed', 'claude.quits', 'codex.stuck', 'claude.asks', 'agy', 'agy.welcomes'].map((n) => go(n).catch((e) => ({ told: [], seen: [], out: '', err: e.message }))))
+  const [c, x, m, r, q, s, a, g, w, k] = await Promise.all(['claude', 'codex', 'claude.moves', 'codex.renamed', 'claude.quits', 'codex.stuck', 'claude.asks', 'agy', 'agy.welcomes', 'grok'].map((n) => go(n).catch((e) => ({ told: [], seen: [], out: '', err: e.message }))))
   const all = (o) => TURNS.every((t) => o.told.includes(`done: ${t.step}`))
-  for (const [o, n] of [[c, 'Claude Code'], [x, 'Codex'], [g, 'Antigravity CLI']]) ok(all(o) && o.code === 0 && o.out.includes(`## ${n} 9.9.9 and Chat`) && /Chat shows everything/.test(o.out), `a stand-in ${n} goes through every step in its terminal, and Chat shows it all`, `${o.told.join('\n')}\n${o.out}${o.err}`)
+  for (const [o, n] of [[c, 'Claude Code'], [x, 'Codex'], [g, 'Antigravity CLI'], [k, 'Grok Build']]) ok(all(o) && o.code === 0 && o.out.includes(`## ${n} 9.9.9 and Chat`) && /Chat shows everything/.test(o.out), `a stand-in ${n} goes through every step in its terminal, and Chat shows it all`, `${o.told.join('\n')}\n${o.out}${o.err}`)
   ok(all(m) && m.code === 0 && /split over 2 files.*Chat follows it there/.test(m.out), 'one that moves to a new file when it\'s resumed is seen to, and Chat follows', `${m.told.join('\n')}\n${m.out}${m.err}`)
   ok(r.code === 1 && /Your messages would be missing from Chat.*`response_item human_turn`/.test(r.out), 'one that logs your messages another way is red', `${r.told.join('\n')}\n${r.out}${r.err}`)
   ok(q.code === 1 && /Not everything could be tried/.test(q.out) && /A shell command: it closed by itself \(code 3\)/.test(q.out) && /A message after \/clear: the one before it/.test(q.out), 'one that closes by itself is red, with what couldn\'t be tried', `${q.told.join('\n')}\n${q.out}${q.err}`)
   ok(s.code === 1 && /The first message: the model was never asked/.test(s.out), 'and one that never asks the model', `${s.told.join('\n')}\n${s.out}${s.err}`)
   ok(all(a) && a.code === 0, 'one that asks whether the model is really to be switched gets its Yes', `${a.told.join('\n')}\n${a.out}${a.err}`)
   ok(w.code === 1 && /The first message: the model was never asked/.test(w.out) && w.seen[0]?.lines.some((l) => /Terms of Service/.test(l)), 'one that shows its first start\'s pages after all is red, and its screen says so', `${w.told.join('\n')}\n${w.out}${w.err}\n${JSON.stringify(w.seen)}`)
-  ok(!c.seen.length && !x.seen.length && !g.seen.length && s.seen.length === 1 && s.seen[0].step === TURNS[0].step && s.seen[0].lines.some((l) => /Ready\./.test(l)), 'when a step doesn\'t go through, what was on the screen is there to be looked at', JSON.stringify(s.seen))
-  const got = [c, x, m, r, q, s, a, g, w].flatMap((o) => leaks(`${o.told.join('\n')}\n${o.out}`))
+  ok(!c.seen.length && !x.seen.length && !g.seen.length && !k.seen.length && s.seen.length === 1 && s.seen[0].step === TURNS[0].step && s.seen[0].lines.some((l) => /Ready\./.test(l)), 'when a step doesn\'t go through, what was on the screen is there to be looked at', JSON.stringify(s.seen))
+  const got = [c, x, m, r, q, s, a, g, w, k].flatMap((o) => leaks(`${o.told.join('\n')}\n${o.out}`))
   ok(!got.length, 'and nothing of the conversation is in what it prints', got.join(' | '))
   const env = JSON.stringify(process.env)
   const inside = fs.readFileSync(path.join(c.folder || base, 'said.json'), 'utf8')
@@ -284,7 +313,7 @@ else {
   ok(/if \[ "\$CLI" = agy \]; then node scripts\/chatlogs\.mjs download "\$RUNNER_TEMP\/cli"; exit; fi/.test(code) && !/install\.sh|\bcurl\b|\bwget\b|\bnpx\b/.test(code), 'Antigravity CLI is downloaded by this repo\'s own script, not by Google\'s installer')
   const first = runs.findIndex((r) => /chatlogs\.mjs version/.test(r))
   const guard = (cli, asked) => spawnSync('bash', ['-e', '-c', runs[first].replace(/^node .*$/m, 'echo taken')], { env: { PATH: process.env.PATH, CLI: cli, ASKED: asked, ANY_AGE: 'false' }, encoding: 'utf8' })
-  if (!IS_WIN) ok(guard('claude', '').stdout === 'taken\n' && guard('codex', '0.180.0').stdout === 'taken\n' && guard('agy', '').stdout === 'taken\n' && ['latest', '1.2.3; id', '--any-age', '1.2.3-beta.1', '$(id)', '1.2.3\nid'].every((v) => { const g = guard('claude', v); return g.status === 1 && !g.stdout.includes('taken') }) && guard('sh', '').status === 1, 'and a version is checked to be a plain number before anything uses it')
+  if (!IS_WIN) ok(guard('claude', '').stdout === 'taken\n' && guard('codex', '0.180.0').stdout === 'taken\n' && guard('agy', '').stdout === 'taken\n' && guard('grok', '1.0.116').stdout === 'taken\n' && ['latest', '1.2.3; id', '--any-age', '1.2.3-beta.1', '$(id)', '1.2.3\nid'].every((v) => { const g = guard('claude', v); return g.status === 1 && !g.stdout.includes('taken') }) && guard('sh', '').status === 1, 'and a version is checked to be a plain number before anything uses it')
 }
 
 process.exit(done().fail ? 1 : 0)

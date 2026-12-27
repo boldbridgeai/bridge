@@ -1,5 +1,5 @@
-// What Chat knows of the logs Claude Code, Codex and Antigravity CLI keep: the kinds of entry it reads and which of
-// their fields, the kinds it passes over on purpose, where the files are and how they're named. Data
+// What Chat knows of the logs Claude Code, Codex, Antigravity CLI and Grok Build keep: the kinds of entry it
+// reads and which of their fields, the kinds it passes over on purpose, where the files are and how they're named. Data
 // only: compare.mjs holds a new version's logs against it, and the cli-versions suite fails when it
 // and the readers (server/transcripts.js, codexcode.js, otherlogs.js, whosechat.js, agychat.js,
 // edits.js) no longer say the same. So a reader that starts or stops reading something changes this file with it.
@@ -18,20 +18,31 @@
 //            conversation's, <time> a date or time.
 //   instead  a log read only where another isn't beside it: { its name: the other's }.
 //   shows    what Chat says of what happened in its terminal: the model switched, a /compact.
-//   finds    how Chat finds its conversation: 'sent', by what was sent to it (whosechat.js), or
+//   finds    how Chat finds its conversation: 'sent', by what was sent to it (whosechat.js);
 //            'starts', by when and with what it was started, and after a /clear by what was sent
-//            (otherlogs.js discover, agychat.js).
+//            (otherlogs.js discover, agychat.js); or 'named', by the id Bridge AI gave it, and after a
+//            /new by when that was (runtime/builtin.js, otherlogs.js discover).
 //   carriesOn  what says, in a log, which one it carries on (null: nothing does).
 //   upTo     the version the readers were last changed for.
 //
 // From this code, its notes and its tests; the blocks and the message around them from Anthropic's
 // Messages API; Codex's names from openai/codex (codex-rs/protocol/src/protocol.rs and items.rs,
 // codex-rs/rollout/src/policy.rs, December 2026); Antigravity CLI's from its docs (hooks) and what
-// 1.6.4 wrote here, 27 December 2026. Claude Code's and Antigravity CLI's own formats aren't
+// 1.6.4 wrote here, 27 December 2026; Grok Build's from its user guide (17-sessions), its source
+// (github.com/xai-org/grok-build, xai-grok-shell/src/session/storage) and what 1.0.116 wrote here,
+// the same day. Claude Code's and Antigravity CLI's own formats aren't
 // published, and only what's been met here is listed: whatever else they write shows as new the first
 // time it's checked, and is added here once somebody has looked at it.
 
 const ANY = 'text number yesno list group none'
+// What a step was given, whichever tool it used: what otherlogs.js looks for in any CLI's.
+const GIVEN = ['toolSummary', 'CommandLine', 'Description', 'Path', 'AbsolutePath', 'TargetFile', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'Query', 'Pattern', 'pattern', 'query', 'Url', 'url', 'dir_path', 'DirectoryPath', 'SearchPath']
+// A step of Grok Build's, begun or gone on with.
+const STEP = {
+  may: { timestamp: 'number', 'params.update.title': 'text', 'params.update.kind': 'text', 'params.update.status': 'text', 'params.update.content': 'list', 'params.update.locations': 'list', 'params.update.locations[].path': 'text', 'params.update.rawInput': ANY, ...Object.fromEntries(GIVEN.map((x) => [`params.update.rawInput.${x}`, ANY])) },
+  skips: ['params.update.rawOutput'],
+  lists: { at: 'params.update.content', types: { diff: { needs: { path: 'text', newText: 'text' }, may: { oldText: 'text none' }, skips: ['_meta'] } }, passes: ['content', 'terminal'] },
+}
 
 export const KNOWN = {
   claude: {
@@ -186,7 +197,7 @@ export const KNOWN = {
           types: {
             // What a step was given, whichever tool it used (the names its retired ones had too, and
             // other CLIs' that otherlogs.js reads alike); then what each tool Chat knows is given.
-            call: { needs: { name: 'text', args: 'group' }, may: Object.fromEntries(['toolSummary', 'CommandLine', 'Description', 'Path', 'AbsolutePath', 'TargetFile', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'Query', 'Pattern', 'pattern', 'query', 'Url', 'url', 'dir_path', 'DirectoryPath', 'SearchPath', 'Target', 'Replacement', 'Edits', 'Content', 'content', 'questions', 'Subagents', 'ServerName', 'ToolName', 'todos', 'plan', 'steps', 'Edits[].Target', 'Edits[].Replacement', 'questions[].question', 'Subagents[].Role', 'Subagents[].TypeName', ...['title', 'status', 'content', 'step', 'description'].map((x) => `steps[].${x}`)].map((x) => [`args.${x}`, ANY])) },
+            call: { needs: { name: 'text', args: 'group' }, may: Object.fromEntries([...GIVEN, 'Target', 'Replacement', 'Edits', 'Content', 'content', 'questions', 'Subagents', 'ServerName', 'ToolName', 'todos', 'plan', 'steps', 'Edits[].Target', 'Edits[].Replacement', 'questions[].question', 'Subagents[].Role', 'Subagents[].TypeName', ...['title', 'status', 'content', 'step', 'description'].map((x) => `steps[].${x}`)].map((x) => [`args.${x}`, ANY])) },
             'call run_command': { needs: { 'args.CommandLine': 'text' } },
             'call read_file': { needs: { 'args.Path': 'text' } },
             'call edit_file': { needs: { 'args.Path': 'text' }, may: { 'args.Target': 'text', 'args.Replacement': 'text', 'args.Edits': 'list text' } },
@@ -202,5 +213,36 @@ export const KNOWN = {
     },
     passes: ['SYSTEM_MESSAGE'],
     skips: ['status'],
+  },
+
+  grok: {
+    name: 'Grok Build',
+    upTo: '1.0.116',
+    folder: '.grok',
+    finds: 'named',
+    // (Its log has nothing of either: a switch shows in the model your next message goes to.)
+    shows: [],
+    // One file for a conversation, resumed or summed up, and one of its own after a /new. The folder's
+    // name is the path of the one it runs in, URL-encoded.
+    where: ['sessions/*/<id>/updates.jsonl'],
+    named: ['sessions/*/<id>/updates.jsonl'],
+    also: [...['chat_history.jsonl', 'events.jsonl', 'rewind_points.jsonl', 'prompt_context.json', 'resources_state.json', 'signals.json', 'summary.json', 'usage.json', 'system_prompt.txt', 'tool_definitions.json', 'compaction_requests/*', 'terminal/*'].map((x) => `sessions/*/<id>/${x}`),
+      'sessions/*/prompt_history.jsonl', 'sessions/session_search.sqlite', 'sessions/session_search.sqlite-wal', 'sessions/session_search.sqlite-shm', 'logs/*', 'memtrace/*'],
+    carriesOn: null,
+    // (An older version's lines have no params around them: read, and not held against this.)
+    every: { params: 'group', 'params.update': 'group', 'params.update.sessionUpdate': 'text', 'params.update.content': ANY, 'params.update.content.type': 'text', timestamp: 'number' },
+    reads: {
+      // What you said, in one piece or more: which message each is of, and the model it goes to.
+      user_message_chunk: { needs: { timestamp: 'number', 'params.update.content.text': 'text', 'params.update._meta.promptIndex': 'number', 'params.update._meta.modelId': 'text' }, may: { 'params.update._meta.hostTurn': 'yesno', 'params._meta': 'group', 'params._meta.promptIndex': 'number', 'params._meta.hostTurn': 'yesno' } },
+      agent_message_chunk: { needs: { timestamp: 'number', 'params.update.content.text': 'text' } },
+      tool_call: { needs: { timestamp: 'number', 'params.update.toolCallId': 'text', 'params.update.title': 'text' }, ...STEP },
+      tool_call_update: { needs: { 'params.update.toolCallId': 'text' }, ...STEP },
+      plan: { needs: { timestamp: 'number', 'params.update.entries': 'list' }, may: { 'params.update.entries[].content': 'text', 'params.update.entries[].status': 'text' } },
+      // The conversation taken back to before one of your messages.
+      rewind_marker: { needs: { 'params.update.target_prompt_index': 'number' }, skips: ['params.update.*'] },
+    },
+    // (The first two met in 1.0.116; the others in its source.)
+    passes: ['turn_completed', 'background_tasks', 'agent_thought_chunk', 'available_commands_update', 'diff_review', 'git_branch_update', 'hook_annotation', 'memory_flush_started', 'subagent_spawned', 'subagent_finished'],
+    skips: ['method', 'timestamp_us', 'params.sessionId', 'params._meta', 'params.update._meta'],
   },
 }

@@ -1,8 +1,8 @@
-// Stand-ins for Claude Code, Codex and Antigravity CLI as scripts/chatlogs/drive.mjs takes them through a
-// conversation: in a terminal, asking the model at the address in their settings, doing what it asks
+// Stand-ins for Claude Code, Codex, Antigravity CLI and Grok Build as scripts/chatlogs/drive.mjs takes them
+// through a conversation: in a terminal, asking the model at the address in their settings, doing what it asks
 // for (a command, a file edit), and logging it all as the real ones do (lib/clilogs.mjs). Run through a
 // link whose name says which, and what a new version of it does differently:
-//   claude.mjs, codex.mjs, agy.mjs   as they are now
+//   claude.mjs, codex.mjs, agy.mjs, grok.mjs   as they are now
 //   <kind>.moves.mjs             what's resumed goes on in a new file (as Claude Code 2.1.354 did)
 //   <kind>.renamed.mjs           what you say is logged as a kind of its own
 //   <kind>.elsewhere.mjs         its logs are in another folder
@@ -27,10 +27,11 @@ const model = opt('--model')
 const given = opt('--session-id')
 opt('-C')
 opt('--settings')
-const going = opt({ claude: '--resume', codex: 'resume', agy: '--conversation' }[kind])
+const going = opt({ claude: '--resume', codex: 'resume', agy: '--conversation', grok: '--resume' }[kind])
 const first = (kind === 'agy' ? opt('-i') : args.filter((a) => !a.startsWith('-')).pop()) || null
-const url = kind === 'claude' ? process.env.ANTHROPIC_BASE_URL : kind === 'agy' ? process.env.GOOGLE_GEMINI_BASE_URL : /base_url = "([^"]+)\/v1"/.exec(fs.readFileSync(path.join(HOME, '.codex', 'config.toml'), 'utf8'))[1]
-const key = kind === 'claude' ? process.env.ANTHROPIC_AUTH_TOKEN : kind === 'agy' ? process.env.GEMINI_API_KEY : process.env.STAND_IN_KEY
+const settings = kind === 'codex' || kind === 'grok' ? fs.readFileSync(path.join(HOME, `.${kind}`, 'config.toml'), 'utf8') : ''
+const url = kind === 'claude' ? process.env.ANTHROPIC_BASE_URL : kind === 'agy' ? process.env.GOOGLE_GEMINI_BASE_URL : /base_url = "([^"]+)\/v1"/.exec(settings)[1]
+const key = kind === 'claude' ? process.env.ANTHROPIC_AUTH_TOKEN : kind === 'agy' ? process.env.GEMINI_API_KEY : kind === 'grok' ? process.env.XAI_API_KEY : process.env.STAND_IN_KEY
 
 const change = {
   moves: { resume: (l) => l.moveTo(kind === 'claude' ? { first: (was, id) => ({ type: 'derived-from', v: 1, sessionId: id, sessions: [{ type: 'claude_code_session', id: was, via: 'fork' }] }), all: true } : { all: true }) },
@@ -41,23 +42,26 @@ const log = new CliLog({ kind, home: HOME, cwd, change, live: true, id: going ||
 if (model) log.model = model
 if (going) {
   const find = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(path.join(d, e.name)) : path.join(d, e.name).includes(going) && /^(?!transcript\.).*\.jsonl$/.test(e.name) ? [path.join(d, e.name)] : []))
-  log.file = find(path.join(HOME, { claude: '.claude', codex: '.codex', agy: '.gemini' }[kind]))[0]
+  log.file = find(path.join(HOME, { claude: '.claude', codex: '.codex', agy: '.gemini', grok: '.grok' }[kind]))[0]
   const rows = fs.readFileSync(log.file, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   log.prev = rows.findLast((r) => r.uuid)?.uuid || null
   log.n = rows.length
+  log.asked = rows.filter((r) => r.params?.update?.sessionUpdate === 'user_message_chunk').length
 }
 const talk = [] // what the model is sent
-const TOOLS = kind === 'agy' ? [{ functionDeclarations: ['run_command', 'read_file', 'edit_file', 'write_file'].map((name) => ({ name, parameters: { type: 'OBJECT' } })) }] : kind === 'claude' ? ['Bash', 'Read', 'Edit', 'Write'].map((name) => ({ name, input_schema: { type: 'object' } })) : [{ type: 'custom', name: 'exec' }, { type: 'function', name: 'wait' }]
+const takes = (...names) => ({ type: 'object', properties: Object.fromEntries(names.map((n) => [n, { type: 'string' }])), required: names })
+const TOOLS = kind === 'grok' ? Object.entries({ run_terminal_command: takes('command', 'description'), read_file: takes('target_file'), search_replace: takes('file_path', 'old_string', 'new_string') }).map(([name, parameters]) => ({ type: 'function', function: { name, parameters } })) : kind === 'agy' ? [{ functionDeclarations: ['run_command', 'read_file', 'edit_file', 'write_file'].map((name) => ({ name, parameters: { type: 'OBJECT' } })) }] : kind === 'claude' ? ['Bash', 'Read', 'Edit', 'Write'].map((name) => ({ name, input_schema: { type: 'object' } })) : [{ type: 'custom', name: 'exec' }, { type: 'function', name: 'wait' }]
 
 function ask(messages, tools) {
   const [, named, hard] = /^(.*?)(?:-(low|medium|high))?$/.exec(log.model)
-  const [at, body] = kind === 'agy' ? [`/v1beta/models/${named}:streamGenerateContent?alt=sse`, { contents: messages, tools, generationConfig: { ...(hard && { thinkingConfig: { thinkingLevel: hard.toUpperCase() } }) } }] : kind === 'claude' ? ['/v1/messages', { model: log.model, max_tokens: 100, stream: true, messages, tools }] : ['/v1/responses', { model: log.model, stream: true, input: messages, tools }]
+  const [at, body] = kind === 'grok' ? ['/v1/chat/completions', { model: log.model, stream: true, messages, tools }] : kind === 'agy' ? [`/v1beta/models/${named}:streamGenerateContent?alt=sse`, { contents: messages, tools, generationConfig: { ...(hard && { thinkingConfig: { thinkingLevel: hard.toUpperCase() } }) } }] : kind === 'claude' ? ['/v1/messages', { model: log.model, max_tokens: 100, stream: true, messages, tools }] : ['/v1/responses', { model: log.model, stream: true, input: messages, tools }]
   return new Promise((resolve, reject) => {
     const r = http.request(url + at, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` } }, (res) => {
       let all = ''
       res.on('data', (d) => { all += d })
       res.on('end', () => {
-        const evs = all.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)))
+        const evs = all.split('\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)))
+        if (kind === 'grok') return resolve(evs[0].choices[0].delta)
         if (kind === 'agy') return resolve(evs[0].candidates[0].content.parts[0])
         if (kind === 'codex') return resolve(evs.find((e) => e.type === 'response.output_item.done').item)
         const block = evs.find((e) => e.type === 'content_block_start').content_block
@@ -73,10 +77,19 @@ const edit = (file, from, to) => { const f = path.resolve(cwd, file); fs.writeFi
 async function turn(text) {
   log.you(text)
   if (how === 'stuck') return
-  talk.push(kind === 'agy' ? { role: 'user', parts: [{ text }] } : kind === 'claude' ? { role: 'user', content: text } : { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
+  talk.push(kind === 'agy' ? { role: 'user', parts: [{ text }] } : kind === 'claude' || kind === 'grok' ? { role: 'user', content: text } : { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
   for (;;) {
     const got = await ask(talk, TOOLS)
-    if (kind === 'agy') {
+    if (kind === 'grok') {
+      talk.push(got)
+      const [c] = got.tool_calls || []
+      if (!c) { log.it(got.content); return got.content }
+      const [name, a] = [c.function.name, JSON.parse(c.function.arguments)]
+      let out = 'ok'
+      if (name === 'run_terminal_command') { out = spawnSync('/bin/sh', ['-c', a.command], { cwd, encoding: 'utf8' }).stdout.trim(); log.ran(a.command, out) }
+      if (name === 'search_replace') { edit(a.file_path, a.old_string, a.new_string); log.edited(path.basename(a.file_path), a.old_string, a.new_string) }
+      talk.push({ role: 'tool', tool_call_id: c.id, content: out })
+    } else if (kind === 'agy') {
       talk.push({ role: 'model', parts: [got] })
       if (!got.functionCall) { log.it(got.text); return got.text }
       const { id, name, args: a } = got.functionCall
@@ -117,7 +130,7 @@ async function entered(text) {
   if (text === '/exit') process.exit(0)
   if (/^\/(clear|new)$/.test(text)) { log.cleared(); talk.length = 0; return show('A new conversation.') }
   if (text === '/compact') {
-    await ask([...talk, kind === 'agy' ? { role: 'user', parts: [{ text: 'Sum it up.' }] } : kind === 'claude' ? { role: 'user', content: 'Sum it up.' } : { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Sum it up.' }] }], TOOLS)
+    await ask([...talk, kind === 'agy' ? { role: 'user', parts: [{ text: 'Sum it up.' }] } : kind === 'claude' || kind === 'grok' ? { role: 'user', content: 'Sum it up.' } : { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Sum it up.' }] }], TOOLS)
     log.compacted()
     talk.length = 0
     return show('Summed up.')

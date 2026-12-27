@@ -29,7 +29,7 @@ const times = (n) => `${n} time${n === 1 ? '' : 's'}`
 // An entry's kind, in full: "user", "system compact_boundary", "event_msg item_completed FileChange".
 export function kindOf(kind, e) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return 'not an entry'
-  const words = kind === 'agy' ? [e.type] : kind === 'codex' ? [e.type, ...(['response_item', 'event_msg'].includes(e.type) ? [e.payload?.type, ...(e.payload?.type === 'item_completed' ? [e.payload.item?.type] : [])] : [])]
+  const words = kind === 'agy' ? [e.type] : kind === 'grok' ? [(e.params || e).update?.sessionUpdate] : kind === 'codex' ? [e.type, ...(['response_item', 'event_msg'].includes(e.type) ? [e.payload?.type, ...(e.payload?.type === 'item_completed' ? [e.payload.item?.type] : [])] : [])]
     : [e.type, ...(e.type === 'system' && e.subtype ? [e.subtype] : e.type === 'attachment' ? [e.attachment?.type] : [])]
   return words.map((w) => (w == null ? '(none)' : nameOf(w))).join(' ')
 }
@@ -60,7 +60,7 @@ function valuesAt(o, at, listed) {
   return here
 }
 const covers = (list, field) => list.some((s) => s === field || s.startsWith(`${field}.`) || s.startsWith(`${field}[`) || (s.endsWith('.*') && field.startsWith(s.slice(0, -1))))
-const INSIDE = ['', 'message', 'payload', 'payload.item', 'attachment', 'compactMetadata']
+const INSIDE = ['', 'message', 'payload', 'payload.item', 'attachment', 'compactMetadata', 'params', 'params.update']
 
 // Tallies one thing (an entry, or a block inside one) against its spec.
 function hold(o, label, spec, K, tally, entry) {
@@ -128,6 +128,7 @@ function placeOf(K, home, file) {
     const ext = last ? /\.[a-z0-9]{1,8}(?:\.zst)?$/.exec(seg)?.[0] || '' : ''
     const its = (inside !== rel ? i === 0 : i === 0 && seg.startsWith('.')) && (!last || !!ext) && /^\.?[a-z][a-z_-]{0,23}$/.test(seg.slice(0, seg.length - ext.length))
     if (its) return seg
+    if (/%2F/i.test(seg)) return `*${ext}` // (a folder's whole path)
     return seg.slice(0, seg.length - ext.length).replace(ID, '\u0001').replace(/\d{4}-\d{2}-\d{2}(?:T[\d:-]*\d)?|^\d{1,4}$/g, '\u0002').split(/([-_.])/).map((w) => (w === '\u0001' ? '<id>' : w === '\u0002' ? '<time>' : /^[-_.]$/.test(w) || !w || said.has(w) ? w : '*')).join('').replace(/\*(?:[-_.]?\*)+/g, '*') + ext
   })
   return `~/${inside !== rel ? `${K.folder}/` : ''}${out.join('/')}`
@@ -165,12 +166,14 @@ async function readersIn(home) {
   Object.assign(process.env, { HOME: home, USERPROFILE: home, BRIDGE_HOME: data })
   delete process.env.CODEX_HOME
   delete process.env.CLAUDE_CONFIG_DIR
+  delete process.env.AGY_HOME
+  delete process.env.GROK_HOME
   if (os.homedir() !== home) throw new Error('the home of these logs couldn\'t be set')
   const [t, w, g] = [await import('../../server/transcripts.js'), await import('../../server/whosechat.js'), await import('../../server/agychat.js')]
   return (loaded = { home, ...t, makeWhoseChat: w.makeWhoseChat, makeAgyChat: g.makeAgyChat })
 }
 // Each conversation of it, gone through as Bridge AI goes through it: which log is the agent's found
-// by what was sent to it, or by how it was started (known.js finds), after each start and each /clear,
+// by what was sent to it, how it was started or the id it was given (known.js finds), after each start and each /clear,
 // then read.
 async function conversations(kind, said, R, K) {
   const all = [{ sent: [], id: null }]
@@ -180,13 +183,15 @@ async function conversations(kind, said, R, K) {
     const sent = []
     const rt = { fleet: async () => ({ agents: [{ ...a }] }), read: async () => '', whence: () => w, setSession: async (_, id) => { a.sessionId = id; w.given = false } }
     const starts = K.finds === 'starts'
-    const whose = starts ? null : R.makeWhoseChat({ rt, sentTo: () => sent })
+    const whose = K.finds === 'sent' ? R.makeWhoseChat({ rt, sentTo: () => sent }) : null
+    const others = () => new Set(all.map((c) => c.id).filter(Boolean))
     const settle = async () => {
       if (sent.length) {
         // (runtime/builtin.js tryDiscover)
-        if (starts && !a.sessionId && !w.left) a.sessionId = R.discoverSession(kind, said.cwd, run.startedAt, new Set(all.map((c) => c.id).filter(Boolean)), { said: sent[0].text })
+        if (starts && !a.sessionId && !w.left) a.sessionId = R.discoverSession(kind, said.cwd, run.startedAt, others(), { said: sent[0].text })
+        if (K.finds === 'named' && !a.sessionId && w.left) a.sessionId = R.discoverSession(kind, said.cwd, w.left.at, others(), { said: sent.at(-1).text })
         // (A new one each time: it takes no second look within a moment of the first.)
-        await (whose || R.makeAgyChat({ rt, sentTo: () => sent })).look({ ...a }, { now: true })
+        await (whose || (starts ? R.makeAgyChat({ rt, sentTo: () => sent }) : null))?.look({ ...a }, { now: true })
       }
       all.at(-1).id = a.sessionId
     }

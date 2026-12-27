@@ -77,12 +77,11 @@ function setUp(kind, home, cwd, url) {
 }
 
 // What it's started with: a conversation begun with its first message, or one gone on with (resume),
-// allowed to do as it likes, on `model` (null: whichever it was on). Antigravity CLI's as Bridge AI
-// gives them (server/agents.js, and runtime/builtin.js for their order).
+// allowed to do as it likes, on `model` (null: whichever it was on). Antigravity CLI's and Grok
+// Build's as Bridge AI gives them (server/agents.js, and runtime/builtin.js for their order).
 export function startsWith(kind, { model, id = null, prompt = null, resume = null, cwd, version = null }) {
   if (kind === 'claude') return ['--model', model, ...(resume ? ['--resume', resume] : ['--session-id', id, prompt])]
   if (kind === 'codex') return [...(resume ? ['resume', resume, '-C', cwd] : []), '--dangerously-bypass-approvals-and-sandbox', ...(model ? ['--model', model] : []), ...(prompt ? [prompt] : [])]
-  if (kind === 'grok') return ['--always-approve', '--model', model, ...(resume ? ['--resume', resume] : ['--session-id', id, prompt])] // (For now: as fix-grok's agents.js.)
   const a = adapter(kind)
   return [...a.access('full', { version }), ...(model ? a.model(model) : []), ...(resume ? a.resume(resume) : a.start({ sessionId: id, prompt }))]
 }
@@ -192,7 +191,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         await still()
         const did = !turn.answered ? null : !t.does || (t.does === 'command' ? /lantern-ok/.test(turn.came) : fs.readFileSync(turn.path, 'utf8') === turn.after)
         said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...(i === 0 && { opening: true }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does, ...(t.from && { from: t.from, to: t.to }) }) }) })
-        if (!did || kind === 'grok') look(t.step, onScreen())
+        if (!did) look(t.step, onScreen())
         if (!turn.answered) {
           untried(t.step, term.ended != null ? `it closed by itself (code ${Number(term.ended)})` : turn.model ? 'it never came back for the answer' : 'the model was never asked')
           skip(i)
@@ -207,10 +206,6 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
       }
     } finally {
       await close()
-      if (kind === 'grok') { // (For now: what it keeps, to see its form once.)
-        const dump = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) dump(f); else { const st = fs.lstatSync(f); say(`file ${path.relative(home, f)} ${st.size}`); if (/\.jsonl$/.test(f) && st.size < 400000) fs.readFileSync(f, 'utf8').split('\n').forEach((l) => l && say(`  > ${l.slice(0, 1100).replace(/::/g, ': :')}`)); else if (/\.(json|toml)$/.test(f) && st.size < 6000) say(`  = ${fs.readFileSync(f, 'utf8').replace(/\s+/g, ' ')}`) } } }
-        try { dump(path.join(home, '.grok')) } catch (e) { say(e.message) }
-      }
       if (model.other().length) say(`it asked the model for these too, which aren't there: ${model.other().slice(0, 20).join(', ')}`)
       fs.writeFileSync(path.join(folder, 'said.json'), JSON.stringify(said, null, 1))
     }
