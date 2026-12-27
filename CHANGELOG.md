@@ -11,6 +11,9 @@ xAI's own Grok, a safer Mac app, and security updates.
 - **Set up installs Grok Build**, xAI's own agent, in place of the community `@vibe-kit/grok-cli`. It starts with a model, effort, permission mode and first message; its conversations can be resumed or copied, and Chat and Find read them.
 - **Another maker's `grok`** is listed as Grok CLI with who makes it, and keeps working. xAI's can be set up beside it.
 - **Grok Build's questions as it starts** (signing in, trusting a folder) show under Needs You, with its answers as buttons.
+- **A file Grok Build changed** opens as a diff in Chat, and the model menu shows the model it's on, also after `/model` in its terminal.
+- **Fixed**: Chat's diff of a file Antigravity CLI changed left out the quotes of a line that is wholly in quotes.
+- Antigravity CLI and Grok Build are checked against Chat every day, on their newest versions, as Claude Code and Codex are.
 
 ### Security
 
