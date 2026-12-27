@@ -31,6 +31,7 @@ import * as agentNote from '../agentnote.js'
 import * as origin from './origin.js'
 import * as screenTools from '../screentools.js'
 import * as localAgents from '../localagents.js'
+import * as multiSubagent from '../multisubagent.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
 import * as failures from '../failures.js'
@@ -100,7 +101,7 @@ function save() {
   // version and at: whether what ends up reopening them was an update or the computer restarting.
   const out = {
     nextId, spaces, tabs, version: VERSION, at: Date.now(),
-    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}), ...(knows(p.kind) && p.pastSetup !== undefined ? { pastSetup: !!p.pastSetup } : {}), ...stateOf(p) })),
+    panes: [...panes.values(), ...waiting()].map((p) => ({ paneId: p.paneId, tabId: p.tabId, workspaceId: p.workspaceId, kind: p.kind, cwd: p.cwd, model: p.model, ...(p.effort ? { effort: p.effort } : {}), ...(p.access === 'read' || p.access === 'change' || p.access === 'owner' ? { access: p.access, ...(p.dirs ? { dirs: p.dirs } : {}) } : {}), sessionId: p.sessionId, account: p.account, ...(p.env ? { env: p.env } : {}), ...(p.midTask ? { midTask: true } : {}), ...(p.continuedAt ? { continuedAt: p.continuedAt } : {}), ...(p.screenTools ? { screenTools: true } : {}), ...(p.subagentTools ? { subagentTools: true } : {}), ...(p.left ? { left: p.left } : {}), ...(p.given ? { given: true } : {}), ...(knows(p.kind) && p.pastSetup !== undefined ? { pastSetup: !!p.pastSetup } : {}), ...stateOf(p) })),
   }
   // Whole or not at all: which agents to reopen, and which were mid-task, survive a crash mid-save.
   try { writeFileAtomic(STATE, JSON.stringify(out, null, 2)) } catch { /* read-only disk: keep going */ }
@@ -112,7 +113,7 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0, pastSetup = false, wanted = null }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, subagentModels = null, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0, pastSetup = false, wanted = null }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // A terminal gets its space's accounts, as they are now, so an agent typed in it runs on them. An
@@ -135,6 +136,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   // its own environment.
   const onHere = kind !== 'shell' && localAgents.isLocal(account)
   let own = null
+  let subTools = false // started with cross-provider subagent tools (multisubagent.js)
   if (kind !== 'shell') {
     // (One of your own taken out of your settings since: nothing to start.)
     if (a.gone) throw new Error(`${kind} isn't one of your agents any more`)
@@ -185,6 +187,13 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     // and never a bot's run. They do nothing until the person gives it the screen: screenuse.js.)
     const tools = own ? [] : screenTools.flags({ kind, access, paneId })
     if (tools.length) { args = [...tools, ...args]; screen = true }
+    // Its subagent tools (multisubagent.js), when workers are picked for it: a new key for each start.
+    const workers = multiSubagent.sanitizeWorkers(subagentModels || multiSubagent.getWorkers(paneId))
+    if (workers.length) {
+      const sFlags = multiSubagent.flags({ kind, access, paneId, workers })
+      if (sFlags.length) { args = [...sFlags, ...args]; subTools = true }
+      multiSubagent.setWorkers(paneId, workers)
+    }
   }
   // (Closed while it was held up, or started another time since: never two of it.)
   if (wanted) {
@@ -202,7 +211,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   // (Through the login shell, the command is in the environment, never on its command line: spawn.js.)
   const [file, argv, runEnv = {}] = direct ? [(await which(bin, PATH)) || bin, args] : shellCommand(bin, args, setup, cwd, { before: IS_WIN && access === 'change' && bin ? noBackupRightsFirst() : null, alone: own && { lines: localAgents.envLines(own.env) } })
   // What a later server needs to show it, should it find the terminal before the saved layout does.
-  const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}) }
+  const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}), ...(subTools ? { subagentTools: true } : {}) }
   const startEnv = kept
     ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...a.env, ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
     : own ? (IS_WIN ? localAgents.cleanEnv(agentEnv(PATH, env || {}), own.env) : agentEnv(PATH, { ...a.env, ...env }))
@@ -213,7 +222,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     // (unseen: back in its conversation, with finished work you hadn't seen: still Done.)
     title: '', status: kind === 'shell' ? null : unseen && reopened ? 'done' : 'idle', seq, seen: !(unseen && reopened), setupPending: !!setup && !IS_WIN, pastSetup: pastSetup === true,
     startedAt: Date.now(), lastOutput: 0, lastInput: 0, clients: new Set(), terminal,
-    reopened, continuedAt: continuedAt || null, screenTools: screen, given: !!sessionId, left: left || null,
+    reopened, continuedAt: continuedAt || null, screenTools: screen, subagentTools: subTools, given: !!sessionId, left: left || null,
     bootOut: '', modelFallbackTried: !!modelFallbackTried,
     modelFallback: modelFallbackFrom ? { from: modelFallbackFrom, at: new Date().toISOString() } : null,
     launchOpts: { opening, resume: !!resume, fork },
@@ -426,7 +435,7 @@ async function adopt(t, s) {
   proc.pid = t.pid
   const kind = s.kind || 'shell'
   const p = {
-    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true, left: s.left || null, given: s.given === true,
+    paneId: t.id, tabId: s.tabId, workspaceId: s.workspaceId, kind, cwd: s.cwd, model: s.model || null, effort: s.effort || null, access: ['read', 'change', 'owner', 'edits'].includes(s.access) ? s.access : null, startedFull: s.access === 'full' || s.startedFull === true, dirs: (s.access === 'read' || s.access === 'change' || s.access === 'owner') && s.dirs?.length ? s.dirs : null, sessionId: s.sessionId || null, account: s.account || null, env: s.env || null, proc, remote: true, term: null, screenTools: s.screenTools === true, subagentTools: s.subagentTools === true, left: s.left || null, given: s.given === true,
     // (Past its first-run screens unless it was saved as still at them: one saved before that was
     // kept, or not in the saved layout, is taken to be past them, and shows its question as it is. So
     // is one whose conversation isn't known yet: Codex can have worked since, with nobody looking.)
@@ -818,6 +827,7 @@ export async function fleet() {
       free: p.access === 'full' || p.startedFull === true,
       // (Started with its screen tools, for @screen: screentools.js.)
       ...(p.screenTools ? { screenTools: true } : {}),
+      ...(p.subagentTools ? { subagentTools: true } : {}),
       ...(p.modelFallback ? { modelFallback: p.modelFallback } : {}),
       ...(p.ended && !stopping ? { reopening: true } : {}),
       ...(p.gone ? { gone: true } : {}), // its program ended: Chat says so, with Restart
@@ -1078,7 +1088,7 @@ export async function moveTab(tabId, index) {
 
 // resume: a session id to open again; fork: a session id to copy into a new conversation.
 // setup: { command, cwd } run in the terminal before the agent starts (a new worktree's `npm install`).
-export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: opening, model, effort, access, dirs, account, resume, fork, setup, env, server }) {
+export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpace, prompt: opening, model, effort, access, dirs, account, resume, fork, setup, env, server, subagentModels }) {
   const space = String(newSpace || '').trim()
   let ws = !space && workspaceId ? spaces.find((w) => w.id === workspaceId) : null
   if (!ws) { ws = { id: `w${id()}`, label: (space || label || 'Space').slice(0, 80) }; spaces.push(ws) }
@@ -1087,7 +1097,7 @@ export async function launch({ kind = 'claude', cwd, label, workspaceId, newSpac
   tabs.push(tab)
   const paneId = `${ws.id}:p${id()}`
   try {
-    const p = await spawnPane({ paneId, tabId: tab.tabId, workspaceId: ws.id, kind, cwd, opening, model, effort, access, dirs, account, sessionId: resume || undefined, resume: !!resume, fork, setup, env, server })
+    const p = await spawnPane({ paneId, tabId: tab.tabId, workspaceId: ws.id, kind, cwd, opening, model, effort, access, dirs, account, sessionId: resume || undefined, resume: !!resume, fork, setup, env, server, subagentModels })
     // (Its first message: a person's when a person's request started it, else Bridge AI's: origin.js.)
     if (opening) origin.submitted(paneId, origin.current(), { paneId, kind, cwd })
     // Its conversation's id, where Bridge AI gives it one (a bot's answer traces it, frontdesk.js).

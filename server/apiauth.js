@@ -63,6 +63,7 @@ const CODE_MS = 2 * 60_000
 const COOKIE_DAYS = 400 // as long as browsers keep one
 const PUBLIC_API = new Set(['/api/health', '/api/window/proof'])
 const SCREEN_ACT = '/api/screen-use/act'
+const SUBAGENT_MCP = /^\/api\/subagents\/mcp\/([a-z_]+)$/
 
 // A file of the built UI in the folder ui (not its page, nor anything else here): public, and the
 // same for everyone with this version (letin.js lets a device not let in have these too). Only as
@@ -90,7 +91,7 @@ export function builtFile(ui, p) {
 // browser tab let in (its cookie, with no key beside it) or a paired phone (pageDevice). Never a
 // program with a key: the Chief of Staff's bin/bridge, the agents' key, a helper's, Bridge AI Sync's,
 // MCP, the CLI. What only you may do (keeping, editing or dropping memory: projmemory.js) asks for it.
-export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null, pageDevice = () => false, helperKey = null }) {
+export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, subagentKey = null, syncKey = null, pageDevice = () => false, helperKey = null }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
   const files = makeOpenLinks()
@@ -157,6 +158,12 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
       const level = req.method === 'POST' && typeof pane === 'string' && pane.length > 0 && pane.length <= 200 && screenKey ? screenKey(pane, bearer(req)) : null
       if (level) { req.screenPane = pane; req.screenGrant = level === 'grant'; return next() }
       return res.status(403).json({ error: 'Only an agent\'s own screen tools ask this, with their own key.', code: 'screenTools' })
+    }
+    if (SUBAGENT_MCP.test(req.path)) {
+      const pane = req.headers['x-bridge-subagent-pane']
+      const ok = req.method === 'POST' && typeof pane === 'string' && pane.length > 0 && pane.length <= 200 && subagentKey ? subagentKey(pane, bearer(req)) : false
+      if (ok) { req.subagentPane = pane; return next() }
+      return res.status(403).json({ error: 'Only an agent\'s own subagent tools ask this, with their own key.', code: 'subagentTools' })
     }
     if (req.method === 'GET' && req.path === '/' && typeof req.query.open === 'string') {
       const v = take(req.query.open)

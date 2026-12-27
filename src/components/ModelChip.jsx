@@ -9,6 +9,7 @@ import { carryDraft } from './Composer.jsx'
 import { EFFORT_LABEL } from '../recommended.js'
 import { chatRows, learnNames, modelLabel, rowOf } from '../models.js'
 import { localTitle } from './models/LocalAgent.jsx'
+import { SubagentSessionPanel, subagentsRow } from './SubagentModelsPicker.jsx'
 import { t, tx } from '../i18n/index.js'
 import './modellevels.css'
 
@@ -60,7 +61,8 @@ const told = new Set() // restarts already reported on this page: `${paneId} ${a
 // onPicker(picker): open the agent's own model list, { command } (Copilot CLI's /model, sent) or
 // { keys } (Amp's Ctrl+S, pressed), and show its Terminal tab, for one Bridge AI can't switch itself
 // (server/models.js pickerOf).
-export default function ModelChip({ agent, onNote, onSent, account = null, onPicker = null }) {
+// phone: its subagents are picked here too (a computer has their own chip beside it).
+export default function ModelChip({ agent, onNote, onSent, account = null, onPicker = null, phone = false }) {
   const pid = encodeURIComponent(agent.paneId)
   const [fast, setFast] = useState(false)
   // Quick while a switch is under way (just over usePoll's 1.5 s sharing, so each one asks); else
@@ -178,10 +180,13 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
         {account && <span className="mc-acct">{onIt ? <AcctDot a={onIt} /> : <Icon name="users" size={11} />}<span>{account.label}</span></span>}
         <Icon name="down" size={11} className="mc-caret" />
       </button>
-      {open && (panel
+      {open && (panel?.subagents
+        ? <SubagentSessionPanel agent={agent} anchor={wrap} onNote={onNote} onBack={() => setPanel(null)} onClose={close} />
+        : panel
         ? <HandoffPanel agent={agent} view={ho.view} target={panel.target} initialModel={panel.model || ''} initialAccount={panel.account || null} anchor={wrap} onBack={() => setPanel(null)} onClose={close} onNote={onNote} />
         : <ChatOpen data={data} agent={agent} anchor={wrap} onPick={pick} onClose={close} onPicker={data.picker && onPicker ? () => { close(); onPicker(data.picker) } : null}
-          account={account} onAccount={(a, o) => { close(); account.onContinue(a, o) }} ho={ho} onHandoff={setPanel} />)}
+          account={account} onAccount={(a, o) => { close(); account.onContinue(a, o) }} ho={ho} onHandoff={setPanel}
+          subagents={phone && subagentsRow(agent) ? { ...subagentsRow(agent), onOpen: () => setPanel({ subagents: true }) } : null} />)}
     </span>
   )
 }
