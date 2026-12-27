@@ -30,7 +30,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, browser, page, shot, solid, asWindow, TEST, IS_WIN } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, solid, asWindow, noServiceWorker, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const IS_MAC = process.platform === 'darwin'
 const { ok, skip, done } = checks('multi-subagents-ui')
@@ -539,6 +539,7 @@ try {
     for (const [w, mode, theme] of [[1440, 'dark', 'midnight'], [390, 'light', 'sky']]) {
       const { ctx, p, errors } = await page(b, kit.url, { mode, theme, phone: w < 600, before: async (c) => {
         await win(c)
+        await noServiceWorker(c) // (in WebKit its answers aren't the page's to stand in for)
         await c.addInitScript(() => { window.__copied = null; try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { window.__copied = x } } }) } catch { /* its own */ } })
       } })
       await p.route(/\/api\/agents\/[^/]+\/subagents(\?|$)/, async (route) => {
