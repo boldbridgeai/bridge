@@ -30,6 +30,7 @@ import { execFile } from 'node:child_process'
 import { safePath } from './files.js'
 import { isLockFile } from '../shared/lockfile.js'
 import { mayLook, noteAsked } from './projects.js'
+import { VOLUMES, notYours } from './disks.js'
 
 const HOME = os.homedir()
 const IS_MAC = process.platform === 'darwin'
@@ -150,7 +151,9 @@ const names = (dir) => fsp.readdir(dir, { withFileTypes: true }).catch(() => [])
 const isDir = (p, ms = 1500) => within(`isdir\n${p}`, () => fsp.stat(p).then((s) => s.isDirectory(), () => false), ms).catch(() => false)
 
 // This computer's drives: the startup disk and every other one. On a Mac, /Volumes names them
-// (read for its names alone; a drive's own folder isn't looked at until you open it). On Windows,
+// (read for its names alone; a drive's own folder isn't looked at until you open it), and macOS says
+// which of them aren't yours (hidden: its Recovery, an app's installer; disks.js), left out of
+// Locations. On Windows,
 // each drive letter that answers. On Linux, / and what's mounted in /media, /run/media and /mnt.
 let drivesAt = 0
 let drivesWere = null
@@ -158,10 +161,13 @@ export async function drives() {
   if (drivesWere && Date.now() - drivesAt < 5000) return drivesWere
   const out = []
   if (IS_MAC) {
-    const vols = await names('/Volumes')
+    const [vols, leaveOut] = await Promise.all([names(VOLUMES), notYours()])
     const boot = vols.find((d) => d.isSymbolicLink())
     out.push({ dir: '/', label: boot?.name || 'Macintosh HD', boot: true })
-    for (const d of vols) if (!d.isSymbolicLink() && !d.name.startsWith('.')) out.push({ dir: path.join('/Volumes', d.name), label: d.name, guard: 'volume' })
+    for (const d of vols) {
+      const dir = path.join(VOLUMES, d.name)
+      if (!d.isSymbolicLink() && !d.name.startsWith('.')) out.push({ dir, label: d.name, guard: 'volume', ...(leaveOut(dir) ? { hidden: true } : {}) })
+    }
   } else if (IS_WIN) {
     const letters = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
     const there = await Promise.all(letters.map((l) => isDir(`${l}:\\`)))
@@ -276,7 +282,7 @@ export async function sidebar({ projects = [], places = [] } = {}) {
     clouds: await all(cl),
     projects: await all(own.map((p) => ({ dir: p.dir, label: p.label || path.basename(p.dir) || p.dir, icon: 'code' }))),
     places: await all(places.map((p) => ({ dir: p.dir, label: p.label, icon: 'pin', id: p.id }))),
-    drives: ds.map((d) => ({ root: d.root, path: '', label: d.label, icon: 'drive', full: d.dir, boot: !!d.boot, ...(d.guard ? { guard: d.guard, asked: mayLook(d.dir) } : {}) })),
+    drives: ds.filter((d) => !d.hidden).map((d) => ({ root: d.root, path: '', label: d.label, icon: 'drive', full: d.dir, boot: !!d.boot, ...(d.guard ? { guard: d.guard, asked: mayLook(d.dir) } : {}) })),
   }
 }
 

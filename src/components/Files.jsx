@@ -37,7 +37,7 @@ import { FileDrawing } from '../lazy.jsx'
 import { isDiagramFile, addMermaidButtons, whiteboards as studioHere } from './whiteboard/links.js'
 import Assist from './files/Assist.jsx'
 import AiAssist from './AiAssist.jsx'
-import { useBusy } from '../busy.js'
+import { holdBusy, holdWindow } from '../busy.js'
 import { FindFile } from './FileLinks.jsx'
 import { MidName, holdName } from './files/names.jsx'
 import { STUDIO_OPENS, toStudio } from './files/fsapi.js'
@@ -227,8 +227,17 @@ function DraftFrame({ html, base, title }) {
   return url ? <iframe className="html-view" src={url} title={title} sandbox={SANDBOX} /> : <div className="html-view" aria-busy="true" />
 }
 
-// Edits you haven't saved, kept while you look at other files (until the page reloads).
+// Edits you haven't saved, kept while you look at other files and agents (until the page reloads).
+// unsaved: which of them aren't the file's own text, on screen or not: the window asks before it
+// closes, and the desktop app doesn't update by itself (busy.js).
 const drafts = new Map()
+const unsaved = new Map() // key -> lets go of busy
+function noteUnsaved(key, on) {
+  if (on === unsaved.has(key)) return
+  if (on) unsaved.set(key, holdBusy('file'))
+  else { unsaved.get(key)(); unsaved.delete(key) }
+}
+holdWindow(() => unsaved.size && t("Changes you made in Files aren't saved yet: {names}. Open Files to save them, or close or quit again to leave without them.", { names: [...unsaved.keys()].map((k) => k.split('\n')[1].split('/').pop()).join(', ') }))
 
 function Editor({ value, onChange, onSave }) {
   const onKey = (e) => {
@@ -299,10 +308,11 @@ function Viewer({ pane, filePath, onOpenPath, onBack, onMenu, ver, onCopyHere, o
       const data = await res.json().catch(() => ({}))
       if (res.status === 409) { setSaveMsg({ conflict: true, text: data.error }); return }
       if (!res.ok) throw new Error(plainError(data.error || '', { status: res.status }))
-      setState({ f: data }); setDraft(null); setSaveMsg({ ok: true, text: t('Saved') }); setFrameKey((k) => k + 1)
+      // (Typed while it was being saved: that's still yours to save.)
+      setState({ f: data }); if ((drafts.get(key) ?? draft) === draft) setDraft(null); setSaveMsg({ ok: true, text: t('Saved') }); setFrameKey((k) => k + 1)
       setTimeout(() => setSaveMsg((m) => (m?.ok ? null : m)), 1500)
     } catch (e) { setSaveMsg({ text: e.message }) } finally { setSaving(false) }
-  }, [f, draft, pane, filePath, setDraft])
+  }, [f, draft, key, pane, filePath, setDraft])
   const startEdit = () => { if (draft == null && f) setDraft(f.text); setEditOn(true) }
   const discard = () => { setDraft(null); setSaveMsg(null); load() }
   // Leaving Edit with unsaved changes keeps them until you save or revert.
@@ -313,14 +323,8 @@ function Viewer({ pane, filePath, onOpenPath, onBack, onMenu, ver, onCopyHere, o
     if (isDrawing) setDrawMode(m)
     else setMode(m)
   }
-  // Unsaved edits: ask before the page closes, and the desktop app doesn't update by itself (busy.js).
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e) => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
-  useBusy('file', dirty)
+  // Unsaved edits: known, on screen or not (once the file is here to tell).
+  useEffect(() => { if (f || draft == null) noteUnsaved(key, dirty) }, [key, dirty, f, draft])
 
   // Editing Markdown or HTML: the text on the left and how it looks on the right, when there's room.
   const split = editing && (isMd || isHtml) && boxW > 640

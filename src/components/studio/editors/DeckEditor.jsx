@@ -115,6 +115,7 @@ function Deck({ file, start, pptx, onDirty, onStats, handle, readOnly, packs, on
   const hist = useRef({ past: [], future: [], last: 0, typing: false })
   const curRef = useRef(0)
   const pend = useRef(null) // a block typed in, not yet in the Markdown
+  const composing = useRef(null) // a block whose words are still being made (an input method)
   const focusNext = useRef(null) // { ln, at } once the slide is drawn again
   const canvasRef = useRef(null)
   const stageRef = useRef(null)
@@ -342,7 +343,9 @@ function Deck({ file, start, pptx, onDirty, onStats, handle, readOnly, packs, on
     const el = edAt(e.target)
     if (!el) return
     el.classList.toggle('sd-blank', !el.textContent.trim())
-    if (e.nativeEvent?.isComposing) return
+    // (Words still being made, an accent, Japanese, a phone's keyboard: in once they are.)
+    if (e.nativeEvent?.isComposing) { composing.current = el; return }
+    composing.current = null
     if (pend.current && pend.current.el !== el) flush()
     clearTimeout(pend.current?.id)
     pend.current = { el, id: setTimeout(() => { pend.current = null; commit(el) }, 350) }
@@ -505,6 +508,8 @@ function Deck({ file, start, pptx, onDirty, onStats, handle, readOnly, packs, on
   }, [srcUrl])
   const toPptx = async (m) => pptxOf(slidesOf(m), look, { image: imageData, title: D.frontValue(m, 'title') || file.name.replace(/\.[^.]+$/, '') })
   handle.current = {
+    settle: () => { flush(); if (composing.current) { commit(composing.current); composing.current = null } }, // what's still being typed goes in, for a page about to be left
+    typing: () => !!pend.current || !!composing.current,
     save: async () => { flush(); return pptx ? toPptx(mdRef.current) : mdRef.current },
     selection: () => {
       const sel = window.getSelection?.()
@@ -749,7 +754,7 @@ html,body{margin:0;background:#fff}div.marpit>svg{display:block;width:100vw;heig
               {stage.w > 0 && (
                 <div className={`sd-canvas${picked ? ' picked' : ''}`} style={{ width: Math.round(D.W * k), height: Math.round(D.H * k), '--k': k }}>
                   <div className="sd-canvas-in" ref={canvasRef} style={{ transform: `scale(${k})` }}
-                    onMouseDown={onCanvasDown} onInput={onCanvasInput} onBlur={onCanvasBlur} onKeyDown={onCanvasKey} onPaste={onCanvasPaste}
+                    onMouseDown={onCanvasDown} onInput={onCanvasInput} onCompositionEnd={onCanvasInput} onBlur={onCanvasBlur} onKeyDown={onCanvasKey} onPaste={onCanvasPaste}
                     dangerouslySetInnerHTML={{ __html: `<div class="marpit">${canvas.svg || ''}</div>` }} />
                   {!readOnly && !picture && ['image', 'picture'].includes(layout) && (
                     <button type="button" className={`sd-pic-ghost ${layout}`} onClick={() => picInput.current?.click()} title={t('Put a picture on this slide')}>

@@ -450,12 +450,14 @@ export function claim(pane) {
 }
 
 // ---------- Fixed install commands, run in a terminal tab you can watch ----------
+// label: what the tab is called in the sidebar: what it's for (the calendar takes both Homebrew and
+// icalBuddy), not the program that goes in.
 export const HOMEBREW = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
-const BREW = { icalbuddy: ['Install icalBuddy', 'ical-buddy'], gh: ['Install GitHub CLI', 'gh'] }
+const BREW = { icalbuddy: ['Set up your calendar', 'ical-buddy'], gh: ['Install GitHub CLI', 'gh'] }
 export async function installCommand(what) {
   if (what === 'homebrew') {
     if (!IS_MAC) throw new Error('Homebrew is set up from a terminal on this system')
-    return { label: 'Install Homebrew', command: HOMEBREW }
+    return { label: 'Set up your calendar', command: HOMEBREW }
   }
   if (what === 'xcode') {
     if (!IS_MAC) throw new Error('Install git with your package manager')

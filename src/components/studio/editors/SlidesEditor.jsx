@@ -205,7 +205,7 @@ const TextEdit = memo(function TextEdit({ box, view, start, onInput, onKey, onPa
   return (
     <div className="px-o px-editing" style={{ left: box.x, top: box.y, width: box.w, height: box.h, transform: box.rot ? `rotate(${box.rot}deg)` : undefined }}>
       <div className={`px-tx${b.wrap === false ? ' nowrap' : ''}`} style={{ left: b.l, top: b.t, width: Math.max(4, box.w - b.l - b.r), minHeight: Math.max(4, box.h - b.t - b.b), justifyContent: b.anchor === 'ctr' ? 'center' : b.anchor === 'b' ? 'flex-end' : 'flex-start', ...vert }}>
-        <div ref={root} className="px-body px-edit-body" contentEditable suppressContentEditableWarning spellCheck onInput={onInput} onKeyDown={onKey} onPaste={onPaste} onKeyUp={onSelect} onMouseUp={onSelect} role="textbox" aria-multiline="true" aria-label={t('Words on the slide')} />
+        <div ref={root} className="px-body px-edit-body" contentEditable suppressContentEditableWarning spellCheck onInput={onInput} onCompositionEnd={onInput} onKeyDown={onKey} onPaste={onPaste} onKeyUp={onSelect} onMouseUp={onSelect} role="textbox" aria-multiline="true" aria-label={t('Words on the slide')} />
       </div>
     </div>
   )
@@ -276,6 +276,7 @@ function Slides({ doc, file, onDirty, onStats, handle, readOnly = false, onOpen 
   const ed = useRef(null) // the words being typed: TextEdit's handle
   const base = useRef(null) // the text model the words being typed were drawn from
   const typed = useRef(null) // what's typed, waiting to go in
+  const composing = useRef(false) // words still being made (an accent, Japanese, a phone's keyboard): in once they are
   const lastCaret = useRef(null)
   const media = useRef(new Map()) // pictures put in here: part path -> { bytes, type }
   const stageRef = useRef(null), canvasRef = useRef(null), stripRef = useRef(null), picInput = useRef(null), replaceInput = useRef(null)
@@ -383,6 +384,7 @@ function Slides({ doc, file, onDirty, onStats, handle, readOnly = false, onOpen 
   const commitTyped = useCallback(() => {
     clearTimeout(typed.current)
     typed.current = null
+    composing.current = false
     const e = editRef.current
     if (!e || !ed.current || !base.current) return null
     const t2 = readBack(ed.current.el, base.current)
@@ -411,7 +413,7 @@ function Slides({ doc, file, onDirty, onStats, handle, readOnly = false, onOpen 
   }, [setSlide, viewOf])
   function flushTyping() { if (typed.current) commitTyped() }
   const onEditInput = (e) => {
-    if (e.nativeEvent?.isComposing) return
+    if (e.nativeEvent?.isComposing) { composing.current = true; return }
     clearTimeout(typed.current)
     typed.current = setTimeout(commitTyped, 120)
   }
@@ -1116,6 +1118,8 @@ function Slides({ doc, file, onDirty, onStats, handle, readOnly = false, onOpen 
 
   // ---------- Saving, exporting ----------
   handle.current = {
+    settle: () => { if (typed.current || composing.current) commitTyped() }, // what's still being typed goes in, for a page about to be left
+    typing: () => !!typed.current || composing.current,
     save: async () => { flushTyping(); await Promise.all([...media.current.values()].map((m) => m.pending)); return P.writePptx(doc, slidesRef.current, { media: media.current, threads: threads.save() }) },
     selection: () => {
       const s = window.getSelection?.()

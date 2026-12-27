@@ -749,7 +749,8 @@ try {
     await keyUp(p, t0 + 2600)
     const wait = p.locator('.sp-key-wait[data-wait="model"]')
     ok(!!(await until(() => wait.isVisible().catch(() => false), 10000, 150)) && starts.length === n, 'no model of yours can see pictures: said, nothing started (never the demo)', starts.slice(n))
-    ok(/Computer Use needs something to see your screen with: sign in to Claude Code, or add a model\./.test(await wait.innerText()) && (await wait.locator('button').allInnerTexts()).map((x) => x.trim()).join() === 'Sign in to Claude Code,Add a Model' && /Your task is kept: it starts as soon as that's done\./.test(await wait.innerText()), 'in one line, with its two buttons (Sign In to Claude Code, Add a Model), and the task kept', await wait.innerText())
+    ok(/Computer Use needs something to see your screen with: sign in to Claude Code, or add a model\./.test(await wait.innerText()) && (await wait.locator('button').allInnerTexts()).map((x) => x.trim()).join() === 'Sign in to Claude Code,Add a Model' && /Your task is kept: it starts in Safe as soon as that's done\./.test(await wait.innerText()), 'in one line, with its two buttons (Sign In to Claude Code, Add a Model), and the task kept', await wait.innerText())
+    ok((await p.locator('.sp-run').innerText()).trim() === 'Start', 'the button says what the kept task will do: Start (in Safe), not Plan It', await p.locator('.sp-run').innerText())
     const inset = await p.evaluate(() => { const b = document.querySelector('.sp-panel').getBoundingClientRect(); const n = document.querySelector('.sp-key-wait .sp-need').getBoundingClientRect(); const btn = [...document.querySelectorAll('.sp-key-wait .sp-need .btn')].map((e) => e.getBoundingClientRect().height); return { left: n.left - b.left, right: b.right - n.right, btn } })
     ok(inset.left >= 10 && inset.right >= 10 && inset.btn.every((h) => h < 40), 'the line set in from the box\'s edges, as the rest, each button\'s name on one line', inset)
     ok(!(await p.locator('.sp-setup').count()) && !(await p.locator('.sp-modes').isVisible().catch(() => false)), 'no list, nothing else to read first')
@@ -895,6 +896,32 @@ try {
     const dropped = p.locator('.sp-dropped[data-dropped="expired"]')
     ok(!!(await until(() => dropped.isVisible().catch(() => false), 5000, 150)) && /Your task waited ten minutes, so it wasn't started\./.test(await dropped.innerText()) && (await dropped.locator('button').innerText()).trim() === 'Say It Again', 'said, with Say It Again', await dropped.innerText().catch(() => ''))
     ok((await toldKey(p)).some((x) => x.phase === 'dropped' && x.code === 'expired' && x.what === 'model'), 'the app told, for its log', (await toldKey(p)).filter((x) => x.phase === 'dropped'))
+    await p.unroute('**/api/screen-pilot/models*')
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+  // No mode picked yet: the box starts in Dry-run and a task said with the key in Safe. Changed while
+  // it was kept, Start still does what the box said it would.
+  await part('the Computer Use Key: a kept task changed with no mode picked still starts in Safe', async () => {
+    const { ctx, p, errors } = await desk('light', { before: voiced })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+    await p.evaluate(() => { localStorage.setItem('cc-computer-use-ready', '1'); localStorage.removeItem('cc-pilot-mode') })
+    await aroundKey(p)
+    let none = true
+    await p.route('**/api/screen-pilot/models*', async (r) => { const res = await r.fetch(); const j = await res.json(); if (none) { j.models = j.models.filter((m) => m.id === 'demo'); if (j.choice) Object.assign(j.choice, { auto: null, signIn: { kind: 'claude', label: 'Claude Code' } }) } return r.fulfill({ json: j }) })
+    const n = starts.length
+    said.push('open the calendar')
+    const t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    ok(!!(await until(() => p.locator('.sp-key-wait[data-wait="model"]').isVisible().catch(() => false), 10000, 150)), 'kept: waiting on a model')
+    none = false
+    await p.locator('.sp-input').fill('Open the calendar at next week')
+    ok(!!(await until(() => p.locator('.sp-dropped[data-dropped="edited"]').isVisible().catch(() => false), 3000, 100)) && (await p.locator('.sp-run').innerText()).trim() === 'Start', 'changed: it waits for Start, and the button says Start, not Plan It', await p.locator('.sp-run').innerText())
+    await until(() => p.locator('.sp-run').isEnabled(), 10000, 150)
+    await p.locator('.sp-run').click()
+    ok(!!(await until(() => starts.length === n + 1, 8000, 150)) && starts[n].mode === 'safe' && await p.evaluate(() => localStorage.getItem('cc-pilot-mode')) === null, 'Start: in Safe, as it said, and no mode picked for you', starts[n])
     await p.unroute('**/api/screen-pilot/models*')
     ok(!real(errors).length, 'no page errors', errors)
     await ctx.close()

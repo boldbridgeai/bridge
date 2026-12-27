@@ -1,7 +1,7 @@
 #!/bin/bash
 # Setup's "Everything" on a Mac (server/index.js, /api/setup/run): Apple's command line developer
 # tools, Homebrew and the programs it brings, in the "Set up Bridge AI" terminal tab, where you can
-# watch it. Your Mac's password is asked once, at the start, and only when something here needs it.
+# watch it. Your computer's password is asked once, at the start, and only when something here needs it.
 #   setup-mac.sh [devtools] [homebrew] [brew=<path>] [<formula>...]
 #     devtools    Apple's command line developer tools, the way Homebrew's installer gets them:
 #                 softwareupdate, without a window, else macOS's own window. With homebrew too,
@@ -48,10 +48,10 @@ if [ -n "$devtools$homebrew" ]; then
   printf '\033[2J\033[H'
   echo "Setting up Bridge AI: $(IFS=,; echo "${names[*]}" | sed 's/,/, /g')."
   echo
-  echo "Your Mac's password is needed once: the one you log in to this Mac with."
+  echo "Your computer's password is needed once: the one you log in to it with."
   echo "Nothing shows as you type it. Press Return when you're done."
   echo
-  sudo -v -p "Password for this Mac, to set up Bridge AI: " || stop
+  sudo -v -p "Password for this computer, to set up Bridge AI: " || stop
   ( while kill -0 $$ 2>/dev/null && sudo -n -v 2>/dev/null; do sleep 50; done ) >/dev/null 2>&1 &
   keep=$!
   trap 'kill "$keep" 2>/dev/null' EXIT

@@ -4,6 +4,7 @@ import { usePersisted, useShared, useWidth, useMedia } from './layout.jsx'
 import { api, usePoll, fmtTime, settingsChanged, refetch, useFleet } from '../api.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
 import { Menu } from './Rail.jsx'
+import { Unread, Behind, isUnread } from './UsageUnread.jsx'
 import { AllowKeychain, statusText, lapsed, Left, weekResets, slotsOf, sameAs, sameText, usingIt, nameOf, asList, makeDefault, removeAccount, removeTwin, signOut, DefaultTag, maskEmail, acctColor, ColorPick, NOT_KNOWN, providerName, validReset, poolGroupsOf } from './AccountMenu.jsx'
 import { addAccount } from '../addaccount.js'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
@@ -222,8 +223,11 @@ function CostSplit({ day, parts }) {
 // The server splits each day by account where that's known (usagesplit.js); what isn't is Not
 // known, in grey, and a line says what's counted.
 function Activity({ provider, note, accounts }) {
-  const { data, loading } = usePoll(`/usage/${provider}`, 5 * 60 * 1000)
+  const { data, loading, error, errorCode, refresh } = usePoll(`/usage/${provider}`, 5 * 60 * 1000)
+  const again = () => refresh('?refresh=1')
   if (loading && !data) return <div className="skeleton-rows"><div /><div /></div>
+  // (Its limits, above, come from elsewhere: only its cost, tokens and days are missing.)
+  if (error && !data) return <Unread error={error} code={errorCode} onRetry={again} />
   if (!data?.supported) return null
   const today = data.today, y = data.yesterday
   const lastActive = [...data.daily].reverse().find((d) => d.tokens > 0)
@@ -246,6 +250,7 @@ function Activity({ provider, note, accounts }) {
   ].filter(Boolean).join(' ')
   return (
     <div className="activity">
+      {isUnread(errorCode) ? <Unread error={error} code={errorCode} onRetry={again} /> : <Behind data={data} onRetry={again} />}
       {today.tokens > 0 ? (
         <div className="mini-stats">
           <MiniStat label={t('Cost today')} value={fmtCost(today.cost)} d={delta(today.cost, y.cost, fmtCost)} />

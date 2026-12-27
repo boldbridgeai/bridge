@@ -77,6 +77,12 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **The Agents board** starts as one line in a short window and shows only under an agent. How you leave it is kept.
 - **Memory and To Keep** are in the phone's More and in Search. Project Memory is always in a space's menu.
 - **An agent has the same name in every list**, and Needs You, Agent Map and Meeting Insights are written one way.
+- **What you type in Studio, Files or on a whiteboard is kept** when it can't be saved, and is there when you open it again. Closing the app's window with work not saved yet says so first.
+- **Studio's Locations** no longer lists the hidden Recovery disk or mounted installers.
+- **Usage says when your agents' usage couldn't be read**, with Try again, and no longer needs Node.js installed.
+- **Setup asks for your computer's password** in plainer words, and its calendar tab is named for the calendar.
+- **Quick Actions**: one picked in Finder just as Bridge AI sets them up again runs, and one that can't run tells you in a notification.
+- **Computer Use's button** says what a kept task will do, and the box says which mode it starts in.
 
 ## 3.30.0-beta.9
 

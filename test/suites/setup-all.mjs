@@ -72,6 +72,7 @@ try {
   if (IS_MAC) {
     const about = async (id) => (await p.locator(`.sa-item[data-id="${id}"] small`).first().innerText()).trim()
     ok(await about('homebrew') === "Installs the small program the calendar needs. It asks for your computer's password once, typed here." && await about('calendar') === "Your meetings in Bridge AI: a small program reads your computer's calendar, then Bridge AI asks to see it.", "the calendar's rows say what they're for, and that the computer's password is asked once, naming no program", [await about('homebrew'), await about('calendar')])
+    if (!mailHere) ok(await about('mail') === "Full Disk Access, to read Mail's own index for the Inbox. Nothing leaves this computer.", "Mail's row says nothing leaves this computer", await about('mail'))
   }
   const started = (await until(async () => { const x = await kit.api('/setup/plan'); return x.run && x }, 8000)) || {}
   ok(started.run?.level === 'full' && started.run.ids.join('|') === names.map((n) => ({ 'Node.js': 'node', 'Developer tools': 'devtools', Homebrew: 'homebrew', 'Meeting notes': 'meetings', 'Voice notes': 'voice', 'Your calendar': 'calendar', Mail: 'mail' })[n]).join('|'), 'the run remembers what it set out to do (the top bar counts those)', started.run)
@@ -86,12 +87,12 @@ try {
     const tabs = (await kit.api('/fleet')).tabs || []
     ok(tabs.some((x) => x.label === 'Set up Bridge AI'), 'the tab is called Set up Bridge AI', tabs.map((x) => x.label))
 
-    // It asks for the Mac's password: setup says so where you are, with that tab's terminal in place.
-    ok(!!(await until(async () => (await kit.api('/setup/plan')).needsYou === 'password', 15000)), 'the tab asks for the Mac\'s password: setup needs you')
+    // It asks for the computer's password: setup says so where you are, with that tab's terminal in place.
+    ok(!!(await until(async () => (await kit.api('/setup/plan')).needsYou === 'password', 15000)), 'the tab asks for the computer\'s password: setup needs you')
     const term = await until(() => p.$('.sa-you .sa-term .xterm'), 15000)
     const you = await p.innerText('.sa-you').catch(() => '')
-    ok(!!term && /Needs You/.test(you) && /Mac's password, once: the one you log in to this Mac with/.test(you) && /Nothing shows as you type/.test(you), 'the list says it needs your password (the one you log in with, nothing showing as you type), with the terminal to type it in right there', you)
-    ok(!!(await until(async () => /Password for this Mac, to set up Bridge AI:/.test(await p.innerText('.sa-you .sa-term').catch(() => '')), 5000)), 'and the question is in view in that terminal', await p.innerText('.sa-you .sa-term').catch(() => ''))
+    ok(!!term && /Needs You/.test(you) && /Your computer's password, once: the one you log in to it with/.test(you) && !/\bMac\b/.test(you) && /Nothing shows as you type/.test(you), 'the list says it needs your password (the one you log in with, nothing showing as you type), with the terminal to type it in right there', you)
+    ok(!!(await until(async () => /Password for this computer, to set up Bridge AI:/.test(await p.innerText('.sa-you .sa-term').catch(() => '')), 5000)), 'and the question is in view in that terminal', await p.innerText('.sa-you .sa-term').catch(() => ''))
     await shot(p, `${tag}setup-all-needs-you`)
     if (term) {
       await p.click('.sa-you .sa-term .terminal-host')

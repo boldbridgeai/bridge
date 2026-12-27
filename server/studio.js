@@ -187,6 +187,36 @@ function snapshot(real, by, { name = null, buf = null, auto = false, saved = fal
     return v
   })
 }
+// What you had in the editor and never saved, as you take the file as it is instead (Show theirs, over
+// a change made meanwhile): kept among its versions, under the newest (which is the file as it is now),
+// to compare or put back. inParts: as in save.
+export async function keepUnsaved(root, rel, buf, { inParts: fromParts = false } = {}) {
+  if (!Buffer.isBuffer(buf)) throw new Error('Expected the file')
+  const { real } = await locate(root, rel)
+  return inTurn(real, async () => {
+    const w = whoChanged(real)
+    await snapshot(real, w.by, { name: w.name })
+    const bytes = fromParts ? (await parts.merge(buf, [real, ...await copiesOf(real)])).bytes : buf
+    const keep = keepFor(bytes.length)
+    if (keep < 2) throw new Error(`It's ${mb(bytes.length)}, too big to keep as a version`)
+    return inIndex(indexOf(real), async () => {
+      const idx = await readIndex(indexOf(real))
+      const h = hash(bytes)
+      if (idx.versions.some((v) => v.hash === h && v.file)) return { versions: shown(idx.versions) }
+      const dir = path.dirname(indexOf(real))
+      const id = `${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`
+      const file = `${id}${path.extname(real).toLowerCase()}`
+      await fsp.mkdir(dir, { recursive: true })
+      await fsp.writeFile(path.join(dir, file), bytes)
+      idx.path = real
+      idx.versions.splice(1, 0, { id, at: new Date().toISOString(), by: 'you', unsaved: true, size: bytes.length, hash: h, file })
+      const dropped = idx.versions.splice(keep)
+      writeFileAtomic(indexOf(real), JSON.stringify(idx, null, 1))
+      for (const old of dropped) if (old.file) await fsp.rm(path.join(dir, old.file), { force: true }).catch(() => {})
+      return { versions: shown(idx.versions) }
+    })
+  })
+}
 // All the copies together over MAX_ALL: the oldest go, never a file's newest.
 let pruning = null
 function prune() {
@@ -223,7 +253,8 @@ function prune() {
   return pruning
 }
 // (kept: whether there's a copy to open or put back; a signed copy's lines have none.)
-const shown = (vs) => vs.map(({ id, at, by, name, size, signed, file }) => ({ id, at, by, name: name || null, size, kept: !!file, ...(signed ? { signed } : {}) }))
+// unsaved: what you had in the editor that never was the file (keepUnsaved).
+const shown = (vs) => vs.map(({ id, at, by, name, size, signed, file, unsaved }) => ({ id, at, by, name: name || null, size, kept: !!file, ...(signed ? { signed } : {}), ...(unsaved ? { unsaved: true } : {}) }))
 // A signing's record as it's shown: checked against its MAC (signstore.js), made over it and the two
 // files it's about, so one changed in the index, or one copied into another file's history, says so
 // (verified: false); and the signed copy, where it still is, against the hash it had when it was made
@@ -459,6 +490,8 @@ export async function open(root, rel, { rootId = null, label = null } = {}) {
   return {
     path: r, name: path.basename(real), kind, ext, size: st.size, mtime: st.mtimeMs, versions: await shownChecked(await versionsOf(real), real), signings: await signingsOf(real), fileId: big ? `${big.dev}:${big.ino}` : null,
     inParts: inParts(ext, st.size) && (ext === '.pdf' || !!partsOf), ...(partsOf ? { left: partsOf.left, model: partsOf.model } : {}),
+    // Changes to it kept from before that never were saved (keepDraft): the page opens with them.
+    draft: rootId ? (await draftOf(rootId, rel)).draft : null,
     saves: st.size <= SAVE_MAX, keep: keepFor(st.size), limits: { open: OPEN_MAX, save: SAVE_MAX, whole: WHOLE_MAX },
     // A PDF one could sign (signStore.MAX_PDF): its SHA-256 as it's opened, which signing then has to find
     // (signing.js); the page sends it for one it reads in parts and can't hash itself.
@@ -591,12 +624,12 @@ const realOf = async (root, rel) => {
   if (real !== realRoot && !real.startsWith(realRoot + path.sep)) throw new Error('Not found')
   return real
 }
-// What the page has of a file that's gone, whole: as it is (buf), or, opened in parts, with the parts
-// the page never had put back from that file's versions (studioparts.merge).
+// What the page has of a file, whole: as it is (buf), or, opened in parts, with the parts the page
+// never had put back from the file, if it's still there, and its versions (studioparts.merge).
 async function wholeOf(root, from, buf, fromParts) {
   if (!fromParts) return buf
   const real = await realOf(root, from)
-  return (await parts.merge(buf, await copiesOf(real))).bytes
+  return (await parts.merge(buf, [real, ...await copiesOf(real)])).bytes
 }
 // Save a copy of it (root, from: where it was): in a folder (dirRel in toRoot, its old one or another
 // of yours), under its name (" 2" when that's taken, never over another file).
@@ -610,20 +643,23 @@ export async function saveCopy(root, from, toRoot, dirRel, name, buf, { inParts:
 // Its download: the file whole, as it is in the page.
 export const wholeFile = (root, from, buf, fromParts) => wholeOf(root, from, buf, !!fromParts)
 
-// A recovery draft of a file that went while it was open, with changes not saved anywhere yet: kept
-// in Studio's folder until it's saved somewhere (Save a copy, Keep editing it there) or downloaded,
-// so a reload or a crash doesn't lose it. Opening the file again (it's gone) opens its draft.
+// A recovery draft of a file with changes not saved anywhere yet: one that went while it was open, one
+// left with a change made meanwhile still to pick from, or whose save failed, and one that's saved only
+// when you say (a sheet, a deck, a page), a few seconds after each change. Kept in Studio's folder until
+// it's saved, there or somewhere else, or let go, so a reload, a crash or a phone that closes the app
+// doesn't lose it. Opening the file again opens it with its draft. mtime: the file's, as the draft's
+// changes were made to it, so one changed since is known.
 const DRAFTS = path.join(DIR, 'drafts')
 const draftKey = (rootId, rel) => crypto.createHash('sha1').update(`${rootId}\n${String(rel || '').replace(/\\/g, '/')}`).digest('hex').slice(0, 24)
-export async function keepDraft(root, rootId, rel, buf, { kind = null, inParts: fromParts = false } = {}) {
-  if (!Buffer.isBuffer(buf) || !buf.length) throw new Error('Expected the file')
+export async function keepDraft(root, rootId, rel, buf, { kind = null, inParts: fromParts = false, mtime = null } = {}) {
+  if (!Buffer.isBuffer(buf)) throw new Error('Expected the file')
   const bytes = await wholeOf(root, rel, buf, fromParts)
   if (bytes.length > SAVE_MAX) throw Object.assign(new Error(`It's ${mb(bytes.length)}, too big to keep as a draft (${mb(SAVE_MAX)} at most). Download it.`), { code: 'too-big-to-save' })
   await fsp.mkdir(DRAFTS, { recursive: true })
   const key = draftKey(rootId, rel)
   await fsp.writeFile(path.join(DRAFTS, `${key}.part`), bytes)
   await fsp.rename(path.join(DRAFTS, `${key}.part`), path.join(DRAFTS, `${key}.bin`))
-  const meta = { root: String(rootId), path: String(rel), name: path.basename(String(rel)), ext: path.extname(String(rel)).toLowerCase(), kind: kind || kindOf(rel), size: bytes.length, at: new Date().toISOString() }
+  const meta = { root: String(rootId), path: String(rel), name: path.basename(String(rel)), ext: path.extname(String(rel)).toLowerCase(), kind: kind || kindOf(rel), size: bytes.length, at: new Date().toISOString(), mtime: Number(mtime) || null }
   writeFileAtomic(path.join(DRAFTS, `${key}.json`), JSON.stringify(meta, null, 1))
   return { draft: meta }
 }

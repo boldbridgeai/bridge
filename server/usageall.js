@@ -16,7 +16,7 @@ import { routeInfo } from './chatmodels.js'
 import { costOf, priced, AS_OF } from './prices.js'
 
 const ymd = (d) => new Date(d).toLocaleDateString('en-CA')
-// What went wrong: in words where it's said in them (ccusage's, usagestats.js), else its last words
+// What went wrong: in words where it's said in them (ccusage.js's), else its last words
 // (a command's own error, not the command line it ran).
 const said = (e) => (typeof e?.said === 'string' ? e.said : String(e?.message || e || '').trim().split('\n').filter(Boolean).pop()?.slice(0, 200) || 'unknown error')
 const LOCAL = /^(ollama|lmstudio|bridge)$/

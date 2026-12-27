@@ -1662,8 +1662,9 @@ app.delete('/api/studio/recent', wrap((req) => { const q = sq(req); return studi
 app.get('/api/studio/open', wrap(async (req) => { const q = sq(req); return studio.open(await rootOf(q.root), q.path, { rootId: q.root, label: String(req.query.where || '') || null }) }))
 // A save over a change made meanwhile is a 409, so the page offers theirs or yours.
 // parts=1: the page opened it in parts, so the parts it never had are put back from the file.
+// draft=1: what's saved is what its recovery draft has, or newer, so the draft goes with it.
 app.put('/api/studio/file', express.raw({ type: () => true, limit: studio.SAVE_MAX }), async (req, res) => {
-  try { const q = sq(req); res.json(await studio.save(await rootOf(q.root), q.path, req.body, { mtime: req.query.mtime, force: req.query.force === '1', auto: req.query.auto === '1', inParts: req.query.parts === '1' })) } catch (e) { res.status(e.conflict ? 409 : e.status === 413 ? 413 : 502).json({ ...failures.causeIn(e), error: e.message, ...(e.conflict ? { conflict: true } : {}), ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
+  try { const q = sq(req); const r = await studio.save(await rootOf(q.root), q.path, req.body, { mtime: req.query.mtime, force: req.query.force === '1', auto: req.query.auto === '1', inParts: req.query.parts === '1' }); if (req.query.draft === '1') await studio.dropDraft(q.root, q.path); res.json(r) } catch (e) { res.status(e.conflict ? 409 : e.status === 413 ? 413 : 502).json({ ...failures.causeIn(e), error: e.message, ...(e.conflict ? { conflict: true } : {}), ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
 })
 // A big Word, Excel or PowerPoint file, opened in parts (studioparts.js): the file with its XML and
 // a marker for each picture or other big part, then each of those as it's shown (a picture at the
@@ -1721,7 +1722,9 @@ app.put('/api/studio/whole', studioRaw, async (req, res) => {
     res.end(bytes)
   } catch (e) { res.status(502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
 })
-app.put('/api/studio/draft', studioRaw, wrap(async (req) => { const q = sq(req); return studio.keepDraft(await rootOf(q.root), q.root, q.path, req.body, { kind: String(req.query.kind || '') || null, inParts: req.query.parts === '1' }) }))
+app.put('/api/studio/draft', studioRaw, wrap(async (req) => { const q = sq(req); return studio.keepDraft(await rootOf(q.root), q.root, q.path, req.body, { kind: String(req.query.kind || '') || null, inParts: req.query.parts === '1', mtime: req.query.mtime }) }))
+// What you had and never saved, kept among its versions as you take the file as it is (Show theirs).
+app.put('/api/studio/unsaved', studioRaw, wrap(async (req) => { const q = sq(req); return studio.keepUnsaved(await rootOf(q.root), q.path, req.body, { inParts: req.query.parts === '1' }) }))
 app.get('/api/studio/draft', wrap((req) => { const q = sq(req); return studio.draftOf(q.root, q.path) }))
 app.get('/api/studio/draft/file', (req, res) => {
   const q = sq(req)
@@ -5905,9 +5908,12 @@ quick.configure({
   run: (job, o) => tools.run(job, o),
   counted: (name) => counts.add(name),
 })
+let quickWas = cfg.mac?.quickActions === true // on before: made again, not turned on afresh
 const quickSet = async (on) => {
   quickError = null
-  try { if (on) await quick.install(); else await quick.uninstall() } catch (e) { quickError = e.code === 'EACCES' || e.code === 'EPERM' ? 'Bridge AI couldn\'t write in your Services folder (Library › Services in your home folder).' : e.message }
+  const fresh = on && !quickWas
+  quickWas = on
+  try { if (on) await quick.install({ fresh }); else await quick.uninstall() } catch (e) { quickError = e.code === 'EACCES' || e.code === 'EPERM' ? 'Bridge AI couldn\'t write in your Services folder (Library › Services in your home folder).' : e.message }
 }
 // (One at a time, as the setting is now: Settings' own routes and the switch's both come here.)
 let quickApplying = Promise.resolve()
@@ -8545,7 +8551,7 @@ app.delete('/api/setup/agents/:kind', wrap(async (req) => {
 // Bridge AI has no calendar helper of its own), the speech model, and what macOS asks you to allow
 // (your calendars, Mail). Run: Node.js first, as
 // installing an agent waits for it; then the speech model's download here, and the programs in one
-// terminal tab you can watch (scripts/setup-mac.sh: your Mac's password once, at its start, when
+// terminal tab you can watch (scripts/setup-mac.sh: your computer's password once, at its start, when
 // the developer tools or Homebrew need it); what macOS asks about is left for you to allow, one
 // button each. basic: Node.js alone, what agents need, which asks for nothing.
 // Each run remembers what it set out to do (ids), for the top bar's "Setting up · 3 of 6".
@@ -8655,7 +8661,7 @@ app.post('/api/setup/run', wrap(async (req) => {
     }
     // The programs, in one terminal tab (macOS): the developer tools, Homebrew when what it
     // brings is needed and it isn't here (its installer brings the developer tools itself), then
-    // what it brings. Your Mac's password, once, at its start, when the tools or Homebrew need it.
+    // what it brings. Your computer's password, once, at its start, when the tools or Homebrew need it.
     if (IS_MAC) {
       const dev = todo('devtools')
       const pkgs = new Set()

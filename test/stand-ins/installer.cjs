@@ -50,10 +50,10 @@ if (update && fs.existsSync(fails)) {
   process.stdout.write('\x1b[2J\x1b[H')
   say(`Setting up Bridge AI: ${cmd.split(/\s+/).slice(2).map((a) => ({ devtools: "Apple's command line developer tools", homebrew: 'Homebrew', 'ical-buddy': 'icalBuddy', 'whisper-cpp': 'whisper.cpp' })[a] || a).join(', ')}.`)
   say('')
-  say("Your Mac's password is needed once: the one you log in to this Mac with.")
+  say("Your computer's password is needed once: the one you log in to it with.")
   say("Nothing shows as you type it. Press Return when you're done.")
   say('')
-  process.stdout.write('Password for this Mac, to set up Bridge AI: ')
+  process.stdout.write('Password for this computer, to set up Bridge AI: ')
   let typed = ''
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', (d) => {

@@ -248,12 +248,16 @@ export function UsageEverywhereBrief() {
   const view = useMemo(() => summarize(data, null), [data])
   if (!view) return null
   const shown = view.sources.filter((s) => s.tokens > 0).slice(0, 3)
+  // (One that couldn't be read isn't in the total: said, and no 0 made of it.)
+  const unread = view.listed.filter((s) => s.error).map((s) => s.label).join(', ')
+  if (unread && !view.total.tokens) return <div className="ue-brief"><p className="small">{t("What {names} used in the last 7 days couldn't be read just now.", { names: unread })}</p></div>
   return (
     <div className="ue-brief">
       <p className="small">
         <b>{t('Last 7 days: {tokens} tokens', { tokens: fmtTokens(view.total.tokens) })}</b>
         {view.total.priced && <span className="muted"> · {t('{cost} on API keys', { cost: fmtCost(view.total.cost) })}</span>}
       </p>
+      {unread && <p className="muted small">{t("Not counted, as it couldn't be read just now: {names}", { names: unread })}</p>}
       {shown.length > 0 && (
         <ul className="ue-brief-list">
           {shown.map((s) => <li key={s.k}><i className="us-sw" style={{ background: view.colorOf(s.k) }} /><span className="us-ell">{label(data, s.k)}</span><span className="num">{fmtTokens(s.tokens)}</span></li>)}
