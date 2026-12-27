@@ -731,13 +731,25 @@ export async function deckSource(from, upload) {
   }
   return null
 }
+// A model's deck without the pictures it wasn't to put in (DECK_RULES): one from the web would tell its
+// server the deck was opened, with whatever the address carries. Its words stay, as a link to it. had:
+// the deck it was given, whose own pictures stay.
+export function withoutPictures(md, had = '') {
+  const PIC = /!\[[^\]\n]{0,300}(\]\([^)\n]{0,2000}\))/
+  const own = new Set([...String(had).matchAll(new RegExp(PIC, 'g'))].map((m) => m[1]))
+  const at = new RegExp(PIC, 'y')
+  return String(md)
+    .replace(/!(?=\[)/g, (m, i, all) => { at.lastIndex = i; return own.has(at.exec(all)?.[1]) ? m : '' })
+    .replace(/<style\b[^>]{0,200}>[\s\S]*?(?:<\/style>|$)/gi, (m) => (had.includes(m) ? m : ''))
+    .replace(/url\(\s*["']?\s*(?:https?:)?\/\/[^)\n]{0,2000}\)|@import[^;\n]{0,2000};?/gi, (m) => (had.includes(m) ? m : 'none'))
+}
 // The slides in a model's answer: its fence and front matter taken off, split at its lines of ---.
-export function deckAnswer(text) {
+export function deckAnswer(text, had = '') {
   let md = String(text || '').trim()
   const fence = /```(?:markdown|md|marp)?[ \t]*\n([\s\S]*?)\n```/.exec(md)
   if (fence) md = fence[1].trim()
   md = md.replace(/^---[ \t]*\n[\s\S]*?\n---[ \t]*\n/, (m) => (/^\s*(marp|title|theme|paginate|pack)\s*:/m.test(m) ? '' : m))
-  const slides = md.split(/\n[ \t]*---[ \t]*\n/).map((s) => s.trim()).filter((s) => s && s !== '---')
+  const slides = withoutPictures(md, had).split(/\n[ \t]*---[ \t]*\n/).map((s) => s.trim()).filter((s) => s && s !== '---')
   if (!slides.length) throw new Error('The model\'s answer had no slides in it. Try again, or pick another model.')
   return { slides: slides.slice(0, 40) }
 }

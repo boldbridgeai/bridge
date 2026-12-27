@@ -104,7 +104,10 @@ to get a key, a provider's documentation, a pull request, a stock's quote) open 
 Bridge AI doesn't fetch them itself. Claude Code's own /insights report, which Bridge AI shows as
 Claude Code wrote it, may load its fonts from Google Fonts in that view. A picture in what you paste
 into a Studio document from a web page or Google Docs is copied in from where it is, as the page
-you copied from loads it, so the file keeps it.
+you copied from loads it, so the file keeps it. When a file you open names a picture on the web (a
+project's README, a Markdown document or deck in Studio), Bridge AI on your computer fetches it from
+there to show it, as a browser would. A meeting's summary, and an answer about your meetings, never
+load one: its words are shown instead, as a link that opens only if you follow it.
 
 When something in Bridge AI crashes, it keeps a note of it on your computer (in `~/.bridge-ai`; the
 desktop app also keeps what its server printed, in `logs/server.log`) and offers **Report on

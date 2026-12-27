@@ -138,6 +138,8 @@ try {
   await feeds.reset()
   const hl = await Promise.all(Array.from({ length: 3 }, () => ask('/market/news?symbols=GC%3DF,BTC-USD')))
   ok(hl.every((x) => x.status === 200 && x.j.items.length >= 6 && x.j.items.every((n) => n.title && n.url && n.symbols.length)), 'headlines for the watchlist, each tagged with its symbols', hl.map((x) => x.j.items?.length))
+  const thumbs = hl[0].j.items.map((n) => n.thumb).filter(Boolean)
+  ok(thumbs.length === 2 && thumbs.every((x) => x.startsWith('https://s.yimg.com/')), 'a small picture beside one only from where Yahoo Finance keeps them, the one other place the page may load one from', thumbs)
   const searches = await reqs(/\/v1\/finance\/search/)
   ok(searches.length === 2 && searches.some((r) => /q=GLD/.test(r.query)) && searches.some((r) => /q=Bitcoin/.test(r.query)), 'three asking at once: one search per symbol (gold by its ETF, bitcoin by name)', searches.map((r) => r.query))
   await feeds.host('*', 'down')

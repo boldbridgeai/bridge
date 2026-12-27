@@ -6,6 +6,7 @@ import { listed } from './lockdown.js'
 import { appKeys } from './appkeys.js'
 import { servePage, noScriptsFromApi } from './builtpage.js'
 import * as frames from './frames.js'
+import * as webPics from './webpics.js'
 import express from 'express'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -1837,7 +1838,7 @@ app.post('/api/studio/deck/ai', wrap(async (req) => {
   if (!use) throw Object.assign(new Error(`No model to write with yet: sign in to an agent (Claude Code, Codex…) or add a key in ${placeEn('providers')}.`), { code: 'noModel' })
   // (Made from a file: on the account of the space that one's in, whose words go.)
   const r = await onAccountOf([b.from, sq(req)], () => replyFor('assist')(use, [{ role: 'user', text: ask.prompt }], { system: ask.system, feature: 'studio' }))
-  return { ...studio.deckAnswer(r?.text), model: r.model, by: await byName(r.model) }
+  return { ...studio.deckAnswer(r?.text, (Array.isArray(b.slides) ? b.slides.map(String) : []).join('\n')), model: r.model, by: await byName(r.model) }
 }))
 // A sheet's AI Assist (studio.sheetAsk): the cells picked and what to do with them, answered by
 // Studio's model (the one picked for it, else AI Assist's) as a change the page shows on the sheet
@@ -1969,6 +1970,15 @@ app.get('/api/frames/:id', (req, res) => {
   if (html == null) return res.status(404).type('text/plain').send('Not found')
   res.set({ 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': frames.FRAME_CSP })
   res.send(html)
+})
+
+// A picture from the web that a file open in Files or Studio names (webpics.js). Asked for by the page's
+// own code, with a POST: no address in a text (an <img> in a summary, say) can make a page ask.
+app.post('/api/web-pictures', async (req, res) => {
+  try {
+    const p = await webPics.picture(req.body?.url)
+    res.set({ 'Content-Type': p.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(p.body)
+  } catch (e) { res.status(e.status || 502).json({ error: e.message }) }
 })
 
 // ---------- Copies between your devices, and from your phone (transfers.js) ----------

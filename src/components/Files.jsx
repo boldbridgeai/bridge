@@ -18,7 +18,8 @@ import java from 'highlight.js/lib/languages/java'
 import ini from 'highlight.js/lib/languages/ini'
 import diffLang from 'highlight.js/lib/languages/diff'
 import dockerfile from 'highlight.js/lib/languages/dockerfile'
-import { markdownHtml } from '../markdown.js'
+import { markdownHtml, leaveOut } from '../markdown.js'
+import { webPicture } from '../webpics.js'
 import Icon from './Icon.jsx'
 import CopyButton from './CopyButton.jsx'
 import { copyText } from '../copy.js'
@@ -152,13 +153,19 @@ export function Markdown({ text, pane, filePath, onOpenPath, base = BASE }) {
   const ref = useRef(null)
   const html = useMemo(() => {
     const body = text.replace(/^---\n[\s\S]*?\n---\n/, '') // hide YAML frontmatter
-    return markdownHtml(body)
+    return markdownHtml(body, { yours: true })
   }, [text])
   useEffect(() => {
     const el = ref.current
     if (!el) return
     const dir = parentOf(filePath)
     el.querySelectorAll('img').forEach((img) => {
+      // One on the web, as it comes; one that can't be had is its words, a link to it.
+      const web = img.getAttribute('data-web')
+      if (web) {
+        if (!img.getAttribute('src')) webPicture(web).then((url) => { img.src = url }, () => leaveOut(img, web, t("This picture didn't load. This opens it in your browser.")))
+        return
+      }
       const src = img.getAttribute('src') || ''
       if (src && !/^(https?:|data:|\/api\/|\/m\/)/.test(src)) img.src = `${base}/api/agents/${enc(pane)}/raw?path=${enc(normalize(`${dir}/${src}`))}`
     })

@@ -12,6 +12,7 @@ import { Item, Swatches, Glyph, OneRow, COMMON_FONTS, SIZES, fontHere } from '..
 import { Menu, Present, DeckFind, AiPanel, deckAssist, useSize } from './DeckParts.jsx'
 import { deckRenderer, PLAIN, withFront, FRONT_COLORS } from '../deck.js'
 import { slidesOf } from '../pptx.js'
+import { drawnHere } from '../../../webpics.js'
 import { Threads, SAY, useAuthor } from '../doccomments.jsx'
 import { useDeckThreads } from '../deckcomments.jsx'
 import '../deck.css'
@@ -1036,7 +1037,7 @@ function Slides({ doc, file, onDirty, onStats, handle, readOnly = false, onOpen 
     return lines.join('\n').trim()
   }
   const aiSlides = () => { flushTyping(); return slidesRef.current.map(asMarkdown) }
-  const aiDraw = (texts) => previewer.render(`---\nmarp: true\n---\n\n${texts.join('\n\n---\n\n')}\n`).slides
+  const aiDraw = (texts) => previewer.render(`---\nmarp: true\n---\n\n${texts.join('\n\n---\n\n')}\n`).slides.map(drawnHere)
   const LAYOUT_TYPE = { title: ['title'], section: ['secHead'], cols: ['twoObj', 'twoTxTwoObj'], picture: ['picTx'] }
   const slideFromMarkdown = (md) => {
     const [m] = slidesOf(`---\nmarp: true\n---\n\n${md}\n`)

@@ -52,6 +52,8 @@ function search(q, quotesCount, newsCount) {
   const news = newsCount ? Array.from({ length: Math.min(newsCount, 3) }, (_, i) => ({
     uuid: `${q}-${i}`, title: `${q} headline ${i + 1}`, publisher: 'Stand-in Wire', link: `https://news.example.com/${encodeURIComponent(q)}/${i}`,
     providerPublishTime: Math.floor(Date.now() / 1000) - i * 3600, relatedTickers: [q],
+    // (The first one's small picture where Yahoo keeps them, the second's somewhere else.)
+    ...(i < 2 ? { thumbnail: { resolutions: [{ url: `https://${i ? 'elsewhere.example' : 's.yimg.com'}/uu/${i}.png`, width: 140, height: 140 }] } } : {}),
   })) : []
   return [200, { quotes, news }]
 }

@@ -8,6 +8,7 @@ import ShareOut from '../../share/ShareOut.jsx'
 import { typeOf, mb } from '../../share/out.js'
 import { rawUrl } from './files.js'
 import { picture, leftOut } from '../meetings/exporting.js'
+import { isWebPicture, webPicture } from '../../webpics.js'
 import { t } from '../../i18n/index.js'
 
 // The page as it shows, as the document Studio's PDF and Word writers take (Tiptap JSON), each of its
@@ -20,13 +21,15 @@ async function docOf(view) {
   const dom = view.cloneNode(true)
   // (What's only on screen: page breaks drawn, handles, a tracked deletion's words, a comment's marks.)
   for (const x of dom.querySelectorAll('.sd-pb, .sd-pb-top, .sd-pb-end, tr.sd-pb-row, [data-resize-handle], .ProseMirror-separator, del.sd-rev, .sd-x:not(.sd-x-fld), .sd-pbr, .sd-xbl-label')) x.remove()
+  // (One from the web is shown as it came here, a blob: address: its own again, then fetched below.)
+  for (const x of dom.querySelectorAll('img[data-web]')) x.setAttribute('src', x.getAttribute('data-web'))
   const doc = generateJSON(clean(dom.innerHTML), [StarterKit, ImageNode, TaskList, TaskItem, Table, TableRow, TableCell, TableHeader])
   const pics = []
   const walk = (n) => { if (n.type === 'image') pics.push(n); for (const k of n.content || []) walk(k) }
   walk(doc)
   let lost = 0
   for (const n of pics) {
-    try { Object.assign(n.attrs, await picture(n.attrs.src)) } catch { n.lost = true; lost++ }
+    try { Object.assign(n.attrs, await picture(isWebPicture(n.attrs.src) ? await webPicture(n.attrs.src) : n.attrs.src)) } catch { n.lost = true; lost++ }
   }
   const prune = (n) => { if (n.content) n.content = n.content.filter((k) => !k.lost).map(prune); return n }
   return { doc: prune(doc), lost }

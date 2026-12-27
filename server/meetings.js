@@ -28,7 +28,7 @@ import * as notesync from '../shared/notesync.js'
 import * as voices from './voices.js'
 import * as sights from './sights.js'
 import * as doctext from './doctext.js'
-import { DECK_RULES } from './studio.js'
+import { DECK_RULES, withoutPictures } from './studio.js'
 import { canOpen } from './files.js'
 import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
@@ -5636,7 +5636,7 @@ export async function deck(id, { model } = {}) {
     'Answer with the deck and nothing else: a front matter block (---, marp: true, paginate: true, ---), then its slides.',
   ].filter(Boolean).join('\n')
   const r = await replyAny(use, [{ role: 'user', text: ask }], { system: 'You turn meeting notes into clear, short slide decks in Marp Markdown.', ...how(pick) })
-  let md = String(r.text || '').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1').trim()
+  let md = withoutPictures(String(r.text || '').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1').trim())
   if (!/^---\s*\n[\s\S]*?\bmarp:\s*true\b/.test(md)) md = `---\nmarp: true\npaginate: true\n---\n\n${md.replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '')}`
   const dir = path.join(DATA, 'studio', 'files')
   fs.mkdirSync(dir, { recursive: true })
