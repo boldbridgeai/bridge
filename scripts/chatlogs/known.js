@@ -186,7 +186,7 @@ export const KNOWN = {
           types: {
             // What a step was given, whichever tool it used (the names its retired ones had too, and
             // other CLIs' that otherlogs.js reads alike); then what each tool Chat knows is given.
-            call: { needs: { name: 'text', args: 'group' }, may: Object.fromEntries(['toolSummary', 'CommandLine', 'Description', 'Path', 'AbsolutePath', 'TargetFile', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'Query', 'Pattern', 'pattern', 'query', 'Url', 'url', 'dir_path', 'DirectoryPath', 'SearchPath', 'Target', 'Replacement', 'Edits', 'Content', 'content', 'questions', 'Subagents', 'ServerName', 'ToolName', 'todos', 'plan', 'steps'].map((x) => [`args.${x}`, ANY])) },
+            call: { needs: { name: 'text', args: 'group' }, may: Object.fromEntries(['toolSummary', 'CommandLine', 'Description', 'Path', 'AbsolutePath', 'TargetFile', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'Query', 'Pattern', 'pattern', 'query', 'Url', 'url', 'dir_path', 'DirectoryPath', 'SearchPath', 'Target', 'Replacement', 'Edits', 'Content', 'content', 'questions', 'Subagents', 'ServerName', 'ToolName', 'todos', 'plan', 'steps', 'Edits[].Target', 'Edits[].Replacement', 'questions[].question', 'Subagents[].Role', 'Subagents[].TypeName', ...['title', 'status', 'content', 'step', 'description'].map((x) => `steps[].${x}`)].map((x) => [`args.${x}`, ANY])) },
             'call run_command': { needs: { 'args.CommandLine': 'text' } },
             'call read_file': { needs: { 'args.Path': 'text' } },
             'call edit_file': { needs: { 'args.Path': 'text' }, may: { 'args.Target': 'text', 'args.Replacement': 'text', 'args.Edits': 'list text' } },

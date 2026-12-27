@@ -1,4 +1,4 @@
-// Made-up logs of Claude Code and Codex, written as each writes its own (for cli-versions, and its
+// Made-up logs of Claude Code, Codex and Antigravity CLI, written as each writes its own (for cli-versions, and its
 // stand-in CLI, stand-ins/chat-cli.mjs), and the same with one thing changed, as a new version might.
 //   new CliLog({ kind, home, cwd, change, live })   live: with the time as it is, else a second apart
 //   madeUp(folder, { kind, change, turns })         a home with the whole conversation in it
@@ -12,18 +12,23 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { TURNS, FILE_BEFORE } from '../../scripts/chatlogs/conversation.js'
 
+// What each is on at first, what it's switched to, and the version these are the logs of.
+export const MODELS = { claude: ['claude-opus-5-6', 'claude-sonnet-5-6'], codex: ['gpt-6.2-sol', 'gpt-6.3-astra'], agy: ['gemini-4-neon-high', 'gemini-4-carbon-high'] }
+const VERSIONS = { claude: '2.1.354', codex: '0.180.0', agy: '1.6.4' }
 const two = (n) => String(n).padStart(2, '0')
 const id7 = () => crypto.randomUUID()
+export const asJson = (args) => Object.fromEntries(Object.entries(args || {}).map(([k, v]) => [k, JSON.stringify(v)]))
+const inShort = ({ response_id: _, ...e }) => (Array.isArray(e.tool_calls) ? { ...e, tool_calls: e.tool_calls.map((c) => ({ ...c, args: asJson(c.args) })) } : e)
 
 export class CliLog {
-  constructor({ kind, home, cwd, change = {}, live = false, version = kind === 'claude' ? '2.1.354' : '0.180.0', id = null, at = Date.now() - 300000 }) {
-    Object.assign(this, { kind, home, cwd, change, live, version, id: id || id7(), t: at, prev: null, n: 0, model: kind === 'claude' ? 'claude-opus-5-6' : 'gpt-6.2-sol' })
+  constructor({ kind, home, cwd, change = {}, live = false, version = VERSIONS[kind], id = null, at = Date.now() - 300000 }) {
+    Object.assign(this, { kind, home, cwd, change, live, version, id: id || id7(), t: at, prev: null, n: 0, model: MODELS[kind][0], told: null, notice: false })
     this.file = null
   }
   now() { return this.live ? Date.now() : (this.t += 1000) }
   // Its file: made with the first entry.
   place(id = this.id) {
-    const f = this.kind === 'claude' ? path.join('.claude', 'projects', this.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`) : (() => {
+    const f = this.kind === 'agy' ? path.join('.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl') : this.kind === 'claude' ? path.join('.claude', 'projects', this.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`) : (() => {
       const d = new Date(this.live ? Date.now() : this.t)
       const day = [String(d.getFullYear()), two(d.getMonth() + 1), two(d.getDate())]
       return path.join('.codex', 'sessions', ...day, `rollout-${day.join('-')}T${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}-${id}.jsonl`)
@@ -33,7 +38,12 @@ export class CliLog {
   put(e) {
     if (!this.file) { this.file = this.place(); fs.mkdirSync(path.dirname(this.file), { recursive: true }) }
     const made = this.change.entry ? this.change.entry(e, this) : e
-    for (const x of [made].flat().filter(Boolean)) fs.appendFileSync(this.file, typeof x === 'string' ? x : `${JSON.stringify(x)}\n`)
+    for (const x of [made].flat().filter(Boolean)) {
+      fs.appendFileSync(this.file, typeof x === 'string' ? x : `${JSON.stringify(x)}\n`)
+      // (Antigravity CLI's short one beside it: each argument as JSON.)
+      const short = this.kind === 'agy' && path.join(path.dirname(this.file), 'transcript.jsonl')
+      if (short && short !== this.file) fs.appendFileSync(short, typeof x === 'string' ? x : `${JSON.stringify(inShort(x))}\n`)
+    }
   }
   // On in a file of its own, with another id. first: its first entry; all: what came before too.
   moveTo({ first = null, all = false, id = id7() } = {}) {
@@ -65,8 +75,20 @@ export class CliLog {
     this.x('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `<environment_context>\n  <cwd>${this.cwd}</cwd>\n</environment_context>` }] })
   }
 
-  // ---------- Both ----------
+  // ---------- Antigravity CLI ----------
+  a(source, type, more) { this.put({ step_index: this.n++, source, type, status: 'DONE', created_at: `${new Date(this.now()).toISOString().slice(0, 19)}Z`, ...more }) }
+  plans(more) { this.a('MODEL', 'PLANNER_RESPONSE', { model: this.model, input_tokens: 1000, cache_read_tokens: 0, output_tokens: 20, response_id: 'resp_x', ...more }) }
+
+  // ---------- Each ----------
   you(text) {
+    if (this.kind === 'agy') {
+      const set = this.told !== this.model ? `\n<USER_SETTINGS_CHANGE>\nThe user changed setting \`Model Selection\` from ${this.told || 'None'} to ${this.model}. No need to comment on this change if the user doesn't ask about it.\n</USER_SETTINGS_CHANGE>` : ''
+      this.a('USER_EXPLICIT', 'USER_INPUT', { content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: ${new Date(this.live ? Date.now() : this.t).toISOString()}.\n</ADDITIONAL_METADATA>${set}` })
+      this.told = this.model
+      if (this.notice) this.a('SYSTEM', 'SYSTEM_MESSAGE', { content: 'The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Notice] All your background tasks have been stopped due to server restart.\n</SYSTEM_MESSAGE>' })
+      this.notice = false
+      return
+    }
     if (this.kind === 'claude') return this.c({ type: 'user', message: { role: 'user', content: text } })
     if (!this.file) this.meta()
     this.x('turn_context', { cwd: this.cwd, model: this.model, effort: 'low', summary: 'none', approval_policy: 'never' })
@@ -75,6 +97,7 @@ export class CliLog {
     this.item({ type: 'UserMessage', content: [{ type: 'text', text, text_elements: [] }] })
   }
   it(text) {
+    if (this.kind === 'agy') return this.plans({ content: text })
     if (this.kind === 'claude') return this.says([{ type: 'text', text }])
     this.x('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }], phase: 'final_answer' })
     this.item({ type: 'AgentMessage', content: [{ type: 'Text', text }], phase: 'final_answer' })
@@ -83,6 +106,11 @@ export class CliLog {
   }
   // A step and what came back, by the tool's name and what it was given.
   step(name, input, output, result) {
+    if (this.kind === 'agy') {
+      this.plans({ tool_calls: [{ name, args: input }] })
+      this.a('MODEL', 'GENERIC', { content: `Created At: ${new Date(this.t).toISOString()}\nCompleted At: ${new Date(this.t).toISOString()}\n${output}`, ...result })
+      return
+    }
     const call = `call_${id7().replace(/-/g, '')}`
     if (this.kind === 'claude') {
       this.says([{ type: 'tool_use', id: call, name, input }])
@@ -95,23 +123,29 @@ export class CliLog {
     this.x('response_item', { type: 'custom_tool_call_output', call_id: call, output: [{ type: 'input_text', text: `Script completed\nWall time 0.1 seconds\nOutput:\n${output}` }] })
   }
   ran(command, output = 'lantern-ok') {
-    if (this.kind === 'claude') this.step('Bash', { command, description: 'Run it' }, output, { stdout: output, stderr: '', interrupted: false })
+    if (this.kind === 'agy') this.step('run_command', { CommandLine: command, WaitMsBeforeAsync: 10000, toolSummary: 'Run the check' }, `Command exited with code 0.\n\nCommand output:\n${output}\r\n`, { exit_code: 0 })
+    else if (this.kind === 'claude') this.step('Bash', { command, description: 'Run it' }, output, { stdout: output, stderr: '', interrupted: false })
     else this.step('exec_command', command, output, { type: 'CommandExecution', command: ['/bin/bash', '-lc', command], cwd: this.cwd, status: 'completed', exit_code: 0 })
   }
   edited(file, from, to) {
     const full = path.join(this.cwd, file)
-    if (this.kind === 'claude') {
+    if (this.kind === 'agy') {
+      this.step('read_file', { Path: full }, `Showing lines 1-3 of 3\n${FILE_BEFORE.trim()}`)
+      this.step('edit_file', { Path: full, Replacement: to, Target: from }, `Made 1 replacement in ${full} starting at line 2 (+1/-1 lines).`)
+    } else if (this.kind === 'claude') {
       this.step('Read', { file_path: full }, from, { type: 'text', file: { filePath: full, content: from } })
       this.step('Edit', { file_path: full, old_string: from, new_string: to }, 'The file has been updated.', { filePath: full, oldString: from, newString: to, originalFile: FILE_BEFORE, structuredPatch: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 3, lines: [' name = kettle', `-${from}`, `+${to}`, ' wait = 20'] }] })
     } else this.step('apply_patch', `*** Begin Patch\n*** Update File: ${file}\n@@\n-${from}\n+${to}\n*** End Patch`, '', { type: 'FileChange', status: 'completed', stdout: '', stderr: '', changes: { [full]: { type: 'update', unified_diff: `@@ -2 +2 @@\n-${from}\n+${to}\n`, move_path: null } } })
   }
   switched(model) {
     this.model = model
+    if (this.kind === 'agy') return // (said with your next message)
     if (this.kind === 'claude') { this.command('model', model); this.c({ type: 'user', message: { role: 'user', content: `<local-command-stdout>Set model to ${model} and saved as your default for new sessions</local-command-stdout>` } }) } else this.x('event_msg', { type: 'thread_settings_applied', thread_settings: { model, reasoning_effort: 'low', service_tier: null } })
   }
-  resumed() { this.change.resume?.(this) }
+  resumed() { this.notice = true; this.change.resume?.(this) }
   compacted() {
     if (this.change.compact) return this.change.compact(this)
+    if (this.kind === 'agy') { this.you('/compact'); this.a('SYSTEM', 'CHECKPOINT', { input_tokens: 1000, cache_read_tokens: 0, output_tokens: 20, response_id: 'resp_x', content: '# Resuming from a compaction\n\nWhere it stands.' }); return }
     if (this.kind === 'codex') { this.x('compacted', { message: 'Where it stands.', replacement_history: [] }); this.x('event_msg', { type: 'item_completed', thread_id: this.id, turn_id: 't', item: { type: 'ContextCompaction', id: id7() } }); return }
     const kept = this.prev
     this.c({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', level: 'info', logicalParentUuid: kept, compactMetadata: { trigger: 'manual', preTokens: 100 } }, false)
@@ -119,9 +153,9 @@ export class CliLog {
     this.command('compact')
     this.c({ type: 'user', message: { role: 'user', content: '<local-command-stdout>Compacted</local-command-stdout>' } })
   }
-  // A new conversation: Claude Code's log begins with the command; Codex's with its first message.
+  // A new conversation: Claude Code's log begins with the command; the others' with its first message.
   cleared() {
-    Object.assign(this, { id: id7(), file: null, prev: null, n: 0 })
+    Object.assign(this, { id: id7(), file: null, prev: null, n: 0, told: null })
     if (this.kind === 'claude') this.command('clear')
   }
 }
@@ -137,10 +171,10 @@ export function madeUp(folder, { kind, change = {}, turns = TURNS }) {
   for (const [i, t] of turns.entries()) {
     const run = () => said.runs.at(-1).sent
     if (t.before === 'resume') { said.runs.push({ startedAt: log.t + 200, sessionId: log.id, sent: [] }); log.resumed() }
-    if (t.before === 'model') { run().push({ command: true, step: t.step, text: '/model other', in: log.t + 100 }); log.switched(kind === 'claude' ? 'claude-sonnet-5-6' : 'gpt-6.3-astra') }
+    if (t.before === 'model') { run().push({ command: true, step: t.step, text: '/model other', in: log.t + 100 }); log.switched(MODELS[kind][1]) }
     if (t.before === 'compact') { run().push({ command: true, step: t.step, text: '/compact', in: log.t + 100 }); log.compacted() }
-    if (t.before === 'clear') { run().push({ command: true, clear: true, step: t.step, text: kind === 'claude' ? '/clear' : '/new', in: log.t + 100 }); log.cleared() }
-    run().push({ step: t.step, text: t.text, reply: t.reply, in: log.t + 200, model: log.model, ...(t.before && { before: t.before }), ...(t.does && { does: t.does }), ...(i === 0 && { opening: true }) })
+    if (t.before === 'clear') { run().push({ command: true, clear: true, step: t.step, text: kind === 'codex' ? '/new' : '/clear', in: log.t + 100 }); log.cleared() }
+    run().push({ step: t.step, text: t.text, reply: t.reply, in: log.t + 200, model: log.model, ...(t.before && { before: t.before }), ...(t.does && { does: t.does }), ...(t.from && { from: t.from, to: t.to }), ...(i === 0 && { opening: true }) })
     log.you(t.text)
     if (t.does === 'command') log.ran(t.command)
     if (t.does === 'edit') log.edited(t.file, t.from, t.to)

@@ -3,8 +3,8 @@
 // log for a folder is, the session it started after a time (agents.js sessionId 'discover': no new flags, so an
 // older version still starts), and its messages in the shape Chat shows (transcripts.js).
 // Formats as of Gemini CLI 0.72, Qwen Code 0.29, Copilot CLI 1.0.124 and Cursor Agent 2026.12.04,
-// read from their published source; Antigravity CLI's (1.5.27) as its docs and others' readers of it
-// say. OpenCode, Crush, Goose, Kiro CLI and Grok keep theirs in SQLite and Amp on its servers: their
+// read from their published source; Antigravity CLI's as its docs and others' readers of it say
+// (1.5.27), and as it writes them (1.6.4, .github/workflows/cli-versions.yml). OpenCode, Crush, Goose, Kiro CLI and Grok keep theirs in SQLite and Amp on its servers: their
 // Chat is made from their terminal (termchat.js), as is any of these whose log isn't found. A log
 // that can't be read is said so in Chat, which shows what the terminal showed instead (index.js chatOf).
 import fs from 'node:fs'
@@ -376,15 +376,17 @@ export function agyUserText(raw) {
   return without(without(s, 'ADDITIONAL_METADATA'), 'USER_SETTINGS_CHANGE').trim()
 }
 // A tool's arguments, each as itself: 1.5 writes each one JSON-encoded in either file ("Path":
-// "\"/a/b.js\"", "Edits": "[…]"; its issue 2473), older ones only in the compact one. A string is
-// one when it's quoted; a list or an object only for the arguments that hold one (a file's Content
-// that is JSON stays the text it is).
+// "\"/a/b.js\"", "Edits": "[…]"; its issue 2473), older ones and 1.6 only in the compact one. A string
+// is one when it's quoted, in a call that has none written as it is (a path isn't quoted then): a line
+// an edit changes can be in quotes itself, and keeps them. A list or an object is one only for the
+// arguments that hold one (a file's Content that is JSON stays the text it is).
 const AGY_LISTS = new Set(['Edits', 'Subagents', 'questions', 'steps', 'Arguments', 'ArtifactMetadata', 'options', 'ConversationIds', 'ImagePaths'])
 function agyArgs(raw) {
   if (!raw || typeof raw !== 'object') return {}
   const out = {}
+  const asIs = Object.values(raw).some((v) => typeof v === 'string' && !/^(?:["[{]|-?\d|(?:true|false|null)$)/.test(v))
   for (const [k, v] of Object.entries(raw)) {
-    if (typeof v === 'string' && ((v.length > 1 && v.startsWith('"') && v.endsWith('"')) || (AGY_LISTS.has(k) && /^[[{]/.test(v) && /[\]}]$/.test(v)))) {
+    if (typeof v === 'string' && ((!asIs && v.length > 1 && v.startsWith('"') && v.endsWith('"')) || (AGY_LISTS.has(k) && /^[[{]/.test(v) && /[\]}]$/.test(v)))) {
       try { out[k] = JSON.parse(v); continue } catch { /* keep string */ }
     }
     out[k] = v

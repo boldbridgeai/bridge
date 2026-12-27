@@ -1,4 +1,4 @@
-// Chat against each new version of Claude Code and Codex (scripts/chatlogs.mjs, cli-versions.yml):
+// Chat against each new version of Claude Code, Codex and Antigravity CLI (scripts/chatlogs.mjs, cli-versions.yml):
 // what Chat knows of their logs against what its readers really look at; made-up logs, as they are
 // and changed as a new version might change them, each held against Chat; the stand-in CLIs taken
 // through the whole conversation; which version is taken, where a real CLI may run, and the workflow.
@@ -6,6 +6,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import http from 'node:http'
+import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { checks, OUT, ROOT, IS_WIN } from '../lib/harness.mjs'
 
@@ -17,23 +19,25 @@ const home = fs.realpathSync(path.join(base, 'home'))
 Object.assign(process.env, { HOME: home, USERPROFILE: home, BRIDGE_HOME: path.join(base, 'data') })
 delete process.env.CODEX_HOME
 delete process.env.CLAUDE_CONFIG_DIR
+delete process.env.AGY_HOME
 if (os.homedir() !== home) throw new Error('the home isn\'t this suite\'s')
 const { KNOWN } = await import('../../scripts/chatlogs/known.js')
 const { shapesOf } = await import('../../scripts/chatlogs/compare.mjs')
 const { TURNS } = await import('../../scripts/chatlogs/conversation.js')
-const { mayRun, drive } = await import('../../scripts/chatlogs/drive.mjs')
-const { pick, installedIn } = await import('../../scripts/chatlogs/version.mjs')
+const { mayRun, drive, startsWith } = await import('../../scripts/chatlogs/drive.mjs')
+const { pick, pickVersion, installedIn, fromManifest, download } = await import('../../scripts/chatlogs/version.mjs')
 const { callsFor } = await import('../../scripts/chatlogs/model.mjs')
-const { madeUp } = await import('../lib/clilogs.mjs')
+const { madeUp, asJson } = await import('../lib/clilogs.mjs')
 const { samples, readsOf, driftOf, kindsNamed } = await import('../lib/logreads.mjs')
 
 // ---------- What's written down is what the readers do ----------
 const seen = await readsOf({ home, ...samples(home) }, KNOWN)
 const drift = driftOf(seen, KNOWN)
 ok(!drift.length, 'known.js says what Chat\'s readers look at in a log, no more and no less', drift.slice(0, 12).join('\n'))
-const readers = [path.join(ROOT, 'server', 'transcripts.js'), path.join(ROOT, 'server', 'codexcode.js'), path.join(ROOT, 'server', 'whosechat.js'), path.join(ROOT, 'server', 'edits.js')]
-// (Antigravity CLI's own kind; what a changed file and a picture say of themselves.)
-const OTHERS = ['PLANNER_RESPONSE', 'add', 'delete', 'base64']
+const readers = ['transcripts.js', 'codexcode.js', 'otherlogs.js', 'whosechat.js', 'agychat.js', 'edits.js'].map((f) => path.join(ROOT, 'server', f))
+// (What a changed file and a picture say of themselves; and of the other CLIs otherlogs.js reads, Gemini
+// CLI's, Copilot CLI's and Cursor Agent's.)
+const OTHERS = ['add', 'delete', 'base64', 'gemini']
 ok(!kindsNamed(readers, KNOWN, OTHERS).length, 'and has every kind of entry the readers name', kindsNamed(readers, KNOWN, OTHERS).join(', '))
 const without = (kind, change) => { const k = structuredClone(KNOWN); change(k[kind]); return k }
 {
@@ -41,6 +45,8 @@ const without = (kind, change) => { const k = structuredClone(KNOWN); change(k[k
   ok(driftOf(seen, less).some((d) => /Chat reads sessions\[\]\.via of "derived-from"/.test(d)), 'a field the readers look at and known.js doesn\'t have is found')
   const more = without('codex', (k) => { k.reads.turn_context.needs['payload.mood'] = 'text' })
   ok(driftOf(seen, more).some((d) => /says Chat reads payload\.mood of "turn_context" entries, and it doesn't/.test(d)), 'so is one it says is read that nobody reads')
+  const args = without('agy', (k) => { delete k.reads.PLANNER_RESPONSE.lists.types.call.may['args.Replacement'] })
+  ok(driftOf(seen, args).some((d) => /Antigravity CLI: Chat reads args\.Replacement of call blocks/.test(d)), 'also what a tool was given, which its reader copies before it looks', driftOf(seen, args).join('\n'))
   const kind = without('codex', (k) => { delete k.reads['event_msg thread_rolled_back'] })
   ok(kindsNamed(readers, kind, OTHERS).join() === 'thread_rolled_back', 'and a kind the readers name that it doesn\'t have')
 }
@@ -61,12 +67,18 @@ const leaks = (text) => [...SECRETS.filter((s) => text.toLowerCase().includes(St
 const said = (e) => e.type === 'user' && typeof e.message?.content === 'string' && !/^</.test(e.message.content) && !e.isCompactSummary
 const fork = (was, id) => ({ type: 'derived-from', v: 1, sessionId: id, sessions: [{ type: 'claude_code_session', id: was, via: 'fork' }] })
 const item = (type) => (e) => e.payload?.item?.type === type
+// Antigravity CLI's: each tool call of an entry, changed.
+const calls = (f) => (e) => (e.tool_calls ? { ...e, tool_calls: e.tool_calls.map(f) } : e)
 const CASES = [
   // As they are now, and what each has done before that Chat follows since.
   { name: 'Claude Code as it is', kind: 'claude', green: true, quiet: true },
   { name: 'Codex as it is', kind: 'codex', green: true, quiet: true },
   { name: 'like 2.1.354: resumed, it goes on in a new file that says so and has it all', kind: 'claude', green: true, change: { resume: (l) => l.moveTo({ first: fork, all: true }) }, news: [/split over 2 files: it goes on in another one from a message after resuming on.*says which one it carries on, and has what came before too\. Chat follows it there/] },
   { name: 'like 2.1.354: summed up, it goes on in a new file', kind: 'claude', green: true, change: { compact: (l) => { l.change = {}; l.compacted(); l.moveTo({ first: fork, all: true }) } }, news: [/split over 2 files: .*from a message after \/compact on.*Chat follows it there/] },
+  { name: 'Antigravity CLI as it is', kind: 'agy', green: true, quiet: true },
+  { name: 'like 1.5: each thing a tool was given as JSON', kind: 'agy', green: true, quiet: true, change: { entry: calls((c) => ({ ...c, args: asJson(c.args) })) } },
+  { name: 'resumed, it goes on in another conversation that has it all', kind: 'agy', green: true, change: { resume: (l) => l.moveTo({ all: true }) }, news: [/split over 2 files: .*doesn't say that it carries another on, and has what came before too\. Chat follows it there/] },
+  { name: 'only its short log', kind: 'agy', green: true, change: { file: (f) => f.replace('_full', ''), entry: calls((c) => ({ ...c, args: asJson(c.args) })) }, news: [/^A log named another way: `~\/\.gemini\/antigravity-cli\/brain\/<id>\/\.system_generated\/logs\/transcript\.jsonl`/] },
   { name: 'a message sent while it worked, logged as an attachment', kind: 'claude', green: true, change: { entry: (e) => (said(e) && e.message.content === TURNS[3].text ? { ...e, type: 'attachment', message: undefined, attachment: { type: 'queued_command', prompt: e.message.content, commandMode: 'prompt' } } : e) } },
   { name: '/model logged as a system entry', kind: 'claude', green: true, change: { entry: (e) => (/command-name>\/model|Set model to/.test(e.message?.content || '') ? { ...e, type: 'system', subtype: 'local_command', content: e.message.content, message: undefined } : e) } },
   { name: 'big lines of its own between the messages', kind: 'claude', green: true, quiet: true, change: { entry: (e) => (said(e) ? [{ type: 'api-request-blob', data: 'x'.repeat(600000) }, e] : e) } },
@@ -86,6 +98,7 @@ const CASES = [
   { name: 'a new kind of entry and a new field', kind: 'claude', green: true, change: { entry: (e) => (said(e) ? [{ type: 'mood-ring', colour: 'secret blue' }, { ...e, weather: 'secret rain' }] : e) }, news: [/A kind of entry never seen before: `mood-ring` \(8 times\)/, /Fields never seen before in `user` entries: `weather` \(text\)/] },
   { name: 'names somebody chose where a kind and a field are', kind: 'codex', green: true, change: { entry: (e) => (e.type === 'turn_context' ? [{ type: 'event_msg', timestamp: e.timestamp, payload: { type: 'the secret plan.txt' } }, { ...e, 'my secret/file': 1 }] : e) }, news: [/A kind of entry never seen before: `event_msg \(a name not shown\)`/, /Fields never seen before in `turn_context` entries: `\(a name not shown\)` \(a number\)/] },
   { name: 'the logs under another name', kind: 'codex', green: true, change: { file: (f) => f.replace('rollout-', 'thread-') }, news: [/^A log named another way: `~\/\.codex\/sessions\/<time>\/<time>\/<time>\/\*-<time>-<id>\.jsonl`/] },
+  { name: 'a new kind of step and a new field', kind: 'agy', green: true, change: { entry: (e) => (e.type === 'USER_INPUT' ? [e, { type: 'MOOD_RING', source: 'SYSTEM', status: 'DONE', content: 'secret blue' }] : e.type === 'GENERIC' ? { ...e, weather: 'secret rain' } : e) }, news: [/A kind of entry never seen before: `MOOD_RING` \(9 times\)/, /Fields never seen before in `GENERIC` entries: `weather` \(text\)/] },
   // What Chat would miss.
   { name: 'on in a new file that doesn\'t say so', kind: 'codex', change: { resume: (l) => l.moveTo({ all: true }) }, miss: [/^Your messages would be missing from Chat \(a message after resuming; a message after \/compact\): in another file than the one Chat reads/, /^Its answers would be missing/], news: [/doesn't say that it carries another on, and has what came before too\. Chat doesn't go on to it/] },
   { name: 'your messages under another kind', kind: 'claude', change: { entry: (e) => (said(e) ? { ...e, type: 'human_turn' } : e) }, miss: [/^Your messages would be missing from Chat \(the first message; .*\): logged in `human_turn` entries/], news: [/never seen before: `human_turn` \(8 times\)/] },
@@ -99,10 +112,16 @@ const CASES = [
   { name: 'each message twice', kind: 'claude', change: { entry: (e) => { if (!said(e)) return e; const uuid = `${e.uuid.slice(0, -4)}ffff`; return [{ ...e, uuid }, { ...e, parentUuid: uuid }] } }, miss: [/^Chat shows your message 2 times \(the first message\)/] },
   { name: 'the logs in another folder', kind: 'claude', change: { file: (f) => f.replace('projects', 'threads') }, miss: [/^No log where Chat looks for one \(`~\/\.claude\/projects\/\*\/<id>\.jsonl`\)/, /kept in `~\/\.claude\/threads\/[^`]*<id>\.jsonl`, where Chat doesn't look/] },
   { name: 'the logs with another ending', kind: 'codex', change: { file: (f) => f.replace(/\.jsonl$/, '.ndjson') }, miss: [/^No log where Chat looks for one/, /kept in `~\/\.codex\/sessions\/<time>\/<time>\/<time>\/rollout-<time>-<id>\.ndjson`, where Chat doesn't look/] },
+  { name: 'its log begun anew when it\'s summed up', kind: 'agy', change: { compact: (l) => { l.change = {}; fs.writeFileSync(l.file, ''); l.compacted() } }, miss: [/^Your messages would be missing from Chat \(the first message; .*\): in none of its logs/] },
+  { name: 'your messages under another kind', kind: 'agy', change: { entry: (e) => (e.type === 'USER_INPUT' ? { ...e, type: 'HUMAN_TURN' } : e) }, miss: [/^Your messages would be missing from Chat \(the first message; .*\): logged in `HUMAN_TURN` entries/, /^Chat doesn't find the conversation that begins with a message after \/clear/], news: [/never seen before: `HUMAN_TURN` \(9 times\)/] },
+  { name: 'what a tool is given under other names', kind: 'agy', change: { entry: calls((c) => ({ ...c, args: Object.fromEntries(Object.entries(c.args).map(([k, v]) => [k === 'Path' ? 'File' : k, v])) })) }, miss: [/^`PLANNER_RESPONSE › call edit_file` entries have no `args\.Path` \(1 of 1\)/, /^Chat doesn't show the file it changed/] },
+  { name: 'the lines it changed kept another way', kind: 'agy', change: { entry: calls((c) => (c.name === 'edit_file' ? { ...c, args: { ...c.args, Target: c.args.Target.toUpperCase() } } : c)) }, miss: [/^Chat's diff of the file it changed doesn't have the lines as they are/] },
+  { name: 'the model by another name', kind: 'agy', change: { entry: (e) => (e.model ? { ...e, model: e.model.replace(/-high$/, '') } : e) }, miss: [/^Chat doesn't know the model it was on last \(after a message after \/clear\)/] },
+  { name: 'the logs in another folder', kind: 'agy', change: { file: (f) => f.replace('brain', 'threads') }, miss: [/^No log where Chat looks for one \(`~\/\.gemini\/antigravity-cli\/brain\/<id>\/\.system_generated\/logs\/transcript_full\.jsonl`\)/, /kept in `~\/\.gemini\/antigravity-cli\/threads\/<id>\/[^`]*\.jsonl`, where Chat doesn't look/] },
   { name: 'lines that aren\'t JSON', kind: 'codex', change: { entry: (e) => (item('AgentMessage')(e) ? '{"type": secret\n' : e) }, miss: [/^8 lines of its logs can't be read as JSON/] },
 ]
 const run = async (c) => {
-  const folder = path.join(base, 'logs', c.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60))
+  const folder = path.join(base, 'logs', `${c.kind} ${c.name}`.replace(/[^a-z0-9]+/gi, '-').slice(0, 60))
   madeUp(folder, { kind: c.kind, change: { ...c.change }, turns: c.turns })
   const [json, words] = [await check(folder, '--json'), await check(folder)]
   let r = null
@@ -110,7 +129,7 @@ const run = async (c) => {
   const say = r ? [...r.miss.map((x) => `misses: ${x}`), ...r.untried.map((x) => `not tried: ${x}`), ...r.news.map((x) => `new: ${x}`)].join('\n') : json.err
   const right = r && (c.green ? !r.miss.length : r.miss.length) && !r.untried.length && (!c.quiet || !r.news.length)
     && (c.miss || []).every((x) => r.miss.some((s) => x.test(s))) && (c.news || []).every((x) => r.news.some((s) => x.test(s)))
-  ok(right, `${c.kind === 'claude' ? 'Claude Code' : 'Codex'}, ${c.name}: ${c.green ? 'Chat shows it all' : 'what Chat would miss is said'}`, say)
+  ok(right, `${KNOWN[c.kind].name}, ${c.name}: ${c.green ? 'Chat shows it all' : 'what Chat would miss is said'}`, say)
   ok(json.code === (c.green ? 0 : 1) && words.code === json.code, `  and it ends ${c.green ? 'well' : 'red'}`, `${json.code} ${words.code}`)
   const got = leaks(words.out + json.out)
   ok(words.out.startsWith('## ') && !got.length, '  with nothing in the report of what was said, or where', got.join(' | '))
@@ -120,7 +139,7 @@ const queue = [...CASES]
 await Promise.all([1, 2, 3].map(async () => { for (let c; (c = queue.shift());) await run(c) }))
 
 // What's written down is what finds a new kind: with one taken out of it, it shows as new.
-for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', sessions: [] }], ['codex', 'event_msg thread_rolled_back', { type: 'event_msg', payload: { type: 'thread_rolled_back', num_turns: 1 } }]]) {
+for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', sessions: [] }], ['codex', 'event_msg thread_rolled_back', { type: 'event_msg', payload: { type: 'thread_rolled_back', num_turns: 1 } }], ['agy', 'CHECKPOINT', { type: 'CHECKPOINT' }]]) {
   const less = without(kind, (K) => { delete K.reads[k] })
   ok(shapesOf(kind, [e]).kinds.get(k).how === 'read' && shapesOf(kind, [e], less[kind]).kinds.get(k).how === 'new', `${k} would have been new before Chat knew it`)
 }
@@ -149,6 +168,44 @@ for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', s
   ok(got.version === '0.180.0' && got.program.endsWith(path.join('bin', 'codex.js')) && /no way to start/.test(no(() => installedIn('codex', put('b', '0.180.0', null)))), 'an installed one is found by its package, and one that can\'t start without its install scripts says so')
 }
 
+// Antigravity CLI: Google's list names its newest version, where that is and its SHA-512.
+{
+  const no = async (f) => { try { await f(); return '' } catch (e) { return e.message } }
+  const [files, sha512] = ['https://example.com/cli/', 'a'.repeat(128)] // private-ok: made-up address
+  const right = { version: '1.6.4', url: `${files}1.6.4-1/linux-x64/cli_linux_x64.tar.gz`, sha512 }
+  ok(fromManifest(right, files).version === '1.6.4', 'Google\'s list is read for Antigravity CLI\'s newest version')
+  const odd = [null, {}, { ...right, version: '1.6.4; id' }, { ...right, url: 'https://example.org/cli_linux_x64.tar.gz' }, { ...right, url: `${files}../other.tar.gz` }, { ...right, url: `${files}a.sh` }, { ...right, sha512: '' }, { ...right, sha512: sha512.slice(1) }]
+  const took = []
+  for (const m of odd) if (!/isn't as it was \(.+\), so nothing was downloaded/.test(await no(() => fromManifest(m, files)))) took.push(JSON.stringify(m))
+  ok(!took.length, 'one that names no plain version, another place or no SHA-512 is refused', took.join('\n'))
+  ok(/has only the newest version/.test(await no(() => pickVersion({ kind: 'agy', asked: '1.6.3' }))), 'and an older version asked for is, as the list has none')
+  if (IS_WIN) ok(true, '(it\'s downloaded on Linux only)')
+  else {
+    const made = path.join(base, 'agy-made')
+    const pack = (name, make) => { const d = path.join(made, name); fs.mkdirSync(d, { recursive: true }); make(path.join(d, 'antigravity')); spawnSync('tar', ['-czf', path.join(made, `${name}.tar.gz`), '-C', d, '.']); return fs.readFileSync(path.join(made, `${name}.tar.gz`)) }
+    const packed = { whole: pack('whole', (f) => fs.writeFileSync(f, 'a program')), link: pack('link', (f) => fs.symlinkSync('/etc/hosts', f)) }
+    let list = null
+    const server = http.createServer((req, res) => {
+      if (req.url === '/list') return res.end(JSON.stringify(list))
+      if (req.url === '/elsewhere') { res.writeHead(302, { location: '/list' }); return res.end() }
+      res.setHeader('last-modified', 'Thu, 24 Dec 2026 04:20:00 GMT')
+      res.end(packed[/^\/files\/(\w+)\.tar\.gz$/.exec(req.url)?.[1]] || '')
+    })
+    await new Promise((r) => server.listen(0, '127.0.0.1', r))
+    const at = `http://127.0.0.1:${server.address().port}`
+    const get = (name, sum, from = '/list') => { list = { version: '1.6.4', url: `${at}/files/${name}.tar.gz`, sha512: sum || crypto.createHash('sha512').update(packed[name]).digest('hex') }; const to = path.join(base, 'cli', `agy-${name}-${sum ? 'other' : 'same'}${from.slice(1)}`); return download(to, { list: at + from, files: `${at}/files/` }).then((r) => ({ ...r, to }), (e) => ({ why: e.message, to })) }
+    const good = await get('whole')
+    const has = good.why ? null : installedIn('agy', good.to)
+    ok(has?.version === '1.6.4' && good.filed === '2026-12-24' && fs.readFileSync(has.program, 'utf8') === 'a program' && !!(fs.statSync(has.program).mode & 0o111), 'its program is kept when its SHA-512 is the one in the list', good.why)
+    const other = await get('whole', 'b'.repeat(128))
+    ok(/isn't the Antigravity CLI 1\.6\.4 that Google's list describes: its SHA-512 is another/.test(other.why) && !fs.existsSync(other.to), 'one with another SHA-512 is refused, and nothing of it kept', other.why)
+    const link = await get('link')
+    ok(/what's called antigravity in it isn't a program/.test(link.why) && /isn't in that folder/.test(await no(() => installedIn('agy', link.to))), 'so is one that\'s a link to something else', link.why)
+    ok(!!(await get('whole', null, '/elsewhere')).why, 'and a list that sends on to another address')
+    server.close()
+  }
+}
+
 // ---------- Where a real CLI may run ----------
 {
   const program = '/srv/cli/node_modules/@openai/codex/bin/codex.js'
@@ -168,6 +225,9 @@ for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', s
   ok(names('claude', edit, [{ name: 'Read' }, { name: 'Edit' }]) === 'Read,Edit' && names('codex', cmd, [{ type: 'custom', name: 'exec' }]) === 'exec' && names('codex', cmd, [{ name: 'shell_command' }]) === 'shell_command' && names('codex', edit, [{ type: 'custom', name: 'apply_patch' }]) === 'apply_patch', 'the stand-in model asks for a step with whichever tool the CLI offers')
   const grouped = callsFor('codex', cmd, [{ type: 'namespace', name: 'box', tools: [{ type: 'function', name: 'exec_command' }] }]).calls[0]
   ok(grouped?.name === 'exec_command' && grouped.group === 'box', 'also one that comes in a group of tools', JSON.stringify(grouped))
+  ok(names('agy', cmd, [{ name: 'run_command' }]) === 'run_command' && names('agy', edit, [{ name: 'read_file' }, { name: 'edit_file' }]) === 'read_file,edit_file' && names('agy', edit, [{ name: 'write_file' }]) === 'write_file', 'Antigravity CLI\'s by its own names')
+  const [starts, goes] = [{ prompt: 'Hi' }, { resume: 'an-id' }].map((x) => startsWith('agy', { model: 'gemini-4-neon-high', cwd: '/x', version: '1.6.4', ...x }).join(' '))
+  ok(/^--dangerously-skip-permissions .*--model gemini-4-neon-high -i Hi$/.test(starts) && /--model gemini-4-neon-high --conversation an-id$/.test(goes), 'and it\'s started as Bridge AI starts it (agents.js)', `${starts}\n${goes}`)
   const why = callsFor('claude', cmd, [{ name: 'Terminal' }, { type: 'custom', name: 'my secret\n::error::x' }]).why
   ok(/offers no tool/.test(why) && /Terminal \(tool\), \* \(custom\)\)/.test(why), 'and says so when it knows none of them, with which it offers', why)
 }
@@ -183,16 +243,17 @@ else {
     await drive({ kind: name.split('.')[0], program, folder, version: '9.9.9', pace: { quiet: 400, answer: 20000, again: 3000 }, say: (s) => told.push(s), look: (step, lines) => seen.push({ step, lines }) })
     return { told, seen, folder, ...(await check(folder)) }
   }
-  const [c, x, m, r, q, s, a] = await Promise.all(['claude', 'codex', 'claude.moves', 'codex.renamed', 'claude.quits', 'codex.stuck', 'claude.asks'].map((n) => go(n).catch((e) => ({ told: [], seen: [], out: '', err: e.message }))))
+  const [c, x, m, r, q, s, a, g, w] = await Promise.all(['claude', 'codex', 'claude.moves', 'codex.renamed', 'claude.quits', 'codex.stuck', 'claude.asks', 'agy', 'agy.welcomes'].map((n) => go(n).catch((e) => ({ told: [], seen: [], out: '', err: e.message }))))
   const all = (o) => TURNS.every((t) => o.told.includes(`done: ${t.step}`))
-  for (const [o, n] of [[c, 'Claude Code'], [x, 'Codex']]) ok(all(o) && o.code === 0 && o.out.includes(`## ${n} 9.9.9 and Chat`) && /Chat shows everything/.test(o.out), `a stand-in ${n} goes through every step in its terminal, and Chat shows it all`, `${o.told.join('\n')}\n${o.out}${o.err}`)
+  for (const [o, n] of [[c, 'Claude Code'], [x, 'Codex'], [g, 'Antigravity CLI']]) ok(all(o) && o.code === 0 && o.out.includes(`## ${n} 9.9.9 and Chat`) && /Chat shows everything/.test(o.out), `a stand-in ${n} goes through every step in its terminal, and Chat shows it all`, `${o.told.join('\n')}\n${o.out}${o.err}`)
   ok(all(m) && m.code === 0 && /split over 2 files.*Chat follows it there/.test(m.out), 'one that moves to a new file when it\'s resumed is seen to, and Chat follows', `${m.told.join('\n')}\n${m.out}${m.err}`)
   ok(r.code === 1 && /Your messages would be missing from Chat.*`response_item human_turn`/.test(r.out), 'one that logs your messages another way is red', `${r.told.join('\n')}\n${r.out}${r.err}`)
   ok(q.code === 1 && /Not everything could be tried/.test(q.out) && /A shell command: it closed by itself \(code 3\)/.test(q.out) && /A message after \/clear: the one before it/.test(q.out), 'one that closes by itself is red, with what couldn\'t be tried', `${q.told.join('\n')}\n${q.out}${q.err}`)
   ok(s.code === 1 && /The first message: the model was never asked/.test(s.out), 'and one that never asks the model', `${s.told.join('\n')}\n${s.out}${s.err}`)
   ok(all(a) && a.code === 0, 'one that asks whether the model is really to be switched gets its Yes', `${a.told.join('\n')}\n${a.out}${a.err}`)
-  ok(!c.seen.length && !x.seen.length && s.seen.length === 1 && s.seen[0].step === TURNS[0].step && s.seen[0].lines.some((l) => /Ready\./.test(l)), 'when a step doesn\'t go through, what was on the screen is there to be looked at', JSON.stringify(s.seen))
-  const got = [c, x, m, r, q, s, a].flatMap((o) => leaks(`${o.told.join('\n')}\n${o.out}`))
+  ok(w.code === 1 && /The first message: the model was never asked/.test(w.out) && w.seen[0]?.lines.some((l) => /Terms of Service/.test(l)), 'one that shows its first start\'s pages after all is red, and its screen says so', `${w.told.join('\n')}\n${w.out}${w.err}\n${JSON.stringify(w.seen)}`)
+  ok(!c.seen.length && !x.seen.length && !g.seen.length && s.seen.length === 1 && s.seen[0].step === TURNS[0].step && s.seen[0].lines.some((l) => /Ready\./.test(l)), 'when a step doesn\'t go through, what was on the screen is there to be looked at', JSON.stringify(s.seen))
+  const got = [c, x, m, r, q, s, a, g, w].flatMap((o) => leaks(`${o.told.join('\n')}\n${o.out}`))
   ok(!got.length, 'and nothing of the conversation is in what it prints', got.join(' | '))
   const env = JSON.stringify(process.env)
   const inside = fs.readFileSync(path.join(c.folder || base, 'said.json'), 'utf8')
@@ -220,9 +281,10 @@ else {
   const uses = [...code.matchAll(/uses: (\S+)/g)].map((m) => m[1])
   ok(uses.length && uses.every((u) => /@[0-9a-f]{40}$/.test(u) && others.includes(u)), 'its actions are pinned as the other workflows\' are', uses.join(', '))
   ok(/npm install [^\n]*--ignore-scripts/.test(code) && (code.match(/docker run /g) || []).length === 2 && (code.match(/docker run [^\n]*--network none --read-only --cap-drop ALL --security-opt no-new-privileges/g) || []).length === 2, 'the CLI is downloaded without its scripts, and runs and is read only in containers with no network')
+  ok(/if \[ "\$CLI" = agy \]; then node scripts\/chatlogs\.mjs download "\$RUNNER_TEMP\/cli"; exit; fi/.test(code) && !/install\.sh|\bcurl\b|\bwget\b|\bnpx\b/.test(code), 'Antigravity CLI is downloaded by this repo\'s own script, not by Google\'s installer')
   const first = runs.findIndex((r) => /chatlogs\.mjs version/.test(r))
   const guard = (cli, asked) => spawnSync('bash', ['-e', '-c', runs[first].replace(/^node .*$/m, 'echo taken')], { env: { PATH: process.env.PATH, CLI: cli, ASKED: asked, ANY_AGE: 'false' }, encoding: 'utf8' })
-  if (!IS_WIN) ok(guard('claude', '').stdout === 'taken\n' && guard('codex', '0.180.0').stdout === 'taken\n' && ['latest', '1.2.3; id', '--any-age', '1.2.3-beta.1', '$(id)', '1.2.3\nid'].every((v) => { const g = guard('claude', v); return g.status === 1 && !g.stdout.includes('taken') }) && guard('sh', '').status === 1, 'and a version is checked to be a plain number before anything uses it')
+  if (!IS_WIN) ok(guard('claude', '').stdout === 'taken\n' && guard('codex', '0.180.0').stdout === 'taken\n' && guard('agy', '').stdout === 'taken\n' && ['latest', '1.2.3; id', '--any-age', '1.2.3-beta.1', '$(id)', '1.2.3\nid'].every((v) => { const g = guard('claude', v); return g.status === 1 && !g.stdout.includes('taken') }) && guard('sh', '').status === 1, 'and a version is checked to be a plain number before anything uses it')
 }
 
 process.exit(done().fail ? 1 : 0)

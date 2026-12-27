@@ -1,13 +1,14 @@
-// Stand-ins for Claude Code and Codex as scripts/chatlogs/drive.mjs takes them through a
+// Stand-ins for Claude Code, Codex and Antigravity CLI as scripts/chatlogs/drive.mjs takes them through a
 // conversation: in a terminal, asking the model at the address in their settings, doing what it asks
 // for (a command, a file edit), and logging it all as the real ones do (lib/clilogs.mjs). Run through a
 // link whose name says which, and what a new version of it does differently:
-//   claude.mjs, codex.mjs        as they are now
+//   claude.mjs, codex.mjs, agy.mjs   as they are now
 //   <kind>.moves.mjs             what's resumed goes on in a new file (as Claude Code 2.1.354 did)
 //   <kind>.renamed.mjs           what you say is logged as a kind of its own
 //   <kind>.elsewhere.mjs         its logs are in another folder
 //   <kind>.quits.mjs             it closes by itself after the first answer
 //   <kind>.stuck.mjs             it never asks the model
+//   agy.welcomes.mjs             its first start's pages come whatever its settings say
 //   claude.asks.mjs              /model asks whether it's meant, and takes nothing but an Enter then
 // Knows: what it's started with, a bracketed paste and Enter, /model, /compact, /clear (/new), /exit.
 import fs from 'node:fs'
@@ -25,36 +26,39 @@ const opt = (n) => { const i = args.indexOf(n); return i < 0 ? null : args.splic
 const model = opt('--model')
 const given = opt('--session-id')
 opt('-C')
-const going = kind === 'claude' ? opt('--resume') : opt('resume')
-const first = args.filter((a) => !a.startsWith('-')).pop() || null
-const url = kind === 'claude' ? process.env.ANTHROPIC_BASE_URL : /base_url = "([^"]+)\/v1"/.exec(fs.readFileSync(path.join(HOME, '.codex', 'config.toml'), 'utf8'))[1]
-const key = kind === 'claude' ? process.env.ANTHROPIC_AUTH_TOKEN : process.env.STAND_IN_KEY
+opt('--settings')
+const going = opt({ claude: '--resume', codex: 'resume', agy: '--conversation' }[kind])
+const first = (kind === 'agy' ? opt('-i') : args.filter((a) => !a.startsWith('-')).pop()) || null
+const url = kind === 'claude' ? process.env.ANTHROPIC_BASE_URL : kind === 'agy' ? process.env.GOOGLE_GEMINI_BASE_URL : /base_url = "([^"]+)\/v1"/.exec(fs.readFileSync(path.join(HOME, '.codex', 'config.toml'), 'utf8'))[1]
+const key = kind === 'claude' ? process.env.ANTHROPIC_AUTH_TOKEN : kind === 'agy' ? process.env.GEMINI_API_KEY : process.env.STAND_IN_KEY
 
 const change = {
   moves: { resume: (l) => l.moveTo(kind === 'claude' ? { first: (was, id) => ({ type: 'derived-from', v: 1, sessionId: id, sessions: [{ type: 'claude_code_session', id: was, via: 'fork' }] }), all: true } : { all: true }) },
-  renamed: { entry: (e) => (e.type === 'user' && typeof e.message.content === 'string' ? { ...e, type: 'human_turn' } : e.payload?.role === 'user' ? { ...e, payload: { ...e.payload, type: 'human_turn' } } : e) },
-  elsewhere: { file: (f) => f.replace(/projects|sessions/, 'threads') },
+  renamed: { entry: (e) => (e.type === 'USER_INPUT' || (e.type === 'user' && typeof e.message.content === 'string') ? { ...e, type: 'human_turn' } : e.payload?.role === 'user' ? { ...e, payload: { ...e.payload, type: 'human_turn' } } : e) },
+  elsewhere: { file: (f) => f.replace(/projects|sessions|brain/, 'threads') },
 }[how] || {}
 const log = new CliLog({ kind, home: HOME, cwd, change, live: true, id: going || given })
 if (model) log.model = model
 if (going) {
-  const find = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(path.join(d, e.name)) : e.name.includes(going) ? [path.join(d, e.name)] : []))
-  log.file = find(path.join(HOME, `.${kind}`))[0]
+  const find = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(path.join(d, e.name)) : path.join(d, e.name).includes(going) && /^(?!transcript\.).*\.jsonl$/.test(e.name) ? [path.join(d, e.name)] : []))
+  log.file = find(path.join(HOME, { claude: '.claude', codex: '.codex', agy: '.gemini' }[kind]))[0]
   const rows = fs.readFileSync(log.file, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   log.prev = rows.findLast((r) => r.uuid)?.uuid || null
   log.n = rows.length
 }
 const talk = [] // what the model is sent
-const TOOLS = kind === 'claude' ? ['Bash', 'Read', 'Edit', 'Write'].map((name) => ({ name, input_schema: { type: 'object' } })) : [{ type: 'custom', name: 'exec' }, { type: 'function', name: 'wait' }]
+const TOOLS = kind === 'agy' ? [{ functionDeclarations: ['run_command', 'read_file', 'edit_file', 'write_file'].map((name) => ({ name, parameters: { type: 'OBJECT' } })) }] : kind === 'claude' ? ['Bash', 'Read', 'Edit', 'Write'].map((name) => ({ name, input_schema: { type: 'object' } })) : [{ type: 'custom', name: 'exec' }, { type: 'function', name: 'wait' }]
 
 function ask(messages, tools) {
-  const [at, body] = kind === 'claude' ? ['/v1/messages', { model: log.model, max_tokens: 100, stream: true, messages, tools }] : ['/v1/responses', { model: log.model, stream: true, input: messages, tools }]
+  const [, named, hard] = /^(.*?)(?:-(low|medium|high))?$/.exec(log.model)
+  const [at, body] = kind === 'agy' ? [`/v1beta/models/${named}:streamGenerateContent?alt=sse`, { contents: messages, tools, generationConfig: { ...(hard && { thinkingConfig: { thinkingLevel: hard.toUpperCase() } }) } }] : kind === 'claude' ? ['/v1/messages', { model: log.model, max_tokens: 100, stream: true, messages, tools }] : ['/v1/responses', { model: log.model, stream: true, input: messages, tools }]
   return new Promise((resolve, reject) => {
     const r = http.request(url + at, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` } }, (res) => {
       let all = ''
       res.on('data', (d) => { all += d })
       res.on('end', () => {
         const evs = all.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)))
+        if (kind === 'agy') return resolve(evs[0].candidates[0].content.parts[0])
         if (kind === 'codex') return resolve(evs.find((e) => e.type === 'response.output_item.done').item)
         const block = evs.find((e) => e.type === 'content_block_start').content_block
         const d = evs.find((e) => e.type === 'content_block_delta').delta
@@ -69,10 +73,18 @@ const edit = (file, from, to) => { const f = path.resolve(cwd, file); fs.writeFi
 async function turn(text) {
   log.you(text)
   if (how === 'stuck') return
-  talk.push(kind === 'claude' ? { role: 'user', content: text } : { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
+  talk.push(kind === 'agy' ? { role: 'user', parts: [{ text }] } : kind === 'claude' ? { role: 'user', content: text } : { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
   for (;;) {
     const got = await ask(talk, TOOLS)
-    if (kind === 'claude') {
+    if (kind === 'agy') {
+      talk.push({ role: 'model', parts: [got] })
+      if (!got.functionCall) { log.it(got.text); return got.text }
+      const { id, name, args: a } = got.functionCall
+      let out = 'ok'
+      if (name === 'run_command') { out = spawnSync('/bin/sh', ['-c', a.CommandLine], { cwd, encoding: 'utf8' }).stdout.trim(); log.ran(a.CommandLine, out) }
+      if (name === 'edit_file') { edit(a.Path, a.Target, a.Replacement); log.edited(path.basename(a.Path), a.Target, a.Replacement) }
+      talk.push({ role: 'user', parts: [{ functionResponse: { id, name, response: { output: out } } }] }, { role: 'user', parts: [{ text: 'The following is a <SYSTEM_MESSAGE> not actually sent by the user.' }] })
+    } else if (kind === 'claude') {
       talk.push({ role: 'assistant', content: [got] })
       if (got.type === 'text') { log.it(got.text); return got.text }
       let out = 'ok'
@@ -92,17 +104,20 @@ async function turn(text) {
   }
 }
 
+// Antigravity CLI's first start: its terms, until they've been gone through.
+const welcome = kind === 'agy' && (how === 'welcomes' || !(() => { try { return JSON.parse(fs.readFileSync(path.join(HOME, '.gemini', 'antigravity-cli', 'cache', 'onboarding.json'), 'utf8')).onboardingComplete } catch { return false } })())
 const show = (s) => process.stdout.write(`${s.replace(/\n/g, '\r\n')}\r\n> `)
 let picking = 0
 let asking = null
 async function entered(text) {
+  if (welcome) return show('Terms of Service. [Done]')
   if (asking) { log.switched(asking); asking = null; return show('Model changed.') }
   if (picking) { if (--picking) return show('How hard should it think?'); log.switched('gpt-6.3-astra'); return show('Model changed.') }
   if (!text) return
   if (text === '/exit') process.exit(0)
   if (/^\/(clear|new)$/.test(text)) { log.cleared(); talk.length = 0; return show('A new conversation.') }
   if (text === '/compact') {
-    await ask([...talk, kind === 'claude' ? { role: 'user', content: 'Sum it up.' } : { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Sum it up.' }] }], TOOLS)
+    await ask([...talk, kind === 'agy' ? { role: 'user', parts: [{ text: 'Sum it up.' }] } : kind === 'claude' ? { role: 'user', content: 'Sum it up.' } : { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Sum it up.' }] }], TOOLS)
     log.compacted()
     talk.length = 0
     return show('Summed up.')
