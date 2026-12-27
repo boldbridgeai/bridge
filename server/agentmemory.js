@@ -34,6 +34,7 @@ import { madeAgain, commandOf } from './madeagain.js'
 import { clean } from './meetitems.js'
 import { reviewAdapter } from './botmemory.js'
 import { projectAt } from './agentnote.js'
+import { asidesOf } from './chief.js'
 
 const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
 let o = {
@@ -328,7 +329,6 @@ function makeFile(at, text, mode = 0o644) {
 // it said something else, and does again, to be looked at first. What was moved aside is looked at a
 // while longer (asides), since what had it open may still be saving to it.
 const asides = []
-const ASIDE = (name) => new RegExp(`^\\.${GUARDED[name].replace('.', '\\.')}\\.[\\w-]+\\.aside$`)
 function swap(name, expected, text) {
   const at = placeFor(name)
   const aside = path.join(path.dirname(at), `.${GUARDED[name]}.${process.pid}-${++puts}-${sha(expected).slice(0, 16)}.aside`)
@@ -395,15 +395,12 @@ function offer(name, text, from) {
 function leftAside() {
   for (const name of NAMES) {
     const at = places[name] || guardFile(name)
-    let names = []
-    try { names = fs.readdirSync(path.dirname(at)).filter((f) => ASIDE(name).test(f)) } catch { /* no folder */ }
-    for (const f of names) {
-      const aside = path.join(path.dirname(at), f)
+    for (const aside of asidesOf(at, GUARDED[name])) {
       if (asides.some((a) => a.at === aside)) continue
       try {
         if (!fs.existsSync(at)) { fs.renameSync(aside, at); continue }
         const text = bySize(aside)
-        if (text === null || (text.trim() && !f.includes(sha(text).slice(0, 16)))) offer(name, text, aside)
+        if (text === null || (text.trim() && !path.basename(aside).includes(sha(text).slice(0, 16)))) offer(name, text, aside)
         fs.rmSync(aside, { force: true })
       } catch (e) { console.log(`Couldn't put away a copy of Chief of Staff's ${name}: ${e.message}`) }
     }

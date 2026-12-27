@@ -16,6 +16,24 @@ const copyIfMissing = (from, to, you) => { if (!fs.existsSync(to)) fs.writeFileS
 // had it; [] when it can't be read.
 export const chiefTemplates = (name, cfg = {}) => { try { const t = fs.readFileSync(path.join(TEMPLATE, 'state', `${name}.md`), 'utf8'); return [String(cfg.name || '').trim(), 'the user'].filter(Boolean).map((you) => t.replaceAll('{{name}}', you)) } catch { return [] } }
 
+// The files moved aside beside this one (its real place, and its name in the folder), the newest first:
+// one is, for a moment, as Bridge AI puts it back (agentmemory.js swap).
+export function asidesOf(at, file) {
+  const dir = path.dirname(at)
+  const named = new RegExp(`^\\.${file.replace(/\./g, '\\.')}\\.[\\w-]+\\.aside$`)
+  const when = (f) => { try { return fs.statSync(f).mtimeMs } catch { return 0 } }
+  try { return fs.readdirSync(dir).filter((f) => named.test(f)).map((f) => path.join(dir, f)).sort((a, b) => when(b) - when(a)) } catch { return [] }
+}
+// One still aside from when Bridge AI stopped, and nothing in its place: back, before a blank one is
+// made there. (One that's a link to a file you keep elsewhere: there.)
+function putBack(at) {
+  let real = at
+  try { if (fs.lstatSync(at).isSymbolicLink()) real = path.resolve(path.dirname(at), fs.readlinkSync(at)) } catch { /* not there */ }
+  if (fs.existsSync(real)) return
+  const [last] = asidesOf(real, path.basename(at))
+  if (last) try { fs.renameSync(last, real) } catch (e) { console.log(`Couldn't put Chief of Staff's ${path.basename(at)} back: ${e.message}`) }
+}
+
 export function prepareChief(cfg = {}) {
   const dir = ensureDir(dataFile('chief'))
   ensureDir(path.join(dir, 'state'))
@@ -32,6 +50,7 @@ export function prepareChief(cfg = {}) {
   fs.copyFileSync(path.join(TEMPLATE, 'bin', 'bridge'), path.join(dir, 'bin', 'bridge'))
   try { fs.chmodSync(path.join(dir, 'bin', 'bridge'), 0o755) } catch { /* Windows */ }
   fs.copyFileSync(path.join(TEMPLATE, '.claude', 'settings.json'), path.join(dir, '.claude', 'settings.json'))
+  for (const f of ['playbook.md', 'ledger.md']) putBack(path.join(dir, 'state', f))
   copyIfMissing(path.join(TEMPLATE, 'state', 'playbook.md'), path.join(dir, 'state', 'playbook.md'), you)
   copyIfMissing(path.join(TEMPLATE, 'state', 'ledger.md'), path.join(dir, 'state', 'ledger.md'), you)
   copyIfMissing(path.join(TEMPLATE, 'state', 'tasks.md'), path.join(dir, 'state', 'tasks.md'), you)

@@ -326,9 +326,14 @@ pointers.useCli(agentNote.CLI)
 // dropped only from Bridge AI's own screens; every window told as it changes (event: memory), so
 // To Keep's count, the phone's cards and Needs You follow at once. The nightly tidy (memtidy.js)
 // proposes merging, retiring and settling them.
+// (What it starts with can change some before the server is up, with no window yet to tell.)
+function memoryTold(scope) {
+  agentNote.memoryChanged()
+  try { for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) } catch { /* the server isn't up yet */ }
+}
 projMemory.configure(cfg, {
   chief: CHIEF_DIR,
-  changed: (scope) => { agentNote.memoryChanged(); for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  changed: memoryTold,
   computer: (req) => atComputer(req),
   // Only a person keeps, edits or drops: the app's own window here (not while an agent has this
   // screen with nobody at it: @screen could press Keep), or a paired phone, kept and let in, the relay
@@ -368,7 +373,7 @@ agentMemory.configure({
   template: (name) => chiefTemplates(name, cfg),
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
-  changed: (scope) => { agentNote.memoryChanged(); for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
+  changed: memoryTold,
   // (An edit put back while Chief of Staff works: said once, opening it in To Keep.)
   waits: (file) => notify.send({ kind: 'needs-you', title: `Your edit to the ${file} is waiting in To Keep`, body: `Chief of Staff was at work, so its ${file} is as it was until you keep the edit. If you didn't make it, drop it there.`, url: '/?keep=1', tag: `keep-${file}`, ...(cfg.notify?.phoneAtComputer || !notify.atComputer() ? {} : { onlyHere: true }), ...(cfg.alertSounds === false ? { silent: true } : {}) }).catch(() => {}),
   // About You as shared with your agents (BR-326): sharing on, its text now, and the files to write again.
