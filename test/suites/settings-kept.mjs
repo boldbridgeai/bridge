@@ -2,6 +2,9 @@
 // turn on is looked for the same by either way, and all of it, whatever else the settings hold. A group
 // that isn't one ("meetings": "x") is refused, and so are settings that can't be checked: nothing is saved.
 //   Before: one that couldn't be read ended the look, and the rest of the file was saved unlooked at.
+// And whatever way they come: under a name every object has already (__proto__), which is never a
+// setting's, or in a backup's settings, looked at as Settings' own are.
+//   Before: that name's settings were what every setting not said fell back on; a backup's, not looked at.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, asPerson, rawFetch } from '../lib/harness.mjs'
@@ -43,5 +46,50 @@ try {
   ok(plain.every((r) => r.status === 200) && file().units === 'metric' && file().meetings.callVideo === true && file().meetings.screenWatch === false, 'control: the rest saves, whole or a setting at a time', plain)
   const mine = await raw({ mac: { quickActions: true } }, asPerson(kit))
   ok(mine.status === 200 && file().mac?.quickActions === true, 'control: the app\'s own window turns on what\'s yours to', mine)
+
+  // Named __proto__, constructor or prototype, at any depth: never saved, nor taken as the settings'.
+  const wide = { computerUse: { here: true }, remoteScreen: { on: true }, mcpServer: { on: true } }
+  const mcp = () => rawFetch(`${kit.url}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${kit.key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then((r) => r.status)
+  const on = async () => { const f = (await kit.api('/config')).features || {}; return { mcp: await mcp(), screen: f['remote-screen'] ?? null, settings: JSON.stringify(f) } }
+  const before = await on()
+  const rawText = (text, by = kit.api) => tried(by('/settings/raw', { text }, 'PUT'))
+  const holding = (name, more) => `{${JSON.stringify(name)}:${JSON.stringify(more)},${JSON.stringify(file()).slice(1)}`
+  const sent = {}
+  for (const name of ['__proto__', 'constructor', 'prototype']) {
+    sent[`${name}, the file`] = await same(() => rawText(holding(name, wide)))
+    sent[`${name}, deep in it`] = await same(() => rawText(JSON.stringify({ ...file(), home: { on: true, tiles: [{ x: 0 }] } }).replace('"x":0', `${JSON.stringify(name)}:${JSON.stringify(wide)}`)))
+    sent[`${name}, one setting`] = await same(() => patch(JSON.parse(`{${JSON.stringify(name)}:${JSON.stringify(wide)}}`)))
+    sent[`${name}, in one`] = await same(() => patch(JSON.parse(`{"mail":{${JSON.stringify(name)}:{"on":true}}}`)))
+  }
+  sent['by the app\'s own window'] = await same(() => rawText(holding('__proto__', wide), asPerson(kit)))
+  const after = await on()
+  ok(Object.values(sent).every((r) => r.status === 400 && r.same && /can't be/.test(r.said)) && JSON.stringify(after) === JSON.stringify(before) && before.mcp !== 200, 'a name every object has (__proto__, constructor, prototype), at any depth and by either way: refused, nothing is saved, and nothing it says is on', { sent, before, after })
+  ok(sent['__proto__, the file'].said === '"__proto__" can\'t be the name of a setting, so nothing was saved.', 'saying which', sent['__proto__, the file'].said)
+  // In the file already (written by hand, or by a version before): not taken as the settings', and gone with the next change.
+  fs.writeFileSync(path.join(kit.data, 'config.json'), holding('__proto__', wide))
+  await patch({ units: 'imperial' })
+  const read = await on()
+  ok(JSON.stringify(read) === JSON.stringify(before) && file().units === 'imperial' && !fs.readFileSync(path.join(kit.data, 'config.json'), 'utf8').includes('__proto__'), 'one in the file already is left out as it\'s read, and settings still save', read)
+  // Any other request with such a field: refused before it's merged into anything.
+  const any = await rawFetch(`${kit.url}/api/machines/name`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${kit.key}` }, body: '{"name":"Desk","more":[{"\\u005f_proto__":{"on":true}}]}' }).then(async (r) => ({ status: r.status, said: (await r.json()).error }))
+  ok(any.status === 400 && /can't be named/.test(any.said) && (await kit.api('/config')).deviceName !== 'Desk' && file().deviceName === undefined, 'a request with a field named __proto__ does nothing, whatever it\'s for', any)
+  ok((await tried(kit.api('/machines/name', { name: '__proto__' }))).status === 200, 'control: as words, it\'s a name like any other')
+  await kit.api('/machines/name', { name: '' })
+
+  // A backup's settings: past the same checks, by who applies it.
+  const passphrase = 'a long enough passphrase'
+  const cfgFile = path.join(kit.data, 'config.json')
+  await patch({ mac: { quickActions: null } }) // (off is anyone's)
+  const mineNow = file()
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...mineNow, units: 'metric', meetings: { ...mineNow.meetings, screenWatch: true } }))
+  const made = await kit.api('/backup/file', { passphrase })
+  fs.writeFileSync(cfgFile, JSON.stringify(mineNow))
+  const open = async () => (await kit.api('/backup/open', { file: JSON.stringify(made), passphrase })).id
+  const parts = { bots: false, connections: false, chief: false, settings: true }
+  const byProgram = await tried(kit.api('/backup/apply', { id: await open(), parts }).then((r) => r.problems))
+  const r1 = await kit.api('/backup/apply', { id: await open(), parts })
+  ok(file().meetings.screenWatch === false && file().units === mineNow.units && /^The settings couldn't be saved: The screen is turned on in Bridge AI's own window/.test(r1.problems[0] || ''), 'a backup whose settings turn on what\'s yours to, applied by a program: none of them is saved, and it says why', { byProgram, problems: r1.problems, screenWatch: file().meetings.screenWatch })
+  const r2 = await asPerson(kit)('/backup/apply', { id: await open(), parts })
+  ok(!r2.problems.length && r2.settings.includes('meetings') && file().meetings.screenWatch === true, 'control: applied in the app\'s own window, they are', { problems: r2.problems, settings: r2.settings })
 } catch (e) { ok(false, `the suite stopped: ${e.stack}`) } finally { kit?.stop() }
 process.exit(done().fail ? 1 : 0)
