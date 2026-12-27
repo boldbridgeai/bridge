@@ -102,21 +102,26 @@ export default function Dictation({ conf, onScreen, looking = null }) {
   const [over, setOver] = useState(0) // the words (their time) said for long enough
   useEffect(() => { const at = s.result?.at; if (!at) return; const id = setTimeout(() => setOver(at), 1300); return () => clearTimeout(id) }, [s.result?.at])
   const k = last.current?.kind
-  // Another device's agent in a tab: its page puts them where you were typing there (asked out loud
+  // Another device's agent in a tab: its page puts them where you were typing there (talked to
   // there, it says what came of them itself).
   const frame = (k === 'composer' && box(last.current.id)?.frame) || (k === 'frame' && !last.current.ask)
   // (Computer Use's own task box shows the words in place, and starts or steers with them: no pill.)
   const inBox = k === 'field' && !!last.current?.el?.closest?.('.sp-panel')
-  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !inBox && (k === 'terminal' || k === 'field' || k === 'list' || frame)
-    ? (k === 'terminal' ? t('Typed into the terminal') : k === 'list' ? t('Kept in Dictations') : t('Added where you were typing')) : null
+  // (A new agent's box, closed meanwhile: the words are in its draft.)
+  const away = k === 'composer' && !!box(last.current.id)?.away?.()
+  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !inBox && (k === 'terminal' || k === 'field' || k === 'list' || frame || away)
+    ? (away ? t('Kept in New Agent') : k === 'terminal' ? t('Typed into the terminal') : k === 'list' ? t('Kept in Dictations') : t('Added where you were typing')) : null
 
   const label = keyLabel(key, keysPlatform())
   if (s.offer && s.phase === 'idle') return <Dock card><Offer s={s.offer} label={label} /></Dock>
   // The message box shows its own (another device's agent in a tab can't: the pill, with its name).
   const into = s.target?.kind === 'composer' || s.target?.kind === 'frame' ? box(s.target.id) : null
-  if ((into && !into.frame) || (s.phase === 'idle' && !s.note && !s.setup && !done)) return null
+  if ((into && !into.frame && !into.away?.()) || (s.phase === 'idle' && !s.note && !s.setup && !done)) return null
   const listening = s.phase === 'opening' || s.phase === 'listening'
-  const to = <span className="dp-to">{s.target?.kind === 'ask' || s.target?.ask ? t('To {name}', { name: t('Chief of Staff') }) : into?.name ? t('To {name}', { name: into.name }) : s.target?.kind === 'terminal' ? t('Into the terminal') : s.target?.kind === 'list' ? t('Into Dictations') : t('Where you\'re typing')}</span>
+  // Talk to Chief of Staff's card shows its own listening (voice/Talk.jsx); what to set up or what
+  // went wrong is said here, as for any dictation.
+  if (s.target?.kind === 'talk' && (listening || s.phase === 'working')) return null
+  const to = <span className="dp-to">{s.target?.kind === 'talk' || s.target?.ask ? t('To {name}', { name: t('Chief of Staff') }) : into?.name ? t('To {name}', { name: into.name }) : s.target?.kind === 'terminal' ? t('Into the terminal') : s.target?.kind === 'list' ? t('Into Dictations') : t('Where you\'re typing')}</span>
   if (listening) return <Dock><Listening s={s} to={to} hint={listeningHint(s.mode, label)} onCancel={cancel} onStop={finish} /></Dock>
   if (s.phase === 'working') return <Dock><Working s={s} text={s.early ? t('Still writing out the last one…') : undefined} /></Dock>
   if (done && !s.note && !s.setup) return <Dock><Done text={done} /></Dock>

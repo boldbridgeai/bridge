@@ -5,8 +5,8 @@
 // Enterprise, an API key; none through a cloud provider, none signed out), Use these and Keep, asked
 // again when the plan changes, what's passed when an agent starts (--model, --effort), and Claude
 // Code's own settings never written. A task's effort, suggested from sample asks. In the app, in
-// the browser named by BRIDGE_TEST_BROWSER: setup's Connect your AI and Settings › Agents & Models › Agents say the
-// recommendation and Use these applies it; what it starts with is changed there, and New's chips
+// the browser named by BRIDGE_TEST_BROWSER: the first run (in one line) and Settings › Agents & Models › Agents say
+// the recommendation and Use these applies it; what it starts with is changed there, and New's chips
 // name it (Opus, High effort); Home's box and New
 // have an effort chip suggested from what's typed, changed from its menu, which is what the agent
 // starts with; the agent's model menu ticks it; a switch for it saved off from before changes
@@ -14,7 +14,8 @@
 // Start saying ⌘⏎ sends; from the end Enter starts it, and ⌘⏎ from anywhere. Light, dark and a phone.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, solid, TEST, pastUse } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, solid, TEST } from '../lib/harness.mjs'
+import { openPicker, pickerLevels, pickModel } from '../lib/picker.mjs'
 import { suggestEffort, filesIn } from '../../src/recommended.js'
 
 const { ok, done } = checks('recommended-settings')
@@ -135,22 +136,23 @@ try {
   await kit.api('/settings', { agents: { claude: {} } }, 'PATCH')
   plan({})
   ok((await recFor())?.plan === 'max', 'back on Max')
-  // Setup's Connect your AI: Claude Code is ready, and what suits its plan is under it.
+  // The first run: Claude Code is ready, and what suits its plan is one line under it.
   await kit.api('/subscriptions?refresh=1')
   {
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky' })
     await p.locator('.wiz').waitFor({ timeout: 15000 })
-    await pastUse(p)
-    if (await p.locator('input[name="wiz-level"][value="later"]').count()) await p.locator('input[name="wiz-level"][value="later"]').check()
-    await p.locator('.wiz-foot .btn.primary').click()
-    const card = p.locator('.wiz-agents li', { hasText: 'Claude Code' }).locator('.rec-card[data-rec="claude"]')
-    ok(!!(await card.waitFor({ timeout: 15000 }).then(() => true, () => false)), "setup's Connect your AI: the recommendation for Claude Code's plan")
-    const said = await card.innerText().catch(() => '')
-    ok(/Recommended for your Max plan: Opus, high effort/.test(said) && /Use these/.test(said) && /Keep Claude Code's defaults/.test(said), 'it says the plan, the model and effort, and both choices', said)
+    const line = p.locator('.wiz .as-row[data-agent="claude"] .rec-line[data-rec="claude"]')
+    ok(!!(await line.waitFor({ timeout: 15000 }).then(() => true, () => false)), "the first run: the recommendation for Claude Code's plan, under it")
+    const said = await line.innerText().catch(() => '')
+    ok(/Recommended for your Max plan: Opus \d[\d.]*, high effort/.test(said) && /Use these/.test(said) && !(await p.locator('.wiz .rec-card').count()), 'one line: the plan, the model and effort, and Use these (left alone, its own defaults)', said)
     await shot(p, `${tag}recommended-setup-light`)
+    await line.locator('button', { hasText: 'Use these' }).click()
+    ok(!!(await until(async () => /^Starts with Opus \d[\d.]*, high effort\.$/.test((await line.innerText().catch(() => '')).trim()) && userConfig().agents?.claude?.effort === 'high', 10000)), 'Use these: saved, and the line says what it starts with', await line.innerText().catch(() => ''))
     // Left open: closing it would start Chief of Staff (another Claude Code), set up below instead.
     ok(errors.length === 0, 'setup: no page errors', errors)
     await ctx.close()
+    await kit.api('/settings', { agents: { claude: {} } }, 'PATCH')
+    plan({ subscriptionType: 'pro' }); await recFor(); plan({}); await recFor()
   }
   await kit.api('/setup', { name: 'Tester' })
   // Settings › Agents & Models › Agents, as a link to it opens it (asked again until the app is up to hear it).
@@ -170,14 +172,33 @@ try {
     const row = p.locator('.modal.settings [data-setting="agent-claude"]')
     const card = row.locator('.rec-card')
     ok(!!(await card.waitFor({ timeout: 15000 }).then(() => true, () => false)), `${t}: Settings › Agents & Models › Agents: the recommendation under Claude Code`)
-    ok(/Recommended for your Max plan: Opus, high effort/.test(await card.innerText()) && /Starts with\s+Claude Code's defaults/.test(await row.locator('.rec-starts').innerText()), `${t}: with what it starts with now: Claude Code's defaults`, await row.innerText())
+    ok(/Recommended for your Max plan: Opus \d[\d.]*, high effort/.test(await card.innerText()) && /^Starts with\s+Opus \d[\d.]*(\s+Medium)?\s+Claude Code's own default$/.test((await row.locator('.rec-starts').innerText()).trim()), `${t}: with what it starts with now, once: the model, Claude Code's own default`, await row.innerText())
     await shot(p, `${tag}recommended-agents-${t}`)
     await card.locator('button', { hasText: 'Use these' }).click()
-    ok(!!(await until(async () => (await card.count()) === 0 && /Starts with\s+Opus · High effort\s+\(recommended for your Max plan\)/.test(await row.locator('.rec-starts').innerText().catch(() => '')), 10000)), `${t}: Use these: the card goes, and it starts with Opus at high effort, recommended for the plan`, await row.innerText().catch(() => ''))
+    ok(!!(await until(async () => (await card.count()) === 0 && /^Starts with\s+Opus \d[\d.]*\s+High\s+Recommended for your Max plan/.test((await row.locator('.rec-starts').innerText().catch(() => '')).trim()), 10000)), `${t}: Use these: the card goes, and it starts with Opus at high effort, recommended for the plan`, await row.innerText().catch(() => ''))
     ok(userConfig().agents?.claude?.effort === 'high', `${t}: saved`)
-    await row.locator('select[aria-label="Claude Code effort"]').selectOption('xhigh')
-    ok(!!(await until(async () => /Opus · Extra high effort\s+\(as you set it\)/.test(await row.locator('.rec-starts').innerText()) && userConfig().agents?.claude?.effort === 'xhigh', 10000)), `${t}: the effort changed there is saved and said`, await row.locator('.rec-starts').innerText())
+    // (The default agent's: once on the page, in its row, where search's Default model goes.)
+    ok(await p.locator('.modal.settings [data-setting="default-model"]').count() === 1 && await row.locator('[data-setting="default-model"] .ms-btn').getAttribute('data-value') === userConfig().agents?.claude?.model && !/Default model for/.test(await p.locator('.modal.settings').innerText()), `${t}: the default agent's model is there once, in its row`, await p.locator('.modal.settings [data-setting="default-model"]').allInnerTexts())
+    await openPicker(p, row.locator('.rec-starts .ms-btn'))
+    ok((await pickerLevels(p)).includes('high+'), `${t}: its field has the models and the effort it's on`, await pickerLevels(p))
+    await p.locator('.mpk [data-level="xhigh"]').click()
+    await p.keyboard.press('Escape')
+    ok(!!(await until(async () => /^Starts with\s+Opus \d[\d.]*\s+XHigh\s+Your choice/.test((await row.locator('.rec-starts').innerText()).trim()) && userConfig().agents?.claude?.effort === 'xhigh', 10000)), `${t}: the effort changed there is saved and said`, await row.locator('.rec-starts').innerText())
     await shot(p, `${tag}recommended-agents-used-${t}`)
+    // Back to its own effort, and to its own model: what it starts with is Claude Code's again.
+    await openPicker(p, row.locator('.rec-starts .ms-btn'))
+    await p.locator('.mpk button', { hasText: 'Use the usual one' }).click()
+    ok(!!(await until(() => userConfig().agents?.claude && !userConfig().agents.claude.effort, 10000)), `${t}: Use the usual one: its own effort again`, userConfig().agents?.claude)
+    await p.keyboard.press('Escape')
+    await pickModel(p, row.locator('.rec-starts .ms-btn'), '')
+    ok(!!(await until(async () => /^Starts with\s+Opus \d[\d.]*\s+Claude Code's own default/.test((await row.locator('.rec-starts').innerText()).trim()) && !userConfig().agents?.claude?.model, 10000)), `${t}: and its own model: Claude Code's own default, in the same words`, await row.locator('.rec-starts').innerText())
+    // A model set in Claude Code itself: that one, and where it was set.
+    const mineIn = path.join(kit.home, '.claude', 'settings.json')
+    const had = fs.existsSync(mineIn) ? fs.readFileSync(mineIn, 'utf8') : null
+    fs.writeFileSync(mineIn, JSON.stringify({ ...(had ? JSON.parse(had) : {}), model: 'sonnet' }))
+    await row.page().locator('.modal.settings .st-agents-sec button', { hasText: 'Refresh' }).click()
+    ok(!!(await until(async () => /^Starts with\s+Sonnet \d[\d.]*\s+Set in Claude Code/.test((await row.locator('.rec-starts').innerText()).trim()), 10000)), `${t}: a model set in Claude Code itself: named, and said to be set there`, await row.locator('.rec-starts').innerText())
+    if (had == null) fs.rmSync(mineIn); else fs.writeFileSync(mineIn, had)
     ok(errors.length === 0, `${t}: Settings › Agents & Models › Agents: no page errors`, errors)
     await ctx.close()
   }
@@ -210,9 +231,9 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { ...look, ...(look.phone ? { store: { 'cc-mtab': 'agents' } } : {}) })
     await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click({ timeout: 15000 })
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
-    const chips = async () => [await words(p.locator('.home-box .home-chip-model .home-chip')), await words(p.locator('.home-box .eff-chip'))]
-    const said = await until(async () => { const x = await chips(); return /^Opus\b/.test(x[0]) && x[1] === 'High effort' && x }, 10000)
-    ok(!!said, `${t}: after Use these, New says what it starts with: Opus and High effort, not Default model and Usual effort`, said || (await chips()))
+    const chips = async () => [await words(p.locator('.home-box .home-chip-model .mpk-btn-name')), await words(p.locator('.home-box .home-chip-model .mpk-btn-level'))]
+    const said = await until(async () => { const x = await chips(); return /^Opus\b/.test(x[0]) && x[1] === 'High' && x }, 10000)
+    ok(!!said, `${t}: after Use these, New says what it starts with: Opus and High, not Default model and Usual effort`, said || (await chips()))
     await shot(p, `${tag}recommended-new-after-use-${t}`)
     ok(errors.length === 0, `${t}: New after Use these: no page errors`, errors)
     await ctx.close()
@@ -226,19 +247,20 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, look)
     await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click()
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
-    const chip = p.locator('.home-box .eff-chip')
-    ok(!!(await chip.waitFor({ timeout: 10000 }).then(() => true, () => false)) && !!(await until(async () => (await words(chip)) === 'High effort', 5000)), `${t}: Home's box: an effort chip, the usual one by name (High, as set) until something's typed`, await chip.innerText().catch(() => ''))
+    const chip = p.locator('.home-box .home-chip-model')
+    const level = () => words(chip.locator('.mpk-btn-level'))
+    const says = () => words(p.locator('.mpk .mpk-says'))
+    ok(!!(await chip.waitFor({ timeout: 10000 }).then(() => true, () => false)) && !!(await until(async () => (await level()) === 'High', 5000)), `${t}: Home's box: the effort on its model button, the usual one by name (High, as set) until something's typed`, await chip.innerText().catch(() => ''))
     await p.fill('.home-box textarea', 'Refactor the billing module across all the files that call it')
-    ok(!!(await until(async () => /High effort: a refactor across many files/.test(await words(chip)), 5000)), `${t}: a refactor across many files: High`, await words(chip))
-    await chip.click()
-    const menu = p.locator('.home-box .eff-pop')
-    await menu.waitFor({ timeout: 5000 })
-    ok(await solid(p, '.eff-pop'), `${t}: its menu is solid`)
-    const items = await menu.locator('[role="menuitemradio"]').allInnerTexts()
-    ok(items.length === 6 && /^Usual/.test(items[0]) && /High\s*Suggested/.test(items[3]) && await menu.locator('[aria-checked="true"]').innerText().then((x) => /^High/.test(x)), `${t}: Usual and the five levels, the suggested one ticked`, items)
+    await openPicker(p, chip)
+    ok(!!(await until(async () => /^Suggested for a refactor across many files\. Use the usual one$/.test(await says()), 5000)) && await level() === 'High', `${t}: a refactor across many files: High, and why, with a way back to the usual one`, await says())
+    ok(await solid(p, '.mpk'), `${t}: the picker is solid`)
+    const items = await pickerLevels(p)
+    ok(items.join(' ') === 'low medium high+ xhigh max', `${t}: the five levels, the suggested one ticked`, items)
     await shot(p, `${tag}recommended-home-${t}`)
-    await menu.locator('[role="menuitemradio"]', { hasText: 'Low' }).click()
-    ok(/Low effort: you picked it/.test(await words(chip)), `${t}: picked: Low, and it says you picked it`, await words(chip))
+    await p.locator('.mpk .mc-levels [data-level="low"]').click()
+    ok(!!(await until(async () => await level() === 'Low' && /^Use the suggested one$/.test(await says()), 4000)), `${t}: picked: Low on the button, with a way back to the suggested one`, [await level(), await says()])
+    await p.keyboard.press('Escape')
     const before = started().length
     // Enter, Smart (src/enter.js): with the caret back in the words, a new line there (nothing starts)
     // and the hint beside Start says ⌘⏎ sends.
@@ -267,10 +289,11 @@ try {
     await p.locator('.na-mode button', { hasText: 'In a project folder' }).click()
     await p.locator('.new-agent .na-dir input').fill(dir)
     await p.locator('.new-agent textarea').fill('Why does the checkout test fail on CI sometimes?')
-    const chip = p.locator('.new-agent .eff-chip')
-    ok(!!(await until(async () => /High effort: tracking down a bug/.test(await words(chip)), 8000)), 'New: the chip under the first message: High, tracking down a bug', await words(chip))
-    await chip.click()
-    await p.locator('.new-agent .eff-pop [role="menuitemradio"]', { hasText: 'Extra high' }).click()
+    const chip = p.locator('.new-agent .na-pick-btn')
+    await openPicker(p, chip)
+    ok(!!(await until(async () => /Suggested for tracking down a bug/.test(await words(p.locator('.mpk .mpk-says'))) && await words(chip.locator('.mpk-btn-level')) === 'High', 8000)), 'New: High, suggested for tracking down a bug', [await words(chip), await words(p.locator('.mpk .mpk-says'))])
+    await p.locator('.mpk .mc-levels [data-level="xhigh"]').click()
+    await p.keyboard.press('Escape')
     await shot(p, `${tag}recommended-new-light`)
     const before = started().length
     await p.locator('.new-agent button[type=submit]').click()
@@ -281,9 +304,9 @@ try {
     const mc = p.locator('.model-chip').first()
     if (await mc.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
       await mc.click()
-      const lv = () => p.locator('.model-pop .mc-levels[aria-label="Effort"] [data-level]').evaluateAll((els) => els.map((e) => `${e.dataset.level}${e.getAttribute('aria-checked') === 'true' ? '*' : ''}`).join(' '))
+      const lv = () => p.locator('.mpk .mc-levels[aria-label="Effort"] [data-level]').evaluateAll((els) => els.map((e) => `${e.dataset.level}${e.getAttribute('aria-checked') === 'true' ? '*' : ''}`).join(' '))
       const said = await until(async () => { const x = await lv().catch(() => ''); return x === 'low medium high xhigh* max' && x }, 8000)
-      ok(!!said && /Sent as \/model and \/effort/.test(await p.locator('.model-pop').innerText()), "the agent's model menu ticks the effort it started with, among the levels to change it to", said || await lv().catch(() => '') || await p.locator('.model-pop').innerText().catch(() => ''))
+      ok(!!said && /Sent as \/model and \/effort/.test(await p.locator('.mpk').innerText()), "the agent's model menu ticks the effort it started with, among the levels to change it to", said || await lv().catch(() => '') || await p.locator('.mpk').innerText().catch(() => ''))
       await p.keyboard.press('Escape')
     } else ok(false, 'the new agent opens with its model chip')
     ok(errors.length === 0, 'New: no page errors', errors)
@@ -297,8 +320,8 @@ try {
     const box = p.locator('.home-box textarea')
     if (await box.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
       await box.fill('Refactor the billing module across all the files that call it')
-      const fits = await until(() => p.evaluate(() => { const c = document.querySelector('.home-box .eff-chip'); if (!c) return false; const r = c.getBoundingClientRect(); return r.right <= window.innerWidth + 0.5 && /High effort/.test(c.textContent) }), 5000)
-      ok(!!fits, 'phone: Home\'s effort chip fits')
+      const fits = await until(() => p.evaluate(() => { const c = document.querySelector('.home-box .home-chip-model'); if (!c) return false; const r = c.getBoundingClientRect(); return r.right <= window.innerWidth + 0.5 && c.querySelector('.mpk-btn-level')?.textContent === 'High' }), 5000)
+      ok(!!fits, 'phone: Home\'s model button fits, with its effort')
       await shot(p, `${tag}recommended-home-phone`)
     } else ok(false, 'phone: Home opens')
     ok(errors.length === 0, 'phone Home: no page errors', errors)
@@ -315,7 +338,7 @@ try {
     await p.locator('[data-tour="new-agent"]:visible, .m-acts button:has-text("New Agent"):visible').first().click()
     await p.locator('.home-box textarea').waitFor({ timeout: 10000 })
     await p.fill('.home-box textarea', 'Refactor the billing module across all the files that call it')
-    ok(!!(await until(async () => (await p.locator('.eff-chip').count()) > 0, 4000)), "and Home's box has its effort chip")
+    ok(!!(await until(async () => (await words(p.locator('.home-box .mpk-btn-level'))) === 'High', 4000)), "and Home's button says its effort")
     ok(errors.length === 0, 'saved off: no page errors', errors)
     await ctx.close()
   }

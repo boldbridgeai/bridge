@@ -93,7 +93,7 @@ export function PaneHeader({ icon, color, title, subtitle, children, leading, mi
         {icon && !leading && <Gi icon={icon} color={color || areaColor(icon)} size={14} className="pane-icon" />}
         <div className="pane-titles">
           <h2>{title}</h2>
-          {subtitle && <span className="pane-sub">{subtitle}</span>}
+          {subtitle && <span className="pane-sub">{typeof subtitle === 'string' ? <span className="sub-words">{subtitle}</span> : subtitle}</span>}
         </div>
       </div>
       <div className="pane-extras">{children}</div>

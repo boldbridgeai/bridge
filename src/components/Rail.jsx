@@ -8,6 +8,7 @@ import SessionSwitcher from './Sessions.jsx'
 import RailMeetings from './meetings/RailMeetings.jsx'
 import RailBots, { MiniBots } from './bots/RailBots.jsx'
 import { RailMachines, MiniMachines } from './Machines.jsx'
+import { useNeeds, agentNeeds } from '../needs.js'
 import { Quiet } from './ErrorBoundary.jsx'
 import { openMeeting, useMeetings } from './meetings/recording.jsx'
 import { Dialog } from './meetings/tools.jsx'
@@ -20,14 +21,15 @@ import MoveFolder from './MoveFolder.jsx'
 import { useFeature } from '../trials.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { openComputerUse } from './remote/remote.js'
-import { openProjectMemory } from './memory/open.js'
+import { openProjectMemory, openSpaceMemory } from './memory/open.js'
+import { agentName as plainName } from '../agentTitle.js'
 import { useFocus } from '../focusmode.js'
 import { tucked, say, split, settleItems, EarlierFold, Since } from '../settled.jsx'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
 // every row shows the folder it works in, and a ⋯ menu covers rename/close/copy.
 const RANK = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 }
-const STATUS_LABEL = { blocked: tx('Needs you'), done: tx('Done'), working: tx('Working'), idle: tx('Idle'), unknown: tx('Unknown') }
+const STATUS_LABEL = { blocked: tx('Needs You'), done: tx('Done'), working: tx('Working'), idle: tx('Idle'), unknown: tx('Unknown') }
 
 function worst(agents) {
   return agents.reduce((w, a) => ((RANK[a.status] ?? 9) < (RANK[w] ?? 9) ? a.status : w), 'unknown')
@@ -66,11 +68,9 @@ export function groupByWorkspace(fleet) {
 const rowCwd = (r) => (r.kind === 'agent' ? r.agent.cwd : r.tab?.panes.find((p) => !p.agent)?.cwd || r.tab?.panes[0]?.cwd)
 // On its own branch (a worktree Bridge AI made): { repo, branch, base }, else null.
 const rowTree = (r) => (r.kind === 'agent' ? r.agent.worktree : (r.tab?.panes.find((p) => !p.agent) || r.tab?.panes[0])?.worktree) || null
-// What an agent is called wherever it's listed: the tab's name you gave it (not a bare number), else
-// its own title; a Chief of Staff thread by its topic. One rule, so the sidebar, Dictations and the
-// dictation window can't name it differently (on Windows a terminal's title can be the shell's own,
-// "Administrator: C:\Windows\…").
-export const agentName = (a) => (a.chief ? (a.thread && !a.thread.main ? a.title : t('Chief of Staff')) : a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title || t('agent'))
+// What an agent is called wherever it's listed (shared/agentname.js); a Chief of Staff thread by its
+// topic.
+export const agentName = (a) => (a.chief ? (a.thread && !a.thread.main ? a.title : t('Chief of Staff')) : plainName(a))
 const rowName = (r) => (r.kind === 'agent' ? agentName(r.agent) : (r.tab.label && !/^\d+$/.test(r.tab.label) ? r.tab.label : t('shell')))
 
 // own: it works on its own branch, in a worktree Bridge AI made.
@@ -113,7 +113,7 @@ export function Menu({ items, onClose, align = 'right' }) {
   return (
     <div className={`menu ${align}${up ? ' up' : ''}`} ref={ref} role="menu">
       {items.filter(Boolean).map((it, i) => it === '-' ? <div key={i} className="menu-sep" /> : (
-        <button key={it.label} role="menuitem" className={`menu-item ${it.danger ? 'danger' : ''}`} disabled={!!it.disabled} aria-busy={it.busy || undefined} onClick={() => { onClose(); it.run() }}>
+        <button key={it.label} type="button" role="menuitem" className={`menu-item ${it.danger ? 'danger' : ''}`} disabled={!!it.disabled} aria-busy={it.busy || undefined} onClick={() => { onClose(); it.run() }}>
           <Icon name={it.icon} size={13} /> {it.label}
         </button>
       ))}
@@ -143,7 +143,7 @@ function HoverCard({ row, rect, git, preview }) {
       <div className="hc-crumb">{row.tab?.workspace || a?.workspace}{row.tab && ` › ${row.tab.label}`}</div>
       <div className="hc-title">
         {a ? <StatusDot status={a.status} size={8} /> : <Icon name="terminal" size={12} />}
-        <b>{a ? (a.chief ? rowName(row) : a.title || rowName(row)) : rowName(row)}</b>
+        <b>{rowName(row)}</b>
       </div>
       <div className="hc-meta">
         {a ? <span>{a.cloud?.failed ? t('Failed') : awayWord(a) || t(STATUS_LABEL[a.status])} · {a.cloud ? t('{name} cloud', { name: a.cloud.label }) : a.kind}</span> : <span>{row.tab.panes.length === 1 ? t('{n} pane', { n: row.tab.panes.length }) : t('{n} panes', { n: row.tab.panes.length })}</span>}
@@ -168,6 +168,7 @@ function HoverCard({ row, rect, git, preview }) {
 // spaces, and the rest are tiles on Home, in ⌘K, or pinned back. With Home off (null), every place
 // has its row.
 export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpen, onOpenInHerdr, onOpenFiles, onNewAgent, onNewTerminal, onHistory, onMeetings, recording, needs = 0, pinned = null }) {
+  const need = useNeeds() // which agents need you, as every count has it (needs.js)
   const focused = useFocus().on // Focus (src/focusmode.js): only what needs you is counted
   const sideHas = (id) => !pinned || pinned.includes(id)
   // Studio, where there's a computer to keep files on (not the demo or the phone apps' Cloud agents):
@@ -183,6 +184,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // Insights: every session with your coding agents and your week, one row under Computer Use, always
   // there (not in the phone apps' Cloud agents, which have no logs of yours to read).
   const insights = !cloudOnly
+  // Open Models: the open models this computer can run, one row under Insights, always there (not in
+  // the phone apps' Cloud agents, which have no computer to run one on).
+  const openModels = !cloudOnly
   const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: !cloudOnly }) // your accounts, for a space's menu
   const [launching, setLaunching] = useState(false)
   const [error, setError] = useState(null)
@@ -242,11 +246,18 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const rowsOf = (g) => g.rows.filter((r) => !isChiefRow(r))
   const listed = (g) => !g.rows.length || g.rows.some((r) => !isChiefRow(r))
   const places = usePoll('/places', 15000, { quiet: 60000 })
-  // A space's way into project memory (BR-299): when its agents work in a project with kept notes,
-  // its ⋯ has Project memory. (The list is told again as memory changes: api.js, event memory.)
+  // A space's way into its project's memory (BR-299): its ⋯ always has Project Memory. The project is
+  // the one of its agents' folders with something in it, else the one they're in (openSpaceMemory),
+  // with nothing in it yet. (The list is told again as memory changes: api.js, event memory.)
   const memProjects = usePoll('/memory/projects', 120_000, { quiet: 600_000 }).data?.projects || []
   const within = (dir, root) => !!dir && !!root && (dir === root || dir.startsWith(root.endsWith('/') || root.endsWith('\\') ? root : `${root}${root.includes('\\') ? '\\' : '/'}`))
-  const memoryOf = (g) => memProjects.filter((p) => p.kept > 0 && p.path).find((p) => g.rows.some((r) => within(rowTree(r)?.repo || rowCwd(r), p.path))) || null
+  const memoryOf = (g) => memProjects.filter((p) => p.path).sort((x, y) => (y.kept > 0) - (x.kept > 0)).find((p) => g.rows.some((r) => within(rowTree(r)?.repo || rowCwd(r), p.path))) || null
+  const toMemory = (g) => {
+    const known = memoryOf(g)
+    if (known) { openProjectMemory(known.id); return }
+    setError(null)
+    openSpaceMemory(g.label, [...new Set(g.rows.map((r) => rowTree(r)?.repo || rowCwd(r)).filter(Boolean))]).catch((e) => setError({ message: t("Project Memory can't be opened: {why}", { why: e.message }) }))
+  }
   const previews = usePoll('/previews', 10000, { enabled: collapsed })
   const git = (cwd) => places.data?.[cwd] || null
   // An agent on its own branch shows it from the start, before the folder's git status is in.
@@ -387,6 +398,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
         {tools && sideHas('tools') && <button className={`mini-nav ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')} aria-label={t('Tools')} title={t('Tools')}><NavIcon icon="toolbox" /></button>}
         {computerUse && <button className="mini-nav" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} aria-label={t('Computer Use')} title={t('Computer Use')}><NavIcon icon="pointer" /></button>}
         {insights && <button className={`mini-nav ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} aria-label={t('Insights')} title={t('Insights')}><NavIcon icon="sparkle" color="purple" /></button>}
+        {openModels && <button className={`mini-nav ${selected === 'view:models' ? 'on' : ''}`} data-place="models" onClick={() => onOpen('view:models')} aria-label={t('Open Models')} title={t('Open Models')}><NavIcon icon="cube" /></button>}
         {!cloudOnly && sideHas('away') && <Quiet name="Devices"><MiniMachines selected={selected} /></Quiet>}
         <Quiet name="Bots"><MiniBots selected={selected} onOpen={onOpen} /></Quiet>
         <div className="rail-mini">
@@ -408,7 +420,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     )
   }
 
-  const spaceNeeds = groups.filter(listed).reduce((n, g) => n + g.agents.filter((a) => a.status === 'blocked' && !a.chief).length, 0)
+  const spaceNeeds = groups.filter(listed).reduce((n, g) => n + g.agents.filter((a) => !a.chief && agentNeeds(a, need)).length, 0)
   const spaceCount = groups.filter(listed).length
   const fold = (open, name) => ({ 'aria-expanded': open, 'aria-label': open ? t('Collapse {name}', { name }) : t('Expand {name}', { name }), title: open ? t('Collapse') : t('Expand') })
   return (
@@ -426,7 +438,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                   <span>{launching ? t('Starting…') : t('Chief of Staff')}</span>
                   {!chiefKnown && <small>{t('Hands work to the right agent')}</small>}
                 </span>
-                {chief?.status === 'blocked' && <span className="rm-badge" title={t('Needs you')}>!</span>}
+                {chief?.status === 'blocked' && <span className="rm-badge" title={t('Needs You')}>!</span>}
               </button>
               {chief && (
                 <button type="button" className={`rail-board${helpersAtWork ? ' busy' : ''}`} onClick={goBoard} aria-label={t('Tasks board')}
@@ -501,6 +513,11 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
               <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('Your sessions with every coding agent, and your week')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
             </div>
           )}
+          {openModels && (
+            <div className="rail-nav-row">
+              <button className={`rail-nav-btn ${selected === 'view:models' ? 'on' : ''}`} data-place="models" onClick={() => onOpen('view:models')} title={t('Models that run on this computer, free and offline')}><NavIcon icon="cube" /> {t('Open Models')}</button>
+            </div>
+          )}
           {!cloudOnly && sideHas('away') && <Quiet name="Devices"><RailMachines /></Quiet>}
           {/* Bots, always here as Meetings is (unless turned off in Settings › Bots): its row, opening
               its Connections, Bots and Sessions, + for a new one, and your bots listed under it. */}
@@ -544,7 +561,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             const closed = isClosed(g)
             const rows = rowsOf(g)
             const { shown, earlier } = split(rows, (x) => x.agent)
-            const needs = g.agents.filter((a) => a.status === 'blocked' && !a.chief).length
+            const needs = g.agents.filter((a) => !a.chief && agentNeeds(a, need)).length
             return (
               <section key={g.id} className={`ws ${closed ? 'is-closed' : ''} ${drag?.kind === 'tab' && over?.id === `into:${g.id}` && drag.ws !== g.id ? 'drop-into' : ''} ${drag?.kind === 'ws' && drag.id === g.id ? 'dragging' : ''} ${drag?.kind === 'ws' && over?.id === g.id ? (over.after ? 'drop-after' : 'drop-before') : ''}`}
                 onDragOver={(e) => {
@@ -589,7 +606,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                       { icon: 'edit', label: t('New agent here'), run: () => onNewAgent?.({ workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) }) },
                       onNewTerminal && { icon: 'terminal', label: t('New terminal here'), run: () => onNewTerminal({ workspaceId: g.id, cwd: rowCwd(g.rows[0] || {}) || undefined }) },
                       ...spaceAccountItems(spaceOf(g.id), quota.data?.accounts),
-                      memoryOf(g) && { icon: 'book', label: t('Project memory'), run: () => openProjectMemory(memoryOf(g).id) },
+                      { icon: 'book', label: t('Project Memory'), run: () => toMemory(g) },
                       { icon: 'edit', label: t('Rename space'), run: () => setRenaming({ kind: 'ws', id: g.id }) },
                       g.number > 1 && { icon: 'chevron', label: t('Move up'), run: () => moveWs(g.id, g.number - 2) },
                       g.number < groups.length && { icon: 'chevron', label: t('Move down'), run: () => moveWs(g.id, g.number + 1) },
@@ -628,7 +645,8 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                           <span className="tab-line1">
                             {isRen ? <InlineRename value={tab.label} onDone={rename} /> : <span className="tab-name">{rowName(r)}</span>}
                             {r.kind === 'agent' && r.agent.chief && <Icon name="helm" size={12} className="tab-badge" />}
-                            {r.kind === 'agent' && !r.agent.onSpace && (r.agent.offSpace?.label || r.agent.account) && <span className="acct-tag" title={t('On the {name} account', { name: r.agent.offSpace?.label || r.agent.account })}>{r.agent.offSpace?.label || r.agent.account}</span>}
+                            {r.kind === 'agent' && r.agent.local && <span className="here-tag" role="img" title={t('On this computer: {model}', { model: r.agent.local.label || '' })} aria-label={t('On this computer')}><Icon name="laptop" size={12} /></span>}
+                            {r.kind === 'agent' && !r.agent.local && !r.agent.onSpace && (r.agent.offSpace?.label || r.agent.account) && <span className="acct-tag" title={t('On the {name} account', { name: r.agent.offSpace?.label || r.agent.account })}>{r.agent.offSpace?.label || r.agent.account}</span>}
                             {r.kind === 'agent' && r.agent.muted && <Icon name="bell-off" size={11} className="muted" />}
                             {r.kind === 'agent' && r.agent.subagents?.running > 0 && !focused && <span className="tab-subs" title={r.agent.subagents.items.map((i) => i.title).join('\n')} aria-label={r.agent.subagents.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: r.agent.subagents.running })}><Icon name="layers" size={10} />{r.agent.subagents.running}</span>}
                             {r.kind === 'shell' && tab.panes.length > 1 && !focused && <span className="tab-count">{tab.panes.length}</span>}

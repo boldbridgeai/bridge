@@ -5,6 +5,7 @@ import { api } from '../api.js'
 import { appVersion, newer } from '../permissions.js'
 import { t, locale } from '../i18n/index.js'
 import ReportThis, { Failure } from './ReportThis.jsx'
+import { installAsked, AfterMeeting } from './meetings/first.jsx'
 
 // What /api/updates says, with the desktop app this window is in counted too: it can be behind the
 // server it shows (one run from your clone is as new as the clone, and the app around it only
@@ -71,7 +72,8 @@ export function highlights(notes, max = 4) {
 const DAYS = 3
 export const overdue = (u) => !!u?.available && !!u.publishedAt && Date.now() - Date.parse(u.publishedAt) > DAYS * 24 * 60 * 60 * 1000
 // Update now: the whole app, or (forApp) the desktop app around a server run from your clone.
-export const installUpdate = (u) => api('/updates/install', { method: 'POST', body: u?.forApp ? { app: true } : {} })
+// It answers { started }, or, with a meeting recording, { waiting } or { cancelled } (first.jsx).
+export const installUpdate = (u, o) => installAsked(u?.forApp ? { app: true } : {}, o)
 
 // The card's first lines: the version, short, and under it when it came out, the channel when it's
 // Early Access (a nightly's name says it already), and the version you have.
@@ -119,7 +121,7 @@ export default function UpdateChip({ u, onDetails, onDone, onRelaunchDismiss, ro
   }, [state])
   const install = async () => {
     setState('installing')
-    try { await installUpdate(u) } catch (e) { setState({ error: e.message, cause: e.failure || null }) }
+    try { const r = await installUpdate(u, { onAsk: () => setState(null) }); setState(r.started ? 'installing' : null) } catch (e) { setState({ error: e.message, cause: e.failure || null }) }
   }
   const dismissRelaunch = async () => {
     setDismissed(true)
@@ -191,6 +193,7 @@ export default function UpdateChip({ u, onDetails, onDone, onRelaunchDismiss, ro
             : summary && <p className="small update-summary">{summary}</p>}
           {state === 'installing'
             ? <p className="st-note ok small"><Icon name="refresh" size={12} className="spin" /> {t('Updating. Bridge AI closes and reopens by itself in a few seconds; your agents carry on.')}</p>
+            : u.after ? <AfterMeeting u={u} onNow={install} onError={(e) => setState({ error: e.message })} />
             : u.how === 'app' || u.forApp
               ? <div className="update-acts"><button type="button" className="btn small primary" onClick={install}><Icon name="download" size={12} /> {u.failed || state?.error ? t('Try again') : t('Update now')}</button><News u={u} /></div>
               : <div className="update-acts col"><p className="muted small">{u.how === 'source' ? t('Update your clone in a terminal:') : t('Update from a terminal:')}</p><code className="small">{u.command}</code><div className="update-acts"><CopyButton text={u.command} /><News u={u} /></div></div>}

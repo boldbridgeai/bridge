@@ -159,6 +159,14 @@ try {
     await shot(p, `${tag}accounts-menu-${t}`)
     await p.keyboard.press('Escape')
 
+    // Its Sign in: the same steps as every other, in their sheet, for that account.
+    await chip.click()
+    await signIn.click()
+    const steps = p.locator('.modal.add-acct')
+    ok(!!(await until(async () => await steps.locator('.as-signin').count() === 1 || /Signed in as Work Secondary/.test(await steps.innerText()), 10000)) && /Sign in to Work Secondary/.test(await steps.innerText()) && !(await menu.isVisible()), `${t}: Sign in there opens the sign-in steps for Work Secondary`, await steps.innerText().catch(() => ''))
+    await p.keyboard.press('Escape')
+    await until(async () => !(await steps.count()), 5000)
+
     // Usage details: the Today panel's Usage card.
     await chip.click()
     await menu.locator('.acct-item', { hasText: 'Usage details' }).click()
@@ -197,6 +205,12 @@ try {
     const acts = await plan.locator('.acct-u.open .acct-acts').innerText().catch(() => '')
     ok(/Make default/.test(acts) && /Sign in again/.test(acts) && /Sign out/.test(acts) && /Remove/.test(acts), `${t}: and Make default, Sign in again, Sign out and Remove`, acts)
     await shot(p, `${tag}accounts-usage-${t}`)
+    // Sign in again: the same steps as everywhere, for that account by its name; closed, its login stops.
+    await uRow('Work Secondary').locator('.acct-u-signin button').click()
+    const sheet = p.locator('.modal.add-acct')
+    ok(!!(await until(async () => await sheet.locator('.as-signin').count() === 1 || /Signed in as Work Secondary/.test(await sheet.innerText()), 10000)) && /Sign in to Work Secondary/.test(await sheet.innerText()), `${t}: Sign in again opens the sign-in steps for Work Secondary`, await sheet.innerText().catch(() => ''))
+    await p.keyboard.press('Escape')
+    ok(!!(await until(async () => !(await sheet.count()), 5000)) && await plan.isVisible(), `${t}: Esc closes the sheet, not what's under it`)
     // Stats, patterns and history: Insights at Usage, the history alone (what's left is this card's).
     await plan.locator('button', { hasText: 'Stats, patterns and history' }).click()
     ok(!!(await until(() => p.locator('.ip > .ustats').isVisible(), 10000)) && !(await p.locator('.ip .us-plan, .ip .acct-u-head').count()), `${t}: its Stats, patterns and history opens Insights at Usage, with no plan usage in it`)
@@ -443,7 +457,11 @@ try {
     ok(!!(await until(async () => /Main/.test(await sec.innerText()) && /your usual login/.test(await sec.innerText()), 10000)), `${t}: Main, said to be your usual login`, await sec.innerText().catch(() => ''))
     await sec.scrollIntoViewIfNeeded()
     await p.waitForTimeout(300)
-    if (look.phone) ok((await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, `${t}: nothing wider than the phone`)
+    if (look.phone) {
+      ok((await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, `${t}: nothing wider than the phone`)
+      const small = await p.locator('.pv-accts button, .pv-acct-more button, .pv-acct-auto-toggle').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { is: e.getAttribute('aria-label') || e.innerText.trim(), w: Math.round(r.width), h: Math.round(r.height) } }).filter((x) => x.w && (x.h < 40 || x.w < 40)))
+      ok(!small.length, `${t}: every button of an account is big enough to tap (40 px)`, small)
+    }
     await shot(p, `${tag}accounts-settings-${look.theme}${look.phone ? '-phone' : ''}`)
     ok(errors.length === 0, `${t}: no page errors`, errors)
     await ctx.close()

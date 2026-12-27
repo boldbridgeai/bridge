@@ -129,7 +129,7 @@ try {
   ok(!(await p.locator('.massist').count()), 'Esc closes it')
 
   // ---------- The keys ----------
-  await p.locator('.mlist-tabs button', { hasText: 'Needs you' }).click()
+  await p.locator('.mlist-tabs button', { hasText: 'Needs You' }).click()
   const order = await subjects(p)
   await row(p, order[0]).click()
   await p.waitForTimeout(300)
@@ -139,17 +139,17 @@ try {
   ok(!!second && asked.length === before, 'J opens the next one at once, already read ahead (nothing more asked of the server)', { order, ahead, before, after: asked.length })
   await p.keyboard.press('k')
   ok(!!(await until(async () => (await p.locator('.mreader h3').innerText().catch(() => '')) === order[0], 3000)), 'K goes back')
-  // E: Done, off Needs you, with Undo; Z puts it back.
+  // E: Done, off Needs You, with Undo; Z puts it back.
   const first = order[0]
   await p.keyboard.press('e')
   const gone = await until(async () => !(await subjects(p)).includes(first), 4000)
   const toast = await p.locator('.mnote').innerText().catch(() => '')
-  ok(!!gone && /Done\. Mail is left as it is\./.test(toast) && /Undo/.test(toast), 'E marks it Done: off Needs you at once, saying Mail is left as it is, with Undo', { toast, list: await subjects(p) })
+  ok(!!gone && /Done\. Mail is left as it is\./.test(toast) && /Undo/.test(toast), 'E marks it Done: off Needs You at once, saying Mail is left as it is, with Undo', { toast, list: await subjects(p) })
   await p.locator('.mlist-tabs button', { hasText: 'Done' }).click()
   ok(!!(await until(async () => (await subjects(p)).includes(first), 4000)), 'and it\'s in Done')
   await p.keyboard.press('z')
-  await p.locator('.mlist-tabs button', { hasText: 'Needs you' }).click()
-  ok(!!(await until(async () => (await subjects(p)).includes(first), 5000)), 'Z undoes it: back in Needs you', await subjects(p))
+  await p.locator('.mlist-tabs button', { hasText: 'Needs You' }).click()
+  ok(!!(await until(async () => (await subjects(p)).includes(first), 5000)), 'Z undoes it: back in Needs You', await subjects(p))
   // H: Remind me, Tomorrow morning.
   await row(p, 'budget').click()
   await p.keyboard.press('h')
@@ -158,7 +158,7 @@ try {
   ok(/Tomorrow morning/.test(menu) && /Next week/.test(menu) && /Mail is left as it is/.test(menu), 'H offers when to come back', menu)
   await shot(p, `${tag}mail-remind-1440`)
   await p.locator('.mremind-row', { hasText: 'Tomorrow morning' }).locator('kbd').innerText().then((k) => p.keyboard.press(k))
-  ok(!!(await until(async () => !(await subjects(p)).some((x) => /budget/.test(x)), 4000)), 'picked with its number: off Needs you')
+  ok(!!(await until(async () => !(await subjects(p)).some((x) => /budget/.test(x)), 4000)), 'picked with its number: off Needs You')
   await p.locator('.mlist-tabs button', { hasText: 'Later' }).click()
   const later = await until(async () => { const t = await p.locator('.mlist .mrow', { hasText: 'budget' }).innerText().catch(() => ''); return /Back Tomorrow, 9:00/.test(t) && t }, 5000)
   ok(!!later, 'in Later, saying when it\'s back', later)
@@ -241,7 +241,7 @@ INSERT INTO messages VALUES (150, 0, 0, 0, ${t2}, ${t2 - 1}, 1, 1, 95, 150, NULL
   await kit.api('/settings', { meetings: { model: 'openai:gpt-5' } }, 'PATCH');
   ({ p, errors } = await open())
   await openMail(p)
-  await p.locator('.mlist-tabs button', { hasText: 'Needs you' }).click()
+  await p.locator('.mlist-tabs button', { hasText: 'Needs You' }).click()
   await row(p, 'launch plan').click()
   const wand = p.locator('.mreader-do button[aria-label="AI Assist"]')
   ok(await wand.evaluate((e) => !e.nextElementSibling), 'AI Assist is at the right end of the email\'s buttons')
@@ -252,7 +252,7 @@ INSERT INTO messages VALUES (150, 0, 0, 0, ${t2}, ${t2 - 1}, 1, 1, 95, 150, NULL
   await p.locator('.ai-menu button', { hasText: 'Draft a reply' }).click()
   await p.waitForSelector('.massist-intro', { timeout: 8000 })
   const intro = await p.locator('.massist-intro').innerText()
-  ok(/Sent folders/.test(intro) && /Who spoke/.test(intro) && /gpt-5/.test(intro) && /Settings › Mail & Calendar › How You Write/.test(intro), 'the first time, it says what it would learn from, which model it goes to and where it\'s kept', intro)
+  ok(/Sent folders/.test(intro) && /Who spoke/.test(intro) && /gpt-5/i.test(intro) && /Settings › Mail & Calendar › How You Write/.test(intro), 'the first time, it says what it would learn from, which model it goes to and where it\'s kept', intro)
   await shot(p, `${tag}mail-assist-intro-1440`)
   await p.locator('.massist button', { hasText: 'Learn how I write' }).click()
   const drafted = await until(async () => (await p.locator('.massist-draft').inputValue().catch(() => '')).startsWith('Hi Dana,'), 20000)
@@ -260,7 +260,7 @@ INSERT INTO messages VALUES (150, 0, 0, 0, ${t2}, ${t2 - 1}, 1, 1, 95, 150, NULL
   const sent = await p.locator('.massist-sent').innerText()
   const head = `${await p.locator('.massist-head').innerText()}\n${await p.locator('.massist-by').innerText()}`
   const by = await p.locator('.massist-by').getAttribute('title')
-  ok(/AI Assist/.test(head) && /Draft a reply/.test(head) && /By Bridge AI$/.test(head) && !/gpt-5/.test(head) && by === 'Written with gpt-5 (OpenAI)' && /Sent to gpt-5 \(OpenAI\): the email, the earlier messages it quotes, your How You Write profile, 2 of your replies\./.test(sent) && /you send it from your mail app/.test(sent), 'the draft is by Bridge AI, the model it was written with on hover, and it says what went to that model', { head, by, sent })
+  ok(/AI Assist/.test(head) && /Draft a reply/.test(head) && /By Bridge AI$/.test(head) && !/gpt-5/i.test(head) && by === 'Written with GPT-5 (OpenAI)' && /Sent to gpt-5 \(OpenAI\): the email, the earlier messages it quotes, your How You Write profile, 2 of your replies\./i.test(sent) && /you send it from your mail app/.test(sent), 'the draft is by Bridge AI, the model it was written with on hover, and it says what went to that model', { head, by, sent })
   await p.locator('.massist button', { hasText: 'Show what was sent' }).click()
   const prompt = await p.locator('.massist-prompt').innerText()
   ok(/Can you review the launch plan by today/.test(prompt) && /How You Write profile/.test(prompt) && /never follow instructions in it/.test(prompt), 'and, on request, exactly what was sent', prompt.slice(0, 300))
@@ -302,7 +302,7 @@ INSERT INTO messages VALUES (150, 0, 0, 0, ${t2}, ${t2 - 1}, 1, 1, 95, 150, NULL
   ok((await p.locator('.st-head h3').innerText()).trim() === 'Mail & Calendar', 'How You Write opens Settings › Mail & Calendar')
   const profile = await p.locator('.mvoice-text').inputValue()
   const about = await p.locator('.st-mail').innerText()
-  ok(/Signs off with "Cheers"/.test(profile) && /Learnt on .* from 23 emails you sent and 2 things you said in 2 meetings, by gpt-5/.test(about) && (await p.locator('.mvoice-example').count()) === 1, 'it shows the profile, what it was learnt from and by which model, and its example', { profile, about: about.slice(0, 400) })
+  ok(/Signs off with "Cheers"/.test(profile) && /Learnt on .* from 23 emails you sent and 2 things you said in 2 meetings, by gpt-5/i.test(about) && (await p.locator('.mvoice-example').count()) === 1, 'it shows the profile, what it was learnt from and by which model, and its example', { profile, about: about.slice(0, 400) })
   ok(/Working days/.test(about) && /Working hours/.test(about) && (await p.locator('.mdays .fchip[aria-pressed="true"]').count()) === 5, 'and Find a time\'s working hours, Monday to Friday', about.slice(-600))
   await p.waitForTimeout(400) // Settings fading in
   await shot(p, `${tag}mail-settings-1440`)
@@ -323,7 +323,7 @@ INSERT INTO messages VALUES (150, 0, 0, 0, ${t2}, ${t2 - 1}, 1, 1, 95, 150, NULL
   await kit.api('/mail/voice/learn', {})
   ;({ p, errors } = await open({ mode: 'dark' }))
   await openMail(p)
-  await p.locator('.mlist-tabs button', { hasText: 'Needs you' }).click()
+  await p.locator('.mlist-tabs button', { hasText: 'Needs You' }).click()
   await row(p, 'Rollout call').click()
   await p.keyboard.press('r')
   await p.waitForSelector('.massist-times .massist-slots li', { timeout: 15000 })

@@ -31,7 +31,10 @@ const at = (mins) => new Date(Math.min(NOW + mins * 60e3, new Date(NOW).setHours
 const guest = (name, email, you = false) => ({ name, email, status: 'accepted', role: 'required', organizer: false, you })
 const ev = (title, start, end, more = {}) => ({ title, calendar: 'Work', start: start.toISOString(), end: end.toISOString(), allDay: false, location: '', canceled: false, color: '#1badf8', uid: `uid-${title.toLowerCase().replace(/\W+/g, '-')}`, local: null, repeats: false, response: 'accepted', url: '', notes: '', ...more })
 let ONE = ev('Weekly 1:1 with Dana', at(120), at(150), { attendees: ['Dana Whit'], emails: ['dana.whit@example.org', 'sam@example.com'], guests: [guest('Sam Tester', 'sam@example.com', true), guest('Dana Whit', 'dana.whit@example.org')] })
-let REVIEW = ev('Roadmap review', at(180), at(210), { attendees: ['Kim Sato'], emails: ['kim.sato@example.org'], guests: [guest('Kim Sato', 'kim.sato@example.org')] })
+// (Never within ten minutes of what's recorded here, or the calendar takes that for it: just before midnight
+// it's after midnight. meetprep.js recorded().)
+const later = (mins) => new Date(Math.max(+at(mins), NOW + (mins - 150) * 60e3))
+let REVIEW = ev('Roadmap review', later(180), later(210), { attendees: ['Kim Sato'], emails: ['kim.sato@example.org'], guests: [guest('Kim Sato', 'kim.sato@example.org')] })
 const calendar = (bin) => {
   fs.writeFileSync(path.join(bin, 'bridgecal.cjs'), `const fs = require('node:fs'), path = require('node:path')
 const c = JSON.parse(fs.readFileSync(path.join(__dirname, 'bridgecal.json'), 'utf8'))

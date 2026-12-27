@@ -32,6 +32,7 @@ import { execFile } from 'node:child_process'
 import { locate, logsNear, heardIn, heardRoom, startOf, linesIn, UNREAD_AFTER, words } from './transcripts.js'
 import { forCommandLine } from './runtime/spawn.js'
 import { startsNew, isCommand } from '../shared/newchat.js'
+import { homeOf, isLocal } from './localhome.js'
 
 const OWN = new Set(['claude', 'codex'])
 const SLACK = 2000 // between a log's last line and the next one's first
@@ -148,9 +149,10 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
   }
   async function readRecords(xs) {
     const out = Object.assign(new Map(), { others: new Set() })
-    const dir = path.join(os.homedir(), '.claude', 'sessions')
-    let recs = []
-    try { recs = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)).map((n) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) } catch { return null } }).filter((r) => r?.pid && r.sessionId) } catch { return out }
+    const recs = []
+    for (const dir of [path.join(os.homedir(), '.claude', 'sessions'), path.join(homeOf('claude'), 'sessions')]) {
+      try { recs.push(...fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)).map((n) => { try { return JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) } catch { return null } }).filter((r) => r?.pid && r.sessionId)) } catch { /* none */ }
+    }
     if (!recs.length || !rt.pidOf || process.platform === 'win32') return out
     const ps = await new Promise((r) => execFile('/bin/ps', ['-A', '-o', 'pid=,ppid='], { timeout: 3000 }, (e, o) => r(e ? '' : String(o))))
     const parent = new Map(ps.split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter((c) => c.length === 2))
@@ -165,8 +167,12 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
   }
 
   async function settleNow(kind, cwd) {
+    for (const local of [false, true]) await settleOf(kind, cwd, local)
+  }
+  async function settleOf(kind, cwd, local) {
     const here = real(cwd)
-    const xs = ((await rt.fleet().catch(() => null))?.agents || []).filter((a) => a.kind === kind && real(a.cwd) === here).map(facts)
+    // (An agent on a model of this computer's keeps its logs apart: localhome.js.)
+    const xs = ((await rt.fleet().catch(() => null))?.agents || []).filter((a) => a.kind === kind && real(a.cwd) === here && isLocal(a.accountId) === local).map(facts)
     for (let turn = 0; turn <= xs.length; turn++) {
       const needy = xs.filter(wants)
       if (!needy.length) return
@@ -176,7 +182,7 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
       const near = []
       const blank = [] // when each log with nothing readable in it began
       for (const x of needy) {
-        for (const l of logsNear(kind, x.a.cwd, since, x.id || x.w.left?.id)) {
+        for (const l of logsNear(kind, x.a.cwd, since, x.id || x.w.left?.id, local)) {
           if (passed.has(l.id)) continue
           passed.add(l.id)
           const s = startOf(kind, l.file)
@@ -286,5 +292,9 @@ export function makeWhoseChat({ rt, sentTo, late = 20000, moved = () => {} }) {
     lastIn: (a) => facts(a).notes.at(-1)?.in || 0,
     // The last thing said to it that its log should have: { at, there }, null when there's none.
     last: (a) => { const x = facts(a); const n = x.notes.findLast((y) => !y.fresh && (!y.cmd || y.init)); return n ? { at: n.in, opening: !!n.opening, there: !x.open.includes(n) || n.cmd, written: x.written } : null },
+    // When the first and the last of the messages its log should have by now, and hasn't, went in
+    // (sent while it was free, so not one it takes in at its next step), and when its log was last
+    // written to (ms). null: it has them all.
+    missing: (a) => { const x = facts(a); const n = x.id && x.file ? x.open.filter((y) => !y.fresh && !y.cmd && !y.mid) : []; return n.length ? { first: n[0].in, last: n.at(-1).in, written: x.written } : null },
   }
 }

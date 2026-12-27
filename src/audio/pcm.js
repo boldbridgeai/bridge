@@ -52,7 +52,7 @@ const FLUSH_MS = 5000
 // keeps coming: two of the worklet's levels (each after about 96 ms of sound) 50 to 200 ms apart.
 // Not on its first piece: a device starting up can hand over a moment of sound and then little for
 // a second or more (CI's macOS WebKit did), and a hold timed from that moment had a fraction of
-// what was said ("Recording too short"). What comes before it settles is recorded all the same.
+// what was said ("Too short to hear"). What comes before it settles is recorded all the same.
 export async function startPcm(stream, { onLevel, onPcm, every = 0 } = {}) {
   let ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: RATE })
   let input
@@ -102,7 +102,7 @@ export async function startPcm(stream, { onLevel, onPcm, every = 0 } = {}) {
       // this flush, not live words' last one, which can come just after. It answers at once,
       // suspended or not, but a busy page takes the answer late, and WebKit runs a timer that's due
       // ahead of an answer that's waiting: a short wait lost the end of what was said, or all of a
-      // short one ("Recording too short"). So the wait is only for a worklet that's gone.
+      // short one ("Too short to hear"). So the wait is only for a worklet that's gone.
       clearInterval(tick)
       await new Promise((resolve) => { flushed = (f) => { if (f === 'stop') resolve() }; node.port.postMessage({ flush: 'stop' }); setTimeout(resolve, FLUSH_MS) })
       end()

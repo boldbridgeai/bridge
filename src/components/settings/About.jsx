@@ -7,8 +7,9 @@ import AiProviders from './AiProviders.jsx'
 import { api, usePoll, onThisComputer } from '../../api.js'
 import { useSettings } from './General.jsx'
 import { withApp, installUpdate, channelTag } from '../UpdateChip.jsx'
+import { AfterMeeting } from '../meetings/first.jsx'
 import { appVersion } from '../../permissions.js'
-import { t, tx, locale } from '../../i18n/index.js'
+import { t, tx, tn, locale } from '../../i18n/index.js'
 import { TRIALS } from '../../trials.js'
 import { AWAY_MINUTES, RELEASE_HOURS, waitingLong } from '../../../shared/autoupdate.js'
 import { isPre } from '../../../shared/version.js'
@@ -43,6 +44,7 @@ export default function About() {
         <p className="muted small">{t('What Bridge AI sends about itself: never what you typed, said or opened.')} <a href={`${REPO}/blob/main/PRIVACY.md`} target="_blank" rel="noreferrer">{t('Privacy policy')}</a></p>
         <UsageCounts />
         <CrashReports />
+        <YourData />
       </section>
       <AiProviders />
       <Report />
@@ -63,10 +65,28 @@ export default function About() {
   )
 }
 
+// Where everything Bridge AI keeps is, and how it's all deleted.
+function YourData() {
+  const { s } = useSettings()
+  const folder = s?.file?.replace(/[\\/][^\\/]*$/, '')
+  if (!folder) return null
+  return (
+    <div className="ab-priv">
+      <h5>{t('Your Data')}</h5>
+      <p className="muted small">{tn('Your settings, meeting notes and the rest are on this computer, in {folder}. To delete them all, quit Bridge AI and delete that folder.', { folder: <code>{folder}</code> })}</p>
+    </div>
+  )
+}
+
 export function useUpdates(force = false) {
   const [u, setU] = useState(null)
   const load = (refresh) => api(`/updates${refresh ? '?refresh=1' : ''}`).then(setU).catch((e) => setU({ error: e.message }))
   useEffect(() => { load(force) }, [force])
+  useEffect(() => {
+    const on = () => load(false)
+    window.addEventListener('bridge-updates-changed', on)
+    return () => window.removeEventListener('bridge-updates-changed', on)
+  }, [])
   return [u, load]
 }
 
@@ -91,7 +111,7 @@ function Updates() {
   const check = async () => { setState('checking'); await load(true); setState(null) }
   const install = async () => {
     setState('installing')
-    try { await installUpdate(u) } catch (e) { setState({ error: e.message, cause: e.failure || null }) }
+    try { const r = await installUpdate(u, { onAsk: () => setState(null) }); setState(r.started ? 'installing' : null) } catch (e) { setState({ error: e.message, cause: e.failure || null }) }
   }
   const dismissRelaunch = async () => {
     try { await api('/updates/relaunch-dismiss', { method: 'POST' }) } catch { /* ignore */ }
@@ -138,6 +158,7 @@ function Updates() {
           {u.available && (
             state === 'installing'
               ? <p className="st-note ok"><Icon name="refresh" size={13} /> {t('Updating to {version}. Bridge AI closes and reopens by itself in a few seconds; your agents carry on where they were.', { version: u.latest })}</p>
+              : u.after ? <AfterMeeting u={u} className="st-note" onNow={install} onError={(e) => setState({ error: e.message })} />
               : u.how === 'app' || u.forApp
                 ? <div className="st-row"><button type="button" className="btn small primary" onClick={install}><Icon name="download" size={13} /> {t('Update to {version}', { version: u.latest })}</button>{news}</div>
                 : <div className="ab-cmd"><p className="muted small">{u.how === 'source' ? t('You run Bridge AI from a clone; update it in a terminal, in that folder:') : u.how === 'docker' ? t('Bridge AI runs in Docker; update it on that device, in the folder with docker-compose.yml:') : t('Update from a terminal (it asks for your password to install the package):')}</p><code>{u.command}</code><div className="st-row"><CopyButton text={u.command} className="btn small" size={13} />{news}</div></div>

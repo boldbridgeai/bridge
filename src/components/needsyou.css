@@ -2,8 +2,6 @@
 /* Nothing waits, only finished work: quiet, like the bar's other chips (tinted themes too). */
 .needs-chip.quiet, :root[data-chrome] .needs-chip.quiet { color: var(--ink-2); background: var(--pane); box-shadow: inset 0 0 0 1px var(--line); }
 :root[data-chrome] .needs-chip.quiet .sdot { background: transparent; box-shadow: inset 0 0 0 2px var(--done); }
-/* Nothing here, something on your other computers: said in the chip's place, more quietly still. */
-:root[data-chrome] .needs-chip.away .sdot { box-shadow: inset 0 0 0 2px var(--ink-3); }
 .ny-panel {
   position: fixed; z-index: 80; top: 50px; right: 12px; width: 460px; max-width: calc(100vw - 24px); max-height: calc(100vh - 66px);
   display: flex; flex-direction: column; border-radius: 14px; background: var(--root-pane, var(--pane)); color: var(--root-ink, var(--ink));
@@ -15,7 +13,8 @@
 /* As a phone's Needs You tab (App.jsx): its body, under the top bar and over the tabs. */
 .ny-panel.phone.in-tab { position: static; inset: auto; z-index: auto; flex: 1; min-height: 0; padding: 0; }
 .ny-panel.phone.in-tab .ny-head { padding-left: 16px; }
-.ny-head h2 { margin: 0; font-size: 15px; font-weight: 650; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.ny-head h2 { min-width: 0; margin: 0; font-size: 15px; font-weight: 650; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.ny-on { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 500; color: var(--ink-3); }
 .ny-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--needs-fill); color: #fff; font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; }
 .ny-grow { flex: 1; min-width: 0; }
 .ny-sort { display: flex; gap: 2px; }
@@ -50,6 +49,7 @@
 .ny-off { font-weight: 500; color: var(--ink-3); }
 .ny-text { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; font-weight: 550; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ny-text.said { font-weight: 450; color: var(--ink-2); }
+.ny-text.all { display: block; }
 .ny-about { display: block; margin-top: 5px; padding: 5px 8px; border-radius: 7px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5.8em; overflow: hidden; }
 .ny-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 7px; font-size: 12px; color: var(--ink-2); min-width: 0; }
 /* The agent's name and its branch, each a block with its icon in line (not a flex box, whose text

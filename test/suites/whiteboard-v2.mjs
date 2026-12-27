@@ -37,6 +37,7 @@ import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { startKit, startModel, checks, until, changeAnswer, noServiceWorker, sleep, browser, page, shot, ROOT, advanced } from '../lib/harness.mjs'
+import { pickModel } from '../lib/picker.mjs'
 
 const JSZip = createRequire(path.join(ROOT, 'package.json'))('jszip')
 const { ok, done } = checks('whiteboard-v2')
@@ -494,7 +495,7 @@ try {
     await p.locator('.wb-ask').getByRole('button', { name: 'Draw' }).click()
     await p.waitForSelector('.excalidraw canvas', { timeout: 30000 })
     ok(await until(() => p.locator('.wb-rounds-head', { hasText: 'Done' }).count(), 30000), 'Draw this with Refine x3 runs its rounds and says it\'s done', await p.locator('.wb-draw').innerText().catch(() => ''))
-    ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await p.locator('.wb-draw').innerText()), 5000, 100)), 'Draw this says another model drew it, and why', await p.locator('.wb-draw').innerText())
+    ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/i.test(await p.locator('.wb-draw').innerText()), 5000, 100)), 'Draw this says another model drew it, and why', await p.locator('.wb-draw').innerText())
     await p.unroute('**/api/boards/draw')
     // The board saves a moment after the last round goes on it: until then its file has an earlier one.
     await saved()
@@ -639,11 +640,11 @@ try {
     const before = model.requests().length
     if (!(await p.locator('.wb-draw').count())) await assist(p)
     await p.locator('.wb-draw [role="tab"]', { hasText: 'Draw this' }).click()
-    await p.locator('.wb-draw select.wb-model').selectOption('ollama:llama3.1:8b')
+    await pickModel(p, p.locator('.wb-draw .wb-model'), 'ollama:llama3.1:8b')
     const said = await p.locator('.wb-privacy').innerText()
     await p.fill('.wb-draw textarea', 'a local web app on AWS')
     await p.locator('.wb-draw').getByRole('button', { name: 'Draw', exact: true }).click()
-    ok(/stay on this computer \(llama3\.1:8b\)/.test(said) && await until(() => p.locator('.wb-rounds-head', { hasText: 'the check found nothing more to fix' }).count(), 30000), 'with a model on this computer (the words said to stay on it), it draws and refines, stopping once the check finds nothing to fix', [said, await p.locator('.wb-rounds').innerText().catch(() => '')])
+    ok(/stay on this computer \(Llama 3\.1 8B\)/.test(said) && await until(() => p.locator('.wb-rounds-head', { hasText: 'the check found nothing more to fix' }).count(), 30000), 'with a model on this computer (the words said to stay on it), it draws and refines, stopping once the check finds nothing to fix', [said, await p.locator('.wb-rounds').innerText().catch(() => '')])
     const sent = model.requests().slice(before)
     const reviews = sent.filter((x) => /^You drew a diagram for/.test(x.messages.find((m) => m.role === 'user')?.content || ''))
     ok(sent.length > 0 && sent.every((x) => x.model === 'llama3.1:8b') && reviews.length === 2 && reviews.every((x) => typeof x.messages.find((m) => m.role === 'user').content === 'string'), 'everything goes to that model, and as it can\'t see, the reviews go without a picture', sent.map((x) => [x.model, typeof x.messages.at(-1).content]))
@@ -663,7 +664,7 @@ try {
     if (!(await p.locator('.wb-draw').count())) await assist(p, 'Change it')
     await p.locator('.wb-draw [role="tab"]', { hasText: 'Change it' }).click()
     await p.locator('.wb-draw select[aria-label="Rounds of refining"]').selectOption('0')
-    await p.locator('.wb-draw select.wb-model').selectOption('openai:gpt-5')
+    await pickModel(p, p.locator('.wb-draw .wb-model'), 'openai:gpt-5')
     // Group by theme, from AI Assist's menu: a box per theme, named for it, with its notes in it.
     await assist(p, 'Group by theme')
     const box = (els, t) => els.find((e) => holder(e) === 'group' && labelOf(els, e) === t)
@@ -753,14 +754,14 @@ try {
     await openBoard(id)
     await p.locator('.wb-view .pane-head button[aria-label="Versions"]').click()
     const panel = p.locator('.wb-vers')
-    ok(await until(async () => (await panel.locator('.wb-vers-list li').count()) === 2, 8000) && /Before AI Assist: Drawn by gpt-5/.test(await panel.innerText()) && /As you left it/.test(await panel.innerText()), 'Versions, from the board\'s header: what each was before, newest first', await panel.innerText().catch(() => ''))
+    ok(await until(async () => (await panel.locator('.wb-vers-list li').count()) === 2, 8000) && /Before AI Assist: Drawn by gpt-5/i.test(await panel.innerText()) && /As you left it/.test(await panel.innerText()), 'Versions, from the board\'s header: what each was before, newest first', await panel.innerText().catch(() => ''))
     await shot(p, `${tag}whiteboard-v2-versions`)
     await panel.locator('.wb-vers-list li', { hasText: 'As you left it' }).getByRole('button', { name: 'Put back' }).click()
     ok(await until(() => live(readBoard(id)).length === 2, 8000) && await until(async () => (await panel.locator('.wb-vers-list li').count()) === 3, 5000), 'Put back: the board as it was, drawn and saved, and what was there kept as a version first', { rects: live(readBoard(id)).length, list: await panel.innerText().catch(() => '') })
     ok(/Before a version was put back/.test(await panel.innerText()), 'named for it', await panel.innerText())
     // An AI Assist change made in the app keeps the board as it was before it.
     const launch = (await api(`/boards/${enc('Launch sync')}/versions`)).versions
-    ok(launch.some((v) => v.by === 'ai' && /^Grouped by theme by gpt-5$/.test(v.label || '')) && launch.some((v) => v.by === 'ai' && /^Drawn by gpt-5$/.test(v.label || '')), 'each AI Assist change in the app keeps the board as it was before it, named for the change', launch.map((v) => [v.by, v.label]))
+    ok(launch.some((v) => v.by === 'ai' && /^Grouped by theme by gpt-5$/i.test(v.label || '')) && launch.some((v) => v.by === 'ai' && /^Drawn by gpt-5$/i.test(v.label || '')), 'each AI Assist change in the app keeps the board as it was before it, named for the change', launch.map((v) => [v.by, v.label]))
     await openBoard('Launch sync')
     if (!(await p.locator('.wb-vers').count())) await p.locator('.wb-view .pane-head button[aria-label="Versions"]').click()
     const pics = () => p.locator('.wb-vers-list img').evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length)
@@ -817,9 +818,9 @@ try {
       const mine = pane.locator('.sd-thread', { hasText: 'add a cache' })
       ok(!!(await until(async () => (await mine.locator('.sd-thread-entry.ai').count()) === 1 && (await mine.locator('.sd-thread-sug').count()) === 1, 20000, 200)), 'yours sent at once: AI Assist answers in the thread, with a suggestion', await mine.innerText().catch(() => ''))
       const ai = await mine.locator('.sd-thread-entry.ai').evaluate((e) => ({ who: e.querySelector('.sd-comment-who b')?.innerText, wand: !!e.querySelector('.sd-who-ai .icon'), text: e.querySelector('.sd-comment-text')?.innerText }))
-      ok(ai.who === 'AI Assist' && ai.wand && /Made \d+ changes here, as a suggestion/.test(ai.text) && /AI Assist · .*gpt-5/.test(ai.text), 'signed AI Assist with the wand and the model, saying what it did', ai)
+      ok(ai.who === 'AI Assist' && ai.wand && /Made \d+ changes here, as a suggestion/.test(ai.text) && /AI Assist · .*gpt-5/i.test(ai.text), 'signed AI Assist with the wand and the model, saying what it did', ai)
       ok(/^Change this diagram: add a cache/.test(model.asked(/^Change this diagram: add a cache/).at(-1) || '') && (await p.locator('.wb-sug-tag').count()) > 0, 'asked as Change it is, and drawn on the board as a suggestion, dashed with Keep and Discard there too')
-      ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await mine.innerText()), 5000, 100)), 'the thread says another model wrote it, and why', await mine.innerText())
+      ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/i.test(await mine.innerText()), 5000, 100)), 'the thread says another model wrote it, and why', await mine.innerText())
       await p.unroute('**/api/boards/comment')
       ok(commentBody?.board === 'Commented', 'and the board is said, so it runs where the board came from', commentBody?.board)
       await shot(p, `${tag}whiteboard-v2-comments`)

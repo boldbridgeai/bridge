@@ -249,7 +249,7 @@ function Row({ r, open, onToggle, onDelete, onChanged, paste, onMsg }) {
                       {a.chief ? <Icon name="helm" size={12} /> : <StatusDot status={a.status} size={7} />} <span>{agentName(a)}</span>
                     </button>
                   ))}
-                  {!agents.length && <p className="muted small">{t('No agents are running.')}</p>}
+                  {!agents.length && <p className="muted small">{t('No agents yet.')}</p>}
                 </div>
               )}
             </span>

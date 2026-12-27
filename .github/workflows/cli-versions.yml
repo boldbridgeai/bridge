@@ -1,0 +1,102 @@
+# Checks Chat against one version of Claude Code or Codex. Chat reads the logs they keep, whose format
+# changes without notice (Claude Code 2.1.354 moved a conversation to a new file, and people's last
+# messages were missing from Chat before we knew). This takes that version through a short made-up
+# conversation (a question, a shell command, a file edit, another model, resuming, /compact, /clear)
+# and says what's new in its logs and what Chat would miss. The report is in the run's summary: kinds
+# of entry, names of fields and counts, never contents. Red when Chat would miss something, or when
+# not everything could be tried.
+#   By hand: Actions › CLI versions › Run workflow, or
+#   gh workflow run cli-versions.yml --repo boldbridgeai/bridge -f cli=claude -f version=2.1.354
+#   Without a version, the newest that's been out for 14 days, the wait every npm package has here.
+#
+# The CLI is only downloaded on the runner (no install scripts). It runs in a container of its own:
+# no network at all, not root, nothing of the runner's but its own files to read, one folder to write
+# in, and a stand-in model on 127.0.0.1. No key and no account are there to be taken. Its logs are read
+# in another container, as shut off.
+#
+# There's no schedule on purpose. To find a change before people do, it would have to run a version on
+# the day it's published, which goes against the 14 days: the owner's exception to make. The one
+# change that does it is a schedule under `on:`; it then takes the newest of both, whatever their age:
+#     schedule:
+#       - cron: '40 6 * * *'
+name: CLI versions
+on:
+  workflow_dispatch:
+    inputs:
+      cli:
+        description: Which CLI
+        type: choice
+        options: [claude, codex]
+        default: claude
+      version:
+        description: Its version, like 2.1.354. Empty for the newest that's been out for 14 days
+        type: string
+        default: ''
+      any-age:
+        description: Any age, for a version that's been out for less than 14 days (the owner's call)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  chat:
+    name: Chat against ${{ matrix.cli }}
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: ${{ fromJSON(inputs.cli && format('["{0}"]', inputs.cli) || '["claude","codex"]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CLI: ${{ matrix.cli }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Which version
+        id: which
+        env:
+          ASKED: ${{ inputs.version }}
+          ANY_AGE: ${{ inputs.any-age || github.event_name == 'schedule' }}
+        run: |
+          [[ "$CLI" =~ ^(claude|codex)$ ]] || { echo "::error::Not a CLI this knows"; exit 1; }
+          [[ -z "$ASKED" || "$ASKED" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$ ]] || { echo "::error::Not a version number: give one like 2.1.354"; exit 1; }
+          age=()
+          if [ "$ANY_AGE" = true ]; then age=(--any-age); fi
+          node scripts/chatlogs.mjs version "$CLI" "$ASKED" "${age[@]}"
+
+      # The app's own image (docker.yml): Chat's readers and node-pty, on the Node.js it pins.
+      - name: The container it runs in
+        run: docker build --quiet --tag chat-check .
+
+      # Files only: --ignore-scripts, so nothing of the package's runs out here.
+      - name: Download it
+        env:
+          PACKAGE: ${{ steps.which.outputs.package }}
+          VERSION: ${{ steps.which.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli" "$RUNNER_TEMP/out"
+          chmod 777 "$RUNNER_TEMP/out"
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund "$PACKAGE@$VERSION"
+
+      - name: Have the conversation
+        run: |
+          docker run --rm --no-healthcheck --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 1024 --memory 6g --tmpfs /tmp --env CI --env GITHUB_ACTIONS \
+            --volume "$RUNNER_TEMP/cli:/cli:ro" --volume "$RUNNER_TEMP/out:/out" \
+            chat-check node /app/scripts/chatlogs.mjs drive "$CLI" /cli /out/chat ||
+            { printf '## %s and Chat\n\n**The conversation could not be had,** so nothing was checked. The step "Have the conversation" says why.\n' "$CLI" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+
+      - name: What Chat makes of it
+        run: |
+          code=0
+          docker run --rm --no-healthcheck --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --memory 6g --tmpfs /tmp --volume "$RUNNER_TEMP/out:/out:ro" \
+            chat-check node /app/scripts/chatlogs.mjs check /out/chat > "$RUNNER_TEMP/report.md" || code=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/report.md"
+          [ "$code" = 0 ] || { echo "::error::Chat would miss something in this version, or not all of it could be tried: the report says what"; exit 1; }

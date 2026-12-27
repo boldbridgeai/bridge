@@ -32,6 +32,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { DATA, ROOT, dataFile, writeFileAtomic } from './paths.js'
 import { clean, cleanLines } from './meetitems.js'
+import { unpicturedFront } from '../shared/unpictured.js'
 import { looksLikeOrders } from './pointers.js'
 import { secretInText } from './botattach.js'
 import * as projects from './projects.js'
@@ -444,6 +445,8 @@ export function propose({ scope, type, title, body, owner, due, valid_until: unt
   // 4. Shape.
   const s = shaped({ title, body, quote, type: ty })
   if (s.refused) return refused(s.refused, s.code)
+  // (Kept, it's written in files a notes app opens: no picture from the web in it but one of your own.)
+  if (kind !== 'vault') { const plain = unpicturedFront([s.title, s.body, s.quote || '']); Object.assign(s, { title: plain(s.title), body: plain(s.body), quote: s.quote && plain(s.quote) }) }
   const src = String(source || defaultSource(kind, by))
   if (!sourceOk(src)) return refused('Its source doesn\'t lead anywhere that can be opened', 'shape')
   if (![owner, due, until].every((x) => x == null || typeof x === 'string')) return refused('Owner and dates are words', 'shape')
@@ -1140,6 +1143,14 @@ export function routes(app, wrap) {
   const page = (req) => personAt(req)
   const here = (req) => { if (!atComputer(req)) throw fail('Do this in Bridge AI on your computer', 403) }
   app.get('/api/memory/projects', wrap(() => ({ projects: projects_() })))
+  // The project a space's agents work in, by their folders (its ⋯ › Project Memory): { project: { id,
+  // name } }, an id given to one with none yet so its page can open with nothing in it; null when
+  // none of them is in one of your projects (your home folder, a plain chat's).
+  app.post('/api/memory/projects/at', wrap((req) => {
+    const dirs = (Array.isArray(req.body?.paths) ? req.body.paths : []).filter((x) => typeof x === 'string' && x).slice(0, 50)
+    for (const cwd of dirs) { const p = projectFor({ cwd }, { make: true }); if (p) return { project: { id: p.id, name: p.name } } }
+    return { project: null }
+  }))
   app.get('/api/memory/projects/:pid', wrap((req) => projectView(String(req.params.pid))))
   app.post('/api/memory/projects/:pid/notes', wrap((req) => {
     const from = page(req)

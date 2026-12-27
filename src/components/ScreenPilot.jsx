@@ -44,6 +44,8 @@ import { keyNow, keyTaken, onKey, tell } from '../computerUseKey.js'
 import SignInButton from './SignIn.jsx'
 import { Failure } from './ReportThis.jsx'
 import { plainError } from '../../shared/failures.js'
+import ModelSelect from './picker/ModelSelect.jsx'
+import { cuModelName, cuModelRows } from './picker/cuModels.jsx'
 
 const MODES = {
   'dry-run': { label: tx('Dry-run'), desc: tx('Plans the first steps and pins them on the screen. Nothing is clicked or typed.') },
@@ -141,6 +143,8 @@ function Mic({ field, label, onWords, onListening }) {
 // aside: Settings is open over it (a model being added for a task it keeps): hidden meanwhile, not closed.
 export default function ScreenPilot({ base = '', name = '', screenId = null, hand = null, phone = false, standalone = false, aside = false, onOverlaysChange = null, onClose }) {
   const [mode, setModeNow] = useState(() => keptMode() || 'dry-run')
+  // The mode a task said with the key starts in: the one last picked, Safe until one is (Dry-run only plans).
+  const keyMode = () => (mode === 'dry-run' && !keptMode() ? 'safe' : mode)
   const setMode = (m) => { setModeNow(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* this time */ } }
   const [models, setModels] = useState(null)
   const [choice, setChoice] = useState(null) // Automatic now, Settings' pick, your agents (server: choice)
@@ -236,7 +240,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
   const toggleSpeak = () => setSpeak((v) => { try { localStorage.setItem(SPEAK_KEY, v ? '0' : '1') } catch { /* this time */ } if (v) try { speechSynthesis.cancel() } catch { /* none */ } return !v })
 
   const act = async (fn) => { setErr(null); try { const s = await fn(); if (s?.id) setSession(s) } catch (e) { setErr(e) } }
-  // (said: the key's words, in the mode last picked, Safe until one is: Dry-run only plans. key: said
+  // (said: the key's words, in keyMode, as the button says while they're kept. key: said
   // with the Computer Use Key: a model of yours that can see pictures, never the demo, and what came of
   // it told to the app for its log; waited: what it waited on first, when it was kept.)
   const start = (e, said = null, { key = false, waited = null } = {}) => {
@@ -244,11 +248,11 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     const goal = (said ?? prompt).trim()
     if (!goal || busy) return
     kill.current.reset()
+    const m = said != null || keyTask.current ? keyMode() : mode
     keyTask.current = null
     setKeyWait(null)
     setKeyDropped(null)
     setBusy(true)
-    const m = said != null && mode === 'dry-run' && !keptMode() ? 'safe' : mode
     if (m !== mode) setModeNow(m)
     // (The key's task: never the demo, Automatic instead.)
     const use = key && model === 'demo' ? 'auto' : model
@@ -391,7 +395,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     // (Nothing heard, or it couldn't listen: dictation says why, here; and the app, for its log.)
     const ds = getState()
     if (!ds.result?.text?.trim()) {
-      const code = ds.setup ? (ds.setup.mic ? 'mic' : 'voice') : ds.note === t('Recording too short') ? 'too-short' : ds.note === t('No speech detected') ? 'no-speech' : ds.note === micBlocked() ? 'mic' : 'failed'
+      const code = ds.setup ? (ds.setup.mic ? 'mic' : 'voice') : ds.note === t('Too short to hear. Try again.') ? 'too-short' : ds.note === t('No speech detected') ? 'no-speech' : ds.note === micBlocked() ? 'mic' : 'failed'
       tell({ phase: 'nothing', code, ...(ds.note && code === 'failed' ? { error: String(ds.note).slice(0, 200) } : {}) })
       return undefined
     }
@@ -430,6 +434,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     keyTask.current = null
     setKeyWait(null)
     setKeyDropped(why === 'cancelled' ? null : why)
+    if (keyMode() !== mode) setModeNow(keyMode()) // (Start still does what it would have done)
     tell({ phase: 'dropped', code: why, ...(k.waited ? { what: k.waited } : {}) })
   }
   // (Said again, after one was dropped: the box listens, as its mic does, and Start starts it.)
@@ -463,7 +468,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
       return
     }
     if (aside) return
-    const m = mode === 'dry-run' && !keptMode() ? 'safe' : mode
+    const m = keyMode()
     if (m === 'drive') {
       if (k.text.length > PREVIEW_MAX) { dropKept('long'); return }
       if (!k.previewed) { k.previewed = Date.now(); tell({ phase: 'preview', mode: m, words: k.text }); setTimeout(() => tick((x) => x + 1), PREVIEW_MS + 30); return }
@@ -512,7 +517,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
         {keyWait.id === 'model' && here && <button type="button" className="btn small" onClick={addModel}>{t('Add a Model')}</button>}
         {keyWait.fix && !phone && <button type="button" className="btn small primary" onClick={fix}>{keyWait.fix === 'turn-on' ? t('Turn On') : t('Allow')}</button>}
       </p>
-      {!keyWait.never && !need?.never && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts as soon as that\'s done.')}</span></p>}
+      {!keyWait.never && !need?.never && <p className="sp-kept" role="status"><Icon name="clock" size={13} /> <span>{t('Your task is kept: it starts in {mode} as soon as that\'s done.', { mode: t(MODES[keyMode()].label) })}</span></p>}
     </div>
   ) : null
   // (What the list says isn't said again in the line under it.)
@@ -553,10 +558,8 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
               <p className="sp-mode-desc">{t(MODES[mode].desc)}</p>
               <label className="sp-field">
                 <span className="sp-label">{t('Model')}</span>
-                <select className="sp-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Computer Use model')}>
-                  {choice?.auto && <option value="auto">{t('Automatic ({model})', { model: choice.auto.via === 'agent' ? t('{agent}, your sign-in', { agent: choice.auto.label }) : `${choice.auto.label}${choice.auto.provider ? ` · ${choice.auto.provider}` : ''}` })}</option>}
-                  {(models || [{ id: 'demo' }]).map((m) => <option key={m.id} value={m.id}>{m.id === 'demo' ? t('Demo (nothing is pressed)') : m.via === 'agent' ? t('{agent}, your sign-in', { agent: m.label }) : `${m.label}${m.provider ? ` · ${m.provider}` : ''}${m.endpoint ? ` · ${m.endpoint.host}` : ''}`}</option>)}
-                </select>
+                <ModelSelect className="sp-select" label={t('Computer Use model')} value={model} onChange={setModel}
+                  tops={[choice?.auto && { id: 'auto', name: t('Automatic'), now: cuModelName(choice.auto) }, { id: 'demo', name: t('Demo (nothing is pressed)') }]} rows={cuModelRows((models || []).filter((m) => m.id !== 'demo'))} />
               </label>
               {/* (A model whose address was set by hand: where the screen goes, and, until the person allows it here, nothing.) */}
               {endpoint && (
@@ -589,7 +592,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
             <span className="grow" />
             <EnterHint show={enter.mid} />
             <button type="submit" className="btn small primary sp-run" disabled={!prompt.trim() || busy || shut}>
-              <Icon name="play" size={12} /> <span>{mode === 'dry-run' ? t('Plan It') : t('Start')}</span>
+              <Icon name="play" size={12} /> <span>{(keyWait ? keyMode() : mode) === 'dry-run' ? t('Plan It') : t('Start')}</span>
             </button>
           </div>
         </form>

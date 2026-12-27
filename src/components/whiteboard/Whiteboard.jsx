@@ -23,7 +23,7 @@ import { NameDialog } from '../FileExtras.jsx'
 import QuickLook from '../files/QuickLook.jsx'
 import { usePick } from '../files/pick.js'
 import AiAssist from '../AiAssist.jsx'
-import { useBusy } from '../../busy.js'
+import { useBusy, holdWindow } from '../../busy.js'
 import { Threads, SAY, useAuthor } from '../studio/doccomments.jsx'
 import { useBoardThreads } from './boardcomments.jsx'
 import { where } from '../settings/search.js'
@@ -88,7 +88,7 @@ function Menu({ items, onClose, title, foot }) {
 async function send(path, body, method = 'POST') {
   const res = await fetch(apiUrl(path), { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const j = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(plainError(j.error || '', { status: res.status })), { conflict: res.status === 409 || !!j.conflict })
+  if (!res.ok) throw Object.assign(new Error(plainError(j.error || '', { status: res.status })), { conflict: res.status === 409 || !!j.conflict, status: res.status })
   return j
 }
 const toDataUrl = (blob) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob) })
@@ -139,6 +139,35 @@ async function withPending(X, b, look) {
   return { elements, files: { ...(b.files || {}), ...(got.files || {}) }, changed: true }
 }
 
+// A drawing left with its last changes not saved: saved again by itself while the window's open, and
+// where it can't be (changed somewhere else meanwhile, or gone), kept as a whiteboard of its own, said.
+// Closing the window meanwhile asks first.
+const leftOver = new Map() // the drawing -> its name
+holdWindow(() => leftOver.size && t("Your last changes to {name} aren't saved yet. Close or quit again to discard them.", { name: [...leftOver.values()].join(', ') }))
+async function keepLeft(s, name) {
+  leftOver.set(s, name)
+  const { elements, appState, files } = s.last
+  let theirs = s.clash // its file isn't the one it was
+  let why = null
+  for (let i = 0; i < 40 && leftOver.has(s); i++) {
+    try {
+      if (!theirs) await s.store.save({ X: s.X, elements, appState, files, mtime: s.mtime, force: false })
+      else {
+        const b = await api('/boards', { method: 'POST', body: { title: t('{name}, your version', { name }), source: { kind: 'excalidraw', text: s.X.serializeAsJSON(elements, appState, files, 'local') } } })
+        refetch('/boards')
+        window.alert(t('{name} was changed or deleted somewhere else while you were drawing on it, so yours is kept as a whiteboard of its own: {copy}.', { name, copy: b.title || b.id }))
+      }
+      leftOver.delete(s)
+      return
+    } catch (e) {
+      if (!theirs && (e.conflict || e.status === 404)) { theirs = true; continue }
+      if (!why) window.alert(t("Your last changes to {name} aren't saved yet: {error} Keep this window open: they're saved as soon as possible.", { name, error: e.message }))
+      why = e.message
+    }
+    await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** i)))
+  }
+}
+
 // A drawing on screen and the file behind it. It loads, saves a moment after each change (save),
 // and, with stat, picks up a newer file written by something else (an agent, the chief of staff,
 // another window): straight in when nothing here is unsaved, else asking which to keep.
@@ -174,6 +203,7 @@ function useDrawing(key, store, look = null) {
         setStatus(s.dirty ? 'unsaved' : 'saved')
       } catch (e) {
         s.dirty = true
+        s.clash = !!e.conflict || e.status === 404
         if (e.conflict) { setConflict(true); setStatus('unsaved') } else setStatus({ failed: e.message })
       } finally {
         s.busy = null
@@ -199,7 +229,12 @@ function useDrawing(key, store, look = null) {
       Object.assign(s0, { X, mtime: b.mtime, dirty: got.changed, route: got.changed })
       setReady({ look: was, initial: { elements: got.elements, appState: b.appState || {}, files: got.files, scrollToContent: true } })
     })().catch((e) => { if (!gone) setError(e.message) })
-    return () => { gone = true; if (s0.dirty) flush() }
+    return () => {
+      gone = true
+      if (!s0.dirty && !s0.busy) return
+      if (s0.dirty) flush()
+      ;(async () => { while (s0.busy) await s0.busy; if (s0.dirty && s0.last) keepLeft(s0, key.split('\n')[1]?.split('/').pop() || key) })()
+    }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const onChange = useCallback((elements, appState, files) => {
@@ -288,7 +323,9 @@ function useDrawing(key, store, look = null) {
     if (st.current.route) { st.current.route = false; setTimeout(() => { reroute(X, a); remeasure(X, a, null, lookRef.current || 'clean').catch(() => {}) }, 0) }
     setBoard((b) => (b.api === a ? b : { X, api: a }))
   }, [])
-  return { ready, error, status, conflict, board, onChange, onApi, flush, takeTheirs }
+  // Deleted here: nothing of it is saved as it's left.
+  const drop = useCallback(() => { const s = st.current; clearTimeout(s.timer); s.dirty = false; s.last = null }, [])
+  return { ready, error, status, conflict, board, onChange, onApi, flush, takeTheirs, drop }
 }
 
 function SaveState({ status }) {
@@ -445,6 +482,7 @@ export function WhiteboardPage({ id, onBack, backLabel = null, tabs = null, onRe
   const remove = async () => {
     if (!window.confirm(t('Delete the whiteboard "{name}"? It goes to the .trash folder beside your boards.', { name: id }))) return
     await api(`/boards/${enc(id)}`, { method: 'DELETE' })
+    d.drop()
     refetch('/boards')
     if (onGone) onGone(); else openBoards({ replace: `view:whiteboard:${id}` })
   }

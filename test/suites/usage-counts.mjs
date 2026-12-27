@@ -52,8 +52,9 @@ const AREAS = Object.keys(SCHEMA.amounts).filter((k) => k.startsWith('time.area.
   // Models: counted as their family on the list, never by name; how an answer was reached; what asked.
   const { familyOf, minuteRange } = await import('../../server/counts.js')
   const { FEATURES } = await import('../../server/usagelog.js')
+  // (Not what an agent asks a model on this computer, localgate.js: that's kept here and never counted.)
   const families = [...Object.keys(SCHEMA.modelFamilies).filter((f) => f !== 'about'), 'other']
-  const missing = [...families.flatMap((f) => [`models.${f}`, `agents.model.${f}`]), 'agents.model.default', ...['signin', 'key', 'cloud', 'local', 'builtin'].map((v) => `models.via.${v}`), ...[...FEATURES, 'other'].map((f) => `ai.${f}`)].filter((n) => !NAMES.has(n))
+  const missing = [...families.flatMap((f) => [`models.${f}`, `agents.model.${f}`]), 'agents.model.default', ...['signin', 'key', 'cloud', 'local', 'builtin'].map((v) => `models.via.${v}`), ...[...FEATURES.filter((f) => f !== 'agents'), 'other'].map((f) => `ai.${f}`)].filter((n) => !NAMES.has(n))
   ok(missing.length === 0, 'every model family, way of reaching a model and part of Bridge AI that asks one has its counter on the list', missing)
   const fam = Object.fromEntries(['claude-opus-5-5', 'sonnet[1m]', 'gpt-5-codex', 'gpt-5.1', 'o4-mini', 'gemini-2.5-pro', 'gemini-3-flash', 'gemma-4-e2b', 'llama3.2', 'qwen2.5-coder:7b', 'acme-billing-tuned', ''].map((m) => [m, familyOf(m)]))
   ok(JSON.stringify(Object.values(fam)) === JSON.stringify(['claude-opus', 'claude-sonnet', 'codex', 'gpt-5', 'o-series', 'gemini-pro', 'gemini-flash', 'gemma', 'llama', 'qwen', 'other', 'other']), 'a model is counted as its family, and a name off the list (a model of your own) only as other', fam)

@@ -9,55 +9,18 @@
 // Kept as it was last worked out (kept.js), so the page opens at once: ccusage runs behind it, at a low
 // priority. Claude Code clears its logs after a month: a day that's gone from them stays as it was
 // kept, for a year.
-import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localBin, IS_WIN } from './paths.js'
+import { ccusage, tell } from './ccusage.js'
 import * as insights from './insights.js'
 import * as accounts from './accounts.js'
 import { usage } from './usage.js'
-import * as failures from './failures.js'
 import { kept } from './kept.js'
+import { modelLabel } from '../src/models.js'
 
-const BIN = localBin('ccusage')
 const HOME = os.homedir()
 const ymd = (d) => d.toLocaleDateString('en-CA')
-
-// ccusage didn't give its answer: it couldn't start (no Node.js where it looked, as on a PATH
-// without one), it took too long or stopped, or what it wrote isn't its JSON. Said in words, never
-// the command it ran or what it wrote (they name your folders): the page says it couldn't read the
-// usage just now, with Try again, and which of these it was behind Details (code); Usage Across
-// Every Provider says it on the agent's line (said). Its codes go in the log, once a while.
-const UNREAD = {
-  usageNoStart: "the program that reads its logs couldn't start on this computer",
-  usageSlow: 'reading its logs took too long, so it was stopped',
-  usageStopped: 'the program that reads its logs stopped before it finished',
-  usageUnreadable: "what was read from its logs couldn't be understood",
-}
-function unread(err) {
-  const code = err instanceof SyntaxError ? 'usageUnreadable'
-    : err?.killed && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'usageSlow'
-      : err?.code === 'ENOENT' || err?.code === 126 || err?.code === 127 ? 'usageNoStart' : 'usageStopped'
-  return Object.assign(new Error("Couldn't read your agents' usage just now."), { code, said: UNREAD[code], codes: failures.codesLine(failures.codes(err)) })
-}
-const told = new Map()
-function tell(e) {
-  const line = `${e.code}${e.codes ? `: ${e.codes}` : ''}`
-  if (Date.now() - (told.get(line) || 0) < 10 * 60e3) return
-  told.set(line, Date.now())
-  console.log(`Usage couldn't be read (${line})`)
-}
-
-function ccusage(args, quiet = false) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(BIN, [...args, '--json', '--offline'], { shell: IS_WIN, timeout: 120000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
-      if (err && !stdout) return reject(unread(err))
-      try { resolve(JSON.parse(stdout)) } catch (e) { reject(unread(e)) }
-    })
-    if (quiet) try { os.setPriority(child.pid, 10) } catch { /* it couldn't start, or it's done */ }
-  })
-}
 
 // ccusage names projects by their log folder ("-Users-me-Desktop-x"); the logs record the real cwd.
 const names = new Map()
@@ -81,12 +44,8 @@ function projectPath(id) {
 }
 const tilde = (p) => (p === HOME ? '~' : p.startsWith(HOME + '/') ? `~${p.slice(HOME.length)}` : p)
 
-// Anthropic model ids to short names; others pass through.
-export const modelName = (m) => {
-  const x = /claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)/.exec(m) || /claude-(\d+)-(\d+)-(opus|sonnet|haiku)/.exec(m)
-  if (!x) { const y = /^claude-(opus|sonnet|haiku|fable)-(\d+)$/.exec(m); return y ? `${y[1][0].toUpperCase()}${y[1].slice(1)} ${y[2]}` : m }
-  return /^\d/.test(x[1]) ? `${x[3][0].toUpperCase()}${x[3].slice(1)} ${x[1]}.${x[2]}` : `${x[1][0].toUpperCase()}${x[1].slice(1)} ${x[2]}.${x[3]}`
-}
+// A model by the one name it has everywhere (src/models.js); what isn't a model's id is as it was.
+export const modelName = (m) => (/^<|\s/.test(String(m || '')) || !m ? m : modelLabel(m))
 
 function readStatsCache() {
   try { return JSON.parse(fs.readFileSync(path.join(HOME, '.claude', 'stats-cache.json'), 'utf8')) } catch { return null }

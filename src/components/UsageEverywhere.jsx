@@ -3,6 +3,7 @@ import Icon from './Icon.jsx'
 import { usePersisted, useWidth } from './layout.jsx'
 import { usePoll } from '../api.js'
 import { fmtTokens } from './Usage.jsx'
+import { modelLabel } from '../models.js'
 import { t, tx, locale } from '../i18n/index.js'
 
 // Every provider in one view (Usage Across Every Provider, on unless turned off in Settings › Agents &
@@ -211,7 +212,7 @@ export default function UsageEverywhere() {
               <ul className="us-list">
                 {models.map((m) => (
                   <li key={m.k}>
-                    <Row color={view.colorOf(m.source)} name={m.model || t('Model not said')} sub={!pick ? label(data, m.source) : null}
+                    <Row color={view.colorOf(m.source)} name={m.model ? modelLabel(m.model) : t('Model not said')} title={m.model || undefined} sub={!pick ? label(data, m.source) : null}
                       tokens={fmtTokens(m.tokens)} more={m.priced ? fmtCost(m.cost) : m.timed ? fmtTime(m.seconds) : null} share={m.tokens / top(view.models)} />
                   </li>
                 ))}
@@ -247,12 +248,16 @@ export function UsageEverywhereBrief() {
   const view = useMemo(() => summarize(data, null), [data])
   if (!view) return null
   const shown = view.sources.filter((s) => s.tokens > 0).slice(0, 3)
+  // (One that couldn't be read isn't in the total: said, and no 0 made of it.)
+  const unread = view.listed.filter((s) => s.error).map((s) => s.label).join(', ')
+  if (unread && !view.total.tokens) return <div className="ue-brief"><p className="small">{t("What {names} used in the last 7 days couldn't be read just now.", { names: unread })}</p></div>
   return (
     <div className="ue-brief">
       <p className="small">
         <b>{t('Last 7 days: {tokens} tokens', { tokens: fmtTokens(view.total.tokens) })}</b>
         {view.total.priced && <span className="muted"> · {t('{cost} on API keys', { cost: fmtCost(view.total.cost) })}</span>}
       </p>
+      {unread && <p className="muted small">{t("Couldn't be read just now, so not counted: {names}", { names: unread })}</p>}
       {shown.length > 0 && (
         <ul className="ue-brief-list">
           {shown.map((s) => <li key={s.k}><i className="us-sw" style={{ background: view.colorOf(s.k) }} /><span className="us-ell">{label(data, s.k)}</span><span className="num">{fmtTokens(s.tokens)}</span></li>)}

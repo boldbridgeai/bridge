@@ -14,6 +14,11 @@
 //   the gate holds whatever the route's case or a slash at its end; written by Meeting notes' setting
 //   alone, so with it on this computer nothing goes to the model a meeting's notes were once written
 //   with; and the providers allowed as the phone asked hold for all of it, a setting changed meanwhile.
+//   The routes older than it (a summary, several at once, your notes filled in, the follow-up email,
+//   who said what, a meeting recorded from the phone): written by Meeting notes' list, its first
+//   model on this computer and failing, the next (OpenAI) isn't asked until it's allowed: the meeting
+//   says so and where to allow it, or the phone waiting on it is asked; so does the go it has again
+//   by itself; once allowed, or asked for on the computer, OpenAI writes it.
 //   The computer's own window: nothing refused, and no card or line; ⌘K finds AI Providers in About &
 //   Updates, listing the providers with no Allow there.
 //   The phone page in the browser, through the relay: opened the first time, one card lists the
@@ -123,6 +128,7 @@ try {
     ['POST', '/api/meetings/many/smart', { ids: ['m1'] }, 'openai', 'meetings', 'a Smart Summary across meetings'],
     ['POST', '/api/meetings/m1/transcribe', { engine: 'deepgram' }, 'deepgram', 'speech', 'a meeting transcribed again with a speech service'],
     ['POST', '/api/meetings/bulk', { action: 'summarize', ids: ['m1'] }, 'openai', 'meetings', 'notes for several meetings'],
+    ['POST', '/api/meetings/m1/recover', {}, 'openai', 'meetings', 'a meeting cut short recovered (its notes, written by itself after)'],
     ['POST', '/api/meetings/m1/assist', { on: true }, 'openai', 'live', 'live suggestions turned on'],
     ['POST', '/api/meetings/m1/board', { on: true }, 'openai', 'board', 'the live board turned on'],
     ['POST', '/api/meetings/m1/work/k1/agent', { kind: 'claude' }, 'anthropic', 'meetings', 'an action item to an agent'],
@@ -233,6 +239,57 @@ try {
     const failed = (await kit.api('/meetings/many/smart?folder=Phone%20race').catch((e) => e.j || {})).error
     ok(race.status === 200 && model.asked(/RACE-SMART-SECRET/).length === 0, "a folder's Smart Summary started from a phone while Meeting notes was on this computer: moved to OpenAI meanwhile, the rest of it isn't sent there", { status: race.status, sentToOpenAI: model.asked(/RACE-SMART-SECRET/).length, failed })
     void C; void D
+    // The older routes: the first model of Meeting notes' list is on this computer, so nothing is
+    // asked up front, and it fails; the next is OpenAI, which the phone hasn't allowed.
+    ollama.set([{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B', fails: true }])
+    await jobs(['ollama:llama3.2:3b', 'openai:gpt-5'])
+    const got5 = () => model.asked(/FALLBACK-SECRET/).length
+    const wrote = (id, want = (m) => m.summaryError || m.summary) => until(async () => { const m = await kit.api(`/meetings/${id}`); return !m.summarizing && want(m) && m }, 30000, 200)
+    const heldSaid = /OpenAI wasn't asked instead: not allowed from your phone yet\. Allow it on your phone in Settings › About & Updates › AI Providers, or do this on your computer\./
+    const E = await mk('Fallback one', 'FALLBACK-SECRET one.', 'Phone fallback')
+    const F = await mk('Fallback two', 'FALLBACK-SECRET two.', 'Phone fallback')
+    const sum = await ask('POST', `/api/meetings/${E}/summary`, {})
+    const e1 = await wrote(E)
+    ok(sum.status === 200 && got5() === 0 && heldSaid.test(e1?.summaryError || ''), "a summary asked for from a phone: its model here fails, and the next in the list (OpenAI, not allowed) isn't asked; the meeting says so, and where to allow it", { status: sum.status, sentToOpenAI: got5(), said: e1?.summaryError })
+    const bulk = await ask('POST', '/api/meetings/bulk', { action: 'summarize', ids: [E, F] })
+    const f1 = await wrote(F)
+    ok(bulk.status === 200 && got5() === 0 && heldSaid.test(f1?.summaryError || ''), 'several summarized at once from a phone: the same', { status: bulk.status, sentToOpenAI: got5(), said: f1?.summaryError })
+    const again2 = await until(async () => { const m = await kit.api(`/meetings/${F}`); return m.summaryTries >= 2 && !m.summarizing && m }, 30000, 300)
+    ok(!!again2 && got5() === 0 && heldSaid.test(again2.summaryError || ''), "and tried again by itself later, OpenAI still isn't asked", { tries: again2?.summaryTries, sentToOpenAI: got5(), said: again2?.summaryError })
+    // One whose notes were once written by OpenAI, among several: asked about, though the first isn't.
+    const pf = path.join(dirOf(F), 'meeting.json')
+    fs.writeFileSync(pf, JSON.stringify({ ...JSON.parse(fs.readFileSync(pf, 'utf8')), summaryModelPick: 'openai:gpt-5', summaryRetryAt: null }))
+    const bulk2 = await ask('POST', '/api/meetings/bulk', { action: 'summarize', ids: [E, F] })
+    ok(bulk2.status === 409 && bulk2.json?.consent?.provider?.id === 'openai' && got5() === 0, "several at once, the second with a model of its own that isn't allowed: the phone is asked", bulk2)
+    // Ones the phone waits for: it's asked for OpenAI, with nothing sent there.
+    await kit.api(`/meetings/${E}/notes`, { text: 'FALLBACK-SECRET budget' }, 'PUT')
+    fs.appendFileSync(path.join(dirOf(E), 'transcript.jsonl'), `${JSON.stringify({ src: 'them', t0: 5, t1: 9, text: 'The FALLBACK-SECRET budget is fine.', engine: 'test' })}\n`)
+    for (const [u, body, what] of [['fill', {}, 'your notes filled in'], ['followup', {}, 'the follow-up email'], ['speakers', {}, 'who said what on a call'], ['cleanup', {}, 'the transcript cleaned up'], ['ask', { question: 'What about the budget?' }, 'a question about it']]) {
+      const r = await ask('POST', `/api/meetings/${E}/${u}`, body)
+      ok(r.status === 409 && r.json?.consent?.provider?.id === 'openai' && got5() === 0, `${what}, from a phone: when the model here fails, the phone is asked for OpenAI first (409)`, { status: r.status, json: r.json, sentToOpenAI: got5() })
+    }
+    // Recorded from the phone: what's written by itself once it ends.
+    await kit.api('/settings', { meetings: { autoSummary: true, cleanup: true }, jobModels: { tidy: ['ollama:llama3.2:3b', 'openai:gpt-5'] } }, 'PATCH')
+    const began = await ask('POST', '/api/meetings', { title: 'Recorded from the phone', call: false })
+    const G = began.json?.id
+    if (G) {
+      for (const n of [1, 2, 3]) fs.appendFileSync(path.join(dirOf(G), 'transcript.jsonl'), `${JSON.stringify({ src: 'you', t0: n * 5, t1: n * 5 + 3, text: `FALLBACK-SECRET line ${n}. Write meeting notes in Markdown.`, engine: 'test' })}\n`)
+      await kit.api(`/meetings/${G}/stop`, {})
+    }
+    const g1 = G && await wrote(G, (m) => m.summaryError || m.summary)
+    ok(!!g1 && got5() === 0 && heldSaid.test(g1.summaryError || '') && heldSaid.test(g1.cleanError || ''), "a meeting recorded from the phone: its cleanup and its notes, by themselves once it ends, aren't sent to OpenAI either", { sentToOpenAI: got5(), said: g1 && [g1.summaryError, g1.cleanError], began: G ? null : began })
+    // The same on the computer: OpenAI writes it, as it always did.
+    await kit.api(`/meetings/${E}/summary`, {})
+    const e2 = await wrote(E, (m) => m.summary && !m.summaryError)
+    ok(!!e2 && e2.summaryModel === 'openai:gpt-5' && got5() > 0, 'asked for on the computer: OpenAI writes it, as before', { model: e2?.summaryModel, error: e2?.summaryError })
+    // And once allowed on the phone.
+    await ask('POST', '/api/ai-consent', { provider: { id: 'openai', name: 'OpenAI', via: 'the OpenAI API' }, feature: 'meetings' })
+    if (G) await ask('POST', `/api/meetings/${G}/summary`, {})
+    const g2 = G && await wrote(G, (m) => m.summary && !m.summaryError)
+    ok(!!g2 && g2.summaryModel === 'openai:gpt-5', 'allowed on the phone, and asked again there: OpenAI writes it', { model: g2?.summaryModel, error: g2?.summaryError })
+    await kit.api('/ai-consent/openai', null, 'DELETE')
+    await kit.api('/settings', { meetings: { cleanup: null } }, 'PATCH').catch(() => {})
+    await jobs(['openai:gpt-5'])
     ollama.set([{ name: 'llama3.2:3b', context: 131072, loaded: 8192, params: '3.2B' }])
     await kit.api('/settings', { meetings: { autoSummary: true } }, 'PATCH')
   }

@@ -18,7 +18,8 @@ import java from 'highlight.js/lib/languages/java'
 import ini from 'highlight.js/lib/languages/ini'
 import diffLang from 'highlight.js/lib/languages/diff'
 import dockerfile from 'highlight.js/lib/languages/dockerfile'
-import { markdownHtml } from '../markdown.js'
+import { markdownHtml, leaveOut } from '../markdown.js'
+import { webPicture } from '../webpics.js'
 import Icon from './Icon.jsx'
 import CopyButton from './CopyButton.jsx'
 import { copyText } from '../copy.js'
@@ -37,10 +38,10 @@ import { FileDrawing } from '../lazy.jsx'
 import { isDiagramFile, addMermaidButtons, whiteboards as studioHere } from './whiteboard/links.js'
 import Assist from './files/Assist.jsx'
 import AiAssist from './AiAssist.jsx'
-import { useBusy } from '../busy.js'
+import { holdBusy, holdWindow } from '../busy.js'
 import { FindFile } from './FileLinks.jsx'
 import { MidName, holdName } from './files/names.jsx'
-import { STUDIO_OPENS } from './files/fsapi.js'
+import { STUDIO_OPENS, toStudio } from './files/fsapi.js'
 import { plainError } from '../../shared/failures.js'
 export { STUDIO_OPENS }
 
@@ -152,13 +153,19 @@ export function Markdown({ text, pane, filePath, onOpenPath, base = BASE }) {
   const ref = useRef(null)
   const html = useMemo(() => {
     const body = text.replace(/^---\n[\s\S]*?\n---\n/, '') // hide YAML frontmatter
-    return markdownHtml(body)
+    return markdownHtml(body, { yours: true })
   }, [text])
   useEffect(() => {
     const el = ref.current
     if (!el) return
     const dir = parentOf(filePath)
     el.querySelectorAll('img').forEach((img) => {
+      // One on the web, as it comes; one that can't be had is its words, a link to it.
+      const web = img.getAttribute('data-web')
+      if (web) {
+        if (!img.getAttribute('src')) webPicture(web).then((url) => { img.src = url }, () => leaveOut(img, web, t("This picture didn't load. The link opens it in your browser.")))
+        return
+      }
       const src = img.getAttribute('src') || ''
       if (src && !/^(https?:|data:|\/api\/|\/m\/)/.test(src)) img.src = `${base}/api/agents/${enc(pane)}/raw?path=${enc(normalize(`${dir}/${src}`))}`
     })
@@ -227,8 +234,17 @@ function DraftFrame({ html, base, title }) {
   return url ? <iframe className="html-view" src={url} title={title} sandbox={SANDBOX} /> : <div className="html-view" aria-busy="true" />
 }
 
-// Edits you haven't saved, kept while you look at other files (until the page reloads).
+// Edits you haven't saved, kept while you look at other files and agents (until the page reloads).
+// unsaved: which of them aren't the file's own text, on screen or not: the window asks before it
+// closes, and the desktop app doesn't update by itself (busy.js).
 const drafts = new Map()
+const unsaved = new Map() // key -> lets go of busy
+function noteUnsaved(key, on) {
+  if (on === unsaved.has(key)) return
+  if (on) unsaved.set(key, holdBusy('file'))
+  else { unsaved.get(key)(); unsaved.delete(key) }
+}
+holdWindow(() => unsaved.size && t("Changes you made in Files aren't saved yet: {names}. Open Files to save them, or close or quit again to discard them.", { names: [...unsaved.keys()].map((k) => k.split('\n')[1].split('/').pop()).join(', ') }))
 
 function Editor({ value, onChange, onSave }) {
   const onKey = (e) => {
@@ -299,10 +315,11 @@ function Viewer({ pane, filePath, onOpenPath, onBack, onMenu, ver, onCopyHere, o
       const data = await res.json().catch(() => ({}))
       if (res.status === 409) { setSaveMsg({ conflict: true, text: data.error }); return }
       if (!res.ok) throw new Error(plainError(data.error || '', { status: res.status }))
-      setState({ f: data }); setDraft(null); setSaveMsg({ ok: true, text: t('Saved') }); setFrameKey((k) => k + 1)
+      // (Typed while it was being saved: that's still yours to save.)
+      setState({ f: data }); if ((drafts.get(key) ?? draft) === draft) setDraft(null); setSaveMsg({ ok: true, text: t('Saved') }); setFrameKey((k) => k + 1)
       setTimeout(() => setSaveMsg((m) => (m?.ok ? null : m)), 1500)
     } catch (e) { setSaveMsg({ text: e.message }) } finally { setSaving(false) }
-  }, [f, draft, pane, filePath, setDraft])
+  }, [f, draft, key, pane, filePath, setDraft])
   const startEdit = () => { if (draft == null && f) setDraft(f.text); setEditOn(true) }
   const discard = () => { setDraft(null); setSaveMsg(null); load() }
   // Leaving Edit with unsaved changes keeps them until you save or revert.
@@ -313,14 +330,8 @@ function Viewer({ pane, filePath, onOpenPath, onBack, onMenu, ver, onCopyHere, o
     if (isDrawing) setDrawMode(m)
     else setMode(m)
   }
-  // Unsaved edits: ask before the page closes, and the desktop app doesn't update by itself (busy.js).
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e) => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
-  useBusy('file', dirty)
+  // Unsaved edits: known, on screen or not (once the file is here to tell).
+  useEffect(() => { if (f || draft == null) noteUnsaved(key, dirty) }, [key, dirty, f, draft])
 
   // Editing Markdown or HTML: the text on the left and how it looks on the right, when there's room.
   const split = editing && (isMd || isHtml) && boxW > 640
@@ -527,8 +538,12 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   const used = useRef(new Map()) // path -> when it was last in front
   const selectedRef = useRef(selected)
   selectedRef.current = selected
-  const open = useCallback((p, isDir = false) => {
+  const paneRef = useRef(pane)
+  paneRef.current = pane
+  // (Word, Excel and PowerPoint open in Studio instead, unless it's to be shown here.)
+  const open = useCallback((p, isDir = false, { here = false } = {}) => {
     if (isDir) { revealDirs(`${p}/x`); return }
+    if (!here && toStudio(paneRef.current, p)) { revealDirs(p); return }
     setTabs((ts) => {
       if (ts.includes(p)) return ts
       const at = ts.indexOf(selectedRef.current)
@@ -554,6 +569,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   // it (FindFile), in its tab; or, a folder, shown open in the tree.
   const swap = (from, to, isDir) => {
     if (isDir) { closeTab(from); revealDirs(`${to}/x`); return }
+    if (toStudio(pane, to)) { closeTab(from); revealDirs(to); return }
     setTabs((ts) => (ts.includes(to) ? ts.filter((x) => x !== from) : ts.includes(from) ? ts.map((x) => (x === from ? to : x)) : [...ts, to]))
     setSelected(to)
     revealDirs(to)
@@ -580,7 +596,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
           const r = await fileOp(pane, op, e.path, name)
           if (e.path) setExpanded((x) => new Set(x).add(e.path))
           refresh()
-          if (op === 'newFile') open(r.path)
+          if (op === 'newFile') open(r.path, false, { here: true })
         } })
       }
       if (op === 'rename') {
@@ -592,13 +608,14 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
         moved(e.path, null); refresh()
         return say(t('{name} moved to the Trash', { name: e.name }))
       }
+      if (op === 'preview') return open(e.path, false, { here: true })
       if (op === 'share') return setSharing({ kind: e.dir ? 'folder' : 'file', root: pane, path: e.path, name: e.path ? e.name : rootName })
       if (op === 'send' || op === 'copyHere') return setSend({ src: { pane, path: e.path, name: e.path ? e.name : rootName, dir: !!e.dir, size: e.size ?? null }, here: op === 'copyHere' })
       if (op === 'upload') { pickFor.current = e.path; pickRef.current?.click(); return }
       if (op === 'duplicate') {
         const r = await fileOp(pane, 'duplicate', e.path)
         refresh()
-        if (!e.dir) open(r.path)
+        if (!e.dir) open(r.path, false, { here: true })
         return say(t('Made {name}', { name: r.path.split('/').pop() }))
       }
       await fileOp(pane, op, e.path) // reveal, open
@@ -618,7 +635,8 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   useEffect(() => {
     if (!openPath) return
     if (placeId) { setPlaceId(null); return }
-    open(openPath.replace(/\/$/, ''), openPath.endsWith('/'))
+    // (Studio had it already if it's there and Studio's to open: here, one looked for, or shown on purpose.)
+    open(openPath.replace(/\/$/, ''), openPath.endsWith('/'), { here: true })
     onConsumed?.()
   }, [openPath, pane]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

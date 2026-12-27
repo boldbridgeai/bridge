@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot, Gi } from '../Icon.jsx'
 import { api, usePoll, onThisComputer, settingsChanged } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
+import { agentName } from '../../agentTitle.js'
 import { useMeetings } from '../meetings/recording.jsx'
 import { PrepCard } from '../meetings/prep.jsx'
 import { useTools, useOffered, groupName, offerTools, openTool, useRunning, fractionOf } from '../tools/toolsapi.js'
@@ -9,6 +10,7 @@ import { fmtSize } from '../files/fsapi.js'
 import { openSettings } from '../SignIn.jsx'
 import { NAMES, LOOK, SWITCHES, ABOUT as ABOUT_LINE } from './tiles.js'
 import { plainOf as plain } from '../../../shared/excerpt.js'
+import { useNeeds, agentNeeds, thingsNeed } from '../../needs.js'
 
 // The parts of Home's tiles: each tile's head (its icon, name, a count on the icon, and its menu),
 // and the inside of the built-in tiles that aren't one of Home's lists (NeedsHome.jsx draws those).
@@ -88,10 +90,13 @@ export function switchItems(id, { conf, setNote, mac, fromApps }) {
 // What the computer says Now shows (shared/now.js): a meeting recording (its time, the last thing
 // said, Ask About It, Stop), one within 30 minutes (when, who's coming, Prep Me, Record, Join), an
 // agent stopped on you (its question, answered here: card), or a quiet hour (the next meeting,
-// what's working, Plan My Day).
+// what's working, Plan My Day; with no to-do open to plan, Start an Agent and Take Notes instead).
+// cal: the page's own look at the calendar ({ read, refresh }), newer than the computer's word on it
+// (now.calendar): not read yet, not allowed, a read that failed and none connected are each said as
+// what they are, and Connect is offered for the last alone.
 // waiting: what needs you as Home's heading counts it (the computers shown, nothing gone quiet), so the
 // two never say different numbers.
-export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCalendar, calendarHere, setNote }) {
+export function NowBody({ now, card, items, waiting = null, on = null, onOpenMeeting, onCalendar, calendarHere, cal = null, onStart, setNote }) {
   const meet = useMeetings()
   const [prep, setPrep] = useState(false)
   const [busy, setBusy] = useState(null)
@@ -142,8 +147,20 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
     const it = items.find((i) => i.id === now.id && (i.machine || null) === (now.machine || null))
     if (it) return <div className="hn hn-stuck" data-now="stuck"><div className="hn-eyebrow"><span className="hn-dot waits" />{t('Waiting on you for {time}', { time: mins(tick - Date.parse(it.since || it.at)) })}</div>{card(it)}</div>
   }
-  const q = { ...(now.show === 'quiet' ? now : { next: null, upcoming: [], moreCount: 0, working: [], workingCount: 0, calendar: 'ok' }), ...(waiting != null ? { waiting } : {}) }
+  const q = { ...(now.show === 'quiet' ? now : { next: null, upcoming: [], moreCount: 0, working: [], workingCount: 0, todos: 0, calendar: 'ok' }), ...(waiting != null ? { waiting } : {}) }
   const todayStr = new Date().toDateString()
+  const calendar = !calendarHere || cal?.read ? 'ok' : q.calendar
+  const look = async () => { setBusy('cal'); try { await cal?.refresh('?refresh=1') } finally { setBusy(null) } }
+  const calLine = {
+    unread: [t('Looking at your calendar…')],
+    access: [t("Bridge AI isn't allowed to see your calendar."), t('Allow It'), onCalendar],
+    error: [t("Your calendar couldn't be read just now."), t('Try Again'), look],
+    setup: [t('Connect a calendar to see your next meeting here.'), t('Connect'), onCalendar],
+  }[q.next ? 'ok' : busy === 'cal' ? 'unread' : calendar]
+  const notes = async () => {
+    setBusy('rec')
+    try { await meet.start({}) } catch (x) { setNote({ text: x.message }) } finally { setBusy(null) }
+  }
   const restMeetings = (Array.isArray(q.upcoming) ? q.upcoming : []).slice(1, 4)
   const plan = async () => {
     setBusy('plan')
@@ -154,12 +171,12 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
   }
   return (
     <div className="hn hn-quiet" data-now="quiet">
-      <div className="hn-eyebrow"><span className={`hn-dot ${q.waiting ? 'waits' : 'calm'}`} />{q.waiting ? (q.waiting === 1 ? t('1 thing needs you') : t('{n} things need you', { n: q.waiting })) : q.next && new Date(q.next.start).toDateString() === todayStr ? t('Free until {time}', { time: fmtTime(q.next.start) }) : t('All quiet')}</div>
+      <div className="hn-eyebrow"><span className={`hn-dot ${q.waiting ? 'waits' : 'calm'}`} />{q.waiting ? <span className="hn-words" title={on ? thingsNeed(q.waiting, on) : undefined}>{thingsNeed(q.waiting, on)}</span> : q.next && new Date(q.next.start).toDateString() === todayStr ? t('Free until {time}', { time: fmtTime(q.next.start) }) : t('All quiet')}</div>
       <div className="hn-t">{q.next ? t('Next: {title}', { title: q.next.title }) : t('A quiet hour')}</div>
       <p className="hn-s if-h2 muted small">
         {q.next && <span>{new Date(q.next.start).toDateString() === todayStr ? t('At {time}', { time: fmtTime(q.next.start) }) : t('Tomorrow at {time}', { time: fmtTime(q.next.start) })}</span>}
         {q.workingCount > 0 && <span>{q.workingCount === 1 ? (q.working?.[0]?.title ? t('1 agent working: {name}', { name: q.working[0].title }) : t('1 agent working')) : t('{n} agents working', { n: q.workingCount })}</span>}
-        {!q.next && q.calendar !== 'ok' && calendarHere && <span>{t('Connect a calendar to see your next meeting here.')} <button type="button" className="link-btn" onClick={onCalendar}>{t('Calendar')}</button></span>}
+        {calLine && <span data-cal={calendar}>{calLine[0]}{calLine[1] && <> <button type="button" className="link-btn" onClick={calLine[2]}>{calLine[1]}</button></>}</span>}
       </p>
       {restMeetings.length > 0 && (
         <ul className="hn-upcoming if-h2">
@@ -175,7 +192,14 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
           {q.moreCount > 0 && <li className="hn-up-more muted small">{t('{n} more', { n: q.moreCount })}</li>}
         </ul>
       )}
-      <div className="hn-btns"><button type="button" className="btn small primary" disabled={busy === 'plan'} onClick={plan}><Icon name="calendar" size={12} /> {busy === 'plan' ? t('Planning…') : t('Plan My Day')}</button></div>
+      <div className="hn-btns">
+        {q.todos === 0 ? (
+          <>
+            <button type="button" className="btn small primary" onClick={onStart}><Icon name="agent-plus" size={12} /> {t('Start an Agent')}</button>
+            {meet && !meet.rec && <button type="button" className="btn small" disabled={busy === 'rec'} onClick={notes}><Icon name="meeting" size={12} /> {busy === 'rec' ? t('Starting…') : t('Take Notes')}</button>}
+          </>
+        ) : <button type="button" className="btn small primary" disabled={busy === 'plan'} onClick={plan}><Icon name="calendar" size={12} /> {busy === 'plan' ? t('Planning…') : t('Plan My Day')}</button>}
+      </div>
     </div>
   )
 }
@@ -330,16 +354,17 @@ export function WeekBody({ conf, onTurnOn }) {
 export function AgentsBody({ fleet, onOpen }) {
   const list = (fleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
   const working = list.filter((a) => a.status === 'working').length
-  const waits = list.filter((a) => a.status === 'blocked').length
+  const need = useNeeds()
+  const waits = list.filter((a) => agentNeeds(a, need)).length
   if (!fleet) return <Loading />
-  if (!list.length) return <p className="ht-none">{t('No agents running.')}</p>
+  if (!list.length) return <p className="ht-none">{t('No agents yet.')}</p>
   return (
     <>
-      <p className="ht-big-s"><b>{working}</b> {t('working')}{waits > 0 && <> · <b>{waits}</b> {t('waiting')}</>}</p>
+      <p className="ht-big-s"><b>{working}</b> {t('working')}{waits > 0 && <> · <b>{waits}</b> {waits === 1 ? t('needs you') : t('need you')}</>}</p>
       <ul className="ht-list ht-agents if-h2">
         {list.slice(0, 6).map((a, i) => (
           <li key={a.paneId} className={`ht-row${i >= 3 ? ' if-h3' : ''}`}>
-            <button type="button" className="ht-row-t" onClick={() => onOpen(a.paneId)}><StatusDot status={a.status} size={7} /><span>{[a.project && a.project !== a.title ? a.project : null, a.title].filter(Boolean).join(' · ')}</span></button>
+            <button type="button" className="ht-row-t" onClick={() => onOpen(a.paneId)}><StatusDot status={a.status} size={7} /><span>{[a.project && a.project !== agentName(a) ? a.project : null, agentName(a)].filter(Boolean).join(' · ')}</span></button>
           </li>
         ))}
       </ul>

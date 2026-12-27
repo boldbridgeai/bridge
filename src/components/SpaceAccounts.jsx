@@ -5,7 +5,7 @@ import { addAccount } from '../addaccount.js'
 import { Dialog } from './meetings/tools.jsx'
 import SignInButton from './SignIn.jsx'
 import { carryDraft } from './Composer.jsx'
-import { ownTitle } from '../agentTitle.js'
+import { agentName as nameOfAgent } from '../agentTitle.js'
 import { api, usePoll } from '../api.js'
 import { t, tn, tx } from '../i18n/index.js'
 import './spaceAccounts.css'
@@ -85,7 +85,7 @@ export function SpaceAccounts({ workspaceId, kind: first, fleet, onClose }) {
           {groups.map((g) => {
             const own = space.accounts?.[g.kind] || null
             const usual = g.accounts.find((x) => x.id === g.setting)
-            const others = own && !own.problem ? (fleet?.agents || []).filter((a) => a.workspaceId === workspaceId && a.kind === g.kind && !a.cloud && idOf(a) !== own.id) : []
+            const others = own && !own.problem ? (fleet?.agents || []).filter((a) => a.workspaceId === workspaceId && a.kind === g.kind && !a.cloud && !a.local && idOf(a) !== own.id) : []
             if (g.accounts.length < 2 && !own) return (
               <section key={g.kind} className="spa-kind">
                 <h4>{agentName(g.kind)}</h4>
@@ -115,7 +115,7 @@ export function SpaceAccounts({ workspaceId, kind: first, fleet, onClose }) {
                     <p className="small">{t('Already running here on another account. Each stays on it until you restart it.')}</p>
                     {others.map((a) => (
                       <div key={a.paneId} className="spa-agent">
-                        <span className="spa-name">{ownTitle(a) || a.tab || a.workspace} <span className="muted">{a.offSpace?.label || a.account}</span></span>
+                        <span className="spa-name">{nameOfAgent(a)} <span className="muted">{a.offSpace?.label || a.account}</span></span>
                         {a.status === 'working' ? <span className="muted small">{t('Working. Restart it when it\'s done.')}</span>
                           : !a.sessionId ? <span className="muted small">{t('No conversation yet.')}</span>
                             : <button type="button" className="btn small" disabled={!!busy} title={t('It starts again with the same conversation')} onClick={() => restart(a, own.id)}>{busy === a.paneId ? t('Restarting…') : t('Restart on {name}', { name: own.label })}</button>}

@@ -77,15 +77,15 @@ await part('the menu', async () => {
       item(9, { machine: 'm2', device: 'Desk', online: false }), // its computer can't hear you
       item(10, { type: 'review', text: 'Done' }), item(11, { type: 'failed', text: 'Stopped' }),
     ],
-    outside: [{ id: 'o1' }], slack: [], letIn: [{ id: 'd1' }], folders: [],
+    outside: [{ id: 'o1' }], slack: [], letIn: [{ id: 'd1' }], folders: [], onHome: { here: 1 },
   }
-  const { isQuiet } = await import('../../shared/focus.js')
-  const n = mb.needsOf(data, isQuiet)
-  ok(n.count === 9 && n.asks.length === 5 && n.more === 2 && n.other === 2 && n.review === 2, 'counted as the title counts: 7 waiting (not one gone quiet for days, nor one on a computer that can\'t hear you) and 2 more in Needs You (an app\'s ask, a device to let in); 5 by name; 2 to review', n)
+  const focus = await import('../../shared/focus.js')
+  const n = mb.needsOf(data, focus)
+  ok(n.count === 12 && n.count === focus.needsOf(data).total && n.asks.length === 5 && n.more === 4 && n.other === 3 && n.review === 1, 'counted as the title counts: 8 waiting (one on a computer that\'s offline among them, not one gone quiet for days), a failed run, and 3 more (an app\'s ask, a device to let in, a task on Home); 5 by name; 1 to review', n)
   const nl = labels(mb.template({ ...base, calls: { ...base.calls, next: [] }, needs: n }, act, NOW))
-  ok(nl.slice(2, 10).join(' | ') === ['9 need you', 'Agent 1: Allow npm test?', 'R&D notes has a question', 'Agent 3 on Laptop: Push to main?', 'Agent 4: Run step 4?', 'Agent 5: Run step 5?', '4 more in Needs You', '2 to review'].join(' | '),
+  ok(nl.slice(2, 10).join(' | ') === ['12 need you', 'Agent 1: Allow npm test?', 'R&D notes has a question', 'Agent 3 on Laptop: Push to main?', 'Agent 4: Run step 4?', 'Agent 5: Run step 5?', '7 more in Needs You', '1 to review'].join(' | '),
     'each by its agent and what it asks (or that it asks), on another computer by its name; the rest counted, and finished work to review', nl)
-  ok(labels(mb.template({ ...base, needs: mb.needsOf({ items: [item(1)] }) }, act, NOW)).includes('1 needs you'), 'one: 1 needs you')
+  ok(labels(mb.template({ ...base, needs: mb.needsOf({ items: [item(1)] }, focus) }, act, NOW)).includes('1 needs you'), 'one: 1 needs you')
   ok(labels(mb.template({ ...base, needs: null }, act, NOW)).includes('Looking at what needs you…') && labels(mb.template({ ...base, needs: { error: true } }, act, NOW)).join().includes("Couldn't see what needs you,Open Needs You"), 'not looked at yet, or the look failed: said, never an empty menu')
 
   // A meeting recording: on the card (its Stop here too), or in the menu bar (at the top, as before).

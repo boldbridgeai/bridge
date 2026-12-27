@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { hosts, kept, say, secs } from './keptfeed.js'
+import { NEWS_PICTURES } from './builtpage.js'
 
 const FILE = cacheFile('watchlist.json')
 const UA = 'Mozilla/5.0'
@@ -235,7 +236,8 @@ export async function news(symbols, nameOf = () => null, { force = false } = {})
           id: n.uuid || n.link, title: n.title, publisher: n.publisher, url: n.link,
           time: n.providerPublishTime ? n.providerPublishTime * 1000 : null,
           tickers: n.relatedTickers || [],
-          thumb: n.thumbnail?.resolutions?.find((r) => r.width >= 100 && r.width <= 200)?.url || null,
+          // (Only from where the page may load one: builtpage.js.)
+          thumb: n.thumbnail?.resolutions?.find((r) => r.width >= 100 && r.width <= 200 && String(r.url).startsWith(`${NEWS_PICTURES}/`))?.url || null,
         }))
         return items.length || !prev ? { items } : prev // none this time: keep the last ones
       },

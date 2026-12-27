@@ -207,7 +207,8 @@ button.ht-n:hover { color: var(--accent); }
 
 /* Now: what follows your day. */
 .hn { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
-.hn-eyebrow { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 12.5px; font-weight: 500; }
+.hn-eyebrow { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink-2); font-size: 12.5px; font-weight: 500; }
+.hn-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hn-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--idle); }
 .hn-dot.rec { background: var(--critical); }
 .hn-dot.soon, .hn-dot.waits { background: var(--warning); }

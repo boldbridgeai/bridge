@@ -427,7 +427,7 @@ try {
   let els = boardEls(lb.id)
   const heads = els.filter((e) => e.customData?.bridge?.meeting?.heading).map((e) => [e.text, e.x])
   ok(fs.existsSync(boardFile(lb.id)) && /^Launch sync, /.test(lb.id) && JSON.stringify(heads) === JSON.stringify([['Decisions', 0], ['Timeline', 300], ['Who does what', 600], ['Open questions', 900]]), 'a whiteboard of its own, named after the meeting, with a column for each part', { id: lb.id, heads })
-  ok(lb.items.every((x) => { const n = noteOf(els, x.key); return n && n.strokeStyle === 'dashed' && n.customData.bridge.suggestion?.by === 'gpt-5' && n.x === { decision: 0, step: 300, action: 600, question: 900 }[x.part] }), 'each note in its column, dashed and marked as a suggestion from the model, by name', els.filter((e) => e.type === 'rectangle').map((e) => [e.x, e.strokeStyle, e.customData?.bridge?.suggestion?.by]))
+  ok(lb.items.every((x) => { const n = noteOf(els, x.key); return n && n.strokeStyle === 'dashed' && n.customData.bridge.suggestion?.by === 'GPT-5' && n.x === { decision: 0, step: 300, action: 600, question: 900 }[x.part] }), 'each note in its column, dashed and marked as a suggestion from the model, by name', els.filter((e) => e.type === 'rectangle').map((e) => [e.x, e.strokeStyle, e.customData?.bridge?.suggestion?.by]))
   ok((await kit.api(`/meetings/${LB.id}`)).boardId === lb.id, 'and the meeting links to it')
 
   // Batching: lines that come within its minute (2 s here) wait, then go in one look, with only
@@ -722,7 +722,7 @@ try {
     const seen = parts.flatMap((x) => x.read || [])
     ok(parts.length >= 2 && seen.length === N && new Set(seen).size === N, `the meeting goes in ${parts.length} pieces, and the model reads every line, each in exactly one of them`, { parts: parts.length, lines: seen.length, distinct: new Set(seen).size })
     ok(/Notes on this computer/.test(lm?.summary || '') && lm.summaryModel === 'ollama:llama3.2:3b', 'and the notes are written by it', { summary: lm?.summary, error: lm?.summaryError })
-    ok(/llama3\.2:3b takes 8192 tokens at a time, so it read the meeting in \d+ parts/.test(lm?.summaryNote || ''), 'saying it read the meeting in parts, as its context is short', lm?.summaryNote)
+    ok(/Llama 3\.2 3B takes 8192 tokens at a time, so it read the meeting in \d+ parts/.test(lm?.summaryNote || ''), 'saying it read the meeting in parts, as its context is short', lm?.summaryNote)
   } finally { local.stop() }
 
   // ---------- Folders and the archive ----------
@@ -794,7 +794,7 @@ try {
   // A project in git with a GitHub remote (nothing reached: gh is a stand-in that knows one pull
   // request), a stand-in Claude Code, and a meeting about the project. Each action item: the project
   // it names first (and why), what an agent would be told (the item, what was said about it, what was
-  // decided), started on its own branch in a space named after the meeting; one to Chief of Staff
+  // decided), started on its own branch in the project's space; one to Chief of Staff
   // (its task's state shows), one ticked done. Then the next meeting in the series, one with the same
   // people, one with the same customer, and an event about to start: what happened since last time.
   kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
@@ -835,7 +835,7 @@ process.exit(1)`)
     const fleet = await until(async () => { const f = await kit.api('/fleet'); return f.agents.some((a) => a.paneId === started.paneId) && f }, 15000)
     const ag = fleet?.agents.find((a) => a.paneId === started.paneId)
     const space = fleet?.workspaces.find((x) => x.id === ag?.workspaceId)
-    ok((!hasGit || ag?.worktree?.branch === started.worktree?.branch) && space?.label === 'Weekly payments sync', 'in a space named after the meeting', { ag, space })
+    ok((!hasGit || ag?.worktree?.branch === started.worktree?.branch) && space?.label === 'payments-api' && !fleet.workspaces.some((x) => x.label === 'Weekly payments sync'), 'in a space with the project\'s name, not the meeting\'s', { ag, spaces: fleet?.workspaces })
     // What it was told: its first message, in the stand-in's session log (its terminal can take a
     // while to start, and the stand-in writes its log over a moment).
     const projects = path.join(kit.home, '.claude', 'projects')
@@ -874,6 +874,41 @@ process.exit(1)`)
   w = await tryApi(`/meetings/${PS.id}/work`)
   ok(w.items?.[2]?.done && !!w.items?.[0]?.agent?.paneId, 'a summary written again keeps what became of its items', (w.items || []).map((x) => [x.text, x.state]))
   fs.writeFileSync(path.join(dirOf(PS.id), 'summary.md'), '## Summary\n- Webhook retries and pricing.\n\n## Decisions\n- Retry with a backoff, at most five times.\n\n## Action items\n- [ ] You: fix the retry on the Stripe webhook in payments-api\n- [ ] Priya: send the pricing doc to Acme\n- [ ] Dan: review the website copy\n')
+
+  // A project that has a space already, whatever it's called: there, though a space with a helper's
+  // agent on that project is there too. A new repository, with no commits: an own branch isn't offered,
+  // saying why, whatever was chosen there before; an item starts in the folder itself unless one is
+  // asked for, which is refused in words. After the first commit, on its own branch.
+  {
+    const labs = path.join(kit.home, 'code', 'labs')
+    fs.mkdirSync(labs, { recursive: true })
+    const inLabs = (...a) => spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'init.defaultBranch=main', ...a], { cwd: labs, encoding: 'utf8' }).status === 0
+    const git = hasGit && inLabs('init', '-q')
+    await kit.api('/projects', { paths: [labs] })
+    const LM = await kit.api('/meetings', { title: 'Website and labs', call: false })
+    await kit.api(`/meetings/${LM.id}/stop`, {})
+    fs.writeFileSync(path.join(dirOf(LM.id), 'summary.md'), '## Action items\n- [ ] You: update the website copy\n- [ ] You: write the first test in labs\n- [ ] You: add the readme to labs\n')
+    const [one = {}, two = {}, three = {}] = (await tryApi(`/meetings/${LM.id}/work`)).items || []
+    const there = await tryApi('/agents/launch', { kind: 'claude', cwd: site, label: 'Pricing page', newSpace: 'Marketing', prompt: 'idle' })
+    await until(async () => (await kit.api('/fleet')).agents.some((a) => a.paneId === there.paneId), 15000)
+    const spaceOf = async (pane) => { const f = await until(async () => { const x = await kit.api('/fleet'); return x.agents.some((a) => a.paneId === pane) && x }, 15000); return f?.workspaces.find((x) => x.id === f.agents.find((a) => a.paneId === pane)?.workspaceId)?.label }
+    const s1 = await tryApi(`/meetings/${LM.id}/work/${one.key}/agent`, { cwd: site, kind: 'claude', prompt: 'idle', own: false })
+    ok(!!s1.paneId && await spaceOf(s1.paneId) === 'Marketing' && s1.space === 'Marketing', 'a project whose agents have a space: the item\'s agent goes there, and it says which', { s1, spaces: (await kit.api('/fleet')).workspaces })
+    if (!git) skip('a repository with no commits', 'the server has no git here')
+    else {
+      const asked = await tryApi('/agents/launch', { kind: 'claude', cwd: labs, label: 'Own', prompt: 'idle', ownBranch: true, remember: true })
+      ok(/^labs has no commits yet, so there's nothing for a branch to start from\. Make the first commit, then try again\.$/.test(asked.error || ''), 'a repository with no commits: an own branch asked for all the same is refused, saying what to do', asked)
+      const none = await tryApi(`/repo?dir=${encodeURIComponent(labs)}`)
+      ok(none.repo && none.noBranch === 'commit' && none.own === false, 'and it isn\'t offered, though it was chosen there before', none)
+      ok(!(await tryApi(`/repo?dir=${encodeURIComponent(repo)}`)).noBranch, 'in one with commits, it is')
+      const s2 = await tryApi(`/meetings/${LM.id}/work/${two.key}/agent`, { cwd: labs, kind: 'claude', prompt: 'idle' })
+      ok(!!s2.paneId && !s2.worktree && await spaceOf(s2.paneId) === 'labs', 'an item there starts in the folder itself', s2)
+      inLabs('commit', '-q', '--allow-empty', '-m', 'start')
+      const now = await tryApi(`/repo?dir=${encodeURIComponent(labs)}`)
+      const s3 = await tryApi(`/meetings/${LM.id}/work/${three.key}/agent`, { cwd: labs, kind: 'claude', prompt: 'idle' })
+      ok(!now.noBranch && /^bridge\//.test(s3.worktree?.branch || '') && await spaceOf(s3.paneId) === 'labs', 'after its first commit: offered, and the next item on its own branch, beside the other', { now, s3 })
+    }
+  }
 
   // Sent again with nothing new: every item again, and the ones already on Chief of Staff's list
   // (and not done) are the same tasks, not copies.

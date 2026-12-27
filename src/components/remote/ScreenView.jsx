@@ -32,6 +32,7 @@ import { HandToAgent } from '../ScreenUse.jsx'
 import ScreenPilot, { PilotOverlays } from '../ScreenPilot.jsx'
 import ControlQuestion from './ControlQuestion.jsx'
 import { heldHere } from '../screenWords.js'
+import { installAsked } from '../meetings/first.jsx'
 import './remote.css'
 
 const HERE = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'mac' : /Win/.test(navigator.platform || '') ? 'windows' : 'linux'
@@ -503,9 +504,16 @@ export default function ScreenView({ machine, name, onClose, windowed = false, p
   const updateThere = async () => {
     setErr(null)
     setWait({ why: 'update' })
-    const res = await fetch(`${base}/api/updates/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null)
-    const data = await res?.json().catch(() => ({}))
-    if (!res?.ok) { setWait(null); setErr({ code: 'updateFailed', why: data?.error || t("{name} didn't answer. Try again in a moment.", { name }) }); return }
+    const post = async (body) => {
+      const res = await fetch(`${base}/api/updates/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
+      const data = await res?.json().catch(() => ({}))
+      if (!res?.ok) throw Object.assign(new Error(data?.error || t("{name} didn't answer. Try again in a moment.", { name })), { code: data?.code, data })
+      return data
+    }
+    // (A meeting recording there is asked about first.)
+    let r
+    try { r = await installAsked({}, { post }) } catch (e) { r = { why: e.message } }
+    if (!r?.started) { setWait(null); setErr({ code: 'updateFailed', why: r?.why || (r?.waiting ? t('Bridge AI on {name} updates once its meeting has ended and its notes are written.', { name }) : t("{name} wasn't updated: a meeting is recording there.", { name })) }); return }
     const from = st?.version || null
     const end = Date.now() + UPDATE_MS
     let away = false

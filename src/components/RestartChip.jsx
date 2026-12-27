@@ -16,6 +16,7 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
   const { data } = useFix()
   const [open, setOpen] = useState(startOpen)
   const [busy, setBusy] = useState(false)
+  const [later, setLater] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
     const ask = () => setOpen(true)
@@ -41,10 +42,18 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
       : changed ? t('you changed {setting}', { setting: changed }) : ''
   const sentence = what.charAt(0).toUpperCase() + what.slice(1)
   const working = (fleet?.agents || []).filter((a) => a.status === 'working').length
+  const here = (fleet?.agents || []).some((a) => a.status === 'working' && a.local) // (on a model on this computer: they end with it)
   const canRestart = !viaRelay && !!window.bridgeApp?.restart
   const desktopServer = !!data?.app?.desktop
   // Where a permission was asked for, to come back to after (src/permissions.js).
-  const restart = async () => { setBusy(true); keepReturn(); try { await window.bridgeApp.restart() } catch { setBusy(false) } }
+  // (With a meeting recording the app asks first: 'later', it restarts as the meeting ends; false, not at all.)
+  const restart = async () => {
+    setBusy(true)
+    keepReturn()
+    const r = await Promise.resolve(window.bridgeApp.restart()).catch(() => false)
+    setLater(r === 'later')
+    if (r === 'later' || r === false) setBusy(false)
+  }
   const cmd = 'npm run stop && npm start'
   return (
     <div className="update-wrap" ref={ref}>
@@ -62,7 +71,7 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
           <div className="update-head"><b>{t('Restart to apply')}</b></div>
           <p className="small">{t('{what}. Bridge AI applies it when it restarts, which takes a few seconds.', { what: sentence })}</p>
           {working > 0 && (runtime === 'herdr' || keep
-            ? <p className="small muted">{runtime === 'herdr' ? t('Your agents keep running in herdr meanwhile.') : t('Your agents keep running meanwhile.')}</p>
+            ? <p className="small muted">{runtime === 'herdr' ? t('Your agents keep running in herdr meanwhile.') : t('Your agents keep running meanwhile.')}{here && ` ${t('Those on a model on this computer are interrupted, and go on in their conversations after.')}`}</p>
             : (
               <p className="small warn-text">
                 {working === 1
@@ -70,6 +79,7 @@ export default function RestartChip({ fleet, runtime, keep, line = false, startO
                   : t('{n} agents are working and will be interrupted. Claude Code and Codex pick up their conversations after; others start again in the same folder.', { n: working })}
               </p>
             ))}
+          {later && <p className="small" role="status">{t('Bridge AI restarts once the meeting has ended.')}</p>}
           {viaRelay ? <p className="muted small">{t('Restart Bridge AI on your computer to apply it.')}</p>
             : canRestart ? (
               <div className="update-acts">

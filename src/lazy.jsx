@@ -23,10 +23,15 @@ const LOADERS = {
   BotPage: () => import('./components/bots/BotPage.jsx'),
   Issues: () => import('./components/Issues.jsx'),
   Insights: () => import('./components/insights/Insights.jsx'),
+  OpenModels: () => import('./components/models/OpenModels.jsx'),
   History: () => import('./components/History.jsx'),
   FileMapPanel: () => import('./components/FileMapPanel.jsx'),
   ExportMeetings: () => import('./components/meetings/exportall.jsx'),
   Smart: () => import('./components/meetings/smart.jsx'),
+  // The model picker behind its button, in Home and New Agent, and in a chat (components/picker/).
+  LaunchOpen: () => import('./components/picker/LaunchOpen.jsx'),
+  ChatOpen: () => import('./components/picker/ChatOpen.jsx'),
+  SelectOpen: () => import('./components/picker/SelectOpen.jsx'),
   ShareMeeting: () => import('./components/meetings/share.jsx'),
   Merge: () => import('./components/meetings/merge.jsx'),
   AddAccount: () => import('./components/AddAccount.jsx'),
@@ -54,6 +59,9 @@ function wrap(load, name = 'default') {
 }
 
 export const Settings = wrap(LOADERS.Settings)
+export const LaunchOpen = wrap(LOADERS.LaunchOpen)
+export const ChatOpen = wrap(LOADERS.ChatOpen)
+export const SelectOpen = wrap(LOADERS.SelectOpen)
 export const MeetingsHome = wrap(LOADERS.Meetings, 'MeetingsHome')
 export const MeetingPage = wrap(LOADERS.Meetings, 'MeetingPage')
 export const Dictations = wrap(LOADERS.Dictations)
@@ -76,6 +84,8 @@ export const SessionView = wrap(LOADERS.BotPage, 'SessionView')
 export const IssuesView = wrap(LOADERS.Issues)
 // Insights: every session with your coding agents, the week's recap and its share card.
 export const InsightsPage = wrap(LOADERS.Insights)
+// Open Models: the open models this computer can run, and Hugging Face's.
+export const OpenModels = wrap(LOADERS.OpenModels)
 export const History = wrap(LOADERS.History)
 export const FileMapPanel = wrap(LOADERS.FileMapPanel)
 export const AddAccount = wrap(LOADERS.AddAccount)
@@ -107,6 +117,8 @@ const screenPilot = () => import('./components/ScreenPilot.jsx')
 export const ScreenPilot = wrap(screenPilot)
 // The Permissions panel at a feature's first use: loaded once something asks for it.
 export const PermissionsSheet = wrap(() => import('./components/PermissionsSheet.jsx'))
+// A terminal in place (a sign-in that asks something only it can answer): with the first one shown.
+export const LiveShell = wrap(() => import('./components/LiveShell.jsx'))
 const toolDialog = () => import('./components/tools/ToolDialog.jsx')
 export const ToolDialog = wrap(toolDialog)
 export const ToolPicker = wrap(toolDialog, 'ToolPicker')

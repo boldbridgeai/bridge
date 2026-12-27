@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import StoodIn from '../../../stoodin.jsx'
-import { createUniver, LocaleType, mergeLocales } from '@univerjs/presets'
-import { UniverSheetsCorePreset, IconManager, SheetsUIMenuSchema } from '@univerjs/preset-sheets-core'
+import { createUniver, LocaleType, mergeLocales, ICommandService } from '@univerjs/presets'
+import { UniverSheetsCorePreset, IconManager, SheetsUIMenuSchema, IEditorBridgeService, SetCellEditVisibleOperation, DeviceInputEventType } from '@univerjs/preset-sheets-core'
 import { UniverSheetsSortPreset } from '@univerjs/preset-sheets-sort'
 import { UniverSheetsFilterPreset } from '@univerjs/preset-sheets-filter'
 import { UniverSheetsConditionalFormattingPreset, SheetsConditionalFormattingUIMenuSchema } from '@univerjs/preset-sheets-conditional-formatting'
@@ -22,6 +22,7 @@ import CopyButton from '../../CopyButton.jsx'
 import { AssistHead } from '../../AiAssist.jsx'
 import { api as call, useFleet } from '../../../api.js'
 import { t, tx, currentLang } from '../../../i18n/index.js'
+import { agentName } from '../../../agentTitle.js'
 import { withKeys } from '../keys.js'
 import { placeOf, keepPlace } from '../place.js'
 import { readSheet, writeSheet, kindWords, takeMake } from '../xlsx.js'
@@ -35,6 +36,7 @@ import { where } from '../../settings/search.js'
 import '../sheet.css'
 import { assistKept } from '../../../counts.js'
 import { retiredText, retiredOption } from '../../RetiredNote.jsx'
+import ModelSelect from '../../picker/ModelSelect.jsx'
 
 // A sheet: Univer (Apache-2.0, what GenOffice's Sheets is built on too) with its ribbon, formula
 // bar, sheet tabs, number formats, freeze, sort, filter, conditional formatting, data validation,
@@ -138,7 +140,7 @@ export default function SheetEditor({ file, data, onDirty, onStats, handle, read
   const [asked, setAsked] = useState(false) // AI Assist's panel opened once: kept from then on
   const [preset, setPreset] = useState(null) // { q, n }: what AI Assist's menu picked, to start the panel with
   useEffect(() => { if (panel === 'ask') setAsked(true) }, [panel])
-  const dirty = useRef(false)
+  const dirty = useRef(!!file.unsaved) // (opened with changes kept from before: Studio.jsx)
   const setPanelRef = useRef(setPanel)
   setPanelRef.current = setPanel
   const changed = useCallback((d) => { dirty.current = d; onDirty(d) }, [onDirty])
@@ -349,14 +351,38 @@ html,body{margin:0;background:#fff;color:#000}body{padding:0}table{border-collap
       }))
       look()
     }, (e) => on && setErr(e.message))
-    return () => { on = false; for (const o of offs) { try { o?.dispose?.() } catch { /* gone */ } } try { made?.univer?.dispose() } catch { /* gone */ } univer.current = null }
+    return () => {
+      on = false
+      for (const o of offs) { try { o?.dispose?.() } catch { /* gone */ } }
+      const end = () => { try { made?.univer?.dispose() } catch { /* gone */ } }
+      // (A cell ended as the sheet was left: Univer finishes with it a moment later, and needs itself then.)
+      if (Date.now() - ended.current < 200) setTimeout(end, 200)
+      else end()
+      univer.current = null
+    }
   }, [data, readOnly, picked]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const save = useCallback(async () => {
+  // A cell still being typed in, as Enter would leave it but staying where it is: what's in it goes on
+  // the sheet at once (Univer does that in the same moment). Its text was lost when the sheet was left,
+  // or saved with ⌘S, before Enter.
+  const ended = useRef(0) // when
+  const endCell = useCallback(() => {
+    try {
+      const at = core.current.__getInjector()
+      if (!at.get(IEditorBridgeService).isVisible().visible) return
+      ended.current = Date.now()
+      at.get(ICommandService).syncExecuteCommand(SetCellEditVisibleOperation.id, { visible: false, eventType: DeviceInputEventType.Keyboard, unitId: univer.current.getActiveWorkbook().getId() })
+    } catch { /* no sheet up yet */ }
+  }, [])
+  // draft: kept as you go: a cell being typed in is left to it.
+  const save = useCallback(async ({ draft = false } = {}) => {
+    if (!draft) endCell()
     const now = univer.current.getActiveWorkbook().save()
     return writeSheet(book.current, now, { ops: ops.current, charts: added, threads: threadMode ? threadsRef.current.save() : null })
-  }, [added, threadMode])
+  }, [added, threadMode, endCell])
   handle.current = {
+    settle: endCell, // for a page about to be left
+    typing: () => { try { const b = core.current.__getInjector().get(IEditorBridgeService); return b.isVisible().visible && b.getEditorDirty() } catch { return false } },
     save,
     selection: () => {
       try {
@@ -611,11 +637,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
           <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} rows={4} disabled={busy || waiting} placeholder={t('What to do with them: "a column for the total of each row", "which month spent most?"')} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) (noModel ? send(e) : ask(e)) }} aria-label={t('What to do with them')} />
           <div className="sh-ask-foot">
             {writer?.models?.length > 1
-              ? <select className="sh-model" value={model?.id || ''} onChange={(e) => pickModel(e.target.value)} aria-label={t('Model')} title={t('The model AI Assist answers with')} disabled={busy}>
-                  {!model && <option value="">—</option>}
-                  {writer.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                  {model?.retired && !writer.models.some((m) => m.id === model.id) && <option value={model.id}>{retiredOption(model.retired)}</option>}
-                </select>
+              ? <ModelSelect className="sh-model" label={t('Model')} title={t('The model AI Assist answers with')} value={model?.id || ''} onChange={pickModel} disabled={busy} items={writer.models} name={model?.retired && !writer.models.some((m) => m.id === model.id) ? retiredOption(model.retired) : null} />
               : model && <span className="muted small sh-model-one">{model.label}</span>}
             <span className="sd-grow" />
             <button type="submit" className="btn small primary sh-send" disabled={busy || waiting || noModel || !text.trim()} title={withKeys(t('Ask'), 'mod', 'enter')}>
@@ -633,7 +655,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
             <form onSubmit={send} className="sh-hand-form">
               <label className="sh-to">{t('To')}
                 <select value={to} onChange={(e) => setTo(e.target.value)} disabled={waiting}>
-                  {agents.map((a) => <option key={a.paneId} value={a.paneId}>{a.title || a.kindLabel} · {a.kindLabel}{a.status === 'working' ? ` (${t('working')})` : ''}</option>)}
+                  {agents.map((a) => <option key={a.paneId} value={a.paneId}>{agentName(a)} · {a.kindLabel}{a.status === 'working' ? ` (${t('working')})` : ''}</option>)}
                   <option value="new">{t('A new agent in this folder')}</option>
                 </select>
               </label>

@@ -11,7 +11,8 @@
 // room's speakers named from a list. On each: nothing wider than the phone or past its edge, nothing
 // scrolling sideways or cut off, every button, link, tick and field a whole 40 px target that
 // nothing covers, and fields at 16 px (iOS zooms into a smaller one). The header is the name and the
-// views; when, who and where it's saved are at the top of the page; a finished meeting is one page
+// views; a finished meeting opens on its summary, when, who, where it's saved and the summary's
+// controls under one row over it, a tap away, and is one page
 // that scrolls, with Ask under it; a meeting fills the tab. WebKit records too here, from a tone
 // standing in for its mic. Then a meeting with a video of the screen (and Suggestions too), at 390
 // and 320 px: its header the two rows a meeting without one has, nothing in it overlapping, cut off
@@ -23,7 +24,7 @@
 // language, model and template each a whole row of one box, with History and Copy, named, under it.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, changeAnswer, TEST } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('phone-meetings')
 // (A meeting is deleted from the app's own window: server/index.js deletePerson.)
@@ -193,10 +194,56 @@ try {
   // What's wrong on the phone's screen, within its tab (or the dialog or menu over it).
   const faults = (p) => phoneFaults(p, '.mt-dialog-back, .modal-back, .ctx-menu, .menu', '.m-body')
   const box = (p, sel) => p.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, h: r.height, w: r.width } }).catch(() => null)
+  // The phone's top bar while it records: the computer's name (a long one) keeps its room at 390 and
+  // 320 px, with an agent waiting on you too; Focus and Sounds are in More's sheet, a tap away.
+  const LONG = 'Priya Venkataraman-Oyelaran\'s Studio Display Workstation'
+  let waits = false // an agent waiting on you here, and one on another computer
+  const topBar = async (p, at, w) => {
+    const h = p.viewportSize().height
+    for (const width of [390, 320]) {
+      await p.setViewportSize({ width, height: 844 })
+      await sleep(300)
+      const g = await p.evaluate(() => {
+        const r = (s) => { const e = document.querySelector(`.topbar ${s}`); const b = e?.getBoundingClientRect(); return b?.width ? { l: b.left, r: b.right, w: Math.round(b.width) } : null }
+        return { name: r('.mc-name'), text: document.querySelector('.topbar .mc-name')?.textContent, pill: r('.rec-pill'), focus: r('.focus-btn'), sound: r('.sound-btn'), search: r('.search-btn'), settings: r('.settings-btn'), wide: document.documentElement.scrollWidth - window.innerWidth }
+      })
+      const f = await phoneFaults(p, '.topbar')
+      ok(g.text === LONG && g.name?.w >= (width === 390 ? 110 : 60) && g.pill && !g.focus && !g.sound && g.search && g.settings?.r <= width && g.wide <= 0 && !Object.keys(f).filter((k) => k !== 'cut').length, `${at}: recording, at ${width} px: the computer's name keeps its room in the top bar, by the recording, search and Settings`, { g, f })
+      await shot(p, `${tag}phone-topbar-recording-${width}-${at.split(' ')[1]}`)
+      // With one waiting on you too, here and on another computer: the chip (one number, for both) and a dot beside the name.
+      waits = true
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await until(() => p.locator('.topbar .needs-chip').count(), 8000)
+      const n = await p.evaluate(() => { const r = (s) => { const b = document.querySelector(`.topbar ${s}`)?.getBoundingClientRect(); return b ? { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width) } : null }; return { chip: r('.mc-chip'), name: r('.mc-name'), dot: r('.mc-chip .needs-dot'), pill: r('.rec-pill'), needs: r('.needs-chip'), settings: r('.settings-btn') } })
+      ok(n.needs && n.dot && n.name?.w >= (width === 390 ? 60 : 30) && n.name.r <= n.dot.l && n.dot.r <= n.chip.r && n.chip.r <= n.pill.l && n.settings.r <= width, `${at}: and with an agent waiting on you here and on another computer: the name still there, nothing over anything`, n)
+      await shot(p, `${tag}phone-topbar-recording-waits-${width}-${at.split(' ')[1]}`)
+      waits = false
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await until(async () => !(await p.locator('.topbar .needs-chip').count()), 8000)
+      await p.locator('.tabbar [data-tab="more"]').click()
+      const rows = p.locator('.more-sheet .more-switches [role="switch"]')
+      ok(!!(await until(async () => (await rows.allInnerTexts()).map((x) => x.trim()).join('|') === 'Focus|Notification sounds', 5000)), `${at}: Focus and Notification sounds are in More's sheet`, await rows.allInnerTexts())
+      await sleep(300)
+      const sf = await phoneFaults(p, '.more-sheet')
+      ok(!Object.keys(sf).length, `${at}: and the sheet fits at ${width} px`, sf)
+      await shot(p, `${tag}phone-more-recording-${width}-${at.split(' ')[1]}`)
+      if (width === 320) {
+        const was = await rows.nth(1).getAttribute('aria-checked')
+        await rows.nth(1).click()
+        ok(!!(await until(async () => (await kit.api('/config')).alertSounds === (was !== 'true'), 5000)), `${at}: Notification sounds switches there`)
+        await rows.nth(1).click()
+        await until(async () => (await kit.api('/config')).alertSounds === (was === 'true'), 5000)
+      }
+      await p.keyboard.press('Escape')
+      await until(async () => !(await p.locator('.more-sheet').count()), 4000)
+    }
+    await p.setViewportSize({ width: w, height: h })
+    await sleep(200)
+  }
   for (const [w, look] of [[375, { mode: 'light', theme: 'sky' }], [430, { mode: 'dark', theme: 'midnight' }]]) {
     const at = `${w}px ${look.mode}`
     const these = await finished(w)
-    const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: (c) => (which === 'webkit' ? c.addInitScript(toneMic) : null) })
+    const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: async (c) => { await noServiceWorker(c); await changeAnswer(c, /\/api\/machines(\?|$)/, (real) => ({ ...real, here: { ...real.here, name: LONG } })); await changeAnswer(c, /\/api\/needs-you(\?|$)/, (real) => (waits ? { ...real, outside: [{ id: 'o1', app: 'Editor', text: 'Read a file', at: new Date().toISOString() }], items: [{ id: 'q1', type: 'question', online: true, machine: 'm-other', paneId: 'x1', agent: 'claude', title: 'Deploy', question: 'Which one?', at: new Date().toISOString() }] } : real)); if (which === 'webkit') await c.addInitScript(toneMic) } })
     await p.setViewportSize({ width: w, height: w === 375 ? 812 : 932 })
     const fits = async (what, file) => {
       await sleep(350)
@@ -218,6 +265,7 @@ try {
       said(rid, [['you', 1, 'Okay, let us go through the launch checklist.'], ['you', 4, 'The landing page copy still needs a pass from legal before we ship.']])
       await until(async () => (await tab.locator('.mt-transcript .mt-line').count()) >= 2, 8000)
       await fits('recording: the bar, My notes and the transcript', 'meeting-recording')
+      await topBar(p, at, w)
       const bar = await box(p, '.m-meetings .mt-recbar')
       const btns = await tab.locator('.mt-recbar .btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: e.innerText.trim(), h: Math.round(r.height), l: r.left, r: r.right } }))
       ok(btns.length >= 3 && btns.every((x) => x.h >= 40 && x.l >= bar.left && x.r <= bar.right), `${at}: the recording bar's buttons each a whole 40 px, inside it`, btns)
@@ -254,7 +302,16 @@ try {
     await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
     await tab.locator('.mt-row-open', { hasText: these.done }).click()
     await tab.locator('.mt-items .mt-item').first().waitFor({ timeout: 10000 })
+    // It opens on its summary: the first screen is the summary, its details and controls one row over
+    // it, and everything under that row a tap away. (asks: Merge into one meeting?, which one of the
+    // two has over its summary until it's answered.)
+    const opened = await tab.evaluate((el) => { const r = (s) => el.querySelector(s)?.getBoundingClientRect(); const bar = document.querySelector('.tabbar').getBoundingClientRect().top, sum = r('.mt-summary'); const asks = (r('.mt-merge-hint')?.height || 0); return { row: r('.mt-top')?.height, asks, summary: Math.round(sum?.top - asks), room: Math.round(bar - sum?.top + asks), screen: Math.round(bar), folded: !el.querySelector('.mt-meta, .mt-tools, .sm-halves, .mt-resume') } })
+    ok(opened.folded && opened.row >= 44 && opened.summary <= 240 && opened.room >= opened.screen * 0.65, `${at}: a finished meeting opens on its summary, its details and controls in one row over it`, opened)
+    ok(/\d:\d\d.* · .*Details/s.test(await tab.locator('.mt-top').innerText()), `${at}: the row says when it was and how long`, await tab.locator('.mt-top').innerText())
     await fits('a finished meeting\'s summary', 'meeting-summary')
+    await tab.locator('.mt-top').tap()
+    ok(await tab.locator('.mt-meta').isVisible() && await tab.locator('.sm-halves').isVisible() && await tab.locator('.mt-tools').isVisible(), `${at}: one tap shows its details, Smart Summary and the summary's controls`)
+    await fits('its details and the summary\'s controls', 'meeting-details')
     tidyOk(at, await tidy(p), { tags: 3, acts: ['History', 'Copy'] })
     const head = await tab.locator('.pane-head').evaluate((e) => ({ h: Math.round(e.getBoundingClientRect().height), sub: !!e.querySelector('.pane-sub'), title: e.querySelector('.mt-title').getBoundingClientRect().bottom, views: e.querySelector('.seg').getBoundingClientRect().top }))
     ok(!head.sub && head.views >= head.title && head.h <= 120, `${at}: the header is the name (with Back, its state and ⋯) and the views under it`, head)
@@ -458,6 +515,7 @@ try {
     // Many people, four tags, a video and a summary: when, who, its tags, its size and where it's
     // saved wrap inside the screen, and the summary's tools are whole rows.
     ok(!!(await openMeeting(p, film.tagged)), `${at}, a meeting with four tags: opens`)
+    await p.locator('.m-meetings .mt-top').tap()
     await p.locator('.m-meetings .mt-meta .mt-tag').first().waitFor({ timeout: 8000 })
     await sleep(400)
     tidyOk(`${at}, a meeting with four tags`, await tidy(p), { tags: 4, acts: ['Copy'] })

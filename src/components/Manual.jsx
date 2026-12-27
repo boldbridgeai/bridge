@@ -12,13 +12,14 @@ import './manual.css'
 // Help tab. Its topics down the left (on a phone, a list, each opening full width under ‹ Help), a
 // search over all of it, and a setting it names opens Settings at that setting. In English, as the
 // manual is.
-// at: a part to open at (its id, from ⌘K), or none. inline: the body of a phone's Help tab (App.jsx),
+// at: a part to open at (its id, from ⌘K), or none. ask: words to look for in it as it opens (Settings'
+// search, when it isn't a setting). inline: the body of a phone's Help tab (App.jsx),
 // with no close. onAt(id): the topic it shows (null at the list), so the tab opens there again.
-export default function Manual({ at = null, onClose, inline = false, onAt }) {
+export default function Manual({ at = null, ask = '', onClose, inline = false, onAt }) {
   const phone = useMedia('(max-width: 760px)') || inline
   const [m, setM] = useState(null)
   const [error, setError] = useState(null)
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(ask)
   const [topic, setTopic] = useState(null) // the topic showing (its id)
   const [list, setList] = useState(true) // on a phone: the topics, rather than one of them
   const [mark, setMark] = useState(null) // the part to bring into view in it

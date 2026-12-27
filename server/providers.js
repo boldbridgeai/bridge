@@ -601,7 +601,8 @@ export async function signedInNow(kind) {
 
 let subsCache = { at: 0, list: null }
 let subsInflight = null
-export function subscriptions(installedFn = installedAgents) {
+export function subscriptions(installedFn = installedAgents, { fresh = false } = {}) {
+  if (fresh) subsCache.list = null
   const shown = (list) => list.filter((s) => !hiddenAgent(s.kind))
   if (subsCache.list && Date.now() - subsCache.at < 30_000) return Promise.resolve(shown(subsCache.list))
   return (subsInflight ||= checkSubscriptions(installedFn).finally(() => { subsInflight = null })).then(shown)

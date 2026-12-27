@@ -27,7 +27,7 @@ export function MailSetup({ data, onCheck }) {
   return <><p>{t(data.setup)}</p><button className="ghost-btn" onClick={onCheck}><Icon name="refresh" size={12} /> {t('Check again')}</button></>
 }
 // The server's reasons, in your language.
-tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves your Mac."); tx("The inbox reads Apple Mail on macOS. It isn't available on this platform yet."); tx('Mail has nothing on this Mac yet. Add your account to Mail and open it once, so it can sync.')
+tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves this computer."); tx("The inbox reads Apple Mail on macOS. It isn't available on this platform yet."); tx('Mail has nothing on this Mac yet. Add your account to Mail and open it once, so it can sync.')
 
 function MailNotSetUp({ text, onCheck }) {
   const [opened, setOpened] = useState(false)
@@ -241,7 +241,7 @@ function RemindMenu({ mine, onPick, onClose }) {
         <input type="datetime-local" value={custom} onChange={(e) => setCustom(e.target.value)} aria-label={t('Pick a time')} />
         <button type="submit" className="btn small" disabled={!custom}>{t('Set')}</button>
       </form>
-      <p className="muted small">{mine ? t('It comes back to Needs you then, unless someone answers first. Kept by Bridge AI; Mail is left as it is.') : t('It leaves Needs you until then, or until someone writes again. Kept by Bridge AI; Mail is left as it is.')}</p>
+      <p className="muted small">{mine ? t('It comes back to Needs You then, unless someone answers first. Kept by Bridge AI; Mail is left as it is.') : t('It leaves Needs You until then, or until someone writes again. Kept by Bridge AI; Mail is left as it is.')}</p>
     </div>
   )
 }
@@ -402,7 +402,7 @@ function Reader({ id, summary, onBack, onOpenAgent, onRule, rules, onOpen, onDon
 }
 
 const TABS = [
-  ['needs', tx('Needs you')],
+  ['needs', tx('Needs You')],
   ['action', tx('Action')],
   ['waiting', tx('Waiting')],
   ['later', tx('Later')],

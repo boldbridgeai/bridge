@@ -22,7 +22,7 @@ const RULES = cacheFile('mail-rules.json')
 const MARKS = dataFile('mail', 'marks.json')
 
 const SETUP = {
-  noAccess: 'Bridge AI needs Full Disk Access to read Mail\'s local index. Nothing leaves your Mac.',
+  noAccess: 'Bridge AI needs Full Disk Access to read Mail\'s local index. Nothing leaves this computer.',
   notMac: 'The inbox reads Apple Mail on macOS. It isn\'t available on this platform yet.',
   noMail: 'Mail has nothing on this Mac yet. Add your account to Mail and open it once, so it can sync.',
   busy: 'Mail is busy updating its index, so your mail couldn\'t be read just now. Try again in a moment.',

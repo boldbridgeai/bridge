@@ -290,7 +290,7 @@ try {
     for (const mode of ['light', 'dark']) { await look(p, mode); await shot(p, `cli-parity-signed-out-${at}-${mode}`) }
     const tap = await card.getByRole('button', { name: 'Sign In' }).boundingBox()
     ok(!phone || (tap?.height || 0) >= 40, `${at}: easy to tap`, tap)
-    if (phone) { await card.getByRole('button', { name: 'Sign In' }).click(); ok(!!(await until(() => !fs.existsSync(path.join(kit.home, 'agy-signed-out')), 20000, 300)), 'Sign In runs its own login') }
+    if (phone) { await card.getByRole('button', { name: 'Sign In' }).click(); ok(!!(await until(() => p.locator('.modal.add-acct .as-signin, .modal.add-acct .aa-state.good').count(), 10000)), 'Sign In opens the sign-in steps'); ok(!!(await until(() => !fs.existsSync(path.join(kit.home, 'agy-signed-out')), 20000, 300)), 'Sign In runs its own login') }
     await ctx.close()
   }
   ok(!!(await until(async () => !(await agentOf(s))?.signIn, 40000, 1000)), 'signed in again: no longer said')

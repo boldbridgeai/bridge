@@ -16,7 +16,7 @@
 // the keys, what goes along, Mail's switch, the reminders. Light and dark.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, asWindow, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, asWindow, TEST, redIn } from '../lib/harness.mjs'
 
 const { ok, done } = checks('ask-ui')
 const kit = await startKit('ask-ui', { env: { CLAUDE_STAND_IN: 'fresh' }, window: true })
@@ -200,6 +200,8 @@ try {
       said.push('what is blocked right now')
       await p.locator('.ask-mic').click()
       const on = await until(() => p.locator('.ask-mic[data-phase="listening"]').count(), 15000, 50)
+      const red = await redIn(p, '.ask-mic')
+      ok(!!on && !red.length, 'listening isn\'t red: that\'s a meeting recording\'s', red)
       await sleep(1300)
       await p.locator('.ask-mic').click()
       ok(!!on && !!(await until(async () => /What is blocked right now/.test(await p.locator('.ask-text').inputValue()), 10000, 100)), 'the box\'s mic: it listens until it\'s clicked again, and what you say goes in the box, to send', await p.locator('.ask-text').inputValue().catch(() => ''))

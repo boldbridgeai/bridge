@@ -4,6 +4,7 @@ import { usePersisted, useShared, useWidth, useMedia } from './layout.jsx'
 import { api, usePoll, fmtTime, settingsChanged, refetch, useFleet } from '../api.js'
 import SignInButton, { openSettings } from './SignIn.jsx'
 import { Menu } from './Rail.jsx'
+import { Unread, Behind, isUnread } from './UsageUnread.jsx'
 import { AllowKeychain, statusText, lapsed, Left, weekResets, slotsOf, sameAs, sameText, usingIt, nameOf, asList, makeDefault, removeAccount, removeTwin, signOut, DefaultTag, maskEmail, acctColor, ColorPick, NOT_KNOWN, providerName, validReset, poolGroupsOf } from './AccountMenu.jsx'
 import { addAccount } from '../addaccount.js'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
@@ -222,8 +223,11 @@ function CostSplit({ day, parts }) {
 // The server splits each day by account where that's known (usagesplit.js); what isn't is Not
 // known, in grey, and a line says what's counted.
 function Activity({ provider, note, accounts }) {
-  const { data, loading } = usePoll(`/usage/${provider}`, 5 * 60 * 1000)
+  const { data, loading, error, errorCode, refresh } = usePoll(`/usage/${provider}`, 5 * 60 * 1000)
+  const again = () => refresh('?refresh=1')
   if (loading && !data) return <div className="skeleton-rows"><div /><div /></div>
+  // (Its limits, above, come from elsewhere: only its cost, tokens and days are missing.)
+  if (error && !data) return <Unread error={error} code={errorCode} onRetry={again} />
   if (!data?.supported) return null
   const today = data.today, y = data.yesterday
   const lastActive = [...data.daily].reverse().find((d) => d.tokens > 0)
@@ -246,6 +250,7 @@ function Activity({ provider, note, accounts }) {
   ].filter(Boolean).join(' ')
   return (
     <div className="activity">
+      {isUnread(errorCode) ? <Unread error={error} code={errorCode} onRetry={again} /> : <Behind data={data} onRetry={again} />}
       {today.tokens > 0 ? (
         <div className="mini-stats">
           <MiniStat label={t('Cost today')} value={fmtCost(today.cost)} d={delta(today.cost, y.cost, fmtCost)} />
@@ -431,11 +436,11 @@ function AccountUsage({ a, auto, open, onToggle, inUse, only, slots, others }) {
           <Icon name="chevron" size={12} className={`caret ${open ? 'rot90' : ''}`} />
         </button>
       </div>
-      {!a.allow && !a.usable && a.signedIn === false && <div className="acct-u-signin"><SignInButton kind={kind} account={a.id} onCheck={() => refetch('/quota')} /></div>}
+      {!a.allow && !a.usable && a.signedIn === false && <div className="acct-u-signin"><SignInButton kind={kind} account={{ id: a.id, kind, label: name }} /></div>}
       {/* Why it asks is in the button's tooltip: the row already says in use or sign-in expired. */}
       {!a.allow && a.signedIn !== false && lapsed(a) && (
         <div className="acct-u-signin">
-          <SignInButton kind={kind} account={a.id} label={t('Sign in again')} onCheck={() => refetch('/quota')}
+          <SignInButton kind={kind} account={{ id: a.id, kind, label: name }} label={t('Sign in again')}
             title={inUse ? t('An agent is using it, so it still works, but its usage can\'t be read until it signs in again.') : t('Its sign-in has expired, so its usage can\'t be read. Sign in again, or start an agent on this account: it renews the sign-in when it runs.')} />
         </div>
       )}
@@ -454,7 +459,7 @@ function AccountUsage({ a, auto, open, onToggle, inUse, only, slots, others }) {
           {a.usable && main && <div className="w-list"><WindowRow w={main} />{rest.map((w) => <WindowRow key={w.id} w={w} />)}</div>}
           <div className="acct-acts" aria-busy={busy}>
             {!isDefault && <button type="button" className="btn small" disabled={busy} onClick={() => act(() => makeDefault(kind, a.id))} title={t('New agents start on {name}', { name })}><Icon name="star" size={11} /> {t('Make default')}</button>}
-            {!rowSignIn && a.signedIn !== false && <SignInButton kind={kind} account={a.id} label={t('Sign in again')} className="btn small" onCheck={() => refetch('/quota')} />}
+            {!rowSignIn && a.signedIn !== false && <SignInButton kind={kind} account={{ id: a.id, kind, label: name }} label={t('Sign in again')} className="btn small" />}
             {a.signedIn !== false && <button type="button" className="ghost-btn" disabled={busy} onClick={() => act(() => signOut(kind, a))}>{t('Sign out')}</button>}
             <button type="button" className="ghost-btn" disabled={busy || only} onClick={() => act(() => removeAccount(kind, a))}
               title={only ? t("It's your only account here, so it stays. Add another one first.") : a.isDefault ? t("Takes it off Bridge AI's list. Nothing is signed out.") : t('Signs it out and removes it')}><Icon name="trash" size={11} /> {t('Remove')}</button>

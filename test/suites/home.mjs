@@ -64,7 +64,25 @@ const needsJs = await import('../../server/needsyou.js')
 const engagedJs = await import('../../server/engaged.js')
 const chiefJs = await import('../../server/chieftasks.js')
 const focus = await import('../../shared/focus.js')
+const { projectSpace, spaceName } = await import('../../shared/projectspace.js')
 for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+// The space a project already has, for a new agent on it: where its agents work (by its name first,
+// else most of them; on their own branches too), else one with its name; not the helpers', nor
+// another project's of the same name.
+{
+  const shop = '/x/code/shop'
+  const own = { repo: shop, folder: '/x/data/worktrees/shop-1/fix' }
+  const at = (list, spaces, name = 'shop') => projectSpace({ agents: list.map(([workspaceId, cwd, more]) => ({ workspaceId, cwd, ...more })), workspaces: spaces.map(([id, label]) => ({ id, label })) }, { paths: shop, name })
+  const got = [
+    at([['w1', '/x/code/other'], ['w2', shop]], [['w1', 'shop notes'], ['w2', 'Office']]),
+    at([['w1', shop], ['w1', shop], ['w2', own.folder, { worktree: own }]], [['w1', 'Weekly sync'], ['w2', 'Shop']]),
+    at([['w1', shop], ['w2', shop], ['w2', own.folder, { worktree: own }]], [['w1', 'Weekly sync'], ['w2', 'Office']]),
+    at([['w1', shop, { helper: { list: 'chief' } }], ['w2', shop, { chief: true }], ['w3', shop, { cloud: 'Cursor' }]], [['w1', 'Helpers'], ['w2', 'Chief of Staff'], ['w3', 'Cloud']]),
+    at([], [['w1', 'Other'], ['w2', 'shop']]),
+    at([['w2', '/y/shop']], [['w2', 'shop']]),
+  ]
+  ok(got.join() === 'w2,w2,w2,,w2,' && spaceName('acme/shop') === 'shop' && projectSpace(null, { paths: shop, name: 'shop' }) === null, 'the space a project already has: its agents\' (by its name, else most of them), else the one with its name; never the helpers\' or a namesake\'s', got)
+}
 {
   const day = 864e5
   const ago = (ms) => new Date(Date.now() - ms).toISOString()
@@ -352,12 +370,21 @@ try {
     // This computer's things first: what needs you on Studio, and Desk's as a line of its own.
     await until(async () => /2 things need you/.test(await hm.innerText()) && /Your Other Computers/.test(await hm.innerText()), 15000)
     const text = await hm.innerText()
-    ok(/2 things need you/.test(text) && /On Studio, this computer/.test(text) && (await hm.locator('select.hm-device').inputValue()) === 'this', 'this computer first: the two things that need you on Studio', text.slice(0, 300))
+    ok(/2 things need you on Studio/.test(text) && /3 on all your computers/.test(text) && (await hm.locator('select.hm-device').inputValue()) === 'this', 'this computer first: the two things that need you on Studio, the heading naming it, with the three on all of them beside it', text.slice(0, 300))
     const awayLine = hm.locator('.hm-away-row', { hasText: 'Desk' })
     ok(/1 more on another computer/.test(await hm.locator('.hm-away-head').innerText()) && /1 needs you/.test(await awayLine.innerText()) && !/Book the venue/.test(await hm.locator('.hm-sec[aria-label="Needs You"]').innerText()), "Desk's as one line under them, not among them", await hm.locator('.hm-away').innerText().catch(() => ''))
-    ok(await p.locator('.rail-nav-btn.rail-home').isVisible() && (await p.locator('.rail-home .mc-needs').innerText().catch(() => '')).trim() === '2', 'the sidebar has Home first, counting what needs you on this computer', await p.locator('.rail-nav').innerText())
+    ok(await p.locator('.rail-nav-btn.rail-home').isVisible() && (await p.locator('.rail-home .mc-needs').innerText().catch(() => '')).trim() === '3', 'the sidebar has Home first, counting what needs you on every computer', await p.locator('.rail-nav').innerText())
     const pill = p.locator('.topbar .needs-chip')
-    ok(/^2\s*need you/.test((await pill.innerText()).trim()) && /1 more on another computer/.test(await pill.getAttribute('title')) && (await p.locator('.mc-chip .mc-needs').innerText().catch(() => '')).trim() === '1', "the top bar's chip counts this computer's two and says there's one more, the devices menu's chip Desk's one", [await pill.innerText(), await pill.getAttribute('title'), await p.locator('.mc-chip').innerText()])
+    ok(/^3\s*need you/.test((await pill.innerText()).trim()) && (await pill.getAttribute('title')) === '2 on Studio, 1 on Desk' && await p.locator('.mc-chip .needs-dot').isVisible() && !(await p.locator('.mc-chip .mc-needs, .rm-badge').count()), "the top bar's chip counts all three and says where; the devices menu's chip and the sidebar's Devices have a dot, not a number of their own", [await pill.innerText(), await pill.getAttribute('title'), await p.locator('.mc-chip').innerText()])
+    // The devices menu: each computer's own part of the three.
+    await p.locator('.mc-chip').click()
+    const devs = (await p.locator('.mc-menu .mc-item').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
+    ok(/^Studio .*this one · 2 need you/.test(devs[0] || '') && /^Desk .*1 needs you/.test(devs[1] || ''), 'the devices menu says how many on each, this one too', devs)
+    await p.locator('.mc-chip').click() // (Not Esc, which also takes Home out of full size.)
+    // The number beside the heading shows them all, from the heading itself.
+    await hm.locator('.hm-all').click()
+    ok(!!(await until(async () => /^3 things need you$/.test((await hm.locator('.hm-title h2').innerText()).trim()) && (await hm.locator('select.hm-device').inputValue()) === 'all', 5000)), '3 on all your computers shows them all', await hm.locator('.hm-title').innerText())
+    await hm.locator('select.hm-device').selectOption({ value: 'this' })
     await awayLine.locator('.hm-away-line').click()
     const venue = awayLine.locator('.hm-task', { hasText: 'Book the venue' })
     // (Waited for: on a busy computer it can be drawn a moment after the click.)
@@ -515,14 +542,15 @@ try {
     const hm = p.locator('.hm')
     const num = (re, x) => { const m = re.exec(String(x || '').trim()); return m ? Number(m[1]) : -1 }
     const counts = async () => ({
-      home: num(/^(\d+) things? needs? you/, await hm.locator('.hm-title h2').innerText().catch(() => '')),
+      home: num(/^(\d+) on all/, await hm.locator('.hm-all').innerText().catch(() => '')),
+      here: num(/^(\d+) things? needs? you on Studio/, await hm.locator('.hm-title h2').innerText().catch(() => '')),
       chip: num(/^(\d+)/, await p.locator('.topbar .needs-chip').innerText().catch(() => '')),
       side: num(/^(\d+)$/, await p.locator('.rail-home .mc-needs').innerText().catch(() => '')),
-      elsewhere: Math.max(0, num(/^(\d+)$/, await p.locator('.mc-chip .mc-needs').innerText().catch(() => ''))),
+      now: num(/(\d+) things? needs? you/, await hm.locator('[data-tile="now"]').innerText().catch(() => '')),
       title: Math.max(0, num(/^\((\d+)\)/, await p.title())),
     })
     await until(() => hm.locator('.ny-item.t-letin').isVisible(), 15000)
-    const agree = await until(async () => { const x = await counts(); return x.home > 0 && x.home === x.chip && x.chip === x.side && x.title === x.home + x.elsewhere && x }, 15000)
+    const agree = await until(async () => { const x = await counts(); return x.home > 1 && x.here > 0 && x.here < x.home && (x.now < 0 || x.now === x.here) && x.home === x.chip && x.chip === x.side && x.title === x.home && x }, 15000)
     ok(!!agree, "a device waiting to be let in: Home's heading counts it, as the top bar's chip, the sidebar's Home and the window's title do", await counts())
     await hm.locator('.hm-count').hover()
     ok(!!(await until(async () => /Other requests\s*1/.test(await p.locator('#hm-count-tip').innerText().catch(() => '')), 4000)), 'and its details say what it is, on this computer', await p.locator('#hm-count-tip').innerText().catch(() => ''))
@@ -870,17 +898,17 @@ try {
   ok(anyCut, "on a busy day, some card's line under its title is cut short, so the check above means something")
   // The same day as Home starts, this computer first: Studio's three, and a line for each of the
   // others, the older one saying it sends only what needs you, the offline one that it's offline.
-  // The top bar's chip counts Studio's, the devices menu's the others' that are on.
+  // The top bar's chip counts all eight (two on the computer that's off), whichever are shown.
   {
     const { ctx, p, errors } = await pageAt(b, a.url, { mode: 'light', theme: 'sky', width: 1440, height: 1400, before: busyDay })
     const hm = p.locator('.hm')
     await until(async () => (await hm.locator('.hm-away-row').count()) === 3, 20000)
     await p.waitForTimeout(600)
     const lines = await hm.locator('.hm-away-line').allInnerTexts()
-    ok(/^3 things need you/.test(await hm.locator('.hm-title h2').innerText()) && (await hm.locator('[data-tile=\"needs\"] .gi-b').innerText().catch(() => '')).trim() === '3' && !/port 5173/.test(await hm.locator('.hm-sec[aria-label="Needs You"]').innerText()), "a busy day, this computer first: the heading and Waiting on You count Studio's three", await hm.locator('.hm-title h2').innerText())
-    ok(/Desk/.test(lines[0]) && /2 need you/.test(lines[0]) && /Travel Laptop/.test(lines[1]) && /1 needs you/.test(lines[1]) && /Lab Mini/.test(lines[2]) && /offline/.test(lines[2]), 'a line for each other computer, in their order, saying what needs you there', lines)
+    ok(/^3 things need you on Studio/.test(await hm.locator('.hm-title h2').innerText()) && (await hm.locator('[data-tile=\"needs\"] .gi-b').innerText().catch(() => '')).trim() === '3' && !/port 5173/.test(await hm.locator('.hm-sec[aria-label="Needs You"]').innerText()), "a busy day, this computer first: the heading and Waiting on You count Studio's three", await hm.locator('.hm-title h2').innerText())
+    ok(/Desk/.test(lines[0]) && /2 need you/.test(lines[0]) && /Travel Laptop/.test(lines[1]) && /1 needs you/.test(lines[1]) && /Lab Mini/.test(lines[2]) && /2 need you/.test(lines[2]) && /offline/.test(lines[2]), 'a line for each other computer, in their order, saying what needs you there', lines)
     ok(/update Bridge AI on it/.test(await hm.locator('.hm-away-row', { hasText: 'Travel Laptop' }).innerText()) && !(await hm.locator('.hm-partial').count()), "the older one's line says it sends only what needs you, and there's no note about it at the top", await hm.locator('.hm-away').innerText())
-    ok(!!(await until(async () => /^3\s*need you/.test((await p.locator('.topbar .needs-chip').innerText().catch(() => '')).trim()) && (await p.locator('.mc-chip .mc-needs').innerText().catch(() => '')).trim() === '3', 8000)), "the top bar's chip counts Studio's three, the devices menu's chip the three on the others that are on", [await p.locator('.topbar .needs-chip').innerText().catch(() => ''), await p.locator('.mc-chip').innerText().catch(() => '')])
+    ok(!!(await until(async () => /^8\s*need you/.test((await p.locator('.topbar .needs-chip').innerText().catch(() => '')).trim()) && /^\(8\) /.test(await p.title()) && /8 on all your computers/.test(await hm.locator('.hm-title').innerText()) && (await p.locator('.topbar .needs-chip').getAttribute('title')) === '3 on Studio, 2 on Desk, 1 on Travel Laptop, 2 on Lab Mini (offline)', 8000)), "the top bar's chip, the window's title and the heading's own number of all of them say eight: one that's offline keeps its two, and is said to be off", [await p.locator('.topbar .needs-chip').innerText().catch(() => ''), await p.locator('.mc-chip').innerText().catch(() => '')])
     await hm.locator('.hm-away-row', { hasText: 'Desk' }).locator('.hm-away-line').click()
     ok(/onboarding layouts/.test(await hm.locator('.hm-away-row', { hasText: 'Desk' }).innerText()), "Desk's line opened: its question, to answer here", await hm.locator('.hm-away-row', { hasText: 'Desk' }).innerText())
     await shot(p, `${tag}home-busy-this-computer`)
@@ -1043,7 +1071,7 @@ try {
     await noServiceWorker(c2)
     await c2.route(/\/api\/calendar(\?|$)/, (r) => r.fulfill({ json: { today: [], tomorrow: [], fetchedAt: new Date().toISOString() } }))
     await changeAnswer(c2, /\/api\/home(\?|$)/, (real) => ({ ...real, items: mixHome.filter((i) => !cleared.includes(i.nid)), devices: mixDevs, pins: [] }))
-    await c2.route(/\/api\/needs-you(\?|$)/, (r) => r.fulfill({ json: { items: mixNeeds.filter((i) => !cleared.includes(i.id)), devices: mixDevs.map(({ id, name, online }) => ({ id, name, online })) } }))
+    await c2.route(/\/api\/needs-you(\?|$)/, (r) => r.fulfill({ json: { items: mixNeeds.filter((i) => !cleared.includes(i.id)), devices: mixDevs.map(({ id, name, online }) => ({ id, name, online })), onHome: { here: 2 } } }))
     await c2.route(/\/api\/needs-you\/clear$/, (r) => { cleared.push(r.request().postDataJSON()?.id); return r.fulfill({ json: { ok: true } }) })
   }
   const mixLoaded = (hm) => until(async () => /Send Priya/.test(await hm.innerText().catch(() => '')) && /Quiet for 3\+ days/.test(await hm.innerText().catch(() => '')), 20000)
@@ -1066,7 +1094,7 @@ try {
       // Where it's folded, the quiet count, quietly: not in the chip, the badges or the title.
       const fold = waiting.locator('.ny-fold')
       ok(/Quiet for 3\+ days\s*5/.test(await fold.innerText()) && (await fold.getAttribute('aria-expanded')) === 'false' && !(await waiting.locator('.ny-qrow').count()) && /not counted/.test(await waiting.locator('.ny-qhint').innerText()), 'the five quiet for 3 days or more: folded under it, with how many, said to be not counted', await waiting.locator('.ny-quiet').innerText())
-      ok(!!(await until(async () => /^6\s*need you/.test((await p.locator('.topbar .needs-chip').innerText()).trim()) && (await p.locator('.rail-home .mc-needs').innerText()).trim() === '6' && (await p.locator('.mc-chip .mc-needs').innerText().catch(() => '')).trim() === '1' && /^\(7\) Bridge AI/.test(await p.title()), 8000)), "the top bar's chip and the sidebar's Home count the six, the devices menu's chip Desk's one, the window's title (and so the Dock's badge) the seven", [await p.locator('.topbar .needs-chip').innerText(), await p.locator('.rail-home').innerText(), await p.locator('.mc-chip').innerText().catch(() => ''), await p.title()])
+      ok(!!(await until(async () => /^7\s*need you/.test((await p.locator('.topbar .needs-chip').innerText()).trim()) && (await p.locator('.rail-home .mc-needs').innerText()).trim() === '7' && /^\(7\) Bridge AI/.test(await p.title()), 8000)), "the top bar's chip, the sidebar's Home and the window's title (and so the Dock's badge) count seven: the six here and Desk's one, none of the quiet", [await p.locator('.topbar .needs-chip').innerText(), await p.locator('.rail-home').innerText(), await p.locator('.mc-chip').innerText().catch(() => ''), await p.title()])
       const desk = hm.locator('.hm-away-row', { hasText: 'Desk' })
       ok(/1 needs you · 2 quiet/.test(await desk.innerText()), "Desk's line: one needs you, two quiet", await desk.innerText())
       await hm.locator('.hm-count').hover()
@@ -1098,7 +1126,7 @@ try {
       // (The inbox asks again as it opens: the one cleared on Home is gone from it then.)
       await until(async () => /Quiet for 3\+ days\s*3/.test(await panel.innerText()), 8000)
       const inbox = await labels(panel.locator('.ny-group').first().locator('.ny-item'))
-      ok(inbox.join('|') === 'Permission: deploy|Permission: onboarding|Question: Chief of Staff · Launch|Question: billing|Failed: web' && (await panel.locator('.ny-count').innerText()) === '4' && /Quiet for 3\+ days\s*3/.test(await panel.locator('.ny-fold').innerText()), "the inbox: the same order across both computers, four asking now in its count, the three agents' gone quiet folded", [inbox, await panel.locator('.ny-head').innerText(), await panel.locator('.ny-fold').innerText()])
+      ok(inbox.join('|') === 'Permission: deploy|Permission: onboarding|Question: Chief of Staff · Launch|Question: billing|Failed: web' && (await panel.locator('.ny-count').innerText()) === '7' && /2 more on Home/.test(await panel.innerText()) && /Quiet for 3\+ days\s*3/.test(await panel.locator('.ny-fold').innerText()), "the inbox: the same order across both computers, the same seven in its count with the two only Home lists said, the three agents' gone quiet folded", [inbox, await panel.locator('.ny-head').innerText(), await panel.locator('.ny-fold').innerText()])
       ok(/Yes to all 2/.test(await panel.locator('.ny-batch').innerText()), 'Yes to all is for the two asking now, never the one quiet for days', await panel.locator('.ny-batch').innerText())
       await panel.locator('.ny-fold').click()
       await panel.locator('.ny-quiet').evaluate((e) => e.scrollIntoView({ block: 'start' }))
@@ -1126,7 +1154,7 @@ try {
     ok(!!(await mixLoaded(hm)), `a mixed-age day, phone ${width}: Home opens with it`)
     await p.waitForTimeout(800)
     const tab = (await p.locator('.tabbar button', { hasText: 'Home' }).locator('.badge').innerText().catch(() => '')).trim()
-    ok(tab === '6' && /^6 things need you/.test(await hm.locator('.hm-title h2').innerText()) && /^6$/.test((await p.locator('.top-right .needs-chip').innerText()).trim().split(/\s/)[0]), `phone ${width}: the Home tab, the heading and the chip count the six`, [tab, await hm.locator('.hm-title h2').innerText()])
+    ok(tab === '7' && /^6 things need you on Studio/.test(await hm.locator('.hm-title h2').innerText()) && /7 on all your computers/.test(await hm.locator('.hm-title').innerText()) && /^7$/.test((await p.locator('.top-right .needs-chip').innerText()).trim().split(/\s/)[0]), `phone ${width}: the Home tab and the chip count the seven, and the heading the six on Studio with the seven under it`, [tab, await hm.locator('.hm-title h2').innerText()])
     await shot(p, `${tag}home-mixed-phone-${width}`)
     const waiting = hm.locator('.hm-sec[aria-label="Needs You"]')
     await waiting.locator('.ny-fold').click()
@@ -1166,7 +1194,7 @@ try {
     hold = false
     const text = await until(async () => { const x = await hm.innerText(); return /Nothing new to look at/.test(x) && x }, 10000)
     ok(!(await hm.locator('.hm-sort').count()), 'nothing at all: nothing to sort, so no order to pick')
-    ok(!!text && /Nothing waits on you/.test(text) && /A quiet hour/.test(text) && /Finished work, meeting notes and whiteboards an agent changed show here/.test(text) && /Nothing on your calendar for the rest of today or tomorrow, and no task with a day/.test(text) && /Nothing on Chief of Staff's list/.test(text), 'nothing at all: each part says there is nothing, and what would show there', text)
+    ok(!!text && /Nothing needs you/.test(text) && /A quiet hour/.test(text) && /Finished work, meeting notes and whiteboards an agent changed show here/.test(text) && /Nothing on your calendar for the rest of today or tomorrow, and no task with a day/.test(text) && /Nothing on Chief of Staff's list/.test(text), 'nothing at all: each part says there is nothing, and what would show there', text)
     await shot(p, `${tag}home-empty`)
     fail = true
     ok(!!(await until(async () => /Home couldn't update: the disk is full\. This is what it had last/.test(await hm.innerText()) && /Nothing new to look at/.test(await hm.innerText()), 12000)), "a look that fails: it says it couldn't update, and keeps what it had", await hm.innerText())
@@ -1268,12 +1296,16 @@ try {
       ok(there && await onIt(), 'restarted, the app opened again: where it was left, the whiteboard, and Home not put over it', await p.locator('.ws-tab.main').innerText().catch(() => ''))
       await ctx.close()
     }
+    // (Home asked for just before, as another window or phone does: what it said then isn't said again.)
+    const onHome = async () => (await a.api('/home')).items.some((i) => i.kind === 'board' && i.board?.id === soon.id)
+    const listed = await onHome()
     await a.api(`/boards/${encodeURIComponent(soon.id)}`, null, 'DELETE')
+    ok(listed && !(await onHome()), 'a whiteboard deleted is off Home at once', { listed })
     {
       const { ctx, p, errors } = await pageAt(b, a.url, { width: 1440, store: leftAt(boardTab(soon.id)) })
       const home = !!(await until(() => atHome(p), 20000))
-      const said = await p.locator('body').innerText().catch(() => '')
-      ok(home && !/Gone soon|No such whiteboard/.test(said), 'left at a whiteboard deleted since: Home, saying nothing about it', { home, said: said.slice(0, 300) })
+      const said = /.{0,80}(Gone soon|No such whiteboard).{0,80}/s.exec(await p.locator('body').innerText().catch(() => ''))?.[0] || null
+      ok(home && !said, 'left at a whiteboard deleted since: Home, saying nothing about it', { home, said })
       ok(!withoutCutOff(errors).length, 'and no page errors', errors)
       await ctx.close()
     }

@@ -74,6 +74,15 @@ try {
   await p.locator('.mi-prow', { hasText: 'Dana Kim' }).click({ timeout: 6000 })
   // (Many meetings: their groups folded, the biggest open.)
   ok(!!(await until(async () => /my manager/.test(await p.locator('.mi-phead').innerText().catch(() => '')) && await p.locator('.mi-person .mi-mrow').count() > 5 && /1:1 with Dana/.test(await p.locator('.mi-person').innerText().catch(() => '')), 6000)), "a person's page opens with your meetings together", await p.locator('.mi-person').innerText().catch(() => ''))
+  // Settings › Agents & Models › Agents: a row for each, and Set up says it needs your computer.
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'agents' } })))
+  const agent = (k) => p.locator(`.modal.settings .as-row[data-agent="${k}"]`)
+  ok(!!(await until(async () => (await agent('claude').getAttribute('data-state').catch(() => null)) === 'ready' && /Signed in · Max plan/.test(await agent('claude').innerText()) && /Signed in · Plus plan/.test(await agent('codex').innerText()), 8000)), 'Settings lists the made-up agents, ready, with their plans', await p.locator('.modal.settings .as-list').first().innerText().catch(() => ''))
+  await p.locator('.modal.settings summary', { hasText: 'More agents' }).click({ timeout: 6000 }).catch(() => {})
+  await agent('cursor').locator('button', { hasText: 'Set up' }).click({ timeout: 6000 }).catch(() => {})
+  ok(!!(await until(async () => /Setting up an agent needs Bridge AI on your computer\./.test(await agent('cursor').innerText()), 6000)), 'and Set up says it needs Bridge AI on your computer', await agent('cursor').innerText().catch(() => ''))
+  await shot(p, `${tag}demo-agents`)
+  await p.keyboard.press('Escape')
   // Dictations: where each went, written for that app.
   await p.click('.mt-view [role=tab][data-view="dictations"]')
   await p.waitForSelector('.dc-row', { timeout: 6000 }).catch(() => {})
@@ -205,7 +214,8 @@ try {
     const counts = () => p.evaluate((phone) => {
       const num = (sel, re = /^\s*(\d+)/) => { const m = re.exec(document.querySelector(sel)?.textContent || ''); return m ? Number(m[1]) : 0 }
       const head = document.querySelector('.hm-title h2')?.textContent || ''
-      return { head: /need/.test(head) ? num('.hm-title h2') : null, chip: num('.top-right .needs-chip'), side: phone ? null : num('.rail-home .mc-needs'), tab: phone ? num('.tabbar [data-tab="home"] .badge') : null }
+      // (Home shows one computer's: its heading says so, with every computer's number beside it.)
+      return { head: /need/.test(head) ? num('.hm-all') || num('.hm-title h2') : null, chip: num('.top-right .needs-chip'), side: phone ? null : num('.rail-home .mc-needs'), tab: phone ? num('.tabbar [data-tab="home"] .badge') : null }
     }, phone)
     const same = (x) => x.head === x.chip && (phone ? x.tab === x.head : x.side === x.head)
     await until(async () => (await counts()).head != null, 10000)

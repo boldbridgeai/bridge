@@ -103,7 +103,8 @@ export function reveal(id, near = null) {
       const box = el.closest('.st-scroll')
       keeping?.()
       el.scrollIntoView({ block: 'start' })
-      el.classList.remove('st-found')
+      // (One at a time: the one before may still be marked.)
+      for (const x of document.querySelectorAll('.st-found')) x.classList.remove('st-found')
       void el.offsetWidth
       el.classList.add('st-found')
       setTimeout(() => el.classList.remove('st-found'), 2400)

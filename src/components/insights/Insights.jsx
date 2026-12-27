@@ -17,6 +17,7 @@ import { defaultWeek, hrs, hours, num, shortDay } from './week.js'
 import '../settings/settings.css'
 import '../meetings/meetings.css'
 import './insights.css'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // Insights, a place of its own (the sidebar's row, More's on a phone, ⌘K, Home's tiles and Monday's
 // notification; a card in Today until 3.29), in four tabs:
@@ -79,7 +80,7 @@ function Learned({ learned, which, w }) {
         <Range w={w} which={which} />
       </header>
       {learned?.error
-        ? <p className="error-text small" role="alert">{t('Project memory couldn\'t be read: {error}', { error: learned.error })}</p>
+        ? <p className="error-text small" role="alert">{t('Project Memory couldn\'t be read: {error}', { error: learned.error })}</p>
         : !list.length
           ? <p className="muted small ip-none">{which === 'last' ? t('Nothing kept in project memory last week: no decisions, closed open items or new rules.') : t('Nothing kept in project memory this week yet: no decisions, closed open items or new rules.')}</p>
           : (
@@ -226,7 +227,7 @@ function ThirtyDays({ data, refresh, setFast }) {
                 : <>
                   {writers.length > 1 && (
                     <label className="ins-who"><span>{t('Write with')}</span>
-                      <select value={pick} onChange={(e) => choose(e.target.value)}>{writers.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</select>
+                      <ModelSelect label={t('Write with')} value={pick} onChange={choose} rows={writers.map((w) => ({ id: w.id, name: w.label, mark: w.kind ? { kind: w.kind } : null }))} />
                     </label>
                   )}
                   <button className="btn" onClick={write}><Icon name="sparkle" size={12} /> {!r ? (writers.length > 1 ? t('Write insights') : t('Write with {name}', { name: writers[0].label })) : ageDays > 7 ? t('Refresh ({n}d old)', { n: Math.round(ageDays) }) : t('Write again')}</button>
@@ -253,7 +254,7 @@ function MeetingsSection() {
   const on = conf?.features?.['meeting-insights'] === true
   return (
     <section className="ip-sec ip-meet" id="ip-meetings" aria-labelledby="ip-meet-h" data-section="meetings">
-      <h3 id="ip-meet-h" className="ip-hid">{t('Meetings')}</h3>
+      <h3 id="ip-meet-h" className="ip-hid">{t('Meeting Insights')}</h3>
       {!conf ? <Loading /> : on
         ? <InsightsView onPerson={(pid) => openPerson(pid)} onOpen={(id) => openMeeting(id)} onPeople={() => { meetingsAt('people'); openMeetings() }} />
         : (

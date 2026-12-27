@@ -27,12 +27,13 @@ import { tildePath, Menu } from './Rail.jsx'
 import { useRead } from '../readit.js'
 import { settleItems } from '../settled.jsx'
 import { useScreenActions } from '../screenActions.js'
-import { ownTitle } from '../agentTitle.js'
+import { agentName } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
-import AskOutLoud from '../voice/AskOutLoud.jsx'
+import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
+import { LocalTrouble, localDoing } from './models/LocalAgent.jsx'
 import { pageFinder, openFind } from '../find.js'
 import { t, tx } from '../i18n/index.js'
 import { whiteboards, isMermaid, boardFromMermaid } from './whiteboard/links.js'
@@ -40,6 +41,7 @@ import { useFeature } from '../trials.js'
 import { makeRoutine, fromMessage } from './routineDraft.js'
 import { sayPlace } from '../backForward.js'
 import { looksLikePath, hrefPath, BARE, tabPath, quickFind, ReplyPictures } from './FileLinks.jsx'
+import { STUDIO_FIRST, toStudio } from './files/fsapi.js'
 import { chatBlocks } from '../chatmd.js'
 import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
@@ -162,7 +164,11 @@ function MermaidBoard({ text }) {
 
 // Under a reply in Bridge AI's own chat (server/chatagent.js): the model that gave it, and when
 // Auto went past your smartest one first, which and why, in a line of its own; when Auto gave a
-// short question to your flow's model for short work, so.
+// short question to your flow's model for short work, so. One on this computer that took more memory
+// than was free says so too, with one that's downloaded and takes less.
+const tightSaid = (m) => (!m.tight ? '' : m.tight.smaller
+  ? t('Little memory was free for it, so it may be slow. {model} is downloaded and takes less.', { model: m.tight.smaller })
+  : t("Little memory was free for it, so it may be slow. Closing apps you don't need helps."))
 function answeredBy(m) {
   const name = m.by.local ? t('{model}, on this computer', { model: m.by.name }) : m.by.name
   const i = m.instead
@@ -176,7 +182,7 @@ function AnsweredBy({ m }) {
   return (
     <div className={`msg-by ${m.instead ? 'instead' : ''}`} data-model={m.by.name}>
       <Icon name={m.instead ? 'repeat' : m.by.local ? 'laptop' : 'sparkle'} size={11} />
-      <span>{answeredBy(m)}</span>
+      <span>{answeredBy(m)}{m.tight && `. ${tightSaid(m)}`}</span>
     </div>
   )
 }
@@ -380,12 +386,18 @@ const sameMsg = (a, b) => {
 // A user message with its attachments shown as chips instead of raw markers and paths.
 const IMG = /\.(png|jpe?g|gif|webp)$/i
 const uploadUrl = (p) => `${BASE}/api/upload/raw?path=${encodeURIComponent(p)}`
+// Said to the Chief of Staff with Talk (voice/talk.js, server/talk.js): your words, marked as said,
+// without what Bridge AI copied for it to answer from (its pane ids among it); and a report to be
+// said aloud without its mark.
+const SAID = /^\(Said out loud\) ([\s\S]*?)(?:\n\nWhat Bridge AI shows now, copied by Bridge AI[\s\S]*)?$/
+const REPORTED = /^\(Spoken report\) /
 // Your message, with what you attached still there to look at: images as thumbnails that open
 // full size (pasted into the agent, read back from its transcript; or attached here), other
 // files as chips that open them.
 function UserText({ text, images = [], paneId }) {
   const [view, setView] = useState(null) // index into pics
-  const split = splitAttached(String(text).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
+  const said = SAID.exec(String(text))
+  const split = splitAttached((said ? said[1] : String(text).replace(REPORTED, '')).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
   const body = split.body.trim()
   const pics = [
     ...images.map((im) => ({ src: `${BASE}/api/agents/${encodeURIComponent(paneId)}/image?uuid=${encodeURIComponent(im.uuid)}&i=${im.i}`, name: t('Pasted image') })),
@@ -396,6 +408,7 @@ function UserText({ text, images = [], paneId }) {
   const others = split.files.filter((f) => !IMG.test(f))
   return (
     <>
+      {said && <span className="msg-said"><Icon name="mic" size={11} /> {t('Said out loud')}</span>}
       {body && <RichText text={body} />}
       {pics.length > 0 && (
         <div className="msg-pics">
@@ -431,9 +444,10 @@ function activityFrom(ansi) {
     .replace(/\(([^()]*)$/, '($1)') // Codex: "Working (4s • esc to interrupt)"
     .trim()
 }
-function LiveActivity({ paneId }) {
+function LiveActivity({ paneId, local = null }) {
   const { data } = usePoll(`/agents/${encodeURIComponent(paneId)}/screen?lines=24`, 700)
-  const text = activityFrom(data?.ansi)
+  // (On a model of this computer's: loading it, or how far it is with reading, which its terminal can't say.)
+  const text = localDoing(local) || activityFrom(data?.ansi)
   return (
     <div className="live-activity" aria-live="polite" aria-label={t('Agent is working')}>
       <span className="typing"><span /><span /><span /></span>
@@ -523,7 +537,28 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   useEffect(() => { onLimit?.(stopped); return () => onLimit?.(false) }, [stopped]) // eslint-disable-line react-hooks/exhaustive-deps
   const scrollRef = useRef(null)
   const stick = useRef(true)
-  const scrolledTo = useRef(0) // where it was last scrolled to
+  const place = useRef({ top: 0, left: 0, tall: 0 }) // where it was last scrolled to, what was left under it, and how tall it was
+  // Scrolled up from its end: the button back to it (Newest, below), and the last message there was then.
+  const [left, setLeft] = useState(null)
+  // At its end, Chat follows what comes. Up from it on purpose, however little, it stays where you
+  // are (a small scroll up was taken for its end, and the next reply pulled it back down) until you go
+  // back: on the way down, close to it is there. Only by your scrolling: a chat that got shorter (what's
+  // under it opening, its working line gone) is moved up by the browser, which leaves it following, or
+  // not, as it was.
+  const follow = (el) => {
+    if (!el.clientHeight) return // (not on screen: nothing scrolled)
+    const was = place.current
+    const under = el.scrollHeight - el.scrollTop - el.clientHeight
+    const tall = el.scrollHeight - el.clientHeight
+    const down = el.scrollTop > was.top
+    if (under <= 1 ? down || tall === was.tall : down && under < 60 && under < was.left) stick.current = true
+    else if (el.scrollTop < was.top && tall === was.tall) stick.current = false
+    place.current = { top: el.scrollTop, left: under, tall }
+    setLeft((x) => (stick.current ? null : x || { at: newest.current }))
+  }
+  const newest = useRef(null)
+  const toEnd = (el) => { el.scrollTop = el.scrollHeight; place.current = { top: el.scrollTop, left: 0, tall: el.scrollHeight - el.clientHeight } }
+  const toNewest = () => { const el = scrollRef.current; if (!el) return; stick.current = true; toEnd(el); setLeft(null) }
   // Older messages, loaded on request: Chat starts with the end of the agent's log, which after
   // long work and a few /compacts holds only the latest part of the conversation.
   const [older, setOlder] = useState(NONE_OLDER)
@@ -594,7 +629,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       solid.current = null
       loading.current = null
       anchor.current = null
-      if (prev) stick.current = true
+      if (prev) { stick.current = true; place.current = { top: 0, left: 0, tall: 0 }; setLeft(null) }
       setOlder((o) => (o === NONE_OLDER ? o : NONE_OLDER))
       return
     }
@@ -631,6 +666,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const finder = useRef(null)
   if (!finder.current) finder.current = pageFinder({ root: () => scrollRef.current?.querySelector('.chat-col'), scroller: () => scrollRef.current, history: () => history.current })
   const recent = data?.messages || []
+  newest.current = recent.length ? keyOf(recent.at(-1)) : null
   const recentKeys = new Set(recent.map(keyOf))
   // (Not another conversation's, in the moment before they're let go of.)
   const above = was.current && was.current.on !== nowOn.current ? [] : older.messages
@@ -654,7 +690,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     // Set, not added to: Chrome keeps the place itself when you're not at the top (scroll anchoring).
     if (anchor.current != null) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.height; anchor.current = null; return }
     // Not while Find is on a match: new messages come in below it, and it stays where it is.
-    if (stick.current && !finder.current.holding()) el.scrollTop = el.scrollHeight
+    if (stick.current && !finder.current.holding()) toEnd(el)
   }, [data, going, queued.length, delivered.length, outbox.length, older.messages.length])
   // And when the chat itself changes size (what the agent has running opening under it, a card
   // growing its buttons), as it's drawn: else its end waits out of sight for the next message,
@@ -668,7 +704,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     sized.current = null
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver((seen) => {
-      if (finder.current.holding()) { if (seen.some((x) => x.target === el)) finder.current.keep() } else if (stick.current && anchor.current == null) el.scrollTop = el.scrollHeight
+      if (finder.current.holding()) { if (seen.some((x) => x.target === el)) finder.current.keep() } else if (stick.current && anchor.current == null) toEnd(el)
     })
     ro.observe(el)
     for (const c of el.children) ro.observe(c)
@@ -725,6 +761,8 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       : t('Bridge AI hasn\'t found {name}\'s log of this conversation.', { name: kindName })} ${fromScreen ? t('Below is what its terminal shows last.') : t('This chat has your messages and what its terminal showed after each.')}`
     : agent.caps?.chat ? t('Until then this chat has your messages and what its terminal showed after each.') : t('{name} keeps its conversation where Bridge AI doesn\'t read it, so this chat has your messages and what its terminal showed after each.', { name: kindName })
   const termSays = `${termLead} ${termWhy}`
+  // (Not while the page itself is out of touch, or the agent isn't back yet: said in their own words.)
+  const behind = !!data?.behind && !error && !isAway(agent) && !agent.gone
   const termNote = termMade && (
     <div className={`chat-term-note${problem ? ' problem' : ''}`} role="note">
       <Icon name="terminal" size={13} />
@@ -732,7 +770,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       <button type="button" className="btn small" onClick={onOpenTerminal}>{t('Open Terminal')}</button>
     </div>
   )
-  if (nothing && !shownPending.length && !held.length && !sentNow.length && !shownOutbox.length) {
+  if (nothing && !behind && !shownPending.length && !held.length && !sentNow.length && !shownOutbox.length) {
     if (agent.gone && !agent.cloud) return <div className="chat-empty"><GoneNote agent={agent} name={kindName} /></div>
     if (firstRun) return <div className="chat-empty firstrun-wrap">{firstRun}</div>
     if (agent.status === 'blocked') return null // its question card, below, says what's needed
@@ -756,12 +794,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
 
   return (
     <div className="chat" data-find="chat" ref={scrollRef} onScroll={(e) => {
-      const el = e.currentTarget
-      // Away from its end only by going up: the chat getting shorter (what's under it opening)
-      // leaves it at its end.
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stick.current = true
-      else if (el.scrollTop < scrolledTo.current) stick.current = false
-      scrolledTo.current = el.scrollTop
+      follow(e.currentTarget)
       nearTop()
     }}>
       {/* Find's bar, held at the top while the chat scrolls under it */}
@@ -818,6 +851,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
           <div key={p.cid} className="msg user pending">
             <div className="msg-text"><UserText text={p.text} paneId={agent.paneId} /></div>
             <div className="msg-time">{p.waiting ? t('Waiting for the connection to your computer…')
+              : typedIn(p) && behind ? t('Sent')
               : typedIn(p) && isWorking(agent) && (p.way === 'steer' || Date.now() - p.at > 10000) ? t('Sent. It shows here once the agent takes it in.')
               : typedIn(p) && Date.now() - p.at > 30000 ? <span className="warn-text">{t("Sent, but not in the agent's chat yet. Check the Terminal tab before you send it again.")}</span>
               : Date.now() - p.at > 30000 ? <span className="warn-text">{t("Not in the agent's chat yet. Check the Terminal tab; ↑ in the message box brings it back to resend.")}</span>
@@ -833,20 +867,42 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
             </div>
           </div>
         ))}
+        {/* Its terminal has what this doesn't (server/chatlag.js): said where that would be. */}
+        {behind && <BehindNote name={kindName} onOpenTerminal={onOpenTerminal} />}
         {/* Stopped at its limit: said so, though its screen may still show it working. */}
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
         <SignInCard agent={agent} held={held.length + shownPending.length + sentNow.length} onContinue={onCarryOn} />
         {livePlan && !data?.limit && <LivePlan plan={livePlan} />}
-        {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
+        {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} local={agent.local} />}
         {/* Under its replies: the project memory this conversation used (Bridge AI's own chat keeps
             what it was given by its session). Nothing while there's none. */}
         {!isWorking(agent) && <UsedMemories pane={agent.paneId} thread={agent.kind === 'chat' && agent.sessionId ? agent.sessionId : null} />}
-        {onContinue && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && !agent.signIn && !agent.signInBack && asksToGoOn(recent.at(-1)) && (
+        {onContinue && !behind && !isWorking(agent) && agent.status !== 'blocked' && !data?.limit && !shownPending.length && !sentNow.length && !held.length && !agent.signIn && !agent.signInBack && asksToGoOn(recent.at(-1)) && (
           <div className="chat-carry"><button type="button" className="btn small" onClick={onContinue}><Icon name="play" size={11} /> {t('Continue')}</button></div>
         )}
         {firstRun}
         {held.map((q) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} />)}
       </div>
+      {/* Scrolled up: back to the newest message, held at the foot of the chat. */}
+      {left && (
+        <div className="chat-newest">
+          <button type="button" className={left.at !== newest.current ? 'news' : ''} onClick={toNewest} aria-label={t('Go to the newest message')} title={t('Go to the newest message')}>
+            <Icon name="down" size={15} />{left.at !== newest.current && <span>{t('New messages')}</span>}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Its terminal shows what Chat hasn't got, or what you sent isn't in its log (server/chatlag.js): one
+// line, with its terminal a tap away, gone once Chat has it.
+function BehindNote({ name, onOpenTerminal }) {
+  return (
+    <div className="chat-behind" role="status">
+      <Icon name="clock" size={13} />
+      <span>{t('This chat may be behind. {name}\'s terminal has the latest.', { name })}</span>
+      <button type="button" className="btn small" onClick={onOpenTerminal}>{t('Open Terminal')}</button>
     </div>
   )
 }
@@ -900,7 +956,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
   }
   return (
     <div className="blocked-card" role="alert">
-      <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Waiting on you') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
+      <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Needs You') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
       {agent.setup === 'trust' && <p className="blocked-why">{t('{name} asks whether you trust the files in this folder. If you say yes, it can read and change them; say no to stop it.', { name: agent.kindLabel || t('The agent') })}</p>}
       {q ? <Question q={q} send={send} busy={busy} keysIn={pane} /> : (
         <>
@@ -1005,7 +1061,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // conversation worked); else Files opens it as written and says what it finds (FindFile).
   const openFromChat = async (raw) => {
     const p = tabPath(raw, agent.cwd)
-    const one = await quickFind(agent.paneId, p.replace(/\/$/, ''))
+    // (An Office file opens in Studio, once it's known to be there: given longer to say, over a phone's link.)
+    const one = await quickFind(agent.paneId, p.replace(/\/$/, ''), STUDIO_FIRST.test(p) ? 3000 : 400)
+    if (one && !one.dir && toStudio(agent.paneId, one.path)) return
     setOpenPath(one ? `${one.path}${one.dir ? '/' : ''}` : p.replace(/\/$/, ''))
     setView('files')
   }
@@ -1038,7 +1096,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const outbox = useOutbox(agent?.paneId)
   const places = usePoll('/places', 15000, { quiet: 60000 })
   // Continue on another account: Claude Code and Codex, once there's a conversation to resume.
-  const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId
+  // (Not one on a model of this computer's, which has no account: Hand Off takes it to one.)
+  const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId && !agent.local
   const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: movable })
   const grp = quota.data?.accounts?.find((g) => g.kind === agent?.kind)
   const accts = grp?.accounts || []
@@ -1187,7 +1246,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       // Something covered the agent's input box; the server holds the message until it's back.
       if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
-      // Your computer's answer, for what says how it went (Ask out loud: queued or asked).
+      // Your computer's answer, for what says how it went (queued or sent).
       return r || true
     } catch (e) {
       // Not Now on the line asking for your OK for its provider: it says itself that nothing
@@ -1268,10 +1327,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     setOpening(false)
   }
   // nudge: it stopped at its usage limit, so it's told to carry on once it's back.
-  const continueOn = async (x, { nudge = false } = {}) => {
+  const continueOn = async (x, { nudge = false, model = null } = {}) => {
     if (!window.confirm(`${t('Continue this conversation on {name}?', { name: nameOf(x) })}\n\n${nudge ? t('The agent stops and starts again signed in as {name}, with the same conversation, and is told to carry on from where it stopped.', { name: nameOf(x) }) : t('The agent stops and starts again signed in as {name}, with the same conversation.', { name: nameOf(x) })}`)) return
     try {
-      const r = await api(`/agents/${pid}/continue`, { method: 'POST', body: { account: x.id, ...(nudge ? { nudge: true } : {}) } })
+      const r = await api(`/agents/${pid}/continue`, { method: 'POST', body: { account: x.id, ...(nudge ? { nudge: true } : {}), ...(model ? { model } : {}) } })
       carryDraft(agent.paneId, r.paneId)
       carryAgentView(agent.paneId, r.paneId)
       window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } }))
@@ -1286,7 +1345,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } }))
   }
 
-  const title = agent.chief ? t('Chief of Staff') : ownTitle(agent) || agent.tab || agent.workspace
+  const title = agent.chief ? t('Chief of Staff') : agentName(agent)
   const kindName = agent.kindLabel || agent.kind
   // Named by you (Rename): the name is its title, so the tab's name isn't said twice.
   const where = agent.chief ? (agent.thread && !agent.thread.main ? t('{name} thread · {kind}', { name: agent.thread.name, kind: kindName }) : t('{kind} · sends work to your agents', { kind: kindName })) : `${agent.workspace}${agent.tab && !agent.named && !/^\d+$/.test(agent.tab) ? ` › ${agent.tab}` : ''} · ${kindName}`
@@ -1305,7 +1364,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // On your usual login after you took it off the list, and not one you listed: still the one
   // ticked, above the listed ones, by who it's signed in as.
   const listWith = accts.some((x) => x.id === curId) ? accts : [usual || { id: curId, label: curAcct || t('Your usual login'), isDefault: true, named: false, usable: false, status: 'pending', signedIn: true, windows: [] }, ...accts]
-  const account = (onAccount || usual?.sameAs || others.length > 0) ? { label: curAcct || t('Your usual login'), current: curId, list: others.length ? listWith : [], atLimit, onContinue: (x) => continueOn(x, atLimit ? { nudge: true } : {}) } : null
+  const account = !agent.local && (onAccount || usual?.sameAs || others.length > 0) ? { label: curAcct || t('Your usual login'), current: curId, list: others.length ? listWith : [], atLimit, onContinue: (x, o = {}) => continueOn(x, { ...o, ...(atLimit ? { nudge: true } : {}) }) } : null
   const subtitle = (
     <>
       <span className="sub-where">{where}</span>
@@ -1354,7 +1413,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     <section ref={paneRef} className={`pane console v-${variant} ${minimized ? 'is-min' : ''}`} aria-label={t('{name} console', { name: title })}>
       <PaneHeader icon={agent.chief ? 'helm' : 'bot'} title={shown} subtitle={subtitle} {...controls}
         leading={onBack && <button className="win-btn back" onClick={onBack} aria-label={t('Back')}><Icon name="chevron" size={16} className="flip" /></button>}>
-        <span className={`state-tag st-${agent.status}`}><StatusDot status={agent.status} size={7} />{{ blocked: t('Needs you'), done: t('Done'), working: t('Working'), idle: t('Idle') }[agent.status] || awayWord(agent) || t('Unknown')}</span>
+        <span className={`state-tag st-${agent.status}`}><StatusDot status={agent.status} size={7} />{{ blocked: t('Needs You'), done: t('Done'), working: t('Working'), idle: t('Idle') }[agent.status] || awayWord(agent) || t('Unknown')}</span>
         {agent.muted && <span className="muted-tag" role="img" title={t('Notifications muted (⋯ to unmute)')} aria-label={t('Notifications muted')}><Icon name="bell-off" size={13} /></span>}
         {!minimized && (
           <div className="seg" role="tablist" data-tour="views">
@@ -1390,10 +1449,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             <div className="term-wrap" hidden={view !== 'terminal'}>{!isAway(agent) && <Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
               onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}
-            {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={(p) => { setOpenPath(p); setView('files') }}
+            {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={openFromChat}
               onSendReview={async (t) => { const ok = await send(t, { review: true }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />}
             {view === 'preview' && <PreviewView agent={agent} onSendToAgent={({ text, files }) => { setView('chat'); setPrefill({ text, files, append: true, n: Date.now() }) }} />}
-            {view === 'tasks' && agent.chief && <ChiefBoard agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} />}
+            {view === 'tasks' && agent.chief && <ChiefBoard agent={agent} onOpenPath={openFromChat} />}
           </div>
 
           {agent.asking && view === 'chat' && <AskCard agent={agent} Rich={RichText} onNote={setFlash} onOpenTerminal={() => setView('terminal')} />}
@@ -1403,7 +1462,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               <>
                 {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
-                  {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} onBoard={() => setView('tasks')} />}
+                  {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={openFromChat} onBoard={() => setView('tasks')} />}
                   {agent.caps?.subagents && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
             {agent.asking && view === 'terminal' && (
               <div className="ask-strip" role="status">
@@ -1419,6 +1478,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 {flash && <span className="flash">{flash}</span>}
               </div>
             )}
+            {agent.local && view === 'chat' && <LocalTrouble agent={agent} send={send} note={setFlash} />}
             {!keysOpen && flash && <div className="comp-note">{flash}</div>}
             {undone && view === 'chat' && (
               <div className="edit-bar undone-bar" role="status">
@@ -1435,8 +1495,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 <div className="btw-a">{btw.a ? <RichText text={btw.a} /> : <span className="muted"><Icon name="refresh" size={11} className="spin" /> {t('Thinking…')}</span>}</div>
               </div>
             )}
-            {/* The Chief of Staff: ask it out loud, and hear the answer (voice/AskOutLoud.jsx). */}
-            {agent.chief && view === 'chat' && <AskOutLoud agent={agent} onSend={send} />}
+            {/* The Chief of Staff: talk to it, and hear the answer (voice/Talk.jsx). */}
+            {agent.chief && view === 'chat' && <TalkBar />}
             {/* Using this computer's screen for its task (@screen), with Stop; and what's asked before a message gives it. */}
             <ScreenUseBar agent={agent} note={setFlash} />
             {screenGate.card}

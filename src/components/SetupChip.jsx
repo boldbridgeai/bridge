@@ -6,11 +6,11 @@ import { useSetupPlan, publish, runProgress } from '../setupPlan.js'
 import { t } from '../i18n/index.js'
 import { where } from './settings/search.js'
 
-// The top bar's "Setting up · 3 of 6": setup's Everything (or Settings › General's Set up) carries
-// on in the background once its window is closed, and this says how far it is, quietly, until it's
-// all done. When something needs you (your Mac's password in the Set up Bridge AI tab, or what's
+// The top bar's "Setting up · 3 of 6": Settings › Agents & Models › Agents' Set up list carries on in
+// the background once Settings is closed, and this says how far it is, quietly, until it's
+// all done. When something needs you (your computer's password in the Set up Bridge AI tab, or what's
 // left to allow or try again once nothing's going), it says so, and one click goes there: the tab
-// for the password, else Settings › General's Set up list. What's left once nothing's going stops
+// for the password, else that list. What's left once nothing's going stops
 // showing once you've been to the list; it's all still there. line: on a phone, a line under the top
 // bar (TopNotes.jsx) instead of a chip in it.
 const SEEN = 'cc-setup-seen'
@@ -44,7 +44,7 @@ export default function SetupChip({ line = false }) {
     openSettings('setup')
   }
   const label = needs ? t('Setup needs you · {n} of {total}', { n: ready, total }) : t('Setting up · {n} of {total}', { n: ready, total })
-  const title = you === 'password' ? t('Setup is waiting for your Mac\'s password, in the Set up Bridge AI tab.')
+  const title = you === 'password' ? t('Setup is waiting for your computer\'s password, in the Set up Bridge AI tab.')
     : you === 'window' ? t('Click Install in the window macOS opened for the developer tools.')
       : you ? t('The Set up Bridge AI tab is waiting for you.')
         : needs ? t('Some of setup is left for you: see {place}.', { place: where('setup') })

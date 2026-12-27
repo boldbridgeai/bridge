@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from './api.js'
 
 // What's left to set up on this computer (server: /api/setup/plan and /api/setup/run), looked at
-// once for everything that shows it: setup, Settings › General and the top bar's "Setting up". Again
+// once for both that show it: Settings' Set up list and the top bar's "Setting up". Again
 // every 2 seconds while something's going or waiting for you, else every 15, and only while one of
 // them wants it (the top bar's only during a run).
 const shared = { plan: null, subs: new Set(), wants: 0, timer: null, pending: null }

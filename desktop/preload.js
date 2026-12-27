@@ -73,7 +73,9 @@ if (!own) {
   // Seconds since you last used the computer, so your phone isn't kept quiet while you're away.
   idle: () => ipcRenderer.invoke('bridge:idle'),
   // After you allow something in System Settings: restart so it takes effect.
-  restart: () => ipcRenderer.invoke('bridge:restart'),
+  // (With a meeting recording, the app asks first; sure: the page has already. True once it restarts,
+  // 'later' when it will as the meeting ends, false when it doesn't.)
+  restart: (o) => ipcRenderer.invoke('bridge:restart', { sure: o?.sure === true }),
   // Remote Screen and Preview (desktop/remote.js): the screens and windows this computer can show
   // (the capture page), and Accessibility asked for when control is turned on here; another
   // computer's screen in a window of its own, and that window fitted to its shape.
@@ -157,7 +159,7 @@ if (!own) {
   // floating card fits its size, hides, takes notes for a call and opens things in the main window.
   // (With the meeting it records: the app asks the server whether it is, before it lets anything
   // look at the screen or a call's window for it.)
-  recording: (on, o) => ipcRenderer.invoke('bridge:recording', !!on, o && typeof o.id === 'string' ? { id: o.id } : null),
+  recording: (on, o) => ipcRenderer.invoke('bridge:recording', !!on, o && typeof o.id === 'string' ? { id: o.id, title: typeof o.title === 'string' ? o.title.slice(0, 300) : '' } : null),
   // About to ask the server which meeting a call is (its window's title): let it read the titles.
   callLook: (app) => ipcRenderer.invoke('bridge:call-look', typeof app === 'string' ? app : null),
   floatSize: (w, h, low) => ipcRenderer.send('bridge:float-size', w, h, low),

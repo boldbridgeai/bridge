@@ -8,8 +8,8 @@ import { t } from '../i18n/index.js'
 // words as they're heard where live words work (controller.js). Then
 // "Transcribing…", then what became of the words for a moment, and it's gone. Where there's more
 // to show (the words to send or copy, why they weren't pasted, the speech model to download), it
-// grows into a card, and back. The meeting card's look: its red dot, its rounding, its hairline
-// ring and small shadow, in light and dark.
+// grows into a card, and back. The meeting card's look: its rounding, its hairline ring and
+// small shadow, in light and dark; its red dot stays a meeting's, and this has the microphone.
 
 // A box that eases to the size of what's in it (Morph), so the pill grows into the card and back
 // instead of jumping: what's in it lays out at its own size, anchored to the top (or the bottom)
@@ -59,13 +59,13 @@ export function Clock({ since }) {
   return <span className="dp-time">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
 }
 
-// Listening: the dot, the bars, the time, where it goes (to: a label or a picker), ✕ and ✓.
+// Listening: the microphone, the bars, the time, where it goes (to: a label or a picker), ✕ and ✓.
 // hint: what the key does now, said to screen readers and on hover.
 export function Listening({ s, to, hint, onCancel, onStop }) {
   return (
     <div className={`dp-listening${s.live ? ' has-live' : ''}`} role="status" aria-label={hint} title={hint}>
       <div className="dp-row">
-        <span className="rec-dot" aria-hidden="true" />
+        <Icon name="mic" size={14} className="listen-mic" />
         <Wave levels={s.levels} />
         <Clock since={s.since} />
         {to}

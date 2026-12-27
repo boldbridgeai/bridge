@@ -6,8 +6,10 @@ import { usePoll } from '../api.js'
 import { fmtTokens } from './Usage.jsx'
 import { acctColor, NOT_KNOWN } from './AccountMenu.jsx'
 import UsageEverywhere from './UsageEverywhere.jsx'
+import { Unread, Behind } from './UsageUnread.jsx'
 import YearMap, { Tile, streaks } from './insights/YearMap.jsx'
 import { useFeature } from '../trials.js'
+import { namesFor } from '../models.js'
 import { t, tx, locale, midSentence } from '../i18n/index.js'
 
 // Usage stats: a year of activity as a heatmap, plus totals, streaks, models, projects and
@@ -35,31 +37,6 @@ const METRICS = {
 function useStats(provider) {
   const { data, error, errorCode, refresh } = usePoll(`/usage/${provider}/stats`, 10 * 60 * 1000)
   return { data: data?.provider === provider ? data : null, error, errorCode, refresh }
-}
-
-// The agents' logs couldn't be read just now (server/usagestats.js): said plainly, with Try again,
-// and what happened behind Details, by its code. Never the command it ran or what it wrote.
-const UNREAD = {
-  usageNoStart: tx("ccusage, the program Bridge AI reads your agents' logs with, couldn't start on this computer."),
-  usageSlow: tx("Reading your agents' logs took more than 2 minutes, so ccusage was stopped."),
-  usageStopped: tx("ccusage, the program Bridge AI reads your agents' logs with, stopped before it finished."),
-  usageUnreadable: tx("What ccusage read from your agents' logs couldn't be understood."),
-}
-function Unread({ error, code, onRetry }) {
-  const [more, setMore] = useState(false)
-  const [trying, setTrying] = useState(false)
-  const why = UNREAD[code]
-  const retry = () => { setTrying(true); Promise.resolve(onRetry()).finally(() => setTrying(false)) }
-  return (
-    <div className="us-unread">
-      <p className="error-text" role="alert">
-        {why ? t("Couldn't read your agents' usage just now.") : error}
-        {why && <> <button type="button" className="link-btn" aria-expanded={more} onClick={() => setMore(!more)}>{t('Details')}</button></>}
-      </p>
-      {more && why && <p className="muted small">{t(why)}</p>}
-      <button type="button" className="ghost-btn small" disabled={trying} onClick={retry}><Icon name="refresh" size={12} /> {trying ? t('Trying again…') : t('Try again')}</button>
-    </div>
-  )
 }
 
 // Per-day totals for the current model/project filter, from the [date, project, model, tokens, cost] cells.
@@ -94,7 +71,7 @@ function Heatmap({ days, metric, tokensFrom }) {
 }
 
 // ---------- daily bars, stacked by model ----------
-function Trend({ days, models, colorOf, metric }) {
+function Trend({ days, models, names, colorOf, metric }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
   // Long ranges read better by week.
@@ -151,7 +128,7 @@ function Trend({ days, models, colorOf, metric }) {
           <div className="muted small">{weekly ? t('Week of {date}', { date: fmtDate(h.label) }) : fmtDate(h.label, { weekday: 'short', month: 'short', day: 'numeric' })}</div>
           <div><b>{fmtTokens(h.tokens)}</b> {t('tokens')} · {fmtCost(h.cost)}</div>
           {Object.entries(h.byModel).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m, t]) => (
-            <div key={m} className="small us-tip-row"><i style={{ background: colorOf(+m) }} />{models[m]} {fmtTokens(t)}</div>
+            <div key={m} className="small us-tip-row"><i style={{ background: colorOf(+m) }} />{names[models[m]]} {fmtTokens(t)}</div>
           ))}
         </div>
       )}
@@ -193,6 +170,7 @@ export default function UsageStats() {
   const counts = provider === 'claude'
   const heat = counts || METRICS[metric].filtered ? metric : 'tokens'
 
+  const names = useMemo(() => namesFor(data?.models || []), [data]) // (each by the name it has everywhere)
   const view = useMemo(() => {
     if (!data?.days) return null
     // Colors follow the model, ranked once by all-time tokens, so filters never repaint them.
@@ -247,7 +225,7 @@ export default function UsageStats() {
         {data?.models?.length > 1 && (
           <select className="us-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Model')}>
             <option value="all">{t('All models')}</option>
-            {view?.byModel && data.models.map((m, i) => ({ m, i })).sort((a, b) => a.m.localeCompare(b.m)).map(({ m }) => <option key={m} value={m}>{m}</option>)}
+            {view?.byModel && [...data.models].sort((a, b) => names[a].localeCompare(names[b])).map((m) => <option key={m} value={m}>{names[m]}</option>)}
           </select>
         )}
         {data?.projects?.length > 1 && (
@@ -261,7 +239,7 @@ export default function UsageStats() {
       </div>
 
       {error && <Unread error={error} code={errorCode} onRetry={() => refresh('?refresh=1')} />}
-      {view && !error && data.behind && <p className="muted small us-behind" role="status">{t("These are from {when}: your agents' logs couldn't be read again just now.", { when: new Date(data.fetchedAt).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })} <button type="button" className="link-btn" onClick={() => refresh('?refresh=1')}>{t('Try again')}</button></p>}
+      {view && !error && <Behind data={data} onRetry={() => refresh('?refresh=1')} />}
       {!view && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
       {view && (
         <>
@@ -272,7 +250,7 @@ export default function UsageStats() {
             {counts && !filtered && view.sum(view.days, 'sessions') > 0 && <Tile label={t('Sessions')} value={fmtNum(view.sum(view.days, 'sessions'))} sub={t('{n} messages', { n: fmtNum(view.sum(view.days, 'messages')) })} />}
             <Tile label={t('Streak')} value={view.st.cur === 1 ? t('{n} day', { n: view.st.cur }) : t('{n} days', { n: view.st.cur })} sub={t('longest {n}', { n: view.st.best })} />
             {view.busiest?.tokens > 0 && <Tile label={t('Busiest day')} value={fmtTokens(view.busiest.tokens)} sub={fmtDate(view.busiest.date, { weekday: 'short', month: 'short', day: 'numeric' })} />}
-            {view.byModel[0] && model === 'all' && <Tile label={t('Top model')} value={data.models[view.byModel[0].k]} sub={t('{pct}% of tokens', { pct: Math.round((view.byModel[0].tokens / Math.max(1, view.sum(view.days, 'tokens'))) * 100) })} />}
+            {view.byModel[0] && model === 'all' && <Tile label={t('Top model')} value={names[data.models[view.byModel[0].k]]} sub={t('{pct}% of tokens', { pct: Math.round((view.byModel[0].tokens / Math.max(1, view.sum(view.days, 'tokens'))) * 100) })} />}
           </div>
 
           <section className="us-card">
@@ -294,7 +272,7 @@ export default function UsageStats() {
                   {['tokens', 'cost'].map((k) => <button key={k} role="tab" aria-selected={trendMetric === k} className={trendMetric === k ? 'on' : ''} onClick={() => setTrendMetric(k)}>{t(METRICS[k].label)}</button>)}
                 </div>
               </div>
-              <Trend days={view.days} models={data.models} colorOf={view.colorOf} metric={trendMetric} />
+              <Trend days={view.days} models={data.models} names={names} colorOf={view.colorOf} metric={trendMetric} />
             </section>
 
             <section className="us-card">
@@ -305,8 +283,8 @@ export default function UsageStats() {
                   const name = data.models[r.k]
                   return (
                     <li key={r.k}>
-                      <button className={`us-row ${model === name ? 'on' : ''}`} onClick={() => setModel(model === name ? 'all' : name)}>
-                        <span className="us-row-name"><i className="us-sw" style={{ background: view.colorOf(r.k) }} />{name}</span>
+                      <button title={name} className={`us-row ${model === name ? 'on' : ''}`} onClick={() => setModel(model === name ? 'all' : name)}>
+                        <span className="us-row-name"><i className="us-sw" style={{ background: view.colorOf(r.k) }} />{names[name]}</span>
                         <span className="us-row-bar"><span style={{ width: `${(r.tokens / total) * 100}%`, background: view.colorOf(r.k) }} /></span>
                         <span className="us-row-num num">{fmtTokens(r.tokens)}</span>
                         <span className="us-row-num num muted">{fmtCost(r.cost)}</span>

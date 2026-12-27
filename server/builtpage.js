@@ -1,8 +1,9 @@
 // The page the server serves (dist), as built (index.js). Every response that's the page carries a
 // script policy: only its own built scripts, no inline script but the one that loads the page again when
 // they don't come (shared/firstload.js, by its hash) and no eval, workers from them or from
-// blobs they make, WebAssembly they load; no plugins, no other base; and it can't be framed by another
-// site (except through the relay, whose phone page frames it). In the built app each file is read,
+// blobs they make, WebAssembly they load; no plugins, no other base; pictures only from Bridge AI
+// (IMAGES below); and it can't be framed by another site (except through the relay, whose phone page
+// frames it). In the built app each file is read,
 // held to the build's list the app handed the server (lockdown.js listed: its SHA-256), and those very
 // bytes sent, so a file changed in app-root since is never what a window loads: it says to install
 // Bridge AI again instead. From source (no list), the files as they are.
@@ -12,6 +13,14 @@ import path from 'node:path'
 import { FIRST_LOAD } from '../shared/firstload.js'
 
 const FIRST = `'sha256-${crypto.createHash('sha256').update(FIRST_LOAD).digest('base64')}'`
+
+// Pictures: Bridge AI's own, ones the page makes (data:, blob:), and the small ones beside Yahoo
+// Finance's headlines (market.js keeps no others). None from anywhere else, so text that isn't yours (a
+// meeting's summary, a model's answer) can't tell another server it was read by naming one there. A
+// picture a file you open names comes through this server (webpics.js). A page shown in a frame of its
+// own (a web page you're making, an agent's site) has its own policy, and isn't held to this.
+export const NEWS_PICTURES = 'https://s.yimg.com'
+const IMAGES = `img-src 'self' data: blob: ${NEWS_PICTURES}`
 
 // Scripts only from its own built files (/assets/ at the address it was asked at) and WebAssembly they
 // load; workers from them, its service worker and blobs they make. Through the relay, or shown by
@@ -24,10 +33,11 @@ export function pagePolicy(req) {
   const at = !away && HOST.test(host) ? `${req.protocol === 'https' ? 'https' : 'http'}://${host}` : null
   const scripts = at ? `${at}/assets/` : "'self'"
   const workers = at ? `${at}/assets/ ${at}/sw.js blob:` : "'self' blob:"
-  return `script-src ${scripts} 'wasm-unsafe-eval' ${FIRST}; worker-src ${workers}; object-src 'none'; base-uri 'self'${req?.headers?.['x-bridge-relay'] ? '' : "; frame-ancestors 'self'"}`
+  return `script-src ${scripts} 'wasm-unsafe-eval' ${FIRST}; worker-src ${workers}; ${IMAGES}; object-src 'none'; base-uri 'self'${req?.headers?.['x-bridge-relay'] ? '' : "; frame-ancestors 'self'"}`
 }
-export const PAGE_CSP = `script-src 'self' 'wasm-unsafe-eval' ${FIRST}; worker-src 'self' blob:; object-src 'none'; base-uri 'self'`
-export const pageHeaders = (res) => { res.set({ 'Content-Security-Policy': pagePolicy(res.req), 'X-Content-Type-Options': 'nosniff' }) }
+export const PAGE_CSP = `script-src 'self' 'wasm-unsafe-eval' ${FIRST}; worker-src 'self' blob:; ${IMAGES}; object-src 'none'; base-uri 'self'`
+// (And a link's server isn't looked up before you follow it, which would tell its name server as much.)
+export const pageHeaders = (res) => { res.set({ 'Content-Security-Policy': pagePolicy(res.req), 'X-Content-Type-Options': 'nosniff', 'X-DNS-Prefetch-Control': 'off' }) }
 // Never a script from this app's address but its own built ones: what's under /api/ that would be one
 // (a .js of yours from Files, Studio's versions, an agent's file) goes out as plain text. Not an
 // agent's site or a page shown in a sandbox (frames.js), whose scripts run there and nowhere else.

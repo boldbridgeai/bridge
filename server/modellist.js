@@ -7,14 +7,15 @@
 // where it says: from a model on this computer to one elsewhere only when the next in it is.
 import { placeEn } from '../shared/places.js'
 import { plainError, rawIn } from '../shared/failures.js'
+import { nameOfId } from '../src/models.js'
 
 export const isLocal = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
 
-// Its name as Model Providers shows it (models: chatmodels.js's list): "gpt-5 · OpenAI", else the
+// Its name as Model Providers shows it (models: chatmodels.js's list): "GPT-5 · OpenAI", else the
 // model's own name.
 export function labelOf(id, models = []) {
   const m = models.find((x) => x?.id === id)
-  return m ? `${m.label}${m.provider ? ` · ${m.provider}` : ''}` : String(id || '').split(':').slice(1).join(':') || String(id || '')
+  return m ? `${m.label}${m.provider ? ` · ${m.provider}` : ''}` : nameOfId(id)
 }
 
 // Why it can't run now, before it's tried, or null. models: what chatmodels.js reaches now (its

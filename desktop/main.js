@@ -25,6 +25,7 @@ const remoteDesk = require('./remote.js')
 const screenshotDesk = require('./screenshot.js')
 const strainDesk = require('./strain.js')
 const meetPowerDesk = require('./meetpower.js')
+const meetHoldDesk = require('./meethold.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
 const macModeDesk = require('./macmode.js')
@@ -389,6 +390,7 @@ let startedServer = false
 let recording = false
 let recorder = null // the webContents of the window recording a meeting (bridge:recording)
 let recorderMeeting = null // the meeting it says it records (its id), as the server confirms it
+let recorderTitle = '' // and its name, for the app's own question before it's cut short (meetHold)
 let callLookAt = { at: 0, app: null } // the app's own window asked which meeting a call is (bridge:call-look)
 // What the server says now (its own code, checked as it loads: lockdown.js) of the meeting
 // recording, with the call apps it found on it (calls.js, its own detection), and the calls on now:
@@ -987,13 +989,17 @@ const relaunchApp = (by) => { relaunching = true; endAs('relaunch', by); app.rel
 // own Quit & Reopen keeps it, and replacePipeless starts it again then). The relaunched app starts
 // the server again. Agents keep running in the terminal host meanwhile, unless Keep agents running is
 // off (the buttons that ask for this say so first, as RestartChip does).
-ipc.handle('bridge:restart', (e) => {
+// With a meeting recording, asked first (meetHold), unless the page has (sure).
+ipc.handle('bridge:restart', (e, o) => {
   if (!fromApp(e)) return false
-  permsAt(permsFlow?.kind, 'restart')
-  relaunchApp('permissions')
-  stopServer()
-  app.quit()
-  return true
+  const go = () => {
+    permsAt(permsFlow?.kind, 'restart')
+    relaunchApp('permissions')
+    stopServer()
+    app.quit()
+  }
+  if (o?.sure === true) { go(); return true }
+  return meetHold.first('restart', go)
 })
 // ---------- Allow access: a tile next to System Settings ----------
 // After Allow access opens a page of System Settings, a small tile floats at the bottom of the
@@ -1617,13 +1623,13 @@ function notifyWeek(x) {
 const seen = new Map() // paneId -> { status, seq } last seen
 const live = new Map() // paneId -> Notification (kept so macOS doesn't drop the click handler)
 async function notifyFor(a) {
-  const label = a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace
+  const label = a.chief ? 'Chief of Staff' : await rootImport(path.join('shared', 'agentname.js')).then((m) => m.agentName(a), () => a.title || a.tab || a.kindLabel || 'Agent')
   const blocked = a.status === 'blocked'
   const q = blocked ? await fetch(`${URL_BASE}/api/agents/${encodeURIComponent(a.paneId)}/question`).then((r) => r.json(), () => null).catch(() => null) : null
   // Bridge AI's sounds off (the speaker in the top bar): it still shows, quietly.
   const quiet = await fetch(`${URL_BASE}/api/config`).then((r) => r.json()).then((c) => c.alertSounds === false, () => false).catch(() => false)
   const n = new Notification({
-    title: blocked ? (q?.text ? `${label} needs you` : 'Needs you') : 'Finished',
+    title: blocked ? (q?.text ? `${label} needs you` : 'Needs You') : 'Finished',
     subtitle: `${a.workspace}${a.tab && a.tab !== label ? ` › ${a.tab}` : ''}`,
     body: q?.text || label,
     silent: !blocked || quiet,
@@ -1807,6 +1813,12 @@ const macMode = macModeDesk.create({
     tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''}${gone ? ', gone: true' : ''} } }))`, false).catch(() => {})
     if (tap) { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } }))`, true).catch(() => {}) }
   },
+  // The Talk key (macmode.js), as the Computer Use Key: down and let go, told to the main window's page
+  // (src/voice/Talk.jsx TalkKeys), which talks to Chief of Staff without coming forward, so the app
+  // you're in stays in front; heard only as a press, a tap each time (it listens till the next).
+  talkDown: (at) => { desktopLog(`Talk key: down${oursInFront() ? ' in Bridge AI' : ''}.`); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${Number(at) || 0} } }))`, false, true).then((r) => { if (r === null) desktopLog('Talk key: Bridge AI\'s window wasn\'t up to hear it.') }, () => {}) },
+  talkUp: (at, { tap = false, gone = false } = {}) => { if (gone) desktopLog('Talk key: it stopped being heard while it was held.'); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''} } }))`, false).catch(() => {}) },
+  talkPress: () => { const at = Date.now(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${at} } })); window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'up', at: ${at + 1}, tap: true } }))`, false, true).catch(() => {}) },
   listen: IS_MAC ? (o) => (rootOk ? dictation.helperSource({ bin: process.env.BRIDGE_KEYS || screenTool('bridgekeys'), ...o }) : null) : null,
   report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
 })
@@ -1843,7 +1855,15 @@ async function checkForUpdates() {
   const { response } = await say({ message: `${APP_NAME} ${u.latest} is out`, detail: `You have ${forApp ? mine : u.current}. ${APP_NAME} restarts when the update is in.`, buttons: ['Update now', 'Later'], defaultId: 0, cancelId: 1 })
   if (response !== 0) return
   // (The server's answer is in words already; a request that didn't get one says so, not as itself.)
-  const r = await fetch(`${URL_BASE}/api/updates/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: forApp }), signal: AbortSignal.timeout(30000) }).then((x) => x.json(), () => ({ error: `${APP_NAME} didn't answer. Try again in a minute.` }))
+  const install = (o) => fetch(`${URL_BASE}/api/updates/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: forApp, ...o }), signal: AbortSignal.timeout(30000) }).then((x) => x.json(), () => ({ error: `${APP_NAME} didn't answer. Try again in a minute.` }))
+  let r = await install()
+  // A meeting recording to this computer, from here or a phone: until it ends, or now (meetHold).
+  if (r?.code === 'recording') {
+    const how = await meetHold.ask('update', r.meeting)
+    if (how === 'keep') return
+    r = await install({ meeting: how === 'now' ? 'now' : 'wait' })
+    if (r?.waiting) { tellMain(`window.dispatchEvent(new CustomEvent('bridge-updates-changed'))`, false).catch(() => {}); return say({ message: `${APP_NAME} updates when the meeting ends`, detail: 'It goes in once its notes are written. Settings › About & Updates has Update now, and a way not to.' }) }
+  }
   if (r?.error) return say({ type: 'warning', message: 'Couldn\'t update', detail: r.error })
   if (r?.started) watchUpdateInstall(say)
 }
@@ -1998,6 +2018,38 @@ function startWakePing() {
   setInterval(() => { wakePing('every few minutes').catch(() => {}) }, WAKE_EVERY).unref?.()
 }
 
+// ---------- A meeting recording, asked about first ----------
+// What the menu, a quit, a restart or closing its window would cut short (meethold.js): a meeting one
+// of the app's windows records, and for what stops the server too (Restart, Quit and Stop Agents), one
+// recorded to this computer from anywhere, a phone say.
+const recordingHere = () => (recorder && !recorder.isDestroyed() ? { title: recorderTitle, id: recorderMeeting, wc: recorder } : null)
+const STOPS_SERVER = ['restart', 'quit-all']
+const meetHold = meetHoldDesk.create({
+  box: (o) => { const w = BrowserWindow.getFocusedWindow() || win; return dialog.showMessageBox(...(w && !w.isDestroyed() && w.isVisible() ? [w] : []), o) },
+  look: async (what) => {
+    const mine = recordingHere()
+    if (what === 'reload') return mine && mine.wc === win?.webContents ? mine : null
+    if (mine || !STOPS_SERVER.includes(what)) return mine
+    const r = (await local('/calls').catch(() => null))?.recording
+    return r?.id && ['recording', 'paused'].includes(r.status) ? { title: r.title, id: r.id } : null
+  },
+  // The window recording stops it, its last sound sent; one from elsewhere, the server does.
+  stop: async (m) => {
+    if (m.wc && !m.wc.isDestroyed()) return m.wc.executeJavaScript(`window.dispatchEvent(new CustomEvent('bridge-meeting-op', { detail: { op: 'stop', id: ${JSON.stringify(m.id)} } }))`).catch(() => {})
+    return local(`/meetings/${encodeURIComponent(m.id)}/stop`, {}).catch(() => {})
+  },
+})
+// A window of its own closed while it records (one showing another of your computers). The main window
+// hides instead, and the recording goes on.
+app.on('browser-window-created', (_e, w) => {
+  let sure = false
+  w.on('close', (e) => {
+    if (sure || quitting || w === win || recordingHere()?.wc !== w.webContents) return
+    e.preventDefault()
+    meetHold.first('close', () => { sure = true; if (!w.isDestroyed()) w.close() }).catch(() => {})
+  })
+})
+
 // What the window remembers about its layout (open tabs, panel sizes, what's expanded), forgotten,
 // as the crash screen's Reset this window's layout does: for a window that can't show that screen.
 const resetLayout = () => win?.webContents.executeJavaScript(`(() => { const keep = new Set(['cc-appearance', 'cc-theme', 'cc-toured', 'cc-lang']); try { for (const k of Object.keys(localStorage)) if (k.startsWith('cc-') && !keep.has(k)) localStorage.removeItem(k) } catch {} location.reload() })()`).catch(() => {})
@@ -2017,13 +2069,13 @@ function buildMenu() {
       // asking: System Settings' Quit & Reopen, the Dock.)
       // (As the role has it on each: no key on Windows, where Exit quits fully, not to the tray.)
       { label: process.platform === 'win32' ? 'Exit' : IS_MAC ? `Quit ${app.getName()}` : 'Quit', ...(process.platform === 'win32' ? {} : { accelerator: 'CmdOrCtrl+Q' }), click: () => quitAs('you') },
-      { label: 'Quit and Stop Agents', click: () => { endAs('quit', 'you'); stopAllAndQuit().catch(() => app.quit()) } },
+      { label: 'Quit and Stop Agents', click: () => { meetHold.first('quit-all', () => { quitSure = true; endAs('quit', 'you'); return stopAllAndQuit().catch(() => app.quit()) }).catch(() => {}) } },
     ] },
     { role: 'editMenu' },
     { label: 'View', submenu: [
       // ⌘R: Reload, unless a sheet with focus takes it as Fill Right (contextmenu.js pageFirst).
-      contextMenu.pageFirst({ label: 'Reload', accelerator: 'CmdOrCtrl+R' }, () => win?.webContents.reload()),
-      { label: 'Reset This Window\'s Layout', click: resetLayout },
+      contextMenu.pageFirst({ label: 'Reload', accelerator: 'CmdOrCtrl+R' }, () => { meetHold.first('reload', () => win?.webContents.reload()).catch(() => {}) }),
+      { label: 'Reset This Window\'s Layout', click: () => { meetHold.first('reload', resetLayout).catch(() => {}) } },
       { label: 'Open in Browser', click: () => { openInBrowser().catch(() => shell.openExternal(URL_BASE)) } },
       { type: 'separator' },
       { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
@@ -2137,7 +2189,6 @@ let menuBar = null
 // The menu bar's item while the meeting's time or Take notes? is up there (menubar.js live), else
 // null: something's going on, as the card's looks at /api/calls go by.
 let tray = null
-let focusRules = null // shared/focus.js: a wait gone quiet for days isn't counted, as in the title
 let placeNames = null // shared/places.js: where Settings says it
 // The app's own server, for the menu: the answer's JSON, or the server's own words when it says no.
 async function ownApi(p, { method = 'GET', body } = {}) {
@@ -2148,7 +2199,6 @@ async function ownApi(p, { method = 'GET', body } = {}) {
 }
 function startMenuBar() {
   // (The app's own copy, once it's as built: rootImport.)
-  rootImport(path.join('shared', 'focus.js')).then((m) => { focusRules = m }, () => {})
   rootImport(path.join('shared', 'places.js')).then((m) => { placeNames = m }, () => {})
   menuBar = menuBarDesk.create({
     Tray, Menu, nativeImage, appName: APP_NAME,
@@ -2157,7 +2207,8 @@ function startMenuBar() {
     openLink: (u) => openOutside(u),
     // (A Mac: the app comes forward for it, as its menu was picked from another app.)
     ask: (o) => { if (IS_MAC) app.focus({ steal: true }); return dialog.showMessageBox(o) },
-    quiet: (i) => !!focusRules?.isQuiet(i),
+    // What needs you, counted as the window's title counts it.
+    focus: () => rootImport(path.join('shared', 'focus.js')),
     showCard: (forShare) => { floatHiddenFor = null; if (forShare) floatKeep = floatKey; floatMoved = false; showFloat() },
     showApp: () => { forward(); if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
     look: () => floatLook?.(),
@@ -2297,12 +2348,14 @@ ipc.handle('bridge:float-start', async (e, { app: callApp, event, resume, fresh,
 })
 // event: a calendar event's day and id, to open it in Today › Calendar with its prep. board: a
 // meeting's live board, by its name (sent with the meeting, which an older app opens instead).
-ipc.handle('bridge:float-open', async (e, { meeting, meetings, paneId, event, board } = {}) => {
+// machine: the agent is on another of your computers, answered in Needs You.
+ipc.handle('bridge:float-open', async (e, { meeting, meetings, paneId, machine, event, board } = {}) => {
   if (!fromFloat(e)) return false
   if (typeof board === 'string' && board && board.length <= 120 && !/[\\/]/.test(board)) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-board', { detail: { id: ${JSON.stringify(board)} } }))`, true)
   else if (event && typeof event.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(event.date) && typeof event.id === 'string' && event.id.length < 400) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-event', { detail: ${JSON.stringify({ date: event.date, id: event.id })} }))`, true)
   else if (meetings === true) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))`, true)
   else if (typeof meeting === 'string' && /^[\w-]{1,80}$/.test(meeting)) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: ${JSON.stringify(meeting)} } }))`, true)
+  else if (typeof paneId === 'string' && paneId.length < 200 && typeof machine === 'string' && /^[\w-]{1,80}$/.test(machine)) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-needs-you', { detail: { paneId: ${JSON.stringify(paneId)}, machine: ${JSON.stringify(machine)} } }))`, true)
   else if (typeof paneId === 'string' && paneId.length < 200) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: ${JSON.stringify(paneId)}, view: 'chat' } }))`, true)
   return true
 })
@@ -2311,7 +2364,7 @@ ipc.handle('bridge:float-open', async (e, { meeting, meetings, paneId, event, bo
 // With it, the meeting it records (its id): what the app then asks the server about (serverSaid).
 ipc.handle('bridge:recording', (e, on, o) => {
   if (!fromApp(e)) return true
-  if (on) { recorder = e.sender; recorderMeeting = typeof o?.id === 'string' && o.id.length < 100 ? o.id : null; askServerCalls().catch(() => {}) } else if (recorder === e.sender) { recorder = null; recorderMeeting = null }
+  if (on) { recorder = e.sender; recorderTitle = typeof o?.title === 'string' ? o.title.slice(0, 300) : ''; recorderMeeting = typeof o?.id === 'string' && o.id.length < 100 ? o.id : null; askServerCalls().catch(() => {}) } else if (recorder === e.sender) { recorder = null; recorderMeeting = null }
   if (e.sender === win?.webContents) recording = !!on
   return true
 })
@@ -2418,10 +2471,20 @@ function quitCalledOff() {
   if (!quitting) return
   quitting = false
   quitTold = false
+  quitSure = false
   relaunching = false
   notEnding()
 }
+// A meeting one of the app's windows records ends as it quits: asked first (meetHold), but not as an
+// update goes in, the computer shuts down or the app restarts (each asked already, or can't be).
+let quitSure = false
 app.on('before-quit', (e) => {
+  if (!quitting && !quitSure && recordingHere() && !relaunching && !systemNow() && !updateInProgress()) {
+    e.preventDefault()
+    const by = endingAs?.by || 'os'
+    meetHold.first('quit', () => { quitSure = true; quitAs(by) }).then((r) => { if (r !== true) notEnding() }, () => {})
+    return
+  }
   quitting = true
   endAs('quit', updateInProgress() ? 'update' : systemNow() ? 'system' : 'os')
   clearTimeout(quitWatch)

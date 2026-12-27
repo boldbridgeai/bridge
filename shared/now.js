@@ -4,10 +4,12 @@
 //   2. a meeting within 30 minutes (or on now, not recording): when, its title, who's coming, Prep
 //      me, Record, Join;
 //   3. an agent stopped on you for more than 10 minutes: its question, answered in place;
-//   4. otherwise: the next meeting, what's working, and Plan my day.
+//   4. otherwise: the next meeting, what's working, and Plan my day (with no to-do open to plan,
+//      Start an agent and Take notes instead).
 // It changes what it shows, never the order or size of other tiles. calendar: whether there's a
-// calendar to read ('ok'), or why not ('access', 'setup', 'unread', 'none'): with none, the quiet
-// Now says to connect one, asking for nothing.
+// calendar to read ('ok'), or why not: not read yet ('unread'), macOS doesn't let Bridge AI see it
+// ('access'), the last read failed ('error'), none connected ('setup'), or none here ever ('none').
+// Only with none connected does the quiet Now say to connect one, asking for nothing.
 export const SOON = 30 * 60e3
 export const STUCK = 10 * 60e3
 
@@ -16,8 +18,8 @@ const t = (v) => Date.parse(v || '') || 0
 // recording: { id, title, startedAt, status, said: { text, who } } or null; events: today's and
 // tomorrow's ({ id, title, start, end, join, attendees, attendeeCount }); waits: what needs you
 // (Home's items, group 'needs', with their uid and since), in focus order; working: the agents at
-// work ({ title, tab, workspace, project }).
-export function nowOf({ at = Date.now(), recording = null, events = [], waits = [], working = [], calendar = 'ok' } = {}) {
+// work ({ title, tab, workspace, project }); todos: how many of your to-dos are open.
+export function nowOf({ at = Date.now(), recording = null, events = [], waits = [], working = [], todos = 0, calendar = 'ok' } = {}) {
   if (recording) {
     return { show: 'recording', meeting: { id: recording.id, title: recording.title || 'Meeting', startedAt: recording.startedAt || null, paused: recording.status === 'paused', said: recording.said || null } }
   }
@@ -37,6 +39,7 @@ export function nowOf({ at = Date.now(), recording = null, events = [], waits = 
     working: (working || []).slice(0, 3).map((a) => ({ title: nameOf(a).slice(0, 80), project: a.project ? String(a.project).slice(0, 60) : null })),
     workingCount: (working || []).length,
     waiting: (waits || []).length,
+    todos,
     calendar,
   }
 }

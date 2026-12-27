@@ -8,10 +8,16 @@
 // (queue.js keeps it on the item). A line whose origin isn't known is taken as Bridge AI's:
 // unattended unless a person is shown to have sent it. Project memory asks it whether a Chief of Staff's turn was attended (a rule may be
 // proposed only then), and the playbook guard is told as each line goes in (onSubmit).
+//
+// And whether it was said out loud (3.31.0, Talk to Chief of Staff: server/talk.js): a line sent by
+// the talk route (asSpoken, only for a request from Bridge AI's own page or a paired phone) is marked
+// spoken through to when it goes in, held in the queue or not. While a Chief of Staff's last line is
+// one said out loud, the work it hands out is said first and held a moment (talk.js hold).
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 const store = new AsyncLocalStorage()
-const last = new Map() // paneId -> { from: 'person' | 'bridge', at, n }
+const spokenStore = new AsyncLocalStorage()
+const last = new Map() // paneId -> { from: 'person' | 'bridge', at, n, spoken }
 const listeners = new Set()
 let n = 0
 
@@ -29,10 +35,13 @@ export function asPerson(req, fn) {
   if (!req || !isPerson(req)) return fn()
   return store.run('person', fn)
 }
-// A line went in to this pane: from a person, or (anything else) Bridge AI's.
-export function submitted(paneId, from, agent = null) {
+// What's being sent now, said out loud (asSpoken): true, else false.
+export const spokenNow = () => spokenStore.getStore() === true
+export const asSpoken = (fn) => spokenStore.run(true, fn)
+// A line went in to this pane: from a person, or (anything else) Bridge AI's; spoken, said out loud.
+export function submitted(paneId, from, agent = null, { spoken = spokenNow() } = {}) {
   if (!paneId) return
-  const rec = { from: from === 'person' ? 'person' : 'bridge', at: Date.now(), n: ++n }
+  const rec = { from: from === 'person' ? 'person' : 'bridge', at: Date.now(), n: ++n, ...(spoken ? { spoken: true } : {}) }
   last.set(String(paneId), rec)
   if (last.size > 500) last.delete(last.keys().next().value)
   for (const fn of listeners) { try { fn(String(paneId), rec, agent) } catch { /* a listener's problem */ } }
@@ -53,6 +62,8 @@ export const onBefore = (fn) => { befores.add(fn); return () => befores.delete(f
 // The last line's origin for a pane: { from, at, n } or null (nothing seen since Bridge AI started).
 export const of = (paneId) => last.get(String(paneId)) || null
 export const attended = (paneId) => of(paneId)?.from === 'person'
+// Whether the last line this pane was given was said out loud, within the last `ms`.
+export const spokenTurn = (paneId, ms) => { const r = of(paneId); return !!r?.spoken && Date.now() - r.at < ms }
 export const onSubmit = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 // (Tests and a pane that went: forgotten.)
 export const forget = (paneId) => { last.delete(String(paneId)) }

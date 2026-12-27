@@ -3,6 +3,8 @@
 // stepPlan, stepTask: Claude Code's TodoWrite and its tasks, Codex's update_plan, Gemini CLI's
 // write_todos, Antigravity CLI's update_steps) and Chat's words for steps (src/steps.js). In the
 // browser named by BRIDGE_TEST_BROWSER, at 1440 and on a 390 phone, light and dark:
+//   scrolled up in Chat, however little, with the wheel, the keyboard or a finger: it stays there as
+//   replies come, with a button to the newest message; at its end it follows them;
 //   steps said in plain words ("Searched · Read a file · Ran a command · Updated its plan"), never a
 //   tool's own name; a group opening to each step and the plan as it stood; "Worked for 2m 10s" over a
 //   reply's last words; Review in Changes under what a reply changed, opening Changes;
@@ -66,6 +68,90 @@ try {
   const tr = await until(async () => { const r = await kit.api(`/agents/${enc(fixed)}/transcript`); return r.messages?.some((m) => m.role === 'assistant' && /All 12/.test(m.text)) && r }, 20000)
   const planned = (tr?.messages || []).filter((m) => m.plan)
   ok(planned.length === 4 && planned.at(-1).plan.every((x) => x.status === 'done') && planned[0].plan[0].status === 'active', "the server's transcript carries each plan its steps wrote", planned.map((m) => m.plan.map((x) => x.status).join('/')))
+
+  // ---------- scrolled up in Chat, however little: it stays there ----------
+  // (With the wheel, the keyboard and a finger. At its end it follows what comes, and the button back
+  // to the newest message shows only up from it.)
+  const long = await launch('busy 1 1 history 40', 'Long one')
+  await until(async () => ((await kit.api(`/agents/${enc(long)}/transcript`)).messages || []).some((m) => /^Done with turn 1/.test(m.text || '')) && ['idle', 'done'].includes((await fleetAgent(long))?.status), 30000, 200)
+  const at = (p) => p.evaluate(() => { const e = document.querySelector('.chat'); return { top: Math.round(e.scrollTop), under: Math.round(e.scrollHeight - e.scrollTop - e.clientHeight), button: document.querySelector('.chat-newest button')?.innerText.trim() ?? null } })
+  let turn = 1
+  const more = async (p) => {
+    const n = ++turn
+    await until(async () => ['idle', 'done'].includes((await fleetAgent(long))?.status), 15000, 100)
+    await kit.api(`/agents/${enc(long)}/prompt`, { text: `one more, ${n}`, cid: `more-${which}-${n}` })
+    await until(async () => (await p.locator('.chat .msg.assistant', { hasText: `Done with turn ${n}.` }).count()) > 0, 20000, 100)
+    await sleep(400)
+    return at(p)
+  }
+  for (const [name, o] of [['computer', {}], ['phone', { phone: true, mode: 'dark', theme: 'midnight' }]]) {
+    const { p, ctx, errors: pe } = await page(b, kit.url, o)
+    if (o.phone) await p.evaluate((id) => localStorage.setItem('cc-agent-views', JSON.stringify({ [id]: 'chat' })), long)
+    await open(p, long)
+    await p.locator('.chat .msg.assistant').last().waitFor({ timeout: 30000 })
+    await until(async () => (await at(p)).under <= 2, 10000, 100)
+    const followed = await more(p)
+    ok(followed.under <= 2 && followed.button === null, `${name}: at its end, Chat follows what comes, with no button`, followed)
+    const ups = o.phone ? [['a finger', async () => {
+      if (which === 'webkit') return p.evaluate(() => { document.querySelector('.chat').scrollBy(0, -36) })
+      const r = await p.locator('.chat').boundingBox()
+      // (A gesture Chromium drops, on a busy computer, is made again; one that moved Chat isn't, as
+      // Chat going back to its end by itself is what this would catch.)
+      await p.evaluate(() => { const c = document.querySelector('.chat'); window.__up = 0; const from = c.scrollTop; c.addEventListener('scroll', () => { window.__up = Math.max(window.__up, from - c.scrollTop) }) })
+      const cdp = await ctx.newCDPSession(p)
+      for (let i = 0; i < 3 && (await p.evaluate(() => window.__up)) < 3; i++) {
+        const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height * [0.5, 0.35, 0.65][i])
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        for (let d = 8; d <= 56; d += 8) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + d }] }); await sleep(20) }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await sleep(400)
+      }
+      await cdp.detach()
+    }]] : [['the wheel', async () => { const r = await p.locator('.chat').boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await until(async () => { await p.mouse.wheel(0, -30); await sleep(250); return (await at(p)).under > 2 }, 4000, 50) }],
+      ['the keyboard', async () => { await p.locator('.chat .msg.assistant .msg-text').last().click(); await until(async () => { await p.keyboard.press('ArrowUp'); await sleep(300); return (await at(p)).under > 10 }, 3000, 50) }]]
+    // (What it has in the background, under the chat, opens and closes as it's done: standing still first.)
+    const still = async () => {
+      const size = () => p.evaluate(() => { const c = document.querySelector('.chat'); return `${c.clientHeight} ${c.scrollHeight}` })
+      let was = await size()
+      for (let same = 0, i = 0; same < 6 && i < 60; i++) { await sleep(250); const now = await size(); same = now === was ? same + 1 : 0; was = now }
+    }
+    for (const [by, up] of ups) {
+      await still()
+      await up()
+      await until(async () => (await at(p)).under > 2, 3000, 50)
+      await sleep(500)
+      const was = await at(p)
+      ok(was.under > 2 && was.under < 80 && was.button === '', `${name}, a little up with ${by}: the button to the newest message shows`, { ...was, moved: await p.evaluate(() => window.__up) })
+      const now = await more(p)
+      ok(now.top <= was.top + 1 && now.under > was.under && now.button === 'New messages', `${name}, a little up with ${by}: the next reply leaves it where it is, and the button says there's more`, { was, now })
+      await shot(p, `${tag}chat-newest-${name}`)
+      const b1 = await p.locator('.chat-newest button').boundingBox()
+      const box = await p.locator('.composer').last().boundingBox()
+      ok(!!b1 && b1.y + b1.height <= box.y && (!o.phone || b1.height >= 40), `${name}: the button is over the message box, not on it`, { b1, box })
+      await p.locator('.chat-newest button').click()
+      const end = await until(async () => { const x = await at(p); return x.under <= 2 && x.button === null && x }, 3000, 50)
+      ok(!!end && (await more(p)).under <= 2, `${name}: the button goes to the newest message, and Chat follows again`, end || await at(p))
+    }
+    if (!o.phone) {
+      const r = await p.locator('.chat').boundingBox()
+      await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+      const high = await until(async () => { await p.mouse.wheel(0, -400); await sleep(250); return (await at(p)).under > 300 }, 5000, 50)
+      for (let i = 0; i < 8 && (await at(p)).under > 2; i++) { await p.mouse.wheel(0, 400); await sleep(250) }
+      const down = await at(p)
+      ok(!!high && down.under <= 2 && down.button === null && (await more(p)).under <= 2, `${name}: scrolled back down to its end, it follows again`, down)
+    } else {
+      await p.setViewportSize({ width: 320, height: 640 })
+      await sleep(600) // (at its end again in its new size first)
+      await p.evaluate(() => { document.querySelector('.chat').scrollBy(0, -300) })
+      await sleep(400)
+      const small = await at(p)
+      const b2 = await p.locator('.chat-newest button').boundingBox({ timeout: 3000 }).catch(() => null)
+      ok(small.under > 200 && !!b2 && b2.x >= 0 && b2.x + b2.width <= 320, 'on the narrowest phone too: up from the end, the button shows', { small, b2 })
+      await shot(p, `${tag}chat-newest-phone-320`)
+    }
+    ok(!pe.length, `${name}: no page errors while it's scrolled`, pe)
+    await ctx.close()
+  }
 
   for (const mode of ['light', 'dark']) {
     const { p, ctx, errors: pe } = await page(b, kit.url, { mode })

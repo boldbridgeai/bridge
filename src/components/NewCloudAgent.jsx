@@ -6,6 +6,9 @@ import { usePersisted } from './layout.jsx'
 import { api, cloudOnly } from '../api.js'
 import { CloudMark } from './cloudBits.jsx'
 import { t } from '../i18n/index.js'
+import ModelSelect from './picker/ModelSelect.jsx'
+import { cleanName, modelLabel } from '../models.js'
+import StartBox, { useStartBox } from './StartBox.jsx'
 
 // A text box with suggestions under it (typed text always counts, so any repo or branch works).
 function Pick({ value, onChange, options, placeholder, label, note, onOpen }) {
@@ -44,7 +47,9 @@ export default function NewCloudAgent({ onLaunched, onClose, onSettings }) {
   const [repo, setRepo] = useState('')
   const [branch, setBranch] = useState('')
   const [model, setModel] = useState('')
-  const [prompt, setPrompt] = useState('')
+  // The task: typed or said, the same draft as an agent's here (files stay on the computer).
+  const task = useStartBox({ attach: false })
+  const prompt = task.message
   const [planFirst, setPlanFirst] = useState(false)
   const [repos, setRepos] = useState({ list: [], loading: false, error: null })
   const [branches, setBranches] = useState([])
@@ -73,11 +78,12 @@ export default function NewCloudAgent({ onLaunched, onClose, onSettings }) {
   const loadModels = () => { if (p?.models && !models.length) api(`/cloud/${p.id}/models`).then((r) => setModels(r.models || []), () => {}) }
 
   const launch = async () => {
-    if (!p || busy) return
+    if (!p || busy || !task.ready) return
     setBusy(true)
     setError(null)
     try {
       const out = await api('/cloud/launch', { method: 'POST', body: { provider: p.id, repo: repo.trim(), branch: branch.trim(), prompt, model: model.trim() || undefined, approvePlan: planFirst || undefined } })
+      task.clear()
       const r = repo.trim()
       if (r) setRecent((m) => ({ ...m, [p.id]: [r, ...(m[p.id] || []).filter((x) => x !== r)].slice(0, 8) }))
       onLaunched(out)
@@ -134,15 +140,15 @@ export default function NewCloudAgent({ onLaunched, onClose, onSettings }) {
       {p.models && (
         <label className="na-field">
           <span className="na-label">{t('Model')} <i>{t('optional')}</i></span>
-          <Pick value={model} onChange={setModel} options={models.map((m) => ({ value: m.id, note: m.label !== m.id ? m.label : '' }))} placeholder={t("The provider's default")} label={t('Model')} onOpen={loadModels} />
+          <ModelSelect label={t('Model')} value={model} onChange={setModel} onOpen={loadModels} typed tops={[{ id: '', name: t("The provider's default") }]} rows={models.map((m) => ({ id: m.id, name: m.label && m.label !== m.id ? cleanName(m.label) : modelLabel(m.id) }))} />
         </label>
       )}
 
-      <label className="na-field">
+      <div className="na-field">
         <span className="na-label">{t('What should it do?')}</span>
-        <textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('e.g. Add tests for the login flow and fix anything they catch')}
+        <StartBox box={task} rows={4} label={t('What should it do?')} placeholder={t('e.g. Add tests for the login flow and fix anything they catch')}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); launch() } }} />
-      </label>
+      </div>
 
       {p.id === 'jules' && (
         <label className="na-check"><input type="checkbox" checked={planFirst} onChange={(e) => setPlanFirst(e.target.checked)} /><span>{t('Show me the plan first')} <span className="muted">{t('Jules waits for your OK before it starts')}</span></span></label>
@@ -154,7 +160,7 @@ export default function NewCloudAgent({ onLaunched, onClose, onSettings }) {
       <footer className="modal-foot">
         <span className="muted small hide-touch">{t('⌘⏎ to start')}</span>
         <button type="button" className="btn" onClick={onClose}>{t('Cancel')}</button>
-        <button type="button" className="btn primary" onClick={launch} disabled={busy || !prompt.trim() || !repo.trim()}>{busy ? t('Starting…') : t('Start on {name}', { name: p.name })}</button>
+        <button type="button" className="btn primary" onClick={launch} disabled={busy || !task.ready || !prompt || !repo.trim()}>{busy ? t('Starting…') : t('Start on {name}', { name: p.name })}</button>
       </footer>
     </>
   )

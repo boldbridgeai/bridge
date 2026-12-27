@@ -1,7 +1,8 @@
 // Stand-in for every installer a test's server would run (its BRIDGE_INSTALL_STANDIN): it says what
 // would have run, shows some progress like an installer, and for an agent's install leaves a
 // stand-in of that agent in the test's bin folder (beside this one), so Bridge AI finds it
-// installed: one that only says its version, or <agent>.standin.cjs there when a test put one.
+// installed: one that only says its version, or <agent>.standin.cjs there when a test put one; or,
+// with <agent>.fails.txt there, it stops with what that file says and leaves nothing.
 // Each command goes in installs.log there. Setup's line on a Mac (scripts/setup-mac.sh) asks for
 // the Mac's password first when it installs Apple's developer tools or Homebrew, on a clean screen
 // that says what it's for: so does this, as sudo does, and it carries on once a line is typed (noted in passwords.log; "no" stands
@@ -22,6 +23,8 @@ const go = () => {
   say(`(A test: this stands in for ${cmd})`)
   say(`Setting up ${agent || 'it'}...`)
   setTimeout(() => say('Downloading 64%'), 300)
+  const wont = agent && path.join(bin, `${agent}.fails.txt`)
+  if (wont && fs.existsSync(wont)) { setTimeout(() => { process.stderr.write(`${fs.readFileSync(wont, 'utf8').trim()}\n`); process.exit(1) }, 900); return }
   setTimeout(() => {
     if (agent) {
       const js = path.join(bin, `${agent}.cjs`)
@@ -47,10 +50,10 @@ if (update && fs.existsSync(fails)) {
   process.stdout.write('\x1b[2J\x1b[H')
   say(`Setting up Bridge AI: ${cmd.split(/\s+/).slice(2).map((a) => ({ devtools: "Apple's command line developer tools", homebrew: 'Homebrew', 'ical-buddy': 'icalBuddy', 'whisper-cpp': 'whisper.cpp' })[a] || a).join(', ')}.`)
   say('')
-  say("Your Mac's password is needed once: the one you log in to this Mac with.")
+  say("Your computer's password is needed once: the one you log in to it with.")
   say("Nothing shows as you type it. Press Return when you're done.")
   say('')
-  process.stdout.write('Password for this Mac, to set up Bridge AI: ')
+  process.stdout.write('Password for this computer, to set up Bridge AI: ')
   let typed = ''
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', (d) => {

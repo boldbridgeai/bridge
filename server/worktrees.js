@@ -27,7 +27,7 @@ const save = (d) => { memo = d; ensureDir(DATA); writeFileAtomic(FILE, JSON.stri
 // and filters, or not at all, saying why). net: a fetch, over https, ssh or from a folder here.
 const git = async (cwd, args, input = '', { net = false } = {}) => {
   const r = await gitSafe(cwd, args, { input, net, timeout: 60000 })
-  return { ok: r.ok, out: r.ok ? r.out : r.err, refused: r.refused, skipped: r.skipped }
+  return { ok: r.ok, out: r.ok ? r.out : r.err, refused: r.refused, skipped: r.skipped, noGit: r.noGit }
 }
 const slug = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9._-]+/g, '-').replace(/[-.]{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 40) || 'agent'
 // Repos are in your folders, which macOS can hold a look into until you answer its permission
@@ -44,13 +44,22 @@ export const takeFresh = (folder) => fresh.delete(folder)
 
 // The repo a folder is in: the top of its checkout, the main checkout (every worktree shares it),
 // and the branch it's on. null outside git; { elsewhere } when its settings keep its files in
-// another folder (core.worktree, never followed: that could be any folder of yours).
+// another folder (core.worktree, never followed: that could be any folder of yours), or git itself
+// isn't on this computer yet.
 async function repoOf(dir) {
   const r = await git(dir, ['rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir'])
-  if (!r.ok) return r.skipped ? { elsewhere: r.out } : null
+  if (!r.ok) return r.skipped || r.noGit ? { elsewhere: r.out, noGit: r.noGit } : null
   const [top, common] = r.out.trim().split('\n').map((p) => path.resolve(p))
   const branch = (await git(dir, ['symbolic-ref', '--short', '-q', 'HEAD'])).out.trim() || null
   return { top, main: path.basename(common) === '.git' ? path.dirname(common) : common, checkout: path.basename(common) === '.git', branch }
+}
+
+// Whether there's a commit to start a branch from: a new repository has none until its first.
+const hasCommit = async (cwd, from = 'HEAD') => (await git(cwd, ['rev-parse', '--verify', '-q', `${from}^{commit}`])).ok
+// Whether an agent in this folder can have its own branch.
+export async function canBranch(dir) {
+  const repo = await repoOf(dir)
+  return !!repo && !repo.elsewhere && hasCommit(repo.top)
 }
 
 // `want`, or the first of want-2, want-3... that isn't a branch yet. null if git won't take the name.
@@ -64,16 +73,20 @@ async function freeBranch(cwd, want) {
 }
 
 // What the new agent dialog needs for a folder: null outside git; otherwise the repo, its
-// branches, what you chose there last time, and the branch name a launch would use.
+// branches, what you chose there last time, and the branch name a launch would use. noBranch: an
+// agent can't have its own branch there, and why: 'git' (not a repository), 'commit' (nothing
+// committed yet, whatever you chose there before) or 'other' (why, in words).
 export async function info(dir, { branch, label } = {}) {
   const repo = await repoOf(dir)
-  if (!repo || repo.elsewhere) return { repo: null }
+  if (!repo) return { repo: null, noBranch: 'git' }
+  if (repo.elsewhere) return { repo: null, ...(repo.noGit && !(await exists(path.join(dir, '.git'))) ? { noBranch: 'git' } : { noBranch: 'other', why: repo.elsewhere }) }
+  const can = await hasCommit(repo.top)
   const prefs = load().repos[repo.main] || {}
   const heads = await git(repo.top, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads'])
   const branches = heads.ok ? heads.out.split('\n').filter(Boolean).slice(0, 100) : []
   return {
     repo: repo.main, name: path.basename(repo.main), current: repo.branch, branches,
-    own: !!prefs.own, setup: prefs.setup || '', include: await exists(path.join(repo.top, '.worktreeinclude')),
+    own: can && !!prefs.own, ...(can ? {} : { noBranch: 'commit' }), setup: prefs.setup || '', include: await exists(path.join(repo.top, '.worktreeinclude')),
     branch: await freeBranch(repo.top, wantOf(branch, label)),
   }
 }
@@ -131,7 +144,8 @@ export async function create(dir, { branch, base, label, noTrack = false } = {})
   if (!name) throw new Error(`"${want}" can't be a branch name`)
   // From the branch you picked, else the current one, else (detached) the current commit.
   const from = String(base || '').trim() || repo.branch || (await git(repo.top, ['rev-parse', '--verify', '-q', 'HEAD'])).out.trim()
-  if (!from || from.startsWith('-') || /\s/.test(from) || !(await git(repo.top, ['rev-parse', '--verify', '-q', `${from}^{commit}`])).ok) throw new Error(`There's no commit to start from${from && !/\s/.test(from) ? ` on ${from}` : ''}`)
+  if (!base && !(await hasCommit(repo.top))) throw new Error(`${path.basename(repo.main)} has no commits yet, so there's nothing for a branch to start from. Make the first commit, then try again.`)
+  if (!from || from.startsWith('-') || /\s/.test(from) || !(await hasCommit(repo.top, from))) throw new Error(`There's no commit to start from${from && !/\s/.test(from) ? ` on ${from}` : ''}`)
   const { parent, folder } = await placeFor(repo, name)
   const r = await git(repo.top, ['worktree', 'add', ...(noTrack ? ['--no-track'] : []), '-b', name, folder, from])
   if (!r.ok) {

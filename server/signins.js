@@ -15,6 +15,7 @@
 // their own status command answers (accounts.check).
 import * as defaultAccounts from './accounts.js'
 import { transcript as defaultTranscript } from './transcripts.js'
+import { isLocal } from './localhome.js'
 
 const AGAIN_MS = 10_000 // how often an agent that's not moved on is looked at again, while one is out
 const CHECK_MS = 60_000
@@ -52,7 +53,8 @@ export function make({ accounts = defaultAccounts, transcript = defaultTranscrip
   // wait); one whose account is back since, and that hasn't been asked anything since it stopped,
   // signInBack.
   function decorate(agents) {
-    const mine = agents.filter((a) => accounts.supports(a.kind) && !a.cloud)
+    // (Not one on a model of this computer's: it has no account to sign in to, localagents.js view.)
+    const mine = agents.filter((a) => accounts.supports(a.kind) && !a.cloud && !isLocal(a.accountId))
     const live = new Set(mine.map((a) => a.paneId))
     for (const k of seen.keys()) if (!live.has(k)) seen.delete(k)
     for (const a of mine) look(a)

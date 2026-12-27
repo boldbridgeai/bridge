@@ -1,0 +1,11 @@
+/* Something to agree to, in place (Ask.jsx): Open Models, and an agent started with little memory
+   free (Home, New Agent, Hand Off). */
+.om-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; min-width: 0; padding: 12px 14px; border-radius: var(--r); background: var(--pane-2); color: var(--ink); font-size: 13.5px; line-height: 1.5; text-align: start; }
+.om-ask:focus { outline: 0; }
+.om-ask p { flex: 1 1 280px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.om-ask .om-acts { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
+.om-ask .om-acts > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app.narrow .om-ask .om-acts { flex: 1 1 100%; justify-content: flex-start; }
+.app.narrow .om-ask .om-acts > button { min-height: 40px; }
+.modal-foot .om-ask, .ho-foot .om-ask { flex: 1 1 100%; }
+.ho-foot .om-ask { padding: 10px 12px; }

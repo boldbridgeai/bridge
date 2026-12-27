@@ -30,6 +30,7 @@ import * as host from './hostlink.js'
 import * as agentNote from '../agentnote.js'
 import * as origin from './origin.js'
 import * as screenTools from '../screentools.js'
+import * as localAgents from '../localagents.js'
 import { noBackupRightsFirst } from '../winpriv.js'
 import * as counts from '../counts.js'
 import * as failures from '../failures.js'
@@ -111,7 +112,7 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0, pastSetup = false }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0, pastSetup = false, wanted = null }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // A terminal gets its space's accounts, as they are now, so an agent typed in it runs on them. An
@@ -130,6 +131,10 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   let planReviewOff = false
   let reopened = false // its conversation, from its transcript
   let screen = false // started with its screen tools (screentools.js)
+  // On a model of this computer's (localagents.js): under no account, with what it needs for that in
+  // its own environment.
+  const onHere = kind !== 'shell' && localAgents.isLocal(account)
+  let own = null
   if (kind !== 'shell') {
     // (One of your own taken out of your settings since: nothing to start.)
     if (a.gone) throw new Error(`${kind} isn't one of your agents any more`)
@@ -160,9 +165,14 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
       if (a.sessionId === 'assign' && !sessionId) sessionId = newSessionId()
       args = a.start({ sessionId: a.sessionId === 'assign' ? sessionId : undefined, prompt: a.promptArg ? forCommandLine(opening) : undefined })
     }
-    if (model && a.model) args = [...a.model(model), ...args]
+    if (onHere) {
+      own = await localAgents.prepare({ kind, pane: paneId, model, cwd, access, version: kind === 'opencode' ? await versionOf(kind).catch(() => null) : null })
+      args = [...own.args, ...args]
+      effort = null
+    }
+    if (model && a.model && !own) args = [...a.model(model), ...args]
     if (effort && a.effort) args = [...a.effort(effort), ...args]
-    if (access && a.access) {
+    if (access && a.access && !own) {
       const flags = a.access(access, { dirs, ...(a.versioned ? { version: await versionOf(kind).catch(() => null) } : {}) })
       args = [...flags, ...args]
       // (Started not to stop for a plan's review: Antigravity CLI's always-proceed, agents.js agyAccess.)
@@ -173,8 +183,13 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     args = [...agentNote.flags({ kind, access, cwd, env, version: agyVersion, codexHome: accounts.envFor(kind, account)?.CODEX_HOME }), ...args]
     // (Its screen tools, for @screen: screentools.js. Only while Remote Screen and Preview is on here,
     // and never a bot's run. They do nothing until the person gives it the screen: screenuse.js.)
-    const tools = screenTools.flags({ kind, access, paneId })
+    const tools = own ? [] : screenTools.flags({ kind, access, paneId })
     if (tools.length) { args = [...tools, ...args]; screen = true }
+  }
+  // (Closed while it was held up, or started another time since: never two of it.)
+  if (wanted) {
+    await hostLink()
+    if (!wanted()) throw new Error('not wanted any more')
   }
   // (A bot's run that changes files, on Windows: its terminal takes Windows' backup and restore
   // rights out of its own token before it starts the agent, so the agent never has them: winpriv.js.)
@@ -185,13 +200,14 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
   const kept = (access === 'read' || access === 'change') && kind !== 'shell' && !!bin
   const direct = kept && !IS_WIN && !setup
   // (Through the login shell, the command is in the environment, never on its command line: spawn.js.)
-  const [file, argv, runEnv = {}] = direct ? [(await which(bin, PATH)) || bin, args] : shellCommand(bin, args, setup, cwd, { before: IS_WIN && access === 'change' && bin ? noBackupRightsFirst() : null })
+  const [file, argv, runEnv = {}] = direct ? [(await which(bin, PATH)) || bin, args] : shellCommand(bin, args, setup, cwd, { before: IS_WIN && access === 'change' && bin ? noBackupRightsFirst() : null, alone: own && { lines: localAgents.envLines(own.env) } })
   // What a later server needs to show it, should it find the terminal before the saved layout does.
   const meta = { tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, tab: tabs.find((t) => t.tabId === tabId)?.label, space: spaces.find((w) => w.id === workspaceId)?.label, ...(screen ? { screenTools: true } : {}) }
   const startEnv = kept
     ? { ...keptEnv(kind, { ...process.env, ...providerEnv(), ...a.env, ...accounts.envFor(kind, account) }, env || {}), PATH: PATH || process.env.PATH, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'en_US.UTF-8' }
+    : own ? (IS_WIN ? localAgents.cleanEnv(agentEnv(PATH, env || {}), own.env) : agentEnv(PATH, { ...a.env, ...env }))
     : agentEnv(PATH, { ...providerEnv(), ...(kind !== 'shell' ? a.env : null), ...accounts.envFor(kind, account), ...typed, ...env })
-  const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...(kept ? {} : { BRIDGE_PANE: paneId }), ...runEnv } }, meta) // (BRIDGE_PANE: which it is, for `bridge ask`)
+  const { proc, remote } = await openTerm(paneId, file, argv, { cols: COLS, rows: ROWS, cwd: there ? cwd : process.env.HOME, env: { ...startEnv, ...(kept ? {} : { BRIDGE_PANE: paneId }), ...runEnv } }, meta, { ends: !!own }) // (BRIDGE_PANE: which it is, for `bridge ask`)
   const p = {
     paneId, tabId, workspaceId, kind, cwd, model: model || null, effort: effort || null, access: access || null, dirs: dirs?.length ? dirs : null, sessionId: sessionId || null, account: account || null, env: env || null, proc, remote, term: null, planReviewOff,
     // (unseen: back in its conversation, with finished work you hadn't seen: still Done.)
@@ -210,7 +226,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     const tick = setInterval(() => {
       if (!panes.has(paneId)) return clearInterval(tick)
       if (p.setupPending && Date.now() - p.startedAt < 15 * 60000) { begun = Date.now(); return }
-      const quiet = Date.now() - p.lastOutput > 1500 && Date.now() - begun > 2500
+      const quiet = p.lastOutput && Date.now() - p.lastOutput > 1500 && Date.now() - begun > 2500
       if (quiet || Date.now() - begun > 25000) { clearInterval(tick); prompt(paneId, opening, a.submit).catch(() => {}) }
     }, 500)
   }
@@ -229,17 +245,25 @@ let finder = { seek: null, notIts: () => false, typed: null }
 export const useFinder = (f) => { finder = f }
 // (Antigravity CLI's too, once it has begun another conversation: agychat.js.)
 const sought = (p) => p.kind === 'codex' || ((p.kind === 'claude' || p.kind === 'agy') && !!p.left)
+// The first message to one: what it was started with, else the first sent since (Antigravity CLI's is
+// what its conversation begins with, so two started together empty are told apart by it).
+const firstTo = (p) => p.launchOpts?.opening || p.firstSaid || ''
 function tryDiscover(p, force = false) {
   if (p.sessionId || (adapter(p.kind).sessionId !== 'discover' && !sought(p)) || panes.get(p.paneId) !== p) return
   const now = Date.now()
   if (!force && now - (p.lastDiscover || 0) < 1500) return
   p.lastDiscover = now
   if (sought(p)) { finder.seek?.(p.paneId); return }
-  const looking = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId && x.launchOpts?.opening)
+  const unfound = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId)
+  // (Antigravity CLI's log doesn't say its folder. A conversation begins with something typed in, so a
+  // new one isn't this one's while its own words aren't known and another was typed in since: that one's
+  // may have its log a moment before what was sent to it is noted here.)
+  if (p.kind === 'agy' && !firstTo(p) && unfound.some((x) => (x.submittedAt || 0) > (p.submittedAt || 0))) return
+  const looking = unfound.filter(firstTo)
   const taken = takenIds(p.kind, p)
   let sid = null
   for (let i = 0; i < 8; i++) {
-    sid = discoverSession(p.kind, p.cwd, p.startedAt, taken, { said: p.launchOpts?.opening || '', others: looking.map((x) => x.launchOpts.opening) })
+    sid = discoverSession(p.kind, p.cwd, p.startedAt, taken, { said: firstTo(p), others: looking.map(firstTo) })
     if (!sid || !finder.notIts({ paneId: p.paneId, kind: p.kind, cwd: p.cwd, sessionId: sid }, [...panes.values()].filter((x) => x !== p && x.kind === p.kind).map((x) => x.paneId))) break
     taken.add(sid)
     sid = null
@@ -259,9 +283,11 @@ function findSoon(p) {
     setTimeout(() => { if (ms === 15000) p.discoverSoon = false; tryDiscover(p, true) }, ms).unref?.()
   }
 }
-// A message just went in: an agent with no session found yet is looked at again.
-export function lookForSession(paneId) {
+// A message (said) just went in: an agent with no session found yet is looked at again, for one that
+// begins with it (not with a command to it, /model say, which begins none).
+export function lookForSession(paneId, said = '') {
   const p = panes.get(paneId)
+  if (p && !p.sessionId && !/^\s*[/!]/.test(said)) p.firstSaid ||= String(said)
   if (p) findSession(p, false, [1500, 5000, 12000, 30000])
 }
 
@@ -269,7 +295,7 @@ export function lookForSession(paneId) {
 // in place without --model so the user gets a working agent rather than a dead shell pane.
 function maybeRecoverBadModel(p, exitCode) {
   if (stopping || !exitCode || exitCode === 0) return false
-  if (!p.model || p.modelFallbackTried || p.kind === 'shell' || p.kind === 'chat') return false
+  if (!p.model || p.modelFallbackTried || p.kind === 'shell' || p.kind === 'chat' || localAgents.isLocal(p.account)) return false
   if (Date.now() - p.startedAt > 15_000) return false
   if (panes.get(p.paneId) !== p) return false
   const text = `${p.bootOut || ''}\n${screenText(p, 30)}`
@@ -328,10 +354,12 @@ function hostLink() {
   return opening
 }
 
-// A new terminal: in the host when there is one, else in this process.
-async function openTerm(paneId, file, argv, opts, meta) {
+// A new terminal: in the host when there is one, else in this process. ends: one that must be over when
+// this server is, whatever Settings says (an agent on a model of this computer's, localgate.js): the
+// host sees to it, or it runs in this process while an older version's host is still the one running.
+async function openTerm(paneId, file, argv, opts, meta, { ends = false } = {}) {
   const l = await hostLink()
-  if (l) return { proc: await l.spawn(paneId, { file, args: argv, ...opts, meta }), remote: true }
+  if (l && (!ends || l.info.ends)) return { proc: await l.spawn(paneId, { file, args: argv, ...opts, meta, ...(ends ? { ends: true } : {}) }), remote: true }
   return { proc: pty.spawn(file, argv, { name: 'xterm-256color', ...opts }), remote: false }
 }
 
@@ -460,28 +488,46 @@ function thaw() {
 }
 
 // Start one again in its conversation. Closed meanwhile (reopening no longer has it), it isn't kept;
-// moved to another space, it's there. One that can't start stays, saying why.
-async function bringBack(p, why) {
+// moved to another space, it's there. One that can't start stays, saying why. So does one still not
+// started after SLOW_MS (macOS asking about its folder with nobody there, say): it's back by itself
+// if its terminal opens after all, unless Try Again has begun another start since.
+const SLOW_MS = Number(process.env.BRIDGE_TEST_REOPEN_SLOW) || 90_000
+async function bringBack(p, why, { slow = null } = {}) {
   const { paneId } = p
   failed.delete(paneId)
   reopening.set(paneId, p)
-  const still = () => reopening.get(paneId) === p
+  const turn = p.turn = {}
+  const still = () => p.turn === turn && (reopening.get(paneId) === p || failed.get(paneId) === p)
+  // (Not a bot's own, which nobody sees in a tab: its next question starts it again.)
+  const seen = !['read', 'change', 'owner'].includes(p.access)
+  const late = seen && setTimeout(() => {
+    if (!still()) return
+    reopening.delete(paneId)
+    failed.set(paneId, p)
+    p.cantReopen = 'It\'s taking too long to open. If your computer is asking whether Bridge AI may use its folder, answer that first.'
+    console.log(`${paneId} (${p.kind}) hasn't reopened after ${Math.round(SLOW_MS / 1000)} s`)
+    save()
+    activity?.()
+    slow?.()
+  }, SLOW_MS)
+  late?.unref?.()
   try {
-    const back = await spawnPane({ ...p, resume: true, unseen: unread(p), pastSetup: p.pastSetup !== false || logged(p.kind, p.sessionId, p.cwd) }) // (saved before that was kept: past them, as in adopt)
+    const back = await spawnPane({ ...p, resume: true, wanted: still, unseen: unread(p), pastSetup: p.pastSetup !== false || logged(p.kind, p.sessionId, p.cwd) }) // (saved before that was kept: past them, as in adopt)
     if (!still()) { try { back.proc.kill() } catch { /* gone */ } if (panes.get(paneId) === back) panes.delete(paneId) } else {
+      failed.delete(paneId)
       back.workspaceId = tabs.find((t) => t.tabId === p.tabId)?.workspaceId || back.workspaceId
       if (p.midTask) carryOn(back, why)
     }
   } catch (e) {
     if (still()) {
       if (panes.get(paneId) === p) panes.delete(paneId)
-      // (Not a bot's own, which nobody sees in a tab: its next question starts it again.)
-      if (!['read', 'change', 'owner'].includes(p.access)) failed.set(paneId, p)
+      if (seen) failed.set(paneId, p)
       // (In words of Bridge AI's own only: a system's are the log's.)
       p.cantReopen = adapter(p.kind).gone ? 'Its agent was taken out of your agents in Settings.' : e.code === 'spaceAccount' ? e.message : 'Its terminal didn\'t start.'
       console.log(`${paneId} (${p.kind}) couldn't be reopened: ${failures.codesLine(failures.codes(e)) || p.cantReopen}`)
     }
   }
+  clearTimeout(late)
   if (still()) reopening.delete(paneId)
   if (!inUse(p.tabId)) { tabs = tabs.filter((t) => t.tabId !== p.tabId); prune() } // (it ended as it started)
   save()
@@ -491,7 +537,8 @@ async function bringBack(p, why) {
 export async function reopen(paneId) {
   const p = !panes.has(paneId) && failed.get(paneId)
   if (!p) throw new Error(reopening.has(paneId) ? 'It\'s being reopened already' : `No pane ${paneId}`)
-  await bringBack(p, 'restart')
+  // (Said as soon as it's taking too long, though it's still being tried.)
+  await new Promise((done, fail) => { bringBack(p, 'restart', { slow: done }).then(done, fail) })
   if (failed.has(paneId)) throw new Error(`It couldn't be reopened. ${p.cantReopen}`)
 }
 // They start one after another, so as not to have every CLI starting at once, but any held up (macOS
@@ -667,6 +714,9 @@ export async function agentUp(paneId) {
   if (await lookGone(p)) return 'gone'
   const age = Date.now() - p.startedAt
   if (age < 3000 || (p.setupPending && age < 15 * 60000)) return 'starting'
+  // (Its box not drawn yet, where its screen says so: agents.js drawn. For half a minute at most.)
+  const { drawn } = adapter(p.kind)
+  if (drawn && !p.drawn && age < 30_000 && !(p.drawn = drawn.test(screenText(p)))) return 'starting'
   const pid = p.proc?.pid
   if (process.platform === 'win32' || !pid) return 'up'
   const [own, all] = await Promise.all([ps(['-ww', '-o', 'args=', '-p', String(pid)]), ps(['-A', '-o', 'ppid='])])
@@ -1109,7 +1159,8 @@ export function setKeep(on) {
 
 // The server is stopping. With Keep agents running on, the terminals carry on in the host for the
 // next server to pick up. Off (or without a host), they end now; the layout is saved, and they
-// come back next time, resuming their sessions.
+// come back next time, resuming their sessions. Resolves, when it has to be waited for, once it's safe
+// to be gone; null when there's nothing to wait for.
 export function shutdown({ keep = keepOn } = {}) {
   // What each is doing right now, not at the last look, so one quit mid-task carries on next time
   // (already kept, if the computer is shutting down).
@@ -1117,6 +1168,22 @@ export function shutdown({ keep = keepOn } = {}) {
   clearTimeout(frozen)
   save()
   stopping = true
-  if (link && !link.closed) { if (keep) link.detach(true); else link.quit() }
-  for (const p of panes.values()) if (!p.remote) { try { p.proc.kill() } catch { /* gone */ } }
+  const here = [...panes.values()].filter((p) => p.kind !== 'shell' && localAgents.isLocal(p.account) && p.proc?.pid > 1)
+  const go = () => {
+    if (link && !link.closed) { if (keep) link.detach(true); else link.quit() }
+    for (const p of panes.values()) if (!p.remote) { try { p.proc.kill() } catch { /* gone */ } }
+  }
+  if (!here.length) { go(); return null }
+  // Agents on a model of this computer's go first, while the address they ask it at is still held
+  // (localgate.js): asked to end, so each leaves its conversation whole, and after a moment made to.
+  // They start again in it next time. The promise: when they're over.
+  const up = (p) => { try { process.kill(IS_WIN ? p.proc.pid : -p.proc.pid, 0); return true } catch { return false } }
+  const over = async (ms) => { for (const end = Date.now() + ms; Date.now() < end && here.some(up);) await new Promise((r) => setTimeout(r, 20)) }
+  return (async () => {
+    for (const p of here) try { p.proc.kill() } catch { /* gone */ }
+    await over(500)
+    go()
+    if (!IS_WIN) for (const p of here) if (!p.remote && up(p)) try { process.kill(-p.proc.pid, 'SIGKILL') } catch { /* gone */ }
+    await over(1000)
+  })()
 }

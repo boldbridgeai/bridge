@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon, { Gi, areaColor } from './Icon.jsx'
+import FocusButton from './FocusButton.jsx'
+import SoundButton from './SoundButton.jsx'
+import { cloudOnly, usePoll } from '../api.js'
 import { t } from '../i18n/index.js'
+import './status.css'
 import './phonetabs.css'
 
 // The phone's tabs (App.jsx): five slots along the bottom that never scroll, each the same width,
 // icon over name, a whole thumb's height. Four places (Home, or Today while Home is turned off;
 // Chief; Agents; Meetings) and More, whose sheet holds the rest: Tools, Studio, Devices, Bots,
-// Insights, Usage and Settings. A fixed set: the one row of every place that scrolled sideways (3.25) went, as
+// Insights, Open Models, Memory, To Keep, Usage and Settings. A fixed set: the one row of every place that scrolled sideways (3.25) went, as
 // things got lost in it and it was too long to look along.
 //
 // More is lit while one of its places is showing, and has a count when one of them does (their
 // sum). Its sheet comes up from the bottom over the page: each place a squircle in its own colour
 // (as the sidebar and Settings have it) over its name, the one showing marked. A tap outside it, a
-// swipe down or Esc closes it, as a place opened (from it or anywhere) does.
+// swipe down or Esc closes it, as a place opened (from it or anywhere) does. Under the places, Focus
+// and Notification sounds, each a switch: the top bar has no room for theirs while a meeting records,
+// or on the smallest phones.
 //
 // Arrow keys (and Home, End) move between the slots, and in the sheet between its places; Enter or
 // Space opens one, as a tap does.
@@ -20,12 +26,15 @@ import './phonetabs.css'
 // color, label, count }], in order (one turned off isn't given). on: the slot lit, a tab's id or
 // 'more'; current: the item of More's showing, if one is. onPick(id): a tab or an item tapped, again
 // too (one tapped again goes to its top). held: kept out of sight until the settings say which tabs
-// there are.
+// there are. onHold: what a tab does held down rather than tapped, by its id ({ down(at), up(at),
+// label }): the Chief tab held is Talk to Chief of Staff (voice/talk.js), listening till it's let go,
+// and the tap after it doesn't open the tab.
 const COLS = 3 // the sheet's places a row
 const SWIPE = 56 // how far down the sheet is pulled to close it
+const HOLD = 350 // a tab held this long is held, not tapped
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-export default function PhoneTabs({ tabs, items = [], on, current = null, onPick, held = false }) {
+export default function PhoneTabs({ tabs, items = [], on, current = null, onPick, held = false, onHold = null }) {
   const [open, setOpen] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [drag, setDrag] = useState(0) // how far the sheet is pulled down, in px
@@ -34,6 +43,7 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
   const row = useRef(null)
   const pull = useRef(null) // { y, id, moved }: a finger on the sheet
   const leaveTimer = useRef(0)
+  const press = useRef(null) // { id, timer, held }: a finger on a tab that does something held
   const slots = [...tabs.map((x) => ({ ...x, place: true })), { id: 'more', icon: 'more', label: t('More'), count: items.reduce((n, x) => n + (x.count > 0 ? x.count : 0), 0) }]
 
   const shut = (back = false) => {
@@ -72,7 +82,26 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
     return () => window.removeEventListener('keydown', onKey, true)
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A tab with something to do held: after HOLD, that, until let go; the tap that ends it isn't a tap.
+  const holdDown = (e, id) => {
+    const h = onHold?.[id]
+    if (!h || e.button !== 0 || e.isPrimary === false) return
+    clearTimeout(press.current?.timer)
+    const p = { id, held: false, timer: 0 }
+    press.current = p
+    const up = (u) => {
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      clearTimeout(p.timer)
+      if (p.held) h.up(Date.now() - Math.max(0, performance.now() - (u?.timeStamp ?? performance.now())))
+      setTimeout(() => { if (press.current === p) press.current = null }, 0)
+    }
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    p.timer = setTimeout(() => { p.held = true; navigator.vibrate?.(12); h.down(Date.now()) }, HOLD)
+  }
   const pick = (id) => {
+    if (press.current?.held && press.current.id === id) return
     if (id === 'more') {
       if (open) shut(true)
       else { setLeaving(false); setDrag(0); setOpen(true) }
@@ -99,15 +128,16 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
     e.preventDefault()
     list[j].focus()
   }
-  // In the sheet: arrow keys across and down its rows, Home and End; Tab round its places.
+  // In the sheet: arrow keys across and down its rows, Home and End; Tab round its places and switches.
   const onSheetKey = (e) => {
-    const list = [...sheet.current.querySelectorAll('.more-item')]
-    const i = list.indexOf(document.activeElement)
     if (e.key === 'Tab') {
       e.preventDefault()
-      list[(Math.max(0, i) + (e.shiftKey ? -1 : 1) + list.length) % list.length]?.focus()
+      const all = [...sheet.current.querySelectorAll('.more-item, .more-switches button')]
+      all[(Math.max(0, all.indexOf(document.activeElement)) + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus()
       return
     }
+    const list = [...sheet.current.querySelectorAll('.more-item')]
+    const i = list.indexOf(document.activeElement)
     if (i < 0 || e.altKey || e.metaKey || e.ctrlKey) return
     const j = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + COLS, ArrowUp: i - COLS, Home: 0, End: list.length - 1 }[e.key]
     if (j == null) return
@@ -148,7 +178,8 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
             return (
               <button key={x.id} id={`m-tab-${x.id}`} type="button" role="tab" data-tab={x.id} data-tour={x.tour} aria-selected={lit} aria-controls="m-panel" tabIndex={lit ? 0 : -1}
                 aria-haspopup={more ? 'dialog' : undefined} aria-expanded={more ? open : undefined} ref={more ? moreBtn : undefined}
-                className={lit ? 'on' : ''} onClick={() => pick(x.id)}>
+                className={lit ? 'on' : ''} onClick={() => pick(x.id)}
+                {...(onHold?.[x.id] ? { onPointerDown: (e) => holdDown(e, x.id), onContextMenu: (e) => e.preventDefault(), title: onHold[x.id].label, 'data-holds': '' } : {})}>
                 <span className="tab-icon">
                   <Icon name={x.icon} size={20} />
                   {x.count > 0 && <span className="badge">{x.count > 99 ? '99+' : x.count}</span>}
@@ -175,9 +206,17 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
                 </li>
               ))}
             </ul>
+            {/* (A pull that ends on one doesn't switch it.) */}
+            <div className="more-switches" onClickCapture={(e) => { if (pull.current?.moved) { e.preventDefault(); e.stopPropagation() } }}><Switches /></div>
           </div>
         </div>
       )}
     </>
   )
+}
+
+// Focus and Notification sounds, under the sheet's places.
+function Switches() {
+  const conf = usePoll(cloudOnly ? null : '/config', 10 * 60 * 1000).data
+  return cloudOnly ? null : <><FocusButton row via="phone" /><SoundButton conf={conf} row /></>
 }

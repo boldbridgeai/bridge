@@ -27,11 +27,11 @@
 //   Never over newer: a meeting changed on Spare keeps its notes and gets what it's missing; ticked,
 //   it's replaced, Spare's kept aside; a dictation edited there stays as it is;
 //   The phone's layout: nothing wider than the screen; no page errors.
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { disks } from '../lib/disks.mjs'
 import { startKit, checks, until, browser, page, shot, TEST } from '../lib/harness.mjs'
 import { openSettings } from '../lib/bots.mjs'
 
@@ -60,6 +60,7 @@ const line = (t0, src, text) => `${JSON.stringify({ t0, t1: t0 + 3, src, text })
 try {
   // ---------- Studio, with its meetings and a drive to back up to ----------
   let drive = null
+  let shelf = null // the disks beside it (lib/disks.mjs)
   let freeFile = null
   let clockFile = null
   const studio = await startKit('backup-folder-studio', {
@@ -67,6 +68,7 @@ try {
     env: ({ data, home }) => {
       const dir = path.dirname(data)
       const vols = path.join(dir, 'Volumes')
+      shelf = disks(dir)
       drive = path.join(vols, 'Backup Drive')
       fs.mkdirSync(drive, { recursive: true })
       fs.mkdirSync(path.join(home, 'Dropbox'), { recursive: true })
@@ -84,7 +86,7 @@ try {
       meeting(data, B, 'Standup', { 'transcript.jsonl': line(0, 'you', 'Done: the invoices.'), 'summary.md': '# Standup\n', 'audio-you.wav': AUDIO.b })
       fs.writeFileSync(path.join(data, 'meetings', 'memory.json'), JSON.stringify({ terms: [{ id: 'm1', term: 'Priya Shah', heard: ['pria'], note: 'Runs sales', kind: 'person', source: 'you', seen: 1, meetings: [A], updatedAt: '2026-11-20T11:00:00.000Z' }] }, null, 2))
       fs.writeFileSync(path.join(data, 'meetings', 'voices.json'), JSON.stringify({ voices: [{ name: 'Dana', v: 'AAAA' }] }))
-      return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_VOLUMES: vols, BRIDGE_TEST_BACKUP_FREE: freeFile, BRIDGE_BACKUP_TICK_MS: '1000', BRIDGE_BACKUP_RETRY_MS: '3000', NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'clock.mjs')).href}`, BRIDGE_TEST_CLOCK_FILE: clockFile }
+      return { BRIDGE_COMPUTER_NAME: 'Studio', ...shelf.env, BRIDGE_TEST_BACKUP_FREE: freeFile, BRIDGE_BACKUP_TICK_MS: '1000', BRIDGE_BACKUP_RETRY_MS: '3000', NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'clock.mjs')).href}`, BRIDGE_TEST_CLOCK_FILE: clockFile }
     },
   })
   kits.push(studio)
@@ -119,10 +121,8 @@ try {
   await part('before a folder', async () => {
     const s = await st()
     ok(!s.folder && s.encrypted === false && s.every === 'off' && s.keep === 7 && s.parts.meetings && s.parts.recordings && s.parts.dictations, 'to start: no folder, every part ticked, Back Up Now only, the last 7 kept, and not encrypted', s)
-    // (The Mac's own hidden disks aren't places, whatever they're called: read in a program of its own, in the test's folder.)
-    const said = ['/dev/disk5s1 on /Volumes/Creedence11M6270.SECUREPKITRUSTSTORE (apfs, sealed, local, read-only, journaled, nobrowse)', '/dev/disk6s1 on /Volumes/T7 (Work) (apfs, local, journaled)', '//sam@nas/x on /Volumes/x (smbfs, nodev, nosuid, mounted by sam)'].join('\n')
-    const left = spawnSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(pathToFileURL(path.join(TEST, '..', 'server', 'backupfolder.js')).href)}); console.log(JSON.stringify([...m.hiddenDisks(process.env.SAID)])); process.exit(0)`], { env: { ...process.env, BRIDGE_HOME: path.join(path.dirname(path.dirname(drive)), 'none'), SAID: said }, encoding: 'utf8' })
-    ok(left.stdout.trim() === '["/Volumes/Creedence11M6270.SECUREPKITRUSTSTORE"]', 'a disk macOS hides isn\'t offered as a place; a drive and a network share are', left.stdout + left.stderr)
+    const labels = s.places.map((p) => p.label)
+    ok(shelf.yours.every((n) => labels.includes(n)) && !shelf.notYours.some((n) => labels.includes(n)), 'your drives and a network share are places to pick; a disk macOS hides (whatever it\'s called) and an app\'s installer aren\'t', labels)
     ok(s.places.some((p) => p.label === 'Backup Drive' && p.kind === 'drive') && s.places.some((p) => p.label === 'Dropbox' && p.kind === 'cloud'), 'the drive plugged in and the cloud\'s folder there offered as places', s.places)
     ok(s.sizes.meetings.n === 2 && s.sizes.recordings.files === 5 && s.sizes.dictations.n === 2 && s.sizes.waiting === 1, 'what\'s in it: two meetings (the one recording waits), their recordings and the dictation\'s, two dictations', s.sizes)
     const no = await studio.api('/backup-folder', { folder: path.join(studio.dir, 'not-here') }, 'PUT').catch((e) => e)

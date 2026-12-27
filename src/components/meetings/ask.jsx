@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { markdownHtml } from '../../markdown.js'
 import Icon from '../Icon.jsx'
 import { copyText } from '../../copy.js'
+import { unpicturedNote } from '../../../shared/unpictured.js'
 import { api } from '../../api.js'
 import { openSettings } from '../SignIn.jsx'
 import { day } from './bulk.jsx'
@@ -39,7 +40,7 @@ function Answer({ a, onOpen }) {
   const [copied, setCopied] = useState(null) // true | false: it couldn't
   const sources = a.sources || []
   const open = (n) => { const s = sources.find((x) => x.n === Number(n)); if (s) onOpen?.(s.id) }
-  const copy = async () => { const done = await copyText(a.a); setCopied(done); setTimeout(() => setCopied(null), done ? 1500 : 4000) }
+  const copy = async () => { const done = await copyText(unpicturedNote(a.a)); setCopied(done); setTimeout(() => setCopied(null), done ? 1500 : 4000) }
   return (
     <div className="mt-qa">
       <p className="mt-q">{a.q}</p>

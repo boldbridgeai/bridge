@@ -131,6 +131,7 @@ export async function prepare({ repo, dir, branch }) {
   if (r.remote) await git(r.top, ['fetch', '--quiet', '--no-recurse-submodules', '--end-of-options', r.remote, r.base], { timeout: 30000, net: true }) // (offline: what's here)
   const has = (await git(r.top, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])).ok
   const from = r.remote && (await git(r.top, ['rev-parse', '--verify', '--quiet', `refs/remotes/${r.remote}/${r.base}`])).ok ? `${r.remote}/${r.base}` : r.base
+  if (!has && !(await git(r.top, ['rev-parse', '--verify', '--quiet', `${from}^{commit}`])).ok) throw Object.assign(new Error(`${path.basename(r.top)} has no commits on ${from} yet, so there's nothing for a branch to start from`), { step: 'worktree' })
   fs.rmSync(dir, { recursive: true, force: true })
   await git(r.top, ['worktree', 'prune'])
   fs.mkdirSync(path.dirname(dir), { recursive: true })

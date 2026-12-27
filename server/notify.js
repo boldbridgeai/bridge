@@ -13,6 +13,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
+import { agentName } from '../shared/agentname.js'
 import { parseScreen } from '../src/components/questionParse.js'
 
 const channels = new Set()
@@ -215,10 +216,46 @@ export function forget() { seen.clear(); primed = false }
 // idle (compact.js).
 let quiet = () => false
 export const quietWhile = (fn) => { quiet = fn }
+const labelOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.thread.name}` : 'Chief of Staff') : agentName(a))
+
+// ---------- Agents that couldn't be reopened ----------
+// Said once for each, and remembered across starts (Bridge AI starting over and over tries each of
+// them every time): again only once it has been back, and not within the hour.
+const NOT_BACK = cacheFile('not-reopened.json')
+const AGAIN_MS = 3600 * 1000
+let toldOf = null // pane key -> { at (when it was said), back (it has been back since) }
+const toldNow = () => { if (!toldOf) { try { toldOf = JSON.parse(fs.readFileSync(NOT_BACK, 'utf8')) || {} } catch { toldOf = {} } } return toldOf }
+const saveTold = () => { try { fs.mkdirSync(path.dirname(NOT_BACK), { recursive: true }); writeFileAtomic(NOT_BACK, JSON.stringify(toldOf)) } catch { /* next time */ } }
+function notBack(a, cfg) {
+  const told = toldNow()
+  const key = paneKey(a.paneId)
+  const was = told[key]
+  if (was && !was.back) return
+  const lately = was && Date.now() - was.at < AGAIN_MS
+  told[key] = { at: lately ? was.at : Date.now() }
+  saveTold()
+  if (lately || cfg.notify?.needsYou === false || isMuted(a.paneId) || a.helper?.list) return
+  send({ kind: 'needs-you', title: `${labelOf(a)} couldn't be reopened`, body: `${a.cantReopen} Open it to try again.`, paneId: a.paneId, url: linkTo(a.paneId), tag: `agent-${a.paneId}`, ...reach(cfg) })
+}
+// Back, or closed: once the hour is over, nothing to remember of it.
+function forgetBack(agents) {
+  const told = toldNow()
+  let changed = false
+  for (const [key, was] of Object.entries(told)) {
+    if (!inView(key)) continue
+    const a = agents.find((x) => x.paneId === paneOfKey(key))
+    if (a?.reopening || a?.cantReopen) continue
+    if (Date.now() - was.at >= AGAIN_MS) { delete told[key]; changed = true } else if (!was.back) { was.back = true; changed = true }
+  }
+  if (changed) saveTold()
+}
+
 export function onFleet(fleet, cfg = {}) {
   const want = cfg.notify || {}
+  if (!fleet.down) forgetBack(fleet.agents || [])
   for (const a of fleet.agents || []) {
-    if (a.reopening || a.cantReopen) { away.add(a.paneId); continue } // (not back yet: no news of it)
+    if (a.cantReopen) notBack(a, cfg)
+    if (a.reopening || a.cantReopen) { away.add(a.paneId); continue } // (not back yet: no other news of it)
     const before = seen.get(a.paneId)
     // (Back with what it had finished before Bridge AI started again: said then.)
     if (away.delete(a.paneId) && !before && a.status === 'done') { seen.set(a.paneId, { status: a.status, seq: a.seq }); continue }
@@ -228,7 +265,7 @@ export function onFleet(fleet, cfg = {}) {
     const changed = before ? before.status !== a.status || before.seq !== a.seq : primed
     // (Not the Slack Bot's answering agents: the front desk says when an answer waits, frontdesk.js.)
     if (!changed || isMuted(a.paneId) || a.helper?.list || (a.status !== 'blocked' && quiet(a.paneId))) continue
-    const label = a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.thread.name}` : 'Chief of Staff') : a.title || a.tab || a.workspace || 'An agent'
+    const label = labelOf(a)
     const where = a.cloud ? [`${a.cloud.label} cloud`, a.cloud.repo].filter(Boolean).join(' · ') : [a.workspace, a.tab && a.tab !== label ? a.tab : null].filter(Boolean).join(' › ')
     if (a.status === 'blocked' && want.needsYou !== false) {
       // Say what it's asking, so you know whether it can wait, and what else waits (the inbox it

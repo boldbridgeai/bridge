@@ -21,10 +21,11 @@ import { spawn } from 'node:child_process'
 import { DATA, dataFile, ensureDir, loadConfig } from './paths.js'
 import { models, describe, reply, canUseTools, routeInfo, retiredLine, SYSTEM } from './chatmodels.js'
 import { explain, whyNot } from './modellist.js'
+import { nameOfId } from '../src/models.js'
 import * as llm from './llm.js'
 import { AUTO, autoOrder, autoWhy, autoLeftOut, autoShort, isShortPlainAsk, isLocalModel, normalizeModelRouter } from '../shared/router.js'
 import { placeEn } from '../shared/places.js'
-import * as letGo from './letgo.js'
+import { wayTo } from './localchat.js'
 import { projectOfDir } from './projects.js'
 
 const args = process.argv.slice(2)
@@ -37,6 +38,9 @@ for (let i = 0; i < args.length; i++) {
 if (!/^[\w-]{8,64}$/.test(sessionId || '')) { console.error('Usage: chatagent.js --session-id <id> [message] | --resume <id>'); process.exit(2) }
 const LOG = dataFile('chat-logs', `${sessionId}.jsonl`) // transcripts.js reads it from there
 ensureDir(path.dirname(LOG))
+// A model on this computer is asked through the server, which runs it (localchat.js).
+const here = wayTo(sessionId)
+llm.askThrough(here.use)
 // working / blocked / idle, for herdr, which can't tell (runtime/herdr.js reads it).
 const STATE = dataFile('chat-logs', `${sessionId}.state`)
 const state = (s) => { try { fs.writeFileSync(STATE, s, { mode: 0o600 }) } catch { /* read-only disk */ } }
@@ -283,7 +287,7 @@ const NONE = `No model to talk to yet. Add an API key in ${placeEn('providers')}
 // chat going with no connection. Nothing where it can't run here (llm.js status: offered).
 async function localTip() {
   const st = await llm.status().catch(() => null)
-  return st?.offered && !st.using && st.model?.label ? ` Or download ${st.model.label} in ${placeEn('providers')}: it runs on this computer, even offline.` : ''
+  return st?.offered && !st.using && st.model?.label ? ` Or download ${st.model.label} in ${placeEn('openModels')}: it runs on this computer, even offline.` : ''
 }
 const MAX_STEPS = 40
 let using = null // the model answering now (Auto's pick for this step, else the chat's model)
@@ -341,7 +345,7 @@ function noteGiven(pid, text) {
 // The chat's model as it reads here: Auto by its name, any other as chatmodels.js describes it.
 const named = (id, list) => (id === AUTO ? 'Auto (your smartest model first)' : describe(id, list))
 // What a reply's label says of the model that gave it (Chat shows it under the reply).
-const byOf = (id, list = []) => ({ name: list.find((m) => m.id === id)?.label || String(id).split(':').slice(1).join(':') || String(id), local: isLocalModel(id) })
+const byOf = (id, list = []) => ({ name: list.find((m) => m.id === id)?.label || nameOfId(id), local: isLocalModel(id) })
 async function pick() {
   if (model) return model
   const list = await models({ fresh: true }).catch(() => [])
@@ -485,11 +489,43 @@ async function step(signal, ask = null) {
   const by = r.retired?.instead || model
   return { ...r, model: by, by: byOf(by, list) }
 }
-// While it waits: thinking, or, while the local model loads again (it lets go of its memory when it's
-// been idle: letgo.js), saying so, so Chat shows "Loading the model…" rather than a silent wait.
+// While it waits: thinking, or, with a model on this computer, what the server says it's doing, so
+// Chat shows "Loading the model…" (it lets go of its memory when it's been idle: letgo.js), or which
+// agent it waits for (localgate.js: one model runs at a time), rather than a silent wait.
 let waitingNow = false
-const waitLine = () => { const on = using || model; return /^bridge:/.test(String(on || '')) && letGo.loading().some((x) => x.kind === 'llm') ? `✻ Loading the model… (esc to interrupt) · ${describe(on)}` : `✻ Thinking… (esc to interrupt) · ${model === AUTO && on !== AUTO ? 'Auto: ' : ''}${named(on)}` }
-letGo.onChange(() => { if (waitingNow) status(waitLine()) })
+let doing = null // localgate.js state, while it waits
+const waitsFor = (w) => (w.same ? `Waiting for ${w.name || 'another agent'}: ${w.model || 'the model'} answers one at a time` : `Waiting for ${w.name || 'another agent'}, which is working on ${w.model || 'another model'}: one model runs at a time`)
+const waitLine = () => {
+  const on = using || model
+  const at = llm.isOurs(on) ? doing : null
+  if (at?.phase === 'waiting' && at.waits) return `✻ ${waitsFor(at.waits)}… (esc to interrupt)`
+  if (at?.phase === 'loading') return at.short ? '✻ Loading with little memory free, so it may be slow… (esc to interrupt)' : `✻ Loading the model… (esc to interrupt) · ${describe(on)}`
+  return `✻ Thinking… (esc to interrupt) · ${model === AUTO && on !== AUTO ? 'Auto: ' : ''}${named(on)}`
+}
+let watching = false
+async function watch() {
+  if (watching) return
+  watching = true
+  while (waitingNow) {
+    if (llm.isOurs(using || model)) {
+      doing = await here.state()
+      if (waitingNow) { sayShort(); status(waitLine()) }
+    }
+    await new Promise((r) => setTimeout(r, 500))
+  }
+  watching = false
+  doing = null
+}
+// One that takes more memory than is free now is said once, as it loads: the computer may slow down.
+let toldShort = null
+let tight = null // { smaller }, for the answer it loads for
+function sayShort() {
+  const s = doing?.short
+  if (!s || toldShort === s.model) return
+  toldShort = s.model
+  tight = { ...(s.smaller && { smaller: s.smaller.label }) } // (and under its answer in Chat)
+  say(dim(`${llm.labelOf(s.model)} takes about ${Math.ceil(s.need)} GB of memory, and about ${Math.floor(s.free)} GB is free, so this computer may slow down. ${s.smaller ? `${s.smaller.label} is downloaded and takes less: /model ${llm.idOf(s.smaller.id)}` : 'Closing apps you don\'t need helps.'}`))
+}
 async function pump() {
   if (busy || !queue.length) return
   busy = true
@@ -512,11 +548,12 @@ async function pump() {
   try {
     for (let steps = 1; ; steps++) {
       waitingNow = true
+      watch()
       status(waitLine())
       const r = await step(ctrl.signal, steps === 1 ? { text, before } : null).finally(() => { waitingNow = false })
       status('') // done before the answer shows in Chat, so it never looks still busy
       last = r.model
-      if (r.text) { said('assistant', r.text, { model: r.model, by: r.by, ...(r.auto && { auto: true }), ...(r.instead && { instead: r.instead }), ...(r.short && { short: true }) }); say(r.text) }
+      if (r.text) { said('assistant', r.text, { model: r.model, by: r.by, ...(r.auto && { auto: true }), ...(r.instead && { instead: r.instead }), ...(r.short && { short: true }), ...(tight && { tight }) }); say(r.text); tight = null }
       remember({ role: 'assistant', text: r.text || '', ...(r.calls.length && { calls: r.calls }) })
       if (!r.calls.length) break
       let stop = false

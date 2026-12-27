@@ -6,7 +6,7 @@ import { t } from '../i18n/index.js'
 import { More } from '../components/settings/Advanced.jsx'
 import './voice.css'
 
-// Settings › Voice & Meetings › Spoken Answers: the voice that reads the Chief of Staff's answers aloud on this
+// Settings › Voice & Meetings › Spoken Answers: the voice that reads the Chief of Staff's answers aloud (Talk) on this
 // device (its own voices, the most natural first and picked unless you pick another; kept on this
 // device, since each has different ones), how fast, and a Test. Or the natural voice your computer
 // makes, where it can run: one download, said with its size before it starts, then picked; which
@@ -73,7 +73,7 @@ export default function SpokenAnswers() {
   ].filter(Boolean)
   return (
     <section className="st-sec st-voice-out">
-      <p className="muted small">{t('The voice that reads the Chief of Staff\'s answers to you, on this device.')} <More>{t('Hold Ask out loud above the Chief of Staff\'s message box, ask "what\'s blocked?", and its answer is read to you by a voice on this device. What you ask goes to the Chief of Staff like any message; nothing else is sent anywhere.')}</More></p>
+      <p className="muted small">{t('The voice that reads the Chief of Staff\'s answers to you, on this device.')} <More>{t('Hold Talk, ask "what\'s blocked?", and its answer is read to you by a voice on this device as it\'s written. What you say goes to the Chief of Staff like any message; nothing else is sent anywhere.')}</More></p>
       {err && <p className="st-note bad"><Icon name="alert" size={13} /> {err}</p>}
       {options.length > 0 && (
         <>

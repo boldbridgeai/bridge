@@ -14,6 +14,7 @@ import { safePath } from './files.js'
 import * as doctext from './doctext.js'
 import * as parts from './studioparts.js'
 import { isLockFile } from '../shared/lockfile.js'
+import { DRAWN } from '../shared/deckdraw.js'
 
 const DIR = path.join(DATA, 'studio')
 const VERSIONS = path.join(DIR, 'versions')
@@ -187,6 +188,36 @@ function snapshot(real, by, { name = null, buf = null, auto = false, saved = fal
     return v
   })
 }
+// What you had in the editor and never saved, as you take the file as it is instead (Show theirs, over
+// a change made meanwhile): kept among its versions, under the newest (which is the file as it is now),
+// to compare or put back. inParts: as in save.
+export async function keepUnsaved(root, rel, buf, { inParts: fromParts = false } = {}) {
+  if (!Buffer.isBuffer(buf)) throw new Error('Expected the file')
+  const { real } = await locate(root, rel)
+  return inTurn(real, async () => {
+    const w = whoChanged(real)
+    await snapshot(real, w.by, { name: w.name })
+    const bytes = fromParts ? (await parts.merge(buf, [real, ...await copiesOf(real)])).bytes : buf
+    const keep = keepFor(bytes.length)
+    if (keep < 2) throw new Error(`It's ${mb(bytes.length)}, too big to keep as a version`)
+    return inIndex(indexOf(real), async () => {
+      const idx = await readIndex(indexOf(real))
+      const h = hash(bytes)
+      if (idx.versions.some((v) => v.hash === h && v.file)) return { versions: shown(idx.versions) }
+      const dir = path.dirname(indexOf(real))
+      const id = `${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`
+      const file = `${id}${path.extname(real).toLowerCase()}`
+      await fsp.mkdir(dir, { recursive: true })
+      await fsp.writeFile(path.join(dir, file), bytes)
+      idx.path = real
+      idx.versions.splice(1, 0, { id, at: new Date().toISOString(), by: 'you', unsaved: true, size: bytes.length, hash: h, file })
+      const dropped = idx.versions.splice(keep)
+      writeFileAtomic(indexOf(real), JSON.stringify(idx, null, 1))
+      for (const old of dropped) if (old.file) await fsp.rm(path.join(dir, old.file), { force: true }).catch(() => {})
+      return { versions: shown(idx.versions) }
+    })
+  })
+}
 // All the copies together over MAX_ALL: the oldest go, never a file's newest.
 let pruning = null
 function prune() {
@@ -223,7 +254,8 @@ function prune() {
   return pruning
 }
 // (kept: whether there's a copy to open or put back; a signed copy's lines have none.)
-const shown = (vs) => vs.map(({ id, at, by, name, size, signed, file }) => ({ id, at, by, name: name || null, size, kept: !!file, ...(signed ? { signed } : {}) }))
+// unsaved: what you had in the editor that never was the file (keepUnsaved).
+const shown = (vs) => vs.map(({ id, at, by, name, size, signed, file, unsaved }) => ({ id, at, by, name: name || null, size, kept: !!file, ...(signed ? { signed } : {}), ...(unsaved ? { unsaved: true } : {}) }))
 // A signing's record as it's shown: checked against its MAC (signstore.js), made over it and the two
 // files it's about, so one changed in the index, or one copied into another file's history, says so
 // (verified: false); and the signed copy, where it still is, against the hash it had when it was made
@@ -459,6 +491,8 @@ export async function open(root, rel, { rootId = null, label = null } = {}) {
   return {
     path: r, name: path.basename(real), kind, ext, size: st.size, mtime: st.mtimeMs, versions: await shownChecked(await versionsOf(real), real), signings: await signingsOf(real), fileId: big ? `${big.dev}:${big.ino}` : null,
     inParts: inParts(ext, st.size) && (ext === '.pdf' || !!partsOf), ...(partsOf ? { left: partsOf.left, model: partsOf.model } : {}),
+    // Changes to it kept from before that never were saved (keepDraft): the page opens with them.
+    draft: rootId ? (await draftOf(rootId, rel)).draft : null,
     saves: st.size <= SAVE_MAX, keep: keepFor(st.size), limits: { open: OPEN_MAX, save: SAVE_MAX, whole: WHOLE_MAX },
     // A PDF one could sign (signStore.MAX_PDF): its SHA-256 as it's opened, which signing then has to find
     // (signing.js); the page sends it for one it reads in parts and can't hash itself.
@@ -591,12 +625,12 @@ const realOf = async (root, rel) => {
   if (real !== realRoot && !real.startsWith(realRoot + path.sep)) throw new Error('Not found')
   return real
 }
-// What the page has of a file that's gone, whole: as it is (buf), or, opened in parts, with the parts
-// the page never had put back from that file's versions (studioparts.merge).
+// What the page has of a file, whole: as it is (buf), or, opened in parts, with the parts the page
+// never had put back from the file, if it's still there, and its versions (studioparts.merge).
 async function wholeOf(root, from, buf, fromParts) {
   if (!fromParts) return buf
   const real = await realOf(root, from)
-  return (await parts.merge(buf, await copiesOf(real))).bytes
+  return (await parts.merge(buf, [real, ...await copiesOf(real)])).bytes
 }
 // Save a copy of it (root, from: where it was): in a folder (dirRel in toRoot, its old one or another
 // of yours), under its name (" 2" when that's taken, never over another file).
@@ -610,20 +644,23 @@ export async function saveCopy(root, from, toRoot, dirRel, name, buf, { inParts:
 // Its download: the file whole, as it is in the page.
 export const wholeFile = (root, from, buf, fromParts) => wholeOf(root, from, buf, !!fromParts)
 
-// A recovery draft of a file that went while it was open, with changes not saved anywhere yet: kept
-// in Studio's folder until it's saved somewhere (Save a copy, Keep editing it there) or downloaded,
-// so a reload or a crash doesn't lose it. Opening the file again (it's gone) opens its draft.
+// A recovery draft of a file with changes not saved anywhere yet: one that went while it was open, one
+// left with a change made meanwhile still to pick from, or whose save failed, and one that's saved only
+// when you say (a sheet, a deck, a page), a few seconds after each change. Kept in Studio's folder until
+// it's saved, there or somewhere else, or let go, so a reload, a crash or a phone that closes the app
+// doesn't lose it. Opening the file again opens it with its draft. mtime: the file's, as the draft's
+// changes were made to it, so one changed since is known.
 const DRAFTS = path.join(DIR, 'drafts')
 const draftKey = (rootId, rel) => crypto.createHash('sha1').update(`${rootId}\n${String(rel || '').replace(/\\/g, '/')}`).digest('hex').slice(0, 24)
-export async function keepDraft(root, rootId, rel, buf, { kind = null, inParts: fromParts = false } = {}) {
-  if (!Buffer.isBuffer(buf) || !buf.length) throw new Error('Expected the file')
+export async function keepDraft(root, rootId, rel, buf, { kind = null, inParts: fromParts = false, mtime = null } = {}) {
+  if (!Buffer.isBuffer(buf)) throw new Error('Expected the file')
   const bytes = await wholeOf(root, rel, buf, fromParts)
   if (bytes.length > SAVE_MAX) throw Object.assign(new Error(`It's ${mb(bytes.length)}, too big to keep as a draft (${mb(SAVE_MAX)} at most). Download it.`), { code: 'too-big-to-save' })
   await fsp.mkdir(DRAFTS, { recursive: true })
   const key = draftKey(rootId, rel)
   await fsp.writeFile(path.join(DRAFTS, `${key}.part`), bytes)
   await fsp.rename(path.join(DRAFTS, `${key}.part`), path.join(DRAFTS, `${key}.bin`))
-  const meta = { root: String(rootId), path: String(rel), name: path.basename(String(rel)), ext: path.extname(String(rel)).toLowerCase(), kind: kind || kindOf(rel), size: bytes.length, at: new Date().toISOString() }
+  const meta = { root: String(rootId), path: String(rel), name: path.basename(String(rel)), ext: path.extname(String(rel)).toLowerCase(), kind: kind || kindOf(rel), size: bytes.length, at: new Date().toISOString(), mtime: Number(mtime) || null }
   writeFileAtomic(path.join(DRAFTS, `${key}.json`), JSON.stringify(meta, null, 1))
   return { draft: meta }
 }
@@ -731,15 +768,87 @@ export async function deckSource(from, upload) {
   }
   return null
 }
+// A model's deck without the pictures it wasn't to put in (DECK_RULES): one from the web would tell its
+// server the deck was opened, with whatever the address carries. Its words stay, as a link to it. had:
+// the deck it was given, whose own pictures stay. What counts is what the deck asks for once it's drawn
+// (webDrawn), not how it's written: an address can be spelt so that its text doesn't show it.
+export async function withoutPictures(md, given = '') {
+  const [text, had] = [lf(md), lf(given)]
+  const PIC = /!\[[^[\]\n]{0,300}(\]\([^)\n]{0,2000}\))/
+  const own = new Set([...String(had).matchAll(new RegExp(PIC, 'g'))].map((m) => m[1]))
+  const at = new RegExp(PIC, 'y')
+  const out = ended(text)
+    .replace(/<style\b[^>]{0,200}>[\s\S]*?(?:<\/style>|$)/gi, (m) => (had.includes(m) ? m : ''))
+    .replace(/url\(\s*(?:["']\s*)?(?:https?:)?\/\/[^)\n]{0,2000}\)|@import[^;\n]{0,2000};?/gi, (m) => (had.includes(m) ? m : 'none'))
+    .replace(/(?<!!)!+(?=\[)/g, (m, i, all) => { at.lastIndex = i + m.length - 1; return own.has(at.exec(all)?.[1]) ? m : '' })
+  const theirs = new Set(await webDrawn(had))
+  const asks = async (x) => (await webDrawn(x)).some((a) => !theirs.has(a))
+  if (!await asks(out)) return out
+  // Only a comment (what a slide is set to, or its notes), the front matter or a style can still name one.
+  // Each comment and the front matter by itself: the ones that ask for one go, the rest stay. (Each is
+  // drawn once, and only so many: a deck has a few.)
+  const seen = new Map()
+  const drawn = async (x) => { if (!seen.has(x)) seen.set(x, seen.size >= 100 || await asks(x)); return seen.get(x) }
+  let left = ''
+  let from = 0
+  for (const m of out.matchAll(/^---[ \t]*\n[\s\S]*?\n---[ \t]*(?=\n|$)|<!--[\s\S]*?-->/g)) {
+    if (m[0][0] === '-' && m.index) continue
+    left += out.slice(from, m.index) + (await drawn(m[0]) ? '' : m[0])
+    from = m.index + m[0].length
+  }
+  left += out.slice(from)
+  if (!await asks(left)) return left
+  // Still one: no comment and no style at all.
+  left = left.replace(/<(?=!--|\/?style)/gi, '&lt;').replace(/(?<!!)!+(?=\[)/g, '').replace(/^---[ \t]*\n(?:[\s\S]*?\n---[ \t]*(?=\n|$))?/, '')
+  if (await asks(left)) throw new Error('The model\'s deck asked for pictures from the web in a way Bridge AI couldn\'t take out, so it wasn\'t kept. Try again, or pick another model.')
+  return left
+}
+const lf = (x) => String(x ?? '').replace(/\r\n?/g, '\n')
+// A comment that's never ended is text: what comes after it on another slide can't end it.
+function ended(md) {
+  const last = md.lastIndexOf('-->')
+  return md.replace(/<!--/g, (m, i) => (i > last ? '&lt;!--' : m))
+}
+// Every address on the web a deck asks for once it's drawn, as Studio draws it (src/components/studio/
+// deck.js): in its pictures, and in the styles its directives set, read as a browser reads them. Only what
+// would load one counts: not an address in a slide's words, its footer or its notes, nor a theme's own font.
+let marp = null
+let themes = null // what Marp's own themes ask for
+const styled = (x) => x.replace(/\\(?:([0-9a-f]{1,6})\s?|\n|(.))/gis, (m, hex, c) => (hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : c || '')).replace(/[\t\n\f\r]+/g, '')
+// (What's all in the deck, data:, and the name of SVG itself aren't asked of anyone. Up to a bracket
+// only: nothing after one is hidden by it.)
+const farIn = (x) => x.replace(/http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)/g, '').replace(/data:[^\s"'()]*/gi, '').match(/(?:https?:|[\\/]{2})[^\s"')]*/gi) || []
+// (In a style, what's in url(…); all of it where one can be named another way.)
+const farInStyle = (x) => { const s = styled(x); return (/@import|(?:image-set|image|src)\(/i.test(s) ? [s] : s.match(/url\([^)]*/gi) || []).flatMap(farIn) }
+async function webDrawn(md) {
+  if (!String(md || '').trim()) return []
+  if (!marp) {
+    const { Marp } = await import('@marp-team/marp-core')
+    marp = new Marp({ ...DRAWN, minifyCSS: false })
+    themes = new Set([...marp.themeSet.themes()].flatMap((t) => farInStyle(t.css)))
+    // (Over a theme with nothing in it: only what the deck itself sets counts, and it's drawn in no time.)
+    marp.themeSet.default = marp.themeSet.add('/* @theme bare */\nsection{width:1280px;height:720px}')
+  }
+  const { html, css } = marp.render(String(md))
+  const far = farInStyle(css)
+  for (const [tag] of html.matchAll(/<(?!a\s)[a-z][^<>]*>/gi)) {
+    for (const [, name, v] of tag.matchAll(/\s(src|srcset|poster|href|xlink:href|style)="([^"]*)"/gi)) {
+      const said = v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+      far.push(...(/^style$/i.test(name) ? farInStyle(said) : farIn(said)))
+    }
+  }
+  return far.filter((a) => !themes.has(a))
+}
 // The slides in a model's answer: its fence and front matter taken off, split at its lines of ---.
-export function deckAnswer(text) {
-  let md = String(text || '').trim()
+export async function deckAnswer(text, had = '') {
+  let md = lf(text).trim()
   const fence = /```(?:markdown|md|marp)?[ \t]*\n([\s\S]*?)\n```/.exec(md)
   if (fence) md = fence[1].trim()
   md = md.replace(/^---[ \t]*\n[\s\S]*?\n---[ \t]*\n/, (m) => (/^\s*(marp|title|theme|paginate|pack)\s*:/m.test(m) ? '' : m))
-  const slides = md.split(/\n[ \t]*---[ \t]*\n/).map((s) => s.trim()).filter((s) => s && s !== '---')
+  const cut = (x) => x.split(/\n[ \t]*---[ \t]*\n/).map((s) => s.trim()).filter((s) => s && s !== '---').slice(0, 40)
+  const slides = cut(await withoutPictures(cut(md).map(ended).join('\n\n---\n\n'), had))
   if (!slides.length) throw new Error('The model\'s answer had no slides in it. Try again, or pick another model.')
-  return { slides: slides.slice(0, 40) }
+  return { slides }
 }
 
 // ---------- Design packs ----------

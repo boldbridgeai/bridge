@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { draftIn, codexBox, promptSafe, typeIn } from './promptsafe.js'
 import { codexMeta, codexRoot } from './transcripts.js'
+import { CODEX_LOGS, isLocal } from './localhome.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // eslint-disable-next-line no-control-regex
@@ -153,7 +154,7 @@ function codexSelected(s) {
 
 export async function codexRewindAndSend(rt, agent, { original, back = 1, text }) {
   const paneId = agent.paneId
-  const sessionsDir = codexRoot()
+  const sessionsDir = isLocal(agent.accountId) ? CODEX_LOGS : codexRoot()
   if (agent.status === 'working') {
     await key(rt, paneId, 'esc')
     await waitFor(rt, paneId, (s) => !/esc to interrupt/i.test(plain(s)) && codexBox(s) !== null, 10000)

@@ -8,6 +8,7 @@ import { base64 } from '../files.js'
 import { W, H, LAYOUTS, LOOKS, colorsOf, fontStack } from '../deck.js'
 import { where } from '../../settings/search.js'
 import { assistKept } from '../../../counts.js'
+import ModelSelect from '../../picker/ModelSelect.jsx'
 
 // The deck editor's parts: a slide drawn at a size, the menus and galleries of its toolbar,
 // presenting, and writing slides with AI.
@@ -387,7 +388,7 @@ export function AiPanel({ file, getSlides, at, mode, setMode, draw, onKeep, onCl
           )}
           {models && models.length > 1 && (
             <label className="sd-ai-field"><span className="muted small">{t('Model')}</span>
-              <select value={model} onChange={(e) => setModel(e.target.value)}>{models.map((m) => <option key={m.id} value={m.id}>{m.label} · {m.provider}</option>)}</select>
+              <ModelSelect label={t('Model')} value={model} onChange={setModel} items={models} />
             </label>
           )}
           {err && (

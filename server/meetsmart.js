@@ -28,7 +28,7 @@ import { Worker } from 'node:worker_threads'
 import { DATA, writeFileAtomic } from './paths.js'
 import * as meetings from './meetings.js'
 import { imageSize } from '../shared/imagesize.js'
-import { ofModel } from '../shared/aiproviders.js'
+import { onlyOf } from './aiconsent.js'
 import { picturesIn, prune } from '../shared/meetdoc.js'
 
 let cfg = {}
@@ -42,9 +42,8 @@ const one = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 const fail = (message, code, status) => Object.assign(new Error(message), code ? { code } : {}, status ? { status } : {})
 const clock = (s) => { const t = Math.max(0, Math.round(Number(s) || 0)); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const ss = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
 const dirOf = (id) => meetings.fileDir(id)
-// allowed: the providers (by id) a phone had allowed as it asked for this, for the whole of it; null
-// on the computer itself (any). As replyAny's only(id): a model on this computer always.
-const onlyOf = (allowed) => (Array.isArray(allowed) ? (id) => { const p = ofModel(id); return !p || allowed.includes(p.id) } : null)
+// (allowed, below: the providers, by id, a phone had allowed as it asked for this, for the whole of
+// it; null on the computer itself, any. onlyOf: as replyAny's only(id), aiconsent.js.)
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError', code: 'stopped' })
 
 // The pictures it may place, and how many: a meeting with hundreds of screenshots offers the model

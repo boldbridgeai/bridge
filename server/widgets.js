@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { dataFile, cacheFile, writeFileAtomic } from './paths.js'
+import { agentName } from '../shared/agentname.js'
 import { clean, cleanData, SOURCES, ICONS, COLORS, ID, LIMITS, DOES } from '../shared/widgets.js'
 import { NO_TOOLS } from './consult.js'
 import { TOOLS } from '../src/tools.js'
@@ -181,11 +182,11 @@ export async function readSource(h, source, args = {}, { fresh = false } = {}) {
       const f = await h.fleet()
       const all = (f?.agents || []).filter((a) => !a.shellTab)
       const only = args.only === 'working' ? all.filter((a) => a.status === 'working') : args.only === 'waiting' ? all.filter((a) => a.status === 'blocked') : all
-      return { number: only.length, rows: only.map((a) => ({ key: a.paneId, title: a.title || a.name || a.kind, project: a.project || null, status: a.status === 'blocked' ? 'waits on you' : a.status, doing: a.asking || a.doing?.text || null })) }
+      return { number: only.length, rows: only.map((a) => ({ key: a.paneId, title: a.name || agentName(a), project: a.project || null, status: a.status === 'blocked' ? 'waits on you' : a.status, doing: a.asking || a.doing?.text || null })) }
     }
     case 'needs': {
       const items = await h.needs()
-      return { number: items.length, rows: items.map((i) => ({ key: i.id, title: i.text || i.task?.needs || i.task?.title || i.meeting?.title, agent: i.agent?.title || (i.kind === 'task' ? 'Chief of Staff' : i.kind === 'meeting' ? 'Meetings' : null), kind: i.type || i.kind, since: when(i.since || i.at) })) }
+      return { number: (await h.needsTotal?.()) ?? items.length, rows: items.map((i) => ({ key: i.id, title: i.text || i.task?.needs || i.task?.title || i.meeting?.title, agent: i.agent?.title || (i.kind === 'task' ? 'Chief of Staff' : i.kind === 'meeting' ? 'Meetings' : null), kind: i.type || i.kind, since: when(i.since || i.at) })) }
     }
     case 'meetings': {
       const n = Number(args.days || 7)

@@ -284,19 +284,19 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   ok(!!(await until(async () => (await p.locator('.mt-places button').allInnerTexts()).map((x) => x.trim()).join('|') === 'All|Planning|Vendors', 6000)), 'taken out of the archive from its menu')
 
   // Asking about your meetings: the answer's [1] opens the meeting it came from, and whatever else the
-  // answer holds (a meeting's words can steer it) is cleaned: no styles, forms or picture scripts, no
+  // answer holds (a meeting's words can steer it) is cleaned: no styles, forms or pictures, no
   // links to other apps, and web links open outside.
   await p.locator('.mt-askall .mt-askbox input').fill('What ships when? hostile')
   await p.locator('.mt-askall .mt-askbox input').press('Enter')
   const answer = p.locator('.mt-askall .mt-a').first()
   await until(async () => /November third/.test(await answer.innerText().catch(() => '')), 15000)
   const got = await answer.evaluate((el) => ({
-    cites: el.querySelectorAll('button.mt-cite').length, styled: el.querySelectorAll('style, [style]').length, forms: el.querySelectorAll('form, input').length,
-    scripts: el.querySelectorAll('[onerror]').length, alt: el.querySelector('img')?.alt || null,
+    cites: el.querySelectorAll('p:first-child button.mt-cite').length, styled: el.querySelectorAll('style, [style]').length, forms: el.querySelectorAll('form, input').length,
+    scripts: el.querySelectorAll('[onerror]').length, imgs: el.querySelectorAll('img').length, words: el.querySelector('.md-left-out')?.textContent || null,
     tel: [...el.querySelectorAll('a')].filter((a) => /^tel:/i.test(a.getAttribute('href') || '')).length,
     web: [...el.querySelectorAll('a[href^="https:"]')].map((a) => `${a.target} ${a.rel}`), html: el.innerHTML.slice(0, 700),
   }))
-  ok(got.cites === 1 && !got.styled && !got.forms && !got.scripts && /^\[1\] <img/.test(got.alt || '') && !got.tel && got.web.length === 1 && got.web[0] === '_blank noreferrer', 'an answer about your meetings is cleaned: its [1] opens the meeting, and styles, forms, picture scripts and app links are gone', got)
+  ok(got.cites === 1 && !got.styled && !got.forms && !got.scripts && !got.imgs && /^1 <img src=x/.test(got.words || '') && !got.tel && got.web.length === 1 && got.web[0] === '_blank noreferrer', 'an answer about your meetings is cleaned: its [1] opens the meeting, styles, forms, pictures and app links are gone, a picture\'s words left as words', got)
 
   // ---------- A meeting: its sections and who said what ----------
   await p.locator('.mt-places button', { hasText: 'Planning' }).click()
@@ -426,10 +426,11 @@ process.exit(1)`)
   // In a smaller window the summary's tools wrap onto two lines, and every one of them still opens:
   // the summary under them used to cover the second line.
   await p.setViewportSize({ width: 1100, height: 700 })
-  await until(async () => (await p.locator('.mt-notes .mt-tools select').count()) === 3, 6000)
+  const pickers = p.locator('.mt-notes .mt-tools :is(select, .ms-btn)') // (the model's is the shared field: ModelSelect.jsx)
+  await until(async () => (await pickers.count()) === 3, 6000)
   await p.waitForTimeout(400)
   const toolsHigh = await p.locator('.mt-notes .mt-tools').evaluate((e) => e.getBoundingClientRect().height).catch(() => 0)
-  ok(!(await covered('.mt-notes .mt-tools select, .mt-notes .mt-tools button')).length && (await p.locator('.mt-notes .mt-tools select').count()) === 3, 'a smaller window: the summary\'s language, model and template can each be opened', { covered: await covered('.mt-notes .mt-tools select, .mt-notes .mt-tools button'), toolsHigh })
+  ok(!(await covered('.mt-notes .mt-tools select, .mt-notes .mt-tools button')).length && (await pickers.count()) === 3 && (await p.locator('.mt-notes .mt-tools .ms-btn').count()) === 1, 'a smaller window: the summary\'s language, model and template can each be opened', { covered: await covered('.mt-notes .mt-tools select, .mt-notes .mt-tools button'), toolsHigh })
   // Its column narrow there (the transcript beside it): the tools have the row to themselves, and
   // Copy is on a row under them, not beside them.
   const narrow = await p.evaluate(() => {
@@ -442,6 +443,27 @@ process.exit(1)`)
   ok(!!(await until(async () => (await p.locator('.mt-items .mt-item').count()) === 3, 8000)), 'each action item on a line of its own', await p.locator('.mt-notes').innerText().catch(() => ''))
   const leads = await p.evaluate(() => [...document.querySelectorAll('.mt-items .mt-item')].map((li) => [...li.querySelectorAll('.mt-item-acts .btn')].map((b) => `${b.textContent.trim()}${b.classList.contains('lead') ? '*' : ''}`).join('|')))
   ok(leads[0] === 'Start an agent*|To Chief of Staff' && leads[2] === 'Start an agent|To Chief of Staff*', 'each with Start an agent and To Chief of Staff, one click each; code leads with the agent, the rest with Chief of Staff', leads)
+  // In a new repository, with no commits: no branch of its own, and why; in a folder that isn't one, too.
+  if (hasGit) {
+    const labs = path.join(kit.home, 'code', 'labs')
+    const plain = path.join(kit.home, 'code', 'plain')
+    for (const d of [labs, plain]) fs.mkdirSync(d, { recursive: true })
+    spawnSync('git', ['-c', 'init.defaultBranch=main', 'init', '-q'], { cwd: labs })
+    await api('/projects', { paths: [labs] })
+    await item(2).locator('button', { hasText: 'Start an agent' }).click({ timeout: 5000 }).catch(() => {})
+    const f = item(2).locator('.mt-start')
+    await until(async () => (await f.locator(`select[aria-label="Project"] option[value="${labs}"]`).count()) === 1, 8000)
+    await f.locator('select[aria-label="Project"]').selectOption(labs).catch(() => {})
+    const own = async () => ({ text: (await f.locator('.mt-start-own').innerText({ timeout: 500 }).catch(() => '')).replace(/\s+/g, ' '), off: await f.locator('.mt-start-own input').isDisabled({ timeout: 500 }).catch(() => null) })
+    ok(!!(await until(async () => { const o = await own(); return o.off && /labs has no commits yet, and a branch starts from one/.test(o.text) }, 8000)), 'Start an agent in a repository with no commits: no branch of its own, and why', await own())
+    await shot(p, `${tag}meeting-start-no-commits`)
+    // (Answered for the test: its folders are all inside a repository, Bridge AI's.)
+    await p.evaluate(() => { const f = window.fetch; window.fetch = (u, ...o) => (/\/api\/repo\?.*%2Fplain(&|$)/.test(String(u)) ? Promise.resolve(new Response(JSON.stringify({ repo: null, noBranch: 'git' }), { headers: { 'Content-Type': 'application/json' } })) : f(u, ...o)) })
+    await f.locator('select[aria-label="Project"]').selectOption(':other').catch(() => {})
+    await f.locator('.mt-start-dir').fill(plain).catch(() => {})
+    ok(!!(await until(async () => { const o = await own(); return o.off && /isn't a git repository/.test(o.text) }, 8000)), 'and in a folder that isn\'t a repository', await own())
+    await f.locator('button', { hasText: 'Cancel' }).click().catch(() => {})
+  }
   await item(0).locator('button', { hasText: 'Start an agent' }).click({ timeout: 5000 }).catch(() => {})
   const panel = item(0).locator('.mt-start')
   ok(!!(await until(async () => (await panel.locator('select[aria-label="Project"]').inputValue().catch(() => '')) === repo, 8000)), 'Start an agent: the project it names, picked', await panel.innerText().catch(() => ''))
@@ -597,7 +619,7 @@ process.exit(1)`)
   const priceT = await cardText('agree on pricing')
   ok(/^answered/i.test(priceT.trim()) && /You asked/.test(priceT) && /What did we agree on pricing with Northwind Traders last time\?/.test(priceT) && /20% off the Team plan/.test(priceT) && /\b1:10\b/.test(priceT) && /Sources/.test(priceT) && /Northwind pricing call ·/.test(priceT), 'one from a past meeting: the question as asked, who asked it and when, the answer, and the meeting it\'s from', priceT)
   const socT = await cardText('SOC 2')
-  ok(/Them asked/.test(socT) && /gpt-5's own knowledge, which may be out of date/.test(socT) && !/Perplexity|Model Providers/.test(socT), "a general one: from the model's own knowledge, said plainly, which may be out of date", socT)
+  ok(/Them asked/.test(socT) && /gpt-5's own knowledge, which may be out of date/i.test(socT) && !/Perplexity|Model Providers/.test(socT), "a general one: from the model's own knowledge, said plainly, which may be out of date", socT)
   const euT = await cardText('EU AI Act start')
   ok(/add a Perplexity key in Settings › Agents & Models › Model Providers/.test(euT) && await aCard('EU AI Act start').locator('button', { hasText: 'Open Model Providers' }).count() === 1, 'one that needs current facts, with no web search set up: says how to add one', euT)
   const webT = await cardText('latest AI Act guidance')
@@ -627,7 +649,7 @@ process.exit(1)`)
   // Settings › Meetings & Voice: what it answers from, what goes where, and how to add a web search.
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'meetings' } })))
   const st = p.locator('.st-meet [data-setting="assist-answers"]')
-  ok(!!(await until(async () => /Answers in AI Assist/i.test(await st.innerText({ timeout: 1000 }).catch(() => '')) && /past meetings that may answer them, go to gpt-5 \(OpenAI\)/.test(await st.innerText().catch(() => '')) && /add a Perplexity key\. Only the question would go to Perplexity, never the transcript/.test(await st.innerText().catch(() => '')), 8000)), 'Settings › Meetings & Voice: what it answers from, what goes to the model, and that only the question would go to a web search', await st.innerText().catch(() => ''))
+  ok(!!(await until(async () => /Answers in AI Assist/i.test(await st.innerText({ timeout: 1000 }).catch(() => '')) && /past meetings that may answer them, go to gpt-5 \(OpenAI\)/i.test(await st.innerText().catch(() => '')) && /add a Perplexity key\. Only the question would go to Perplexity, never the transcript/.test(await st.innerText().catch(() => '')), 8000)), 'Settings › Meetings & Voice: what it answers from, what goes to the model, and that only the question would go to a web search', await st.innerText().catch(() => ''))
   await st.scrollIntoViewIfNeeded().catch(() => {})
   await shot(p, `${tag}meeting-answers-settings`)
   await p.keyboard.press('Escape')
@@ -656,7 +678,7 @@ process.exit(1)`)
   ok(!!(await until(async () => /AI Assist keeps a whiteboard of it from what's said/.test(await bp.innerText().catch(() => '')), 5000)) && !(await bp.locator('.mt-board-parts').count()), 'off, the Board says what it does, and there\'s no board', await bp.innerText().catch(() => ''))
   await bp.locator('.mt-assist-on input').click()
   ok(!!(await until(async () => (await api(`/meetings/${LB.id}`)).board === true && await bp.locator('.mt-assist-on input').isChecked(), 5000)), 'its switch turns the live board on for the meeting')
-  ok(!!(await until(async () => /It uses the model that writes your notes, gpt-5 \(OpenAI\): what's said goes there as it comes, a minute or so at a time, with what's on the board\./.test(await bp.innerText()), 5000)), 'and says plainly where what\'s said goes, and who runs the model', await bp.innerText())
+  ok(!!(await until(async () => /It uses the model that writes your notes, gpt-5 \(OpenAI\): what's said goes there as it comes, a minute or so at a time, with what's on the board\./i.test(await bp.innerText()), 5000)), 'and says plainly where what\'s said goes, and who runs the model', await bp.innerText())
   await p.locator('.mt-view .pane-head button[aria-label="AI Assist"]').click()
   ok(await p.locator('.ai-menu [aria-checked="true"]', { hasText: 'Keep a live board' }).count() === 1, 'AI Assist\'s menu has it too, ticked')
   await p.keyboard.press('Escape')
@@ -749,7 +771,7 @@ process.exit(1)`)
   // Settings › Meetings & Voice: on for every meeting, and what it sends where.
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'meetings' } })))
   const sb = p.locator('.st-meet [data-setting="meeting-board"]')
-  ok(!!(await until(async () => /Keep a live board, in every meeting/.test(await sb.innerText().catch(() => '')) && /what's been said since and what's on the board go to gpt-5 \(OpenAI\)/.test(await sb.innerText().catch(() => '')), 8000)), 'Settings › Meetings & Voice: Live Board, on for every meeting or not, and what it sends where', await sb.innerText().catch(() => ''))
+  ok(!!(await until(async () => /Keep a live board, in every meeting/.test(await sb.innerText().catch(() => '')) && /what's been said since and what's on the board go to gpt-5 \(OpenAI\)/i.test(await sb.innerText().catch(() => '')), 8000)), 'Settings › Meetings & Voice: Live Board, on for every meeting or not, and what it sends where', await sb.innerText().catch(() => ''))
   await sb.scrollIntoViewIfNeeded().catch(() => {})
   await shot(p, `${tag}meeting-board-settings`)
   await p.keyboard.press('Escape')
@@ -767,21 +789,38 @@ process.exit(1)`)
   ok(!!t0 && !!(await until(async () => (await tagsNow()) === t0 + 1, 10000)), 'the board open while the meeting adds to it: what it adds comes in by itself', { t0, now: await tagsNow() })
   const wbox = await wx.p.locator('.wb-canvas').boundingBox()
   const wFrame = () => wx.p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  const drawBox = async (x, y) => {
+  // Where the canvas is clear once the tool is picked: its own panel comes in over the left of it, as
+  // far down as the board's height lets it, and suggestions have their buttons.
+  const used = []
+  const clear = async () => {
+    const at = await wx.p.evaluate(({ b, used }) => {
+      const free = (x, y) => document.elementFromPoint(x, y)?.matches('.excalidraw canvas.interactive')
+      for (let y = b.y + b.height - 140; y > b.y + 80; y -= 20) for (let x = b.x + 40; x < b.x + b.width - 120; x += 20) {
+        if (used.some((u) => Math.abs(u.x - x) < 90 && Math.abs(u.y - y) < 60)) continue
+        if ([0, 20, 40, 60, 80].every((dx) => [0, 16, 32, 48].every((dy) => free(x - 10 + dx, y - 8 + dy)))) return { x, y }
+      }
+      return null
+    }, { b: wbox, used })
+    if (at) used.push(at)
+    return at || { x: wbox.x + 40, y: wbox.y + wbox.height - 140 }
+  }
+  const drawBox = async () => {
     await until(async () => { await wx.p.locator('[data-testid="toolbar-rectangle"]').click({ force: true }); return wx.p.locator('input[data-testid="toolbar-rectangle"]:checked').count() }, 5000, 200)
+    await wFrame()
+    const { x, y } = await clear()
     await wx.p.mouse.move(x, y); await wFrame(); await wx.p.mouse.down(); await wFrame()
     for (let i = 1; i <= 4; i++) { await wx.p.mouse.move(x + i * 15, y + i * 8); await wFrame() }
     await wx.p.mouse.up(); await wFrame(); await wx.p.keyboard.press('Escape')
   }
   const handDrawn = () => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'boards', `${lbId}.excalidraw`), 'utf8')).elements.filter((e) => e.type === 'rectangle' && !e.customData?.bridge?.meeting).length } catch { return -1 } }
   holdSave = true
-  await drawBox(wbox.x + 40, wbox.y + wbox.height - 140)
-  ok(!!(await until(() => wx.p.locator('.wb-state.bad').count(), 6000)), '(an edit on the board, its save held back)')
+  await drawBox()
+  ok(!!(await until(() => wx.p.locator('.wb-state.bad').count(), 6000)), '(an edit on the board, its save held back)', used)
   said(LB.id, [['them', 140, 'Leo will order the launch swag by Tuesday. The team went through the plan for the next two weeks in some detail.']])
   await api(`/meetings/${LB.id}/board`, {})
   ok(!!(await until(async () => (await tagsNow()) === t0 + 2, 10000)) && !(await wx.p.locator('.wb-conflict').count()), 'with an edit not saved yet, what the meeting adds comes in too, without asking which to keep', { now: await tagsNow(), asked: await wx.p.locator('.wb-conflict').count() })
   holdSave = false
-  await drawBox(wbox.x + 140, wbox.y + wbox.height - 140)
+  await drawBox()
   ok(!!(await until(() => handDrawn() === 2 && /Leo: Order the launch swag/.test(boardText(lbId)), 10000)), 'and once it saves, the board has both: your edits and the meeting\'s notes', { handDrawn: handDrawn(), leo: /Leo/.test(boardText(lbId)) })
   ok(wx.errors.length === 0, 'the open board: no page errors', wx.errors)
   await wx.ctx.close()

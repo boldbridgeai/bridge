@@ -483,7 +483,7 @@ for (const [k, v] of Object.entries(${JSON.stringify(Object.fromEntries(Object.e
   await p.locator('.sd-ai button', { hasText: 'Rewrite it' }).click()
   await p.locator('.sd-ai-result .sd-slide').first().waitFor({ timeout: 15000 })
   ok(/1 slide, not in the deck yet/.test(await p.locator('.sd-ai-result').innerText()) && !/Rewritten/.test(file()), 'AI: the rewritten slide shown, not yet in the deck')
-  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await p.locator('.sd-ai').innerText()), 5000, 100)), 'a slide AI Assist wrote says another model wrote it, and why', await p.locator('.sd-ai').innerText())
+  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/i.test(await p.locator('.sd-ai').innerText()), 5000, 100)), 'a slide AI Assist wrote says another model wrote it, and why', await p.locator('.sd-ai').innerText())
   await p.unroute('**/api/studio/deck/ai')
   await shot(p, `${tag}deck-ai-slide`)
   await p.locator('.sd-ai button', { hasText: 'Keep it' }).click()

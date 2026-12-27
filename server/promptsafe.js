@@ -5,6 +5,8 @@
 // before Enter goes, and leaves once Enter has taken it. When it doesn't, that's said, never that
 // it went.
 import { adapter, caps } from './agents.js'
+import { isLocal } from './localhome.js'
+import { stateOf } from './localgate.js'
 import { promptUp } from '../src/components/questionParse.js'
 
 // eslint-disable-next-line no-control-regex
@@ -134,6 +136,8 @@ const ours = (left, text) => left.trim() === String(text).trim()
 export async function promptSafe(rt, paneId, text, agent, { keep = false, held = false } = {}) {
   // (Its program gone, its terminal back at a shell: nothing is typed there, which would run it.)
   if (agent && await rt.agentGone?.(paneId)) throw new AgentGone(adapter(agent.kind).label)
+  // (On a model of this computer's, with no way to it any more: localagents.js cutOff.)
+  if (isLocal(agent?.accountId) && !stateOf(paneId)) throw new AgentGone(adapter(agent.kind).label, 'has to be started again')
   let cleared = null
   let screen = null
   // One whose questions are read from its screen (agents.js prompt: Antigravity CLI): never pasted
@@ -191,8 +195,9 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false, held =
     if (cleared && codexBox(await rt.read(paneId, 40).catch(() => ''))) throw new Error(`Codex's input box already has text in it ("${cleared.slice(0, 80)}") and it couldn't be cleared. Clear it in the Terminal tab, then send again.`)
   }
   // held: it waited for the agent, which may have ended as it started since. One whose box can't be
-  // read is typed into blind, so its program is looked at right before.
-  if (held && agent && !readsBox(agent.kind) && rt.agentUp) {
+  // read is typed into blind, so its program is looked at right before. (Always, for one whose screen
+  // says when its box is up: agents.js drawn.)
+  if ((held || adapter(agent?.kind).drawn) && agent && !readsBox(agent.kind) && rt.agentUp) {
     const up = await rt.agentUp(paneId)
     if (up === 'gone') throw new AgentGone(adapter(agent.kind).label)
     if (up === 'starting') throw new NotAtPrompt('it\'s still starting')
@@ -213,7 +218,7 @@ const LEAVE_MS = 2000 // for it to leave once Enter is pressed
 
 // Not taken: still in the box after Enter twice (left), or never shown in it.
 export class AgentGone extends Error {
-  constructor(name) { super(`${name} has stopped, so this wasn't sent. Restart it, then send again.`); this.code = 'agent_gone' }
+  constructor(name, why = 'has stopped') { super(`${name} ${why}, so this wasn't sent. Restart it, then send again.`); this.code = 'agent_gone' }
 }
 export class NotTaken extends Error {
   constructor(name, left) {

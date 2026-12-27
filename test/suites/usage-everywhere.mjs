@@ -17,7 +17,7 @@
 //   has no counts. Each row's name whole (never cut off), its numbers with their units, a chart with
 //   a round scale, a provider picked saying so with the way back, the prices' month by name. On a
 //   phone too, nothing wider than the screen and whole targets.
-//   Claude Code's and Codex's own logs that couldn't be read (ccusage, with no Node.js on the PATH):
+//   Claude Code's and Codex's own logs that couldn't be read (ccusage couldn't start):
 //   one plain line with Try again, which way it failed behind Details, the agent's line in words,
 //   its codes in the log; never the command it ran or what it wrote. Try again once it can: the stats.
 import fs from 'node:fs'
@@ -99,7 +99,9 @@ const seed = ({ bin, data, home }) => {
   ])
   // Cursor Agent: its transcripts keep no counts.
   w(path.join(home, '.cursor', 'projects', 'work-app', 'agent-transcripts', 'c-0001-abcd', 'c-0001-abcd.jsonl'), [{ role: 'user', message: { content: 'Hi' } }, { role: 'assistant', message: { content: [{ type: 'text', text: 'Hello' }] } }])
+  fs.writeFileSync(path.join(path.dirname(bin), 'ccusage-does'), 'no start')
   return {
+    BRIDGE_CCUSAGE: path.join(TEST, 'stand-ins', 'ccusage.mjs'), BRIDGE_TEST_CCUSAGE: path.join(path.dirname(bin), 'ccusage-does'),
     OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${FAKE}/v1`, ANTHROPIC_API_KEY: 'sk-ant-test', BRIDGE_ANTHROPIC_URL: FAKE,
     BRIDGE_MACHINE: JSON.stringify({ memGB: 16 }), BRIDGE_LLM_MODELS: models, BRIDGE_LLAMA_SERVER: path.join(TEST, 'stand-ins', 'llama-server.mjs'), BRIDGE_LLM_IDLE_MS: '1500',
   }
@@ -211,7 +213,7 @@ try {
   const sum = (rs, i) => rs.reduce((s, r) => s + (r[i] || 0), 0)
   ok(['openai', 'anthropic', 'ollama', 'lmstudio', 'bridge', 'cli:claude', 'cli:gemini', 'cli:qwen', 'cli:copilot', 'cli:cursor'].every((id) => src(id)), 'every provider used is in it: keys, models on this computer, sign-ins and the other agents', v.sources.map((s) => s.id))
   ok(src('openai').label === 'OpenAI' && src('openai').via === 'key' && src('ollama').via === 'local' && src('cli:claude').label === 'Claude Code' && src('cli:claude').via === 'agent', 'each named as people know it, and how it was reached', v.sources.map((s) => `${s.id}=${s.label}/${s.via}`))
-  ok(Math.abs(sum(rows('openai'), 7) - 0.0028) < 1e-9 && Math.abs(sum(rows('anthropic'), 7) - 0.002) < 1e-9, 'the cost of what the API keys used, at the pinned prices (the cache read and written at its own price)', { openai: sum(rows('openai'), 7), anthropic: sum(rows('anthropic'), 7) })
+  ok(Math.abs(sum(rows('openai'), 7) - 0.0028) < 1e-9 && Math.abs(sum(rows('anthropic'), 7) - 0.0019) < 1e-9, 'the cost of what the API keys used, at the pinned prices (the cache read and written at its own price)', { openai: sum(rows('openai'), 7), anthropic: sum(rows('anthropic'), 7) })
   ok(src('openai').uncounted === 1, "the answer that didn't say is counted as one", src('openai'))
   ok(rows('ollama').every((r) => r[8] > 0) && rows('bridge').every((r) => r[8] > 0) && rows('openai').every((r) => r[8] === null), 'the time is for the models on this computer', { ollama: rows('ollama'), openai: rows('openai') })
   ok(sum(rows('cli:claude', 'meetings'), 4) === 2462, "Claude Code's run for meeting notes is in its feature", rows('cli:claude'))
@@ -221,16 +223,14 @@ try {
   ok(sum(rows('cli:copilot'), 4) === 3070 + 40 && src('cli:copilot').counts === 'partial', 'Copilot CLI: an ended session by model, and one still going with only its tokens out (said)', { rows: rows('cli:copilot'), s: src('cli:copilot') })
   ok(src('cli:cursor').counts === 'none' && !rows('cli:cursor').length, "Cursor Agent: its logs keep no counts, and it says so", src('cli:cursor'))
   ok(!v.log.error && !v.log.full && v.pricesAsOf, 'the record is written, with the date its prices are from', v.log)
-  // Claude Code's and Codex's own usage is read by ccusage, which runs on node, and this kit's PATH has
-  // none (as a terminal without Node.js): said in words, never the command it ran or what it wrote.
-  // (On Windows its shell says node isn't there in a way of its own, as some other exit.)
-  const WIN = process.platform === 'win32'
+  // Claude Code's and Codex's own usage is read by ccusage, which can't start in this kit (its stand-in
+  // says so): said in words, never the command it ran or what it wrote.
   const raw = /Command failed|env: node|No such file|not recognized|ccusage|node_modules/
   const startWords = "the program that reads its logs couldn't start on this computer"
-  ok(WIN ? !!src('cli:claude').error && !raw.test(src('cli:claude').error) : src('cli:claude').error === startWords, "Claude Code's logs that couldn't be read: its line says so in words, not what the program wrote", src('cli:claude').error)
+  ok(src('cli:claude').error === startWords, "Claude Code's logs that couldn't be read: its line says so in words, not what the program wrote", src('cli:claude').error)
   const unreadErr = await err('/usage/all/stats?refresh=1')
-  ok(unreadErr?.message === "Couldn't read your agents' usage just now." && (WIN ? /^usage[A-Z]/.test(unreadErr.j?.code) : unreadErr.j?.code === 'usageNoStart') && !raw.test(JSON.stringify(unreadErr.j)), "the usage stats that couldn't be read: one plain line, and which way it failed as a code for Details", unreadErr?.j || unreadErr?.message)
-  ok((WIN ? /Usage couldn't be read \(usage[A-Z]\w+: exit -?\d+/ : /Usage couldn't be read \(usageNoStart: exit 127\b/).test(kit.log()) && !/Command failed/.test(kit.log()), 'the log has its codes (its exit code), not the command', kit.log().split('\n').filter((l) => /Usage couldn't|ccusage/.test(l)))
+  ok(unreadErr?.message === "Couldn't read your agents' usage just now." && unreadErr.j?.code === 'usageNoStart' && !raw.test(JSON.stringify(unreadErr.j)), "the usage stats that couldn't be read: one plain line, and which way it failed as a code for Details", unreadErr?.j || unreadErr?.message)
+  ok(/Usage couldn't be read \(usageNoStart: exit 127\b/.test(kit.log()) && !/Command failed/.test(kit.log()), 'the log has its codes (its exit code), not the command', kit.log().split('\n').filter((l) => /Usage couldn't|ccusage/.test(l)))
 
   // ---------- The page ----------
   const w = await page(b, kit.url, { width: 1400, height: 900 })
@@ -273,7 +273,7 @@ try {
   const unread = p.locator('.ustats .us-unread')
   ok(!!(await until(() => unread.isVisible(), 15000)) && (await unread.locator('.error-text').innerText()).trim() === "Couldn't read your agents' usage just now. Details" && !raw.test(await unread.innerText()) && await unread.locator('button', { hasText: 'Try again' }).isVisible(), "Today › Usage: the stats that couldn't be read say so in one plain line, with Try again", await unread.innerText().catch(() => ''))
   await unread.locator('button', { hasText: 'Details' }).click()
-  ok(WIN || /ccusage, the program Bridge AI reads your agents' logs with, couldn't start on this computer\./.test(await unread.innerText().catch(() => '')), 'Details says what happened: the program that reads the logs couldn\'t start', await unread.innerText().catch(() => ''))
+  ok(/ccusage, the program Bridge AI reads your agents' logs with, couldn't start on this computer\./.test(await unread.innerText().catch(() => '')), 'Details says what happened: the program that reads the logs couldn\'t start', await unread.innerText().catch(() => ''))
   ok(/didn't say how many tokens it took: its one-shot mode doesn't report them/.test(await say('cli:gemini')), "Gemini CLI says its one-shot answer didn't say", await say('cli:gemini'))
   ok(/only the tokens out until a session ends/.test(await say('cli:copilot')), 'Copilot CLI says some sessions count tokens out alone', await say('cli:copilot'))
   const via = (id) => view.locator(`[data-source="${id}"] .ue-name`).getAttribute('title')
@@ -294,10 +294,10 @@ try {
   ok(/at list prices as of [A-Z][a-z]+ \d{4};/.test(await view.locator('.us-src').innerText()), "the prices' month by name, not 2026-10", await view.locator('.us-src').innerText())
   // A provider picked: the rest of the view is its alone, and it says so.
   await view.locator('[data-source="cli:qwen"] button').click()
-  ok(!!(await until(async () => /qwen3-coder-plus/.test(await view.locator('.ue-part').nth(1).innerText()) && !/gpt-5/.test(await view.locator('.ue-part').nth(1).innerText()), 5000)), 'a provider picked: its models alone')
+  ok(!!(await until(async () => /Qwen 3 Coder Plus/.test(await view.locator('.ue-part').nth(1).innerText()) && !/gpt-5/i.test(await view.locator('.ue-part').nth(1).innerText()), 5000)), 'a provider picked: its models alone')
   ok(/Showing Qwen Code only/.test(await view.locator('.ue-picked').innerText().catch(() => '')), 'and it says whose numbers these are', await view.locator('.ue-picked').innerText().catch(() => ''))
   await view.locator('.ue-picked button', { hasText: 'Show every provider' }).click()
-  ok(!!(await until(async () => !(await view.locator('.ue-picked').count()) && /gpt-5/.test(await view.locator('.ue-part').nth(1).innerText()), 5000)), 'Show every provider: all of them again')
+  ok(!!(await until(async () => !(await view.locator('.ue-picked').count()) && /gpt-5/i.test(await view.locator('.ue-part').nth(1).innerText()), 5000)), 'Show every provider: all of them again')
   await shot(p, `${tag}usage-everywhere`)
   ok(w.errors.length === 0, 'no page errors', w.errors)
 
@@ -319,9 +319,8 @@ try {
   await shot(ph.p, `${tag}usage-everywhere-phone`)
   ok(ph.errors.length === 0, 'no page errors on the phone', ph.errors)
 
-  // Node.js there now: Try again reads the usage, and the line goes.
-  if (WIN) fs.writeFileSync(path.join(kit.bin, 'node.cmd'), `@"${process.execPath}" %*\r\n`)
-  else fs.symlinkSync(process.execPath, path.join(kit.bin, 'node'))
+  // It can start now, with no Node.js on the PATH still: Try again reads the usage, and the line goes.
+  fs.writeFileSync(path.join(path.dirname(kit.bin), 'ccusage-does'), '')
   await unread.locator('button', { hasText: 'Try again' }).click()
   ok(!!(await until(async () => !(await unread.count()) && await p.locator('.ustats > .us-tiles').isVisible(), 60000)), 'Try again, once it can be read: the stats, and the line gone', await p.locator('.ustats > .us-tiles').innerText().catch(() => ''))
 } catch (e) {

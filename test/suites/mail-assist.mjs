@@ -9,7 +9,7 @@
 // index is never opened.
 // On a Mac, the rest, on a made-up Apple Mail (its index and .emlx files in the server's own home
 // folder) and a stand-in calendar (bridgecal), with the stand-in model: Done and Remind me kept by
-// Bridge AI (off Needs you and back, a reminder that comes back saying so, new mail bringing a
+// Bridge AI (off Needs You and back, a reminder that comes back saying so, new mail bringing a
 // thread back, "remind me if nobody answers" going by itself once someone does); new mail seen as
 // Mail's index changes, and a message read once, then kept; How You Write from sent mail too (your
 // own words only, not what they quote or the signature); a draft that says which model and exactly
@@ -138,13 +138,13 @@ async function onMac() {
 
   await api('/mail/mark', { key: 'c11', id: 1, mark: 'done', subject: 'Can you review the launch plan by today?' })
   r = await api('/mail')
-  ok(bucket(1) === 'done' && !!r.messages.find((m) => m.id === 1).done && r.needs === r.messages.filter((m) => m.bucket === 'needs').length && !r.messages.some((m) => m.id === 1 && m.bucket === 'needs'), 'Done takes the thread off Needs you, kept by Bridge AI', r.messages.find((m) => m.id === 1))
+  ok(bucket(1) === 'done' && !!r.messages.find((m) => m.id === 1).done && r.needs === r.messages.filter((m) => m.bucket === 'needs').length && !r.messages.some((m) => m.id === 1 && m.bucket === 'needs'), 'Done takes the thread off Needs You, kept by Bridge AI', r.messages.find((m) => m.id === 1))
   const marks = JSON.parse(fs.readFileSync(path.join(kit.data, 'mail', 'marks.json'), 'utf8'))
   ok(marks.threads.c11?.mark === 'done', 'in the data folder (mail/marks.json)', marks)
   // Undo: put back as it was.
   await api('/mail/mark', { key: 'c11', mark: 'clear' })
   r = await api('/mail')
-  ok(bucket(1) === 'needs', 'Undo puts it back in Needs you', bucket(1))
+  ok(bucket(1) === 'needs', 'Undo puts it back in Needs You', bucket(1))
   await api('/mail/mark', { key: 'c11', id: 1, mark: 'done' })
 
   const bad = await err('/mail/mark', { key: 'c13', id: 4, mark: 'later', until: new Date(Date.now() - 60e3).toISOString() })
@@ -155,7 +155,7 @@ async function onMac() {
   await sleep(3000)
   r = await api('/mail?refresh=1')
   const back = r.messages.find((m) => m.id === 4)
-  ok(back.bucket === 'needs' && back.reasons[0] === 'Reminder' && !!back.reminded, 'and at its time it\'s back in Needs you, saying it\'s a reminder', back)
+  ok(back.bucket === 'needs' && back.reasons[0] === 'Reminder' && !!back.reminded, 'and at its time it\'s back in Needs You, saying it\'s a reminder', back)
 
   // Remind me if nobody answers: on the contract, then Kim answers and it goes by itself.
   await api('/mail/mark', { sent: 130, conv: 300, mark: 'nudge', until: new Date(Date.now() + 2000).toISOString(), subject: 'Contract for the pilot', to: 'Kim Ito' })
@@ -226,7 +226,7 @@ INSERT INTO messages VALUES (141, 0, 0, 0, ${t2 + 6}, ${t2 + 1}, 1, 1, 91, 141, 
   let d = await api('/mail/1/draft', {})
   const asked = model.requests().filter((x) => DRAFT_ASK.test(JSON.stringify(x.messages))).at(-1)
   const user = asked?.messages.find((x) => x.role === 'user')?.content || ''
-  ok(d.draft.startsWith('Hi Dana,') && !d.draft.includes('```') && d.model === 'openai:gpt-5' && /gpt-5/.test(d.modelLabel) && d.local === false, 'a draft in your voice, by the model for meeting notes, saying which', d)
+  ok(d.draft.startsWith('Hi Dana,') && !d.draft.includes('```') && d.model === 'openai:gpt-5' && /gpt-5/i.test(d.modelLabel) && d.local === false, 'a draft in your voice, by the model for meeting notes, saying which', d)
   ok(/Can you review the launch plan by today/.test(user) && /Send it over when it's ready/.test(user) && /Writes short, friendly replies/.test(user) && /Hey Lee, works for me/.test(user) && /item 1 this afternoon/.test(user),
     'what went to the model: the email, what it quotes, your How You Write profile and your replies (one to Dana)', user.slice(0, 900))
   ok(!/Rollout call|budget sheet|Big savings/.test(user), 'and nothing from other mail', user.slice(0, 300))

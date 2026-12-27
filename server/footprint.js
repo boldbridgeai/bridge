@@ -227,6 +227,7 @@ export function sample() {
       const r = out.get(pid)
       if (r) add(kind, r.mb, cpuOf(pid, r.s), names.has(kind) ? { model: names.get(kind) } : undefined)
     }
+    // (Only a chat left open since before 3.31.0: they ask the server's since, localchat.js.)
     for (const c of chats) add('llm-chat', c.mb, cpuOf(c.pid, c.s))
     for (const pid of seen.keys()) if (pid !== process.pid && !out.has(pid) && !chats.some((c) => c.pid === pid)) seen.delete(pid)
     // The app's, as it last said (asked afresh when the page looks).

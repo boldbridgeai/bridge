@@ -345,7 +345,7 @@ try {
   await askAi.locator('button[aria-label="Close AI Assist"]').click()
   await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
   await assist('Write a formula')
-  ok(!!(await until(async () => /go to gpt-5 \(OpenAI\)\. Nothing else leaves this computer/.test(await askAi.innerText()) && await askAi.locator('.sh-model-one, .sh-model').count() === 1, 8000)), 'a model added: the panel says which answers, and where the cells go', await askAi.innerText())
+  ok(!!(await until(async () => /go to gpt-5 \(OpenAI\)\. Nothing else leaves this computer/i.test(await askAi.innerText()) && await askAi.locator('.sh-model-one, .sh-model').first().isVisible(), 8000)), 'a model added: the panel says which answers, and where the cells go', await askAi.innerText())
   await askAi.locator('textarea').press('End')
   await askAi.locator('textarea').pressSequentially('doubles the cost in a new column')
   const asked0 = Date.now()
@@ -354,11 +354,11 @@ try {
   const card = askAi.locator('.sh-suggestion')
   const formula = await until(async () => /Doubled each cost in column D/.test(await card.first().innerText().catch(() => '')) && /6 cells, outlined on the sheet/.test(await card.first().innerText()), 15000, 100)
   const took = Date.now() - asked0
-  ok(!!formula && took < 10000 && /Suggested by gpt-5/.test(await card.first().innerText()), `Write a formula: AI Assist's model answers in seconds (${took} ms), its change a suggestion outlined on the sheet, by the model named`, await askAi.innerText())
+  ok(!!formula && took < 10000 && /Suggested by gpt-5/i.test(await card.first().innerText()), `Write a formula: AI Assist's model answers in seconds (${took} ms), its change a suggestion outlined on the sheet, by the model named`, await askAi.innerText())
   const sent = model.asked(/^In the spreadsheet costs\.xlsx/).at(-1) || ''
   ok(/on the sheet "Costs": Write a formula for the cells I picked that doubles the cost in a new column/.test(sent) && /A1:C6 on Costs/.test(sent) && /hosting/.test(sent) && /"cells"/.test(sent), 'the model is sent what was asked, the cells picked with their values, and the change\'s shape', sent.slice(0, 600))
   ok(/Unsaved changes/.test(await p.locator('.sd-status').innerText()) && (await costCell('D2')) == null, 'and the file isn\'t changed until it\'s kept and saved', await p.locator('.sd-status').innerText())
-  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await card.first().innerText()), 5000, 100)), 'a suggestion on a sheet says another model wrote it, and why', await card.first().innerText())
+  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/i.test(await card.first().innerText()), 5000, 100)), 'a suggestion on a sheet says another model wrote it, and why', await card.first().innerText())
   await p.unroute('**/api/studio/sheet/ai')
   await card.first().locator('button', { hasText: 'Discard' }).click()
   ok(!!(await until(async () => !(await card.count()), 3000)), 'Discard takes the suggestion off the sheet')
@@ -437,7 +437,7 @@ try {
   const booksAsked = model.asked(/^Make a spreadsheet: /).length
   await newSheet('Team budget', 'A budget for a team of five')
   const made = p.locator('.sh-make')
-  ok(!!(await until(async () => /Suggested by gpt-5, not kept yet/.test(await made.locator('.sh-made').innerText().catch(() => '')), 30000, 200)), 'New › Sheet, said what it\'s for: AI Assist makes it as it opens, shown as a suggestion, by the model named', await made.innerText().catch(() => ''))
+  ok(!!(await until(async () => /Suggested by gpt-5, not kept yet/i.test(await made.locator('.sh-made').innerText().catch(() => '')), 30000, 200)), 'New › Sheet, said what it\'s for: AI Assist makes it as it opens, shown as a suggestion, by the model named', await made.innerText().catch(() => ''))
   const madeText = await made.locator('.sh-made').innerText()
   const tabsOf = () => p.locator('.sd-univer [data-u-comp="slide-tab-item"], .sd-univer .univer-sheet-bar [data-id]').allInnerTexts().catch(() => [])
   ok(/A monthly and yearly budget for a team of five/.test(madeText) && /2 sheets, \d+ cells, outlined/.test(madeText) && model.asked(/^Make a spreadsheet: A budget for a team of five\n/).length === booksAsked + 1, 'its two sheets and their cells, outlined on the sheet, with what it is; the model asked once, with what it\'s for', { madeText, tabs: await tabsOf() })

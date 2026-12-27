@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import AgentMark from './agentMark.jsx'
 import { USAGE_OFF_WHY } from '../Usage.jsx'
-import { modelOption } from '../ModelChip.jsx'
+import ModelSelect from '../picker/ModelSelect.jsx'
+import { learnNames, modelLabel } from '../../models.js'
 import { t, tn, tx } from '../../i18n/index.js'
 import { api, settingsChanged, refetch } from '../../api.js'
 import { useFeature } from '../../trials.js'
@@ -53,8 +54,9 @@ export function SaveNote({ note }) {
   return <p className="st-note ok"><Icon name="check" size={13} /> {t('Saved')}</p>
 }
 
-// The default agent, and the model it starts with: Settings › Agents & Models › Agents, first.
-export function DefaultAgent({ s, save, agents, onMore }) {
+// The default agent, and the model it starts with: Settings › Agents & Models › Agents. modelAbove: that
+// agent's own row above has its model already (what it Starts with), so it isn't here a second time.
+export function DefaultAgent({ s, save, agents, onMore, modelAbove }) {
   const eff = s.effective
   const installed = (agents || []).filter((a) => a.installed)
   const def = eff.defaultAgent || 'claude'
@@ -74,8 +76,8 @@ export function DefaultAgent({ s, save, agents, onMore }) {
         ))}
         <button type="button" className="st-agent ghost" onClick={onMore}><Icon name="plus" size={14} /><span>{t('More agents')}</span></button>
       </div>
-      {defAgent && (defAgent.modelFlag
-        ? <Line setting="default-model" label={t('Default model for {agent}', { agent: defAgent.label })} hint={t("Empty: {agent}'s own default.", { agent: defAgent.label })}
+      {defAgent && !modelAbove?.(def) && (defAgent.modelFlag
+        ? <Line setting="default-model" label={t('Default model for {agent}', { agent: defAgent.label })} hint={t("What new ones start on, unless you pick another.")}
             title={eff.runtime === 'herdr' ? t("Any model name the CLI accepts works. With herdr, agents herdr starts itself (Claude, Codex, Gemini, Grok, Cursor) use the model set in the agent's own settings.") : t('Any model name the CLI accepts works.')}>
             <ModelField key={def} kind={def} label={defAgent.label} value={model} models={defAgent.models} onSave={(v) => save({ agents: { ...(eff.agents || {}), [def]: { ...(eff.agents?.[def] || {}), model: v || undefined } } })} />
           </Line>
@@ -190,7 +192,7 @@ export function AgentsAdvanced({ s, save }) {
           {eff.runtime !== 'herdr' && (
             <label className="st-check" data-setting="keep-agents">
               <input type="checkbox" checked={eff.keepAgents !== false} onChange={(e) => save({ keepAgents: e.target.checked })} />
-              <span><b>{t('Keep agents running when Bridge AI quits')}</b> <span className="muted small">{t('Off: they stop with it, and resume next time.')} <More>{t('They carry on through updates and restarts, and Bridge AI picks them up as they are when it starts. Off: they stop with it, and Claude Code and Codex resume their conversations next time.')}</More></span></span>
+              <span><b>{t('Keep agents running when Bridge AI quits')}</b> <span className="muted small">{t('Off: they stop with it, and resume next time.')} <More>{t('They carry on through updates and restarts, and Bridge AI picks them up as they are when it starts. Off: they stop with it, and Claude Code and Codex resume their conversations next time.')} {t('Agents on a model on this computer stop with it either way, and go on in their conversations next time.')}</More></span></span>
             </label>
           )}
         </section>
@@ -230,17 +232,16 @@ function HerdrSession({ value, onSave }) {
 function ModelField({ kind, label, value, models = [], onSave }) {
   const [live, setLive] = useState(null)
   const [v, setV] = useState(value)
-  const [other, setOther] = useState(false)
   useEffect(() => { setV(value) }, [value])
   useEffect(() => {
     if (!kind) return
     let gone = false
-    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => { if (!gone) setLive(r) }).catch(() => {})
+    api(`/agent-models/${encodeURIComponent(kind)}`).then((r) => { if (!gone) { learnNames(r); setLive(r) } }).catch(() => {})
     return () => { gone = true }
   }, [kind])
   const list = live?.models?.length ? live.models : models
-  const labels = live?.labels || null
-  const custom = other || (!!value && list.length > 0 && !list.includes(value))
+  // What it starts with when nothing's picked, by name where it's known.
+  const usual = live?.stands?.default
   if (!list.length) {
     return (
       <div className="st-row">
@@ -252,19 +253,8 @@ function ModelField({ kind, label, value, models = [], onSave }) {
   }
   return (
     <div className="st-row">
-      <select className="st-input" value={custom ? '\u0000other' : value} aria-label={t('Default model for {agent}', { agent: label || kind })}
-        onChange={(e) => {
-          if (e.target.value === '\u0000other') { setOther(true); setV(value) }
-          else { setOther(false); setV(e.target.value); onSave(e.target.value) }
-        }}>
-        <option value="">{t("{agent}'s default", { agent: label || kind })}</option>
-        {list.map((m) => <option key={m} value={m}>{modelOption(m, labels)}</option>)}
-        <option value={'\u0000other'}>{t('Other…')}</option>
-      </select>
-      {custom && (
-        <input className="st-input mono" autoFocus={other} value={v} onChange={(e) => setV(e.target.value)} placeholder={t('A model name')} aria-label={t('Model name')}
-          onBlur={() => { const next = v.trim(); if (next !== value) onSave(next); if (!next) setOther(false) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} spellCheck={false} />
-      )}
+      <ModelSelect className="st-input" label={t('Default model for {agent}', { agent: label || kind })} kind={kind} info={live || { models: list }} value={value} onChange={onSave} typed
+        name={!value && usual ? modelLabel(usual, live?.labels) : null} tops={[{ id: '', name: t("{agent}'s own default", { agent: label || kind }), sub: usual ? t('{model} now', { model: modelLabel(usual, live?.labels) }) : null }]} />
     </div>
   )
 }

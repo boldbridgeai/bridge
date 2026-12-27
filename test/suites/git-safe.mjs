@@ -40,6 +40,7 @@
 //     through a program it doesn't run; one whose settings keep its files elsewhere says so in a
 //     line, never as no changes. Light and dark, a computer's width and a phone's, nothing run.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { startKit, checks, until, browser, page, shot, showView, TEST, OUT, IS_WIN } from '../lib/harness.mjs'
@@ -49,7 +50,7 @@ const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${n
 const slash = (p) => String(p).replace(/\\/g, '/')
 
 // ---------- In this process: each module as the server runs it ----------
-const U = path.join(OUT, 'git-safe-unit')
+const U = path.join(OUT, `git-safe-unit${process.env.BRIDGE_TEST_BROWSER === 'webkit' ? '-webkit' : ''}`) // (both browsers' runs can go at once)
 fs.rmSync(U, { recursive: true, force: true })
 fs.mkdirSync(U, { recursive: true })
 process.env.BRIDGE_HOME = path.join(U, 'data') // (this process's own: nothing of yours)
@@ -278,7 +279,15 @@ await part('Own branch (worktrees.js)', async () => {
   // A repository with hooks and a filter that only cleans (as nbstripout does): a worktree is made.
   const r = hostile(repo(path.join(U, 'own')), M, { smudge: false })
   const info = await worktrees.info(r, { label: 'Fix it' })
-  ok(info.repo && info.branches.includes('main') && info.branch === 'bridge/fix-it', 'the new agent dialog: its branches and the branch a launch would use', info)
+  ok(info.repo && info.branches.includes('main') && info.branch === 'bridge/fix-it' && !info.noBranch && await worktrees.canBranch(r), 'the new agent dialog: its branches and the branch a launch would use', info)
+  // One with no commits yet, one that isn't a repository: no own branch there, and which it is.
+  // (Outside this one's own folders, which are in Bridge AI's repository.)
+  const empty = path.join(U, 'own-empty'), plain = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-no-git-'))
+  fs.mkdirSync(empty, { recursive: true })
+  gitIn(empty, 'init', '-q')
+  const no = [await worktrees.info(empty), await worktrees.info(plain)]
+  ok(no[0].repo && no[0].noBranch === 'commit' && !no[1].repo && no[1].noBranch === 'git' && !(await worktrees.canBranch(empty)) && !(await worktrees.canBranch(plain)), 'a repository with no commits, and a folder that isn\'t one: no own branch, and why', no)
+  fs.rmSync(plain, { recursive: true, force: true })
   const t = await worktrees.create(r, { label: 'Fix it' })
   ok(fs.existsSync(path.join(t.folder, 'notes.md')) && gitIn(r, 'branch', '--list', t.branch).includes(t.branch), 'a worktree on its own branch', t)
   const gone = await worktrees.tidy(t.folder)

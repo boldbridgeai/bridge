@@ -1,12 +1,13 @@
-// What Claude Code's short names stand for, in the message box's model menu (server/models.js,
-// src/components/ModelChip.jsx), from made-up agents and transcripts (no server): an agent asked
+// What Claude Code's short names stand for, in the model picker (server/models.js,
+// src/models.js), from made-up agents and transcripts (no server): an agent asked
 // for "opus" that replies as claude-opus-5-5 teaches the menu that Opus is Opus 5.5; one started on
 // your default teaches what that is; a reply from before a /model since doesn't count; a newer
 // reply moves the name on (a Claude Code update); and it's still known after a restart
 // (model-names.json).
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, OUT, ROOT } from '../lib/harness.mjs'
+import { checks, OUT } from '../lib/harness.mjs'
+import { agentRows, rowOf } from '../../src/models.js'
 
 const { ok, done } = checks('model-names')
 
@@ -83,11 +84,13 @@ const load = async (tag) => {
   ok(v.named?.opus === 'claude-opus-5-6', 'and known again after a restart, before any reply', v.named)
 }
 
-// The menu's labels, as ModelChip.jsx makes them, from what the server says.
+// The picker's rows (src/models.js agentRows), from what the server says each short name stands for.
 {
-  const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'ModelChip.jsx'), 'utf8')
-  ok(/BEHIND\[short\]/.test(src) && /data\.named/.test(src), 'the chip reads the names the server sends')
-  ok(/HINT\[m\] && !older\(m\)/.test(src), 'a short name on an older model than one listed isn\'t called the latest')
+  const listed = ['opus', 'sonnet', 'claude-opus-5-6', 'claude-sonnet-5-6']
+  const old = agentRows('claude', { models: listed, stands: { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-6' } })
+  ok(rowOf(old, 'opus')?.name === 'Opus 5.5' && old.some((r) => r.name === 'Opus 5.6' && !r.ids.includes('opus')), 'a short name on an older model than one listed is a row of its own, by that model\'s name', old)
+  const now = agentRows('claude', { models: listed, stands: { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6' } })
+  ok(now.map((r) => r.name).join('|') === 'Opus 5.6|Sonnet 5.6' && rowOf(now, 'opus') === rowOf(now, 'claude-opus-5-6'), 'once it stands for the one listed, they are one row', now)
 }
 
 fs.rmSync(scratch, { recursive: true, force: true })

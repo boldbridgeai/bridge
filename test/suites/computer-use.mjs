@@ -42,7 +42,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening, noServiceWorker } from '../lib/harness.mjs'
+import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening, noServiceWorker, redIn } from '../lib/harness.mjs'
+import { openPicker, pickerRows, pickModel } from '../lib/picker.mjs'
 
 const { ok, done } = checks('computer-use')
 const { b, which } = await browser()
@@ -308,7 +309,7 @@ try {
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
     const readyNow = await until(async () => !(await p.locator('.sp-setup').count()) && /Ready\. Say what you want done\./.test(await p.locator('.sp-ready').innerText().catch(() => '')), 15000, 200)
     ok(!!readyNow, 'a model of yours that can see: the last ticked by itself, the list gone, and Ready')
-    ok(/gpt-5 · OpenAI/i.test(await p.locator('.sp-select').evaluate((e) => e.selectedOptions[0]?.textContent || '')), 'with that model picked for it', await p.locator('.sp-select').evaluate((e) => [...e.options].map((o) => o.textContent)))
+    ok(/GPT-5/i.test(await p.locator('.sp-select').innerText()), 'with that model picked for it', await p.locator('.sp-select').innerText())
     ok(!(await p.locator('.sp-need').count()), 'and nothing left to say under it, with Remote Screen and Preview off')
     // Drive is a string of its own ('Drive|Computer Use mode', not the disk): in English, just Drive.
     const modeNames = await p.locator('.sp-modes button').allInnerTexts().catch(() => [])
@@ -714,6 +715,8 @@ try {
       await draw(key)
       const tile = p.locator('.cp-tile.cp-key')
       ok(!!(await until(() => tile.isVisible().catch(() => false), 5000, 100)) && /Listening…/.test(await tile.innerText()) && /Computer Use/.test(await tile.innerText()), `${mode}: Listening…, by the pointer, over the app's windows behind`, await tile.innerText().catch(() => ''))
+      const red = await redIn(p, '.cp-tile.cp-key')
+      ok(!red.length, `${mode}: listening isn't red: that's a meeting recording's`, red)
       const box = await tile.boundingBox()
       ok(box && Math.abs(box.x - 434) < 3 && Math.abs(box.y - 318) < 3, `${mode}: right beside the pointer`, box)
       await shot(p, `${tag}computer-use-key-tile-${mode}`)
@@ -746,7 +749,8 @@ try {
     await keyUp(p, t0 + 2600)
     const wait = p.locator('.sp-key-wait[data-wait="model"]')
     ok(!!(await until(() => wait.isVisible().catch(() => false), 10000, 150)) && starts.length === n, 'no model of yours can see pictures: said, nothing started (never the demo)', starts.slice(n))
-    ok(/Computer Use needs something to see your screen with: sign in to Claude Code, or add a model\./.test(await wait.innerText()) && (await wait.locator('button').allInnerTexts()).map((x) => x.trim()).join() === 'Sign in to Claude Code,Add a Model' && /Your task is kept: it starts as soon as that's done\./.test(await wait.innerText()), 'in one line, with its two buttons (Sign In to Claude Code, Add a Model), and the task kept', await wait.innerText())
+    ok(/Computer Use needs something to see your screen with: sign in to Claude Code, or add a model\./.test(await wait.innerText()) && (await wait.locator('button').allInnerTexts()).map((x) => x.trim()).join() === 'Sign in to Claude Code,Add a Model' && /Your task is kept: it starts in Safe as soon as that's done\./.test(await wait.innerText()), 'in one line, with its two buttons (Sign In to Claude Code, Add a Model), and the task kept', await wait.innerText())
+    ok((await p.locator('.sp-run').innerText()).trim() === 'Start', 'the button says what the kept task will do: Start (in Safe), not Plan It', await p.locator('.sp-run').innerText())
     const inset = await p.evaluate(() => { const b = document.querySelector('.sp-panel').getBoundingClientRect(); const n = document.querySelector('.sp-key-wait .sp-need').getBoundingClientRect(); const btn = [...document.querySelectorAll('.sp-key-wait .sp-need .btn')].map((e) => e.getBoundingClientRect().height); return { left: n.left - b.left, right: b.right - n.right, btn } })
     ok(inset.left >= 10 && inset.right >= 10 && inset.btn.every((h) => h < 40), 'the line set in from the box\'s edges, as the rest, each button\'s name on one line', inset)
     ok(!(await p.locator('.sp-setup').count()) && !(await p.locator('.sp-modes').isVisible().catch(() => false)), 'no list, nothing else to read first')
@@ -754,6 +758,14 @@ try {
     ok(told.some((x) => x.phase === 'missing' && x.what === 'model'), 'the app told what it waits on (its log, and the box forward)', told)
     await shot(p, `${tag}computer-use-key-no-model`)
     await keep(p, 'key-1280-dark-no-model')
+    // Sign in to Claude Code: the same sheet as everywhere, over the box (here Claude Code isn't installed, so
+    // it's its Set up first); closed, the task's still kept in it.
+    await wait.locator('button', { hasText: 'Sign in to Claude Code' }).click()
+    const sheet = p.locator('.modal.add-acct')
+    ok(!!(await until(() => sheet.locator('.as-row[data-agent="claude"] button', { hasText: 'Set up' }).count(), 10000)) && /Set up Claude Code/.test(await sheet.innerText()) && await sheet.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 20)) }), 'Sign in to Claude Code: the sign-in sheet, over the box', await sheet.innerText().catch(() => ''))
+    await shot(p, `${tag}computer-use-key-signin`)
+    await sheet.locator('.modal-foot button', { hasText: 'Close' }).click()
+    ok(!!(await until(async () => !(await sheet.count()), 5000)) && await wait.isVisible(), 'closed: the box as it was, the task still kept')
     // Add a Model: Settings at Model Providers, the box stepping aside meanwhile, the task still kept in it.
     await listening(p, 'bridge-open-settings')
     await wait.locator('button', { hasText: 'Add a Model' }).click()
@@ -799,7 +811,7 @@ try {
     })
     await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
     await opened(p)
-    const pickedNow = async () => (await p.locator('.sp-select').evaluate((e) => e.selectedOptions[0]?.textContent || '').catch(() => ''))
+    const pickedNow = async () => (await p.locator('.sp-select').innerText().catch(() => '')).trim()
     ok(!!(await until(async () => /^Automatic \(Claude Code, your sign-in\)$/.test(await pickedNow()), 8000, 150)), 'nothing else can see: Automatic, your signed-in Claude Code', await pickedNow())
     ok(!(await p.locator('.sp-setup-item[data-item="model"]').count()), 'and no model row: it\'s ready')
     const uses = p.locator('.sp-uses')
@@ -829,11 +841,14 @@ try {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use-model' } })))
     const sec = p.locator('.modal.settings [data-setting="computer-use-model"]')
     ok(!!(await until(() => sec.isVisible(), 8000, 150)) && /Model for Computer Use/.test(await sec.innerText()), 'Settings: Model for Computer Use')
-    const opts = await sec.locator('select').evaluate((e) => [...e.options].map((o) => o.textContent))
-    ok(opts[0] === 'Automatic (Claude Code, your sign-in)' && opts.includes('Claude Code, your sign-in') && await sec.locator('select').inputValue() === 'auto', 'Automatic first (what it takes now), then each of yours', opts)
-    await sec.locator('select').selectOption('agent:claude')
+    const cuField = sec.locator('.ms-btn')
+    const says = (await cuField.innerText()).trim()
+    await openPicker(p, cuField)
+    const opts = await pickerRows(p)
+    ok(says === 'Automatic (Claude Code, your sign-in)' && opts[0].name === 'Automatic' && opts[0].sub === 'Claude Code, your sign-in now' && opts[0].on && opts.some((o) => o.id === 'agent:claude' && o.name === 'Claude Code'), 'Automatic first (what it takes now), then each of yours', { says, opts })
+    await pickModel(p, cuField, 'agent:claude')
     ok(!!(await until(async () => (await kit.api('/settings')).user?.computerUse?.model === 'agent:claude', 5000, 150)), 'picked: kept in your settings')
-    await sec.locator('select').selectOption('auto')
+    await pickModel(p, cuField, 'auto')
     ok(!!(await until(async () => !(await kit.api('/settings')).user?.computerUse?.model, 5000, 150)), 'Automatic again: nothing kept')
     await p.keyboard.press('Escape')
     failNext = false
@@ -881,6 +896,32 @@ try {
     const dropped = p.locator('.sp-dropped[data-dropped="expired"]')
     ok(!!(await until(() => dropped.isVisible().catch(() => false), 5000, 150)) && /Your task waited ten minutes, so it wasn't started\./.test(await dropped.innerText()) && (await dropped.locator('button').innerText()).trim() === 'Say It Again', 'said, with Say It Again', await dropped.innerText().catch(() => ''))
     ok((await toldKey(p)).some((x) => x.phase === 'dropped' && x.code === 'expired' && x.what === 'model'), 'the app told, for its log', (await toldKey(p)).filter((x) => x.phase === 'dropped'))
+    await p.unroute('**/api/screen-pilot/models*')
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+  // No mode picked yet: the box starts in Dry-run and a task said with the key in Safe. Changed while
+  // it was kept, Start still does what the box said it would.
+  await part('the Computer Use Key: a kept task changed with no mode picked still starts in Safe', async () => {
+    const { ctx, p, errors } = await desk('light', { before: voiced })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').waitFor({ timeout: 20000 })
+    await p.evaluate(() => { localStorage.setItem('cc-computer-use-ready', '1'); localStorage.removeItem('cc-pilot-mode') })
+    await aroundKey(p)
+    let none = true
+    await p.route('**/api/screen-pilot/models*', async (r) => { const res = await r.fetch(); const j = await res.json(); if (none) { j.models = j.models.filter((m) => m.id === 'demo'); if (j.choice) Object.assign(j.choice, { auto: null, signIn: { kind: 'claude', label: 'Claude Code' } }) } return r.fulfill({ json: j }) })
+    const n = starts.length
+    said.push('open the calendar')
+    const t0 = Date.now()
+    await keyDown(p, t0)
+    await p.waitForTimeout(2400)
+    await keyUp(p, t0 + 2400)
+    ok(!!(await until(() => p.locator('.sp-key-wait[data-wait="model"]').isVisible().catch(() => false), 10000, 150)), 'kept: waiting on a model')
+    none = false
+    await p.locator('.sp-input').fill('Open the calendar at next week')
+    ok(!!(await until(() => p.locator('.sp-dropped[data-dropped="edited"]').isVisible().catch(() => false), 3000, 100)) && (await p.locator('.sp-run').innerText()).trim() === 'Start', 'changed: it waits for Start, and the button says Start, not Plan It', await p.locator('.sp-run').innerText())
+    await until(() => p.locator('.sp-run').isEnabled(), 10000, 150)
+    await p.locator('.sp-run').click()
+    ok(!!(await until(() => starts.length === n + 1, 8000, 150)) && starts[n].mode === 'safe' && await p.evaluate(() => localStorage.getItem('cc-pilot-mode')) === null, 'Start: in Safe, as it said, and no mode picked for you', starts[n])
     await p.unroute('**/api/screen-pilot/models*')
     ok(!real(errors).length, 'no page errors', errors)
     await ctx.close()
