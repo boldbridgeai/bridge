@@ -377,7 +377,8 @@ try {
   const narrow = await page(b, a.url, { phone: true, mode: 'dark', theme: 'midnight' })
   await narrow.p.waitForSelector('.tabbar button', { timeout: 15000 })
   await devices(narrow.p, 'phone')
-  // (The code from above is still showing: it lasts 15 minutes.)
+  // (The code from above shows only where it was asked for: one of its own.)
+  await narrow.p.locator('button', { hasText: /Pair a device|Add another device/ }).click()
   await narrow.p.waitForSelector('.ph-pair', { timeout: 10000 })
   ok((await narrow.p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, 'Pair a device fits a phone')
   await shot(narrow.p, `${tag}devices-pair-phone`)
@@ -387,7 +388,7 @@ try {
   // Its first word a while after its hello, as a phone on a slow link says it: the code it used goes
   // as it says hello, and it's listed only then, so Settings must still be looking (it stopped as the
   // code went, and the phone never showed).
-  const long = await linkAs(ra.url, { code: (await a.api('/relay/pair', {})).pairing.code, name: LONG })
+  const long = await linkAs(ra.url, { code: (await narrow.p.locator('.ph-code .mono').innerText()).trim(), name: LONG })
   await new Promise((r) => setTimeout(r, 3500))
   await long.send?.(K.ABOUT, 0, { name: LONG })
   await long.request?.('GET', '/api/version')

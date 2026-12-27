@@ -114,14 +114,15 @@ try {
   const pairCode = async () => (await a.api('/relay/pair', {})).pairing.code
   const devOf = async (id) => (await a.api('/relay')).devices.find((d) => d.id === id) || null
   const evil = { kind: 'computer', relay: 'http://127.0.0.1:9' }
-  const code1 = await pairCode()
+  const pair1 = (await a.api('/relay/pair', {})).pairing
+  const code1 = pair1.code
   // A phone pairing now, its hello made to say (as a relay in between could) it's a computer called
   // Studio Mac at another relay; sealed, it says it's Pocket.
   const pocket = await linkAs(ra.url, { code: code1, name: 'Studio Mac', hello: evil, about: { name: 'Pocket' } })
   ok((await pocket.request?.('GET', '/api/version'))?.status === 200, 'a phone pairs with Pair a device\'s code, and is answered', pocket.refused)
   const pd = await devOf(pocket.deviceId)
   ok(pd?.name === 'Pocket' && pd.kind === 'phone' && !pd.relay && pd.fresh, 'what its hello said in the clear (a computer, its name, a relay) counts for nothing: it\'s a phone, by the name it sent sealed, and new until kept', pd)
-  const st1 = await a.api('/relay')
+  const st1 = await a.api(`/relay?asked=${encodeURIComponent(pair1.asked)}`)
   ok(!st1.pairing && st1.paired?.name === 'Pocket', 'a code pairs one device: its QR code goes, and Studio says which device it paired', { pairing: !!st1.pairing, paired: st1.paired })
   ok((await a.api('/machines')).newDevices.some((d) => d.id === pocket.deviceId && d.kind === 'phone'), 'and the app says so on Studio, to keep or remove')
   const second = await linkAs(ra.url, { code: code1, name: 'Second' })

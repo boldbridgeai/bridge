@@ -20,7 +20,7 @@
 //   bridge-ai mcp                   Bridge AI as an MCP server on stdio, for another app (scripts/mcp.js)
 //   bridge-ai tool list [--json]    Bridge AI's tools, for Terminal and scripts (toolCmd)
 //   bridge-ai tool run <name> --in <file> [--out <folder>] [--opt k=v] [--json]
-//   bridge-ai phones [remove <name>]  paired phones, or remove one
+//   bridge-ai phones [keep|remove <name>]  paired phones, or keep (with no app here) or remove one
 //   bridge-ai bots                  your bots (Bots, a beta feature) and whether each is connected
 //   bridge-ai bots import <file>    a bot exported from Bridge AI on another computer
 //   bridge-ai bots export <name> [file]   a bot as a file: instructions, memory and settings
@@ -249,7 +249,7 @@ async function botsCmd(args) {
   }
   throw new Error(`Unknown: bridge-ai bots ${sub}. Try: list, import, export, connect`)
 }
-const phoneLine = (d) => `${d.name}  ${DIM(d.connected ? 'connected now' : `last seen ${ago(d.lastSeen)}`)}`
+const phoneLine = (d) => `${d.name}${d.fresh ? ' (New)' : ''}  ${DIM(d.connected ? 'connected now' : `last seen ${ago(d.lastSeen)}`)}`
 
 async function statusCmd() {
   const v = await api('/version')
@@ -437,10 +437,10 @@ async function pairCmd(args) {
   console.log(`\nWaiting for your phone... ${DIM('(Ctrl+C stops waiting; the code keeps working)')}`)
   for (;;) {
     await sleep(2000)
-    const s = await api('/relay')
+    const s = await api(`/relay?asked=${encodeURIComponent(p.asked)}`)
     const added = s.devices.filter((d) => !known.has(d.id))
     if (added.length) {
-      for (const d of added) console.log(`Paired: ${d.name}.`)
+      for (const d of added) { console.log(`Paired: ${d.name}.`); await keepAsk(s, d) }
       console.log(`\nOn the phone, add it to the Home Screen (iPhone: Share › Add to Home Screen; Android: ⋮ › Install app),
 open it from there and type the code again if it asks. Then turn on notifications in its
 ${placeEn('notifications')}.`)
@@ -450,19 +450,34 @@ ${placeEn('notifications')}.`)
   }
 }
 
+// A phone that just paired is New until you keep it (server/index.js deviceYours): in the app's window,
+// or with no app on this computer, on its own signed-in page, or here, asked in the terminal.
+async function keepAsk(r, d) {
+  if (!d.fresh) return
+  const what = `${d.name} is New: until you keep it, it can't see the screen or answer for you.`
+  if (d.same) console.log(`Another device here is already called ${d.same}. If you didn't just pair this one, remove it: bridge-ai phones remove ${d.id}`)
+  if (!r.noApp) return console.log(`${what} Keep it in the Bridge AI app on ${r.computer}, or on a phone it already keeps.`)
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(`${what} Keep it in a terminal, with bridge-ai phones keep ${d.id}, or on Bridge AI's page (bridge-ai open).`)
+  console.log(what)
+  if (!/^y/i.test(await ask(`Is ${d.name} yours? Keep it? (y/N) `))) return console.log(`Not kept. To keep it later: bridge-ai phones keep ${d.id}. To take it off: bridge-ai phones remove ${d.id}`)
+  await api(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST', page: true })
+  console.log(`Kept: ${d.name}.`)
+}
+
 async function phonesCmd(args) {
   const [sub, ...rest] = args
   const r = await api('/relay')
-  if (sub === 'remove' || sub === 'rm') {
+  if (sub === 'remove' || sub === 'rm' || sub === 'keep') {
     const q = rest.join(' ').trim().toLowerCase()
-    if (!q) throw new Error('Which one? bridge-ai phones remove <name>')
+    if (!q) throw new Error(`Which one? bridge-ai phones ${sub === 'keep' ? 'keep' : 'remove'} <name>`)
     const hits = r.devices.filter((d) => d.id.toLowerCase() === q || d.name.toLowerCase() === q)
     const d = hits.length ? hits : r.devices.filter((x) => x.name.toLowerCase().includes(q))
     if (d.length !== 1) throw new Error(d.length ? `More than one phone matches "${q}": ${d.map((x) => `${x.name} (${x.id})`).join(', ')}. Use its id.` : `No paired phone matches "${q}".`)
+    if (sub === 'keep') return d[0].fresh ? keepAsk(r, d[0]) : console.log(`${d[0].name} is kept already.`)
     await api(`/relay/devices/${encodeURIComponent(d[0].id)}`, { method: 'DELETE' })
     return console.log(`Removed ${d[0].name}. It can't reach this machine any more.`)
   }
-  if (sub) throw new Error(`Unknown: bridge-ai phones ${sub}. Try: bridge-ai phones remove <name>`)
+  if (sub) throw new Error(`Unknown: bridge-ai phones ${sub}. Try: bridge-ai phones keep <name> or remove <name>`)
   if (!r.devices.length) return console.log(r.configured ? 'No phones paired yet. Pair one with: bridge-ai pair' : 'No relay yet. Set it up with: bridge-ai relay setup')
   for (const d of r.devices) console.log(`${phoneLine(d)}  ${DIM(d.id)}`)
 }
