@@ -1,31 +1,19 @@
 // Local spend and token history per provider, from the agents' own logs.
 // Cost and tokens: ccusage (offline pricing table). Active time: transcript timestamps.
-import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localBin, IS_WIN } from './paths.js'
+import { ccusage, tell } from './ccusage.js'
 import { readAdded } from './logread.js'
 import * as accounts from './accounts.js'
 import { split } from './usagesplit.js'
 import { kept } from './kept.js'
 
-const BIN = localBin('ccusage')
 const HOME = os.homedir()
 const GAP_MS = 5 * 60 * 1000 // gaps longer than this don't count as active time
 
 const ymd = (d) => d.toLocaleDateString('en-CA') // local YYYY-MM-DD
 const compact = (d) => ymd(d).replaceAll('-', '')
-
-function ccusage(args, quiet = false) {
-  return new Promise((resolve, reject) => {
-    const child = execFile(BIN, [...args, '--json', '--offline'], { shell: IS_WIN, timeout: 90000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
-      if (err && !stdout) return reject(err)
-      try { resolve(JSON.parse(stdout)) } catch (e) { reject(e) }
-    })
-    if (quiet) try { os.setPriority(child.pid, 10) } catch { /* it couldn't start, or it's done */ }
-  })
-}
 
 function normalizeDay(d) {
   const tokens = d.totalTokens ?? 0
@@ -115,8 +103,9 @@ const DAYS = 30
 const boxes = Object.fromEntries([...SUPPORTED].map((p) => [p, kept(`usage-30-${p}`, (o) => workOut(p, DAYS, o), { ttl: 5 * 60 * 1000 })]))
 export async function usage(provider, { ttlMs } = {}) {
   if (!SUPPORTED.has(provider)) return { supported: false }
-  const { value, at, updating } = await boxes[provider].get({ force: ttlMs === 0 })
-  return { ...asOfToday(value), fetchedAt: new Date(at).toISOString(), updating }
+  const { value, at, updating, behind } = await boxes[provider].get({ force: ttlMs === 0 })
+  // behind: these are from fetchedAt, as reading them again failed since (its code, as in usagestats.js).
+  return { ...asOfToday(value), fetchedAt: new Date(at).toISOString(), updating, behind: behind ? behind.code || 'usageStopped' : null }
 }
 // Kept on another day: its days moved on to today, which has nothing yet.
 function asOfToday(v) {
@@ -131,7 +120,7 @@ function asOfToday(v) {
 async function workOut(provider, days, { quiet }) {
   const since = new Date()
   since.setDate(since.getDate() - (days - 1))
-  const raw = await ccusage([provider, 'daily', '--since', compact(since), '--breakdown'], quiet)
+  const raw = await ccusage([provider, 'daily', '--since', compact(since), '--breakdown'], quiet).catch((e) => { tell(e); throw e })
   const rows = (raw.daily || raw || []).map(normalizeDay)
   const daily = fillDays(rows, days)
   // With several accounts, each day split by the account it was on, where that's known.

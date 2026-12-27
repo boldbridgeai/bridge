@@ -72,10 +72,8 @@ const put = (at, who) => { const d = (byDay[ymd(at)] ||= {}); d[who] = (d[who] |
 const convs = { [MAIN]: new Set(), [WORK]: new Set(), [SIDE]: new Set(), '?': new Set() }
 const legacy = {}
 
-const seed = ({ data, home, bin }) => {
-  // ccusage (the day's cost and tokens) runs on node, which a kit's PATH doesn't have.
-  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'node.cmd'), `@"${process.execPath}" %*\r\n`)
-  else fs.symlinkSync(process.execPath, path.join(bin, 'node'))
+const seed = ({ data, home }) => {
+  // (ccusage, the day's cost and tokens, runs on the server's own Node.js: a kit's PATH has none.)
   const proj = path.join(home, '.claude', 'projects', '-work-app')
   const log = (file, lines) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n') }
   // A reply, after a message from you a minute before it (a minute active, for Insights).
@@ -723,6 +721,62 @@ try {
       ok(w.errors.length === 0, `${t}: no page errors`, w.errors)
     }
   }
+
+  // ---------- The agents' logs that couldn't be read ----------
+  // Another kit, whose ccusage (stand-ins/ccusage.mjs) can't start at first: the daily bars say so in
+  // plain words in their place, with Try again and Details, then show; and once shown, that they
+  // couldn't be read again.
+  let does = null
+  const none = await startKit('usage-accounts-unread', { env: ({ data, home, bin }) => {
+    does = path.join(path.dirname(bin), 'ccusage-does')
+    fs.writeFileSync(does, 'no start')
+    fs.mkdirSync(path.join(home, '.claude', 'projects', '-work-app'), { recursive: true })
+    const session = sid()
+    fs.writeFileSync(path.join(home, '.claude', 'projects', '-work-app', `${session}.jsonl`), `${JSON.stringify(reply(session, new Date(), SONNET))}\n`)
+    fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify({ accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: ago(9000).toISOString() }, { id: SIDE, kind: 'claude', label: 'Side', createdAt: ago(8000).toISOString() }], active: { claude: MAIN }, names: { claude: 'Main' } }))
+    return { BRIDGE_CCUSAGE: path.join(TEST, 'stand-ins', 'ccusage.mjs'), BRIDGE_TEST_CCUSAGE: does }
+  } })
+  try {
+    await none.api('/setup', { name: 'Tester' })
+    const raw = /Command failed|No such file|ccusage|node_modules|env:/
+    const refused = await none.api('/usage/claude').then(() => null, (e) => e)
+    ok(refused?.message === "Couldn't read your agents' usage just now." && refused.j?.code === 'usageNoStart' && !raw.test(JSON.stringify(refused.j)), "an agent's days that couldn't be read: the server's one plain line, and which way it failed", refused?.j || refused?.message)
+    for (const look of [{ mode: 'dark', phone: true }, { mode: 'light', phone: true, narrowest: true }, { mode: 'light' }]) {
+      const t = `${look.phone ? `phone${look.narrowest ? ' 320' : ''}, ` : ''}${look.mode}`
+      const name = `${look.phone ? 'phone-' : ''}${look.narrowest ? '320-' : ''}${look.mode}`
+      const w = await page(b, none.url, { ...look, before: fake })
+      pages.push(w)
+      const p = w.p
+      if (look.narrowest) await p.setViewportSize({ width: 320, height: 760 })
+      const card = await openUsage(p)
+      const say = card.locator('.us-unread')
+      ok(await say.waitFor({ timeout: 15000 }).then(() => true, () => false) && /^Couldn't read your agents' usage just now\. Details\s+Try again$/.test((await say.innerText()).trim()), `${t}: where the days would be, one plain line with Details and Try again`, await card.innerText().catch(() => ''))
+      await say.scrollIntoViewIfNeeded()
+      await say.locator('button', { hasText: 'Details' }).click()
+      ok(/couldn't start on this computer\./.test(await say.innerText()), `${t}: Details says what happened`, await say.innerText())
+      const week = p.locator('.usage-card .ue-brief')
+      ok(await week.filter({ hasText: /^What Claude Code.* used in the last 7 days couldn't be read just now\.$/ }).waitFor({ timeout: 15000 }).then(() => true, () => false), `${t}: the week's line under it says so too, never 0 tokens`, await week.innerText().catch(() => 'no line'))
+      await say.locator('button', { hasText: 'Try again' }).scrollIntoViewIfNeeded()
+      await shot(p, `${tag}usage-unread-${name}`)
+      if (look.phone) {
+        const faults = await phoneFaults(p, '.usage-card .us-unread')
+        ok(!Object.keys(faults).length, `${t}: it fits, its buttons whole targets`, faults)
+        continue
+      }
+      // It can be read again: Try again shows the days. Then not again: the days stay, and it's said.
+      fs.writeFileSync(does, '')
+      await say.locator('button', { hasText: 'Try again' }).click()
+      ok(await card.locator('.activity .mini-stats, .activity .quiet-note').first().waitFor({ timeout: 20000 }).then(() => true, () => false) && !(await say.count()), `${t}: Try again, and the days are there`, await card.innerText().catch(() => ''))
+      fs.writeFileSync(does, 'stop')
+      await none.api('/usage/claude?refresh=1').catch(() => {})
+      await p.reload()
+      const later = await openUsage(p)
+      ok(await later.locator('.activity .us-behind', { hasText: /^These are from .+: your agents' logs couldn't be read again just now\. Try again$/ }).waitFor({ timeout: 15000 }).then(() => true, () => false), `${t}: read before and not again just now: the days as they were, saying from when`, await later.innerText().catch(() => ''))
+      await later.locator('.us-behind').scrollIntoViewIfNeeded().catch(() => {})
+      await shot(p, `${tag}usage-behind-${name}`)
+      ok(w.errors.length === 0, `${t}: no page errors`, w.errors)
+    }
+  } finally { none.stop() }
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))
