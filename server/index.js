@@ -260,6 +260,8 @@ try { fs.chmodSync(DATA, 0o700) } catch { /* Windows, or a folder that isn't you
 ensureDir(CACHE)
 // Beta Features switches saved before for the features out of beta (3.22.0, 3.23.1): their settings now (paths.js outOfBeta).
 if (settings.settle().length) console.log('settings: the Beta Features switches for the features out of beta are their own settings now')
+// A switch in there that's neither on nor off: off (settings.js).
+{ const odd = settings.settleSwitches(); if (odd.length) console.log(`settings: ${odd.join(', ')} was neither on nor off, so it's off now`) }
 const cfg = loadConfig()
 // Started by the desktop app: where the app talks to it, and nowhere else (appkeys.js listen), so no
 // other program can sit at the address the app uses while this listens somewhere config.json says.
@@ -7932,8 +7934,10 @@ const syncKept = (req, next) => {
 const screenKept = (req, next) => {
   const was = outOfBeta(settings.readUser())?.meetings || {}
   const now = next?.meetings || {}
-  // (Not said either way, the next start settles it by Speakers From the Call's Video: below.)
-  const watches = typeof now.screenWatch === 'boolean' ? now.screenWatch : now.callVideo === true && typeof was.screenWatch === 'boolean'
+  // (Not said either way, the next start settles it by Speakers From the Call's Video, below: whichever
+  // of the two is saved first, unless that's how it is already.)
+  const unsaid = (m) => typeof m.screenWatch !== 'boolean' && m.callVideo === true
+  const watches = now.screenWatch === true || (unsaid(now) && !unsaid(was))
   const on = (watches && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
   if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
   // A rule that has calls recorded by themselves (meetings.captureRules, shared/capture.js), added
@@ -8005,7 +8009,7 @@ function settingsKept(req, next) {
     // agent has this screen: with someone at it. A switch turned on, or a key picked or changed: the
     // Tools key's is a key, not true.)
     const was = settings.readUser()
-    if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => { const v = next?.[k]?.[f]; return !!v && v !== (was[k]?.[f] ?? dflt) })) agentHold(req)
+    if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => { const v = next?.[k]?.[f] ?? dflt; return !!v && v !== (was[k]?.[f] ?? dflt) })) agentHold(req)
   } catch (e) {
     if (e.status) throw e
     throw Object.assign(new Error(`These settings couldn't be checked, so nothing was saved: ${e.message}`), { status: 400 })
@@ -8053,11 +8057,11 @@ app.put('/api/settings/raw', async (req, res) => {
 moveNotesModel().then((changed) => { if (changed.length) afterChange(changed) }).catch(() => {})
 // Watching the call's window by itself (meetings.screenWatch: off unless turned on, since 3.27.0)
 // settled once, as Bridge AI starts: on for one that turned Speakers From the Call's Video on before
-// (its Beta Features switch: an explicit choice), off for everyone else. After that only its own
-// switch says (sights.js watchOn), turned on by a person (screenKept).
+// (its Beta Features switch: an explicit choice), off for everyone else, and for one that says something
+// that's neither. After that only its own switch says (sights.js watchOn), turned on by a person (screenKept).
 {
   const m = outOfBeta(settings.readUser())?.meetings || {}
-  if (typeof m.screenWatch !== 'boolean') { try { afterChange(settings.patch({ meetings: { screenWatch: m.callVideo === true } })) } catch { /* asked again at the next start */ } }
+  if (typeof m.screenWatch !== 'boolean') { try { afterChange(settings.patch({ meetings: { screenWatch: m.screenWatch === undefined && m.callVideo === true } })) } catch { /* asked again at the next start */ } }
 }
 app.get('/api/settings/geocode', wrap((req) => settings.geocode(req.query.q)))
 app.get('/api/agents/catalog', wrap(async () => { clearInstalledCache(); return agentCatalog() }))
