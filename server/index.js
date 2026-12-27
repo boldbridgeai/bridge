@@ -366,7 +366,8 @@ multiSubagent.configure({
   findAgent: async (id) => { const a = await findAgent(id); return { ...a, level: rt.accessOf?.(id) || (a.free ? 'full' : null) } },
   modelsFor: async (kind) => {
     const { models, labels } = await modelsFor(kind)
-    return { models, labels, defaultModel: cfg.agents?.[kind]?.model || null }
+    const cloud = kind === 'claude' && !!(await claudeCloud().catch(() => null))
+    return { models, labels, defaultModel: cfg.agents?.[kind]?.model || null, stands: standsFor(kind, { cloud }), cloud }
   },
   // (Its space's own accounts, so a worker never runs on another.)
   accountsOf: (pane) => ownFor([{ pane }]),

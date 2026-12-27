@@ -48,7 +48,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
-import { ROOT, NODE, IS_WIN, DATA, HOME, dataFile, ensureDir, writeFileAtomic } from './paths.js'
+import { ROOT, NODE, IS_WIN, DATA, HOME, SUBAGENTS, dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { installed, adapter, loginPath, KEPT_SETTINGS } from './agents.js'
 import { providerEnv, subscriptions, HINTS } from './providers.js'
 import { agentEnv } from './runtime/spawn.js'
@@ -259,7 +259,10 @@ const safe = (pane) => String(pane).replace(/[^\w.-]+/g, '-').slice(0, 80)
 const keyFile = (pane) => path.join(DIR, `${safe(pane)}.json`)
 const mcpConfigFile = (pane) => path.join(DIR, `${safe(pane)}.mcp.json`)
 const agySettingsFile = (pane) => path.join(DIR, `${safe(pane)}.agy-settings.json`)
-const writeKey = (pane, body) => writeFileAtomic(keyFile(pane), `${JSON.stringify({ url: reach(), pane, ...body })}\n`, { mode: 0o600 })
+// The folder each session was started in, as it really is on the disk then: its subagents are only ever
+// given that one, whatever another agent has put in its place since (a link, say).
+const folders = new Map() // pane -> its realpath
+const writeKey = (pane, body) => writeFileAtomic(keyFile(pane), `${JSON.stringify({ url: reach(), pane, folder: folders.get(pane) || null, ...body })}\n`, { mode: 0o600 })
 
 function arm(pane) {
   const key = crypto.randomBytes(32).toString('base64url')
@@ -296,6 +299,7 @@ export function resetKeys() {
     try {
       const j = JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'))
       if (typeof j?.pane !== 'string' || keyFile(j.pane) !== path.join(DIR, f)) continue
+      if (typeof j.folder === 'string' && path.isAbsolute(j.folder)) folders.set(j.pane, j.folder)
       if (typeof j.key === 'string' && j.key.length >= 32 && getWorkers(j.pane).length) keys.set(j.pane, j.key)
       else if (!j.off) writeKey(j.pane, { off: true })
     } catch { /* not one of these */ }
@@ -324,9 +328,10 @@ function writeFiles(pane) {
 
 // The arguments that attach the subagent tools to one orchestrator's start (a new key each time):
 // [] when it has no workers picked or can't have them.
-export function flags({ kind, access = null, paneId, workers = null } = {}) {
+export function flags({ kind, access = null, paneId, workers = null, cwd = null } = {}) {
   const list = sanitizeWorkers(workers || getWorkers(paneId))
   if (!paneId || !list.length || !canHaveMcp(kind, access) || !reach()) return []
+  if (cwd) folders.set(String(paneId), realOf(cwd))
   try { writeFiles(String(paneId)) } catch (e) { console.log(`Subagent tools for ${paneId}: ${e.message}`); return [] }
   // (Each as one argument, so nothing reads either as the opening message.)
   if (kind === 'claude') return [`--mcp-config=${mcpConfigFile(paneId)}`, `--allowedTools=${PRE_APPROVED.map((n) => `mcp__${SERVER}__${n}`).join(',')}`]
@@ -366,6 +371,8 @@ export async function availableProviders() {
       defaultModel: info?.defaultModel || null,
       models: info?.models || a.models || [],
       labels: info?.labels || {},
+      stands: info?.stands || null, // (what each short name is now: one row a model, as in every list of them)
+      cloud: !!info?.cloud,
     }
   }))
 }
@@ -477,16 +484,10 @@ function hold(paneId, id) {
 
 // ---------- Where the copies are ----------
 
-// Outside Bridge AI's data folder (its keys and every session's subagent tools' files), in your own
-// cache folder, a folder for each session and each run in it (agentcopy.js), 0700: on a Mac
-// ~/Library/Caches/Bridge AI/subagents, on Linux $XDG_CACHE_HOME (~/.cache)/bridge-ai/subagents,
-// on Windows %LOCALAPPDATA%\Bridge AI\subagents. (A data folder moved with BRIDGE_HOME has them
-// beside it instead, <data>-subagents: never the shared temp folder.)
+// Outside Bridge AI's data folder (paths.js SUBAGENTS), a folder for each session and each run in it
+// (agentcopy.js), 0700.
 function copiesRoot() {
-  const base = process.env.BRIDGE_HOME ? `${DATA}-subagents`
-    : process.platform === 'darwin' ? path.join(HOME, 'Library', 'Caches', 'Bridge AI', 'subagents')
-      : IS_WIN ? path.join(process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local'), 'Bridge AI', 'subagents')
-        : path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'bridge-ai', 'subagents')
+  const base = SUBAGENTS
   fs.mkdirSync(base, { recursive: true, mode: 0o700 })
   try { fs.chmodSync(base, 0o700) } catch { /* Windows */ }
   return fs.realpathSync(base)
@@ -812,6 +813,8 @@ function pickWorker(lineup, input) {
 export async function runSubagent(paneId, input = {}) {
   const agent = await findAgentFn(String(paneId)).catch(() => null)
   if (!agent?.cwd) throw plain('This session was not found in Bridge AI.', 'notFound', 404)
+  const folder = folders.get(String(paneId))
+  if (folder && realOf(agent.cwd) !== folder) throw plain("This session's folder has been moved, or something else is in its place, since it was started, so a subagent isn't given it. Start the session again.", 'copy', 409)
   const lineup = getWorkers(paneId)
   if (!lineup.length) throw plain('Subagents are off for this session. The person turns them on in its Subagents menu.', 'off', 403)
   const w = pickWorker(lineup, input || {})
@@ -894,7 +897,6 @@ export async function runSubagent(paneId, input = {}) {
       if (run.aborted) throw plain('Stopped.', 'aborted')
       run.left = leftOut(run.copy.left)
       note(run, { kind: 'tool', tool: mode === 'worktree' ? 'Copy' : 'Read-only copy', hint: 'Your folder as it is now' })
-      if (run.left) note(run, { kind: 'text', text: run.left })
       const res = await runWorker(run, acct, { bin: found.path, prompt: workerPrompt(prompt, { role, mode, verifyCommand }), model: w.model, timeoutMs })
       if (run.aborted) throw plain('Stopped.', 'aborted')
       run.result = res.text.slice(0, 16_000)
@@ -1239,6 +1241,7 @@ export function listForPane(paneId) {
       error: r.error,
       usage: r.usage,
       account: r.account,
+      leftOut: r.left,
       quality: r.quality,
       check: r.check,
       blocked: r.blocked,
@@ -1275,6 +1278,7 @@ export function movePane(from, to) {
   runsByPane.delete(String(from))
   for (const r of map.values()) r.paneId = String(to)
   runsByPane.set(String(to), map)
+  folders.delete(String(from)) // (the new one has its own, from its start: flags)
   if (budgets.has(String(from))) { budgets.set(String(to), budgets.get(String(from))); budgets.delete(String(from)) }
   keepAside()
 }
@@ -1294,7 +1298,7 @@ export async function prune(livePaneIds) {
     if (!keep.has(pid)) { delete all[pid]; gone = true }
   }
   if (gone) persistConfigs()
-  for (const pane of [...keys.keys()]) if (!keep.has(pane)) keys.delete(pane)
+  for (const m of [keys, folders]) for (const pane of [...m.keys()]) if (!keep.has(pane)) m.delete(pane)
   await closed([...runsByPane.keys()].filter((pid) => !keep.has(pid)))
 }
 // ...now (its tab closed): stopped, its copies gone.

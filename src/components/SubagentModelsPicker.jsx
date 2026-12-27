@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
-import { modelLabel, modelOption } from './ModelChip.jsx'
+import ModelSelect from './picker/ModelSelect.jsx'
+import { modelLabel } from '../models.js'
 import { api } from '../api.js'
 import { t } from '../i18n/index.js'
 import './subagents.css'
@@ -91,17 +92,9 @@ export function SubagentModelsMenu({ providers, value = [], onChange, primaryKin
                 {out ? <p className="sm-why">{t('Not signed in here.')} {p.signIn ? t(p.signIn) : null}</p>
                   : p.modes.length === 1 && p.modes[0] === 'worktree' ? <p className="sm-why muted">{t('Changes files only, in its own copy of your folder.')}</p> : null}
                 {on && !out && p.models?.length > 0 && (
-                  <select
-                    className="sm-model"
-                    value={sel.model || ''}
-                    onChange={(e) => setModel(p.kind, e.target.value)}
-                    aria-label={t('{agent} model for subagents', { agent: p.label })}
-                  >
-                    <option value="">{p.defaultModel ? t('Default ({model})', { model: modelLabel(p.defaultModel, p.labels) }) : t('Default model')}</option>
-                    {p.models.map((m) => (
-                      <option key={m} value={m}>{modelOption(m, p.labels)}</option>
-                    ))}
-                  </select>
+                  <ModelSelect className="sm-model" label={t('{agent} model for subagents', { agent: p.label })} kind={p.kind} info={p}
+                    value={sel.model || ''} onChange={(id) => setModel(p.kind, id)}
+                    tops={[{ id: '', name: t('Your usual model'), now: p.defaultModel || p.stands?.default ? modelLabel(p.defaultModel || p.stands.default, p.labels) : null }]} />
                 )}
               </li>
             )
@@ -113,6 +106,7 @@ export function SubagentModelsMenu({ providers, value = [], onChange, primaryKin
           ? t('{name} can\'t be a subagent yet: Bridge AI can\'t hold it to read-only, or to its own copy of your folder.', { name: cant[0].label })
           : t('{list} can\'t be subagents yet: Bridge AI can\'t hold them to read-only, or to their own copy of your folder.', { list: listed(cant.map((p) => p.label)) })}</p>
       )}
+      {value?.length > 0 && <p className="muted small sm-cant">{t('Each one runs on your own plan for that agent. Starting one takes about 4,000 tokens on Claude Code and 12,000 on Codex, before its part of the job.')}</p>}
       {locked && <p className="muted small sm-cant">{t('Subagents are picked in Bridge AI\'s own window on this computer, or on a phone paired with it.')}</p>}
       {value?.length > 0 ? (
         <div className="sm-foot">

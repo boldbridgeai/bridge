@@ -26,7 +26,7 @@ import readline from 'node:readline'
 import { spawn } from 'node:child_process'
 import { loginPath } from './agents.js'
 import { DATA, IS_WIN, dataFile } from './paths.js'
-import { sayOf as sayOfLine, computerUse, cuLogs } from './search.js'
+import { sayOf as sayOfLine, ownRun, ownRuns, ownLog, ownLogs } from './search.js'
 import { OTHER, geminiPlaces, MAX_WHOLE } from './otherlogs.js'
 import { logsOf } from './agenttokens.js'
 import { codexRoot, codexMeta, locate, readsLog, written } from './transcripts.js'
@@ -71,15 +71,15 @@ const PILOT = PILOT_AGENT_PROMPT.slice(0, 60)
 const OWN = () => ['chats', 'chief', 'worktrees'].map((d) => path.join(DATA, d))
 function notYours(cwd) {
   if (!cwd) return false
-  if (computerUse(cwd)) return true
+  if (ownRun(cwd)) return true
   const p = path.resolve(String(cwd))
   for (const root of new Set([DATA, real(DATA)])) if (inside(root, p)) return !OWN().some((d) => inside(d, p) || inside(real(d), p))
   return false
 }
 // The same by Claude Code's folder name for a log, when the log itself doesn't say its folder.
 const OURS = ['front-desk', 'consult', 'computer-use', 'insights']
-const oursIn = () => [...new Set([DATA, real(DATA)])].flatMap((d) => OURS.map((x) => path.join(d, x)))
-const notYoursSlug = (name) => name.startsWith(cuLogs()) || oursIn().some((d) => name.startsWith(slug(d)))
+const oursIn = () => [...new Set([...[DATA, real(DATA)].flatMap((d) => OURS.map((x) => path.join(d, x))), ...ownRuns()])]
+const notYoursSlug = (name) => ownLog(name) || oursIn().some((d) => name.startsWith(slug(d)))
 // And by Cursor Agent's.
 const cursorSlug = (p) => path.resolve(p).replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 const notYoursCursor = (name) => oursIn().map(cursorSlug).some((s) => name === s || name.startsWith(`${s}-`))
@@ -360,7 +360,7 @@ async function viaRipgrep(word, signal, ms) {
     const out = new Set()
     let p
     try {
-      p = spawn(IS_WIN ? 'rg.exe' : 'rg', ['-l', '-i', '--no-messages', '--no-ignore', '--no-config', '-e', looseRe(word), '--glob', '*.jsonl', '--glob', '!**/subagents/**', '--glob', `!${cuLogs()}*/**`, ...roots], { env: { ...process.env, PATH }, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      p = spawn(IS_WIN ? 'rg.exe' : 'rg', ['-l', '-i', '--no-messages', '--no-ignore', '--no-config', '-e', looseRe(word), '--glob', '*.jsonl', '--glob', '!**/subagents/**', ...ownLogs().flatMap((d) => ['--glob', `!${d}*/**`]), ...roots], { env: { ...process.env, PATH }, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
     } catch { return resolve(null) }
     let whole = true
     const stop = () => { whole = false; p.kill() }

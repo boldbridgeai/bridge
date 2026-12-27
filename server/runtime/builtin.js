@@ -191,7 +191,7 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     // (Not on a model of this computer's: those agents get none of Bridge AI's tools, localagents.js.)
     const workers = own ? [] : multiSubagent.sanitizeWorkers(subagentModels || multiSubagent.getWorkers(paneId))
     if (workers.length) {
-      const sFlags = multiSubagent.flags({ kind, access, paneId, workers })
+      const sFlags = multiSubagent.flags({ kind, access, paneId, workers, cwd })
       if (sFlags.length) { args = [...sFlags, ...args]; subTools = true }
       multiSubagent.setWorkers(paneId, workers)
     }

@@ -30,6 +30,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { DATA, dataFile, ensureDir } from './paths.js'
+import { ownRun, ownLog } from './search.js'
 import { zone } from './kept.js'
 import { CLAUDE_EDITS, codexPatches, codexChanges, codexFailed } from './edits.js'
 import { isCode, itemStep } from './codexcode.js'
@@ -70,8 +71,8 @@ export function setup(o) {
   if (o.you) yourNumbers = async () => { try { return await o.you() } catch (e) { console.log(`Insights couldn't count your week: ${e.message}`); return [] } }
 }
 // Bridge AI's own one-off runs (consults, these write-ups) aren't your work.
-// (Computer Use's runs through your agent too, in its folders: what was on your screen isn't Insights'.)
-const ours = (cwd) => !!cwd && ([dataFile('consult'), dataFile('insights')].some((d) => path.resolve(cwd) === d) || path.resolve(cwd).startsWith(dataFile('computer-use') + path.sep))
+// (Computer Use's runs through your agent too, in its folders: what was on your screen isn't Insights'. And subagents', in theirs.)
+const ours = (cwd) => !!cwd && ([dataFile('consult'), dataFile('insights')].some((d) => path.resolve(cwd) === d) || ownRun(cwd))
 
 // ---------- Bridge AI's record of the agents it ran ----------
 const ACT = dataFile('activity.json')
@@ -360,9 +361,8 @@ function claudeFiles(since) {
   let dirs = []
   try { dirs = fs.readdirSync(CLAUDE) } catch { return out }
   const own = new Set([dataFile('consult'), dataFile('insights')].map((p) => p.replace(/[^a-zA-Z0-9]/g, '-')))
-  const cu = dataFile('computer-use').replace(/[^a-zA-Z0-9]/g, '-')
   for (const d of dirs) {
-    if (own.has(d) || d.startsWith(cu)) continue
+    if (own.has(d) || ownLog(d)) continue
     let names = []
     try { names = fs.readdirSync(path.join(CLAUDE, d)) } catch { continue }
     for (const n of names) {

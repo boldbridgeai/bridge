@@ -165,7 +165,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const kind = choices.find((k) => k.kind === pref.kind)?.kind || kinds?.find((k) => k.kind === 'claude')?.kind || kinds?.[0]?.kind || 'chat'
   // Subagents: only for a main agent that can take their tools (Claude Code, Antigravity CLI, Codex).
   const subProviders = useSubagentProviders(!!project && kind !== 'chat')
-  const canSubagents = !!project && kind !== 'chat' && !!subProviders?.find((p) => p.kind === kind)?.leads
+  const agentLeads = !!project && kind !== 'chat' && !!subProviders?.find((p) => p.kind === kind)?.leads
   const agent = choices.find((k) => k.kind === kind) || ANY
   // The space it goes in: the one already working in this project, else a new one named for it.
   const space = useMemo(() => {
@@ -176,6 +176,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     text, files: !!project, open: open === 'pick', spaces: space ? fleet?.workspaces?.find((w) => w.id === space)?.accounts : null,
     value: { kind, model: kind === 'chat' ? pref.model : pref.agentModels?.[kind] || '', account: accounts[kind] || null, effort, models: { ...(pref.agentModels || {}), chat: pref.model } },
   })
+  // (Not on a model that runs on this computer: it has no tools of Bridge AI's.)
+  const canSubagents = agentLeads && !pick.localPick
   const added = useRef(null) // an account added from the picker, once it's signed in
   added.current = (d) => setPick({ kind: d.kind, model: pref.agentModels?.[d.kind] || '', account: d.id })
   const setPick = (x) => {
@@ -237,6 +239,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
         : await api('/chats', { method: 'POST', body: { kind, prompt, title: start.words, typed: 'new', ...send } })
       start.clear()
       setEffort(null)
+      setSubWorkers([]) // (for the one just started: the next has none until you say)
       setAccounts({})
       onLaunched?.(out)
     } catch (x) { setErr(x.message) } finally { setBusy(false) }

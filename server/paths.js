@@ -9,6 +9,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const HOME = os.homedir()
 export const DATA = path.resolve(process.env.BRIDGE_HOME || path.join(HOME, '.bridge-ai'))
+// Where subagents' copies of your folders are (multisubagent.js), outside the data folder (its keys and
+// every session's own files): in your cache folder, or beside a data folder moved with BRIDGE_HOME
+// (never the shared temp folder).
+export const SUBAGENTS = process.env.BRIDGE_HOME ? `${DATA}-subagents`
+  : process.platform === 'darwin' ? path.join(HOME, 'Library', 'Caches', 'Bridge AI', 'subagents')
+    : process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local'), 'Bridge AI', 'subagents')
+      : path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'bridge-ai', 'subagents')
 // The data folder as the server's log says it: ~/.bridge-ai, or that it's a folder of its own, never
 // its path (the log's last lines go with a crash report, and where you moved it is yours).
 export const DATA_SAID = DATA === path.join(HOME, '.bridge-ai') ? '~/.bridge-ai' : 'a folder of its own (BRIDGE_HOME)'

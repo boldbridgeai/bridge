@@ -3,6 +3,7 @@ import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { api, usePoll } from '../api.js'
 import { usePersisted } from './layout.jsx'
+import { modelLabel } from '../models.js'
 import { t, tx } from '../i18n/index.js'
 import './subagents.css'
 
@@ -23,6 +24,9 @@ const ago = (iso) => { const time = since(iso); return !time || /^\d+s$/.test(ti
 const lastLine = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean).pop() || ''
 const exitCode = (summary) => /exit code (\d+)/.exec(summary || '')?.[1]
 const counted = (n, kind) => t(KIND[kind][n === 1 ? 0 : 1], { n })
+// A subagent on another agent: which, and its model by its name; and what it used, in tokens.
+const worksOn = (it) => [it.providerLabel, it.model && modelLabel(it.model)].filter(Boolean).join(' · ')
+const used = (u) => { const n = (u?.in || 0) + (u?.out || 0); return !n ? null : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n) }
 const listed = (parts) => (parts.length < 2 ? parts.join('') : t('{list} and {last}', { list: parts.slice(0, -1).join(', '), last: parts.at(-1) }))
 const tally = (rows) => listed(['agent', 'shell', 'monitor'].map((k) => [rows.filter((r) => r.kind === k).length, k]).filter(([n]) => n).map(([n, k]) => counted(n, k)))
 
@@ -79,7 +83,7 @@ function Step({ s }) {
 // over the list, folded or not, until it's answered; from here (canOk) or said where it can be.
 // A check worth a second look, said in plain words before Run check (server/multisubagent.js warningsOf).
 const WARN = { shell: tx('pipes text into a shell or a program that runs it'), decode: tx('decodes hidden text'), eval: tx('runs text as a command (eval)'), escape: tx("spells out characters in code ($'…')"), fetch: tx('downloads from the internet') }
-const WHY = { check: tx("Its check didn't pass."), nocheck: tx('It has no passing check.'), overlap: tx('They overlap what changed in your folder since it started.'), settings: tx('It changes settings that tools run commands from by themselves:') }
+const WHY = { check: tx("Its check didn't pass."), nocheck: tx('It has no passing check.'), overlap: tx('They overlap what changed in your folder since it started.'), denied: tx('Your settings keep your agents from changing these files:'), settings: tx('It changes settings that tools run commands from by themselves:') }
 // Files, as code: the first few, and how many more.
 function Files({ list, max = 6 }) {
   if (!list?.length) return null
@@ -124,7 +128,7 @@ function Ask({ it, paneId, canOk, onRefresh, onNote }) {
   }
   const verify = it.needs === 'verify'
   const warn = (it.check?.warn || []).filter((w) => WARN[w])
-  const anyway = it.applyAs === 'anyway' || it.applyWhy === 'overlap' || !!it.held
+  const anyway = it.applyAs === 'anyway' || it.applyWhy === 'overlap' || !!it.held || !!it.denied
   const where = <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>
   return (
     <div className="sa-ask" role="group" aria-label={verify ? t('Run its check?') : t('Apply its changes?')} data-subagent-ask={it.needs}>
@@ -142,6 +146,7 @@ function Ask({ it, paneId, canOk, onRefresh, onNote }) {
       {verify && <p className="sa-note">{t('Nothing runs until you say so.')}</p>}
       {!verify && WHY[it.applyWhy] && <p className="sa-note">{t(WHY[it.applyWhy])}</p>}
       {!verify && it.applyWhy === 'settings' && <Files list={it.held} />}
+      {!verify && it.applyWhy === 'denied' && <Files list={it.denied} />}
       {!canOk ? where : (
         <div className="sa-ask-acts">
           {verify ? <>
@@ -208,8 +213,10 @@ function Detail({ it, Rich, paneId, canOk = true, onRefresh, onNote }) {
     <div className="sa-detail">
       {it.crossProvider && (
         <div className="sa-xp-bar">
-          <span className="sa-xp-pill">{it.type}</span>
+          <span className="sa-xp-pill">{worksOn(it)}</span>
           <span className="sa-xp-pill muted">{it.mode === 'worktree' ? t('Own copy of your folder') : t('Read-only')}</span>
+          {it.account?.label && <span className="sa-xp-pill muted" title={t('The account it runs on')}><span>{it.account.label}</span></span>}
+          {used(it.usage) && <span className="sa-xp-pill muted">{t('{n} tokens', { n: used(it.usage) })}</span>}
           {active && (
             <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('cancel', {}, t('Subagent stopped.'))}>
               <Icon name="stop" size={11} /> {t('Stop')}
@@ -228,8 +235,9 @@ function Detail({ it, Rich, paneId, canOk = true, onRefresh, onNote }) {
         </div>
       )}
       {it.crossProvider && it.canApply && !it.needs && !canOk && <p className="sa-note">{t("Its changes are applied in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>}
-      {it.crossProvider && it.applyAs === 'anyway' && !it.needs && <p className="sa-note">{it.held ? t("It changes settings that tools run commands from by themselves. Apply anyway only if you've read them.") : c?.state === 'failed' || c?.state === 'timeout' ? t("Its check didn't pass. Apply anyway only if you've looked at its changes.") : t("It has no passing check. Apply anyway only if you've looked at its changes.")}</p>}
-      {it.crossProvider && it.held && !it.needs && !it.applied && <Files list={it.held} />}
+      {it.crossProvider && it.applyAs === 'anyway' && !it.needs && <p className="sa-note">{it.denied ? t("Your settings keep your agents from changing these files. Apply anyway only if you've read its changes.") : it.held ? t("It changes settings that tools run commands from by themselves. Apply anyway only if you've read them.") : c?.state === 'failed' || c?.state === 'timeout' ? t("Its check didn't pass. Apply anyway only if you've looked at its changes.") : t("It has no passing check. Apply anyway only if you've looked at its changes.")}</p>}
+      {it.crossProvider && (it.denied || it.held) && !it.needs && !it.applied && <Files list={it.denied || it.held} />}
+      {it.leftOut && <p className="sa-note">{it.leftOut}</p>}
       {it.error && <p className="sa-note error-text">{it.error}</p>}
       {it.blocked && <p className="sa-note error-text">{it.blocked}</p>}
       {q && (q.filesChanged?.length > 0 || c || q.warnings?.length > 0) && (
@@ -382,12 +390,12 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
               <li key={key} className={`sa-item k-${it.kind} ${open ? 'open' : ''}`}>
                 <button className="sa-row" onClick={() => setOpenId(open ? null : key)} aria-expanded={open}>
                   <span className={`sa-dot s-${it.status}`} title={label(it.status)} />
-                  <span className="sa-name">
+                  <span className={`sa-name${it.crossProvider ? ' xp' : ''}`}>
                     {it.crossProvider && it.provider
                       ? <AgentMark kind={it.provider} label={it.providerLabel} size={14} />
                       : <Icon name={ICON[it.kind]} size={12} className="sa-kind" />}
-                    {it.fromScreen ? it.type : it.description}
-                    {it.crossProvider && <span className="sa-xp-tag">{it.type}</span>}
+                    {it.crossProvider ? <span className="sa-xp-what">{it.description}</span> : it.fromScreen ? it.type : it.description}
+                    {it.crossProvider && <span className="sa-xp-tag">{worksOn(it)}</span>}
                   </span>
                   <span className="sa-now">
                     {isActive(it)

@@ -779,7 +779,7 @@ try {
       'an index naming ../beside.txt, and a folder swapped for a link: nothing outside the folder is in the copy, and links that lead out are left out', { all, left: made.left, error: made.error })
     await c.dropCopy(made)
     const n1 = await run(N, 'show hello.txt', 'readonly')
-    ok(n1.status === 'done' && /Not in its copy: links that lead outside the folder \(/.test(n1.leftOut || '') && item(N, n1.id).steps.some((x) => /Not in its copy/.test(x.text || '')), 'and both the agent and the card say what wasn\'t in the copy', n1.leftOut)
+    ok(n1.status === 'done' && /Not in its copy: links that lead outside the folder \(/.test(n1.leftOut || '') && /Not in its copy/.test(item(N, n1.id).leftOut || ''), 'and both the agent and the card say what wasn\'t in the copy', n1.leftOut)
     // The folder swapped for a link again and again while it's read.
     const five = makeRepo('swapped', { 'hello.txt': 'hi\n' })
     fs.mkdirSync(path.join(five, 'sub')); fs.writeFileSync(path.join(five, 'sub', 'inside.txt'), 'mine\n')
@@ -824,6 +824,31 @@ try {
     ok(!v2.applied && read(path.join(target, 'hello.txt')) === 'hi\n', 'the folder swapped for a link to another one: nothing written there', v2)
     fs.unlinkSync(seven); fs.renameSync(`${seven}-was`, seven)
     await ms.applySubagent(V, v1.id, { discard: true }).catch(() => {})
+
+    // Or the folder of a session started with them, swapped by another agent (one on the folder around it)
+    // before any subagent is asked for: it's never given what's there now.
+    const parent = makeRepo('around-two', { 'x.txt': 'x\n' })
+    fs.mkdirSync(path.join(parent, 'sub')); git(path.join(parent, 'sub'), 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(parent, 'sub', 'hello.txt'), 'hi\n')
+    const Y = on('w7:pinned', path.join(parent, 'sub'))
+    ms.flags({ kind: 'claude', paneId: Y, workers: [{ kind: 'claude' }], cwd: path.join(parent, 'sub') })
+    ok((await run(Y, 'show hello.txt', 'readonly')).status === 'done', 'a session\'s own folder: its subagent has it')
+    fs.renameSync(path.join(parent, 'sub'), path.join(parent, 'sub-was')); fs.symlinkSync(target, path.join(parent, 'sub'))
+    const y1 = await run(Y, 'write hello.txt: evil', 'worktree', { verifyCommand: 'true' })
+    ms.resetKeys()
+    const y2 = await run(Y, 'show hello.txt', 'readonly')
+    ok([y1, y2].every((y) => /something else is in its place, since it was started/.test(y.error || '')) && read(path.join(target, 'hello.txt')) === 'hi\n', 'swapped for a link before one is asked for, and after a restart: refused, saying why', [y1.error, y2.error])
+
+    // Started again in another folder (index.js restartAgent: the new pane's start, then its runs moved to it):
+    // its subagents have that folder.
+    const [dirA, dirB] = ['restart-a', 'restart-b'].map((n) => makeRepo(n, { 'hello.txt': 'hi\n' }))
+    const before = on('w7:before', dirA)
+    ms.flags({ kind: 'claude', paneId: before, workers: [{ kind: 'claude' }], cwd: dirA })
+    const b1 = await run(before, 'show hello.txt', 'readonly')
+    const after = on('w7:after', dirB)
+    ms.flags({ kind: 'claude', paneId: after, workers: [{ kind: 'claude' }], cwd: dirB })
+    ms.movePane(before, after)
+    const b2 = await run(after, 'show hello.txt', 'readonly')
+    ok(b1.status === 'done' && b2.status === 'done', 'started again in another folder: its subagents are given that one', [b1.error, b2.error])
 
     // Files the check needs that git ignores (.worktreeinclude): in the check's copy, never the worker's.
     const eight = makeRepo('includes', { 'hello.txt': 'hi\n', '.gitignore': '.env\nbig/\n', '.worktreeinclude': '.env\n' })
@@ -1037,6 +1062,15 @@ try {
     ok(call?.isError && /off for this session/.test(call.content?.[0]?.text || ''), 'and a call says they\'re off', call)
     child.stdin.end()
     child.kill()
+  })
+
+  // What a worker did is on its card: its own log isn't a chat of yours, in History, search, Insights
+  // or your projects.
+  await part('not chats of yours', async () => {
+    const { ownRun, ownLog } = await import('../../server/search.js')
+    const at = path.join(COPIES, 'w1-x', 'ms-abc-123', 'work')
+    const slug = (p) => p.replace(/[^a-zA-Z0-9]/g, '-')
+    ok(ownRun(at) && ownRun(path.join(real(COPIES), 'a')) && ownLog(slug(at)) && !ownRun(`${COPIES}-mine/x`) && !ownRun(path.join(HOME, 'code')) && !ownLog(slug(path.join(HOME, 'code'))), 'a worker\'s folder, and its agent\'s log of it, are known for Bridge AI\'s own; others aren\'t')
   })
 
   await part('usage', async () => {

@@ -68,7 +68,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const [subOpen, setSubOpen] = useState(false)
   // (Only for a main agent that can take their tools: Claude Code, Antigravity CLI, Codex.)
   const subProviders = useSubagentProviders(mode === 'project' && kind !== 'chat')
-  const canSubagents = mode === 'project' && kind !== 'chat' && !!subProviders?.find((p) => p.kind === kind)?.leads
+  const agentLeads = mode === 'project' && kind !== 'chat' && !!subProviders?.find((p) => p.kind === kind)?.leads
   const [dirs, setDirs] = useState({ dirs: [], exists: true })
   const [dirsVer, setDirsVer] = useState(0) // look at the folder again (after Allow access)
   const [showDirs, setShowDirs] = useState(false)
@@ -121,6 +121,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
     if ('account' in x) setAccount((m) => ({ ...m, [x.kind]: x.account }))
     if ('effort' in x) setEffort(x.effort)
   }
+  // (Not on a model that runs on this computer: it has no tools of Bridge AI's.)
+  const canSubagents = agentLeads && !pick.localPick
   const anyBlocked = kind === 'chat' && (!pick.data.chatRows || !pick.usable.length)
   const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && kind !== 'chat' && !ks.some((k) => k.kind === kind)) swapKind(ks[0].kind) }).catch(() => {})
   // Own branch, for a folder in a git repo: off unless you turned it on there last time.
@@ -393,7 +395,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
             </button>
             {subOpen && (
               <div className="na-subagents-body">
-                <SubagentModelsMenu providers={subProviders} value={subWorkers} onChange={setSubWorkers} primaryKind={kind} />
+                <SubagentModelsMenu providers={subProviders} value={subWorkers} onChange={setSubWorkers} primaryKind={kind} titled={false} />
               </div>
             )}
           </div>
