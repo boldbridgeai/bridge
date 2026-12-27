@@ -503,7 +503,7 @@ export default function Hud() {
               {a.chief ? <Icon name="helm" size={12} /> : <StatusDot status={a.status} size={7} />} <span>{named(a)}</span>
             </button>
           ))}
-          {!agents.length && <p className="muted small">{t('No agents are running.')}</p>}
+          {!agents.length && <p className="muted small">{t('No agents yet.')}</p>}
         </div>
       )}
     </div>

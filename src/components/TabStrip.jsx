@@ -79,7 +79,7 @@ const paint = (c) => (c ? { '--gc': `var(--tg-${c})`, '--gc-on': `var(--tg-${c}-
 // Shift+F10, or the menu key: a right-click from the keyboard.
 const menuKey = (e) => e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')
 const URGENT = { blocked: 0, working: 1, done: 2, idle: 3 }
-const SAYS = { blocked: tx('Needs you'), working: tx('Working'), done: tx('Done'), idle: tx('Idle'), unknown: tx('Unknown') }
+const SAYS = { blocked: tx('Needs You'), working: tx('Working'), done: tx('Done'), idle: tx('Idle'), unknown: tx('Unknown') }
 const worstOf = (ids, byId) => ids.map((id) => byId[id]?.status).filter((x) => x in URGENT).sort((x, y) => URGENT[x] - URGENT[y])[0] || 'unknown'
 // A space's color: its own (a palette name, or 1 to 8), else by its place in the sidebar. One picked
 // in its group's menu comes first (TabStrip's chosen).

@@ -11,7 +11,7 @@ import { t, tn, tx } from '../i18n/index.js'
 // element marked data-tour="..."; a step whose element isn't on screen is skipped.
 
 // What the status dots mean, drawn with the dots themselves.
-const LEGEND = [['working', tx('Working')], ['done', tx('Finished')], ['blocked', tx('Needs you')]]
+const LEGEND = [['working', tx('Working')], ['done', tx('Finished')], ['blocked', tx('Needs You')]]
 const Legend = () => (
   <span className="tour-legend">
     {LEGEND.map(([s, label]) => (

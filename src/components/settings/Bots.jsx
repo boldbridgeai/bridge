@@ -2247,7 +2247,7 @@ function Memory({ d, save, reload }) {
 // that has it now.
 const TABS = ['overview', 'settings', 'memory', 'activity']
 const TAB_NOW = { setup: 'settings', access: 'settings', conversations: 'overview', try: 'overview' }
-const STATUS_SAID = () => ({ on: t('Answering'), needs: t('Needs you'), paused: t('Paused'), off: t('Not connected yet') })
+const STATUS_SAID = () => ({ on: t('Answering'), needs: t('Needs You'), paused: t('Paused'), off: t('Not connected yet') })
 export function Bot({ id, onGone, onChanged, phone = false, status = null, assist = null, overview = null }) {
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)

@@ -11,9 +11,14 @@ import { copyText } from '../copy.js'
 import { add as countUse } from '../counts.js'
 import { screenActions } from '../screenActions.js'
 import { useFinder, openThread, cantResume, targetsOf } from '../finder.js'
-import { FoundWhy, FinderNotes, placeOfThread, ago } from './FoundThread.jsx'
+import { useMine } from '../mine.js'
+import { agentName } from '../agentTitle.js'
+import { FoundWhy, FinderNotes, Marked, placeOfThread, ago } from './FoundThread.jsx'
+import { openMeeting } from './meetings/recording.jsx'
+import { meetingsAt } from './memory/open.js'
+import { openDictations } from './dictations/shared.jsx'
 import { carryDraft } from './Composer.jsx'
-import { parse, hasAll } from '../../shared/findwords.js'
+import { parse, hasAll, marks } from '../../shared/findwords.js'
 import './filemap.css'
 
 const extBadge = (name, ext) => {
@@ -21,6 +26,8 @@ const extBadge = (name, ext) => {
   return e ? e.slice(0, 4) : 'FILE'
 }
 
+// The day of a meeting, with its year once that isn't this one.
+const dayOf = (at) => { const d = new Date(at); return Number.isFinite(d.getTime()) ? d.toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }) : '' }
 // A chief of staff's thread other than Main goes by its topic.
 const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} · ${a.title}` : t('Chief of Staff'))
 
@@ -40,6 +47,8 @@ const chiefName = (a) => (a.thread && !a.thread.main ? `${t('Chief of Staff')} �
 // then, as each computer answers (finder.js), the threads you closed and those found by what was said
 // in them, below everything else. What comes late goes under what's there once you move through the
 // list, and the row picked stays picked. A thread opens where it is; a closed one resumes there.
+// Your meetings and to-dos by name are among the rest, and below, what was said in your meetings and
+// dictations (mine.js), once the computer has looked, a moment after the last letter.
 // Fuzzy, keyboard-first; full screen on the phone, with a Close button.
 function score(q, text) {
   if (!q) return 1
@@ -82,6 +91,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
   const pointer = useRef(null)
   const pointed = (e, i) => { const was = pointer.current; pointer.current = [e.clientX, e.clientY]; if (was && (was[0] !== e.clientX || was[1] !== e.clientY)) { hold(); setSelId(items[i]?.id ?? null) } }
   const finder = useFinder(q, { quick: true, limit: 20 })
+  const mineFound = useMine(q)
   const [order, setOrder] = useState(null) // the rows as they stood when you first moved: they stay so
   const cat = useTools()
   const [sel0] = useState(() => selection()) // the files picked when it opened
@@ -89,7 +99,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
   // Where file search looks: the open agent's folder, or the open shell tab's first pane.
   const active = (() => {
     const a = fleet?.agents?.find((x) => x.paneId === activeId)
-    if (a) return { id: a.paneId, paneId: a.paneId, label: a.chief ? chiefName(a) : a.title || a.tab }
+    if (a) return { id: a.paneId, paneId: a.paneId, label: a.chief ? chiefName(a) : agentName(a) }
     const t = activeId?.startsWith('tab:') && fleet?.tabs?.find((x) => `tab:${x.tabId}` === activeId)
     const p = t && (t.panes.find((x) => !x.agent) || t.panes[0])
     return p ? { id: activeId, paneId: p.paneId, label: t.label } : null
@@ -134,13 +144,13 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     const main = (fleet?.agents || []).find((a) => a.chief && a.thread?.main)
     for (const a of fleet?.agents || []) {
       if (a === main && actions.some((x) => x.id === 'a:mate')) continue
-      const label = a.chief ? chiefName(a) : a.title || a.tab
-      out.push({ id: a.paneId, group: t('Agents'), label, sub: [mine, `${a.workspace} › ${a.tab}`, tildePath(a.cwd)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.workspace} ${a.tab} ${a.cwd} ${a.worktree?.branch || ''} ${mine || ''}`, run: () => onOpen(a.paneId) })
+      const label = a.chief ? chiefName(a) : agentName(a)
+      out.push({ id: a.paneId, group: t('Agents'), label, sub: [mine, `${a.workspace} › ${a.tab}`, tildePath(a.cwd)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.title || ''} ${a.workspace} ${a.tab} ${a.cwd} ${a.worktree?.branch || ''} ${mine || ''}`, run: () => onOpen(a.paneId) })
     }
     // Your other computers', as this one last heard of them (only those that are on).
     for (const m of elsewhere) for (const a of m.agents) {
-      const label = a.name || a.title || a.kindLabel
-      out.push({ id: `m:${m.id || ''}:${a.paneId}`, group: t('Agents'), label, sub: [m.name, [a.workspace, a.project].filter(Boolean).join(' › '), ago(a.doing?.at || a.statusSince)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.workspace || ''} ${a.project || ''} ${a.branch || ''} ${m.name}`, run: () => onOpenOn(m.id, a.paneId, { device: m.name, title: label, kind: a.kind }) })
+      const label = a.name || agentName(a)
+      out.push({ id: `m:${m.id || ''}:${a.paneId}`, group: t('Agents'), label, sub: [m.name, [a.workspace, a.project].filter(Boolean).join(' › '), ago(a.doing?.at || a.statusSince)].filter(Boolean).join(' · '), status: a.status, text: `${label} ${a.title || ''} ${a.workspace || ''} ${a.project || ''} ${a.branch || ''} ${m.name}`, run: () => onOpenOn(m.id, a.paneId, { device: m.name, title: label, kind: a.kind }) })
     }
     for (const tab of fleet?.tabs || []) {
       if (!tab.panes.some((p) => !p.agent) || tab.panes.some((p) => p.agent)) continue
@@ -233,6 +243,13 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
         })
       })
     }
+    // Your meetings by name, and your to-dos (mine.js).
+    for (const m of mineFound.meetings) if (m.where === 'title') out.push({ id: `mt:${m.id}`, group: t('Meetings'), label: m.title, sub: dayOf(m.startedAt), icon: 'meeting', score: Math.max(60, score(ql, m.title)), run: () => openMeeting(m.id) })
+    for (const x of mineFound.todos) {
+      out.push({ id: `td:${x.meeting?.id}:${x.key}`, group: t('To-dos'), label: x.text, sub: [x.done ? t('Done') : null, x.meeting?.title].filter(Boolean).join(' · '), icon: 'check', score: Math.max(60, score(ql, x.text)),
+        // (One that's done may be off its tab: the meeting it's from has it.)
+        run: () => { if (x.done && x.meeting?.id) openMeeting(x.meeting.id); else { meetingsAt('todos'); onOpen('view:meetings') } } })
+    }
     // The manual's parts that answer it, a few words or more typed: Help opens at the one picked.
     // (Settings' own lines are the Settings group's already.)
     if (ql.length >= 3 && man) {
@@ -248,7 +265,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     const best = {}
     for (const it of scored) best[it.group] = Math.max(best[it.group] || 0, it.s)
     return scored.sort((a, b) => (best[b.group] - best[a.group]) || (a.group === b.group ? b.s - a.s : a.group.localeCompare(b.group))).slice(0, 40)
-  }, [fleet, routines, files, mapFiles, q, actions, conf, man, cat, calc, ratesAt, screenId, elsewhere, mine]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fleet, routines, files, mapFiles, q, actions, conf, man, cat, calc, ratesAt, screenId, elsewhere, mine, mineFound.meetings.length, mineFound.todos.length, mineFound.asking]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // What the computers found, under the rest: closed ones by name, then what was said.
   const found = []
@@ -271,6 +288,12 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
     // (One open, but not listed above yet: opened a moment ago.)
     found.push(...fresh.filter((r) => named(r) && r.paneId).map((r) => row(r, t('Agents'))), ...fresh.filter((r) => named(r) && !r.paneId).map((r) => row(r, t('Closed'))), ...fresh.filter((r) => !named(r)).map((r) => row(r, t('In Conversations'))))
   }
+  // What was said or written in your meetings, and your dictations, over the conversations.
+  const heard = [
+    ...mineFound.meetings.filter((m) => m.where !== 'title').map((m) => ({ id: `mt:${m.id}`, group: t('In Meetings'), icon: 'meeting', label: m.title, by: m.who, why: m.snippet, sub: [dayOf(m.startedAt), m.t].filter(Boolean).join(' · '), run: () => openMeeting(m.id, m.t ? { at: m.t } : {}) })),
+    ...mineFound.dictations.map((d) => ({ id: `di:${d.id}`, group: t('Dictations'), icon: 'wave', why: d.text, sub: [d.agent || d.app, ago(d.at)].filter(Boolean).join(' · '), run: () => openDictations(d.id) })),
+  ]
+  if (heard.length) { const i = found.findIndex((r) => r.group === t('In Conversations')); found.splice(i < 0 ? found.length : i, 0, ...heard) }
   // (The manual's parts after them: a thread that says the words is likelier meant than a page on it.)
   const help = found.length ? base.filter((it) => it.id.startsWith('m:') && !it.thread && it.group === t('Manual')) : []
   const now = help.length ? [...base.filter((it) => !help.includes(it)), ...found, ...help] : [...base, ...found]
@@ -305,12 +328,12 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
       <div className="palette" role="dialog" aria-label={t('Command palette')}>
         <div className="pal-input">
           <Icon name="search" size={15} />
-          <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder={cat ? t('Jump to an agent, find a file or a tool…') : t('Jump to an agent, run a routine, find a file…')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
+          <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder={cat ? t('Find an agent, a meeting, a file or a tool…') : t('Find an agent, a meeting or a file…')} spellCheck="false" autoCapitalize="off" autoCorrect="off" />
           <button className="pal-close" onClick={onClose} aria-label={t('Close')}><span className="pal-esc" aria-hidden="true">Esc</span><Icon name="x" size={16} /></button>
         </div>
         {flash && <div className="pal-flash">{flash}</div>}
         <div className="pal-list" ref={listRef} role="listbox" onScroll={(e) => { if (e.currentTarget.scrollTop > 0 && matchMedia('(pointer: coarse)').matches) hold() }}>
-          {items.length === 0 && finder.asking.length === 0 && <p className="muted small pad">{t('Nothing matches “{q}”.', { q })}</p>}
+          {items.length === 0 && finder.asking.length === 0 && !mineFound.asking && <p className="muted small pad">{t('Nothing matches “{q}”.', { q })}</p>}
           {items.map((it, i) => {
             const head = it.group !== lastGroup ? <div className="pal-group" key={`g-${it.group}-${i}`}>{it.group}</div> : null
             lastGroup = it.group
@@ -359,6 +382,14 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
                 </button>
               )]
             }
+            if (it.why) {
+              return [head, (
+                <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item pal-thread ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
+                  <span className="pal-ico"><Icon name={it.icon} size={13} /></span>
+                  <span className="pal-text">{it.label && <b>{it.label}</b>}<span className="found-why">{it.by ? `${it.by}: ` : ''}<Marked text={it.why} marks={marks(it.why, mineFound.words)} /></span><span>{it.sub}</span></span>
+                </button>
+              )]
+            }
             return [head, (
               <button key={it.id} data-id={it.id} role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'on' : ''}`} onMouseMove={(e) => pointed(e, i)} onClick={() => run(it)}>
                 <span className="pal-ico">{it.status ? <StatusDot status={it.status} size={8} /> : <Icon name={it.icon || 'command'} size={13} />}</span>
@@ -368,6 +399,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
             )]
           })}
           {finder.term && <FinderNotes finder={finder} />}
+          {mineFound.note && <div className="finder-notes" role="status"><p>{mineFound.note}</p></div>}
         </div>
       </div>
     </div>

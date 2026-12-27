@@ -80,7 +80,7 @@ function Learned({ learned, which, w }) {
         <Range w={w} which={which} />
       </header>
       {learned?.error
-        ? <p className="error-text small" role="alert">{t('Project memory couldn\'t be read: {error}', { error: learned.error })}</p>
+        ? <p className="error-text small" role="alert">{t('Project Memory couldn\'t be read: {error}', { error: learned.error })}</p>
         : !list.length
           ? <p className="muted small ip-none">{which === 'last' ? t('Nothing kept in project memory last week: no decisions, closed open items or new rules.') : t('Nothing kept in project memory this week yet: no decisions, closed open items or new rules.')}</p>
           : (
@@ -254,7 +254,7 @@ function MeetingsSection() {
   const on = conf?.features?.['meeting-insights'] === true
   return (
     <section className="ip-sec ip-meet" id="ip-meetings" aria-labelledby="ip-meet-h" data-section="meetings">
-      <h3 id="ip-meet-h" className="ip-hid">{t('Meetings')}</h3>
+      <h3 id="ip-meet-h" className="ip-hid">{t('Meeting Insights')}</h3>
       {!conf ? <Loading /> : on
         ? <InsightsView onPerson={(pid) => openPerson(pid)} onOpen={(id) => openMeeting(id)} onPeople={() => { meetingsAt('people'); openMeetings() }} />
         : (

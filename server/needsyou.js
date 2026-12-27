@@ -1,6 +1,7 @@
 // What needs you on this computer, for the needs-you inbox (src/components/NeedsYou.jsx): agents
 // asking for permission or asking a question (the Chief of Staff's questions among them), runs that
-// failed (a cloud agent's, or one stopped at a usage limit), and finished work to look over. Your
+// failed (a cloud agent's, one stopped at a usage limit, or one Bridge AI couldn't reopen after it
+// restarted, with Try Again), and finished work to look over. Your
 // other devices send theirs with their agents (machines.js summary), so the inbox lists everything
 // that waits on you, wherever it runs, and each one is answered on the device it's on.
 //
@@ -22,6 +23,7 @@ import { question, pick } from './notify.js'
 import { preview } from './transcripts.js'
 import { latest, rank } from '../shared/focus.js'
 import { detectLimitOrOffline } from '../shared/router.js'
+import { agentName } from '../shared/agentname.js'
 
 const FILE = cacheFile('needs-you.json')
 const MAX = 60
@@ -29,10 +31,10 @@ const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || ''
 // Cut at a whole word: an agent's last message never ends in half of one ("…on your list, fr…").
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); if (t.length <= n) return t; const c = t.slice(0, n); return `${(c.slice(0, c.lastIndexOf(' ')) || c).replace(/[\s,;:.-]+$/, '')}…` }
 
-// What the inbox calls an agent: its tab's name, as the sidebar does (on Windows its terminal's
-// title can be the shell's, the same for every agent), else its title; and the project it works on.
+// What the inbox calls an agent, as every list does (shared/agentname.js), a Chief of Staff thread
+// with its topic; and the project it works on.
 export const nameOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.thread.name}` : 'Chief of Staff')
-  : (a.tab && !/^\d+$/.test(a.tab) ? a.tab : null) || a.title || a.kindLabel || 'Agent')
+  : agentName(a))
 export function projectOf(a) {
   if (a.cloud) return a.cloud.repo ? base(a.cloud.repo) : null
   if (a.chief || a.plainChat) return null
@@ -51,6 +53,8 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
     cloud: a.cloud ? a.cloud.label : null, workspace: a.workspace || null,
   }
   const head = { id: `${a.paneId}@${a.seq ?? 0}`, paneId: a.paneId, seq: a.seq ?? 0, agent }
+  // (Not back since Bridge AI restarted: one wait however often that's tried, so its own id.)
+  if (a.cantReopen) return { ...head, id: `${a.paneId}@reopen`, type: 'failed', reopen: true, text: `It couldn't be reopened after Bridge AI restarted. ${a.cantReopen}` }
   if (a.status === 'blocked') {
     if (a.cloud) {
       const approve = a.cloud.canApprove ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null
@@ -103,7 +107,7 @@ export function order(items, by = 'urgent') {
 // you, with nothing to answer from here (opening it does), and what finished.
 export function fromAgents(agents) {
   return (Array.isArray(agents) ? agents : []).map((a) => (a?.status === 'blocked' || a?.status === 'done'
-    ? { id: `${a.paneId}@old`, paneId: a.paneId, seq: null, type: a.status === 'blocked' ? 'question' : 'review', text: null, answers: null, agent: { title: a.title || a.kindLabel || 'Agent', kind: a.kind, kindLabel: a.kindLabel || a.kind, chief: !!a.chief, project: null } }
+    ? { id: `${a.paneId}@old`, paneId: a.paneId, seq: null, type: a.status === 'blocked' ? 'question' : 'review', text: null, answers: null, agent: { title: a.name || nameOf(a), kind: a.kind, kindLabel: a.kindLabel || a.kind, chief: !!a.chief, project: null } }
     : null)).filter(Boolean)
 }
 
@@ -147,6 +151,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     for (const k of answered) if (!live.has(k)) answered.delete(k)
     const signIns = new Set()
     for (const a of f.agents || []) {
+      if (a.cantReopen) { const it = itemOf(a); if (it) out.push({ ...it, seen: engaged?.of(a) || null }); continue }
       // Its account's sign-in ended (signins.js): one item for the account, however many wait on it.
       if (a.signIn && a.helper?.list) continue
       if (a.signIn) {
@@ -170,8 +175,8 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     const now = new Date().toISOString()
     let dirty = false
     for (const i of out) if (!kept.since[i.id]) { kept.since[i.id] = now; dirty = true }
-    // (One Bridge AI is still reopening hasn't stopped waiting: what was cleared of its stays cleared.)
-    const away = new Set((f.agents || []).filter((a) => a.reopening).map((a) => a.paneId))
+    // (One Bridge AI is still reopening, or couldn't, hasn't stopped waiting: what was cleared of its stays cleared.)
+    const away = new Set((f.agents || []).filter((a) => a.reopening || a.cantReopen).map((a) => a.paneId))
     // (Nor has one that was cleared, and so is seen, until it does something new: its seq.)
     const over = (k) => !ids.has(k) && !live.has(k) && !away.has(k.slice(0, k.lastIndexOf('@')))
     for (const k of Object.keys(kept.since)) if (over(k)) { delete kept.since[k]; dirty = true }

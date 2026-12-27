@@ -259,7 +259,8 @@ async function walk(shape) {
   const st = { reqs: [], popups: 0, dialogs: 0, downloads: 0, choosers: 0, background: new Set() }
   const key = (r) => { try { return `${r.method()} ${new URL(r.url()).pathname}` } catch { return r.url() } }
   p.on('request', (r) => st.reqs.push(key(r)))
-  p.on('dialog', (d) => { st.dialogs++; d.dismiss().catch(() => {}) })
+  // (Leaving a page that records a meeting, as Home's Take Notes started, is asked about first: left.)
+  p.on('dialog', (d) => { if (d.type() === 'beforeunload') { d.accept().catch(() => {}); return } st.dialogs++; d.dismiss().catch(() => {}) })
   p.on('download', (d) => { st.downloads++; d.cancel().catch(() => {}) })
   p.on('filechooser', () => { st.choosers++ })
   ctx.on('page', (np) => { if (np !== p) { st.popups++; np.close().catch(() => {}) } })

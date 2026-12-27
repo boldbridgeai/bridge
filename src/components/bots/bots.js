@@ -27,7 +27,7 @@ export function statusOf(b) {
   if (!(b.connected || b.state === 'connected')) return 'off'
   return b.cantAnswer ? 'needs' : 'on'
 }
-export const STATUS = { on: tx('Answering'), needs: tx('Needs you'), paused: tx('Paused'), off: tx('Not connected yet'), draft: tx('Draft') }
+export const STATUS = { on: tx('Answering'), needs: tx('Needs You'), paused: tx('Paused'), off: tx('Not connected yet'), draft: tx('Draft') }
 // What's wrong with a bot, in two or three words for its row in the sidebar (and the reason, for its
 // tooltip), or null when it's answering: waiting on you, paused, disconnected, not connected yet, or
 // nothing to answer with; a draft. Shown with t(h.text, h.vars).

@@ -16,6 +16,7 @@ import { joined } from '../Agenda.jsx'
 import { t, locale, tn } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
 import * as counts from '../../counts.js'
+import { countOf, needWords } from '../../needs.js'
 import './meetings.css'
 
 // The floating card (desktop app, ?float=1): a small window over your other windows. While a
@@ -134,6 +135,8 @@ export default function FloatCard() {
   const due = c?.soon ? [c.soon, ...(c.soon.others || [])] : []
   const [dueAt, setDueAt] = useState(null)
   const soon = due.find((x) => x.id === dueAt) || due[0] || null
+  // What needs you, counted as everywhere (needs.js), while that's what the card shows.
+  const { data: waits } = usePoll('/needs-you', 8000, { enabled: !!c && !r && !c.prompt && !soon })
   useEffect(() => { setOpts(null) }, [soon?.id])
   const onHover = c?.floatHover !== false
   // Low on the screen, the desktop app's window grows upward (desktop/floatfit.js), so the rest opens
@@ -678,24 +681,24 @@ export default function FloatCard() {
     )
   } else {
     // What needs you, while the card stays up between meetings.
-    const agents = (fleet?.agents || []).filter((a) => !a.cloudOnly)
-    const needs = agents.filter((a) => a.status === 'blocked')
-    const working = agents.filter((a) => a.status === 'working').length
+    const needs = countOf(waits)
+    const agents = needs.items.filter((i) => i.paneId)
+    const working = (fleet?.agents || []).filter((a) => !a.cloudOnly).filter((a) => a.status === 'working').length
     body = (
       <>
         <div className="fc-head fc-ask">
           <span className="fc-badge fc-mark"><img src={`${import.meta.env.BASE_URL}mark.svg`} alt="" width="18" height="18" /></span>
           <span className="fc-ask-text">
             <b className="fc-title">Bridge AI</b>
-            <span className="fc-sub">{needs.length ? (needs.length === 1 ? t('{n} needs you', { n: needs.length }) : t('{n} need you', { n: needs.length })) : t('Nothing needs you')}{working ? ` · ${t('{n} working', { n: working })}` : ''}</span>
+            <span className="fc-sub">{!needs.ready ? t('Looking at what needs you…') : needs.total ? needWords(needs.total) : t('Nothing needs you')}{working ? ` · ${t('{n} working', { n: working })}` : ''}</span>
           </span>
           {hide}
         </div>
-        {needs.length > 0 && (
+        {agents.length > 0 && (
           <div className="fc-agents">
-            {needs.slice(0, 3).map((a) => (
-              <button type="button" key={a.paneId} className="fc-agent" onClick={() => app().floatOpen?.({ paneId: a.paneId })}>
-                <StatusDot status={a.status} size={8} /><span>{a.chief ? t('Chief of Staff') : a.title || a.tab || a.workspace}</span><Icon name="chevron" size={11} />
+            {agents.slice(0, 3).map((i) => (
+              <button type="button" key={`${i.machine || ''}|${i.id}`} className="fc-agent" onClick={() => app().floatOpen?.({ paneId: i.paneId, machine: i.machine || null })}>
+                <StatusDot status={i.type === 'failed' ? 'unknown' : 'blocked'} size={8} /><span>{[i.agent?.chief ? t('Chief of Staff') : i.agent?.title, i.machine && i.device].filter(Boolean).join(' · ')}</span><Icon name="chevron" size={11} />
               </button>
             ))}
           </div>

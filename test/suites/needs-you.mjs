@@ -1,6 +1,7 @@
 // The needs-you inbox, in the browser named by BRIDGE_TEST_BROWSER. First what goes in it, from
 // made-up agents (no server): a permission prompt with Yes and No, a question, the Chief of Staff's,
 // a cloud agent's plan to approve, a failed cloud run, one stopped at its usage limit, finished work,
+// one that couldn't be reopened after a restart (told once, however often Bridge AI starts over),
 // and a device on an older Bridge AI; the most urgent first, or the newest. Then two Bridge AIs
 // ("Studio" and "Desk", each on a relay of its own, linked) with a stand-in Claude Code that asks
 // for permission: Studio's inbox lists what waits on both, with the device and the project, and
@@ -83,6 +84,40 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   await new Promise((r) => setTimeout(r, 50))
   const quiet = heard.find((n) => n.paneId === 's1'), loud = heard.find((n) => n.paneId === 's2')
   ok(quiet?.silent === true && loud && !loud.silent, 'with sounds off, a notification goes out marked silent; with them on, it isn\'t', heard.map((n) => [n.paneId, n.silent]))
+  // One Bridge AI couldn't reopen after it restarted: in the list with why, and one notification,
+  // however many times Bridge AI starts over meanwhile; another only once it has been back a while.
+  const gone = (o) => agent({ paneId: 'r1', tab: 'Fix rounding', status: 'unknown', seq: 0, cantReopen: 'Its terminal didn\'t start.', ...o })
+  const lost = ny.itemOf(gone({}))
+  ok(lost?.type === 'failed' && lost.reopen && lost.id === 'r1@reopen' && lost.text === 'It couldn\'t be reopened after Bridge AI restarted. Its terminal didn\'t start.' && ny.itemOf(gone({ helper: { list: true } })) === null, 'one that couldn\'t be reopened: in the list, with why', lost)
+  heard.length = 0
+  const told = () => heard.filter((n) => n.paneId === 'r1')
+  const real = Date.now
+  try {
+    for (let i = 0; i < 3; i++) {
+      const starts = await import(`../../server/notify.js?start=${i}`) // (as at each start: nothing in memory)
+      starts.use({ name: 'test', ready: () => true, send: (n) => { heard.push(n); return {} } })
+      starts.onFleet({ agents: [gone({ cantReopen: undefined, reopening: true })] }, {})
+      for (let n = 0; n < 3; n++) starts.onFleet({ agents: [gone({})] }, {})
+    }
+    await new Promise((r) => setTimeout(r, 50))
+    ok(told().length === 1 && told()[0].kind === 'needs-you' && told()[0].title === 'Fix rounding couldn\'t be reopened' && /Its terminal didn't start\./.test(told()[0].body) && told()[0].url === notify.linkTo('r1'), 'and one notification for it, not one each time Bridge AI starts over', told())
+    // (The one that goes on: back, then lost again at once, then once more hours later.)
+    const later = await import('../../server/notify.js?start=later')
+    later.use({ name: 'test', ready: () => true, send: (n) => { heard.push(n); return {} } })
+    const up = [agent({ paneId: 'r1', status: 'idle' })]
+    later.onFleet({ agents: up }, {}); later.onFleet({ agents: [gone({})] }, {})
+    await new Promise((r) => setTimeout(r, 50))
+    const soon = told().length
+    later.onFleet({ agents: up }, {})
+    Date.now = () => real() + 3 * 3600e3
+    later.onFleet({ agents: up }, {}); later.onFleet({ agents: [gone({})] }, {})
+    await new Promise((r) => setTimeout(r, 50))
+    ok(soon === 1 && told().length === 2, 'back and lost again within the hour isn\'t said again; hours later it is', [soon, told().length])
+    later.onFleet({ agents: [gone({ paneId: 'r2' })] }, { notify: { needsYou: false } })
+    later.onFleet({ agents: [gone({ paneId: 'r3', helper: { list: true } })] }, {})
+    await new Promise((r) => setTimeout(r, 50))
+    ok(!heard.some((n) => n.paneId === 'r2' || n.paneId === 'r3'), 'none with needs-you notifications off, nor for a bot\'s own agent')
+  } finally { Date.now = real }
   ok(notify.alsoWaiting(fleet, fleet[0]) === '\n2 more wait on you' && notify.alsoWaiting(fleet.slice(0, 2), fleet[0]) === '\n1 more waits on you' && notify.alsoWaiting(fleet.slice(0, 1), fleet[0]) === '', 'and it says how many more wait on you', [notify.alsoWaiting(fleet, fleet[0])])
 }
 
@@ -166,11 +201,10 @@ try {
   await until(async () => (await a.api('/needs-you')).items.filter((i) => i.qid && i.online).length >= 3, 40000, 500)
   const s = await page(b, a.url, { mode: 'light', theme: 'sky' })
   const chip = s.p.locator('.top-right .needs-chip')
-  // The chip counts what waits on the computer this window shows (Studio); the devices menu's chip
-  // what waits on the other (Desk): the two add up, and the chip says there's more elsewhere.
+  // The chip counts what waits on every computer and says where; the devices menu's chip has a dot.
   const num = (x) => Number((/\d+/.exec(x || '') || [0])[0])
-  const split = async () => ({ here: num(await chip.innerText().catch(() => '')), there: num(await s.p.locator('.mc-chip .mc-needs').innerText().catch(() => '')), title: await chip.getAttribute('title').catch(() => '') })
-  ok(!!(await until(async () => { const x = await split(); return x.here >= 1 && x.here + x.there === 3 && /more on (another computer|your other computers)/.test(x.title) }, 20000)), "the top bar's chip counts what waits on this computer, the devices menu's chip the other's, and the chip says there's more there", await split())
+  const split = async () => ({ all: num(await chip.innerText().catch(() => '')), dot: await s.p.locator('.mc-chip .needs-dot').count(), title: await chip.getAttribute('title').catch(() => '') })
+  ok(!!(await until(async () => { const x = await split(); return x.all === 3 && x.dot === 1 && /^\d on Studio, \d on Desk$/.test(x.title) }, 20000)), "the top bar's chip counts what waits on both computers and says how many on each", await split())
   await chip.click()
   const panel = s.p.locator('.ny-panel')
   await panel.waitFor({ timeout: 10000 })
@@ -321,18 +355,21 @@ try {
   const fourDays = new Date(Date.now() - 4 * 864e5).toISOString()
   const asks = (i) => (i.type === 'permission' || i.type === 'question') && i.online
   const onDesk = (await a.api('/needs-you')).items.filter((i) => asks(i) && i.machine).length
+  const failed = (await a.api('/needs-you')).items.filter((i) => i.type === 'failed').length
   const s2 = await page(b, a.url, { mode: 'light', theme: 'sky', before: async (cx) => {
     await noServiceWorker(cx)
     await changeAnswer(cx, /\/api\/needs-you(\?|$)/, (real) => ({ ...real, items: real.items.map((i) => (i.paneId === eleven.paneId ? { ...i, since: fourDays, active: fourDays } : i)) }))
   } })
   const chip2 = s2.p.locator('.top-right .needs-chip')
-  const counted = async () => ({ here: num(await chip2.innerText().catch(() => '')), there: num(await s2.p.locator('.mc-chip .mc-needs').innerText().catch(() => '')), title: await s2.p.title() })
-  const shown = await until(async () => { const x = await counted(); return x.here === blockedHere - 1 && x.there === onDesk && x.title.startsWith(`(${blockedHere - 1 + onDesk}) `) && x }, 20000, 400)
-  ok(!!purge && blockedHere >= 2 && !!shown, `the chip counts the ${blockedHere - 1} asking on Studio now, not the one quiet for days; the devices menu Desk's ${onDesk}; the window's title (and the Dock's badge) both`, await counted())
+  const counted = async () => ({ all: num(await chip2.innerText().catch(() => '')), title: await s2.p.title() })
+  const due = blockedHere - 1 + onDesk + failed
+  const shown = await until(async () => { const x = await counted(); return x.all === due && x.title.startsWith(`(${due}) `) && x }, 20000, 400)
+  ok(!!purge && blockedHere >= 2 && !!shown, `the chip and the window's title (so the Dock's badge) count the ${due} that need you now on both computers, not the one quiet for days`, await counted())
   await chip2.click()
   const quietPanel = s2.p.locator('.ny-panel')
   await quietPanel.waitFor({ timeout: 10000 })
   await until(async () => /Quiet for 3\+ days/.test(await quietPanel.innerText()), 10000)
+  ok(num(await quietPanel.locator('.ny-count').innerText().catch(() => '')) === due, 'and so does the inbox it opens', await quietPanel.locator('.ny-head').innerText())
   const waitingNow = await quietPanel.locator('.ny-group').first().innerText()
   ok(!/npm run purge/.test(waitingNow) && /npm run reconcile/.test(waitingNow) && (await quietPanel.locator('.ny-item.top').count()) >= 1, 'the inbox: the one asking now first, set apart with why; not the quiet one', waitingNow)
   ok(/Quiet for 3\+ days\s*1/.test(await quietPanel.locator('.ny-fold').innerText()) && /not counted/.test(await quietPanel.locator('.ny-qhint').innerText()) && !/npm run purge/.test(await quietPanel.locator('.ny-batch').innerText().catch(() => '')), 'the quiet one folded at the end, said to be not counted, and not among Yes to all', await quietPanel.locator('.ny-quiet').innerText())

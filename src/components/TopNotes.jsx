@@ -57,7 +57,7 @@ export default function TopNotes({ update, onUpdate, onRelaunchDismiss, fleet, c
         <button type="button" className="top-note fresh-note" onClick={fresh.reload}>
           <Icon name="refresh" size={14} />
           <span className="top-note-text">{staleSays(fresh.stale)}</span>
-          <span className="top-note-act">{t('Reload')}</span>
+          <span className="top-note-act">{fresh.waits ? t('After the meeting') : t('Reload')}</span>
         </button>
       )}
       {showApp && (
@@ -105,12 +105,12 @@ export function FreshChip({ fresh, row = false }) {
   const why = fresh.stale.missing ? t('Reload to get it.') : t('Reload to use the new version.')
   if (row) return (
     <button type="button" className="status-row fresh-row" onClick={fresh.reload} title={why}>
-      <Icon name="refresh" size={14} /><span className="status-row-text">{what}</span><span className="top-note-act">{t('Reload')}</span>
+      <Icon name="refresh" size={14} /><span className="status-row-text">{what}</span><span className="top-note-act">{fresh.waits ? t('After the meeting') : t('Reload')}</span>
     </button>
   )
   return (
     <button type="button" className="top-chip fresh-chip" onClick={fresh.reload} title={`${what}. ${why}`}>
-      <Icon name="refresh" size={13} /><span className="pin-word">{fresh.stale.missing ? t('Didn\'t load') : t('Updated')}</span><b>{t('Reload')}</b>
+      <Icon name="refresh" size={13} /><span className="pin-word">{fresh.stale.missing ? t('Didn\'t load') : t('Updated')}</span><b>{fresh.waits ? t('After the meeting') : t('Reload')}</b>
     </button>
   )
 }

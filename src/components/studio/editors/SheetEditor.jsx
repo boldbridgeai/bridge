@@ -22,6 +22,7 @@ import CopyButton from '../../CopyButton.jsx'
 import { AssistHead } from '../../AiAssist.jsx'
 import { api as call, useFleet } from '../../../api.js'
 import { t, tx, currentLang } from '../../../i18n/index.js'
+import { agentName } from '../../../agentTitle.js'
 import { withKeys } from '../keys.js'
 import { placeOf, keepPlace } from '../place.js'
 import { readSheet, writeSheet, kindWords, takeMake } from '../xlsx.js'
@@ -630,7 +631,7 @@ function AskPanel({ hidden, preset, onShow, file, univer, sel, dark, onDirty, on
             <form onSubmit={send} className="sh-hand-form">
               <label className="sh-to">{t('To')}
                 <select value={to} onChange={(e) => setTo(e.target.value)} disabled={waiting}>
-                  {agents.map((a) => <option key={a.paneId} value={a.paneId}>{a.title || a.kindLabel} · {a.kindLabel}{a.status === 'working' ? ` (${t('working')})` : ''}</option>)}
+                  {agents.map((a) => <option key={a.paneId} value={a.paneId}>{agentName(a)} · {a.kindLabel}{a.status === 'working' ? ` (${t('working')})` : ''}</option>)}
                   <option value="new">{t('A new agent in this folder')}</option>
                 </select>
               </label>

@@ -37,7 +37,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, IS_WIN, advanced, listening } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, IS_WIN, advanced, listening, redIn } from '../lib/harness.mjs'
 import { openPicker, pickModel, pickerRows } from '../lib/picker.mjs'
 
 const { ok, skip, done } = checks('dictation-ui')
@@ -163,7 +163,12 @@ try {
   let n = heardNow()
   await down()
   const bar = await until(async () => (await p.locator('.composer.rec .rec-bar').count()) > 0 && /let go/i.test(await p.locator('.composer.rec .comp-hint').innerText().catch(() => '')), 5000, 100)
-  ok(!!bar, 'held in the message box: its recording bar, "let go to add it"')
+  ok(!!bar, 'held in the message box: its bar, "let go to add it"')
+  // Red, and the red dot, are a meeting recording's: listening has the microphone, in the app's colour.
+  const looks = async (pg, sel) => ({ red: await redIn(pg, sel), dot: await pg.locator(`${sel} .rec-dot`).count(), mic: await pg.locator(`${sel} .listen-mic`).count() })
+  const calm = (x) => !x.red.length && !x.dot && x.mic === 1
+  const inBox = await looks(p, '.composer.rec')
+  ok(calm(inBox), 'it listens in its own look: the microphone, nothing red as a meeting recording is', inBox)
   await shot(p, `${tag}dictation-holding`)
   await listens(p)
   await sleep(1300)
@@ -750,6 +755,8 @@ try {
     await key(h, 'down')
     // Agents by their pane (a stand-in's title is its terminal's on Windows, the same for both).
     ok(!!(await until(async () => (await h.locator('.hud .dp-listening .dp-wave').count()) > 0 && (await h.locator('.hud-to-btn').getAttribute('data-pane').catch(() => '')) === one.paneId, 5000, 100)), 'the dictation window: listening, for the agent you last looked at', await h.locator('.hud').innerText().catch(() => ''))
+    const inPill = await looks(h, '.hud')
+    ok(calm(inPill), 'the dictation window too: the microphone, nothing red', inPill)
     await shot(h, `${tag}dictation-window-listening`)
     await listens(h)
     await sleep(1300)
@@ -929,7 +936,7 @@ try {
     const after = Date.now() - t0
     await sleep(1300); await key(h, 'up')
     const words = !!(await until(async () => (await h.locator('.hud-text').innerText().catch(() => '')) === 'Held from when it listened.', 8000, 100))
-    ok(!!hearing && words && real(he).length === 0, 'and held from when it listens: the words, not "Recording too short"', [await h.locator('.hud').innerText().catch(() => ''), { hearing: !!hearing, after, late: await h.evaluate(() => window.__late).catch(() => null) }, he])
+    ok(!!hearing && words && real(he).length === 0, 'and held from when it listens: the words, not "Too short to hear"', [await h.locator('.hud').innerText().catch(() => ''), { hearing: !!hearing, after, late: await h.evaluate(() => window.__late).catch(() => null) }, he])
     // Never heard (when that fails): not left for the next dictation to be answered with.
     said.splice(0)
     await hc.close()
@@ -937,7 +944,7 @@ try {
   {
     // The mic's sound late, then a moment of it and nothing more for 1.2 s (an audio device starting
     // up): not listening on that moment, only once the sound keeps coming, so a hold timed from ✓
-    // and the bars up has the words, not "Recording too short".
+    // and the bars up has the words, not "Too short to hear".
     const { ctx: hc, p: h, errors: he } = await hudPage(null, 2000, 'light', 1200)
     await h.waitForSelector('.hud', { timeout: 10000 })
     said.push('heard once it kept coming')
@@ -953,7 +960,7 @@ try {
   }
   {
     // The page busy for a moment as you let go (on a busy computer): what was said, all of it, not
-    // "Recording too short" or its end cut off.
+    // "Too short to hear" or its end cut off.
     const { ctx: hc, p: h, errors: he } = await hudPage()
     await h.waitForSelector('.hud', { timeout: 10000 })
     said.push('said as it got busy')
@@ -963,7 +970,7 @@ try {
       setTimeout(() => { const end = performance.now() + 900; while (performance.now() < end) { /* busy */ } })
     })
     const wav = await until(() => h.evaluate(() => window.__wavs.at(-1)), 8000, 100)
-    ok(!!(await until(async () => (await h.locator('.hud-text').innerText().catch(() => '')) === 'Said as it got busy.', 8000, 100)) && wav?.length > 44 + 16000 * 0.6 * 2 && real(he).length === 0, 'the page busy as you let go: the words, all of them (not "Recording too short", nor the end cut off)', [await h.locator('.hud').innerText().catch(() => ''), wav?.length, he])
+    ok(!!(await until(async () => (await h.locator('.hud-text').innerText().catch(() => '')) === 'Said as it got busy.', 8000, 100)) && wav?.length > 44 + 16000 * 0.6 * 2 && real(he).length === 0, 'the page busy as you let go: the words, all of them (not "Too short to hear", nor the end cut off)', [await h.locator('.hud').innerText().catch(() => ''), wav?.length, he])
     // Never heard (when that fails): not left for the next dictation to be answered with.
     said.splice(0)
     await hc.close()
@@ -1297,6 +1304,9 @@ try {
     const pm = ph.locator('.comp-btn.mic-btn').first()
     await pm.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 7 })
     await listens(ph)
+    const onPhone = await redIn(ph, '.composer.rec')
+    ok(!onPhone.length && await ph.locator('.composer.rec .listen-mic').isVisible(), 'on a phone it looks the same: the microphone, nothing red', onPhone)
+    await shot(ph, `${tag}dictation-phone-listening`)
     await sleep(1500)
     await ph.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 7 })))
     ok(!!(await until(async () => (await pbox.inputValue()) === 'From my phone.', 8000)), 'on a phone: the mic button held, then let go', await pbox.inputValue())

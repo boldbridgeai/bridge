@@ -344,7 +344,7 @@ function InsightsOn({ n, onShow }) {
       <Icon name="trend" size={15} />
       <p className="small"><b>{t('Meeting Insights is on.')}</b> {t('With {n} meetings recorded on this computer, Insights and People add them up: the time you spend in meetings, when, in which series and with whom. Worked out here and never sent. Its switch is in {place}.', { place: where('meeting-insights'), n })}</p>
       <div className="mt-insights-acts">
-        <button type="button" className="btn small primary" disabled={busy} onClick={() => { onShow(); done() }}>{t('Show Insights')}</button>
+        <button type="button" className="btn small primary" disabled={busy} onClick={() => { onShow(); done() }}>{t('Show Meeting Insights')}</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => done(true)}>{t('Turn off')}</button>
         <button type="button" className="ghost-btn" disabled={busy} onClick={() => done()} aria-label={t('Got it')} title={t('Got it')}><Icon name="x" size={13} /></button>
       </div>
@@ -809,7 +809,7 @@ function atActions(summary) {
 // project tag.
 function MemoryLine({ memory }) {
   if (!memory) return null
-  if (memory.error && !memory.projects?.length) return <p className="muted small mt-memline" data-memory-line role="status"><Icon name="book" size={12} /> {t("Project memory couldn't be written: {error}", { error: memory.error })}</p>
+  if (memory.error && !memory.projects?.length) return <p className="muted small mt-memline" data-memory-line role="status"><Icon name="book" size={12} /> {t("Project Memory couldn't be written: {error}", { error: memory.error })}</p>
   return (memory.projects || []).map((r) => {
     const n = r.decisions + r.owners
     const parts = [r.decisions && (r.decisions === 1 ? t('1 decision') : t('{n} decisions', { n: r.decisions })), r.owners && (r.owners === 1 ? t('1 owner') : t('{n} owners', { n: r.owners }))].filter(Boolean)
@@ -963,6 +963,11 @@ export function MeetingPage({ id, onBack }) {
   const [when, setWhen] = useState(null) // the date and time, while it's changed
   const [people, setPeople] = useState(null) // who was there, while it's changed
   const [tagging, setTagging] = useState(false) // ⋯'s Add a tag…, the box open
+  // A finished meeting on a phone opens on its summary: its details and the summary's controls are
+  // under one row over it, opened by a tap (and by ⋯'s Add a tag…, whose box is in there).
+  const [topOpen, setTopOpen] = useState(false)
+  useEffect(() => setTopOpen(false), [id])
+  useEffect(() => { if (tagging) setTopOpen(true) }, [tagging])
   const [opts, setOpts] = useState(null) // { language, model, kind } for the next summary
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -1342,6 +1347,10 @@ export function MeetingPage({ id, onBack }) {
   // (The Smart Summary is in the Summary view: its tab is the Summary's.)
   const halves = !combined && !recording
   const lit = halves && showing === 'smart' ? 'summary' : showing
+  // With no summary, or one that couldn't be written, its controls are what the page is for: shown.
+  const topRow = phone && done
+  const topShown = !topRow || topOpen
+  const sumTools = topShown || !data.summary || !!data.summaryError
   const views = VIEWS.filter(([v]) => (combined ? ['summary', 'mine', 'parts'].includes(v) : v !== 'parts') && (v !== 'assist' || recording || data.assist || data.assistItems?.length) && (v !== 'board' || (!!lb && (recording || lb.on || !!lb.id))) && (v !== 'mine' || !recording) && (v !== 'video' || (!recording && videos.length > 0)))
   // The lines the cleanup left out are kept, and shown on request (Put back on one keeps it).
   const all = data.transcript || []
@@ -1663,11 +1672,11 @@ export function MeetingPage({ id, onBack }) {
     </section>
   )
   const todo = atActions(data.summary)
-  const halvesRow = halves && <SummaryHalves on={showing === 'smart' ? 'smart' : 'summary'} onPick={(v) => { setView(v); setSel(null) }} />
+  const halvesRow = halves && <SummaryHalves on={showing === 'smart' ? 'smart' : 'summary'} onPick={(v) => { setView(v); setSel(null); setTopOpen(false) }} />
   const main = showing === 'summary' ? (
     <section className="mt-notes" aria-label={t('Summary')}>
-      {halvesRow}
-      <div className="mt-phead mt-toolbar">
+      {sumTools && halvesRow}
+      {sumTools && <div className="mt-phead mt-toolbar">
         {done && (
           <div className="mt-tools" role="group" aria-label={t('The summary')}>
             <button type="button" className="mt-tool lead" onClick={summarize} disabled={busy === 'summary' || data.summarizing}><Icon name="wand" size={13} /> {data.summary ? t('Regenerate') : t('Summarize')}</button>
@@ -1689,7 +1698,7 @@ export function MeetingPage({ id, onBack }) {
         <span className="mt-grow" />
         {data.versions > 0 && <button type="button" className="ghost-btn mn-history-btn" onClick={() => setHistory(true)} title={t('Earlier versions of your notes and the summary')}><Icon name="clock" size={12} /> {t('History')}</button>}
         {data.summary && <button type="button" className="ghost-btn" onClick={() => copy(data.summary, t('Copied the summary.'))} title={t('Copy the summary')}><Icon name="copy" size={12} /> {t('Copy')}</button>}
-      </div>
+      </div>}
       {/* Written with part of the meeting missing from the transcript. */}
       {data.summary && !data.summarizing && data.summaryPart !== false && (missing || data.waits) && !(recording || again) && (
         <p className="mt-stale mt-part-only small" role="status"><Icon name="alert" size={12} /> <span>{t('This summary was written from part of the meeting: some of it is missing from the transcript.')}</span>{missedAgain && !data.waits && <> <button type="button" className="link-btn" onClick={missedAgain} disabled={busy === 'retry'}>{t('Transcribe Again')}</button></>}</p>
@@ -1758,14 +1767,21 @@ export function MeetingPage({ id, onBack }) {
     <div className={`mt-view${tight ? ' tight' : ''}${aiUp ? ' ai-up' : ''}`}>
       {head}
       <div ref={pageRef} className={`mt-page${dropping ? ' dropping' : ''}${flow ? ' flow' : ''}`} onDragOver={(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setDropping(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropping(false) }} onDrop={onDrop}>
-        {phone && <div className="mt-meta">{meta}</div>}
+        {topRow && (
+          <button type="button" className={`mt-top${topOpen ? ' open' : ''}`} aria-expanded={topOpen} onClick={() => setTopOpen(!topOpen)}>
+            <span className="mt-top-when">{topOpen ? t('Details') : <>{new Date(data.startedAt).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {length(data.seconds)}</>}</span>
+            {!topOpen && (data.saveError || held) && <span className="mt-top-warn"><Icon name="alert" size={13} /> {data.saveError ? t("Couldn't save") : t('Not updated')}</span>}
+            {!topOpen && <span className="mt-top-more">{t('Details')}</span>}<Icon name="down" size={14} />
+          </button>
+        )}
+        {phone && topShown && <div className="mt-meta">{meta}</div>}
         {!phone && !combined && ((data.tags || []).length > 0 || tagging) && <div className="mt-tagrow">{tagChips}</div>}
         <RecordingBar id={id} data={data} />
         {!combined && (recording || Date.now() - Date.parse(data.startedAt) < 36 * 3600e3) && <SinceLastTime path={`/meetings/${encodeURIComponent(id)}/since`} onOpen={(mid) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: mid } }))} />}
         {(data.status === 'recording' || data.status === 'paused') && <SpeechSetup recording />}
         {ending && (data.status === 'recording' || data.status === 'paused') && <div className="mt-elsewhere" role="status"><span className="muted small">{t('Stopping…')}</span></div>}
         {!live && !ending && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} videos={data.videos} onDone={refresh} onMsg={setMsg} />}
-        {canResume && recent && phone && <div className="mt-resume-row">{resumeBtn}</div>}
+        {canResume && recent && phone && sumTools && <div className="mt-resume-row">{resumeBtn}</div>}
         {/* Bridge AI closed while it recorded (server meetings.js recover): said here, with Recover (what was
             recorded after its last line transcribed, then its notes) and Resume recording. */}
         {data.interrupted && (done || data.interrupted.recovering) && <Interrupted data={data} canResume={canResume} busy={busy} onResume={resumeRec} onRecover={() => act('recover', () => api(`/meetings/${encodeURIComponent(id)}/recover`, { method: 'POST' }))} />}

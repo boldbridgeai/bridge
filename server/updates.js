@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, IN_APP, IS_WIN, IS_MAC, cacheFile, ensureDir, cleanAppEnv } from './paths.js'
 import { machine, atLeast } from './machine.js'
-import { serverWhy, releaseWhy, RETRY_HOURS, INSTALL_MINUTES } from '../shared/autoupdate.js'
+import { serverWhy, quietWhy, releaseWhy, RETRY_HOURS, INSTALL_MINUTES } from '../shared/autoupdate.js'
 import { newer, compare, isPre, isNightly, RELEASE_VERSION } from '../shared/version.js'
 import { rolloutOf, inRollout, shown } from '../shared/rollout.js'
 import { readCode } from './earlyaccess.js'
@@ -170,7 +170,7 @@ export function below(s, m) {
 // computers and not to this one yet is offered here too.
 export async function status({ force = false, byHand = false, disabled = false } = {}) {
   const { bucket } = settings()
-  if (disabled) return { current, built, disabled: true, channel: channelNow().channel, early: earlyView(), nightly: nightlyView(), bucket, how: how(), relaunchFailed: relaunchFailed() }
+  if (disabled) return { current, built, disabled: true, after: null, channel: channelNow().channel, early: earlyView(), nightly: nightlyView(), bucket, how: how(), relaunchFailed: relaunchFailed() }
   const s = await check(force)
   const m = await machine()
   const held = heldBack(s, m)
@@ -207,6 +207,8 @@ export async function status({ force = false, byHand = false, disabled = false }
     // The desktop app can be updated from here even when this server is your clone (its window
     // knows its own version: the page compares).
     appUpdate: (how() === 'app' || (how() === 'source' && (IS_MAC || IS_WIN))) && !low,
+    // Asked for while a meeting recorded, to go in once it has ended (afterMeeting): that meeting.
+    after: after && { title: after.title, at: new Date(after.at).toISOString() },
     // The last update that didn't go through, while this server is still here to say so (one that
     // did replaces it), or recorded on disk if it failed after stopping the server. Its last line
     // says why. One tried by itself while you were away is said until it's tried again (auto: it was
@@ -225,13 +227,18 @@ export async function status({ force = false, byHand = false, disabled = false }
 // app: the desktop app only, for a server run from your clone: the installer replaces the app where
 // it's running and opens it again, and leaves this server be (it stops only what's inside the app).
 // BRIDGE_INSTALL_STANDIN: the tests' stand-in runs instead, told what would have.
-// auto: by itself while you're away (the desktop app asks, desktop/main.js). Everything is asked
-// again with GitHub's answer as it is now (a release pulled meanwhile isn't installed), and nothing
-// starts unless it's still the time: { started: false, why } then.
+// auto: by itself while you're away (the desktop app asks, desktop/main.js), or once the meeting it
+// was put off for has ended (afterMeeting). Everything is asked again with GitHub's answer as it is
+// now (a release pulled meanwhile isn't installed), and nothing starts unless it's still the time:
+// { started: false, why } then.
+// before: what to do once it's sure to start, right before it does (a meeting recording is stopped,
+// index.js): an update that can't start leaves it recording.
 let lastRun = null // { at, log, failed: { code, line, auto } | null }
 // When this server last started installing an update (0: not since it started).
 export const installStarted = () => lastRun?.at || 0
-export async function install({ app = false, auto = false } = {}) {
+export async function install({ app = false, auto = false, before = null } = {}) {
+  const put = auto ? after : null // asked for, and put off until a meeting ended
+  if (put) app = put.app
   const forApp = app && how() === 'source' && (IS_MAC || IS_WIN)
   if (how() !== 'app' && !forApp) throw new Error('This copy updates from a terminal; see the command shown.')
   const s = await check(true)
@@ -250,6 +257,9 @@ export async function install({ app = false, auto = false } = {}) {
   const m = await machine()
   const held = heldBack(s, m) || (forApp ? below(s, m) : null)
   if (held) throw new Error(`Bridge AI ${held.latest} needs macOS ${held.macos} or later, and this Mac has macOS ${held.have}.`)
+  await before?.()
+  after = null
+  if (put) auto = false // (asked for by hand: said as that, if it doesn't go through)
   const tag = `v${latest}`
   const at = `https://raw.githubusercontent.com/${REPO}/${tag}`
   const log = path.join(ensureDir(cacheFile('update')), 'update.log')
@@ -335,6 +345,34 @@ export const useSettings = (fn) => { settings = fn }
 export const useQuiet = (fn) => { quiet = fn }
 let desktopSaid = null // { why, at }
 const SAID_FOR = 5 * 60 * 1000
+
+// ---------- Once the meeting ends ----------
+// Update now, pressed while a meeting records (index.js asks first: an update stops it) and put off:
+// it goes in once that meeting has ended and its notes are written, and nothing here is being
+// dictated. The desktop app asks once a minute, as for one by itself (autoView), and it holds that
+// one back for unsaved work in its windows too, though not for you being there. With no desktop app
+// to ask (the server on its own), this server starts it. Kept until Bridge AI closes.
+let after = null // { at, app: the desktop app's own update (install), title: the meeting's }
+let afterTimer = null
+const AFTER_EVERY = Number(process.env.BRIDGE_AFTER_MEETING_MS) || 60 * 1000 // (the tests' is shorter)
+export function afterMeeting({ app = false, title = null } = {}) {
+  after = { at: Date.now(), app: !!app, title: title || null }
+  clearInterval(afterTimer)
+  afterTimer = setInterval(() => { onItsOwn().catch(() => {}) }, AFTER_EVERY)
+  afterTimer.unref?.()
+  return { started: false, waiting: true }
+}
+export function notAfter() { after = null; clearInterval(afterTimer); return { ok: true } }
+async function onItsOwn() {
+  if (!after) return clearInterval(afterTimer)
+  if (Date.now() - Math.max(after.at, desktopSaid?.at || 0) < 2 * AFTER_EVERY) return // the desktop app is asking
+  const v = await autoView()
+  if (v.release && !v.why.length) await install({ app: after?.app })
+}
+// What of its waiting still counts for one asked for: not you being there, the battery, agents (they
+// carry on), nor an earlier try.
+const STILL = ['meeting', 'dictation', 'installing']
+const NOT_YOU = ['here', 'battery']
 
 // The last update this copy started ({ version, from, at, auto, failed }), in the cache, plus
 // markers written by install.sh / install.ps1 when an install fails after stopping this server
@@ -425,10 +463,13 @@ export async function autoView({ said } = {}) {
   const { on, checks } = settings()
   const u = await status({ disabled: !checks })
   const now = Date.now()
-  const release = !releaseWhy({ u, on, checks, now }).length
+  // Put off until a meeting ends (afterMeeting): whatever the switch says, however new the release.
+  const put = !!after && !u.held && (u.available || (after.app && !!u.appUpdate && !!u.latest))
+  const release = put || !releaseWhy({ u, on, checks, now }).length
   // What runs here is only asked while there's something to update to.
-  const why = serverWhy({ u, on, checks, quiet: release ? await quiet().catch(() => ({ agents: null })) : {}, tried: lastTried(), current, now })
-  const desktop = desktopSaid && now - desktopSaid.at < SAID_FOR ? { why: desktopSaid.why, at: new Date(desktopSaid.at).toISOString() } : null
+  const runs = release ? await quiet().catch(() => ({ agents: null, meeting: put })) : {}
+  const why = put ? quietWhy({ quiet: runs, tried: lastTried(), current, latest: u.latest, now }).filter((x) => STILL.includes(x)) : serverWhy({ u, on, checks, quiet: runs, tried: lastTried(), current, now })
+  const desktop = desktopSaid && now - desktopSaid.at < SAID_FOR ? { why: put ? desktopSaid.why.filter((x) => !NOT_YOU.includes(x)) : desktopSaid.why, at: new Date(desktopSaid.at).toISOString() } : null
   const x = lastTried()
   return {
     on, release, why, desktop,

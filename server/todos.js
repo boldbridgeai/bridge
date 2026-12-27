@@ -376,6 +376,8 @@ export async function reminderState() {
 // Yours still open that no agent has (Insights › What You Can Do Better).
 export const notHanded = () => yours().filter((x) => !x.done && !x.handed).length
 export const openCount = () => yours().filter((x) => !x.done && (!x.handed || x.reminder)).length
+// Every one of yours the To-dos tab has, open and done (⌘K, findmine.js).
+export const mine = () => yours().filter((x) => !x.handed || x.reminder)
 export async function view() {
   syncSoon().catch(() => {})
   const s = settings()

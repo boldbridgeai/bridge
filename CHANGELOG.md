@@ -62,6 +62,21 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Meetings keeps one header and one row of tabs** on every tab. At Dictations, To-dos and People went away and the name, icon and buttons changed. Dictations' Settings is on its page, beside the search.
 - **Memory** has From meetings, From dictations and All memory in one place, and starts at From dictations when opened from Dictations.
 - **Fixed**: Sonnet 5.5's cache reads cost $0.10 a million tokens in Usage, as Anthropic lists them. They were counted at twice that.
+- **A meeting that's recording is safe from updates**: updating, restarting, reloading, closing or quitting while a meeting records asks first. An update can wait until the meeting ends.
+- **On a phone, a finished meeting opens on its summary**, with its details and controls under one row.
+- **Your calendar on Home**: it says whether your calendar is being read, isn't allowed, couldn't be read or isn't connected, and offers Connect only when none is.
+- **Home's Now tile** offers Start an Agent and Take Notes when there are no open to-dos to plan.
+- **Red is only for recording**: dictation, Talk, Ask and Computer Use show a microphone or the app's own colour while they listen.
+- **On a phone, the computer's name stays readable** in the top bar while a meeting records. Focus and Notification sounds are also under More.
+- **Chat says when it may be behind** its agent's terminal, with Open Terminal beside it (Claude Code and Codex).
+- **Chat stays where you scroll to**, however little, with a button to the newest message.
+- **Antigravity CLI**: an agent started with no message is matched to its conversation by the first message you send it. With two open and empty, one could show the other's.
+- **An agent that couldn't be reopened** after a restart is in Needs You with Try Again, and your phone is told once. One that takes more than 90 seconds says so.
+- **What needs you is one number everywhere**, for all your computers: the top bar, Home, the sidebar, the phone and the menu bar. A list of one computer's says which.
+- **Search finds meetings, to-dos and dictations**, by name and by what was said.
+- **The Agents board** starts as one line in a short window and shows only under an agent. How you leave it is kept.
+- **Memory and To Keep** are in the phone's More and in Search. Project Memory is always in a space's menu.
+- **An agent has the same name in every list**, and Needs You, Agent Map and Meeting Insights are written one way.
 
 ## 3.30.0-beta.9
 

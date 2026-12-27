@@ -54,11 +54,12 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const pages = []
 const open = async (look = {}) => { const pg = await page(b, kit.url, { ...look, before: noServiceWorker }); pages.push(pg); return pg }
 const openMeeting = async (p, id) => { await listening(p, 'bridge-open-meeting'); await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await p.waitForSelector('.mt-view .mt-title', { timeout: 15000 }) }
-// The Smart Summary view: a view of its own, or on a phone the Summary view's other half.
+// The Smart Summary view: a view of its own, or on a phone the Summary view's other half, under the
+// row over the summary (Details).
 const smartTab = async (p) => {
   await p.waitForSelector('.seg [data-view="summary"]', { timeout: 10000 })
   if (await p.locator('.seg [data-view="smart"]').count()) { await p.locator('.seg [data-view="smart"]').click(); await p.waitForSelector('.seg [data-view="smart"].on', { timeout: 10000 }) }
-  else { await p.locator('.sm-halves [data-half="smart"]').click(); await p.waitForSelector('.sm-halves [data-half="smart"].on', { timeout: 10000 }) }
+  else { if (await p.locator('.mt-top[aria-expanded="false"]').count()) await p.locator('.mt-top').click(); await p.locator('.sm-halves [data-half="smart"]').click(); await p.waitForSelector('.sm-halves [data-half="smart"].on', { timeout: 10000 }) }
   await p.waitForSelector('.sm-view', { timeout: 10000 })
 }
 const err = (p, body, method) => api(p, body, method).then(() => null, (e) => e)
@@ -301,6 +302,7 @@ try {
       const ph = await open({ phone: true, mode, theme: mode === 'dark' ? 'midnight' : 'sky' })
       await openMeeting(ph.p, U)
       await ph.p.waitForSelector('.seg [data-view="summary"]', { timeout: 10000 })
+      await ph.p.locator('.mt-top').tap()
       ok(!(await ph.p.locator('.seg [data-view="smart"]').count()) && await ph.p.locator('.sm-halves [data-half="smart"]').isVisible(), `on a phone (${mode}): the Smart Summary is the Summary view's other half there too`)
       await smartTab(ph.p)
       ok(await ph.p.locator('.seg [data-view="summary"].on').count() === 1, `on a phone (${mode}): and the views' Summary stays lit on it`)
