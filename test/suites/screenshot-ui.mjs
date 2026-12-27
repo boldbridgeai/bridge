@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
-import { startKit, checks, browser, page, shot as shotNow, phoneFaults, tapPlace } from '../lib/harness.mjs'
+import { startKit, checks, browser, page, shot as shotNow, phoneFaults, tapPlace, until } from '../lib/harness.mjs'
 
 const { ok, done } = checks('screenshot-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -114,7 +114,10 @@ async function openStudio(p) {
 }
 // A drag over the picture, in parts of its shown size (0 to 1).
 async function drag(p, a, z) {
-  const box = await p.locator('.shot-canvas').boundingBox()
+  // (Once the picture has its place: on a busy machine the tools beside it can still be laying out, and a
+  // mark a pixel off is another picture.)
+  let box = null
+  await until(async () => { const was = box; box = await p.locator('.shot-canvas').boundingBox(); return !!was && !!box && ['x', 'y', 'width', 'height'].every((k) => was[k] === box[k]) }, 5000, 120)
   await p.mouse.move(box.x + box.width * a[0], box.y + box.height * a[1])
   await p.mouse.down()
   await p.mouse.move(box.x + box.width * ((a[0] + z[0]) / 2), box.y + box.height * ((a[1] + z[1]) / 2), { steps: 3 })
@@ -191,7 +194,10 @@ try {
     const one = await hideAndSave(3)
     const two = await hideAndSave(181)
     const [a, z] = [await rawOf(one), await rawOf(two)]
-    ok(a.info.width === 640 && a.info.height === 400 && a.data.equals(z.data), 'two pictures with different secrets under Blur and Redact come out the same, pixel for pixel: nothing under them is left to read, sharpen or undo', { a: a.info, z: z.info })
+    // Where they differ, if they do (the marks a pixel off, or something from under them).
+    const off = { n: 0, x: [640, -1], y: [400, -1] }
+    for (let i = 0; i < Math.min(a.data.length, z.data.length); i += 4) if ([0, 1, 2, 3].some((k) => a.data[i + k] !== z.data[i + k])) { const x = (i / 4) % a.info.width; const y = Math.floor(i / 4 / a.info.width); off.n++; off.x = [Math.min(off.x[0], x), Math.max(off.x[1], x)]; off.y = [Math.min(off.y[0], y), Math.max(off.y[1], y)] }
+    ok(a.info.width === 640 && a.info.height === 400 && a.data.equals(z.data), 'two pictures with different secrets under Blur and Redact come out the same, pixel for pixel: nothing under them is left to read, sharpen or undo', { a: a.info, z: z.info, off })
     let green = 0
     let magenta = 0
     for (let i = 0; i < a.data.length; i += 4) { if (a.data[i] < 40 && a.data[i + 1] > 215 && a.data[i + 2] < 40) green++; if (a.data[i] > 215 && a.data[i + 1] < 40 && a.data[i + 2] > 215) magenta++ }
