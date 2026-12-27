@@ -19,6 +19,10 @@ import { TYPE, whoOf, ownerLine, flagWords, dayOf, SourceLink, NoteFields, Diff,
 // ones listed (more). With two or more, Go Through Them shows them one at a time, whatever they're
 // about: Keep, Drop or Not now, then the next.
 const WHOLE = ['playbook', 'bot', 'about'] // (each of these looked at by itself: no Keep all)
+// More changes to the Chief's playbook or ledger than anyone makes, whose maker can't be told (a program
+// can leave a hundred files there): one card for them all, folded until you ask to see them.
+const MANY = 10
+const isMany = (s, items) => s.kind === 'playbook' && items.filter((x) => x.by !== 'chief').length > MANY
 export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProject }) {
   const { data, error, refresh } = usePoll('/memory/review', 30_000)
   const [gone, setGone] = useState({}) // `${scope}/${id}` -> true, off the list while it catches up
@@ -26,6 +30,7 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
   const [bar, setDone] = useDone()
   const [acted, setActed] = useState(false)
   const [oneAt, setOneAt] = useState(null) // going through them: which one is showing
+  const [many, setMany] = useState(false) // the folded ones, shown
   const scopes = (data?.scopes || []).filter((s) => !only || s.scope === only)
   const live = (x, s) => !gone[`${s.scope}/${x.id}`]
   const left = scopes.reduce((n, s) => n + s.groups.reduce((m, g) => m + g.items.filter((x) => live(x, s)).length, 0), 0)
@@ -48,8 +53,9 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
     setDone({ text: r.problems?.length ? t('Kept {n}; {m} couldn\'t be: {why}', { n: r.kept, m: r.problems.length, why: r.problems[0] }) : t('Kept all {n}', { n: r.kept }), undo, ms: 10_000 })
   })
   const phone = keep === 'phone'
+  const shownOf = (s, items) => (!many && isMany(s, items) ? items.filter((x) => x.by === 'chief') : items)
   const canOf = (s) => keep || (s.may ? 'computer' : null)
-  const flat = scopes.flatMap((s) => s.groups.flatMap((g) => g.items.filter((x) => live(x, s)).map((x) => ({ x, s, g })))).filter((y) => canOf(y.s))
+  const flat = scopes.flatMap((s) => s.groups.flatMap((g) => shownOf(s, g.items.filter((x) => live(x, s))).map((x) => ({ x, s, g })))).filter((y) => canOf(y.s))
   const one = oneAt != null && flat.length ? flat[Math.min(oneAt, flat.length - 1)] : null
   const none = !!data && !flat.length
   useEffect(() => { if (none) setOneAt(null) }, [none])
@@ -106,7 +112,14 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
                   <span className="mk-group-name">{g.label}<span className="muted">: {g.items.length}</span></span>
                   {can && !WHOLE.includes(s.kind) && g.items.length >= 2 && <button type="button" className="btn small" onClick={() => keepAll(s, g)}><Icon name="check" size={12} /> {t('Keep all {n}', { n: g.items.length })}</button>}
                 </div>
-                {g.items.map((x) => <Proposal key={x.id} x={x} s={s} g={g} keep={can} onKeep={(e) => keepOne(s, x, e)} onDrop={() => dropOne(s, x)} />)}
+                {isMany(s, g.items) && (
+                  <article className="mk-card" data-many>
+                    <h4 className="mk-title">{t('{n} changes to Chief of Staff\'s playbook or ledger', { n: g.items.filter((x) => x.by !== 'chief').length })}</h4>
+                    <p className="mk-why muted small">{t('Bridge AI can\'t tell who made them. That\'s more than anyone makes by hand, so a program may have. If one is yours, made in an editor, it\'s among them.')}</p>
+                    <div className="mk-acts"><button type="button" className="btn small" aria-expanded={many} onClick={() => setMany((v) => !v)}>{many ? t('Hide them') : t('Show them')}</button></div>
+                  </article>
+                )}
+                {shownOf(s, g.items).map((x) => <Proposal key={x.id} x={x} s={s} g={g} keep={can} onKeep={(e) => keepOne(s, x, e)} onDrop={() => dropOne(s, x)} />)}
               </div>
             ))}
           </div>

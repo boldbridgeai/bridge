@@ -131,5 +131,29 @@ try {
       for (const x of await items()) await you(`/memory/review/c.playbook/${x.id}/keep`, {}).catch(() => {})
     }
   })
+
+  await part('more than anyone makes', async () => {
+    await clear()
+    const was = read(pb)
+    await kit.restart(() => { for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(state, `.playbook.md.left-${i}.aside`), `${was}- Planted line ${i}\n`) })
+    await until(async () => (await items()).length >= 30, 20000)
+    ok((await items()).length === 30 && read(pb) === was, 'thirty copies left beside the playbook: each waits, and the file is as it was', (await items()).length)
+    for (const [mode, width] of [['light', 1280], ['dark', 390], ['light', 320]]) {
+      const at = `${mode}, ${width} px`
+      const { ctx, p, errors } = await page(b, `${kit.url}/?keep=1`, { mode, theme: 'sky', width, height: width < 700 ? 780 : 860, window: kit.windowSecret })
+      const view = p.locator('.mk-view')
+      const card = view.locator('[data-many]')
+      await card.waitFor({ timeout: 20000 })
+      ok(await view.locator('.mk-card').count() === 1 && /^30 changes/.test(await card.innerText()) && !(await view.getByRole('button', { name: 'Go Through Them' }).count()), `${at}: one card for them all`, await view.innerText())
+      await shot(p, `${tag}to-keep-many-${mode}-${width}`)
+      if (width < 700) { const f = await phoneFaults(p, '.mk-view'); ok(!Object.keys(f).length, `${at}: nothing too small, cut off or off the screen`, f) }
+      await card.getByRole('button', { name: 'Show them' }).click()
+      ok(!!(await until(async () => await view.locator('.mk-card').count() === 31, 5000)), `${at}: Show them: each, to keep or drop`, await view.locator('.mk-card').count())
+      await card.getByRole('button', { name: 'Hide them' }).click()
+      ok(!!(await until(async () => await view.locator('.mk-card').count() === 1, 5000)), `${at}: and folded again`)
+      ok(!errors.length, `${at}: no page errors`, errors)
+      await ctx.close()
+    }
+  })
 } catch (e) { ok(false, `crashed: ${e.stack}`); console.log(kit.log().slice(-1500)) } finally { await b.close(); await kit.stop() }
 process.exit(done().fail ? 1 : 0)
