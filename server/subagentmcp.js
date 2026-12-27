@@ -31,7 +31,7 @@ const INSTRUCTIONS = [
   'A worker starts from nothing but your prompt and its own copy of this folder: give it a clear scope, exact paths and what counts as done. Starting one takes about 4,000 tokens of instructions on Claude Code and 12,000 on Codex before it reads a file, so keep what you can do in a few steps yourself.',
   'mode="readonly" for research, review and planning; mode="worktree" for code changes, which come back as a diff. Nothing reaches the person\'s folder until it is applied.',
   'For code changes, pass a verifyCommand (a test or build check). It runs only once the person OKs it on the Subagents card.',
-  'Look at the diff and the check\'s result before you call apply_subagent. Changes without a passing check, or that overlap what changed in the folder since, are applied only by the person. If a tool says it is waiting for the person, tell them what for, then call get_subagent with wait=true.',
+  'Look at the diff and the check\'s result before you call apply_subagent. Changes without a passing check are applied only by the person. Ones that overlap what changed in the folder since are never applied: run that part again. If a tool says it is waiting for the person, tell them what for, then call get_subagent with wait=true.',
 ].join(' ')
 
 const TOOLS = [

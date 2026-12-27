@@ -55,7 +55,7 @@ function finished(it) {
     const bits = [label(it.status)]
     if (it.applied === 'applied') bits.push(t('Applied'))
     else if (it.applied === 'discarded') bits.push(t('Discarded'))
-    else if (it.blocked) bits.push(t("Can't be applied"))
+    else if (it.blocked || it.overlap) bits.push(t("Can't be applied"))
     else if (c?.state === 'passed') bits.push(t('Check passed'))
     else if (c?.state === 'failed' || c?.state === 'timeout') bits.push(t('Check failed'))
     else if (c?.state === 'skipped') bits.push(t('Check skipped'))
@@ -121,25 +121,27 @@ function useWhole(it, paneId) {
   const l = (k, was) => (it.long[k] ? all[k] : was)
   return {
     whole: true,
-    it: { ...it, held: l('held', it.held), denied: l('denied', it.denied), runs: l('runs', it.runs), merged: l('merged', it.merged), quality: it.quality && { ...it.quality, filesChanged: l('files', it.quality.filesChanged) }, diff: it.diff && { ...it.diff, notText: l('notText', it.diff.notText) } },
+    it: { ...it, held: l('held', it.held), denied: l('denied', it.denied), runs: l('runs', it.runs), merged: l('merged', it.merged), overlap: l('overlap', it.overlap), quality: it.quality && { ...it.quality, filesChanged: l('files', it.quality.filesChanged) }, diff: it.diff && { ...it.diff, notText: l('notText', it.diff.notText) } },
   }
 }
 // Files only a person applies: what your settings keep from your agents, and what tools follow.
 const risky = (it) => !!(it.denied || it.held)
+const badCheck = (it) => ['failed', 'timeout'].includes(it.check?.state)
+// (With no more to say of it than that it has no passing check, its button is just Apply.)
+const applyWords = (it, words) => (risky(it) || badCheck(it) ? t('Apply anyway') : words)
 // The agent's own name for a part, as its words: on a line of its own, never in one of Bridge AI's, and
 // whichever way it's written it turns nothing around it (bdi).
 const Named = ({ it }) => <p className="sa-ask-name"><span>{t('Your agent calls it')}</span><bdi>{it.description}</bdi></p>
 // What to know of its changes before they're applied, all of it and always, whatever else the card asks
 // or the button says: files your settings keep from your agents, ones tools follow by themselves (every
-// one of both, those a command can come from first), a check that didn't pass, what they overlap or are
-// put together with, and what isn't text.
+// one of both, those a command can come from first), a check that didn't pass, what they no longer fit or
+// are put together with, and what isn't text. (One that no longer fits: that alone.)
 function Cautions({ it, more }) {
   const c = it.check?.state
-  const said = [
+  const said = it.overlap ? [['overlap', it.overlap.length ? t('These have changed in your folder since it started, so its changes no longer fit:') : t('Your folder has changed since it started, so its changes no longer fit.'), it.overlap, true]] : [
     it.denied && ['denied', t('Your settings keep your agents from changing these files:'), it.denied, true],
     it.held && ['held', t('It changes settings or instructions that tools and agents follow by themselves. These can make tools run commands without asking you:'), it.held, true],
-    it.needs !== 'verify' && c !== 'passed' && ['check', c === 'failed' || c === 'timeout' ? t("Its check didn't pass.") : t('It has no passing check.')],
-    it.overlap && ['overlap', t('They overlap what changed in your folder since it started.'), it.overlap],
+    it.needs !== 'verify' && c !== 'passed' && ['check', badCheck(it) ? t("Its check didn't pass.") : t('It has no passing check.')],
     it.merged && ['merged', t('These have changed in your folder too since it started. Applying keeps both changes:'), it.merged],
     it.diff?.notText?.length && ['notText', t("These aren't text, so what's in them can't be shown here:"), it.diff.notText],
   ].filter(Boolean)
@@ -258,7 +260,6 @@ function Ask({ it: row, paneId, canOk, seen, onAll, onRefresh, onNote }) {
   }
   const verify = it.needs === 'verify'
   const warn = (it.check?.warn || []).filter((w) => WARN[w])
-  const anyway = it.applyAs === 'anyway' || !!it.overlap
   const where = <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>
   const dont = <button type="button" className={`btn small${risky(it) ? ' primary' : ''}`} disabled={!!busy} onClick={() => act('decline', 'apply', { decline: true })}>{t("Don't apply")}</button>
   return (
@@ -285,11 +286,51 @@ function Ask({ it: row, paneId, canOk, seen, onAll, onRefresh, onNote }) {
             <button type="button" className="btn small" disabled={!!busy} onClick={() => act('skip', 'verify', { ok: false })}>{t('Skip')}</button>
           </> : <>
             {risky(it) && dont}
-            <Apply it={it} seen={seen} busy={busy === 'apply'} disabled={!!busy || !more.whole} words={anyway ? t('Apply anyway') : t('Apply')} onApply={() => act('apply', 'apply', { anyway, all: true })} />
+            <Apply it={it} seen={seen} busy={busy === 'apply'} disabled={!!busy || !more.whole} words={applyWords(it, t('Apply'))} onApply={() => act('apply', 'apply', { anyway: it.applyAs === 'anyway', all: true })} />
             {!risky(it) && dont}
           </>}
         </div>
       )}
+    </div>
+  )
+}
+
+// Its changes no longer fit your folder: which files, its changes to read and copy, and what you can do.
+// Nothing here applies them (nor does the server). onAsk: a message to the agent, as you'd send it.
+function NoFit({ it: row, paneId, onAll, onRefresh, onNote, onAsk }) {
+  const [busy, setBusy] = useState(null)
+  const [asked, setAsked] = useState(false)
+  const more = useWhole(row, paneId)
+  const it = more.it
+  const ask = async () => {
+    setBusy('ask')
+    const files = it.overlap.slice(0, 5).join(', ') + (it.overlap.length > 5 ? ` ${t('and {n} more', { n: it.overlap.length - 5 })}` : '')
+    try {
+      if (await onAsk(files
+        ? t("Run your subagent “{title}” ({id}) again on the files as they are now, then discard the old one. Its changes can't be applied: these changed in the folder since it started: {files}.", { title: it.description, id: it.id, files })
+        : t("Run your subagent “{title}” ({id}) again on the files as they are now, then discard the old one. Its changes can't be applied: the folder has changed since it started.", { title: it.description, id: it.id }))) setAsked(true)
+    } finally { setBusy(null) }
+  }
+  const discard = async () => {
+    setBusy('discard')
+    try {
+      const r = await api(`/agents/${encodeURIComponent(paneId)}/subagents/${encodeURIComponent(it.id)}/apply`, { method: 'POST', body: { discard: true } })
+      onNote?.(r?.message)
+    } catch (e) { onNote?.(e.message) } finally { onRefresh?.(); setBusy(null) }
+  }
+  return (
+    <div className="sa-ask" role="group" aria-label={t("Its changes can't be applied")} data-subagent-ask="overlap">
+      <p className="sa-ask-q">
+        <AgentMark kind={it.provider} label={it.providerLabel} size={14} />
+        <b>{t("Its changes can't be applied. Your folder is as it was.")}</b>
+      </p>
+      <Named it={it} />
+      <Cautions it={it} more={more} />
+      <Diff it={it} paneId={paneId} onAll={onAll} />
+      <div className="sa-ask-acts">
+        {onAsk && <button type="button" className="btn small primary" disabled={!!busy || asked} onClick={ask}>{asked ? t('Asked') : t('Ask it to redo this on the new files')}</button>}
+        <button type="button" className="btn small" disabled={!!busy} onClick={discard}>{t('Discard')}</button>
+      </div>
     </div>
   )
 }
@@ -357,7 +398,7 @@ function Detail({ it: row, Rich, paneId, canOk = true, seen, onAll, onRefresh, o
             </button>
           )}
           {it.canApply && !it.needs && canOk && (
-            <Apply it={it} seen={seen} busy={actBusy === 'apply'} disabled={!!actBusy || !more.whole} words={it.applyAs === 'anyway' ? t('Apply anyway') : t('Apply changes')} onApply={() => runAct('apply', { anyway: it.applyAs === 'anyway', all: true }, t('Applied its changes.'))} />
+            <Apply it={it} seen={seen} busy={actBusy === 'apply'} disabled={!!actBusy || !more.whole} words={applyWords(it, t('Apply changes'))} onApply={() => runAct('apply', { anyway: it.applyAs === 'anyway', all: true }, t('Applied its changes.'))} />
           )}
           {it.canDiscard && (
             <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('apply', { discard: true }, t('Discarded its changes.'))}>
@@ -368,8 +409,8 @@ function Detail({ it: row, Rich, paneId, canOk = true, seen, onAll, onRefresh, o
       )}
       {it.crossProvider && it.canApply && !it.needs && !canOk && <p className="sa-note">{t("Its changes are applied in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>}
       {it.applyOff && <p className="sa-note sa-off">{t("Bridge AI applies a subagent's changes only on a Mac for now. Here you can read them, and copy them as a patch.")}</p>}
-      {it.crossProvider && !it.needs && it.canDiscard && !it.blocked && <Cautions it={it} more={more} />}
-      {it.applyAs === 'anyway' && !it.needs && <p className="sa-note">{t("Apply anyway only if you've read its changes.")}</p>}
+      {it.crossProvider && !it.needs && it.canDiscard && !it.blocked && !it.overlap && <Cautions it={it} more={more} />}
+      {it.canApply && (risky(it) || badCheck(it)) && !it.needs && <p className="sa-note">{t("Apply anyway only if you've read its changes.")}</p>}
       {it.leftOut && <p className="sa-note">{it.leftOut}</p>}
       {it.error && <p className="sa-note error-text">{it.error}</p>}
       {it.blocked && <p className="sa-note error-text">{it.blocked}</p>}
@@ -414,7 +455,7 @@ function Detail({ it: row, Rich, paneId, canOk = true, seen, onAll, onRefresh, o
   )
 }
 
-export default function Subagents({ paneId, working, onKey = null, hideApproval = false, onNote = null, Rich = ({ text }) => <p>{text}</p> }) {
+export default function Subagents({ paneId, working, onKey = null, hideApproval = false, onNote = null, onAsk = null, Rich = ({ text }) => <p>{text}</p> }) {
   const [openId, setOpenId] = useState(null)
   const [showDone, setShowDone] = useState(false)
   const [collapsed, setCollapsed] = usePersisted('cc-sa-collapsed', false)
@@ -431,6 +472,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
   const items = [...(data?.items || []).map((i) => ({ ...i, kind: 'agent' })), ...(data?.tasks || [])]
   const approval = data?.approval || null
   const asks = items.filter((i) => i.crossProvider && i.needs)
+  const noFit = items.filter((i) => i.crossProvider && i.overlap && !i.needs)
   const canOk = data?.canOk !== false
   // The tray grows upward into the chat; cap it so some of the conversation stays visible (on a
   // phone, where it took most of the screen, at a third of it).
@@ -444,9 +486,9 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
     fit()
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
-  }, [openId, collapsed, items.length, !!approval, asks.length])
+  }, [openId, collapsed, items.length, !!approval, asks.length, noFit.length])
   // (While a card asks you something, the chat's own empty-state words give way to it: styles.css.)
-  const asking = asks.length > 0
+  const asking = asks.length + noFit.length > 0
   useEffect(() => {
     const body = trayRef.current?.closest('.console')?.querySelector('.console-body')
     body?.classList.toggle('sa-asking', asking)
@@ -467,7 +509,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
   }
 
   // Nothing running and nothing asked for: one quiet line.
-  if (!running.length && !approval && !showDone) {
+  if (!running.length && !approval && !noFit.length && !showDone) {
     return (
       <div className="sa-tray quiet" ref={trayRef}>
         <button className="sa-head" onClick={() => setShowDone(true)}>
@@ -483,7 +525,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
   const atWork = running.filter((i) => !(i.crossProvider && i.needs))
   const summary = atWork.length
     ? `${t('{list} running', { list: tally(atWork) })}${asks.length ? ` · ${t('{n} need your OK', { n: asks.length })}` : ''}${recentDone.length ? ` · ${t('{n} just finished', { n: recentDone.length })}` : ''}`
-    : asks.length ? (asks.length === 1 ? t('1 needs your OK') : t('{n} need your OK', { n: asks.length })) : t('Approval waiting')
+    : asks.length ? (asks.length === 1 ? t('1 needs your OK') : t('{n} need your OK', { n: asks.length })) : approval || !noFit.length ? t('Approval waiting') : noFit.length === 1 ? t("1 can't be applied") : t("{n} can't be applied", { n: noFit.length })
   return (
     <div className={`sa-tray ${collapsed ? 'collapsed' : ''}${approval || asks.length ? ' needs-approval' : ''}`} ref={trayRef}>
       <div className="sa-head">
@@ -512,6 +554,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
         </div>
       )}
       {asks.map((it) => <Ask key={it.id} it={it} paneId={paneId} canOk={canOk} seen={!!seen[it.id]} onAll={onAll} onRefresh={refresh} onNote={onNote} />)}
+      {noFit.map((it) => <NoFit key={it.id} it={it} paneId={paneId} onAll={onAll} onRefresh={refresh} onNote={onNote} onAsk={onAsk} />)}
       {!collapsed && rows.length > 0 && (
         <ul className="sa-list" style={{ maxHeight: maxH }}>
           {rows.map((it) => {

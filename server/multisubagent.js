@@ -17,8 +17,9 @@
 //              as its access level says. Here too, by the pane's access level: on Ask first, applying
 //              waits for a person's OK on the Subagents card. A check (verifyCommand) always waits for
 //              one, whatever the access level: it's a command, run with your rights over what a worker
-//              wrote. A result without a passing check, or one that overlaps what changed in the folder
-//              since, is applied only by a person choosing to.
+//              wrote. A result without a passing check is applied only by a person choosing to. One
+//              that overlaps what changed in the folder since is never applied, by anyone: it's asked
+//              for again, on the files as they are now.
 //   Workers    Only kinds that can be held to it (WORKERS), and only as far as the agent that asked
 //              may go itself: they read their copy of its folder and nothing else of yours, change
 //              nothing but that copy, have no web, no MCP servers, none of your hooks or plugins, and
@@ -947,7 +948,7 @@ export async function runSubagent(paneId, input = {}) {
     diff: null, // what it changed, as a person reads it (diffOf), its lines, and each file's own
     lines: 0,
     each: [],
-    overlap: null,
+    overlap: null, // files changed in the folder since, which its changes no longer fit
     merged: null, // files changed in the folder since too, which applying puts together
     quality: null,
     check: null,
@@ -1043,6 +1044,7 @@ async function collect(run) {
   const warnings = []
   if (w.git.length || w.inner.length) warnings.push(`It made a git repository of its own in its copy (${few([...w.git, ...w.inner])}), which isn't part of its changes.`)
   if (w.missed.length) warnings.push(`Bridge AI couldn't read some files it left (${few(w.missed)}), so they aren't part of its changes.`)
+  if (w.kept.length) warnings.push(`It only wrote these names another way (${w.kept.slice(0, 3).map((x) => x.map(copy.nameRead).join(' to ')).join(', ')}${w.kept.length > 3 ? ` and ${w.kept.length - 3} more` : ''}), which Bridge AI doesn't do in your folder: each file keeps its name.`)
   if (w.ignored.length) warnings.push(`It made new files that git ignores in this folder (${few(w.ignored)}), so they aren't part of its changes.`)
   const big = Buffer.byteLength(w.patch, 'utf8') > MAX_PATCH_BYTES
   // (A new file where one the settings keep from them is counts too: it isn't theirs to know of.)
@@ -1175,7 +1177,7 @@ export async function getSubagent(paneId, id, { wait = false, diffFrom = 0 } = {
 }
 
 // Apply or discard. by: 'agent' (apply_subagent) or 'person' (the card, over HTTP); anyway: the
-// person chose to apply one without a passing check, or that overlaps; all: ...and one longer than the
+// person chose to apply one without a passing check, or that changes held or denied files; all: ...and one longer than the
 // part of it they were shown (PERSON_PART), knowing so; decline: the person said no.
 const APPLYING = 'Its changes are being put in your folder now. It takes a moment.'
 export async function applySubagent(paneId, id, { discard = false, by = 'agent', anyway = false, decline = false, all = false } = {}) {
@@ -1214,6 +1216,18 @@ export async function applySubagent(paneId, id, { discard = false, by = 'agent',
   run.applying = applyNow(run, { by, anyway })
   try { return await run.applying } finally { run.applying = null }
 }
+// One that overlaps what changed in the folder since it started: nobody applies it. Its card has the files
+// and its changes to copy, the agent is told to ask for it again; looked at anew if it's asked to be applied
+// again (your change may be gone by then).
+const overlaps = (run) => `${run.overlap.length ? `${few(run.overlap, 5)} ${run.overlap.length === 1 ? 'has' : 'have'} changed in the folder since it started` : 'The folder has changed since it started'}, so its changes no longer fit and can't be applied`
+function setOverlap(run, files) {
+  run.overlap = asListed(files)
+  run.merged = null
+  run.needs = null
+  if (run.status === 'waiting') run.status = ['failed', 'timeout'].includes(run.check?.state) ? 'failed' : 'done'
+  note(run, { kind: 'text', text: `${overlaps(run)}.` })
+}
+const AGAIN = 'Nobody can apply these, the person neither. If that part is still needed, run it again with run_subagent, on the files as they are now, then discard this one.'
 async function applyNow(run, { by, anyway }) {
   const passed = run.check?.state === 'passed'
   const held = run.held?.length ? run.held : null
@@ -1225,39 +1239,41 @@ async function applyNow(run, { by, anyway }) {
   const agent = by === 'agent' ? await findAgentFn(run.paneId).catch(() => null) : null
   const fit = await copy.fits(run.copy, run.work)
   const badCheck = ['failed', 'timeout'].includes(run.check?.state)
+  if (!fit.clean) {
+    setOverlap(run, fit.files)
+    if (by === 'agent') return { id: run.id, applied: null, overlap: run.overlap.slice(0, 200), message: `${overlaps(run)}. ${AGAIN}` }
+    throw plain(`${overlaps(run)}. Nothing was applied.`, 'conflict', 409)
+  }
+  run.overlap = null
   // (Files changed in the folder since, on lines of their own: they come out with both, and that's said.)
-  run.merged = fit.clean && fit.merged.length ? fit.merged.map(copy.nameRead) : null
+  run.merged = fit.merged.length ? fit.merged.map(copy.nameRead) : null
   if (by === 'agent') {
     // All of what the person should know of it, each said on the card whatever else is asked.
     const whys = [
       denied && ['denied', `it changes files the person's settings keep agents from changing (${allOf(denied)})`],
       held && ['settings', `it changes settings or instructions that tools follow by themselves (${allOf(held)})`],
       !passed && (badCheck ? ['check', 'its check did not pass'] : ['nocheck', 'it has no passing check']),
-      !fit.clean && ['overlap', 'its changes overlap what changed in the folder since it started'],
       levelOf(agent) === 'ask' && ['ask', null],
     ].filter(Boolean)
     if (whys.length) {
       run.needs = 'apply'
       run.applyWhy = whys[0][0]
-      run.overlap = fit.clean ? null : fit.files.map(copy.nameRead)
       run.status = 'waiting'
       note(run, { kind: 'text', text: 'Applying waits for your OK.' })
       const words = whys.map(([, w]) => w).filter(Boolean)
       return { id: run.id, applied: null, waiting: true, message: `Waiting for the person's OK on the Subagents card${words.length ? `: ${words.join('; ')}` : ''}. Call get_subagent with wait=true to hear when they answer.` }
     }
-  } else if ((!passed || !fit.clean || held || denied) && !anyway) {
-    throw plain(denied ? `It changes files your settings keep your agents from changing (${allOf(denied)}). Apply anyway once you've read them.` : held ? `It changes settings or instructions that tools follow by themselves (${allOf(held)}). Apply anyway once you've read them.` : !fit.clean ? 'Its changes overlap what changed in your folder since it started. Apply anyway to try.' : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
+  } else if ((!passed || held || denied) && !anyway) {
+    throw plain(denied ? `It changes files your settings keep your agents from changing (${allOf(denied)}). Apply anyway once you've read them.` : held ? `It changes settings or instructions that tools follow by themselves (${allOf(held)}). Apply anyway once you've read them.` : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
   }
   // (What fits is applied as the two merged: the difference from your folder as it is now.)
-  const applied = await copy.applyTo(run.copy, fit.patch ?? run.work.patch, { files: run.work.files })
+  const applied = await copy.applyTo(run.copy, fit.patch)
   if (!applied.ok) {
     console.log(`Subagent ${run.id}: git apply: ${String(applied.err || '').split('\n')[0].slice(0, 300)}`)
     if (applied.fits) throw plain("Git couldn't apply its changes. Look at your folder's changes before trying again.", 'apply', 409)
-    run.blocked = `Lines it changes were changed in your folder since it started${fit.files.length ? ` (${few(fit.files)})` : ''}, so it can't be applied. Discard it, or ask for it again.`
-    run.needs = null
-    if (run.status === 'waiting') run.status = 'done'
-    note(run, { kind: 'text', text: 'It no longer fits your folder.' })
-    throw plain(run.blocked, 'conflict', 409)
+    setOverlap(run, applied.files) // (changed since it was compared, a moment ago)
+    if (by === 'agent') return { id: run.id, applied: null, overlap: run.overlap.slice(0, 200), message: `${overlaps(run)}. ${AGAIN}` }
+    throw plain(`${overlaps(run)}. Nothing was applied.`, 'conflict', 409)
   }
   await dropCopy(run)
   run.applied = 'applied'
@@ -1310,6 +1326,7 @@ function packet(run, from = 0) {
     ...(d ? { diff: d.text, ...(d.from || d.next ? { diffShown: `characters ${d.from} to ${d.from + d.text.length} of ${d.total}${d.next ? `: call get_subagent with diffFrom=${d.next} for more` : ''}` } : {}) } : {}),
     applied: run.applied,
     ...(run.blocked ? { blocked: run.blocked } : {}),
+    ...(run.overlap && !run.applied ? { overlap: run.overlap.slice(0, 200), message: `${overlaps(run)}. ${AGAIN}` } : {}),
     ...(forPerson.length ? { heldForPerson: `It changes ${forPerson.join(' and ')}: only the person can apply it.` } : {}),
     ...(run.needs ? { waitingFor: run.needs === 'verify' ? `the person's OK to run your check: ${run.check?.command}` : "the person's OK to apply" } : {}),
     ...(run.needs === 'verify' ? { message: 'Its changes are ready. Your check runs once the person OKs it on the Subagents card. Look at its diff meanwhile.' } : {}),
@@ -1321,13 +1338,13 @@ function packet(run, from = 0) {
 
 // How a person can apply it: 'apply', 'anyway' (no passing check), or null (they can't: nothing to
 // apply, or it can't be).
-const applyAs = (r) => (!appliesHere || r.mode !== 'worktree' || r.status === 'running' || r.status === 'stopped' || r.applied || r.blocked || !r.work ? null : r.check?.state === 'passed' && !r.held?.length && !r.denied?.length ? 'apply' : 'anyway')
+const applyAs = (r) => (!appliesHere || r.mode !== 'worktree' || r.status === 'running' || r.status === 'stopped' || r.applied || r.blocked || r.overlap || !r.work ? null : r.check?.state === 'passed' && !r.held?.length && !r.denied?.length ? 'apply' : 'anyway')
 
 // A run's lists of files: the first of each with the rest of what's said of it, all of them once asked for.
 const LISTED = 20
 const MAX_LISTED = 20_000
 const notText = (r) => r.each.filter((f) => !f.text).map((f) => copy.nameRead(f.path))
-const listsOf = (r) => ({ held: r.held || [], denied: r.denied || [], runs: r.runs || [], merged: r.merged || [], files: r.quality?.filesChanged || [], notText: notText(r) })
+const listsOf = (r) => ({ held: r.held || [], denied: r.denied || [], runs: r.runs || [], merged: r.merged || [], overlap: r.overlap || [], files: r.quality?.filesChanged || [], notText: notText(r) })
 const longLists = (r) => { const l = Object.entries(listsOf(r)).filter(([, x]) => x.length > LISTED).map(([k, x]) => [k, x.length]); return l.length ? Object.fromEntries(l) : null }
 export const filesOf = (paneId, id) => Object.fromEntries(Object.entries(listsOf(findRun(paneId, id))).map(([k, x]) => [k, x.slice(0, MAX_LISTED)]))
 
@@ -1365,7 +1382,8 @@ export function listForPane(paneId) {
       blocked: r.blocked,
       held: r.held?.length ? r.held.slice(0, LISTED) : null,
       denied: r.denied?.length ? r.denied.slice(0, LISTED) : null,
-      overlap: r.needs === 'apply' ? r.overlap || null : null,
+      // (Files changed in the folder since, so it can't be applied. [] when it's the folder itself.)
+      overlap: r.overlap && !r.applied ? r.overlap.slice(0, LISTED) : null,
       merged: r.needs === 'apply' && r.merged ? r.merged.slice(0, LISTED) : null,
       // (Longer lists than that aren't sent again and again: how long each is, and the card asks once, filesOf.)
       long: longLists(r),

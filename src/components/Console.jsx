@@ -1473,7 +1473,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
                   {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={openFromChat} onBoard={() => setView('tasks')} />}
-                  {(agent.caps?.subagents || agent.subagentModels?.length > 0 || !!agent.subagents) && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} onNote={setFlash} />}
+                  {(agent.caps?.subagents || agent.subagentModels?.length > 0 || !!agent.subagents) && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} onNote={setFlash} onAsk={(text) => send(text, { review: true })} />}
             {agent.asking && view === 'terminal' && (
               <div className="ask-strip" role="status">
                 <StatusDot status="blocked" />
