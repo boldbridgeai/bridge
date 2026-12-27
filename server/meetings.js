@@ -5685,7 +5685,7 @@ export async function deck(id, { model, allowed = null } = {}) {
     'Answer with the deck and nothing else: a front matter block (---, marp: true, paginate: true, ---), then its slides.',
   ].filter(Boolean).join('\n')
   const r = await replyAny(use, [{ role: 'user', text: ask }], { system: 'You turn meeting notes into clear, short slide decks in Marp Markdown.', ...how(pick) })
-  let md = withoutPictures(String(r.text || '').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1').trim())
+  let md = await withoutPictures(String(r.text || '').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1').trim())
   if (!/^---\s*\n[\s\S]*?\bmarp:\s*true\b/.test(md)) md = `---\nmarp: true\npaginate: true\n---\n\n${md.replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '')}`
   const dir = path.join(DATA, 'studio', 'files')
   fs.mkdirSync(dir, { recursive: true })

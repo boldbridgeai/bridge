@@ -1838,7 +1838,7 @@ app.post('/api/studio/deck/ai', wrap(async (req) => {
   if (!use) throw Object.assign(new Error(`No model to write with yet: sign in to an agent (Claude Code, Codex…) or add a key in ${placeEn('providers')}.`), { code: 'noModel' })
   // (Made from a file: on the account of the space that one's in, whose words go.)
   const r = await onAccountOf([b.from, sq(req)], () => replyFor('assist')(use, [{ role: 'user', text: ask.prompt }], { system: ask.system, feature: 'studio' }))
-  return { ...studio.deckAnswer(r?.text, (Array.isArray(b.slides) ? b.slides.map(String) : []).join('\n')), model: r.model, by: await byName(r.model) }
+  return { ...await studio.deckAnswer(r?.text, (Array.isArray(b.slides) ? b.slides.map(String) : []).join('\n')), model: r.model, by: await byName(r.model) }
 }))
 // A sheet's AI Assist (studio.sheetAsk): the cells picked and what to do with them, answered by
 // Studio's model (the one picked for it, else AI Assist's) as a change the page shows on the sheet
