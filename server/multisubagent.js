@@ -59,7 +59,7 @@ import { agentEnv } from './runtime/spawn.js'
 import { launch as launchCli, isLimit } from './consult.js'
 import * as accounts from './accounts.js'
 import * as copy from './agentcopy.js'
-import { limitsOf, ownPermissions, settingsJson, settingsText } from './agentlimits.js'
+import { limitsOf, ownPermissions, settingsJson, settingsText, settingsToml } from './agentlimits.js'
 import * as localHome from './localhome.js'
 import * as usagelog from './usagelog.js'
 import * as aiConsent from './aiconsent.js'
@@ -77,7 +77,7 @@ export const MAX_KEPT = 5
 // Worker runs a session starts before the next waits for a person's OK to keep going (and each OK
 // allows as many more), so an agent can't spend your subscriptions on and on unseen.
 export const RUN_BUDGET = 10
-// Each session's runs so far and how many it may start, kept over a restart: { pane: { used, allowed } }.
+// Each session's runs so far and how many it may start, kept over a restart (allBudgets).
 const BUDGET_FILE = dataFile('subagents-runs.json')
 // What was waiting on you, kept so a restart can say it was set aside: id, title and time only.
 const ASIDE_FILE = dataFile('subagents-waiting.json')
@@ -431,22 +431,49 @@ const changed = (run, ms) => new Promise((resolve) => {
   waiters.set(run.id, list)
   if (ms) setTimeout(resolve, ms).unref?.()
 })
-// Each session's runs so far, and how many it may start before the next waits for a person.
-let budgets = null // paneId -> { used, allowed }
+// Each session's runs so far, and how many it may start before the next waits for a person. One count
+// for an agent, by its pane and by its conversation: closed and opened again in another, it goes on.
+let budgets = null // a pane, or 's:' and a conversation's id -> { used, allowed }, one object for both
+const MAX_COUNTS = 500
 const isCount = (n) => Number.isInteger(n) && n >= 0
+const spent = () => ({ used: RUN_BUDGET, allowed: RUN_BUDGET })
 function allBudgets() {
   if (budgets) return budgets
   budgets = new Map()
-  try { for (const [pane, b] of Object.entries(JSON.parse(fs.readFileSync(BUDGET_FILE, 'utf8')))) if (isCount(b?.used) && isCount(b.allowed)) budgets.set(pane, { used: b.used, allowed: b.allowed }) } catch { /* none yet */ }
+  let text = null
+  try { text = fs.readFileSync(BUDGET_FILE, 'utf8') } catch (e) { if (e.code === 'ENOENT') return budgets }
+  // (A count that can't be read, or that no OK of yours could have given, is a used-up one; and with none
+  // of them readable, that's every session with subagents on: the next run asks you.)
+  try {
+    const list = JSON.parse(text)
+    if (!Array.isArray(list)) throw new Error('not a list of counts')
+    for (const x of list) {
+      const b = isCount(x?.used) && isCount(x.allowed) && x.allowed <= x.used + RUN_BUDGET ? { used: x.used, allowed: x.allowed } : spent()
+      for (const key of x.of) if (typeof key === 'string') budgets.set(key, b)
+    }
+  } catch {
+    budgets = new Map(Object.keys(loadConfigs()).map((pane) => [pane, spent()]))
+    console.log('Subagents: the count of each session\'s runs couldn\'t be read, so each asks before its next one.')
+  }
   return budgets
 }
-const budgetOf = (paneId) => {
-  const key = String(paneId)
-  if (!allBudgets().has(key)) budgets.set(key, { used: 0, allowed: RUN_BUDGET })
-  return budgets.get(key)
+const budgetOf = (paneId, conversation = null) => {
+  const all = allBudgets()
+  const pane = String(paneId)
+  const talk = conversation ? `s:${conversation}` : null
+  const had = talk ? all.get(talk) : null
+  let b = all.get(pane)
+  // (The same agent, from another pane: its count, and what this one had come to meanwhile.)
+  if (had && b !== had) { if (b) had.used += b.used; b = had }
+  b ||= { used: 0, allowed: RUN_BUDGET }
+  // (Last, as the one used last: the oldest are what's let go of once there are too many.)
+  for (const key of [pane, talk]) if (key) { all.delete(key); all.set(key, b) }
+  return b
 }
 function keepBudgets() {
-  try { ensureDir(DATA); writeFileAtomic(BUDGET_FILE, `${JSON.stringify(Object.fromEntries([...allBudgets()].filter(([, b]) => b.used)))}\n`, { mode: 0o600 }) } catch { /* kept in memory until the next run */ }
+  const of = new Map()
+  for (const [key, b] of allBudgets()) if (b.used) of.set(b, [...(of.get(b) || []), key])
+  try { ensureDir(DATA); writeFileAtomic(BUDGET_FILE, `${JSON.stringify([...of].slice(-MAX_COUNTS).map(([b, keys]) => ({ used: b.used, allowed: b.allowed, of: keys })))}\n`, { mode: 0o600 }) } catch { /* kept in memory until the next run */ }
 }
 // A person's answer to "Keep going?": OK allows RUN_BUDGET more and starts what waited; no stops it.
 export async function answerBudget(paneId, { ok }) {
@@ -490,7 +517,7 @@ export function restoreSetAside() {
     if (typeof x?.id !== 'string' || !/^ms-[\w-]+$/.test(x.id) || typeof x.pane !== 'string' || paneRuns(x.pane).has(x.id)) continue
     const at = typeof x.at === 'string' && !Number.isNaN(Date.parse(x.at)) ? x.at : now()
     paneRuns(x.pane).set(x.id, {
-      id: x.id, paneId: x.pane, provider: null, providerLabel: 'Subagent', model: null, role: String(x.title || 'Subagent').slice(0, 80), mode: null, brief: null,
+      id: x.id, paneId: x.pane, provider: null, providerLabel: 'Subagent', model: null, role: asLine(x.title || 'Subagent', 800), mode: null, brief: null,
       status: 'setAside', needs: null, startedAt: at, updatedAt: at, steps: [{ kind: 'text', text: 'Set aside when Bridge AI restarted.', ts: now() }],
       result: null, usage: null, error: null, quality: null, check: null, blocked: null, applied: null, copy: null, work: null, diff: null, lines: 0, each: [],
     })
@@ -549,7 +576,11 @@ async function stopWhenFree(paneId, run) {
   await run.applying?.catch(() => {})
   if (run.status === 'running' || run.status === 'waiting') await cancelSubagent(paneId, run.id).catch(() => {})
 }
-const few = (list, n = 3) => `${list.slice(0, n).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`
+const few = (list, n = 3) => `${list.slice(0, n).map(copy.nameRead).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`
+// ...and ones to be looked at before a change is applied: all of them, or that the card has all of them.
+const allOf = (list) => (list.length <= 3 ? few(list) : `${list.length.toLocaleString('en-US')} files, all of them listed on the Subagents card: ${list.slice(0, 3).map(copy.nameRead).join(', ')}…`)
+// An agent's own words, for a person to read: on one line, so long, with what can't be seen written out.
+const asLine = (text, most = 80) => copy.nameRead([...String(text).replace(/\s+/g, ' ').trim()].slice(0, most).join(''))
 // What of the folder isn't in a worker's copy, in a line, or null.
 const leftOut = (left) => {
   const said = [
@@ -698,7 +729,7 @@ function workerPrompt(prompt, { role, mode, verifyCommand }) {
 }
 
 // A worker's message, for the tray: its first line, no paths.
-const said = (text) => String(text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 2000).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/:'"]+){2,}[\\/]?/g, '…').slice(0, 200) || ''
+const said = (text) => copy.asRead(String(text || '').split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 2000).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/:'"]+){2,}[\\/]?/g, '…').slice(0, 200) || '')
 
 // Claude Code's settings for one worker: Bridge AI's, and of the person's own only what limits it
 // (their deny and ask rules: nobody is asked here, so an ask is a no) and how it signs in and which
@@ -718,33 +749,19 @@ function claudeSettings(env) {
 // What Codex needs and says for one worker: { bin (its own program), reads (where that is, which its
 // sandbox starts again inside it), model, keep (settings of the person's that say how it signs in,
 // carried over, their config.toml not being loaded) }. Refused, saying why, where that would leave
-// out something of theirs that matters: another provider for its models, a permission profile of
-// their own, or an organization's settings that set Codex's older sandbox, which would replace this one.
-const topLevel = (text) => {
-  const out = {}
-  for (const raw of String(text).split('\n')) {
-    if (/^\s*\[/.test(raw)) break
-    const m = /^\s*"?([A-Za-z_]+)"?\s*=\s*(?:"([^"\\]*)"|'([^']*)')\s*(?:#.*)?$/.exec(raw)
-    if (m) out[m[1]] = m[2] ?? m[3]
-    else { const k = /^\s*"?([A-Za-z_]+)"?\s*=/.exec(raw)?.[1]; if (k) out[k] = out[k] ?? '' }
-  }
-  return out
-}
+// out something of theirs that matters: another provider for its models, or a permission profile of
+// their own. (An organization's settings that set Codex's sandbox, which would replace this one:
+// agentlimits.js, before anything is copied.)
 function codexHere(found, env, mode) {
   const home = env.CODEX_HOME || path.join(HOME, '.codex')
-  const text = settingsText(path.join(home, 'config.toml'), "Codex's own")
-  const mine = topLevel(text)
+  const mine = settingsToml(settingsText(path.join(home, 'config.toml'), "Codex's own"), "Codex's own")
   if ((mine.model_provider !== undefined && mine.model_provider !== 'openai') || mine.openai_base_url !== undefined || mine.chatgpt_base_url !== undefined || mine.oss_provider !== undefined || mine.profile !== undefined) {
     throw plain('Your Codex settings send its work through a provider or profile of your own, which a subagent can\'t use yet. Pick Claude Code for this session\'s subagents instead.', 'settings')
   }
-  if (ownPermissions(text)) {
+  if (ownPermissions(mine)) {
     throw plain('Your Codex settings have permissions of your own, which a subagent can\'t be held to yet. Pick Claude Code for this session\'s subagents instead.', 'settings')
   }
   if (mode === 'worktree' && mine.sandbox_mode === 'read-only') throw plain('Your Codex settings keep it read-only, so it can\'t change files as a subagent either. Ask it for a read-only answer, or change that in Codex.', 'settings')
-  // (Files, and what a Mac's management profile sets, which is base64 in there: any of it.)
-  for (const f of IS_WIN ? [] : ['/etc/codex/config.toml', '/etc/codex/managed_config.toml', '/etc/codex/requirements.toml', path.join(home, 'managed_config.toml'), ...(process.platform === 'darwin' ? ['/Library/Managed Preferences/com.openai.codex.plist', `/Library/Managed Preferences/${path.basename(HOME)}/com.openai.codex.plist`] : [])]) {
-    if (/sandbox|permission|(?:config|requirements)_toml_base64/.test(settingsText(f, "Your organization's Codex"))) throw plain("Your organization's Codex settings choose how it's held here, so Bridge AI can't hold a subagent to its own copy.", 'settings')
-  }
   const bin = realOf(found)
   // (npm's: a script beside the program it starts, in a package of its own.)
   const pkg = /^(.*[\\/]node_modules[\\/]@openai)[\\/]/.exec(bin)?.[1]
@@ -753,7 +770,7 @@ function codexHere(found, env, mode) {
     bin,
     reads: [pkg || (HOME === beside || HOME.startsWith(beside + path.sep) ? bin : beside)],
     model: VALID_MODEL.test(mine.model || '') ? mine.model : null,
-    keep: ['cli_auth_credentials_store', 'forced_login_method', 'forced_chatgpt_workspace_id', 'model_reasoning_effort'].filter((k) => mine[k]).map((k) => [k, mine[k]]),
+    keep: ['cli_auth_credentials_store', 'forced_login_method', 'forced_chatgpt_workspace_id', 'model_reasoning_effort'].filter((k) => typeof mine[k] === 'string' && mine[k]).map((k) => [k, mine[k]]),
   }
 }
 const realOf = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
@@ -880,7 +897,7 @@ export async function runSubagent(paneId, input = {}) {
   }
   const found = (await installed()).find((a) => a.kind === kind)
   if (!found) throw plain(`${label} isn't installed on this computer any more.`, 'notInstalled', 400)
-  const role = String(input.role || `${label} subtask`).replace(/\s+/g, ' ').trim().slice(0, 80)
+  const role = asLine(input.role || `${label} subtask`)
   const prompt = String(input.prompt || '').trim().slice(0, 32_000)
   if (!prompt) throw plain('Give the subagent a prompt: what it should do.', 'prompt', 400)
   // (Checked as given, before anything is taken off it: a BOM or a line break at either end too.)
@@ -895,7 +912,7 @@ export async function runSubagent(paneId, input = {}) {
   if (mode === 'worktree' && keptIn(paneId) >= MAX_KEPT) throw plain(`${MAX_KEPT} subagents' changes in this session are waiting to be applied or discarded. Apply or discard one (on the Subagents card, or with apply_subagent) before starting another that changes files.`, 'kept', 429)
   const id = `ms-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`
   const map = paneRuns(paneId)
-  const budget = budgetOf(paneId)
+  const budget = budgetOf(paneId, agent.sessionId)
   // Past this session's runs, it waits for a person's OK to keep going (and holds no place till then).
   const overBudget = budget.used >= budget.allowed
   // (Counted by what's at work, so one stopped but still ending holds its place until it has.)
@@ -908,7 +925,7 @@ export async function runSubagent(paneId, input = {}) {
     model: w.model || null,
     role,
     mode,
-    brief: prompt.slice(0, 1200),
+    brief: copy.asRead(prompt.slice(0, 1200)),
     verifyCommand: verifyCommand || null,
     status: overBudget ? 'waiting' : 'running',
     needs: overBudget ? 'budget' : null,
@@ -931,6 +948,7 @@ export async function runSubagent(paneId, input = {}) {
     lines: 0,
     each: [],
     overlap: null,
+    merged: null, // files changed in the folder since too, which applying puts together
     quality: null,
     check: null,
     blocked: null,
@@ -1028,11 +1046,11 @@ async function collect(run) {
   if (w.ignored.length) warnings.push(`It made new files that git ignores in this folder (${few(w.ignored)}), so they aren't part of its changes.`)
   const big = Buffer.byteLength(w.patch, 'utf8') > MAX_PATCH_BYTES
   // (A new file where one the settings keep from them is counts too: it isn't theirs to know of.)
-  run.denied = (await copy.matching(run.copy, [...run.limits.unwritten, ...run.limits.unread], w.files))
+  run.denied = asListed(await copy.matching(run.copy, [...run.limits.unwritten, ...run.limits.unread], w.files))
   if (w.outside.length) run.blocked = `It adds a link to somewhere outside your project (${few(w.outside)}), so it can't be applied.`
   else if (big) run.blocked = 'Its changes are over 256 KB, too large to apply from here.'
   if (big) warnings.push('Its changes are over 256 KB, too large to apply from here.')
-  run.quality = { filesChanged: w.files, insertions: w.insertions, deletions: w.deletions, diffStat: w.each.slice(0, 40).map((f) => `${f.path} | ${f.text ? `+${f.ins} -${f.del}` : 'not text'}`).join('\n') + (w.each.length > 40 ? `\nand ${w.each.length - 40} more files` : ''), warnings }
+  run.quality = { filesChanged: w.files.map(copy.nameRead), insertions: w.insertions, deletions: w.deletions, diffStat: w.each.slice(0, 40).map((f) => `${copy.nameRead(f.path)} | ${f.text ? `+${f.ins} -${f.del}` : 'not text'}`).join('\n') + (w.each.length > 40 ? `\nand ${w.each.length - 40} more files` : ''), warnings }
   for (const text of warnings) run.steps.push({ kind: 'text', text, ts: now() })
   if (!w.commit && !run.blocked) return
   run.work = w
@@ -1040,9 +1058,14 @@ async function collect(run) {
   if (run.diff.length < w.diff.length) run.diff += `\nThe rest (${(w.diff.length - run.diff.length).toLocaleString('en-US')} characters) isn't kept.\n`
   run.lines = lineCount(run.diff)
   run.each = w.each
-  run.held = copy.heldIn(run.copy, w.files)
-  run.runs = w.files.filter(runnableFile).slice(0, 40)
+  run.held = asListed(copy.heldIn(run.copy, w.files))
+  run.runs = w.files.filter(runnableFile).map(copy.nameRead)
 }
+// Files a person looks over before a change is applied: those something is run from first, as read.
+// (What an agent or an editor only reads as words comes after what it takes commands from.)
+const WORDS = /\.(?:md|mdc|markdown|txt|rst)$|(?:rules|hints|guidelines)$/i
+const canRun = (f) => runnableFile(f) || !WORDS.test(f)
+const asListed = (list) => [...list.filter(canRun), ...list.filter((f) => !canRun(f))].map(copy.nameRead)
 const lineCount = (text) => { let n = 0; for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) n++; return n }
 export const heldFile = copy.heldFile
 const asFound = (f) => String(f).normalize('NFC').toLowerCase()
@@ -1059,7 +1082,7 @@ export function diffOf(paneId, id, { from = 0, part = PERSON_PART, whole = false
   if (!run.diff) throw plain('Its changes aren\'t kept any more.', 'gone', 404)
   if (whole) {
     if (!run.work || run.work.patch.length > MAX_READ) throw plain(run.work ? 'Its changes are too large to copy from here.' : 'Its changes aren\'t kept any more.', 'gone', 409)
-    return { patch: run.work.patch }
+    return { patch: run.work.patch, hidden: copy.asRead(run.work.patch) !== run.work.patch }
   }
   const text = run.diff
   const at = Math.min(Math.max(0, Math.trunc(Number(from)) || 0), text.length)
@@ -1202,11 +1225,13 @@ async function applyNow(run, { by, anyway }) {
   const agent = by === 'agent' ? await findAgentFn(run.paneId).catch(() => null) : null
   const fit = await copy.fits(run.copy, run.work)
   const badCheck = ['failed', 'timeout'].includes(run.check?.state)
+  // (Files changed in the folder since, on lines of their own: they come out with both, and that's said.)
+  run.merged = fit.clean && fit.merged.length ? fit.merged.map(copy.nameRead) : null
   if (by === 'agent') {
     // All of what the person should know of it, each said on the card whatever else is asked.
     const whys = [
-      denied && ['denied', `it changes files the person's settings keep agents from changing (${few(denied)})`],
-      held && ['settings', `it changes settings or instructions that tools follow by themselves (${few(held)})`],
+      denied && ['denied', `it changes files the person's settings keep agents from changing (${allOf(denied)})`],
+      held && ['settings', `it changes settings or instructions that tools follow by themselves (${allOf(held)})`],
       !passed && (badCheck ? ['check', 'its check did not pass'] : ['nocheck', 'it has no passing check']),
       !fit.clean && ['overlap', 'its changes overlap what changed in the folder since it started'],
       levelOf(agent) === 'ask' && ['ask', null],
@@ -1214,14 +1239,14 @@ async function applyNow(run, { by, anyway }) {
     if (whys.length) {
       run.needs = 'apply'
       run.applyWhy = whys[0][0]
-      run.overlap = fit.clean ? null : fit.files
+      run.overlap = fit.clean ? null : fit.files.map(copy.nameRead)
       run.status = 'waiting'
       note(run, { kind: 'text', text: 'Applying waits for your OK.' })
       const words = whys.map(([, w]) => w).filter(Boolean)
       return { id: run.id, applied: null, waiting: true, message: `Waiting for the person's OK on the Subagents card${words.length ? `: ${words.join('; ')}` : ''}. Call get_subagent with wait=true to hear when they answer.` }
     }
   } else if ((!passed || !fit.clean || held || denied) && !anyway) {
-    throw plain(denied ? `It changes files your settings keep your agents from changing (${few(denied)}). Apply anyway once you've read them.` : held ? `It changes settings or instructions that tools follow by themselves (${few(held)}). Apply anyway once you've read them.` : !fit.clean ? 'Its changes overlap what changed in your folder since it started. Apply anyway to try.' : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
+    throw plain(denied ? `It changes files your settings keep your agents from changing (${allOf(denied)}). Apply anyway once you've read them.` : held ? `It changes settings or instructions that tools follow by themselves (${allOf(held)}). Apply anyway once you've read them.` : !fit.clean ? 'Its changes overlap what changed in your folder since it started. Apply anyway to try.' : 'It has no passing check. Apply anyway to apply it all the same.', 'confirm', 409)
   }
   // (What fits is applied as the two merged: the difference from your folder as it is now.)
   const applied = await copy.applyTo(run.copy, fit.patch ?? run.work.patch, { files: run.work.files })
@@ -1238,8 +1263,9 @@ async function applyNow(run, { by, anyway }) {
   run.applied = 'applied'
   run.needs = null
   if (run.status === 'waiting') run.status = ['failed', 'timeout'].includes(run.check?.state) ? 'failed' : 'done'
-  note(run, { kind: 'text', text: `Applied ${filesSaid(run.quality?.filesChanged?.length || 0)} to your folder.` })
-  return { id: run.id, applied: 'applied', filesChanged: run.quality?.filesChanged || [], message: `Applied ${filesSaid(run.quality?.filesChanged?.length || 0)}.` }
+  const both = run.merged ? ` ${run.merged.length === 1 ? `${few(run.merged)} had` : `${few(run.merged, 5)} had`} been changed in the folder since it started, so ${run.merged.length === 1 ? 'it has' : 'they have'} both changes now.` : ''
+  note(run, { kind: 'text', text: `Applied ${filesSaid(run.quality?.filesChanged?.length || 0)} to your folder.${both}` })
+  return { id: run.id, applied: 'applied', filesChanged: (run.quality?.filesChanged || []).slice(0, 200), ...(run.merged ? { merged: run.merged.slice(0, 200) } : {}), message: `Applied ${filesSaid(run.quality?.filesChanged?.length || 0)}.${both}` }
 }
 
 export async function cancelSubagent(paneId, id) {
@@ -1263,7 +1289,7 @@ function packet(run, from = 0) {
   if (run.status === 'setAside') return { id: run.id, status: 'setAside', role: run.role, updatedAt: run.updatedAt, message: 'Set aside when Bridge AI restarted: what it was waiting for, and any changes it kept, are gone. Run it again if it\'s still needed.' }
   const q = run.quality
   const d = run.diff ? diffOf(run.paneId, run.id, { from, part: AGENT_PART }) : null
-  const forPerson = [run.denied?.length ? `files the person's settings keep agents from changing (${few(run.denied, 5)})` : null, run.held?.length ? `settings or instructions that tools follow by themselves (${few(run.held, 5)})` : null].filter(Boolean)
+  const forPerson = [run.denied?.length ? `files the person's settings keep agents from changing (${allOf(run.denied)})` : null, run.held?.length ? `settings or instructions that tools follow by themselves (${allOf(run.held)})` : null].filter(Boolean)
   return {
     id: run.id,
     status: run.status,
@@ -1297,6 +1323,14 @@ function packet(run, from = 0) {
 // apply, or it can't be).
 const applyAs = (r) => (!appliesHere || r.mode !== 'worktree' || r.status === 'running' || r.status === 'stopped' || r.applied || r.blocked || !r.work ? null : r.check?.state === 'passed' && !r.held?.length && !r.denied?.length ? 'apply' : 'anyway')
 
+// A run's lists of files: the first of each with the rest of what's said of it, all of them once asked for.
+const LISTED = 20
+const MAX_LISTED = 20_000
+const notText = (r) => r.each.filter((f) => !f.text).map((f) => copy.nameRead(f.path))
+const listsOf = (r) => ({ held: r.held || [], denied: r.denied || [], runs: r.runs || [], merged: r.merged || [], files: r.quality?.filesChanged || [], notText: notText(r) })
+const longLists = (r) => { const l = Object.entries(listsOf(r)).filter(([, x]) => x.length > LISTED).map(([k, x]) => [k, x.length]); return l.length ? Object.fromEntries(l) : null }
+export const filesOf = (paneId, id) => Object.fromEntries(Object.entries(listsOf(findRun(paneId, id))).map(([k, x]) => [k, x.slice(0, MAX_LISTED)]))
+
 export function listForPane(paneId) {
   const map = runsByPane.get(String(paneId))
   if (!map || !map.size) return []
@@ -1326,17 +1360,20 @@ export function listForPane(paneId) {
       usage: r.usage,
       account: r.account,
       leftOut: r.left,
-      quality: r.quality && { filesChanged: r.quality.filesChanged.slice(0, 200), files: r.quality.filesChanged.length, insertions: r.quality.insertions, deletions: r.quality.deletions, warnings: r.quality.warnings },
+      quality: r.quality && { filesChanged: r.quality.filesChanged.slice(0, LISTED), files: r.quality.filesChanged.length, insertions: r.quality.insertions, deletions: r.quality.deletions, warnings: r.quality.warnings },
       check: r.check,
       blocked: r.blocked,
-      held: r.held?.length ? r.held : null,
-      denied: r.denied?.length ? r.denied : null,
+      held: r.held?.length ? r.held.slice(0, LISTED) : null,
+      denied: r.denied?.length ? r.denied.slice(0, LISTED) : null,
       overlap: r.needs === 'apply' ? r.overlap || null : null,
+      merged: r.needs === 'apply' && r.merged ? r.merged.slice(0, LISTED) : null,
+      // (Longer lists than that aren't sent again and again: how long each is, and the card asks once, filesOf.)
+      long: longLists(r),
       // (Its changes to read: how many lines, whether the first part is all of them, and what's in them
       // that isn't text. Applying is off where nothing holds it: said on the card.)
-      diff: r.diff ? { lines: r.lines, long: r.diff.length > PERSON_PART, notText: r.each.filter((f) => !f.text).map((f) => f.path).slice(0, 200), copies: !!r.work } : null,
+      diff: r.diff ? { lines: r.lines, long: r.diff.length > PERSON_PART, notText: notText(r).slice(0, LISTED), copies: !!r.work } : null,
       applyOff: !appliesHere && !!r.work && !r.applied && !r.blocked && r.status !== 'running',
-      runs: r.runs?.length ? r.runs : null,
+      runs: r.runs?.length ? r.runs.slice(0, LISTED) : null,
       canDiscard: r.mode === 'worktree' && !r.applied && !!r.work && r.status !== 'running',
       applied: r.applied,
       applyAs: applyAs(r),
@@ -1386,8 +1423,9 @@ export async function prune(livePaneIds) {
     if (!keep.has(pid)) { delete all[pid]; gone = true }
   }
   if (gone) persistConfigs()
-  const spent = [...allBudgets().keys()].filter((pid) => !keep.has(pid) && !runsByPane.has(pid))
-  if (spent.length) { for (const pid of spent) budgets.delete(pid); keepBudgets() }
+  // (Its conversation's count stays: opened again, it goes on from there.)
+  const over = [...allBudgets().keys()].filter((pid) => !pid.startsWith('s:') && !keep.has(pid) && !runsByPane.has(pid))
+  if (over.length) { for (const pid of over) budgets.delete(pid); keepBudgets() }
   for (const m of [keys, folders]) for (const pane of [...m.keys()]) if (!keep.has(pane)) m.delete(pane)
   await closed([...runsByPane.keys()].filter((pid) => !keep.has(pid)))
 }

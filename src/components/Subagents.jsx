@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
 import { api, usePoll } from '../api.js'
@@ -85,35 +85,78 @@ function Step({ s }) {
 // over the list, folded or not, until it's answered; from here (canOk) or said where it can be.
 // A check worth a second look, said in plain words before Run check (server/multisubagent.js warningsOf).
 const WARN = { shell: tx('pipes text into a shell or a program that runs it'), decode: tx('decodes hidden text'), eval: tx('runs text as a command (eval)'), escape: tx("spells out characters in code ($'…')"), fetch: tx('downloads from the internet') }
-// Files, as code: the first few, and the rest once asked for.
-function Files({ list, max = 6 }) {
-  const [all, setAll] = useState(false)
+// Files, as code: the first few, and the rest once asked for; or every one of them (all), in a box that
+// scrolls once they'd fill several screens.
+const SCROLLS = 60
+function Files({ list, max = 6, all = false }) {
+  const [more, setMore] = useState(false)
   if (!list?.length) return null
+  const cut = !all && !more && list.length > max
   return (
-    <ul className="sa-ask-files">
-      {(all ? list : list.slice(0, max)).map((f) => <li key={f}><code>{f}</code></li>)}
-      {!all && list.length > max && <li><button type="button" className="sa-more" onClick={() => setAll(true)}>{t('and {n} more', { n: list.length - max })}</button></li>}
+    <ul className={`sa-ask-files${all && list.length > SCROLLS ? ' many' : ''}`} {...(all && list.length > SCROLLS ? { tabIndex: 0 } : {})}>
+      {(cut ? list.slice(0, max) : list).map((f, i) => <li key={i}><code><bdi>{f}</bdi></code></li>)}
+      {cut && <li><button type="button" className="sa-more" onClick={() => setMore(true)}>{t('and {n} more', { n: list.length - max })}</button></li>}
     </ul>
   )
 }
+// A subagent's lists of files, whole. Its row has the first of each (it.long: how many there are of the
+// ones cut); the rest is asked for once. { it, whole, why (what went wrong), again }.
+const lists = new Map()
+function useWhole(it, paneId) {
+  const key = it.long ? JSON.stringify([paneId, it.id, it.long]) : null
+  const [got, setGot] = useState(null) // { key, all, why }
+  const [tries, setTries] = useState(0)
+  useEffect(() => {
+    if (!key) return undefined
+    let here = true
+    if (!lists.has(key)) {
+      if (lists.size > 8) lists.delete(lists.keys().next().value)
+      lists.set(key, api(`/agents/${encodeURIComponent(paneId)}/subagents/${encodeURIComponent(it.id)}/files`))
+    }
+    lists.get(key).then((all) => here && setGot({ key, all }), (e) => { lists.delete(key); if (here) setGot({ key, why: e.message }) })
+    return () => { here = false }
+  }, [key, tries])
+  const all = got?.key === key ? got.all : null
+  if (!key || !all) return { it, whole: !key, why: key && got?.key === key ? got.why : null, again: () => { setGot(null); setTries(tries + 1) } }
+  const l = (k, was) => (it.long[k] ? all[k] : was)
+  return {
+    whole: true,
+    it: { ...it, held: l('held', it.held), denied: l('denied', it.denied), runs: l('runs', it.runs), merged: l('merged', it.merged), quality: it.quality && { ...it.quality, filesChanged: l('files', it.quality.filesChanged) }, diff: it.diff && { ...it.diff, notText: l('notText', it.diff.notText) } },
+  }
+}
+// Files only a person applies: what your settings keep from your agents, and what tools follow.
+const risky = (it) => !!(it.denied || it.held)
+// The agent's own name for a part, as its words: on a line of its own, never in one of Bridge AI's, and
+// whichever way it's written it turns nothing around it (bdi).
+const Named = ({ it }) => <p className="sa-ask-name"><span>{t('Your agent calls it')}</span><bdi>{it.description}</bdi></p>
 // What to know of its changes before they're applied, all of it and always, whatever else the card asks
-// or the button says: files your settings keep from your agents, ones tools follow by themselves, a
-// check that didn't pass, what they overlap, and what isn't text.
-function Cautions({ it }) {
+// or the button says: files your settings keep from your agents, ones tools follow by themselves (every
+// one of both, those a command can come from first), a check that didn't pass, what they overlap or are
+// put together with, and what isn't text.
+function Cautions({ it, more }) {
   const c = it.check?.state
   const said = [
-    it.denied && ['denied', t('Your settings keep your agents from changing these files:'), it.denied],
-    it.held && ['held', t('It changes settings or instructions that tools and agents follow by themselves:'), it.held],
+    it.denied && ['denied', t('Your settings keep your agents from changing these files:'), it.denied, true],
+    it.held && ['held', t('It changes settings or instructions that tools and agents follow by themselves. These can make tools run commands without asking you:'), it.held, true],
     it.needs !== 'verify' && c !== 'passed' && ['check', c === 'failed' || c === 'timeout' ? t("Its check didn't pass.") : t('It has no passing check.')],
     it.overlap && ['overlap', t('They overlap what changed in your folder since it started.'), it.overlap],
+    it.merged && ['merged', t('These have changed in your folder too since it started. Applying keeps both changes:'), it.merged],
     it.diff?.notText?.length && ['notText', t("These aren't text, so what's in them can't be shown here:"), it.diff.notText],
   ].filter(Boolean)
-  return said.map(([k, words, files]) => (
-    <div key={k} className="sa-caution" data-caution={k}>
-      <p className="sa-note sa-warn" role="note"><Icon name="alert" size={12} /><span>{words}</span></p>
-      <Files list={files} />
-    </div>
-  ))
+  return (
+    <>
+      {said.map(([k, words, files, all]) => (
+        <div key={k} className="sa-caution" data-caution={k}>
+          <p className="sa-note sa-warn" role="note"><Icon name="alert" size={12} /><span>{words}</span></p>
+          {all && files.length > 6 && <p className="sa-note">{t('{n} files, the ones a command can come from first.', { n: (it.long?.[k] || files.length).toLocaleString() })}</p>}
+          <Files list={files} all={all} />
+        </div>
+      ))}
+      {!more.whole && (more.why
+        ? <p className="sa-note error-text" role="alert">{t("The rest of its files couldn't be listed: {why}", { why: more.why })} <button type="button" className="sa-more" onClick={more.again}>{t('Try again')}</button></p>
+        : <p className="sa-note">{t('Listing the rest of its files…')}</p>)}
+    </>
+  )
 }
 // Its changes to read, all of them: the first part as it's opened, more as you ask, and how much there
 // is. onAll: the last of it has been shown.
@@ -141,9 +184,9 @@ function Diff({ it, paneId, onAll }) {
     if (!on || text || state === 'busy') return
     load(0)
     // (Ready before it's asked for: a browser copies only as you press.)
-    if (it.diff.copies) api(`${at}?whole=1`).then((d) => setPatch(d.patch)).catch(() => {})
+    if (it.diff.copies) api(`${at}?whole=1`).then(setPatch).catch(() => {})
   }
-  const copy = async () => { setCopied(await copyText(patch) ? 'yes' : 'no'); setTimeout(() => setCopied(null), 2500) }
+  const copy = async () => { setCopied(await copyText(patch.patch) ? 'yes' : 'no'); setTimeout(() => setCopied(null), 2500) }
   if (!it.diff) return null
   const shown = text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0
   return (
@@ -159,23 +202,29 @@ function Diff({ it, paneId, onAll }) {
           {patch && <button type="button" className="btn small" onClick={copy}>{copied === 'yes' ? t('Copied') : copied === 'no' ? t("Couldn't copy") : t('Copy as a patch')}</button>}
         </div>
       )}
+      {text && patch?.hidden && <p className="sa-note" data-patch-hidden>{t("The patch has characters in it that can't be seen once copied. They're written out here, like {example}.", { example: '\u27e8U+202E\u27e9' })}</p>}
     </details>
   )
 }
 // Apply, and once more in its place when there's more of it than has been shown. (seen: all of it has.)
+// The quiet one of the buttons when it changes what tools take commands from, or what you keep from your
+// agents.
 function Apply({ it, seen, busy, disabled, words, onApply }) {
   const [asked, setAsked] = useState(false)
-  if (!asked || seen) return <button type="button" className="btn small primary" disabled={disabled} onClick={() => (it.diff?.long && !seen ? setAsked(true) : onApply())}>{busy ? t('Applying…') : words}</button>
+  const look = `btn small${risky(it) ? '' : ' primary'}`
+  if (!asked || seen) return <button type="button" className={look} disabled={disabled} onClick={() => (it.diff?.long && !seen ? setAsked(true) : onApply())}>{busy ? t('Applying…') : words}</button>
   return (
     <span className="sa-ask-all" role="group" aria-label={t('Apply all of them?')}>
       <span>{t("There are {n} lines, more than you've been shown.", { n: it.diff.lines.toLocaleString() })}</span>
-      <button type="button" className="btn small primary" disabled={disabled} onClick={onApply}>{busy ? t('Applying…') : t('Apply all of them')}</button>
+      <button type="button" className={look} disabled={disabled} onClick={onApply}>{busy ? t('Applying…') : t('Apply all of them')}</button>
       <button type="button" className="btn small" disabled={disabled} onClick={() => setAsked(false)}>{t('Not yet')}</button>
     </span>
   )
 }
-function Ask({ it, paneId, canOk, seen, onAll, onRefresh, onNote }) {
+function Ask({ it: row, paneId, canOk, seen, onAll, onRefresh, onNote }) {
   const [busy, setBusy] = useState(null)
+  const more = useWhole(row, paneId)
+  const it = more.it
   const act = async (what, endpoint, body) => {
     setBusy(what)
     try {
@@ -195,8 +244,9 @@ function Ask({ it, paneId, canOk, seen, onAll, onRefresh, onNote }) {
       <div className="sa-ask" role="group" aria-label={t('Keep going?')} data-subagent-ask="budget">
         <p className="sa-ask-q">
           <Icon name="layers" size={14} />
-          <span><b>{t('{n} subagent runs this session. Keep going?', { n: it.runsSoFar })}</b> {t('Your main agent wants to start another: {role}. An OK allows {more} more.', { role: it.description, more: it.runsMore })}</span>
+          <span><b>{t('{n} subagent runs this session. Keep going?', { n: it.runsSoFar })}</b> {t('Your main agent wants to start another. An OK allows {more} more.', { more: it.runsMore })}</span>
         </p>
+        <Named it={it} />
         {!canOk ? <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p> : (
           <div className="sa-ask-acts">
             <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('more', 'budget', { ok: true })}>{busy === 'more' ? t('Starting…') : t('Keep going')}</button>
@@ -210,21 +260,23 @@ function Ask({ it, paneId, canOk, seen, onAll, onRefresh, onNote }) {
   const warn = (it.check?.warn || []).filter((w) => WARN[w])
   const anyway = it.applyAs === 'anyway' || !!it.overlap
   const where = <p className="sa-note">{t("OK it in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>
+  const dont = <button type="button" className={`btn small${risky(it) ? ' primary' : ''}`} disabled={!!busy} onClick={() => act('decline', 'apply', { decline: true })}>{t("Don't apply")}</button>
   return (
     <div className="sa-ask" role="group" aria-label={verify ? t('Run its check?') : t('Apply its changes?')} data-subagent-ask={it.needs}>
       <p className="sa-ask-q">
         <AgentMark kind={it.provider} label={it.providerLabel} size={14} />
-        <span><b>{it.description}</b> · {verify
+        <b>{verify
           ? t('{agent} finished. Run its check in its own copy of your folder?', { agent: it.providerLabel })
-          : t('Apply its changes to your folder? {files}.', { files: filesIn(q) ? filesLine(q) : t('No files') })}</span>
+          : t('Apply its changes to your folder? {files}.', { files: filesIn(q) ? filesLine(q) : t('No files') })}</b>
       </p>
+      <Named it={it} />
       {verify && <pre className="sa-out sa-ask-cmd" data-command>{it.check?.command}</pre>}
       {verify && warn.length > 0 && <p className="sa-note sa-warn" role="note"><Icon name="alert" size={12} /><span>{t('Look closely: this command {list}.', { list: listed(warn.map((w) => t(WARN[w]))) })}</span></p>}
       {verify && (it.runs?.length
         ? <><p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights, so it can run what {agent} wrote. It changed these, which a check may run:', { agent: it.providerLabel })}</p><Files list={it.runs} /></>
         : <p className="sa-note">{t('It runs in a fresh copy of your folder with its changes, on this computer with your rights.')}</p>)}
       {verify && <p className="sa-note">{t('Nothing runs until you say so.')}</p>}
-      <Cautions it={it} />
+      <Cautions it={it} more={more} />
       <Diff it={it} paneId={paneId} onAll={onAll} />
       {!canOk ? where : (
         <div className="sa-ask-acts">
@@ -232,8 +284,9 @@ function Ask({ it, paneId, canOk, seen, onAll, onRefresh, onNote }) {
             <button type="button" className="btn small primary" disabled={!!busy} onClick={() => act('run', 'verify', { ok: true })}>{busy === 'run' ? t('Starting…') : t('Run check')}</button>
             <button type="button" className="btn small" disabled={!!busy} onClick={() => act('skip', 'verify', { ok: false })}>{t('Skip')}</button>
           </> : <>
-            <Apply it={it} seen={seen} busy={busy === 'apply'} disabled={!!busy} words={anyway ? t('Apply anyway') : t('Apply')} onApply={() => act('apply', 'apply', { anyway, all: true })} />
-            <button type="button" className="btn small" disabled={!!busy} onClick={() => act('decline', 'apply', { decline: true })}>{t("Don't apply")}</button>
+            {risky(it) && dont}
+            <Apply it={it} seen={seen} busy={busy === 'apply'} disabled={!!busy || !more.whole} words={anyway ? t('Apply anyway') : t('Apply')} onApply={() => act('apply', 'apply', { anyway, all: true })} />
+            {!risky(it) && dont}
           </>}
         </div>
       )}
@@ -241,8 +294,10 @@ function Ask({ it, paneId, canOk, seen, onAll, onRefresh, onNote }) {
   )
 }
 
-function Detail({ it, Rich, paneId, canOk = true, seen, onAll, onRefresh, onNote }) {
+function Detail({ it: row, Rich, paneId, canOk = true, seen, onAll, onRefresh, onNote }) {
   const [actBusy, setActBusy] = useState(null)
+  const more = useWhole(row, paneId)
+  const it = more.it
   const runAct = async (endpoint, body, msg) => {
     setActBusy(endpoint)
     try {
@@ -302,7 +357,7 @@ function Detail({ it, Rich, paneId, canOk = true, seen, onAll, onRefresh, onNote
             </button>
           )}
           {it.canApply && !it.needs && canOk && (
-            <Apply it={it} seen={seen} busy={actBusy === 'apply'} disabled={!!actBusy} words={it.applyAs === 'anyway' ? t('Apply anyway') : t('Apply changes')} onApply={() => runAct('apply', { anyway: it.applyAs === 'anyway', all: true }, t('Applied its changes.'))} />
+            <Apply it={it} seen={seen} busy={actBusy === 'apply'} disabled={!!actBusy || !more.whole} words={it.applyAs === 'anyway' ? t('Apply anyway') : t('Apply changes')} onApply={() => runAct('apply', { anyway: it.applyAs === 'anyway', all: true }, t('Applied its changes.'))} />
           )}
           {it.canDiscard && (
             <button type="button" className="btn small" disabled={!!actBusy} onClick={() => runAct('apply', { discard: true }, t('Discarded its changes.'))}>
@@ -313,7 +368,7 @@ function Detail({ it, Rich, paneId, canOk = true, seen, onAll, onRefresh, onNote
       )}
       {it.crossProvider && it.canApply && !it.needs && !canOk && <p className="sa-note">{t("Its changes are applied in Bridge AI's own window on this computer, or on a phone paired with it.")}</p>}
       {it.applyOff && <p className="sa-note sa-off">{t("Bridge AI applies a subagent's changes only on a Mac for now. Here you can read them, and copy them as a patch.")}</p>}
-      {it.crossProvider && !it.needs && it.canDiscard && !it.blocked && <Cautions it={it} />}
+      {it.crossProvider && !it.needs && it.canDiscard && !it.blocked && <Cautions it={it} more={more} />}
       {it.applyAs === 'anyway' && !it.needs && <p className="sa-note">{t("Apply anyway only if you've read its changes.")}</p>}
       {it.leftOut && <p className="sa-note">{it.leftOut}</p>}
       {it.error && <p className="sa-note error-text">{it.error}</p>}
@@ -436,7 +491,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
           <span className="sa-dots">{(running.length ? running : [{ id: 'appr', status: 'waiting' }]).slice(0, 5).map((r) => <span key={r.id} className={`sa-dot s-${r.status}`} />)}</span>
           <span className="sa-title">{t('In the background')}</span>
           <span className="sa-sub">{summary}</span>
-          {collapsed && running[0] && <span className="sa-peek">{running.map((r) => r.description).join(' · ')}</span>}
+          {collapsed && running[0] && <span className="sa-peek">{running.map((r, i) => <Fragment key={r.id}>{i > 0 && ' · '}<bdi>{r.description}</bdi></Fragment>)}</span>}
         </button>
         {!collapsed && hidden > 0 && <button className="sa-link" onClick={() => setShowDone(true)}>{t('Show {n} finished', { n: hidden })}</button>}
         {!collapsed && showDone && running.length > 0 && <button className="sa-link" onClick={() => setShowDone(false)}>{t('Hide finished')}</button>}
@@ -471,7 +526,7 @@ export default function Subagents({ paneId, working, onKey = null, hideApproval 
                     {it.crossProvider && it.provider
                       ? <AgentMark kind={it.provider} label={it.providerLabel} size={14} />
                       : <Icon name={ICON[it.kind]} size={12} className="sa-kind" />}
-                    {it.crossProvider ? <span className="sa-xp-what">{it.description}</span> : it.fromScreen ? it.type : it.description}
+                    {it.crossProvider ? <bdi className="sa-xp-what">{it.description}</bdi> : it.fromScreen ? it.type : it.description}
                     {it.crossProvider && <span className="sa-xp-tag">{worksOn(it)}</span>}
                   </span>
                   <span className="sa-now">

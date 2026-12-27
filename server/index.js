@@ -1341,6 +1341,11 @@ app.get('/api/agents/:pane/subagents/:id/diff', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   return multiSubagent.diffOf(a.paneId, req.params.id, { from: Number(req.query.from) || 0, whole: req.query.whole === '1' })
 }))
+// ...the files it changed and what's to know of them, whole, when there are more than its row holds.
+app.get('/api/agents/:pane/subagents/:id/files', wrap(async (req) => {
+  const a = await findAgent(req.params.pane)
+  return multiSubagent.filesOf(a.paneId, req.params.id)
+}))
 // ...run its check (a person's OK), or skip it.
 app.post('/api/agents/:pane/subagents/:id/verify', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
