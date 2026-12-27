@@ -22,7 +22,7 @@ export async function askers(kit, relay) {
     links.push(c)
     await c.request('GET', '/api/version')
     // (Kept once the computer has it: the pairing can land a moment after.)
-    if (keep) await until(() => kit.api(`/relay/devices/${c.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
+    if (keep) await until(() => kit.you(`/relay/devices/${c.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
     return (method, p, body) => c.request(method, p, body)
   }
   const agentKey = crypto.createHmac('sha256', String(kit.key)).update('bridge-ai agents: pointers and the manual').digest('base64url')

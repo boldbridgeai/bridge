@@ -285,6 +285,8 @@ const SUITES = [
   // A phone paired with one computer, on your others through their own relays: what each computer decides.
   { name: 'phone-handoff', build: null, minutes: 4, covers: [/^server\/(machines|relay|remote|letin|notify|push|index)\.js$/, /^relay\/web\/link\.js$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/(relay\.mjs|claude\.cjs)$/, /^test\/lib\/linkclient\.mjs$/] },
   { name: 'phone-handoff-security', build: null, minutes: 8, covers: [/^server\/(machines|relay|remote|letin|relayproof|index)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
+  // Who keeps a phone, allows a computer or links one: you, never a program with the key or a browser tab.
+  { name: 'device-kept', build: null, covers: [/^server\/(index|machines|relay|relayproof|remote|screenpilot|windowkey)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/relay\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   // What changes who may connect or link, only from the computer itself: never through another's /m/ proxy.
   { name: 'computer-only-routes', build: null, covers: [/^server\/(index|machines|machinepages|relay|relayproof|remote|screentell|backup|account|letin|issues)\.js$/, /^relay\/web\/link\.js$/, /^test\/stand-ins\/(relay|accounts)\.mjs$/, /^test\/lib\/linkclient\.mjs$/] },
   // Setting an agent up from its row, what goes wrong, and where the first run's old questions went.

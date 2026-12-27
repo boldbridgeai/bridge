@@ -83,7 +83,7 @@ try {
   const studio = await kitWith('Studio', ra, { account: acc.accountConfig })
   const desk = await kitWith('Desk', rd, { account: acc.accountConfig })
   await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)
-  await desk.api('/machines', { link: (await studio.api('/relay/pair', {})).pairing.link })
+  await desk.you('/machines', { link: (await studio.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Desk')?.online && (await desk.api('/machines')).machines.find((m) => m.name === 'Studio')?.online, 30000)), 'Studio and Desk are linked, each reaching the other')
   // (No service worker: in WebKit what a page asks for once one has it skips the test's routes.)
   const s = await page(b, studio.url, { mode: 'light', theme: 'sky', before: noServiceWorker })

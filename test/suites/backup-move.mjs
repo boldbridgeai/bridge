@@ -296,7 +296,7 @@ try {
   let studioM = null
   await part('move', async () => {
     const p1 = (await studio.api('/relay/pair', {})).pairing
-    await laptop.api('/machines', { link: `${ra.url} ${p1.code}` })
+    await laptop.you('/machines', { link: `${ra.url} ${p1.code}` })
     laptopM = await online(studio, 'Laptop')
     studioM = await online(laptop, 'Studio')
     ok(!!laptopM && !!studioM, 'Studio and Laptop, linked')
@@ -307,7 +307,7 @@ try {
     const phone = await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
     const fresh = await phone.request('GET', '/api/backup')
     ok(fresh.status === 403 && fresh.json?.code === 'not-kept', 'a phone paired a moment ago can\'t, until it\'s kept here', fresh)
-    await studio.api(`/relay/devices/${phone.deviceId}/keep`, {})
+    await studio.you(`/relay/devices/${phone.deviceId}/keep`, {})
     const seen = await phone.request('GET', '/api/backup')
     ok(seen.status === 200 && seen.json?.here === false && seen.json.linked.some((m) => m.name === 'Laptop'), 'kept: the phone sees Back Up & Move, with Laptop to move to', seen.json && { here: seen.json.here, linked: seen.json.linked })
     const viaPhone = await phone.request('POST', '/api/backup/file', { passphrase: PASS })
@@ -466,7 +466,7 @@ try {
     await shot(p, `${tag}backup-move-phone-not-kept`)
     const d = await until(async () => (await studio.api('/relay')).devices.find((x) => !was.has(x.id) && x.fresh), 10000, 200)
     ok(!!d, 'Studio lists the phone as new, to keep or remove', (await studio.api('/relay')).devices)
-    if (d) await studio.api(`/relay/devices/${d.id}/keep`, {})
+    if (d) await studio.you(`/relay/devices/${d.id}/keep`, {})
     ok(!!(await until(async () => f.locator('[data-setting="backup"]').count(), 15000)), 'kept on Studio: Back Up & Move opens on the phone by itself')
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()

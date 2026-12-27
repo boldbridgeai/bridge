@@ -36,7 +36,7 @@ const kitWith = async (name, rel) => {
 }
 const link = async (from, to, rel, name) => {
   const p = (await to.api('/relay/pair', {})).pairing
-  await from.api('/machines', { link: `${rel.url} ${p.code}` })
+  await from.you('/machines', { link: `${rel.url} ${p.code}` })
   return until(async () => (await from.api('/machines')).machines.find((m) => m.name === name && m.online), 30000, 300)
 }
 const UUID = '0A1B2C3D-0000-4000-8000-00000000AB12'

@@ -93,3 +93,21 @@ export async function linkAs(relayUrl, { device = null, code = null, hostKey = n
   if (about) await c.send(K.ABOUT, 0, about)
   return c
 }
+
+// A phone paired with a kit and kept there, as you keep one of yours (harness.mjs you): o as linkAs,
+// its code made here. Until it's kept it's nobody's, and a screen is only for one that is.
+export async function linkKept(kit, url, o) {
+  const c = await linkAs(url, { ...o, code: (await kit.api('/relay/pair', {})).pairing.code })
+  if (c.deviceId) await keepNew(kit, c.deviceId)
+  return c
+}
+// Every device New on a kit kept there (or one: id), once it has it.
+export async function keepNew(kit, id = null) {
+  for (let i = 0; i < 100; i++) {
+    const list = (await kit.api('/relay')).devices.filter((d) => (id ? d.id === id : d.fresh))
+    for (const d of list) await kit.you(`/relay/devices/${d.id}/keep`, {})
+    if (list.length) return list.map((d) => d.id)
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  return []
+}

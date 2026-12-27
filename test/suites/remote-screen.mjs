@@ -84,7 +84,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import WebSocket, { WebSocketServer } from 'ws'
 import { startKit, startRelay, checks, until, browser, page, sleep, shot, asWindow, openView, windowHeader, changeAnswer, noServiceWorker, phoneFaults, phoneNotes, phoneSaw, browserNotice, ROOT, TEST, IS_WIN, freePort, stopTree } from '../lib/harness.mjs'
-import { linkAs } from '../lib/linkclient.mjs'
+import { linkAs, linkKept, keepNew } from '../lib/linkclient.mjs'
 import { K, json, text } from '../../relay/web/link.js'
 import { unpackFrame, keyFor, fitIn, pointAt, captureSize, bitrateFor, sdpBitrate } from '../../shared/remote.js'
 
@@ -320,12 +320,13 @@ try {
   const laptop = await kitWith('Laptop', rb, { BRIDGE_TEST_PUSH: pushL })
   ok(!!(await until(async () => (await studio.api('/relay')).online && (await laptop.api('/relay')).online, 20000)), 'each is connected to its own relay')
   const p = (await studio.api('/relay/pair', {})).pairing
-  await laptop.api('/machines', { link: `${ra.url} ${p.code}` })
+  await laptop.you('/machines', { link: `${ra.url} ${p.code}` })
+  await keepNew(studio) // (Laptop used Studio's code: New there until it's kept)
   const S = await until(async () => (await laptop.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   ok(!!S && !!(await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Laptop' && m.online), 30000, 300)), 'Laptop and Studio are linked, each way')
   // A phone paired with Studio, through a tap that records what its relay carries.
   const t1 = await tap(ra.url)
-  const phone = await linkAs(t1.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone', about: { name: 'Phone' } })
+  const phone = await linkKept(studio, t1.url, { name: 'Phone', about: { name: 'Phone' } })
   ok(!phone.refused && !!phone.deviceId, 'a phone pairs with Studio', phone.refused)
   const ph = over(phone)
 
@@ -634,7 +635,7 @@ try {
     ok(!!msg(v, 'hello') && v.frames[0]?.f?.w === 1280, 'Laptop sees Studio\'s screen through its link')
     v.close()
     // A phone paired with Laptop, looking at Studio through it.
-    const lp = await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
+    const lp = await linkKept(laptop, rb.url, { name: 'Pocket', about: { name: 'Pocket' } })
     const lph = over(lp)
     // First seen at Studio through Laptop with a password set there: New, let in at Studio.
     await lph.request('GET', `/m/${S.id}/api/fleet`)
@@ -681,7 +682,7 @@ try {
 
   // ---------- your other devices, told ----------
   await part('your other devices told: each session, control taken and an ask, with Stop and Block This Device', async () => {
-    const tb = await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Tablet', about: { name: 'Tablet' } })
+    const tb = await linkKept(laptop, rb.url, { name: 'Tablet', about: { name: 'Tablet' } })
     const tbh = over(tb)
     // Let in at Laptop, and at Studio, where it's first seen through Laptop with a password set (New).
     const tbL = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Tablet'), 8000, 200)
@@ -900,7 +901,7 @@ try {
     relays.push(rd)
     const desk = await kitWith('Desk', rd, { BRIDGE_REMOTE_CAPTURE_WAIT_MS: '1500', BRIDGE_REMOTE_APP_BACK_MS: '2500', BRIDGE_REMOTE_REOPEN_MS: '10000', BRIDGE_REMOTE_ALLOW_MS: '8000', BRIDGE_TEST_APP: '1', ...(process.platform === 'linux' ? { DISPLAY: ':0' } : {}) })
     ok(!!(await until(async () => (await desk.api('/relay')).online, 20000)), 'Desk is on its relay')
-    const pocket = await linkAs(rd.url, { code: (await desk.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
+    const pocket = await linkKept(desk, rd.url, { name: 'Pocket', about: { name: 'Pocket' } })
     const dp = over(pocket)
     await until(async () => (await desk.api('/remote')).access.devices.some((x) => x.name === 'Pocket'), 8000, 100)
     const FX = '/api/remote/view?source=screen:&fixes=1'
@@ -2374,6 +2375,7 @@ try {
       return (await f.locator('.settings-btn').isVisible().catch(() => false)) ? [] : null
     }, 30000, 200)
     for (const d of fresh || []) await studio.app('/remote/devices', { id: d.id, allowed: true })
+    await keepNew(studio)
     await f.locator('.settings-btn').waitFor({ timeout: 30000 })
     const at = await (await f.frameElement()).boundingBox()
     return { ctx, p, f, errs, at }
@@ -2529,7 +2531,7 @@ try {
     const office = await kitWith('Office', ro, { BRIDGE_TEST_CAPTURE_TOKEN: CAPTOKEN, BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: inO, BRIDGE_TEST_CLIPBOARD: clipO, BRIDGE_REMOTE_ASK_MS: '3000', NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'clock.mjs')).href}`, BRIDGE_TEST_CLOCK_FILE: clockFile })
     ok(!!(await until(async () => (await office.api('/relay')).online, 20000)), 'Office is on its relay')
     const pair = async (name) => {
-      const c = await linkAs(ro.url, { code: (await office.api('/relay/pair', {})).pairing.code, name, about: { name } })
+      const c = await linkKept(office, ro.url, { name, about: { name } })
       await until(async () => (await office.api('/remote')).access.devices.some((x) => x.name === name), 8000, 100)
       return over(c)
     }
