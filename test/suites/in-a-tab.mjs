@@ -1,7 +1,7 @@
 // What only you may do, in a browser, where Bridge AI can't tell it's you; in the browser named by
 // BRIDGE_TEST_BROWSER.
-//   A phone that paired, kept in a tab beside the app: it isn't, and Open in Bridge AI is offered, at
-//     your devices.
+//   A phone that paired, in a tab beside the app: no Keep there, but where to, with Open in Bridge AI,
+//     at your devices.
 //   Setting up a bot in a tab beside the app: said at the top, before the chat, that Create and its tokens are done in
 //     Bridge AI's own window, with Open in Bridge AI, which opens it there; nothing of it in the window.
 //   Where there's no app (a server started in a terminal): Create, and a bot's tokens, take a code it
@@ -80,11 +80,13 @@ try {
     const row = x.p.locator('.ask-banner .new-device')
     await row.waitFor({ timeout: 20000 })
     await sleep(900)
-    await row.getByRole('button', { name: 'Keep', exact: true }).click()
-    const line = x.p.locator('.aic-line[data-place="machines"]')
-    ok(await line.waitFor({ timeout: 10000 }).then(() => true, () => false) && await line.getByRole('button', { name: 'Open in Bridge AI' }).count() === 1 && await fresh() === true, 'Keep on a phone that paired, pressed in the tab: not kept, and Open in Bridge AI is offered', { line: await line.innerText().catch(() => null), fresh: await fresh() })
-    await sleep(400)
+    const open = row.getByRole('button', { name: 'Open in Bridge AI' })
+    ok(await open.waitFor({ timeout: 10000 }).then(() => true, () => false) && await row.getByRole('button', { name: 'Keep', exact: true }).count() === 0 && /Keep it in the Bridge AI app on .+, or on a phone paired with it\./.test(await row.innerText()), 'a phone that paired, in the tab: no Keep that can\'t work, but where to keep it, with Open in Bridge AI', await row.innerText())
     await shot(x.p, `${tag}in-a-tab-keep-1280`)
+    const opened = () => kit.log().match(/\[fix dry-run\] open Bridge AI/g)?.length || 0
+    const were = opened()
+    await open.click()
+    ok(!!(await until(() => opened() > were, 8000)) && await fresh() === true, 'which opens it there; the phone is still New', { fresh: await fresh() })
     await x.ctx.close()
     phone.close?.()
   })

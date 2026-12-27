@@ -3238,6 +3238,7 @@ select.st-input:hover { border-color: var(--ink-3); }
 .ph-dev-name { display: inline-flex; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; }
 .ph-dev-name .icon { flex: none; }
 .ph-devices li .ghost-btn { margin-left: auto; }
+.ph-devices li .ph-dev-says { flex: 1 1 100%; }
 /* Your Computers on a phone: what isn't on it yet, and why, under each name. */
 .ph-wait-head { margin: 12px 0 4px; font-weight: 600; }
 .ph-waiting .ph-wait-why { flex-basis: 100%; }
@@ -4171,7 +4172,7 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ask-banner { display: grid; gap: 6px; margin: 0 12px 8px; padding: 9px 12px; border-radius: 10px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
 .ask-banner.arriving .ask-btns { pointer-events: none; }
 .ask-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--ink); }
-.ask-row > span:first-of-type { flex: 1 1 260px; min-width: 0; }
+.ask-row > span:first-of-type { flex: 1 1 min(260px, 100% - 24px); min-width: 0; }
 .ask-btns { display: flex; gap: 6px; }
 .ask-code { font-variant-numeric: tabular-nums; letter-spacing: .04em; white-space: nowrap; }
 

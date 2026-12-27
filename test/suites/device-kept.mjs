@@ -5,9 +5,15 @@
 //   Before: a program paired a phone, kept it, and was you wherever Bridge AI asks for you; it could name
 //   a kept phone of yours and take its place as this computer moved; and a computer it linked, or asked
 //   a code for, counted as kept at once.
+// And what asks you to: a phone kept here is offered Keep (a tab is told where, never a button that can't
+// work), the terminal asks where there's no app, one that takes a name of yours is said to, and the code
+// that pairs a device is told only to whoever asked for it.
+//   Before: the refusal sent you to a phone that had no Keep; the terminal said nothing; two phones could
+//   both be "Pocket"; and a program read the code asked for in the window, and paired first.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, asPerson } from '../lib/harness.mjs'
+import { spawnSync } from 'node:child_process'
+import { startKit, startRelay, checks, until, sleep, asPerson, ROOT, IS_WIN } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text } from '../../relay/web/link.js'
 
@@ -35,7 +41,9 @@ const device = async (k, id) => (await devices(k)).find((d) => d.id === id) || n
 const codeOf = async (k) => (await k.api('/relay/pair', {})).pairing.code
 // A phone (or a computer: about) paired with a kit's code, listed there, not kept.
 const pair = async (k, name, { about = { name }, code = null } = {}) => {
-  const c = await linkAs(k.rel.url, { code: code || await codeOf(k), name, about })
+  let c = await linkAs(k.rel.url, { code: code || await codeOf(k), name, about })
+  // (More than a dozen new ones in 10 seconds: it asks to wait, or doesn't answer.)
+  if (c.refused?.why === 'busy' || c.unanswered) { await sleep(10500); c = await linkAs(k.rel.url, { code: code || await codeOf(k), name, about }) }
   links.push(c)
   if (!c.deviceId) return c
   await until(() => device(k, c.deviceId), 10000, 100)
@@ -133,6 +141,101 @@ try {
     ok((await studio.api('/machines')).newDevices.some((d) => d.id === at.id && d.machine), 'and the app says so, with Keep and Remove')
     await studio.you(keep(at.id), {})
     ok(!!(await until(async () => (await studio.api('/machines')).machines.find((y) => y.name === 'Home' && !y.held), 10000, 200)) && !(await device(studio, at.id)).fresh, 'control: kept, it\'s one of yours')
+  })
+
+  await part('where Keep is offered', async () => {
+    const c = await pair(studio, 'Visitor')
+    const other = await pair(studio, 'Caller')
+    const of = async (r) => ({ may: r.mayKeep, sees: (r.newDevices || []).some((d) => d.id === c.deviceId) })
+    const seen = {
+      window: await of(await studio.you('/machines')), kept: await of((await mine.request('GET', '/api/machines')).json),
+      tab: await of(await tab('/machines')), program: await of(await studio.api('/machines')), itself: await of((await c.request('GET', '/api/machines')).json),
+    }
+    ok(seen.window.may === true && seen.kept.may === true && Object.values(seen).every((x) => x.sees), 'the app\'s own window is offered Keep, and so is a phone it keeps', seen)
+    ok(seen.tab.may === false && seen.program.may === false && seen.itself.may === false, 'a browser tab beside the app isn\'t, nor a program or a phone not kept: each is told where instead', seen)
+    const views = [(await studio.you('/relay')).mayKeep, (await mine.request('GET', '/api/relay')).json.mayKeep, (await tab('/relay')).mayKeep, (await c.request('GET', '/api/relay')).json.mayKeep]
+    ok(views.join() === 'true,true,false,false', 'and the same in Settings', views)
+    const no = await other.request('DELETE', `/api/relay/devices/${c.deviceId}`)
+    ok(no.status === 403 && !!(await device(studio, c.deviceId)), 'a phone not kept can\'t turn another away', no)
+    const off = await mine.request('DELETE', `/api/relay/devices/${c.deviceId}`)
+    ok(off.status === 200 && !(await device(studio, c.deviceId)), 'Remove, beside Keep on a phone you keep: turned away there too', { status: off.status })
+    await mine.request('POST', `/api${keep(other.deviceId)}`, {})
+    const kept = await mine.request('DELETE', `/api/relay/devices/${other.deviceId}`)
+    ok(kept.status === 403 && !!(await device(studio, other.deviceId)), 'one that\'s kept is removed on the computer, as before', { status: kept.status })
+  })
+
+  await part('the code', async () => {
+    const p = (await studio.you('/relay/pair', {})).pairing
+    const has = (r) => JSON.stringify(r).includes(p.code)
+    const news = await pair(home, 'Elsewhere')
+    const others = {
+      program: await studio.api('/relay'), tab: await tab('/relay'), kept: (await mine.request('GET', '/api/relay')).json, machines: await studio.api('/machines'),
+      awake: await studio.api('/relay/awake', { on: true }), guessed: await studio.api('/relay?asked=x'), empty: await studio.api('/relay?asked='), list: await studio.api('/relay?asked[]=x'),
+    }
+    ok(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){4}$/.test(p.code) && Object.values(others).every((r) => !has(r)) && others.program.pairing === null, 'asked for in the app\'s window, it isn\'t told to a program, a tab, a phone or whoever guesses', Object.fromEntries(Object.entries(others).map(([k, r]) => [k, has(r)])))
+    ok((await studio.you('/relay')).pairing?.code === p.code && has(await studio.you('/relay/awake', { on: true })), 'control: the window still shows it')
+    // A program asks for one of its own, and pairs with it: the window shows neither.
+    const q = (await studio.api('/relay/pair', {})).pairing
+    const w = await studio.you('/relay')
+    ok(!!q.code && q.code !== p.code && w.pairing === null, 'one a program asked for isn\'t shown in the window as yours', { pairing: w.pairing })
+    ok((await studio.api(`/relay?asked=${q.asked}`)).pairing?.code === q.code && (await tab('/relay')).pairing === null, 'control: whoever asked for it is told, by the word that came with it')
+    const c = await pair(studio, 'Quick', { code: q.code })
+    const after = await studio.you('/relay')
+    ok(after.paired === null && !!(await until(async () => (await studio.api(`/relay?asked=${q.asked}`)).paired?.name === 'Quick', 5000, 100)) && (await device(studio, c.deviceId))?.fresh, 'nor what that paired, as if yours had: it\'s New, as any', { paired: after.paired, theirs: (await studio.api(`/relay?asked=${q.asked}`)).paired, refused: c.refused || c.unanswered, device: await device(studio, c.deviceId) })
+    const t1 = (await tab('/relay/pair', {})).pairing
+    ok((await tab(`/relay?asked=${t1.asked}`)).pairing?.code === t1.code && (await studio.api('/relay')).pairing === null, 'control: a tab shows the one it asked for')
+    await tab('/relay/pair', { stop: true })
+    news.close()
+  })
+
+  await part('a name one of yours has', async () => {
+    const same = async (c) => { const m = (await studio.you('/machines')).newDevices.find((d) => d.id === c.deviceId); const s = (await studio.you('/relay')).devices.find((d) => d.id === c.deviceId); return [m?.same, s?.same] }
+    const said = {}
+    for (const name of ['Pocket', ' pocket ', 'Pock\u200bet', 'Ｐocket', 'Studio', 'Someone Else']) {
+      const c = await pair(studio, name)
+      said[name] = await same(c)
+      await studio.you(`/relay/devices/${c.deviceId}`, undefined, 'DELETE')
+    }
+    ok([['Pocket'], [' pocket '], ['Pock\u200bet'], ['Ｐocket']].every(([n]) => said[n].join() === 'Pocket,Pocket') && said.Studio.join() === 'Studio,Studio', 'a new one called as one of yours, or as this computer, is said to be, however it\'s written', said)
+    ok(said['Someone Else'].every((x) => x === null), 'control: a name of its own isn\'t', said['Someone Else'])
+    // Taken after it paired: it says its name again.
+    const c = await pair(studio, 'Lamp')
+    const first = await same(c)
+    links.push(await linkAs(studio.rel.url, { device: c.device, hostKey: c.hostKey, name: 'Lamp', about: { name: 'Pocket' } }))
+    const then = await until(async () => { const s = await same(c); return s[0] ? s : null }, 5000, 100)
+    ok(first[0] === null && then?.join() === 'Pocket,Pocket', 'and one that takes the name later', { first, then })
+    await studio.you(`/relay/devices/${c.deviceId}`, undefined, 'DELETE')
+  })
+
+  // bridge-ai pair, in a terminal (node-pty) and not in one.
+  const cliEnv = (k) => ({ ...process.env, HOME: k.home, BRIDGE_HOME: k.data, BRIDGE_PORT: String(k.port), BRIDGE_URL: k.url })
+  const CLI = path.join(ROOT, 'scripts', 'cli.js')
+  const inTerminal = async (k, name, answer) => {
+    const pty = (await import('node-pty')).default
+    const t = pty.spawn(process.execPath, [CLI, 'pair'], { cwd: k.dir, env: cliEnv(k), cols: 200, rows: 60 })
+    let out = ''
+    let ended = null
+    t.onData((d) => { out += d })
+    t.onExit((e) => { ended = e.exitCode })
+    try {
+      const code = await until(() => /type the code: ([A-Z2-9-]{24})/.exec(out)?.[1], 20000, 100)
+      const c = await pair(k, name, { code })
+      if (answer) { await until(() => /Keep it\? \(y\/N\)/.test(out), 15000, 100); t.write(`${answer}\r`) }
+      await until(() => ended !== null, 15000, 100)
+      return { c, out: out.slice(out.indexOf('Paired:')), ended }
+    } finally { if (ended === null) t.kill() }
+  }
+  if (!IS_WIN) await part('the terminal, with no app here', async () => {
+    const no = await inTerminal(home, 'Not Mine', 'n')
+    ok(/Not Mine is New: until you keep it/.test(no.out) && /Not kept\. To keep it later: bridge-ai phones keep/.test(no.out) && no.ended === 0 && (await device(home, no.c.deviceId))?.fresh === true, 'bridge-ai pair says the phone is New and asks: No leaves it so, saying how to later', no.out.slice(0, 600))
+    const yes = await inTerminal(home, 'Handy', 'y')
+    ok(/Kept: Handy\./.test(yes.out) && yes.ended === 0 && !(await device(home, yes.c.deviceId)).fresh, 'Yes keeps it, there in the terminal', yes.out.slice(0, 600))
+    const piped = spawnSync(process.execPath, [CLI, 'phones', 'keep', 'Not Mine'], { cwd: home.dir, env: cliEnv(home), encoding: 'utf8', timeout: 30000, input: 'y\n' })
+    ok(/Keep it in a terminal, with bridge-ai phones keep/.test(piped.stdout) && (await device(home, no.c.deviceId))?.fresh === true, 'not in a terminal: nothing is kept, and it says where', piped.stdout + piped.stderr)
+    const list = spawnSync(process.execPath, [CLI, 'phones'], { cwd: home.dir, env: cliEnv(home), encoding: 'utf8', timeout: 30000 }).stdout
+    ok(/^Not Mine \(New\)/m.test(list) && /^Handy {2}/m.test(list), 'and bridge-ai phones says which are New', list)
+    const beside = await inTerminal(studio, 'Side')
+    ok(/Side is New: .* Keep it in the Bridge AI app on Studio, or on a phone it already keeps\./.test(beside.out) && !/Keep it\?/.test(beside.out) && (await device(studio, beside.c.deviceId))?.fresh === true, 'with the app here, it says where to keep it and doesn\'t ask', beside.out.slice(0, 600))
   })
 
   await part('a server with no app', async () => {
