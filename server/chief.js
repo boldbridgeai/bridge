@@ -12,6 +12,9 @@ import { TOKEN_FILE } from './apitoken.js'
 const TEMPLATE = path.join(ROOT, 'chief')
 
 const copyIfMissing = (from, to, you) => { if (!fs.existsSync(to)) fs.writeFileSync(to, fs.readFileSync(from, 'utf8').replaceAll('{{name}}', you)) }
+// Its playbook or ledger ('playbook', 'ledger') as it's first made: with your name, or before Bridge AI
+// had it; [] when it can't be read.
+export const chiefTemplates = (name, cfg = {}) => { try { const t = fs.readFileSync(path.join(TEMPLATE, 'state', `${name}.md`), 'utf8'); return [String(cfg.name || '').trim(), 'the user'].filter(Boolean).map((you) => t.replaceAll('{{name}}', you)) } catch { return [] } }
 
 export function prepareChief(cfg = {}) {
   const dir = ensureDir(dataFile('chief'))

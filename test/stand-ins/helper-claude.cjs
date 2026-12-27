@@ -18,6 +18,7 @@
 //   [ledger <line>]: the same, in state/ledger.md. [quietly <line>]: in the playbook, with no such
 //   command in its log. [later <seconds> <line>]: by a command left running, that long after.
 //   [reword <words> => <words>]: words changed inside a line of the playbook, as its Edit does.
+//   [run <command>]: that command run in its folder, and in its log.
 //   [busy <seconds>]: at work that long.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
 //                                            would, having said nothing
@@ -773,6 +774,10 @@ process.stdin.on('data', (d) => {
           const to = path.join(process.cwd(), 'state', 'playbook.md')
           tool('Edit', { file_path: to, old_string: was, new_string: now })
           fs.writeFileSync(to, fs.readFileSync(to, 'utf8').replace(was, () => now))
+        }
+        for (const [, command] of message ? [] : text.matchAll(/\[run ([^\]]+)\]/g)) {
+          tool('Bash', { command })
+          try { require('node:child_process').execFileSync('/bin/sh', ['-c', command], { stdio: 'ignore', timeout: 10000 }) } catch { /* as it went */ }
         }
         // (A bot's session's next turn, or one pointed to in a file: answered as its brief was.)
         const next = /^Your next message is in (.+?\.md)\. Read it first/.exec(text)

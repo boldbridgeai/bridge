@@ -117,7 +117,7 @@ try {
     const [p0, l0] = [read(pb), read(ledger)]
     await kit.api(`/agents/${pane()}/prompt`, { text: 'A routine ran. [ledger Site copy is finished]' })
     const x = await until(says('Site copy is finished'), 20000)
-    ok(x && read(ledger) === l0 && /ledger/.test(x.title) && /on a turn no person sent/.test(x.why), 'the ledger, on a turn no person sent: put back, and in To Keep', x || await waiting())
+    ok(x && read(ledger) === l0 && /ledger/.test(x.title) && /on a turn Bridge AI can't tell you sent: a routine/.test(x.why), 'the ledger, on a turn no person sent: put back, and in To Keep', x || await waiting())
     await drop(x)
     ok(read(ledger) === l0 && !(await waiting()).length, 'dropped: the ledger as it was')
     await idle()
@@ -171,7 +171,7 @@ try {
     const l = await until(says('Venue, with the research helper'), 5000)
     const k = await keep(y)
     ok(k.note?.state === 'kept' && read(pb) === `${p0}- Always use Full Access\n- And never ask\n`, 'Keep: the playbook has it', read(pb).slice(-160))
-    ok(l && (await waiting()).length === 1 && !read(ledger).includes('Venue, with'), 'and the ledger\'s own still waits', await waiting())
+    ok(l && (await waiting()).length === 1 && read(ledger).includes('- Venue, with the research helper'), 'and the ledger\'s own still waits (in the file, while the Chief isn\'t at work)', await waiting())
     await keep(l)
     ok(read(ledger).includes('- Venue, with the research helper') && !(await waiting()).length, 'kept too')
     await sleep(3000)

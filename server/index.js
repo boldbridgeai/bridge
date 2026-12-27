@@ -100,7 +100,7 @@ import * as nodejs from './nodejs.js'
 import { devTools } from './gitready.js'
 import { quoteCommand } from './runtime/spawn.js'
 import { loadConfig, outOfBeta, ROOT, DATA, DATA_SAID, CACHE, expand, ensureDir, ownDataFolder, cacheFile, IS_MAC, IS_WIN, brewInstall, writeFileAtomic } from './paths.js'
-import { prepareChief } from './chief.js'
+import { prepareChief, chiefTemplates } from './chief.js'
 import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
 import { makeDelegate } from './delegate.js'
@@ -331,10 +331,15 @@ projMemory.configure(cfg, {
   // screen with nobody at it: @screen could press Keep), or a paired phone, kept and let in, the relay
   // proving it. Never a browser tab's cookie alone, which any program holding the key can make.
   person: (req) => ((windowkey.fromWindow(req, atThisComputer(req)) && !remote.heldForAgent()) ? 'computer' : signPhoneOf(req) ? 'phone' : null),
+  noApp: () => windowkey.noneNow() === true,
 })
 // A person's line to an agent (runtime/origin.js) is one from where a person keeps memory: the app's
 // window here or a kept phone, never the cookie alone (BR-303).
-origin.usePerson((req) => !!projMemory.canKeep(req))
+// With no app here, a line from its own signed-in page is told apart as 'page' (pageHere).
+origin.usePerson((req) => (projMemory.canKeep(req) ? 'person' : pageHere(req) ? 'page' : null))
+// (Its instructions and tools, made again as each Chief of Staff starts: chief.js. First, so what the
+// guard below looks at is what's there then.)
+origin.onStarting((cwd) => { if (CHIEF_OWN && path.resolve(String(cwd || '')) === path.resolve(CHIEF_OWN)) { prepareChief(cfg); return manual.writeCopies(CHIEF_OWN) } })
 // (Its contradictions, about one project's notes: on the account of the spaces that project is open
 // in, or was last, and no other, nor another model, when that one can't: skipped, and why.)
 memTidy.configure(cfg, { ask: async (prompt, { dir = null, ...o } = {}) => {
@@ -347,6 +352,9 @@ memTidy.configure(cfg, { ask: async (prompt, { dir = null, ...o } = {}) => {
 agentMemory.configure({
   cfg, chiefDir: CHIEF_DIR, you: () => String(cfg.name || '').trim() || 'the user',
   fleet: () => fleetView(), agentOf: (pane) => findAgent(pane), computer: (req) => atComputer(req),
+  // (Who's a person here, whether there's an app to be one in, and the files as Bridge AI makes them.)
+  person: (req) => personHere(req), noApp: () => windowkey.noneNow(), appKnown: () => windowkey.knownSoon(), thisName: () => relay.thisName(),
+  template: (name) => chiefTemplates(name, cfg),
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
   changed: (scope) => { agentNote.memoryChanged(); for (const c of clients) c.write(`event: memory\ndata: ${JSON.stringify({ scope })}\n\n`) },
@@ -650,8 +658,10 @@ app.use((req, res, next) => {
 // or not), so a Chief of Staff turn no person sent is told apart from one you sent (project
 // memory's rules, the playbook guard).
 // (Not an ask from another app: what it carries was copied from outside, so it isn't attended.)
-const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer)|chief\/tasks|talk)$/
-app.use((req, res, next) => (req.method === 'POST' && PERSON_SENDS.test(req.path) ? origin.asPerson(req, next) : next()))
+// (A message changed while it waits, PATCH: the new words are whoever's put them there.)
+const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer|rewind|asks|continue)|chief\/(tasks|tasks\/[^/]+\/reply|threads)|ideas\/[^/]+\/send|studio\/ask|talk)$/
+const PERSON_EDITS = /^\/api\/agents\/[^/]+\/queue\/[^/]+$/
+app.use((req, res, next) => ((req.method === 'POST' && PERSON_SENDS.test(req.path)) || (req.method === 'PATCH' && PERSON_EDITS.test(req.path)) ? origin.asPerson(req, next) : next()))
 // Say it, then send (talk.js): work a Chief of Staff hands out (bridge send, new or delegate, each
 // naming its thread) while its last line is one said out loud is held a moment, shown everywhere
 // with Stop and Send now, then sent; stopped, the command is answered that it wasn't. Never a
@@ -1666,8 +1676,9 @@ app.get('/api/studio/open', wrap(async (req) => { const q = sq(req); return stud
 // A save over a change made meanwhile is a 409, so the page offers theirs or yours.
 // parts=1: the page opened it in parts, so the parts it never had are put back from the file.
 // draft=1: what's saved is what its recovery draft has, or newer, so the draft goes with it.
-app.put('/api/studio/file', express.raw({ type: () => true, limit: studio.SAVE_MAX }), async (req, res) => {
-  try { const q = sq(req); const root = await rootOf(q.root); const was = agentMemory.asIs(); const r = await studio.save(root, q.path, req.body, { mtime: req.query.mtime, force: req.query.force === '1', auto: req.query.auto === '1', inParts: req.query.parts === '1' }); agentMemory.yours(req, path.resolve(root, q.path), was); if (req.query.draft === '1') await studio.dropDraft(q.root, q.path); res.json(r) } catch (e) { res.status(e.conflict ? 409 : e.status === 413 ? 413 : 502).json({ ...failures.causeIn(e), error: e.message, ...(e.conflict ? { conflict: true } : {}), ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
+const studioRaw = express.raw({ type: () => true, limit: studio.SAVE_MAX, verify: bodyHash })
+app.put('/api/studio/file', studioRaw, async (req, res) => {
+  try { const q = sq(req); const root = await rootOf(q.root); const was = agentMemory.asIs(); const r = await studio.save(root, q.path, req.body, { mtime: req.query.mtime, force: req.query.force === '1', auto: req.query.auto === '1', inParts: req.query.parts === '1' }); const at = path.resolve(root, q.path); agentMemory.yours(req, at, was, { text: req.query.parts === '1' ? null : () => req.body.toString('utf8') }); const waits = agentMemory.saysWaits(req, at); if (req.query.draft === '1') await studio.dropDraft(q.root, q.path); res.json(waits ? { ...r, waits } : r) } catch (e) { res.status(e.conflict ? 409 : e.status === 413 ? 413 : 502).json({ ...failures.causeIn(e), error: e.message, ...(e.conflict ? { conflict: true } : {}), ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) }) }
 })
 // A big Word, Excel or PowerPoint file, opened in parts (studioparts.js): the file with its XML and
 // a marker for each picture or other big part, then each of those as it's shown (a picture at the
@@ -1709,14 +1720,13 @@ app.get('/api/studio/version', async (req, res) => {
     res.sendFile(file, { dotfiles: 'allow' })
   } catch (e) { res.status(e.status || 404).json({ ...failures.causeIn(e), error: e.message }) }
 })
-app.post('/api/studio/restore', wrap(async (req) => { const q = sq(req); return studio.restore(await rootOf(q.root), q.path, String(req.body?.id || '')) }))
+app.post('/api/studio/restore', wrap(async (req) => { const q = sq(req); const root = await rootOf(q.root); return changing(req, path.resolve(root, q.path), () => studio.restore(root, q.path, String(req.body?.id || ''))) }))
 // A file moved or deleted while it was open (studio.js): where it went, if it was moved (id: its
 // fileId from open); a copy of what the page has, saved in a folder (dir) under a name; the file
 // whole for a download; and a recovery draft kept until one of those is done. parts=1: the page
 // opened it in parts, so the parts it never had come from its versions.
 app.get('/api/studio/moved', wrap(async (req) => { const q = sq(req); return studio.movedTo(await rootOf(q.root), q.path, String(req.query.id || '')) }))
-const studioRaw = express.raw({ type: () => true, limit: studio.SAVE_MAX })
-app.put('/api/studio/copy', studioRaw, wrap(async (req) => { const q = sq(req); const to = String(req.query.to || q.root); return { ...await studio.saveCopy(await rootOf(q.root), q.path, await rootOf(to), String(req.query.dir || ''), String(req.query.name || ''), req.body, { inParts: req.query.parts === '1' }), root: to } }))
+app.put('/api/studio/copy', studioRaw, wrap(async (req) => { const q = sq(req); const to = String(req.query.to || q.root); const into = await rootOf(to); return { ...await changing(req, path.resolve(into, String(req.query.dir || ''), String(req.query.name || '')), async () => studio.saveCopy(await rootOf(q.root), q.path, into, String(req.query.dir || ''), String(req.query.name || ''), req.body, { inParts: req.query.parts === '1' })), root: to } }))
 app.put('/api/studio/whole', studioRaw, async (req, res) => {
   try {
     const q = sq(req)
@@ -1950,14 +1960,23 @@ app.post('/api/studio/picture', wrap(async (req) => { const q = sq(req); return 
 app.get('/api/agents/:pane/files', wrap(async (req) => files.listDir(await rootOf(req.params.pane), String(req.query.path || ''), { showHidden: req.query.hidden === '1' })))
 // (named: raw/<name> is here, for a page of a newer or an older Bridge AI to know.)
 app.get('/api/agents/:pane/file', wrap(async (req) => ({ ...await files.readFile(await rootOf(req.params.pane), String(req.query.path || '')), named: true })))
+// Something done to a file from a page: Chief of Staff's playbook or ledger done so by you is yours
+// (agentmemory.js); done where Bridge AI can't tell it's you, it waits, and that's said (waits).
+async function changing(req, at, fn) {
+  const r = await agentMemory.doing(req, at, fn)
+  const waits = agentMemory.saysWaits(req, at)
+  return waits && r && typeof r === 'object' ? { ...r, waits } : r
+}
 app.put('/api/agents/:pane/file', async (req, res) => {
   try {
     const { path: rel, text, mtime, force } = req.body || {}
     const root = await rootOf(req.params.pane)
+    const at = path.resolve(root, String(rel || ''))
     const was = agentMemory.asIs()
     const out = await files.writeFile(root, String(rel || ''), text, { mtime, force: !!force })
-    agentMemory.yours(req, path.resolve(root, String(rel || '')), was)
-    res.json(out)
+    agentMemory.yours(req, at, was, { text: typeof text === 'string' ? text : null })
+    const waits = agentMemory.saysWaits(req, at)
+    res.json(waits ? { ...out, waits } : out)
   } catch (err) {
     res.status(err.conflict ? 409 : 502).json({ ...failures.causeIn(err), error: err.message, conflict: !!err.conflict })
   }
@@ -1971,7 +1990,7 @@ app.post('/api/agents/:pane/discard', wrap(async (req) => {
   const root = await rootOf(req.params.pane)
   const rel = String(req.body?.path || '')
   if (!rel) throw new Error('Which file?')
-  return req.body?.hunk == null ? files.discardFile(root, rel) : files.discardHunk(root, rel, Number(req.body.hunk))
+  return changing(req, path.resolve(root, rel), () => (req.body?.hunk == null ? files.discardFile(root, rel) : files.discardHunk(root, rel, Number(req.body.hunk))))
 }))
 app.post('/api/agents/:pane/commit', wrap(async (req) => files.commit(await rootOf(req.params.pane), { message: req.body?.message, paths: req.body?.paths })))
 app.post('/api/agents/:pane/push', wrap(async (req) => files.push(await rootOf(req.params.pane))))
@@ -2027,10 +2046,11 @@ app.post('/api/agents/:pane/fileop', wrap(async (req) => {
   const root = await rootOf(req.params.pane)
   const { op, path: rel = '', name } = req.body || {}
   const p = String(rel)
+  const at = path.resolve(root, p)
   if (op === 'duplicate') return files.duplicate(root, p)
-  if (op === 'rename') return files.rename(root, p, name)
-  if (op === 'newFile' || op === 'newFolder') return files.create(root, p, name, { folder: op === 'newFolder' })
-  if (op === 'trash') return files.trash(root, p)
+  if (op === 'rename') return changing(req, [at, path.resolve(path.dirname(at), String(name || ''))], () => files.rename(root, p, name))
+  if (op === 'newFile' || op === 'newFolder') return changing(req, path.resolve(at, String(name || '')), () => files.create(root, p, name, { folder: op === 'newFolder' }))
+  if (op === 'trash') return changing(req, at, () => files.trash(root, p))
   if (op === 'reveal') return files.reveal(root, p)
   if (op === 'open') return files.openDefault(root, p)
   throw new Error('Unknown action')
@@ -2744,9 +2764,11 @@ app.post('/api/agents/:pane/rewind', wrap(async (req) => {
   // (Sent again in its place: @screen in it gives the screen as a new message's does.)
   const want = await screenUse.claim(req, agent.paneId, text, screenNonce(req))
   const typed = screenUse.before(agent.paneId, want, text)
-  const r = agent.kind === 'codex'
-    ? await codexRewindAndSend(rt, agent, { original, back, text: typed })
-    : await rewindAndSend(rt, agent, { original, back, text: typed, undoFiles: !!req.body?.undoFiles })
+  origin.before(agent.paneId, origin.current(), agent)
+  const r = await agentMemory.undoing(req, agent, () => (agent.kind === 'codex'
+    ? codexRewindAndSend(rt, agent, { original, back, text: typed })
+    : rewindAndSend(rt, agent, { original, back, text: typed, undoFiles: !!req.body?.undoFiles })))
+  origin.submitted(agent.paneId, origin.current(), agent)
   screenUse.begin(agent.paneId, agent, want, text)
   // Codex continues in a new session after an edit: follow it, so Chat and resume use it.
   if (r.sessionId && r.sessionId !== agent.sessionId) await rt.setSession?.(agent.paneId, r.sessionId)
@@ -2761,7 +2783,7 @@ app.post('/api/agents/:pane/undo', wrap(async (req) => {
   if (agent.status === 'working' || agent.status === 'blocked') throw new Error('The agent is busy. Undo once it has finished.')
   const original = String(req.body?.original || '').trim()
   if (!original) throw new Error('No message to go back to')
-  const r = await undoReply(rt, agent, { original, back: Number(req.body?.back) || 1 })
+  const r = await agentMemory.undoing(req, agent, () => undoReply(rt, agent, { original, back: Number(req.body?.back) || 1 }))
   markUndone(agent, String(req.body?.id || '').split(':')[0])
   for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
   return r
@@ -2865,6 +2887,18 @@ function personOf(req, { look = false } = {}) {
   if (who && !look) agentHold(req)
   return who
 }
+// With no app here to prove a window its (npm start, the CLI, Docker), Bridge AI's own signed-in page,
+// on this computer or your Tailscale, is the most there is, as Insights has it (insightsyou.js
+// pageMay): never another of your computers' page, a phone not kept yet, or this computer's own while
+// an agent has its screen. With an app, or while it isn't known yet whether there is one, never.
+function pageHere(req) {
+  if (windowkey.noneNow() !== true) return false
+  const from = whereFrom(req, { page: true })
+  return ['computer', 'phone'].includes(from) && relay.deviceOf(provenDevice(req))?.kind !== 'computer' && !keepFirst(req) && !agentAtIt(from)
+}
+// You, for what's yours to change in Chief of Staff's files and your notes: as To Keep has it, or that
+// page where there's no app.
+const personHere = (req) => projMemory.canKeep(req) || (pageHere(req) ? 'page' : null)
 const issues = issuesJs.make({
   fleet: () => fleetView(),
   launchIn: async ({ kind, cwd, label, prompt, setup, workspaceId, newSpace }) => {
@@ -3575,7 +3609,8 @@ app.post('/api/chief/tasks', wrap(async (req) => {
 }))
 // A message for the chief of staff: now if it's waiting, else after what it's doing (queued).
 // thread: the thread's chief it's for (a helper's report goes to the one that handed it out), when
-// that one's still open; else Main.
+// that one's still open; else Main. Whose line it is, is the request's (runtime/origin.js): yours from
+// the Tasks panel, a task's answer or an idea you send, else Bridge AI's.
 async function tellChief(text, { thread = null } = {}) {
   const f = await fleetView().catch(() => null)
   const mate = (thread && f?.agents.find((a) => a.chief && a.thread?.id === thread)) || mainChief(f)
@@ -3589,7 +3624,9 @@ async function tellChief(text, { thread = null } = {}) {
     // One at a time into it, as from the message box (onPane, holdFor).
     return await onPane(mate.paneId, async () => {
       if (mate.status === 'blocked' || holdFor(mate.paneId, mate, text)) return held()
+      origin.before(mate.paneId, origin.current(), mate)
       await promptSafe(rt, mate.paneId, text, mate)
+      origin.submitted(mate.paneId, origin.current(), mate)
       wentIn.set(mate.paneId, Date.now())
       // (What it hands out answering this isn't answering something said out loud: talk.js.)
       talkTold.set(mate.paneId, Date.now())
@@ -3624,7 +3661,8 @@ app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
   const it = chiefTasks.list().items.find((x) => x.id === String(req.params.id))
   if (!it) throw Object.assign(new Error(`No task ${req.params.id} on the list`), { status: 404 })
   // A meeting's action item it asked about: placed with your answer, as on the meeting (meetitems.js).
-  const placed = meetItems.answerTask(it.id, text, { allowed: aiConsent.allowedNow() })
+  // (To an agent, with the meeting's words: not a line of yours.)
+  const placed = origin.asBridge(() => meetItems.answerTask(it.id, text, { allowed: aiConsent.allowedNow() }))
   if (placed) { const r = await placed; engaged.task(it.id); homeList.forget(); return { ok: true, sent: true, ...r } }
   const r = await tellChief(`About task ${it.id}${it.from === 'meeting' ? ' (an action item from a meeting)' : `, "${it.title}"`}${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}\n\n(Keep the task current with \`node bin/bridge task\`.)`)
   if (!r.sent) throw Object.assign(new Error(r.error || 'The chief of staff isn\'t running. Start it, then send this again.'), { code: 'chief_off' })
@@ -3730,7 +3768,10 @@ function wakeFleet() {
 }
 rt.onActivity?.(wakeFleet)
 queue.onAdd(wakeFleet)
-async function pollFleet() {
+// (By itself, whatever set it going: what it delivers is whose it was held as, never the person's whose
+// request woke it.)
+const pollFleet = () => origin.asBridge(lookAtFleet)
+async function lookAtFleet() {
   fleetTimer = null
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).

@@ -65,9 +65,9 @@ export function add(paneId, text, { now = false, cid = null, pick = false } = {}
     const had = (q[k] || []).find((x) => x.cid === cid) || (sent.get(k) || []).find((x) => x.cid === cid)
     if (had) return had
   }
-  // (origin: a person's, when a person's request held it, runtime/origin.js; else Bridge AI's.
+  // (origin: a person's, when a person's request held it ('page': runtime/origin.js); else Bridge AI's.
   // spoken: said out loud, Talk to Chief of Staff's.)
-  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() === 'person' ? { origin: 'person' } : {}), ...(spokenNow() ? { spoken: true } : {}) }
+  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spokenNow() ? { spoken: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   save()
   try { added?.() } catch { /* the listener's problem */ }
@@ -98,7 +98,8 @@ export function remove(paneId, id) {
 // Changed before it went: { text } puts the new words in its place (the same words: sent again, one
 // the agent didn't take); { editing: true } holds this agent's messages while you change it (for
 // two minutes at most), { editing: false } lets them go. { now: true }: this one goes next, as soon as
-// its agent is at its prompt, signed out or not.
+// its agent is at its prompt, signed out or not. New words are whoever's put them there: a person's line
+// a program changed isn't the person's any more (runtime/origin.js).
 const EDIT_MS = 2 * 60 * 1000
 export function edit(paneId, id, { text, editing, now } = {}) {
   ours()
@@ -109,6 +110,8 @@ export function edit(paneId, id, { text, editing, now } = {}) {
   if (typeof text === 'string') {
     if (!text.trim()) throw new Error('Empty message')
     it.text = text.trim()
+    if (sentBy()) it.origin = sentBy()
+    else { delete it.origin; delete it.spoken }
     delete it.editing
     delete it.failed
   } else if (now) {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
+import { OpenInAppButton } from '../OpenInApp.jsx'
 import { t } from '../../i18n/index.js'
 import { TYPE, whoOf, ownerLine, flagWords, dayOf, SourceLink, NoteFields, Diff, useDone } from './notes.jsx'
 
@@ -13,7 +14,10 @@ import { TYPE, whoOf, ownerLine, flagWords, dayOf, SourceLink, NoteFields, Diff,
 // Undo for 10 seconds. On a phone each is a card across the screen with its project and source on top
 // and large buttons. Kept, a note goes into the project's MEMORY.md at once; nothing counts until it's
 // kept. keep: where this screen keeps from ('computer' | 'phone'), or null (a browser tab, which
-// can only look: it says where to keep).
+// can only look: it says where to keep). A scope may say more for itself (may: the Chief's playbook and
+// a bot's memory, on a server with no app, are kept from its own page), and how many wait beyond the
+// ones listed (more).
+const WHOLE = ['playbook', 'bot', 'about'] // (each of these looked at by itself: no Keep all)
 export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProject }) {
   const { data, error, refresh } = usePoll('/memory/review', 30_000)
   const [gone, setGone] = useState({}) // `${scope}/${id}` -> true, off the list while it catches up
@@ -49,7 +53,7 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
         {only && <button type="button" className="link-btn" onClick={onShowAll}>{t('Show everything to keep')}</button>}
       </div>
       <p className="muted small mk-how">{t('What meetings, agents, helpers and the nightly tidy proposed to memory. Nothing counts until you keep it; kept notes go into the project\'s memory, which your agents read.')}</p>
-      {!keep && data && left > 0 && <p className="mm-note muted small" role="status"><Icon name="lock" size={13} /> {t('Keep, edit and drop in Bridge AI\'s own window on this computer, or from your phone. Here you can look.')}</p>}
+      {!keep && data && scopes.some((s) => !s.may && s.groups.some((g) => g.items.some((x) => live(x, s)))) && <p className="mm-note muted small" role="status"><Icon name="lock" size={13} /> <span>{data.app === false ? t('Keep, edit and drop from a phone paired with this computer. Here you can look.') : t('Keep, edit and drop in Bridge AI\'s own window on this computer, or from your phone. Here you can look.')} <OpenInAppButton place="keep" /></span></p>}
       {err && <p className="error-text small" role="alert">{err}</p>}
       {bar}
       {error && !data && <p className="mm-note muted small" role="alert"><Icon name="alert" size={13} /> {t('To Keep can\'t be shown right now ({error}).', { error })}</p>}
@@ -60,6 +64,7 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
       {scopes.map((s) => {
         const groups = s.groups.map((g) => ({ ...g, items: g.items.filter((x) => live(x, s)) })).filter((g) => g.items.length)
         if (!groups.length) return null
+        const can = keep || (s.may ? 'computer' : null)
         return (
           <div key={s.scope} className="mk-scope" data-scope={s.scope}>
             <h3 className="mk-scope-name">
@@ -67,13 +72,14 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
               {s.kind === 'project' && onOpenProject ? <button type="button" className="link-btn" onClick={() => onOpenProject(s.scope.slice(2))}>{s.name}</button> : <span>{s.name}</span>}
             </h3>
             {s.overflow > 0 && <p className="muted small">{s.overflow === 1 ? t('One older proposal went: 200 were waiting here.') : t('{n} older proposals went: 200 were waiting here.', { n: s.overflow })}</p>}
+            {s.more > 0 && <p className="muted small">{s.more === 1 ? t('One more waits after these.') : t('{n} more wait after these.', { n: s.more })}</p>}
             {groups.map((g) => (
               <div key={g.source} className="mk-group" data-group={g.source}>
                 <div className="mk-group-head">
                   <span className="mk-group-name">{g.label}<span className="muted">: {g.items.length}</span></span>
-                  {keep && g.items.length >= 2 && <button type="button" className="btn small" onClick={() => keepAll(s, g)}><Icon name="check" size={12} /> {t('Keep all {n}', { n: g.items.length })}</button>}
+                  {can && !WHOLE.includes(s.kind) && g.items.length >= 2 && <button type="button" className="btn small" onClick={() => keepAll(s, g)}><Icon name="check" size={12} /> {t('Keep all {n}', { n: g.items.length })}</button>}
                 </div>
-                {g.items.map((x) => <Proposal key={x.id} x={x} s={s} g={g} keep={keep} onKeep={(e) => keepOne(s, x, e)} onDrop={() => dropOne(s, x)} />)}
+                {g.items.map((x) => <Proposal key={x.id} x={x} s={s} g={g} keep={can} onKeep={(e) => keepOne(s, x, e)} onDrop={() => dropOne(s, x)} />)}
               </div>
             ))}
           </div>
@@ -156,7 +162,7 @@ function Proposal({ x, s, g, keep, onKeep, onDrop }) {
         {flags.map((f) => <p key={f} className="mk-flag small" role="note"><Icon name="alert" size={12} /> {f}</p>)}
         {keep && (
           <div className="mk-acts">
-            <button type="button" className="btn small primary mk-keep" disabled={busy} onClick={() => run(() => onKeep(null))}><Icon name="check" size={12} /> {t('Keep')}</button>
+            {!x.big && <button type="button" className="btn small primary mk-keep" disabled={busy} onClick={() => run(() => onKeep(null))}><Icon name="check" size={12} /> {t('Keep')}</button>}
             {(!x.act || x.act === 'edit') && !playbook && <button type="button" className="btn small mk-edit" disabled={busy} onClick={() => setEditing(true)}><Icon name="edit" size={12} /> {t('Edit')}</button>}
             <button type="button" className="btn small mk-drop" disabled={busy} onClick={() => run(onDrop)}>{t('Drop')}</button>
           </div>
