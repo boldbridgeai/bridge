@@ -290,14 +290,41 @@ try {
     ok(!!(await until(() => !index().includes('Dana owns billing'), 8000)), 'Past its date there takes it out of the next MEMORY.md')
     await p.locator('.mu-list .mn-done .link-btn', { hasText: 'Undo' }).click()
     ok(!!(await until(() => index().includes('Dana owns billing'), 8000)), 'and Undo puts it back')
-    // The space's ⋯: Project memory.
+    // The space's ⋯: Project Memory.
     // (It has no room of its own until the row is pointed at.)
     await p.locator('.ws-row').first().hover()
     await p.locator('.ws-row .ws-acts .tab-act[aria-label$="actions"]').first().click()
-    const item = p.locator('.menu .menu-item', { hasText: 'Project memory' })
-    ok(!!(await until(() => item.isVisible(), 5000)), 'the space\'s ⋯ has Project memory: its agents work in Atlas')
+    const item = p.locator('.menu .menu-item', { hasText: 'Project Memory' })
+    ok(!!(await until(() => item.isVisible(), 5000)), 'the space\'s ⋯ has Project Memory: its agents work in Atlas')
     await item.click()
     ok(!!(await until(() => project(p).isVisible(), 10000)), 'and it opens Atlas\'s memory')
+    // Always there: a space whose project has nothing kept, and one in no project at all.
+    const spaceMenu = async (name) => { const r = p.locator('.ws-row', { hasText: name }).first(); await r.scrollIntoViewIfNeeded(); await r.hover(); await r.locator('.ws-acts .tab-act[aria-label$="actions"]').click(); return until(() => item.isVisible(), 5000) }
+    const fresh = path.join(kit.home, 'code', 'fresh-site')
+    fs.mkdirSync(fresh, { recursive: true })
+    await api('/projects', { path: fresh })
+    await api('/agents/launch', { kind: 'shell', cwd: fresh, label: 'Fresh site', newSpace: 'Fresh' })
+    await until(() => p.locator('.ws-row', { hasText: 'Fresh' }).first().isVisible(), 20000)
+    ok(!!(await spaceMenu('Fresh')), 'a space whose project has no notes has Project Memory too')
+    await item.click()
+    ok(!!(await until(async () => /Nothing kept here yet/.test(await p.locator('.mp-view .mp-none').innerText().catch(() => '')), 10000)) && /fresh-site/.test(await p.locator('.mp-view').innerText()), 'which opens that project\'s page, saying nothing is kept yet', await p.locator('.mm-view').innerText().catch(() => null))
+    await shot(p, `${tag}memory-space-none-light-1440`)
+    await p.locator('.mp-view').getByRole('button', { name: 'Add a note' }).click()
+    await p.locator('.mp-view form input, .mp-view form textarea').first().waitFor({ timeout: 5000 })
+    await api('/agents/launch', { kind: 'shell', cwd: kit.home, label: 'Loose end', newSpace: 'Loose' })
+    await until(() => p.locator('.ws-row', { hasText: 'Loose' }).first().isVisible(), 20000)
+    ok(!!(await spaceMenu('Loose')), 'and so does one whose tabs are in no project')
+    await item.click()
+    ok(!!(await until(async () => /No agent in Loose works in a project's folder/.test(await p.locator('.mp-view .mp-none').innerText().catch(() => '')), 10000)), 'which says so, and what to do', await p.locator('.mm-view').innerText().catch(() => null))
+    // ⌘K's To Keep and Memory: each opens its own page, whatever Memory showed last.
+    for (const [words, id, at] of [['to keep', 'a:to-keep', '.mk-view'], ['memory', 'a:memory', '.mm-page:not(.mm-focus)']]) {
+      await p.keyboard.press('ControlOrMeta+KeyK')
+      await p.locator('.palette input').fill(words)
+      const it = p.locator(`.pal-item[data-id="${id}"]`)
+      ok(!!(await until(() => it.isVisible(), 5000)), `⌘K "${words}" has it`, await p.locator('.pal-list').innerText())
+      await it.click()
+      ok(!!(await until(() => p.locator(at).isVisible(), 10000)), 'and opens it')
+    }
     ok(!withoutCutOff(w.errors).length, 'no page errors in the window', w.errors)
     await w.ctx.close()
   }

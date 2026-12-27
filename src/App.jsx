@@ -29,7 +29,7 @@ import TranscribeHost from './components/meetings/transcribehost.jsx'
 import ToolHost from './components/tools/ToolHost.jsx'
 import CalcHost from './components/tools/CalcHost.jsx'
 import { pick as pickToTranscribe, canPickFolder } from './components/meetings/transcribefiles.js'
-import { memoryTab, meetingsAt } from './components/memory/open.js'
+import { memoryTab, meetingsAt, openToKeep, setMemoryFocus } from './components/memory/open.js'
 import { openInsights } from './components/insights/open.js'
 import { openLink } from './pwa.js'
 import NewAgent from './components/NewAgent.jsx'
@@ -767,7 +767,7 @@ function App() {
     // Memory is a tab of Meetings and of Dictations, no longer a page of its own: ⌘K's Memory,
     // Settings › Voice & Meetings' Open Memory and anything else that still asks for view:memory get
     // Meetings at Memory, all of it, as the page showed.
-    if (paneId === MEMORY) { memoryTab({ all: true }); paneId = 'view:meetings' }
+    if (paneId === MEMORY) { setMemoryFocus(null); memoryTab({ all: true }); paneId = 'view:meetings' }
     // Dictations are a tab of Meetings too: ⌘K's Dictations, a dictation in Memory, a link or a tab
     // kept from before get Meetings at Dictations.
     if (paneId === DICTATIONS) { meetingsAt('dictations'); paneId = 'view:meetings' }
@@ -1310,6 +1310,7 @@ function App() {
     insightsOn && { id: 'a:people', label: t('People You Meet'), icon: 'users', keywords: 'people attendees contacts who met meetings together', run: () => meetingsTab('people') },
     { id: 'a:dictations', label: t('Dictations'), sub: t('In Meetings'), icon: 'wave', keywords: 'dictation history voice said typed pasted wispr macwhisper', run: () => openAgent(DICTATIONS) },
     { id: 'a:memory', label: t('Memory'), sub: t('In Meetings and Dictations'), icon: 'book', keywords: 'memory people organizations organisations companies projects products terms names words misheard about me about you persona context meeting memory', run: () => openAgent(MEMORY) },
+    !cloudOnly && { id: 'a:to-keep', label: t('To Keep'), sub: t('Notes proposed to Memory, to keep or drop'), icon: 'check', keywords: 'memory keep review proposed notes decisions project memory drop', run: () => openToKeep() },
     // Studio is also where your folders are (Folders until 3.19): found by their words too.
     StudioHome && { id: 'a:studio', label: t('Studio'), sub: t('Every file on your computers'), icon: 'layers', keywords: 'studio document word docx sheet excel xlsx spreadsheet deck slides powerpoint pptx pdf page html artifact markdown design pack folders files finder explorer browse desktop documents downloads home drive disk icloud onedrive dropbox quick look get info', run: () => openAgent('view:studio') },
     !cloudOnly && { id: 'a:filemap', label: t('Manage AI File Map'), sub: t('Choose local folders to index for search'), icon: 'map', keywords: 'ai file map index folders onedrive dropbox icloud google drive desktop documents search local files', run: () => setFileMap(true) },
@@ -1708,6 +1709,9 @@ function App() {
       shownTabs.bots && { id: 'bots', icon: 'bot', color: 'purple', label: t('Bots'), count: focusMode.on ? 0 : needsCount(bots.list) },
       // Insights: every session with your coding agents, and your week (the sidebar's on a computer).
       { id: 'insights', icon: 'sparkle', color: 'purple', label: t('Insights') },
+      // Memory (a tab of Meetings) and To Keep, what waits in it: each opens there.
+      !cloudOnly && { id: 'memory', icon: 'book', label: t('Memory') },
+      !cloudOnly && { id: 'to-keep', icon: 'check', color: 'green', label: t('To Keep') },
       // Usage: what the desktop's usage chip and Today's usage show, a phone's top bar having no room.
       { id: 'usage', icon: 'gauge', label: t('Usage') },
       { id: 'settings', icon: 'settings', label: t('Settings') },
@@ -1726,6 +1730,8 @@ function App() {
     }
     const pickTab = (id) => {
       if (id === 'computer-use') { openComputerUse(hereName); return }
+      if (id === 'memory') { openAgent(MEMORY); return }
+      if (id === 'to-keep') { openToKeep(); return }
       // Devices: Settings at Devices & Access, where Devices was left (tapped again, at Computers).
       if (id === 'devices') {
         setSettingsTab((x) => ({ at: devicesShown ? 'machines' : devicesWas.current, n: x.n + 1, via: 'devices' }))

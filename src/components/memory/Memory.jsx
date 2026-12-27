@@ -129,7 +129,7 @@ export default function Memory({ from = 'meetings', onFrom = null }) {
           </div>
           {focus.kind === 'keep'
             ? <ToKeep keep={keepFrom} scope={focus.scope} onShowAll={() => setFocus({ kind: 'keep', scope: null })} onOpenProject={(id) => setFocus({ kind: 'project', id })} />
-            : <ProjectMemory id={focus.id} note={focus.note || null} keep={keepFrom} onToKeep={(scope) => setFocus({ kind: 'keep', scope })} />}
+            : !focus.id ? <NoProject space={focus.space} /> : <ProjectMemory id={focus.id} note={focus.note || null} keep={keepFrom} onToKeep={(scope) => setFocus({ kind: 'keep', scope })} />}
         </div>
       </div>
     )
@@ -366,6 +366,16 @@ function AboutYou({ a, me, elsewhere, scoped, onChange }) {
           <span className="muted small mm-by">{a.yours ? t('As you wrote it') : made}</span>
         </>}
       </div>
+    </section>
+  )
+}
+
+// A space's Project Memory when none of its agents is in a project's folder: what it is and what to do.
+function NoProject({ space }) {
+  return (
+    <section className="mp-view" aria-label={t('Project Memory')}>
+      <div className="mp-head"><h2><Icon name="shapes" size={16} /> {t('Project Memory')}</h2></div>
+      <p className="muted mp-none">{t('No agent in {name} works in a project\'s folder, so there\'s no Project Memory for it. Start an agent in a folder, and what\'s decided there can be kept here for the next ones.', { name: space || t('this space') })}</p>
     </section>
   )
 }
