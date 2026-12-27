@@ -65,12 +65,14 @@ try {
       },
     })
     if (width !== 390) await x.p.setViewportSize({ width, height: 700 })
-    await x.p.evaluate(() => {
-      window.bridgeRelay = { WebSocket: class extends WebSocket { constructor(u) { super(`ws://${location.host}${u}`) } } }
+    // (relay: the address it came in at. Without it, Bridge AI takes this page's own for one the computer
+    // moved from, and sends the page to the relay.)
+    await x.p.evaluate((relay) => {
+      window.bridgeRelay = { relay: () => relay, WebSocket: class extends WebSocket { constructor(u) { super(`ws://${location.host}${u}`) } } }
       document.open()
       document.write('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><iframe id="app" src="/"></iframe>')
       document.close()
-    })
+    }, studio.rel.url)
     return { ...x, app: x.p.frameLocator('#app'), inApp: () => x.p.frames().find((f) => f !== x.p.mainFrame()) }
   }
   const row = (p, name) => p.locator('.ask-banner .new-device', { hasText: name })
