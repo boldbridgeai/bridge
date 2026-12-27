@@ -10,6 +10,7 @@ const EVENTS = {
   bots: ['bridge-open-bots', { tab: 'bots' }],
   connections: ['bridge-open-bots', { tab: 'connections' }],
   backup: ['bridge-open-settings', { section: 'backup' }],
+  machines: ['bridge-open-settings', { section: 'machines' }],
   settings: ['bridge-open-settings', {}],
 }
 export const isPlace = (place) => typeof place === 'string' && (Object.hasOwn(EVENTS, place) || BOT.test(place))
@@ -30,6 +31,7 @@ export function placeOf(url, { waits = false } = {}) {
   if (bot) return `bot:${bot}`
   if (/^\/bots(\/|$)/.test(p)) return 'bots'
   if (/^\/connections\//.test(p)) return 'connections'
+  if (/^\/(relay\/devices\/[^/]+\/keep|machines)(\/|$)/.test(p)) return 'machines'
   if (/^\/backup\//.test(p)) return 'backup'
   if (/^\/routines(\/|$)/.test(p)) return 'home'
   if (/^\/settings(\/|$)/.test(p)) return 'settings'

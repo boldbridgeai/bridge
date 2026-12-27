@@ -23,6 +23,13 @@ export function OpenInAppButton({ place }) {
   const open = () => { setSaid(t('Opening…')); api('/app/show', { method: 'POST', body: { place } }).then(() => setSaid(t('Opened in Bridge AI\'s own window. Do it there.')), (e) => setSaid(e.message)) }
   return said ? <span role="status">{said}</span> : <button type="button" className="link-btn" onClick={open}>{t('Open in Bridge AI')}</button>
 }
+// Said at the top of something whose last steps are done in the app (setting up a bot), before you
+// start it in a tab: nothing in the app itself, nor where there's no app to open.
+export function InAppFirst({ place, children }) {
+  const [app, setApp] = useState(null)
+  useEffect(() => { if (here()) api('/app/show').then((x) => setApp(x?.app || null), () => {}) }, [])
+  return app ? <p className="aic-first small" role="note" data-in-app-first><Icon name="lock" size={13} /><span>{children} <OpenInAppButton place={place} /></span></p> : null
+}
 export default function OpenInApp() {
   const [at, setAt] = useState(null) // { place, waits, computer }
   const [said, setSaid] = useState(null) // { ok } | { error }

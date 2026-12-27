@@ -60,6 +60,7 @@
 .bc { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .bc > .ai-head { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .bc-model { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc > .aic-first { flex: none; margin: 10px 14px; }
 .bc-msgs { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 14px 14px 6px; display: grid; align-content: start; gap: 10px; }
 .bc-msg { min-width: 0; max-width: 100%; display: grid; gap: 6px; }
 .bc-msg > p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }

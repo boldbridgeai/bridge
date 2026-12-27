@@ -201,6 +201,7 @@ import * as botWrite from './botwrite.js'
 import { keepOf } from './trace.js'
 import { makeMcp, connection, MODERN, LEGACY } from './mcpproto.js'
 import * as notify from './notify.js'
+import * as terminalCode from './terminalcode.js'
 import { parseScreen, sameQuestion } from '../src/components/questionParse.js'
 import * as push from './push.js'
 import * as phone from './phone.js'
@@ -9564,12 +9565,21 @@ function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /*
 // instructions, what it says it's for, what it remembers, a post of its on a schedule), and every
 // answer to what one waits on you for (a draft sent, a push, a Share Link, more time, a change
 // allowed), is yours too, never a program's here (botsSaid).
+// (With no app here, its own page may with the code it shows in its terminal: terminalcode.js.)
 function botsPerson(req, what) {
   if (personOf(req)) return
+  if (pageHere(req)) {
+    if (terminalCode.granted(req.headers['x-bridge-code'])) return
+    if (terminalCode.show(what, relay.thisName())) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI shows in the terminal it runs in on ${relay.thisName()}, or do it on a phone paired with it.`), { status: 403, code: 'terminalCode' })
+  }
   botsNo(req, what, windowkey.noneNow() === true
-    ? `Only you can ${what}, on a phone paired with ${relay.thisName()}: there's no Bridge AI app running here to do it in. Not from a browser, a program, an agent or another computer.`
+    ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program, an agent or another computer.`
     : null)
 }
+app.post('/api/terminal-code', wrap((req) => {
+  if (!pageHere(req)) throw Object.assign(new Error(`Type it in Bridge AI's own page on ${relay.thisName()}`), { status: 403, code: 'page' })
+  return { pass: terminalCode.take(req.body?.code) }
+}))
 // (Where there's no app, Bridge AI's own page may too: pageHere. It could before, and there's no other.)
 function botsYours(req, what, or = '') {
   if (personOf(req) || pageHere(req)) return

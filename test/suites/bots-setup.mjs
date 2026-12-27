@@ -628,7 +628,7 @@ try {
       const m = await page(`/bots/${x.id}/memory`, { kind: 'bot', text: 'The notes are in English.' })
       ok(m.state === 'kept' && !m.waits, 'and what you tell it to remember there: kept', m)
       const tok = await no(page(`/bots/${x.id}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' }))
-      ok(tok.status === 403 && /on a phone paired with .+: there's no Bridge AI app running here to do it in/.test(tok.said), 'its tokens there: on a paired phone, as before, saying why', tok)
+      ok(tok.status === 403 && /on a phone paired with .+, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in/.test(tok.said), 'its tokens there: on a paired phone, as before, saying why', tok)
     } finally { await bare.stop() }
   })
 

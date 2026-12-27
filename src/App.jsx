@@ -74,6 +74,7 @@ import RemoteAgent from './components/RemoteAgent.jsx'
 import { RemoteHere, ScreenLive } from './components/remote/Here.jsx'
 import AiConsent from './components/AiConsent.jsx'
 import OpenInApp from './components/OpenInApp.jsx'
+import TerminalCode from './components/TerminalCode.jsx'
 import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
 import { TalkCard, TalkKeys, TalkButton, talkKeyLabel } from './voice/Talk.jsx'
@@ -1432,6 +1433,7 @@ function App() {
       <Quiet name="AI provider consent"><AiConsent local={cloudOnly} demo={import.meta.env.MODE === 'demo'} /></Quiet>
       {/* What only you can do, asked for in a browser tab beside the app: Open in Bridge AI. */}
       {!cloudOnly && <Quiet name="Open in Bridge AI"><OpenInApp /></Quiet>}
+      {!cloudOnly && <Quiet name="Terminal code"><TerminalCode /></Quiet>}
       {/* (Tools' first: what it doesn't take, audio and video, is Transcribe's.) */}
       {toolsOn && <ToolHost />}
       {/* (Calculate and Convert needs none of the computer's tools: with Tools off, or no computer, too.) */}

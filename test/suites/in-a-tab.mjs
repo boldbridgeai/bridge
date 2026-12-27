@@ -1,0 +1,166 @@
+// What only you may do, in a browser, where Bridge AI can't tell it's you; in the browser named by
+// BRIDGE_TEST_BROWSER.
+//   A phone that paired, kept in a tab beside the app: it isn't, and Open in Bridge AI is offered, at
+//     your devices.
+//   Setting up a bot in a tab beside the app: said at the top, before the chat, that Create and its tokens are done in
+//     Bridge AI's own window, with Open in Bridge AI, which opens it there; nothing of it in the window.
+//   Where there's no app (a server started in a terminal): Create, and a bot's tokens, take a code it
+//     shows in that terminal, typed on the page, and then go on by themselves; a wrong one doesn't, five
+//     wrong ones end it, a program can't type it, and the page isn't asked again for a while. Started
+//     without a terminal: a phone paired with it, and it says so.
+//   On a computer, 390 and 320 px wide, light and dark.
+import fs from 'node:fs'
+import path from 'node:path'
+import { startKit, startModel, startRelay, checks, until, sleep, browser, page, shot, asPerson, phoneFaults } from '../lib/harness.mjs'
+import { botKit } from '../lib/bots.mjs'
+import { linkAs } from '../lib/linkclient.mjs'
+
+const { ok, done } = checks('in-a-tab')
+const { b, which } = await browser()
+const tag = which === 'webkit' ? 'webkit-' : ''
+const kits = []
+let slack = null
+const model = await startModel('in-a-tab')
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${String(e.stack || e.message).split('\n').slice(0, 4).join(' | ')}`) } }
+const tried = (p) => p.then((r) => ({ status: 200, r }), (e) => ({ status: e.status, code: e.j?.code, said: e.message }))
+const useModel = async (k) => {
+  await k.api('/setup', { name: 'Tester' })
+  await k.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
+  await k.api('/settings', { studio: { model: 'openai:gpt-5' } }, 'PATCH')
+}
+const draftOn = async (k, name) => {
+  const r = await k.api('/bots/assist', { text: `A bot called ${name} that answers about prices`, platform: 'slack', who: 'me' })
+  await until(async () => (await k.api(`/bots/${r.bot.id}/assist`)).proposal, 20000)
+  return r.bot.id
+}
+const openIt = async (p, id) => {
+  await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
+  await until(async () => { await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-bot', { detail: { id: x } })), id); return p.locator('.bc').first().waitFor({ timeout: 2500 }).then(() => true, () => false) }, 20000, 200)
+}
+let relay = null
+try {
+  await part('a tab beside the app', async () => {
+    relay = await startRelay('in-a-tab')
+    const made = await botKit('in-a-tab', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_TEST_APP: '1', BRIDGE_COMPUTER_NAME: 'Desk' } } })
+    slack = made.slack
+    kits.push(made.kit)
+    const kit = made.kit
+    await useModel(kit)
+    const id = await draftOn(kit, 'Atlas')
+    for (const [mode, width] of [['light', 1280], ['dark', 1280], ['light', 390], ['dark', 390], ['light', 320]]) {
+      const at = `${mode}, ${width} px`
+      const { ctx, p, errors } = await page(b, kit.url, { mode, theme: 'sky', width, height: width < 700 ? 780 : 860 })
+      await openIt(p, id)
+      const note = p.locator('.bc [data-in-app-first]')
+      ok(await note.waitFor({ timeout: 10000 }).then(() => true, () => false) && /The last steps, Create and its connection's tokens, are done in Bridge AI's own window/.test(await note.innerText()), `${at}: said before the chat that the last steps are done in Bridge AI`)
+      const y = await p.evaluate(() => [document.querySelector('.bc [data-in-app-first]')?.getBoundingClientRect().bottom, document.querySelector('.bc .bc-msgs')?.getBoundingClientRect().top])
+      ok(y[0] <= y[1] + 1, `${at}: at the top, above the chat`, y)
+      if (width < 700) { const f = await phoneFaults(p, '.bc'); ok(!Object.keys(f).length, `${at}: nothing too small, cut off or off the screen`, f) }
+      await shot(p, `${tag}in-a-tab-note-${mode}-${width}`)
+      if (mode === 'light' && width === 1280) {
+        await note.getByRole('button', { name: 'Open in Bridge AI' }).click()
+        ok(!!(await until(() => /\[fix dry-run\] open Bridge AI/.test(kit.log()), 8000)), `${at}: Open in Bridge AI opens it`)
+      }
+      ok(!errors.length, `${at}: no page errors`, errors)
+      await ctx.close()
+    }
+    const { ctx, p } = await page(b, kit.url, { mode: 'light', theme: 'sky', width: 1280, height: 860, window: kit.windowSecret })
+    await p.locator('.topbar').first().waitFor({ timeout: 20000 })
+    await p.evaluate(() => { window.bridgeApp = { desktop: true, platform: 'darwin' } })
+    await openIt(p, id)
+    await sleep(1500)
+    ok(!(await p.locator('[data-in-app-first]').count()), 'in the app\'s own window: nothing of it')
+    await ctx.close()
+    // A phone that paired, New.
+    await until(async () => (await kit.api('/relay')).online, 20000)
+    const phone = await linkAs(relay.url, { code: (await kit.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
+    const fresh = async () => (await kit.api('/relay')).devices.find((d) => d.name === 'Pocket')?.fresh
+    await until(fresh, 8000)
+    const x = await page(b, kit.url, { mode: 'light', theme: 'sky', width: 1280, height: 860 })
+    const row = x.p.locator('.ask-banner .new-device')
+    await row.waitFor({ timeout: 20000 })
+    await sleep(900)
+    await row.getByRole('button', { name: 'Keep', exact: true }).click()
+    const line = x.p.locator('.aic-line[data-place="machines"]')
+    ok(await line.waitFor({ timeout: 10000 }).then(() => true, () => false) && await line.getByRole('button', { name: 'Open in Bridge AI' }).count() === 1 && await fresh() === true, 'Keep on a phone that paired, pressed in the tab: not kept, and Open in Bridge AI is offered', { line: await line.innerText().catch(() => null), fresh: await fresh() })
+    await sleep(400)
+    await shot(x.p, `${tag}in-a-tab-keep-1280`)
+    await x.ctx.close()
+    phone.close?.()
+  })
+
+  await part('no app, in a terminal', async () => {
+    const kit = await startKit('in-a-tab-term', { config: { trials: { 'slack-bot': true } }, env: { BRIDGE_TEST_TERMINAL: '1' } })
+    kits.push(kit)
+    await useModel(kit)
+    const tab = asPerson(kit, { cookieOnly: true })
+    const codes = () => [...kit.log().matchAll(/type this code there: (\d{4} \d{4})/g)].map((m) => m[1])
+    const id = await draftOn(kit, 'Atlas')
+    const rev = (await kit.api(`/bots/${id}/assist`)).rev
+    const prog = await tried(kit.api(`/bots/${id}/create`, { rev }))
+    ok(prog.status === 403 && prog.code === 'person' && !codes().length, 'Create from a program: refused, and no code shown', prog)
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', theme: 'sky', width: 1280, height: 860 })
+    await openIt(p, id)
+    ok(!(await p.locator('[data-in-app-first]').count()), 'with no app to open, no word of one')
+    await p.locator('.bc-proposal .btn.primary').first().click({ timeout: 15000 })
+    const line = p.locator('[data-terminal-code]')
+    ok(await line.waitFor({ timeout: 10000 }).then(() => true, () => false) && /Type the code Bridge AI shows in the terminal it runs in/.test(await line.innerText()) && codes().length === 1, 'Create pressed: a code in the terminal, and a place to type it', { line: await line.innerText().catch(() => null), codes: codes().length })
+    ok(!(await kit.api('/bots')).bots.find((x) => x.id === id && !x.draft), 'and nothing made yet')
+    await sleep(400)
+    await shot(p, `${tag}in-a-tab-code-light-1280`)
+    const wrong = codes()[0] === '1234 5678' ? '8765 4321' : '1234 5678'
+    await line.locator('input').fill(wrong)
+    await line.getByRole('button', { name: 'Go on' }).click()
+    ok(!!(await until(async () => /isn't the code shown/.test(await line.innerText()), 5000)) && (await kit.api(`/bots/${id}`)).draft, 'a wrong one: said, and nothing made')
+    ok((await tried(kit.api('/terminal-code', { code: codes()[0] }))).status === 403, 'a program can\'t type it')
+    await line.locator('input').fill(codes()[0])
+    await line.getByRole('button', { name: 'Go on' }).click()
+    ok(!!(await until(async () => !(await kit.api(`/bots/${id}`)).draft, 15000)) && !(await line.count()), 'the right one: made, by itself, and the line goes', await kit.api(`/bots/${id}`).then((x) => x.draft))
+    // The same page again: not asked for a while.
+    const n = codes().length
+    const res = await p.evaluate(async (x) => { const mod = performance.getEntriesByType('resource').length; const r = await fetch(`/api/bots/${x}/tokens`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ appToken: 'xapp-test', botToken: 'xoxb-test' }) }); return { status: r.status, code: (await r.json()).code, mod: mod > 0 } }, id)
+    ok(res.status === 403 && res.code === 'terminalCode', 'its tokens, sent by something else in that browser: asked for a code of its own', res)
+    ok(codes().length === n + 1, 'which is a new one', codes().length)
+    ok(!errors.length, 'no page errors', errors)
+    await ctx.close()
+    // Five wrong ones end it.
+    const last = codes().at(-1).replace(' ', '')
+    const bad = last === '11111111' ? '22222222' : '11111111'
+    const tries = []
+    for (let i = 0; i < 5; i++) tries.push(await tried(tab('/terminal-code', { code: bad })))
+    const after = await tried(tab('/terminal-code', { code: last }))
+    ok(tries.every((r) => r.status === 400) && after.status === 409 && after.code === 'codeOver', 'five wrong ones: that code is over, the right one too', { tries: tries.map((r) => r.code), after })
+    await tried(tab(`/bots/${id}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' }))
+    ok(codes().length === n + 1, 'and another isn\'t shown at once')
+    for (const [mode, width] of [['dark', 1280], ['light', 390], ['dark', 390], ['light', 320]]) {
+      const other = await draftOn(kit, `Tally ${width}`)
+      const x = await page(b, kit.url, { mode, theme: 'sky', width, height: width < 700 ? 780 : 860 })
+      await openIt(x.p, other)
+      await x.p.locator('.bc-proposal .btn.primary').first().click({ timeout: 15000 })
+      const l = x.p.locator('[data-terminal-code]')
+      ok(await l.waitFor({ timeout: 10000 }).then(() => true, () => false), `${mode}, ${width} px: the place to type it`)
+      await sleep(400)
+      if (width < 700) { const f = await phoneFaults(x.p, '[data-terminal-code]'); ok(!Object.keys(f).length, `${mode}, ${width} px: nothing too small, cut off or off the screen`, f) }
+      await shot(x.p, `${tag}in-a-tab-code-${mode}-${width}`)
+      await l.getByRole('button', { name: 'Not now' }).click()
+      ok(!!(await until(async () => !(await l.count()), 4000)) && /Type the code/.test(await x.p.locator('.bc').innerText()), `${mode}, ${width} px: Not now: gone, and the chat says why it isn't made`)
+      await x.ctx.close()
+    }
+  })
+
+  await part('no app and no terminal', async () => {
+    const kit = await startKit('in-a-tab-none', { config: { trials: { 'slack-bot': true } } })
+    kits.push(kit)
+    await kit.api('/setup', { name: 'Tester' })
+    const x = await kit.api('/bots', { name: 'Atlas' })
+    const r = await tried(asPerson(kit, { cookieOnly: true })(`/bots/${x.id}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' }))
+    ok(r.status === 403 && r.code === 'person' && /on a phone paired with .+, or in its own page with a code when Bridge AI runs in a terminal/.test(r.said) && !/type this code/.test(kit.log()), 'started without a terminal: no code written where a program could read it, and it says what to do', r)
+  })
+} catch (e) { ok(false, `crashed: ${e.stack}`) } finally {
+  await b.close()
+  for (const k of kits) await k.stop()
+  await slack?.stop?.()
+  await relay?.stop?.()
+  await model.stop?.()
+}
+process.exit(done().fail ? 1 : 0)

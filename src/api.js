@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { locale, t } from './i18n/index.js'
 import { consentAsked, settleConsent } from './aiconsent.js'
+import { codeAsked, codeHeaders, settleCode } from './terminalcode.js'
 import { apply as applyList, applyObj } from '../shared/listdelta.js'
 import { watchPulse } from './pulse.js'
 import { askAgainNow } from './lazyRetry.js'
@@ -138,7 +139,7 @@ async function call(url, { asked = [], ...opts } = {}) {
   const res = await fetch(url, {
     ...(later ? { priority: 'low' } : {}),
     ...opts,
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    headers: { 'Content-Type': 'application/json', ...codeHeaders(url), ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   }).catch((e) => { throw noAnswer(url, e) })
   const data = await jsonOf(res).catch((e) => { throw noAnswer(url, e) })
@@ -153,6 +154,11 @@ async function call(url, { asked = [], ...opts } = {}) {
   if (consentAsked(res.status, data, asked)) {
     await settleConsent(url, data)
     return call(url, { ...opts, asked: [...asked, data.consent.provider.id] })
+  }
+  // Bridge AI running with no app here: the code it shows in its terminal, then this again.
+  if (codeAsked(res.status, data, asked)) {
+    await settleCode(data)
+    return call(url, { ...opts, asked: [...asked, 'terminalCode'] })
   }
   // code: set when the app can offer a fix (EPERM, noBrew, calendarAccess...). status: there was an
   // answer (a failed fetch has none). data: all of it (what came with it: the account's devices...).

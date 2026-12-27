@@ -6,6 +6,7 @@ import ConnectFlow from './ConnectFlow.jsx'
 import { api } from '../../api.js'
 import { t } from '../../i18n/index.js'
 import { useEnter, EnterHint } from '../EnterHint.jsx'
+import { InAppFirst } from '../OpenInApp.jsx'
 import { where } from '../settings/search.js'
 import './bots-page.css'
 
@@ -434,6 +435,7 @@ export default function BotChat({ id = null, draft = false, phone = false, d = n
       <AssistHead what={!id ? t('New bot') : draft ? t('Setting up {bot}', { bot: name }) : name} onClose={onClose} closeLabel={t('Close AI Assist')}>
         {s?.assist?.model && <span className="muted small bc-model" title={t('AI Assist answers with {model}', { model: s.assist.model.label })}>{s.assist.model.label}</span>}
       </AssistHead>
+      {(!live || showConnect) && <InAppFirst place={id ? `bot:${id}` : 'bots'}>{live ? t('Its connection\'s tokens are set in Bridge AI\'s own window: in a browser tab, Bridge AI can\'t tell it\'s you.') : t('You can plan the bot here. The last steps, Create and its connection\'s tokens, are done in Bridge AI\'s own window, where Bridge AI can tell it\'s you.')}</InAppFirst>}
       <ol className="bc-msgs" aria-live="polite">
         <li className="bc-msg bc-assist">
           <p>{live ? t('Say what to change in {bot}, in your own words: "also answer in #support", "read ~/docs too", "use the tracker MCP server". I show you what would change first.', { bot: name }) : t('What\'s this bot for? Say it in your own words, with the folder it answers from if there is one. Then where it should answer, and who may ask it. I\'ll propose the whole bot for you to look over before anything is made.')}</p>
