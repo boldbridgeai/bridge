@@ -215,3 +215,7 @@ export const withNodeShim = (PATH = '') => {
   return [...dirs, ...(own && !dirs.includes(own) ? [own] : []), shim].filter(Boolean).join(path.delimiter)
 }
 if (IN_APP) process.env.PATH = withNodeShim(process.env.PATH)
+
+// A name as a disk that ignores case and Unicode's forms takes it (a Mac's: ſecrets is secrets, the
+// Kelvin sign is k), to compare two by. Never one to open a file with.
+export const asDisk = (name) => String(name).normalize('NFD').toUpperCase().toLowerCase().normalize('NFC')
