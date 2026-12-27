@@ -28,7 +28,7 @@ import * as notesync from '../shared/notesync.js'
 import * as voices from './voices.js'
 import * as sights from './sights.js'
 import * as doctext from './doctext.js'
-import { DECK_RULES, withoutPictures } from './studio.js'
+import { DECK_RULES, slidesIn, withoutPictures } from './studio.js'
 import { unpictured, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
 import { canOpen } from './files.js'
 import { mayLook, noteAsked } from './projects.js'
@@ -5700,8 +5700,11 @@ export async function deck(id, { model, allowed = null } = {}) {
     'Answer with the deck and nothing else: a front matter block (---, marp: true, paginate: true, ---), then its slides.',
   ].filter(Boolean).join('\n')
   const r = await replyAny(use, [{ role: 'user', text: ask }], { system: 'You turn meeting notes into clear, short slide decks in Marp Markdown.', ...how(pick) })
-  let md = await withoutPictures(String(r.text || '').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1').trim())
-  if (!/^---\s*\n[\s\S]*?\bmarp:\s*true\b/.test(md)) md = `---\nmarp: true\npaginate: true\n---\n\n${md.replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '')}`
+  const answer = String(r.text || '').replace(/\r\n?/g, '\n').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1').trim()
+  let front = /^---[ \t]*\n(?:[^\n]*\n){0,100}?---[ \t]*(?:\n|$)/.exec(answer)?.[0] || ''
+  if (!/^\s*(?:marp|title|theme|paginate|pack)\s*:/m.test(front)) front = '' // (a slide of its own)
+  const slides = slidesIn(answer.slice(front.length)).join('\n\n---\n\n')
+  const md = await withoutPictures(`${/^\s*marp:\s*true\b/m.test(front) ? front.trim() : '---\nmarp: true\npaginate: true\n---'}\n\n${slides}`)
   const dir = path.join(DATA, 'studio', 'files')
   fs.mkdirSync(dir, { recursive: true })
   const stem = fileSafe(`${m.title} deck`)

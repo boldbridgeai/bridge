@@ -15,6 +15,7 @@ import * as doctext from './doctext.js'
 import * as parts from './studioparts.js'
 import { isLockFile } from '../shared/lockfile.js'
 import { DRAWN } from '../shared/deckdraw.js'
+import { butCode } from '../shared/unpictured.js'
 
 const DIR = path.join(DATA, 'studio')
 const VERSIONS = path.join(DIR, 'versions')
@@ -771,16 +772,19 @@ export async function deckSource(from, upload) {
 // A model's deck without the pictures it wasn't to put in (DECK_RULES): one from the web would tell its
 // server the deck was opened, with whatever the address carries. Its words stay, as a link to it. had:
 // the deck it was given, whose own pictures stay. What counts is what the deck asks for once it's drawn
-// (webDrawn), not how it's written: an address can be spelt so that its text doesn't show it.
+// (webDrawn), not how it's written: an address can be spelt so that its text doesn't show it. A slide's
+// code stays as it is.
 export async function withoutPictures(md, given = '') {
   const [text, had] = [lf(md), lf(given)]
+  if (text.length > LONGEST) throw new Error('The model\'s answer is far too long for a deck, so it wasn\'t kept. Try again, or pick another model.')
   const PIC = /!\[[^[\]\n]{0,300}(\]\([^)\n]{0,2000}\))/
   const own = new Set([...String(had).matchAll(new RegExp(PIC, 'g'))].map((m) => m[1]))
   const at = new RegExp(PIC, 'y')
-  const out = ended(text)
+  const plain = (x) => x
     .replace(/<style\b[^>]{0,200}>[\s\S]*?(?:<\/style>|$)/gi, (m) => (had.includes(m) ? m : ''))
-    .replace(/url\(\s*(?:["']\s*)?(?:https?:)?\/\/[^)\n]{0,2000}\)|@import[^;\n]{0,2000};?/gi, (m) => (had.includes(m) ? m : 'none'))
-    .replace(/(?<!!)!+(?=\[)/g, (m, i, all) => { at.lastIndex = i + m.length - 1; return own.has(at.exec(all)?.[1]) ? m : '' })
+    .replace(/(url)(\(\s*(?:["']\s*)?(?:https?:)?\/\/[^)\n]{0,2000}\))|@import[^;\n]{0,2000};?/gi, (m, url, to) => (had.includes(m) ? m : url ? `${url} ${to}` : 'none'))
+    .replace(/(?<!!)!+(?=\[)/g, (m, i, all) => { at.lastIndex = i + m.length - 1; const pic = at.exec(all)?.[1]; return own.has(pic) ? m : pic && m === '!' ? '' : `${m} ` })
+  const out = ended(text).split(SLIDES).map((x, i) => (i % 2 ? x : butCode(x, plain))).join('')
   const theirs = new Set(await webDrawn(had))
   const asks = async (x) => (await webDrawn(x)).some((a) => !theirs.has(a))
   if (!await asks(out)) return out
@@ -799,10 +803,12 @@ export async function withoutPictures(md, given = '') {
   left += out.slice(from)
   if (!await asks(left)) return left
   // Still one: no comment and no style at all.
-  left = left.replace(/<(?=!--|\/?style)/gi, '&lt;').replace(/(?<!!)!+(?=\[)/g, '').replace(/^---[ \t]*\n(?:[\s\S]*?\n---[ \t]*(?=\n|$))?/, '')
+  left = left.replace(/<(?=!--|\/?style)/gi, '&lt;').replace(/!(?=\[)/g, '! ').replace(/^---[ \t]*\n(?:[\s\S]*?\n---[ \t]*(?=\n|$))?/, '')
   if (await asks(left)) throw new Error('The model\'s deck asked for pictures from the web in a way Bridge AI couldn\'t take out, so it wasn\'t kept. Try again, or pick another model.')
   return left
 }
+const LONGEST = 200_000
+const SLIDES = /(\n[ \t]*---[ \t]*(?=\n|$))/
 const lf = (x) => String(x ?? '').replace(/\r\n?/g, '\n')
 // A comment that's never ended is text: what comes after it on another slide can't end it.
 function ended(md) {
@@ -842,13 +848,17 @@ async function webDrawn(md) {
 // The slides in a model's answer: its fence and front matter taken off, split at its lines of ---.
 export async function deckAnswer(text, had = '') {
   let md = lf(text).trim()
-  const fence = /```(?:markdown|md|marp)?[ \t]*\n([\s\S]*?)\n```/.exec(md)
+  // (Its own fence is around all of it, maybe after a line of its own: one further on is a slide's code.)
+  const fence = /^(?:[^\n#<-][^\n]*:[ \t]*\n\s*)?```(?:markdown|md|marp)?[ \t]*\n([\s\S]*)\n```[ \t]*(?:\n|$)/.exec(md)
   if (fence) md = fence[1].trim()
   md = md.replace(/^---[ \t]*\n[\s\S]*?\n---[ \t]*\n/, (m) => (/^\s*(marp|title|theme|paginate|pack)\s*:/m.test(m) ? '' : m))
-  const cut = (x) => x.split(/\n[ \t]*---[ \t]*\n/).map((s) => s.trim()).filter((s) => s && s !== '---').slice(0, 40)
-  const slides = cut(await withoutPictures(cut(md).map(ended).join('\n\n---\n\n'), had))
+  return { slides: slidesIn(await withoutPictures(slidesIn(md).join('\n\n---\n\n'), had)) }
+}
+// A deck's slides, split at its lines of ---: the first 40.
+export function slidesIn(md) {
+  const slides = md.split(/\n[ \t]*---[ \t]*\n/).map((s) => s.trim()).filter((s) => s && s !== '---').slice(0, 40).map(ended)
   if (!slides.length) throw new Error('The model\'s answer had no slides in it. Try again, or pick another model.')
-  return { slides }
+  return slides
 }
 
 // ---------- Design packs ----------

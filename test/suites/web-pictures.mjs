@@ -410,11 +410,21 @@ try {
     const asked2 = await api('/studio/deck/ai', { root, path: 'deck.md', mode: 'deck', prompt: 'Launch day 🚀 :rocket:' }).catch((e) => ({ error: e.message }))
     ok(/^# Launch day 🚀 :rocket:/m.test(asked2.slides?.[0] || ''), 'AI Assist\'s deck in Studio with an emoji in it comes', asked2.error || asked2.slides)
     const t0 = Date.now()
-    for (const x of ['!['.repeat(100_000), '<style>'.repeat(20_000), 'url(//'.repeat(50_000), '<!--'.repeat(50_000), `${'<!--'.repeat(50_000)}-->`, Array.from({ length: 1000 }, (_, i) => `<!-- _backgroundImage: "\\x75rl(${E}/${i}.png)" -->`).join('\n\n')]) await withoutPictures(x)
+    for (const x of ['!['.repeat(99_000), '<style>'.repeat(20_000), 'url(//'.repeat(30_000), '<!--'.repeat(49_000), `${'<!--'.repeat(49_000)}-->`, Array.from({ length: 1000 }, (_, i) => `<!-- _backgroundImage: "\\x75rl(${E}/${i}.png)" -->`).join('\n\n')]) await withoutPictures(x)
     ok(Date.now() - t0 < 4000, 'an answer made to trip it is read in moments', Date.now() - t0)
     const took = {}
-    for (const x of ['!', '![', 'words and ! ']) { const t = performance.now(); await withoutPictures(x.repeat(Math.ceil(1e6 / x.length))); took[x] = Math.round(performance.now() - t) }
-    ok(Object.values(took).every((ms) => ms < 1000), 'and a megabyte of marks in under a second', took)
+    for (const x of ['!', '![', 'words and ! ']) { const t = performance.now(); await withoutPictures(x.repeat(Math.floor(199_000 / x.length))); took[x] = Math.round(performance.now() - t) }
+    ok(Object.values(took).every((ms) => ms < 1000), 'and one of nothing but marks in under a second', took)
+    const t1 = performance.now()
+    const many = await deckAnswer(`# A\n\n${'---\n'.repeat(49_000)}\n# B`, '')
+    const long = await Promise.all(['<style ', '---\n', 'words '].map((x) => withoutPictures(x.repeat(170_000)).then(() => null, (e) => e.message)))
+    ok(many.slides.join('|') === '# A|# B' && long.every((x) => /too long for a deck/.test(x)) && performance.now() - t1 < 2000, 'a deck of nothing but new slides is cut first, and one far too long is refused in words', { slides: many.slides.length, long, ms: Math.round(performance.now() - t1) })
+    const lesson = `# Pictures\n\n\`\`\`css\n.a { background: url(https://pictures.example/a.png) }\n\`\`\`\n\n~~~md\n![alt](https://pictures.example/a.png)\n<style>p{}</style>\n~~~\n\nGreat! It's [1].`
+    ok((await deckAnswer(lesson, '')).slides[0] === lesson, 'a code sample on a slide keeps the pictures it shows how to write', (await deckAnswer(lesson, '')).slides)
+    const own = '# One\n\n```\nnpm test\n```\n\n---\n\n# Two'
+    ok((await deckAnswer(own, '')).slides.length === 2 && (await deckAnswer(`Here's the deck:\n\n\`\`\`markdown\n${own}\n\`\`\``, '')).slides.join('|') === (await deckAnswer(own, '')).slides.join('|'), 'nor is one taken for the whole answer', (await deckAnswer(own, '')).slides)
+    const flips = `# One\n\n\`\`\`\nx\n\n---\n\n\`\`\`\n\`\`\`\n![x](${E}/x.png)\n\`\`\``
+    ok((await deckAnswer(flips, '')).slides.every((x) => !asks(x).length), 'and no slide has one that shows once another is taken out', (await deckAnswer(flips, '')).slides)
   })
   const F = '```'
   // What a note is read by: this page's Markdown, and another's, both with its HTML.
