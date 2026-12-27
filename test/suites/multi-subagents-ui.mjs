@@ -473,7 +473,11 @@ try {
     const titleAt = (w) => (w === 320 ? `Tidy up 320\u202e ?ylppA \u202c\n${'and a name that goes on '.repeat(5)}` : `Tidy up ${w}`)
     const long = 'fill long.md: 4000\nwrite zz-last.js: // the last of it\nbytes logo.png'
     const plainLooks = (card) => card.locator('.sa-ask-acts button').evaluateAll((l) => l.map((e) => [e.innerText.trim(), e.classList.contains('primary')]))
-    const change = async (role, text, more = {}) => { const x = await mcp(O, 'run_subagent', { kind: 'claude', role, prompt: text, mode: 'worktree', ...more }); return x.id }
+    const change = async (role, text, more = {}) => { const x = await mcp(O, 'run_subagent', { kind: 'claude', role, prompt: text, mode: 'worktree', ...more })
+      // (More runs than a session starts by itself: a person's OK for the next ten.)
+      if ((await item(x.id)).needs === 'budget') { await kit.app(`/agents/${oid}/subagents/${x.id}/budget`, { ok: true }); await until(async () => { const i = await item(x.id); return i.status !== 'running' && i.needs !== 'budget' }, 30000, 200) }
+      return x.id
+    }
     if (!IS_MAC) skip('the card that asks to apply', 'applying is a Mac\'s for now')
     for (const [w, mode, theme] of IS_MAC ? [[1440, 'light', 'sky'], [390, 'dark', 'midnight'], [320, 'light', 'sky']] : []) {
       const phone = w < 600
@@ -522,8 +526,8 @@ try {
       const lines = (await item(lid)).diff.lines
       const n = lines.toLocaleString('en-US')
       ok((await card.locator('.sa-diff summary').innerText()).includes(`(${n} lines)`) && /These aren't text, so what's in them can't be shown here:\s*logo\.png/.test(await card.innerText()), `${w} px: the card says how much there is, and what can't be shown`, await card.innerText())
-      ok(JSON.stringify(await plainLooks(card)) === JSON.stringify([['Apply anyway', true], ["Don't apply", false]]), `${w} px: with no settings among them, the buttons as they were`, await plainLooks(card))
-      await card.locator('button', { hasText: 'Apply anyway' }).click()
+      ok(JSON.stringify(await plainLooks(card)) === JSON.stringify([['Apply', true], ["Don't apply", false]]), `${w} px: with nothing to say but that it has no passing check, its button is Apply`, await plainLooks(card))
+      await card.locator('button', { hasText: /^Apply$/ }).click()
       ok(/There are [\d,]+ lines, more than you've been shown\./.test(await card.innerText()) && await card.locator('button', { hasText: 'Apply all of them' }).count() === 1 && !fs.existsSync(path.join(OTHER, 'long.md')), `${w} px: Apply before the rest was shown: asked once more, nothing applied`, await card.innerText())
       if (phone) ok(!(await small(p, '.sa-ask')).length, `${w} px: its tap targets a whole 44 px too`, await small(p, '.sa-ask'))
       await snap(p, `subagents-long-ask-${mode}-${w}`)
@@ -537,9 +541,49 @@ try {
       for (let i = 0; i < 10 && await card.locator('button', { hasText: 'Show more' }).count(); i++) { const was = (await text.textContent()).length; await card.locator('button', { hasText: 'Show more' }).click(); await until(async () => (await text.textContent()).length > was, 10000, 50) }
       const whole = await text.textContent()
       ok(whole.includes('+line 4000 of the long one') && whole.includes('+// the last of it') && whole.split('\n').length - 1 === lines && await card.locator('.sa-diff-foot .sa-note').count() === 0, `${w} px: Show more goes on to its end: every line of it`, { lines, shown: whole.split('\n').length - 1 })
-      await card.locator('button', { hasText: 'Apply anyway' }).click()
+      await card.locator('button', { hasText: /^Apply$/ }).click()
       ok(!!(await until(() => fs.existsSync(path.join(OTHER, 'zz-last.js')), 15000, 200)), `${w} px: all of it shown: Apply applies it`)
       git(OTHER, 'clean', '-fdq')
+
+      // A file it changed is changed in the folder while its card is up: nothing applied, by whatever's
+      // pressed, and what there is to do instead.
+      const nid = await change(`No longer fits ${w}`, 'write hello.txt: from the worker')
+      await mcp(O, 'apply_subagent', { id: nid })
+      await until(async () => (await card.innerText().catch(() => '')).includes(`No longer fits ${w}`), 20000, 200)
+      fs.writeFileSync(path.join(OTHER, 'hello.txt'), 'yours\n')
+      await card.locator('button', { hasText: /^Apply$/ }).click()
+      const noFit = p.locator('.sa-ask[data-subagent-ask="overlap"]')
+      await noFit.waitFor({ timeout: 20000 })
+      const why = await noFit.innerText()
+      const acts = await noFit.locator('.sa-ask-acts button').allInnerTexts()
+      ok(/Its changes can't be applied\. Your folder is as it was\./.test(why) && /These have changed in your folder since it started, so its changes no longer fit:\s*hello\.txt/.test(why) && read(path.join(OTHER, 'hello.txt')) === 'yours\n' && !(await item(nid)).canApply, `${w} px: a file changed while the card is up: nothing applied, and the card says which file`, why)
+      ok(acts.map((x) => x.trim()).join('|') === 'Ask it to redo this on the new files|Discard' && await p.locator('.sa-tray button', { hasText: /^Apply/ }).count() === 0, `${w} px: it can be asked for again or discarded, and nothing there applies it`, acts)
+      await noFit.locator('.sa-diff summary').click()
+      await noFit.locator('button', { hasText: 'Copy as a patch' }).waitFor({ timeout: 10000 })
+      ok(/\+from the worker/.test(await noFit.locator('.sa-diff .sa-out').innerText()), `${w} px: with its changes to read, and to copy as a patch`)
+      await noFit.locator('.sa-diff summary').click()
+      if (phone) ok(!(await small(p, '.sa-ask')).length && await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, `${w} px: whole tap targets, nothing off the side`, await small(p, '.sa-ask'))
+      await p.waitForTimeout(400)
+      await snap(p, `subagents-no-fit-${mode}-${w}`)
+      if (w !== 320) {
+        await noFit.locator('button', { hasText: 'Ask it to redo' }).click()
+        const sent = await until(async () => (await noFit.locator('button', { hasText: /^Asked$/ }).count()) && (await p.locator('.console').innerText()).replace(/\s+/g, ' ').includes(`Run your subagent “No longer fits ${w}” (${nid}) again on the files as they are now, then discard the old one.`), 20000, 200)
+        ok(!!sent, `${w} px: asked to redo it, the agent gets a message saying which one and why`, (await p.locator('.console').innerText()).slice(-900))
+      }
+      await noFit.locator('button', { hasText: 'Discard' }).click()
+      ok(!!(await until(async () => !(await noFit.count()) && (await item(nid)).applied === 'discarded', 15000, 200)) && read(path.join(OTHER, 'hello.txt')) === 'yours\n', `${w} px: discarded, its card is gone and the folder as you left it`)
+      git(OTHER, 'checkout', '-q', '--', '.')
+
+      // A check that failed is more to say than none.
+      if (w === 1440) {
+        const fid = await change('Failed check', 'write hello.txt: x', { verifyCommand: 'exit 3' })
+        await p.locator('.sa-ask[data-subagent-ask="verify"] button', { hasText: 'Run check' }).click()
+        await until(async () => (await item(fid)).check?.state === 'failed', 20000, 200)
+        await mcp(O, 'apply_subagent', { id: fid })
+        await until(async () => /Its check didn't pass/.test(await card.innerText().catch(() => '')), 20000, 200)
+        ok(JSON.stringify(await plainLooks(card)) === JSON.stringify([['Apply anyway', true], ["Don't apply", false]]), 'a check that failed: still Apply anyway', await plainLooks(card))
+        await tryApi(`/agents/${oid}/subagents/${fid}/apply`, { discard: true })
+      }
 
       // Its check still waiting: what it changes is said there too, before the check runs.
       if (w === 1440) {

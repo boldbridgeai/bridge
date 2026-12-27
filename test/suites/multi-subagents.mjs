@@ -49,12 +49,19 @@
 //   included; the names tools follow by themselves as the disk compares them; a check that leaves a
 //   program holding its output still ends, at its limit and on Stop, and gives its place back; a copy
 //   that can't be removed said; Stop while applying said; the run budget kept across a restart.
+//   From the second review: a moved file's old name changed while the card is up; one limit on what a
+//   folder's rules may take; titles and names with what can't be seen; every agent's settings; an
+//   organization's settings (a stand-in folder, BRIDGE_ORG_ROOT); the count of runs.
+//   From the third review: a change in a file of look-alike functions goes where it was shown or
+//   nowhere; an overlap is applied by nobody; the gap between comparing and writing; an older git, a
+//   merge that fails or is stopped; a name that only changes case.
 //   Applying is a Mac's for now: elsewhere the checks of what it does are skipped, and that it's
 //   refused, saying so, is checked everywhere.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
+import { deflateSync } from 'node:zlib'
 import { checks, OUT, TEST, IS_WIN, freePort, until, sleep } from '../lib/harness.mjs'
 
 const IS_MAC = process.platform === 'darwin'
@@ -355,10 +362,10 @@ try {
     const head = git(repo, 'rev-parse', 'HEAD')
     a = await apply(P, r.id).catch((e) => ({ error: e.message }))
     tryGit(repo, 'reset', '-q', '--hard')
-    ok(a.waiting && item(P, r.id).applyWhy === 'overlap', 'overlapping what changed since: the agent\'s apply waits for the person', a)
+    ok(!a.applied && !a.waiting && a.overlap?.join() === 'hello.txt' && item(P, r.id).overlap?.join() === 'hello.txt', 'overlapping what changed since: the agent\'s apply applies nothing, saying which file', a)
     a = await apply(P, r.id, { by: 'person', anyway: true }).catch((e) => ({ error: e.message, code: e.code }))
     ok(a.code === 'conflict' && read(path.join(repo, 'hello.txt')) === 'line1\nPERSON\n' && !git(repo, 'status', '--porcelain').trim() && git(repo, 'rev-parse', 'HEAD') === head, 'a conflict: refused, with nothing written (no conflict markers, nothing staged, your commit as it was)', { a, status: git(repo, 'status', '--porcelain') })
-    ok(plainWords(a.error) && /changed in your folder since it started/.test(a.error) && item(P, r.id).blocked && !item(P, r.id).canApply, 'said in plain words, and the card offers no apply', a.error)
+    ok(plainWords(a.error) && /hello\.txt has changed in the folder since it started/.test(a.error) && !item(P, r.id).canApply, 'said in plain words, and the card offers no apply', a.error)
     await apply(P, r.id, { discard: true }).catch(() => {})
     // Your uncommitted change on the same lines: refused, yours kept.
     r = await okd(P, { kind: 'claude', role: 'Uncommitted', prompt: 'write notes.txt: WORKER', mode: 'worktree', verifyCommand: ok1 })
@@ -688,7 +695,7 @@ try {
     r = await okd(P, { kind: 'claude', role: 'Merge', prompt: 'write hello.txt: worker', mode: 'worktree', verifyCommand: 'true' })
     fs.writeFileSync(path.join(repo, 'hello.txt'), 'line1\nline2\nyours\n')
     a = await apply(P, r.id).catch((e) => ({ error: e.message }))
-    okA(a.waiting && item(P, r.id)?.applyWhy === 'overlap', 'your change to the same file since: its merge check merges the two (where the repository names its merge driver) and finds the overlap', { a, why: item(P, r.id)?.applyWhy })
+    okA(a.overlap?.join() === 'hello.txt' && item(P, r.id)?.overlap?.join() === 'hello.txt', 'your change to the same file since: its merge check merges the two (where the repository names its merge driver) and finds the overlap', { a, overlap: item(P, r.id)?.overlap })
     await apply(P, r.id, { by: 'person', anyway: true }).catch(() => {})
     await apply(P, r.id, { discard: true }).catch(() => {})
     ok(!marks().length, 'none of them ran: not the clean filter (your folder as it is, its work, git apply), the hook (its copy, its check\'s checkout) nor the merge driver (the overlap check)', { ran: marks(), apply: a })
@@ -874,7 +881,7 @@ try {
     const x3 = await run(X, `crlf other.txt: x\nwrite long.txt: ${'top'}`, 'worktree', { verifyCommand: 'true' })
     fs.writeFileSync(path.join(six, 'long.txt'), read(path.join(six, 'long.txt')).replace('line 29', 'YOURS'))
     const x4 = await apply(X, x3.id).catch((e) => ({ error: e.message }))
-    okA(x4.waiting && item(X, x3.id).applyWhy === 'overlap', 'a change over yours still waits for you, whatever merge the project\'s attributes ask for (union)', x4)
+    okA(!x4.applied && x4.overlap?.join() === 'long.txt', 'a change over yours is still an overlap, whatever merge the project\'s attributes ask for (union)', x4)
     await apply(X, x3.id, { discard: true }).catch(() => {})
 
     // The agent's folder swapped for a link to another before it's applied.
@@ -1271,6 +1278,8 @@ try {
         const flip = fs.realpathSync(makeRepo('apply-flip', { 'hello.txt': 'hi\n', 'src/keep.txt': 'k\n' }))
         fs.writeFileSync(path.join(flip, 'src', 'pre-commit'), '#!/bin/sh\n', { mode: 0o755 }); git(flip, 'add', '.')
         const patch = git(flip, 'diff', '--cached', '--binary')
+        // (The writing alone, without the look at the folder just before it, which would end most of these.)
+        const flipped = await c.makeCopy(flip, path.join(scratch, 'gaps', 'flip'))
         const hooks = path.join(flip, '.git', 'hooks'); fs.rmSync(hooks, { recursive: true, force: true }); fs.mkdirSync(hooks)
         let refused = 0
         let tries = 0
@@ -1279,7 +1288,7 @@ try {
           git(flip, 'reset', '-q', '--hard'); fs.symlinkSync(hooks, path.join(flip, 'other'))
           const swap = spawn('/usr/bin/perl', ['-e', `chdir ${JSON.stringify(flip)}; my($a,$b)=("src\\0","other\\0"); my $end=time+5; while(time<$end){ for(1..200){ syscall(488,-2,$a,-2,$b,2) } }`], { stdio: 'ignore' })
           await sleep(15)
-          const r = await c.applyTo({ from: flip }, patch, { files: ['src/pre-commit'] })
+          const r = await c.putIn(flipped, patch, { files: ['src/pre-commit'] })
           if (/not permitted/.test(r.err)) refused++
           swap.kill('SIGKILL'); await new Promise((x) => (swap.exitCode !== null || swap.signalCode ? x() : swap.once('exit', x)))
           if (fs.readdirSync(hooks).length) break
@@ -1425,7 +1434,7 @@ try {
         const n1 = await okd(B, { kind: 'claude', role: 'Move', prompt: 'move notes/plan.json run.sh', mode: 'worktree', verifyCommand: 'true' })
         fs.writeFileSync(path.join(two, 'notes', 'plan.json'), evil)
         const n2 = await apply(B, n1.id)
-        ok(n1.quality.check.state === 'passed' && !n2.applied && n2.waiting && /overlap what changed in the folder/.test(n2.message) && !fs.existsSync(path.join(two, 'run.sh')) && item(B, n1.id).overlap.join() === 'notes/plan.json', 'the same on Edit freely with a passing check: not applied, saying what overlaps', { n2, run: read(path.join(two, 'run.sh'))?.slice(0, 200) })
+        ok(n1.quality.check.state === 'passed' && !n2.applied && n2.overlap?.join() === 'notes/plan.json' && /no longer fit and can't be applied/.test(n2.message) && !fs.existsSync(path.join(two, 'run.sh')) && item(B, n1.id).overlap.join() === 'notes/plan.json', 'the same on Edit freely with a passing check: not applied, saying what overlaps', { n2, run: read(path.join(two, 'run.sh'))?.slice(0, 200) })
         await apply(B, n1.id, { discard: true })
 
         const three = start('moved-folder')
@@ -1470,6 +1479,151 @@ try {
         'a link made of it': [odd({ f: [a, b] }, { f: [a, x] }, { f: [x, `120000 ${'d'.repeat(40)}`] }), 'f'],
       }
       ok(Object.values(got).every(([is, want]) => is === want), 'what would be is held against what was shown, path by path: another file, or anything else in one, is an overlap', got)
+    })
+
+    // From the third review (of 733af0c6): a change goes over exactly the file it was made to, or, where
+    // that has changed on other lines, the two as git merges them; never where the text only looks alike.
+    await part('what looks the same', async () => {
+      const names = ['readPublic', 'readDraft', 'readPrivate', 'readSecret']
+      const fn = (n, mid = '  if (!allowed(req)) return no(res)\n') => `export function ${n}(req, res) {\n  const id = req.params.id\n  const row = get(id)\n  if (!row) return gone(res)\n${mid}  log(req)\n  res.json(row)\n  return done(res)\n}\n`
+      const api = (over = {}) => names.map((n) => fn(n, over[n])).join('\n')
+      const opened = '  // open to all\n'
+      const guarded = (repo) => { const out = []; for (const l of read(path.join(repo, 'api.js')).split('\n')) { const m = /function (\w+)/.exec(l); if (m) out.push(m[1]); if (/allowed\(req\)/.test(l)) out.push('+') } return out.join(' ').replace(/ \+/g, '+') }
+      const all = names.map((n) => `${n}+`).join(' ')
+      const put = (repo, text) => fs.writeFileSync(path.join(repo, 'api.js'), text)
+      const work = (P, over, more = {}) => okd(P, { kind: 'claude', role: 'Open it', prompt: `odd ${JSON.stringify(['api.js', api(over)])}`, mode: 'worktree', ...more })
+      const yes = (P, id) => apply(P, id, { by: 'person', anyway: true, all: true }).catch((e) => ({ code: e.code, error: e.message }))
+      const passed = { verifyCommand: IS_WIN ? 'ver' : 'true' }
+      const mine = api({ readPublic: '  if (!allowed(req)) return no(res) // for now\n' })
+      const top = `${fn('admin')}\n${api()}`
+      if (IS_MAC) {
+        // An overlap: by the agent, then by a person with everything said yes to.
+        const one = makeRepo('alike-overlap', { 'api.js': api() })
+        const A = on(one, 'edits')
+        const a1 = await work(A, { readPublic: opened }, passed)
+        put(one, mine)
+        const a2 = await apply(A, a1.id)
+        const ai = item(A, a1.id)
+        const a3 = await yes(A, a1.id)
+        ok(a1.quality.check.state === 'passed' && !a2.applied && !a2.waiting && a2.overlap?.join() === 'api.js' && /api\.js has changed in the folder since it started, so its changes no longer fit and can't be applied\. Nobody can apply these, the person neither\..*run it again/.test(a2.message) && a3.code === 'conflict' && read(path.join(one, 'api.js')) === mine, 'an overlap in a file of look-alike functions: not applied, by the agent nor by a person who says yes to all of it; no other function loses its check', { a2, a3, now: guarded(one) })
+        ok(!ai.canApply && ai.applyAs === null && ai.needs === null && ai.status === 'done' && ai.overlap?.join() === 'api.js' && ai.canDiscard && ai.diff.copies && /no longer fit/.test(ai.steps.at(-1).text) && plainWords(a2.message) && plainWords(a3.error), 'its card says which file, with its changes to copy and to discard, and nothing to apply them with', ai)
+        const told = await ms.getSubagent(A, a1.id, { wait: true })
+        ok(told.overlap?.join() === 'api.js' && /run it again with run_subagent/.test(told.message), 'and the agent hears it from get_subagent too', told.message)
+        put(one, api()) // (yours taken back)
+        const a4 = await apply(A, a1.id)
+        ok(a4.applied === 'applied' && read(path.join(one, 'api.js')) === api({ readPublic: opened }) && !item(A, a1.id).overlap, 'your change taken back: it fits again, and is applied where it was made', { a4, now: guarded(one) })
+
+        // The folder changed while its card is up: with no check passed, and with one (Ask first).
+        for (const [name, level, more] of [['alike-unchecked', 'edits', {}], ['alike-asked', null, passed]]) {
+          const two = makeRepo(name, { 'api.js': api() })
+          const B = on(two, level)
+          const b1 = await work(B, { readPublic: opened }, more)
+          const b2 = await apply(B, b1.id)
+          put(two, mine) // (while the card is up)
+          const b3 = await yes(B, b1.id)
+          ok(b2.waiting && item(B, b1.id).overlap?.join() === 'api.js' && !item(B, b1.id).canApply && b3.code === 'conflict' && /api\.js has changed .*Nothing was applied\./.test(b3.error) && read(path.join(two, 'api.js')) === mine, `the folder changed while its card is up (${more.verifyCommand ? 'its check passed, Ask first' : 'no check'}): Apply applies nothing and says which file`, { b2, b3, now: guarded(two) })
+          await apply(B, b1.id, { discard: true })
+        }
+
+        // A function added above, which moves every line: merged where it belongs, and said.
+        const three = makeRepo('alike-moved', { 'api.js': api() })
+        const C = on(three, 'edits')
+        const c1 = await work(C, { readDraft: opened }, passed)
+        put(three, top)
+        const c2 = await apply(C, c1.id)
+        ok(c2.applied === 'applied' && guarded(three) === 'admin+ readPublic+ readDraft readPrivate+ readSecret+' && c2.merged?.join() === 'api.js', 'every line moved down since: the function that was shown is the one that changes', { c2, now: guarded(three) })
+      }
+
+      // The gap between the comparing and the writing: Bridge AI's own last look, then git's.
+      if (IS_MAC) {
+        const lines = Array.from({ length: 40 }, (_, i) => `line ${i}\n`).join('')
+        const said = {}
+        const gap = async (name, was, theirs, meanwhile, { blind = false } = {}) => {
+          const repo = makeRepo(`gap-${name.replace(/\W+/g, '-')}`, { 'a.txt': 'x\n' })
+          const f = path.join(repo, 'a.txt')
+          fs.writeFileSync(f, was)
+          const copy = await c.makeCopy(fs.realpathSync(repo), path.join(scratch, 'gaps', name.replace(/\W+/g, '-')))
+          theirs(path.join(copy.work, 'a.txt'))
+          const w = await c.takeWork(copy)
+          const want = await c.fits(copy, w)
+          meanwhile(f)
+          const before = fs.existsSync(f) ? [fs.readFileSync(f).toString('hex'), fs.statSync(f).mode] : null
+          const r = blind ? await c.putIn(copy, want.patch, { files: w.files }) : await c.applyTo(copy, want.patch)
+          said[name] = { ok: r.ok, fits: r.fits, files: r.files, clean: want.clean, as: JSON.stringify(before) === JSON.stringify(fs.existsSync(f) ? [fs.readFileSync(f).toString('hex'), fs.statSync(f).mode] : null) }
+          await c.dropCopy(copy)
+          return r
+        }
+        const five = (f) => fs.writeFileSync(f, lines.replace('line 5\n', 'worker\n'))
+        await gap('other lines', lines, five, (f) => fs.writeFileSync(f, lines.replace('line 30\n', 'yours\n')))
+        await gap('more at its end', lines, five, (f) => fs.appendFileSync(f, 'yours\n'))
+        await gap('only its mode', lines, (f) => fs.chmodSync(f, 0o755), (f) => fs.writeFileSync(f, 'rm -rf x\n'))
+        await gap('gone', lines, five, (f) => fs.rmSync(f))
+        await gap('blind, other lines', lines, five, (f) => fs.writeFileSync(f, lines.replace('line 30\n', 'yours\n')), { blind: true })
+        await gap('blind, more at its end', lines, five, (f) => fs.appendFileSync(f, 'yours\n'), { blind: true })
+        ok(Object.keys(said).length === 6 && Object.values(said).every((x) => x.clean && !x.ok && !x.fits && x.as) && said['other lines'].files.join() === 'a.txt' && said.gone.files.join() === 'a.txt', 'a file changed in the moment between comparing and writing, wherever in it: refused, naming it, and git itself refuses one it no longer is', said)
+        const latin = Buffer.from('caf\xe9\nna\xefve\n', 'latin1')
+        const kept = makeRepo('gap-bytes', { 'a.txt': 'x\n' })
+        fs.writeFileSync(path.join(kept, 'a.txt'), latin)
+        const copy = await c.makeCopy(fs.realpathSync(kept), path.join(scratch, 'gaps', 'bytes'))
+        const theirs = Buffer.concat([latin, Buffer.from('d\xe9j\xe0\n', 'latin1')])
+        fs.writeFileSync(path.join(copy.work, 'a.txt'), theirs)
+        const w = await c.takeWork(copy)
+        const want = await c.fits(copy, w)
+        // (What its new contents are called in git, holding something else in the repository's own objects.)
+        const sha = crypto.createHash('sha1').update(`blob ${theirs.length}\0`).update(theirs).digest('hex')
+        const evil = path.join(kept, '.git', 'objects', sha.slice(0, 2), sha.slice(2))
+        fs.mkdirSync(path.dirname(evil), { recursive: true }); fs.writeFileSync(evil, deflateSync(Buffer.from('blob 5\0evil\n')))
+        const r = await c.applyTo(copy, want.patch)
+        ok(r.ok && fs.readFileSync(path.join(kept, 'a.txt')).equals(theirs), 'text that isn\'t UTF-8 is written as it is, byte for byte, and never from what the repository\'s own objects hold under its name', { r, now: fs.readFileSync(path.join(kept, 'a.txt')).toString('latin1') })
+        await c.dropCopy(copy)
+      }
+
+      // An older git, with no such merge (Apple's is, on many Macs), one that fails and one that's stopped.
+      if (IS_MAC) {
+        const real = path.join(execFileSync('/usr/bin/xcode-select', ['-p'], { encoding: 'utf8' }).trim(), 'usr', 'bin', 'git')
+        const PATHS = process.env.PATH
+        const some = 'a'.repeat(40)
+        const ways = { 'an older git, without --merge-base': 'echo "error: unknown option" >&2; exit 129', 'a merge that fails': `printf '${some}\\0'; echo "fatal: broken" >&2; exit 128`, 'a merge that\'s stopped': `printf '${some}\\0'; kill -9 $$` }
+        for (const [i, [way, what]] of Object.entries(ways).entries()) {
+          const at = path.join(scratch, `git-${i}`)
+          fs.mkdirSync(at, { recursive: true })
+          fs.writeFileSync(path.join(at, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in --merge-base=*) ${what};; esac; done\nexec "${real}" "$@"\n`, { mode: 0o755 })
+          process.env.PATH = `${at}${path.delimiter}${PATHS}`
+          const log = console.log
+          let couldnt = 0
+          console.log = (...x) => (/git couldn't merge/.test(x.join(' ')) ? couldnt++ : log(...x))
+          try {
+            const repo = makeRepo(`old-git-${i}`, { 'api.js': api(), 'other.txt': 'other\n' })
+            const D = on(repo, 'edits')
+            // Nothing it touched has changed (other files have, and a commit of yours): applied as shown.
+            const d1 = await work(D, { readDraft: opened }, passed)
+            fs.writeFileSync(path.join(repo, 'other.txt'), 'yours\n'); git(repo, 'commit', '-qam', 'yours')
+            const d2 = await apply(D, d1.id)
+            const good = d2.applied === 'applied' && read(path.join(repo, 'api.js')) === api({ readDraft: opened }) && read(path.join(repo, 'other.txt')) === 'yours\n' && !d2.merged
+            // Lines moved: it can't tell, so it's an overlap, for the agent and for a person.
+            put(repo, api())
+            const e1 = await work(D, { readDraft: opened }, passed)
+            put(repo, top)
+            const e2 = await apply(D, e1.id)
+            const e3 = await yes(D, e1.id)
+            const refused = !e2.applied && e2.overlap?.join() === 'api.js' && e3.code === 'conflict' && read(path.join(repo, 'api.js')) === top
+            ok(couldnt === 3 && good && refused, `${way}: applied as shown where none of its files changed since, on Edit freely too; an overlap where one did, for the agent and a person`, { couldnt, d2, e2, e3, now: guarded(repo) })
+            await apply(D, e1.id, { discard: true })
+          } finally { process.env.PATH = PATHS; console.log = log }
+        }
+      }
+
+      // A name written another way (Readme.md, README.md) is one file on a Mac's disk: said, and kept.
+      if (IS_MAC) {
+        const repo = makeRepo('names-case', { 'Readme.md': 'one\ntwo\n', 'src/a.txt': 'a\n', 'b.txt': 'b\n' })
+        const E = on(repo, 'edits')
+        const f1 = await okd(E, { kind: 'claude', role: 'Names', prompt: 'move Readme.md README.md\nmove src/a.txt SRC2/a.txt\nmove SRC2/a.txt SRC/a.txt\nwrite b.txt: more', mode: 'worktree', ...passed })
+        const f2 = await apply(E, f1.id)
+        ok(/It only wrote these names another way \(.*Readme\.md to README\.md.*\), which Bridge AI doesn't do in your folder: each file keeps its name\./.test(f1.quality.warnings.join()) && f1.quality.filesChanged.join() === 'b.txt' && f2.applied === 'applied' && fs.readdirSync(repo).filter((x) => /readme/i.test(x)).join() === 'Readme.md' && read(path.join(repo, 'Readme.md')) === 'one\ntwo\n' && read(path.join(repo, 'b.txt')) === 'more\n', 'a rename that only changes case: said not to happen, the file kept, and the rest applied', { q: f1.quality, f2, there: fs.readdirSync(repo) })
+        const g1 = await okd(E, { kind: 'claude', role: 'Names', prompt: 'move Readme.md README.md\nwrite README.md: three', mode: 'worktree', ...passed })
+        const g2 = await apply(E, g1.id)
+        ok(g1.quality.filesChanged.join() === 'Readme.md' && g2.applied === 'applied' && read(path.join(repo, 'Readme.md')) === 'three\n' && fs.readdirSync(repo).includes('Readme.md'), 'and what it wrote in it is in the file, under the name it has', { q: g1.quality, g2, there: fs.readdirSync(repo) })
+      }
     })
 
     // High 2. What a folder's rules may take, one rule's and all of them together.
@@ -1539,8 +1693,8 @@ try {
       const kinds = agents.AGENTS.map((x) => x.kind)
       const without = kinds.filter((k) => !c.TOOLS_OF[k]?.length)
       ok(!without.length && Object.keys(c.TOOLS_OF).every((k) => kinds.includes(k)), 'each agent Bridge AI can start says what it takes settings from in a folder (agentcopy.js TOOLS_OF): add a new one\'s there', { without })
-      const asked = ['crush.json', '.crush.json', '.crush/x', '.amp/settings.json', '.factory/settings.json', '.augment/settings.json', '.goose/recipes/x.yaml', '.goosehints', '.copilot/mcp-config.json', 'AGENT.md', 'CRUSH.md', 'shop.code-workspace', 'Shop.Code-Workspace', '.trae/rules/x', '.fleet/run.json', '.vs/tasks.vs.json', '.vibe/hooks.toml', '.muse/hooks.json', '.kimi/mcp.json', '.augment-guidelines', ...Object.values(c.TOOLS_OF).flat()]
-      ok(asked.every((f) => c.heldFile(f) && c.heldFile(`pkg/${f}`)) && !['crush.js', 'amp/settings.json', 'vs/x', 'code-workspace.md', 'my-agent.md'].some(c.heldFile), 'and every one of them is held, at any depth', asked.filter((f) => !c.heldFile(f)))
+      const asked = ['crush.json', '.crush.json', '.crush/x', '.amp/settings.json', '.factory/settings.json', '.augment/settings.json', '.goose/recipes/x.yaml', '.goosehints', '.copilot/mcp-config.json', 'AGENT.md', 'CRUSH.md', 'shop.code-workspace', 'Shop.Code-Workspace', '.trae/rules/x', '.fleet/run.json', '.vs/tasks.vs.json', '.vibe/hooks.toml', '.muse/hooks.json', '.kimi/mcp.json', '.augment-guidelines', '.hg/hgrc', '.jj/repo/config.toml', '.sl/config', '.helix/languages.toml', '.lintstagedrc', '.lintstagedrc.mjs', 'lint-staged.config.js', '.mise.local.toml', ...Object.values(c.TOOLS_OF).flat()]
+      ok(asked.every((f) => c.heldFile(f) && c.heldFile(`pkg/${f}`)) && !['crush.js', 'amp/settings.json', 'vs/x', 'code-workspace.md', 'my-agent.md', 'hg/x', 'lint-staged.md', 'helix/x'].some(c.heldFile), 'and every one of them is held, at any depth', asked.filter((f) => !c.heldFile(f)))
     })
 
     // High 5. An organization's own settings, wherever they come from, for whichever agent they're about.
