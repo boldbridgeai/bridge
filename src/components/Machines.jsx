@@ -11,6 +11,7 @@ import { viewScreen, canReach } from './remote/remote.js'
 import { useControl } from './remote/useControl.js'
 import { canScan, scan } from '../scan.js'
 import { whyNot } from './machineWhy.js'
+import { useNeeds, needWords, SHOWN, HERE } from '../needs.js'
 
 // Your other devices (server/machines.js): Macs, Windows and Linux computers running Bridge AI,
 // linked to this one. The top bar's machine menu switches the window to one (its own Bridge AI,
@@ -168,14 +169,20 @@ export function SwitchedHere() {
 }
 
 // A device's agents in a few words. Its counts are null until its summary is in (a device that has
-// just connected, or one on an older version), which reads as nothing to say. An agent whose wait
+// just connected, or one on an older version), which reads as nothing to say. need: what needs you
+// there, its part of the one count (needs.js), until which it's its own agents waiting; one whose wait
 // has gone quiet (quiet: shared/focus.js, counted by that device) doesn't need you now: said apart.
-const needing = (c) => Math.max(0, (c?.blocked || 0) - (c?.quiet || 0))
-export const counts = (c) => {
+export const counts = (c, need, id) => {
   const { working, quiet } = c || {}
-  const blocked = needing(c)
-  return [blocked && (blocked === 1 ? t('{n} needs you', { n: blocked }) : t('{n} need you', { n: blocked })), working && t('{n} working', { n: working }), quiet && t('{n} quiet', { n: quiet })].filter(Boolean).join(' · ')
+  const n = need.ready ? need.by[id || HERE] || 0 : Math.max(0, (c?.blocked || 0) - (c?.quiet || 0))
+  return [n > 0 && needWords(n), working && t('{n} working', { n: working }), quiet && t('{n} quiet', { n: quiet })].filter(Boolean).join(' · ')
 }
+// One that's offline: what needed you there when it was last heard from, which still counts.
+const waitsOn = (need, id) => (need.by[id || HERE] > 0 ? needWords(need.by[id || HERE]) : null)
+// Something needs you on a computer besides this one: a dot here (each computer's row says how many),
+// as the number is the chip's and Home's, and counts them all.
+const elsewhere = (need) => Object.entries(need.by).reduce((n, [id, x]) => n + (id === SHOWN ? 0 : x), 0)
+const elseWords = (n) => (n === 1 ? t('{n} on your other devices needs you', { n }) : t('{n} on your other devices need you', { n }))
 
 // ---------- the top bar ----------
 // On a phone it's also the way around the phone itself. In the iPhone and Android apps: the other
@@ -184,10 +191,9 @@ export const counts = (c) => {
 // start screen. In a browser there's neither (the relay's page is one computer's, and Cloud Agents
 // keep their keys in the app), so it's your devices alone, as on a computer.
 const bare = (u) => String(u || '').replace(/\/+$/, '')
-// elsewhere: what waits on you on your other devices, as the top bar's chip counts it (App.jsx), so
-// the two add up; without it, the agents waiting on each one.
-export function MachineMenu({ phone = false, elsewhere = null }) {
+export function MachineMenu({ phone = false }) {
   const { data } = useMachines()
+  const need = useNeeds()
   const [open, setOpen] = useState(false)
   // The device this window is switching to, said on the chip from the moment it's picked: its page
   // comes through its relay, and until it's here this one stays as it was.
@@ -219,7 +225,7 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
   const linked = (data?.machines || []).filter((m) => m.state === 'linked')
   if (!data || (!phone && !linked.length && !machineId && !app && !scans)) return null
   const cur = machineId ? linked.find((m) => m.id === machineId) : null
-  const needs = elsewhere ?? linked.filter((m) => m.id !== machineId).reduce((n, m) => n + needing(m.counts), 0)
+  const needs = elsewhere(need)
   // The computers this phone is paired with, besides the one it's connected to (each opened through
   // its own relay, whether or not the one showing reaches it).
   const paired = phone && pc ? (pc.list?.() || []).filter((c) => !c.current && bare(c.relay) !== bare(data.here.relay)) : []
@@ -250,17 +256,17 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
       <button type="button" className={`mc-chip ${machineId ? 'remote' : ''} ${going ? 'going' : ''}`} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={going ? t('Switching to {name}…', { name: going }) : t('Your devices')}>
         <Icon name={going ? 'refresh' : 'laptop'} size={phone ? 16 : 13} className={going ? 'spin' : undefined} />
         <span className="mc-name" title={cur ? cur.name : data.here.name} aria-live="polite">{going || (cur ? cur.name : data.here.name)}</span>
-        {needs > 0 && !going && <span className="mc-needs" title={needs === 1 ? t('{n} on your other devices needs you', { n: needs }) : t('{n} on your other devices need you', { n: needs })}>{needs}</span>}
+        {needs > 0 && !going && <span className="needs-dot" role="img" aria-label={elseWords(needs)} title={elseWords(needs)} />}
         <Icon name="down" size={11} className="mc-caret" />
       </button>
       {open && (
         <div className={`menu left mc-menu ${phone ? 'phone' : ''}`} role="menu" aria-label={t('Your Devices')}>
           <div className="mc-head">{t('Your Devices')}</div>
-          {row('here', data.here.name, `${OS_LABEL[data.here.os] || ''}${machineId ? '' : ` · ${t('this one')}`}`, true, !machineId, () => pick(null), null, viaRelay && !machineId)}
+          {row('here', data.here.name, [OS_LABEL[data.here.os], !machineId && t('this one'), waitsOn(need, null)].filter(Boolean).join(' · '), true, !machineId, () => pick(null), null, viaRelay && !machineId)}
           {linked.map((m) => {
             // (This phone reaching it through its own relay while this computer can't: it's on, all the same.)
             const direct = pairedTo(m)?.online === true && !m.online
-            return row(m.id, m.name, [OS_LABEL[m.os], m.notLetIn ? t('Not let in') : m.online ? counts(m.counts) || t('Online') : direct ? t('Online, through its own relay') : whyNot(m) || (m.lastSeen ? t('Offline, seen {when}', { when: ago(m.lastSeen) }) : t('Offline'))].filter(Boolean).join(' · '), m.online || direct, m.id === machineId, () => go(m), m.id, undefined, m.online || direct ? null : m.error)
+            return row(m.id, m.name, [OS_LABEL[m.os], !m.online && waitsOn(need, m.id), m.notLetIn ? t('Not let in') : m.online ? counts(m.counts, need, m.id) || t('Online') : direct ? t('Online, through its own relay') : whyNot(m) || (m.lastSeen ? t('Offline, seen {when}', { when: ago(m.lastSeen) }) : t('Offline'))].filter(Boolean).join(' · '), m.online || direct, m.id === machineId, () => go(m), m.id, undefined, m.online || direct ? null : m.error)
           })}
           {paired.filter((c) => !linked.some((m) => bare(m.relay) === bare(c.relay))).map((c) => row(c.relay, c.name, phoneSays(c), c.online, false, close(() => pc.open(c.relay)), null, false, c.why === 'unreachable' ? t("This phone can't reach {name}'s relay just now. Check this phone's connection; it keeps trying.", { name: c.name }) : null))}
           <div className="menu-sep" />
@@ -299,15 +305,15 @@ export function MachineMenu({ phone = false, elsewhere = null }) {
 // ---------- the sidebar ----------
 export function MiniMachines({ selected }) {
   const { data } = useMachines()
+  const needs = elsewhere(useNeeds())
   const linked = (data?.machines || []).filter((m) => m.state === 'linked' && m.id !== machineId)
   const hasAny = !!machineId || linked.length > 0
-  const needs = linked.reduce((n, m) => n + needing(m.counts), 0)
   const go = () => {
     if (hasAny) openMap()
     else window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'machines' } }))
   }
   return (
-    <button type="button" className={`mini-nav ${selected === 'view:map' ? 'on' : ''}`} onClick={go} aria-label={t('Devices')} title={t('Devices')}>
+    <button type="button" className={`mini-nav ${selected === 'view:map' ? 'on' : ''}`} onClick={go} aria-label={t('Devices')} title={needs > 0 ? `${t('Devices')}: ${elseWords(needs)}` : t('Devices')}>
       <NavIcon icon="laptop" />
       {needs > 0 && <span className="mini-needs" />}
     </button>
@@ -333,6 +339,7 @@ function RailRemote({ m, a }) {
 }
 export function RailMachines() {
   const { data } = useMachines()
+  const need = useNeeds()
   const [open, setOpen] = useState(() => { try { return localStorage.getItem('cc-rail-machines') !== '0' } catch { return true } })
   const [own, setOwn] = useState(null) // the device this page comes from, while it shows another
   useEffect(() => {
@@ -359,12 +366,12 @@ export function RailMachines() {
       </div>
     )
   }
-  const needs = rows.reduce((n, m) => n + needing(m.counts), 0)
+  const needs = elsewhere(need)
   return (
     <div className="rail-machines">
       <div className="rail-nav-row">
         <button type="button" className="rail-nav-btn" onClick={() => fold(!open)}>
-          <NavIcon icon="laptop" /> {t('Devices')}{needs > 0 && <span className="rm-badge" title={needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })}>{needs}</span>}
+          <NavIcon icon="laptop" /> {t('Devices')}{needs > 0 && <span className="needs-dot" role="img" aria-label={elseWords(needs)} title={elseWords(needs)} />}
         </button>
         <button type="button" className="rmc-map" onClick={openMap} aria-label={t('Agent Map')} title={t("What's running on each of your computers")}><Icon name="grid" size={12} /></button>
         <button type="button" className="rail-nav-fold" onClick={() => fold(!open)} aria-expanded={open} aria-label={open ? t('Hide your devices') : t('Show your devices')}>
@@ -383,7 +390,7 @@ export function RailMachines() {
               <button type="button" className="rmc-head" onClick={() => goMachine(m.id)} title={m.online ? t('Show {name}', { name: m.name }) : m.error || t('{name} is offline', { name: m.name })}>
                 <span className={`mc-dot ${m.online ? 'on' : ''}`} />
                 <span className="rmc-name">{m.name}</span>
-                <span className="rmc-sub muted">{m.online ? counts(m.counts) || (total ? (total === 1 ? t('{n} agent', { n: total }) : t('{n} agents', { n: total })) : t('No agents')) : (m.why && m.why !== 'offline' && whyNot(m)) || (seenAt ? `${t('Last seen')} ${Date.now() - Date.parse(seenAt) < 60000 ? t('just now') : fmtRelative(seenAt)}` : whyNot(m) || t('Offline'))}</span>
+                <span className="rmc-sub muted">{m.online ? counts(m.counts, need, m.id) || (total ? (total === 1 ? t('{n} agent', { n: total }) : t('{n} agents', { n: total })) : t('No agents')) : [waitsOn(need, m.id), (m.why && m.why !== 'offline' && whyNot(m)) || (seenAt ? `${t('Last seen')} ${Date.now() - Date.parse(seenAt) < 60000 ? t('just now') : fmtRelative(seenAt)}` : whyNot(m) || t('Offline'))].filter(Boolean).join(' · ')}</span>
               </button>
               {m.online && <button type="button" className="rmc-win" onClick={() => goMachine(m.id, { own: true })} aria-label={t('Open {name} in a window of its own', { name: m.name })} title={t('Open {name} in a window of its own, beside this one', { name: m.name })}><Icon name="popout" size={12} /></button>}
             </div>

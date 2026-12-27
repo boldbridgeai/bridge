@@ -9,6 +9,7 @@ import { fmtSize } from '../files/fsapi.js'
 import { openSettings } from '../SignIn.jsx'
 import { NAMES, LOOK, SWITCHES, ABOUT as ABOUT_LINE } from './tiles.js'
 import { plainOf as plain } from '../../../shared/excerpt.js'
+import { useNeeds, agentNeeds, thingsNeed } from '../../needs.js'
 
 // The parts of Home's tiles: each tile's head (its icon, name, a count on the icon, and its menu),
 // and the inside of the built-in tiles that aren't one of Home's lists (NeedsHome.jsx draws those).
@@ -91,7 +92,7 @@ export function switchItems(id, { conf, setNote, mac, fromApps }) {
 // what's working, Plan My Day).
 // waiting: what needs you as Home's heading counts it (the computers shown, nothing gone quiet), so the
 // two never say different numbers.
-export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCalendar, calendarHere, setNote }) {
+export function NowBody({ now, card, items, waiting = null, on = null, onOpenMeeting, onCalendar, calendarHere, setNote }) {
   const meet = useMeetings()
   const [prep, setPrep] = useState(false)
   const [busy, setBusy] = useState(null)
@@ -154,7 +155,7 @@ export function NowBody({ now, card, items, waiting = null, onOpenMeeting, onCal
   }
   return (
     <div className="hn hn-quiet" data-now="quiet">
-      <div className="hn-eyebrow"><span className={`hn-dot ${q.waiting ? 'waits' : 'calm'}`} />{q.waiting ? (q.waiting === 1 ? t('1 thing needs you') : t('{n} things need you', { n: q.waiting })) : q.next && new Date(q.next.start).toDateString() === todayStr ? t('Free until {time}', { time: fmtTime(q.next.start) }) : t('All quiet')}</div>
+      <div className="hn-eyebrow"><span className={`hn-dot ${q.waiting ? 'waits' : 'calm'}`} />{q.waiting ? thingsNeed(q.waiting, on) : q.next && new Date(q.next.start).toDateString() === todayStr ? t('Free until {time}', { time: fmtTime(q.next.start) }) : t('All quiet')}</div>
       <div className="hn-t">{q.next ? t('Next: {title}', { title: q.next.title }) : t('A quiet hour')}</div>
       <p className="hn-s if-h2 muted small">
         {q.next && <span>{new Date(q.next.start).toDateString() === todayStr ? t('At {time}', { time: fmtTime(q.next.start) }) : t('Tomorrow at {time}', { time: fmtTime(q.next.start) })}</span>}
@@ -330,7 +331,8 @@ export function WeekBody({ conf, onTurnOn }) {
 export function AgentsBody({ fleet, onOpen }) {
   const list = (fleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
   const working = list.filter((a) => a.status === 'working').length
-  const waits = list.filter((a) => a.status === 'blocked').length
+  const need = useNeeds()
+  const waits = list.filter((a) => agentNeeds(a, need)).length
   if (!fleet) return <Loading />
   if (!list.length) return <p className="ht-none">{t('No agents running.')}</p>
   return (

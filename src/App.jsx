@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { lazyRetry } from './lazyRetry.js'
 import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
@@ -59,12 +59,13 @@ import { takeEarlyLink } from './earlyLink.js'
 import CloudHome from './components/CloudHome.jsx'
 import SessionSwitcher from './components/Sessions.jsx'
 import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
-import { useNeedsYou, NeedsYouChip, NeedsYouPanel, waitingOn, quietPanes } from './components/NeedsYou.jsx'
+import { useNeedsYou, NeedsYouChip, NeedsYouPanel } from './components/NeedsYou.jsx'
+import { countOf, setNeeds, agentNeeds } from './needs.js'
 import { isQuiet } from '../shared/focus.js'
 import { canShare, useShared as useSharedFromApps } from './share/shared.js'
 import { DEFAULT_SIDEBAR } from '../shared/homelayout.js'
 import AgentMap from './components/AgentMap.jsx'
-import NeedsHome, { Everything, useHome, needCount, editHome } from './components/NeedsHome.jsx'
+import NeedsHome, { Everything, useHome, editHome } from './components/NeedsHome.jsx'
 import PhoneTabs from './components/PhoneTabs.jsx'
 import Manual from './components/Manual.jsx'
 import RemoteAgent from './components/RemoteAgent.jsx'
@@ -585,9 +586,7 @@ function App() {
   // The chief of staff: Main, of its threads (each thread is a chief of its own).
   const mate = agents.find((a) => a.chief && a.thread?.main) || agents.find((a) => a.chief)
   const mateShown = byId[mateId]?.chief ? byId[mateId] : mate
-  // The needs-you inbox: what waits on you on every device (NeedsYou.jsx). The chip counts this
-  // window's agents waiting from its live feed, and the other devices' from the inbox; neither
-  // counts one whose wait has gone quiet (shared/focus.js), which the inbox and Home fold away.
+  // The needs-you inbox: what waits on you on every device (NeedsYou.jsx).
   // inbox: null when closed, else { focus }.
   const [inbox, setInbox] = useState(null)
   const ny = useNeedsYou({ fleet, open: !!inbox || (phoneTabs && mtab === 'needs'), on: !cloudOnly })
@@ -599,25 +598,32 @@ function App() {
     if (history) { setHistoryN((n) => n + 1); setMtab('history'); setHistory(false) }
     if (inbox) { setNeedsTab((x) => ({ focus: inbox.focus || null, n: x.n + 1 })); setMtab('needs'); setInbox(null) }
   }, [phoneTabs, settings, manual, history, inbox]) // eslint-disable-line react-hooks/exhaustive-deps
-  const hushed = quietPanes(ny.data, machineId || null)
-  const needsYou = agents.filter((a) => a.status === 'blocked' && !hushed.has(a.paneId))
-  const waiting = waitingOn(ny.data, { here: needsYou.length, shown: machineId || null })
-  // The computer this window shows: one computer's work at a time. The chip, the sidebar and the
-  // phone's tab count what waits on you here (with Home on, its count: Chief of Staff's tasks too);
-  // the devices menu's chip counts the rest, so the two add up to the window's title (and the Dock's
-  // badge, which is the title's).
-  const toReview = (ny.data?.items || []).filter((i) => (i.type === 'review' || i.type === 'failed') && i.online && (i.machine || null) === (machineId || null) && !isQuiet(i)).length
+  const toReview = (ny.data?.items || []).filter((i) => i.type === 'review' && i.online && (i.machine || null) === (machineId || null) && !isQuiet(i)).length
   const homeCount = useHome(homeOn && !cloudOnly, 12000)
-  const homeNeeds = homeOn && homeCount.data ? needCount(homeCount.data) : null
+  // What needs you, on every computer: one number (needs.js), from Home's list, or the inbox's while
+  // Home is off or hasn't come. The chip, the sidebar, the phone's tab, Devices and the window's title
+  // (so the Dock's badge) all say it.
+  const needsData = (homeOn && homeCount.data) || ny.data
+  const counted = useMemo(() => countOf(needsData), [needsData])
+  useEffect(() => setNeeds(counted), [counted])
+  // Asked again as soon as an agent here starts or stops waiting (and once the server's own list,
+  // kept 3 s, has it too), not at Home's next look.
+  const waitsKey = fleet ? agents.filter((a) => a.status === 'blocked').map((a) => `${a.paneId}:${a.seq}`).join() : null
+  const waitsWas = useRef(null)
+  useEffect(() => {
+    const was = waitsWas.current
+    waitsWas.current = waitsKey
+    if (was === null || waitsKey === null || !homeOn || cloudOnly) return
+    const ids = [300, 3400].map((ms) => setTimeout(homeCount.refresh, ms))
+    return () => ids.forEach(clearTimeout)
+  }, [waitsKey, homeOn]) // eslint-disable-line react-hooks/exhaustive-deps
+  const needsYou = agents.filter((a) => a.status === 'blocked' && agentNeeds(a, counted))
+  const needN = counted.ready ? counted.total : needsYou.length
   // The places pinned back to the sidebar from their tiles on Home (this computer's window's Home):
   // as last said here until Home's answer comes, so the sidebar doesn't change as the page opens.
   const pinsSaid = homeCount.data?.layouts?.computer?.sidebar
   useEffect(() => { if (Array.isArray(pinsSaid)) store.set('cc-side-pins-v2', pinsSaid) }, [JSON.stringify(pinsSaid || null)]) // eslint-disable-line react-hooks/exhaustive-deps
   const sidePins = homeOn && !cloudOnly ? (Array.isArray(pinsSaid) ? pinsSaid : store.get('cc-side-pins-v2', DEFAULT_SIDEBAR)) : null
-  // And what other apps ask of you here (Bridge AI as an MCP Server), the Slack Bot's answers and the
-  // devices waiting to be let in, on this computer's window.
-  const needN = homeNeeds ? homeNeeds.here : needsYou.length + (machineId ? 0 : (ny.data?.outside?.length || 0) + (ny.data?.slack?.length || 0) + (ny.data?.letIn?.length || 0) + (ny.data?.folders?.length || 0) + (ny.data?.security?.length || 0))
-  const needElse = homeNeeds ? homeNeeds.elsewhere : waiting - needsYou.length
 
   // herdr sessions each have their own agents (and number panes alike), so each keeps its own open
   // tabs, and a switch announces nothing: the last session's agents only left the view.
@@ -725,8 +731,7 @@ function App() {
   const shownName = !macs?.machines?.length ? null : machineId ? macs.machines.find((x) => x.id === machineId)?.name : macs.here?.name
   // (This computer's name, for Computer Use's box: a phone's computer, from the phone.)
   const hereName = macs?.here?.name || fleet?.computer || ''
-  const allNeeds = needN + needElse
-  useEffect(() => { document.title = `${allNeeds ? `(${allNeeds}) ` : ''}Bridge AI${shownName ? ` · ${shownName}` : ''}` }, [allNeeds, shownName])
+  useEffect(() => { document.title = `${needN ? `(${needN}) ` : ''}Bridge AI${shownName ? ` · ${shownName}` : ''}` }, [needN, shownName])
   // A notification about an agent that needs you (pwa.js openLink, ?inbox=1): the inbox, at it.
   useEffect(() => {
     if (cloudOnly) return
@@ -1437,7 +1442,7 @@ function App() {
       <img className="mark" src={`${import.meta.env.BASE_URL}mark.svg`} alt="Bridge AI" width="24" height="24" />
       {railBtn}
       {wide && <BackForward />}
-      {!cloudOnly && <Quiet name="Devices menu"><MachineMenu phone={!wide} elsewhere={homeNeeds || ny.data ? needElse : null} /></Quiet>}
+      {!cloudOnly && <Quiet name="Devices menu"><MachineMenu phone={!wide} /></Quiet>}
       {wide && liveView && (
         <nav className="view-tabs" role="tablist" aria-label={t('View')}>
           <button role="tab" aria-selected={view === 'command'} className={view === 'command' ? 'on' : ''} onClick={() => setView('command')} title="Alt+1" aria-label="Bridge">
@@ -1462,7 +1467,7 @@ function App() {
               <StatusDot status="blocked" size={8} /> {needsYou.length}<span className="needs-word"> {needsYou.length === 1 ? t('needs you') : t('need you')}</span>
             </button>
           )
-          : conf && <NeedsYouChip count={needN} elsewhere={needElse} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
+          : conf && <NeedsYouChip count={needN} counted={counted} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
         {!cloudOnly && wide && (
           <>
             <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>

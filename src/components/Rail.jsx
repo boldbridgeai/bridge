@@ -8,6 +8,7 @@ import SessionSwitcher from './Sessions.jsx'
 import RailMeetings from './meetings/RailMeetings.jsx'
 import RailBots, { MiniBots } from './bots/RailBots.jsx'
 import { RailMachines, MiniMachines } from './Machines.jsx'
+import { useNeeds, agentNeeds } from '../needs.js'
 import { Quiet } from './ErrorBoundary.jsx'
 import { openMeeting, useMeetings } from './meetings/recording.jsx'
 import { Dialog } from './meetings/tools.jsx'
@@ -168,6 +169,7 @@ function HoverCard({ row, rect, git, preview }) {
 // spaces, and the rest are tiles on Home, in ⌘K, or pinned back. With Home off (null), every place
 // has its row.
 export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpen, onOpenInHerdr, onOpenFiles, onNewAgent, onNewTerminal, onHistory, onMeetings, recording, needs = 0, pinned = null }) {
+  const need = useNeeds() // which agents need you, as every count has it (needs.js)
   const focused = useFocus().on // Focus (src/focusmode.js): only what needs you is counted
   const sideHas = (id) => !pinned || pinned.includes(id)
   // Studio, where there's a computer to keep files on (not the demo or the phone apps' Cloud agents):
@@ -408,7 +410,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     )
   }
 
-  const spaceNeeds = groups.filter(listed).reduce((n, g) => n + g.agents.filter((a) => a.status === 'blocked' && !a.chief).length, 0)
+  const spaceNeeds = groups.filter(listed).reduce((n, g) => n + g.agents.filter((a) => !a.chief && agentNeeds(a, need)).length, 0)
   const spaceCount = groups.filter(listed).length
   const fold = (open, name) => ({ 'aria-expanded': open, 'aria-label': open ? t('Collapse {name}', { name }) : t('Expand {name}', { name }), title: open ? t('Collapse') : t('Expand') })
   return (
@@ -544,7 +546,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             const closed = isClosed(g)
             const rows = rowsOf(g)
             const { shown, earlier } = split(rows, (x) => x.agent)
-            const needs = g.agents.filter((a) => a.status === 'blocked' && !a.chief).length
+            const needs = g.agents.filter((a) => !a.chief && agentNeeds(a, need)).length
             return (
               <section key={g.id} className={`ws ${closed ? 'is-closed' : ''} ${drag?.kind === 'tab' && over?.id === `into:${g.id}` && drag.ws !== g.id ? 'drop-into' : ''} ${drag?.kind === 'ws' && drag.id === g.id ? 'dragging' : ''} ${drag?.kind === 'ws' && over?.id === g.id ? (over.after ? 'drop-after' : 'drop-before') : ''}`}
                 onDragOver={(e) => {

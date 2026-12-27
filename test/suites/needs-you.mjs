@@ -166,11 +166,10 @@ try {
   await until(async () => (await a.api('/needs-you')).items.filter((i) => i.qid && i.online).length >= 3, 40000, 500)
   const s = await page(b, a.url, { mode: 'light', theme: 'sky' })
   const chip = s.p.locator('.top-right .needs-chip')
-  // The chip counts what waits on the computer this window shows (Studio); the devices menu's chip
-  // what waits on the other (Desk): the two add up, and the chip says there's more elsewhere.
+  // The chip counts what waits on every computer and says where; the devices menu's chip has a dot.
   const num = (x) => Number((/\d+/.exec(x || '') || [0])[0])
-  const split = async () => ({ here: num(await chip.innerText().catch(() => '')), there: num(await s.p.locator('.mc-chip .mc-needs').innerText().catch(() => '')), title: await chip.getAttribute('title').catch(() => '') })
-  ok(!!(await until(async () => { const x = await split(); return x.here >= 1 && x.here + x.there === 3 && /more on (another computer|your other computers)/.test(x.title) }, 20000)), "the top bar's chip counts what waits on this computer, the devices menu's chip the other's, and the chip says there's more there", await split())
+  const split = async () => ({ all: num(await chip.innerText().catch(() => '')), dot: await s.p.locator('.mc-chip .needs-dot').count(), title: await chip.getAttribute('title').catch(() => '') })
+  ok(!!(await until(async () => { const x = await split(); return x.all === 3 && x.dot === 1 && /^\d on Studio, \d on Desk$/.test(x.title) }, 20000)), "the top bar's chip counts what waits on both computers and says how many on each", await split())
   await chip.click()
   const panel = s.p.locator('.ny-panel')
   await panel.waitFor({ timeout: 10000 })
@@ -321,18 +320,21 @@ try {
   const fourDays = new Date(Date.now() - 4 * 864e5).toISOString()
   const asks = (i) => (i.type === 'permission' || i.type === 'question') && i.online
   const onDesk = (await a.api('/needs-you')).items.filter((i) => asks(i) && i.machine).length
+  const failed = (await a.api('/needs-you')).items.filter((i) => i.type === 'failed').length
   const s2 = await page(b, a.url, { mode: 'light', theme: 'sky', before: async (cx) => {
     await noServiceWorker(cx)
     await changeAnswer(cx, /\/api\/needs-you(\?|$)/, (real) => ({ ...real, items: real.items.map((i) => (i.paneId === eleven.paneId ? { ...i, since: fourDays, active: fourDays } : i)) }))
   } })
   const chip2 = s2.p.locator('.top-right .needs-chip')
-  const counted = async () => ({ here: num(await chip2.innerText().catch(() => '')), there: num(await s2.p.locator('.mc-chip .mc-needs').innerText().catch(() => '')), title: await s2.p.title() })
-  const shown = await until(async () => { const x = await counted(); return x.here === blockedHere - 1 && x.there === onDesk && x.title.startsWith(`(${blockedHere - 1 + onDesk}) `) && x }, 20000, 400)
-  ok(!!purge && blockedHere >= 2 && !!shown, `the chip counts the ${blockedHere - 1} asking on Studio now, not the one quiet for days; the devices menu Desk's ${onDesk}; the window's title (and the Dock's badge) both`, await counted())
+  const counted = async () => ({ all: num(await chip2.innerText().catch(() => '')), title: await s2.p.title() })
+  const due = blockedHere - 1 + onDesk + failed
+  const shown = await until(async () => { const x = await counted(); return x.all === due && x.title.startsWith(`(${due}) `) && x }, 20000, 400)
+  ok(!!purge && blockedHere >= 2 && !!shown, `the chip and the window's title (so the Dock's badge) count the ${due} that need you now on both computers, not the one quiet for days`, await counted())
   await chip2.click()
   const quietPanel = s2.p.locator('.ny-panel')
   await quietPanel.waitFor({ timeout: 10000 })
   await until(async () => /Quiet for 3\+ days/.test(await quietPanel.innerText()), 10000)
+  ok(num(await quietPanel.locator('.ny-count').innerText().catch(() => '')) === due, 'and so does the inbox it opens', await quietPanel.locator('.ny-head').innerText())
   const waitingNow = await quietPanel.locator('.ny-group').first().innerText()
   ok(!/npm run purge/.test(waitingNow) && /npm run reconcile/.test(waitingNow) && (await quietPanel.locator('.ny-item.top').count()) >= 1, 'the inbox: the one asking now first, set apart with why; not the quiet one', waitingNow)
   ok(/Quiet for 3\+ days\s*1/.test(await quietPanel.locator('.ny-fold').innerText()) && /not counted/.test(await quietPanel.locator('.ny-qhint').innerText()) && !/npm run purge/.test(await quietPanel.locator('.ny-batch').innerText().catch(() => '')), 'the quiet one folded at the end, said to be not counted, and not among Yes to all', await quietPanel.locator('.ny-quiet').innerText())

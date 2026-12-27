@@ -2137,7 +2137,6 @@ let menuBar = null
 // The menu bar's item while the meeting's time or Take notes? is up there (menubar.js live), else
 // null: something's going on, as the card's looks at /api/calls go by.
 let tray = null
-let focusRules = null // shared/focus.js: a wait gone quiet for days isn't counted, as in the title
 let placeNames = null // shared/places.js: where Settings says it
 // The app's own server, for the menu: the answer's JSON, or the server's own words when it says no.
 async function ownApi(p, { method = 'GET', body } = {}) {
@@ -2148,7 +2147,6 @@ async function ownApi(p, { method = 'GET', body } = {}) {
 }
 function startMenuBar() {
   // (The app's own copy, once it's as built: rootImport.)
-  rootImport(path.join('shared', 'focus.js')).then((m) => { focusRules = m }, () => {})
   rootImport(path.join('shared', 'places.js')).then((m) => { placeNames = m }, () => {})
   menuBar = menuBarDesk.create({
     Tray, Menu, nativeImage, appName: APP_NAME,
@@ -2157,7 +2155,8 @@ function startMenuBar() {
     openLink: (u) => openOutside(u),
     // (A Mac: the app comes forward for it, as its menu was picked from another app.)
     ask: (o) => { if (IS_MAC) app.focus({ steal: true }); return dialog.showMessageBox(o) },
-    quiet: (i) => !!focusRules?.isQuiet(i),
+    // What needs you, counted as the window's title counts it.
+    focus: () => rootImport(path.join('shared', 'focus.js')),
     showCard: (forShare) => { floatHiddenFor = null; if (forShare) floatKeep = floatKey; floatMoved = false; showFloat() },
     showApp: () => { forward(); if (!win || win.isDestroyed()) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
     look: () => floatLook?.(),
@@ -2297,12 +2296,14 @@ ipc.handle('bridge:float-start', async (e, { app: callApp, event, resume, fresh,
 })
 // event: a calendar event's day and id, to open it in Today › Calendar with its prep. board: a
 // meeting's live board, by its name (sent with the meeting, which an older app opens instead).
-ipc.handle('bridge:float-open', async (e, { meeting, meetings, paneId, event, board } = {}) => {
+// machine: the agent is on another of your computers, answered in Needs You.
+ipc.handle('bridge:float-open', async (e, { meeting, meetings, paneId, machine, event, board } = {}) => {
   if (!fromFloat(e)) return false
   if (typeof board === 'string' && board && board.length <= 120 && !/[\\/]/.test(board)) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-board', { detail: { id: ${JSON.stringify(board)} } }))`, true)
   else if (event && typeof event.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(event.date) && typeof event.id === 'string' && event.id.length < 400) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-event', { detail: ${JSON.stringify({ date: event.date, id: event.id })} }))`, true)
   else if (meetings === true) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))`, true)
   else if (typeof meeting === 'string' && /^[\w-]{1,80}$/.test(meeting)) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: ${JSON.stringify(meeting)} } }))`, true)
+  else if (typeof paneId === 'string' && paneId.length < 200 && typeof machine === 'string' && /^[\w-]{1,80}$/.test(machine)) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-needs-you', { detail: { paneId: ${JSON.stringify(paneId)}, machine: ${JSON.stringify(machine)} } }))`, true)
   else if (typeof paneId === 'string' && paneId.length < 200) await tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: ${JSON.stringify(paneId)}, view: 'chat' } }))`, true)
   return true
 })

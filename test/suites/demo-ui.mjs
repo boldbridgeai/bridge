@@ -205,7 +205,8 @@ try {
     const counts = () => p.evaluate((phone) => {
       const num = (sel, re = /^\s*(\d+)/) => { const m = re.exec(document.querySelector(sel)?.textContent || ''); return m ? Number(m[1]) : 0 }
       const head = document.querySelector('.hm-title h2')?.textContent || ''
-      return { head: /need/.test(head) ? num('.hm-title h2') : null, chip: num('.top-right .needs-chip'), side: phone ? null : num('.rail-home .mc-needs'), tab: phone ? num('.tabbar [data-tab="home"] .badge') : null }
+      // (Home shows one computer's: its heading says so, with every computer's number beside it.)
+      return { head: /need/.test(head) ? num('.hm-all') || num('.hm-title h2') : null, chip: num('.top-right .needs-chip'), side: phone ? null : num('.rail-home .mc-needs'), tab: phone ? num('.tabbar [data-tab="home"] .badge') : null }
     }, phone)
     const same = (x) => x.head === x.chip && (phone ? x.tab === x.head : x.side === x.head)
     await until(async () => (await counts()).head != null, 10000)
