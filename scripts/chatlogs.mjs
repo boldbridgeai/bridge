@@ -47,8 +47,14 @@ try {
     if (!kind) usage()
     const { pickVersion } = await import('./chatlogs/version.mjs')
     const v = await pickVersion({ kind, asked: asked || null, anyAge })
-    console.log(`${v.package} ${v.version}, out since ${v.since} (${v.days} days)`)
-    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `package=${v.package}\nversion=${v.version}\nsince=${v.since}\n`)
+    console.log(v.since ? `${v.package} ${v.version}, out since ${v.since} (${v.days} days)` : `${v.package} ${v.version}, the newest (Google doesn't say since when)`)
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `package=${v.package}\nversion=${v.version}\nsince=${v.since || ''}\n`)
+  } else if (what === 'download') {
+    const [folder] = rest
+    if (!folder) usage()
+    const { download } = await import('./chatlogs/version.mjs')
+    const v = await download(path.resolve(folder))
+    console.log(`Antigravity CLI ${v.version}, the newest${v.filed ? ` (its file is from ${v.filed})` : ''}: its SHA-512 is the one Google's list gives`)
   } else usage()
 } catch (e) {
   console.error(e.message)

@@ -9,12 +9,18 @@
 //            group ({ … }), none (null). A path: message.content; [] each of a list; * each of a
 //            group whose names are somebody's own (file paths).
 //   lists    a list of blocks inside an entry: { at, types: { block's type: { needs, may } }, passes }.
+//            as: what each is, for a list whose blocks don't say (Antigravity CLI's tool calls).
 //   every    fields looked at on any entry, whatever its kind.
 //   passes   kinds known, and not read for Chat. A kind in neither is new.
 //   skips    fields known, and not read. One that's in none of these is new.
 //   where    the files Chat reads. named: how the CLI names those. also: files that hold words of a
 //            conversation too, and aren't read for it. * is any name, ** any place under it, <id> a
 //            conversation's, <time> a date or time.
+//   instead  a log read only where another isn't beside it: { its name: the other's }.
+//   shows    what Chat says of what happened in its terminal: the model switched, a /compact.
+//   finds    how Chat finds its conversation: 'sent', by what was sent to it (whosechat.js), or
+//            'starts', by when and with what it was started, and after a /clear by what was sent
+//            (otherlogs.js discover, agychat.js).
 //   upTo     the version the readers were last changed for.
 //
 // From this code, its notes and its tests; the blocks and the message around them from Anthropic's
@@ -30,6 +36,8 @@ export const KNOWN = {
     name: 'Claude Code',
     upTo: '2.1.354',
     folder: '.claude',
+    finds: 'sent',
+    shows: ['model', 'compact'],
     where: ['projects/*/*.jsonl'],
     named: ['projects/*/<id>.jsonl'],
     also: ['projects/*/<id>/**', 'projects/*/memory/**', 'history.jsonl', 'sessions/*', 'session-env/**', 'todos/**', 'file-history/**'],
@@ -93,6 +101,8 @@ export const KNOWN = {
     name: 'Codex',
     upTo: '0.180.0',
     folder: '.codex',
+    finds: 'sent',
+    shows: [],
     // The day folders are today's, yesterday's or tomorrow's by this computer's clock. One a week old
     // is packed (.zst). A thread rewound goes on in a file of its own, _<id>.
     where: ['sessions/<time>/<time>/<time>/*<id>.jsonl', 'sessions/<time>/<time>/<time>/*<id>.jsonl.zst'],
@@ -142,5 +152,33 @@ export const KNOWN = {
       ...['token_count', 'thread_goal_updated', 'mcp_tool_call_end', 'agent_reasoning', 'agent_reasoning_raw_content', 'entered_review_mode', 'exited_review_mode', 'patch_apply_end', 'context_compacted', 'web_search_end', 'image_generation_end', 'sub_agent_activity', 'raw_response_completed'].map((x) => `event_msg ${x}`),
       ...['UserMessage', 'FunctionCallOutput', 'HookPrompt', 'Plan', 'Reasoning', 'SubAgentActivity', 'Extension', 'ImageGeneration', 'EnteredReviewMode', 'ExitedReviewMode', 'ContextCompaction'].map((x) => `event_msg item_completed ${x}`)],
     skips: ['ordinal', 'metadata', 'payload.type', 'payload.turn_id', 'payload.thread_id', 'payload.started_at_ms', 'payload.completed_at_ms', 'payload.item.*'],
+  },
+
+  agy: {
+    name: 'Antigravity CLI',
+    upTo: '1.6.4',
+    folder: '.gemini/antigravity-cli',
+    finds: 'starts',
+    shows: ['compact'],
+    where: ['brain/<id>/.system_generated/logs/transcript_full.jsonl', 'brain/<id>/.system_generated/logs/transcript.jsonl'],
+    named: ['brain/<id>/.system_generated/logs/transcript_full.jsonl'],
+    // (The compact one, with long steps cut short: only where there's no full one.)
+    instead: { 'transcript.jsonl': 'transcript_full.jsonl' },
+    also: [],
+    carriesOn: 'forked_from',
+    every: { type: 'text', source: 'text', step_index: 'number', created_at: 'text', content: ANY },
+    reads: {
+      USER_INPUT: { needs: { content: 'text', created_at: 'text' }, may: { source: 'text' } },
+      PLANNER_RESPONSE: {
+        needs: { created_at: 'text' },
+        may: { content: 'text none', error: 'text none', model: 'text', tool_calls: 'list none' },
+        skips: ['thinking', 'input_tokens', 'output_tokens', 'cache_read_tokens'],
+        lists: { at: 'tool_calls', as: 'call', types: { call: { needs: { name: 'text', args: 'group' } } }, passes: [] },
+      },
+      GENERIC: { may: { status: 'text' } },
+      CHECKPOINT: { needs: { content: 'text' } },
+    },
+    passes: ['SYSTEM_MESSAGE'],
+    skips: ['status'],
   },
 }

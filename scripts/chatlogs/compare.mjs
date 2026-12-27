@@ -29,7 +29,7 @@ const times = (n) => `${n} time${n === 1 ? '' : 's'}`
 // An entry's kind, in full: "user", "system compact_boundary", "event_msg item_completed FileChange".
 export function kindOf(kind, e) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return 'not an entry'
-  const words = kind === 'codex' ? [e.type, ...(['response_item', 'event_msg'].includes(e.type) ? [e.payload?.type, ...(e.payload?.type === 'item_completed' ? [e.payload.item?.type] : [])] : [])]
+  const words = kind === 'agy' ? [e.type] : kind === 'codex' ? [e.type, ...(['response_item', 'event_msg'].includes(e.type) ? [e.payload?.type, ...(e.payload?.type === 'item_completed' ? [e.payload.item?.type] : [])] : [])]
     : [e.type, ...(e.type === 'system' && e.subtype ? [e.subtype] : e.type === 'attachment' ? [e.attachment?.type] : [])]
   return words.map((w) => (w == null ? '(none)' : nameOf(w))).join(' ')
 }
@@ -99,7 +99,7 @@ export function shapesOf(kind, entries, K = KNOWN[kind]) {
     if (!spec.lists) continue
     const blocks = valuesAt(e, spec.lists.at, new Set())[0]
     for (const b of Array.isArray(blocks) ? blocks : []) {
-      const t = nameOf(b?.type)
+      const t = spec.lists.as || nameOf(b?.type)
       const of = [spec.lists.types[t] && t, b?.name && spec.lists.types[`${t} ${b.name}`] && `${t} ${b.name}`].filter(Boolean)
       if (!of.length && !spec.lists.passes.includes(t)) tally.blocks.set(`${k}\n${t}`, (tally.blocks.get(`${k}\n${t}`) || 0) + 1)
       // (What a tool was given, by its name: its fields are held once, with every tool's.)
@@ -119,14 +119,15 @@ const fits = (rel, pattern) => {
 // Where a file is, in words that are the CLI's or ours: ids and times said as such, the names it's
 // known to use, the first folder's own, and * for the rest.
 function placeOf(K, home, file) {
-  const said = new Set([K.folder, ...[...K.named, ...K.also].flatMap((p) => p.split(/[/._*<>-]+/))].filter(Boolean))
+  const said = new Set([...[...K.named, ...K.also].flatMap((p) => p.split(/[/._*<>-]+/))].filter(Boolean))
   const rel = path.relative(home, file).split(path.sep)
-  const inside = rel[0] === K.folder ? rel.slice(1) : rel
+  const own = K.folder.split('/')
+  const inside = own.every((x, i) => rel[i] === x) ? rel.slice(own.length) : rel
   const out = inside.map((seg, i) => {
     const last = i === inside.length - 1
     const ext = last ? /\.[a-z0-9]{1,8}(?:\.zst)?$/.exec(seg)?.[0] || '' : ''
-    const own = (inside !== rel ? i === 0 : i === 0 && seg.startsWith('.')) && (!last || !!ext) && /^\.?[a-z][a-z_-]{0,23}$/.test(seg.slice(0, seg.length - ext.length))
-    if (own) return seg
+    const its = (inside !== rel ? i === 0 : i === 0 && seg.startsWith('.')) && (!last || !!ext) && /^\.?[a-z][a-z_-]{0,23}$/.test(seg.slice(0, seg.length - ext.length))
+    if (its) return seg
     return seg.slice(0, seg.length - ext.length).replace(ID, '\u0001').replace(/\d{4}-\d{2}-\d{2}(?:T[\d:-]*\d)?|^\d{1,4}$/g, '\u0002').split(/([-_.])/).map((w) => (w === '\u0001' ? '<id>' : w === '\u0002' ? '<time>' : /^[-_.]$/.test(w) || !w || said.has(w) ? w : '*')).join('').replace(/\*(?:[-_.]?\*)+/g, '*') + ext
   })
   return `~/${inside !== rel ? `${K.folder}/` : ''}${out.join('/')}`
@@ -165,20 +166,29 @@ async function readersIn(home) {
   delete process.env.CODEX_HOME
   delete process.env.CLAUDE_CONFIG_DIR
   if (os.homedir() !== home) throw new Error('the home of these logs couldn\'t be set')
-  const [t, w] = [await import('../../server/transcripts.js'), await import('../../server/whosechat.js')]
-  return (loaded = { home, ...t, makeWhoseChat: w.makeWhoseChat })
+  const [t, w, g] = [await import('../../server/transcripts.js'), await import('../../server/whosechat.js'), await import('../../server/agychat.js')]
+  return (loaded = { home, ...t, makeWhoseChat: w.makeWhoseChat, makeAgyChat: g.makeAgyChat })
 }
 // Each conversation of it, gone through as Bridge AI goes through it: which log is the agent's found
-// by what was sent to it (whosechat.js), after each start and each /clear, then read.
-async function conversations(kind, said, R) {
+// by what was sent to it, or by how it was started (known.js finds), after each start and each /clear,
+// then read.
+async function conversations(kind, said, R, K) {
   const all = [{ sent: [], id: null }]
   for (const run of said.runs) {
     const a = { paneId: 'p', kind, cwd: said.cwd, status: 'idle', sessionId: run.sessionId || null }
     const w = { startedAt: run.startedAt, left: null, submittedAt: 0, given: !!run.sessionId }
     const sent = []
     const rt = { fleet: async () => ({ agents: [{ ...a }] }), read: async () => '', whence: () => w, setSession: async (_, id) => { a.sessionId = id; w.given = false } }
-    const whose = R.makeWhoseChat({ rt, sentTo: () => sent })
-    const settle = async () => { if (sent.length) await whose.look({ ...a }, { now: true }); all.at(-1).id = a.sessionId }
+    const starts = K.finds === 'starts'
+    const whose = (starts ? R.makeAgyChat : R.makeWhoseChat)({ rt, sentTo: () => sent })
+    const settle = async () => {
+      if (sent.length) {
+        // (runtime/builtin.js tryDiscover)
+        if (starts && !a.sessionId && !w.left) a.sessionId = R.discoverSession(kind, said.cwd, run.startedAt, new Set(all.map((c) => c.id).filter(Boolean)), { said: sent[0].text })
+        await whose.look({ ...a }, { now: true })
+      }
+      all.at(-1).id = a.sessionId
+    }
     for (const s of run.sent) {
       if (s.clear) { // (runtime/builtin.js leave)
         await settle()
@@ -210,7 +220,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
   try { said = JSON.parse(fs.readFileSync(path.join(folder, 'said.json'), 'utf8')) } catch { /* the shapes alone */ }
   kind = said?.kind || kind
   const K = known[kind]
-  if (!K) throw new Error('Say which CLI wrote these logs: claude or codex.')
+  if (!K) throw new Error(`Say which CLI wrote these logs: ${Object.keys(known).join(', ')}.`)
   const home = fs.realpathSync(said ? path.join(folder, 'home') : folder)
   const out = { cli: kind, name: K.name, version: /^\d+(\.\d+){1,3}$/.test(said?.version || '') ? said.version : null, scripted: !!said, miss: [], news: [], untried: [], kinds: [], files: [] }
   const miss = (s) => { if (!out.miss.includes(s)) out.miss.push(s) }
@@ -224,6 +234,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
     const known = own && K.named.find((p) => fits(rel, p))
     return { f, own, log: own && K.where.some((p) => fits(rel, p)), named: !!known, also: own && K.also.some((p) => fits(rel, p)), place: known ? `~/${K.folder}/${known}` : placeOf(K, home, f) }
   })
+  for (const x of files) { const fuller = x.log && K.instead?.[path.basename(x.f)]; if (fuller && files.some((y) => y.f === path.join(path.dirname(x.f), fuller))) Object.assign(x, { log: false, also: true }) }
   const logs = files.filter((x) => x.log)
   for (const x of files) if (said || x.log) x.bytes = bytesOf(x.f)
   const entriesOf = (x) => {
@@ -266,7 +277,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
     }
   }
   const R = await readersIn(home)
-  const convs = await conversations(kind, said, R)
+  const convs = await conversations(kind, said, R, K)
   const turns = said.runs.flatMap((r) => r.sent).filter((s) => !s.command && s.reply)
   if (!turns.length) out.untried.push('Nothing was said to it, so there was nothing to look for.')
   // Where a message's words are: in its logs, by the kind of entry, or in some other file.
@@ -338,8 +349,8 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
     if (failed) miss(`Chat says something failed (${times(failed)}) in a conversation where nothing did.`)
     if (got.limit || got.signIn?.ended) miss('Chat says it\'s at a limit or signed out, which it isn\'t.')
     // What happened in its terminal between them.
-    if (kind === 'claude' && c.sent.some((s) => s.before === 'model') && !m.some((x) => x.role === 'event' && /^set model to/i.test(x.text))) miss('Chat doesn\'t say that the model was switched.')
-    if (kind === 'claude' && c.sent.some((s) => s.before === 'compact') && !m.some((x) => x.role === 'event' && x.summary)) miss('Chat doesn\'t say that the conversation was summed up (/compact).')
+    if (K.shows.includes('model') && c.sent.some((s) => s.before === 'model') && !m.some((x) => x.role === 'event' && /^set model to/i.test(x.text))) miss('Chat doesn\'t say that the model was switched.')
+    if (K.shows.includes('compact') && c.sent.some((s) => s.before === 'compact') && !m.some((x) => x.role === 'event' && x.summary)) miss('Chat doesn\'t say that the conversation was summed up (/compact).')
     const on = sent.at(-1).model
     if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}).`)
     if (c.id && !lost.its.some((l) => l.s === sent.at(-1)) && !R.preview({ kind, sessionId: c.id, cwd: said.cwd })?.text) miss('Its tile has nothing to show for what it said last.')

@@ -16,6 +16,7 @@ import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { TURNS, FILE_BEFORE, BEFORE } from './conversation.js'
 import { startModel } from './model.mjs'
+import { adapter } from '../../server/agents.js'
 import headless from '@xterm/headless'
 
 const STAND_INS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'test', 'stand-ins')
@@ -35,9 +36,9 @@ export function mayRun({ program, url, platform = process.platform, env = proces
   return null
 }
 
-const MODELS = { claude: ['claude-opus-5-6', 'claude-sonnet-5-6'], codex: ['gpt-6.2-sol'] }
-const NEW = { claude: '/clear', codex: '/new' }
-const LOGS = { claude: ['.claude', 'projects'], codex: ['.codex', 'sessions'] }
+const MODELS = { claude: ['claude-opus-5-6', 'claude-sonnet-5-6'], codex: ['gpt-6.2-sol'], agy: ['gemini-4-neon-high', 'gemini-4-carbon-high'] }
+const NEW = { claude: '/clear', codex: '/new', agy: '/clear' }
+const LOGS = { claude: ['.claude', 'projects'], codex: ['.codex', 'sessions'], agy: ['.gemini', 'antigravity-cli', 'brain'] }
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -49,6 +50,12 @@ function setUp(kind, home, cwd, url) {
     fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash', 'Read', 'Edit', 'Write'] } }))
     return { ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: 'stand-in', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1' }
   }
+  // (On a Gemini API key, with no Google account: antigravity.google/docs/install, Use a Gemini API key.)
+  if (kind === 'agy') {
+    fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true })
+    fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), JSON.stringify({ modelProvider: 'gemini', trustedWorkspaces: [cwd], showTips: false, showFeedbackSurvey: false }))
+    return { GEMINI_API_KEY: 'stand-in', GOOGLE_GEMINI_BASE_URL: url, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', ...adapter(kind).env }
+  }
   fs.mkdirSync(path.join(home, '.codex'), { recursive: true })
   fs.writeFileSync(path.join(home, '.codex', 'config.toml'), [
     'model_provider = "stand_in"', 'check_for_update_on_startup = false', 'web_search = "disabled"', '',
@@ -58,9 +65,19 @@ function setUp(kind, home, cwd, url) {
   return { STAND_IN_KEY: 'stand-in' }
 }
 
+// What it's started with: a conversation begun with its first message, or one gone on with (resume),
+// allowed to do as it likes, on `model` (null: whichever it was on). Antigravity CLI's as Bridge AI
+// gives them (server/agents.js, and runtime/builtin.js for their order).
+export function startsWith(kind, { model, id = null, prompt = null, resume = null, cwd, version = null }) {
+  if (kind === 'claude') return ['--model', model, ...(resume ? ['--resume', resume] : ['--session-id', id, prompt])]
+  if (kind === 'codex') return [...(resume ? ['resume', resume, '-C', cwd] : []), '--dangerously-bypass-approvals-and-sandbox', ...(model ? ['--model', model] : []), ...(prompt ? [prompt] : [])]
+  const a = adapter(kind)
+  return [...a.access('full', { version }), ...(model ? a.model(model) : []), ...(resume ? a.resume(resume) : a.start({ sessionId: id, prompt }))]
+}
+
 // pace: how long it's left alone once its screen is still, and how long it has for an answer.
 export async function drive({ kind, program, folder, version = null, turns = TURNS, pace = {}, say = console.log, look = () => {} }) {
-  if (!LOGS[kind]) throw new Error('Say which CLI: claude or codex.')
+  if (!LOGS[kind]) throw new Error(`Say which CLI: ${Object.keys(LOGS).join(', ')}.`)
   if (version != null && !/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Not a version number.')
   const { quiet = 1500, answer = 120000, again = 15000 } = pace
   const model = await startModel(kind)
@@ -108,10 +125,11 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
     // The conversation it's in now, by the log that has what was said last; else the id it was given.
     const idNow = (text) => {
       const found = []
-      const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (e.name.endsWith('.jsonl') && ID.test(e.name) && fs.readFileSync(f, 'utf8').includes(JSON.stringify(text).slice(1, -1))) found.push(f) } }
-      try { walk(path.join(home, ...LOGS[kind])) } catch { /* none yet */ }
+      const logs = path.join(home, ...LOGS[kind])
+      const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (e.name.endsWith('.jsonl') && ID.test(path.relative(logs, f)) && fs.readFileSync(f, 'utf8').includes(JSON.stringify(text).slice(1, -1))) found.push(f) } }
+      try { walk(logs) } catch { /* none yet */ }
       const last = found.map((f) => ({ f, at: fs.statSync(f).mtimeMs })).sort((a, b) => b.at - a.at)[0]
-      return last ? ID.exec(path.basename(last.f))[0] : said.runs.at(-1).sessionId
+      return last ? ID.exec(path.relative(logs, last.f))[0] : said.runs.at(-1).sessionId
     }
     // Which session its process says it's in: the shape of what it keeps (Claude Code).
     const record = () => {
@@ -121,27 +139,26 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
     }
 
     let on = null // the model the last answer came from
+    let set = MODELS[kind][0] // the one it was put on
     let words = null // the last thing said to it
     try {
       for (const [i, t] of turns.entries()) {
         const turn = { ...t, ...(t.file && { path: path.join(cwd, t.file), after: FILE_BEFORE.replace(t.from, t.to) }) }
-        const args = kind === 'claude' ? ['--model', on || MODELS.claude[0]] : ['--dangerously-bypass-approvals-and-sandbox', ...(on ? [] : ['--model', MODELS.codex[0]])]
         const note = (at, text, more = {}) => said.runs.at(-1).sent.push({ command: true, step: t.step, text, in: at, ...more })
         let at = null
         if (i === 0) {
           model.expect(turn)
           const id = kind === 'claude' ? crypto.randomUUID() : null
           at = Date.now()
-          await start([...args, ...(id ? ['--session-id', id] : []), t.text], id)
+          await start(startsWith(kind, { model: set, id, prompt: t.text, cwd, version }), id)
         } else if (t.before === 'resume') {
           const id = idNow(words)
           await close()
           if (!id) { untried(t.step, 'there was no log to tell which conversation to go on with'); skip(i); break }
-          await start(kind === 'claude' ? [...args, '--resume', id] : ['resume', id, '-C', cwd, ...args], id)
+          await start(startsWith(kind, { model: kind === 'codex' ? null : set, resume: id, cwd, version }), id)
           await still()
         } else if (t.before === 'model') {
-          if (kind === 'claude') note(await command(`/model ${MODELS.claude[1]}`), '/model')
-          else { note(await command('/model'), '/model'); await still(); await keys('\x1b[B'); await sleep(300); await keys('\r'); await still(); await keys('\r') } // (its picker: the next one, then how hard it thinks)
+          if (MODELS[kind][1]) { set = MODELS[kind][1]; note(await command(`/model ${set}`), '/model') } else { note(await command('/model'), '/model'); await still(); await keys('\x1b[B'); await sleep(300); await keys('\r'); await still(); await keys('\r') } // (its picker: the next one, then how hard it thinks)
           await still()
           // (Claude Code asks whether it's meant, with Yes chosen: the conversation is read anew by the
           // other model. Where it doesn't ask, an Enter with nothing written does nothing.)

@@ -1,14 +1,19 @@
-// The stand-in model a CLI is taken through a conversation against (drive.mjs): both APIs the CLIs
-// speak (Claude Code's /v1/messages, Codex's /v1/responses), answering from the script alone
-// (conversation.js), on 127.0.0.1 and nowhere else. For a step that runs a command or edits a file it
-// asks for that with whichever tool the CLI offers for it, then answers once what came back is in.
-// Whatever else a CLI asks for itself (a title, a summary for /compact, whether a model is there)
-// gets a short made-up answer.
+// The stand-in model a CLI is taken through a conversation against (drive.mjs): the APIs the CLIs
+// speak (Claude Code's /v1/messages, Codex's /v1/responses, Antigravity CLI's the Gemini API's
+// generateContent and streamGenerateContent, ai.google.dev/api/generate-content), answering from the
+// script alone (conversation.js), on 127.0.0.1 and nowhere else. For a step that runs a command or
+// edits a file it asks for that with whichever tool the CLI offers for it, then answers once what came
+// back is in. Whatever else a CLI asks for itself (a title, a summary for /compact, whether a model is
+// there) gets a short made-up answer.
 import http from 'node:http'
 
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (typeof x?.text === 'string' ? x.text : '')).join('\n') : '')
-const isResult = (m) => /_output$/.test(m?.type || '') || (Array.isArray(m?.content) && m.content.some((b) => b?.type === 'tool_result'))
-const resultText = (m) => (Array.isArray(m.content) ? m.content.filter((b) => b?.type === 'tool_result').map((b) => textOf(b.content)).join('\n') : textOf(m.output))
+// (A result: Codex's item, Claude Code's block, the Gemini API's part.)
+const inside = (b) => (b?.type === 'tool_result' ? textOf(b.content) : b?.functionResponse ? JSON.stringify(b.functionResponse.response ?? '') : null)
+const isResult = (m) => /_output$/.test(m?.type || '') || (Array.isArray(m?.content) && m.content.some((b) => inside(b) != null))
+const resultText = (m) => (Array.isArray(m.content) ? m.content.map(inside).filter((x) => x != null).join('\n') : textOf(m.output))
+// What a CLI adds itself as if you'd said it: a tag of its own, or a notice that opens with one.
+const ITS_OWN = /^\s*(?:The following is an? )?<[a-z_-]+>/i
 
 // Tools can come in groups (a `namespace` with tools of its own): each by itself, and which group it's in.
 const each = (tools, group = null) => tools.flatMap((t) => (Array.isArray(t?.tools) ? each(t.tools, t.name || null) : t ? [group ? { ...t, group } : t] : []))
@@ -33,6 +38,14 @@ function calling(kind, turn, tools) {
     if (has('Write')) return { calls: [...read, { name: 'Write', input: { file_path: turn.path, content: turn.after } }] }
     return none()
   }
+  // (Antigravity CLI's: antigravity.google/docs/hooks, Supported tools.)
+  if (kind === 'agy') {
+    if (turn.does === 'command') return has('run_command') ? { calls: [{ name: 'run_command', input: { CommandLine: turn.command, WaitMsBeforeAsync: 10000, toolSummary: 'Run the check' } }] } : none()
+    const read = has('read_file') ? [{ name: 'read_file', input: { Path: turn.path } }] : []
+    if (has('edit_file')) return { calls: [...read, { name: 'edit_file', input: { Path: turn.path, Target: turn.from, Replacement: turn.to } }] }
+    if (has('write_file')) return { calls: [...read, { name: 'write_file', input: { Path: turn.path, Content: turn.after, Overwrite: true } }] }
+    return none()
+  }
   const patch = `*** Begin Patch\n*** Update File: ${turn.file}\n@@\n-${turn.from}\n+${turn.to}\n*** End Patch`
   const run = (cmd) => {
     const code = has('exec')
@@ -50,6 +63,14 @@ function calling(kind, turn, tools) {
   return c ? { calls: [c] } : none()
 }
 
+// The Gemini API's address: what's asked of which model.
+const GEMINI = /^\/v1(?:beta|alpha)?\/models\/([\w.-]{1,80}):(\w+)$/
+// An answer in the form a request asks for one (a JSON schema, in either's spelling of it).
+const inForm = (schema) => {
+  const t = String(schema?.type || '').toLowerCase()
+  return t === 'object' ? Object.fromEntries(Object.entries(schema.properties || {}).map(([k, v]) => [k, inForm(v)])) : t === 'boolean' ? false : t === 'number' || t === 'integer' ? 0 : t === 'array' ? [] : 'Stand-in'
+}
+
 export async function startModel(kind) {
   const turns = [] // as they're about to be said (expect), each with what came of it
   const other = [] // what else was asked for, that isn't here
@@ -64,19 +85,22 @@ export async function startModel(kind) {
   function answer(req, res, raw) {
     const at = new URL(req.url, 'http://127.0.0.1').pathname
     const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(req.method === 'HEAD' ? '' : JSON.stringify(o)) }
-    const asks = req.method === 'POST' && (kind === 'claude' ? at === '/v1/messages' : at === '/v1/responses')
+    const [, named, does] = (kind === 'agy' && GEMINI.exec(at)) || []
+    const asks = req.method === 'POST' && (kind === 'claude' ? at === '/v1/messages' : kind === 'agy' ? /^(?:streamG|g)enerateContent$/.test(does || '') : at === '/v1/responses')
     if (req.method === 'POST' && at === '/v1/messages/count_tokens') return json(200, { input_tokens: 1000 })
+    if (req.method === 'POST' && does === 'countTokens') return json(200, { totalTokens: 1000 })
     if (!asks) { other.push(`${req.method} ${at.split('/').map((x) => (/^(?:v\d|[a-z_-]{0,24})$/.test(x) ? x : '*')).join('/')}`); return json(req.method === 'HEAD' ? 200 : 404, { type: 'error', error: { type: 'not_found_error', message: 'Not here: a stand-in model.' } }) }
     const body = JSON.parse(raw)
-    const list = (kind === 'claude' ? body.messages : body.input) || []
-    const tools = [...(body.tools || []), ...list.filter((m) => m?.type === 'additional_tools').flatMap((m) => m.tools || [])]
+    if (kind === 'agy') Object.assign(body, { model: named, stream: does === 'streamGenerateContent' })
+    const list = (kind === 'claude' ? body.messages : kind === 'agy' ? body.contents?.map((c) => ({ role: c.role || 'user', content: c.parts || [] })) : body.input) || []
+    const tools = kind === 'agy' ? (body.tools || []).flatMap((t) => t.functionDeclarations || []) : [...(body.tools || []), ...list.filter((m) => m?.type === 'additional_tools').flatMap((m) => m.tools || [])]
     // Which turn it's on: the latest said that's in there, where, and what's come back since.
     const at2 = (t) => list.findLastIndex((m) => m?.role === 'user' && textOf(m.content).includes(t.text))
     const turn = [...turns].reverse().find((t) => at2(t) >= 0)
     const since = turn ? list.slice(at2(turn) + 1) : []
     const back = since.filter(isResult)
     // (Its own requests carry the conversation too, with a question of their own after it.)
-    const mine = turn && tools.length > 0 && !since.some((m) => m?.role === 'user' && !isResult(m) && !/^\s*<[a-z_-]+>/.test(textOf(m.content)))
+    const mine = turn && tools.length > 0 && !since.some((m) => m?.role === 'user' && !isResult(m) && !ITS_OWN.test(textOf(m.content)))
     let call = null
     let words = 'Where it stands: everything asked for so far is done.'
     if (mine) {
@@ -88,12 +112,12 @@ export async function startModel(kind) {
       words = turn.reply
     } else {
       sides++
-      const schema = body.output_config?.format?.schema || body.text?.format?.schema
-      if (schema) words = JSON.stringify(Object.fromEntries(Object.entries(schema.properties || {}).map(([k, v]) => [k, v?.type === 'boolean' ? false : v?.type === 'number' || v?.type === 'integer' ? 0 : v?.type === 'array' ? [] : 'Stand-in'])))
+      const schema = body.output_config?.format?.schema || body.text?.format?.schema || body.generationConfig?.responseJsonSchema || body.generationConfig?.responseSchema
+      if (schema) words = JSON.stringify(inForm({ ...schema, type: 'object' }))
       else if (kind === 'claude') words = `<summary>${words}</summary>`
     }
     const done = () => { if (mine && !call) turn.answered = Date.now() }
-    ;(kind === 'claude' ? messages : responses)(res, body, words, call, done)
+    ;(kind === 'claude' ? messages : kind === 'agy' ? contents : responses)(res, body, words, call, done)
   }
   const stream = (res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); return (type, d = {}) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`) }
   function messages(res, body, words, call, done) {
@@ -124,6 +148,18 @@ export async function startModel(kind) {
     if (!call) ev('response.output_text.delta', { output_index: 0, content_index: 0, item_id: item.id, delta: words })
     ev('response.output_item.done', { output_index: 0, item })
     ev('response.completed', { response: whole })
+    res.end()
+  }
+  // (The words first and why it ended after them, as the API sends them. A call has a signature of the
+  // thinking before it, which goes back with it: Gemini 3 and later refuse one that comes without.)
+  function contents(res, body, words, call, done) {
+    const id = `${Date.now().toString(36)}${++n}`
+    const part = call ? { functionCall: { id: `call_${id}`, name: call.name, args: call.input }, thoughtSignature: Buffer.from('stand-in').toString('base64') } : { text: words }
+    const piece = (parts, more = {}) => ({ candidates: [{ content: { role: 'model', parts }, index: 0, ...more }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 20, totalTokenCount: 1020 }, modelVersion: body.model, responseId: `resp_${id}` })
+    res.on('finish', done)
+    if (!body.stream) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(piece([part], { finishReason: 'STOP' }))); return }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+    for (const p of [piece([part]), piece([{ text: '' }], { finishReason: 'STOP' })]) res.write(`data: ${JSON.stringify(p)}\r\n\r\n`)
     res.end()
   }
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })

@@ -26,7 +26,7 @@ on:
       cli:
         description: Which CLI
         type: choice
-        options: [claude, codex]
+        options: [claude, codex, agy]
         default: claude
       version:
         description: Its version, like 2.1.354. Empty for the newest that's been out for 14 days
@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cli: ${{ fromJSON(inputs.cli && format('["{0}"]', inputs.cli) || '["claude","codex"]') }}
+        cli: ${{ fromJSON(inputs.cli && format('["{0}"]', inputs.cli) || '["claude","codex","agy"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -64,7 +64,7 @@ jobs:
           ASKED: ${{ inputs.version }}
           ANY_AGE: ${{ inputs.any-age || github.event_name == 'schedule' }}
         run: |
-          [[ "$CLI" =~ ^(claude|codex)$ ]] || { echo "::error::Not a CLI this knows"; exit 1; }
+          [[ "$CLI" =~ ^(claude|codex|agy)$ ]] || { echo "::error::Not a CLI this knows"; exit 1; }
           [[ -z "$ASKED" || "$ASKED" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$ ]] || { echo "::error::Not a version number: give one like 2.1.354"; exit 1; }
           age=()
           if [ "$ANY_AGE" = true ]; then age=(--any-age); fi
@@ -82,6 +82,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/cli" "$RUNNER_TEMP/out"
           chmod 777 "$RUNNER_TEMP/out"
+          if [ "$CLI" = agy ]; then node scripts/chatlogs.mjs download "$RUNNER_TEMP/cli"; exit; fi
           npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund "$PACKAGE@$VERSION"
 
       - name: Have the conversation
