@@ -7028,11 +7028,11 @@ const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) =
 // minute apart), an issue assigned to you (looked for in the background, at most every ten minutes),
 // an agent, another computer, a meeting, what models cost (once something this week has a cost: a
 // plan has none, so it would say only that no price is known).
-const homeHas = { issues: false, issuesAt: 0, todos: false, todosAt: 0, usage: false, usageAt: 0 }
+const homeHas = { issues: false, issuesAt: 0, todos: 0, todosAt: 0, usage: false, usageAt: 0 }
 function tilesThatHave(items) {
   const now = Date.now()
   if (now - homeHas.issuesAt > 10 * 60e3) { homeHas.issuesAt = now; issues.list().then((r) => { homeHas.issues = (r.issues || []).some((i) => i.assigned) }, () => {}) }
-  if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() > 0 } catch { /* none */ } }
+  todosOpen()
   if (now - homeHas.usageAt > 10 * 60e3) { homeHas.usageAt = now; costSince(new Date(now - 7 * 864e5)).then((x) => { homeHas.usage = x }, () => {}) }
   const agents = (lastFleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
   const cal = calendar.cached()
@@ -7048,6 +7048,12 @@ function tilesThatHave(items) {
   if (homeHas.usage) has.push('usage')
   return has
 }
+// How many of your to-dos are open, a minute apart.
+function todosOpen() {
+  const now = Date.now()
+  if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() } catch { homeHas.todos = 0 } }
+  return homeHas.todos
+}
 // The Now tile's answer (shared/now.js), from what this computer has: a meeting recording, today's and
 // tomorrow's calendar as last read for the app (never a read of its own, so it asks macOS nothing),
 // what waits on you in focus order, the agents at work.
@@ -7059,7 +7065,7 @@ function homeNow(items) {
   const working = (lastFleet?.agents || []).filter((a) => a.status === 'working' && !a.shellTab && !a.chief)
   let said = null
   if (rec) { try { said = meetings.lastSaid(rec.id) } catch { /* not yet */ } }
-  return nowOf({ recording: rec ? { ...rec, said } : null, events: cal ? [...(cal.today || []), ...(cal.tomorrow || [])] : [], waits, working, calendar: !IS_MAC ? 'none' : cal ? 'ok' : calendar.state() })
+  return nowOf({ recording: rec ? { ...rec, said } : null, events: cal ? [...(cal.today || []), ...(cal.tomorrow || [])] : [], waits, working, todos: todosOpen(), calendar: !IS_MAC ? 'none' : cal ? 'ok' : calendar.unasked() ? 'setup' : calendar.state() })
 }
 // An Agent widget whose last run failed (and hasn't run since) waits on you, as Home's other failed runs do.
 function widgetsFailed() {

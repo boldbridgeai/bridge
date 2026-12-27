@@ -193,10 +193,10 @@ export function needCount(data) {
 // The calendar's part of coming up: the meetings left today and tomorrow's, with the files each
 // invite links to. One meeting on two of your calendars is one. Only where the calendar is (a Mac).
 function useComing(on) {
-  const { data, error } = useCalendar()
+  const { data, error, errorCode, refresh } = useCalendar()
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(id) }, [])
-  if (!on) return { events: [], error: null, now, loading: false }
+  if (!on) return { events: [], error: null, now, loading: false, read: false, refresh }
   const seen = new Set()
   const pick = (list) => (list || []).filter((e) => {
     if (e.allDay || e.canceled || e.response === 'declined' || Date.parse(e.end) <= now) return false
@@ -206,7 +206,7 @@ function useComing(on) {
     return true
   })
   const events = [...pick(data?.today), ...pick(data?.tomorrow)].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, 6)
-  return { events, error: error || (data && data.available === false ? data.error || t('Calendar needs setting up') : null), now, loading: !data && !error }
+  return { events, error: error || (data && data.available === false ? data.error || t('Calendar needs setting up') : null), now, loading: !data && !error, read: !!data && data.available !== false, unset: ['calendarAccess', 'noIcalBuddy'].includes(errorCode) || data?.available === false, refresh }
 }
 
 // The meeting before this one that it follows on from (server/meetwork.js), as its brief.
@@ -1207,7 +1207,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
           </div>
         ))}
         {cal.loading && !coming.length && <p className="muted small hm-none">{t('Looking at your calendar…')}</p>}
-        {cal.error && <p className="muted small hm-none">{t('Your calendar: {why}', { why: cal.error })} <button type="button" className="link-btn" onClick={onCalendar}>{t('Set up')}</button></p>}
+        {cal.error && <p className="muted small hm-none">{t('Your calendar: {why}', { why: cal.error })} <button type="button" className="link-btn" onClick={cal.unset ? onCalendar : () => cal.refresh('?refresh=1')}>{cal.unset ? t('Set up') : t('Try again')}</button></p>}
         {!coming.length && !cal.error && !cal.loading && <p className="muted small hm-none">{calendar ? t('Nothing on your calendar for the rest of today or tomorrow, and no task with a day.') : t('No task with a day coming up.')}</p>}
       </section>
     ),
@@ -1249,7 +1249,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
     const open = OPENS[id] && !arranging ? () => openPlace(id) : null
     const head = (o = {}) => <TileHead id={id} menu={menuOf(id)} onOpen={open} {...o} />
     switch (id) {
-      case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data ? data.now || QUIET_NOW : null} items={all} waiting={needing.length + asksHere} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} setNote={setNote} /> }
+      case 'now': return { cls: 'now', head: head({ right: lk.roomy ? <span className="muted small">{t('Follows your day')}</span> : null }), body: <NowBody now={data ? data.now || QUIET_NOW : null} items={all} waiting={needing.length + asksHere} card={card} onOpenMeeting={onOpenMeeting} onCalendar={onCalendar} calendarHere={!!conf?.calendar} cal={cal} onStart={() => (onMoreAgent ? onMoreAgent({ mode: 'project' }) : onView('view:new'))} setNote={setNote} /> }
       case 'needs': return { head: head({ badge: counts.needs }), body: bodies.needs }
       case 'ready': return { head: head({ right: counts.ready ? <span className="ht-count">{counts.ready}</span> : null }), body: bodies.ready, empty: !!data && counts.ready === 0 }
       case 'coming': return { head: head({ right: counts.coming ? <span className="ht-count">{counts.coming}</span> : null }), body: bodies.coming, empty: !!data && counts.coming === 0 }
