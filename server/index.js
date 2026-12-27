@@ -247,7 +247,8 @@ import * as agentNote from './agentnote.js'
 import * as origin from './runtime/origin.js'
 import * as agentMemory from './agentmemory.js'
 import * as screenTools from './screentools.js'
-import { makeScreenUse, hasScreen } from './screenuse.js'
+import { makeScreenUse } from './screenuse.js'
+import { asksAgain } from '../shared/remote.js'
 import { makeScreenPilot } from './screenpilot.js'
 import * as cuAgent from './cuagent.js'
 import * as appLimits from './applimits.js'
@@ -2295,7 +2296,7 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
   } catch (e) {
     if (e.code !== 'not_at_prompt') throw e
     // Hold it and send when the input box is back (the queue checks before each try).
-    const item = queue.add(paneId, text, { cid })
+    const item = queue.add(paneId, text, { cid, asks: !!want })
     screenUse.hold(item.id, want)
     pushFleet()
     return { ok: true, queued: true, reason: e.reason, id: item.id, position: queue.placeOf(paneId, item.id) }
@@ -2339,7 +2340,7 @@ app.post('/api/agents/:pane/prompt', wrap(async (req) => {
       const agent = await findAgent(pane).catch(() => null)
       const why = holdFor(pane, agent, text)
       if (!why) return { agent, r: await sendPrompt(pane, text, agent, cid, want) }
-      const item = queue.add(pane, text, { cid })
+      const item = queue.add(pane, text, { cid, asks: !!want })
       screenUse.hold(item.id, want)
       pushFleet()
       return { agent, r: { ok: true, queued: true, reason: why, id: item.id, position: queue.placeOf(pane, item.id) } }
@@ -2563,7 +2564,7 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
   return onlyOnce(cid, async () => {
     const want = await screenUse.claim(req, req.params.pane, text, screenNonce(req))
     if ((await findAgent(req.params.pane).catch(() => null))?.cantReopen) throw new Error(rt.NOT_BACK)
-    const item = queue.add(req.params.pane, text, { cid })
+    const item = queue.add(req.params.pane, text, { cid, asks: !!want })
     screenUse.hold(item.id, want)
     pushFleet()
     if (req.body?.typed) { youDid(req, 'messages', text); findAgent(req.params.pane).then((a) => { noteTyped(req.body, a); touched(a.paneId, a) }, () => {}) }
@@ -2619,7 +2620,7 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
       const agent = await findAgent(pane).catch(() => null)
       if (agent?.cantReopen) throw new Error(rt.NOT_BACK)
       if (agent && !agent.reopening && caps(agent.kind).typeAhead) return { agent, r: { ...(await sendPrompt(pane, text, agent, cid, want)), now: true } }
-      const item = queue.add(pane, text, { now: true, cid })
+      const item = queue.add(pane, text, { now: true, cid, asks: !!want })
       screenUse.hold(item.id, want)
       return { agent, r: { ...item, now: true, queued: true, position: queue.placeOf(pane, item.id) } }
     })
@@ -2632,11 +2633,13 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
 // taken back, or sent now though its account is signed out ({ now: true }). Refused once it's being
 // sent, or gone.
 // (Its words changed: what it held of @screen goes, and it's given only as a new message's would be,
-// checked again now, with this request's own nonce.)
+// checked again now, with this request's own nonce. One in it that wasn't the person's ask, a file's
+// name or a program's, isn't by being sent again: asksAgain.)
 app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const text = typeof req.body?.text === 'string' ? req.body.text : null
-  const want = text != null && hasScreen(text) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
-  const it = queue.edit(req.params.pane, req.params.id, text != null ? { text } : req.body?.now === true ? { now: true } : { editing: !!req.body?.editing })
+  const was = text != null ? (queue.all()[req.params.pane] || []).find((x) => x.id === req.params.id) : null
+  const want = text != null && asksAgain(text, was?.text, was?.asks !== false) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
+  const it = queue.edit(req.params.pane, req.params.id, text != null ? { text, asks: !!want } : req.body?.now === true ? { now: true } : { editing: !!req.body?.editing })
   if (text != null) screenUse.forget(req.params.id)
   screenUse.hold(req.params.id, want)
   pushFleet()

@@ -262,6 +262,7 @@
   "90° right": "90° a la derecha",
   "; so can {agents} if you install them": "; y también {agents} si los instalas",
   "@, with the files": "@, con los archivos",
+  "@screen in a quote, in code or in a file's name doesn't give the screen. Write it yourself to give it.": "@screen en una cita, en código o en el nombre de un archivo no da acceso a la pantalla. Escríbelo tú para darlo.",
   "A + B": "A + B",
   "A 1 GB download takes": "Una descarga de 1 GB tarda",
   "A 10-minute pitch of our new pricing to the sales team: why, what changes, what they say to customers": "Una presentación de 10 minutos de nuestros nuevos precios para el equipo de ventas: por qué, qué cambia, qué decir a los clientes",

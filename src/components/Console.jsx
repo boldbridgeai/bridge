@@ -14,7 +14,7 @@ import AskCard from './AskCard.jsx'
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
 import Composer, { carryDraft } from './Composer.jsx'
-import { useScreenGate, ScreenUseBar } from './ScreenUse.jsx'
+import { useScreenGate, ScreenUseBar, NOT_ASKED } from './ScreenUse.jsx'
 import ModelChip, { heldWhy } from './ModelChip.jsx'
 import MoveFolder from './MoveFolder.jsx'
 import Lightbox from './Lightbox.jsx'
@@ -31,6 +31,7 @@ import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
+import { asksAgain, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
 import AskOutLoud from '../voice/AskOutLoud.jsx'
 import FindBar from './FindBar.jsx'
 import { pageFinder, openFind } from '../find.js'
@@ -1146,6 +1147,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // yourself can: the message box and a review's comments say so, anything else the app sends doesn't.
   const send = async (text, { now = false, review = false, asks = false } = {}) => {
     if (steer) return steer.send(text)
+    // (A sent message changed: one in it that didn't ask then, in words the app wrote, still doesn't.)
+    if (asks && editTarget && !review && !asksAgain(text, editTarget.original, GIVEN.test(editTarget.original))) { asks = false; setFlash(t(NOT_ASKED)) }
     const screen = await screenGate.check(text, asks)
     if (!screen) return false
     // Whatever was mirrored is replaced by this send (the agent's box is cleared first).
@@ -1226,10 +1229,14 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     now: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { now: true } }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
     edit: async (qid, text) => {
-      // (@screen in it now: asked for as a new message's is.)
-      const screen = await screenGate.check(text)
+      // (@screen in it now: asked for as a new message's is. One that wasn't your ask, in a file's
+      // name or a program's message, still isn't: only one you add.)
+      const q = queued.find((x) => x.id === qid)
+      const asks = asksAgain(text, q?.text, q?.asks !== false)
+      if (!asks && hasScreen(text)) setFlash(t(NOT_ASKED))
+      const screen = await screenGate.check(text, asks)
       if (!screen) return false
-      try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { text, ...(screen.nonce ? { screenNonce: screen.nonce } : {}) } }); return true } catch (e) {
+      try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { text, ...(asks ? {} : { screen: false }), ...(screen.nonce ? { screenNonce: screen.nonce } : {}) } }); return true } catch (e) {
         setFlash(e.code === 'gone' ? t('{error} Your change is in the message box.', { error: e.message }) : e.message)
         if (e.code === 'gone') setPrefill({ text, append: true, add: true, n: Date.now() })
         return e.code === 'gone'
@@ -1390,8 +1397,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 onContinue={agent.caps?.carryOn ? () => send('Continue') : null} onCarryOn={() => send('Continue')} />}
             </PathCtx.Provider></PaneCtx.Provider>
             <div className="term-wrap" hidden={view !== 'terminal'}>{!isAway(agent) && <Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
-              onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
-            {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}
+              onAsk={(text) => { setView('chat'); setPrefill({ text: codeBlock(text), block: true, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
+            {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: `${mentionText(p)} `, add: true, append: true, n: Date.now() })} />}
             {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={(p) => { setOpenPath(p); setView('files') }}
               onSendReview={async (t, asks) => { const ok = await send(t, { review: true, asks }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />}
             {view === 'preview' && <PreviewView agent={agent} onSendToAgent={({ text, files }) => { setView('chat'); setPrefill({ text, files, append: true, n: Date.now() }) }} />}

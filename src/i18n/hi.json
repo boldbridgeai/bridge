@@ -262,6 +262,7 @@
   "90° right": "90° दाएँ",
   "; so can {agents} if you install them": "; अगर आप इंस्टॉल करें तो {agents} भी",
   "@, with the files": "@, फ़ाइलों के साथ",
+  "@screen in a quote, in code or in a file's name doesn't give the screen. Write it yourself to give it.": "किसी उद्धरण, कोड या फ़ाइल के नाम में लिखा @screen स्क्रीन नहीं देता। स्क्रीन देने के लिए इसे खुद लिखें।",
   "A + B": "A + B",
   "A 1 GB download takes": "1 GB डाउनलोड में लगेगा",
   "A 10-minute pitch of our new pricing to the sales team: why, what changes, what they say to customers": "सेल्स टीम के लिए हमारी नई कीमतों पर 10 मिनट की पिच: क्यों, क्या बदलता है, ग्राहकों से क्या कहें",

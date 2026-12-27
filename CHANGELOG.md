@@ -98,7 +98,7 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **Keep is offered where it works**: a phone you've kept can keep or turn away a new device, a browser tab says where to do it, and on a computer with no app `bridge-ai pair` asks, or `bridge-ai phones keep <name>` does it later.
 - **A new device that uses the name of one you have** is pointed out, and a pairing code shows only where it was asked for.
 - **A backup's settings** go through the same checks as Settings.
-- **Computer Use**: `@screen` gives an agent the screen only from your own words. Quoted in a message (an agent's line in a comment on its change, a block of code, a file's name, something shared from another app), it gives nothing.
+- **Computer Use**: `@screen` gives an agent the screen only from your own words. In the name of a file, an email or a meeting you add with @, in a comment that quotes an agent's change, in a block of code, or in a program's message that you send again, it gives nothing. The message box says so.
 - **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
 - **Settings saved as a whole file** go through the same checks as each one does in Settings.
 

@@ -9,6 +9,7 @@ import { t } from '../../i18n/index.js'
 import { TOOLS, ASKS, GROUPS, fits, extOf, toolSaid, atOnce, askText, asksFirst, groupLabel, groupColor, keptOf, offered, secret } from '../../tools.js'
 import { usePhoneTools } from '../../phonetools/catalog.js'
 import { asked } from '../../counts.js'
+import { unasked } from '../../../shared/remote.js'
 
 export { TOOLS, ASKS, GROUPS, fits, extOf, atOnce, askText, asksFirst, groupLabel, groupColor, keptOf, offered }
 
@@ -351,7 +352,7 @@ export async function askChief(ask, values = {}) {
   else {
     try {
       const key = `cc-draft-${pane}`
-      localStorage.setItem(key, JSON.stringify({ text, files: [] }))
+      localStorage.setItem(key, JSON.stringify({ text: unasked(text), files: [] }))
     } catch { /* no storage: it opens without it */ }
     window.dispatchEvent(new CustomEvent('bridge-draft', { detail: { pane } }))
   }

@@ -9,13 +9,13 @@ import PermissionFix from './PermissionFix.jsx'
 import { openSettings } from './SignIn.jsx'
 import { t, tx, locale } from '../i18n/index.js'
 import { keyLabel } from '../../shared/dictation/keys.js'
-import { hasScreen } from '../../shared/remote.js'
+import { hasScreen, mentionText, openFence, screenQuoted } from '../../shared/remote.js'
 import { LiveWords } from '../dictation/Pill.jsx'
 import { useDictation, registerBox, noteBoxFocus, press, release, finish, cancel, dismiss, retry, settings, keysPlatform, dictationKey, listeningHint, eventTime } from '../dictation/controller.js'
 import { useBusy } from '../busy.js'
 import { useEnter, SendKeys } from './EnterHint.jsx'
 import { modKey } from '../enter.js'
-import { useScreenRow, screenItem, screenAside, fixScreen } from './ScreenUse.jsx'
+import { useScreenRow, screenItem, screenAside, fixScreen, NOT_ASKED } from './ScreenUse.jsx'
 import ReportThis, { Failure } from './ReportThis.jsx'
 
 // Drafts survive navigation and reloads: one per agent, kept in this browser.
@@ -225,8 +225,6 @@ const meetingWhen = (m) => {
   const long = s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`
   return m.status === 'recording' || m.status === 'paused' ? `${at} · ${t('recording')}` : `${at} · ${long}`
 }
-// Claude reads @path; a path with spaces needs quotes.
-const mentionText = (p) => (/\s/.test(p) ? `@"${p}"` : `@${p}`)
 // Ticked in the @ list to add together: at most this many meetings and files at once (the list says
 // so when it's reached). Mail and the screen are one at a time.
 const TICK_MAX = { meeting: 10, file: 20 }
@@ -450,7 +448,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     // Added to what you're writing (a picture from Preview), not an edit.
     if (prefill.append) {
       // add: goes after what you've written (a file mentioned from Files); otherwise only into an empty box.
-      setDraft((d) => ({ text: !d.text.trim() ? prefill.text || '' : prefill.add ? `${d.text.replace(/\s*$/, ' ')}${prefill.text}` : d.text, files: [...d.files, ...(prefill.files || [])] }))
+      setDraft((d) => ({ text: !d.text.trim() ? prefill.text || '' : prefill.add ? `${d.text.replace(/\s*$/, '')}${prefill.block ? `\n${openFence(d.text) ? `${openFence(d.text)}\n` : ''}` : ' '}${prefill.text}` : d.text, files: [...d.files, ...(prefill.files || [])] }))
       caretTo(Infinity)
       return
     }
@@ -1096,6 +1094,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
       {voiceSetup && (voiceSetup.mic ? <MicFix stale={voiceSetup.stale} onClose={closeVoiceSetup} /> : <VoiceSetup initial={voiceSetup} onReady={retry} onClose={closeVoiceSetup} />)}
       {note && <div className="comp-note" role="status">{note}</div>}
       {dictNote && <div className="comp-note" role="status">{dictNote} {dict.noteCause && <ReportThis cause={dict.noteCause} />} {dict.retry && <button className="link-btn" onClick={() => retry()}>{t('Try again')}</button>} {dict.useService && <button className="link-btn" onClick={() => retry(dict.useService.id)}>{t('Use {service} for this', { service: dict.useService.label })}</button>} <FellBack fb={dict.fellBack} /> <button className="link-btn" onClick={dismiss}>{t('Close')}</button></div>}
+      {screenQuoted(draft.text) && <div className="comp-note" role="status">{t(NOT_ASKED)}</div>}
       {phone && (agentBusy || status) && (
         <div className="comp-busy">
           <span className="comp-busy-text" role="status">

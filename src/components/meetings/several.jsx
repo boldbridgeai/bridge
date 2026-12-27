@@ -2,6 +2,7 @@ import Icon from '../Icon.jsx'
 import { api, refetch } from '../../api.js'
 import { t } from '../../i18n/index.js'
 import { Dialog } from './tools.jsx'
+import { mentionText } from '../../../shared/remote.js'
 
 // Several meetings selected in a list (bulk.jsx), together. (Export… of them is exportall.jsx.)
 //   Send to Chief of Staff: into its message box as mentions, as @ puts several there (Composer.jsx),
@@ -24,8 +25,6 @@ async function chiefPane() {
   if (!pane) throw new Error(t("Chief of Staff couldn't start."))
   return pane
 }
-// A file as the message box mentions it (Composer.jsx mentionText): quoted when it has a space.
-const atPath = (p) => (/\s/.test(p) ? `@"${p}"` : `@${p}`)
 // Into Chief of Staff's message box (its draft, kept in this browser, which an open one takes at once:
 // Composer.jsx listens for bridge-draft), after what's there, then Chief of Staff opens at its Chat.
 // Each meeting as the file @ gives an agent, in the order they happened (one already there isn't put
@@ -49,7 +48,7 @@ export async function toChief(items, { asOne = false } = {}) {
   const key = `cc-draft-${pane}`
   let d = { text: '', files: [] }
   try { d = { ...d, ...JSON.parse(localStorage.getItem(key) || 'null') } } catch { /* none kept */ }
-  const words = [...new Set(paths)].map(atPath).filter((w) => !` ${d.text} `.includes(` ${w} `))
+  const words = [...new Set(paths)].map(mentionText).filter((w) => !` ${d.text} `.includes(` ${w} `))
   if (words.length) d.text = `${d.text.trim() ? d.text.replace(/\s*$/, ' ') : ''}${words.join(' ')} `
   d.files = [...(d.files || []), ...files.filter((f) => !(d.files || []).some((x) => x.path === f.path))]
   try { localStorage.setItem(key, JSON.stringify(d)) } catch { throw new Error(t("This browser won't keep a message for Chief of Staff, so the meetings couldn't go in its message box.")) }
