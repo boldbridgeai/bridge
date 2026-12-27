@@ -313,6 +313,8 @@ try {
     ok(await again.bar.waitFor({ timeout: 15000 }).then(() => true, () => false) && /weren't saved/.test(await again.bar.innerText()), `opened again at ${width} px: said to be back`, await again.bar.innerText().catch(() => ''))
     const f = await phoneFaults(again.p, '.sd-back')
     ok(!Object.keys(f).length, `the bar fits a ${width} px phone, its buttons whole 40 px targets`, f)
+    const tops = await again.p.locator('.sd-back .btn').evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().top)))
+    ok(tops.length === 2 && tops[0] === tops[1], `${width} px: Save and Show the saved file side by side, under the words`, tops)
     await shot(again.p, `${tag}studio-unsaved-phone-${width}-${mode}`)
     await again.ctx.close()
   }

@@ -399,6 +399,7 @@
 .app.narrow .sd-status-btn.vers { display: none; } /* the header's clock is there */
 .app.narrow .sd-empty .btn.small { height: 40px; padding: 0 14px; }
 .app.narrow .sd-conflict .btn.small, .app.narrow .sd-conflict .ghost-btn { min-height: 40px; }
+.app.narrow .sd-back > span { flex-basis: 100%; }
 .app.narrow .sd-gone-where { flex: 1 1 100%; }
 .app.narrow .sd-gone-where select { flex: 1; max-width: none; height: 40px; font-size: 16px; }
 .app.narrow .sd-versions li { padding: 4px 6px; }
