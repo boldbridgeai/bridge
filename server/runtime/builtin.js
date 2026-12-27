@@ -111,7 +111,7 @@ function save() {
 // access: how much it may do without asking (agents.js access()), with dirs, the other folders a
 // read-only one may read. Read-only is kept with them, so a bot's answering agent started again
 // after a restart can still only read (an agent you allowed more starts again asking, as before).
-async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0, pastSetup = false }) {
+async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, resume, fork, opening, model, effort, access, dirs, account, setup, env, server, continuedAt, modelFallbackTried = false, modelFallbackFrom = null, left = null, unseen = false, seq = 0, pastSetup = false, wanted = null }) {
   const a = adapter(kind)
   const PATH = await loginPath()
   // A terminal gets its space's accounts, as they are now, so an agent typed in it runs on them. An
@@ -176,6 +176,11 @@ async function spawnPane({ paneId, tabId, workspaceId, kind, cwd, sessionId, res
     const tools = screenTools.flags({ kind, access, paneId })
     if (tools.length) { args = [...tools, ...args]; screen = true }
   }
+  // (Closed while it was held up, or started another time since: never two of it.)
+  if (wanted) {
+    await hostLink()
+    if (!wanted()) throw new Error('not wanted any more')
+  }
   // (A bot's run that changes files, on Windows: its terminal takes Windows' backup and restore
   // rights out of its own token before it starts the agent, so the agent never has them: winpriv.js.)
   // (A bot's agent, kept to its folders (read or change): started with only what it needs of your
@@ -229,14 +234,14 @@ let finder = { seek: null, notIts: () => false, typed: null }
 export const useFinder = (f) => { finder = f }
 // (Antigravity CLI's too, once it has begun another conversation: agychat.js.)
 const sought = (p) => p.kind === 'codex' || ((p.kind === 'claude' || p.kind === 'agy') && !!p.left)
+// The first message to one: what it was started with, else the first sent since (Antigravity CLI's is
+// what its conversation begins with, so two started together empty are told apart by it).
+const firstTo = (p) => p.launchOpts?.opening || p.firstSaid || ''
 function tryDiscover(p, force = false) {
   if (p.sessionId || (adapter(p.kind).sessionId !== 'discover' && !sought(p)) || panes.get(p.paneId) !== p) return
   const now = Date.now()
   if (!force && now - (p.lastDiscover || 0) < 1500) return
   p.lastDiscover = now
-// The first message to one: what it was started with, else the first sent since (Antigravity CLI's is
-// what its conversation begins with, so two started together empty are told apart by it).
-const firstTo = (p) => p.launchOpts?.opening || p.firstSaid || ''
   if (sought(p)) { finder.seek?.(p.paneId); return }
   const looking = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId && firstTo(x))
   const taken = takenIds(p.kind, p)
@@ -265,12 +270,12 @@ function findSoon(p) {
 // A message (said) just went in: an agent with no session found yet is looked at again.
 export function lookForSession(paneId, said = '') {
   const p = panes.get(paneId)
+  if (p && !p.sessionId) p.firstSaid ||= String(said)
   if (p) findSession(p, false, [1500, 5000, 12000, 30000])
 }
 
 // If a CLI started with a pinned --model exits non-zero quickly blaming the model name, retry once
 // in place without --model so the user gets a working agent rather than a dead shell pane.
-  if (p && !p.sessionId) p.firstSaid ||= String(said)
 function maybeRecoverBadModel(p, exitCode) {
   if (stopping || !exitCode || exitCode === 0) return false
   if (!p.model || p.modelFallbackTried || p.kind === 'shell' || p.kind === 'chat') return false
@@ -464,28 +469,46 @@ function thaw() {
 }
 
 // Start one again in its conversation. Closed meanwhile (reopening no longer has it), it isn't kept;
-// moved to another space, it's there. One that can't start stays, saying why.
-async function bringBack(p, why) {
+// moved to another space, it's there. One that can't start stays, saying why. So does one still not
+// started after SLOW_MS (macOS asking about its folder with nobody there, say): it's back by itself
+// if its terminal opens after all, unless Try Again has begun another start since.
+const SLOW_MS = Number(process.env.BRIDGE_TEST_REOPEN_SLOW) || 90_000
+async function bringBack(p, why, { slow = null } = {}) {
   const { paneId } = p
   failed.delete(paneId)
   reopening.set(paneId, p)
-  const still = () => reopening.get(paneId) === p
+  const turn = p.turn = {}
+  const still = () => p.turn === turn && (reopening.get(paneId) === p || failed.get(paneId) === p)
+  // (Not a bot's own, which nobody sees in a tab: its next question starts it again.)
+  const seen = !['read', 'change', 'owner'].includes(p.access)
+  const late = seen && setTimeout(() => {
+    if (!still()) return
+    reopening.delete(paneId)
+    failed.set(paneId, p)
+    p.cantReopen = 'It\'s taking too long to open. If your computer is asking whether Bridge AI may use its folder, answer that first.'
+    console.log(`${paneId} (${p.kind}) hasn't reopened after ${Math.round(SLOW_MS / 1000)} s`)
+    save()
+    activity?.()
+    slow?.()
+  }, SLOW_MS)
+  late?.unref?.()
   try {
-    const back = await spawnPane({ ...p, resume: true, unseen: unread(p), pastSetup: p.pastSetup !== false || logged(p.kind, p.sessionId, p.cwd) }) // (saved before that was kept: past them, as in adopt)
+    const back = await spawnPane({ ...p, resume: true, wanted: still, unseen: unread(p), pastSetup: p.pastSetup !== false || logged(p.kind, p.sessionId, p.cwd) }) // (saved before that was kept: past them, as in adopt)
     if (!still()) { try { back.proc.kill() } catch { /* gone */ } if (panes.get(paneId) === back) panes.delete(paneId) } else {
+      failed.delete(paneId)
       back.workspaceId = tabs.find((t) => t.tabId === p.tabId)?.workspaceId || back.workspaceId
       if (p.midTask) carryOn(back, why)
     }
   } catch (e) {
     if (still()) {
       if (panes.get(paneId) === p) panes.delete(paneId)
-      // (Not a bot's own, which nobody sees in a tab: its next question starts it again.)
-      if (!['read', 'change', 'owner'].includes(p.access)) failed.set(paneId, p)
+      if (seen) failed.set(paneId, p)
       // (In words of Bridge AI's own only: a system's are the log's.)
       p.cantReopen = adapter(p.kind).gone ? 'Its agent was taken out of your agents in Settings.' : e.code === 'spaceAccount' ? e.message : 'Its terminal didn\'t start.'
       console.log(`${paneId} (${p.kind}) couldn't be reopened: ${failures.codesLine(failures.codes(e)) || p.cantReopen}`)
     }
   }
+  clearTimeout(late)
   if (still()) reopening.delete(paneId)
   if (!inUse(p.tabId)) { tabs = tabs.filter((t) => t.tabId !== p.tabId); prune() } // (it ended as it started)
   save()
@@ -495,7 +518,8 @@ async function bringBack(p, why) {
 export async function reopen(paneId) {
   const p = !panes.has(paneId) && failed.get(paneId)
   if (!p) throw new Error(reopening.has(paneId) ? 'It\'s being reopened already' : `No pane ${paneId}`)
-  await bringBack(p, 'restart')
+  // (Said as soon as it's taking too long, though it's still being tried.)
+  await new Promise((done, fail) => { bringBack(p, 'restart', { slow: done }).then(done, fail) })
   if (failed.has(paneId)) throw new Error(`It couldn't be reopened. ${p.cantReopen}`)
 }
 // They start one after another, so as not to have every CLI starting at once, but any held up (macOS

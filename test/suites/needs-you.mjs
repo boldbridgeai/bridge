@@ -1,6 +1,7 @@
 // The needs-you inbox, in the browser named by BRIDGE_TEST_BROWSER. First what goes in it, from
 // made-up agents (no server): a permission prompt with Yes and No, a question, the Chief of Staff's,
 // a cloud agent's plan to approve, a failed cloud run, one stopped at its usage limit, finished work,
+// one that couldn't be reopened after a restart (told once, however often Bridge AI starts over),
 // and a device on an older Bridge AI; the most urgent first, or the newest. Then two Bridge AIs
 // ("Studio" and "Desk", each on a relay of its own, linked) with a stand-in Claude Code that asks
 // for permission: Studio's inbox lists what waits on both, with the device and the project, and
@@ -83,6 +84,40 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   await new Promise((r) => setTimeout(r, 50))
   const quiet = heard.find((n) => n.paneId === 's1'), loud = heard.find((n) => n.paneId === 's2')
   ok(quiet?.silent === true && loud && !loud.silent, 'with sounds off, a notification goes out marked silent; with them on, it isn\'t', heard.map((n) => [n.paneId, n.silent]))
+  // One Bridge AI couldn't reopen after it restarted: in the list with why, and one notification,
+  // however many times Bridge AI starts over meanwhile; another only once it has been back a while.
+  const gone = (o) => agent({ paneId: 'r1', tab: 'Fix rounding', status: 'unknown', seq: 0, cantReopen: 'Its terminal didn\'t start.', ...o })
+  const lost = ny.itemOf(gone({}))
+  ok(lost?.type === 'failed' && lost.reopen && lost.id === 'r1@reopen' && lost.text === 'It couldn\'t be reopened after Bridge AI restarted. Its terminal didn\'t start.' && ny.itemOf(gone({ helper: { list: true } })) === null, 'one that couldn\'t be reopened: in the list, with why', lost)
+  heard.length = 0
+  const told = () => heard.filter((n) => n.paneId === 'r1')
+  const real = Date.now
+  try {
+    for (let i = 0; i < 3; i++) {
+      const starts = await import(`../../server/notify.js?start=${i}`) // (as at each start: nothing in memory)
+      starts.use({ name: 'test', ready: () => true, send: (n) => { heard.push(n); return {} } })
+      starts.onFleet({ agents: [gone({ cantReopen: undefined, reopening: true })] }, {})
+      for (let n = 0; n < 3; n++) starts.onFleet({ agents: [gone({})] }, {})
+    }
+    await new Promise((r) => setTimeout(r, 50))
+    ok(told().length === 1 && told()[0].kind === 'needs-you' && told()[0].title === 'Fix rounding couldn\'t be reopened' && /Its terminal didn't start\./.test(told()[0].body) && told()[0].url === notify.linkTo('r1'), 'and one notification for it, not one each time Bridge AI starts over', told())
+    // (The one that goes on: back, then lost again at once, then once more hours later.)
+    const later = await import('../../server/notify.js?start=later')
+    later.use({ name: 'test', ready: () => true, send: (n) => { heard.push(n); return {} } })
+    const up = [agent({ paneId: 'r1', status: 'idle' })]
+    later.onFleet({ agents: up }, {}); later.onFleet({ agents: [gone({})] }, {})
+    await new Promise((r) => setTimeout(r, 50))
+    const soon = told().length
+    later.onFleet({ agents: up }, {})
+    Date.now = () => real() + 3 * 3600e3
+    later.onFleet({ agents: up }, {}); later.onFleet({ agents: [gone({})] }, {})
+    await new Promise((r) => setTimeout(r, 50))
+    ok(soon === 1 && told().length === 2, 'back and lost again within the hour isn\'t said again; hours later it is', [soon, told().length])
+    later.onFleet({ agents: [gone({ paneId: 'r2' })] }, { notify: { needsYou: false } })
+    later.onFleet({ agents: [gone({ paneId: 'r3', helper: { list: true } })] }, {})
+    await new Promise((r) => setTimeout(r, 50))
+    ok(!heard.some((n) => n.paneId === 'r2' || n.paneId === 'r3'), 'none with needs-you notifications off, nor for a bot\'s own agent')
+  } finally { Date.now = real }
   ok(notify.alsoWaiting(fleet, fleet[0]) === '\n2 more wait on you' && notify.alsoWaiting(fleet.slice(0, 2), fleet[0]) === '\n1 more waits on you' && notify.alsoWaiting(fleet.slice(0, 1), fleet[0]) === '', 'and it says how many more wait on you', [notify.alsoWaiting(fleet, fleet[0])])
 }
 
