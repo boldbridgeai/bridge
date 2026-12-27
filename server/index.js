@@ -9581,7 +9581,7 @@ function botsPerson(req, what) {
   if (personOf(req)) return
   if (pageHere(req)) {
     if (terminalCode.granted(req.headers['x-bridge-code'])) return
-    if (terminalCode.show(what, relay.thisName())) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI shows in the terminal it runs in on ${relay.thisName()}, or do it on a phone paired with it.`), { status: 403, code: 'terminalCode' })
+    if (terminalCode.show(what, relay.thisName())) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}, or do it on a phone paired with it.`), { status: 403, code: 'terminalCode' })
   }
   botsNo(req, what, windowkey.noneNow() === true
     ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program, an agent or another computer.`

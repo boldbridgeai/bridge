@@ -104,7 +104,7 @@ try {
     ok(!(await p.locator('[data-in-app-first]').count()), 'with no app to open, no word of one')
     await p.locator('.bc-proposal .btn.primary').first().click({ timeout: 15000 })
     const line = p.locator('[data-terminal-code]')
-    ok(await line.waitFor({ timeout: 10000 }).then(() => true, () => false) && /Type the code Bridge AI shows in the terminal it runs in/.test(await line.innerText()) && codes().length === 1, 'Create pressed: a code in the terminal, and a place to type it', { line: await line.innerText().catch(() => null), codes: codes().length })
+    ok(await line.waitFor({ timeout: 10000 }).then(() => true, () => false) && /Type the code Bridge AI on .+ shows in the terminal it runs in/.test(await line.innerText()) && codes().length === 1, 'Create pressed: a code in the terminal, and a place to type it', { line: await line.innerText().catch(() => null), codes: codes().length })
     ok(!(await kit.api('/bots')).bots.find((x) => x.id === id && !x.draft), 'and nothing made yet')
     await sleep(400)
     await shot(p, `${tag}in-a-tab-code-light-1280`)

@@ -10,7 +10,9 @@ const CODE_MS = 10 * 60_000 // a code, from when it's shown
 const GRANT_MS = 15 * 60_000 // the page that typed it, from when it last used it
 const NEXT_MS = 60_000 // between one code and the next
 const TRIES = 5
-const inTerminal = process.stdout.isTTY === true || !!process.env.BRIDGE_DOCKER || fs.existsSync('/.dockerenv') || process.env.BRIDGE_TEST_TERMINAL === '1'
+const inDocker = !!process.env.BRIDGE_DOCKER || fs.existsSync('/.dockerenv')
+const inTerminal = process.stdout.isTTY === true || inDocker || process.env.BRIDGE_TEST_TERMINAL === '1'
+export const where = inDocker && !process.stdout.isTTY ? 'in its container\'s log (docker logs)' : 'in the terminal it runs in'
 let code = null // { digits, at, left }
 const grants = new Map() // a page's pass -> until
 
