@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0-beta.8
+## 3.30.0-beta.9
 
 With many agents open, the quiet ones move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
@@ -62,6 +62,7 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **Fewer tokens for Bridge AI's own work**: meeting notes, titles, tidied dictation, drafts and the other short jobs given to Claude Code start it with no tools, MCP servers or skills, and with the job's instructions in place of its coding ones: about 2,000 characters sent for a small job, where it was 50,000. Chats, bots and `bridge ask` keep everything. With an Anthropic API key, each step of a chat or a bot reads the steps before it from Anthropic's prompt cache. The nightly memory tidy compares two notes once, and again only when one of them changes.
 - **Studio's files open in their own window**: ⧉ in a file's header on a computer opens it beside Bridge AI, with Full Screen and Bring back. What isn't saved is saved before it moves or its window closes.
 - **Full screen in Studio** has a bar at the top with the file's name and Exit Full Screen, and a file never opens in full screen or Focus by itself.
+- **Language**: every new 3.30.0 screen is in all of Bridge AI's languages.
 
 ### Fixes
 
@@ -74,6 +75,10 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **A click or tap while the page is still loading** opens what was pressed, also when the list moved under the pointer.
 - **The first opening on a phone** downloads less: History, the file map, the meeting export screens, Add another account and the tour load after the first screen.
 - **An empty page on opening**: when the app's first files don't arrive, because the link to the computer dropped just then or it was starting, the page loads again by itself and says so, with Reload.
+- **Chat after a dropped connection**: what came in meanwhile is asked for again until it arrives, and what was above stays. When the first request failed, Chat went back to its last few messages; when the connection dropped twice in a row, some could be missing in the middle.
+- **Insights in other languages**: hours, numbers and days are written as your language writes them, also on the shared picture.
+- **What you're working on** says how many action items were open when you began, where it said how many a week.
+- **Installing on a Mac or Linux** tries a download again when GitHub is briefly out.
 - **Codex in Chat**: each command, edit, diff and plan of its code mode is shown, and why a turn stopped, including usage limits and an ended sign-in.
 - **Antigravity CLI in Chat**: it follows `/clear` and `/new`, says when a turn stopped with an error, and shows Sign In when it's signed out.
 - **Done stays Done**: finished work you haven't read is still Done after Bridge AI restarts or updates, and work you've read or cleared stays read.

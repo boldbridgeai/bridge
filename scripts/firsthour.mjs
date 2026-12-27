@@ -308,6 +308,10 @@ async function open(label = 'opened-again') {
   if (IS_MAC) spawnSync('open', [process.env.APP || `/Applications/${APP}.app`], { stdio: 'inherit' })
   else spawn(process.env.APPEXE || 'bridge-ai', [], { detached: true, stdio: 'ignore' }).unref()
   if (!(await until(() => appPids().length, 60000))) return finding(`${label}: Bridge AI didn't start within a minute of being opened`)
+  // Its opening screen (380 wide) is up until the server it goes on with answers, which on a slow Mac
+  // took longer than the 10 s below (3.30.0-beta.8's macOS 15 on Intel): its own window first.
+  const itsOwn = () => { try { return placed(desk()).some((x) => Number(/ (\d+)x\d+/.exec(x.frame)?.[1]) > 500) } catch { return false } }
+  if (IS_MAC) await until(itsOwn, 90000, 1000)
   // A server still running from before can be started again as the app opens (to hand it what the
   // app gives only a server it starts): its answer is waited for until it's the same for 10 s.
   let pid = null

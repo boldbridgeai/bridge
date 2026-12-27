@@ -183,7 +183,7 @@ jobs:
             echo "BRIDGE_ZIP=$BRIDGE_ZIP" >> "$GITHUB_ENV"
           fi
           # ($AS: as the standard account, above.)
-          curl -fsSL "$INSTALLER/install.sh" | ${AS:-} sh 2>&1 | tee "$OUT/install.log"
+          curl -fsSL --retry 5 --retry-delay 5 "$INSTALLER/install.sh" | ${AS:-} sh 2>&1 | tee "$OUT/install.log"
 
       - name: Nothing alarming in what it printed
         run: |
@@ -346,7 +346,7 @@ jobs:
       - name: Running it again updates it in place
         run: |
           # ($AS: as the standard account, above.)
-          curl -fsSL "$INSTALLER/install.sh" | ${AS:-} sh 2>&1 | tee "$OUT/install-again.log"
+          curl -fsSL --retry 5 --retry-delay 5 "$INSTALLER/install.sh" | ${AS:-} sh 2>&1 | tee "$OUT/install-again.log"
           if grep -n -i -E 'error|warn|fail|denied|not permitted|not found|no such|cannot|can.t|damaged|usage:' "$OUT/install-again.log"; then exit 1; fi
           test -x "$APP/Contents/MacOS/Bridge AI"
           rm -f "$OUT/version.json"
@@ -513,7 +513,7 @@ jobs:
         if: always() && env.VOL
         run: |
           if [ -n "$FROM_RUN" ]; then export BRIDGE_ZIP="$RUNNER_TEMP/build/Bridge-AI-mac-${{ matrix.arch }}.zip"; fi
-          curl -fsSL "$INSTALLER/install.sh" | BRIDGE_VERSION="$TAG" sh 2>&1 | tee "$OUT/update.log"
+          curl -fsSL --retry 5 --retry-delay 5 "$INSTALLER/install.sh" | BRIDGE_VERSION="$TAG" sh 2>&1 | tee "$OUT/update.log"
           if grep -n -i -E 'error|warn|fail|denied|not permitted|not found|no such|cannot|can.t|damaged|usage:' "$OUT/update.log"; then exit 1; fi
           rm -f "$OUT/version.json"
           for i in $(seq 1 120); do curl -fsS -H "Authorization: Bearer $(cat ~/.bridge-ai/api-token 2>/dev/null)" "$BASE/api/version" -o "$OUT/version.json" 2>/dev/null && break; sleep 1; done
@@ -582,7 +582,7 @@ jobs:
           node scripts/firsthour.mjs stand-in
 
       - name: Install with the README's one line
-        run: curl -fsSL "$INSTALLER/install.sh" | sh 2>&1 | tee "$OUT/install.log"
+        run: curl -fsSL --retry 5 --retry-delay 5 "$INSTALLER/install.sh" | sh 2>&1 | tee "$OUT/install.log"
 
       - name: Nothing alarming in what it printed
         run: &linux-alarming |
@@ -681,7 +681,7 @@ jobs:
 
       - name: Running it again updates it in place
         run: |
-          curl -fsSL "$INSTALLER/install.sh" | sh 2>&1 | tee "$OUT/install-again.log"
+          curl -fsSL --retry 5 --retry-delay 5 "$INSTALLER/install.sh" | sh 2>&1 | tee "$OUT/install-again.log"
           rm -f "$OUT/version.json"
 
       - name: Nothing alarming the second time
@@ -777,7 +777,7 @@ jobs:
       - name: Install with the README's one line, as that user
         run: |
           d=$(${{ matrix.opens }} && echo :99 || echo)
-          su joerg -s /bin/sh -c "cd && curl -fsSL '$INSTALLER/install.sh' | DISPLAY='$d' BRIDGE_FILE='${BRIDGE_FILE:-}' BRIDGE_VERSION='$BRIDGE_VERSION' sh" 2>&1 | tee "$OUT/install.log"
+          su joerg -s /bin/sh -c "cd && curl -fsSL --retry 5 --retry-delay 5 '$INSTALLER/install.sh' 2>/dev/null | DISPLAY='$d' BRIDGE_FILE='${BRIDGE_FILE:-}' BRIDGE_VERSION='$BRIDGE_VERSION' sh" 2>&1 | tee "$OUT/install.log"
 
       - name: Nothing alarming in what it printed
         run: |
@@ -840,7 +840,7 @@ jobs:
       - name: Running it again updates it in place
         run: |
           d=$(${{ matrix.opens }} && echo :99 || echo)
-          su joerg -s /bin/sh -c "cd && curl -fsSL '$INSTALLER/install.sh' | DISPLAY='$d' BRIDGE_FILE='${BRIDGE_FILE:-}' BRIDGE_VERSION='$BRIDGE_VERSION' sh" 2>&1 | tee "$OUT/install-again.log"
+          su joerg -s /bin/sh -c "cd && curl -fsSL --retry 5 --retry-delay 5 '$INSTALLER/install.sh' 2>/dev/null | DISPLAY='$d' BRIDGE_FILE='${BRIDGE_FILE:-}' BRIDGE_VERSION='$BRIDGE_VERSION' sh" 2>&1 | tee "$OUT/install-again.log"
           if grep -n -E '^(E|W|N): |[Ee]rror|[Ww]arning|[Ff]ail|denied|not found|[Nn]o such|[Cc]annot|can.t|damaged' "$OUT/install-again.log"; then exit 1; fi
           if ${{ matrix.opens }}; then
             rm -f "$OUT/version.json"

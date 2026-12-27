@@ -1,4 +1,4 @@
-import { locale, tx } from '../../i18n/index.js'
+import { locale, t, tx } from '../../i18n/index.js'
 
 // The week's recap as Insights, Home's tile and the share card say it (server/insights.js recapOf:
 // { last, now }, each { from, to, sessions, hours, projects, tools, top, daily, before }).
@@ -21,4 +21,7 @@ export function range(w) {
   const f = new Intl.DateTimeFormat(locale(), { month: 'short', day: 'numeric' })
   try { return f.formatRange(a, b) } catch { return `${f.format(a)} – ${f.format(b)}` }
 }
-export const hrs = (h) => (h >= 10 ? Math.round(h) : h)
+// A number as your language writes it ("1,240", "5,2"), and hours: a tenth kept under ten ("5.2 h", "31 h").
+export const num = (n) => n.toLocaleString(locale())
+export const hrs = (h) => num(h >= 10 ? Math.round(h) : h)
+export const hours = (h) => t('{n} h', { n: hrs(h) })

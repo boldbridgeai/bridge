@@ -275,7 +275,13 @@ try {
       for (let i = from; i <= to; i++) for (const role of ['user', 'assistant']) { const uuid = crypto.randomUUID(); out += `${JSON.stringify({ type: role, uuid, parentUuid: prev, timestamp: new Date().toISOString(), message: { role, content: role === 'user' ? `Earlier question ${i}: more` : [{ type: 'text', text: `Batch ${i}` }] } })}\n`; prev = uuid }
       fs.appendFileSync(file, out)
     }
-    await p.evaluate(() => { const e = document.querySelector('.chat'); e.scrollTop = e.scrollHeight })
+    await p.evaluate(() => { const e = document.querySelector('.chat'); e.scrollTop = e.scrollHeight; e.dataset.same = '1' })
+    // (What the page went through, for when what's above isn't there after: loaded again, Chat drawn anew, another conversation said.)
+    const loads = []
+    p.on('framenavigated', (f) => { if (f === p.mainFrame()) loads.push(f.url().slice(0, 80)) })
+    const convs = new Set()
+    const went = async () => ({ loads, same: await p.evaluate(() => document.querySelector('.chat')?.dataset.same === '1'), convs: [...convs] })
+    const seeing = setInterval(() => { chat(g).then((t) => convs.add(t.error ? `error: ${t.error}`.slice(0, 80) : `${t.conv} ${t.why || ''}`.trim())).catch(() => {}) }, 150)
     more(201, 212)
     await until(async () => (await asked()).includes('212'), 8000, 200)
     const all = (n) => Array.from({ length: n }, (_, i) => String(i + 1))
@@ -284,7 +290,7 @@ try {
     more(213, 330)
     await until(async () => { const n = await nums(); return n.includes('330') && n.length >= 330 }, 30000, 300)
     const after = await nums()
-    ok(JSON.stringify(after) === JSON.stringify(all(330)), 'the connection dropped and came back with 118 more since: every message there, in order, once', { length: after.length, missing: all(330).filter((n) => !after.includes(n)).length, shows: after.length ? '' : (await p.locator('body').innerText()).slice(0, 600) })
+    ok(JSON.stringify(after) === JSON.stringify(all(330)), 'the connection dropped and came back with 118 more since: every message there, in order, once', { length: after.length, missing: all(330).filter((n) => !after.includes(n)).length, ...await went(), shows: after.length ? '' : (await p.locator('body').innerText()).slice(0, 600) })
     // (A little missed: the live end starts again further on than the page's did.)
     await kit.restart()
     more(331, 340)
@@ -292,7 +298,36 @@ try {
     await sleep(1500)
     const again = await nums()
     ok(JSON.stringify(again) === JSON.stringify(all(340)), 'and again, with a few', { length: again.length, missing: all(340).filter((n) => !again.includes(n)) })
-
+    // The connection only just back: what's asked for in between fails at first (twice here).
+    // (In the page itself: WebKit's requests go through its service worker, out of a route's sight.)
+    await p.evaluate(() => {
+      const real = window.fetch
+      const x = window.__between = { refuse: 2, refused: 0, hold: false, waiting: [] }
+      window.fetch = (u, o) => {
+        if (!String(u?.url || u).includes('/transcript/earlier')) return real(u, o)
+        if (x.refuse) { x.refuse--; x.refused++; return Promise.reject(new TypeError('Load failed')) }
+        return x.hold ? new Promise((done, fail) => x.waiting.push(() => real(u, o).then(done, fail))) : real(u, o)
+      }
+    })
+    await kit.restart(() => more(341, 460))
+    await until(async () => { const n = await nums(); return n.includes('460') && n.length >= 460 }, 30000, 300)
+    const kept = await nums()
+    const refused = await p.evaluate(() => window.__between.refused)
+    ok(refused === 2 && JSON.stringify(kept) === JSON.stringify(all(460)), 'what came in between refused twice as it comes back: what was above stays, and it\'s asked for again', { refused, length: kept.length, missing: all(460).filter((n) => !kept.includes(n)).length })
+    // Dropped again before that was answered.
+    const waiting = () => p.evaluate(() => window.__between.waiting.length)
+    await p.evaluate(() => { window.__between.hold = true })
+    await kit.restart(() => more(461, 580))
+    await until(async () => await waiting() && (await nums()).includes('580'), 30000, 200)
+    await kit.restart(() => more(581, 700))
+    await until(async () => await waiting() > 1 && (await nums()).includes('700'), 30000, 200)
+    const held = await waiting()
+    for (let i = 0; i < held; i++) { await p.evaluate((n) => { window.__between.hold = false; window.__between.waiting[n]() }, i); await sleep(400) }
+    await until(async () => (await nums()).length >= 700, 30000, 300)
+    await sleep(500)
+    const twice = await nums()
+    ok(held > 1 && JSON.stringify(twice) === JSON.stringify(all(700)), 'dropped twice, the first not caught up yet: every message there, in order, once', { held, length: twice.length, missing: all(700).filter((n) => !twice.includes(n)).length })
+    clearInterval(seeing)
     // /clear with older pages loaded.
     await until(() => agentOf(g), 20000, 300)
     const c = await launch('claude', 'cleared', 'Cleared', 'busy 2 1 1 40 history 120')

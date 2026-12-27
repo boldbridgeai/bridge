@@ -5,7 +5,7 @@ import { t, locale } from '../../i18n/index.js'
 import { add as count } from '../../counts.js'
 import { download } from '../../download.js'
 import { canShareOut, shareOut, shareFile } from '../../share/out.js'
-import { range, hrs } from './week.js'
+import { range, hours } from './week.js'
 import { time } from './charts.jsx'
 
 // Share Your Week: the week's recap as a picture, for X and the like. It says the sessions, hours
@@ -33,9 +33,9 @@ export function cardWords(week, which, picked = [], { meetings = false, extras =
     range: range(week),
     numbers: [
       [String(week.sessions), week.sessions === 1 ? t('session') : t('sessions')],
-      [`${hrs(week.hours)} h`, t('working')],
+      [hours(week.hours), t('working')],
       [String(week.projects), week.projects === 1 ? t('project') : t('projects')],
-      ...(met ? [[`${hrs(met.hours)} h`, t('in meetings')]] : []),
+      ...(met ? [[hours(met.hours), t('in meetings')]] : []),
       ...extras.map((x) => [x.value, x.label]),
     ].slice(0, MAX_NUMBERS),
     tools: week.tools.slice(0, 4).map((x) => ({ name: x.label, hours: x.hours })),
@@ -45,7 +45,7 @@ export function cardWords(week, which, picked = [], { meetings = false, extras =
     foot: 'Bridge AI · boldbridge.ai',
   }
 }
-export const altOf = (w) => [w.title, w.range, ...w.numbers.map((x) => x.join(' ')), ...w.tools.map((x) => `${x.name} ${hrs(x.hours)} h`), ...w.projects.map((x) => `${x.name} ${hrs(x.hours)} h`), w.foot].join('. ')
+export const altOf = (w) => [w.title, w.range, ...w.numbers.map((x) => x.join(' ')), ...w.tools.map((x) => `${x.name} ${hours(x.hours)}`), ...w.projects.map((x) => `${x.name} ${hours(x.hours)}`), w.foot].join('. ')
 
 const FONT = '"Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
 const C = { bg: '#0f1218', panel: '#171b23', ink: '#f2f4f8', ink2: '#b4bccb', ink3: '#7f889a', bar: '#6e99f2', track: '#252b36' }
@@ -68,7 +68,7 @@ function bars(ctx, rows, x, y, width) {
     ctx.fillText(fit(ctx, r.name, width - 110), x, yy)
     ctx.fillStyle = C.ink2
     ctx.textAlign = 'right'
-    ctx.fillText(`${hrs(r.hours)} h`, x + width, yy)
+    ctx.fillText(hours(r.hours), x + width, yy)
     ctx.fillStyle = C.track
     round(ctx, x, yy + 12, width, 10, 5); ctx.fill()
     ctx.fillStyle = C.bar
@@ -162,7 +162,8 @@ export default function ShareCard({ week, mine = null, which, phone = false, onC
   const box = useRef(null)
   const offered = useMemo(() => ownOf(mine), [mine])
   const words = useMemo(() => cardWords(week, which, picked, { meetings, extras: offered.filter((x) => own.includes(x.id)) }), [week, which, picked, meetings, offered, own])
-  const full = words.numbers.length >= MAX_NUMBERS
+  const room = MAX_NUMBERS - words.numbers.length
+  const full = room <= 0
   const name = `my-week-${week.from}.png`
   const onPhone = phone || canShareOut()
   const canCopy = !onPhone && typeof window.ClipboardItem === 'function' && !!navigator.clipboard?.write
@@ -225,7 +226,7 @@ export default function ShareCard({ week, mine = null, which, phone = false, onC
               <label key={p.name} className="ip-pick-row">
                 <input type="checkbox" checked={picked.includes(p.name)} onChange={(e) => pick(p.name, e.target.checked)} />
                 <span className="ip-pick-name">{p.name}</span>
-                <span className="muted small">{hrs(p.hours)} h</span>
+                <span className="muted small">{hours(p.hours)}</span>
               </label>
             ))}
           </fieldset>
@@ -236,7 +237,7 @@ export default function ShareCard({ week, mine = null, which, phone = false, onC
             <label className="ip-pick-row">
               <input type="checkbox" checked={meetings} disabled={full && !meetings} onChange={(e) => setMeetings(e.target.checked)} />
               <span className="ip-pick-name">{t('Time in meetings')}</span>
-              <span className="muted small">{hrs(week.meetings.hours)} h</span>
+              <span className="muted small">{hours(week.meetings.hours)}</span>
             </label>
             <p className="muted small">{t('Only the hours: never a meeting\'s name or who was in it.')}</p>
           </fieldset>
@@ -251,7 +252,7 @@ export default function ShareCard({ week, mine = null, which, phone = false, onC
                 <span className="muted small">{x.value}</span>
               </label>
             ))}
-            <p className="muted small">{t('None are on the picture unless you tick them. It has room for two more numbers.')}</p>
+            <p className="muted small">{t('None are on the picture unless you tick them.')} {full ? t('It\'s full now.') : room === 1 ? t('It has room for one more number.') : t('It has room for {n} more numbers.', { n: room })}</p>
           </fieldset>
         )}
         {err && <p className="error-text small" role="alert">{err}</p>}

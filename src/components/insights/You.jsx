@@ -9,7 +9,7 @@ import { openToKeep, memoryTab } from '../memory/open.js'
 import { openMeetings } from '../meetings/recording.jsx'
 import { Days, Weeks, time } from './charts.jsx'
 import { said, actOf, going, unit, FOCUS } from './coach.js'
-import { WEEKS, range, shortDay } from './week.js'
+import { WEEKS, range, shortDay, num } from './week.js'
 import YearMap, { Tile, streaks, ymd } from './YearMap.jsx'
 import { fmtTokens } from '../Usage.jsx'
 import { usePersisted } from '../layout.jsx'
@@ -19,7 +19,6 @@ import { usePersisted } from '../layout.jsx'
 // estimate that says how it's worked out; what you can do better, and what you're working on; and each
 // week over time. Your own time is a record this computer keeps for you, with its switch and Delete
 // This Record at the foot.
-const num = (n) => n.toLocaleString()
 const HOUR = 3600000
 const MIN = 60000
 
@@ -183,7 +182,7 @@ const said2 = (which) => (which === 'last' ? t('last week') : t('this week yet')
 const daysOf = (w) => Array.from({ length: 7 }, (_, i) => { const d = new Date(`${w.from}T00:00`); d.setDate(d.getDate() + i); return d.toLocaleDateString('en-CA') })
 
 // ---------- While you were away ----------
-const at = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' })
+const at = (iso) => new Date(iso).toLocaleString(locale(), { weekday: 'long', hour: 'numeric', minute: '2-digit' })
 const once = (n) => (n === 1 ? t('one') : num(n))
 function Computers({ which, mine }) {
   const { data: got, error, stale } = usePoll(`/insights/you/computers?week=${which}`, 10 * 60 * 1000)
@@ -224,7 +223,7 @@ export function Away({ w, which, record }) {
           {' '}{a.most > 1 ? t('At most {most} worked at once, and {typical} typically.', { most: once(a.most), typical: once(a.typical) }) : t('Never two at once.')}
         </p>
         <Days dates={daysOf(w)} today={w.today} label={t('Agents\' time, by day')} parts={[{ key: 'away', label: t('You were away'), values: a.daily }, { key: 'there', label: t('You were there'), values: w.agents.daily.map((v, i) => Math.max(0, v - a.daily[i])) }]} />
-        {a.by !== 'record' && <p className="muted small ip-none" data-by-messages>{record.why === 'unread' ? t('While the record can\'t be read, being there goes by when you wrote to an agent.') : record.on ? t('For days before {date}, being there goes by when you wrote to an agent.', { date: shortDay(record.since) }) : t('With the record of your time off, being there goes by when you wrote to an agent.')}</p>}
+        {a.by !== 'record' && <p className="muted small ip-none" data-by-messages>{record.why === 'unread' ? t('While the record can\'t be read, the time you were there is worked out from when you wrote to an agent.') : record.on ? t('For days before {date}, the time you were there is worked out from when you wrote to an agent.', { date: shortDay(record.since) }) : t('With the record of your time off, the time you were there is worked out from when you wrote to an agent.')}</p>}
         {w.agents.waiting > 0 && <p className="small ip-none" data-waiting>{t('They waited {time} for you, asking {n} times.', { time: time(w.agents.waiting), n: w.agents.asks })}</p>}
         <div className="iy-tools">{w.agents.tools.map((x) => <span key={x.kind}><AgentMark kind={x.kind} label={x.label} size={15} /> {x.label} <b className="num">{time(x.ms)}</b></span>)}</div>
       </>}
@@ -360,7 +359,7 @@ function Suggestion({ s, focused, may, onData }) {
         <Act act={s.act} primary />
         {may.change && <button type="button" className="btn small" disabled={busy} onClick={() => run('focus', { id: s.id })} title={focused ? t('In place of what you\'re working on now') : t('Keep an eye on this number, week by week')}><Icon name="flag" size={12} /> {t('Work on This')}</button>}
         {may.change && !s.kept && <button type="button" className="link-btn" disabled={busy} onClick={() => run('remember', { id: s.id, text: s.line.text })}>{t('Remember This')}</button>}
-        <button type="button" className="link-btn" disabled={busy} onClick={() => run('not-now', { id: s.id })} title={t('Away for four weeks')}>{t('Not Now')}</button>
+        <button type="button" className="link-btn" disabled={busy} onClick={() => run('not-now', { id: s.id })} title={t('Hidden for four weeks')}>{t('Not Now')}</button>
       </div>
       {may.change && !s.kept && <Keeps line={s.line} />}
       {err && <p className="error-text small" role="alert">{err}</p>}
@@ -372,7 +371,7 @@ function Done({ d, may, onData }) {
   return (
     <div className="iy-card" data-done={d.id}>
       <h4><Icon name="check" size={13} /> {t('Finished: {what}', { what: t(FOCUS[d.id]) })}</h4>
-      <p>{t('{began} a week when you began, {last} by the end.', { began: unit(d.id, d.base), last: unit(d.id, d.last) })}</p>
+      <p>{d.id === 'open' ? t('{began} when you began, {last} by the end.', { began: unit(d.id, d.base), last: unit(d.id, d.last) }) : t('{began} a week when you began, {last} by the end.', { began: unit(d.id, d.base), last: unit(d.id, d.last) })}</p>
       {may.change && <div className="iy-acts"><button type="button" className="btn small" disabled={busy} onClick={() => run('remember', { id: d.id, done: d.at, text: d.line.text })}><Icon name="book" size={12} /> {t('Remember This')}</button></div>}
       {may.change && <Keeps line={d.line} />}
       {err && <p className="error-text small" role="alert">{err}</p>}
@@ -406,14 +405,14 @@ export function OverTime({ weeks, record }) {
   const [fig, setFig] = useState('agents')
   const has = FIGS.filter(([k]) => weeks.some((w) => w[k] != null))
   const [key, label, kind] = has.find(([k]) => k === fig) || has[0] || FIGS[0]
-  const fmt = (v) => (kind === 'h' ? t('{n} h', { n: v }) : t('{n} words', { n: num(v) }))
+  const fmt = (v) => (kind === 'h' ? t('{n} h', { n: num(v) }) : t('{n} words', { n: num(v) }))
   return (
     <section className="ip-sec iy-line" aria-labelledby="iy-over-h" data-section="over">
       <Head id="iy-over-h" title={t('Over Time')}>
         {weeks.length >= 3 && <select className="us-select iy-fig" value={key} onChange={(e) => setFig(e.target.value)} aria-label={t('Which figure')}>{has.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select>}
       </Head>
       {weeks.length >= 3
-        ? <Weeks weeks={weeks.map((w) => ({ from: w.from, value: w[key] ?? null }))} fmt={fmt} axis={(v) => (kind === 'h' ? t('{n} h', { n: v }) : num(v))} label={t('{figure}, by week', { figure: t(label) })} />
+        ? <Weeks weeks={weeks.map((w) => ({ from: w.from, value: w[key] ?? null }))} fmt={fmt} axis={(v) => (kind === 'h' ? t('{n} h', { n: num(v) }) : num(v))} label={t('{figure}, by week', { figure: t(label) })} />
         : <p className="muted small ip-none">{!record.on ? t('Weeks aren\'t kept while the record of your time is off.') : weeks.length === 0 ? t('Each week is kept once it\'s over. After three, they show here side by side.') : t('Each week is kept once it\'s over. After three, they show here side by side ({n} so far).', { n: weeks.length })}</p>}
     </section>
   )
@@ -442,7 +441,7 @@ export function Record({ record, may, trouble = [], onChanged }) {
       {asking && (
         <Dialog title={t('Delete this record?')} onClose={() => setAsking(false)}>
           <div className="mt-fix mt-confirm iy-del">
-            <p>{t('Your minutes, what you did, every week kept so far, what you\'re working on, and a write-up made with them go.')} {t("This can't be undone.")}</p>
+            <p>{t('Your minutes, what you did, every week kept so far, what you\'re working on, and a write-up made with them are deleted.')} {t("This can't be undone.")}</p>
             <p className="muted small">{t('Your agents\' own conversations, your meetings and your dictations stay, and so do the hours they show. Lines you had remembered stay in Memory.')}</p>
             {err && <p className="error-text small" role="alert">{err}</p>}
             <div className="mt-dialog-acts">

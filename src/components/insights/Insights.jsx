@@ -13,7 +13,7 @@ import ErrorBoundary from '../ErrorBoundary.jsx'
 import ShareCard from './ShareCard.jsx'
 import { bare, Trouble, WeekTop, YourYear, WhereTime, Away, FromWhere, Saved, Better, OverTime, Record, Range } from './You.jsx'
 import { askedSection, takeSection, placeOf } from './open.js'
-import { defaultWeek, hrs, shortDay } from './week.js'
+import { defaultWeek, hrs, hours, num, shortDay } from './week.js'
 import '../settings/settings.css'
 import '../meetings/meetings.css'
 import './insights.css'
@@ -169,10 +169,10 @@ function ThirtyDays({ data, refresh, setFast }) {
             <div><b>{s.totals.sessions}</b><span>{t('Sessions')}</span></div>
             <div><b>{hrs(s.totals.hours)}</b><span>{t('Hours working')}</span></div>
             <div><b>{s.totals.projects}</b><span>{t('Projects')}</span></div>
-            {s.totals.waitingHours != null && <div title={t('Time agents spent waiting for you to answer')}><b>{hrs(s.totals.waitingHours)} h</b><span>{t('Waited on you')}</span></div>}
+            {s.totals.waitingHours != null && <div title={t('Time agents spent waiting for you to answer')}><b>{hours(s.totals.waitingHours)}</b><span>{t('Waited on you')}</span></div>}
           </div>
           <div className="ins-days" role="img" aria-label={t('Hours working each day, {from} to {to}', { from: shortDay(s.from), to: shortDay(s.to) })}>
-            {s.daily.map((d) => <i key={d.date} title={`${shortDay(d.date)}: ${d.hours} h`} style={{ height: `${d.hours ? Math.max(8, (d.hours / top) * 100) : 0}%` }} />)}
+            {s.daily.map((d) => <i key={d.date} title={`${shortDay(d.date)}: ${t('{n} h', { n: num(d.hours) })}`} style={{ height: `${d.hours ? Math.max(8, (d.hours / top) * 100) : 0}%` }} />)}
           </div>
           <div className="ip-cols">
             <Split title={t('By agent')} rows={s.agents.map((a) => ({ key: a.kind, kind: a.kind, name: a.label, hint: a.fromBridge ? t('{agent}: counted while Bridge AI ran it', { agent: a.label }) : a.label, sessions: a.sessions, hours: a.hours }))} />
@@ -318,7 +318,7 @@ export default function InsightsPage({ phone = false }) {
           {tab === 'you' && <>
             {!you && !mine.error && <Loading />}
             {!you && mine.error && <div className="ip-fail"><p className="error-text" role="alert">{mine.error === 'Not found' ? t('Bridge AI on this computer is older and doesn\'t have this yet. Update it to see your week here.') : mine.error}</p><button type="button" className="btn small" onClick={() => mine.refresh()}>{t('Try again')}</button></div>}
-            {you && mine.error && <p className="muted small ip-none" role="status">{t('These are from a little earlier: this computer can\'t be asked just now.')}</p>}
+            {you && mine.error && <p className="muted small ip-none" role="status">{t('These numbers are from a little earlier. This computer isn\'t answering right now.')}</p>}
             {you && <Trouble list={you.trouble} />}
             {w && <>
               <WeekTop w={w} r={week?.[shown]} which={shown} setWhich={setWhich} onShare={() => setSharing(true)} />
