@@ -94,6 +94,8 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **Back Up & Move**: a drive with a long name fits on a phone's screen, and disks macOS hides aren't offered.
 - **A large upload to an app you share**, refused partway by that app, no longer stops Bridge AI.
 - **Opening Bridge AI with start options it doesn't take** is refused, however they're written.
+- **Only you can keep a phone or a computer that pairs**: in the Bridge AI app's own window, or on a phone you already keep. On a server with no app, its own page can. Phones and computers you've kept already stay kept.
+- **Settings saved as a whole file** go through the same checks as each one does in Settings.
 
 ## 3.29.4
 
