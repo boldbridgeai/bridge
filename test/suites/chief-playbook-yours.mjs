@@ -252,7 +252,7 @@ try {
     // The app open: told on its own feed; and what it runs in its window for that place, opens it.
     const ac = new AbortController()
     let fed = ''
-    const feed = await fetch(`${kit.url}/api/events`, { headers: { 'x-bridge-desktop': '1' }, signal: ac.signal })
+    const feed = await fetch(`${kit.url}/api/events`, { headers: { 'x-bridge-desktop': '1', 'x-bridge-window': windowHeader(kit.windowSecret, 'GET', `${kit.url}/api/events`), cookie: `${kit.cookie.name}=${kit.cookie.value}` }, signal: ac.signal })
     ;(async () => { const dec = new TextDecoder(); try { for await (const c of feed.body) fed += dec.decode(c, { stream: true }) } catch { /* ended */ } })()
     ok(await until(async () => (await tab('/app/show')).app === 'open', 5000), 'with the app open: said so')
     await tab('/app/show', { place: 'keep' })

@@ -1816,18 +1816,26 @@ function signPhoneOf(req) {
 // (The app's own feeds, for what signing tells the app: Start Over, signing.js. With none connected
 // yet, as for a few seconds after the app starts its server, it's kept for the first that connects,
 // so a Start Over confirmed then isn't lost.)
+// (windowFeeds: those of them that proved they're the app's (signWindow). What's kept waits for one of
+// those, five minutes at most: a program can say it's the app too, and would only hear it as well.)
 const appFeeds = new Set()
-const toApp = []
+const windowFeeds = new Set()
+const toApp = [] // { line, at }
 const tellApp = (event, data) => {
   const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
-  if (!appFeeds.size) { toApp.push(line); toApp.splice(0, toApp.length - 5); return }
+  if (!windowFeeds.size) { toApp.push({ line, at: Date.now() }); toApp.splice(0, toApp.length - 5) }
   for (const res of appFeeds) res.write(line)
+}
+function toldApp(res, proven) {
+  const kept = toApp.filter((x) => Date.now() - x.at < 5 * 60_000)
+  if (proven) toApp.length = 0
+  for (const x of kept) res.write(x.line)
 }
 // Open in Bridge AI, from a browser tab here on this computer: the app's own window comes forward at
 // the place asked for (shared/appplaces.js: only those, by name), where what only you can do is done.
 // The app closed: opened first, and shown there once it's up (tellApp keeps it). GET: whether there's
 // an app to open, open now or closed; null, and it isn't offered.
-const appToShow = (req) => (!req.viaPage || !atThisComputer(req) ? null : appFeeds.size ? 'open' : fixes.openBridge(false) ? 'closed' : null)
+const appToShow = (req) => (!req.viaPage || !atThisComputer(req) ? null : windowFeeds.size ? 'open' : fixes.openBridge(false) ? 'closed' : null)
 app.get('/api/app/show', wrap((req) => ({ app: appToShow(req), computer: relay.thisName() })))
 app.post('/api/app/show', wrap(async (req) => {
   const place = String(req.body?.place || '')
@@ -3770,12 +3778,12 @@ app.get('/api/events', (req, res) => {
   // ...and your signatures' list's version and whether Ask Before Signing is on, which the app keeps
   // where a copy of the list put back can't reach (signstore.js, appkeys.js).
   const offSign = appFeed ? signStore.onChange((st) => res.write(`event: sign-state\ndata: ${JSON.stringify(st)}\n\n`)) : null
-  if (appFeed) { appFeeds.add(res); for (const line of toApp.splice(0)) res.write(line) }
+  if (appFeed) { appFeeds.add(res); if (remoteAppFeed) windowFeeds.add(res); toldApp(res, !!remoteAppFeed) }
   // (The app asks /api/calls seldom while nothing's going on, since it's told when a call starts or
   // anything else the card shows changes: tellCalls.)
   if (appFeed) res.write('event: calls\ndata: {"push":1}\n\n')
   if (appFeed) signStore.olderNote().then((o) => (o ? null : signStore.state())).then((st) => { if (st && !res.writableEnded) res.write(`event: sign-state\ndata: ${JSON.stringify(st)}\n\n`) }, () => {})
-  req.on('close', () => { clients.delete(res); beatPages(); appFeeds.delete(res); off?.(); offRemote?.(); offSign?.() })
+  req.on('close', () => { clients.delete(res); beatPages(); appFeeds.delete(res); windowFeeds.delete(res); off?.(); offRemote?.(); offSign?.() })
 })
 // A switch to another herdr session: a fleet read before it is dropped, not shown or announced.
 let fleetGen = 0
@@ -9404,7 +9412,10 @@ app.all('/mcp', async (req, res) => {
 // instructions, tokens and record in its own folder, bots/<id>/ (bots.js, trace.js), changed only
 // from this computer.
 const botsOn = () => featureOn('bots')
-const botsGuard = featureOff('bots')
+const botsOff = featureOff('bots')
+// (And whose doing it is, for the bot's record: changedBy.)
+const doing = new AsyncLocalStorage()
+const botsGuard = (req, res, next) => botsOff(req, res, (e) => (e || req.method === 'GET' ? next(e) : doing.run(changedBy(req).by, next)))
 // An answering agent's tab, closed once its question is done (its conversation kept, as any closed one is).
 async function closePane(paneId) {
   const a = ((await rt.fleet()).agents || []).find((x) => x.paneId === paneId)
@@ -9472,7 +9483,7 @@ async function helperNow(h) {
 }
 const desk = makeFrontDesk({
   delegate, fleet: fleetView, resolve: (p) => places.resolveDir(p), installed, on: botsOn,
-  you: () => String(cfg.name || '').trim() || 'the owner', changed: () => pushFleet(), close: closePane, told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
+  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
   commandOf: (b) => slackCommand(b.name), shortcutOf: (b) => slackShortcut(b.name), toolsOf, nowOf: helperNow,
   models: () => chatModels.models(), reply: (id, msgs, o) => chatModels.reply(id, msgs, o), signedIn: (kind) => accounts.signInOf(kind),
   ownersOf: (b) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(b.id, p)?.owner || null])),
@@ -9728,8 +9739,14 @@ const slackChannels = new Map() // bot id -> { at, n }
 // Who changed a bot, for its record: you, and the device of yours you did it on when that isn't this
 // computer (a phone through the relay, or another of your computers through its link).
 const botOwnerName = () => String(cfg.name || '').trim() || 'the owner'
-const deviceOfReq = (req) => { const id = req.headers['x-bridge-relay']; return id ? relay.deviceOf(id)?.name || 'another of your devices' : null }
-const changedBy = (req) => { const device = deviceOfReq(req); return { by: botOwnerName(), ...(device ? { device } : {}) } }
+// (You, only where Bridge AI can tell it was: else what it can tell, a program's or a browser tab's.)
+const deviceOfReq = (req) => { const id = provenDevice(req); return id ? relay.deviceOf(id)?.name || 'another of your devices' : null }
+const youSaid = (req) => { try { return !!(personOf(req, { look: true }) || pageHere(req) || linkedPerson(req)) } catch { return false } }
+const changedBy = (req) => {
+  const device = deviceOfReq(req)
+  const by = youSaid(req) ? botOwnerName() : linkedFrom(req) ? 'a program or a browser tab' : device ? 'a device not kept yet' : req.viaPage ? 'a browser tab' : 'a program'
+  return { by, ...(device ? { device } : {}) }
+}
 // What a setting was and is, for the record (people by name, never a token).
 const settingSaid = (v) => (Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? x.name || x.id : x)) : v)
 // In Bridge AI's own folder, by any name: a link to it in your home folder too.
@@ -9744,7 +9761,7 @@ function recordChanges(id, before, after, who) {
   }
 }
 
-makeBotSessions({ desk, rt, guard: botsGuard, wrap: wrapBot, connect: (id) => connectBot(id), resolve: (p) => places.resolveDir(p), view: (b) => botView(b), you: () => botOwnerName(), changed: () => pushFleet(), yours: (req, what) => botsSaid(req, what) }).routes(app)
+makeBotSessions({ desk, rt, guard: botsGuard, wrap: wrapBot, connect: (id) => connectBot(id), resolve: (p) => places.resolveDir(p), view: (b) => botView(b), you: () => botOwnerName(), changed: () => pushFleet(), yours: (req, what) => botsSaid(req, what), byYou: (req) => youSaid(req) }).routes(app)
 app.get('/api/bots', botsGuard, wrapBot(async () => ({
   bots: await Promise.all(botsStore.list().map((b) => botView(b, { brief: true }))),
   // Bots deleted whose record is kept, to look at in Activity until its time runs out.
@@ -9836,9 +9853,15 @@ function stepsOf(v, platform) {
 // it's the default bot in on its connection; and those set (the other bots' left as they are).
 const defaultsOf = (b, p) => (conns.of(b.id, p)?.defaults || []).filter((d) => d.bot === b.id).map((d) => ({ id: d.id, name: d.name }))
 const whereOf = (b, p) => { const c = conns.of(b.id, p); return { own: !!c && !c.shared, defaults: defaultsOf(b, p).map((d) => String(d.name || d.id).toLowerCase()) } }
+// (A channel it answers in from now is more it does: yours to say, as on the connection's own page.)
+function defaultsKept(b, p, list, req) {
+  const c = conns.of(b.id, p)
+  if (c?.shared && list.some((x) => !(c.defaults || []).some((y) => y.id === x.id && y.bot === b.id))) botsYours(req, `have ${b.name} answer in a channel on ${c.name}`)
+}
 function setDefaults(b, p, list, req) {
   const c = conns.of(b.id, p)
   if (!c?.shared) return
+  defaultsKept(b, p, list, req)
   const ids = new Set(list.map((x) => x.id))
   const next = [...c.defaults.filter((d) => d.bot !== b.id && !ids.has(d.id)), ...list.map((x) => ({ id: x.id, name: x.name || null, bot: b.id }))]
   const { before, after } = conns.save(c.id, { defaults: next })
@@ -9932,7 +9955,8 @@ app.post('/api/bots/:id/create', botsGuard, wrapBot(async (req) => {
   const p = s.proposal
   if (!p) throw Object.assign(new Error('Say what it should do first'), { status: 400 })
   // (The draft as you were shown it: one a program changed since isn't made until you've seen it.)
-  if (req.body?.rev !== undefined && String(req.body.rev) !== revOf(p)) throw Object.assign(new Error(`${b.name}'s draft changed since you looked at it: look it over again, then press Create`), { status: 409, code: 'changed' })
+  if (req.body?.rev === undefined) throw Object.assign(new Error(`Look ${b.name}'s draft over first, then press Create there`), { status: 400, code: 'changed' })
+  if (String(req.body.rev) !== revOf(p)) throw Object.assign(new Error(`${b.name}'s draft changed since you looked at it: look it over again, then press Create`), { status: 409, code: 'changed' })
   const you = botOwnerName()
   const tpl = p.template ? templateOf(p.template) : null
   const instructions = String(p.instructions || '').trim() ? p.instructions : tpl ? tpl.instructions(p.name, you) : botsStore.defaultInstructions(p.name, you === 'the owner' ? '' : you)
@@ -10001,10 +10025,14 @@ app.post('/api/bots/:id/assist/apply', botsGuard, wrapBot(async (req) => {
   const where = posts.map((pp) => ({ pp, c: known.channels.find((c) => String(c.name || '').toLowerCase() === pp.channel) }))
   const notIn = where.filter((w) => !w.c).map((w) => `#${w.pp.channel}`)
   if (notIn.length) throw new Error(`${b.name} isn't in ${notIn.join(', ')}${known.channels.length ? '' : ' (it isn\'t connected yet)'}: invite it there first, then say it again`)
-  const after = await applySettings(b, x, req)
   // The channels it's the default bot in: its connection's, those found now; the rest looked for later.
   const plat = s.platform || 'slack'
-  if (s.change.lines.some((l) => l.key === 'defaults')) setDefaults(after, plat, patchOf(s.change.proposal, { bot: b, known: { ...known, channels: known.channels.filter((c) => platformOf(c.id) === plat) } }).defaults, req)
+  const defaults = s.change.lines.some((l) => l.key === 'defaults') ? patchOf(s.change.proposal, { bot: b, known: { ...known, channels: known.channels.filter((c) => platformOf(c.id) === plat) } }).defaults : null
+  // (All of it is checked before any of it is made: its settings are, in applySettings.)
+  if (posts.length) botsSaid(req, `schedule what ${b.name} posts`)
+  if (defaults) defaultsKept(b, plat, defaults, req)
+  const after = await applySettings(b, x, req)
+  if (defaults) setDefaults(after, plat, defaults, req)
   for (const { pp, c } of where) {
     const r = await routines.add({ name: pp.what.length > 60 ? `${pp.what.slice(0, 59)}…` : pp.what, command: pp.what, to: 'bot', bot: b.id, channel: { id: c.id, name: c.name }, schedule: pp.when })
     desk.record(b.id, 'settings.changed', { setting: 'scheduled', old: null, new: { post: postSaid(pp), routine: r?.id || null }, ...changedBy(req) })
@@ -10726,7 +10754,8 @@ backup.use({
   },
   pauseBot: (id, why) => { const { before, after } = botsStore.save(id, { paused: true }); desk.record(id, 'settings.changed', { setting: 'paused', old: before.paused, new: after.paused, by: 'Bridge AI', why }); desk.pause(id).catch(() => {}) },
   unpauseBot: (id) => { const { before, after } = botsStore.save(id, { paused: false }); desk.record(id, 'settings.changed', { setting: 'paused', old: before.paused, new: after.paused, by: botOwnerName() }) },
-  saveSettings: (p) => afterChange(settings.patch(p)),
+  // (Past the same checks as one changed in Settings, from where it's applied.)
+  saveSettings: (p, req) => { settings.groupsOk(p); settingsKept(req, settings.merged(settings.readUser(), p)); return afterChange(settings.patch(p)) },
   saveOwnAgents: (list) => saveOwn(list),
   teamsPort: () => freeTeamsPort(),
   synced: () => { hubs.sync(); desk.sync(); pushFleet() },
@@ -11069,7 +11098,7 @@ app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   return { ok: true }
 }))
 // Try It: a question asked here as someone who may ask, answered the whole way but to Slack.
-app.post('/api/bots/:id/try', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return desk.tryIt(b.id, { text: req.body?.text, as: req.body?.as || null }) }))
+app.post('/api/bots/:id/try', botsGuard, wrapBot(async (req) => { const b = botOr404(req.params.id); return desk.tryIt(b.id, { text: req.body?.text, as: req.body?.as || null, program: !youSaid(req) }) }))
 app.get('/api/bots/:id/try/:q', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
   const item = desk.get(req.params.q)

@@ -245,7 +245,7 @@ export function guardOf(dir) {
 // through Settings' checks: the quick one from a purpose and a folder is gone.)
 // rt: the runtime (keys); you(): your name. (connect, resolve, view and changed: taken, as index.js
 // gives them, for what was the quick route.)
-export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, resolve, view = (b) => b, you = () => 'the owner', changed = () => {}, yours = () => { throw Object.assign(new Error('Only you can do that'), { status: 403 }) } }) {
+export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, resolve, view = (b) => b, you = () => 'the owner', changed = () => {}, yours = () => { throw Object.assign(new Error('Only you can do that'), { status: 403 }) }, byYou = () => false }) {
   desk.useRuntime?.({ keys: (paneId, k) => rt.keys(paneId, k), pidOf: (paneId) => rt.pidOf?.(paneId) || null })
   const bad = (msg, status = 400) => Object.assign(new Error(msg), { status })
   // (What a session does for you, approved or said as you, is yours: index.js botsSaid. Denied, stopped
@@ -264,7 +264,7 @@ export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, res
       app.post('/api/bots/sessions/:sid/end', guard, wrap(async (req) => desk.sessions.end(String(req.params.sid))))
       // Start a test session (or its next turn: sid), as you or someone who may ask.
       app.post('/api/bots/:id/sessions', guard, wrap(async (req) => {
-        const r = await desk.tryIt(String(req.params.id), { text: req.body?.text, as: req.body?.as || null, sid: req.body?.sid ? String(req.body.sid) : null })
+        const r = await desk.tryIt(String(req.params.id), { text: req.body?.text, as: req.body?.as || null, sid: req.body?.sid ? String(req.body.sid) : null, program: !byYou(req) })
         // (Its session, once its first turn has started one: null when it's answered without one.)
         return { ...r, sid: r.sid || (await desk.sessions.soon(String(req.params.id), r.q, r.conv))?.id || null }
       }))

@@ -337,7 +337,7 @@ try {
     // Create: only by you, in the app (or on a phone it keeps); from a program, refused, nothing made.
     const prog = await kit.api(`/bots/${nk}/create`, {}).then(() => null, (e) => e)
     ok(prog?.status === 403 && prog.j?.code === 'person' && /^Only you can make a bot from its draft: in the Bridge AI app on /.test(prog.j?.error || '') && (await botOf(nk)).draft, 'Create from a program: refused, saying where, still a draft', prog?.j)
-    const made = await kit.app(`/bots/${nk}/create`, {})
+    const made = await kit.app(`/bots/${nk}/create`, { rev: (await assist(nk)).rev })
     ok(made.settings.changes === 'edit' && fwds(made.settings.writesTo).join() === '~/docs' && fwds(made.settings.readsFrom).join() === '~/docs', 'made editing files only in the folders it reads', made.settings)
     ok(made.connections?.slack?.shared && made.connected, 'reached through the Slack connection already set up: connected at once', made.connections)
     const sc = await kit.api(`/connections/${made.connections.slack.id}`)
@@ -372,7 +372,7 @@ try {
     // only, the chat saying why, rather than nothing made.
     const r2 = await kit.api('/bots/assist', { text: 'A bot called Plain Reader for ~/docs' })
     await kit.api(`/bots/${r2.bot.id}/assist`, { proposal: { edits: true, answerers: ['model:openai:gpt-5'] } }, 'PATCH')
-    const m2 = await kit.app(`/bots/${r2.bot.id}/create`, {})
+    const m2 = await kit.app(`/bots/${r2.bot.id}/create`, { rev: (await assist(r2.bot.id)).rev })
     ok(m2.settings.changes === 'none' && !m2.settings.writesTo.length && (await assist(r2.bot.id)).messages.some((m) => m.kind === 'no-edits'), 'editing asked for with only a model to answer: made reading only, saying why', m2.settings)
     await kit.api(`/bots/${r2.bot.id}`, null, 'DELETE')
   })
