@@ -11,25 +11,27 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 
-export const PACKAGES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex' }
+export const PACKAGES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', grok: '@xai-official/grok' }
 // (antigravity.google/cli/install.sh: the list for 64-bit Linux, and where its programs are kept.)
 export const MANIFEST = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json'
 const AGY_FILES = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/'
 export const KINDS = [...Object.keys(PACKAGES), 'agy']
 const which = () => `Say which CLI: ${KINDS.slice(0, -1).join(', ')} or ${KINDS.at(-1)}.`
 // What starts each, from its package's folder, when its install scripts haven't run.
-const STARTS = { claude: ['cli-wrapper.cjs', 'cli.js'], codex: ['bin/codex.js'] }
+const STARTS = { claude: ['cli-wrapper.cjs', 'cli.js'], codex: ['bin/codex.js'], grok: ['bin/grok'] }
 export const DAYS = 14
 export const PLAIN = /^(\d{1,4})\.(\d{1,4})\.(\d{1,6})$/
 const parts = (v) => PLAIN.exec(v).slice(1).map(Number)
 const newer = (a, b) => { const [x, y] = [parts(a), parts(b)]; return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] }
 
-// times: npm's own { version: when it came out }.
-export function pick(times, { asked = null, anyAge = false, now = Date.now() } = {}) {
+// times: npm's own { version: when it came out }. latest: the one npm gives whoever asks for none; one
+// numbered past it is its makers' own to try (Grok Build's alphas have plain numbers), so only taken
+// when it's asked for.
+export function pick(times, { asked = null, anyAge = false, now = Date.now(), latest = null } = {}) {
   if (asked != null && !PLAIN.test(asked)) throw new Error('Not a version number: give one like 2.1.354.')
   const days = (v) => Math.floor((now - Date.parse(times[v])) / 864e5)
   const out = Object.keys(times).filter((v) => PLAIN.test(v) && Number.isFinite(Date.parse(times[v]))).sort(newer)
-  const version = asked ?? out.find((v) => anyAge || days(v) >= DAYS)
+  const version = asked ?? out.find((v) => (!PLAIN.test(latest || '') || newer(v, latest) >= 0) && (anyAge || days(v) >= DAYS))
   if (!version || !out.includes(version)) throw new Error(asked ? `npm has no version ${asked} of it.` : `npm has no version of it that's been out for ${DAYS} days.`)
   if (!anyAge && days(version) < DAYS) throw new Error(`Version ${version} has been out for ${days(version)} days. Packages wait ${DAYS} days here before they're run: to try it anyway, say so (Any age).`)
   return { version, since: new Date(times[version]).toISOString().slice(0, 10), days: days(version) }
@@ -44,7 +46,8 @@ export async function pickVersion({ kind, asked = null, anyAge = false }) {
   if (asked != null && !PLAIN.test(asked)) throw new Error('Not a version number: give one like 2.1.354.')
   const r = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, { signal: AbortSignal.timeout(60000) })
   if (!r.ok) throw new Error(`npm didn't say which versions of ${name} there are (${r.status}). Run this again.`)
-  return { package: name, ...pick((await r.json()).time || {}, { asked, anyAge }) }
+  const it = await r.json()
+  return { package: name, ...pick(it.time || {}, { asked, anyAge, latest: it['dist-tags']?.latest }) }
 }
 
 // ---------- Antigravity CLI ----------

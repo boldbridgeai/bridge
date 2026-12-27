@@ -1,6 +1,7 @@
 // The stand-in model a CLI is taken through a conversation against (drive.mjs): the APIs the CLIs
 // speak (Claude Code's /v1/messages, Codex's /v1/responses, Antigravity CLI's the Gemini API's
-// generateContent and streamGenerateContent, ai.google.dev/api/generate-content), answering from the
+// generateContent and streamGenerateContent, ai.google.dev/api/generate-content, Grok Build's
+// /v1/chat/completions, docs.x.ai), answering from the
 // script alone (conversation.js), on 127.0.0.1 and nowhere else. For a step that runs a command or
 // edits a file it asks for that with whichever tool the CLI offers for it, then answers once what came
 // back is in. Whatever else a CLI asks for itself (a title, a summary for /compact, whether a model is
@@ -10,8 +11,8 @@ import http from 'node:http'
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (typeof x?.text === 'string' ? x.text : '')).join('\n') : '')
 // (A result: Codex's item, Claude Code's block, the Gemini API's part.)
 const inside = (b) => (b?.type === 'tool_result' ? textOf(b.content) : b?.functionResponse ? JSON.stringify(b.functionResponse.response ?? '') : null)
-const isResult = (m) => /_output$/.test(m?.type || '') || (Array.isArray(m?.content) && m.content.some((b) => inside(b) != null))
-const resultText = (m) => (Array.isArray(m.content) ? m.content.map(inside).filter((x) => x != null).join('\n') : textOf(m.output))
+const isResult = (m) => m?.role === 'tool' || /_output$/.test(m?.type || '') || (Array.isArray(m?.content) && m.content.some((b) => inside(b) != null))
+const resultText = (m) => (m.role === 'tool' ? textOf(m.content) : Array.isArray(m.content) ? m.content.map(inside).filter((x) => x != null).join('\n') : textOf(m.output))
 // What a CLI adds itself as if you'd said it: a tag of its own, or a notice that opens with one.
 const ITS_OWN = /^\s*(?:The following is an? )?<[a-z_-]+>/i
 
@@ -46,6 +47,14 @@ function calling(kind, turn, tools) {
     if (has('write_file')) return { calls: [...read, { name: 'write_file', input: { Path: turn.path, Content: turn.after, Overwrite: true } }] }
     return none()
   }
+  // (Grok Build's: its user guide's names for them, with what each asks for under the name it has there.)
+  if (kind === 'grok') {
+    const run = tools.find((t) => /^run_terminal_c(?:ommand|md)$|^bash$/.test(t.name))
+    if (turn.does === 'command') return run ? { calls: [{ name: run.name, input: filled(run, [[/^(?:command|cmd)$/, turn.command]]) }] } : none()
+    const [read, change] = [has('read_file'), has('search_replace')]
+    const file = [/path|file/, turn.path]
+    return change ? { calls: [...(read ? [{ name: 'read_file', input: filled(read, [file]) }] : []), { name: 'search_replace', input: filled(change, [file, [/^old/, turn.from], [/^new/, turn.to]]) }] } : none()
+  }
   const patch = `*** Begin Patch\n*** Update File: ${turn.file}\n@@\n-${turn.from}\n+${turn.to}\n*** End Patch`
   const run = (cmd) => {
     const code = has('exec')
@@ -63,6 +72,15 @@ function calling(kind, turn, tools) {
   return c ? { calls: [c] } : none()
 }
 
+// What a tool is given, by its schema: ours under its names for them, and the rest it can't do without.
+const filled = (tool, ours) => {
+  const p = tool.parameters?.properties || {}
+  const names = Object.keys(p)
+  const given = Object.fromEntries(ours.map(([re, v]) => [names.find((n) => re.test(n)), v]).filter(([n]) => n))
+  for (const n of tool.parameters?.required || []) if (!(n in given)) given[n] = n === 'description' ? 'Run the check' : inForm(p[n])
+  return given
+}
+
 // The Gemini API's address: what's asked of which model.
 const GEMINI = /^\/v1(?:beta|alpha)?\/models\/([\w.-]{1,80}):(\w+)$/
 // An answer in the form a request asks for one (a JSON schema, in either's spelling of it).
@@ -71,7 +89,7 @@ const inForm = (schema) => {
   return t === 'object' ? Object.fromEntries(Object.entries(schema.properties || {}).map(([k, v]) => [k, inForm(v)])) : t === 'boolean' ? false : t === 'number' || t === 'integer' ? 0 : t === 'array' ? [] : 'Stand-in'
 }
 
-export async function startModel(kind) {
+export async function startModel(kind, models = []) {
   const turns = [] // as they're about to be said (expect), each with what came of it
   const other = [] // what else was asked for, that isn't here
   let sides = 0
@@ -86,14 +104,17 @@ export async function startModel(kind) {
     const at = new URL(req.url, 'http://127.0.0.1').pathname
     const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(req.method === 'HEAD' ? '' : JSON.stringify(o)) }
     const [, named, does] = (kind === 'agy' && GEMINI.exec(at)) || []
-    const asks = req.method === 'POST' && (kind === 'claude' ? at === '/v1/messages' : kind === 'agy' ? /^(?:streamG|g)enerateContent$/.test(does || '') : at === '/v1/responses')
+    const asks = req.method === 'POST' && (kind === 'claude' ? at === '/v1/messages' : kind === 'agy' ? /^(?:streamG|g)enerateContent$/.test(does || '') : at === (kind === 'grok' ? '/v1/chat/completions' : '/v1/responses'))
     if (req.method === 'POST' && at === '/v1/messages/count_tokens') return json(200, { input_tokens: 1000 })
     if (req.method === 'POST' && does === 'countTokens') return json(200, { totalTokens: 1000 })
+    // (What Grok Build asks before anything else: which models there are, and whether you may use it.)
+    if (kind === 'grok' && req.method === 'GET' && at === '/v1/models') return json(200, { object: 'list', data: models.map((id) => ({ id, object: 'model', created: 0, owned_by: 'stand-in' })) })
+    if (kind === 'grok' && req.method === 'GET' && at === '/v1/settings') return json(200, { allow_access: true })
     if (!asks) { other.push(`${req.method} ${at.split('/').map((x) => (/^(?:v\d|[a-z_-]{0,24})$/.test(x) ? x : '*')).join('/')}`); return json(req.method === 'HEAD' ? 200 : 404, { type: 'error', error: { type: 'not_found_error', message: 'Not here: a stand-in model.' } }) }
     const body = JSON.parse(raw)
     if (kind === 'agy') Object.assign(body, { model: named, stream: does === 'streamGenerateContent' })
-    const list = (kind === 'claude' ? body.messages : kind === 'agy' ? body.contents?.map((c) => ({ role: c.role || 'user', content: c.parts || [] })) : body.input) || []
-    const tools = kind === 'agy' ? (body.tools || []).flatMap((t) => t.functionDeclarations || []) : [...(body.tools || []), ...list.filter((m) => m?.type === 'additional_tools').flatMap((m) => m.tools || [])]
+    const list = (kind === 'claude' ? body.messages : kind === 'agy' ? body.contents?.map((c) => ({ role: c.role || 'user', content: c.parts || [] })) : kind === 'grok' ? body.messages : body.input) || []
+    const tools = kind === 'agy' ? (body.tools || []).flatMap((t) => t.functionDeclarations || []) : kind === 'grok' ? (body.tools || []).map((t) => t.function || t) : [...(body.tools || []), ...list.filter((m) => m?.type === 'additional_tools').flatMap((m) => m.tools || [])]
     // Which turn it's on: the latest said that's in there, where, and what's come back since.
     const at2 = (t) => list.findLastIndex((m) => m?.role === 'user' && textOf(m.content).includes(t.text))
     const turn = [...turns].reverse().find((t) => at2(t) >= 0)
@@ -114,12 +135,12 @@ export async function startModel(kind) {
       words = turn.reply
     } else {
       sides++
-      const schema = body.output_config?.format?.schema || body.text?.format?.schema || body.generationConfig?.responseJsonSchema || body.generationConfig?.responseSchema
+      const schema = body.output_config?.format?.schema || body.text?.format?.schema || body.response_format?.json_schema?.schema || body.generationConfig?.responseJsonSchema || body.generationConfig?.responseSchema
       if (schema) words = JSON.stringify(inForm({ ...schema, type: 'object' }))
       else if (kind === 'claude') words = `<summary>${words}</summary>`
     }
     const done = () => { if (mine && !call) turn.answered = Date.now() }
-    ;(kind === 'claude' ? messages : kind === 'agy' ? contents : responses)(res, body, words, call, done)
+    ;(kind === 'claude' ? messages : kind === 'agy' ? contents : kind === 'grok' ? completions : responses)(res, body, words, call, done)
   }
   const stream = (res) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); return (type, d = {}) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`) }
   function messages(res, body, words, call, done) {
@@ -151,6 +172,19 @@ export async function startModel(kind) {
     ev('response.output_item.done', { output_index: 0, item })
     ev('response.completed', { response: whole })
     res.end()
+  }
+  function completions(res, body, words, call, done) {
+    const id = `${Date.now().toString(36)}${++n}`
+    const said = call ? { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_${id}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.input) } }] } : { role: 'assistant', content: words }
+    const [why, usage] = [call ? 'tool_calls' : 'stop', { prompt_tokens: 1000, completion_tokens: 20, total_tokens: 1020 }]
+    const whole = { id: `chatcmpl-${id}`, created: Math.floor(Date.now() / 1000), model: body.model }
+    res.on('finish', done)
+    if (!body.stream) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ...whole, object: 'chat.completion', choices: [{ index: 0, message: said, finish_reason: why }], usage })); return }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+    const piece = (delta, finish, more = {}) => res.write(`data: ${JSON.stringify({ ...whole, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }], ...more })}\n\n`)
+    piece(said, null)
+    piece({}, why, { usage })
+    res.end('data: [DONE]\n\n')
   }
   // (The words first and why it ended after them, as the API sends them. A call has a signature of the
   // thinking before it, which goes back with it: Gemini 3 and later refuse one that comes without.)

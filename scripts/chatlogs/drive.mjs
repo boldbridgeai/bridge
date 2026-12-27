@@ -36,9 +36,9 @@ export function mayRun({ program, url, platform = process.platform, env = proces
   return null
 }
 
-const MODELS = { claude: ['claude-opus-5-6', 'claude-sonnet-5-6'], codex: ['gpt-6.2-sol'], agy: ['gemini-4-neon-high', 'gemini-4-carbon-high'] }
-const NEW = { claude: '/clear', codex: '/new', agy: '/clear' }
-const LOGS = { claude: ['.claude', 'projects'], codex: ['.codex', 'sessions'], agy: ['.gemini', 'antigravity-cli', 'brain'] }
+const MODELS = { claude: ['claude-opus-5-6', 'claude-sonnet-5-6'], codex: ['gpt-6.2-sol'], agy: ['gemini-4-neon-high', 'gemini-4-carbon-high'], grok: ['grok-stand-in', 'grok-stand-in-two'] }
+const NEW = { claude: '/clear', codex: '/new', agy: '/clear', grok: '/new' }
+const LOGS = { claude: ['.claude', 'projects'], codex: ['.codex', 'sessions'], agy: ['.gemini', 'antigravity-cli', 'brain'], grok: ['.grok', 'sessions'] }
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -58,6 +58,15 @@ function setUp(kind, home, cwd, url) {
     fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'cache', 'onboarding.json'), JSON.stringify({ consumerOnboardingComplete: true, enterpriseOnboardingComplete: false, onboardingComplete: true }))
     return { GEMINI_API_KEY: 'stand-in', GOOGLE_GEMINI_BASE_URL: url, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', ...adapter(kind).env }
   }
+  // (On models of one's own: its user guide, 11-custom-models. All it asks of xAI by itself is at that
+  // address too, as in xAI's own tests of it.)
+  if (kind === 'grok') {
+    fs.mkdirSync(path.join(home, '.grok'), { recursive: true })
+    fs.writeFileSync(path.join(home, '.grok', 'config.toml'), ['[cli]', 'auto_update = false', 'show_tips = false', '', '[features]', 'telemetry = false', '', '[models]', `default = "${MODELS.grok[0]}"`, '',
+      ...MODELS.grok.flatMap((m) => [`[model.${m}]`, `model = "${m}"`, `base_url = ${JSON.stringify(`${url}/v1`)}`, 'api_key = "stand-in"', 'api_backend = "chat_completions"', 'context_window = 128000', ''])].join('\n'))
+    const its = ['CLI_CHAT_PROXY_BASE_URL', 'XAI_API_BASE_URL', 'MODELS_BASE_URL', 'FEEDBACK_BASE_URL', 'TRACE_UPLOAD_URL', 'MANAGED_CONFIG_URL', 'CODE_WEB_URL', 'CONVERSATIONS_BASE_URL']
+    return { XAI_API_KEY: 'stand-in', ...Object.fromEntries(its.map((x) => [`GROK_${x}`, `${url}/v1`])), GROK_DISABLE_AUTOUPDATER: '1', GROK_TELEMETRY_ENABLED: 'false', GROK_TELEMETRY_TRACE_UPLOAD: 'false', GROK_FEEDBACK_ENABLED: 'false', GROK_PROMPT_SUGGESTIONS: 'false', GROK_TURN_SUMMARY: '0', NO_PROXY: '127.0.0.1' }
+  }
   fs.mkdirSync(path.join(home, '.codex'), { recursive: true })
   fs.writeFileSync(path.join(home, '.codex', 'config.toml'), [
     'model_provider = "stand_in"', 'check_for_update_on_startup = false', 'web_search = "disabled"', '',
@@ -73,6 +82,7 @@ function setUp(kind, home, cwd, url) {
 export function startsWith(kind, { model, id = null, prompt = null, resume = null, cwd, version = null }) {
   if (kind === 'claude') return ['--model', model, ...(resume ? ['--resume', resume] : ['--session-id', id, prompt])]
   if (kind === 'codex') return [...(resume ? ['resume', resume, '-C', cwd] : []), '--dangerously-bypass-approvals-and-sandbox', ...(model ? ['--model', model] : []), ...(prompt ? [prompt] : [])]
+  if (kind === 'grok') return ['--always-approve', '--model', model, ...(resume ? ['--resume', resume] : ['--session-id', id, prompt])] // (For now: as fix-grok's agents.js.)
   const a = adapter(kind)
   return [...a.access('full', { version }), ...(model ? a.model(model) : []), ...(resume ? a.resume(resume) : a.start({ sessionId: id, prompt }))]
 }
@@ -82,7 +92,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
   if (!LOGS[kind]) throw new Error(`Say which CLI: ${Object.keys(LOGS).join(', ')}.`)
   if (version != null && !/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Not a version number.')
   const { quiet = 1500, answer = 120000, again = 15000 } = pace
-  const model = await startModel(kind)
+  const model = await startModel(kind, MODELS[kind])
   let pty = null
   try {
     const no = mayRun({ program, url: model.url })
@@ -150,7 +160,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         let at = null
         if (i === 0) {
           model.expect(turn)
-          const id = kind === 'claude' ? crypto.randomUUID() : null
+          const id = kind === 'claude' || kind === 'grok' ? crypto.randomUUID() : null
           at = Date.now()
           await start(startsWith(kind, { model: set, id, prompt: t.text, cwd, version }), id)
         } else if (t.before === 'resume') {
@@ -182,7 +192,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         await still()
         const did = !turn.answered ? null : !t.does || (t.does === 'command' ? /lantern-ok/.test(turn.came) : fs.readFileSync(turn.path, 'utf8') === turn.after)
         said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...(i === 0 && { opening: true }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does, ...(t.from && { from: t.from, to: t.to }) }) }) })
-        if (!did) look(t.step, onScreen())
+        if (!did || kind === 'grok') look(t.step, onScreen())
         if (!turn.answered) {
           untried(t.step, term.ended != null ? `it closed by itself (code ${Number(term.ended)})` : turn.model ? 'it never came back for the answer' : 'the model was never asked')
           skip(i)
@@ -197,6 +207,10 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
       }
     } finally {
       await close()
+      if (kind === 'grok') { // (For now: what it keeps, to see its form once.)
+        const dump = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) dump(f); else { const st = fs.lstatSync(f); say(`file ${path.relative(home, f)} ${st.size}`); if (/\.jsonl$/.test(f) && st.size < 400000) fs.readFileSync(f, 'utf8').split('\n').forEach((l) => l && say(`  > ${l.slice(0, 1100).replace(/::/g, ': :')}`)); else if (/\.(json|toml)$/.test(f) && st.size < 6000) say(`  = ${fs.readFileSync(f, 'utf8').replace(/\s+/g, ' ')}`) } } }
+        try { dump(path.join(home, '.grok')) } catch (e) { say(e.message) }
+      }
       if (model.other().length) say(`it asked the model for these too, which aren't there: ${model.other().slice(0, 20).join(', ')}`)
       fs.writeFileSync(path.join(folder, 'said.json'), JSON.stringify(said, null, 1))
     }
