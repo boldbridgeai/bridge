@@ -240,7 +240,7 @@ export function guardOf(dir) {
 // its turns and its pane, and what you do with one: open it (its pane started again where it left
 // off, to watch), step in (type into it), stop what it's doing (Esc, the session kept), end it. A test
 // session (Start a test session: Try It as a session). A push it asked for, approved or denied. And
-// a bot's commands (bash, domains), checked and kept before the rest of its settings are (index.js),
+// a bot's commands (bash, domains), checked before the rest of its settings are and kept with them (index.js),
 // as the rest are. (A new bot is made only through its draft's Create, or Settings' own route, each
 // through Settings' checks: the quick one from a purpose and a folder is gone.)
 // rt: the runtime (keys); you(): your name. (connect, resolve, view and changed: taken, as index.js
@@ -271,8 +271,9 @@ export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, res
       // A push it asked for: approve (named by the commit you were shown, hash) or deny.
       app.post('/api/bots/questions/:id/push', guard, wrap(async (req) => desk.pushAct(String(req.params.id), String(req.body?.act || ''), { hash: req.body?.hash ? String(req.body.hash) : null, by: you(), via: 'app' })))
       // Its commands (bash: off or sandboxed) and the domains they may reach, and When You Ask: Full
-      // Access (fullAccess, true or false), checked, kept and in its record; then the rest of its
-      // settings, as they always were.
+      // Access (fullAccess, true or false), checked here; then kept with the rest of its settings
+      // (index.js applySettings, given them as req.botCommands), so they're all kept, by who may, or
+      // none of them is.
       app.post('/api/bots/:id/settings', guard, (req, res, next) => {
         const x = req.body || {}
         if (x.bash === undefined && x.domains === undefined && x.fullAccess === undefined) return next()
@@ -302,11 +303,7 @@ export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, res
             if (typeof x.fullAccess !== 'boolean') throw bad('Full Access is on or off')
             patch.fullAccess = x.fullAccess
           }
-          const { before, after } = store.save(b.id, patch)
-          for (const k of Object.keys(patch)) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) desk.record(b.id, 'settings.changed', { setting: k, old: before[k], new: after[k], by: you() })
-          delete x.bash
-          delete x.domains
-          delete x.fullAccess
+          req.botCommands = patch
           next()
         } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
       })

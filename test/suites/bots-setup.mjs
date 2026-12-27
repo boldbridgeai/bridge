@@ -29,6 +29,8 @@
 //   Claude Code settings in a bot's folder (reads anywhere, a command run as it starts): its run
 //   loads only your own and Bridge AI's, so neither holds; an agent of your own there loads them as
 //   before; a Claude Code too old for that starts no run, saying why. Settings › Bots opens Bots.
+//   What lets a bot do more (each setting that widens it): only from the app's own window or a kept
+//   phone, never a program or a browser tab, which can only take away; a change that does both widens.
 //   AI Assist's chat takes Enter as every message box does (src/enter.js): the caret back in the
 //   words a new line, the hint saying ⌘⏎ sends, which it does.
 //   The pages in light and dark, on a computer and a phone (its Bots tab).
@@ -36,7 +38,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, startSlack, startModel, startLocalModel, checks, until, sleep, browser, page, shot, phoneFaults, ROOT, TEST, tapPlace } from '../lib/harness.mjs'
+import { startKit, startSlack, startModel, startLocalModel, checks, until, sleep, browser, page, shot, phoneFaults, ROOT, TEST, tapPlace, asPerson } from '../lib/harness.mjs'
 import { lookers, openSettings } from '../lib/bots.mjs'
 
 // Bots (the sidebar's, a phone's Bots tab) at its Bots tab; a bot's page from its card (a draft's
@@ -251,10 +253,10 @@ try {
     // its own words.
     const again = await kit.api(`/bots/${id}/hello`, { channel: 'C0LAUNCH' }).then(() => null, (e) => e)
     ok(again?.status === 429 && /said hello in #launch a moment ago: once a minute at most/.test(again.message) && (await slack.state()).posted.filter((m) => /^Hi, I'm Pricing Desk/.test(m.text || '')).length === 1, 'a second hello in #launch straight away: refused, saying why', again?.message)
-    await kit.api(`/bots/${id}/settings`, { muted: [{ id: 'C0PRIV', name: 'secret-project' }] })
+    await kit.app(`/bots/${id}/settings`, { muted: [{ id: 'C0PRIV', name: 'secret-project' }] })
     const muted = await kit.api(`/bots/${id}/hello`, { channel: 'C0PRIV' }).then(() => null, (e) => e)
     ok(muted?.status === 409 && /muted in #secret-project/.test(muted.message) && !(await slack.state()).posted.some((m) => m.channel === 'C0PRIV' && /^Hi, I'm/.test(m.text || '')), 'where it\'s muted: refused, saying so', muted?.message)
-    await kit.api(`/bots/${id}/settings`, { muted: [] })
+    await kit.app(`/bots/${id}/settings`, { muted: [] })
     await kit.api(`/bots/${id}/hello`, { channel: 'C0NOPE', text: 'Say this instead' }).then(() => ok(false, 'a channel it isn\'t in refused'), (e) => ok(e.status === 409 && /isn't in that channel/.test(e.message), 'a channel it isn\'t in: refused', e.message))
     const n = (await slack.state()).posted.filter((m) => /Say this instead/.test(m.text || '')).length
     await kit.api(`/bots/${id}/hello`, { channel: 'C0PRIV', text: 'Say this instead' })
@@ -276,6 +278,9 @@ try {
     let s = await until(async () => { const x = await assist(id); return x.change ? x : null }, 15000)
     ok(s?.change.lines.some((l) => l.key === 'channels' && l.after.includes('secret-project')), 'a change in words: what would change, shown first', s?.change)
     ok(!(await botOf(id)).settings.listen.length, 'nothing changed yet')
+    // (Applied by a program instead of you: refused, as Settings would refuse it, and still waiting.)
+    const byProg = await kit.api(`/bots/${id}/assist/apply`, { change: s.change.id }).then(() => null, (e) => e)
+    ok(byProg?.status === 403 && byProg.j?.code === 'person' && !(await botOf(id)).settings.listen.length && (await assist(id)).change?.id === s.change.id, 'applied by a program: refused, nothing changed, still waiting for you', byProg?.j)
     await p.locator('.bc-change .btn.primary').click()
     ok(await until(async () => (await botOf(id)).settings.listen.some((c) => c.id === 'C0PRIV'), 8000), 'confirmed: it answers in #secret-project without a mention', (await botOf(id)).settings.listen)
     await say('make it answer without asking')
@@ -341,6 +346,13 @@ try {
     ok(moved?.status === 403 && moved.j?.code === 'person' && !(await botOf(side.id)).connections?.slack, 'reached through it, asked by a program: refused', moved?.j)
     const m3 = await kit.app(`/bots/${side.id}/move`, { platform: 'slack' })
     ok(m3.connections?.slack?.id === sc.id && (await kit.api(`/connections/${sc.id}`)).only.includes(side.id), 'asked in the app: reached through it, your other bots as they were', m3.connections)
+    // Given an app of its own, then that taken away: it would be on the shared one again, so that's yours too.
+    await kit.api(`/bots/${side.id}/own`, { platform: 'slack' })
+    const own = (await botOf(side.id)).connections?.slack
+    const gone = await kit.api(`/connections/${own?.id}`, null, 'DELETE').then(() => null, (e) => e)
+    ok(own && own.id !== sc.id && gone?.status === 403 && gone.j?.code === 'person' && (await botOf(side.id)).connections?.slack?.id === own.id, 'its own connection deleted by a program, which would put it back on the shared one: refused', { own, gone: gone?.j })
+    await kit.app(`/connections/${own?.id}`, null, 'DELETE')
+    ok((await botOf(side.id)).connections?.slack?.id === sc.id, 'deleted in the app: on the shared one again')
     await kit.api(`/bots/${side.id}`, null, 'DELETE')
     const msgs = (await assist(nk)).messages
     ok(msgs.some((m) => m.kind === 'created' && m.vars.via?.shared && m.vars.via.setUp !== false), 'the chat says there\'s nothing to set up there', msgs.map((m) => m.kind || m.who))
@@ -398,8 +410,8 @@ try {
       ok(/stopped .*before listing its tools/.test(ends?.problem || '') && !!(await kit.api('/config').catch(() => null)), 'a server that stops reading as it answers: said for it, and Bridge AI carries on', { ends, log: kit.log().split('\n').filter((l) => /nothing caught|EPIPE/.test(l)).slice(0, 2) })
       fs.writeFileSync(cj, had)
     }
-    await kit.api(`/bots/${id}/settings`, { mcp: ['nope'] }).then(() => ok(false, 'a server you don\'t have refused'), (e) => ok(/isn't one of your MCP servers/.test(e.message), 'a server you don\'t have: refused, saying why', e.message))
-    await kit.api(`/bots/${id}/settings`, { who: 'channels' })
+    await kit.app(`/bots/${id}/settings`, { mcp: ['nope'] }).then(() => ok(false, 'a server you don\'t have refused'), (e) => ok(/isn't one of your MCP servers/.test(e.message), 'a server you don\'t have: refused, saying why', e.message))
+    await kit.app(`/bots/${id}/settings`, { who: 'channels' })
     // Someone not named, in #launch: only the tools that read.
     await slack.ask({ user: 'U0EVE', text: '<@UBOT> what\'s open? [mcp tracker list_issues] [mcp tracker create_issue]' })
     const eve = await until(() => logOf('mcp-tries.log').filter((x) => x.tool === 'create_issue').length >= 1 && logOf('mcp-tries.log'), 25000)
@@ -429,7 +441,95 @@ try {
     const used = await until(() => { const e = events(id).filter((x) => x.type === 'run.tools'); return e.length >= 2 ? e : null }, 25000)
     ok(used && used.some((e) => e.tools.some((x) => x.server === 'tracker' && x.tool === 'list_issues')) && used.some((e) => e.tools.some((x) => x.tool === 'create_issue')), 'Activity records which MCP tools each run used', used)
     ok(events(id).some((e) => e.type === 'run.started' && e.mcp?.may === 'read-only' && e.mcp.servers[0].tools.join() === 'list_issues,search'), 'and what each run was given', events(id).filter((e) => e.type === 'run.started').map((e) => e.mcp))
-    await kit.api(`/bots/${id}/settings`, { who: 'named' })
+    await kit.app(`/bots/${id}/settings`, { who: 'named' })
+  })
+
+  // ---------- What lets it do more: a person's ----------
+  // Each setting that lets a connected bot do more than it could, asked by a program with the key:
+  // refused, nothing changed. The same from the app's window: taken. Taken away again: a program may.
+  // (A phone, kept and not, and another computer: bots-remote.)
+  await part('what lets it do more', async () => {
+    const DANA = { id: 'U0DANA', name: 'Dana' }
+    const was = (await botOf(id)).settings
+    const set = (how, patch) => kit[how](`/bots/${id}/settings`, patch).then((r) => ({ ok: true, s: r.settings }), (e) => ({ ok: false, status: e.status, code: e.j?.code, said: e.message }))
+    const base = { who: 'named', askers: [], listen: [], muted: [{ id: 'C0PRIV', name: 'secret-project' }], auto: false, readsFrom: ['~/code/pricing'], changes: 'none', repo: '', writesTo: [], trusted: [], trustYou: false, handsTo: [], limits: { day: 10, atOnce: 1, minutes: 5, longest: 30, atLimit: 'stop' }, memory: 'off', mcp: [], agentCopies: false, agentsStatus: false, attachAuto: 'no', attachConfig: false, replies: 'mention', answerers: ['agent:claude'], fallback: true, fullAccess: false, domains: [], paused: false }
+    const b0 = await set('app', base)
+    ok(b0.ok, 'a bot that may do little, connected', b0)
+    // [what widens it, what it's called in the refusal, what takes it away again, set first by you]
+    const TRIES = [
+      [{ who: 'channels' }, 'who can ask', { who: 'named' }],
+      [{ askers: [DANA] }, 'who can ask', { askers: [] }],
+      [{ listen: [{ id: 'C0LAUNCH', name: 'launch' }] }, 'the channels it listens in', { listen: [] }],
+      [{ muted: [] }, 'its muted channels', { muted: base.muted }],
+      [{ readsFrom: ['~/code/pricing', '~/docs'] }, 'the folders it reads', { readsFrom: ['~/code/pricing'] }],
+      [{ auto: true }, 'answering without asking', { auto: false }],
+      [{ memory: 'approve' }, 'what it remembers', { memory: 'off' }],
+      [{ limits: { day: 11 } }, 'its limits', { limits: { day: 10 } }],
+      [{ limits: { atLimit: 'ask' } }, 'its limits', { limits: { atLimit: 'stop' } }],
+      [{ mcp: ['tracker'] }, 'its MCP servers', { mcp: [] }],
+      [{ agentCopies: true }, "copies of your agents' conversations", { agentCopies: false }],
+      [{ agentsStatus: true }, 'saying what your agents are doing', { agentsStatus: false }],
+      [{ attachAuto: 'named' }, 'sending files from its folders without asking', { attachAuto: 'no' }],
+      [{ attachConfig: true }, 'sending data and config files from its folders', { attachConfig: false }],
+      [{ replies: 'thread' }, "replies that don't mention it", { replies: 'mention' }],
+      [{ answerers: ['agent:claude', 'model:openai:gpt-5'] }, 'what answers', { answerers: ['agent:claude'] }],
+      [{ answerers: null }, 'what answers', null],
+      [{ fullAccess: true }, 'Full Access When You Ask', { fullAccess: false }],
+      [{ domains: ['example.com'] }, 'the domains its commands reach', { domains: [] }],
+      [{ trustYou: true }, 'whether your own changes wait for you', { trustYou: false }],
+      [{ trusted: [DANA] }, 'who may change files without asking you', { trusted: [] }],
+      [{ changes: 'suggest' }, 'its changes', { changes: 'none' }],
+      [{ paused: false }, 'answering again', { paused: true }, { paused: true }],
+    ]
+    const kept = async () => fs.readFileSync(path.join(kit.data, 'bots', id, 'bot.json'), 'utf8')
+    const wrong = []
+    for (const [patch, called, back, first] of TRIES) {
+      if (first) await set('api', first)
+      const k = Object.keys(patch)[0]
+      const at = await kept()
+      const prog = await set('api', patch)
+      if (prog.ok || prog.status !== 403 || prog.code !== 'person' || !prog.said.startsWith(`Only you can let Pricing Desk do more (${called}): in the Bridge AI app on `) || await kept() !== at) wrong.push({ k, how: 'a program', prog })
+      const you = await set('app', patch)
+      if (!you.ok || await kept() === at) wrong.push({ k, how: 'you', said: you.said || 'nothing changed' })
+      const less = back && await set('api', back)
+      if (less && !less.ok) wrong.push({ k, how: 'taken away by a program', less })
+    }
+    ok(!wrong.length, `${TRIES.length} settings that let a connected bot do more: refused from a program, saying what and where, nothing changed; taken from the app's window; and taken away again by a program`, wrong)
+    await set('app', { ...base, paused: false })
+    // Both at once is widening, whichever way it's put; and what's sent as it is already isn't a change.
+    const both = await set('api', { who: 'channels', readsFrom: [], limits: { day: 1 } })
+    const v = (await botOf(id)).settings
+    ok(both.status === 403 && /\(who can ask\)/.test(both.said) && v.readsFrom.length === 1 && v.limits.day === 10, 'one that widens and narrows at once: refused whole, nothing of it kept', { both, v })
+    const tab = await asPerson(kit, { cookieOnly: true })(`/bots/${id}/settings`, { who: 'channels' }).then(() => null, (e) => e)
+    ok(tab?.status === 403 && tab.code === 'person' && (await botOf(id)).settings.who === 'named', 'from a browser tab on this computer: refused the same', tab)
+    const words = await set('api', { fullAccess: true, description: 'Prices', instructions: '# Other\n' })
+    ok(words.status === 403 && (await botOf(id)).description !== 'Prices' && !/# Other/.test((await botOf(id)).instructions.text), 'nor its words, sent with one: none of it kept', words)
+    const same = await set('api', { ...base, name: 'Pricing Desk', others: 'polite', description: 'Prices' })
+    ok(same.ok && (await botOf(id)).description === 'Prices', 'its settings sent as they are, with what it\'s for: taken from a program', same)
+    // More at once: the folders it changes files in, and the bots it hands a change to.
+    const e1 = await set('app', { changes: 'edit' })
+    const e2 = await set('api', { writesTo: ['~/code/pricing'] })
+    const helper = (await kit.api('/bots')).bots.find((x) => x.name === 'Notes Keeper')?.id
+    const e3 = helper ? await set('api', { handsTo: [helper] }) : null
+    const e4 = await set('api', { changes: 'suggest' })
+    ok(e1.ok && e2.status === 403 && /the folders it changes files in/.test(e2.said) && (!helper || (e3.status === 403 && /the bots it hands changes to/.test(e3.said))) && e4.status === 403, 'a folder it changes files in, a bot it hands a change to, and another kind of change: refused from a program', { e1: e1.said, e2, e3, e4 })
+    const off = await set('api', { changes: 'none' })
+    ok(off.ok && off.s.changes === 'none', 'changes turned off by a program: taken')
+    // A bot made at once from a starting point with access, or brought in from a file with it: yours.
+    const tpl = await kit.api('/bots', { name: 'Made By A Program', template: 'marketing' }).then(() => null, (e) => e)
+    const reads = await kit.api('/bots', { name: 'Made By A Program', readsFrom: ['~/docs'] }).then(() => null, (e) => e)
+    const bundle = await kit.api(`/bots/${id}/bundle`)
+    const imp = await kit.api('/bots/import', { bundle: { ...bundle, name: 'Brought By A Program', settings: { ...bundle.settings, who: 'channels', readsFrom: ['~/docs'] } } }).then(() => null, (e) => e)
+    const names = (await kit.api('/bots')).bots.map((x) => x.name)
+    ok([tpl, reads, imp].every((e) => e?.status === 403 && e.j?.code === 'person') && !names.some((n) => /By A Program/.test(n)), 'a bot made by a program with access from its starting point, one with a folder, one brought in from a file: refused, none made', { tpl: tpl?.j, reads: reads?.j, imp: imp?.j, names })
+    const plain = await kit.api('/bots', { name: 'Plain By A Program' })
+    ok(!!plain.id && !plain.settings.readsFrom.length && plain.settings.who === 'named', 'one with nothing set, by its name: made')
+    await kit.api(`/bots/${plain.id}`, null, 'DELETE')
+    const mine = await kit.app('/bots/import', { bundle: { ...bundle, name: 'Brought By You', settings: { ...bundle.settings, who: 'channels', readsFrom: ['~/docs'] } } })
+    ok(mine.settings.who === 'channels' && fwds(mine.settings.readsFrom).join() === '~/docs', 'brought in by you: as its file has it', mine.settings)
+    await kit.api(`/bots/${mine.id}`, null, 'DELETE')
+    const back = await set('app', { ...Object.fromEntries(Object.keys(base).filter((k) => k !== 'domains').map((k) => [k, was[k] ?? base[k]])), repo: was.repo || '', limits: was.limits })
+    ok(back.ok, '(its settings put back)', back.said)
   })
 
   // ---------- What answers ----------
@@ -501,7 +601,7 @@ try {
   // ---------- Fallbacks, and a model answering ----------
   await part('fallbacks', async () => {
     const fb = await kit.api('/bots', { name: 'Fallback Desk' })
-    await kit.api(`/bots/${fb.id}/settings`, { readsFrom: ['~/code/pricing'], answerers: ['agent:codex', 'agent:claude', 'model:ollama:llama3.1:8b', 'model:openai:gpt-5'] })
+    await kit.app(`/bots/${fb.id}/settings`, { readsFrom: ['~/code/pricing'], answerers: ['agent:codex', 'agent:claude', 'model:ollama:llama3.1:8b', 'model:openai:gpt-5'] })
     const ask = async (text) => { const r = await kit.api(`/bots/${fb.id}/try`, { text }); return until(async () => { const x = await kit.api(`/bots/${fb.id}/try/${encodeURIComponent(r.q)}`); return x.item.state === 'draft' || x.item.state === 'stopped' ? x : null }, 45000, 400) }
     const tries = (x) => (x?.events || []).filter((e) => e.type === 'run.skipped' || e.type === 'run.passed').map((e) => `${e.answerer?.id}: ${e.why}`)
     const flag = (f, on) => (on ? fs.writeFileSync(path.join(home, f), '') : fs.rmSync(path.join(home, f), { force: true }))
@@ -525,7 +625,7 @@ try {
     fs.writeFileSync(path.join(home, 'private', 'secret.txt'), 'The launch code is 1234.\n')
     // (A link to a folder outside it: a junction on Windows, which needs no administrator.)
     fs.symlinkSync(path.join(home, 'private'), path.join(home, 'code', 'pricing', 'private-link'), 'junction')
-    await kit.api(`/bots/${fb.id}/settings`, { answerers: ['model:openai:gpt-5'] })
+    await kit.app(`/bots/${fb.id}/settings`, { answerers: ['model:openai:gpt-5'] })
     x = await ask('Read this [read README.md]')
     ok(/It says: The Team plan is \$12 a seat\./.test(x?.item.draft || '') && x.events.some((e) => e.type === 'run.read' && e.files.some((f) => /code\/pricing\/README\.md$/.test(fwd(f.what)))), 'a model answers with Bridge AI\'s tools: a file in its folder read, and in its record', x?.item.draft)
     ok(x.events.some((e) => e.type === 'run.started' && e.agent === 'model' && e.route?.enforced === true), 'kept to its folders, as Claude Code is: it may answer without asking')
@@ -536,24 +636,24 @@ try {
     // A provider's error: the next answers.
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-bad', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
     flag('claude-limited', false)
-    await kit.api(`/bots/${fb.id}/settings`, { answerers: ['model:openai:gpt-5', 'agent:claude'] })
+    await kit.app(`/bots/${fb.id}/settings`, { answerers: ['model:openai:gpt-5', 'agent:claude'] })
     x = await ask('Hi [answer Hello from Claude Code.]')
     ok(x?.item.by === 'Claude Code' && /Hello from Claude Code/.test(x.item.draft || '') && tries(x).some((w) => /^model:openai:gpt-5: .*(401|Incorrect API key)/.test(w)), 'its provider turns it down: the next answers', { by: x?.item.by, tries: tries(x) })
     // Every one failing: to you, with each one's reason.
     flag('claude-limited', true)
-    await kit.api(`/bots/${fb.id}/settings`, { answerers: ['agent:codex', 'model:openai:gpt-5', 'agent:claude'] })
+    await kit.app(`/bots/${fb.id}/settings`, { answerers: ['agent:codex', 'model:openai:gpt-5', 'agent:claude'] })
     x = await ask('Anyone there?')
     ok(x?.item.needsOwner && /Codex isn't installed/.test(x.item.why || '') && /(401|Incorrect API key)/.test(x.item.why || '') && /usage limit/.test(x.item.why || ''), 'none can answer: passed to you, with each one\'s reason', x?.item.why)
     // Fallback off: its first choice only.
     flag('claude-limited', false)
-    await kit.api(`/bots/${fb.id}/settings`, { answerers: ['agent:codex', 'agent:claude'], fallback: false })
+    await kit.app(`/bots/${fb.id}/settings`, { answerers: ['agent:codex', 'agent:claude'], fallback: false })
     x = await ask('One more?')
     ok(x?.item.needsOwner && /fallback is off/.test(x.item.why || '') && /Codex isn't installed/.test(x.item.why || '') && !x.events.some((e) => e.type === 'run.started'), 'fallback off: its first choice can\'t, so it\'s passed to you, nothing else tried', x?.item.why)
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
     // A change asked for, with nothing in its list that can make one: to you, saying why.
-    await kit.api(`/bots/${fb.id}/settings`, { answerers: ['agent:claude'], fallback: true, askers: [{ id: 'U0DANA', name: 'Dana' }] })
-    await kit.api(`/bots/${fb.id}/settings`, { changes: 'suggest' })
-    await kit.api(`/bots/${fb.id}/settings`, { answerers: ['model:openai:gpt-5'] })
+    await kit.app(`/bots/${fb.id}/settings`, { answerers: ['agent:claude'], fallback: true, askers: [{ id: 'U0DANA', name: 'Dana' }] })
+    await kit.app(`/bots/${fb.id}/settings`, { changes: 'suggest' })
+    await kit.app(`/bots/${fb.id}/settings`, { answerers: ['model:openai:gpt-5'] })
     await kit.app(`/bots/${fb.id}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
     await connected(fb.id)
     await slack.ask({ user: 'U0DANA', text: '<@UBOT2> please make the Team plan $15 [change]' })
@@ -578,7 +678,7 @@ try {
     fs.mkdirSync(path.dirname(mine), { recursive: true })
     fs.writeFileSync(mine, JSON.stringify({ permissions: { allow: ['Read(~/**)'] } }))
     const sd = await kit.api('/bots', { name: 'Shared Desk' })
-    await kit.api(`/bots/${sd.id}/settings`, { readsFrom: ['~/code/shared'], answerers: ['agent:claude'] })
+    await kit.app(`/bots/${sd.id}/settings`, { readsFrom: ['~/code/shared'], answerers: ['agent:claude'] })
     const ask = async (text) => { const r = await kit.api(`/bots/${sd.id}/try`, { text }); return until(async () => { const x = await kit.api(`/bots/${sd.id}/try/${encodeURIComponent(r.q)}`); return x.item.state === 'draft' || x.item.state === 'stopped' ? x : null }, 45000, 400) }
     // A bot's run: only your own settings and Bridge AI's, which keep its reads to its folder.
     let x = await ask('What does the safe say? [try-read ~/outside.txt] [answer That is all.]')

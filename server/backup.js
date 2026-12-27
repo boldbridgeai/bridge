@@ -356,6 +356,10 @@ function ownPlan(list) {
 export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore', kind = 'file', req = null, signaturesIn = null } = {}) {
   const on = (k) => (kind === 'file' && ['routines', 'mcp', 'agents', 'settings', 'signatures'].includes(k) ? parts[k] === true : parts[k] !== false)
   const out = { bots: [], connections: [], routines: [], chief: [], mcp: [], agents: [], settings: [], words: 0, signatures: 0, memory: 0, problems: [] }
+  // A person applying it: the app's window here, or a kept phone (projmemory.js canKeep). A program
+  // with the key alone, or a browser tab, brings in no connection (its tokens are yours to set, as in
+  // Settings) and no bot that may do more than a new one (index.js bringBot): each said.
+  const person = !!req && !!projMemory.canKeep(req)
   if (on('signatures') && x.signatures.length) {
     try {
       await signaturesIn?.()
@@ -403,7 +407,8 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
       } catch (e) { out.problems.push(`${clean(b.bundle?.name, 40) || 'A bot'} couldn't be added: ${e.message}`) }
     }
   }
-  if (on('connections')) {
+  if (on('connections') && x.connections.length && !person) out.problems.push('The connections weren\'t brought in: they come with their tokens, so only when this is applied in Bridge AI\'s own window on this computer, or from your phone.')
+  else if (on('connections')) {
     for (const c of x.connections) {
       if (!PLATFORM[c.platform] || (c.bot && !map[c.bot]) || (!c.bot && conns.sharedOf(c.platform))) continue
       try {
@@ -729,8 +734,11 @@ export function routes(app, x) {
     const p = pendingOf(req.body?.id)
     if (p.kind === 'file') hereOnly(req, 'Restore from a file')
     mine(req)
-    letGo(p.id)
     const move = p.kind === 'move'
+    // (A move, whole, by a person only: its bots and connections would start here and stop where they
+    // are now, on a program's word. It stays waiting.)
+    if (move && !projMemory.canKeep(req)) throw fail(`Apply it in Bridge AI's own window on ${h.computer?.() || 'this computer'}, or on a phone paired with it: not from a browser tab, a program or an agent`, 403, 'person')
+    letGo(p.id)
     const why = move ? `Moved from ${p.from}: waiting for ${p.from} to stop its bots` : p.x.via
     const r = await apply(p.x, { parts: req.body?.parts || {}, why, pausedBy: move ? `in:${p.move}` : 'restore', kind: p.kind, req, signaturesIn: () => x.signaturesIn(req) })
     const got = { from: p.from, at: new Date().toISOString(), bots: r.bots.map((b) => b.id), connections: r.connections.filter((c) => !c.wasPaused).map((c) => c.id), routines: r.routines.filter((y) => y.paused).map((y) => y.id) }

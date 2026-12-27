@@ -80,10 +80,10 @@ try {
   await kit.api('/agents/catalog')
   C = (await kit.api('/connections', { platform: 'slack', name: 'tester_bot' })).id
   await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  FD = (await kit.api('/bots', { name: 'Front Desk', description: 'Takes every question first', readsFrom: ['~/Desk'] })).id
-  HI = (await kit.api('/bots', { name: 'Hiring', description: 'Answers hiring questions', readsFrom: ['~/Hiring'] })).id
-  await kit.api(`/bots/${FD}/settings`, { askers: [{ id: 'U0SAM', name: 'Sam' }] })
-  await kit.api(`/bots/${HI}/settings`, { askers: [{ id: 'U0DANA', name: 'Dana' }], changes: 'edit', writesTo: ['~/Hiring'], answerIn: 'thread' })
+  FD = (await kit.app('/bots', { name: 'Front Desk', description: 'Takes every question first', readsFrom: ['~/Desk'] })).id
+  HI = (await kit.app('/bots', { name: 'Hiring', description: 'Answers hiring questions', readsFrom: ['~/Hiring'] })).id
+  await kit.app(`/bots/${FD}/settings`, { askers: [{ id: 'U0SAM', name: 'Sam' }] })
+  await kit.app(`/bots/${HI}/settings`, { askers: [{ id: 'U0DANA', name: 'Dana' }], changes: 'edit', writesTo: ['~/Hiring'], answerIn: 'thread' })
   ok(!!(await until(async () => (await conn(C)).state === 'connected', 20000)), 'the shared Slack connection is connected')
 } catch (e) { ok(false, `the kit couldn't be set up: ${e.stack}`) }
 
@@ -139,17 +139,17 @@ try {
     await p.locator(`[data-setting="rail-bots"] .rb-row[data-bot="${HI}"]`).click()
     ok(!!(await until(async () => (await textOf(p, '.bp .bp-name')) === 'Hiring', 8000)) && await p.locator(`[data-setting="rail-bots"] .rb-row.on[data-bot="${HI}"]`).count() === 1, 'a bot\'s row opens its page, and is marked')
     // How a bot stands, on its row: paused, then nothing to answer with (no Claude Code here).
-    await kit.api(`/bots/${FD}/settings`, { paused: true })
+    await kit.app(`/bots/${FD}/settings`, { paused: true })
     ok(!!(await until(async () => /Paused/.test(await textOf(p, `[data-setting="rail-bots"] .rb-row[data-bot="${FD}"] .rb-why`)), 15000)), 'paused: said on its row', await textOf(p, `[data-setting="rail-bots"] .rb-row[data-bot="${FD}"]`))
-    await kit.api(`/bots/${FD}/settings`, { paused: false })
+    await kit.app(`/bots/${FD}/settings`, { paused: false })
     // (Codex isn't here: with it alone in its list, nothing can answer for it.)
-    await kit.api(`/bots/${FD}/settings`, { answerers: ['agent:codex'], fallback: false })
+    await kit.app(`/bots/${FD}/settings`, { answerers: ['agent:codex'], fallback: false })
     const cant = (await kit.api('/bots')).bots.find((x) => x.id === FD)
     ok(/Codex isn't installed here/.test(cant?.cantAnswer || ''), 'nothing in its list can answer: the server says why', cant)
     ok(!!(await until(async () => /Can't answer/.test(await textOf(p, `[data-setting="rail-bots"] .rb-row[data-bot="${FD}"] .rb-why`)), 15000)), 'nothing to answer with: said on its row', await textOf(p, `[data-setting="rail-bots"] .rb-row[data-bot="${FD}"]`))
     ok(String(await p.locator(`[data-setting="rail-bots"] .rb-row[data-bot="${FD}"]`).getAttribute('title')).includes('Codex isn\'t installed here'), 'the reason on hover')
     await shot(p, `${tag}bots-ui-sidebar-cant`)
-    await kit.api(`/bots/${FD}/settings`, { answerers: null, fallback: true })
+    await kit.app(`/bots/${FD}/settings`, { answerers: null, fallback: true })
     ok(!!(await until(async () => !(await p.locator(`[data-setting="rail-bots"] .rb-row[data-bot="${FD}"] .rb-why`).count()), 15000)), 'answering again: nothing said')
     await shot(p, `${tag}bots-ui-sidebar`)
     await row.click()

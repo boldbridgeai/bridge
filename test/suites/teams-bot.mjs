@@ -52,7 +52,7 @@ try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
   await kit.api('/bots', { name: 'Atlas' })
-  await kit.api('/bots/b1/settings', { readsFrom: ['~/pricing'], answerIn: 'thread' })
+  await kit.app('/bots/b1/settings', { readsFrom: ['~/pricing'], answerIn: 'thread' })
 
   // ---------- Set up in Connections ----------
   let port = null
@@ -145,7 +145,7 @@ try {
 
   // ---------- Answer In: The Channel ----------
   await part('answered in the channel', async () => {
-    await kit.api('/bots/b1/settings', { answerIn: 'channel' })
+    await kit.app('/bots/b1/settings', { answerIn: 'channel' })
     const q = await tm.say({ user: 'dana', kind: 'channel', mention: true, text: 'is the demo ready? [answer Yes, since Monday.]' })
     await draftOf('demo ready')
     // (Sent from Needs You, which says where it went: Microsoft Teams, not Slack.)
@@ -162,7 +162,7 @@ try {
     await x.ctx.close()
     const p = await postedLike(/since Monday/)
     ok(p?.newPost === true && p.channel === CHANNEL && p.conversation !== `${CHANNEL};messageid=${q.id}`, 'The Channel: a post of its own in the channel, not a reply in the question\'s reply chain', p)
-    await kit.api('/bots/b1/settings', { answerIn: 'thread' })
+    await kit.app('/bots/b1/settings', { answerIn: 'thread' })
   })
 
   // ---------- Refused, and turned away ----------
@@ -200,7 +200,7 @@ try {
 
   // ---------- At the time limit: asked in your chat with it, in words ----------
   await part('at the time limit', async () => {
-    await kit.api('/bots/b1/settings', { limits: { minutes: 1 } })
+    await kit.app('/bots/b1/settings', { limits: { minutes: 1 } })
     const q = await tm.say({ user: 'dana', text: 'compare every plan [work 14] [answer All alike.]' })
     const a = await until(async () => (await st()).posted.find((x) => x.conversation === 'a:personal-tester' && /^Atlas's answer to Dana Reyes in a direct message has run \d+ minutes?: .+ Reply “continue 10”, “continue 30” or “stop”\.$/.test(x.text || '')), 20000)
     ok(!!a, 'at its time limit: you\'re asked in your own chat with it, in words', (await st()).posted.slice(-3).map((x) => x.text))
@@ -213,7 +213,7 @@ try {
     const done1 = await postedLike(/^All alike\.$/, 30000)
     const qid = events().find((e) => e.type === 'received' && /compare every plan/.test(e.text || ''))?.q
     ok(done1?.conversation === q.conversation && events().filter((e) => e.type === 'run.started' && e.q === qid).length === 1, 'with no gap: one run, to its answer, sent in her chat')
-    await kit.api('/bots/b1/settings', { limits: { minutes: 10 } })
+    await kit.app('/bots/b1/settings', { limits: { minutes: 10 } })
   })
 
   // ---------- The record, and no secret anywhere ----------

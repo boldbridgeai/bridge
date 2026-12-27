@@ -879,7 +879,7 @@ export const asPerson = (kit, { cookieOnly = false, testHeader = false } = {}) =
   const headers = { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, ...(cookieOnly ? {} : { 'x-bridge-window': testHeader ? `test.${kit.windowSecret}` : windowHeader(kit.windowSecret, m, url, text ?? null) }) }
   const r = await rawFetch(url, { method: m, headers, body: text })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code })
+  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code, j })
   return j
 }
 // fetch as the app's window: (url, init) with the key (the harness's fetch) and the window's MAC.

@@ -287,6 +287,47 @@ export function fromBundle(j, you = '', { held: hold = false } = {}) {
   return { bot: b, memory: Array.isArray(j.memory) ? j.memory.slice(0, 2000) : [], renamed: n !== want, held }
 }
 
+// What a change lets a bot do that it couldn't before, as the settings that do it (none: it only
+// takes away, or changes how it sounds). before: the bot as it is; patch: what would change. Only a
+// person widens a bot (index.js botsPerson); anyone may narrow one, and a change that does both is
+// one that widens. Widened by:
+//   who may ask (named to its channels, someone added), a channel it isn't muted in any more or
+//     answers in without a mention, replies it hears that don't mention it, and a pause taken off;
+//   a folder it reads added, or one that leads somewhere else now kept; copies of your agents'
+//     conversations, what your agents are doing, your MCP servers;
+//   what it may change (another kind, or its repository), the folders it changes files in, whose
+//     changes are made without asking you, the bots it hands one to, its commands, their domains,
+//     and Full Access When You Ask;
+//   answering without asking, files (and data and config files) sent without asking, what it learns
+//     kept with less asking;
+//   what answers: an agent or a model that couldn't before (your questions and its folders go to it),
+//     Automatic from a list of your own too, and the next one tried when the first can't;
+//   its limits, and who you are there.
+const RANK = { who: ['named', 'channels'], replies: ['mention', 'thread'], attachAuto: ATTACH_AUTO, memory: ['off', 'approve', 'auto'], bash: BASH }
+const answersWith = (b) => { const l = b.answerers || ['automatic', ...(b.agent ? [`agent:${b.agent}`] : [])]; return b.answerers && !b.fallback ? l.slice(0, 1) : l }
+export function widens(before, patch) {
+  const after = shape(before.id, { ...before, ...patch })
+  const added = (was, now, of = (x) => x?.id ?? x) => { const had = new Set((was || []).map(of)); return (now || []).some((x) => !had.has(of(x))) }
+  const on = (k) => after[k] === true && before[k] !== true
+  const out = []
+  const say = (k, yes) => { if (yes && !out.includes(k)) out.push(k) }
+  for (const [k, order] of Object.entries(RANK)) say(k, order.indexOf(after[k]) > order.indexOf(before[k]))
+  for (const k of ['askers', 'readsFrom', 'writesTo', 'trusted', 'handsTo', 'listen', 'mcp', 'domains']) say(k, added(before[k], after[k]))
+  for (const k of ['auto', 'agentCopies', 'agentsStatus', 'attachConfig', 'trustYou', 'fullAccess']) say(k, on(k))
+  say('muted', added(after.muted, before.muted))
+  say('paused', before.paused && !after.paused)
+  say('readsFrom', after.readsFrom.some((f) => before.readsFrom.includes(f) && (after.folderIds[f]?.real || null) !== (before.folderIds[f]?.real || null)))
+  say('changes', after.changes !== 'none' && after.changes !== before.changes)
+  say('repo', after.repo !== before.repo && (after.repo || after.changes !== 'none'))
+  say('answerers', added(answersWith(before), answersWith(after)))
+  say('limits', ['day', 'atOnce', 'minutes', 'longest'].some((k) => after.limits[k] > before.limits[k]) || (after.limits.atLimit === 'ask' && before.limits.atLimit !== 'ask') || after.max > before.max)
+  say('owner', !!after.owner && after.owner.id !== before.owner?.id)
+  say('owners', Object.entries(after.owners).some(([k, o]) => o.id !== before.owners[k]?.id))
+  return out
+}
+// A bot as one made with nothing set has it: what one brought from a file is held against (index.js bringBot).
+export const plain = () => shape('b0', {})
+
 // Its settings changed: what they were and are, for the record.
 export function save(id, patch) {
   const before = get(id)

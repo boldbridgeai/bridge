@@ -21,6 +21,7 @@
 //   the phone too.
 //   Through Studio's link (/m/<id>/): the same for another bot, its record naming Studio; and Studio's
 //   window on Desk, its Bots working there, a folder picked from Desk's, the export downloaded.
+//   What widens a bot (who may ask, a folder it reads): taken from the kept phone, refused from Studio.
 //   Bots off: none of it there, from the phone or Studio.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -318,6 +319,13 @@ try {
     atlas = r.json
     ok(okay(r) && atlas?.name === 'Atlas' && !!templates[0], 'a bot made from a template', r)
     const id = atlas?.id
+    // What lets it do more is a person's (BR-169): not a phone paired a moment ago, until it's kept on
+    // Desk; what only takes away, and how it sounds, is anyone's.
+    r = await ask('POST', `/bots/${id}/settings`, { who: 'channels', limits: { day: 1 } })
+    ok(r.status === 403 && r.json?.code === 'person' && /^Keep this phone in Bridge AI on Desk first: only you can let Atlas do more \(who can ask\), there or on a phone it keeps\.$/.test(r.json?.error || '') && (await botOf(id)).settings.who === 'named' && (await botOf(id)).settings.limits.day !== 1, 'who may ask widened from a phone just paired, with a limit lowered beside it: refused, neither kept, saying to keep the phone on Desk first', r.json)
+    r = await ask('POST', `/bots/${id}/settings`, { limits: { day: 5 }, others: 'silent' })
+    ok(okay(r) && r.json.settings.limits.day === 5 && r.json.settings.others === 'silent', 'a limit lowered and what others get, from that phone: taken', r.json?.settings)
+    await desk.api(`/relay/devices/${phone.deviceId}/keep`, {})
     r = await ask('POST', `/bots/${id}/settings`, { description: 'Answers about prices', who: 'channels', others: 'silent', auto: true, retention: '1y', memory: 'auto', limits: { day: 7, atOnce: 1, minutes: 5 }, agentsStatus: true, agentCopies: true, readsFrom: ['~/pricing', '~/launch'] })
     const s = r.json?.settings
     ok(okay(r) && s?.who === 'channels' && s.others === 'silent' && s.auto === true && s.retention === '1y' && s.memory === 'auto' && s.limits.day === 7 && s.agentsStatus && s.agentCopies && s.readsFrom.length === 2, 'its settings: who may ask, what others get, how answers go, its record, memory, limits, its folders', s)
@@ -336,9 +344,10 @@ try {
     if (hasLink) ok(refused.own.status >= 400 && /Bridge AI's own folder/.test(refused.own.json?.error) && !(await botOf(id)).settings.readsFrom.some((f) => /escape/.test(f)), 'and Bridge AI\'s own folder, through a link to it in the home folder', refused.own.json)
     // Where it answers: its tokens, only once the phone is kept on Desk (a phone just paired is new
     // there until you keep it), then set from it.
-    r = await ask('POST', `/bots/${id}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
+    const newer = await linkAs(rd.url, { code: (await desk.api('/relay/pair', {})).pairing.code, name: 'Pocket new', about: { name: 'Pocket new' } })
+    r = await newer.request('POST', `/api/bots/${id}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
+    newer.close()
     ok(r.status === 403 && r.json?.code === 'person' && /^Keep this phone in Bridge AI on Desk first: only you can set its tokens/.test(r.json?.error || '') && !(await botOf(id)).tokens, 'its tokens from a phone just paired: refused, saying to keep it on Desk first', r.json)
-    await desk.api(`/relay/devices/${phone.deviceId}/keep`, {})
     r = await ask('POST', `/bots/${id}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
     ok(okay(r) && !!(await until(async () => (await botOf(id)).state === 'connected', 20000)), 'its Slack tokens, from the phone once kept: connected', r.json?.error)
     const people = await ask('GET', `/bots/${id}/people`)
@@ -349,6 +358,8 @@ try {
     r = await ask('POST', `/bots/${id}/discord`, { token: 'dtest.bot-one.0123456789abcdef' })
     ok(okay(r), 'its Discord token, checked and kept', r.json?.error)
     const guilds = await until(async () => { const v = await botOf(id); return v.where?.discord?.guilds?.length > 1 && v.where.discord.guilds }, 20000)
+    const byProg = await desk.api(`/bots/${id}/discord/server`, { guild: guilds?.[1]?.id }).then(() => null, (e) => e)
+    ok(byProg?.status === 403 && byProg.j?.code === 'person', 'the server it answers in, picked by a program: refused', byProg?.j)
     r = await ask('POST', `/bots/${id}/discord/server`, { guild: guilds?.[1]?.id })
     ok(okay(r) && !!(await until(async () => (await botOf(id)).where?.discord?.guild?.id === guilds?.[1]?.id, 10000)), 'in two Discord servers: the one it answers in, picked from the phone', guilds)
     r = await ask('POST', `/bots/${id}/teams`, tm.app)
@@ -436,9 +447,13 @@ try {
     ledger = r.json
     ok(r.status === 200 && ledger?.name === 'Ledger', 'a bot made on Studio, for Desk', r.json)
     const id = ledger?.id
-    r = await ask('POST', `/bots/${id}/settings`, { who: 'channels', readsFrom: ['~/notes'], limits: { day: 3 } })
-    ok(r.status === 200 && r.json.settings.readsFrom[0] === kept('notes') && r.json.settings.limits.day === 3, 'its settings, from Studio', r.json?.settings)
+    r = await ask('POST', `/bots/${id}/settings`, { description: 'Answers about the books', limits: { day: 3 } })
+    ok(r.status === 200 && r.json.settings.limits.day === 3, 'its settings, from Studio: what it\'s for, a limit lowered', r.json?.settings)
     // What only you may do, from another computer: refused, saying where (on Desk, or a phone it keeps).
+    r = await ask('POST', `/bots/${id}/settings`, { who: 'channels', readsFrom: ['~/notes'], limits: { day: 2 } })
+    ok(r.status === 403 && r.json?.code === 'person' && /^Only you can let Ledger do more \(who can ask, the folders it reads\): in the Bridge AI app on Desk, or on a phone paired with it\./.test(r.json?.error || '') && !(await botOf(id)).settings.readsFrom.length && (await botOf(id)).settings.limits.day === 3, 'who may ask and a folder it reads, from Studio: refused, saying which and where, nothing of it kept', r.json)
+    r = { json: await desk.app(`/bots/${id}/settings`, { who: 'channels', readsFrom: ['~/notes'] }) }
+    ok(r.json.settings.readsFrom[0] === kept('notes') && r.json.settings.who === 'channels', 'the same on Desk itself: taken', r.json?.settings)
     const only = /^Only you can [^:]+: in the Bridge AI app on Desk, or on a phone paired with it\. Not from a browser tab, a program, an agent or another computer\.$/
     r = await ask('POST', `/bots/${id}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
     ok(r.status === 403 && r.json?.code === 'person' && only.test(r.json?.error || '') && !(await botOf(id)).tokens && !leaked(r.text).length, 'its Slack tokens, from Studio: refused, saying where they\'re set', r.json)
@@ -461,7 +476,7 @@ try {
     r = await ask('GET', `/bots/${id}/bundle`)
     ok(r.status === 200 && r.json?.name === 'Ledger' && !leaked(r.text).length, 'its export, from Studio', r.status)
     const settings = events(id).filter((e) => e.type === 'settings.changed')
-    ok(['created', 'who', 'readsFrom', 'limits', 'exported'].every((k) => settings.some((e) => e.setting === k && e.device === 'Studio' && e.by === 'Tester')), 'its record: each change by Tester, on Studio', settings.map((e) => `${e.setting}:${e.device}`))
+    ok(['created', 'description', 'limits', 'exported'].every((k) => settings.some((e) => e.setting === k && e.device === 'Studio' && e.by === 'Tester')) && ['who', 'readsFrom'].every((k) => settings.some((e) => e.setting === k && !e.device)), 'its record: each change by Tester, on Studio, and the ones made on Desk itself', settings.map((e) => `${e.setting}:${e.device}`))
     // A window of Studio's showing Desk can't reach Studio's own bots through Desk's port.
     const port = (await studio.api('/machines')).machines.find((x) => x.id === deskM.id)?.port
     if (port) {
@@ -484,7 +499,10 @@ try {
     const list = sec('slack-folders').locator('.sb-browse')
     await list.locator('.sb-browse-list button', { hasText: 'launch' }).click({ timeout: 8000 })
     await list.locator('button', { hasText: 'Read from this folder' }).click()
-    ok(!!(await until(async () => (await botOf(ledger.id)).settings.readsFrom.includes(kept('launch')), 8000)), 'a folder picked from Desk\'s own, in Studio\'s window', (await botOf(ledger.id)).settings.readsFrom)
+    const said = await until(async () => { const x = await p.locator('.bp').innerText(); return /Only you can let Ledger do more \(the folders it reads\): in the Bridge AI app on Desk/.test(x) && x }, 8000)
+    const seen = await p.locator('.bp-refused').evaluate((el) => { const r = el.getBoundingClientRect(); const m = el.closest('.bp-main').getBoundingClientRect(); return r.top >= m.top - 1 && r.bottom <= m.bottom && el.contains(document.elementFromPoint(r.left + 20, r.top + r.height / 2)) }).catch(() => false)
+    ok(!!said && seen && !(await botOf(ledger.id)).settings.readsFrom.includes(kept('launch')), 'a folder picked from Desk\'s own, in Studio\'s window: refused, and the page says so in sight of it, and where it\'s done', (await botOf(ledger.id)).settings.readsFrom)
+    await shot(p, `${tag}bots-remote-studio-refused`)
     const got = p.waitForEvent('download', { timeout: 20000 }).catch(() => null)
     await sec('slack-export').locator('a', { hasText: 'Export Ledger' }).click()
     const dl = await got
@@ -492,7 +510,7 @@ try {
     await p.locator('.sb-tabs button', { hasText: 'Activity' }).click()
     await sec('slack-activity').locator('.sb-changes summary').click({ timeout: 10000 })
     const lines = await until(async () => { const x = await sec('slack-activity').locator('.sb-changes').innerText(); return /description/.test(x) && x }, 10000)
-    ok(/Tester changed description on Studio: — → The books/.test(lines || ''), 'Activity names Studio for what was changed there', lines)
+    ok(/Tester changed description on Studio: Answers about the books → The books/.test(lines || ''), 'Activity names Studio for what was changed there', lines)
     await shot(p, `${tag}bots-remote-studio-window`)
     ok(errors.length === 0, 'no page errors in Studio\'s window', errors)
     await p.locator('.sb-tabs button', { hasText: 'Settings' }).click()

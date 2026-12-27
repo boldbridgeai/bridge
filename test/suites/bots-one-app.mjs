@@ -47,7 +47,7 @@ let S, H, M
 try {
   await kit.api('/setup', { name: 'Maya' })
   S = (await kit.api('/bots', { name: 'maya_bot', description: 'Takes every question first' })).id
-  H = (await kit.api('/bots', { name: 'hiring_bot', description: 'Answers hiring questions', readsFrom: ['~/Hiring'] })).id
+  H = (await kit.app('/bots', { name: 'hiring_bot', description: 'Answers hiring questions', readsFrom: ['~/Hiring'] })).id
   M = (await kit.api('/bots', { name: 'marketing_bot', description: 'Answers marketing questions' })).id
   // maya_bot on an app of its own, as bots were before shared connections.
   await kit.app(`/bots/${S}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })

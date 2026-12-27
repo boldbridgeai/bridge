@@ -63,9 +63,9 @@ try {
   await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.app('/bots/b1/settings', { answerIn: 'thread', who: 'channels', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/code/app'], owner: OWNER })
   ok(!!(await connected()), 'a bot, connected, reading a repository')
-  const bad = await kit.api('/bots/b1/settings', { repo: '~/elsewhere' }).then(() => null, (e) => e.message)
+  const bad = await kit.app('/bots/b1/settings', { repo: '~/elsewhere' }).then(() => null, (e) => e.message)
   ok(/one of the folders it reads from/.test(bad || ''), 'its changes\' repository has to be one of its folders', bad)
-  await kit.api('/bots/b1/settings', { changes: 'suggest' })
+  await kit.app('/bots/b1/settings', { changes: 'suggest' })
   const v = await botOf()
   ok(v.settings.changes === 'suggest' && v.changes.repo && slashed(v.changes.repo) === '~/code/app' && v.changes.gh && v.changes.agentOk && !v.changes.problem, 'changes: suggest, in its repository, with gh there', v.changes)
 
@@ -113,7 +113,7 @@ try {
 
   // ---------- pr: no more; it proposes, as suggest does ----------
   await part('pr', async () => {
-    await kit.api('/bots/b1/settings', { changes: 'pr' })
+    await kit.app('/bots/b1/settings', { changes: 'pr' })
     ok((await botOf()).settings.changes === 'suggest', 'set to pr, it\'s kept as suggest: a pull request always waits for you')
     const q = await slack.ask({ user: 'U0DANA', text: `${M} Add a changelog line [edit CHANGELOG.md Added a line] [answer Added it.]` })
     const d = await draftOf('Add a changelog line')
@@ -226,7 +226,7 @@ try {
   })
 
   // ---------- In Bridge AI ----------
-  await kit.api('/bots/b1/settings', { changes: 'suggest' })
+  await kit.app('/bots/b1/settings', { changes: 'suggest' })
   await slack.ask({ user: 'U0DANA', text: `${M} Fix the title [edit README.md Hello there] [answer Retitled.]` })
   const waiting = await draftOf('Fix the title')
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true]]) {

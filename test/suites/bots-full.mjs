@@ -280,7 +280,7 @@ try {
 
   // ---------- Turned off: yours are limited too ----------
   await part('off', async () => {
-    await kit.api('/bots/b1/settings', { fullAccess: false })
+    await kit.app('/bots/b1/settings', { fullAccess: false })
     ok((await botOf()).settings.fullAccess === false, 'turned off in its settings')
     const q = await slack.ask({ user: OWNER.id, text: `${M} Off now. [run ls] [answer Limited.]` })
     await replyIn(q.ts, /Limited\./)
