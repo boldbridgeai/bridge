@@ -1123,16 +1123,22 @@ try {
       const three = await answers(up, [640, 641, 642])
       const refusedOf = [0, 1, 2].filter((i) => three[640 + i].status === 413 && /More is on its way/.test(three[640 + i].text))
       ok(refusedOf.length === 1 && [0, 1, 2].every((i) => refusedOf.includes(i) || same(three[640 + i], ys[i])) && !up.closed, 'more at once than is held for one page: the one too many said, the others byte for byte', three)
-      // ...and those that all came, still held for an app slow to read them, count too, cancelled or not.
-      const zs = [bytes(7), bytes(8)]
-      for (const [i, x] of zs.entries()) await upload(up, 660 + i, '/c/take?slow=40', x)
-      await up.send(K.CANCEL, 661)
-      await upload(up, 662, '/c/take', bytes(6))
-      const held = await answers(up, [660, 662])
-      let after = null
-      for (let i = 0; i < 20 && after?.status !== 200; i++) { await sleep(500); await upload(up, 670 + i, '/c/take', ys[2]); after = (await answers(up, [670 + i]))[670 + i] }
-      ok(same(held[660], zs[0]) && held[662].status === 413 && /More is on its way/.test(held[662].text) && same(after, ys[2]) && !up.closed, 'uploads that all came and wait for a slow app count towards that too: one more is said, and goes once they\'re done', { held, after })
       up.close()
+      // ...and those that all came, still held for an app slow to read them, count too, until they're
+      // over: answered, or stopped by the page. (On a link of its own: a relay takes so much from one.)
+      const on = await viewAs(s.link)
+      await on.request('GET', '/c/count')
+      const zs = [bytes(7), bytes(8), bytes(3), bytes(9)]
+      for (const i of [0, 1]) await upload(on, 660 + i, '/c/take?slow=40', zs[i])
+      await upload(on, 662, '/c/take', zs[2])
+      const { 660: first, 661: second, 662: third } = await answers(on, [660, 661, 662])
+      await on.send(K.REQ, 663, { m: 'POST', u: '/c/take', h: [], body: true, w: WINDOW })
+      for (let o = 0; o < zs[1].length; o += CHUNK) await on.send(K.BODY, 663, zs[1].subarray(o, o + CHUNK))
+      await on.send(K.CANCEL, 663)
+      await upload(on, 664, '/c/take', zs[3])
+      const after = (await answers(on, [664]))[664]
+      ok(third.status === 413 && /More is on its way/.test(third.text) && same(first, zs[0]) && same(second, zs[1]) && same(after, zs[3]) && !on.closed, 'uploads that all came and wait for a slow app count towards that too: one more is said, and goes once they\'re over', { third: third.status, first, second, after, closed: on.closed })
+      on.close()
     }
     // An app that turns an upload down before all of it came: its answer, on a link that stays open;
     // one that only closes: said so; and Bridge AI goes on.
