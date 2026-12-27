@@ -1406,7 +1406,7 @@ process.exit(0)
   // it) has no pipe to its screen tools: its setup says Restart Bridge AI to finish, and the app starts
   // such a server again, with the pipe, when that keeps your agents or none is working.
   const mainNow = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-  ok(j?.pipeless?.restart === true && j.pipeless.pipe === false && j.pipeless.screen === false && /async function pipelessServer\(\)/.test(mainNow) && /stale: async \(\) => BUNDLED && \(await olderServer\(\) \|\| await unprovenServer\(\) \|\| await pipelessServer\(\)\)/.test(mainNow) && /const kept = conf\.runtime\?\.keep === true \|\| conf\.runtime\?\.name === 'herdr'/.test(mainNow) && /get\('\/api\/system\/busy'\)/.test(mainNow) && /a relaunch of the app alone can't keep the server for Screen Recording/.test(mainNow), 'a server without the pipe to its screen tools: Restart Bridge AI to finish; started again by the relaunched app only when nothing it runs would be cut (below), else left and said', j?.pipeless)
+  ok(j?.pipeless?.restart === true && j.pipeless.pipe === false && j.pipeless.screen === false && /async function pipelessServer\(\)/.test(mainNow) && /stale: async \(asked\) => BUNDLED && \(await olderServer\(asked\) \|\| await unprovenServer\(asked\) \|\| await pipelessServer\(\)\)/.test(mainNow) && /const kept = conf\.runtime\?\.keep === true \|\| conf\.runtime\?\.name === 'herdr'/.test(mainNow) && /get\('\/api\/system\/busy'\)/.test(mainNow) && /a relaunch of the app alone can't keep the server for Screen Recording/.test(mainNow), 'a server without the pipe to its screen tools: Restart Bridge AI to finish; started again by the relaunched app only when nothing it runs would be cut (below), else left and said', j?.pipeless)
   // An older build's server found running (olderServer, main.js), run as written with stand-ins around
   // it: one that doesn't say in time what it is isn't older; one that is older is ended only once it
   // has said what it's running, or, when it can't be asked, with no meeting recording on disk.
@@ -1414,13 +1414,13 @@ process.exit(0)
     const lines = mainNow.split('\n')
     const fn = (name) => { const a = lines.findIndex((l) => l.startsWith(`async function ${name}(`) || l.startsWith(`function ${name}(`)); return lines.slice(a, lines.findIndex((l, i) => i > a && l === '}') + 1).join('\n') }
     const code = `let olderAgain = null\n${['olderServer', 'cutByEnding', 'recordingOnDisk'].map(fn).join('\n')}`
-    const run = async ({ theirs, proven = 'ok', busy, status = 200, meeting, asked = false }) => {
+    const run = async ({ theirs, proven = 'ok', busy, status = 200, meeting, asked = false, endsWithIt = false }) => {
       const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-stale-'))
       if (meeting) { fs.mkdirSync(path.join(data, 'meetings', 'm1'), { recursive: true }); fs.writeFileSync(path.join(data, 'meetings', 'm1', 'meeting.json'), JSON.stringify({ id: 'm1', status: meeting })) }
       const logs = []
       const env = {
         ROOT, DATA: data, fs, path, URL_BASE: 'http://127.0.0.1:1', quitting: false,
-        app: { getVersion: () => '9.9.9' }, whoAnswers: async () => theirs, pidFile: () => 4242, bundledServer: (pid) => pid === 4242,
+        app: { getVersion: () => '9.9.9' }, whoAnswers: async () => theirs, pidFile: () => 4242, bundledServer: (pid) => pid === 4242, agentsEndWithIt: () => endsWithIt,
         proveServer: async () => proven === 'ok', gate: { wrong: () => proven === 'wrong' },
         fetch: async () => { if (busy === 'timeout') throw new Error('timeout'); return { ok: status === 200, status, json: async () => busy } },
         AbortSignal: { timeout: () => null }, desktopLog: (l) => logs.push(l), setTimeout: () => ({ unref() {} }), clearTimeout: () => {},
@@ -1448,6 +1448,7 @@ process.exit(0)
       noKeysPaused: await run({ theirs: older, proven: 'wrong', meeting: 'paused' }),
       noKeysDone: await run({ theirs: older, proven: 'wrong', meeting: 'done' }),
       asked: await run({ theirs: older, busy: { ...idle, meeting: true }, asked: true }),
+      noKeysAgents: await run({ theirs: older, proven: 'wrong', endsWithIt: true }),
     }
     const ends = ['older', 'agents', 'before', 'noKeys', 'noKeysDone', 'asked']
     ok(Object.entries(r).every(([k, x]) => (ends.includes(k) ? x.ended : x.left)) && r.slow.said === '' && /a meeting recording/.test(r.recording.said) && /exports 1/.test(r.exporting.said) && /didn't say in time/.test(r.silent.said), 'an older build\'s server found running: ended only once it has said what it runs and nothing would be cut; one that\'s only slow to answer, or has a meeting recording, is left, and why is written down', r)

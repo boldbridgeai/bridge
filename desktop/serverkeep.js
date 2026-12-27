@@ -16,14 +16,18 @@
 //   taken()       whether something holds the app's port, answering or not
 //   prove()       whether it's the one the app started: 'ok' | 'wrong' (another program's answer) |
 //                 'slow' (no answer in time) | 'down'
-//   stale()       whether what answers is a server of the app's own that should be stopped and started
-//                 again (an older build's, one without this app's secret or its pipe)
+//   stale(asked)  whether what answers is a server of the app's own that should be stopped and started
+//                 again (an older build's, one without this app's secret or its pipe); 'left' when it
+//                 should but it may be recording or have agents at work, so it's said and left until
+//                 it doesn't, or until you ask with Restart (asked)
 //   show(what)    the main window's page: 'app', or the app's own words: 'starting', 'stopped',
-//                 'unanswering', 'notOurs', 'port' (each but the first with a button to try again),
-//                 'changed' (its own files aren't as built)
+//                 'unanswering', 'never', 'left', 'notOurs', 'port' (each but the first with a
+//                 button to try again), 'changed' (its own files aren't as built)
 //   page()        what that window has now: 'app' (its page loaded, which reconnects by itself),
 //                 'loading' (asked for, not there yet), one of the words, or null (nothing, or it failed)
-//   leaving()     the app is quitting, restarting or stopping its server: nothing is started
+//   leaving()     the app is quitting, restarting or stopping its server, or the computer is shutting
+//                 down: nothing is started
+//   off()         whether the one an earlier run of the app started was stopped on purpose
 //   mayStart()    false from source once it has started one (npm keeps it from there)
 //   again         whether one that ended by itself is started again (the built app's)
 //   log, failed   a line for logs/desktop.log, and what kept it from starting (crashes.js failed)
@@ -31,12 +35,18 @@
 // What a person sees while it's down is always words, with a button once waiting won't do by itself:
 //   starting      up to a minute
 //   unanswering   one that runs and doesn't answer: its page once it does; Restart ends it and starts
-//                 another, as does five more minutes of nothing (a computer you reach from your phone
-//                 often has no one at it to click)
+//                 another. By itself only one that never answered since it was started is ended, after
+//                 five more minutes of nothing (a computer you reach from your phone often has no one at
+//                 it to click): one that did may have a meeting recording or agents at work.
+//   never         three of those in a row: ended, and none started until you ask (Try Again)
+//   left          stale's, above: looked at again every ten seconds
 //   stopped       it ended by itself more than three times in five minutes: tried again in 5, 15, 30,
 //                 then every 60 minutes, or at once with Restart
 //   notOurs, port another program has the port: looked at again every few seconds, so it opens once
 //                 that program is gone
+// One is only ended outright (SIGKILL) when you asked for it to end, or when it never answered; else
+// it's asked to (SIGTERM) and waited for, however long that takes. One that ended because it was asked
+// to, by whatever program, isn't started again by itself, only as its page is asked for.
 // A page that's up stays as it is meanwhile (what you were typing with it) and reconnects by itself.
 const STOPS = ['SIGTERM', 'SIGINT', 'SIGHUP']
 const LIMITS = {
@@ -48,6 +58,8 @@ const LIMITS = {
   term: 15_000, // how long it has to end when asked (it saves your agents), before it's ended outright
   kill: 5000,
   port: 10_000, // how long the port may stay taken by what's on its way out before it's said
+  never: 3, // ended this many times in a row without one answer, before it's left at that
+  left: 10_000, // between two looks at one that's left running for now
   crashes: 3, // started again this many times...
   within: 5 * 60_000, // ...in this long
   pause: 500, // before one that ended by itself is started again
@@ -55,13 +67,15 @@ const LIMITS = {
   load: 20_000, // how long its page may take to come before it's looked at again
 }
 
-function create({ ready = async () => true, spawn, leftover = () => null, up, taken = async () => false, prove, stale = async () => false, show, page, leaving = () => false, mayStart = () => true, again = true, log = () => {}, failed = () => {}, limits = {}, wait = (ms) => new Promise((r) => { setTimeout(r, ms) }), now = Date.now }) {
+function create({ ready = async () => true, spawn, leftover = () => null, off = () => false, up, taken = async () => false, prove, stale = async () => false, show, page, leaving = () => false, mayStart = () => true, again = true, log = () => {}, failed = () => {}, limits = {}, wait = (ms) => new Promise((r) => { setTimeout(r, ms) }), now = Date.now }) {
   const L = { ...LIMITS, ...limits }
   let child = null // the server this run started, until it has ended
   let ended = null // how the last one ended: { asked }
   const ending = new WeakSet() // those ended here, which isn't one ending by itself
   let crashed = [] // when each ended by itself
   let laterN = 0
+  let spoke = false // whether the one this run started has answered since
+  let never = 0 // how many in a row were ended without one answer
   let run = null // the one attempt going
   let told = null // resolved as that attempt first has something to show
   let wants = {} // asked of it meanwhile: restart, end, reload (nothing outlasts it: done)
@@ -80,6 +94,7 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
   // The one place a server starts from (the attempt going, which is one at a time).
   async function start() {
     ended = null
+    spoke = false
     let c = null
     try { c = await spawn(() => !leaving() && !child) } catch (e) { log(`Bridge AI's server couldn't be started: ${e.message}`); crashed.push(now()); return true }
     if (!c) return false
@@ -93,14 +108,24 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
     const c = child
     return c ? { child: c, pid: c.pid, alive: () => child === c && c.exitCode == null && c.signalCode == null, kill: (s) => c.kill(s) } : leftover(sure)
   }
-  // Asked to end, waited for, and ended outright when it doesn't: never another beside it.
-  async function end(s) {
+  // Asked to end and waited for: never another beside it. outright: ended for good when it hasn't after
+  // a while (you asked for it, or it never answered). Any other is waited for as long as it runs, as it
+  // may only be slow, with a meeting or agents to save, until you ask (Restart).
+  async function end(s, outright = false) {
     if (!s) return
     if (s.child) ending.add(s.child)
-    for (const [signal, ms] of [['SIGTERM', L.term], ['SIGKILL', L.kill]]) {
-      if (!s.alive()) break
-      try { s.kill(signal) } catch { /* it went meanwhile */ }
-      for (let t = 0; t < ms && s.alive(); t += L.tick) await wait(L.tick)
+    const kill = (signal) => { try { s.kill(signal) } catch { /* it went meanwhile */ } }
+    if (s.alive()) kill('SIGTERM')
+    let t = 0
+    for (let at = now(); s.alive() && !leaving(); at = now()) {
+      if (t >= L.term && (outright || asked())) {
+        kill('SIGKILL')
+        for (let k = 0; k < L.kill && s.alive(); k += L.tick) await wait(L.tick)
+        break
+      }
+      if (t >= L.patience) { failed('unanswering'); say('unanswering') }
+      await (asked() || t < L.patience ? wait(L.tick) : rest(L.slow))
+      t += Math.min(Math.max(now() - at, 0), L.step)
     }
     ended = null
   }
@@ -141,27 +166,33 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
       const { restart = false, end: over = false } = wants
       delete wants.restart
       delete wants.end
+      if (restart || over) never = 0
       if (restart) { crashed = []; looked = false; laterN = 0 }
       if (!(await ready())) { words = 'changed'; told?.(); await later(NOT_AS_BUILT); continue }
-      if (over) { await end(running(true)); looked = false; quiet = 0; continue }
+      if (over) { await end(running(true), true); looked = false; quiet = 0; continue }
       const is = await up()
+      if (is && child) spoke = true
       if (is && !looked) {
-        looked = true
-        if (await stale().catch(() => false)) { say('starting'); await end(running(true)); quiet = 0; continue }
+        const old = await stale(restart).catch(() => false)
+        looked = old !== 'left'
+        if (old === 'left') { say('left'); quiet = 0; await rest(L.left); spent(); continue }
+        if (old) { say('starting'); await end(running(true), restart); quiet = 0; continue }
       }
       const how = is ? await prove() : 'down'
       if (leaving()) return done()
       // (Start Over, asked as it proved itself, still ends it. Restart doesn't: it answers.)
       if (how === 'ok' && wants.end) continue
-      if (how === 'ok') return done(open())
+      if (how === 'ok') { never = 0; return done(open()) }
       if (how === 'wrong') { failed('notOurs'); say('notOurs'); quiet = 0; await rest(L.slow); spent(); continue }
 
       const s = running()
       if (s || how === 'slow') {
         quiet += spent()
-        if (s && (restart || quiet >= L.patience + L.hung)) {
-          log(`Bridge AI's server (pid ${s.pid}) runs but doesn't answer${restart ? '' : `, for ${Math.round(quiet / 60_000)} minutes now`}: ended, and started again.`)
-          await end(s)
+        const silent = !!s?.child && !spoke && quiet >= L.patience + L.hung
+        if (s && (restart || silent)) {
+          if (silent) never++
+          log(`Bridge AI's server (pid ${s.pid}) runs but doesn't answer${restart ? '' : `, for ${Math.round(quiet / 60_000)} minutes now`}: ended${silent && never >= L.never ? `. ${never} in a row never answered, so none is started again until you ask` : ', and started again'}.`)
+          await end(s, true)
           quiet = 0
           continue
         }
@@ -172,6 +203,7 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
       }
       // (Stopped on purpose as this waited for it, with npm run stop, say: left so, until you ask.)
       if (ended?.asked && !restart) return done(say('stopped'))
+      if (never >= L.never) { failed('unanswering'); return done(say('never')) }
       // From source it's started once: what npm does with it from there is waited for.
       if (!mayStart()) {
         quiet += spent()
@@ -239,8 +271,10 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
     return mine
   }
   // A server an earlier run of the app started isn't this run's to hear end: looked at as the app's
-  // feed from it goes, and now and then (main.js). True when it was gone, and is being started.
+  // feed from it goes, and now and then (main.js). True when it was gone, and is being started; never
+  // one that was stopped on purpose, whichever run started it, nor one given up on (never).
   async function look() {
+    if ((ended ? ended.asked : off()) || never >= L.never) return false
     if (run || child || leaving() || running() || await up() || run || child || leaving()) return false
     bringUp().catch(() => {})
     return true

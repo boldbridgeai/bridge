@@ -632,14 +632,15 @@ const keep = serverKeep.create({
   },
   spawn: startServer,
   leftover: leftoverServer,
+  off: () => !pidFile(), // (npm run stop takes it away, and a server asked to end its own)
   up: serverUp,
   taken: portTaken,
   // (From source, whatever answers is shown: its windows just can't sign as the app's.)
   prove: async () => (await proveServer(), !BUNDLED || gate.proven ? 'ok' : gate.last),
-  stale: async () => BUNDLED && (await olderServer() || await unprovenServer() || await pipelessServer()),
+  stale: async (asked) => BUNDLED && (await olderServer(asked) || await unprovenServer(asked) || await pipelessServer()),
   show: showInMain,
   page: () => (win && !win.isDestroyed() ? mainPage : null),
-  leaving: () => quitting || relaunching || stoppingServer,
+  leaving: () => quitting || relaunching || stoppingServer || systemNow(),
   mayStart: () => BUNDLED || !startedServer,
   again: BUNDLED,
   log: desktopLog,
@@ -651,7 +652,7 @@ function notStarted(what) {
   if (what === 'changed') startFailed('fail.start.changed', 'Its own files didn\'t check out')
   else if (what === 'notOurs') startFailed('fail.start.notOurs', `Another program answered on port ${PORT}`)
   else if (what === 'stopped') startFailed('fail.start.stopped', 'The server stopped and didn\'t come back')
-  else if (what === 'unanswering') startFailed('fail.start.unreachable', `The server on port ${PORT} didn't answer for a minute`)
+  else if (what === 'unanswering' || what === 'never') startFailed('fail.start.unreachable', `The server on port ${PORT} didn't answer for a minute`)
   else if (what === 'port') startFailed(BUNDLED ? 'fail.start.port' : 'fail.start.unreachable', `The server didn't start on port ${PORT} within a minute`)
 }
 // The main window's page: the app's own, or its words while that isn't there.
@@ -663,6 +664,8 @@ const WORDS = {
   changed: () => CHANGED(),
   stopped: () => NOT_BACK(),
   unanswering: () => `Bridge AI's server on port ${PORT} isn't answering.<br>${RESTART_BUTTON()}`,
+  never: () => `Bridge AI's server was started ${serverKeep.LIMITS.never} times and never answered, so it won't be started again by itself. What it last said is in ~/.bridge-ai/logs/server.log.<br>${AGAIN_BUTTON()}`,
+  left: () => `Bridge AI's server from an earlier start is still running, and may be recording a meeting or have agents at work, so it wasn't ended.<br>Bridge AI opens by itself once that's done. Or restart it now: the meeting is kept up to here, and those agents stop.<br>${RESTART_BUTTON()}`,
   notOurs: () => `${NOT_OURS}<br>${AGAIN_BUTTON()}`,
   port: () => (BUNDLED
     ? `Couldn't start Bridge AI on port ${PORT}.<br>Another program is using it: quit that program, and Bridge AI opens by itself. Or set <code>"port"</code> in ~/.bridge-ai/config.json and reopen Bridge AI.<br>${AGAIN_BUTTON()}`
@@ -861,7 +864,16 @@ async function cutByEnding() {
       return [...Object.entries(now.jobs).filter(([, n]) => !(Number(n) === 0)).map(([k, n]) => `${k} ${n}`), now.meeting ? 'a meeting recording' : null, now.dictation ? 'dictation' : null].filter(Boolean).join(', ') || null
     }
   } else if (!gate.wrong()) return 'it didn\'t answer in time'
-  return recordingOnDisk() ? 'a meeting recording' : null
+  if (recordingOnDisk()) return 'a meeting recording'
+  return agentsEndWithIt(pidFile()) ? 'agents may be at work in it, with Keep agents running off' : null
+}
+// Whether agents that end with their server (Keep agents running off, by the config on disk) may be at
+// work in it: a terminal is open in it or in its terminal host. (Windows can't say: they may be.)
+function agentsEndWithIt(pid) {
+  const read = (...p) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, ...p), 'utf8')) } catch { return {} } }
+  if (read('config.json').keepAgents !== false) return false
+  const in_ = [pid, read('host', 'host.json').pid].map(String)
+  try { return require('node:child_process').execFileSync('/bin/ps', ['-axo', 'ppid=,tty='], { encoding: 'utf8' }).split('\n').some((l) => { const [ppid, tty] = l.trim().split(/\s+/); return in_.includes(ppid) && !/^[?-]/.test(tty) }) } catch { return true }
 }
 // Whether a meeting in the data folder is being recorded, as its server last wrote it.
 function recordingOnDisk() {
@@ -900,9 +912,18 @@ function leftoverServer(sure = false) {
 // without this start's secret (started by an older run, by hand, or not handed the app's keys):
 // stopped, so the app starts its own. Never one that only answered slowly (a busy start, a Mac
 // waking up: servergate.js), nor the one this app started; anything else on the port is left alone,
-// and gets nothing from the app's windows.
-async function unprovenServer() {
-  return !(await proveServer()) && gate.wrong() && bundledServer(pidFile())
+// and gets nothing from the app's windows. It can't be asked what it's running (the key goes only to
+// one that proves itself), so while a meeting is being recorded, or agents that would end with it may be
+// at work, it's left and the window says so ('left'), until you ask with Restart (asked).
+let leftSaid = null
+async function unprovenServer(asked) {
+  const pid = pidFile()
+  if (await proveServer() || !gate.wrong() || !bundledServer(pid)) return false
+  const cut = asked ? null : await cutByEnding()
+  if (!cut) return true
+  if (leftSaid !== pid) desktopLog(`Bridge AI's server (pid ${pid}), started without this app's keys, is still running: left as it is for now (${cut}).`)
+  leftSaid = pid
+  return 'left'
 }
 
 // A server of the app's own found running that this run didn't start (macOS's Quit & Reopen, or the
@@ -2777,7 +2798,7 @@ function shuttingDown() {
   systemGoing = true
   systemGoingAt = Date.now()
   endAs('quit', 'system')
-  setTimeout(systemNow, SYSTEM_MS + 1000).unref?.()
+  setTimeout(() => { if (!systemNow() && win && !win.isDestroyed() && mainPage && mainPage !== 'app') connect().catch(() => {}) }, SYSTEM_MS + 1000).unref?.()
   fetch(`${URL_BASE}/api/system/stopping`, { method: 'POST', signal: AbortSignal.timeout(2000) }).catch(() => {})
 }
 

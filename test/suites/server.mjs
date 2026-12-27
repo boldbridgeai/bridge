@@ -182,6 +182,19 @@ try {
     const [, argv, env] = shellCommand('claude', [words], null, '/tmp')
     ok(argv.length === 3 && argv[0] === '-l' && argv[1] === '-c' && argv[2] === LAUNCH && !argv.join(' ').includes('touch') && env.BRIDGE_RUN.includes('touch') && /^unset BRIDGE_RUN; /.test(env.BRIDGE_RUN), 'an agent started through the login shell: the shell gets only the fixed line, the command is in BRIDGE_RUN', { argv, env })
   }
+  // The pid file the desktop app starts it again by (desktop/main.js pidFile): gone with a server that
+  // was asked to end, there after a crash; one naming another process is left.
+  if (IS_WIN) skip('its pid file as it\'s asked to end', 'Windows ends a program outright')
+  else {
+    const file = path.join(kit.data, 'cache', 'server.pid')
+    const names = (pid) => fs.writeFileSync(file, String(pid))
+    const there = () => fs.existsSync(file)
+    const left = {}
+    names(kit.pid); await kit.restart(() => { left.asked = there() })
+    names(1); await kit.restart(() => { left.another = there() })
+    names(kit.pid); await kit.crash(() => { left.crash = there() })
+    ok(left.asked === false && left.another && left.crash, 'asked to end, it takes its own pid file with it, so the app doesn\'t start it again; a crash leaves it, and another\'s is left alone', left)
+  }
 } catch (e) {
   ok(false, `crashed: ${e.message}`)
   console.log(kit.log().slice(-1500))

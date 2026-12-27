@@ -27,6 +27,7 @@
 //                    the computer wakes. So what the app does before it can have heard comes too.
 //   PACKED_POLL      ms between two requests of the main window's page, all along: its feed, its API, a
 //                    terminal's socket, each with the cookie and headers the app gives it
+//   PACKED_SEALS     the app keeps its keys (safeStorage), so one opened again has those it had
 //   PACKED_CHECK_MS  how much longer looking its copy over takes (a real app's, thousands of files,
 //                    takes a second or two)
 const fs = require('node:fs')
@@ -198,7 +199,7 @@ const AppWindow = LIVE ? new Proxy(LiveWindow, { construct: (T, args) => {
   app.emit('web-contents-created', {}, w.webContents)
   return self
 } }) : new Proxy(BrowserWindow, { construct: (T, args) => new Proxy(new T(...args), { get: (t, k) => (k in t ? (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) : any(`win.${String(k)}`)) }) })
-const electron = standIn('electron', { app, BrowserWindow: AppWindow, powerMonitor, ...(LIVE ? { session: standIn('session', { defaultSession: liveSession }), safeStorage: { isEncryptionAvailable: () => false }, Menu: standIn('Menu', { buildFromTemplate: (t) => { menu = t; return any('menu') } }) } : {}) })
+const electron = standIn('electron', { app, BrowserWindow: AppWindow, powerMonitor, ...(LIVE ? { session: standIn('session', { defaultSession: liveSession }), safeStorage: process.env.PACKED_SEALS ? { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from(s), decryptString: (b) => b.toString(), getSelectedStorageBackend: () => 'here' } : { isEncryptionAvailable: () => false }, Menu: standIn('Menu', { buildFromTemplate: (t) => { menu = t; return any('menu') } }) } : {}) })
 
 // Programs: none started, each one noted, refused as one that isn't there would be.
 const refused = (file, args) => { got.programs.push([file, ...(args || [])].map(String).join(' ').slice(0, 300)); say(); return Object.assign(new Error(`${file}: not started here`), { code: 'ENOENT' }) }
@@ -261,6 +262,7 @@ if (got.loaded) {
         close: () => main()?.close(),
         activate: () => app.emit('activate'),
         resume: () => powerMonitor.emit('resume'),
+        shutdown: () => powerMonitor.emit('shutdown', { preventDefault: () => {} }),
         button: () => main()?.webContents.emit('page-title-updated', { preventDefault: () => {} }, 'bridge-ai-restart-server'),
         crash: (pid, file) => {
           process.kill(Number(pid), 'SIGKILL')

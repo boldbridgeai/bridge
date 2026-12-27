@@ -10945,6 +10945,9 @@ server.listen(cfg.port, cfg.host, () => {
 // (With a bot connected, its Slack app says it's offline on its Home tab first, as far as it gets
 // in a moment; otherwise it stops at once, as it always did.)
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+  // Asked to end, so not to be started again: the pid file the desktop app starts it again by goes with
+  // it, when it's this server's own (desktop/main.js pidFile; a crash leaves it).
+  process.once('exit', () => { try { if (Number(fs.readFileSync(cacheFile('server.pid'), 'utf8')) === process.pid) fs.rmSync(cacheFile('server.pid')) } catch { /* none */ } })
   meetShrink.stopAll() // (an encoder making a video smaller: stopped, the original as it was)
   const over = rt.shutdown?.({ keep: cfg.keepAgents !== false })
   const live = botsStore.list().map((b) => desk.channel(b.id)).filter((ch) => ch?.state().state === 'connected')

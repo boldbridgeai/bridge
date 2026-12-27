@@ -97,6 +97,7 @@ async function world({ limits = {}, port = null } = {}) {
     show: w.show,
     page: () => w.page,
     leaving: () => w.leaving,
+    stale: async (asked) => (w.stale ? w.stale(asked) : false),
     log: (l) => w.logs.push(l),
     failed: (f) => w.failed.push(f),
     limits: { ...SHORT, ...limits },
@@ -176,11 +177,42 @@ else {
     await w.is('unanswering')
     again.kill('SIGCONT')
     ok(await w.is('app') && w.running()[0] === again, 'one that answers after all: its page, with nobody clicking', w.page)
+    // (It answered before, so it may have a meeting or agents: only slow, for all anyone knows.)
     again.kill('SIGSTOP')
     w.reload()
     await w.is('unanswering')
-    ok(await w.is('app', 9000) && w.running().length === 1 && w.running()[0] !== again && !w.beside, 'and one that never does is ended and started again by itself, later', { page: w.page, logs: w.logs })
+    await sleep(SHORT.patience + SHORT.hung + 1500)
+    const left = w.page === 'unanswering' && w.running()[0] === again && w.started.length === 2
+    again.kill('SIGCONT')
+    ok(left && await w.is('app') && w.running()[0] === again, 'however long it takes: one that has answered is never ended by itself', { left, page: w.page, logs: w.logs })
   })
+  // An older one, asked to end, and slow about it.
+  await one('slow to end', async (w) => {
+    w.how({ deaf: true })
+    await w.leftover()
+    w.stale = () => w.old && alive(w.old.pid)
+    w.keep.bringUp().catch(() => {})
+    ok(await w.is('unanswering') && alive(w.old.pid) && !w.started.length, 'one asked to end that hasn\'t: waited for and said, never ended outright by itself', { page: w.page, logs: w.logs })
+    w.how({})
+    w.show('starting')
+    w.keep.bringUp({ restart: true }).catch(() => {})
+    ok(await w.is('app') && !alive(w.old.pid) && w.started.length === 1 && !w.beside, '...and is once you ask with Restart', { page: w.page, beside: w.beside })
+  })
+}
+await one('never answered once', async (w) => {
+  w.how({ never: true })
+  w.keep.bringUp().catch(() => {})
+  const said = await w.is('never', 20000)
+  await sleep(1000)
+  const looked = await w.keep.look()
+  await w.keep.bringUp().catch(() => {})
+  ok(said && w.page === 'never' && !looked && w.started.length === 3 && !w.running().length && !w.beside && w.failed.includes('unanswering') && w.logs.some((l) => /3 in a row never answered/.test(l)), 'one that never answers is ended and another started, three times, then no more by itself, and said', { page: w.page, n: w.started.length, logs: w.logs })
+  w.how({})
+  w.show('starting')
+  w.keep.bringUp({ restart: true }).catch(() => {})
+  ok(await w.is('app') && w.started.length === 4, '...and again as Try Again is clicked', w.page)
+}, { limits: { patience: 500, hung: 600 } })
+{
 }
 await one('won\'t end', async (w) => {
   w.how({ deaf: true })
@@ -311,7 +343,7 @@ await one('not as built', async (w) => {
 // app started with a window that loads what it's given. KEEP_DESKTOP: another folder's main.js, to see
 // what an older one did.
 const from = process.env.KEEP_DESKTOP || desktop
-async function app(label, { how = {}, check = 1200, poll = 0 } = {}) {
+async function app(label, { how = {}, check = 1200, poll = 0, seals = false } = {}) {
   const dir = path.join(DIR, label)
   const res = path.join(dir, 'Resources')
   const data = path.join(dir, 'data')
@@ -328,11 +360,19 @@ async function app(label, { how = {}, check = 1200, poll = 0 } = {}) {
   fs.writeFileSync(path.join(data, 'kept.json'), JSON.stringify(how))
   const port = await freePort()
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BRIDGE_|ELECTRON_|NODE_OPTIONS$|NODE_USE_ENV_PROXY$)/.test(k) && !/^(http|https|all|no)_proxy$/i.test(k)))
-  Object.assign(env, { BRIDGE_HOME: data, BRIDGE_PORT: String(port), BRIDGE_TELEMETRY: '0', PACKED_OUT: path.join(dir, 'got.json'), PACKED_RES: res, PACKED_PLATFORM: 'linux', PACKED_LIVE: '1', PACKED_CHECK_MS: String(check), ...(poll ? { PACKED_POLL: String(poll) } : {}) })
+  Object.assign(env, { BRIDGE_HOME: data, BRIDGE_PORT: String(port), BRIDGE_TELEMETRY: '0', PACKED_OUT: path.join(dir, 'got.json'), PACKED_RES: res, PACKED_PLATFORM: 'linux', PACKED_LIVE: '1', PACKED_CHECK_MS: String(check), ...(poll ? { PACKED_POLL: String(poll) } : {}), ...(seals ? { PACKED_SEALS: '1' } : {}) })
   let err = ''
-  const child = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'packed-main.cjs'), path.join(files, 'main.js')], { env, stdio: ['pipe', 'ignore', 'pipe'] })
-  child.stderr.on('data', (d) => { err = (err + d).slice(-3000) })
+  let child = null
+  const open = () => {
+    child = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'packed-main.cjs'), path.join(files, 'main.js')], { env, stdio: ['pipe', 'ignore', 'pipe'] })
+    child.stderr.on('data', (d) => { err = (err + d).slice(-3000) })
+  }
+  open()
   const a = {
+    // The app gone and opened again, its server left running, as quitting leaves it. before(): between the two.
+    async again(before = () => {}) { child.kill('SIGKILL'); await until(() => child.signalCode, 3000, 10); fs.rmSync(env.PACKED_OUT, { force: true }); await before(); open() },
+    // Which servers were asked to end.
+    asked: () => { try { return fs.readFileSync(path.join(data, 'term.log'), 'utf8').trim().split('\n').map(Number) } catch { return [] } },
     port,
     data,
     got: () => { try { return JSON.parse(fs.readFileSync(env.PACKED_OUT, 'utf8')) } catch { return {} } },
@@ -350,6 +390,7 @@ async function app(label, { how = {}, check = 1200, poll = 0 } = {}) {
   }
   return a
 }
+const LEFT = /server from an earlier start is still running/ // (the words of that page)
 async function live(label, fn, o) {
   const a = await app(label, o)
   try {
@@ -397,12 +438,55 @@ else {
     }, {}),
     live('stopped', async (a) => {
       const was = a.alive()[0]
+      await sleep(2500) // (its feed connected)
       signal(was, 'SIGTERM')
-      await sleep(1500)
-      const left = a.alive().length
+      await sleep(8000)
+      a.does('resume')
+      await sleep(6000)
+      const left = a.pids().length
       a.does('reload')
-      ok(left === 0 && await a.back(15000, was) && a.pids().length === 2, 'main.js: one stopped on purpose stays stopped, and starts as its page is asked for', a.now())
+      ok(left === 1 && await a.back(15000, was) && a.pids().length === 2, 'main.js: one stopped on purpose, its pid file left there, stays stopped (its feed gone, the computer waking), and starts as its page is asked for', { left, ...a.now() })
     }),
+    live('shutdown', async (a) => {
+      const was = a.alive()[0]
+      a.does('shutdown')
+      await sleep(200)
+      signal(was, 'SIGKILL') // (however macOS ends it)
+      a.does('reload')
+      await sleep(5000)
+      ok(a.pids().length === 1 && !a.alive().length, 'main.js: the computer shutting down: its server gone, and none started in its place', a.now())
+    }),
+    // The app opened again, with the server its last run left running.
+    live('again-slow', async (a) => {
+      const was = a.alive()[0]
+      await a.again(() => { signal(was, 'SIGUSR2'); return sleep(100) })
+      const back = await a.back()
+      await sleep(3000)
+      ok(back && a.pids().length === 1 && !a.asked().length && a.alive()[0] === was, 'main.js: opened again while its server is slow to say what it is: that server is left running, never taken for an older one', a.now())
+    }, { check: 0, seals: true }),
+    live('again-older', async (a) => {
+      const was = a.alive()[0]
+      const meeting = path.join(a.data, 'meetings', 'm1', 'meeting.json')
+      fs.mkdirSync(path.dirname(meeting), { recursive: true })
+      const is = (status) => fs.writeFileSync(meeting, JSON.stringify({ id: 'm1', status }))
+      // (Its keys gone with that run, as with no keychain: it can't prove itself, so it can't be asked.)
+      is('recording')
+      await a.again()
+      await until(() => LEFT.test(a.got().page), 10000, 50)
+      await sleep(1500)
+      const left = { page: a.got().page, asked: a.asked().length, n: a.pids().length }
+      is('done')
+      ok(LEFT.test(left.page) && !left.asked && left.n === 1 && await a.back(20000, was) && a.pids().length === 2 && a.asked().join() === String(was), 'main.js: a server that can\'t be asked what it runs, with a meeting recording: left and said, and ended once the meeting is over', { left, ...a.now() })
+    }, { check: 0 }),
+    live('again-agents', async (a) => {
+      const was = a.alive()[0]
+      fs.writeFileSync(path.join(a.data, 'config.json'), JSON.stringify({ keepAgents: false }))
+      await a.again()
+      await until(() => LEFT.test(a.got().page), 10000, 50)
+      const left = { page: a.got().page, asked: a.asked().length, n: a.pids().length }
+      a.does('button')
+      ok(LEFT.test(left.page) && !left.asked && left.n === 1 && await a.back(20000, was) && a.pids().length === 2, 'main.js: ...with agents that would end with it: left and said, until Restart is clicked', { left, ...a.now() })
+    }, { check: 0, how: { terminal: path.join(ROOT, 'node_modules', 'node-pty') } }),
   ])
 }
 
