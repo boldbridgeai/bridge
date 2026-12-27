@@ -138,7 +138,7 @@ try {
   // ---------- Answering without a mention, in a channel you pick ----------
   let listened = null
   await part('without a mention', async () => {
-    await kit.api('/bots/b1/settings', { auto: false, listen: [{ id: 'C0LAUNCH', name: 'launch' }] })
+    await kit.app('/bots/b1/settings', { auto: false, listen: [{ id: 'C0LAUNCH', name: 'launch' }] })
     listened = await slack.ask({ user: 'U0DANA', text: 'What is our leave policy? [answer Ten days.]' })
     const d = await mac.draftOf('our leave policy')
     ok(d?.how === 'listen' && d.draft === 'Ten days. — Atlas', 'in a channel you picked, someone who may ask is answered without a mention', d && { how: d.how, draft: d.draft })
@@ -150,7 +150,7 @@ try {
     await until(async () => (await mac.convs('b1', 'Lunch anyone'))[0]?.outcome === 'skipped', 20000)
     ok(!(await mac.convs('b1', 'anyone know the leave')).length && !mac.logOf('helpers-started.log').some((x) => /----- question from Eve -----/.test(mac.briefOf(x))), 'someone who may not ask: left alone, nothing kept')
     ok((await mac.convs('b1', 'Lunch anyone'))[0]?.outcome === 'skipped' && !(await mac.needs()).some((x) => /Lunch anyone/.test(x.text)), 'and a message that isn\'t for it: nothing said, nothing waiting')
-    await kit.api('/bots/b1/settings', { listen: [] })
+    await kit.app('/bots/b1/settings', { listen: [] })
     await slack.ask({ user: 'U0DANA', text: 'And sick days? [answer Five.]' })
     await sleep(2500)
     ok(!(await mac.convs('b1', 'And sick days')).length, 'off again: a message without a mention isn\'t for it')
@@ -162,7 +162,7 @@ try {
   // commands on); and its post waits for you, though the bot may answer on its own, as Dana's words
   // are in it.
   await part('a post that sums up the channel', async () => {
-    await kit.api('/bots/b1/settings', { auto: true })
+    await kit.app('/bots/b1/settings', { auto: true })
     try {
       const made = await kit.api('/routines', { name: 'Channel digest', command: 'Sum up the channel today [run ls] [answer Here is the digest.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } })
       await kit.api(`/routines/${made.id}/run`, {})
@@ -174,7 +174,7 @@ try {
       ok(d?.how === 'scheduled' && !(await slack.state()).posted.some((x) => x.channel === 'C0LAUNCH' && /Here is the digest/.test(x.text || '')), 'its post waits for you, though the bot may answer on its own: others\' words are in it', d && { draft: d.draft, state: d.state })
       if (d) await kit.api(`/bots/questions/${d.id}`, { send: false })
       await kit.api(`/routines/${made.id}`, {}, 'DELETE').catch(() => null)
-    } finally { await kit.api('/bots/b1/settings', { auto: false, bash: 'off' }) }
+    } finally { await kit.app('/bots/b1/settings', { auto: false, bash: 'off' }) }
   })
 
   // ---------- Back after being away: oldest first ----------

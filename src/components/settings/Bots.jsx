@@ -2319,7 +2319,7 @@ export function Bot({ id, onGone, onChanged, phone = false, status = null, assis
           ))}
         </div>
         {notice?.length > 0 && <div className="st-note warn" role="status" data-setting="bot-imported"><Icon name="info" size={13} /><span>{t('Imported. Check these here:')} {notice.join(' · ')}</span></div>}
-        {note && <p className="st-note bad" role="alert"><Icon name="alert" size={13} /> {note}</p>}
+        {note && <p className="st-note bad bp-refused" role="alert"><Icon name="alert" size={13} /> <span>{note}</span></p>}
         {(tab === 'overview' || tab === 'settings') && <AccessLine d={d} onOpen={tab === 'settings' ? null : () => pickTab('settings')} />}
         <FullAccessNote key={d.id} d={d} save={save} />
         {tab === 'overview' && overview?.({ d, save, reload: load, onTab: pickTab })}

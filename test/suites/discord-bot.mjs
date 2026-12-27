@@ -59,7 +59,7 @@ try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
   await kit.api('/bots', { name: 'Atlas' })
-  await kit.api('/bots/b1/settings', { readsFrom: ['~/pricing'], answerIn: 'thread' })
+  await kit.app('/bots/b1/settings', { readsFrom: ['~/pricing'], answerIn: 'thread' })
 
   // ---------- Set up in Connections ----------
   await part('connecting in Connections', async () => {
@@ -153,7 +153,7 @@ try {
 
   // ---------- Answer In: The Channel ----------
   await part('answered in the channel', async () => {
-    await kit.api('/bots/b1/settings', { answerIn: 'channel' })
+    await kit.app('/bots/b1/settings', { answerIn: 'channel' })
     const q = await dc.say({ user: '2001', text: `${M} is there a startup discount? [answer Yes, half off for a year.]` })
     await draftOf('startup discount')
     // (Sent from Needs You, which says where it went: Discord, not Slack.)
@@ -168,7 +168,7 @@ try {
     await x.ctx.close()
     const p = await postedLike(/half off for a year/)
     ok(p?.channel === '4001' && !(await st()).threads.some((t) => t.id === q.id), 'The Channel: answered in the channel itself, with no thread started', { p, threads: (await st()).threads })
-    await kit.api('/bots/b1/settings', { answerIn: 'thread' })
+    await kit.app('/bots/b1/settings', { answerIn: 'thread' })
   })
 
   // ---------- Who's refused ----------
@@ -207,20 +207,20 @@ try {
     ok(!!told && told.every((x) => x.channel === dmq.channel_id), 'asked in a channel: told only them, in a direct message', (await st()).posted.filter((x) => /remember about you/.test(x.content)))
     await dc.say({ user: '2001', text: `${M} what should I know? [recall]` })
     ok(/I prefer short answers/.test(briefOf(await startOf('what should I know'))), 'what it was kept, given with her next question')
-    await kit.api('/bots/b1/settings', { limits: { day: 1 } })
+    await kit.app('/bots/b1/settings', { limits: { day: 1 } })
     await dc.say({ user: '2003', text: `${M} first of the day [answer One.]` })
     await draftOf('first of the day')
     await dc.say({ user: '2003', text: `${M} second of the day [answer Two.]` })
     ok(!!(await postedLike(/You've asked me 1 questions today/)), 'past the limit a day: said, and nothing more answered')
-    await kit.api('/bots/b1/settings', { limits: { day: 30 }, paused: true })
+    await kit.app('/bots/b1/settings', { limits: { day: 30 }, paused: true })
     await dc.say({ user: '2001', text: `${M} while paused [answer No.]` })
     ok(!!(await postedLike(/passed this on to Tester/)) && events().some((e) => e.type === 'refused' && e.why === 'paused' && e.platform === 'discord'), 'paused: passed to you, the asker told')
-    await kit.api('/bots/b1/settings', { paused: false })
+    await kit.app('/bots/b1/settings', { paused: false })
   })
 
   // ---------- At the time limit: asked in your direct messages, in words ----------
   await part('at the time limit', async () => {
-    await kit.api('/bots/b1/settings', { limits: { day: 200, minutes: 1 } })
+    await kit.app('/bots/b1/settings', { limits: { day: 200, minutes: 1 } })
     const ask = (n) => until(async () => (await st()).posted.filter((x) => /^Atlas's answer to Dana in #launch has run \d+ minutes?: .+ Reply “continue 10”, “continue 30” or “stop”\.$/.test(x.content))[n], 20000)
     const q = await dc.say({ user: '2001', text: `${M} compare every price [work 14] [answer All the same.]` })
     const a = await ask(0)
@@ -257,7 +257,7 @@ try {
     const d3 = await draftOf('audit every invoice', 15000)
     ok(d3?.needsOwner && /Stopped by Tester at its time limit/.test(d3.why || '') && events().some((e) => e.type === 'limit.stopped' && e.via === 'discord' && e.by === 'Tester'), 'passed to you, and in the record', d3?.why)
     await kit.api(`/bots/questions/${encodeURIComponent(d3.id)}`, { send: false })
-    await kit.api('/bots/b1/settings', { limits: { day: 30, minutes: 10 } })
+    await kit.app('/bots/b1/settings', { limits: { day: 30, minutes: 10 } })
   })
 
   // ---------- A scheduled post, in a Discord channel ----------
@@ -291,10 +291,10 @@ try {
     git(APP, 'remote', 'add', 'origin', ORIGIN)
     git(APP, 'push', '-q', '-u', 'origin', 'main')
     git(APP, 'remote', 'set-head', 'origin', 'main')
-    await kit.api('/bots/b1/settings', { readsFrom: ['~/code/app'] })
+    await kit.app('/bots/b1/settings', { readsFrom: ['~/code/app'] })
     // (The folder as it's kept: ~\code\app on Windows.)
     const kept = (await botOf()).settings.readsFrom[0]
-    await kit.api('/bots/b1/settings', { repo: kept, changes: 'pr' })
+    await kit.app('/bots/b1/settings', { repo: kept, changes: 'pr' })
     ok(!!git(APP, 'rev-parse', 'HEAD') && String((await botOf()).changes?.repo || '').replace(/\\/g, '/') === '~/code/app', 'its repository: its own, and the one it changes', (await botOf()).changes)
     const q = await dc.say({ user: '2001', text: `${M} fix the README typo [edit README.md Hello world] [answer Fixed the typo.]` })
     const d = await draftOf('README typo', 40000)
@@ -304,19 +304,19 @@ try {
     const pr = logOf('gh-calls.log').find((c) => (c.args || []).includes('create'))
     ok(/in #launch \(Discord\)/.test(JSON.stringify(pr || {})), 'its description says where it was asked', pr)
     ok(!!(await postedLike(/Draft pull request/)) && (await st()).posted.find((x) => /Draft pull request/.test(x.content))?.channel === q.id, 'its link in the thread')
-    await kit.api('/bots/b1/settings', { changes: 'none', repo: null })
-    await kit.api('/bots/b1/settings', { readsFrom: ['~/pricing'] })
+    await kit.app('/bots/b1/settings', { changes: 'none', repo: null })
+    await kit.app('/bots/b1/settings', { readsFrom: ['~/pricing'] })
   })
 
   // ---------- Slack's own stay Slack's ----------
   await part('what\'s Slack\'s own', async () => {
-    await kit.api('/bots/b1/settings', { auto: true })
+    await kit.app('/bots/b1/settings', { auto: true })
     const ql = await dc.say({ user: '2001', text: `${M} tell me everything [long]` })
     const p = await until(async () => { const list = (await st()).posted.filter((x) => x.channel === ql.id); return list.length >= 2 && list.reduce((n, x) => n + x.content.length, 0) > 3500 ? list : null }, 40000)
     ok(!!p && p.length >= 2 && p.every((x) => x.content.length <= 2000) && !(await st()).posted.some((x) => /answer\.md/.test(x.content)), 'a long answer sent without asking: whole, in parts, not as a file', p?.map((x) => x.content.length) || (await st()).posted.slice(-6).map((x) => [x.channel, x.content.length, ql.id]))
     const sent = events().filter((e) => e.type === 'sent' && e.platform === 'discord' && e.how === 'auto').at(-1)
     ok(sent && !sent.streamed && !events().some((e) => e.type === 'status' && e.platform === 'discord') && !events().some((e) => e.type === 'approval.asked' && e.platform === 'discord' && e.via !== 'discord'), 'no stream, no working status, no Slack direct message for it (a run at its time limit asks in Discord\'s own)', sent)
-    await kit.api('/bots/b1/settings', { auto: false })
+    await kit.app('/bots/b1/settings', { auto: false })
   })
 
   // ---------- The record, and no secret anywhere ----------

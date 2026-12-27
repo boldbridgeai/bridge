@@ -102,7 +102,7 @@ try {
   })
 
   await part('never a copy of a conversation that read them', async () => {
-    await kit.api('/bots/b1/settings', { agentCopies: true })
+    await kit.app('/bots/b1/settings', { agentCopies: true })
     // An agent of yours in its folder, whose conversation read your pointers.
     await kit.api('/agents/launch', { kind: 'claude', cwd: home('notes'), label: 'Pricing research', newSpace: 'Pricing', prompt: `[work 1] Read ${path.join(kit.data, 'for-agents', 'pointers.md')} and find the price list.` })
     await until(async () => (await kit.api('/fleet')).agents.find((a) => a.tab === 'Pricing research' && a.status === 'done' && a.sessionId), 30000)

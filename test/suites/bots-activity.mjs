@@ -83,7 +83,7 @@ try {
   // A bot, made and connected, Dana and Sam may ask, it reads the notes.
   await kit.api('/bots', { name: 'Helpdesk' })
   await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  await kit.api('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'] })
+  await kit.app('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'] })
   ok(!!(await until(async () => (await kit.api('/bots/b1')).state === 'connected', 20000)), 'a bot, connected')
 
   // ---------- A few conversations ----------
@@ -293,7 +293,7 @@ try {
   const send = async (words) => { const d = await draftOf(words); await kit.api(`/bots/questions/${d.id}`, { send: true }); return d }
   ok(fd.settings?.answerIn === 'channel' && fd.carryOn === 30, 'a new bot answers in the channel, and carries a conversation on for 30 minutes', { answerIn: fd.settings?.answerIn, carryOn: fd.carryOn })
   await kit.app(`/bots/${F}/tokens`, { appToken: 'xapp-two', botToken: 'xoxb-two' })
-  await kit.api(`/bots/${F}/settings`, { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0EVE', name: 'Eve' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'] })
+  await kit.app(`/bots/${F}/settings`, { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0EVE', name: 'Eve' }, { id: 'U0SAM', name: 'Sam' }], readsFrom: ['~/notes'] })
   ok(!!(await until(async () => (await kit.api(`/bots/${F}`)).state === 'connected', 20000)), 'connected, as its own app')
   let p2 = null
   await part('carried on in the channel', async () => {
@@ -330,7 +330,7 @@ try {
     ok(p4?.thread_ts === p2.ts && evF().find((e) => e.type === 'received' && e.ts === a4.ts)?.conv === r1?.conv, 'answered in that thread, part of the same conversation', p4)
   })
   await part('A Thread, still threading', async () => {
-    await kit.api(`/bots/${F}/settings`, { answerIn: 'thread' })
+    await kit.app(`/bots/${F}/settings`, { answerIn: 'thread' })
     const t1 = await slack.ask({ user: 'U0SAM', text: `${M2} Who runs support? [answer Priya does.]` })
     const st1 = await startOf('Who runs support?')
     await send('Who runs support?')

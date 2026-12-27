@@ -61,7 +61,7 @@ try {
   await kit.api('/agents/catalog')
   const C = (await kit.api('/connections', { platform: 'slack', name: 'tester_bot' })).id
   await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  const PD = (await kit.api('/bots', { name: 'Pricing Desk', description: 'Answers pricing questions', readsFrom: ['~/pricing'] })).id
+  const PD = (await kit.app('/bots', { name: 'Pricing Desk', description: 'Answers pricing questions', readsFrom: ['~/pricing'] })).id
   const up = await until(async () => { const c = await conn(C); return c.state === 'connected' ? c : null }, 20000)
   ok(!!up && up.owner === null && up.chief === null && up.numConnections === 1 && up.others === null && up.check === null, 'a shared connection, connected: nobody linked as you, no Chief, Slack counting one connection, never tested', up && { owner: up.owner, chief: up.chief, n: up.numConnections, check: up.check })
 

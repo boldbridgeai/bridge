@@ -8935,9 +8935,18 @@ function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /*
 // let in; while an agent has this screen, with someone at it). Never a program with the key (Chief of
 // Staff's `bridge`, which may still draft a bot for you to Create), an agent, a browser tab or another
 // of your computers. Taking tokens away (Disconnect) is anyone's, as turning a thing off is.
+// So is any change that lets a bot do more than it could (bots.js widens: who may ask, what it reads
+// and changes, answering without asking and the rest), however it's asked for: its settings, a change
+// AI Assist proposed, a bot made from a template or brought in from a file or a backup (botWidened).
+// One that only takes away is anyone's; one that does both widens it.
 function botsPerson(req, what) {
   if (personOf(req)) return
   throw Object.assign(new Error(keepFirst(req) ? `Keep this phone in Bridge AI on ${relay.thisName()} first: only you can ${what}, there or on a phone it keeps.` : `Only you can ${what}: in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it. Not from a browser tab, a program, an agent or another computer.`), { status: 403, code: 'person' })
+}
+function botWidened(req, name, more) {
+  if (!more.length) return
+  const said = [...new Set(more.map((k) => BRING_WHAT[k] || k))]
+  botsPerson(req, `let ${name} do more (${said.length > 4 ? `${said.slice(0, 3).join(', ')} and ${said.length - 3} more` : said.join(', ')})`)
 }
 const botOr404 = (id, { draft = false } = {}) => {
   const b = botsStore.get(id)
@@ -9076,7 +9085,9 @@ app.post('/api/bots', botsGuard, wrapBot(async (req) => {
   if (Object.keys(want).length) {
     try {
       if (want.changes && want.changes !== 'none' && !(await answererOf({ ...b, ...want })).changes) { want.changes = 'none'; notes.push('changes') }
-      made = botsStore.save(b.id, await checkSettings(b, want, req)).after
+      const next = await checkSettings(b, want, req)
+      botWidened(req, b.name, botsStore.widens(b, next))
+      made = botsStore.save(b.id, next).after
     } catch (e) { botsStore.remove(b.id); throw e }
   }
   connectBot(b.id)
@@ -9597,9 +9608,12 @@ async function checkSettings(b, x, req) {
   return next
 }
 // Checked, then kept: its instructions, its settings, each change in its record (as you, and the
-// device you made it on), its record's keeping and pause seen to. The bot as it is now.
-async function applySettings(b, x, req) {
-  const next = await checkSettings(b, x, req)
+// device you made it on), its record's keeping and pause seen to. The bot as it is now. more: its
+// commands and Full Access, checked already (botsessions.js). What widens it only by a person,
+// held against the bot as it is this moment (the checks took a while), and before any of it is kept.
+async function applySettings(b, x, req, more = null) {
+  const next = { ...await checkSettings(b, x, req), ...(more || {}) }
+  botWidened(req, b.name, botsStore.widens(botOr404(b.id), next))
   const who = changedBy(req)
   if (x.instructions !== undefined) {
     const before = botsStore.readOwn(b.id)
@@ -9624,7 +9638,7 @@ async function applySettings(b, x, req) {
 app.post('/api/bots/:id/settings', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
   if (req.body?.owner !== undefined || req.body?.owners !== undefined) botsPerson(req, 'say who you are there')
-  return botView(await applySettings(b, req.body || {}, req))
+  return botView(await applySettings(b, req.body || {}, req, req.botCommands))
 }))
 // Its tokens, checked with Slack before they're kept; and forgotten (Disconnect). Only their kind
 // and last four in the record.
@@ -9656,6 +9670,7 @@ app.post('/api/bots/:id/discord', botsGuard, wrapBot(async (req) => {
 }))
 app.post('/api/bots/:id/discord/server', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id)
+  botsPerson(req, 'pick the Discord server it answers in')
   const was = partOf(b.id, 'discord').state().guild
   const r = await partOf(b.id, 'discord').setGuild(req.body?.guild)
   desk.record(b.id, 'settings.changed', { setting: 'discord.server', old: was?.name || null, new: r.guild?.name || null, ...changedBy(req) })
@@ -9905,6 +9920,7 @@ app.delete('/api/connections/:cid/tokens', botsGuard, wrapBot(async (req) => {
 app.post('/api/connections/:cid/discord/server', botsGuard, wrapBot(async (req) => {
   const c = connOr404(req.params.cid)
   if (c.platform !== 'discord') throw new Error('That\'s for a Discord connection')
+  botsPerson(req, 'pick the Discord server it answers in')
   await hubs.connectorOf(c.id).setGuild(req.body?.guild)
   connRecord(c, 'discord.server', req)
   return connView(c)
@@ -9956,6 +9972,8 @@ app.get('/api/connections/:cid/channels', botsGuard, wrapBot(async (req) => {
 app.delete('/api/connections/:cid', botsGuard, wrapBot(async (req) => {
   const c = connOr404(req.params.cid)
   const on = conns.botsOn(c, botsStore.live())
+  // (A bot's own, with a shared one it would be on instead: that's moving it there, as /move is.)
+  if (c.bot && on.length && conns.joins(c)) botsPerson(req, 'move a bot onto your shared connection')
   hubs.drop(c.id)
   conns.remove(c.id)
   for (const b of on) { const now = conns.of(b.id, c.platform); desk.record(b.id, 'settings.changed', { setting: 'connection', old: { [c.platform]: c.name }, new: now ? { [c.platform]: now.name } : null, ...changedBy(req) }) }
@@ -10246,7 +10264,7 @@ app.post('/api/bots/questions/:id/limit', botsGuard, wrapBot((req) => desk.limit
 // your agents are doing, keeping what it learns without asking, sending files from its folders
 // without asking and data and config files from them): each said. A move between your own
 // computers keeps them (backup.js shows them first). { bot, renamed, problems, memory }
-const BRING_WHAT = { who: 'who can ask', askers: 'who can ask', owner: 'you in Slack', owners: 'you in Discord and Teams', instructionsFile: 'its instructions file', repo: 'its repository', writesTo: 'the folders it changes files in', trusted: 'who may change files without asking you', trustYou: 'whether your own changes wait for you', agent: 'what answers', answerers: 'what answers', changes: 'its changes', mcp: 'its MCP servers', muted: 'its muted channels', listen: 'the channels it listens in', agentCopies: 'copies of your agents\' conversations', agentsStatus: 'saying what your agents are doing', memory: 'what it remembers', attachAuto: 'sending files from its folders without asking', attachConfig: 'sending data and config files from its folders' }
+const BRING_WHAT = { who: 'who can ask', askers: 'who can ask', owner: 'you in Slack', owners: 'you in Discord and Teams', instructionsFile: 'its instructions file', repo: 'its repository', writesTo: 'the folders it changes files in', trusted: 'who may change files without asking you', trustYou: 'whether your own changes wait for you', agent: 'what answers', answerers: 'what answers', changes: 'its changes', mcp: 'its MCP servers', muted: 'its muted channels', listen: 'the channels it listens in', agentCopies: 'copies of your agents\' conversations', agentsStatus: 'saying what your agents are doing', memory: 'what it remembers', attachAuto: 'sending files from its folders without asking', attachConfig: 'sending data and config files from its folders', replies: 'replies that don\'t mention it', domains: 'the domains its commands reach', bash: 'its commands', fullAccess: 'Full Access When You Ask', readsFrom: 'the folders it reads', handsTo: 'the bots it hands changes to', auto: 'answering without asking', limits: 'its limits', paused: 'answering again' }
 const HELD = { auto: false, owner: null, owners: null, agent: null, answerers: null, changes: 'none', repo: null, writesTo: [], trusted: [], mcp: [], agentCopies: false, agentsStatus: false, memory: 'approve', attachAuto: 'no', attachConfig: false }
 const heldSays = (name, k, v, all = {}) => ({
   auto: `${name} doesn't answer without asking here: turn that on in its settings once you've looked it over`,
@@ -10283,6 +10301,8 @@ async function bringBot(bundle, asked, { fromFile = true, why = null } = {}) {
     }
     try { Object.assign(next, await checkSettings({ ...r.bot, ...next }, { [k]: v }, req)) } catch (e) { problems.push(`${r.bot.name}: ${BRING_WHAT[k] || k} left out: ${e.message}`) }
   }
+  // (What a bot made with nothing set couldn't do: only a person brings that in. Refused, it's not here.)
+  try { botWidened(req, r.bot.name, botsStore.widens(botsStore.plain(), { ...r.bot, ...next })) } catch (e) { botsStore.remove(r.bot.id); throw e }
   const bot = Object.keys(next).length ? botsStore.save(r.bot.id, next).after : r.bot
   connectBot(bot.id)
   const kept = desk.memory.bring(bot.id, r.memory)
@@ -10328,7 +10348,7 @@ app.patch('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
   const from = { device: deviceOfReq(req) }
   if (req.body?.keep === true) desk.memory.keep(b.id, req.params.mid, from)
   // (A place's own learning, used everywhere: only when you say so.)
-  if (req.body?.widen === true) desk.memory.widen(b.id, req.params.mid, from)
+  if (req.body?.widen === true) { botsPerson(req, 'let a bot use everywhere what it learned in one place'); desk.memory.widen(b.id, req.params.mid, from) }
   return req.body?.text !== undefined ? desk.memory.edit(b.id, req.params.mid, req.body.text, from) : desk.memory.list(b.id).find((x) => x.id === req.params.mid) || null
 }))
 app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => { desk.memory.remove(botOr404(req.params.id).id, req.params.mid, { device: deviceOfReq(req) }); return { ok: true } }))
