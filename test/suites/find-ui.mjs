@@ -34,7 +34,7 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 try {
   const [studio, laptop, attic] = [await kitWith('Studio'), await kitWith('Laptop'), await kitWith('Attic')]
   await until(async () => (await Promise.all(kits.map((k) => k.api('/relay')))).every((r) => r.online), 20000)
-  for (const k of [laptop, attic]) await studio.api('/machines', { link: (await k.api('/relay/pair', {})).pairing.link })
+  for (const k of [laptop, attic]) await studio.you('/machines', { link: (await k.api('/relay/pair', {})).pairing.link })
   const linked = await until(async () => { const l = await other(studio, 'Laptop'); const a = await other(studio, 'Attic'); return l?.online && a?.online ? { l, a } : null }, 30000, 300)
   ok(!!linked, 'Laptop and Attic linked to Studio')
 

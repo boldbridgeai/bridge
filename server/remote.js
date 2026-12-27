@@ -695,6 +695,9 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // devices is asked for only when this one hasn't been seen here yet.)
   // A phone that paired here with the code another of your computers handed it, while that computer
   // isn't let in here: kept out with it (it came only through it).
+  // Paired here and not kept yet (Keep, where the app says it paired: relay.js unkept). Any program here
+  // can pair a device of its own, so until you keep it, it has nothing of this screen.
+  const unkept = (id) => { const d = deviceOf(id); return !!d?.fresh && !d.through }
   const viaOut = (id) => { const t = deviceOf(id)?.through; return !!t?.id && t.id !== id && !admits(t.id) }
   const allows = (id) => { if (!id) return false; if (!conf.known?.includes(id)) sync(); return !conf.blocked.includes(id) && !conf.fresh.includes(id) && !viaOut(id) }
   // Which Devices May Connect for everything a device does here (letin.js), not only the screen. One
@@ -815,7 +818,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   const lockedWhy = (until) => `Too many wrong passwords: ${thisName()} won't let this device try again until ${clock(until)}.`
   const lockedSay = (fail, until) => fail(lockedWhy(until), 'locked', { until: new Date(until).toISOString() })
   // (Through another of your computers, the device it's for, when that computer itself may.)
-  const notAllowed = (s) => `${thisName()} doesn't let ${s.forId && s.by.id && allows(s.by.id) ? s.for || 'this device' : s.by.name} connect. That's changed at ${thisName()} itself, in ${placeEn('remote-devices')}.`
+  const notAllowed = (s) => unkept(s.by.id) ? `Keep ${s.by.name} in Bridge AI on ${thisName()} first, where it says it paired.` : `${thisName()} doesn't let ${s.forId && s.by.id && allows(s.by.id) ? s.for || 'this device' : s.by.name} connect. That's changed at ${thisName()} itself, in ${placeEn('remote-devices')}.`
   // A session turned away, kept apart from the sessions that ran, so many can't push those out of
   // the record; the same again soon after (that device, the same why) is counted on the last one.
   function refuse(s, end, more = {}) {
@@ -1133,7 +1136,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
     who = s
     // Ticked here; through another of your computers, the device it's for too (shutFor).
     const forKey = dev.kind === 'computer' && typeof req.headers['x-bridge-for-key'] === 'string' ? req.headers['x-bridge-for-key'] : null
-    const mayView = () => allows(dev.id) && !(s.forId && shutFor(dev.id, { id: s.forId, name: s.for, kind: s.forKind, key: forKey }))
+    const mayView = () => allows(dev.id) && !(s.kind === 'screen' && unkept(dev.id)) && !(s.forId && shutFor(dev.id, { id: s.forId, name: s.for, kind: s.forKind, key: forKey }))
     if (!mayView()) { refuse(s, 'device'); return fail(notAllowed(s), 'device') }
     if (s.kind === 'page') {
       const port = Number(sid)
@@ -1888,7 +1891,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   }
   // Let in here as a session of its would be (Which Devices May Connect; through another of your
   // computers, that computer and the device it's for).
-  const mayGive = (s) => !!deviceOf(s.by.id) && allows(s.by.id) && !((s.forId || s.unknown) && shutFor(s.by.id, s.unknown ? { unknown: true } : { id: s.forId, name: s.for, kind: s.forKind, key: s.forKey }))
+  const mayGive = (s) => !!deviceOf(s.by.id) && !unkept(s.by.id) && allows(s.by.id) && !((s.forId || s.unknown) && shutFor(s.by.id, s.unknown ? { unknown: true } : { id: s.forId, name: s.for, kind: s.forKind, key: s.forKey }))
   // Its own session that may control this screen now, past the guardrails as they are, control
   // allowed, with that session's proof (hand: said only to its viewer, over the session's own
   // socket), so a program on the device (or on the computer it comes through) holding only a key

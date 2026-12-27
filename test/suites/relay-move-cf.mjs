@@ -67,7 +67,7 @@ try {
   await acc.admin('POST', `/admin/accounts/${(await a.api('/account')).account.id}`, { relay: 'approved' })
   const hostedAt = (await a.api('/relay/deploy', { method: 'hosted' })).url
   ok(new RegExp(`^http://[a-z2-7]{12}\\.localhost:${hr.port}$`).test(hostedAt || '') && !!(await until(async () => (await a.api('/relay')).online && (await l.api('/relay')).online, 20000)), 'Studio is on Bridge AI\'s relay, and Laptop on a relay of its own', hostedAt)
-  await l.api('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
+  await l.you('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await other(l, 'Studio'))?.online && (await other(a, 'Laptop'))?.online, 30000)), 'Laptop is linked with Studio, each reaching the other', await other(l, 'Studio'))
 
   // Two phones: Pocket stays connected, Spare is put away. A phone is paired once Studio has its first

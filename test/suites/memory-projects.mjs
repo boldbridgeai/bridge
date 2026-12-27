@@ -341,7 +341,7 @@ try {
     const opened = await until(() => app()?.evaluate(() => fetch('/api/version').then((x) => x.ok)), 30000, 200)
     ok(!!opened, `the phone (${mode}): paired, and Bridge AI is open in it`, opened ? undefined : await phoneSaw(p))
     const fresh = (await api('/relay')).devices.find((d) => d.fresh && d.kind !== 'computer')
-    if (fresh) await api(`/relay/devices/${fresh.id}/keep`, {})
+    if (fresh) await kit.you(`/relay/devices/${fresh.id}/keep`, {})
     return { ctx, p, app, errors }
   }
   const toKeepOn = async (f) => {

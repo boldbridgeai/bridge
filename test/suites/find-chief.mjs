@@ -29,7 +29,7 @@ const dirOf = (k, n) => { const d = path.join(k.home, n); fs.mkdirSync(d, { recu
 try {
   const [studio, laptop, attic] = [await kitWith('Studio'), await kitWith('Laptop'), await kitWith('Attic')]
   await until(async () => (await Promise.all(kits.map((k) => k.api('/relay')))).every((r) => r.online), 20000)
-  for (const k of [laptop, attic]) await studio.api('/machines', { link: (await k.api('/relay/pair', {})).pairing.link })
+  for (const k of [laptop, attic]) await studio.you('/machines', { link: (await k.api('/relay/pair', {})).pairing.link })
   const of = async (n) => (await studio.api('/machines')).machines.find((m) => m.name === n)
   ok(!!(await until(async () => (await of('Laptop'))?.online && (await of('Attic'))?.online, 30000, 300)), 'Laptop and Attic linked to Studio')
   // Attic's Bridge AI is older: no /api/find there (this stands between the command and Studio).

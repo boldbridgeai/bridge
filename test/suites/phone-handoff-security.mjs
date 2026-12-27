@@ -131,18 +131,18 @@ try {
   const c = await kitWith('Laptop', rc)
   const s = await kitWith('Spare', rd, { BRIDGE_TEST_HANDED_CUT: 'keep', BRIDGE_REMOTE_LOCK_MS: '6000' })
   ok(!!(await until(async () => (await a.api('/relay')).online && (await b.api('/relay')).online && (await c.api('/relay')).online && (await s.api('/relay')).online, 20000)), 'each is connected to its own relay')
-  for (const k of [b, c, s]) await a.api('/machines', { link: (await k.api('/relay/pair', {})).pairing.link })
+  for (const k of [b, c, s]) await a.you('/machines', { link: (await k.api('/relay/pair', {})).pairing.link })
   ok(!!(await online(a, 'Desk')) && !!(await online(a, 'Laptop')) && !!(await online(a, 'Spare')) && !!(await online(b, 'Studio')) && !!(await online(c, 'Studio')) && !!(await online(s, 'Studio')), 'Studio is linked with Desk, Laptop and Spare, both ways')
-  await b.api(`/relay/devices/${(await computerOn(b, ra)).id}/keep`, {})
-  await c.api(`/relay/devices/${(await computerOn(c, ra)).id}/keep`, {})
-  await s.api(`/relay/devices/${(await computerOn(s, ra)).id}/keep`, {})
+  await b.you(`/relay/devices/${(await computerOn(b, ra)).id}/keep`, {})
+  await c.you(`/relay/devices/${(await computerOn(c, ra)).id}/keep`, {})
+  await s.you(`/relay/devices/${(await computerOn(s, ra)).id}/keep`, {})
   const studioOnDesk = await computerOn(b, ra)
   const studioOnLaptop = await computerOn(c, ra)
   const studioOnSpare = await computerOn(s, ra)
   const deskAtStudio = await other(a, 'Desk')
   const laptopAtStudio = await other(a, 'Laptop')
   const spareAtStudio = await other(a, 'Spare')
-  const kept = async (name) => { const p = await phoneWith(ra, (await a.api('/relay/pair', {})).pairing.code, name); if (!p.deviceId) throw new Error(`${name} didn't pair with Studio: ${JSON.stringify(p.refused || p.unanswered || p.error || p.offline)}`); await a.api(`/relay/devices/${p.deviceId}/keep`, {}); return p }
+  const kept = async (name) => { const p = await phoneWith(ra, (await a.api('/relay/pair', {})).pairing.code, name); if (!p.deviceId) throw new Error(`${name} didn't pair with Studio: ${JSON.stringify(p.refused || p.unanswered || p.error || p.offline)}`); await a.you(`/relay/devices/${p.deviceId}/keep`, {}); return p }
   // A phone of Studio's handed to a computer (at: its kit, rel: its relay, viaId: its id on Studio) and
   // paired there directly: { p: on Studio, d: its pairing there, h: the code's answer, k: its key }.
   const handed = async (name, at, rel, viaId, allow = null) => {

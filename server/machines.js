@@ -670,14 +670,18 @@ export function parseLink(text) {
 // Link with a one-time code. via: 'you' (pasted here), 'back' (the other linking back), 'intro'
 // (introduced by a device both are linked to). by: linking back, the device paired here that handed
 // this one the code (its id): linked with it, that device is the computer at this address (vouch).
-export async function add({ link, name, via = 'you', by = null }) {
+// yours: you asked for it (index.js deviceYours). Not (a program here, a browser tab), it's linked all
+// the same, and New here as it links back: you Keep it before it's one of your computers (onLinked).
+export async function add({ link, name, via = 'you', by = null, yours = false }) {
   const { relay: r, code } = parseLink(link)
   if (r === relay.relayUrl()) throw new Error('That\'s this device\'s own link')
-  if (!code) return ask({ relay: r, name })
+  if (!code) return ask({ relay: r, name, yours })
   let m = byRelay(r)
+  if (m && yours) letMeet(m)
   if (m?.state === 'linked' && links.get(m.id)?.session) return { machine: list().find((x) => x.id === m.id), already: true }
   if (!m) { m = { id: randomBytes(5).toString('base64url'), relay: r, name: String(name || 'Another device').slice(0, 60), addedAt: new Date().toISOString(), state: 'pairing' }; conf.machines.push(m); save() }
   else if (m.state !== 'linked') { m.state = 'pairing'; delete m.hostKey; delete m.ask; save() }
+  if (via === 'you' && !yours && !relay.kept(m.relay)) { m.unkept = true; save() }
   const l = linkOf(m)
   l.code = code
   l.via = via
@@ -695,14 +699,16 @@ export async function add({ link, name, via = 'you', by = null }) {
 
 // Ask to link, with no code: it waits until you allow it on that device. Comes back with the six
 // digits to check there.
-export async function ask({ relay: at, name }) {
+export async function ask({ relay: at, name, yours = false }) {
   const r = relay.cleanRelay(at)
   if (!r) throw new Error('That isn\'t a Bridge AI relay address')
   if (r === relay.relayUrl()) throw new Error('That\'s this device')
   let m = byRelay(r)
+  if (m && yours) letMeet(m)
   if (m?.state === 'linked') return { machine: list().find((x) => x.id === m.id), already: true }
   if (!m) { m = { id: randomBytes(5).toString('base64url'), relay: r, name: String(name || 'Another device').slice(0, 60), addedAt: new Date().toISOString() }; conf.machines.push(m) }
   m.state = 'asking'
+  if (!yours && !relay.kept(m.relay)) m.unkept = true
   // Asking again (it unlinked this one, or its key changed): its key is the one you check now.
   delete m.ask
   delete m.hostKey
@@ -876,20 +882,25 @@ function onLinked(m, via = links.get(m.id)?.via || 'you') {
   ;(async () => {
     const later = (what) => (e) => { if (e.said === 'notLetIn') { m.waitIn = via; save() } else console.error(`machines: ${what} ${m.name}:`, e.message) }
     if (via !== 'back') await linkBack(m).catch(later('linking back from'))
-    if (via !== 'intro' && !m.waitIn) await introduce(m).catch(later('introducing'))
+    // (Nobody said it's theirs, a program here linked it: it meets the others once it's kept.)
+    if (via !== 'intro' && m.unkept && !m.waitIn && !relay.kept(m.relay)) { m.held = true; save() }
+    else if (via !== 'intro' && !m.waitIn) await introduce(m).catch(later('introducing'))
     await refresh(m).catch(() => {})
   })()
 }
-// Kept here (relay.js keepDevice): the computer held back meets the others now.
-relay.whenKept((d) => {
-  for (const m of conf.machines) {
-    if (!m.held || m.relay !== d.relay) continue
-    delete m.held
-    save()
-    if (links.get(m.id)?.session) introduce(m).catch((e) => console.error(`machines: introducing ${m.name}:`, e.message))
-    else m.introduce = true // when it's next online
-  }
-})
+// Kept here (relay.js keepDevice), or you linked it again yourself: the computer held back meets the
+// others now.
+function letMeet(m) {
+  if (!m.held && !m.unkept) return
+  const held = m.held
+  delete m.held
+  delete m.unkept
+  save()
+  if (!held) return
+  if (links.get(m.id)?.session) introduce(m).catch((e) => console.error(`machines: introducing ${m.name}:`, e.message))
+  else m.introduce = true // when it's next online
+}
+relay.whenKept((d) => { for (const m of conf.machines) if (m.relay === d.relay) letMeet(m) })
 
 async function linkBack(m) {
   const mine = relay.relayUrl()
@@ -898,7 +909,7 @@ async function linkBack(m) {
   const theirs = await l.call('GET', '/api/machines')
   if ((theirs?.machines || []).some((x) => x.relay === mine && x.state === 'linked')) return
   // Made for that computer, at its address: what pairs with it is that computer (relay.js where).
-  const inv = await relay.invite({ to: m.relay })
+  const inv = await relay.invite({ to: m.relay, fresh: !!m.unkept })
   await l.call('POST', '/api/machines', { link: inv.link, name: inv.name, via: 'back' }, 45000)
 }
 

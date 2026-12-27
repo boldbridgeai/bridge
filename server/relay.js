@@ -732,7 +732,7 @@ class Conn {
       const again = devices.find((d) => d.key === r.newDevice.key)
       id = used?.device || again?.id || randomBytes(6).toString('base64url')
       const by = used?.device ? 'move' : used?.through ? 'handed' : used === pairing || used === conf.review ? 'code' : 'invite'
-      this.pending = { id, key: r.newDevice.key, told, by, code: used === pairing ? used : null, from: used?.from || null, ...(by === 'invite' && used.to ? { to: used.to } : {}), ...(by === 'handed' ? { through: used.through, forId: used.forId, made: used.made } : {}) }
+      this.pending = { id, key: r.newDevice.key, told, by, code: used === pairing ? used : null, from: used?.from || null, ...(by === 'invite' && used.to ? { to: used.to } : {}), ...(by === 'invite' && used.fresh ? { fresh: true } : {}), ...(by === 'handed' ? { through: used.through, forId: used.forId, made: used.made } : {}) }
     }
     this.device = devices.find((d) => d.id === id) || { id, name: told.name || 'A new device', kind: told.kind === 'computer' ? 'computer' : undefined }
     // ping: this computer answers PING (a phone checks it's still there with it).
@@ -860,9 +860,10 @@ class Conn {
       if (p.from) device.movedFrom = p.from
       if (cleanName(said?.name)) device.name = cleanName(said.name)
       roster().catch(() => {})
-    } else if (p && !device && p.by === 'handed' && !handedHolds(p)) {
+    } else if (p && !device && (p.by === 'move' || (p.by === 'handed' && !handedHolds(p)))) {
       // A handed code, and what it was made for no longer holds (the phone removed or kept out, or the
-      // computer it came through unlinked, since it said hello): not paired.
+      // computer it came through unlinked, since it said hello): not paired. Nor with a code made for a
+      // device moving here, once that device is removed: it's that device, or nothing.
       this.gone = true
       setTimeout(() => this.close(), 0)
       return
@@ -877,7 +878,7 @@ class Conn {
       // Through: the computer whose phone it is, and that phone's id there. New, as a phone paired with
       // Pair a device's code is: Keep it here if it's yours.
       const through = p.by === 'handed' ? { through: { id: p.through, for: p.forId, at: new Date().toISOString() } } : {}
-      device = { id: p.id, key: p.key, name: cleanName(s.name) || (computer ? 'Another computer' : 'Phone'), ...(computer ? { kind: 'computer', ...where(cleanRelay(s.relay), p.to), ...builtOf(said) } : {}), addedAt: new Date().toISOString(), ...(p.by === 'code' || p.by === 'handed' ? { fresh: true } : {}), ...through }
+      device = { id: p.id, key: p.key, name: cleanName(s.name) || (computer ? 'Another computer' : 'Phone'), ...(computer ? { kind: 'computer', ...where(cleanRelay(s.relay), p.to), ...builtOf(said) } : {}), addedAt: new Date().toISOString(), ...(p.by === 'code' || p.by === 'handed' || p.fresh ? { fresh: true } : {}), ...through }
       conf.devices = [...(conf.devices || []), device]
       conf.removed = (conf.removed || []).filter((x) => x.key !== p.key)
       roster().catch(() => {})
@@ -1153,12 +1154,14 @@ export function endViewers(id, said) { for (const c of viewing(id)) c.endView(sa
 // code to link back; when one introduces another, it asks this one for a code to hand on.
 // to: the relay address of the computer this one hands it to itself, over their link (machines.js
 // linkBack): the device that pairs with it is that computer, at that address (prove).
-export async function invite({ to = null } = {}) {
+// fresh: nobody said the computer it links is theirs (a program here asked for the code): New until
+// it's kept, as one that used Pair a device's code is.
+export async function invite({ to = null, fresh = false } = {}) {
   if (!conf.url) throw new Error(`This device has no relay yet. Set it up in ${placeEn('phone')}.`)
   await key()
   const c = newPairCode()
   const { id, secret } = splitCode(c)
-  invites = [...invites.filter((p) => p.expires > Date.now() && p.uses < 1), { id, secret, expires: Date.now() + 10 * 60000, uses: 0, tries: 0, ...(cleanRelay(to) ? { to: cleanRelay(to) } : {}) }].slice(-10)
+  invites = [...invites.filter((p) => p.expires > Date.now() && p.uses < 1), { id, secret, expires: Date.now() + 10 * 60000, uses: 0, tries: 0, ...(cleanRelay(to) ? { to: cleanRelay(to) } : {}), ...(fresh ? { fresh: true } : {}) }].slice(-10)
   return { link: `${relayUrl()}/#pair=${formatCode(c)}`, name: computerName() }
 }
 // A computer that said it's at an address (says) showed it: it handed this computer a code from there
@@ -1489,6 +1492,10 @@ export function keepDevice(id) {
   if (d.fresh) { delete d.fresh; save(); onKept(d) }
   return status()
 }
+// Paired and nobody has said it's theirs yet: it may do what a program here may, and no more, as any
+// program here can pair one of its own. Not one that came with a code another of your computers handed
+// a phone it keeps (through): it reached this one as that before, and that computer is kept here.
+export const unkept = (d) => !!d?.fresh && !d.through
 // Another of your computers, paired here and kept (or allowed when it asked, or from before Keep).
 export const kept = (relayAt) => { const r = cleanRelay(relayAt); return !!r && (conf.devices || []).some((d) => d.kind === 'computer' && d.relay === r && !d.fresh) }
 export const isKept = (deviceId) => !!deviceId && (conf.devices || []).some((d) => d.id === deviceId && !d.fresh)

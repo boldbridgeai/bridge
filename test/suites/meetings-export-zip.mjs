@@ -534,7 +534,7 @@ try {
       const pair = async (name) => {
         const ph = await linkAs(relay.url, { code: (await api('/relay/pair', {})).pairing.code, name, about: { name } })
         const d = await until(async () => (await api('/relay')).devices.find((x) => x.name === name && x.kind !== 'computer'), 10000, 200)
-        if (d) await api(`/relay/devices/${d.id}/keep`, {})
+        if (d) await kit.you(`/relay/devices/${d.id}/keep`, {})
         return ph
       }
       let one = null
@@ -918,7 +918,7 @@ try {
       ok(!!opened, `${mode} phone: paired through the relay`, opened ? undefined : await phoneSaw(pp))
       if (!opened) { await pctx.close(); return }
       const phone = (await api('/relay')).devices.filter((d) => d.kind !== 'computer').sort((a, c) => String(a.addedAt).localeCompare(String(c.addedAt))).at(-1)
-      await api(`/relay/devices/${phone.id}/keep`, {})
+      await kit.you(`/relay/devices/${phone.id}/keep`, {})
       const f = frame()
       await f.locator('.tabbar button').first().waitFor({ timeout: 15000 })
       if (await f.locator('.aic-back .aic-yes').waitFor({ timeout: 3000 }).then(() => true, () => false)) await f.locator('.aic-back .aic-yes').click()

@@ -44,7 +44,7 @@ try {
   const agent = (await studio.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'Billing', newSpace: 'Billing', prompt: 'busy 1 history 300' })).paneId
   let turn = 1
   const code = (await studio.api('/relay/pair', {})).pairing.code
-  await lap.api('/machines', { link: `${ra.url} ${code}` })
+  await lap.you('/machines', { link: `${ra.url} ${code}` })
   const st = await until(async () => (await lap.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   ok(!!st, 'Laptop is linked to Studio')
 

@@ -573,7 +573,7 @@ try {
       const frame = () => ph.frames().find((f) => f !== ph.mainFrame() && f.url().startsWith(relay.url))
       const opened = await until(() => frame()?.locator('.tabbar button').count(), 40000)
       const dev = await until(async () => (await api('/relay')).devices.find((x) => !before.has(x.id) && x.kind !== 'computer'), 15000, 200)
-      if (dev) await until(() => api(`/relay/devices/${dev.id}/keep`, {}).then(() => true, () => false), 10000, 200)
+      if (dev) await until(() => kit.you(`/relay/devices/${dev.id}/keep`, {}).then(() => true, () => false), 10000, 200)
       const fr = frame()
       ok(!!opened && !!dev, `paired through the relay: the phone shows Bridge AI from the computer (${mode})`, opened && dev ? null : await phoneSaw(ph))
       if (!opened || !dev) { await ctx.close(); continue }

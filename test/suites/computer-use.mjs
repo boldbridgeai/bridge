@@ -43,6 +43,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening, noServiceWorker } from '../lib/harness.mjs'
+import { keepNew } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('computer-use')
 const { b, which } = await browser()
@@ -160,6 +161,7 @@ async function phone(mode) {
   p.on('pageerror', (e) => errors.push(e.message))
   await p.goto((await kit.api('/relay/pair', {})).pairing.link, { waitUntil: 'commit' })
   await p.locator('#pair-go').click({ timeout: 15000 })
+  await keepNew(kit) // (Computer Use is for a phone you kept)
   const frame = () => p.frames().find((f) => f !== p.mainFrame() && f.url().startsWith(relay.url))
   await until(() => frame()?.locator('.tabbar [role="tab"]').count(), 30000, 200)
   return { ctx, p, f: frame(), errors }

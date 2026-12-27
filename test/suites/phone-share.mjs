@@ -261,7 +261,7 @@ try {
     return kept
   })()
   const appPhone = (await kit.api('/relay')).devices.find((d) => d.kind === 'phone' && d.name === 'iPhone (app)')
-  if (appPhone) await kit.api(`/relay/devices/${appPhone.id}/keep`, {})
+  if (appPhone) await kit.you(`/relay/devices/${appPhone.id}/keep`, {})
   const old = await iphone({ relay: relay.url, pairing, computers: [{ relay: relay.url, name: 'Studio' }], shared: H })
   await old.p.goto(`${relay.url}/`)
   const oc = old.p.locator('#shared')

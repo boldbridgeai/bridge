@@ -54,7 +54,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import WebSocket from 'ws'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, windowHeader, rawFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
-import { linkAs } from '../lib/linkclient.mjs'
+import { linkKept, keepNew } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
 import { captureSize, AGENT_SHOT } from '../../shared/remote.js'
 
@@ -275,7 +275,7 @@ try {
   const ended = (pane) => until(async () => !(await grantedTo(pane)) && !(await agentSessions()).some((s) => s.agent?.pane === pane), 20000, 300)
 
   // A phone, paired before any guardrail is set (one paired after starts New, not let in).
-  const ph = phoneOf(await linkAs(rs.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone', about: { name: 'Phone' } }))
+  const ph = phoneOf(await linkKept(studio, rs.url, { name: 'Phone', about: { name: 'Phone' } }))
   const PHONE = (await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Phone'), 8000, 200))?.id
   ok(!!PHONE, 'a phone is paired with Studio')
   // Another of your computers, linked before any guardrail too, its app's window stood in for.
@@ -285,7 +285,8 @@ try {
   const laptop = await startKit('screen-use-laptop', { window: true, config: { remoteScreen: { on: true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rl.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Laptop', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: `${inputs}-laptop`, BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) } } })
   kits.push(laptop)
   await laptop.api('/setup', { name: 'Tester' })
-  await laptop.api('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
+  await laptop.you('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
+  await keepNew(studio) // (Laptop used Studio's code: New there until it's kept)
   const S = await until(async () => (await laptop.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   ok(!!S, 'Laptop is linked with Studio')
   const A = await launch('Launch')

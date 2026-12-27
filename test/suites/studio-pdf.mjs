@@ -419,7 +419,7 @@ try {
     const c = await linkAs(relay.url, { code: (await api('/relay/pair', {})).pairing.code, name, about: { name } })
     links.push(c)
     // (Paired once its first sealed message has come: kept then.)
-    await until(() => api(`/relay/devices/${c.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
+    await until(() => kit.you(`/relay/devices/${c.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
     return c
   }
   const A = await pairPhone('Phone A')
@@ -979,7 +979,7 @@ try {
     const fr = await until(() => pp.frames().find((x) => x !== pp.mainFrame() && x.url().startsWith(relay.url)), 30000, 100)
     await fr.locator('.settings-btn, nav.tabbar').first().waitFor({ timeout: 30000 })
     const mine = await until(async () => (await api('/relay')).devices.filter((d) => d.fresh).at(-1), 10000)
-    if (mine) await api(`/relay/devices/${mine.id}/keep`, {})
+    if (mine) await kit.you(`/relay/devices/${mine.id}/keep`, {})
     const phoneId = mine?.id
     await until(async () => (await win('/studio/sign/setup')).phones.some((x) => x.id === phoneId), 15000)
     const initials = mode === 'dark'

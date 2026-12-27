@@ -117,7 +117,7 @@ try {
   const c = await kitWith('Desk', rc)
   await until(async () => (await a.api('/relay')).online && (await c.api('/relay')).online, 20000)
   const p = (await a.api('/relay/pair', {})).pairing
-  await c.api('/machines', { link: `${ra.url} ${p.code}` })
+  await c.you('/machines', { link: `${ra.url} ${p.code}` })
   const desk = await until(async () => (await a.api('/machines')).machines.find((m) => m.name === 'Desk' && m.online), 30000)
   ok(!!desk, 'Studio and Desk are linked')
 

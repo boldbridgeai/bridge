@@ -103,7 +103,7 @@ try {
   const desk = await kitWith('Desk', rd)
   ok(!!(await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)), 'each is connected to its own relay')
   const pairing = (await desk.api('/relay/pair', {})).pairing
-  await studio.api('/machines', { link: `${rd.url} ${pairing.code}` })
+  await studio.you('/machines', { link: `${rd.url} ${pairing.code}` })
   const deskM = await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Desk' && m.online), 30000, 300)
   ok(!!deskM, 'Studio is linked with Desk')
   // Told from the first where Desk's pages are (its port on Studio): a page told nothing took Desk's

@@ -36,9 +36,9 @@ const devices = async (k) => (await k.api('/relay')).devices
 const computerOn = async (k, rel) => (await devices(k)).find((d) => d.kind === 'computer' && d.relay === rel.url) || null
 // Link `to` from `from` with its code, and keep `from` on `to` (so `to` hands codes for its phones).
 const link = async (from, to, rel) => {
-  await from.api('/machines', { link: (await to.api('/relay/pair', {})).pairing.link })
+  await from.you('/machines', { link: (await to.api('/relay/pair', {})).pairing.link })
   await until(async () => !!(await computerOn(to, rel)), 20000, 300)
-  await to.api(`/relay/devices/${(await computerOn(to, rel)).id}/keep`, {})
+  await to.you(`/relay/devices/${(await computerOn(to, rel)).id}/keep`, {})
 }
 
 try {
@@ -80,7 +80,7 @@ try {
   ok(!!(await until(async () => /Not on this phone yet/.test(await sec.innerText().catch(() => '')) && /Keep this phone in Bridge AI on Studio/.test(await sec.innerText().catch(() => '')), 15000, 300)), 'Settings › Devices & Access › Phone says so: Not on this phone yet, Desk, and why', await sec.innerText().catch(() => ''))
   await shot(p, `${tag}every-keep-first`)
   const phoneOnStudio = (await devices(a)).find((x) => x.kind === 'phone')
-  await a.api(`/relay/devices/${phoneOnStudio.id}/keep`, {})
+  await a.you(`/relay/devices/${phoneOnStudio.id}/keep`, {})
 
   // ---------- kept: Desk comes, through its own relay ----------
   const came = await until(async () => { const h = await kv('handed'); return h?.find((x) => x.relay === rb.url) ? h : null }, 40000, 500)
@@ -183,7 +183,7 @@ try {
     return kept
   })()
   const appOnStudio = (await devices(a)).filter((x) => x.kind === 'phone').find((x) => x.name === 'iPhone (app)' || x.id !== phoneOnStudio.id)
-  await a.api(`/relay/devices/${appOnStudio.id}/keep`, {})
+  await a.you(`/relay/devices/${appOnStudio.id}/keep`, {})
   const ip = await iphone({ relay: ra.url, pairing: pairing1, computers: [{ relay: ra.url, name: 'Studio' }] })
   await ip.p.goto(`${ra.url}/`)
   const posts = () => ip.p.evaluate(() => window.__posts)
