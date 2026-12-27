@@ -466,7 +466,15 @@ function tunnel({ m, u, h, body }, port, acks = true) {
     const b = body ? new Uint8Array(body) : null
     await send(K.REQ, id, { m: String(m || 'GET').slice(0, 10), u: `/c${String(u).slice(prefix.length)}`, h: Array.isArray(h) ? h.slice(0, 64) : [], body: !!b, w: WINDOW, c: 1 })
     if (b) {
-      for (let o = 0; o < b.byteLength; o += CHUNK) await send(K.BODY, id, b.subarray(o, o + CHUNK))
+      // No more waiting to go than WINDOW, so what else is asked meanwhile (a click in the app) isn't
+      // behind all of it on a slow connection; and no more of it once it's answered or called off (an
+      // app that won't take it). (In a tab at the back, where a browser runs timers seldom, it all goes.)
+      const on = session
+      for (let o = 0; o < b.byteLength; o += CHUNK) {
+        while (!over && session === on && !document.hidden && ws.bufferedAmount > WINDOW) await new Promise((r) => setTimeout(r, 20))
+        if (over || session !== on) return
+        await send(K.BODY, id, b.subarray(o, o + CHUNK))
+      }
       await send(K.END, id)
     }
   })().catch((err) => failed(err.message))

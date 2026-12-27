@@ -810,7 +810,13 @@ class Conn {
       if (!s?.body || s.ran) return
       s.size = (s.size || 0) + body.byteLength
       const held = [...this.streams.values()].reduce((n, x) => n + (x.body && !x.ran ? x.size || 0 : 0), 0)
-      if (s.size > (s.cap ?? VIEW_ASK_BYTES) || held > VIEW_HELD_BYTES) { s.abort?.abort(); this.streams.delete(id); return this.send(K.ERR, id, utf8('That\'s more than a link takes at once.')) }
+      if (s.size > (s.cap ?? VIEW_ASK_BYTES) || held > VIEW_HELD_BYTES) {
+        // For an app: answered now, in words (413), and the rest of it let go as it comes.
+        if (s.cap === VIEW_BODY_BYTES) { s.body = []; s.tooMuch = { several: s.size <= s.cap }; s.ran = true; s.run(); return }
+        s.abort?.abort()
+        this.streams.delete(id)
+        return this.send(K.ERR, id, utf8('That\'s more than a link takes at once.'))
+      }
       s.body.push(Buffer.from(body))
       return
     }
@@ -974,7 +980,8 @@ class Conn {
         // real ones below. It's run here as you, with this server's key (apiauth.js): the device has
         // shown its own key to get this far.
         let res
-        if (this.view) res = await shares.answer(this.view, { m, u, h: Array.isArray(h) ? h.filter((x) => Array.isArray(x) && x.length === 2) : [], body: s.body ? Buffer.concat(s.body) : null, content: c === 1 })
+        if (s.tooMuch) res = shares.tooMuch(s.tooMuch.several)
+        else if (this.view) res = await shares.answer(this.view, { m, u, h: Array.isArray(h) ? h.filter((x) => Array.isArray(x) && x.length === 2) : [], body: s.body ? Buffer.concat(s.body) : null, content: c === 1 })
         else {
           const headers = Object.fromEntries((h || []).filter(([k]) => !DROP.has(k.toLowerCase()) && !/^(sec-|x-bridge-relay$|x-bridge-relay-proof$|x-bridge-window$|authorization$)/i.test(k) && (computer || (!FOR.test(k) && k.toLowerCase() !== ITSELF && k.toLowerCase() !== 'x-bridge-handoff'))))
           headers['x-bridge-relay'] = this.device.id
