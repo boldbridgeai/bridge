@@ -2,7 +2,7 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
-## 3.30.0-beta.9
+## 3.30.0
 
 With many agents open, the quiet ones move to Earlier and come back when something happens, any thread can be found by what it was about, and Codex and Antigravity CLI show more of what they do in Chat. Project memory: what's decided in your meetings and conversations is kept per project, once you say so, and your agents can read it. Each space can have its own Claude or Codex account, an agent whose sign-in ended says so with a button to sign in, and New Agent is the sidebar's main button.
 
@@ -92,6 +92,8 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **First-run screens**: Bridge AI answers an agent's first-run screen only when the whole screen is one, and never once the agent has started work. Before, a permission question with the same words above it could be answered without you, after a restart or in a Chief of Staff's helper or a bot.
 - **Studio keeps your place**: a PDF opens at the page, spot and zoom you left it at, a deck at its slide, a document or a page's code scrolled as it was, and a spreadsheet at its sheet and cells, after another tab, a restart or a change to the file.
 - **Back Up & Move**: a drive with a long name fits on a phone's screen, and disks macOS hides aren't offered.
+- **A large upload to an app you share**, refused partway by that app, no longer stops Bridge AI.
+- **Opening Bridge AI with start options it doesn't take** is refused, however they're written.
 
 ## 3.29.4
 
