@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useWidth } from '../layout.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { nice } from '../meetings/insights.jsx'
-import { shortDay } from './week.js'
+import { shortDay, num } from './week.js'
 
 // Insights › You's two charts, both columns from one baseline: a week's seven days, in one part or two
 // (one over the other), and up to twelve weeks of one figure. What a column says is in the line over
@@ -16,7 +16,7 @@ export function time(ms) {
   const m = Math.round(ms / 60000)
   if (m < 60) return t('{n} min', { n: m })
   const h = Math.round(ms / (HOUR / 10)) / 10
-  return t('{n} h', { n: h >= 100 ? Math.round(h) : h })
+  return t('{n} h', { n: num(h >= 100 ? Math.round(h) : h) })
 }
 
 // parts: [{ key, label, values: seven lengths of time }], the first at the foot; today: the week so far's.

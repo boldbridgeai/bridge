@@ -26,8 +26,8 @@ url_for() {
   else echo "$RELEASES/latest/download/$1"
   fi
 }
-# Downloads only follow redirects to https.
-get() { curl --proto-redir '=https' -fL "$@"; }
+# Downloads only follow redirects to https, and are tried again when GitHub is briefly out (a 503).
+get() { curl --proto-redir '=https' --retry 3 --retry-delay 2 -fL "$@"; }
 
 DATA_DIR="${BRIDGE_HOME:-$HOME/.bridge-ai}"
 

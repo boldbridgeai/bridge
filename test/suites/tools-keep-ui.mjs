@@ -390,7 +390,7 @@ try {
       await snap(p, `tools-min-form-${at}`)
       await head.click()
       await d.waitFor({ state: 'detached', timeout: 5000 })
-      ok(!(await p.locator('.modal-backdrop').count()) && await cardOf(p, a).isVisible(), `(${at}) minimized: the form gone, nothing over the window, the job in the tray`)
+      ok(!!(await until(async () => !(await p.locator('.modal-backdrop').count()) && await cardOf(p, a).isVisible(), 3000, 100)), `(${at}) minimized: the form gone, nothing over the window, the job in the tray`)
       await ended(p, a)
       // (Long enough to be running still once the rest is looked at.)
       slow(8)
@@ -423,7 +423,7 @@ try {
   })
 
   await part('Minimize: keep working, then what it made, why not, Stop, Close', async () => {
-    slow(3)
+    slow(8) // (still at it when its card is looked at, on a busy Mac too: 3 s was over by then once)
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light' })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     // Minimized: the window is yours while it runs.

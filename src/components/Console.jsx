@@ -559,26 +559,32 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const was = useRef(null) // { on, list, more }: the live end as last seen
   const fill = async (known, from) => {
     const on = nowOn.current
-    const mine = solid.current = known
+    const mine = solid.current = { known } // (its own, so one begun later, further on, takes over from it)
+    const over = () => nowOn.current !== on || solid.current !== mine
     const place = new Map(known.map((m, i) => [keyOf(m), i]))
     let got = []
     let at = from
     let whole = false
-    try {
-      for (let i = 0; i < 15 && at; i++) {
-        const r = await page(at, 200)
-        if (r.moved || nowOn.current !== on || solid.current !== mine) return
-        const k = r.messages.findLastIndex((m) => place.has(keyOf(m)))
-        if (k >= 0) { got = [...known.slice(0, place.get(keyOf(r.messages[k])) + 1), ...r.messages.slice(k + 1), ...got]; whole = true; break }
-        got = [...r.messages, ...got]
-        at = r.more
-      }
-    } catch { /* what came of it, and the rest from there */ }
-    if (nowOn.current !== on || solid.current !== mine) return
+    let wait = 1000
+    for (let i = 0; i < 15 && at;) {
+      // (Not answered, or not yet for this conversation: the connection has only just come back, or
+      // Bridge AI has only just started. Asked again, with what's above still there: it was let go of,
+      // and Chat was back at its last few.)
+      const r = await page(at, 200).catch(() => null)
+      if (over()) return
+      if (!r || r.moved) { await new Promise((done) => setTimeout(done, wait)); if (over()) return; wait = Math.min(wait * 2, 15000); continue }
+      wait = 1000
+      i++
+      const k = r.messages.findLastIndex((m) => place.has(keyOf(m)))
+      if (k >= 0) { got = [...known.slice(0, place.get(keyOf(r.messages[k])) + 1), ...r.messages.slice(k + 1), ...got]; whole = true; break }
+      got = [...r.messages, ...got]
+      at = r.more
+    }
     solid.current = null
     // (Not joined up: only what follows on is kept, and Show earlier messages goes on from there.)
     setOlder((o) => ({ ...o, messages: got, more: whole ? o.more : at || null, gap: false }))
   }
+  useEffect(() => () => { solid.current = null }, []) // (closed: nothing more is asked for)
   useLayoutEffect(() => {
     if (!data) return
     const prev = was.current
@@ -602,7 +608,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     // (At its end with nothing older loaded: what's above is asked for as it's scrolled to.)
     if (older.more === undefined && stick.current) return
     const above = older.more === undefined ? prev.more : older.more
-    if (solid.current) { fill(solid.current, data.more); return }
+    if (solid.current) { fill(solid.current.known, data.more); return }
     if (i > 0) { setOlder((o) => ({ ...o, messages: [...o.messages, ...prev.list.slice(0, i)], more: above })); return }
     const known = [...older.messages, ...prev.list]
     loading.current = null // (a page on its way goes above what's there now)
