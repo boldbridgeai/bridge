@@ -523,7 +523,28 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   useEffect(() => { onLimit?.(stopped); return () => onLimit?.(false) }, [stopped]) // eslint-disable-line react-hooks/exhaustive-deps
   const scrollRef = useRef(null)
   const stick = useRef(true)
-  const scrolledTo = useRef(0) // where it was last scrolled to
+  const place = useRef({ top: 0, left: 0, tall: 0 }) // where it was last scrolled to, what was left under it, and how tall it was
+  // Scrolled up from its end: the button back to it (Newest, below), and the last message there was then.
+  const [left, setLeft] = useState(null)
+  // At its end, Chat follows what comes. Up from it on purpose, however little, it stays where you
+  // are (a small scroll up was taken for its end, and the next reply pulled it back down) until you go
+  // back: on the way down, close to it is there. Only by your scrolling: a chat that got shorter (what's
+  // under it opening, its working line gone) is moved up by the browser, which leaves it following, or
+  // not, as it was.
+  const follow = (el) => {
+    if (!el.clientHeight) return // (not on screen: nothing scrolled)
+    const was = place.current
+    const under = el.scrollHeight - el.scrollTop - el.clientHeight
+    const tall = el.scrollHeight - el.clientHeight
+    const down = el.scrollTop > was.top
+    if (under <= 1 ? down || tall === was.tall : down && under < 60 && under < was.left) stick.current = true
+    else if (el.scrollTop < was.top && tall === was.tall) stick.current = false
+    place.current = { top: el.scrollTop, left: under, tall }
+    setLeft((x) => (stick.current ? null : x || { at: newest.current }))
+  }
+  const newest = useRef(null)
+  const toEnd = (el) => { el.scrollTop = el.scrollHeight; place.current = { top: el.scrollTop, left: 0, tall: el.scrollHeight - el.clientHeight } }
+  const toNewest = () => { const el = scrollRef.current; if (!el) return; stick.current = true; toEnd(el); setLeft(null) }
   // Older messages, loaded on request: Chat starts with the end of the agent's log, which after
   // long work and a few /compacts holds only the latest part of the conversation.
   const [older, setOlder] = useState(NONE_OLDER)
@@ -594,7 +615,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
       solid.current = null
       loading.current = null
       anchor.current = null
-      if (prev) stick.current = true
+      if (prev) { stick.current = true; place.current = { top: 0, left: 0, tall: 0 }; setLeft(null) }
       setOlder((o) => (o === NONE_OLDER ? o : NONE_OLDER))
       return
     }
@@ -631,6 +652,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
   const finder = useRef(null)
   if (!finder.current) finder.current = pageFinder({ root: () => scrollRef.current?.querySelector('.chat-col'), scroller: () => scrollRef.current, history: () => history.current })
   const recent = data?.messages || []
+  newest.current = recent.length ? keyOf(recent.at(-1)) : null
   const recentKeys = new Set(recent.map(keyOf))
   // (Not another conversation's, in the moment before they're let go of.)
   const above = was.current && was.current.on !== nowOn.current ? [] : older.messages
@@ -654,7 +676,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     // Set, not added to: Chrome keeps the place itself when you're not at the top (scroll anchoring).
     if (anchor.current != null) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.height; anchor.current = null; return }
     // Not while Find is on a match: new messages come in below it, and it stays where it is.
-    if (stick.current && !finder.current.holding()) el.scrollTop = el.scrollHeight
+    if (stick.current && !finder.current.holding()) toEnd(el)
   }, [data, going, queued.length, delivered.length, outbox.length, older.messages.length])
   // And when the chat itself changes size (what the agent has running opening under it, a card
   // growing its buttons), as it's drawn: else its end waits out of sight for the next message,
@@ -668,7 +690,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
     sized.current = null
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver((seen) => {
-      if (finder.current.holding()) { if (seen.some((x) => x.target === el)) finder.current.keep() } else if (stick.current && anchor.current == null) el.scrollTop = el.scrollHeight
+      if (finder.current.holding()) { if (seen.some((x) => x.target === el)) finder.current.keep() } else if (stick.current && anchor.current == null) toEnd(el)
     })
     ro.observe(el)
     for (const c of el.children) ro.observe(c)
@@ -758,12 +780,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
 
   return (
     <div className="chat" data-find="chat" ref={scrollRef} onScroll={(e) => {
-      const el = e.currentTarget
-      // Away from its end only by going up: the chat getting shorter (what's under it opening)
-      // leaves it at its end.
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stick.current = true
-      else if (el.scrollTop < scrolledTo.current) stick.current = false
-      scrolledTo.current = el.scrollTop
+      follow(e.currentTarget)
       nearTop()
     }}>
       {/* Find's bar, held at the top while the chat scrolls under it */}
@@ -852,6 +869,14 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {firstRun}
         {held.map((q) => <QueuedMsg key={q.cid || q.id} q={q} agent={agent} actions={queuedActions} />)}
       </div>
+      {/* Scrolled up: back to the newest message, held at the foot of the chat. */}
+      {left && (
+        <div className="chat-newest">
+          <button type="button" className={left.at !== newest.current ? 'news' : ''} onClick={toNewest} aria-label={t('Go to the newest message')} title={t('Go to the newest message')}>
+            <Icon name="down" size={15} />{left.at !== newest.current && <span>{t('New messages')}</span>}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
