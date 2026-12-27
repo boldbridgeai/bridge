@@ -926,6 +926,8 @@ try {
       await install.click()
       const going = box.locator('p.muted', { hasText: 'Installing' })
       ok(!!(await until(() => going.isVisible(), 10000)) && /^Installing in a terminal tab\. It asks for your computer's password there, once\. Show it$/.test((await going.innerText()).trim()), 'Install: Homebrew goes in, in a terminal tab, said to ask for the password there, once', await going.innerText().catch(() => ''))
+      const tabs = ((await fresh.api('/fleet')).tabs || []).map((x) => x.label)
+      ok(tabs.includes('Set up your calendar') && !tabs.some((x) => named.test(x)), 'the tab in the sidebar is called by what it\'s for, no program named', tabs)
       fresh.program('brew', '// Homebrew, here now.\n')
       ok(!!(await until(async () => /^The first part is in\. Install once more to finish, with no password this time\.$/.test((await box.innerText()).split('\n').find((l) => /first part/.test(l))?.trim() || '') && /^See your meetings here, read from your computer's calendar\. It takes a small free program, installed once\. (More|Less)$/.test(await lead()), 20000)), 'Homebrew here: the second step says so, with no password, and Install is the program itself', await box.innerText().catch(() => ''))
       await shot(p, `${tag}calendar-not-set-up`)

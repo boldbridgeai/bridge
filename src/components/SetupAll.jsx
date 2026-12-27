@@ -18,7 +18,7 @@ const ITEMS = {
   meetings: [tx('Meeting notes'), tx('A speech model, so meetings are transcribed on this computer.')],
   voice: [tx('Voice notes'), tx('The speech model, so what you say becomes text here.')],
   calendar: [tx('Your calendar'), tx("Your meetings in Bridge AI: a small program reads your computer's calendar, then Bridge AI asks to see it.")],
-  mail: [tx('Mail'), tx("Full Disk Access, to read Mail's own index for the Inbox. Nothing leaves your Mac.")],
+  mail: [tx('Mail'), tx("Full Disk Access, to read Mail's own index for the Inbox. Nothing leaves this computer.")],
 }
 // The calendar through Bridge AI's own helper: nothing to install, only your yes.
 const CALENDAR_OWN = tx('Your meetings in Bridge AI: it asks to see your calendars. Your events stay on this computer.')
@@ -29,7 +29,7 @@ const name = (id) => t(ITEMS[id]?.[0] || id)
 const about = (i) => t(i.id === 'calendar' && !i.via ? CALENDAR_OWN : ITEMS[i.id]?.[1] || '')
 // "Already set up, so left as it is": the items set up before this list first showed.
 const alreadyLine = (ids) => (ids.length ? t('Already set up, so left as it is: {list}', { list: listOf(ids.map(name)) }) : null)
-const WHY = { calendars: tx('Bridge AI needs your permission to read Calendar. Your events stay on this computer.'), 'full-disk': tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves your Mac.") }
+const WHY = { calendars: tx('Bridge AI needs your permission to read Calendar. Your events stay on this computer.'), 'full-disk': tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves this computer.") }
 
 function stateOf(i) {
   if (i.state === 'done') return <span className="sa-st ok"><Icon name="check" size={12} /> {t('Ready')}</span>
@@ -40,14 +40,14 @@ function stateOf(i) {
   return <span className="sa-st muted">{i.canRun === false ? t('Install it yourself') : t('Not set up')}</span>
 }
 
-// What the Set up Bridge AI tab is waiting for you to do, said where you are: your Mac's password
+// What the Set up Bridge AI tab is waiting for you to do, said where you are: your computer's password
 // (typed right here, into that tab's terminal, so Settings needn't be closed for it), a key, or macOS's own window for the developer tools. onOpen: show the tab itself.
 function NeedsYou({ plan, onOpen }) {
   const what = plan?.needsYou
   if (!what) return null
   const here = !viaRelay && !!plan.paneId && what !== 'window'
   const say = {
-    password: here ? t('Your Mac\'s password, once: the one you log in to this Mac with. Click below, type it and press Return. Nothing shows as you type; the rest carries on by itself.') : t('Your Mac\'s password, once, in the Set up Bridge AI tab on your computer.'),
+    password: here ? t('Your computer\'s password, once: the one you log in to it with. Click below, type it and press Return. Nothing shows as you type; the rest carries on by itself.') : t('Your computer\'s password, once, in the Set up Bridge AI tab on your computer.'),
     terminal: here ? t('The Set up Bridge AI tab is waiting for you, below.') : t('The Set up Bridge AI tab is waiting for you.'),
     window: t('Click Install in the window macOS opened for the developer tools (not Get Xcode), then Agree. Closed it? Close the Set up Bridge AI tab, then try again.'),
   }[what]

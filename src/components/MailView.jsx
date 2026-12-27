@@ -27,7 +27,7 @@ export function MailSetup({ data, onCheck }) {
   return <><p>{t(data.setup)}</p><button className="ghost-btn" onClick={onCheck}><Icon name="refresh" size={12} /> {t('Check again')}</button></>
 }
 // The server's reasons, in your language.
-tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves your Mac."); tx("The inbox reads Apple Mail on macOS. It isn't available on this platform yet."); tx('Mail has nothing on this Mac yet. Add your account to Mail and open it once, so it can sync.')
+tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves this computer."); tx("The inbox reads Apple Mail on macOS. It isn't available on this platform yet."); tx('Mail has nothing on this Mac yet. Add your account to Mail and open it once, so it can sync.')
 
 function MailNotSetUp({ text, onCheck }) {
   const [opened, setOpened] = useState(false)

@@ -8601,7 +8601,7 @@ app.post('/api/setup/run', wrap(async (req) => {
     }
     // The programs, in one terminal tab (macOS): the developer tools, Homebrew when what it
     // brings is needed and it isn't here (its installer brings the developer tools itself), then
-    // what it brings. Your Mac's password, once, at its start, when the tools or Homebrew need it.
+    // what it brings. Your computer's password, once, at its start, when the tools or Homebrew need it.
     if (IS_MAC) {
       const dev = todo('devtools')
       const pkgs = new Set()
