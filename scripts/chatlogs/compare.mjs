@@ -302,7 +302,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
       const first = sent[held.findIndex((h) => h.length && !h.includes(through[0]))]
       const followed = !!at && fs.realpathSync(at) === last.f
       const whole = sent.slice(0, -1).every((s) => last.bytes.includes(written(s.text)))
-      const link = last.bytes.includes(Buffer.from(`"${K.carriesOn}"`))
+      const link = !!K.carriesOn && last.bytes.includes(Buffer.from(`"${K.carriesOn}"`))
       news(`A conversation is split over ${through.length} files: it goes on in another one from ${first?.step || 'some message'} on. The new file ${link ? 'says which one it carries on' : 'doesn\'t say that it carries another on'}, and ${whole ? 'has what came before too' : 'doesn\'t have what came before'}. Chat ${followed ? 'follows it there' : 'doesn\'t go on to it'}.`)
     }
     if (!c.id) miss(`Chat doesn't find the conversation that begins with ${sent[0].step}.`)
@@ -328,7 +328,11 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
           const [ch] = ed?.changes || []
           if (!ch) miss('Chat doesn\'t show the file it changed.')
           else if (ch.add !== 1 || ch.del !== 1) miss('Chat counts the lines it changed wrong.')
-          else if (!R.replyDiffs({ kind, sessionId: c.id, cwd: said.cwd }, [ed.call]).files.length) miss('Chat has no diff for the file it changed.')
+          else {
+            const [d] = R.replyDiffs({ kind, sessionId: c.id, cwd: said.cwd }, [ed.call]).files
+            if (!d) miss('Chat has no diff for the file it changed.')
+            else if (s.from && !(d.lines.includes(`-${s.from}`) && d.lines.includes(`+${s.to}`))) miss('Chat\'s diff of the file it changed doesn\'t have the lines as they are.')
+          }
         }
       }
       from = Math.max(from, ask, answer)
@@ -353,7 +357,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
     if (K.shows.includes('model') && c.sent.some((s) => s.before === 'model') && !m.some((x) => x.role === 'event' && /^set model to/i.test(x.text))) miss('Chat doesn\'t say that the model was switched.')
     if (K.shows.includes('compact') && c.sent.some((s) => s.before === 'compact') && !m.some((x) => x.role === 'event' && x.summary)) miss('Chat doesn\'t say that the conversation was summed up (/compact).')
     const on = sent.at(-1).model
-    if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}): ${R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model} ${on}.`)
+    if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}).`)
     if (c.id && !lost.its.some((l) => l.s === sent.at(-1)) && !R.preview({ kind, sessionId: c.id, cwd: said.cwd })?.text) miss('Its tile has nothing to show for what it said last.')
   }
   // The conversation kept in a place not known, beside the one that is (where it's going, maybe).

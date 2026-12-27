@@ -50,11 +50,11 @@ function setUp(kind, home, cwd, url) {
     fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash', 'Read', 'Edit', 'Write'] } }))
     return { ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: 'stand-in', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1' }
   }
-  // (On a Gemini API key, with no Google account: antigravity.google/docs/install, Use a Gemini API key.)
+  // (On a Gemini API key, with no Google account: antigravity.google/docs/install, Use a Gemini API key.
+  // onboarding.json: that its first start's pages, colours and terms, have been gone through.)
   if (kind === 'agy') {
-    fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true })
+    fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli', 'cache'), { recursive: true })
     fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), JSON.stringify({ modelProvider: 'gemini', trustedWorkspaces: [cwd], showTips: false, showFeedbackSurvey: false }))
-    fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli', 'cache'))
     fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'cache', 'onboarding.json'), JSON.stringify({ consumerOnboardingComplete: true, enterpriseOnboardingComplete: false, onboardingComplete: true }))
     return { GEMINI_API_KEY: 'stand-in', GOOGLE_GEMINI_BASE_URL: url, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', ...adapter(kind).env }
   }
@@ -181,7 +181,7 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         }
         await still()
         const did = !turn.answered ? null : !t.does || (t.does === 'command' ? /lantern-ok/.test(turn.came) : fs.readFileSync(turn.path, 'utf8') === turn.after)
-        said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...(i === 0 && { opening: true }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does }) }) })
+        said.runs.at(-1).sent.push({ step: t.step, text: t.text, in: at, ...(i === 0 && { opening: true }), ...(t.before && { before: t.before }), ...(turn.answered && { reply: t.reply, model: turn.model, ...(t.does && did && { does: t.does, ...(t.from && { from: t.from, to: t.to }) }) }) })
         if (!did) look(t.step, onScreen())
         if (!turn.answered) {
           untried(t.step, term.ended != null ? `it closed by itself (code ${Number(term.ended)})` : turn.model ? 'it never came back for the answer' : 'the model was never asked')
@@ -194,13 +194,6 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
         on = turn.model
         words = t.text
         record()
-      }
-      if (kind === 'agy') { // (For now: a long conversation, to see how its logs are split.)
-        const sizes = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) sizes(f); else if (/\.jsonl$/.test(f)) { const rows = fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l).step_index } catch { return 'broken' } }); say(`  ${path.relative(path.join(home, '.gemini', 'antigravity-cli', 'brain'), f).slice(0, 8)} ${path.relative(home, f).slice(-50)} ${fs.statSync(f).size} bytes, ${rows.length} lines, steps ${rows[0]} to ${rows.at(-1)}`) } } }
-        const more = async (t) => { model.expect(t); await send(t.text); for (const from = Date.now(); !t.answered && term.ended == null && Date.now() - from < 90000;) await sleep(50); await still(); say(`${t.step}: ${t.answered ? 'answered' : 'no answer'}`) }
-        for (let k = 1; k <= 14; k++) { await more({ step: `long ${k}`, text: `Tell the long story number ${k} of the lighthouse.`, reply: `Story ${k}. ${'The lamp was lit and the boats came in again. '.repeat(6000)}` }); if (k % 3 === 0) sizes(path.join(home, '.gemini', 'antigravity-cli', 'brain')) }
-        await more({ step: 'many steps', does: 'many', text: 'Count the lamps one after the other.', reply: 'All the lamps are counted.' })
-        sizes(path.join(home, '.gemini', 'antigravity-cli', 'brain'))
       }
     } finally {
       await close()

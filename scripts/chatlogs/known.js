@@ -1,8 +1,8 @@
-// What Chat knows of the logs Claude Code and Codex keep: the kinds of entry it reads and which of
+// What Chat knows of the logs Claude Code, Codex and Antigravity CLI keep: the kinds of entry it reads and which of
 // their fields, the kinds it passes over on purpose, where the files are and how they're named. Data
 // only: compare.mjs holds a new version's logs against it, and the cli-versions suite fails when it
-// and the readers (server/transcripts.js, codexcode.js, whosechat.js, edits.js) no longer say the
-// same. So a reader that starts or stops reading something changes this file with it.
+// and the readers (server/transcripts.js, codexcode.js, otherlogs.js, whosechat.js, agychat.js,
+// edits.js) no longer say the same. So a reader that starts or stops reading something changes this file with it.
 //
 //   reads    kind -> { needs, may, lists }. needs: on every entry of that kind, or Chat misses it. may:
 //            read when it's there. Each field with the types Chat can take: text, number, yesno, list,
@@ -21,13 +21,15 @@
 //   finds    how Chat finds its conversation: 'sent', by what was sent to it (whosechat.js), or
 //            'starts', by when and with what it was started, and after a /clear by what was sent
 //            (otherlogs.js discover, agychat.js).
+//   carriesOn  what says, in a log, which one it carries on (null: nothing does).
 //   upTo     the version the readers were last changed for.
 //
 // From this code, its notes and its tests; the blocks and the message around them from Anthropic's
 // Messages API; Codex's names from openai/codex (codex-rs/protocol/src/protocol.rs and items.rs,
-// codex-rs/rollout/src/policy.rs, December 2026). Claude Code's own format isn't published, and only
-// what's been met here is listed: whatever else it writes shows as new the first time it's checked,
-// and is added here once somebody has looked at it.
+// codex-rs/rollout/src/policy.rs, December 2026); Antigravity CLI's from its docs (hooks) and what
+// 1.6.4 wrote here, 27 December 2026. Claude Code's and Antigravity CLI's own formats aren't
+// published, and only what's been met here is listed: whatever else they write shows as new the first
+// time it's checked, and is added here once somebody has looked at it.
 
 const ANY = 'text number yesno list group none'
 
@@ -159,24 +161,44 @@ export const KNOWN = {
     upTo: '1.6.4',
     folder: '.gemini/antigravity-cli',
     finds: 'starts',
+    // (A switch of the model is in your next message, as a note of its own.)
     shows: ['compact'],
+    // One file for a conversation, resumed or summed up, and one of its own after a /clear. The short
+    // one beside it has long steps cut, and is read only where there's no whole one.
     where: ['brain/<id>/.system_generated/logs/transcript_full.jsonl', 'brain/<id>/.system_generated/logs/transcript.jsonl'],
     named: ['brain/<id>/.system_generated/logs/transcript_full.jsonl'],
-    // (The compact one, with long steps cut short: only where there's no full one.)
     instead: { 'transcript.jsonl': 'transcript_full.jsonl' },
-    also: [],
-    carriesOn: 'forked_from',
-    every: { type: 'text', source: 'text', step_index: 'number', created_at: 'text', content: ANY },
+    // (chunks: both once more, in pieces of 100 KB, however long the conversation: the whole one
+    // stays whole. Its own store is SQLite.)
+    also: ['brain/<id>/.system_generated/logs/chunks/**', 'brain/<id>/.system_generated/messages/*', 'brain/<id>/.system_generated/steps/**', 'conversations/<id>.db', 'conversations/<id>.db-wal', 'conversations/<id>.db-shm', 'conversation_summaries.db', 'conversation_summaries.db-wal', 'conversation_summaries.db-shm', 'history.jsonl', 'cache/conversation_metadata.json', 'log/*', 'cli.log'],
+    carriesOn: null,
+    every: { type: 'text', step_index: 'number', source: 'text', created_at: 'text', content: ANY },
     reads: {
-      USER_INPUT: { needs: { content: 'text', created_at: 'text' }, may: { source: 'text' } },
+      USER_INPUT: { needs: { content: 'text', created_at: 'text', source: 'text' } },
+      // What it said, or the steps it takes next: each reply, with the model it's from.
       PLANNER_RESPONSE: {
-        needs: { created_at: 'text' },
-        may: { content: 'text none', error: 'text none', model: 'text', tool_calls: 'list none' },
-        skips: ['thinking', 'input_tokens', 'output_tokens', 'cache_read_tokens'],
-        lists: { at: 'tool_calls', as: 'call', types: { call: { needs: { name: 'text', args: 'group' } } }, passes: [] },
+        needs: { step_index: 'number', created_at: 'text', model: 'text' },
+        may: { content: 'text list', tool_calls: 'list none', error: ANY },
+        skips: ['thinking', 'input_tokens', 'cache_read_tokens', 'output_tokens', 'response_id'],
+        lists: {
+          at: 'tool_calls',
+          as: 'call',
+          types: {
+            // What a step was given, whichever tool it used (the names its retired ones had too, and
+            // other CLIs' that otherlogs.js reads alike); then what each tool Chat knows is given.
+            call: { needs: { name: 'text', args: 'group' }, may: Object.fromEntries(['toolSummary', 'CommandLine', 'Description', 'Path', 'AbsolutePath', 'TargetFile', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'Query', 'Pattern', 'pattern', 'query', 'Url', 'url', 'dir_path', 'DirectoryPath', 'SearchPath', 'Target', 'Replacement', 'Edits', 'Content', 'content', 'questions', 'Subagents', 'ServerName', 'ToolName', 'todos', 'plan', 'steps'].map((x) => [`args.${x}`, ANY])) },
+            'call run_command': { needs: { 'args.CommandLine': 'text' } },
+            'call read_file': { needs: { 'args.Path': 'text' } },
+            'call edit_file': { needs: { 'args.Path': 'text' }, may: { 'args.Target': 'text', 'args.Replacement': 'text', 'args.Edits': 'list text' } },
+            'call write_file': { needs: { 'args.Path': 'text', 'args.Content': 'text' } },
+          },
+          passes: [],
+        },
       },
-      GENERIC: { may: { status: 'text' } },
-      CHECKPOINT: { needs: { content: 'text' } },
+      // What came back from a step: whether it worked.
+      GENERIC: { needs: { status: 'text' }, skips: ['exit_code', 'error'] },
+      // A /compact, and what it summed up.
+      CHECKPOINT: { needs: { content: 'text', created_at: 'text' }, skips: ['input_tokens', 'cache_read_tokens', 'output_tokens', 'response_id'] },
     },
     passes: ['SYSTEM_MESSAGE'],
     skips: ['status'],
