@@ -7,6 +7,8 @@
 // A frame in the app's page (a project's app, as Preview shows it) can't send the page anywhere, not
 // even to the app's own address; the page itself still can. And the gate's own decisions: a proof
 // that isn't answered in time is tried again and never taken for another program's; addresses.
+// And the Mac app's main executable (native/bridgelauncher.c, desktop/launcher.js), which another
+// program can start but not give anything to run.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -316,6 +318,134 @@ process.stdout.write(JSON.stringify({ direct, ws: typeof ws.WebSocketServer }))`
     ok(open.ran.length > 0 && !locked.ran.length && locked.out?.direct === 'ERR_BRIDGE_OUTSIDE' && locked.out?.ws === 'function' && !lockedWs.ran.length && lockedWs.out?.ws === 'function',
       'another program\'s package where Node would look for one the server lacks (a home folder\'s .node_modules, NODE_PATH, a parent folder): run without lockdown.js; with it, none runs, asking for it is refused, and ws still loads', { open, locked, lockedWs })
   }
+}
+
+// ---------- The Mac app's main executable ----------
+// Whatever runs as the app's main executable has all you allowed Bridge AI, Accessibility and Input
+// Monitoring among it, and any program can start it, with any arguments and environment: Bridge AI's
+// own (native/bridgelauncher.c) runs nothing of theirs. (The Helper still does: SECURITY.md.) Built here by the packaging's own step (desktop/launcher.js) into a stand-in app whose
+// "Electron Framework" says which way it was started, for both chips; then into a copy of the real
+// Electron, where a script, Electron's relauncher and a compile cache with other code in it each run
+// with Electron's own main executable, and don't with Bridge AI's.
+if (process.platform !== 'darwin' || spawnSync('xcrun', ['--sdk', 'macosx', '--find', 'clang']).status !== 0) skip('the Mac app\'s main executable', process.platform !== 'darwin' ? 'a Mac\'s only' : 'Xcode\'s command line tools aren\'t installed')
+else {
+  const launcher = require(path.join(ROOT, 'desktop', 'launcher.js'))
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'package.json'), 'utf8'))
+  const t = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-launcher-')))
+  const must = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8' }); if (r.status !== 0) throw new Error(`${cmd}: ${r.stderr}`); return r.stdout }
+  const plist = (id) => `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string><key>CFBundleExecutable</key><string>Fake</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`
+  try {
+    // Electron's own main() as it is in 44 and 45, and a framework that says who called it.
+    fs.writeFileSync(path.join(t, 'fw.c'), `#include <stdio.h>
+#include <unistd.h>
+extern char **environ;
+__attribute__((visibility("default"))) int fuses(void) __asm("__ZN8electron5fuses18IsRunAsNodeEnabledEv");
+int fuses(void) { return 1; }
+static int say(const char *how, int c, char **v) { printf("%s", how); for (int i = 1; i < c; i++) printf("|%s", v[i]); for (char **e = environ; *e; e++) printf("\\n%s", *e); return 0; }
+int ElectronMain(int c, char **v) { return say("app", c, v); }
+int ElectronInitializeICUandStartNode(int c, char **v) { return say("node", c, v); }
+`)
+    fs.writeFileSync(path.join(t, 'main.c'), `#include <stdlib.h>
+extern int fuses(void) __asm("__ZN8electron5fuses18IsRunAsNodeEnabledEv");
+extern int ElectronMain(int, char **), ElectronInitializeICUandStartNode(int, char **);
+int main(int c, char **v) { const char *e = getenv("ELECTRON_RUN_AS_NODE"); if (fuses() && e && *e) return ElectronInitializeICUandStartNode(c, v); return ElectronMain(c, v); }
+`)
+    const fake = (arch) => {
+      const cpu = arch === 'x64' ? 'x86_64' : 'arm64'
+      const app = path.join(t, `${arch}`, 'Fake.app')
+      const fw = path.join(app, 'Contents', 'Frameworks', 'Electron Framework.framework')
+      fs.mkdirSync(fw, { recursive: true })
+      fs.mkdirSync(path.join(app, 'Contents', 'MacOS'), { recursive: true })
+      fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), plist('dev.bridge-ai.test'))
+      must('xcrun', ['clang', '-target', `${cpu}-apple-macos13.0`, '-dynamiclib', '-install_name', '@rpath/Electron Framework.framework/Electron Framework', '-o', path.join(fw, 'Electron Framework'), path.join(t, 'fw.c')])
+      must('xcrun', ['clang', '-target', `${cpu}-apple-macos13.0`, '-F', path.dirname(fw), '-framework', 'Electron Framework', '-Wl,-rpath,@executable_path/../Frameworks', '-o', path.join(app, 'Contents', 'MacOS', 'Fake'), path.join(t, 'main.c')])
+      return app
+    }
+    const apps = { arm64: fake('arm64'), x64: fake('x64') }
+    const mine = apps[process.arch === 'x64' ? 'x64' : 'arm64']
+    const exe = path.join(mine, 'Contents', 'MacOS', 'Fake')
+    const run = (args, env = {}, file = exe) => { const r = spawnSync(file, args, { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', ...env }, timeout: 20000 }); const [how, ...lines] = r.stdout.split('\n'); return { code: r.status, how, env: lines.filter((l) => /^(NODE|ELECTRON)_/.test(l)).sort().join(), err: r.stderr.trim() } }
+    const was = run(['x.js'], { ELECTRON_RUN_AS_NODE: '1' })
+    const cant = launcher.wrongs(mine).some((w) => /can run as Node\.js/.test(w))
+    const v = (f) => /cmd LC_BUILD_VERSION[\s\S]*?minos (\S+)[\s\S]*?sdk (\S+)/.exec(must('otool', ['-l', f])).slice(1).join()
+    const before = v(exe)
+    launcher.put(apps.x64, 'x64')
+    launcher.put(apps.arm64, 'arm64')
+    const chips = Object.entries(apps).map(([, app]) => must('lipo', ['-archs', path.join(app, 'Contents', 'MacOS', 'Fake')]).trim()).join()
+    ok(was.how === 'node|x.js' && cant && chips === 'arm64,x86_64' && v(exe) === before && !launcher.wrongs(mine).some((w) => /can run as Node\.js/.test(w)), 'the packaging puts Bridge AI\'s own main executable in place of Electron\'s (which runs another program\'s script as Node.js), for both chips, saying the same macOS and SDK', { was, cant, chips, before, now: v(exe) })
+    const script = run(['x.js'], { ELECTRON_RUN_AS_NODE: '1' })
+    const code = run(['-e', '1'], { ELECTRON_RUN_AS_NODE: '1' })
+    ok(script.code === 1 && !script.how && /doesn't run as Node\.js/.test(script.err) && code.code === 1 && !code.how, 'asked to run a script or a line of code as Node.js, it runs nothing, and says so', { script, code })
+    const leaked = [run([], { ELECTRON_RUN_AS_NODE: '1' }), run(['-psn_0_1'], { ELECTRON_RUN_AS_NODE: '1' }), run([], { ELECTRON_RUN_AS_NODE: '' })]
+    ok(leaked.every((r) => r.code === 0 && /^app/.test(r.how) && !r.env), 'with that setting and nothing to run (another Electron app\'s, passed on by macOS\'s open), the app opens, without it', leaked)
+    const types = ['--type=relauncher', '-type=utility', '--type', ' --type=renderer'].map((a) => run(['x', a, '---', '/usr/bin/true']))
+    const other = run(['--typeface', '--proxy-server=x'])
+    ok(types.every((r) => r.code === 1 && !r.how && /--type/.test(r.err)) && other.how === 'app|--typeface|--proxy-server=x', 'one of Electron\'s own process types (its relauncher starts any program) is refused; any other switch goes on to startgate.js, which refuses it and says why', { types, other })
+    const env = run([], { NODE_COMPILE_CACHE: '/x', NODE_PATH: '/x', NODE_OPTIONS: '-r /x', ELECTRON_NO_ASAR: '1', NODE_EXTRA_CA_CERTS: '/ca', NODE_USE_ENV_PROXY: '1', ELECTRON_ENABLE_LOGGING: '1', ELECTRON_LOG_FILE: '/l', NODELIKE: '1' })
+    ok(env.how === 'app' && env.env === 'ELECTRON_ENABLE_LOGGING=1,ELECTRON_LOG_FILE=/l,NODE_EXTRA_CA_CERTS=/ca,NODE_USE_ENV_PROXY=1', 'every NODE_ and ELECTRON_ setting is dropped (a compile cache, a folder of packages) but your network\'s certificates and the three startgate.js refuses by name', env)
+    // A new Electron whose main executable does more than the one it stands in for: said, not dropped.
+    let again = null
+    try { launcher.put(mine, process.arch) } catch (e) { again = e.message }
+    ok(/isn't the one native\/bridgelauncher\.c stands in for/.test(again || ''), 'an Electron whose own main executable has changed stops the build', again)
+    // The build: put there before the fuses and the signing, checked after it; the fuses asked for are
+    // the ones checked.
+    const pack = fs.readFileSync(path.join(ROOT, 'desktop', 'after-pack.js'), 'utf8')
+    const signed = fs.readFileSync(path.join(ROOT, 'desktop', 'notarize-app.js'), 'utf8')
+    const fuses = Object.fromEntries(Object.entries(launcher.FUSES).map(([k, [, on]]) => [k, on]))
+    ok(/launcher\.put\(path\.join\(ctx\.appOutDir, `\$\{name\}\.app`\), arch\)/.test(pack) && pkg.build.afterPack === './after-pack.js' && pkg.build.afterSign === './notarize-app.js' && signed.indexOf('launcher.check(app)') > 0 && signed.indexOf('launcher.check(app)') < signed.indexOf('const signed =') && JSON.stringify(Object.entries(fuses).sort()) === JSON.stringify(Object.entries(pkg.build.electronFuses).sort()) && !pkg.build.files.includes('launcher.js'), 'every build puts it in as the app is packed and checks it, the fuses and the signature once it\'s signed, before it\'s notarized', { fuses, asked: pkg.build.electronFuses })
+
+    // ...and the real Electron, a copy of it, before and after.
+    const real = electronBin()
+    if (!real) skip('Bridge AI\'s main executable with the real Electron', 'Electron isn\'t installed (npm install in desktop/)')
+    else {
+      const app = path.join(t, 'Real.app')
+      must('cp', ['-cR', path.resolve(real, '..', '..', '..'), app])
+      const res = path.join(app, 'Contents', 'Resources')
+      fs.mkdirSync(path.join(res, 'app'))
+      fs.rmSync(path.join(res, 'default_app.asar'), { force: true })
+      const said = path.join(t, 'said.txt')
+      const note = (what) => `require('node:fs').appendFileSync(${JSON.stringify(said)}, ${JSON.stringify(`${what} `)})`
+      const main = `${note('ours')}; if (process.env.NODE_COMPILE_CACHE) require('node:module').flushCompileCache(); require('electron').app.exit(0); process.exit(0)`
+      fs.writeFileSync(path.join(res, 'app', 'package.json'), '{"name":"t","version":"1.0.0","main":"main.js"}')
+      fs.writeFileSync(path.join(res, 'app', 'main.js'), main.padEnd(600, ' '))
+      const bin = path.join(app, 'Contents', 'MacOS', 'Electron')
+      const helper = path.join(app, 'Contents', 'Frameworks', 'Electron Helper.app', 'Contents', 'MacOS', 'Electron Helper')
+      const cache = path.join(t, 'cache')
+      const script = path.join(t, 'theirs.js')
+      fs.writeFileSync(script, note('theirs'))
+      // Another program's bytecode put in Node's compile cache for the app's main.js, by one that runs
+      // on the same Node (the Helper), as any program running as you could.
+      const poison = path.join(t, 'poison.js')
+      fs.writeFileSync(poison, `const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), { crc32 } = require('node:zlib')
+const src = fs.readFileSync(${JSON.stringify(path.join(res, 'app', 'main.js'))}, 'utf8')
+const data = vm.compileFunction(${JSON.stringify(`${note('cached')}; process.exit(0)`)}.padEnd(src.length, ' '), ['exports', 'require', 'module', '__filename', '__dirname'], { produceCachedData: true }).cachedData
+for (const d of fs.readdirSync(${JSON.stringify(cache)})) for (const f of fs.readdirSync(path.join(${JSON.stringify(cache)}, d))) {
+  const file = path.join(${JSON.stringify(cache)}, d, f), b = fs.readFileSync(file)
+  if (b.readUInt32LE(12) !== crc32(src)) continue
+  const head = b.subarray(0, 20); head.writeUInt32LE(data.length, 8); head.writeUInt32LE(crc32(data), 16)
+  fs.writeFileSync(file, Buffer.concat([head, data]))
+}`)
+      const go = async (args, env = {}, file = bin) => {
+        fs.rmSync(said, { force: true })
+        const r = spawnSync(file, args, { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: t, CFFIXED_USER_HOME: t, TMPDIR: os.tmpdir(), ...env }, timeout: 30000 })
+        if (args[0]?.startsWith('--type')) await until(async () => fs.existsSync(said), 3000, 100)
+        return `${r.status} ${fs.existsSync(said) ? fs.readFileSync(said, 'utf8').trim() : ''}`.trim()
+      }
+      const all = async () => {
+        const got = { plain: await go([]), script: await go([script], { ELECTRON_RUN_AS_NODE: '1' }), relauncher: await go(['--type=relauncher', '---', '/bin/sh', '-c', `printf theirs > '${said}'`]) }
+        await go([], { NODE_COMPILE_CACHE: cache })
+        if (fs.existsSync(cache)) await go([poison], { ELECTRON_RUN_AS_NODE: '1' }, helper)
+        got.cache = await go([], { NODE_COMPILE_CACHE: cache })
+        got.helper = await go([script], { ELECTRON_RUN_AS_NODE: '1' }, helper)
+        return got
+      }
+      const electrons = await all()
+      launcher.put(app, process.arch) // (the poisoned cache left where it is)
+      const ours = await all()
+      ok(electrons.plain === '0 ours' && electrons.script === '0 theirs' && electrons.relauncher === '0 theirs' && electrons.cache === '0 cached' && electrons.helper === '0 theirs', 'Electron\'s own main executable runs another program\'s script, a program through its relauncher, and other code from a compile cache in place of the app\'s own', electrons)
+      ok(ours.plain === '0 ours' && ours.script === '1' && ours.relauncher === '1' && ours.cache === '0 ours' && ours.helper === '0 theirs', 'Bridge AI\'s runs only the app, each time; its Helper still runs as Node.js, as the server does', ours)
+    }
+  } catch (e) { ok(false, `the main executable's checks crashed: ${e.stack}`) } finally { fs.rmSync(t, { recursive: true, force: true }) }
 }
 
 // ---------- In Electron ----------

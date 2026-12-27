@@ -28,16 +28,19 @@ const SOURCE = process.env.SMOKE_FROM_SOURCE === '1'
 const PORT = Number(process.env.SMOKE_PORT) || 7599
 const BASE = `http://127.0.0.1:${PORT}`
 
-// Where electron-builder puts the unpacked app on each platform (from source: this checkout).
-const app = SOURCE ? { exe: process.execPath, root: ROOT } : {
+// Where electron-builder puts the unpacked app on each platform (from source: this checkout). node:
+// what the app runs its server on, on a Mac its Helper, as its own executable never runs as Node
+// (native/bridgelauncher.c); elsewhere the app itself.
+const app = SOURCE ? { exe: process.execPath, node: process.execPath, root: ROOT } : {
   darwin: () => {
     const dir = process.arch === 'arm64' ? 'mac-arm64' : 'mac'
     const contents = path.join(DIST, dir, 'Bridge AI.app', 'Contents')
-    return { exe: path.join(contents, 'MacOS', 'Bridge AI'), root: path.join(contents, 'Resources', 'app-root') }
+    return { exe: path.join(contents, 'MacOS', 'Bridge AI'), node: path.join(contents, 'Frameworks', 'Bridge AI Helper.app', 'Contents', 'MacOS', 'Bridge AI Helper'), root: path.join(contents, 'Resources', 'app-root') }
   },
   win32: () => ({ exe: path.join(DIST, 'win-unpacked', 'Bridge AI.exe'), root: path.join(DIST, 'win-unpacked', 'resources', 'app-root') }),
   linux: () => ({ exe: path.join(DIST, 'linux-unpacked', 'bridge-ai'), root: path.join(DIST, 'linux-unpacked', 'resources', 'app-root') }),
 }[process.platform]?.()
+if (app) app.node ||= app.exe
 if (!app || !fs.existsSync(app.exe)) { console.error(`smoke: no built app found for ${process.platform} (${app?.exe})`); process.exit(1) }
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-smoke-'))
@@ -50,7 +53,7 @@ const serverFlags = createRequire(import.meta.url)('../desktop/serverflags.js')
 const { SERVER_NODE_FLAGS } = serverFlags
 // (The built copy's list, as the app hands it over on fd 5, and lockdown.js from its checked bytes.)
 const listText = SOURCE ? null : fs.readFileSync(path.join(ROOT, 'desktop', 'app-root.list'), 'utf8')
-const server = spawn(app.exe, SOURCE ? [...SERVER_NODE_FLAGS, path.join(app.root, 'server', 'index.js')] : serverFlags.serverArgs(app.root, { lockdown: serverFlags.lockdownOf(app.root, listText) }), {
+const server = spawn(app.node, SOURCE ? [...SERVER_NODE_FLAGS, path.join(app.root, 'server', 'index.js')] : serverFlags.serverArgs(app.root, { lockdown: serverFlags.lockdownOf(app.root, listText) }), {
   cwd: app.root,
   env: SOURCE ? { ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) } : { ...serverFlags.serverEnv({ ...process.env, ELECTRON_RUN_AS_NODE: '1', BRIDGE_HOME: home, BRIDGE_PORT: String(PORT) }), BRIDGE_ROOT_FD: String(serverFlags.ROOT_FD), BRIDGE_ROOT_LIST_SHA256: serverFlags.sha256(listText) },
   stdio: ['ignore', 'pipe', 'pipe', ...(SOURCE ? [] : ['ignore', 'ignore', 'pipe'])],
@@ -123,7 +126,7 @@ try {
   })
   // Electron's fuses (desktop/package.json electronFuses): Node's own options (NODE_OPTIONS) and its
   // inspector (--inspect) are off for the app and anything run on it; running as Node stays on, as
-  // the server runs that way.
+  // the server runs that way (on a Mac on the Helper only: the next check).
   await built('Electron\'s fuses are set', async () => {
     const { getCurrentFuseWire, FuseV1Options } = createRequire(path.join(ROOT, 'desktop', 'package.json'))('@electron/fuses')
     const FuseState = { DISABLE: 48, ENABLE: 49 } // ('0' and '1' in the wire: @electron/fuses' constants)
@@ -150,6 +153,39 @@ try {
   await built('a release build: not the smoke test\'s', async () => {
     if (marked && process.env.SMOKE_WINDOWS !== '1') throw new Error(`its bundle id is the smoke test's (${id}): a release never is`)
     return marked ? `the smoke test's own build (${id}, SMOKE_WINDOWS)` : `${id || 'no bundle id here'}`
+  })
+  // On a Mac, whatever runs as the app's main executable has all you allowed Bridge AI, and any program
+  // can start it: it runs nothing of theirs, however it's asked (native/bridgelauncher.c). Not a
+  // script as Node.js, not a program through Electron's relauncher, not code from a cache Node is told
+  // of. Each try in a folder of its own, where whatever ran would leave a file.
+  if (process.platform === 'darwin') await built('another program can\'t run its own code on Bridge AI\'s main executable', async () => {
+    const bundle = path.dirname(path.dirname(path.dirname(app.exe)))
+    const bad = createRequire(import.meta.url)('../desktop/launcher.js').wrongs(bundle)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-smoke-other-'))
+    const ran = path.join(dir, 'ran')
+    const script = path.join(dir, 'x.js')
+    fs.writeFileSync(script, `require('node:fs').writeFileSync(${JSON.stringify(ran)}, process.execPath)`)
+    const base = { HOME: process.env.HOME, PATH: '/usr/bin:/bin', TMPDIR: os.tmpdir(), BRIDGE_HOME: path.join(dir, 'data'), BRIDGE_PORT: String(PORT + 3) }
+    const run = (exe, args, env = {}) => spawnSync(exe, args, { encoding: 'utf8', timeout: 20000, env: { ...base, ...env } })
+    try {
+      // (--use-mock-keychain: refused by startgate.js, so a release build that got that far stops there,
+      // before any window, profile or key. The smoke test's own build isn't stopped: not tried there.)
+      const tries = {
+        'a script': run(app.exe, [script], { ELECTRON_RUN_AS_NODE: '1' }),
+        'a line of code': run(app.exe, ['-e', fs.readFileSync(script, 'utf8')], { ELECTRON_RUN_AS_NODE: '1' }),
+        'the relauncher': run(app.exe, ['--type=relauncher', '---', '/usr/bin/touch', ran]),
+        ...(marked ? {} : { 'a cache of Node\'s': run(app.exe, ['--use-mock-keychain'], { NODE_COMPILE_CACHE: path.join(dir, 'cache') }) }),
+      }
+      await new Promise((r) => setTimeout(r, 1000)) // (the relauncher's program starts as it ends)
+      for (const [k, r] of Object.entries(tries)) if (r.status !== 1) bad.push(`${k} ended with ${r.status ?? r.signal ?? r.error?.message}`)
+      if (fs.existsSync(ran)) bad.push(`code of another program's ran: ${fs.readFileSync(ran, 'utf8') || 'through the relauncher'}`)
+      if (fs.existsSync(path.join(dir, 'cache'))) bad.push('it took Node\'s cache from where it was told')
+      if (bad.length) throw new Error(bad.join('; '))
+      // The Helper does run as Node, as the server does.
+      const h = run(app.node, [script], { ELECTRON_RUN_AS_NODE: '1' })
+      if (h.status !== 0 || !fs.existsSync(ran)) throw new Error(`the Helper doesn't run as Node: ${h.stderr || h.status}`)
+      return `refused: ${Object.keys(tries).join(', ')}; the Helper runs as Node`
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
   // Each launch in a folder of its own, with a profile and a port of its own, and the stand-in keychain
   // too, so even one that started would reach no keychain and nothing of a copy installed here. code:
@@ -369,6 +405,26 @@ try {
     const secs = Math.round((Date.now() - typedAt) / 1000)
     if (!answered()) throw new Error(`no output${prompted ? '' : ' (and no prompt in 30 s)'} ${taken() ? `${secs} s after the shell took the line` : 'and the line never showed'}; the terminal showed: ${JSON.stringify(shown().replace(/(\r?\n)+/g, '⏎').slice(-400))}`)
     return `answered ${secs} s after it was typed`
+  })
+  // On a Mac, all the server runs as Node or hands others to run (the terminal host, the agents' `node`,
+  // the MCP server by the file other apps' settings name) is on the Helper, never the app's own
+  // executable, and works. An older version's settings name these same files, in the same places.
+  if (process.platform === 'darwin') await built('the terminal host, the agents\' node and the MCP server run on the Helper', async () => {
+    const real = fs.realpathSync(app.node)
+    const host = Number(JSON.parse(fs.readFileSync(path.join(home, 'host', 'host.json'), 'utf8')).pid)
+    // (By the file it runs, as install.sh looks: it names itself, so ps shows that name.)
+    const files = spawnSync('/usr/sbin/lsof', ['-a', '-p', String(host), '-d', 'txt', '-Fn'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.startsWith('n')).map((l) => l.slice(1))
+    if (!files.includes(real) || files.includes(fs.realpathSync(app.exe))) throw new Error(`the terminal host (${host}) runs on ${files[0] || 'nothing'}`)
+    const env = { HOME: process.env.HOME, PATH: '/usr/bin:/bin', TMPDIR: os.tmpdir() }
+    const shim = path.join(home, 'cache', 'node', 'node')
+    const n = spawnSync(shim, ['-p', 'process.execPath'], { encoding: 'utf8', timeout: 20000, env })
+    if (n.status !== 0 || fs.realpathSync(n.stdout.trim()) !== real) throw new Error(`the agents' node: ${n.stderr || n.stdout || n.status}`)
+    // (The file other apps' MCP settings name, started as they do: it says who it is.)
+    const file = (await (await get('/api/mcp-server')).json()).command?.command
+    if (!file || !fs.readFileSync(file, 'utf8').includes(app.node)) throw new Error(`${file || 'the MCP command'} doesn't run on the Helper`)
+    const m = spawnSync(file, [], { encoding: 'utf8', timeout: 20000, env, input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } } })}\n` })
+    if (!/"serverInfo"/.test(m.stdout)) throw new Error(`the MCP server: ${m.stderr || m.stdout || m.status}`)
+    return path.basename(real)
   })
   // The app itself: its windows, and the line between them and its own server (smokewindows.js).
   // Asked for (SMOKE_WINDOWS=1), as it opens the app's windows on the screen; a built Mac app's only.
