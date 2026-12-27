@@ -7,11 +7,10 @@ import { useSetupPlan } from '../setupPlan.js'
 import { t, tx, locale } from '../i18n/index.js'
 import { Failure } from './ReportThis.jsx'
 
-export { useSetupPlan }
-
 // Everything Bridge AI uses, set up at once (server: /api/setup/plan and /api/setup/run): what's
-// left on this computer, each with whether it's ready, going, or yours to allow. In setup (the first
-// step) and in Settings › General, so "Later" is never lost.
+// left on this computer, each with whether it's ready, going, or yours to allow. In Settings › Agents &
+// Models › Agents, under the agents (AgentSetup.jsx): the first run asks about none of it, and each
+// sets itself up the first time it's used.
 const ITEMS = {
   node: [tx('Node.js'), tx('So any coding agent installs in one click.')],
   devtools: [tx('Developer tools'), tx('Apple\'s command line tools, so git works for your agents and the Chief of Staff without macOS stopping to ask. About 1 GB from Apple, so it takes a while.')],
@@ -29,9 +28,7 @@ const listOf = (names) => new Intl.ListFormat(locale(), { type: 'conjunction' })
 const name = (id) => t(ITEMS[id]?.[0] || id)
 const about = (i) => t(i.id === 'calendar' && !i.via ? CALENDAR_OWN : ITEMS[i.id]?.[1] || '')
 // "Already set up, so left as it is": the items set up before this list first showed.
-export const alreadyLine = (ids) => (ids.length ? t('Already set up, so left as it is: {list}', { list: listOf(ids.map(name)) }) : null)
-// What a run set out to do, once all of it is ready.
-export const readyLine = (ids) => t('Set up and ready: {list}.', { list: listOf(ids.map(name)) })
+const alreadyLine = (ids) => (ids.length ? t('Already set up, so left as it is: {list}', { list: listOf(ids.map(name)) }) : null)
 const WHY = { calendars: tx('Bridge AI needs your permission to read Calendar. Your events stay on this computer.'), 'full-disk': tx("Bridge AI needs Full Disk Access to read Mail's local index. Nothing leaves your Mac.") }
 
 function stateOf(i) {
@@ -44,9 +41,8 @@ function stateOf(i) {
 }
 
 // What the Set up Bridge AI tab is waiting for you to do, said where you are: your Mac's password
-// (typed right here, into that tab's terminal, so setup's dialog or Settings needn't be closed for
-// it), a key, or macOS's own window for the developer tools. onOpen: show the tab itself.
-export function NeedsYou({ plan, onOpen }) {
+// (typed right here, into that tab's terminal, so Settings needn't be closed for it), a key, or macOS's own window for the developer tools. onOpen: show the tab itself.
+function NeedsYou({ plan, onOpen }) {
   const what = plan?.needsYou
   if (!what) return null
   const here = !viaRelay && !!plan.paneId && what !== 'window'
@@ -65,25 +61,21 @@ export function NeedsYou({ plan, onOpen }) {
   )
 }
 
-// The list. onOpen: show a terminal tab (the developer tools and Homebrew install there). only:
-// 'basic', just what agents need. onRetry: Try again, once nothing's going and something didn't
-// work or isn't set up (setup has it; Settings has its own button for what's left).
-export function SetupList({ plan, onOpen, reload, only = null, onRetry = null }) {
+// The list. onOpen: show a terminal tab (the developer tools and Homebrew install there).
+function SetupList({ plan, onOpen, reload }) {
   const [open, setOpen] = useState(null) // the item whose Allow is open
   // Set up before the list first showed: named once below it, not listed (so nothing you have is
   // offered again). Whatever gets set up while it shows stays, as Ready.
   const [had, setHad] = useState(null)
   useEffect(() => { if (plan && !had) setHad(plan.items.filter((i) => i.state === 'done').map((i) => i.id)) }, [plan, had])
   if (!plan || !had) return <div className="skeleton-rows"><div /><div /></div>
-  const mine = plan.items.filter((i) => !only || i.basic)
-  const items = mine.filter((i) => !had.includes(i.id))
-  const kept = mine.filter((i) => had.includes(i.id)).map((i) => i.id)
-  const again = onRetry && !plan.running && items.some((i) => ['todo', 'failed'].includes(i.state) && i.canRun !== false)
+  const items = plan.items.filter((i) => !had.includes(i.id))
+  const kept = plan.items.filter((i) => had.includes(i.id)).map((i) => i.id)
   // Part of it here already (ffmpeg, say): what it adds.
   const adds = (i) => (i.state !== 'done' && i.parts && i.needs?.length && i.needs.length < i.parts.length ? t('Adds only {list}. The rest is already here.', { list: listOf(i.needs.map((n) => t(PART[n] || n))) }) : null)
   return (
     <>
-      {!only && <NeedsYou plan={plan} onOpen={onOpen} />}
+      <NeedsYou plan={plan} onOpen={onOpen} />
       {items.length > 0
         ? <ul className="sa-list">
         {items.map((i) => (
@@ -98,20 +90,18 @@ export function SetupList({ plan, onOpen, reload, only = null, onRetry = null })
           </li>
         ))}
         </ul>
-        : !only && <p className="sa-all"><Icon name="check" size={13} /> {t('Everything Bridge AI uses is already set up here.')}</p>}
+        : <p className="sa-all"><Icon name="check" size={13} /> {t('Everything Bridge AI uses is already set up here.')}</p>}
       {items.length > 0 && kept.length > 0 && <p className="muted small sa-kept">{alreadyLine(kept)}</p>}
-      {!items.length && only && <p className="muted small sa-kept">{alreadyLine(kept)}</p>}
       {plan.openId && plan.running && !plan.needsYou && (
         <p className="muted small sa-note"><Icon name="terminal" size={12} /> {t('The programs install in the Set up Bridge AI tab.')}
           {onOpen && <button type="button" className="link-btn small" onClick={() => onOpen(plan.openId)}>{t('Show it')}</button>}
         </p>
       )}
-      {again && <div className="sa-again"><button type="button" className="btn small" onClick={onRetry}>{t('Try again')}</button></div>}
     </>
   )
 }
 
-// Settings › General: the same list, and one button for what's left.
+// The section: the list, and one button for what's left, which says first whether it'll ask anything.
 export default function SetupAll({ onOpen }) {
   const { plan, load, run } = useSetupPlan()
   const [err, setErr] = useState(null)
@@ -122,12 +112,10 @@ export default function SetupAll({ onOpen }) {
       <h4>{t('Set up')}</h4>
       <p className="muted small">{t('What Bridge AI uses besides your agents. Set up everything that\'s left in one go, and allow what macOS asks about here.')}</p>
       <SetupList plan={plan} onOpen={onOpen} reload={load} />
-      {left.length > 0 && <div><button type="button" className="btn small primary" disabled={plan?.running} onClick={go}>{plan?.running ? t('Setting up…') : t('Set up everything that\'s left')}</button></div>}
-      <div className="sa-router" data-setup-router>
-        <span className="sa-router-text">
-          <b>{t('Default Model Flow & Auto-Handoff')}</b>
-          <span className="muted small">{t('Configure fallback models, automatic offline local routing, and autonomous agent handoff when limits hit.')}</span>
-        </span>
+      {left.length > 0 && <div><button type="button" className="btn small" disabled={plan?.running} onClick={go}>{plan?.running ? t('Setting up…') : t('Set up everything that\'s left')}</button></div>}
+      {!plan?.running && left.some((i) => ['devtools', 'homebrew'].includes(i.id)) && <p className="muted small sa-expect">{t('It asks for your computer\'s password once, typed here, and carries on in the background. If macOS opens a window for the developer tools, click Install, then Agree.')}</p>}
+      <div className="sa-item sa-router" data-setup-router>
+        <span className="sa-main"><b>{t('Default Model Flow & Auto-Handoff')}</b><small>{t('What carries on when a plan reaches its limit: other models, one on this computer, or another agent.')}</small></span>
         <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'model-router' } }))}>{t('Configure')}</button>
       </div>
       {err && <p className="error-text small"><Failure error={err} /></p>}

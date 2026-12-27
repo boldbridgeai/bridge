@@ -230,7 +230,7 @@ async function connect(info, { control, keep }, seen = {}) {
       r = await link.request({ t: 'proof', proof: proof(info.token, 'server', host.nonce, mine) }, 5000)
     } else r = await link.request({ t: 'hello', token: info.token, protocol: PROTOCOL, control, keep }, 5000)
     if (!its(r)) throw new Error('not the host')
-    link.info = { ...info, version: r.version, protocol: r.protocol }
+    link.info = { ...info, version: r.version, protocol: r.protocol, ends: !!r.ends }
     link.proved = true
   } catch (e) {
     sock.destroy()

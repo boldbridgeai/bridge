@@ -9,6 +9,7 @@ import Console, { carryAgentView } from './Console.jsx'
 import { carryDraft } from './Composer.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import Icon from './Icon.jsx'
+import SignInHost from './SignInSheet.jsx'
 import { useFleet, usePoll, machineId, embedded } from '../api.js'
 import { StudioPage } from '../lazy.jsx'
 import { CHANNEL, STUDIO, openWindow, studioId, studioOf, tell } from './windows.js'
@@ -156,6 +157,7 @@ function SoloAgent({ paneId: initialPaneId }) {
   return (
     <div className="solo">
       <SettleHost />
+      <SignInHost solo />
       <Dictation conf={conf?.dictation} onScreen={() => paneId} looking={agent && !embedded ? { machine: machineId, pane: paneId, name: nameOf(agent) } : null} />
       {!fleet ? <div className="pad"><div className="skeleton-rows"><div /><div /></div></div>
         : agent

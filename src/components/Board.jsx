@@ -102,7 +102,7 @@ function Tile({ a, p, selected, onOpen, onOpenInHerdr, onOpenSide }) {
           {a.tab && !/^\d+$/.test(a.tab) && <><Icon name="chevron" size={10} /><span>{a.tab}</span></>}
           {a.cloud?.repo && <><Icon name="chevron" size={10} /><span>{a.cloud.repo}</span></>}
           <span className={`tile-kind ${a.crew ? 'crew' : ''}`}>{a.crew ? t('crew · {kind}', { kind: a.kind }) : a.cloud ? t('{label} cloud', { label: a.cloud.label }) : a.kind}</span>
-          {a.account && <span className="acct-tag" title={t('On the {account} account', { account: a.account })}>{a.account}</span>}
+          {a.local ? <span className="here-tag" role="img" title={t('On this computer: {model}', { model: a.local.label || '' })} aria-label={t('On this computer')}><Icon name="laptop" size={12} /></span> : a.account && <span className="acct-tag" title={t('On the {account} account', { account: a.account })}>{a.account}</span>}
         </div>
         {awayWord(a) ? <p className="tile-preview">{awayWord(a)}</p> : p?.tool && a.status === 'working'
           ? <p className="tile-preview mono"><Icon name="tool" size={11} /> {p.tool}</p>

@@ -7,7 +7,7 @@
 // messages, checked for coming from there (its port, from this computer's list of your devices).
 // Dictation here, with the focus in it or nothing focused and it on screen: the words are handed to
 // its page, which puts them where they'd have gone had they been said there; and what's started in
-// it (its mic button, Ask out loud) this page listens for, giving it the words (dictation/controller.js).
+// it (its mic button, Talk) this page listens for, giving it the words (dictation/controller.js).
 // The computer this window runs on, in a tab of another device's window at its port: its page
 // doesn't go in another computer's (server/index.js ownFrames), so the tab offers to switch instead.
 import { useEffect, useMemo, useRef } from 'react'

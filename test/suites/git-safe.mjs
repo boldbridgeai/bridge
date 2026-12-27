@@ -49,7 +49,7 @@ const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${n
 const slash = (p) => String(p).replace(/\\/g, '/')
 
 // ---------- In this process: each module as the server runs it ----------
-const U = path.join(OUT, 'git-safe-unit')
+const U = path.join(OUT, `git-safe-unit${process.env.BRIDGE_TEST_BROWSER === 'webkit' ? '-webkit' : ''}`) // (both browsers' runs can go at once)
 fs.rmSync(U, { recursive: true, force: true })
 fs.mkdirSync(U, { recursive: true })
 process.env.BRIDGE_HOME = path.join(U, 'data') // (this process's own: nothing of yours)

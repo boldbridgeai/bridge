@@ -247,7 +247,8 @@ export async function findFiles(root, q, limit = 60) {
   const { realRoot } = await safePath(root, '')
   let files = null
   const tracked = await gitOut(realRoot, ['ls-files', '--cached', '--others', '--exclude-standard'])
-  if (tracked != null) files = tracked.split('\n').filter(Boolean)
+  // (None at all: a folder another repository around it ignores, or a new one. Its files are there all the same.)
+  if (tracked?.trim()) files = tracked.split('\n').filter(Boolean)
   if (!files) {
     files = []
     const walk = async (dir, depth) => {

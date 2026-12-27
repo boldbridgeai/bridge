@@ -623,6 +623,16 @@ try {
     const botsBeta = await studio.api('/settings', { trials: { 'slack-bot': true } }, 'PATCH').catch((e) => e)
     ok([bots, botsBeta].every((r) => r instanceof Error && /An agent is using Studio's screen/.test(r.message || '')) && (await studio.api('/config')).features?.bots === false, 'Bots turned back on, by its switch or its old Beta one: waits for someone there too', [bots.message, botsBeta.message])
     ok(/An agent is using Studio's screen/.test(pair.message || '') && /An agent is using Studio's screen/.test(beta.message || ''), 'while an agent has the screen, with nobody at Studio lately: pairing a phone and turning on a Beta Feature wait for someone there', [pair.message, beta.message])
+    // An agent or Node.js set up, an account signed in to, a model downloaded or deleted.
+    const sets = [
+      ['/setup/agents', { kinds: ['codex'] }], ['/setup/install/codex', {}], ['/tools/node', {}],
+      ['/accounts/claude-default/login', {}], ['/signin/claude', {}], ['/signins/w9:p9/code', { code: 'a-code' }],
+      ['/llm/download', { model: 'gemma-4-e2b' }], ['/llm?model=gemma-4-e2b', null, 'DELETE'],
+    ]
+    const setUp = []
+    for (const [p, b, m] of sets) setUp.push([p, (await studio.api(p, b, m).catch((e) => e)).j?.code])
+    ok(setUp.every(([, c]) => c === 'agentScreen'), 'setting up an agent or Node.js, signing in, a sign-in\'s code, downloading a model and deleting one: wait for someone there too', setUp)
+    ok(Array.isArray((await studio.api('/setup/agents')).agents) && !!(await studio.api('/llm')).models, 'while looking at them doesn\'t')
     // What it could click or type to have its own way: an answer to what an agent waits on, or its
     // modes cycled toward asking for nothing (shift+tab), however it's typed in.
     const tabKeys = await studio.api(`/panes/${enc(A.pane)}/input`, { steps: [{ keys: ['shift+tab'] }] }).catch((e) => e)
@@ -1274,8 +1284,10 @@ try {
     await p.locator('.mention-menu .slash-item.k-screen').click()
     const back = await until(async () => ((await studio.api('/fleet?all=1')).agents || []).find((a) => a.title !== undefined && a.paneId !== C.pane && a.tab === 'Older' && a.screenTools), 30000, 400)
     ok(!!back, 'picked: started again in its conversation, with the screen tools', back && { paneId: back.paneId, screenTools: back.screenTools })
-    // (Its stand-in writes what it was started with once it runs, a moment after the fleet lists it.)
-    const backArgs = await until(() => { const l = lines(started).at(-1); return l?.includes('--resume') && l }, 10000, 200) || lines(started).at(-1) || []
+    // (Its stand-in writes what it was started with once it runs, a moment after the fleet lists it.
+    // The app's page asks it for its sign-in as well, at any moment: that isn't a start.)
+    const last = () => lines(started).findLast((l) => l[0] !== 'auth')
+    const backArgs = await until(() => { const l = last(); return l?.includes('--resume') && l }, 10000, 200) || last() || []
     ok(backArgs.includes('--resume') && backArgs.includes('acceptEdits'), 'as it was started: Edit freely', backArgs)
     // Hand to an agent, from another of your devices, opens it here so: ?agent=<pane>&screen=1.
     await p.goto(`${studio.url}/?agent=${enc(A.pane)}&screen=1`)

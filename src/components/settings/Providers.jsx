@@ -5,9 +5,9 @@
 // Across Every Provider has its switch after the providers (EveryProvider). The model for each task is the
 // next tab's, Which Model Does What (WhichModel, below), with every other model Bridge AI picks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, refetch, settingsChanged } from '../../api.js'
+import { api, refetch, settingsChanged, usePoll } from '../../api.js'
 import Icon from '../Icon.jsx'
-import { AllowKeychain, Left, nameOf, makeDefault, removeAccount, signOut, DefaultTag, weekResets, slotsOf, ColorPick } from '../AccountMenu.jsx'
+import { AllowKeychain, Left, nameOf, statusText, windowsOf, makeDefault, removeAccount, signOut, DefaultTag, weekResets, slotsOf, ColorPick } from '../AccountMenu.jsx'
 import { t, tn, tx } from '../../i18n/index.js'
 import { addAccount } from '../../addaccount.js'
 import ProviderIcon, { AgentIcon } from './ProviderIcon.jsx'
@@ -18,8 +18,11 @@ import { retiredText } from '../RetiredNote.jsx'
 import { Advanced, More } from './Advanced.jsx'
 import { useSettings, useSwitch } from './General.jsx'
 import { useFeature } from '../../trials.js'
+import { openModels } from '../models/open.js'
 import { ago } from '../Machines.jsx'
 import './providers.css'
+import ModelSelect from '../picker/ModelSelect.jsx'
+import { chatRows, nameOfId } from '../../models.js'
 
 // The groups that are under Advanced, and where.
 const LATER = { clouds: 40, hosted: 50, speech: 60 }
@@ -95,10 +98,10 @@ function AccountRow({ a, kind, auto, only, slots, others, onChange, onUp, onDown
             {under && <small className="muted">{under}</small>}
           </span>}
       <span className="pv-acct-state"><Chip tone={chip.tone}>{chip.text}</Chip></span>
-      <span className="pv-acct-left">{a.signedIn !== false && <Left a={a} slots={slots} />}</span>
+      <span className="pv-acct-left">{a.signedIn !== false && (windowsOf(a).length > 0 || statusText(a) !== t('signed in')) && <Left a={a} slots={slots} />}</span>
       <span className="pv-acct-acts">
         {!isDefault && <button type="button" className="btn small" onClick={() => act('default')} disabled={!!busy} title={t('New agents start on {name}', { name: shown })}><Icon name="star" size={11} />{t('Make default')}</button>}
-        <button type="button" className="btn small" onClick={() => act('login')} disabled={!!busy} title={t("Runs the agent's own sign-in for this account, in a terminal tab you can follow")}>
+        <button type="button" className="btn small" onClick={() => act('login')} disabled={!!busy} title={t("The agent's own sign-in, for this account only")}>
           {a.signedIn ? t('Sign in again') : t('Sign in')}
         </button>
         {a.signedIn !== false && <button type="button" className="ghost-btn" onClick={() => act('logout')} disabled={!!busy} title={a.isDefault ? t('Signs the agent itself out on this computer, in the terminal too') : t("Signs it out. It stays here, to sign in again.")}>{busy === 'logout' ? t('Signing out…') : t('Sign out')}</button>}
@@ -297,261 +300,27 @@ function Editor({ p, labels, installedSet, onSaved }) {
   )
 }
 
-// The local models built into Bridge AI (server/llm.js): curated US open-source models (Gemma 4,
-// OpenAI GPT-OSS, Meta Llama & Muse Glimmer, Microsoft Phi-4, NVIDIA Nemotron, IBM Granite) plus
-// any GGUF model downloaded from Hugging Face, run by llama.cpp that came with the app. Shown only
-// where one can run (8 GB of memory or more, a llama.cpp build that loads here), with the one
-// recommended for this computer's memory and GPU at the top, all other runnable models below it,
-// larger models needing more hardware in a collapsible list, and an on-demand Hugging Face GGUF
-// picker. Nothing downloads or contacts Hugging Face until you explicitly click Search or Download.
-const gbOf = (mb) => (mb / 1000).toFixed(1)
-const fmtDownloads = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n || 0))
-const HF_QUICK = ['Llama', 'GPT-OSS', 'Gemma 4', 'Phi-4', 'Nemotron', 'Granite', 'Mistral']
-const HF_REPO_INPUT = /^(?:https?:\/\/huggingface\.co\/)?([A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,120})\/?$/i
-
-function HfBrowser({ busy, onDownload }) {
-  const [query, setQuery] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [err, setErr] = useState(null)
-  const [results, setResults] = useState(null) // null | [{ repo, author, name, downloads, license, gated }]
-  const [repoData, setRepoData] = useState(null) // null | { repo, rev, author, name, license, gated, context, files }
-
-  const inspectRepo = async (repo) => {
-    setLoading(true); setErr(null)
-    try {
-      const data = await api(`/llm/hf/files?repo=${encodeURIComponent(repo)}`)
-      setRepoData(data)
-    } catch (e) { setErr(e.message) } finally { setLoading(false) }
-  }
-
-  const runSearch = async (raw) => {
-    const q = String(raw ?? query).trim()
-    if (!q) return
-    setQuery(q)
-    const direct = HF_REPO_INPUT.exec(q)
-    if (direct) { setResults(null); return inspectRepo(direct[1]) }
-    setLoading(true); setErr(null); setRepoData(null)
-    try {
-      const data = await api(`/llm/hf/search?q=${encodeURIComponent(q)}`)
-      setResults(data.results || [])
-    } catch (e) { setErr(e.message) } finally { setLoading(false) }
-  }
-
-  const startDownload = async (file) => {
-    if (!repoData) return
-    await onDownload({
-      repo: repoData.repo,
-      rev: repoData.rev,
-      files: file.files,
-      label: file.label,
-      by: repoData.author,
-      license: repoData.license,
-      context: repoData.context,
-    })
-  }
-
-  return (
-    <details className="pv-builtin-more pv-builtin-hf" data-hf-browser>
-      <summary><ProviderIcon id="huggingface" size={14} name="Hugging Face" /> {t('Download another GGUF model from Hugging Face')}</summary>
-      <div className="pv-hf-body">
-        <form className="pv-hf-search" onSubmit={(e) => { e.preventDefault(); runSearch() }}>
-          <input
-            type="search"
-            className="st-input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('Search Hugging Face GGUF models or paste owner/repo…')}
-            aria-label={t('Search Hugging Face GGUF models')}
-            spellCheck={false}
-          />
-          <button type="submit" className="btn small" disabled={loading || !query.trim()}>{loading ? t('Searching…') : t('Search')}</button>
-        </form>
-        <div className="pv-hf-chips">
-          {HF_QUICK.map((term) => (
-            <button key={term} type="button" className="pv-hf-chip" disabled={loading} onClick={() => runSearch(term)}>{term}</button>
-          ))}
-        </div>
-        {err && <p className="pv-note pv-err">{err}</p>}
-        {repoData && (
-          <div className="pv-hf-files" data-hf-repo={repoData.repo}>
-            <div className="pv-hf-repo-head">
-              {results && <button type="button" className="ghost-btn small" onClick={() => setRepoData(null)}>{t('← Results')}</button>}
-              <b>{repoData.repo}</b>
-              <span className="muted small">{t('{license} · {ctx}K context', { license: repoData.license, ctx: Math.round((repoData.context || 32768) / 1024) })}</span>
-              <a className="ghost-btn small" href={`https://huggingface.co/${repoData.repo}`} target="_blank" rel="noreferrer"><Icon name="external" size={11} /></a>
-            </div>
-            {repoData.gated && <p className="pv-note small pv-local-warn">{t('This repository is gated on Hugging Face and cannot be downloaded without access approval.')}</p>}
-            {!repoData.files?.length ? (
-              <p className="muted small">{t('No compatible GGUF model files were found in this repository.')}</p>
-            ) : (
-              <ul className="pv-hf-list">
-                {repoData.files.map((f) => (
-                  <li key={f.id} className={`pv-hf-item${f.fits ? '' : ' nofit'}`} data-hf-file={f.file}>
-                    <span className="pv-builtin-name">
-                      <span className="pv-builtin-title">
-                        <b>{f.quant}</b>
-                        <span className="muted small">{t('{size} GB', { size: gbOf(f.mb) })}{f.parts > 1 ? ` · ${t('{n} parts', { n: f.parts })}` : ''}</span>
-                        {f.recommended && <span className="pv-chip pv-chip-local">{t('Fits best')}</span>}
-                      </span>
-                      <span className={`small ${f.fits ? 'muted' : 'pv-local-warn'}`}>
-                        {f.fits ? f.file : f.why}
-                      </span>
-                    </span>
-                    <span className="pv-builtin-acts">
-                      {f.have ? (
-                        <span className="mt-state good"><Icon name="check" size={12} /> {t('Downloaded')}</span>
-                      ) : (
-                        <button type="button" className={`btn small${f.recommended ? ' primary' : ''}`} disabled={busy || !f.fits || repoData.gated} onClick={() => startDownload(f)}>
-                          <Icon name="download" size={12} /> {t('Download ({size} GB)', { size: gbOf(f.mb) })}
-                        </button>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-        {!repoData && results && (
-          results.length === 0 ? (
-            <p className="muted small">{t('No GGUF models matched that search on Hugging Face.')}</p>
-          ) : (
-            <ul className="pv-hf-list" data-hf-results>
-              {results.map((r) => (
-                <li key={r.repo} className="pv-hf-item" data-hf-result={r.repo}>
-                  <span className="pv-builtin-name">
-                    <span className="pv-builtin-title">
-                      <b>{r.repo}</b>
-                      {r.gated && <span className="pv-chip">{t('Gated')}</span>}
-                    </span>
-                    <span className="muted small">{t('{license} · {n} downloads', { license: r.license, n: fmtDownloads(r.downloads) })}</span>
-                  </span>
-                  <span className="pv-builtin-acts">
-                    <button type="button" className="btn small" disabled={loading || r.gated} onClick={() => inspectRepo(r.repo)}>{t('Pick file')}</button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )
-        )}
-      </div>
-    </details>
-  )
-}
-
-function BuiltinModel({ onChange }) {
-  const [s, setS] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState(null)
-  const [maker, setMaker] = useState('all')
-  const load = useCallback(() => api('/llm').then((x) => { setS(x); return x }, () => { setS(null); return null }), [])
-  useEffect(() => { load() }, [load])
-  const going = !!s?.models?.some((m) => m.downloading && !m.downloading.error)
-  // While one downloads: its progress, each second, and the model lists told once it's here.
-  useEffect(() => {
-    if (!going) return undefined
-    const id = setInterval(async () => { const x = await load(); if (x && !x.models?.some((m) => m.downloading && !m.downloading.error)) { settingsChanged(); onChange?.() } }, 1000)
-    return () => clearInterval(id)
-  }, [going, load, onChange])
-  const makers = useMemo(() => {
-    if (!s?.models?.length) return []
-    const set = new Set()
-    for (const m of s.models) set.add(m.custom ? 'Hugging Face' : m.by)
-    return [...set]
-  }, [s?.models])
-  if (!s?.offered) return null
-  const act = async (fn) => {
-    setBusy(true); setErr(null)
-    try { setS(await fn()); settingsChanged(); onChange?.() } catch (e) { setErr(e.message) } finally { setBusy(false) }
-  }
-  const use = (id) => act(async () => { await api('/settings', { method: 'PATCH', body: { llmModel: id } }); return api('/llm') })
-  const rec = s.recommended
-  const activeMaker = maker === 'all' || makers.includes(maker) ? maker : 'all'
-  const visible = activeMaker === 'all' ? s.models : s.models.filter((m) => (m.custom ? 'Hugging Face' : m.by) === activeMaker)
+// Open Models, in one row: what's in use or on its way, and the way to the page itself
+// (../models/OpenModels.jsx), where they're found, downloaded, chatted with and removed.
+function OpenModelsRow({ onChange }) {
+  const { data: s } = usePoll('/llm', 10_000)
+  const using = s?.using?.id
+  const seen = useRef(using)
+  useEffect(() => { if (seen.current !== using) { seen.current = using; onChange?.() } }, [using, onChange])
+  if (!s) return null
+  const going = s.models?.find((m) => m.downloading && !m.downloading.error)
+  const more = s.models?.filter((m) => m.have && !m.using).length || 0
   return (
     <div className="pv-builtin" data-builtin-model>
-      <div className="pv-builtin-head">
-        <span className="pv-builtin-icon" aria-hidden="true"><Icon name="laptop" size={16} /></span>
-        <span className="pv-builtin-name">
-          <b>{t('Local model on this computer')}</b>
-          {rec && <span className="muted small" data-recommended={rec.id}>{rec.held
-            ? t('Recommended here: {model} ({n} GB of memory, processor only)', { model: rec.label, n: rec.memGB })
-            : t('Recommended here: {model} ({n} GB of memory)', { model: rec.label, n: rec.memGB })}{!rec.held && s.gpu ? ` · ${s.gpu}` : ''}</span>}
-        </span>
-      </div>
-      {makers.length > 1 && s.models.length > 4 && (
-        <div className="pv-builtin-filters" role="group" aria-label={t('Filter local models by maker')}>
-          <button type="button" className={`pv-hf-chip${activeMaker === 'all' ? ' on' : ''}`} onClick={() => setMaker('all')}>{t('All ({n})', { n: s.models.length })}</button>
-          {makers.map((name) => (
-            <button key={name} type="button" className={`pv-hf-chip${activeMaker === name ? ' on' : ''}`} onClick={() => setMaker(name)}>{name}</button>
-          ))}
-        </div>
-      )}
-      <ul className="pv-builtin-models">
-        {visible.map((m) => {
-          const dl = m.downloading
-          const getting = !!dl && !dl.error
-          return (
-            <li key={m.id} className={`pv-builtin-model${m.using ? ' on' : ''}${m.recommended ? ' rec' : ''}`} data-llm={m.id}>
-              <span className="pv-builtin-name">
-                <span className="pv-builtin-title">
-                  <b>{m.label}</b>
-                  {m.recommended && <span className="pv-chip pv-chip-local">{t('Recommended')}</span>}
-                  {m.custom && <span className="pv-chip">{t('Hugging Face')}</span>}
-                </span>
-                <span className="muted small">{t('By {by}, {size} GB, {license}', { by: m.by, size: gbOf(m.mb), license: m.license })}</span>
-                {m.note && <span className="muted small pv-builtin-why">{m.note}</span>}
-              </span>
-              <span className="pv-builtin-acts">
-                {getting ? (
-                  <>
-                    <span className="muted small">{t('Downloading {n}%', { n: dl.percent })}</span>
-                    <button type="button" className="ghost-btn" disabled={busy} onClick={() => act(() => api(`/llm?model=${encodeURIComponent(m.id)}`, { method: 'DELETE' }))}>{t('Cancel')}</button>
-                  </>
-                ) : m.have ? (
-                  <>
-                    {m.using ? <span className="mt-state good"><Icon name="check" size={12} /> {t('In use')}</span>
-                      : <><span className="mt-state good"><Icon name="check" size={12} /> {t('Ready')}</span><button type="button" className="btn small" disabled={busy} onClick={() => use(m.id)}>{t('Use this')}</button></>}
-                    <button type="button" className="btn small danger-soft" disabled={busy} onClick={() => act(() => api(`/llm?model=${encodeURIComponent(m.id)}`, { method: 'DELETE' }))}><Icon name="trash" size={12} /> {t('Remove')}</button>
-                  </>
-                ) : (
-                  <button type="button" className={`btn small${m.chosen ? ' primary' : ''}`} disabled={busy} onClick={() => act(() => api('/llm/download', { method: 'POST', body: { model: m.id } }))}>
-                    <Icon name="download" size={12} /> {dl?.error ? t('Try again') : t('Download ({size} GB)', { size: gbOf(m.mb) })}
-                  </button>
-                )}
-              </span>
-              {getting && <span className="vs-bar" role="progressbar" aria-valuenow={dl.percent} aria-valuemin={0} aria-valuemax={100} aria-label={t('Downloading {model}', { model: m.label })}><span style={{ width: `${dl.percent}%` }} /></span>}
-              {dl?.error && <p className="pv-note pv-err">{dl.error}</p>}
-            </li>
-          )
-        })}
-      </ul>
-      {s.hidden?.length > 0 && (
-        <details className="pv-builtin-more" data-builtin-larger>
-          <summary>{t('Models for larger hardware ({n})', { n: s.hidden.length })}</summary>
-          <ul className="pv-builtin-models pv-builtin-hidden">
-            {s.hidden.map((m) => (
-              <li key={m.id} className="pv-builtin-model dim" data-llm-hidden={m.id}>
-                <span className="pv-builtin-name">
-                  <span className="pv-builtin-title">
-                    <b>{m.label}</b>
-                    {m.memGB && <span className="pv-chip">{t('{n} GB+', { n: m.memGB })}</span>}
-                  </span>
-                  <span className="muted small">{t('By {by}, {size} GB, {license}', { by: m.by, size: gbOf(m.mb), license: m.license })}</span>
-                  <span className="muted small pv-builtin-why">{m.why}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      <HfBrowser busy={busy} onDownload={(hf) => act(() => api('/llm/download', { method: 'POST', body: { hf } }))} />
-      <p className="muted small" title={`${t('Free, private and works offline. Good at rewriting text, Edit by voice, questions about a meeting and notes for short meetings; weaker than your cloud model at long meetings and diagrams.')} ${s.using
-        ? t('In every model list, marked on this computer. With Auto, Bridge AI runs short jobs on it and keeps long meetings and diagrams on Claude and your other models.')
-        : t('Downloaded once from Hugging Face, only when you click Download. What you give it never leaves this computer.')}`}>{s.using
-        ? t('{model} is in use, in every model list. What you give it never leaves this computer.', { model: s.using.label })
-        : t('Free and offline, downloaded only when you click Download. What you give it never leaves this computer.')}</p>
-      {err && <p className="pv-note pv-err">{err}</p>}
+      <span className="pv-builtin-icon" aria-hidden="true"><Icon name="cube" size={16} /></span>
+      <span className="pv-builtin-name">
+        <b>{t('Open Models')}</b>
+        <span className="muted small" data-builtin-now>{!s.offered ? <span title={s.detail || undefined}>{`${s.why || t('None can run on this computer')}.`}</span>
+          : going ? t('Downloading {model}: {n}%', { model: going.label, n: going.downloading.percent })
+            : s.using ? (more ? t("{model} is in use for Bridge AI's jobs. Also downloaded: {n}.", { model: s.using.label, n: more }) : t("{model} is in use for Bridge AI's jobs.", { model: s.using.label }))
+              : t('Free, private and with no internet needed, on this computer. None downloaded yet.')}</span>
+      </span>
+      <button type="button" className="btn small" onClick={() => openModels()}>{t('Open Models')}</button>
     </div>
   )
 }
@@ -560,7 +329,7 @@ function BuiltinModel({ onChange }) {
 // (Auto: short ones here, long meetings and diagrams on your cloud model; On this computer; Cloud
 // first, with what Auto does on this computer now: offered where a model can run here, and for live
 // suggestions only with a GPU), or on a model of its own from any provider, with others to fall back
-// on, in order (ModelPick). One from a provider with no key yet opens that provider's key form
+// on, in order (ModelSelect). One from a provider with no key yet opens that provider's key form
 // (Editor) right there, and the row says it can't run until there's one. Under each, its last run:
 // the model that answered, and what was passed over first and why.
 const JOB_TEXT = {
@@ -571,53 +340,24 @@ const JOB_TEXT = {
   live: [tx('Live AI Assist'), tx('Suggestions during a meeting')],
   diagrams: [tx('Diagrams'), tx('Draw this and Change it on the whiteboard')],
 }
-const isLocalId = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
 
-// Every model to pick from, by provider, searchable: the ones you reach now, then the providers a key
-// would reach (a model they use unless told, marked No key yet, or Add a key). taken: in the list
-// already. onPick(model): { id, label, provider, route, nokey }; onAuto: back to Automatic (the
-// main pick only); onKey(route): a provider's key form, for one with no model to name yet.
-function ModelPick({ d, taken = [], auto = false, onPick, onAuto = null, onKey, onClose }) {
-  const [q, setQ] = useState('')
-  const words = q.trim().toLowerCase()
-  const hits = (...s) => !words || s.some((x) => String(x || '').toLowerCase().includes(words))
-  const groups = []
-  const group = (name, local) => { let g = groups.find((x) => x.name === name); if (!g) { g = { name, local, items: [] }; groups.push(g) } return g }
-  for (const m of d.models || []) if (hits(m.label, m.provider, m.id)) group(m.provider, m.via === 'local').items.push({ id: m.id, label: m.label, provider: m.provider, route: m.route })
-  for (const u of d.unkeyed || []) if (hits(u.label, u.model, u.route)) group(u.label, false).items.push(u.model ? { id: u.model, label: u.name || u.model.split(':').slice(1).join(':'), provider: u.label, route: u.route, nokey: true } : { id: null, provider: u.label, route: u.route, nokey: true })
-  const showAuto = onAuto && hits(t('Automatic'))
-  return (
-    <div className="pv-pick" data-model-pick onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
-      <div className="pv-pick-top">
-        <input type="search" className="st-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search models')} aria-label={t('Search models')} autoFocus spellCheck={false} />
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>
-      </div>
-      <div className="pv-pick-list">
-        {showAuto && <button type="button" className={`pv-pick-item${auto ? ' on' : ''}`} onClick={onAuto} data-pick="auto"><b>{t('Automatic')}</b></button>}
-        {groups.map((g) => (
-          <div key={g.name} className="pv-pick-group">
-            <span className="pv-pick-head">{g.name}</span>
-            {g.items.map((m) => (m.id
-              ? <button key={m.id} type="button" className="pv-pick-item" data-pick={m.id} disabled={taken.includes(m.id)} onClick={() => onPick(m)}>
-                  <span className="pv-pick-label">{m.label}</span>
-                  {m.nokey && <span className="pv-chip pv-chip-warn">{t('No key yet')}</span>}
-                </button>
-              : <button key={`key-${m.route}`} type="button" className="pv-pick-item" data-key={m.route} onClick={() => onKey(m.route)}>
-                  <span className="pv-pick-label muted">{t('Add a key to see its models')}</span>
-                </button>))}
-          </div>
-        ))}
-        {!showAuto && !groups.length && <p className="muted small">{t('No model matches.')}</p>}
-      </div>
-    </div>
-  )
+// Every model to pick from, for a ModelSelect: the ones you reach now, a provider at a time, then the
+// providers a key would reach (a model they use unless told, marked No key yet, or Add a key, whose id
+// is "key:<route>"). taken: in the list already.
+function jobRows(d, taken = []) {
+  const have = chatRows(d.models || []).map((r) => ({ ...r, note: taken.includes(r.id) ? t('in the list') : null, off: taken.includes(r.id) }))
+  const more = (d.unkeyed || []).map((u) => {
+    const group = { id: `nokey-${u.route}`, label: u.label }
+    return u.model ? { id: u.model, name: u.name || nameOfId(u.model), note: t('No key yet'), group, route: u.route, nokey: true, off: taken.includes(u.model) }
+      : { id: `key:${u.route}`, name: t('Add a key to see its models'), group, route: u.route, add: true }
+  })
+  return [...have, ...more]
 }
 
 function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
   const [d, setD] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
-  const [pick, setPick] = useState(null) // { job, add }: the picker open, for its model or one more to fall back on
   const [keyOf, setKeyOf] = useState(null) // { job, route }: a provider's key form open
   const load = useCallback(() => api('/model-jobs').then(setD).catch(() => setD(null)), [])
   useEffect(() => { load() }, [load, stamp])
@@ -645,7 +385,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
     if (j.id === 'tidy') return t('Short ones on {local}, here; transcript cleanup on {cloud}, which fixes misheard names better.', { local, cloud })
     return t('Short ones on {local}, here; longer ones on {cloud}.', { local, cloud })
   }
-  const nameOf = (id) => d.models?.find((m) => m.id === id)?.label || String(id || '').split(':').slice(1).join(':') || id
+  const nameOf = (id) => d.models?.find((m) => m.id === id)?.label || nameOfId(id)
   // Its last run, in a line: the model that answered, and why the first passed over couldn't (each
   // says which it was); or why none could.
   const lastRun = (r) => {
@@ -653,9 +393,11 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
     if (r.passed?.length) return t('Last run {when} on {model}: {why}', { when: ago(r.at), model: nameOf(r.model), why: r.passed[0].why })
     return t('Last run {when} on {model}.', { when: ago(r.at), model: nameOf(r.model) })
   }
+  // m: one of jobRows', or Automatic (no id). add: one more to fall back on.
   const chosen = async (j, m, add) => {
     const ids = (j.own || []).map((e) => e.id)
-    setPick(null)
+    if (m.add) { setKeyOf({ job: j.id, route: m.route }); return }
+    if (!m.id) { setKeyOf(null); await setList(j.id, []); return }
     if (m.nokey && keyless(m.route)) setKeyOf({ job: j.id, route: m.route })
     await setList(j.id, add ? [...ids, m.id] : [m.id, ...ids.slice(1).filter((x) => x !== m.id)])
   }
@@ -675,17 +417,12 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
           const ready = own?.find((e) => !e.why)
           const first = own?.[0]
           const firstKey = first && keyless(first.route)
-          const picking = pick?.job === j.id
           const key = keyOf?.job === j.id ? provider(keyOf.route) : null
-          // (Under its model's button, or under its list for one more to fall back on.)
-          const picker = picking && <ModelPick d={d} auto={!own} taken={pick.add ? ids : []} onAuto={pick.add ? null : () => { setPick(null); setKeyOf(null); setList(j.id, []) }} onPick={(m) => chosen(j, m, pick.add)} onKey={(route) => { setPick(null); setKeyOf({ job: j.id, route }) }} onClose={() => setPick(null)} />
           return (
             <li key={j.id} data-job={j.id} data-set={j.set} data-own={own ? ids.join(' ') : undefined}>
               <span className="pv-job-name"><b>{(j.id === 'assist' || j.id === 'live') && <Icon name="wand" size={12} />}{t(label)}</b><span className="muted small">{t(about)}</span></span>
               <span className="pv-job-acts">
-                <button type="button" className="btn small pv-job-model" disabled={busy} aria-expanded={picking && !pick.add} onClick={() => setPick(picking && !pick.add ? null : { job: j.id, add: false })} aria-label={`${t('Model for {job}', { job: t(label) })}: ${own ? first.label : t('Automatic')}`}>
-                  <span className="pv-pick-label">{own ? first.label : t('Automatic')}</span><Icon name="down" size={11} />
-                </button>
+                <ModelSelect className="st-input pv-job-model" label={t('Model for {job}', { job: t(label) })} value={first?.id || ''} disabled={busy} rows={jobRows(d)} tops={[{ id: '', name: t('Automatic') }]} name={own ? first.label : null} onChange={(id, m) => chosen(j, m, false)} />
                 {!own && here && (
                   <select className="st-input" value={j.set} disabled={busy} onChange={(e) => set(j.id, e.target.value)} aria-label={t('Where {job} runs', { job: t(label) })}>
                     <option value="auto">{t('Auto')}</option>
@@ -694,7 +431,6 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
                   </select>
                 )}
               </span>
-              {picking && !pick.add && picker}
               {!own && <span className={`small pv-job-now${here && j.set === 'local' && !local && !d.anyHere ? ' pv-local-warn' : ' muted'}`} data-job-now>{now(j)}</span>}
               {own && (
                 <>
@@ -727,8 +463,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
                   {!ready
                     ? <span className="small pv-local-warn pv-job-now" data-job-now>{firstKey && own.length === 1 ? t('Can\'t run until there\'s a {provider} key.', { provider: firstKey.name }) : t('Can\'t run until one of these can.')}</span>
                     : ready.id !== first.id && <span className="small muted pv-job-now" data-job-now>{t('{model} runs for now.', { model: ready.label })}</span>}
-                  {picking && pick.add && picker}
-                  {own.length < (d.most || 6) && <button type="button" className="ghost-btn pv-job-add" disabled={busy} aria-expanded={picking && pick.add} onClick={() => setPick(picking && pick.add ? null : { job: j.id, add: true })}><Icon name="plus" size={12} />{t('Add one to fall back on…')}</button>}
+                  {own.length < (d.most || 6) && <ModelSelect className="pv-job-add" label={t('Add one to fall back on')} says={t('Add one to fall back on…')} value="" disabled={busy} rows={jobRows(d, ids)} onChange={(id, m) => chosen(j, m, true)} />}
                 </>
               )}
               {key && (
@@ -765,17 +500,13 @@ function LocalModels({ stamp }) {
     <div className="pv-local" data-local-models>
       <label className="pv-local-pick">
         <span>{t('Model on this computer for the Chief of Staff, Insights and pull requests')}</span>
-        <select className="st-input" value={d.pick || ''} onChange={(e) => pick(e.target.value)} disabled={busy}>
-          <option value="">{t('Any (one already running first)')}</option>
-          {d.pick && !d.models.some((m) => m.id === d.pick) && <option value={d.pick}>{name(d.pick)}</option>}
-          {d.models.map((m) => <option key={m.id} value={m.id}>{`${m.label} · ${m.provider}`}</option>)}
-        </select>
+        <ModelSelect className="st-input" label={t('Model on this computer')} value={d.pick || ''} onChange={pick} disabled={busy} items={d.models.map((m) => ({ ...m, via: 'local' }))} tops={[{ id: '', name: t('Any (one already running first)') }]} />
       </label>
       {d.pick && d.using && d.using !== d.pick && <p className="pv-note pv-local-warn">{t("{name} isn't running, so {other} answers for now.", { name: name(d.pick), other: name(d.using) })}</p>}
       <ul className="pv-local-list">
         {d.models.filter((m) => !m.builtin).map((m) => (
           <li key={m.id}>
-            <code>{m.label}</code>
+            <b className="small" title={m.id.replace(/^\w+:/, '')}>{m.label}</b>
             <span className="muted small">{[t('{n} tokens at a time', { n: kTokens(m.context) }), m.billions ? `${m.billions}B` : null, m.thinks ? t("thinks, but not for Bridge AI's own jobs") : null, m.speed?.write ? t('writes {n} tokens a second here', { n: m.speed.write }) : null].filter(Boolean).join(' · ')}</span>
             {m.context < d.smallest && <span className="pv-local-warn small">{/^lmstudio:/.test(m.id) ? t('Too small for meeting notes: load it with {n} or more in LM Studio', { n: kTokens(d.smallest) }) : t('Too small for meeting notes')}</span>}
             {m.gpu === false && m.billions >= 7 && <span className="pv-local-warn small">{t('No GPU for it here, so long jobs take minutes: a smaller model (2 to 4B) is much quicker')}</span>}
@@ -824,7 +555,8 @@ export default function Providers() {
   useEffect(() => { loadProviders(); loadSubs() }, [loadProviders, loadSubs])
   // More models (server/labs.js): off to start with.
   const [more, setMore] = useState(null)
-  const [localStamp, setLocalStamp] = useState(0) // the local model built in came or went
+  const [localStamp, setLocalStamp] = useState(0) // the open model in use changed
+  const bumpLocal = useCallback(() => setLocalStamp((n) => n + 1), [])
   useEffect(() => { api('/settings').then((s) => setMore(s.effective?.moreModels === true)).catch(() => {}) }, [])
   const showMore = async (on) => {
     setMore(on)
@@ -857,7 +589,7 @@ export default function Providers() {
             const group = (
               <section key={g.id} className="pv-sec" data-setting={`providers-${g.id}`}>
                 <h4 className="pv-group">{t(g.name)}</h4>
-                {g.id === 'local' && <BuiltinModel onChange={() => setLocalStamp((n) => n + 1)} />}
+                {g.id === 'local' && <OpenModelsRow onChange={bumpLocal} />}
                 <div className="pv-grid">
                   {items.map((p) => (
                     <Card key={p.id} p={p} open={open === p.id} onToggle={() => setOpen((o) => (o === p.id ? null : p.id))}>

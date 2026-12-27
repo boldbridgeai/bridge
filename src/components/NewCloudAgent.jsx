@@ -6,6 +6,8 @@ import { usePersisted } from './layout.jsx'
 import { api, cloudOnly } from '../api.js'
 import { CloudMark } from './cloudBits.jsx'
 import { t } from '../i18n/index.js'
+import ModelSelect from './picker/ModelSelect.jsx'
+import { cleanName, modelLabel } from '../models.js'
 
 // A text box with suggestions under it (typed text always counts, so any repo or branch works).
 function Pick({ value, onChange, options, placeholder, label, note, onOpen }) {
@@ -134,7 +136,7 @@ export default function NewCloudAgent({ onLaunched, onClose, onSettings }) {
       {p.models && (
         <label className="na-field">
           <span className="na-label">{t('Model')} <i>{t('optional')}</i></span>
-          <Pick value={model} onChange={setModel} options={models.map((m) => ({ value: m.id, note: m.label !== m.id ? m.label : '' }))} placeholder={t("The provider's default")} label={t('Model')} onOpen={loadModels} />
+          <ModelSelect label={t('Model')} value={model} onChange={setModel} onOpen={loadModels} typed tops={[{ id: '', name: t("The provider's default") }]} rows={models.map((m) => ({ id: m.id, name: m.label && m.label !== m.id ? cleanName(m.label) : modelLabel(m.id) }))} />
         </label>
       )}
 

@@ -23,6 +23,7 @@ const PATHS = {
   check: <path d="M20 6 9 17l-5-5"/>,
   repeat: <><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></>,
   bulb: <><path d="M9 18h6M10 22h4"/><path d="M15.1 14c.2-1 .7-1.7 1.4-2.5A5.9 5.9 0 0 0 18 7.5 6 6 0 0 0 6 7.5c0 1.5.5 2.9 1.5 4 .7.8 1.2 1.5 1.4 2.5"/></>,
+  cube: <><path d="M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5z"/><path d="M3.7 7.4L12 12l8.3-4.6"/><path d="M12 12v9.3"/></>,
   sparkle: <><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></>,
   // AI Assist's, and only AI Assist's (AiAssist.jsx).
   wand: <><path d="m21.6 3.6-1.2-1.2a1.2 1.2 0 0 0-1.7 0L2.4 18.7a1.2 1.2 0 0 0 0 1.7l1.2 1.2a1.2 1.2 0 0 0 1.7 0L21.6 5.3a1.2 1.2 0 0 0 0-1.7z"/><path d="m14 7 3 3"/><path d="M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></>,
@@ -220,7 +221,7 @@ export const AREA_COLOR = {
   bot: 'blue', grid: 'blue', terminal: 'gray', cloud: 'indigo', today: 'red', calendar: 'red', shapes: 'purple', issue: 'blue',
   map: 'green', bell: 'pink', user: 'indigo', mail: 'blue', signature: 'orange', chat: 'purple', archive: 'gray', info: 'gray',
   gauge: 'indigo', clock: 'gray', settings: 'gray', help: 'gray', book: 'orange', file: 'orange', folder: 'blue', link: 'green',
-  sun: 'orange', trend: 'green', repeat: 'indigo', sparkle: 'purple', bulb: 'pink', pointer: 'indigo',
+  sun: 'orange', trend: 'green', repeat: 'indigo', sparkle: 'purple', bulb: 'pink', pointer: 'indigo', cube: 'orange',
 }
 export const areaColor = (icon) => AREA_COLOR[icon] || 'gray'
 // A place in the sidebar: its small squircle.

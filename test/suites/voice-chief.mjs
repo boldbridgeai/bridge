@@ -1,17 +1,17 @@
-// The voice Chief of Staff, in the browser named by BRIDGE_TEST_BROWSER: ask it out loud and hear
-// the answer. A stand-in Claude Code runs the Chief of Staff, speech to text is stood in for
-// (/api/transcribe answers what was said), and so is the Chief of Staff's answer (its transcript),
-// and the device's voices (speechSynthesis: a Mac's, as Safari and as Chrome name them, and one
+// The voice Chief of Staff, in the browser named by BRIDGE_TEST_BROWSER: talk to it and hear the
+// answer. A stand-in Claude Code runs the Chief of Staff, speech to text is stood in for
+// (/api/transcribe answers what was said), and so is the Chief of Staff's answer (what /api/talk
+// says it has written: talk-chief.mjs has the computer's side of Talk), and the device's voices (speechSynthesis: a Mac's, as Safari and as Chrome name them, and one
 // Chrome would fetch from the internet). eSpeak NG on the computer is a stand-in script that
 // writes a WAV (BRIDGE_ESPEAK); the natural voice runs on the stand-in for sherpa-onnx
 // (stand-ins/sherpa.cjs), its small fake model served from this computer.
-//   Ask out loud above the Chief of Staff's message box: held, the pill says "To Chief of Staff";
-//   let go, what was said goes to it marked "(Asked out loud)"; once it's answered, the answer is
-//   read aloud for the ear (no Markdown, pane ids or links' addresses) by the device's own voice,
-//   never the internet one; Stop, Again. Its instructions say how to answer out loud. Kept in the
-//   history as sent to the Chief of Staff. Tapped: it listens on, saying to press it again. On a
-//   phone, held with a finger.
-//   Interrupting: Esc stops it at once, and so does pressing Ask out loud again (before it listens).
+//   Talk above the Chief of Staff's message box: held, Talk's card says it's listening; let go, what
+//   was said goes to it (marked "(Said out loud)" by the computer); its answer is read aloud for the
+//   ear (no Markdown, pane ids or links' addresses) by the device's own voice, never the internet
+//   one; Stop, Again. Its instructions say how to answer out loud. Kept in the history as sent to the
+//   Chief of Staff. Tapped: it listens on, saying to press it again. On a phone, held with a finger.
+//   (Listening for a follow-up is turned off here: talk-chief.mjs has it.)
+//   Interrupting: Esc stops it at once, and so does pressing Talk again (before it listens).
 //   Settings › Meetings & Voice › Spoken Answers: this device's own voices, the most natural first and picked
 //   (Premium, then Enhanced, then the rest; novelty voices left out; Chrome's two of one name once),
 //   a speed, Test; with only basic voices on a Mac, where to download better ones.
@@ -22,8 +22,8 @@
 //   Failing before a word, the device's own voice reads it and says why. Removed: the device's
 //   voice again. With no voice of its own, the device uses it rather than eSpeak NG.
 //   A device with no voice of its own: the computer's eSpeak NG reads it (the words given as
-//   words, never options); with neither, Ask out loud isn't offered and Settings says answers stay
-//   in the chat.
+//   words, never options); with neither, Talk shows the answer in its card and Settings says answers
+//   stay in the chat.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, OUT } from '../lib/harness.mjs'
@@ -66,6 +66,8 @@ const spoken = (from = 0) => logLines().slice(from).filter((x) => x.tts)
 
 const ANSWER = '**Two agents need you.**\n- `payments (w1:2)` asks whether to run the migration.\n- billing (w2:1) is waiting on a review of [PR 42](https://github.com/acme/billing/pull/42).'
 const HEARD = 'Two agents need you. payments asks whether to run the migration. billing is waiting on a review of PR 42.'
+// All of it, as it's said: its first words ("Let me look.") and the answer, in the one look.
+const HEARD_ALL = `Let me look. ${HEARD}`
 const SAMPLE = 'Two agents need you. The payments agent is asking whether to run the migration.'
 const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
 
@@ -111,10 +113,12 @@ const open = (voices, o = {}) => page(b, kit.url, { ...o, before: async (ctx) =>
   if (o.noEspeak) await ctx.route('**/api/voice/speak', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { espeak: false, natural: null } }) : route.fallback()))
   // No eSpeak NG on the computer, the natural voice as it really is.
   if (o.onlyNatural) await ctx.route('**/api/voice/speak', async (route) => { if (route.request().method() !== 'GET') return route.fallback(); const r = await route.fetch(); await route.fulfill({ json: { ...(await r.json()), espeak: false } }) })
-  await ctx.route(/\/api\/agents\/[^/]+\/(prompt|queue)$/, async (route) => { prompts.push(route.request().postDataJSON().text); await route.fulfill({ json: { ok: true } }) })
-  await ctx.route(/\/api\/agents\/[^/]+\/transcript$/, (route) => {
-    const q = prompts.at(-1)
-    route.fulfill({ json: { supported: true, messages: q ? [{ role: 'user', text: q }, { role: 'assistant', text: 'Let me look.' }, { role: 'tool', text: 'bridge agents' }, { role: 'assistant', text: ANSWER }] : [] } })
+  // Talk (talk.js): what was said, and the Chief of Staff's answer to it, as written.
+  await ctx.route(/\/api\/talk(\?.*)?$/, async (route) => {
+    const rq = route.request()
+    if (rq.method() === 'POST') { prompts.push(rq.postDataJSON().text); return route.fulfill({ json: { ok: true, paneId: 'w9:1', turn: `t${prompts.length}`, at: Date.now() } }) }
+    const asked = /[?&]turn=/.test(rq.url()) && prompts.length
+    return route.fulfill({ json: { chief: { paneId: 'w9:1', status: 'idle', queued: 0 }, sends: [], ...(asked ? { answer: { found: true, texts: ['Let me look.', ANSWER], doing: null } } : {}) } })
   })
 } })
 const LOCAL = [{ name: 'Samantha', localService: true, default: true }, { name: 'Google US English', localService: false }]
@@ -147,9 +151,11 @@ const toSettings = async (p) => {
   await sec.waitFor({ timeout: 10000 })
   return sec
 }
-// Listening: the mic's sound has come, and the pill's ✓ is on. Nothing before that is recorded, and
+// Listening: the mic's sound has come (Talk's card says so). Nothing before that is recorded, and
 // on a busy computer it can come a while after the press, so a hold is timed from then.
-const listens = (p) => until(() => p.locator('.dict-dock .dp-ok:enabled').count(), 5000, 50)
+const listens = (p) => until(() => p.locator('.talk-card[data-mic="listening"]').count(), 5000, 50)
+const card = (p) => p.locator('.talk-card')
+const cardLine = (p) => p.locator('.talk-card .talk-line').innerText().catch(() => '')
 const hold = async (p, el, ms = 1400) => {
   const r = await el.boundingBox()
   await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
@@ -162,56 +168,58 @@ const natural = () => kit.api('/voice/speak').then((s) => s.natural)
 
 try {
   await kit.api('/setup', { name: 'Tester' })
+  await kit.api('/settings', { talk: { follow: false } }, 'PATCH')
   await kit.api('/agents/catalog')
   await kit.api('/chief/launch', {})
   ok(!!(await until(async () => ((await kit.api('/fleet')).agents || []).some((a) => a.chief), 30000, 500)), 'a stand-in Chief of Staff')
   const md = fs.readFileSync(path.join(kit.data, 'chief', 'CLAUDE.md'), 'utf8')
-  ok(/## Asked out loud/.test(md) && /\(Asked out loud\)/.test(md) && /no lists, tables, headings, code, links or pane ids/.test(md), 'its instructions say how to answer a question asked out loud: short, for the ear')
+  ok(/## Said out loud/.test(md) && /\(Said out loud\)/.test(md) && /no lists, tables, headings, code, links or pane ids/.test(md), 'its instructions say how to answer what\'s said out loud: short, for the ear')
 
   for (const mode of ['light', 'dark']) {
     const { ctx, p, errors } = await open(LOCAL, { mode })
     await toChief(p)
     const btn = p.locator('.ask-btn')
-    ok(/Ask out loud/.test(await btn.innerText()), `${mode}: Ask out loud, above the Chief of Staff's message box`)
-    // Held: the pill says who it's for.
+    ok(/Talk/.test(await btn.innerText()), `${mode}: Talk, above the Chief of Staff's message box`)
+    // Held: Talk's card, listening.
     const r = await btn.boundingBox()
     await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
     await p.mouse.down()
-    ok(!!(await until(async () => /To Chief of Staff/.test(await p.locator('.dict-dock').innerText().catch(() => '')), 5000, 100)), `${mode}: held: the pill, "To Chief of Staff"`)
+    ok(!!(await until(async () => /Listening/.test(await cardLine(p)), 5000, 100)), `${mode}: held: Talk's card, listening`)
     await listens(p)
     await sleep(1200)
     await shot(p, `${tag}voice-chief-asking-${mode}`)
     await p.mouse.up()
-    ok(!!(await until(() => prompts.at(-1) === "(Asked out loud) What's blocked.", 8000, 100)), `${mode}: let go: what was said goes to the Chief of Staff, marked as asked out loud`, prompts.at(-1))
+    ok(!!(await until(() => prompts.at(-1) === "What's blocked.", 8000, 100)), `${mode}: let go: what was said goes to the Chief of Staff`, prompts.at(-1))
     const said = await until(() => p.evaluate(() => window.__said.filter((x) => x.text.trim()).at(-1)), 10000, 200)
-    ok(said?.text === HEARD, `${mode}: its answer, once it's in, read aloud for the ear (no Markdown, pane ids or links' addresses)`, [said, await p.locator('.ask-line').innerText().catch(() => '')])
+    ok(said?.text === HEARD_ALL, `${mode}: its answer read aloud for the ear (no Markdown, pane ids or links' addresses)`, [said, await cardLine(p)])
     ok(said?.voice === 'Samantha', `${mode}: by the device's own voice, never one fetched from the internet`, said)
-    ok(/Reading the answer aloud/.test(await p.locator('.ask-line').innerText()) && await p.locator('.ask-bar button', { hasText: 'Stop' }).isVisible(), `${mode}: it says so, with Stop`)
+    ok(/Reading the answer aloud/.test(await cardLine(p)) && await p.locator('.talk-card .talk-stop').isVisible(), `${mode}: it says so, with Stop`)
+    ok(/Two agents need you/.test(await p.locator('.talk-card .talk-answer').innerText().catch(() => '')), `${mode}: and shows it in the card`)
     await shot(p, `${tag}voice-chief-speaking-${mode}`)
-    await p.locator('.ask-bar button', { hasText: 'Stop' }).click()
-    ok(await p.evaluate(() => window.__cancels) > 0 && !!(await until(() => p.locator('.ask-bar button', { hasText: 'Again' }).isVisible(), 3000, 100)), `${mode}: Stop stops it; Again is there to hear it once more`)
+    await p.locator('.talk-card .talk-stop').click()
+    ok(await p.evaluate(() => window.__cancels) > 0 && !!(await until(() => p.locator('.talk-card .talk-again').isVisible(), 3000, 100)), `${mode}: Stop stops it; Again is there to hear it once more`)
     const n = await p.evaluate(() => window.__said.length)
-    await p.locator('.ask-bar button', { hasText: 'Again' }).click()
+    await p.locator('.talk-card .talk-again').click()
     ok(!!(await until(() => p.evaluate((k) => window.__said.length > k && window.__said.at(-1).text, n), 3000, 100)), `${mode}: Again: read once more`)
     if (mode === 'light') {
       // Esc while it reads: stopped at once.
-      await until(() => p.locator('.ask-bar button', { hasText: 'Stop' }).isVisible(), 3000, 100)
+      await until(() => p.locator('.talk-card .talk-stop').isVisible(), 3000, 100)
       const c0 = await p.evaluate(() => window.__cancels)
       await p.keyboard.press('Escape')
-      ok(!!(await until(async () => (await p.evaluate(() => window.__cancels)) > c0 && !/Reading the answer aloud/.test(await p.locator('.ask-line').innerText()), 1000, 50)), 'Esc while it reads: it stops at once')
-      // Asked again while it reads: stopped as the button goes down, before it listens.
-      await p.locator('.ask-bar button', { hasText: 'Again' }).click()
-      await until(() => p.locator('.ask-bar button', { hasText: 'Stop' }).isVisible(), 3000, 100)
+      ok(!!(await until(async () => (await p.evaluate(() => window.__cancels)) > c0 && !/Reading the answer aloud/.test(await cardLine(p)), 1000, 50)), 'Esc while it reads: it stops at once')
+      // Talked again while it reads: stopped as the button goes down, before it listens.
+      await p.locator('.talk-card .talk-again').click()
+      await until(() => p.locator('.talk-card .talk-stop').isVisible(), 3000, 100)
       const c1 = await p.evaluate(() => window.__cancels)
       const n1 = await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length)
       const r2 = await btn.boundingBox()
       await p.mouse.move(r2.x + r2.width / 2, r2.y + r2.height / 2)
       await p.mouse.down()
-      ok((await p.evaluate(() => window.__cancels)) > c1, 'pressing Ask out loud again while it reads stops it at once, before it listens')
+      ok((await p.evaluate(() => window.__cancels)) > c1, 'pressing Talk again while it reads stops it at once, before it listens')
       await listens(p)
       await sleep(1200)
       await p.mouse.up()
-      ok(!!(await until(() => p.evaluate(([h, k]) => { const s = window.__said.filter((x) => x.text.trim()); return s.length > k && s.at(-1).text === h }, [HEARD, n1]), 10000, 200)), 'and then it listens, and the new answer is read')
+      ok(!!(await until(() => p.evaluate(([h, k]) => { const s = window.__said.filter((x) => x.text.trim()); return s.length > k && s.at(-1).text === h }, [HEARD_ALL, n1]), 10000, 200)), 'and then it listens, and the new answer is read')
     }
     ok(real(errors).length === 0, `${mode}: no page errors`, errors)
     await ctx.close()
@@ -226,11 +234,11 @@ try {
     await p.locator('.ask-btn').focus()
     await p.keyboard.press('Enter')
     await listens(p)
-    const line = await p.locator('.ask-line').innerText()
-    ok(/Listening… press Ask out loud again when you're done/.test(line), 'tapped: it listens on, and says to press Ask out loud again when you\'re done (not to let go)', line)
+    const line = await cardLine(p)
+    ok(/Listening… press Talk again when you're done/.test(line), 'tapped: it listens on, and says to press Talk again when you\'re done (not to let go)', line)
     await sleep(1200)
     await p.keyboard.press('Enter')
-    ok(!!(await until(() => prompts.at(-1) === '(Asked out loud) Anything new.', 8000, 100)), 'pressed again: what was said goes to the Chief of Staff', prompts.at(-1))
+    ok(!!(await until(() => prompts.at(-1) === 'Anything new.', 8000, 100)), 'pressed again: what was said goes to the Chief of Staff', prompts.at(-1))
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
   }
@@ -290,18 +298,17 @@ try {
     await hold(p, p.locator('.ask-btn'))
     ok(!!(await until(() => p.evaluate(() => window.__played > 0), 10000, 200)), 'a device with no voice of its own: the computer\'s eSpeak NG reads it, and it plays here')
     const log = fs.readFileSync(path.join(kit.bin, 'espeak.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
-    ok(log.at(-1).join(' ') === `-v en --stdout -- ${HEARD}`, 'the words given after --, as words, never options', log.at(-1))
+    ok(log.at(-1).join(' ') === `-v en --stdout -- ${HEARD_ALL}`, 'the words given after --, as words, never options', log.at(-1))
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
   }
-  // Neither: not offered.
+  // Neither: Talk still works, its answer shown in the card, saying why it isn't read.
   {
     const { ctx, p } = await open(null, { noEspeak: true })
-    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
-    await p.locator('.rail-chief').click()
-    await p.locator('textarea[data-composer]').first().waitFor({ timeout: 15000 })
-    await sleep(800)
-    ok(await p.locator('.ask-bar').count() === 0, 'with no voice anywhere: Ask out loud isn\'t offered')
+    await toChief(p)
+    await hold(p, p.locator('.ask-btn'))
+    ok(!!(await until(async () => /Two agents need you/.test(await p.locator('.talk-card .talk-answer').innerText().catch(() => '')), 10000, 200)) && /no voice to read answers with/.test(await card(p).innerText()), 'with no voice anywhere: the answer is in Talk\'s card, and it says why it isn\'t read', await card(p).innerText().catch(() => ''))
+    ok(await p.evaluate(() => window.__played === 0), 'and nothing is played')
     const sec = await toSettings(p)
     ok(/stay in the chat/.test(await sec.innerText()), 'and Settings says answers stay in the chat', await sec.innerText())
     await ctx.close()
@@ -313,7 +320,7 @@ try {
     await p.locator('.rail-chief').click()
     await p.locator('textarea[data-composer]').first().waitFor({ timeout: 15000 })
     await sleep(800)
-    ok(await p.locator('.ask-bar').count() === 0, 'only the natural voice, not downloaded: Ask out loud isn\'t offered yet')
+    ok(await p.locator('.ask-bar').count() === 1, 'only the natural voice, not downloaded: Talk is there all the same')
     const sec = await toSettings(p)
     const names = await sec.locator('select').first().locator('option').allInnerTexts()
     ok(names.length === 2 && names[0] === 'None' && /^Natural voice/.test(names[1]) && /until you pick Natural voice/.test(await sec.innerText()), 'and Settings offers it, saying answers stay in the chat until it\'s picked', [names, await sec.innerText()])
@@ -366,7 +373,7 @@ try {
     await ctx.close()
   }
 
-  // Asked out loud, with the natural voice picked on this device: made a piece at a time and played
+  // Talked to, with the natural voice picked on this device: made a piece at a time and played
   // here; Esc stops it at once, and nothing more is played.
   {
     const store = { 'cc-voice': { voice: 'natural', natural: 2 } }
@@ -374,12 +381,12 @@ try {
     await toChief(p)
     const from = logLines().length
     await hold(p, p.locator('.ask-btn'))
-    ok(!!(await until(() => p.evaluate(() => window.__played === 1), 10000, 100)), 'asked out loud: the natural voice\'s first piece plays here')
-    ok(/Reading the answer aloud/.test(await p.locator('.ask-line').innerText()), 'and it says so')
+    ok(!!(await until(() => p.evaluate(() => window.__played === 1), 10000, 100)), 'talked to: the natural voice\'s first piece plays here')
+    ok(/Reading the answer aloud/.test(await cardLine(p)), 'and it says so')
     const heard = await until(() => (spoken(from).length >= 2 ? spoken(from) : null), 5000, 100)
-    ok(heard?.[0]?.tts === 'Two agents need you.' && heard[1]?.tts === 'payments asks whether to run the migration. billing is waiting on a review of PR 42.' && heard[0].sid === 2, 'the answer for the ear, the first sentence on its own and the next made while it plays', heard)
+    ok(heard?.[0]?.tts === 'Let me look.' && heard[1]?.tts === HEARD && heard[0].sid === 2, 'the answer for the ear, the first sentence on its own and the next made while it plays', heard)
     await p.keyboard.press('Escape')
-    ok(!!(await until(async () => (await p.evaluate(() => window.__paused)) > 0 && !/Reading the answer aloud/.test(await p.locator('.ask-line').innerText()), 1000, 50)), 'Esc: it stops at once')
+    ok(!!(await until(async () => (await p.evaluate(() => window.__paused)) > 0 && !/Reading the answer aloud/.test(await cardLine(p)), 1000, 50)), 'Esc: it stops at once')
     await sleep(2800)
     ok(await p.evaluate(() => window.__played) === 1 && await p.evaluate(() => window.__said.filter((x) => x.text.trim()).length) === 0, 'and nothing more is played', await p.evaluate(() => window.__played))
     ok(real(errors).length === 0, 'no page errors', errors)
@@ -393,8 +400,8 @@ try {
     await toChief(p)
     await hold(p, p.locator('.ask-btn'))
     const said = await until(() => p.evaluate(() => window.__said.filter((x) => x.text.trim()).at(-1)), 10000, 200)
-    ok(said?.text === HEARD && said.voice === 'Samantha', 'the natural voice failing: the device\'s own voice reads it instead', said)
-    const line = await until(async () => { const l = await p.locator('.ask-line').innerText(); return /didn't read it/.test(l) ? l : null }, 5000, 100)
+    ok(said?.text === HEARD_ALL && said.voice === 'Samantha', 'the natural voice failing: the device\'s own voice reads it instead', said)
+    const line = await until(async () => { const l = await card(p).innerText().catch(() => ''); return /didn't read it/.test(l) ? l : null }, 5000, 100)
     ok(/The natural voice didn't read it \(stand-in: the voice failed\), so this device's own voice did/.test(line || ''), 'and says why', line)
     fs.rmSync(fail)
     ok(real(errors).length === 0, 'no page errors', errors)
@@ -437,7 +444,7 @@ try {
     await listens(p)
     await sleep(1400)
     await p.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 5 })))
-    ok(!!(await until(() => prompts.at(-1) === '(Asked out loud) Anything for me.', 8000, 100)) && !!(await until(() => p.evaluate((h) => window.__said.at(-1)?.text === h, HEARD), 10000, 200)), 'on a phone: held with a finger, asked, and the answer read aloud', prompts.at(-1))
+    ok(!!(await until(() => prompts.at(-1) === 'Anything for me.', 8000, 100)) && !!(await until(() => p.evaluate((h) => window.__said.at(-1)?.text === h, HEARD_ALL), 10000, 200)), 'on a phone: held with a finger, asked, and the answer read aloud', prompts.at(-1))
     const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
     ok(w[0] <= w[1], 'nothing wider than the phone', w)
     await shot(p, `${tag}voice-chief-phone`)

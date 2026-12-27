@@ -40,7 +40,7 @@ import AiAssist from './AiAssist.jsx'
 import { useBusy } from '../busy.js'
 import { FindFile } from './FileLinks.jsx'
 import { MidName, holdName } from './files/names.jsx'
-import { STUDIO_OPENS } from './files/fsapi.js'
+import { STUDIO_OPENS, toStudio } from './files/fsapi.js'
 import { plainError } from '../../shared/failures.js'
 export { STUDIO_OPENS }
 
@@ -527,8 +527,12 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   const used = useRef(new Map()) // path -> when it was last in front
   const selectedRef = useRef(selected)
   selectedRef.current = selected
-  const open = useCallback((p, isDir = false) => {
+  const paneRef = useRef(pane)
+  paneRef.current = pane
+  // (Word, Excel and PowerPoint open in Studio instead, unless it's to be shown here.)
+  const open = useCallback((p, isDir = false, { here = false } = {}) => {
     if (isDir) { revealDirs(`${p}/x`); return }
+    if (!here && toStudio(paneRef.current, p)) { revealDirs(p); return }
     setTabs((ts) => {
       if (ts.includes(p)) return ts
       const at = ts.indexOf(selectedRef.current)
@@ -554,6 +558,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   // it (FindFile), in its tab; or, a folder, shown open in the tree.
   const swap = (from, to, isDir) => {
     if (isDir) { closeTab(from); revealDirs(`${to}/x`); return }
+    if (toStudio(pane, to)) { closeTab(from); revealDirs(to); return }
     setTabs((ts) => (ts.includes(to) ? ts.filter((x) => x !== from) : ts.includes(from) ? ts.map((x) => (x === from ? to : x)) : [...ts, to]))
     setSelected(to)
     revealDirs(to)
@@ -580,7 +585,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
           const r = await fileOp(pane, op, e.path, name)
           if (e.path) setExpanded((x) => new Set(x).add(e.path))
           refresh()
-          if (op === 'newFile') open(r.path)
+          if (op === 'newFile') open(r.path, false, { here: true })
         } })
       }
       if (op === 'rename') {
@@ -592,13 +597,14 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
         moved(e.path, null); refresh()
         return say(t('{name} moved to the Trash', { name: e.name }))
       }
+      if (op === 'preview') return open(e.path, false, { here: true })
       if (op === 'share') return setSharing({ kind: e.dir ? 'folder' : 'file', root: pane, path: e.path, name: e.path ? e.name : rootName })
       if (op === 'send' || op === 'copyHere') return setSend({ src: { pane, path: e.path, name: e.path ? e.name : rootName, dir: !!e.dir, size: e.size ?? null }, here: op === 'copyHere' })
       if (op === 'upload') { pickFor.current = e.path; pickRef.current?.click(); return }
       if (op === 'duplicate') {
         const r = await fileOp(pane, 'duplicate', e.path)
         refresh()
-        if (!e.dir) open(r.path)
+        if (!e.dir) open(r.path, false, { here: true })
         return say(t('Made {name}', { name: r.path.split('/').pop() }))
       }
       await fileOp(pane, op, e.path) // reveal, open
@@ -618,7 +624,8 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   useEffect(() => {
     if (!openPath) return
     if (placeId) { setPlaceId(null); return }
-    open(openPath.replace(/\/$/, ''), openPath.endsWith('/'))
+    // (Studio had it already if it's there and Studio's to open: here, one looked for, or shown on purpose.)
+    open(openPath.replace(/\/$/, ''), openPath.endsWith('/'), { here: true })
     onConsumed?.()
   }, [openPath, pane]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

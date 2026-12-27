@@ -18,7 +18,7 @@ import TabStrip from './components/TabStrip.jsx'
 import Dock from './components/Dock.jsx'
 import Console, { MateEmpty, showChat, showView, carryAgentView } from './components/Console.jsx'
 import { carryDraft } from './components/Composer.jsx'
-import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageNow, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, History, FileMapPanel, AddAccount, Tour, preloadViews } from './lazy.jsx'
+import { Settings, Onboarding, HerdrView, Terminals, ShellTab, MeetingsHome, MeetingPage, StudioHome, StudioPage, UsageNow, BotPage, BotsHome, SessionView, IssuesView, ScreenView, ScreenPilot, PermissionsSheet, InsightsPage, OpenModels, History, FileMapPanel, AddAccount, Tour, preloadViews } from './lazy.jsx'
 import { showIssue } from './issuesLink.js'
 import { useBots, needsCount, firstTab, botPlace, isBotsPlace, BOT_VIEW, BOTS_VIEW, SESSION_VIEW, botView, botsView, sessionView } from './components/bots/bots.js'
 import { sessionTitle } from './components/bots/sessions.js'
@@ -31,8 +31,10 @@ import CalcHost from './components/tools/CalcHost.jsx'
 import { pick as pickToTranscribe, canPickFolder } from './components/meetings/transcribefiles.js'
 import { memoryTab, meetingsAt } from './components/memory/open.js'
 import { openInsights } from './components/insights/open.js'
+import { openModels } from './components/models/open.js'
 import { openLink } from './pwa.js'
 import NewAgent from './components/NewAgent.jsx'
+import SignInHost from './components/SignInSheet.jsx'
 import { SpaceAccounts } from './components/SpaceAccounts.jsx'
 import { warm } from './known.js'
 import { RoutineDialog } from './components/Routines.jsx'
@@ -72,10 +74,12 @@ import { RemoteHere, ScreenLive } from './components/remote/Here.jsx'
 import AiConsent from './components/AiConsent.jsx'
 import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
+import { TalkCard, TalkKeys, TalkButton, talkKeyLabel } from './voice/Talk.jsx'
+import { talkPress, talkRelease, setTalkChief } from './voice/talk.js'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
 import { start as phoneStart, stop as phoneStop, seen as phoneSeen, backward as phoneBackward } from './phoneBack.js'
-import { WHERE_KEY, SHELF } from './components/files/fsapi.js'
+import { WHERE_KEY, SHELF, toStudio } from './components/files/fsapi.js'
 import { t, tn, tx } from './i18n/index.js'
 import { where } from './components/settings/search.js'
 
@@ -229,7 +233,7 @@ function useFit(onFold) {
 // of your computers).
 // With Home on (a trial): Home (what needs you, NeedsHome.jsx) and Everything. Issues: the GitHub
 // issues and pull requests of the repos your agents work in (Issues.jsx), beside them.
-const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'meeting' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' }, 'view:insights': { title: tx('Insights'), icon: 'sparkle' } }
+const VIEWS = { 'view:home': { title: tx('Home'), icon: 'home' }, 'view:everything': { title: tx('Everything'), icon: 'grid' }, 'view:new': { title: tx('New'), icon: 'plus' }, 'view:meetings': { title: tx('Meetings'), icon: 'meeting' }, 'view:studio': { title: tx('Studio'), icon: 'layers' }, 'view:map': { title: tx('Agent Map'), icon: 'grid' }, 'view:tools': { title: tx('Tools'), icon: 'toolbox' }, 'view:issues': { title: tx('Issues'), icon: 'issue' }, 'view:insights': { title: tx('Insights'), icon: 'sparkle' }, 'view:models': { title: tx('Open Models'), icon: 'cube' } }
 // A whiteboard's place before whiteboards were in Studio (its id after it): placeNow.
 const BOARD = 'view:whiteboard:'
 // A Studio file's tab: its root (an agent's pane, or place:<id>) and path, each encoded. A
@@ -263,7 +267,7 @@ async function placeGone(id) {
 }
 const isView = (id) => typeof id === 'string' && id.startsWith('view:')
 // The part of Bridge AI a view is, for usage stats' time in each (activeTime.js).
-const viewArea = (id) => (id === 'view:map' || id === 'view:issues' ? 'agents' : id === 'view:tools' ? 'tools' : id === 'view:insights' ? 'insights' : id.startsWith('view:meeting') ? 'meetings' : id.startsWith('view:studio') ? 'studio' : id.startsWith(BOT_VIEW) || id.startsWith(BOTS_VIEW) || id.startsWith(SESSION_VIEW) ? 'bots' : 'home')
+const viewArea = (id) => (id === 'view:map' || id === 'view:issues' ? 'agents' : id === 'view:tools' ? 'tools' : id === 'view:insights' ? 'insights' : id === 'view:models' ? 'settings' : id.startsWith('view:meeting') ? 'meetings' : id.startsWith('view:studio') ? 'studio' : id.startsWith(BOT_VIEW) || id.startsWith(BOTS_VIEW) || id.startsWith(SESSION_VIEW) ? 'bots' : 'home')
 // Whiteboards are one of Studio's kinds: its Files lists them and one opens in its Preview, so they
 // have no page or tab of their own. Folders is Studio's home, every file on your computers. Whatever
 // still asks for an old place (a tab kept from before, a link, ⌘K, Home, a meeting's board, an agent)
@@ -374,7 +378,7 @@ placesMoved()
 const IN_TAB = ['studio', 'bots']
 // Each phone tab's part of Bridge AI, for your own time (activeTime.js keepMyTime); the rest are named so.
 const PHONE_AREA = { mate: 'chief', map: 'agents', terminals: 'agents', needs: 'agents', history: 'agents', help: 'other' }
-const MOBILE_TABS = new Set(['home', 'mate', 'agents', 'meetings', 'today', 'needs', 'studio', 'tools', 'terminals', 'map', 'bots', 'insights', 'usage', 'history', 'settings', 'help'])
+const MOBILE_TABS = new Set(['home', 'mate', 'agents', 'meetings', 'today', 'needs', 'studio', 'tools', 'terminals', 'map', 'bots', 'insights', 'models', 'usage', 'history', 'settings', 'help'])
 function fromMore(v) {
   if (v === 'today' || v === 'usage' || v === 'terminals') return { tab: v }
   if (v === 'view:map') return { tab: 'map' }
@@ -757,7 +761,8 @@ function App() {
   // replace: the chief's thread bar shows another thread in the same tab.
   const openAgent = useCallback((paneId, { toSide = false, replace = null } = {}) => {
     picked.current = true
-    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
+    // (An agent opened, whose word you'd want when it needs you; not a page, setup's New among them.)
+    if (!String(paneId).startsWith('view:') && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission()
     // Memory is a tab of Meetings and of Dictations, no longer a page of its own: ⌘K's Memory,
     // Settings › Voice & Meetings' Open Memory and anything else that still asks for view:memory get
     // Meetings at Memory, all of it, as the page showed.
@@ -784,6 +789,7 @@ function App() {
       if (typeof paneId === 'string' && paneId.startsWith('view:studio')) { setMtab('studio'); showIn('studio', paneId === 'view:studio' ? null : paneId); return }
       if (paneId === 'view:tools' || paneId === 'view:map') { setMtab(paneId === 'view:tools' ? 'tools' : 'map'); return }
       if (paneId === 'view:insights') { setMtab('insights'); return }
+      if (paneId === 'view:models') { setMtab('models'); return }
       if (isBotsPlace(paneId)) { setMtab('bots'); showIn('bots', paneId); return }
       if (paneId === 'view:home' || paneId === 'view:everything') { setMtab('home'); setHomeView(paneId === 'view:home' ? 'home' : 'everything'); return }
       if (a?.chief) { setMtab('mate'); setMobileAgent(null); setMateId(paneId) } else { setMtab('agents'); setMobileAgent(paneId) }
@@ -881,6 +887,8 @@ function App() {
       }
       if (!id) return
       if (id === 'view:map') { openMapRef.current?.(); return }
+      // (Asked for from Settings, or a list over the page: it comes to the front.)
+      if (id === 'view:models') { setSettings(null); setInbox(null); setNewAgent(null) }
       // From a "needs you" notification: at its Chat, where the question card is. From a finished
       // one about a video it made: its Files, at the video.
       if (e.detail.view === 'files') return openFilesRef.current?.(id, e.detail.path || undefined)
@@ -948,11 +956,17 @@ function App() {
     window.addEventListener('bridge-open-board', on)
     return () => window.removeEventListener('bridge-open-board', on)
   }, [])
-  // A file opened in Studio from anywhere (Files, a chat's link), or Studio itself.
+  // A file opened in Studio from anywhere (Files, a chat's link), or Studio itself. On a phone, where
+  // Studio is a tab of its own, its Back goes to where it was opened: the agent's chat, a meeting.
+  const [studioFrom, setStudioFrom] = useState(null) // { id, tab }
+  const nowRef = useRef(null)
+  nowRef.current = { wide, tab: mtab }
   useEffect(() => {
     const on = (e) => {
       if (!StudioHome) return
       const d = e.detail || {}
+      const now = nowRef.current
+      setStudioFrom(d.root && d.path && !now.wide && now.tab !== 'studio' ? { id: studioId(d), tab: now.tab } : null)
       if (d.root && d.path) openAgentRef.current?.(studioId(d), { replace: wsRef.current?.tabs.includes('view:studio') ? 'view:studio' : null })
       else openAgentRef.current?.('view:studio')
     }
@@ -1193,6 +1207,7 @@ function App() {
 
   // Open an agent (or shell tab) straight into its Files view, optionally at a file.
   const openFiles = (id, filePath) => {
+    if (filePath && toStudio(id, filePath)) return // (Word, Excel, PowerPoint)
     if (id.startsWith('tab:')) store.set(`cc-shell-view-${id.slice(4)}`, 'files')
     else {
       try { const v = JSON.parse(localStorage.getItem('cc-agent-views') || '{}'); localStorage.setItem('cc-agent-views', JSON.stringify({ ...v, [id]: 'files' })) } catch { /* private mode */ }
@@ -1314,6 +1329,8 @@ function App() {
     !wide && !cloudOnly && { id: 'a:terminals', label: t('Terminals'), sub: t('Every agent\'s terminal, live'), icon: 'terminal', keywords: 'terminal terminals shell panes herdr live console', run: () => setMtab('terminals') },
     // Insights: every session with your coding agents, your week and a picture of it to share.
     !cloudOnly && { id: 'a:coding-insights', label: t('Insights'), sub: t('Your sessions with every coding agent, and your week'), icon: 'sparkle', keywords: 'insights sessions hours projects week weekly recap share card claude code codex cursor coding agents time spent', run: () => openAgent('view:insights') },
+    // Open Models: the open models this computer can run, downloaded and to download.
+    !cloudOnly && { id: 'a:open-models', label: t('Open Models'), sub: t('Models that run on this computer, free and offline'), icon: 'cube', keywords: 'open models local model offline private hugging face download gemma llama gpt-oss phi granite nemotron gguf llama.cpp ollama lm studio run on this computer', run: () => openModels() },
     !cloudOnly && { id: 'a:issues', label: t('Issues'), icon: 'issue', keywords: 'github issues pull requests pr checks ci review comments merge fix the checks', run: openIssues },
     // Focus (src/focusmode.js): one switch, the same on this computer and your phones.
     focusMode.known && { id: 'a:focus', label: focusMode.on ? t('Turn Off Focus') : t('Turn On Focus'), sub: focusMode.on ? t('Everything shows again') : t('Only what needs you and a meeting on now'), icon: 'focus', keywords: 'focus quiet calm do not disturb dnd distraction busy simple fewer hide less only needs you', run: () => focusMode.set(!focusMode.on, 'palette').catch((e) => window.alert(t("Couldn't change Focus: {why}", { why: e.message }))) },
@@ -1377,9 +1394,15 @@ function App() {
   // it shows.
   const shownA = byId[onScreen()] || null
   const looking = !shownA ? null : shownA.remote ? { machine: shownA.remote.machine, pane: shownA.remote.pane, name: shownA.title } : { machine: machineId, pane: shownA.paneId, name: agentName(shownA) }
+  // The main Chief of Staff, which Talk talks to: its card's name opens it.
+  const talkChief = ((fleet?.agents || []).find((a) => a.chief && a.thread?.main) || (fleet?.agents || []).find((a) => a.chief))?.paneId || null
+  useEffect(() => { setTalkChief(talkChief) }, [talkChief])
   const overlays = (
     <>
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
+      {/* Talk to Chief of Staff (voice/Talk.jsx): its key anywhere here, and its card over whatever's on screen. */}
+      {!cloudOnly && <TalkKeys conf={conf?.talk} />}
+      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} sends={fleet?.talkSends} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}
@@ -1408,12 +1431,13 @@ function App() {
       {inbox && !cloudOnly && !phoneTabs && <NeedsYouPanel data={ny.data} refresh={ny.refresh} phone={!wide} focus={inbox.focus} onClose={() => setInbox(null)} onOpen={openItem} />}
       {/* Setup ends on Home (Today, with what to do next), whatever you came for; on New only when you
           set up an agent in it, to start work with it. (With Home turned off, New.) */}
-      {onboarding && <Onboarding onDone={(pane, { agent = false } = {}) => { setOnboarding(false); confPoll.refresh(); if (pane) setTimeout(() => openAgent(pane), 800); else if (agent || !homeOn) openAgent('view:new'); else openHome() }} />}
-      {newAgent && <NewAgent fleet={fleet} initial={newAgent} onClose={() => setNewAgent(null)} onLaunched={onLaunched} onAddAccount={(kind) => setAddAcct({ kind })} onCloudSettings={() => { setNewAgent(null); setSettings('cloud') }} />}
+      {onboarding && <Onboarding onDone={(pane, { agent = false, to = null } = {}) => { setOnboarding(false); confPoll.refresh(); if (to) to(); else if (agent || !homeOn) openAgent('view:new'); else openHome() }} />}
+      {newAgent && <NewAgent fleet={fleet} initial={newAgent} onClose={() => setNewAgent(null)} onLaunched={onLaunched} onCloudSettings={() => { setNewAgent(null); setSettings('cloud') }} />}
       {history && !phoneTabs && <History onClose={() => setHistory(false)} onOpenOn={openOn} commands={routinesOn} />}
       {routineDraft && routinesOn && <RoutineDialog initial={routineDraft} onClose={() => setRoutineDraft(null)} onShow={() => { setHistory(false); showCard('repeat') }} />}
       {spaceAccts && <SpaceAccounts {...spaceAccts} fleet={fleet} onClose={() => setSpaceAccts(null)} />}
-      {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)} onOpenAgent={(id) => { setSettings(null); setNewAgent(null); openAgent(id) }}
+      <SignInHost />
+      {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)}
         onStart={(kind, account) => { setAddAcct(null); setSettings(null); if (!newAgent) setNewAgent({ mode: 'project', kind, account }) }} />}
       {tour && !covered && <Tour key={device} phone={!wide} simple={simple} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}
         onClose={endTour} onAction={() => { endTour(); setNewAgent({ mode: 'project' }) }} />}
@@ -1454,6 +1478,8 @@ function App() {
       </button>
       <div className="top-right">
         <Quiet name="Recording"><RecordingPill /></Quiet>
+        {/* Talk to Chief of Staff, from anywhere (voice/Talk.jsx): held, it listens. */}
+        {!cloudOnly && wide && <TalkButton title={talkKeyLabel(conf?.talk) ? t('Hold to talk to your Chief of Staff ({key}); it answers out loud', { key: talkKeyLabel(conf?.talk) }) : null} />}
         {/* What needs you opens Home when it's on, so the chip waits for the settings that say:
             clicked before they were in (just after a reload), it opened the inbox instead. */}
         {cloudOnly
@@ -1524,11 +1550,13 @@ function App() {
           controls={wide ? { maximized: !!L.max, onMaximize: () => set({ max: L.max ? null : 'main' }) } : null} /></section>
         : id === 'view:issues' ? <section className="pane view-pane" data-area={viewArea(id)}><IssuesView phone={!wide} onOpenAgent={(p) => openAgent(p)} /></section>
         : id === 'view:insights' ? <section className="pane view-pane" data-area={viewArea(id)}><InsightsPage phone={!wide} /></section>
+        : id === 'view:models' ? <section className="pane view-pane" data-area={viewArea(id)}><OpenModels phone={!wide} onOpenAgent={(p) => openAgent(p)} onNewAgent={(init) => setNewAgent(init)} /></section>
         : id === 'view:meetings' ? <section className="pane view-pane" data-area={viewArea(id)}><MeetingsHome onOpen={(mid) => openAgent(`view:meeting:${mid}`, wide ? { replace: 'view:meetings' } : {})} /></section>
         : id === 'view:tools' ? <section className="pane view-pane" data-area={viewArea(id)}>{toolsOn ? <Suspense fallback={null}><ToolsPage phone={!wide} /></Suspense> : conf && <TrialOff name={t('Tools')} icon="toolbox" setting="features" />}</section>
         : id === 'view:studio' && StudioHome ? <section className="pane view-pane" data-area={viewArea(id)}><StudioHome onOpen={(f) => openAgent(studioId(f), wide ? { replace: 'view:studio' } : {})} /></section>
         : id.startsWith(STUDIO) && popped.has(id) ? poppedPane(id, studioOf(id).path.split('/').pop())
-        : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={() => openAgent('view:studio', { replace: id })} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
+        : id.startsWith(STUDIO) && StudioPage ? <section className="pane view-pane" data-area={viewArea(id)}><StudioPage {...studioOf(id)} onBack={!wide && studioFrom?.id === id ? () => { phoneBackward(); setMtab(studioFrom.tab); showIn('studio', null); setStudioFrom(null) } : () => openAgent('view:studio', { replace: id })}
+            backLabel={!wide && studioFrom?.id === id ? t('Back') : t('Back to Studio')} onOpen={(f, o) => openAgent(studioId(f), o?.replace ? { replace: id } : {})} /></section>
         : id.startsWith(BOTS_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotsHome tab={id.slice(BOTS_VIEW.length)} phone={!wide} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
         : id.startsWith(SESSION_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <SessionView key={id} sid={id.slice(SESSION_VIEW.length)} phone={!wide} fleet={fleet} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
         : id.startsWith(BOT_VIEW) ? <section className="pane view-pane" data-area={viewArea(id)}>{bots.on ? <BotPage id={id.slice(BOT_VIEW.length)} phone={!wide} onOpen={(bid, o) => openAgent(botView(bid), o?.replace ? { replace: id } : {})} onTab={(x) => openAgent(botsView(x), wide ? { replace: id } : {})} onGone={() => { if (wide) closeTab(id); else { phoneBackward(); showIn('bots', botsView('bots')) } }} /> : conf && <TrialOff name={t('Bots')} setting="bots-on" />}</section>
@@ -1678,7 +1706,7 @@ function App() {
     const rawAgent = byId[mobileAgent]
     const mAgent = rawAgent?.remote ? null : rawAgent
     // Five tabs that never scroll (PhoneTabs.jsx): Home (Today while Home is turned off), Chief,
-    // Agents, Meetings and More, whose sheet has Tools, Computer Use, Studio, Devices, Bots, Insights, Usage and
+    // Agents, Meetings and More, whose sheet has Tools, Computer Use, Studio, Devices, Bots, Insights, Open Models, Usage and
     // Settings (a place turned off isn't in it; Computer Use opens its box over the page instead). Each place shows in the page; one tapped again goes to its top
     // (pickTab): an agent, a meeting, a file or a bot closed, Settings' list, Devices at Computers.
     // The rest are reached from these, a link, Search or the top bar, each lighting the tab it's
@@ -1702,12 +1730,14 @@ function App() {
       shownTabs.bots && { id: 'bots', icon: 'bot', color: 'purple', label: t('Bots'), count: focusMode.on ? 0 : needsCount(bots.list) },
       // Insights: every session with your coding agents, and your week (the sidebar's on a computer).
       { id: 'insights', icon: 'sparkle', color: 'purple', label: t('Insights') },
+      // Open Models: the open models the computer this phone is paired with can run.
+      !cloudOnly && { id: 'models', icon: 'cube', label: t('Open Models') },
       // Usage: what the desktop's usage chip and Today's usage show, a phone's top bar having no room.
       { id: 'usage', icon: 'gauge', label: t('Usage') },
       { id: 'settings', icon: 'settings', label: t('Settings') },
     ].filter(Boolean)
     const devicesShown = shownTab === 'settings' && settingsIn === 'devices' && settingsTab.via === 'devices'
-    const inMore = devicesShown ? 'devices' : ['tools', 'studio', 'bots', 'insights', 'usage', 'settings'].includes(shownTab) ? shownTab : null
+    const inMore = devicesShown ? 'devices' : ['tools', 'studio', 'bots', 'insights', 'models', 'usage', 'settings'].includes(shownTab) ? shownTab : null
     const slotOf = (id) => (id === 'home' || id === 'today' ? (homeOn ? 'home' : 'today') : id === 'needs' ? (homeOn ? 'home' : 'agents')
       : ['map', 'terminals', 'history'].includes(id) ? 'agents' : id === 'mate' || id === 'agents' || id === 'meetings' ? id : 'more')
     const slot = slotOf(shownTab)
@@ -1786,13 +1816,15 @@ function App() {
             </div>
           )}
           {shownTab === 'insights' && <div className="m-view m-place">{viewFor('view:insights')}</div>}
+          {shownTab === 'models' && <div className="m-view m-place">{viewFor('view:models')}</div>}
           {shownTab === 'usage' && <div className="m-view m-place"><ErrorBoundary name="Usage"><UsageNow /></ErrorBoundary></div>}
           {shownTab === 'history' && <History key={historyN} inline onClose={noop} onOpenOn={openOn} commands={routinesOn} />}
           {shownTab === 'settings' && <Settings key={settingsTab.n} inline section={settingsTab.at} onAt={settingsAt} onClose={noop} onOpenAgent={openAgent} />}
           {shownTab === 'help' && <Manual key={helpTab.n} inline at={helpTab.at} onAt={(x) => { helpWas.current = x }} onClose={noop} />}
         </main>
         {/* (On a first open, held until the settings say which tabs it has: homeSaid.) */}
-        <PhoneTabs tabs={tabs} items={moreItems} on={slot} current={inMore} onPick={pickTab} held={tabsHeld} />
+        {/* (The Chief tab held down: Talk to Chief of Staff, without leaving what's on screen.) */}
+        <PhoneTabs tabs={tabs} items={moreItems} on={slot} current={inMore} onPick={pickTab} held={tabsHeld} onHold={cloudOnly ? null : { mate: { down: talkPress, up: talkRelease, label: t('Hold to talk to your Chief of Staff') } }} />
         {overlays}
       </div>
     )

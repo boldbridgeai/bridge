@@ -57,7 +57,7 @@ try {
   // ---------- The Chief of Staff's "local" ----------
   let list = await kit.api('/consult')
   let local = list.find((c) => c.id === 'local')
-  ok(local?.available && /^phi4-reasoning:14b \(Ollama, on this computer\)$/.test(local.route) && local.model === 'ollama:phi4-reasoning:14b', 'nothing picked: "local" is the model already running, at the address set in Settings, and says which', local)
+  ok(local?.available && /^Phi 4 Reasoning 14B \(Ollama, on this computer\)$/.test(local.route) && local.model === 'ollama:phi4-reasoning:14b', 'nothing picked: "local" is the model already running, at the address set in Settings, and says which', local)
   let n = ollama.sent().length
   let r = await consult('What is two and two?')
   let s = since(ollama, n)
@@ -71,7 +71,7 @@ try {
   local = (await kit.api('/consult')).find((c) => c.id === 'local')
   n = lms.sent().length
   r = await consult('What is two and two?')
-  ok(/^google\/gemma-3-4b \(LM Studio, on this computer\)$/.test(local?.route) && r.text === 'local answer from google/gemma-3-4b' && since(lms, n).length === 1, 'a model picked in Settings › Model Providers is the one used, LM Studio\'s too', { route: local.route, r })
+  ok(/^Gemma 3 4B \(LM Studio, on this computer\)$/.test(local?.route) && r.text === 'local answer from google/gemma-3-4b' && since(lms, n).length === 1, 'a model picked in Settings › Model Providers is the one used, LM Studio\'s too', { route: local.route, r })
 
   await kit.api('/settings', { localModel: 'ollama:gone:1b' }, 'PATCH')
   r = await consult('What is two and two?')
@@ -91,7 +91,7 @@ try {
   ok(s.length === 1 && s[0].num_ctx === 16384 && s[0].tokens <= s[0].num_ctx && s[0].cut === false, 'a long question (about 8,000 tokens) gets a context that holds it: 16K, not Ollama\'s 4,096, and nothing is cut', s[0])
   n = ollama.sent().length
   const e = await err('/consult', { who: 'local', prompt: `Summarize this:\n${long}\n${long}\n${long}` })
-  ok(/llama3\.2:3b takes 16K tokens at a time, and this needs about \d+K/.test(e || '') && /longer context/.test(e), 'one too long for the model here is said, with what to do', e)
+  ok(/Llama 3\.2 3B takes 16K tokens at a time, and this needs about \d+K/.test(e || '') && /longer context/.test(e), 'one too long for the model here is said, with what to do', e)
   ok(since(ollama, n).length === 0, 'and nothing is sent (it would come back as an answer to part of it)')
 
   // ---------- Answers in JSON, held to a schema the second time ----------
@@ -117,7 +117,7 @@ try {
   const C = await meeting('Too small', [['you', 1, 'Line 1 of a short meeting.']])
   n = lms.sent().length
   g = await summary(C, 'lmstudio:ibm/granite-4-h-tiny')
-  ok(/granite-4-h-tiny takes 4096 tokens at a time, too few for meeting notes/.test(g?.summaryError || '') && /give it 8192 or more in LM Studio/.test(g.summaryError), 'a model LM Studio loaded with 4,096 tokens: notes aren\'t tried, and it says what to change in LM Studio', g?.summaryError)
+  ok(/Granite 4 H Tiny takes 4096 tokens at a time, too few for meeting notes/.test(g?.summaryError || '') && /give it 8192 or more in LM Studio/.test(g.summaryError), 'a model LM Studio loaded with 4,096 tokens: notes aren\'t tried, and it says what to change in LM Studio', g?.summaryError)
   ok(since(lms, n).length === 0, 'nothing was sent to it')
 } finally {
   kit.stop()

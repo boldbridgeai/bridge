@@ -17,6 +17,7 @@ import CopyButton from '../CopyButton.jsx'
 import { where } from '../settings/search.js'
 import { useEnter, EnterAt } from '../EnterHint.jsx'
 import { assistKept } from '../../counts.js'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // "Draw this", "Change it" and "Ask" (about the shapes selected, answered here and changing
 // nothing): words (typed, or said with the dictation key) to a model, and back as shapes on the
@@ -508,7 +509,7 @@ export default function DrawPanel({ board, start, want = null, onStarted, onClos
       {asking && <p className="muted small wb-scope">{sel ? t('About the {n} selected. The board stays as it is.', { n: sel }) : t('About the whole board. Select shapes first to ask about only those.')}</p>}
       <div className="wb-draw-foot">
         {m.models.length > 1
-          ? <select className="wb-model" value={m.id} onChange={(e) => m.pick(e.target.value)} aria-label={t('Model')}>{m.models.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
+          ? <ModelSelect className="wb-model" label={t('Model')} value={m.id} onChange={m.pick} items={m.models} />
           : m.model && <span className="muted small wb-model-one">{m.model.label}</span>}
         {!asking && (
           <label className="wb-refine" title={t('After drawing, the model looks over its own work and improves it, up to this many times.')}>

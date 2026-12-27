@@ -357,13 +357,16 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
   // Bridge AI killed where it stands (a crash, a force-quit), then opened again on the same folders:
   // its server, the test's own child, gets SIGKILL with no chance to save anything; what it had
   // started (found from that pid alone, as stopTree does) is stopped after. between(): as restart's.
-  const crash = async (between) => {
+  // keep: but for its agents' terminals' own program, which a real crash leaves running; 'all': none
+  // of it, as a real crash.
+  const crash = async (between, { keep = false } = {}) => {
     const was = server
     const gone = new Promise((r) => (was.exitCode != null || was.signalCode != null ? r() : was.once('exit', r)))
     const kids = IS_WIN ? [] : (spawnSync('pgrep', ['-P', String(was.pid)], { encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean).map(Number)
     try { process.kill(was.pid, 'SIGKILL') } catch { /* gone */ }
     await gone
-    for (const p of kids) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
+    const host = (p) => keep === 'all' || keep && /terminal host|ptyhost\.js/.test(spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(p)], { encoding: 'utf8' }).stdout || '')
+    for (const p of kids) if (!host(p)) { try { process.kill(p, 'SIGTERM') } catch { /* gone */ } }
     await until(async () => !(await fetch(`${url}/api/config`).then(() => true, () => false)), 10000, 100)
     await between?.()
     await run()
@@ -759,15 +762,16 @@ export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440
   }
   return { ctx, p, errors }
 }
-// Setup's first step (3.29): what Bridge AI is for. Picks one (use: agents, meetings, both or
-// everything; left as it is, Both) and goes on, so a test of the steps after it starts where they
-// start. Waits for setup to be up first; a page already past it is left as it is.
-export async function pastUse(p, use = null, { timeout = 20000 } = {}) {
-  await p.waitForSelector('.wiz-uses, .wiz-levels, .sa-all', { timeout })
-  if (!(await p.locator('.wiz-uses').count())) return
-  if (use) await p.click(`.wiz-uses label:has(input[value="${use}"])`)
-  await p.click('.wiz-foot .btn.primary')
-  await p.waitForSelector('.wiz-levels, .sa-all', { timeout })
+// The first run (Onboarding.jsx, one page since 3.31): waits until it knows what's on this computer,
+// then presses its one button and waits for it to go. close: its X instead (nothing imported).
+export async function pastSetup(p, { close = false, timeout = 20000 } = {}) {
+  await p.waitForSelector('.wiz', { timeout })
+  if (close) await p.click('.wiz-x')
+  else {
+    await p.waitForSelector('.wiz-foot .btn.primary:not([disabled])', { timeout })
+    await p.click('.wiz-foot .btn.primary')
+  }
+  await p.waitForSelector('.wiz', { state: 'detached', timeout })
 }
 // Windows: this computer's TCP connections by state, and the range of ports it hands out.
 function socketsNow() {

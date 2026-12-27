@@ -33,6 +33,7 @@ import { installed, adapter, loginPath } from './agents.js'
 import { providerEnv, subscriptions, keysStamp } from './providers.js'
 import { moreOn, hiddenModel, OFF } from './labs.js'
 import { machine } from './machine.js'
+import { chatModelName, cleanName, modelLabel } from '../src/models.js'
 import { NOT_CHAT, SOURCES, listOf, listed, kept, allListed, cachedBedrock, keptBedrock, nameOf, retired, successorOf, learnGone, unknownModel } from './livemodels.js'
 import * as llm from './llm.js'
 import * as usagelog from './usagelog.js'
@@ -256,6 +257,11 @@ async function keyModels(route, key, { label, first = null, short = [], keep = f
   if (keep && first && !l.some((m) => m.id === first)) l = [{ id: first }, ...l]
   return l.map((m, i) => ({ id: `${route}:${m.id}`, label: m.label || nameOf(m.id) || m.id, provider: label, via: 'key', ...(i ? { more: true } : {}) }))
 }
+// Each by the one name it has everywhere (src/models.js): "Opus 5.6", "Llama 3.2 3B", never the id.
+// called: a provider's model by it, from the name its list gives where it has one.
+const called = (model) => { const n = nameOf(model); return n && n !== model ? cleanName(n) : modelLabel(model) }
+export const nameOfId = (id) => called(String(id || '').split(':').slice(1).join(':') || String(id || ''))
+const named = (m) => ({ ...m, label: chatModelName(m) || m.label })
 // Every model you can talk to right now: [{ id, label, provider, via, more? }], subscriptions first.
 // via: 'sign-in' (an agent's one-shot mode, no tools), 'key', 'cloud' or 'local'. more: a key's
 // model after the provider's usual one.
@@ -285,8 +291,8 @@ export async function models({ fresh = false } = {}) {
   for (const l of lists) out.push(...l)
   // The local model built in, last: only once it's downloaded (nothing is tried before that). The one
   // in use first, then any other downloaded that runs here.
-  for (const m of await llm.usable().catch(() => [])) out.push({ id: llm.idOf(m.id), label: m.label, provider: PROVIDER.bridge, via: 'local', builtin: true })
-  const list = out.filter((m) => !hiddenModel(m.id))
+  for (const m of await llm.usable().catch(() => [])) out.push({ id: llm.idOf(m.id), label: m.label, provider: PROVIDER.bridge, via: 'local', builtin: true, ...(m.agents?.length ? { agents: m.agents } : {}), ...(await llm.hereFor(m.id).then((here) => (here ? { here } : {}), () => ({}))) })
+  const list = out.filter((m) => !hiddenModel(m.id)).map(named)
   cache = { at: Date.now(), list, keys: keysStamp(), more: moreOn(), llm: llm.listStamp() }
   return list
 }
@@ -300,7 +306,8 @@ export async function searchCached(query, { allowSignIn = true, limit = 60 } = {
   if (!q) return list
   const seen = new Set()
   const matches = []
-  const hit = (m) => `${m.label || ''} ${m.id || ''} ${m.provider || ''}`.toLowerCase().includes(q)
+  const words = q.split(/\s+/)
+  const hit = (m) => { const all = `${m.label || ''} ${m.id || ''} ${m.provider || ''}`.toLowerCase(); return words.every((w) => all.includes(w)) }
   for (const m of list) {
     if (hit(m) && !seen.has(m.id)) { seen.add(m.id); matches.push(m) }
   }
@@ -313,7 +320,7 @@ export async function searchCached(query, { allowSignIn = true, limit = 60 } = {
     for (const m of allListed(route)) {
       const id = `${route}:${m.id}`
       if (seen.has(id) || hiddenModel(id) || retired(route, m.id)) continue
-      const item = { id, label: m.label || nameOf(m.id) || m.id, provider: label, via: 'key', more: true }
+      const item = named({ id, label: m.label || nameOf(m.id) || m.id, provider: label, via: 'key', more: true })
       if (hit(item)) { seen.add(id); matches.push(item) }
       if (matches.length >= limit) break
     }
@@ -328,10 +335,10 @@ export async function searchCached(query, { allowSignIn = true, limit = 60 } = {
 export function unkeyed() {
   const e = env()
   const out = []
-  for (const [id, a] of Object.entries(API)) if (!a.local && !keyFor(a)) out.push({ route: id, label: PROVIDER[id] || a.label, model: `${id}:${a.model}`, name: nameOf(a.model) || a.model })
+  for (const [id, a] of Object.entries(API)) if (!a.local && !keyFor(a)) out.push({ route: id, label: PROVIDER[id] || a.label, model: `${id}:${a.model}`, name: called(a.model) })
   for (const [id, m] of Object.entries(MORE)) {
     const first = (m.fixed || m.fallback || [])[0]
-    if (!e[m.key]) out.push({ route: id, label: m.label, model: first ? `${id}:${first}` : null, ...(first ? { name: nameOf(first) || first } : {}) })
+    if (!e[m.key]) out.push({ route: id, label: m.label, model: first ? `${id}:${first}` : null, ...(first ? { name: called(first) } : {}) })
   }
   return out.filter((x) => !hiddenModel(x.model || `${x.route}:`))
 }
@@ -451,14 +458,14 @@ export const unthink = (s) => String(s || '')
 // onStats: told how fast it read and wrote, when the server says (llama-server's timings).
 // stream (with onPartial): the answer as it's written, each tool call's arguments so far handed on as
 // they grow (Computer Use runs each line as it comes); the same answer at the end.
-async function openaiStyle(who, url, headers, model, messages, { signal, tools, system, json, strict = false, ms, extra, onStats, stream = false, onPartial = null }) {
+async function openaiStyle(who, url, headers, model, messages, { signal, tools, system, json, strict = false, ms, extra, onStats, stream = false, onPartial = null, fetch = globalThis.fetch }) {
   const body = { model, messages: openaiMessages(messages, system), ...extra }
   if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (json) body.response_format = { type: 'json_schema', json_schema: { name: 'answer', ...(strict ? { strict: true } : {}), schema: json } }
   if (stream && !json) Object.assign(body, { stream: true, stream_options: { include_usage: true } })
   const r = await fetch(url, { method: 'POST', signal: until(signal, ms), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
   const j = body.stream && r.ok ? await openaiStream(r, onPartial) : await r.json().catch(() => ({}))
-  if (!r.ok && json && (r.status === 400 || r.status === 422) && !tooLongSaid(j)) return openaiStyle(who, url, headers, model, messages, { signal, tools, system, ms, extra, onStats })
+  if (!r.ok && json && (r.status === 400 || r.status === 422) && !tooLongSaid(j)) return openaiStyle(who, url, headers, model, messages, { signal, tools, system, ms, extra, onStats, fetch })
   if (!r.ok) throw Object.assign(failed(who, r.status, j), { body: j })
   if (j.timings && onStats) onStats(j.timings)
   const msg = j.choices?.[0]?.message || {}
@@ -705,9 +712,9 @@ export async function contextOf(id) {
 const ctxFor = (need, i, cap) => (i?.loaded && i.loaded >= need ? i.loaded : Math.min(cap, STEPS.find((s) => s >= need) || cap))
 const fmtK = (n) => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n))
 function tooLong(id, ctx, need) {
-  const [route, ...rest] = String(id).split(':')
+  const route = String(id).split(':')[0]
   const how = route === 'lmstudio' ? 'Load it with a longer context in LM Studio (the model\'s Context Length), or pick another model.' : 'Pick a model with a longer context, or one on a computer with more memory.'
-  const name = route === 'bridge' ? llm.labelOf(id) || 'The local model' : rest.join(':')
+  const name = route === 'bridge' ? llm.labelOf(id) || 'The local model' : nameOfId(id)
   return Object.assign(new Error(`${name} takes ${fmtK(ctx)} tokens at a time, and this needs about ${fmtK(need)}. ${how}`), { code: 'too_long', context: ctx, need })
 }
 const tooLongSaid = (j) => /context (length|size|window)|exceeds the available context|longer than the context|too many tokens|n_ctx/i.test(JSON.stringify(j?.error || j?.message || ''))
@@ -718,6 +725,8 @@ const tooLongSaid = (j) => /context (length|size|window)|exceeds the available c
 // whether there's a GPU it can use shows once a model is running.
 const speeds = new Map() // id -> { read, write } tokens a second
 function measured(id, read, write) {
+  // (The built-in one's are kept, for Open Models and the next time: llm.js.)
+  if (llm.isOurs(id)) llm.noteSpeed(id, { read, write }).catch(() => {})
   const was = speeds.get(id)
   const mix = (a, b) => (a && b ? Math.round((a + b) / 2) : Math.round(a || b || 0) || null)
   speeds.set(id, { read: mix(was?.read, read), write: mix(was?.write, write) })
@@ -727,8 +736,8 @@ async function pace(id) {
   const i = await localInfo(id)
   const appleGpu = m.platform === 'darwin' && (m.arch === 'arm64' || m.rosetta)
   const gpu = i?.gpu ?? (m.platform === 'darwin' ? appleGpu : m.docker ? false : null)
-  const s = speeds.get(id)
-  if (s?.read && s?.write) return { ...s, measured: true, gpu }
+  const s = speeds.get(id) || (llm.isOurs(id) ? llm.speedOf(id) : null)
+  if (s?.read && s?.write) return { read: s.read, write: s.write, measured: true, gpu }
   const scale = Math.max(1, (i?.billions || 4) / 4)
   const guess = gpu ? { read: 300, write: 25 } : { read: 40, write: 8 }
   return { read: Math.round(guess.read / scale), write: Math.round(guess.write / scale), measured: false, gpu, sure: gpu != null }
@@ -822,8 +831,11 @@ async function lmsChat(model, messages, o) {
 // The local model built in (llm.js): llama-server's OpenAI-style API with its key, started with that
 // model if it isn't running it, thinking off unless a chat lets it (chat_template_kwargs, as Gemma's
 // and Qwen's templates read it), and how fast it read and wrote noted from its timings.
+// While a coding agent works on another model here, its model answers instead (llm.js heldBy).
+// In a chat, a process of its own, it's the server's that's asked (localchat.js), which says itself
+// what went wrong; there's no saying how long an agent's turn before it takes, so it waits (Esc stops).
 async function builtinChat(model, messages, o) {
-  const id = `bridge:${model}`
+  const id = llm.held() || `bridge:${model}`
   const mod = llm.findModel(id)
   const cap = await llm.context(id)
   const text = allText(messages, o.system, o.tools)
@@ -834,12 +846,13 @@ async function builtinChat(model, messages, o) {
   // background jobs snappy on low effort while preserving enable_thinking for Gemma / Qwen templates.
   const chatTemplateKwargs = { enable_thinking: !!o.think, ...(mod?.reasoningEffort && !o.think ? { reasoning_effort: 'low' } : {}) }
   try {
-    return await llm.use(({ url, key }) => openaiStyle(llm.labelOf(id) || 'The local model', `${url}/v1/chat/completions`, bearer(key), 'bridge', messages, {
-      ...o, ms, extra: { chat_template_kwargs: chatTemplateKwargs },
+    return await llm.use(({ url, key, name = 'bridge', fetch, waits = false }) => openaiStyle(llm.labelOf(id) || 'The local model', `${url}/v1/chat/completions`, bearer(key), name, messages, {
+      ...o, fetch, ms: waits ? 12 * 60 * 60_000 : ms, extra: { chat_template_kwargs: chatTemplateKwargs },
       onStats: (t) => measured(id, t.prompt_n > 200 ? t.prompt_per_second : null, t.predicted_n > 50 ? t.predicted_per_second : null),
-    }), id)
+    }), id, { signal: o.signal })
   } catch (e) {
-    if (tooLongSaid(e.body)) throw tooLong(id, cap, need)
+    if (tooLongSaid(e.body)) throw tooLong(id, e.body.error.n_ctx || cap, e.body.error.n_prompt_tokens || need)
+    if (e.body?.error?.bridge) throw Object.assign(new Error(e.body.error.message), { status: e.status, detail: e.detail, failure: 'fail.model.other' })
     throw e
   }
 }
@@ -957,7 +970,7 @@ export function successorFor(route, model) {
   const next = successorOf(route, model)
   return next && next !== model && !retired(route, next) ? `${route}:${next}` : null
 }
-const nameIn = (id) => (cache.list || []).find((m) => m.id === id)?.label || nameOf(String(id).split(':').slice(1).join(':')) || String(id).split(':').slice(1).join(':')
+const nameIn = (id) => (cache.list || []).find((m) => m.id === id)?.label || nameOfId(id)
 // Whether a model's provider has retired it, and what answers instead: { id, since ('YYYY-MM-DD' or
 // null), how, instead, successor (instead is its successor, not just the provider's default),
 // provider, label, insteadLabel }, or null. instead: its successor, else the provider's current
@@ -971,7 +984,7 @@ export function retiredState(id) {
   const next = successorFor(route, model)
   const other = insteadOf(route, model)
   const instead = next || (other && other !== id ? other : null)
-  return { id, ...r, instead, successor: !!next, provider: routeInfo(route).label, label: nameOf(model) || model, insteadLabel: instead ? nameIn(instead) : null }
+  return { id, ...r, instead, successor: !!next, provider: routeInfo(route).label, label: called(model), insteadLabel: instead ? nameIn(instead) : null }
 }
 export function retiredInfo(id) {
   const g = retiredState(id)

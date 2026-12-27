@@ -4,10 +4,11 @@ import { api, usePoll, refetch } from '../../api.js'
 import { t, locale } from '../../i18n/index.js'
 import { store } from '../layout.jsx'
 import { where } from '../settings/search.js'
-import { Dialog } from './tools.jsx'
+import { Dialog, speechRows } from './tools.jsx'
 import { openMeeting, openMeetings } from './recording.jsx'
 import { isMedia, transcribe, stop, holds, readHere } from './transcribefiles.js'
 import './meetings.css'
+import ModelSelect from '../picker/ModelSelect.jsx'
 
 // Transcribe a file or a folder (server/meetfiles.js, transcribefiles.js): the button in Meetings,
 // the dialog that asks how (with which speech model, in which language, telling speakers apart),
@@ -51,13 +52,9 @@ export function TranscribeDialog({ files, folder, onClose }) {
     api('/meetings/voices').then(setVs).catch(() => setVs(null))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const local = sp?.local.models.filter((x) => x.usable) || []
-  const options = sp ? [
-    ...local.map((x) => [`local:${x.id}`, x.have ? t('On this computer: {model}', { model: x.label }) : t('On this computer: {model} (downloads {size} first)', { model: x.label, size: mbSize(x.mb) })]),
-    ...(sp.apple?.available ? [['apple', t("On this Mac: the Mac's own speech")]] : []),
-    ...sp.services.filter((x) => x.ready).map((x) => [x.id, `${x.label}${x.model ? `, ${x.model}` : ''}`]),
-  ] : []
+  const options = speechRows(sp && { ...sp, local: { ...sp.local, models: local } }, { size: mbSize }) || []
   // What was picked, or the first way there is when that isn't one (a model that can't run here).
-  const pickWith = options.some(([v]) => v === wanted) ? wanted : options[0]?.[0] || ''
+  const pickWith = options.some((o) => o.id === wanted) ? wanted : options[0]?.id || ''
   // The language picked isn't one the model hears: Whisper large turbo does, where it runs here.
   const model = pickWith.startsWith('local:') ? local.find((x) => `local:${x.id}` === pickWith) : null
   const deaf = model && lang !== 'auto' && Array.isArray(model.languages) && !model.languages.includes(lang)
@@ -96,11 +93,7 @@ export function TranscribeDialog({ files, folder, onClose }) {
         </p>
         {media.length > 1 && <ul className="tf-names small">{media.slice(0, 4).map((f, i) => <li key={`${f.name}-${i}`}>{f.webkitRelativePath || f.name}</li>)}{media.length > 4 && <li className="muted">{t('and {n} more', { n: media.length - 4 })}</li>}</ul>}
         <label><span>{t('With')}</span>
-          <select value={pickWith} onChange={(e) => setPick(e.target.value)} aria-label={t('Transcribe with')}>
-            {!sp && <option value="">{t('Loading…')}</option>}
-            {sp && !options.length && <option value="">{t('Nothing set up: {place}', { place: where('voice') })}</option>}
-            {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          <ModelSelect label={t('Transcribe with')} value={pickWith} onChange={setPick} rows={options} says={sp ? t('Nothing set up: {place}', { place: where('voice') }) : t('Loading…')} disabled={!options.length} />
         </label>
         <label><span>{t('Language')}</span>
           <select value={lang} onChange={(e) => setLang(e.target.value)} aria-label={t('Language spoken')}>

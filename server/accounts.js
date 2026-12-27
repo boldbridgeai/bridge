@@ -25,6 +25,7 @@ import { adapter, installed, loginPath } from './agents.js'
 import { agentEnv, quoteCommand } from './runtime/spawn.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { placeEn } from '../shared/places.js'
+import * as localHome from './localhome.js'
 
 const FILE = dataFile('accounts.json')
 const DIR = path.join(DATA, 'accounts')
@@ -41,6 +42,8 @@ const KINDS = {
     share: ['projects', 'settings.json', 'CLAUDE.md', 'agents', 'commands', 'skills', 'plugins', 'hooks', 'output-styles', 'todos', 'file-history', 'history.jsonl', 'keybindings.json'],
     shareDirs: ['projects'], // made in your usual folder first, so transcripts always land there
     login: ['auth', 'login'],
+    // With an Anthropic Console account, billed by use, instead of a Claude plan.
+    console: ['auth', 'login', '--console'],
     logout: ['auth', 'logout'],
     async status(bin, env) {
       const r = await run(bin, ['auth', 'status', '--json'], env)
@@ -186,7 +189,7 @@ export const colorOf = (kind, id) => (KINDS[kind] ? colorsOf(kind, load()).get(i
 // that had the color picked: two can share one if you want them to.
 export function setColor(id, color) {
   const kind = String(id || '').replace(/-[^-]+$/, '')
-  if (!known(kind, id)) throw new Error('No such account')
+  must(kind, id)
   const d = load()
   keepColors(kind, d)
   if (color == null || color === '') {
@@ -255,15 +258,23 @@ export const resolve = (kind, id) => (id === 'auto' && KINDS[kind] ? autoPick(ki
 // starts on it once you took it off.
 export const has = (kind, id) => !!KINDS[kind] && !!id && listed(kind, id, load())
 // Any account of this kind Bridge AI knows, your usual login even when off the list.
-const known = (kind, id) => !!KINDS[kind] && (id === defaultId(kind) || find(load(), id)?.kind === kind)
+// (An agent on a model of this computer's is on none of them, by a name of its own: localhome.js.)
+const known = (kind, id) => !!KINDS[kind] && (id === defaultId(kind) || id === localHome.accountId(kind) || find(load(), id)?.kind === kind)
 
 export const there = known
+// Where an account is asked for to do something with: never those agents', which have none. (A sign-in
+// for one would put a real account in their folder.)
+const must = (kind, id) => {
+  if (localHome.isLocal(id)) throw Object.assign(new Error('An agent on a model on this computer has no account, so there\'s nothing to sign in to. Restart it instead.'), { status: 409 })
+  if (!known(kind, id)) throw new Error('No such account')
+}
 // Environment for an agent started with this account: its config folder, or nothing for your usual
 // login. None given, or one since removed: your usual login, unless you took it off the list, then
 // the account new agents start with.
 export function envFor(kind, id) {
   const k = KINDS[kind]
   if (!k || id === defaultId(kind)) return {}
+  if (localHome.isLocal(id)) return { [k.env]: localHome.homeOf(kind) }
   const d = load()
   let a = id ? find(d, id) : null
   if (!a || a.kind !== kind) {
@@ -281,11 +292,12 @@ export const envForAll = (ids) => Object.assign({}, ...Object.entries(ids || {})
   .map(([kind, id]) => (id === defaultId(kind) || has(kind, id) ? envFor(kind, id) : /^[\w-]+$/.test(id) ? { [KINDS[kind].env]: path.join(DIR, id) } : {})))
 
 // The name of any account of this kind, your usual login's included ("Your usual login" unless named).
-export const nameOf = (kind, id) => (!KINDS[kind] ? null : !id || id === defaultId(kind) ? defaultName(kind) : find(load(), id)?.label || defaultName(kind))
+export const nameOf = (kind, id) => (!KINDS[kind] ? null : localHome.isLocal(id) ? localHome.NAME : !id || id === defaultId(kind) ? defaultName(kind) : find(load(), id)?.label || defaultName(kind))
 
 // The name of an added account (not your usual login), to show on the agents using it.
 export function labelOf(id) {
   if (!id || id.endsWith('-default')) return null
+  if (localHome.isLocal(id)) return localHome.NAME
   return find(load(), id)?.label || null
 }
 
@@ -333,7 +345,7 @@ const runsOf = (u, sessionId) => {
   return list
 }
 export function seenOn(sessionId, id, at = Date.now()) {
-  if (!sessionId || !id) return
+  if (!sessionId || !id || localHome.isLocal(id)) return
   const u = usedNow()
   const last = u.runs[sessionId]?.at(-1)
   if (last && last[0] === id && at >= last[1] && at - last[2] <= RUN_GAP) { if (at > last[2]) { last[2] = at; runsDirty = true } return }
@@ -639,7 +651,7 @@ export async function signInOf(kind, { fresh = false } = {}) {
 // check gave no answer it could read, so signedIn is only what's likeliest.
 export async function check(id) {
   const kind = String(id || '').replace(/-[^-]+$/, '')
-  if (!known(kind, id)) throw new Error('No such account')
+  must(kind, id)
   statusCache.delete(id)
   const bin = (await installed().catch(() => [])).find((x) => x.kind === kind)?.path || null
   const s = await statusOf(kind, id, bin, await loginPath())
@@ -708,7 +720,7 @@ async function logoutOf(kind, id, bin) {
 // in the terminal signs out too: the app asks first). The account stays on the list, to sign in again.
 export async function logout(id) {
   const kind = String(id || '').replace(/-[^-]+$/, '')
-  if (!known(kind, id)) throw new Error('No such account')
+  must(kind, id)
   const bin = (await installed().catch(() => [])).find((x) => x.kind === kind)?.path
   if (!bin) throw Object.assign(new Error(`${adapter(kind).label} isn't installed`), { code: `install:${kind}` })
   const r = await logoutOf(kind, id, bin)
@@ -783,13 +795,14 @@ export async function remove(id) {
 // The line to type in a terminal to sign this account in: the agent's own login flow, pointed at
 // the account's folder. bin: where it's installed, so the terminal's shell runs that one (its PATH
 // can lack ~/.local/bin, where a new install goes, or find another first). device: with a one-time
-// code instead of the browser, where the agent has that (Codex).
-export function loginCommand(id, { bin = null, device = false } = {}) {
+// code instead of the browser, where the agent has that (Codex). console: with an account billed by
+// use instead of a plan (Claude Code).
+export function loginCommand(id, { bin = null, device = false, console: billed = false } = {}) {
   const kind = id.replace(/-[^-]+$/, '')
   const k = KINDS[kind]
-  if (!k || !known(kind, id)) throw new Error('No such account')
+  must(kind, id)
   statusCache.delete(id)
-  const cmd = quoteCommand(bin || adapter(kind).bin[0], (device && k.device) || k.login)
+  const cmd = quoteCommand(bin || adapter(kind).bin[0], (device && k.device) || (billed && k.console) || k.login)
   const env = envFor(kind, id)
   const dir = env[k.env]
   if (id !== defaultId(kind) && !dir) throw new Error('No such account')

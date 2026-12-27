@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, browser, page, shot, phoneFaults, IS_WIN } from '../lib/harness.mjs'
+import { openPicker, pickerSides } from '../lib/picker.mjs'
 
 const { ok, done } = checks('agents-own-ui')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -103,7 +104,8 @@ try {
       await p.locator('.modal.new-agent').waitFor({ timeout: 8000 })
       const project = p.locator('.na-mode button', { hasText: 'In a project folder' })
       if (await project.count()) await project.click()
-      ok(await p.locator('.na-kind', { hasText: name }).first().waitFor({ timeout: 8000 }).then(() => true, () => false), `${t}: New Agent offers it`, await p.locator('.modal.new-agent').innerText().catch(() => ''))
+      await openPicker(p, p.locator('.na-pick-btn'))
+      ok(await p.locator('.mpk').getByRole('tab', { name }).first().waitFor({ timeout: 8000 }).then(() => true, () => false), `${t}: New Agent offers it`, await pickerSides(p))
       await shot(p, `${tag}agents-own-ui-${t}-new-agent`)
       ok(errors.length === 0, `${t}: no page errors`, errors)
       await ctx.close()

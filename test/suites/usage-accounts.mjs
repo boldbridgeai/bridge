@@ -36,6 +36,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { startKit, startLocalModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, TEST } from '../lib/harness.mjs'
+import { openPicker, pickerSide } from '../lib/picker.mjs'
 
 const { ok, done } = checks('usage-accounts')
 const CLOCK = /^(\d\d):(\d\d)$/.exec(process.env.BRIDGE_TEST_CLOCK || '')
@@ -344,7 +345,7 @@ try {
       const want7 = await series(p, 7)
       ok(!!(await until(async () => (await colors())[WORK] === 7, 5000)), `${t}: picked, it's saved`, await colors())
       ok(!!(await until(async () => (await bg(row(WORK).locator('.acct-swatch .acct-dot'))) === want7 && (await bg(chart.locator('.u-legend li[data-part="claude-aaaa0001"] i'))) === want7, 8000)), `${t}: and Work is Violet on its card and in the chart's legend at once`)
-      // The top bar's menu and New agent's account picker.
+      // The top bar's menu and New Agent's picker.
       await p.locator('.topbar .status-btn').click()
       await p.locator('.status-pop .usage-chip').click()
       const menu = p.locator('.acct-pop.top')
@@ -355,15 +356,14 @@ try {
       await p.locator('.home-more').click()
       await p.waitForSelector('.new-agent', { timeout: 5000 })
       await p.click('.na-mode button:has-text("In a project folder")').catch(() => {})
-      const pick = p.locator('.new-agent .acct-btn')
-      await pick.waitFor({ timeout: 10000 })
-      ok(await bg(pick.locator('.acct-dot')) === await series(p, 1), `${t}: New agent's account picker shows the account it starts on in its color (Main)`)
-      await pick.click()
-      const inField = p.locator('.acct-pop.in-field')
-      await inField.waitFor({ timeout: 5000 })
+      const pick = p.locator('.new-agent .na-pick-btn')
+      await pick.locator('.acct-dot').waitFor({ timeout: 10000 })
+      ok(await bg(pick.locator('.acct-dot')) === await series(p, 1), `${t}: New Agent's button shows the account it starts on in its color (Main)`)
+      await openPicker(p, pick)
+      await pickerSide(p, /, Work$/)
       await sleep(300)
       await shot(p, `${tag}usage-accounts-new-agent`)
-      ok(await bg(inField.locator('.acct-row', { has: p.locator('.acct-nm', { hasText: /^Work$/ }) }).locator('.acct-dot').first()) === want7, `${t}: and its list, Work in Violet`)
+      ok(await bg(p.locator('.mpk-head .acct-dot')) === want7, `${t}: and its picker, Work in Violet`)
       await p.keyboard.press('Escape')
       await p.keyboard.press('Escape')
       // Settings › Agents & Models › Model Providers › Accounts: each account's swatch before its name, Work's Violet.

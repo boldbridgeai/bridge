@@ -26,6 +26,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { startKit, startModel, checks, until, sleep, browser, page, shot, inBar, phoneFaults, solid, noServiceWorker, TEST, ROOT, tapPlace } from '../lib/harness.mjs'
+import { fieldValue } from '../lib/picker.mjs'
 import { richDocx, chartPng } from '../lib/wordfile.mjs'
 
 const require = createRequire(path.join(ROOT, 'package.json'))
@@ -534,10 +535,10 @@ try {
   await p.mouse.move(5, 5)
   ok(/AI Assist/.test(await p.locator('.sd-bubble-ai').innerText()), 'by the words picked, inline: the wand and AI Assist')
   await p.locator('.sd-bubble-ai').click()
-  ok(!!(await until(async () => (await p.locator('.sd-ask-model select').inputValue().catch(() => '')) === 'openai:gpt-5', 5000, 100)), 'AI Assist: which model writes, there to change')
+  ok(!!(await until(async () => (await fieldValue(p.locator('.sd-ask-model .ms-btn'))) === 'openai:gpt-5', 5000, 100)), 'AI Assist: which model writes, there to change')
   await p.locator('.sd-ask-menu .sd-item', { hasText: 'Fix spelling and grammar' }).click()
   ok(!!(await until(async () => (await p.locator('.sd-ask-diff del').count()) > 0 && /the/.test(await p.locator('.sd-ask-diff ins').allInnerTexts().then((x) => x.join(' '))), 15000)), 'AI Assist: the change shown against your words before it\'s taken', await p.locator('.sd-ask-card').innerText().catch(() => ''))
-  ok(/gpt-5/.test(await p.locator('.sd-ask-card-head').innerText()), 'and which model wrote it')
+  ok(/gpt-5/i.test(await p.locator('.sd-ask-card-head').innerText()), 'and which model wrote it')
   await shot(p, `${tag}studio-docs-ask`)
   await p.locator('.sd-ask-card button', { hasText: 'Replace' }).click()
   ok(!!(await until(async () => /This is the plan/.test(await md.innerText()), 3000, 100)) && /Unsaved/.test(await p.locator('.sd-status').innerText()), 'Replace: taken, as a change to save')

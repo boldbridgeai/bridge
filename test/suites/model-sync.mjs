@@ -45,9 +45,9 @@ const models = makeModels({ rt: { read: async (id) => screens.get(id) || '' }, c
   ok(JSON.stringify(rec.effortsFor('agy', 'gemini-4-carbon-high', ['gemini-4-carbon-high', 'gemini-4-carbon-low', 'gemini-4-neon-xhigh'])) === '["low","high"]', 'Antigravity CLI: the levels its model has variants for')
   ok(rec.fitEffort('agy', 'xhigh', 'gemini-4-carbon', ['gemini-4-carbon-high', 'gemini-4-carbon-low']) === 'high' && rec.fitEffort('claude', 'xhigh', 'claude-opus-4-6') === 'high', 'a level a model hasn\'t: the highest it has below it, as Claude Code does itself')
   ok(LEVELS.every((l) => rec.isEffort(l)), 'every level the menu sends is one the server takes')
-  const chip = fs.readFileSync(path.join(ROOT, 'src', 'components', 'Recommended.jsx'), 'utf8')
+  const chip = fs.readFileSync(path.join(ROOT, 'src', 'components', 'picker', 'LaunchPicker.jsx'), 'utf8')
   const server = fs.readFileSync(path.join(ROOT, 'server', 'models.js'), 'utf8')
-  ok(/effortsFor\(kind, model\)/.test(chip) && /effortsFor\(a\.kind, model, list\)/.test(server) && !/EFFORTS\.map/.test(chip), 'the task\'s effort chip and the running menu take their levels from the same list (effortsFor)')
+  ok(/effortsFor\(kind, full \|\| null, list\)/.test(chip) && /effortsFor\(a\.kind, model, list\)/.test(server) && !/EFFORTS\.map/.test(chip), 'the picker\'s effort for a new agent and the running menu take their levels from the same list (effortsFor)')
 }
 
 // ---------- 3: Claude Code, from its log ----------

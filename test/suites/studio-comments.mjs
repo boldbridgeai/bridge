@@ -290,7 +290,7 @@ try {
   const aiEntry = ask.locator('.sd-thread-entry.ai')
   ok(!!(await until(async () => (await aiEntry.count()) === 1, 15000, 200)), 'Try again: AI Assist answers in the thread')
   const entry = await aiEntry.evaluate((e) => ({ who: e.querySelector('.sd-comment-who b')?.innerText, wand: !!e.querySelector('.sd-who-ai .icon'), text: e.querySelector('.sd-comment-text')?.innerText }))
-  ok(entry.who === 'AI Assist' && entry.wand && /^Cut it to its first part/.test(entry.text) && /AI Assist · .*gpt-5/.test(entry.text), 'signed AI Assist with the wand, saying what it did and why, and which model did it', entry)
+  ok(entry.who === 'AI Assist' && entry.wand && /^Cut it to its first part/.test(entry.text) && /AI Assist · .*gpt-5/i.test(entry.text), 'signed AI Assist with the wand, saying what it did and why, and which model did it', entry)
   const sent = model.requests().filter((r) => /^Request:/.test(r.messages?.find((m) => m.role === 'user')?.content || '')).at(-1)
   const sys = sent?.messages?.find((m) => m.role === 'system')?.content || ''
   const user = sent?.messages?.find((m) => m.role === 'user')?.content || ''
@@ -298,7 +298,7 @@ try {
   const onPage = async () => p.evaluate(() => ({ del: [...document.querySelectorAll('.sd-w del.sd-rev')].map((e) => e.innerText).join('|'), ins: [...document.querySelectorAll('.sd-w ins.sd-rev')].map((e) => e.innerText).join('|') }))
   ok(!!(await until(async () => { const x = await onPage(); return x.del === 'what they come back for' && x.ins === 'what they come back' }, 5000, 100)), 'its change shown on the words as a tracked suggestion: what goes struck out, what comes marked', await onPage())
   ok(/what they come back for/.test(await ask.locator('.sd-thread-sug del').innerText().catch(() => '')) && (await ask.locator('.sd-thread-sug button', { hasText: 'Keep' }).count()) === 1 && (await ask.locator('.sd-thread-sug button', { hasText: 'Discard' }).count()) === 1 && /1 suggestion from AI Assist/.test(await p.locator('.sd-thread-sugbar').innerText().catch(() => '')), 'Keep and Discard in the thread, and Keep all at the top')
-  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/.test(await ask.innerText()), 5000, 100)), 'a thread says another model wrote it, and why', await ask.innerText())
+  ok(!!(await until(async () => /gpt-5 wrote this, because Claude Opus 5\.5 couldn't: at its usage limit/i.test(await ask.innerText()), 5000, 100)), 'a thread says another model wrote it, and why', await ask.innerText())
   await p.unroute('**/api/studio/comment-assist')
   await shot(p, `${tag}studio-comments-suggestion`)
   // Saved before it's kept: a tracked change by AI Assist, as Word shows one; its reply in the file.
@@ -347,7 +347,7 @@ try {
   const xAi = doubled.locator('.sd-thread-entry.ai')
   ok(!!(await until(async () => (await xAi.count()) === 1, 15000, 200)), 'Send to AI Assist: AI Assist answers in the thread', await doubled.innerText().catch(() => ''))
   const xEntry = await xAi.evaluate((e) => ({ who: e.querySelector('.sd-comment-who b')?.innerText, wand: !!e.querySelector('.sd-who-ai .icon'), text: e.querySelector('.sd-comment-text')?.innerText }))
-  ok(xEntry.who === 'AI Assist' && xEntry.wand && /^Doubled each cost into column C/.test(xEntry.text) && /AI Assist · .*gpt-5/.test(xEntry.text), 'signed AI Assist with the wand, saying what it did and which model did it', xEntry)
+  ok(xEntry.who === 'AI Assist' && xEntry.wand && /^Doubled each cost into column C/.test(xEntry.text) && /AI Assist · .*gpt-5/i.test(xEntry.text), 'signed AI Assist with the wand, saying what it did and which model did it', xEntry)
   const xSent = model.requests().filter((r) => /^In the spreadsheet threads\.xlsx/.test(r.messages?.find((m) => m.role === 'user')?.content || '')).at(-1)
   const xUser = xSent?.messages?.find((m) => m.role === 'user')?.content || ''
   const xSys = xSent?.messages?.find((m) => m.role === 'system')?.content || ''

@@ -31,8 +31,9 @@ import { ownTitle } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
-import AskOutLoud from '../voice/AskOutLoud.jsx'
+import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
+import { LocalTrouble, localDoing } from './models/LocalAgent.jsx'
 import { pageFinder, openFind } from '../find.js'
 import { t, tx } from '../i18n/index.js'
 import { whiteboards, isMermaid, boardFromMermaid } from './whiteboard/links.js'
@@ -40,6 +41,7 @@ import { useFeature } from '../trials.js'
 import { makeRoutine, fromMessage } from './routineDraft.js'
 import { sayPlace } from '../backForward.js'
 import { looksLikePath, hrefPath, BARE, tabPath, quickFind, ReplyPictures } from './FileLinks.jsx'
+import { STUDIO_FIRST, toStudio } from './files/fsapi.js'
 import { chatBlocks } from '../chatmd.js'
 import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
@@ -162,7 +164,11 @@ function MermaidBoard({ text }) {
 
 // Under a reply in Bridge AI's own chat (server/chatagent.js): the model that gave it, and when
 // Auto went past your smartest one first, which and why, in a line of its own; when Auto gave a
-// short question to your flow's model for short work, so.
+// short question to your flow's model for short work, so. One on this computer that took more memory
+// than was free says so too, with one that's downloaded and takes less.
+const tightSaid = (m) => (!m.tight ? '' : m.tight.smaller
+  ? t('Little memory was free for it, so it may be slow. {model} is downloaded and takes less.', { model: m.tight.smaller })
+  : t("Little memory was free for it, so it may be slow. Closing apps you don't need helps."))
 function answeredBy(m) {
   const name = m.by.local ? t('{model}, on this computer', { model: m.by.name }) : m.by.name
   const i = m.instead
@@ -176,7 +182,7 @@ function AnsweredBy({ m }) {
   return (
     <div className={`msg-by ${m.instead ? 'instead' : ''}`} data-model={m.by.name}>
       <Icon name={m.instead ? 'repeat' : m.by.local ? 'laptop' : 'sparkle'} size={11} />
-      <span>{answeredBy(m)}</span>
+      <span>{answeredBy(m)}{m.tight && `. ${tightSaid(m)}`}</span>
     </div>
   )
 }
@@ -380,12 +386,18 @@ const sameMsg = (a, b) => {
 // A user message with its attachments shown as chips instead of raw markers and paths.
 const IMG = /\.(png|jpe?g|gif|webp)$/i
 const uploadUrl = (p) => `${BASE}/api/upload/raw?path=${encodeURIComponent(p)}`
+// Said to the Chief of Staff with Talk (voice/talk.js, server/talk.js): your words, marked as said,
+// without what Bridge AI copied for it to answer from (its pane ids among it); and a report to be
+// said aloud without its mark.
+const SAID = /^\(Said out loud\) ([\s\S]*?)(?:\n\nWhat Bridge AI shows now, copied by Bridge AI[\s\S]*)?$/
+const REPORTED = /^\(Spoken report\) /
 // Your message, with what you attached still there to look at: images as thumbnails that open
 // full size (pasted into the agent, read back from its transcript; or attached here), other
 // files as chips that open them.
 function UserText({ text, images = [], paneId }) {
   const [view, setView] = useState(null) // index into pics
-  const split = splitAttached(String(text).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
+  const said = SAID.exec(String(text))
+  const split = splitAttached((said ? said[1] : String(text).replace(REPORTED, '')).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
   const body = split.body.trim()
   const pics = [
     ...images.map((im) => ({ src: `${BASE}/api/agents/${encodeURIComponent(paneId)}/image?uuid=${encodeURIComponent(im.uuid)}&i=${im.i}`, name: t('Pasted image') })),
@@ -396,6 +408,7 @@ function UserText({ text, images = [], paneId }) {
   const others = split.files.filter((f) => !IMG.test(f))
   return (
     <>
+      {said && <span className="msg-said"><Icon name="mic" size={11} /> {t('Said out loud')}</span>}
       {body && <RichText text={body} />}
       {pics.length > 0 && (
         <div className="msg-pics">
@@ -431,9 +444,10 @@ function activityFrom(ansi) {
     .replace(/\(([^()]*)$/, '($1)') // Codex: "Working (4s • esc to interrupt)"
     .trim()
 }
-function LiveActivity({ paneId }) {
+function LiveActivity({ paneId, local = null }) {
   const { data } = usePoll(`/agents/${encodeURIComponent(paneId)}/screen?lines=24`, 700)
-  const text = activityFrom(data?.ansi)
+  // (On a model of this computer's: loading it, or how far it is with reading, which its terminal can't say.)
+  const text = localDoing(local) || activityFrom(data?.ansi)
   return (
     <div className="live-activity" aria-live="polite" aria-label={t('Agent is working')}>
       <span className="typing"><span /><span /><span /></span>
@@ -837,7 +851,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
         {data?.limit && <LimitCard agent={agent} limit={data.limit} accounts={accounts} />}
         <SignInCard agent={agent} held={held.length + shownPending.length + sentNow.length} onContinue={onCarryOn} />
         {livePlan && !data?.limit && <LivePlan plan={livePlan} />}
-        {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} />}
+        {isWorking(agent) && !data?.limit && <LiveActivity paneId={agent.paneId} local={agent.local} />}
         {/* Under its replies: the project memory this conversation used (Bridge AI's own chat keeps
             what it was given by its session). Nothing while there's none. */}
         {!isWorking(agent) && <UsedMemories pane={agent.paneId} thread={agent.kind === 'chat' && agent.sessionId ? agent.sessionId : null} />}
@@ -1005,7 +1019,9 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // conversation worked); else Files opens it as written and says what it finds (FindFile).
   const openFromChat = async (raw) => {
     const p = tabPath(raw, agent.cwd)
-    const one = await quickFind(agent.paneId, p.replace(/\/$/, ''))
+    // (An Office file opens in Studio, once it's known to be there: given longer to say, over a phone's link.)
+    const one = await quickFind(agent.paneId, p.replace(/\/$/, ''), STUDIO_FIRST.test(p) ? 3000 : 400)
+    if (one && !one.dir && toStudio(agent.paneId, one.path)) return
     setOpenPath(one ? `${one.path}${one.dir ? '/' : ''}` : p.replace(/\/$/, ''))
     setView('files')
   }
@@ -1038,7 +1054,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   const outbox = useOutbox(agent?.paneId)
   const places = usePoll('/places', 15000, { quiet: 60000 })
   // Continue on another account: Claude Code and Codex, once there's a conversation to resume.
-  const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId
+  // (Not one on a model of this computer's, which has no account: Hand Off takes it to one.)
+  const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId && !agent.local
   const quota = usePoll('/quota', 5 * 60 * 1000, { enabled: movable })
   const grp = quota.data?.accounts?.find((g) => g.kind === agent?.kind)
   const accts = grp?.accounts || []
@@ -1187,7 +1204,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       // Something covered the agent's input box; the server holds the message until it's back.
       if (r?.queued && r.reason && r.reason !== 'working' && r.reason !== 'behind' && r.reason !== 'signin') setFlash(t('Held, not lost: {reason} in the agent. It sends once that closes (Esc in the Terminal tab closes most panels).', { reason: heldWhy(r.reason) }))
       if (r?.cleared && r.cleared !== wasMirrored.trim() && !giveBack(r.cleared)) setFlash(t('Cleared "{text}" that was already typed in the agent\'s input box', { text: r.cleared.length > 60 ? `${r.cleared.slice(0, 60)}…` : r.cleared }))
-      // Your computer's answer, for what says how it went (Ask out loud: queued or asked).
+      // Your computer's answer, for what says how it went (queued or sent).
       return r || true
     } catch (e) {
       // Not Now on the line asking for your OK for its provider: it says itself that nothing
@@ -1268,10 +1285,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     setOpening(false)
   }
   // nudge: it stopped at its usage limit, so it's told to carry on once it's back.
-  const continueOn = async (x, { nudge = false } = {}) => {
+  const continueOn = async (x, { nudge = false, model = null } = {}) => {
     if (!window.confirm(`${t('Continue this conversation on {name}?', { name: nameOf(x) })}\n\n${nudge ? t('The agent stops and starts again signed in as {name}, with the same conversation, and is told to carry on from where it stopped.', { name: nameOf(x) }) : t('The agent stops and starts again signed in as {name}, with the same conversation.', { name: nameOf(x) })}`)) return
     try {
-      const r = await api(`/agents/${pid}/continue`, { method: 'POST', body: { account: x.id, ...(nudge ? { nudge: true } : {}) } })
+      const r = await api(`/agents/${pid}/continue`, { method: 'POST', body: { account: x.id, ...(nudge ? { nudge: true } : {}), ...(model ? { model } : {}) } })
       carryDraft(agent.paneId, r.paneId)
       carryAgentView(agent.paneId, r.paneId)
       window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId, replace: agent.paneId } }))
@@ -1305,7 +1322,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // On your usual login after you took it off the list, and not one you listed: still the one
   // ticked, above the listed ones, by who it's signed in as.
   const listWith = accts.some((x) => x.id === curId) ? accts : [usual || { id: curId, label: curAcct || t('Your usual login'), isDefault: true, named: false, usable: false, status: 'pending', signedIn: true, windows: [] }, ...accts]
-  const account = (onAccount || usual?.sameAs || others.length > 0) ? { label: curAcct || t('Your usual login'), current: curId, list: others.length ? listWith : [], atLimit, onContinue: (x) => continueOn(x, atLimit ? { nudge: true } : {}) } : null
+  const account = !agent.local && (onAccount || usual?.sameAs || others.length > 0) ? { label: curAcct || t('Your usual login'), current: curId, list: others.length ? listWith : [], atLimit, onContinue: (x, o = {}) => continueOn(x, { ...o, ...(atLimit ? { nudge: true } : {}) }) } : null
   const subtitle = (
     <>
       <span className="sub-where">{where}</span>
@@ -1390,10 +1407,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             <div className="term-wrap" hidden={view !== 'terminal'}>{!isAway(agent) && <Terminal paneId={agent.paneId} active={view === 'terminal'} focusKey={termFocus} onChat={() => setView('chat')} switchKey={SWITCH_KEY}
               onAsk={(text) => { setView('chat'); setPrefill({ text: `\`\`\`\n${text.replace(/\s+$/, '')}\n\`\`\`\n`, append: true, add: true, n: Date.now() }); if (variant !== 'mobile') setTimeout(() => paneRef.current?.querySelector('.composer textarea')?.focus(), 40) }} />}</div>
             {view === 'files' && <FilesView agent={agent} openPath={openPath} onConsumed={() => setOpenPath(null)} onMention={(p) => setPrefill({ text: /\s/.test(p) ? `@"${p}" ` : `@${p} `, add: true, append: true, n: Date.now() })} />}
-            {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={(p) => { setOpenPath(p); setView('files') }}
+            {view === 'changes' && <ChangesView key={agent.paneId} agent={agent} onOpenFile={openFromChat}
               onSendReview={async (t) => { const ok = await send(t, { review: true }); setView(agent.caps?.chat ? 'chat' : 'terminal'); return ok }} />}
             {view === 'preview' && <PreviewView agent={agent} onSendToAgent={({ text, files }) => { setView('chat'); setPrefill({ text, files, append: true, n: Date.now() }) }} />}
-            {view === 'tasks' && agent.chief && <ChiefBoard agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} />}
+            {view === 'tasks' && agent.chief && <ChiefBoard agent={agent} onOpenPath={openFromChat} />}
           </div>
 
           {agent.asking && view === 'chat' && <AskCard agent={agent} Rich={RichText} onNote={setFlash} onOpenTerminal={() => setView('terminal')} />}
@@ -1403,7 +1420,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               <>
                 {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
-                  {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} onBoard={() => setView('tasks')} />}
+                  {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={openFromChat} onBoard={() => setView('tasks')} />}
                   {agent.caps?.subagents && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
             {agent.asking && view === 'terminal' && (
               <div className="ask-strip" role="status">
@@ -1419,6 +1436,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 {flash && <span className="flash">{flash}</span>}
               </div>
             )}
+            {agent.local && view === 'chat' && <LocalTrouble agent={agent} send={send} note={setFlash} />}
             {!keysOpen && flash && <div className="comp-note">{flash}</div>}
             {undone && view === 'chat' && (
               <div className="edit-bar undone-bar" role="status">
@@ -1435,8 +1453,8 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 <div className="btw-a">{btw.a ? <RichText text={btw.a} /> : <span className="muted"><Icon name="refresh" size={11} className="spin" /> {t('Thinking…')}</span>}</div>
               </div>
             )}
-            {/* The Chief of Staff: ask it out loud, and hear the answer (voice/AskOutLoud.jsx). */}
-            {agent.chief && view === 'chat' && <AskOutLoud agent={agent} onSend={send} />}
+            {/* The Chief of Staff: talk to it, and hear the answer (voice/Talk.jsx). */}
+            {agent.chief && view === 'chat' && <TalkBar />}
             {/* Using this computer's screen for its task (@screen), with Stop; and what's asked before a message gives it. */}
             <ScreenUseBar agent={agent} note={setFlash} />
             {screenGate.card}

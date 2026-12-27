@@ -43,6 +43,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { startKit, startRelay, startModel, checks, until, browser, page, shot, phoneFaults, withoutCutOff, browserNotice, IS_MAC, listening, noServiceWorker } from '../lib/harness.mjs'
+import { openPicker, pickerRows, pickModel } from '../lib/picker.mjs'
 
 const { ok, done } = checks('computer-use')
 const { b, which } = await browser()
@@ -308,7 +309,7 @@ try {
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
     const readyNow = await until(async () => !(await p.locator('.sp-setup').count()) && /Ready\. Say what you want done\./.test(await p.locator('.sp-ready').innerText().catch(() => '')), 15000, 200)
     ok(!!readyNow, 'a model of yours that can see: the last ticked by itself, the list gone, and Ready')
-    ok(/gpt-5 · OpenAI/i.test(await p.locator('.sp-select').evaluate((e) => e.selectedOptions[0]?.textContent || '')), 'with that model picked for it', await p.locator('.sp-select').evaluate((e) => [...e.options].map((o) => o.textContent)))
+    ok(/GPT-5/i.test(await p.locator('.sp-select').innerText()), 'with that model picked for it', await p.locator('.sp-select').innerText())
     ok(!(await p.locator('.sp-need').count()), 'and nothing left to say under it, with Remote Screen and Preview off')
     // Drive is a string of its own ('Drive|Computer Use mode', not the disk): in English, just Drive.
     const modeNames = await p.locator('.sp-modes button').allInnerTexts().catch(() => [])
@@ -754,6 +755,14 @@ try {
     ok(told.some((x) => x.phase === 'missing' && x.what === 'model'), 'the app told what it waits on (its log, and the box forward)', told)
     await shot(p, `${tag}computer-use-key-no-model`)
     await keep(p, 'key-1280-dark-no-model')
+    // Sign in to Claude Code: the same sheet as everywhere, over the box (here Claude Code isn't installed, so
+    // it's its Set up first); closed, the task's still kept in it.
+    await wait.locator('button', { hasText: 'Sign in to Claude Code' }).click()
+    const sheet = p.locator('.modal.add-acct')
+    ok(!!(await until(() => sheet.locator('.as-row[data-agent="claude"] button', { hasText: 'Set up' }).count(), 10000)) && /Set up Claude Code/.test(await sheet.innerText()) && await sheet.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 20)) }), 'Sign in to Claude Code: the sign-in sheet, over the box', await sheet.innerText().catch(() => ''))
+    await shot(p, `${tag}computer-use-key-signin`)
+    await sheet.locator('.modal-foot button', { hasText: 'Close' }).click()
+    ok(!!(await until(async () => !(await sheet.count()), 5000)) && await wait.isVisible(), 'closed: the box as it was, the task still kept')
     // Add a Model: Settings at Model Providers, the box stepping aside meanwhile, the task still kept in it.
     await listening(p, 'bridge-open-settings')
     await wait.locator('button', { hasText: 'Add a Model' }).click()
@@ -799,7 +808,7 @@ try {
     })
     await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
     await opened(p)
-    const pickedNow = async () => (await p.locator('.sp-select').evaluate((e) => e.selectedOptions[0]?.textContent || '').catch(() => ''))
+    const pickedNow = async () => (await p.locator('.sp-select').innerText().catch(() => '')).trim()
     ok(!!(await until(async () => /^Automatic \(Claude Code, your sign-in\)$/.test(await pickedNow()), 8000, 150)), 'nothing else can see: Automatic, your signed-in Claude Code', await pickedNow())
     ok(!(await p.locator('.sp-setup-item[data-item="model"]').count()), 'and no model row: it\'s ready')
     const uses = p.locator('.sp-uses')
@@ -829,11 +838,14 @@ try {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'computer-use-model' } })))
     const sec = p.locator('.modal.settings [data-setting="computer-use-model"]')
     ok(!!(await until(() => sec.isVisible(), 8000, 150)) && /Model for Computer Use/.test(await sec.innerText()), 'Settings: Model for Computer Use')
-    const opts = await sec.locator('select').evaluate((e) => [...e.options].map((o) => o.textContent))
-    ok(opts[0] === 'Automatic (Claude Code, your sign-in)' && opts.includes('Claude Code, your sign-in') && await sec.locator('select').inputValue() === 'auto', 'Automatic first (what it takes now), then each of yours', opts)
-    await sec.locator('select').selectOption('agent:claude')
+    const cuField = sec.locator('.ms-btn')
+    const says = (await cuField.innerText()).trim()
+    await openPicker(p, cuField)
+    const opts = await pickerRows(p)
+    ok(says === 'Automatic (Claude Code, your sign-in)' && opts[0].name === 'Automatic' && opts[0].sub === 'Claude Code, your sign-in now' && opts[0].on && opts.some((o) => o.id === 'agent:claude' && o.name === 'Claude Code'), 'Automatic first (what it takes now), then each of yours', { says, opts })
+    await pickModel(p, cuField, 'agent:claude')
     ok(!!(await until(async () => (await kit.api('/settings')).user?.computerUse?.model === 'agent:claude', 5000, 150)), 'picked: kept in your settings')
-    await sec.locator('select').selectOption('auto')
+    await pickModel(p, cuField, 'auto')
     ok(!!(await until(async () => !(await kit.api('/settings')).user?.computerUse?.model, 5000, 150)), 'Automatic again: nothing kept')
     await p.keyboard.press('Escape')
     failNext = false

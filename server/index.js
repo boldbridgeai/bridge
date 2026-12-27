@@ -46,6 +46,8 @@ import * as accounts from './accounts.js'
 import * as spaceAccounts from './spaceaccounts.js'
 import * as spaceMemory from './spacememory.js'
 import { make as makeSignedOut } from './signins.js'
+import { make as makeAgentSetup } from './agentsetup.js'
+import * as setupTabs from './setuptabs.js'
 import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
@@ -85,7 +87,7 @@ import { promptSafe, draftIn, typeIn, onTyped, readsBox } from './promptsafe.js'
 import * as drafts from './drafts.js'
 import { rewindAndSend, codexRewindAndSend, undoReply, btwAnswer } from './rewind.js'
 import { makeNews } from './news.js'
-import { pickRuntime, fellBack } from './runtime/index.js'
+import { pickRuntime, fellBack, terminalsBack } from './runtime/index.js'
 import { sessionName as herdrSession, useSession as useHerdrSession } from './runtime/herdr-cli.js'
 import * as herdrSessions from './runtime/herdr-sessions.js'
 import { AGENTS, atLeast, installed, caps, adapter, readOnly, canChange, catalog as agentCatalog, installCommand, installNeeds, installTools, clearInstalledCache, forgetLoginPath, loginPath, which, keptProblem, writeKeptSettings, configure as agentsConfigure, own as ownAgents, builtInNames, whyMissing, modelsFor, versionOf } from './agents.js'
@@ -99,7 +101,8 @@ import { makeTasks } from './chieftasks.js'
 import { makeThreads, isChiefName } from './threads.js'
 import { makeDelegate } from './delegate.js'
 import { providerRoutes, providerEnv, subscriptions, signedInNow, agySignedIn } from './providers.js'
-import { signInScreen, SIGN_IN_ENDED, firstRun, knows } from './firstrun.js'
+import { signInScreen, SIGN_IN_ENDED, INSTALL_ENDED, firstRun, knows } from './firstrun.js'
+import { codeIn, waitsForCode } from './signincode.js'
 import * as settings from './settings.js'
 import * as aiConsent from './aiconsent.js'
 import * as consult from './consult.js'
@@ -110,8 +113,11 @@ import * as myweeks from './myweeks.js'
 import * as coach from './mycoach.js'
 import { wordsIn } from './mynumbers.js'
 import * as chatModels from './chatmodels.js'
-import { startCatalogRefresh } from './livemodels.js'
+import { startCatalogRefresh, listed as listedLive } from './livemodels.js'
 import * as llm from './llm.js'
+import * as localAgents from './localagents.js'
+import * as localGate from './localgate.js'
+import * as hfHub from './hfhub.js'
 import * as modelJobs from './modeljobs.js'
 import * as modelList from './modellist.js'
 import * as meetings from './meetings.js'
@@ -217,7 +223,7 @@ import * as earlyAccess from './earlyaccess.js'
 import * as crashes from './crashes.js'
 import * as failures from './failures.js'
 import * as cloud from './cloud.js'
-import { makeModels, forLaunch, validModel, remember as rememberModel } from './models.js'
+import { makeModels, forLaunch, validModel, standsFor, savedModel, remember as rememberModel } from './models.js'
 // Recommended Settings: the table by plan and the effort for a task, shared with the UI.
 import { planOf, recommend, suggestEffort, isEffort } from '../src/recommended.js'
 import { makeHandoff } from './handoff.js'
@@ -251,6 +257,7 @@ import { makeScreenPilot } from './screenpilot.js'
 import * as cuAgent from './cuagent.js'
 import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
+import * as talkJs from './talk.js'
 
 ownDataFolder()
 // Meetings, transcripts, settings and keys: for you only, not other people with an account on this
@@ -275,7 +282,8 @@ const remoteOn = () => cfg.remoteScreen?.on === true
 const computerUseHere = () => cfg.computerUse?.here === true
 labs.configure(cfg) // more models (Qwen, DeepSeek, Kimi, GLM): hidden unless cfg.moreModels
 agentsConfigure(cfg) // your own agents (customAgents), beside the built-in ones
-llm.configure(cfg) // the local model you picked in Settings › Model Providers (llmModel), if any
+llm.configure(cfg) // the local model you picked in Open Models (llmModel), if any
+hfHub.useKey(() => providerEnv().HF_TOKEN || process.env.HF_TOKEN) // your Hugging Face key, for a model that asks for it
 // How long the models Bridge AI runs here stay loaded once idle (letGo), and whether background work
 // does less on battery (battery.lighter): Settings › About & Updates › What Bridge AI Uses.
 letGo.configure(cfg)
@@ -359,6 +367,9 @@ let tidy = null
 const threads = makeThreads()
 // Main, the chief you get by default (requests from the Tasks panel and the ideas go to it).
 const mainChief = (f) => f?.agents.find((a) => a.chief && a.thread?.main) || f?.agents.find((a) => a.chief)
+// Talk to Chief of Staff (talk.js): the sends it holds a moment while it answers something said out
+// loud, shown in every window (the fleet's talkSends), and its reports said aloud while you talk.
+const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
 const delegate = makeDelegate({
@@ -366,7 +377,8 @@ const delegate = makeDelegate({
   resolve: (p) => places.resolveDir(p),
   launch: (o) => launchHelper(o),
   link: async (thread, paneId) => { const r = threads.link(thread, paneId, await fleetView()); if (r) pushFleet(); return r },
-  tell: (text, thread) => tellChief(text, { thread }),
+  // (Said aloud too while you're talking to it: talk.js report.)
+  tell: (text, thread) => tellChief(talk.report(text), { thread }),
   said: (h) => helperSaid(h),
   replied: (a, since) => { try { const p = preview(a); return p?.role === 'assistant' && !!p.ts && Date.parse(p.ts) >= Date.parse(since) } catch { return false } },
   held: (paneId) => (queue.all()[paneId] || []).length,
@@ -425,7 +437,7 @@ const pages = machinePages.make({
 const previewPorts = devPreview.ports({ machines, linked: () => machines.list().filter((m) => m.state === 'linked') })
 const isDevPort = async (port) => {
   const panes = [...(rt.processes ? rt.processes() : ((await rt.fleet().catch(() => null))?.panes || []).map((p) => ({ cwd: p.cwd }))), ...conductor.processes()]
-  return servers.ownedBy(port, panes.filter((p) => p.cwd), { exclude: [cfg.port, cfg.port + 1, ...pages.ports(), ...previewPorts.portsOpen()], never: [os.homedir()], noneIn: [DATA] })
+  return servers.ownedBy(port, panes.filter((p) => p.cwd), { exclude: [cfg.port, cfg.port + 1, ...localGate.ports(), ...pages.ports(), ...previewPorts.portsOpen()], never: [os.homedir()], noneIn: [DATA] })
 }
 // Your devices told when this screen is shared, and every window shown what's live here and on
 // your other computers (screentell.js, event: screen on /api/events).
@@ -500,9 +512,10 @@ rt.onSubmit?.((pane) => screenUse.submitted(pane))
 const screenNonce = (req) => (typeof req.body?.screenNonce === 'string' ? req.body.screenNonce.slice(0, 100) : null)
 // While an agent has this computer's screen (@screen), what it could click in this computer's own
 // windows to do more (a permission prompt answered, Full Access, a bot's held change approved, a
-// phone or computer paired, a Beta Feature or Bridge AI's MCP server turned on) waits for someone
-// at it (remote.js widen: their own mouse or keyboard lately, since the agent last pressed
-// anything). A device's own requests (a phone, another computer) aren't the agent's clicks.
+// phone or computer paired, a Beta Feature or Bridge AI's MCP server turned on, an agent or Node.js
+// installed, an account signed in to, a model downloaded or removed) waits for someone at it
+// (remote.js widen: their own mouse or keyboard lately, since the agent last pressed anything).
+// Stopping any of it doesn't. A device's own requests (a phone, another computer) aren't the agent's clicks.
 const agentHold = (req) => { if (atThisComputer(req)) remote.widen() }
 // What's typed into an agent's terminal that does more than a message: answers what it waits on (a
 // permission, a question), or cycles its modes toward asking for nothing (shift+tab, as keys or as
@@ -548,14 +561,14 @@ const AREAS = [
   [/^\/api\/(transcribe|dictation|voice|speech)(?=\/|$)/, 'speech'],
   [/^\/api\/(meetings|calls|meeting-videos)(?=\/|$)/, 'meeting'],
   // (Starting and signing in agents; not an agent's files, which are Files' own.)
-  [/^\/api\/(agents\/launch|signins?|agent-kinds|agent-models|chief|herdr|setup\/install|tools\/node)(?=\/|$)/, 'agent'],
+  [/^\/api\/(agents\/launch|signins?|agent-kinds|agent-models|chief|herdr|setup\/(?:install|agents)|tools\/node)(?=\/|$)/, 'agent'],
   [/^\/api\/(llm|local-models|providers|chats?|model-jobs|router|consult)(?=\/|$)/, 'model'],
   [/^\/api\/updates(?=\/|$)/, 'update'],
   [/^\/api\/(relay|phone)(?=\/|$)/, 'relay'],
   [/^\/api\/(screen-pilot|screen-use)(?=\/|$)/, 'computerUse'],
   [/^\/api\/calendar(?=\/|$)/, 'calendar'],
   [/^\/api\/fix(?=\/|$)/, 'permission'],
-  [/^\/api\/setup(?=\/|$)/, 'start'], // (setup/install is an agent's, above: the first that fits)
+  [/^\/api\/setup(?=\/|$)/, 'start'], // (setup/install and setup/agents are an agent's, above: the first that fits)
 ]
 const servePreview = devPreview.serve({ trialOn: () => remoteOn(), deviceOf: (id) => relay.deviceOf(id), may: (id, port) => remote.mayPreview(id, port), isDevPort, thisName: () => relay.thisName() })
 const app = express()
@@ -632,8 +645,32 @@ app.use((req, res, next) => {
 // or not), so a Chief of Staff turn no person sent is told apart from one you sent (project
 // memory's rules, the playbook guard).
 // (Not an ask from another app: what it carries was copied from outside, so it isn't attended.)
-const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer)|chief\/tasks)$/
+const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer)|chief\/tasks|talk)$/
 app.use((req, res, next) => (req.method === 'POST' && PERSON_SENDS.test(req.path) ? origin.asPerson(req, next) : next()))
+// Say it, then send (talk.js): work a Chief of Staff hands out (bridge send, new or delegate, each
+// naming its thread) while its last line is one said out loud is held a moment, shown everywhere
+// with Stop and Send now, then sent; stopped, the command is answered that it wasn't. Never a
+// person's own send, nor one that names no thread of a Chief of Staff's.
+const TALK_HOLDS = /^\/api\/(agents\/[^/]+\/(prompt|queue)|agents\/launch|chief\/delegate)$/
+const talkTold = new Map() // a Chief of Staff's pane -> when Bridge AI last told it something (tellChief)
+app.use(async (req, res, next) => {
+  if (req.method !== 'POST' || !TALK_HOLDS.test(req.path)) return next()
+  const thread = typeof req.body?.thread === 'string' ? req.body.thread.slice(0, 80) : null
+  if (!thread || req.viaPage) return next()
+  let how = 'sent'
+  try {
+    const f = await fleetView()
+    const mate = f.agents.find((a) => a.chief && a.thread?.id === thread)
+    const said = mate && origin.of(mate.paneId)
+    if (!said || !origin.spokenTurn(mate.paneId, talkJs.TURN_MS) || said.at < (talkTold.get(mate.paneId) || 0)) return next()
+    const b = req.body || {}
+    const pane = /^\/api\/agents\/([^/]+)\/(prompt|queue)$/.exec(req.path)?.[1]
+    const to = pane ? talkJs.nameOf(f.agents.find((a) => a.paneId === decodeURIComponent(pane))) : req.path === '/api/chief/delegate' ? `a ${String(b.role || 'new').slice(0, 24)} helper` : String(b.label || '').trim() || (b.newSpace ? `a new agent in ${String(b.newSpace).slice(0, 40)}` : 'a new agent')
+    how = await talk.hold({ chief: mate.paneId, to, brief: b.text || b.prompt || b.brief || '' })
+  } catch { return next() }
+  if (how === 'stopped') return res.status(409).json({ error: talk.stopped(), code: 'stopped' })
+  next()
+})
 
 // A phone's request held to your OK for each AI provider it would send to (aiconsent.js): kept in
 // your settings (aiConsent), refused with 409 (code 'consent') until allowed. isPhone is below.
@@ -760,7 +797,7 @@ async function tiedTo(f, t) {
   if (pane) {
     const a = f.agents.find((x) => x.paneId === pane.paneId)
     const own = spaceOwn(pane.workspaceId)
-    if (a && own?.[a.kind] && a.accountId) own[a.kind] = { id: a.accountId, label: accounts.nameOf(a.kind, a.accountId), problem: null }
+    if (a && own?.[a.kind] && a.accountId && !localAgents.isLocal(a.accountId)) own[a.kind] = { id: a.accountId, label: accounts.nameOf(a.kind, a.accountId), problem: null }
     return [{ name: labelOf(pane.workspaceId), own }]
   }
   const out = []
@@ -833,12 +870,16 @@ const launchAgent = async (o) => {
   // The account: the one picked for this launch; else the one picked by hand for the conversation it
   // goes on with (o.own: the pane it was in); else its space's own (spaceaccounts.js), which is an
   // error when it can't be used, never another account; else as above.
+  // (On a model of this computer's: no account at all, its space's either. localagents.js)
+  const here = localAgents.modelFor(kind, o, { dflt: modelFor(kind), last: o.resume || o.fork ? forLaunch(kind, o.resume || o.fork) || null : null, runtime: rt.name })
+  if (here) { const ok = await localAgents.check(kind, here); if (!ok.ok) throw Object.assign(new Error(ok.why), { code: ok.code, status: 409 }) }
   const space = await spaceOf(o)
-  const spaceHas = kind === 'shell' ? null : spaceAccounts.of(space)?.[kind]
-  const asked = o.account === 'auto' || accounts.has(kind, o.account) ? o.account : null
-  const byHand = asked ? null : accounts.pickOf(kind, { paneId: o.own, sessionId: o.resume || o.fork })
-  const picked = asked || byHand || spaceAccounts.pick(space, kind) || accounts.accountOf(kind, null, o.resume || o.fork)
-  const model = o.model === 'default' ? null : o.model || modelFor(kind)
+  const spaceHas = kind === 'shell' || here ? null : spaceAccounts.of(space)?.[kind]
+  const asked = !here && (o.account === 'auto' || accounts.has(kind, o.account)) ? o.account : null
+  const byHand = asked || here ? null : accounts.pickOf(kind, { paneId: o.own, sessionId: o.resume || o.fork })
+  const picked = here ? null : asked || byHand || spaceAccounts.pick(space, kind) || accounts.accountOf(kind, null, o.resume || o.fork)
+  const dflt = modelFor(kind)
+  const model = here || (o.model === 'default' ? null : o.model || (kind !== 'chat' && llm.isOurs(dflt) ? null : dflt))
   const tree = kind === 'chat' ? null : o.conductorFolder || worktrees.folderOf(o.cwd)
   const fresh = !!tree && worktrees.takeFresh(tree)
   const cd = tree ? await conductor.prepare(tree, { base: worktrees.describe(tree)?.base }).catch((e) => { console.log(`Conductor: its setup couldn't be read (${failures.codesLine(failures.codes(e)) || 'no code'})`); return null }) : null
@@ -846,12 +887,12 @@ const launchAgent = async (o) => {
   // (Whether every agent there had Full Access: its archive script runs by itself only then.)
   if (cd?.found && kind !== 'shell') conductor.noteAccess(cd.folder, o.access === 'full')
   if (cd?.found && fresh && cd.needsOk && cd.config.setup) conductor.markSetupWaiting(cd.folder)
-  const account = accounts.resolve(kind, picked) || accounts.activeId(kind)
+  const account = here ? localAgents.accountId(kind) : accounts.resolve(kind, picked) || accounts.activeId(kind)
   const terminalOn = kind === 'shell' ? spaceAccounts.forTerminal(space) : null
   // (Not in the middle of a renewal of its sign-in, which works once, nor one starting before it's up:
   // accounts.js.)
-  const up = await accounts.starting(terminalOn ? Object.values(terminalOn) : accounts.supports(kind) ? [account || `${kind}-default`] : [])
-  return Promise.resolve().then(() => rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: effortFor(kind, o) || undefined, account })).finally(up)
+  const up = await accounts.starting(terminalOn ? Object.values(terminalOn) : accounts.supports(kind) && !here ? [account || `${kind}-default`] : [])
+  return Promise.resolve().then(() => rt.launch({ ...o, ...(terminalOn ? { accounts: terminalOn } : {}), ...(cd?.found ? { env: { ...(o.env || {}), ...cd.vars } } : {}), ...(hold ? { prompt: undefined } : {}), model, effort: here ? undefined : effortFor(kind, o) || undefined, account })).finally(up)
     // (Insights keeps your own words of its first message: noteAs, for one with more than them in it.)
     .then((out) => {
       // (Picked by hand: it stays there when it's started again, whatever its space has, or gets, or
@@ -1000,6 +1041,12 @@ async function fleetView() {
     // Seen live on the account it was started on: Usage's split by account (usagesplit.js).
     if (a.accountSure && a.sessionId) accounts.seenOn(a.sessionId, a.accountId)
     if (a.sessionId) accounts.notePickSession(a.sessionId, a.paneId)
+    // On a model of this computer's: which, and what it's doing (localagents.js). Its model is kept
+    // for its conversation, which only goes on on one of these.
+    if (localAgents.isLocal(a.accountId)) {
+      a.local = localAgents.view(a)
+      if (a.sessionId && a.model && forLaunch(a.kind, a.sessionId) !== a.model) rememberModel(a, a.model)
+    }
     const generic = !a.title || a.title.toLowerCase() === a.kindLabel.toLowerCase() || /^(claude code|claude|codex|grok|cursor( agent)?|gemini)$/i.test(a.title)
     if (a.chief) a.title = 'Chief of Staff'
     // A fresh session has no title yet; the tab name (e.g. a routine's) says more than "Claude Code".
@@ -1015,7 +1062,7 @@ async function fleetView() {
     w.accounts = Object.fromEntries(Object.entries(own).map(([kind, x]) => [kind, { ...x, signedOut: accounts.signedOutNow(x.id) }]))
     for (const a of f.agents) {
       const mine = a.workspaceId === w.id ? own[a.kind] : null
-      if (!mine) continue
+      if (!mine || localAgents.isLocal(a.accountId)) continue
       const id = a.accountId || `${a.kind}-default`
       if (id !== mine.id) a.offSpace = accounts.there(a.kind, id) ? { id, label: accounts.nameOf(a.kind, id), color: accounts.colorOf(a.kind, id) } : { id, label: 'Removed account', color: null }
       else a.onSpace = true
@@ -1045,6 +1092,8 @@ async function fleetView() {
   cloud.addTo(f, { isMuted: notify.isMuted })
   // When something last happened on each, and whether it's under Earlier (settled.js).
   if (!f.down) settled.decorate(f.agents)
+  // Each open chat's way to the models on this computer (localgate.js chats).
+  if (!f.down) localGate.chats(f.agents.filter((a) => a.kind === 'chat' && a.sessionId && !a.gone).map((a) => ({ pane: a.paneId, session: a.sessionId }))).catch((e) => console.log(`A chat can't reach this computer's models: ${e.code || e.message}`))
   // Whether each can move to another folder, and whether its conversation comes along (moveWhy).
   // ('copy' or 'any', as agents.js moves says; 'fresh': it can only start a new one there.)
   for (const a of f.agents) a.move = a.reopening || a.cantReopen || moveWhy(a) ? null : adapter(a.kind).moves || 'fresh'
@@ -1052,6 +1101,8 @@ async function fleetView() {
   f.agents.sort((a, b) => (b.chief - a.chief) || (!!b.thread?.main - !!a.thread?.main) || (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || b.seq - a.seq)
   f.counts = f.agents.reduce((c, a) => ({ ...c, [a.status]: (c[a.status] || 0) + 1 }), {})
   f.queue = queue.all()
+  // Sends held a moment while Chief of Staff answers something said out loud (talk.js), in every window.
+  f.talkSends = talk.sends()
   // (A model menu's held change, once it's gone in, isn't a message in the chat: its chip says how it went.)
   f.delivered = Object.fromEntries(Object.entries(queue.delivered()).map(([k, list]) => [k, list.filter((x) => !x.pick)]).filter(([, list]) => list.length))
   pruneReplaced()
@@ -1790,7 +1841,7 @@ app.get('/api/studio/writer', wrap(async () => {
   const d = list.find((x) => x.id === id)
   // (One its provider has retired: its successor writes, and Studio says so where it's picked.)
   const gone = id && !d ? chatModels.retiredOf([id])[id] || null : null
-  return { model: id ? { id, label: d?.label || String(id).split(':').slice(1).join(':') || id, provider: d?.provider || gone?.provider || null, missing: !d && !gone?.instead, ...(gone ? { retired: gone } : {}) } : null, why, picked: !!cfg.studio?.model, models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via })) }
+  return { model: id ? { id, label: d?.label || chatModels.nameOfId(id), provider: d?.provider || gone?.provider || null, missing: !d && !gone?.instead, ...(gone ? { retired: gone } : {}) } : null, why, picked: !!cfg.studio?.model, models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via })) }
 }))
 // Which model wrote it, by its name.
 const byName = async (id) => (await chatModels.models().catch(() => [])).find((x) => x.id === id)?.label || llm.labelOf(id) || id
@@ -1851,7 +1902,7 @@ const sheetAi = async (req, thread = null) => {
   if (!use) throw Object.assign(new Error(`No model to answer with yet: sign in to an agent (Claude Code, Codex…) or add a key in ${placeEn('providers')}.`), { code: 'noModel' })
   const r = await onAccountOf([sq(req)], () => replyFor('assist')(use, [{ role: 'user', text: ask.prompt }], { system: ask.system, json: book ? studio.BOOK_SCHEMA : studio.SHEET_SCHEMA, feature: 'studio' }))
   const d = (await chatModels.models().catch(() => [])).find((x) => x.id === r.model)
-  return { ...(book ? studio.bookAnswer(r?.text) : studio.sheetAnswer(r?.text)), model: r.model, by: d?.label || String(r.model).split(':').slice(1).join(':') || r.model }
+  return { ...(book ? studio.bookAnswer(r?.text) : studio.sheetAnswer(r?.text)), model: r.model, by: d?.label || chatModels.nameOfId(r.model) }
 }
 app.post('/api/studio/sheet/ai', wrap((req) => sheetAi(req)))
 // @bridge in a comment on a sheet's cells (Comments and @bridge): the same fast path, with the
@@ -2385,6 +2436,70 @@ async function chiefFor({ prompt, said }) {
   if (!out.existing) { queue.add(out.paneId, prompt); pushFleet(); insights.noteSent(out.paneId, said) }
   return out
 }
+
+// ---------- Talk to Chief of Staff (talk.js) ----------
+// From Bridge AI's own page only (a window, a tab let in, a paired phone: req.viaPage), never a
+// program with the key: what's said, how it's going, and a held send stopped, hurried or waited for.
+const talkPage = (req) => { if (!req.viaPage) throw Object.assign(new Error('Talk to Chief of Staff works in Bridge AI itself, on this computer or a phone paired with it'), { status: 403, code: 'page' }) }
+// What an agent was last asked and its last reply, for the snapshot (an agent whose conversation
+// Bridge AI can't read: the last thing in its chat).
+const talkWords = (a) => {
+  let msgs = []
+  try { msgs = transcript(a).messages || [] } catch { msgs = [] }
+  const ask = [...msgs].reverse().find((m) => m.role === 'user' && String(m.text || '').trim() && !String(m.text).startsWith('<'))
+  const reply = [...msgs].reverse().find((m) => m.role === 'assistant' && String(m.text || '').trim())
+  if (ask || reply) return { ask: ask?.text || null, reply: reply?.text || null }
+  try { const p = preview(a); return p?.text ? (p.role === 'user' ? { ask: p.text } : { reply: p.text }) : null } catch { return null }
+}
+// What you said: to the main Chief of Staff (started for it when it isn't running), with the
+// snapshot, marked said out loud through to when it goes in. { paneId, turn, at, queued, started }.
+app.post('/api/talk', wrap(async (req) => {
+  talkPage(req)
+  const words = String(req.body?.text || '').trim().slice(0, 4000)
+  if (!words) throw Object.assign(new Error('Nothing was said'), { status: 400 })
+  const screen = typeof req.body?.screen === 'string' ? req.body.screen.slice(0, 200) : null
+  return onlyOnce(cidOf(req), async () => {
+    const f = await fleetView()
+    const mate = mainChief(f)
+    let tasks = []
+    try { tasks = chiefTasks.list().items || [] } catch { tasks = [] }
+    const text = talkJs.compose(words, talkJs.snapshot({ agents: shownFleet(f).agents, queue: f.queue, tasks, screen, words: talkWords }))
+    talk.open()
+    const r = await origin.asSpoken(() => (mate ? promptPane(mate.paneId, text, words) : chiefFor({ prompt: text, said: words })))
+    const paneId = mate?.paneId || r.paneId
+    if (isPhone(req)) counts.add('phone.messages')
+    // (at: this computer's time, from which reports are said aloud: a phone's clock may differ.)
+    return { ok: true, paneId, turn: talk.turn(paneId, words), at: Date.now(), queued: !!r.queued, started: !mate }
+  })
+}))
+// How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
+// as it's written, and reports to say aloud since a time (since). open=1: a conversation is open
+// on this device, so reports go aloud for a while yet.
+app.get('/api/talk', wrap(async (req) => {
+  talkPage(req)
+  if (req.query.open === '1') talk.open()
+  const f = await fleetView()
+  const turn = talk.turnOf(req.query.turn)
+  const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
+  const out = { chief: mate ? { paneId: mate.paneId, status: mate.status, queued: (f.queue?.[mate.paneId] || []).length } : null, sends: talk.sends() }
+  const since = Number(req.query.since) || 0
+  if (!mate || (!turn && !since)) return out
+  const t = await chatOf(mate).catch(() => null)
+  const msgs = t?.messages || []
+  const names = (p) => { const a = f.agents.find((x) => x.paneId === p); return a ? talkJs.nameOf(a) : null }
+  if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names })
+  if (since) out.reports = talkJs.reportsOf(msgs, since)
+  return out
+}))
+// A held send: stopped, sent now, or waited for while you're talking.
+app.post('/api/talk/sends/:id', wrap(async (req) => {
+  talkPage(req)
+  const what = String(req.body?.do || '')
+  if (!['stop', 'now', 'wait'].includes(what)) throw Object.assign(new Error('Say stop, now or wait'), { status: 400 })
+  if (!talk.act(req.params.id, what)) throw Object.assign(new Error('That one has gone already'), { status: 404, code: 'gone' })
+  return { ok: true, sends: talk.sends() }
+}))
+
 // Its routes answer the desktop app's own window on this computer (windowkey.js), as @screen's and
 // signing's do: not another program holding Bridge AI's key (an agent), nor a page through the relay.
 askApp.routes(app, {
@@ -2643,12 +2758,23 @@ app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req
 makeModels({
   rt, cfg, findAgent, restart: (a, o) => restartAgent(a, o), pushFleet: () => pushFleet(), autoOf: (a) => chatAuto({ project: chatInFolder(a.cwd) }),
   onPane, holdFor, drafting, noteSent: (pane) => { wentIn.set(pane, Date.now()); drafts.sent(pane) }, hold: (req, pane) => inputHold(req, pane, { keys: ['enter'] }),
+  claudeCloud: () => viaCloud,
 }).routes(app, wrap)
 // Hand off to another agent from the same menu (handoff.js): Claude Code to Codex, say, with a handover.
 // (A space with its own account stays on it: spaceaccounts.js.)
 const spaceAccountsOf = async (a) => { spaceAccounts.look(await rt.fleet()); return spaceAccounts.of({ id: a.workspaceId, label: a.workspace }) }
 const handoff = makeHandoff({ spaceOf: spaceAccountsOf, rt, cfg, chiefDir: CHIEF_DIR, findAgent, launchAgent: (o) => launchAgent(o).then((out) => { counts.add('agents.handedOff'); return out }), archiveWhere, pushFleet: () => pushFleet(), setChiefKind: (kind) => afterChange(settings.patch({ chief: { kind } })) })
 handoff.routes(app, wrap)
+// Agents on a model of this computer's: the address they ask it at, on this computer only
+// (localgate.js), and whether one can start on a model here now (localagents.js check).
+localGate.configure({
+  working: (pane) => lastFleet?.agents?.find((a) => a.paneId === pane)?.status === 'working',
+  nameOf: (pane) => { const a = lastFleet?.agents?.find((x) => x.paneId === pane); return a ? (a.tab && !/^\d+$/.test(a.tab) ? a.tab : a.title) || a.kindLabel : null },
+  // (Its terminal there, and the agent itself still running in it: what it leaves behind has no key.)
+  open: async (pane) => { const f = await rt.fleet().catch(() => null); return (!f?.panes || f.down || f.panes.some((p) => p.paneId === pane)) && !(await rt.agentGone?.(pane)) },
+})
+localGate.onChange(() => pushFleet())
+app.get('/api/local-agents/check', wrap((req) => localAgents.check(String(req.query.kind || ''), String(req.query.model || ''), { runtime: rt.name })))
 // Autonomous agent handoff sequence (autohandoff.js): when an agent hits a usage/spend/rate limit
 // or loses network connectivity, continue on the next configured step automatically.
 const autoHandoff = makeAutoHandoff({
@@ -2772,7 +2898,7 @@ async function launchFrom(body, { env = null } = {}) {
     ? { env: { ...(pickedModel ? { BRIDGE_CHAT_MODEL: pickedModel } : {}), ...(['edits', 'full'].includes(access) ? { BRIDGE_CHAT_ACCESS: access } : {}) }, ...(pickedModel ? { model: pickedModel } : {}) }
     : (pickedModel ? { model: pickedModel, pinModel: pickedModel !== 'default' } : {})
   const dir = await places.resolveDir(cwd)
-  const name = String(label || path.basename(dir)).trim().slice(0, 60)
+  const name = cutName(label || path.basename(dir))
   const space = String(newSpace || '').trim()
   // The dialog's Own branch choice (and setup command) is remembered per repo; the chief's isn't.
   if (remember) await worktrees.remember(dir, { own: !!ownBranch, setup: ownBranch ? setup : undefined })
@@ -2845,7 +2971,7 @@ app.post('/api/workspaces/:ws/account', wrap(async (req) => {
   const own = spaceAccounts.set({ id: w.id, label: w.label }, kind, req.body?.account ? String(req.body.account) : null)
   const id = own?.[kind]?.id || null
   pushFleet()
-  return { ok: true, accounts: own, others: id ? f.agents.filter((a) => a.workspaceId === w.id && a.kind === kind && (a.accountId || `${kind}-default`) !== id).map((a) => a.paneId) : [] }
+  return { ok: true, accounts: own, others: id ? f.agents.filter((a) => a.workspaceId === w.id && a.kind === kind && !localAgents.isLocal(a.accountId) && (a.accountId || `${kind}-default`) !== id).map((a) => a.paneId) : [] }
 }))
 app.post('/api/workspaces/:ws/rename', wrap(async (req) => {
   const label = String(req.body?.label || '').trim()
@@ -2977,7 +3103,7 @@ app.post('/api/sessions/resume', wrap(async (req) => {
   const ws = workspace ? (await rt.fleet()).workspaces.find((w) => w.label === workspace) : null
   const model = forLaunch(kind, sessionId) // the model you last picked for it, if any
   const fresh = written({ kind, sessionId, cwd: dir }) === false
-  const out = await launchAgent({ kind, cwd: dir, label: String(label || path.basename(dir)).slice(0, 60), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
+  const out = await launchAgent({ kind, cwd: dir, label: cutName(label || path.basename(dir)), workspaceId: ws?.id || null, newSpace: ws ? undefined : (workspace || 'Resumed'), ...(fresh ? {} : { resume: sessionId }), setup: back?.setup || undefined, model, pinModel: !!model })
   archive.removeSession(sessionId)
   settled.wakeSession(sessionId)
   pushFleet()
@@ -2990,7 +3116,8 @@ app.post('/api/agents/:pane/restart', wrap(async (req) => onPane(req.params.pane
   if ((await rt.fleet()).panes?.some((p) => p.paneId === pane && p.cantReopen)) { try { await rt.reopen(pane) } finally { pushFleet() } return { ok: true, paneId: pane } }
   const a = await findAgent(pane)
   if (a.reopening) throw new Error('It\'s being reopened already')
-  if (!(await rt.agentGone?.(a.paneId))) throw new Error(`${adapter(a.kind).label} is still running`)
+  // (Or one with no way to the model on this computer any more: localagents.js cutOff.)
+  if (!(await rt.agentGone?.(a.paneId)) && !localAgents.cutOff(a)) throw new Error(`${adapter(a.kind).label} is still running`)
   // (again: it isn't running, so it's a new start: on its space's account, as any other there.)
   const out = await restartAgent(a, { again: true, ...(a.sessionId && written(a) !== false ? {} : { fresh: true }) })
   pushFleet()
@@ -3007,7 +3134,7 @@ app.post('/api/agents/:pane/fork', wrap(async (req) => {
 }))
 // What an agent started from another (a copy, or itself after its program ended) goes on: its space's
 // account when the space has one and none was picked for it by hand, else the one it was on.
-const accountFor = (a) => (spaceAccounts.of({ id: a.workspaceId, label: a.workspace })?.[a.kind] ? { own: a.paneId } : { account: a.accountId || undefined })
+const accountFor = (a) => (localAgents.isLocal(a.accountId) ? { model: a.model || undefined } : spaceAccounts.of({ id: a.workspaceId, label: a.workspace })?.[a.kind] ? { own: a.paneId } : { account: a.accountId || undefined })
 // The same agent started again with something changed, in its conversation: on another model
 // (models.js), on another account, with its screen tools, in another folder. It stops first, so two
 // never write to one session, and is kept in Closed agents until it's back, so a failed start loses
@@ -3035,7 +3162,7 @@ async function restartAgent(a, o = {}) {
     await new Promise((r) => setTimeout(r, 800)) // let it exit before the new one opens the session
     // Its space goes with its last tab; open a new one by the same name then.
     const still = (await rt.fleet()).workspaces.some((w) => w.id === a.workspaceId)
-    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: name.slice(0, 60), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), ...(o.account ? { account: o.account } : o.again ? accountFor(a) : { account: a.accountId || undefined, asBefore: a.paneId }), model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
+    out = await launchAgent({ kind: a.kind, cwd: o.cwd || a.cwd, label: cutName(name), workspaceId: still ? a.workspaceId : null, newSpace: still ? undefined : a.workspace, ...(o.fresh ? {} : { resume: a.sessionId }), ...(o.account ? { account: o.account } : o.again ? accountFor(a) : { account: a.accountId || undefined, asBefore: a.paneId }), model, pinModel: !!model, effort: a.effort || undefined, ...(access ? { access } : {}), ...(env ? { env } : {}) })
     if (!o.fresh) archive.removeSession(a.sessionId)
     // Back where its tab was, under the name you gave it.
     const tab = ((await rt.fleet()).panes || []).find((p) => p.paneId === out.paneId)?.tabId
@@ -3058,13 +3185,18 @@ async function restartAgent(a, o = {}) {
 app.post('/api/agents/:pane/continue', wrap(async (req) => {
   const a = await findAgent(req.params.pane)
   const id = String(req.body?.account || '')
+  if (localAgents.isLocal(a.accountId)) throw new Error('This conversation is on a model on this computer. To go on with it on an account, hand it off: it starts there from a summary.')
   if (!accounts.supports(a.kind) || !adapter(a.kind).resume || !a.sessionId) throw new Error(`Continuing on another account isn't available for ${adapter(a.kind).label}${a.sessionId ? '' : ' until it has a conversation'}`)
   if (!accounts.has(a.kind, id)) throw new Error('No such account')
   // Stopped at its usage limit, it's done for now, though its screen can still show it busy (Claude
   // Code's working line stays up after "You've hit your weekly limit"): that's when it's wanted.
   const atLimit = () => { try { return !!transcript(a, 1).limit } catch { return false } }
   if (a.status === 'working' && !atLimit()) throw new Error('The agent is working. Wait for it to finish, or press Esc, then try again.')
-  const out = await restartAgent(a, { account: id })
+  // (On another model there too, picked with the account in the message box's picker.)
+  const model = typeof req.body?.model === 'string' && req.body.model ? req.body.model.slice(0, 100) : null
+  if (model && !validModel(model)) throw new Error('That isn\'t a model name')
+  const out = await restartAgent(a, { account: id, ...(model ? { model } : {}) })
+  if (model && out?.paneId) rememberModel({ kind: a.kind, sessionId: a.sessionId, paneId: out.paneId }, model)
   counts.add('accounts.switched.manual')
   // Stopped by a usage limit: tell it to carry on, once it's ready on the new account.
   if (req.body?.nudge && out?.paneId) queue.add(out.paneId, 'Continue from where you stopped.')
@@ -3399,6 +3531,8 @@ async function tellChief(text, { thread = null } = {}) {
       if (mate.status === 'blocked' || holdFor(mate.paneId, mate, text)) return held()
       await promptSafe(rt, mate.paneId, text, mate)
       wentIn.set(mate.paneId, Date.now())
+      // (What it hands out answering this isn't answering something said out loud: talk.js.)
+      talkTold.set(mate.paneId, Date.now())
       for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
       return { sent: true }
     })
@@ -3541,14 +3675,14 @@ async function pollFleet() {
   // Watched while a window is open, work is queued, a notification channel (your phone) is on, or
   // the chief of staff has helpers at work (each one's end is reported to it, window open or not).
   // (And while an agent has this screen for @screen: its turn ending ends that.)
-  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || screenUse.active() || cfg.handoffFlow?.enabled) {
+  if (clients.size || queue.size() || notify.active() || delegate.watching() || agentMemory.watching() || screenUse.active() || localGate.busy() || cfg.handoffFlow?.enabled) {
     try {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a, { spoken: !!item?.spoken }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
@@ -3563,6 +3697,7 @@ async function pollFleet() {
         // Another session's agents are new to the notifications, not news (see notify.forget).
         if (f.session !== notifiedSession) { notifiedSession = f.session; notify.forget() }
         if (!f.down) notify.onFleet(f, cfg)
+        if (!f.down) localGate.keep(new Set(f.agents.filter((a) => (a.local || a.kind === 'chat') && !a.gone).map((a) => a.paneId)))
         if (key !== lastFleetKey) {
           lastFleetKey = key
           fleetChangedAt = Date.now()
@@ -3782,7 +3917,7 @@ app.post('/api/dictation/edit', wrap(async (req) => {
 app.post(['/api/dictation/tidy', '/api/dictation/tidy/warm'], featureOff('dictation-cleanup'))
 const tidyAuto = async () => (await llm.current().catch(() => null)) || (await chatModels.localModel(cfg.localModel).catch(() => null))?.id || null
 const tidyModel = async () => cfg.dictation?.tidyModel || tidyAuto()
-const tidyLabel = (id) => llm.labelOf(id) || String(id).split(':').slice(1).join(':') || String(id)
+const tidyLabel = (id) => llm.labelOf(id) || chatModels.nameOfId(id)
 const tidyLocal = async () => { const s = await llm.status(); return { offered: s.offered, why: s.why, have: s.have, downloading: s.downloading, mb: s.model.mb, label: s.model.label } }
 // model: the one it uses now ({ id, label, provider, via, missing: not there now, retired: its
 // provider retired it, and what answers instead: chatmodels.js retiredOf }), or null; auto: the one
@@ -4025,7 +4160,7 @@ async function noteOfflineLocalHint(err, own) {
     err.localModel = st.id || null
     err.localModelLabel = label
     err.data = { ...(err.data || {}), canDownloadLocal: true, ...(err.localModel ? { localModel: err.localModel } : {}), localModelLabel: label }
-    if (!own) err.message = `${err.message} Download ${label} in ${placeEn('providers')} to keep working offline.`
+    if (!own) err.message = `${err.message} Download ${label} in ${placeEn('openModels')} to keep working offline.`
   }
 }
 function replyFor(job) {
@@ -4144,6 +4279,7 @@ app.get('/api/router', wrap(async () => {
         label: k.label || ad?.label || k.kind,
         installed: true,
         models: Array.isArray(k.models) ? k.models : (ad?.models || []),
+        stands: standsFor(k.kind),
         accounts: accts.map((a) => ({ id: a.id, label: a.label || a.id, isDefault: !!a.isDefault, signedIn: a.signedIn !== false })),
         signedIn: accts.length ? accts.some((a) => a.signedIn !== false) : true,
       }
@@ -4669,8 +4805,29 @@ app.post('/api/sync/status', syncWrap((req) => obsidian.report(req.body || {}, {
 // Memory in your vault (BR-304): kept notes and pages, and your changes back as proposals.
 obsidian.memoryRoutes(app, syncWrap)
 app.get('/api/sync', wrap(() => obsidian.view({ folder: meetings.folder() })))
-// The vaults Obsidian knows here, for setup's My notes are in Obsidian (at this computer only).
-app.get('/api/sync/vaults', wrap((req) => { remoteHere(req); return { vaults: obsidian.vaults() } }))
+// Obsidian, offered once: with the first meeting's notes you open here (meetings/obsidianoffer.jsx),
+// when Obsidian has a vault on this computer and Bridge AI Sync is off. Which meeting it came with is
+// kept (obsidianSync.offered), so it stays with that one until it's answered and never comes with
+// another; nor to someone who has had meetings here a while. At this computer only.
+app.get('/api/sync/offer', wrap((req) => {
+  const { on, offered, answered } = cfg.obsidianSync || {}
+  const id = String(req.query.meeting || '')
+  if (on || answered || !id || (offered && offered !== id) || !atThisComputer(req)) return { offer: false }
+  if (!offered) { const all = meetings.list(); if (all.length > 3 || !all.some((m) => m.id === id && m.hasSummary)) return { offer: false } }
+  const vaults = obsidian.vaults()
+  return vaults.length ? { offer: true, shown: !!offered, vaults: vaults.map(({ path: at, name }) => ({ path: at, name })) } : { offer: false }
+}))
+app.post('/api/sync/offer', wrap((req) => {
+  remoteHere(req)
+  const b = req.body || {}
+  if (b.shown) { if (!cfg.obsidianSync?.offered) afterChange(settings.patch({ obsidianSync: { offered: String(b.shown).slice(0, 100) } })); return { ok: true } }
+  const vault = b.on === true && obsidian.vaults().find((v) => v.path === b.vault)?.path
+  if (b.on === true && !vault) throw new Error('That vault isn\'t in Obsidian any more. Pick another.')
+  if (vault) agentHold(req)
+  afterChange(settings.patch({ obsidianSync: { answered: true, ...(vault ? { on: true, vault } : {}) } }))
+  if (vault) counts.add('setup.obsidian')
+  return { ok: true }
+}))
 app.post('/api/meetings/move-saved', wrap(() => meetings.moveSaved()))
 app.post('/api/meetings/folder/open', wrap((req) => { hereOnly(req, 'Open the folder'); return meetings.openFolder() }))
 // Calls on this computer (calls.js): what the app and the floating card show. prompt: a call that
@@ -4777,8 +4934,9 @@ app.get('/api/calls', wrap(() => {
     // set; heard: whether the app has said what came of them since this server started. pilotPicked:
     // the Computer Use Key picked in Settings, rather than the first as it comes (which the app moves
     // on from to the next when macOS or another app won't give it); pilotAvoid: your dictation and Ask
-    // keys, which it never moves to.
-    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), pilotAvoid: pilotAvoid(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
+    // keys, which it never moves to; talkKey: the Talk key, heard from any app (null: off, or one of
+    // your other keys).
+    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), pilotAvoid: pilotAvoid(), talkKey: talkKeyNow(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -5689,6 +5847,23 @@ function pilotClash() {
   return null
 }
 const pilotKey = () => (pilotClash() ? null : pilotPicked())
+// The Talk key (Talk to Chief of Staff, talk.js): held anywhere in Bridge AI's window, and from any
+// app in the desktop app on a Mac (desktop/macmode.js, as the Computer Use Key is heard), you talk to
+// your Chief of Staff; tapped, it listens until it's pressed again. The first of TALK_KEYS unless
+// another is picked, or 'off'. ⌃⇧Space, beside dictation's ⌥Space and Computer Use's ⌥⇧Space: none of
+// them is macOS's or its own apps' (see PILOT_KEYS above). One that's your dictation or Computer Use
+// key too isn't used (talkClash): Settings says so, to pick another.
+const TALK_KEYS = ['Control+Shift+Space', 'Control+Alt+Shift+Space', 'Control+Alt+Command+K']
+const talkPicked = () => (cfg.talk?.key === 'off' ? null : TALK_KEYS.includes(cfg.talk?.key) ? cfg.talk.key : TALK_KEYS[0])
+function talkClash() {
+  const k = keyParts(talkPicked())
+  if (!k) return null
+  if (cfg.dictation?.on !== false && keyParts(cfg.dictation?.key || (IS_MAC ? 'Alt+Space' : 'Control+Alt+Space')) === k) return 'dictation'
+  if (IS_MAC && pilotKey() && keyParts(pilotKey()) === k) return 'computerUse'
+  return null
+}
+function talkKeyOf() { return talkPicked() || 'off' }
+const talkKeyNow = () => (talkClash() ? null : talkPicked())
 let macSaid = null
 // ...and the one the app has on now: another of PILOT_KEYS when macOS or another app wouldn't give it
 // that one (desktop/macmode.js), as the box says to hold.
@@ -5761,7 +5936,7 @@ app.post('/api/mac/dock', wrap(async (req) => {
 app.post('/api/mac/app', wrap((req) => {
   if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
   const b = req.body || {}
-  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, talkKey: TALK_KEYS.includes(b.talkKey) ? b.talkKey : null, talkKeyOk: typeof b.talkKeyOk === 'boolean' ? b.talkKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
   return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
@@ -5929,10 +6104,15 @@ app.get('/api/news', wrap((req) => news(req.query.refresh === '1')))
 // CLAUDE.md / AGENTS.md knows who you are). Email text is untrusted: the prompt says so, and
 // nothing is sent without your OK.
 const ASSIST_DIR = expand(cfg.assistant?.cwd || '~')
+// An agent's name, at most n long: a longer one ends in "…", never mid-word with nothing to say so.
+function cutName(v, n = 60) {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim()
+  return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t
+}
 async function launchInSpace(spaceName, tabLabel, prompt) {
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label.toLowerCase() === spaceName.toLowerCase())
-  const label = String(tabLabel).replace(/\s+/g, ' ').trim().slice(0, 48) || spaceName
+  const label = cutName(tabLabel, 48) || spaceName
   const out = await launchAgent({ kind: cfg.assistant?.kind || cfg.defaultAgent || 'claude', cwd: (await exists(ASSIST_DIR)) ? ASSIST_DIR : os.homedir(), label, workspaceId: ws?.id || null, newSpace: ws ? undefined : spaceName, prompt })
   pushFleet()
   return out
@@ -6244,7 +6424,7 @@ app.get('/api/relay/pagecheck', wrap((req) => relaycheck.ask({ now: req.query.no
 // they end or are stopped (shares.js on).
 shares.use({
   on: () => featureOn('share-links'), shareAt: () => relay.shareAt(), ready: () => relay.sharesReady(), relayLimits: () => relay.shareLimits(), owner: () => settings.cleanName(cfg.name), computer: () => relay.thisName(),
-  isDevPort, devPortWhy: (port) => servers.ownedWhy(port), ownPorts: () => [cfg.port, cfg.port + 1, ...pages.ports(), ...previewPorts.portsOpen()],
+  isDevPort, devPortWhy: (port) => servers.ownedWhy(port), ownPorts: () => [cfg.port, cfg.port + 1, ...localGate.ports(), ...pages.ports(), ...previewPorts.portsOpen()],
   endViewers: (id, said) => relay.endViewers(id, said), viewersOf: (id) => relay.viewersOf(id), waitingOf: (id) => relay.waitingOf(id),
   notify: (note) => notify.send(note).catch(() => {}),
   namePeople: (link, emails, until) => account.sharePeople(link, emails, until), forgetPeople: (link) => account.shareForget(link), sendCode: (link, email, code) => account.shareCode(link, email, code), canEmail: () => account.status().signedIn === true,
@@ -6440,6 +6620,7 @@ const whoProven = (req, from) => whoAsks(req, from, provenDevice(req))
 // Auto: every provider it may go to, in its order (a phone OKs each before any of it is sent).
 async function kindGoes(kind, model, feature = 'agent', cwd = null) {
   if (!kind || kind === 'shell') return null
+  if (kind !== 'chat' && llm.isOurs(model)) return { provider: null, feature } // an agent on a model on this computer: its maker is sent nothing
   if (kind === 'chat' && model === AUTO) { const a = await chatAuto({ project: chatInFolder(cwd) }); return [...(a.short ? [a.short] : []), ...a.order].map((m) => ({ provider: aiConsent.ofModel(m.id), feature: 'chat' })) }
   if (kind === 'chat') return { provider: aiConsent.ofModel(model || (await chatModels.models().catch(() => []))[0]?.id), feature: 'chat' }
   return { provider: aiConsent.ofAgent(kind, adapter(kind).label), feature }
@@ -6512,6 +6693,8 @@ const PHONE_GATES = [
   [/^POST \/api\/(mail\/[^/]+\/agent|mail\/triage|calendar\/prep)$/, () => kindGoes(kindOr(cfg.assistant?.kind), null, 'mail')],
   // The Chief of Staff: started, a new thread, a task or an idea sent, a task answered, a helper.
   [/^POST \/api\/chief\/(launch|threads)$/, () => chiefGoes()],
+  // Talk to Chief of Staff (talk.js): what's said goes to it.
+  [/^POST \/api\/talk$/, () => chiefGoes()],
   [/^POST \/api\/chief\/tasks$/, (req) => (req.body?.send ? chiefGoes() : null)],
   [/^POST \/api\/chief\/tasks\/[^/]+\/reply$/, async () => [await chiefGoes(), await jobGoes('notes', 'meetings')]],
   [/^POST \/api\/ideas\/[^/]+\/send$/, () => chiefGoes()],
@@ -7617,7 +7800,9 @@ app.get('/api/updates/auto', wrap(() => updates.autoView()))
 // pipe (desktop/main.js replacePipeless), and leaves it running while anything here would be cut.
 app.get('/api/system/busy', wrap(async () => {
   const f = await fleetView().catch(() => null)
-  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow() }
+  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow(),
+    // (Agents on a model of this computer's end with the server, whatever Keep Agents Running says: runtime/builtin.js shutdown.)
+    localAgents: f ? f.agents.filter((a) => !a.cloud && localAgents.isLocal(a.accountId) && (a.status === 'working' || a.status === 'blocked')).length : 0 }
   const agents = f ? f.agents.filter((a) => !a.cloud && (a.status === 'working' || a.status === 'blocked')).length : null
   const meeting = !!meetings.busy()
   const dictation = hearing > 0 || !!livewords.active()
@@ -7759,6 +7944,10 @@ app.get('/api/config', (req, res) => res.json({
   dictation: { ...(cfg.dictation || {}), tidy: featureOn('dictation-cleanup') },
   // Settings › Meetings & Voice › Ask From Any App (askapp.js): its keys, and Mail's switch.
   ask: cfg.ask || {},
+  // Settings › Meetings & Voice › Spoken Answers › Talk to Chief of Staff (talk.js): the Talk key
+  // ('off', or one of TALK_KEYS), listening for a follow-up, and reports said aloud.
+  // anyApp: whether the desktop app hears it from any app (null: not said, or not that app).
+  talk: { key: talkKeyOf(), keys: TALK_KEYS, clash: talkClash(), anyApp: macSaid && macSaid.talkKey && macSaid.talkKey === talkKeyNow() ? macSaid.talkKeyOk : null, follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false },
   docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
   focus: focusOf(), // Focus (BR-215): on, and since when, the same in every window and on your phones
@@ -7769,6 +7958,8 @@ app.get('/api/config', (req, res) => res.json({
   // The effort and model each agent starts with (Settings › Agents), for a task's chips to say.
   efforts: Object.fromEntries(AGENTS.filter((a) => a.effort && isEffort(cfg.agents?.[a.kind]?.effort)).map((a) => [a.kind, cfg.agents[a.kind].effort])),
   models: Object.fromEntries(AGENTS.filter((a) => a.model && typeof cfg.agents?.[a.kind]?.model === 'string' && cfg.agents[a.kind].model).map((a) => [a.kind, cfg.agents[a.kind].model])),
+  // The models starred in the model picker (src/components/picker/), the same on your phone.
+  favoriteModels: Array.isArray(cfg.favoriteModels) ? cfg.favoriteModels.filter((x) => typeof x === 'string').slice(0, 60) : [],
   featuresAuto: featureOn('meeting-insights') && meetInsights.autoOn() ? { 'meeting-insights': meetInsights.autoOn().at } : {}, // the ones that turned themselves on, when
 }))
 // The speaker in the top bar: notifications (this computer's, a browser's, your phones') come with a
@@ -8004,8 +8195,18 @@ app.get('/api/agent-models/:kind', wrap(async (req) => {
   const kind = String(req.params.kind || '')
   if (!AGENTS.some((x) => x.kind === kind)) throw Object.assign(new Error('Unknown agent'), { status: 404 })
   const { models, labels } = await modelsFor(kind, { refresh: req.query.refresh === '1' })
-  return { kind, models, labels, modelFlag: !!adapter(kind).model, defaultModel: cfg.agents?.[kind]?.model || null }
+  // (stands: what its short names and its own default are now, so a picker names the model.)
+  const cloud = kind === 'claude' && await claudeCloud()
+  return { kind, models, labels, modelFlag: !!adapter(kind).model, defaultModel: cfg.agents?.[kind]?.model || null, stands: standsFor(kind, { cloud }), ...(cloud && { cloud }) }
 }))
+// Whether Claude Code reaches Claude through a cloud (Bedrock, Vertex AI, Foundry), where its short
+// names are other models: from its sign-in (accounts.js keeps the answer), and what it was last.
+let viaCloud = false
+async function claudeCloud() {
+  const s = await accounts.signInOf('claude').catch(() => null)
+  if (s) viaCloud = planOf('claude', s) === 'cloud'
+  return viaCloud
+}
 
 // ---------- Your own agents (Settings › Agents & Models › Agents › Your Own Agents) ----------
 // Added, changed and taken out here, each checked as shared/ownagents.js says (a program and its
@@ -8076,7 +8277,9 @@ async function recommendedFor(kind, { fresh = false } = {}) {
     kind, label: adapter(kind).label, signedIn: s?.signedIn ?? null, plan, rec: recommend(kind, plan),
     answered: set.recommended?.plan === plan ? set.recommended.choice : null,
     model: set.model || null, effort: isEffort(set.effort) ? set.effort : null,
-    models: ml.models || [], ...(ml.labels && Object.keys(ml.labels).length ? { labels: ml.labels } : {}),
+    models: ml.models || [], stands: standsFor(kind, { cloud: kind === 'claude' && !!(await claudeCloud().catch(() => null)) }),
+    // (saved: that model is one you set in the agent itself, not its own default.)
+    saved: !!savedModel(kind), ...(ml.labels && Object.keys(ml.labels).length ? { labels: ml.labels } : {}),
   }
 }
 app.get('/api/recommended', wrap(async (req) => {
@@ -8114,10 +8317,11 @@ app.get('/api/setup', wrap(async () => {
     agents, usable, mail: IS_MAC, calendar: IS_MAC,
   }
 }))
-// What you'll use Bridge AI for (setup's first question): only that is turned on. Agents alone: no
-// Take notes? when a call starts and no meeting prep. Agents, meetings or both: Tools, Bots and
-// Scheduled Routines off until you turn them on (each says so where it would be, with its switch).
-// Everything: each as it is by default. Home starts with three tiles for it whichever (home.js).
+// What you use Bridge AI for: only that is turned on. Agents and meetings from the first run; changed
+// in Settings › You (POST /api/setup/use). Agents alone: no Take notes? when a call starts and no
+// meeting prep. Agents, meetings or both: Tools, Bots and Scheduled Routines off until you turn them
+// on (each says so where it would be, with its switch). Everything: each as it is by default. Home
+// starts with three tiles for it whichever (home.js).
 const USE_PATCH = {
   agents: { meetings: { detect: false, prep: false }, tools: { on: false }, bots: { on: false }, routines: { on: false } },
   meetings: { tools: { on: false }, bots: { on: false }, routines: { on: false } },
@@ -8134,20 +8338,33 @@ app.post('/api/setup', wrap(async (req) => {
     for (const [k, v] of Object.entries(USE_PATCH[b.use])) p[k] = v
     counts.add(`setup.use.${b.use}`)
   }
-  // My notes are in Obsidian: Bridge AI Sync on (at this computer only, as in Settings), with the
-  // vault it was pointed at, if it was.
-  if (b.obsidian && typeof b.obsidian === 'object') {
-    remoteHere(req)
-    const vault = typeof b.obsidian.vault === 'string' && path.isAbsolute(b.obsidian.vault.trim()) ? b.obsidian.vault.trim().slice(0, 1000) : null
-    p.obsidianSync = { on: true, ...(vault ? { vault } : {}) }
-    counts.add('setup.obsidian')
-  }
   if (typeof b.name === 'string') p.name = b.name.trim().slice(0, 60)
   if (b.location === null || (b.location && typeof b.location.lat === 'number')) p.location = b.location && { label: String(b.location.label || 'Here').slice(0, 60), lat: b.location.lat, lon: b.location.lon, timezone: b.location.timezone || TZ }
   if (b.defaultAgent) p.defaultAgent = String(b.defaultAgent)
   if (b.chiefKind) p.chief = { kind: String(b.chiefKind) }
   counts.add(p.simple ? 'setup.simple' : 'setup.everything')
   return afterChange(settings.patch(p))
+}))
+// Changed later (Settings › You): what the last choice turned on or off is as the new one has it. What
+// you've turned on or off yourself since stays as it is.
+app.post('/api/setup/use', wrap((req) => {
+  const use = req.body?.use
+  if (!USES.includes(use)) throw new Error('Pick what you use Bridge AI for')
+  const was = USE_PATCH[cfg.use] || {}, next = USE_PATCH[use], mine = settings.readUser(), p = { use }
+  for (const k of ['meetings', 'tools', 'bots', 'routines']) {
+    const now = { ...(mine[k] || {}) }
+    for (const f of k === 'meetings' ? ['detect', 'prep'] : ['on']) {
+      if (now[f] !== was[k]?.[f]) continue // yours
+      if (next[k]?.[f] === undefined) delete now[f]
+      else now[f] = next[k][f]
+    }
+    if (JSON.stringify(now) !== JSON.stringify(mine[k] || {})) p[k] = now
+  }
+  // (Bots turned on while an agent has this screen: with someone at it, as in the settings.)
+  if (p.bots && p.bots.on !== false && mine.bots?.on === false) agentHold(req)
+  const changed = []
+  for (const [k, v] of Object.entries(p)) changed.push(...settings.setKey(k, v))
+  return afterChange(changed)
 }))
 // The id the UI opens a shell tab by (shell tabs are opened as tabs, not panes).
 const openIdOf = async (paneId) => {
@@ -8179,30 +8396,92 @@ const nodeStatus = async () => {
   return { have: !!(await which('npx', await loginPath())), ours: nodejs.ours(), canInstall: nodejs.canInstall, job }
 }
 app.get('/api/tools/node', wrap(nodeStatus))
-app.post('/api/tools/node', wrap(async () => {
+app.post('/api/tools/node', wrap(async (req) => {
+  agentHold(req)
   nodejs.install(() => { forgetLoginPath(); clearInstalledCache(); pushFleet() })
   return nodeStatus()
 }))
 
-// Install an agent in a terminal tab you can watch (and answer, if it asks anything).
+// Install an agent in a terminal tab you can watch (and answer, if it asks anything): its command,
+// then one that says it's over, for agentsetup.js to read. opened(paneId): its tab is there, and
+// nothing has been typed in it yet.
+const followInstall = (kind, paneId) => closeWhenDone(paneId, async () => { clearInstalledCache(); return (await installed()).some((k) => k.kind === kind) })
+async function openInstall(kind, cmd, opened = () => {}) {
+  const { label } = adapter(kind)
+  const f = await rt.fleet()
+  const ws = f.workspaces.find((w) => w.label === 'Setup')
+  const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Install ${label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
+    .catch((e) => { throw failures.fail(Object.assign(new Error(`Couldn't open a terminal to install ${label}. Try again; if it keeps happening, quit Bridge AI and open it again.`), { detail: e.message }), 'fail.agent.install') })
+  opened(out.paneId)
+  await typeLine(out.paneId, `${installLine(cmd)}; echo '${INSTALL_ENDED}'`)
+  clearInstalledCache()
+  followInstall(kind, out.paneId)
+  pushFleet()
+  return { ...out, openId: await openIdOf(out.paneId), command: cmd }
+}
 app.post('/api/setup/install/:kind', wrap(async (req) => {
+  agentHold(req)
   const tools = await installTools()
   const needs = installNeeds(req.params.kind, tools)
   if (needs) throw Object.assign(new Error(`${adapter(req.params.kind).label} needs ${needs} first, and it isn't on this computer. Install it here, then try again.`), { code: 'needs:node' })
   const cmd = installCommand(req.params.kind, tools)
   if (!cmd) throw failures.fail(new Error(`Bridge AI can't install ${adapter(req.params.kind).label || 'that agent'} itself. Its own website says how.`), 'fail.agent.install')
-  const f = await rt.fleet()
-  const ws = f.workspaces.find((w) => w.label === 'Setup')
-  const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Install ${adapter(req.params.kind).label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
-    .catch((e) => { throw failures.fail(Object.assign(new Error(`Couldn't open a terminal to install ${adapter(req.params.kind).label}. Try again; if it keeps happening, quit Bridge AI and open it again.`), { detail: e.message }), 'fail.agent.install') })
-  await typeLine(out.paneId, installLine(cmd))
-  clearInstalledCache()
-  closeWhenDone(out.paneId, async () => { clearInstalledCache(); return (await installed()).some((k) => k.kind === req.params.kind) })
-  pushFleet()
-  return { ...out, openId: await openIdOf(out.paneId), command: cmd }
+  return openInstall(req.params.kind, cmd)
 }))
 
-// ---------- Everything at once (setup's "Set up everything", Settings › General) ----------
+// ---------- One Set up button an agent (agentsetup.js, src/components/AgentSetup.jsx) ----------
+const pidOf = (paneId) => rt.pidOf?.(paneId) ?? null
+const closeTabOf = async (paneId) => { const t = await tabOfPane(paneId); if (t) { await rt.closeTab(t.tabId).catch(() => {}); pushFleet() } }
+const agentSetup = makeAgentSetup({
+  installed: () => { clearInstalledCache(); return installed() },
+  tools: installTools, needs: installNeeds, command: installCommand,
+  label: (kind) => adapter(kind).label, login: (kind) => !!adapter(kind).login || accounts.supports(kind),
+  node: { canInstall: nodejs.canInstall, have: async () => (await nodeStatus()).have, start: () => nodejs.install(() => { forgetLoginPath(); clearInstalledCache(); pushFleet() }), progress: nodejs.progress, cancel: nodejs.cancel },
+  open: openInstall, read: (pane) => rt.read(pane, 200), isOpen: async (pane) => !!(await tabOfPane(pane)), close: closeTabOf,
+  pidOf, follow: followInstall, save: (list) => setupTabs.write('installs', list),
+  signedIn: signedInNow,
+  // (Its sign-in too: what was read before it was here says nothing now.)
+  changed: (kind) => { clearInstalledCache(); accounts.signInOf(kind, { fresh: true }).catch(() => {}); subscriptions(installed, { fresh: true }).catch(() => {}); pushFleet() },
+})
+// Every agent Bridge AI can use here, as its Set up row says it: here or not, whether Bridge AI can
+// install it on this computer, signed in or not (null: it can't be told) and on what plan, whether it
+// can be signed in from here, and where its setup is. fresh: its sign-in looked at now.
+app.get('/api/setup/agents', wrap(async (req) => {
+  const fresh = !!req.query.fresh
+  if (fresh) clearInstalledCache()
+  const [agents, subs] = await Promise.all([agentCatalog(), subscriptions(installed, { fresh }).catch(() => [])])
+  const signIn = new Map(subs.map((x) => [x.kind, x]))
+  // (Its own sign-in under way, not an added account's.)
+  const signing = new Set((await openSignIns()).filter((s) => ownLogin(s.kind, s.account)).map((s) => s.kind))
+  return {
+    going: agentSetup.busy(),
+    agents: await Promise.all(agents.filter((a) => !a.own).map(async (a) => {
+      const s = signIn.get(a.kind) || {}
+      const own = a.installed && accounts.supports(a.kind) ? await accounts.signInOf(a.kind, { fresh }).catch(() => null) : null
+      const signedIn = !a.installed ? null : own?.signedIn ?? s.signedIn ?? null
+      if (signedIn) agentSetup.done(a.kind)
+      return {
+        kind: a.kind, label: a.label, installed: a.installed, canInstall: !!a.install, ...(a.madeBy ? { madeBy: a.madeBy } : {}), needsNode: a.needs === 'Node.js', chat: !!a.caps?.chat,
+        signedIn, plan: signedIn ? own?.plan || null : null, method: signedIn ? s.method || null : null,
+        canSignIn: !!adapter(a.kind).login || accounts.supports(a.kind), hint: s.hint || null, job: agentSetup.of(a.kind), signing: signing.has(a.kind),
+      }
+    })),
+  }
+}))
+app.post('/api/setup/agents', wrap(async (req) => {
+  const kinds = [...new Set(Array.isArray(req.body?.kinds) ? req.body.kinds.map(String) : [])].filter((k) => AGENTS.some((a) => a.kind === k && !a.own))
+  if (!kinds.length) throw new Error('Pick an agent to set up')
+  agentHold(req)
+  agentSetup.start(kinds)
+  return { going: agentSetup.busy() }
+}))
+app.delete('/api/setup/agents/:kind', wrap(async (req) => {
+  // (Set up everything, under way, may be waiting for Node.js too.)
+  await agentSetup.cancel(req.params.kind, { keepNode: !!setupRun && setupRun.ids.includes('node') })
+  return { ok: true }
+}))
+
+// ---------- Everything at once (Settings › Agents & Models › Agents' Set up list) ----------
 // What's left to set up on this computer, each with whether it's done: Node.js (for the agents that
 // come through npm), on a Mac without them Apple's command line developer tools (so git runs
 // without macOS stopping to ask), Homebrew and what it brings (icalBuddy for the calendar where
@@ -8290,6 +8569,7 @@ async function setupPlan() {
 app.get('/api/setup/plan', wrap((req) => (req.query.ifRun && !setupRun ? { run: null } : setupPlan())))
 app.post('/api/setup/run', wrap(async (req) => {
   onComputer(req)
+  agentHold(req)
   const level = req.body?.level === 'basic' ? 'basic' : 'full'
   const plan = await setupPlan()
   const todo = (id) => plan.items.find((x) => x.id === id && !['done', 'running', 'allow', 'restart'].includes(x.state))
@@ -8374,11 +8654,30 @@ app.get('/api/accounts/:id/status', wrap(async (req) => {
 }))
 // Each sign-in tab, while it's there: whose sign-in it is, so what started it can follow it (GET
 // /api/signins/:pane) and offer the way through when the browser can't come back to the agent.
-// again: signing in an account that already counts as signed in (its sign-in ran out).
-const signIns = new Map() // paneId -> { kind, id, again, at }
-const noteSignIn = (paneId, kind, { id = null, again = false } = {}) => {
-  for (const [k, v] of signIns) if (Date.now() - v.at > 6 * 60 * 60 * 1000) signIns.delete(k)
-  signIns.set(paneId, { kind, id, again, at: Date.now() })
+// lapsed: signing in an account whose sign-in ran out, so it already counts as signed in; ended: one an
+// agent said has ended; again: either. device: with a one-time code. openId, tabId: where its tab is,
+// for a window opened since. pid: its shell's process; typed: its login was started there.
+// Kept through a restart (setuptabs.js): its login goes on in its tab meanwhile (pickUpSignIns).
+const signIns = new Map() // paneId -> { kind, id, lapsed, ended, again, device, openId, tabId, pid, typed, at }
+const keepSignIns = () => setupTabs.write('signIns', [...signIns].map(([paneId, s]) => ({ paneId, ...s })))
+const oldSignIn = (s) => !(Date.now() - s.at < 6 * 60 * 60 * 1000)
+const noteSignIn = (paneId, kind, { id = null, lapsed = false, ended = false, device = false } = {}) => {
+  for (const [k, v] of signIns) if (oldSignIn(v)) signIns.delete(k)
+  const s = { kind, id, lapsed, ended, again: lapsed || ended, device, openId: null, tabId: null, pid: pidOf(paneId), typed: false, at: Date.now() }
+  signIns.set(paneId, s)
+  keepSignIns()
+  return s
+}
+const forgetSignIn = (paneId) => { const had = signIns.delete(paneId); if (had) keepSignIns(); return had }
+// The agent's usual login, not an account added beside it.
+const ownLogin = (kind, id) => !id || id === `${kind}-default`
+// Its tab, noted and answered.
+const signInTab = async (out) => {
+  const openId = await openIdOf(out.paneId)
+  const tabId = openId.startsWith('tab:') ? openId.slice(4) : null
+  const s = signIns.get(out.paneId)
+  if (s) { Object.assign(s, { openId, tabId, typed: true }); keepSignIns() }
+  return { ...out, openId, tabId }
 }
 // An account being signed in to counts as in use until its tab closes.
 function signingIn(paneId, id) {
@@ -8387,6 +8686,35 @@ function signingIn(paneId, id) {
   t.unref?.()
 }
 const tabOfPane = async (paneId) => ((await rt.fleet().catch(() => null))?.tabs || []).find((t) => (t.panes || []).some((p) => p.paneId === paneId)) || null
+// Its tab closes itself once it's signed in.
+function followSignIn(paneId, { kind, id, lapsed, ended }) {
+  if (!id) return closeWhenDone(paneId, async () => { if ((await signedInNow(kind)) !== true) return false; agentSetup.done(kind); return true }, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
+  // Signing in again: it already counts as signed in, so it's done once its usage reads again,
+  // which also puts the new reading in Usage.
+  closeWhenDone(paneId, async () => {
+    if ((await accounts.check(id)).signedIn !== true) return false
+    if (ended && !signInScreen(kind, await rt.read(paneId, 200).catch(() => '')).success) return false
+    if (lapsed && (await quota.account(id), accounts.lapsed(id))) return false
+    signedOut.back(id)
+    if (ownLogin(kind, id)) agentSetup.done(kind)
+    pushFleet()
+    return true
+  })
+}
+// Those under way when Bridge AI last stopped, once the terminals are back: followed again, so the
+// page that started one goes on with it and signing in again stops it first. One whose login isn't
+// running any more (its tab was brought back with a new shell, after the computer restarted say, or
+// nothing had been typed in it yet) is closed: nobody could finish it there.
+const signInsBefore = setupTabs.read('signIns').filter((s) => typeof s.paneId === 'string' && !oldSignIn(s)).map(({ paneId, ...s }) => [paneId, s])
+for (const [pane, s] of signInsBefore) signIns.set(pane, s)
+async function pickUpSignIns() {
+  for (const [pane, s] of signInsBefore) {
+    if (!(await tabOfPane(pane)) || signIns.get(pane) !== s) continue
+    if (!s.typed || (s.pid != null && pidOf(pane) !== s.pid)) { forgetSignIn(pane); await closeTabOf(pane); continue }
+    if (s.id) signingIn(pane, s.id)
+    followSignIn(pane, s)
+  }
+}
 // The line typed for a sign-in: the agent's login, then one that says it's over, however it ended
 // (signed in, or not: it gave up, a code didn't work, it was stopped), for the page to read.
 const signInLine = (command) => `${command}; echo '${SIGN_IN_ENDED}'`
@@ -8395,57 +8723,101 @@ const signInLine = (command) => `${command}; echo '${SIGN_IN_ENDED}'`
 app.get('/api/signins/:pane', wrap(async (req) => {
   const s = signIns.get(req.params.pane)
   if (!s) throw new Error('That sign-in is over. Sign in again.')
-  const signedIn = (s.id ? (await accounts.check(s.id).catch(() => ({}))).signedIn : await signedInNow(s.kind)) === true
-  if (!(await tabOfPane(req.params.pane))) return { kind: s.kind, open: false, signedIn, done: signedIn }
+  const now = s.id ? await accounts.check(s.id).catch(() => ({})) : { signedIn: await signedInNow(s.kind) }
+  const signedIn = now.signedIn === true
+  const plan = signedIn ? now.plan || null : null
+  if (!(await tabOfPane(req.params.pane))) return { kind: s.kind, open: false, signedIn, plan, done: signedIn }
   const screen = signInScreen(s.kind, await rt.read(req.params.pane, 200).catch(() => ''))
-  const done = signedIn && (!s.again || screen.success)
+  // (One whose sign-in can't be told from here, kept in the system's keychain say: done once its own
+  // login ended with nothing wrong.)
+  const done = (signedIn && (!s.again || screen.success)) || (now.signedIn == null && screen.ended && !screen.problem)
   if (done && s.id && signedOut.ended(s.id)) { signedOut.back(s.id); pushFleet() }
-  return { kind: s.kind, open: true, signedIn, done, ...screen }
+  if (done && ownLogin(s.kind, s.id)) agentSetup.done(s.kind)
+  return { kind: s.kind, open: true, signedIn, plan, done, ...screen }
+}))
+// The sign-ins under way, for a window opened since one began (your phone, setup after a reload).
+async function openSignIns() {
+  if (!signIns.size) return []
+  const tabs = new Set(((await rt.fleet().catch(() => null))?.tabs || []).flatMap((t) => (t.panes || []).map((p) => p.paneId)))
+  return [...signIns].filter(([pane]) => tabs.has(pane)).map(([paneId, s]) => ({ paneId, kind: s.kind, account: s.id, device: s.device, openId: s.openId, tabId: s.tabId, at: s.at }))
+}
+app.get('/api/signins', wrap(async () => ({ signins: await openSignIns() })))
+// Cancel: its login stopped, and its tab closed.
+app.post('/api/signins/:pane/stop', wrap(async (req) => {
+  if (!forgetSignIn(req.params.pane)) return { ok: true }
+  await closeTabOf(req.params.pane)
+  return { ok: true }
+}))
+
+// The code its page showed, typed at Claude Code's prompt for one, then Enter once it has taken it in
+// (signincode.js): in a sign-in's tab, or a new Claude Code's own first sign-in (:pane is its agent's).
+const codeGoing = new Set() // the panes one is being typed in
+const noCodeAsked = () => Object.assign(new Error('This sign-in isn\'t asking for a code any more. If you aren\'t signed in yet, start it again.'), { status: 409, code: 'signInOver' })
+app.post('/api/signins/:pane/code', wrap(async (req) => {
+  const pane = req.params.pane
+  const code = codeIn(req.body?.code)
+  if (!code) throw Object.assign(new Error('That isn\'t a sign-in code. Copy the whole code from the sign-in page, then paste it again.'), { status: 400 })
+  agentHold(req)
+  const tab = signIns.get(pane)
+  const waits = async (typed) => {
+    const a = tab ? null : await findAgent(pane).catch(() => null)
+    if (tab ? tab.kind !== 'claude' : a?.kind !== 'claude' || a.setup !== 'browser' || a.gone) return false
+    const screen = await rt.read(pane, 60).catch(() => '')
+    // (An agent's own screen can say more under its prompt, and draws the code its own way: there it's
+    // enough that it's at that step and no shell's prompt is under it.)
+    return waitsForCode(plainScreen(screen), typed) || (!tab && /Paste code here if prompted/.test(plainScreen(screen).join('\n')) && !atPrompt(screen))
+  }
+  if (codeGoing.has(pane)) throw noCodeAsked()
+  codeGoing.add(pane)
+  try {
+    if (!(await waits(''))) throw noCodeAsked()
+    await rt.input(pane, [{ text: code }])
+    await new Promise((r) => setTimeout(r, 150))
+    // (Over as it was typed: it's on the shell's line now, taken off it unsent.)
+    if (!(await waits(code))) { if (tab) await rt.input(pane, [{ keys: ['ctrl+c'] }]).catch(() => {}); throw noCodeAsked() }
+    await rt.input(pane, [{ keys: ['enter'] }])
+  } finally { codeGoing.delete(pane) }
+  answeredFrom(req, pane)
+  touched(pane)
+  return { ok: true }
 }))
 
 // Sign in: the agent's own login flow (like /login) in a terminal tab you can watch and answer.
-// device: Codex with a one-time code instead of the browser. A sign-in of the same account still
+// device: Codex with a one-time code instead of the browser. console: Claude Code with an Anthropic
+// Console account, billed by use, instead of a plan. A sign-in of the same account still
 // open is stopped first (two of Codex's would both want port 1455).
 app.post('/api/accounts/:id/login', wrap(async (req) => {
+  agentHold(req)
   const device = req.body?.device === true
   const { kind } = accounts.loginCommand(req.params.id)
   const bin = (await installed()).find((k) => k.kind === kind)?.path
   if (!bin) throw notInstalled(kind)
-  const { command } = accounts.loginCommand(req.params.id, { bin, device })
+  const { command } = accounts.loginCommand(req.params.id, { bin, device, console: req.body?.console === true })
   // Its sign-in ran out: renewed without a browser if it can be (accounts.renew), else its login.
   // (ended: an agent said so itself, whatever the saved sign-in still counts as.)
-  const id = req.params.id, ended = signedOut.ended(id), lapsed = !!cfg.quota?.read && accounts.lapsed(id), again = lapsed || ended
+  const id = req.params.id, ended = signedOut.ended(id), lapsed = !!cfg.quota?.read && accounts.lapsed(id)
   if (lapsed && !ended && await accounts.renew(id, { force: true })) {
     await quota.account(id)
     if (!accounts.lapsed(id)) return { renewed: true }
   }
+  await terminalsBack() // one from before a restart is seen then
   for (const [pane, s] of signIns) {
     if (s.id !== id) continue
     const t = await tabOfPane(pane)
     if (t) await rt.closeTab(t.tabId).catch(() => {})
-    signIns.delete(pane)
+    forgetSignIn(pane)
   }
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const label = accounts.nameOf(kind, req.params.id)
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${adapter(kind).label} (${label})`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
-  noteSignIn(out.paneId, kind, { id, again })
+  const s = noteSignIn(out.paneId, kind, { id, lapsed, ended, device })
   // (No renewal of it meanwhile: accounts.js.)
   signingIn(out.paneId, id)
   await typeLine(out.paneId, signInLine(command))
-  // Signing in again: it already counts as signed in, so it's done once its usage reads again,
-  // which also puts the new reading in Usage.
-  closeWhenDone(out.paneId, async () => {
-    if ((await accounts.check(id)).signedIn !== true) return false
-    if (ended && !signInScreen(kind, await rt.read(out.paneId, 200).catch(() => '')).success) return false
-    if (lapsed && (await quota.account(id), accounts.lapsed(id))) return false
-    signedOut.back(id)
-    pushFleet()
-    return true
-  })
+  followSignIn(out.paneId, s)
   pushFleet()
-  const openId = await openIdOf(out.paneId)
-  return { ...out, openId, tabId: openId.startsWith('tab:') ? openId.slice(4) : null }
+  return signInTab(out)
 }))
 // Sign out: the agent's own logout for that account's folder (your usual login: the agent's own,
 // in the terminal too; the app asks first). It stays listed, to sign in again, and its usage is
@@ -8470,23 +8842,28 @@ function preselectGoogleLogin() {
   try { ensureDir(path.dirname(file)); writeFileAtomic(file, JSON.stringify(s, null, 2) + '\n') } catch { /* it asks instead */ }
 }
 app.post('/api/signin/:kind', wrap(async (req) => {
+  agentHold(req)
   const kind = String(req.params.kind)
   const a = adapter(kind)
   if (!AGENTS.some((x) => x.kind === kind) || !a.login) throw new Error(`${a.label} signs in inside its own screen: start it and follow what it asks.`)
   const bin = (await installed()).find((k) => k.kind === kind)?.path
   if (!bin) throw notInstalled(kind)
   if (kind === 'gemini') preselectGoogleLogin()
+  // One of the same agent's still open is stopped first (one from before a restart, once the terminals are back).
+  await terminalsBack()
+  for (const [pane, x] of signIns) if (x.kind === kind && !x.id) { forgetSignIn(pane); await closeTabOf(pane) }
+  // device: Copilot CLI with a one-time code instead of the browser (its --device-code).
+  const device = kind === 'copilot' && req.body?.device === true
   const f = await rt.fleet()
   const ws = f.workspaces.find((w) => w.label === 'Setup')
   const out = await rt.launch({ kind: 'shell', cwd: os.homedir(), label: `Sign in: ${a.label}`, workspaceId: ws?.id, newSpace: ws ? undefined : 'Setup' })
-  noteSignIn(out.paneId, kind)
+  const s = noteSignIn(out.paneId, kind, { device })
   // (Antigravity CLI's own login command, where it has one: 1.5.28.)
   const version = kind === 'agy' ? await versionOf(kind).catch(() => null) : null
-  await typeLine(out.paneId, signInLine(quoteCommand(bin, version && atLeast(version, '1.5.28') ? ['login'] : a.login)))
-  closeWhenDone(out.paneId, async () => (await signedInNow(kind)) === true, undefined, { anyScreen: kind === 'gemini' || kind === 'agy' })
+  await typeLine(out.paneId, signInLine(quoteCommand(bin, version && atLeast(version, '1.5.28') ? ['login'] : device ? [...a.login, '--device-code'] : a.login)))
+  followSignIn(out.paneId, s)
   pushFleet()
-  const openId = await openIdOf(out.paneId)
-  return { ...out, openId, tabId: openId.startsWith('tab:') ? openId.slice(4) : null }
+  return signInTab(out)
 }))
 
 // A plain chat: an agent with no project, like talking to Claude or Codex directly. Chats share
@@ -8628,25 +9005,42 @@ app.post('/api/consult', wrap((req) => {
 app.get('/api/local-models', wrap(() => chatModels.localModels(cfg.localModel)))
 // The local model built in (llm.js): whether it's offered here and why not, the models that run here
 // and the one recommended, downloaded, downloading, loaded. The download starts only from a Download
-// button, never by itself; one for a model you named makes it the one you use (llmModel). Remove
-// stops it first, and a model you'd picked that's removed goes back to the one recommended.
-app.get('/api/llm', wrap(() => llm.status()))
-app.get('/api/llm/hf/search', wrap((req) => llm.searchHf(req.query.q)))
+// button, never by itself; the first one is what Bridge AI's own jobs use (llmModel), and another
+// after it comes beside it, for you to choose (Use for Bridge AI's Jobs on its row). Remove
+// (and a download's Cancel) stops it first, and a model you'd picked that's removed goes back to the
+// one recommended. Hugging Face is asked only by its search, Trending and files.
+// runsHosted: with your Hugging Face key, whether Hugging Face runs that model itself now, from the
+// list it gave for the key (livemodels.js; nothing is asked for here).
+const hostedNow = (id) => !!(id && hfHub.hasKey() && !labs.hiddenModel(`huggingface:${id}`) && listedLive('huggingface', id))
+const withHosted = (list) => list.map((m) => ({ ...m, runsHosted: hostedNow(m.hosted) }))
+const llmView = async () => { const s = await llm.status(); return { ...s, models: withHosted(s.models), hidden: withHosted(s.hidden) } }
+app.get('/api/llm', wrap(() => llmView()))
+app.get('/api/llm/hf/search', wrap(async (req) => {
+  const r = await llm.searchHub({ q: String(req.query.q || ''), trending: req.query.trending === '1' })
+  return { ...r, results: r.results.map((m) => ({ ...m, runsHosted: hostedNow(m.from || m.repo) })) }
+}))
 app.get('/api/llm/hf/files', wrap((req) => llm.listHfFiles(req.query.repo)))
 app.post('/api/llm/download', wrap(async (req) => {
+  agentHold(req)
   let id = req.body?.model ? String(req.body.model) : null
   if (!id && req.body?.hf) {
     const entry = await llm.registerHfModel(req.body.hf)
     id = entry.id
   }
+  const had = await llm.current()
   await llm.fetchModel(id)
-  if (id && cfg.llmModel !== id) afterChange(settings.patch({ llmModel: id }))
-  return llm.status()
+  if (id && !had && cfg.llmModel !== id) afterChange(settings.patch({ llmModel: id }))
+  // (One in use that you never named stays so, unless this is the one for this computer.)
+  else if (id && had && !cfg.llmModel && id !== (await llm.fit()).recommended?.id) afterChange(settings.patch({ llmModel: had.replace(/^bridge:/, '') }))
+  return llmView()
 }))
+// Paused: what came stays, and Download again goes on from there.
+app.post('/api/llm/pause', wrap(async (req) => { await llm.pauseModel(String(req.body?.model || '')); return llmView() }))
 app.delete('/api/llm', wrap(async (req) => {
+  agentHold(req)
   const gone = await llm.removeModel(req.query.model ? String(req.query.model) : null)
   if (cfg.llmModel && cfg.llmModel === gone) afterChange(settings.patch({ llmModel: null }))
-  return llm.status()
+  return llmView()
 }))
 providerRoutes(app, { cfg, installed })
 mcpRoutes(app, { cfg, installed })
@@ -9107,7 +9501,7 @@ async function assistState() {
   try {
     const id = await studioModel()
     if (!id) return { model: null, why: null }
-    return { model: { id, label: (await chatModels.models().catch(() => [])).find((m) => m.id === id)?.label || String(id).split(':').slice(1).join(':') || id } }
+    return { model: { id, label: (await chatModels.models().catch(() => [])).find((m) => m.id === id)?.label || chatModels.nameOfId(id) } }
   } catch (e) { return { model: null, why: e.message } }
 }
 // Its steps of connecting where it answers, each done or not (Set Up's checklist ticks the same:
@@ -10411,6 +10805,10 @@ server.listen(cfg.port, cfg.host, () => {
   // quotas) now, so they're ready or nearly ready when the page asks.
   subscriptions().catch(() => {})
   quota().catch(() => {})
+  llm.leftBehind().catch((e) => console.log(`A model left loaded couldn't be let go: ${e.message}`))
+  // (A look at the agents once their terminals are found again: a chat left open is given its way to
+  // the model anew, window open or not.)
+  setTimeout(() => fleetView().catch(() => {}), 2000).unref()
   relay.start(`http://127.0.0.1:${cfg.port}`)
   relaycheck.start()
   account.start()
@@ -10421,6 +10819,10 @@ server.listen(cfg.port, cfg.host, () => {
   desk.sync() // the bots, while their beta feature is on
   pages.start(app, onUpgrade) // each linked computer's port, for its pages
   transfers.resume() // copies that were going carry on
+  nodejs.clearOld() // what a Node.js download cut off by a stop left behind
+  // The installs and sign-ins under way when Bridge AI last stopped: they went on in their tabs.
+  agentSetup.pickUp(setupTabs.read('installs').filter((j) => AGENTS.some((a) => a.kind === j.kind && !a.own)), terminalsBack())
+  terminalsBack().then(pickUpSignIns).catch((e) => console.log(`Couldn't pick up a sign-in: ${e.code || e.message}`))
   passit.start() // what waits for one of your devices is passed once it's back
   counts.start()
   crashes.started().catch(() => {})
@@ -10431,11 +10833,12 @@ server.listen(cfg.port, cfg.host, () => {
 // in a moment; otherwise it stops at once, as it always did.)
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
   meetShrink.stopAll() // (an encoder making a video smaller: stopped, the original as it was)
-  rt.shutdown?.({ keep: cfg.keepAgents !== false })
+  const over = rt.shutdown?.({ keep: cfg.keepAgents !== false })
   const live = botsStore.list().map((b) => desk.channel(b.id)).filter((ch) => ch?.state().state === 'connected')
   const shared = conns.list().some((c) => c.shared && hubs.connectorOf(c.id)?.state().state === 'connected')
-  if (!live.length && !shared) process.exit(0)
+  if (!live.length && !shared && !over) process.exit(0)
   for (const ch of live) { try { ch.stop() } catch { /* going anyway */ } }
-  hubs.stopAll()
-  setTimeout(() => process.exit(0), 300)
+  if (live.length || shared) hubs.stopAll()
+  // (The agents on a model of this computer's are over before the address they ask it at is let go.)
+  Promise.all([over, new Promise((r) => setTimeout(r, live.length || shared ? 300 : 0))]).finally(() => process.exit(0))
 })

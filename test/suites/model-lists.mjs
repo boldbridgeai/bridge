@@ -109,7 +109,7 @@ ok(cm.insteadOf('gemini') === 'gemini:gemini-4-neon' && cm.insteadOf('vertex') =
   const tiers = Object.fromEntries(['gpt-5-pro', 'gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'o3-pro', 'o3', 'gpt-5-mini-2025-08-07'].map((x) => [x, next(`openai:${x}`)]))
   ok(JSON.stringify(tiers) === JSON.stringify({ 'gpt-5-pro': 'openai:gpt-6.3-astra', 'gpt-5': 'openai:gpt-6.2-sol', 'gpt-5-mini': 'openai:gpt-6.1-terra', 'gpt-5-nano': 'openai:gpt-6-luna', 'o3-pro': 'openai:gpt-6.3-astra', o3: 'openai:gpt-6.2-sol', 'gpt-5-mini-2025-08-07': 'openai:gpt-6.1-terra' }), 'OpenAI\'s gpt-5 and o3 models, retired on 11 December 2026: each to its successor by tier (a pro\'s to the newest Astra, a mini\'s to the current mini, a nano\'s to the smallest), a dated snapshot too', tiers)
   const g = cm.retiredInfo('openai:gpt-5-mini')
-  ok(g?.successor === true && /^gpt-5-mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(cm.retiredLine(g)) && cm.retiredWhy(g) === 'OpenAI retired gpt-5-mini on 11 December 2026, so GPT-6.1 Terra, its successor, answers in its place', 'said where it\'s picked, short, and in a job\'s last run', { line: g && cm.retiredLine(g), why: g && cm.retiredWhy(g) })
+  ok(g?.successor === true && /^GPT-5 Mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(cm.retiredLine(g)) && cm.retiredWhy(g) === 'OpenAI retired GPT-5 Mini on 11 December 2026, so GPT-6.1 Terra, its successor, answers in its place', 'said where it\'s picked, short, and in a job\'s last run', { line: g && cm.retiredLine(g), why: g && cm.retiredWhy(g) })
   const pro = cm.retiredInfo('openai:o3-pro')
   ok(pro?.successor === true && /^o3-pro was retired on 11 Dec( 2026)?; using GPT-6\.3 Astra\.$/.test(cm.retiredLine(pro)), 'o3-pro: GPT-6.3 Astra, by its name', pro && cm.retiredLine(pro))
   ok(!cm.retiredInfo('openai:gpt-6.2-sol') && !cm.retiredInfo('openai:gpt-6.3-astra') && !cm.retiredInfo('openai:gpt-6.2-astra') && !cm.retiredInfo('openai:gpt-6.1-terra') && !cm.retiredInfo('openai:gpt-5.1'), 'its current models, and one the catalog retires later (gpt-5.1, 1 April 2027), aren\'t')
@@ -223,8 +223,8 @@ try {
   const by = (id) => d.models.find((m) => m.id === id)
   const openai = d.models.filter((m) => m.route === 'openai').map((m) => m.id)
   ok(JSON.stringify(openai) === '["openai:gpt-6.2-sol","openai:gpt-6.3-astra","openai:gpt-6.2-astra","openai:gpt-later-test"]', 'OpenAI\'s models are its own list\'s: its current one first; not one that has shut down, nor pictures, embeddings or speech', openai)
-  ok(by('openai:gpt-6.2-sol')?.label === 'GPT-6.2 Sol' && by('openai:gpt-6.3-astra')?.label === 'GPT-6.3 Astra' && by('openai:gpt-6.2-astra')?.label === 'GPT-6.2 Astra' && by('openai:gpt-later-test')?.label === 'gpt-later-test', 'by OpenAI\'s names for them (its list gives only ids), else the id', d.models.filter((m) => m.route === 'openai'))
-  ok(by('anthropic:claude-opus-5-5')?.label === 'Claude Opus 5.5' && by('anthropic:claude-test-blind')?.label === 'Claude Test Blind' && !by('anthropic:claude-sonnet-5-5'), 'Anthropic\'s, from its list, by its names (not the short list)', d.models.filter((m) => m.route === 'anthropic'))
+  ok(by('openai:gpt-6.2-sol')?.label === 'GPT-6.2 Sol' && by('openai:gpt-6.3-astra')?.label === 'GPT-6.3 Astra' && by('openai:gpt-6.2-astra')?.label === 'GPT-6.2 Astra' && by('openai:gpt-later-test')?.label === 'GPT-Later Test', 'by OpenAI\'s names for them (its list gives only ids), else the id read as one', d.models.filter((m) => m.route === 'openai'))
+  ok(by('anthropic:claude-opus-5-5')?.label === 'Opus 5.5' && by('anthropic:claude-test-blind')?.label === 'Claude Test Blind' && !by('anthropic:claude-sonnet-5-5'), 'Anthropic\'s, from its list, by its names (not the short list)', d.models.filter((m) => m.route === 'anthropic'))
   ok(oa.headers?.authorization === 'Bearer sk-test-lists' && an.headers?.['x-api-key'] === 'sk-ant-test-lists' && !!an.headers?.['anthropic-version'], 'each asked with its key, as its API takes it')
   await kit.api('/model-jobs')
   await kit.api('/chat/models')
@@ -244,10 +244,10 @@ try {
   let m = await notes('Old model')
   ok(m.summaryModel === 'openai:gpt-6.2-sol' && !m.summaryError && JSON.stringify(oa.asked) === '["gpt-6.2-sol"]' && /Written by gpt-6\.2-sol/.test(m.summary), 'meeting notes on it: written by OpenAI\'s current model, the retired one never asked', { model: m.summaryModel, asked: oa.asked, error: m.summaryError })
   let last = (await jobOf('notes')).last
-  ok(last?.model === 'openai:gpt-6.2-sol' && last.passed?.[0]?.id === 'openai:gpt-old-test' && /^OpenAI retired gpt-old-test on 1 January 2026, so GPT-6\.2 Sol, its current model, answers in its place/.test(last.passed[0].why), 'the job\'s last run says which answered, and why', last)
+  ok(last?.model === 'openai:gpt-6.2-sol' && last.passed?.[0]?.id === 'openai:gpt-old-test' && /^OpenAI retired GPT-Old Test on 1 January 2026, so GPT-6\.2 Sol, its current model, answers in its place/.test(last.passed[0].why), 'the job\'s last run says which answered, and why', last)
   // The usage log is appended after the answer, never awaited by it (usagelog.js), so it's waited for.
   const line = await until(() => usage().find((x) => x.route === 'openai' && x.model === 'gpt-6.2-sol' && x.instead === 'openai:gpt-old-test'), 5000, 100)
-  ok(line && /OpenAI retired gpt-old-test/.test(line.why), 'and the usage log, as the model that answered, for the retired one', usage().slice(-2))
+  ok(line && /OpenAI retired GPT-Old Test/.test(line.why), 'and the usage log, as the model that answered, for the retired one', usage().slice(-2))
 
   // 2. A model the provider says it doesn't know (404): its current model, then remembered.
   await own('notes', ['anthropic:claude-gone-test'])
@@ -256,7 +256,7 @@ try {
   m = await notes('Gone model')
   ok(m.summaryModel === 'anthropic:claude-opus-5-6' && !m.summaryError && JSON.stringify(an.asked) === '["claude-gone-test","claude-opus-5-6"]', 'Anthropic doesn\'t know it (404): asked once, then its current model wrote the notes', { model: m.summaryModel, asked: an.asked, error: m.summaryError })
   row = await jobOf('notes')
-  ok(row.own[0].retired?.how === 'refused' && row.own[0].retired.instead === 'anthropic:claude-opus-5-6' && /^Anthropic doesn't know claude-gone-test, so Claude Opus 5\.6, its current model, answers in its place/.test(row.last?.passed?.[0]?.why || ''), 'and from then on it\'s retired, the row and its last run saying so', { own: row.own, last: row.last })
+  ok(row.own[0].retired?.how === 'refused' && row.own[0].retired.instead === 'anthropic:claude-opus-5-6' && /^Anthropic doesn't know Claude Gone Test, so Opus 5\.6, its current model, answers in its place/.test(row.last?.passed?.[0]?.why || ''), 'and from then on it\'s retired, the row and its last run saying so', { own: row.own, last: row.last })
   const gone = JSON.parse(fs.readFileSync(path.join(kit.data, 'models-retired.json'), 'utf8'))
   ok(!!gone['anthropic:claude-gone-test']?.at, 'remembered in the data folder', gone)
   an.asked.length = 0
@@ -272,11 +272,11 @@ try {
   // Staff's question.
   d = await kit.api('/model-jobs')
   const pick = d.retired?.find((r) => r.id === 'anthropic:claude-3-5-haiku-20241022')
-  ok(pick && pick.how === 'known' && pick.since === '2026-02-19' && JSON.stringify(pick.where) === '["Studio"]' && /^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026, so Claude Haiku 5\.5, its successor, answers in its place$/.test(pick.why), 'a model picked for Studio that Anthropic has retired: said, with where it was picked', d.retired)
+  ok(pick && pick.how === 'known' && pick.since === '2026-02-19' && JSON.stringify(pick.where) === '["Studio"]' && /^Anthropic retired Haiku 3\.5 on 19 February 2026, so Haiku 5\.5, its successor, answers in its place$/.test(pick.why), 'a model picked for Studio that Anthropic has retired: said, with where it was picked', d.retired)
   ok(!d.retired.some((r) => r.where.some((w) => /notes/i.test(w))), '(a job\'s own list says it in its row, not here too)')
   an.asked.length = 0
   const asked = await kit.api('/consult', { who: 'claude', via: 'api', model: 'claude-3-5-haiku-20241022', prompt: 'What is two and two?' })
-  ok(asked.model === 'claude-haiku-5-5' && JSON.stringify(an.asked) === '["claude-haiku-5-5"]' && /^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026, so Claude Haiku 5\.5, its successor/.test(asked.retired || ''), 'the Chief of Staff asking that model: Claude Haiku 5.5, its successor, answers, and the answer says why', asked)
+  ok(asked.model === 'claude-haiku-5-5' && JSON.stringify(an.asked) === '["claude-haiku-5-5"]' && /^Anthropic retired Haiku 3\.5 on 19 February 2026, so Haiku 5\.5, its successor/.test(asked.retired || ''), 'the Chief of Staff asking that model: Claude Haiku 5.5, its successor, answers, and the answer says why', asked)
 
   // ---------- Settings › Models for Each Task says so ----------
   await own('notes', ['openai:gpt-old-test'])
@@ -290,11 +290,11 @@ try {
   }, 45000, 1500)
   const box = p.locator('[data-model-jobs]')
   const note = box.locator('li[data-job="notes"] [data-retired]')
-  ok(!!(await until(async () => /^gpt-old-test was retired on 1 Jan( 2026)?; using GPT-6\.2 Sol\.$/.test(await note.innerText().catch(() => '')), 10000)), 'Meeting notes\' row: its model retired by OpenAI, and what answers in its place', await box.locator('li[data-job="notes"]').innerText().catch(() => ''))
+  ok(!!(await until(async () => /^GPT-Old Test was retired on 1 Jan( 2026)?; using GPT-6\.2 Sol\.$/.test(await note.innerText().catch(() => '')), 10000)), 'Meeting notes\' row: its model retired by OpenAI, and what answers in its place', await box.locator('li[data-job="notes"]').innerText().catch(() => ''))
   const lastLine = await box.locator('li[data-job="notes"] [data-job-last]').innerText()
-  ok(/^Last run .* on GPT-6\.2 Sol: OpenAI doesn't know gpt-gone-test, so GPT-6\.2 Sol, its current model, answers in its place/.test(lastLine), 'and its last run (the one before, on a model OpenAI didn\'t know): which answered and why', lastLine)
+  ok(/^Last run .* on GPT-6\.2 Sol: OpenAI doesn't know GPT-Gone Test, so GPT-6\.2 Sol, its current model, answers in its place/.test(lastLine), 'and its last run (the one before, on a model OpenAI didn\'t know): which answered and why', lastLine)
   const elsewhere = box.locator('[data-retired-pick="anthropic:claude-3-5-haiku-20241022"]')
-  ok(/^Anthropic retired claude-3-5-haiku-20241022 on 19 February 2026, so Claude Haiku 5\.5, its successor, answers in its place\. Picked for Studio: pick another there to change it\.$/.test(await elsewhere.innerText().catch(() => '')), 'and the one picked for Studio, at the top', await elsewhere.innerText().catch(() => ''))
+  ok(/^Anthropic retired Haiku 3\.5 on 19 February 2026, so Haiku 5\.5, its successor, answers in its place\. Picked for Studio: pick another there to change it\.$/.test(await elsewhere.innerText().catch(() => '')), 'and the one picked for Studio, at the top', await elsewhere.innerText().catch(() => ''))
   await box.locator('li[data-job="notes"]').scrollIntoViewIfNeeded()
   await shot(p, `model-lists-${which}-retired`)
   ok(!errors.length, 'no page errors', errors)
@@ -308,7 +308,7 @@ try {
   const o2 = d2.models.filter((x) => x.route === 'openai')
   const a2 = d2.models.filter((x) => x.route === 'anthropic')
   ok(JSON.stringify(o2.map((x) => x.id)) === '["openai:gpt-6.2-sol","openai:gpt-6.3-astra","openai:gpt-6.2-astra","openai:gpt-6.1-terra","openai:gpt-6-luna"]' && o2[0].label === 'GPT-6.2 Sol', 'OpenAI\'s list an error: its short list, its current models by name', o2)
-  ok(JSON.stringify(a2.map((x) => x.label)) === '["Claude Opus 5.6","Claude Sonnet 5.6","Claude Haiku 5.5","Claude Fable 5.2","Claude Opus 5.5","Claude Sonnet 5.5"]', 'Anthropic\'s list never answering: its short list too, Opus 5.6 first', a2)
+  ok(JSON.stringify(a2.map((x) => x.label)) === '["Opus 5.6","Sonnet 5.6","Haiku 5.5","Fable 5.2","Opus 5.5","Sonnet 5.5"]', 'Anthropic\'s list never answering: its short list too, Opus 5.6 first', a2)
   ok(took < 9000, `and it waited only a little for them the first time (${took} ms)`, took)
   const cards = (await kit2.api('/providers')).providers
   const oc = await until(async () => (await kit2.api('/providers')).providers.find((x) => x.id === 'openai' && x.list?.error), 5000, 200)
@@ -341,7 +341,7 @@ try {
   const o3 = day.models.filter((x) => x.id.startsWith('openai:')).map((x) => x.id)
   ok(JSON.stringify(o3) === '["openai:gpt-6.2-sol","openai:gpt-6.3-astra","openai:gpt-6.2-astra","openai:gpt-6.1-terra","openai:gpt-6-luna"]', 'a key whose list has only retired models: its current ones offered, never none', o3)
   const r3 = day.retired || {}
-  ok(r3['openai:gpt-5-mini']?.instead === 'openai:gpt-6.1-terra' && /^gpt-5-mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(r3['openai:gpt-5-mini'].line) && r3['openai:gpt-5-nano']?.instead === 'openai:gpt-6-luna' && r3['openai:o3-pro']?.instead === 'openai:gpt-6.3-astra' && r3['openai:gpt-5']?.instead === 'openai:gpt-6.2-sol' && !r3['openai:gpt-6.2-sol'], 'each saved pick of a retired one: its successor by tier, with the line to say it', r3)
+  ok(r3['openai:gpt-5-mini']?.instead === 'openai:gpt-6.1-terra' && /^GPT-5 Mini was retired on 11 Dec( 2026)?; using GPT-6\.1 Terra\.$/.test(r3['openai:gpt-5-mini'].line) && r3['openai:gpt-5-nano']?.instead === 'openai:gpt-6-luna' && r3['openai:o3-pro']?.instead === 'openai:gpt-6.3-astra' && r3['openai:gpt-5']?.instead === 'openai:gpt-6.2-sol' && !r3['openai:gpt-6.2-sol'], 'each saved pick of a retired one: its successor by tier, with the line to say it', r3)
   oaRetired.asked.length = 0
   const edited = await kit3.api('/dictation/edit', { text: 'teh draft', instruction: 'fix the spelling' })
   ok(edited.text === 'Rewritten by gpt-6.1-terra.' && JSON.stringify(oaRetired.asked) === '["gpt-6.1-terra"]', 'Edit by voice on gpt-5-mini: GPT-6.1 Terra rewrites it, the retired one never asked', { edited, asked: oaRetired.asked })

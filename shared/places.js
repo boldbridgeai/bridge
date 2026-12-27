@@ -92,6 +92,8 @@ export const SETTINGS = {
 // the phone's More › Bots), where every connection is set up and fixed.
 export const PAGES = {
   connections: ['Bots', 'Connections'],
+  // Open Models (the sidebar's, the phone's More › Open Models): the models on this computer.
+  openModels: ['Open Models'],
 }
 
 // The way to a place, as names from Settings down: ['Settings', 'Devices & Access', 'Remote Access'];

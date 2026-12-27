@@ -3,6 +3,7 @@ import Icon from './Icon.jsx'
 import { usePersisted, useWidth } from './layout.jsx'
 import { usePoll } from '../api.js'
 import { fmtTokens } from './Usage.jsx'
+import { modelLabel } from '../models.js'
 import { t, tx, locale } from '../i18n/index.js'
 
 // Every provider in one view (Usage Across Every Provider, on unless turned off in Settings › Agents &
@@ -211,7 +212,7 @@ export default function UsageEverywhere() {
               <ul className="us-list">
                 {models.map((m) => (
                   <li key={m.k}>
-                    <Row color={view.colorOf(m.source)} name={m.model || t('Model not said')} sub={!pick ? label(data, m.source) : null}
+                    <Row color={view.colorOf(m.source)} name={m.model ? modelLabel(m.model) : t('Model not said')} title={m.model || undefined} sub={!pick ? label(data, m.source) : null}
                       tokens={fmtTokens(m.tokens)} more={m.priced ? fmtCost(m.cost) : m.timed ? fmtTime(m.seconds) : null} share={m.tokens / top(view.models)} />
                   </li>
                 ))}

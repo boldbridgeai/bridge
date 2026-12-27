@@ -6,6 +6,7 @@ import { onFor } from './Machines.jsx'
 import { locale, t, tx } from '../i18n/index.js'
 import { runSaid } from './meetings/handon.js'
 import { plainOf } from '../../shared/excerpt.js'
+import { STUDIO_FIRST } from './files/fsapi.js'
 
 // The chief of staff's task list (state/tasks.md, kept through `bridge task` and `bridge
 // delegate`), in a tray on its message box like Subagents: open tasks first, done ones folded away.
@@ -51,7 +52,7 @@ function Result({ link, cwd, onOpenPath }) {
   if (!rel) return <code className="ct-path" title={link}>{link}</code>
   const dir = !/\.[A-Za-z0-9]{1,8}$/.test(rel.replace(/\/$/, ''))
   return (
-    <button className="ct-open" onClick={() => onOpenPath(dir ? `${rel.replace(/\/$/, '')}/` : rel)} title={t('Open {path} in Files', { path: rel })}>
+    <button className="ct-open" onClick={() => onOpenPath(dir ? `${rel.replace(/\/$/, '')}/` : rel)} title={!dir && STUDIO_FIRST.test(rel) ? `${t('Open in Studio')}: ${rel}` : t('Open {path} in Files', { path: rel })}>
       <Icon name={dir ? 'folder' : 'file'} size={11} /> {rel.split('/').filter(Boolean).pop()}
     </button>
   )

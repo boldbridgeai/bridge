@@ -7,7 +7,6 @@
 //
 // The same panel wherever permissions come up:
 //   Settings › You › Permissions   all of them (settings/Permissions.jsx)
-//   onboarding                     an optional step, Skip as good as Continue (Onboarding.jsx)
 //   a feature's first use          opened at what it needs, the rest calmly below, gone by itself
 //                                  once all of it is on, carrying on what was waiting
 //                                  (PermissionsSheet.jsx; askPermissions in src/permissions.js)
@@ -28,7 +27,7 @@
 //   focus    a key of FEATURES: its rows first, "n of m ready for <feature>", onReady once all are on
 //   needs    exactly which rows the feature needs here (else FEATURES' needs and maybes)
 //   cu       Computer Use's own rows: { items, here, name, mine, onChanged, onLeave }
-//   at       'settings', 'onboarding', 'sheet' or 'box' (how much room, and what's said)
+//   at       'settings', 'sheet' or 'box' (how much room, and what's said)
 //   title    the panel's heading
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'

@@ -19,6 +19,7 @@ export const SETTINGS = [
     ['name', tx('Your name'), 'first name call me morning brief'],
     ['location', tx('Location'), 'city weather morning brief place where'],
     ['layout', tx('Layout'), 'simple everything panels today board'],
+    ['use', tx('What you use Bridge AI for'), 'agents meetings both everything purpose setup first run turn on'],
     ['home', tx('Home'), 'home where bridge ai opens needs you start page open where you were tiles'],
     ['tools', tx('Tools'), 'tools pdf pictures text translate compress merge your features'],
     ['tools-keep', tx('Keep Your Work'), 'tools keep work kept recent resume files options typed text 7 days clear forget history', { near: 'tools' }],
@@ -71,7 +72,7 @@ export const SETTINGS = [
   ...at('providers', [
     ['providers-labs', tx('API keys'), 'api key anthropic openai gemini xai grok mistral cohere perplexity meta'],
     ['accounts', tx('Accounts'), 'account switch work personal sign in login auto default', { near: 'providers-labs' }],
-    ['providers-local', tx('Models on this computer'), 'local model ollama lm studio gemma llama gpt-oss phi nemotron granite hugging face gguf offline download'],
+    ['providers-local', tx('Models on this computer'), 'open models local model ollama lm studio gemma llama gpt-oss phi nemotron granite hugging face gguf offline download'],
     ['cloud', tx('Cloud Agents'), 'cloud agents cursor copilot jules claude managed keys'],
     ['providers-clouds', tx('Clouds'), 'azure aws bedrock vertex google cloud'],
     ['providers-hosted', tx('Hosted open models'), 'openrouter groq together fireworks cerebras hugging face'],
@@ -150,7 +151,11 @@ export const SETTINGS = [
     ['whisper', tx('Whisper, for other languages'), 'whisper whisper.cpp languages', { near: 'speech-model' }],
   ]),
   ...at('spoken', [
-    ['spoken-answers', tx('Spoken Answers'), 'read aloud voice speed speak answers ask out loud speaking'],
+    ['talk', tx('Talk to Chief of Staff'), 'talk voice push to talk chief of staff conversation speak ask out loud hands free'],
+    ['talk-key', tx('Talk key'), 'talk key shortcut hold control shift space', { when: 'wide', near: 'talk' }],
+    ['talk-follow', tx('Listen for a follow-up'), 'follow up listen conversation hands free keep talking', { near: 'talk' }],
+    ['talk-reports', tx('Say reports aloud'), 'reports aloud spoken update helper finished stuck', { near: 'talk' }],
+    ['spoken-answers', tx('Spoken Answers'), 'read aloud voice speed speak answers talk out loud speaking'],
   ]),
   ...at('mail', [
     ['how-you-write', tx('How You Write'), 'tone voice profile replies drafts learn'],

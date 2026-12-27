@@ -30,9 +30,9 @@ text on your computer and never sent anywhere, unless you pick a speech service 
 for those files), a local model (curated US open-source models such as Google Gemma 4, OpenAI GPT-OSS, Meta Llama and
 Muse Glimmer, Microsoft Phi-4, NVIDIA Nemotron, and IBM Granite, as fits your computer, or another
 GGUF model you search for and pick from Hugging Face) only when you click Search or Download for it
-in Settings › Model Providers or where Tidy what I say needs one (downloaded from Hugging Face and
+in Open Models or where Tidy what I say needs one (downloaded from Hugging Face and
 checked against its SHA-256; what you give it is read on your computer by llama.cpp, which runs
-there and answers only Bridge AI, and is never sent anywhere), a check on
+there and answers only Bridge AI and an agent you start on it, and is never sent anywhere), a check on
 GitHub for a newer version and refreshed model metadata (`shared/model-catalog.json` on GitHub), which you can turn off in Settings › About &
 Updates (and the new version from GitHub, when you update, or by itself while you're away in the
 desktop app on a Mac or Windows unless you turn that off there too; on Early Access or Nightly,
@@ -251,8 +251,11 @@ a file. Usage counts, when you share them, say how many tiles were added, hidden
 built-in tile, how many widgets were made and added by kind and view, and why a widget couldn't read
 (missing, signed out, timed out, other): never a widget's words or what it reads.
 
-When you ask the Chief of Staff out loud, what you said goes to it as any message you type does,
-and its answer is read to you by a voice on the device you're using (its own voices, never one
+When you talk to the Chief of Staff (Talk), what you said goes to it as any message you type does,
+with a summary Bridge AI makes on your computer of what it shows (your agents, what they were last
+asked and said, what waits on you, the agent on your screen; of an agent or a chat on a model on this
+computer only its kind, its space, how it's doing and the name you gave it if you did, never what it
+was asked or said), and its answer is read to you by a voice on the device you're using (its own voices, never one
 fetched from the internet), by the natural voice made on your computer if you pick it in Settings ›
 Voice & Meetings (Supertonic 3, one download from Hugging Face when you ask for it; the answer is read on your
 computer and its sound goes only to the device you're using), or, on a device with none, by eSpeak
@@ -1287,6 +1290,12 @@ protects what it receives:
 
 A model that runs on your computer (Ollama, LM Studio, the local model built into Bridge AI, the
 Mac's own speech) isn't a third party: what it reads stays on your computer, and nothing is asked.
+That's so for Codex or Claude Code started on an open model too: what you ask it goes to the model
+on your computer, not to the agent's maker. The agent is still that maker's own program (Codex reads
+its maker's announcements from GitHub as it starts), and a command it runs can use the internet, as
+any agent's can. The Chief of Staff can look into such an agent as into any other, when you ask it
+about one or it handed it the work: what it then reads of its conversation goes to the provider the
+Chief of Staff runs on.
 
 **The same protection.** Bridge AI connects only to the providers listed here, and only into your
 own account with each, with your own sign-in or key. The project lists a provider only when its
