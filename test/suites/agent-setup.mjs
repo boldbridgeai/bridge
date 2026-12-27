@@ -9,6 +9,11 @@
 //   A sign-in: its other ways (an Anthropic Console account started as that, an API key opening Model
 //   Providers), cancelled with its tab gone; one that asks something the steps can't answer showing
 //   its own terminal by itself, answered there, then Ready.
+//   Two programs called grok, xAI's (Grok Build) and another maker's: whose each is told by what it
+//   belongs to (server/groks.js, in this process, laid out as each installer leaves it); where the
+//   one here isn't xAI's, its row says whose it is, and xAI's is one Set up beside it that touches
+//   nothing of yours, both then there; where xAI's would take its place, no Set up, and why; what was
+//   saved as Grok before is the one it was.
 //   Every row with a name that fits on a phone, its buttons 40 px.
 //   Sign in from anywhere else (New, Today's brief, Usage): the same steps in a sheet over it, stopped
 //   when it's closed, gone by itself once signed in with what asked for it; an agent that isn't here set
@@ -24,8 +29,10 @@
 //   never where there's no vault or there are meetings from before.
 import fs from 'node:fs'
 import path from 'node:path'
+import { xaiGrok, npmGrok, ownGrok } from '../lib/groks.mjs'
+import { openPicker, pickerRows, pickerSide } from '../lib/picker.mjs'
 import { startHub } from '../stand-ins/huggingface.mjs'
-import { startKit, startRelay, checks, until, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, noServiceWorker, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, noServiceWorker, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('agent-setup')
 const { b, which } = await browser()
@@ -143,7 +150,7 @@ try {
   else {
     if (!(await cursor.isVisible())) await p.locator('.modal.settings .as-fold > summary').first().click()
     const grok = await rowIn(p, 'grok').innerText().catch(() => '')
-    ok(/Made by Vibe Kit, not xAI/.test(grok) && !/Made by/.test(await cursor.innerText()), 'More agents: one that isn\'t made by who its name says, says who makes it before it\'s set up', grok)
+    ok(/Grok Build\s*Made by xAI/.test(grok) && !/not xAI|beside/.test(grok) && !(await rowIn(p, 'grok-cli').count()) && !/Made by/.test(await cursor.innerText()), 'More agents: Grok Build says who makes it before it\'s set up, and no other Grok is offered', grok)
     await press(cursor, 'Set up')
     ok(await stateIs(cursor, 'signin'), 'another agent, from More agents: installed the same way', await cursor.innerText())
     await steps(cursor)
@@ -175,6 +182,125 @@ try {
     await shot(q, `${tag}agent-setup-phone`)
     ok(errs.length === 0, 'a phone\'s width: no page errors', errs)
     await c2.close()
+  }
+
+  // ---------- Two programs called grok ----------
+  if (IS_WIN) skip('telling xAI\'s grok from another maker\'s', 'its stand-ins are laid out as on macOS and Linux')
+  else {
+    const groks = await import('../../server/groks.js')
+    const from = process.env.GROK_HOME
+    // Whose each is, laid out as its installer leaves it, none of them run (each would leave a file).
+    const ran = path.join(kit.home, 'grok-ran')
+    const src = `require('node:fs').writeFileSync(${JSON.stringify(ran)}, '')\n`
+    const look = async (lay) => {
+      const h = fs.mkdtempSync(path.join(kit.home, 'whose-'))
+      const bin = path.join(h, 'bin')
+      fs.mkdirSync(bin)
+      process.env.GROK_HOME = path.join(h, '.grok')
+      lay(h, bin)
+      const g = await groks.find(bin)
+      const at = (p) => (p ? path.relative(h, p) : null)
+      return { xai: at(g.xai?.path), other: at(g.other?.path), by: g.other ? groks.madeBy(g.other) : null, first: g.first, beside: g.beside, inTheWay: at(g.inTheWay) }
+    }
+    const script = (at, text) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text, { mode: 0o755 }) }
+    const same = (got, want, words) => ok(Object.entries(want).every(([k, v]) => JSON.stringify(got[k]) === JSON.stringify(v)), words, got)
+    try {
+      same(await look(() => {}), { xai: null, other: null, first: null, beside: false, inTheWay: null }, 'no grok here: none, and nothing in its way')
+      same(await look((h) => xaiGrok(h, src)), { xai: '.grok/bin/grok', other: null, first: null, beside: false }, 'xAI\'s own installer\'s, in its own folder and not on your PATH: xAI\'s')
+      same(await look((h, bin) => npmGrok(h, bin, src, { pkg: '@xai-official/grok' })), { xai: 'bin/grok', other: null, first: 'xai' }, 'npm\'s @xai-official/grok: xAI\'s')
+      same(await look((h, bin) => npmGrok(h, bin, src)), { xai: null, other: 'bin/grok', by: { name: 'Vibe Kit', not: 'xAI' }, first: 'other', beside: true, inTheWay: null }, 'npm\'s @vibe-kit/grok-cli: Vibe Kit\'s')
+      same(await look((h, bin) => { npmGrok(h, bin, src); xaiGrok(h, src) }), { xai: '.grok/bin/grok', other: 'bin/grok', first: 'other' }, 'both: each found, a terminal\'s grok still the one it was')
+      same(await look((h, bin) => npmGrok(h, bin, src, { pkg: 'grok-cli' })), { xai: null, by: { pkg: 'grok-cli', not: 'xAI' } }, 'another npm package with the name: that package\'s')
+      same(await look((h) => ownGrok(h, src)), { xai: null, other: '.grok/bin/grok', by: { name: 'Superagent', not: 'xAI' }, inTheWay: '.grok/bin/grok' }, 'the one that keeps itself where xAI\'s would go: not xAI\'s, and in its way')
+      same(await look((h, bin) => script(path.join(bin, 'grok'), '#!/bin/sh\nexec something else\n')), { xai: null, other: 'bin/grok', by: { unknown: true, not: 'xAI' } }, 'a script nobody can place: never said to be xAI\'s')
+      same(await look((h, bin) => script(path.join(bin, 'grok'), '#!/bin/sh\nexec node "$basedir/global/5/node_modules/@vibe-kit/grok-cli/dist/index.js" "$@"\n')), { by: { name: 'Vibe Kit', not: 'xAI' } }, 'a small script that starts a package\'s: that package\'s')
+      same(await look((h, bin) => script(path.join(bin, 'agent'), '#!/bin/sh\necho cursor\n')), { xai: null, other: null, beside: true }, 'no grok, and an agent command of someone else\'s: xAI\'s goes in its own folder only')
+      ok(!fs.existsSync(ran), 'and none of them was run to find out')
+    } finally { if (from == null) delete process.env.GROK_HOME; else process.env.GROK_HOME = from }
+
+    // The one here isn't xAI's, with things saved from when Bridge AI called it Grok.
+    const k = await kitOf('agent-setup-grok', { config: { defaultAgent: 'grok' }, env: ({ bin, home }) => { npmGrok(home, bin, "console.log('0.0.34 (stand-in)')\n"); return {} } })
+    k.program('open', standIn('open'))
+    k.program('npm', "console.log(process.argv[2] === 'prefix' ? process.env.HOME + '/npm-global' : '10.0.0')\n")
+    k.program('node', "console.log('v22.0.0')\n")
+    // xAI's, whose sign-in is its own command, and which says what it was started with.
+    const runs = path.join(k.home, 'grok-runs')
+    fs.writeFileSync(path.join(k.bin, 'grok.standin.cjs'), `const fs = require('node:fs')
+const a = process.argv.slice(2)
+fs.appendFileSync(${JSON.stringify(runs)}, JSON.stringify(a) + '\\n')
+if (a[0] === 'login') { console.log('Signed in.'); fs.writeFileSync(${JSON.stringify(path.join(k.home, '.grok', 'auth.json'))}, JSON.stringify({ 'https://auth.x.ai': { key: 'stand-in' } })) }
+else console.log('1.0.116 (stand-in)')
+`)
+    await k.api('/setup', { name: 'Tester', use: 'both' })
+    await k.api('/setup/agents?fresh=1')
+    const yours = path.join(k.bin, 'grok')
+    const was = [fs.readlinkSync(yours), fs.readFileSync(yours, 'utf8')]
+    ok((await k.api('/config')).defaultAgent === 'grok-cli', 'the default agent saved as Grok before is still the one you have', (await k.api('/config')).defaultAgent)
+    const row = (p, kind) => p.locator(`.modal.settings .as-row[data-agent="${kind}"]`)
+    for (const [width, mode, theme] of [[390, 'light', 'sky'], [320, 'dark', 'midnight']]) {
+      const { ctx: c2, p: q, errors: errs } = await page(b, k.url, { mode, theme, phone: true })
+      await q.setViewportSize({ width, height: 780 })
+      await openSection(q, 'agents', '.modal.settings .as-row')
+      await until(async () => (await row(q, 'grok-cli').getAttribute('data-state')) !== 'looking', 10000)
+      await row(q, 'grok').scrollIntoViewIfNeeded()
+      const faults = await phoneFaults(q, '.modal.settings')
+      ok(!faults.length && await row(q, 'grok').isVisible(), `both rows on a phone ${width} wide: they fit`, faults)
+      await shot(q, `${tag}agent-setup-grok-phone-${width}`)
+      ok(!errs.length, 'and no page errors', errs)
+      await c2.close()
+    }
+    const { ctx: c2, p: q, errors: errs } = await page(b, k.url, { mode: 'light', theme: 'sky' })
+    await openSection(q, 'agents', '.modal.settings .as-row')
+    const [old, xai] = [row(q, 'grok-cli'), row(q, 'grok')]
+    await until(async () => (await old.getAttribute('data-state')) !== 'looking', 10000)
+    const [oldSays, xaiSays] = [await old.innerText(), await xai.innerText()]
+    ok(/Grok CLI/.test(oldSays) && /Made by Vibe Kit, not xAI/.test(oldSays) && !/Set up/.test(oldSays), 'the one you have: there, and said not to be xAI\'s', oldSays)
+    ok(await xai.isVisible() && /Grok Build/.test(xaiSays) && /Made by xAI/.test(xaiSays) && /It goes beside the grok you have, which stays as it is\./.test(xaiSays) && /Set up/.test(xaiSays), 'xAI\'s: beside it, one button, and it says yours stays', xaiSays)
+    await shot(q, `${tag}agent-setup-grok`)
+    await press(xai, 'Set up')
+    ok(await stateIs(xai, 'signin'), 'Set up: installed, and on to its sign-in', await xai.innerText())
+    ok(linesOf(path.join(k.bin, 'installs.log')).at(-1) === 'curl -fsSL https://x.ai/cli/install.sh | env SHELL= PATH=/usr/bin:/bin:/usr/sbin:/sbin bash', 'with xAI\'s own installer, kept out of the folders on your PATH', linesOf(path.join(k.bin, 'installs.log')))
+    ok(JSON.stringify([fs.readlinkSync(yours), fs.readFileSync(yours, 'utf8')]) === JSON.stringify(was), 'the one you have is as it was', fs.readlinkSync(yours))
+    const here = (await k.api('/agents/catalog')).filter((a) => /^grok/.test(a.kind))
+    ok(here.length === 2 && here.every((a) => a.installed) && here.find((a) => a.kind === 'grok').path !== here.find((a) => a.kind === 'grok-cli').path, 'both are here, each its own', here.map((a) => [a.kind, a.path]))
+    await steps(xai)
+    await until(async () => (await xai.getAttribute('data-state')) === 'ready' || await xai.locator('button', { hasText: 'Open sign-in page' }).count(), 8000)
+    if ((await xai.getAttribute('data-state')) !== 'ready') await xai.locator('button', { hasText: 'Open sign-in page' }).first().click({ timeout: 5000 }).catch(() => {})
+    ok(await stateIs(xai, 'ready', 25000) && linesOf(runs).some((l) => l === '["login"]'), 'signed in with its own grok login: Ready', [await xai.innerText(), linesOf(runs)])
+    await shot(q, `${tag}agent-setup-grok-both`)
+    // Starting one, from New: each by its name, and whose the other is.
+    await q.reload()
+    await q.locator('[data-tour="new-agent"]:visible').first().click({ timeout: 20000 })
+    const chip = q.locator('.home-chips .home-chip-model')
+    await chip.waitFor({ timeout: 10000 })
+    const seen = {}
+    for (const [side, look] of [['Grok CLI', 'Grok CLI'], ['Grok Build', 'Grok Build']]) {
+      await openPicker(q, chip)
+      await pickerSide(q, new RegExp(`^${side}`))
+      const rows = await until(async () => { const r = await pickerRows(q); return r.length && r }, 15000, 200) || []
+      seen[look] = { text: await q.locator('.mpk').innerText(), rows }
+      await shot(q, `${tag}agent-setup-grok-picker-${side.toLowerCase().replace(' ', '-')}`)
+      await q.keyboard.press('Escape')
+      await until(async () => !(await q.locator('.mpk').count()), 4000, 50)
+    }
+    ok(seen['Grok CLI'].rows.length && seen['Grok Build'].rows.length && /not xAI/.test(seen['Grok CLI'].text) && !/not xAI/.test(seen['Grok Build'].text), 'New\'s picker has both, and says whose the other is', Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.text])))
+    ok(!errs.length, 'and no page errors', errs)
+    await c2.close()
+
+    // One that keeps itself where xAI's would go: nothing is run over it.
+    const w = await kitOf('agent-setup-grok-way', { env: ({ home }) => { ownGrok(home, "console.log('1.1.7 (stand-in)')\n"); return {} } })
+    await w.api('/setup', { name: 'Tester', use: 'both' })
+    await w.api('/setup/agents?fresh=1')
+    const { ctx: c3, p: v } = await page(b, w.url, { mode: 'dark', theme: 'midnight' })
+    await openSection(v, 'agents', '.modal.settings .as-row')
+    await until(async () => (await row(v, 'grok-cli').getAttribute('data-state')) !== 'looking', 10000)
+    const says = await row(v, 'grok').innerText()
+    ok(/Its installer would replace ~\/\.grok\/bin\/grok, which isn't xAI's, so Bridge AI doesn't run it\./.test(says) && !(await row(v, 'grok').locator('button', { hasText: 'Set up' }).count()) && /Made by Superagent, not xAI/.test(await row(v, 'grok-cli').innerText()), 'another\'s where xAI\'s would go: no Set up, why, and what to do', says)
+    const forced = await w.api('/setup/agents', { kinds: ['grok'] }).catch((e) => ({ error: e.message }))
+    await sleep(1500)
+    ok(!linesOf(path.join(w.bin, 'installs.log')).length, 'and asked for anyway, nothing is run', { forced, ran: linesOf(path.join(w.bin, 'installs.log')) })
+    await shot(v, `${tag}agent-setup-grok-in-the-way`)
+    await c3.close()
   }
 
   // ---------- Sign in from anywhere else: the same steps, in a sheet ----------

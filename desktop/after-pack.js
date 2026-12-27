@@ -9,9 +9,12 @@
 // And Bridge AI Screen (build/helpers, from stage.js) goes in Contents/Helpers, an app of its own
 // (screenApp): the app's version, its icon, and the app's bundle id with .screen after it, which is
 // what its own check of who started it, and macOS's list of what may record the screen, go by.
+// And the app's main executable is Bridge AI's own, not Electron's (launcher.js): one that can't be run
+// as Node.js by another program. Electron's fuses are set after this, and the whole app signed.
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
+const launcher = require('./launcher.js')
 
 function otherChips(dir, arch) {
   if (!fs.existsSync(dir)) return
@@ -66,6 +69,7 @@ exports.default = async (ctx) => {
   // (The app's bundle id as its own Info.plist has it now: a build with an id of its own too.)
   const mainPlist = path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Info.plist')
   const id = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', mainPlist], { encoding: 'utf8' }).trim()
+  launcher.put(path.join(ctx.appOutDir, `${name}.app`), arch)
   screenApp(path.join(ctx.appOutDir, `${name}.app`), { id, version: ctx.packager.appInfo.version })
   otherChips(path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Resources', 'app-root', 'node_modules'), arch)
   for (const other of ['arm64', 'x64'].filter((a) => a !== arch)) fs.rmSync(path.join(ctx.appOutDir, `${name}.app`, 'Contents', 'Resources', 'app-root', 'native', 'llama', `darwin-${other}`), { recursive: true, force: true })

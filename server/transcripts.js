@@ -196,8 +196,8 @@ export function locate(kind, sessionId, cwd) {
   const key = `${kind}:${sessionId}`
   const cached = pathCache.get(key)
   if (cached && fs.existsSync(cached) && !(kind === 'agy' && cached.endsWith('transcript.jsonl') && fs.existsSync(path.join(path.dirname(cached), 'transcript_full.jsonl')))) return cached
-  // Gemini CLI, Antigravity CLI, Qwen Code, Copilot CLI and Cursor Agent: their own logs (otherlogs.js).
-  const file = kind === 'claude' ? claudeFile(sessionId, cwd) : OTHER[kind] && sessionId && (cwd || kind === 'agy' || kind === 'copilot') ? OTHER[kind].locate(String(sessionId), cwd || '') : null
+  // Gemini CLI, Antigravity CLI, Qwen Code, Copilot CLI, Cursor Agent and Grok Build: their own logs (otherlogs.js).
+  const file = kind === 'claude' ? claudeFile(sessionId, cwd) : OTHER[kind] && sessionId && (cwd || kind === 'agy' || kind === 'copilot' || kind === 'grok') ? OTHER[kind].locate(String(sessionId), cwd || '') : null
   if (file) pathCache.set(key, file)
   return file
 }
@@ -1016,7 +1016,7 @@ function leafOf(sessionId, entries) {
 // (Kept while its log stays as it is: kept(), above.)
 const models = kept(200)
 export function modelOf({ kind, sessionId, cwd }) {
-  if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && kind !== 'agy')) return null
+  if (!sessionId || (kind !== 'claude' && kind !== 'codex' && kind !== 'chat' && kind !== 'agy' && kind !== 'grok')) return null
   const file = locate(kind, sessionId, cwd)
   if (!file) return null
   const m = models(file, null, kind, () => modelIn(kind, file))
@@ -1034,6 +1034,12 @@ function modelIn(kind, file) {
   for (const e of entries) {
     if (kind === 'agy') {
       if (e.type === 'PLANNER_RESPONSE' && e.model) reply = { model: String(e.model), at: e.created_at || null }
+      continue
+    }
+    // (Grok Build's goes with each message of yours: the one that answers it.)
+    if (kind === 'grok') {
+      const u = (e.params || e).update
+      if (u?.sessionUpdate === 'user_message_chunk' && u._meta?.modelId) reply = { model: String(u._meta.modelId), at: Number(e.timestamp) > 0 ? new Date(Number(e.timestamp) * 1000).toISOString() : null }
       continue
     }
     if (kind !== 'claude') {

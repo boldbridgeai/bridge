@@ -35,6 +35,7 @@ import { totalmem } from 'node:os'
 import QRCode from 'qrcode'
 import { dataFile, ensureDir, writeFileAtomic, DATA, HOME, IS_WIN } from './paths.js'
 import { safePath } from './files.js'
+import { heardOut } from './localfetch.js'
 import { newShareSecret, shareId } from '../relay/web/link.js'
 import { DRAWN } from '../shared/deckdraw.js'
 import { LASTS, LAST_DEFAULT, LIMITS, cleanEmail, isEmail } from '../shared/shares.js'
@@ -804,7 +805,7 @@ async function toApp(s, { method, rest, search, h, body }) {
       if (empty) r.resume()
       resolve(new Response(empty ? null : nodeStream(r), { status: r.statusCode < 200 ? 502 : r.statusCode, headers: out }))
     })
-    up.on('error', (e) => resolve(page(502, `Nothing answered on the app's port (${e.code || e.message}). Is it still running?`)))
+    heardOut(up).on('error', (e) => resolve(page(502, `Nothing answered on the app's port (${e.code || e.message}). Is it still running?`)))
     up.on('timeout', () => up.destroy(new Error('it took too long')))
     try { up.end(body ? Buffer.from(body) : undefined) } catch (e) { resolve(page(400, e.message)) }
   })

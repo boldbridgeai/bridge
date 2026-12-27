@@ -59,7 +59,7 @@ export const PROVIDERS = [
     id: 'xai', name: 'xAI Grok', group: 'labs', description: 'Grok models through the xAI API.',
     keyUrl: 'https://console.x.ai',
     fields: [{ env: 'XAI_API_KEY', label: 'API key', type: 'secret', placeholder: 'xai-...' }],
-    agents: ['grok', ...MULTI],
+    agents: ['grok', 'grok-cli', ...MULTI],
     test: (v) => ({ url: 'https://api.x.ai/v1/language-models', headers: bearer(v.XAI_API_KEY) }),
   },
   {
@@ -484,12 +484,19 @@ export const DETECT = {
     if (/logged in/i.test(r.out)) return S(true, 'subscription')
     return S(null)
   },
+  // Grok Build: its sign-in is in auth.json, or a key in XAI_API_KEY (docs.x.ai/build/overview; its
+  // user guide, 02-authentication).
   async grok() {
-    const a = readJSON(path.join(HOME, '.grok', 'auth.json'))
+    const a = readJSON(path.join(process.env.GROK_HOME || path.join(HOME, '.grok'), 'auth.json'))
     const entries = a && typeof a === 'object' ? Object.values(a).filter((e) => e && typeof e === 'object') : []
     if (entries.length) return S(true, entries.some((e) => /api.?key/i.test(String(e.auth_mode || ''))) ? 'api key' : 'subscription', 'xAI account')
-    if (anyEnv('XAI_API_KEY', 'GROK_API_KEY')) return S(true, 'api key')
+    if (anyEnv('XAI_API_KEY')) return S(true, 'api key')
     return S(false)
+  },
+  // Another maker's grok: a key, where @vibe-kit/grok-cli's own page says it keeps one. None there says
+  // nothing: another's may keep its own somewhere else.
+  async 'grok-cli'() {
+    return anyEnv('GROK_API_KEY') || readJSON(path.join(HOME, '.grok', 'user-settings.json'))?.apiKey ? S(true, 'api key') : S(null)
   },
   async opencode() {
     const base = IS_WIN ? path.join(process.env.LOCALAPPDATA || HOME, 'opencode') : path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'opencode')
@@ -569,7 +576,8 @@ export const HINTS = {
   agy: 'Run agy and sign in with your Google account (or Google Cloud).',
   copilot: 'Run copilot, then /login. Needs a GitHub Copilot plan.',
   cursor: 'Run cursor-agent login, or set CURSOR_API_KEY.',
-  grok: 'Run grok and sign in with your xAI account, or save an xAI key.',
+  grok: 'Run grok login to sign in with your xAI account, or save an xAI key.',
+  'grok-cli': 'It uses an xAI key of its own: set GROK_API_KEY, or follow what it asks when it starts.',
   opencode: 'Run opencode auth login, or save any provider key.',
   qwen: 'Run qwen and choose Qwen OAuth, or save an OpenAI-compatible key.',
   amp: 'Run amp login, or set AMP_API_KEY.',

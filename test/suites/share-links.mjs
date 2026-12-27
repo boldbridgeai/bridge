@@ -100,6 +100,7 @@ http.createServer((req, res) => {
   if (u.pathname === '/count') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ count })) }
   if (u.pathname === '/add' && req.method === 'POST') { count++; res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ count })) }
   if (u.pathname === '/whoami') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ cookie: req.headers.cookie || '', auth: req.headers.authorization || null, host: req.headers.host, bridge: Object.keys(req.headers).filter((k) => k.startsWith('x-bridge')) })) }
+  if (u.pathname === '/upload') { req.on('error', () => {}); return req.once('data', () => { req.pause(); res.statusCode = 413; res.end('too big for the app'); setTimeout(() => req.destroy(), 100) }) }
   if (u.pathname === '/go') { res.statusCode = 302; res.setHeader('location', 'http://localhost:' + process.argv[2] + '/count'); return res.end() }
   res.statusCode = 404; res.end('the app has no ' + u.pathname)
 }).listen(Number(process.argv[2]), '127.0.0.1', () => console.log('app on', process.argv[2]))
@@ -1037,6 +1038,22 @@ try {
     const countAfter = (await (await fetch(`http://127.0.0.1:${port}/count`)).json()).count
     ok(dupErr && countAfter === countBefore + 1, 'duplicate stream IDs are refused and duplicate K.END does not execute a request twice', { dupErr, countBefore, countAfter })
     v.close()
+    // An app that turns an upload down before all of it came, and closes: its answer, and Bridge AI goes
+    // on. (Each on a page of its own: a link can close on this much, which isn't what's asked here.)
+    const refused = []
+    for (let i = 0; i < 4 && (i < 2 || !refused.includes(413)); i++) {
+      const up = await viewAs(s.link)
+      try {
+        await up.request('GET', '/c/count') // (let in)
+        await up.send(K.REQ, 500, { m: 'POST', u: '/c/upload', h: [['content-type', 'application/octet-stream']], body: true })
+        for (let n = 0; n < 11; n++) await up.send(K.BODY, 500, new Uint8Array(190 * 1024))
+        await up.send(K.END, 500)
+        for (;;) { const r = await up.next(8000); if (r.kind === K.HEAD) { refused.push(JSON.parse(Buffer.from(r.body).toString('utf8')).s); break } if (r.kind === K.ERR || r.kind === K.END) { refused.push(Buffer.from(r.body).toString('utf8')); break } }
+      } catch (e) { refused.push(e.message) }
+      await sleep(400)
+      up.close?.()
+    }
+    ok(refused.includes(413) && await alive(hk), 'an upload the app turns down halfway: its answer, and Bridge AI goes on', refused)
     // Asked again once the last answer is a few seconds old: its server still the one its terminal
     // started, it answers at once, without every process listed again (Windows lists them through
     // PowerShell, seconds each time, and the app's every request asks).

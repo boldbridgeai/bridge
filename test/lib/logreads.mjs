@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { CliLog } from './clilogs.mjs'
+import { CliLog, asJson } from './clilogs.mjs'
 import { kindOf, specOf } from '../../scripts/chatlogs/compare.mjs'
 import { TURNS } from '../../scripts/chatlogs/conversation.js'
 
@@ -18,11 +18,11 @@ function talk(log) {
   log.you(TURNS[1].text); log.ran(TURNS[1].command); log.it(TURNS[1].reply)
   log.you(TURNS[2].text); log.edited(TURNS[2].file, TURNS[2].from, TURNS[2].to); log.it(TURNS[2].reply)
 }
-// One home with a log of each sort in it: { claude: [ids], codex: [ids], cwd }.
+// One home with a log of each sort in it: { claude: [ids], codex: [ids], agy: [ids], grok: [ids], cwd }.
 export function samples(home) {
   const cwd = path.join(home, 'work', 'shop')
   fs.mkdirSync(cwd, { recursive: true })
-  const out = { cwd, claude: [], codex: [] }
+  const out = { cwd, claude: [], codex: [], agy: [], grok: [] }
   const claude = (write) => { const l = new CliLog({ kind: 'claude', home, cwd }); write(l); out.claude.push(l.id); return l }
   const codex = (write) => { const l = new CliLog({ kind: 'codex', home, cwd, at: Date.now() - 200000 }); write(l); out.codex.push(l.id); return l }
 
@@ -57,6 +57,39 @@ export function samples(home) {
   for (const [error, text] of [['rate_limit', 'You\'ve hit your session limit · resets 5pm'], ['authentication_failed', 'Please run /login · API Error: 401']]) {
     claude((l) => { l.you(TURNS[0].text); l.c({ type: 'assistant', error, isApiErrorMessage: true, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text }] } }); l.c({ type: 'system', subtype: 'informational', content: 'It carries on by itself.' }) })
   }
+
+  const agy = (write, change) => { const l = new CliLog({ kind: 'agy', home, cwd, change }); write(l); out.agy.push(l.id); return l }
+  agy((l) => {
+    talk(l)
+    l.step('edit_file', { Path: path.join(cwd, 'kettle.txt'), Edits: [{ Target: 'a', Replacement: 'b' }] }, 'Made 1 replacement')
+    l.step('write_file', { Path: path.join(cwd, 'new.txt'), Content: 'one\n', Overwrite: true }, 'ok')
+    l.step('edit_file', { Path: path.join(cwd, 'kettle.txt'), Target: 'gone', Replacement: 'b' }, 'no such text', { status: 'ERROR', error: 'no such text' })
+    for (const [n, a] of [['update_steps', { steps: [{ title: 'Look', status: 'done' }, { title: 'Say', status: 'in_progress' }] }], ['ask_question', { questions: [{ question: 'Which gate?', options: ['Copper', 'Iron'] }] }], ['invoke_subagent', { Subagents: [{ Role: 'Looker', Prompt: 'Look around' }] }], ['call_mcp_tool', { ServerName: 'maps', ToolName: 'find', Arguments: {} }], ['mcp_maps_find', {}], ['view_file', { AbsolutePath: path.join(cwd, 'kettle.txt') }], ['list_dir', { DirectoryPath: cwd }], ['grep_search', { Query: 'tries', SearchPath: cwd }], ['read_url_content', { Url: 'http://127.0.0.1/' }], ['write_file', { path: path.join(cwd, 'old.txt'), content: 'one\n' }], ['invoke_subagent', { Subagents: [{ TypeName: 'looker' }] }], ['other', {}]]) l.step(n, a, 'ok')
+    l.plans({ error: 'The reply ran on to its output limit', content: 'On and on', tool_calls: [{ name: 'run_command', args: { CommandLine: 'ls' } }] })
+    l.plans({ content: 'It is done.\nuser\n<USER_REQUEST>\nAnd this?\n</USER_REQUEST>' })
+    l.switched('gemini-4-carbon-high'); l.resumed()
+    l.you('Go on.'); l.it('It went on.'); l.compacted()
+    l.you('And now?'); l.it('It is said.')
+  })
+  // Only the short one kept: its steps' arguments each as JSON.
+  agy(talk, { file: (f) => f.replace('_full', ''), entry: (e) => (e.tool_calls ? { ...e, tool_calls: e.tool_calls.map((c) => ({ ...c, args: asJson(c.args) })) } : e) })
+
+  const g = new CliLog({ kind: 'grok', home, cwd })
+  out.grok.push(g.id)
+  talk(g)
+  g.g({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'A reminder of its own.' }, _meta: { hostTurn: true } })
+  g.g({ sessionUpdate: 'plan', entries: [{ content: 'Look', status: 'completed', priority: 'medium' }] })
+  // (Done as it's begun, with a new file; one that says only where; and one that didn't work.)
+  g.g({ sessionUpdate: 'tool_call', toolCallId: 'call_new', title: 'Write it', kind: 'edit', status: 'completed', rawInput: {}, locations: [{ path: path.join(cwd, 'new.txt') }], content: [{ type: 'diff', path: path.join(cwd, 'new.txt'), oldText: null, newText: 'one\n' }] })
+  g.g({ sessionUpdate: 'tool_call', toolCallId: 'call_none', title: 'Think', status: 'completed', rawInput: {} })
+  g.step('list_dir', {}, 'kettle.txt', { kind: 'search', path: cwd })
+  g.step('search_replace', { file_path: path.join(cwd, 'kettle.txt'), old_string: 'gone', new_string: 'b' }, 'no such text', { kind: 'edit', status: 'failed', path: path.join(cwd, 'kettle.txt') })
+  g.step('other', {}, 'ok', { kind: 'other' })
+  g.switched('grok-stand-in-two'); g.resumed()
+  g.you('One to take back.'); g.it('It is said.')
+  g.g({ sessionUpdate: 'rewind_marker', target_prompt_index: 3 }, { own: true })
+  g.asked = 3
+  g.you('Go on.'); g.it('It went on.')
 
   const call = (l, type, name, given, output) => { const id = `call_${rid()}`; l.x('response_item', { type, name, call_id: id, ...given }); l.x('response_item', { type: `${type}_output`, call_id: id, output }) }
   codex((l) => {
@@ -110,28 +143,45 @@ export function samples(home) {
 }
 
 // ---------- What's asked for ----------
-export async function readsOf({ home, cwd, claude, codex }, KNOWN) {
+export async function readsOf({ home, cwd, ...ids }, KNOWN) {
+  const kinds = Object.keys(KNOWN)
   const lines = new Map() // a log's line -> its CLI
-  for (const kind of ['claude', 'codex']) {
+  for (const kind of kinds) {
     const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (f.endsWith('.jsonl')) for (const l of fs.readFileSync(f, 'utf8').split('\n')) if (l) lines.set(l, kind) } }
     walk(path.join(home, KNOWN[kind].folder))
   }
-  const seen = { claude: new Map(), codex: new Map() } // kind of entry -> the fields asked for
+  const seen = Object.fromEntries(kinds.map((k) => [k, new Map()])) // kind of entry -> the fields asked for
   const parse = JSON.parse
-  // (stars: the groups whose names are somebody's own.)
+  // (stars: the groups whose names are somebody's own. _n: otherlogs.js's own, on an entry it's read.
+  // A group copied whole, { ...it }, isn't looked at by that: each field is asked about, then taken.)
+  const spies = new WeakSet()
   const wrap = (v, note, at, stars) => {
-    if (!v || typeof v !== 'object') return v
+    if (!v || typeof v !== 'object' || spies.has(v)) return v
     const list = Array.isArray(v)
+    let copied = null
     return new Proxy(v, {
+      getOwnPropertyDescriptor(o, k) { copied = k; return Reflect.getOwnPropertyDescriptor(o, k) },
       get(o, k) {
         const x = Reflect.get(o, k)
-        if (typeof k === 'symbol' || typeof x === 'function' || (list && !/^\d+$/.test(k)) || k === 'toJSON' || k === 'then') return x
+        const copy = copied === k
+        copied = null
+        if (typeof k === 'symbol' || k === '_n' || typeof x === 'function' || (list && !/^\d+$/.test(k)) || k === 'toJSON' || k === 'then') return x
         const to = list ? `${at}[]` : stars.has(at) ? `${at}.*` : at ? `${at}.${k}` : k
-        if (!list) note(to)
+        if (!list && !copy) note(to)
         return wrap(x, note, to, stars)
       },
       has(o, k) { if (typeof k === 'string' && !list) note(stars.has(at) ? `${at}.*` : at ? `${at}.${k}` : k); return k in o },
     })
+  }
+  // A call whose reader copies what the tool was given into a group of its own before it looks at it
+  // (otherlogs.js agyArgs): given as the one thing a copy can't leave behind, what it falls back on
+  // (its prototype), so what's then asked of the copy is still asked of this, and noted.
+  const asked = (call, note) => {
+    const args = wrap(call.args, note, '', new Set())
+    const given = Object.defineProperty({}, '__proto__', { value: args, enumerable: true, configurable: true })
+    const spy = new Proxy(given, { get: (o, k) => (k === '__proto__' ? args : args[k]) })
+    spies.add(spy)
+    return { ...call, args: spy }
   }
   JSON.parse = (s, ...a) => {
     const v = parse(s, ...a)
@@ -147,16 +197,17 @@ export async function readsOf({ home, cwd, claude, codex }, KNOWN) {
     const list = at && at.split('.').reduce((o, p) => o?.[p], v)
     const e = wrap(v, (f) => all.add(f), '', stars)
     if (!Array.isArray(list)) return e
-    const blocks = list.map((b) => wrap(b, (f) => all.add(`{${b.type}}${f}`), '', stars))
+    const blocks = list.map((b) => wrap(spec.lists.as === 'call' ? asked(b, (f) => all.add(`{call}args.${f}`)) : b, (f) => all.add(`{${spec.lists.as || b.type}}${f}`), '', stars))
     const [holder, last] = [at.split('.').slice(0, -1), at.split('.').at(-1)]
-    const inner = (o, path, so) => new Proxy(o, { get(t, p) { if (typeof p !== 'string') return t[p]; const to = so ? `${so}.${p}` : p; if (!path.length && p === last) { all.add(to); return blocks } if (path.length && p === path[0]) { all.add(to); return inner(t[p], path.slice(1), to) } if (typeof t[p] !== 'function') all.add(to); return wrap(t[p], (f) => all.add(f), to, stars) }, has(t, p) { return p in t } })
+    const inner = (o, path, so) => new Proxy(o, { get(t, p) { if (typeof p !== 'string' || p === '_n') return t[p]; const to = so ? `${so}.${p}` : p; if (!path.length && p === last) { all.add(to); return blocks } if (path.length && p === path[0]) { all.add(to); return inner(t[p], path.slice(1), to) } if (typeof t[p] !== 'function') all.add(to); return wrap(t[p], (f) => all.add(f), to, stars) }, has(t, p) { return p in t } })
     return inner(v, holder, '')
   }
   try {
     const T = await import('../../server/transcripts.js')
     const { makeWhoseChat } = await import('../../server/whosechat.js')
-    for (const [kind, ids] of [['claude', claude], ['codex', codex]]) {
-      for (const sessionId of ids) {
+    const { makeAgyChat } = await import('../../server/agychat.js')
+    for (const kind of kinds) {
+      for (const sessionId of ids[kind]) {
         const a = { kind, sessionId, cwd }
         const { messages } = T.transcript(a)
         T.transcript(a, 2000, { tail: 400 })
@@ -164,12 +215,14 @@ export async function readsOf({ home, cwd, claude, codex }, KNOWN) {
         T.modelOf(a); T.asksOf(a); T.preview(a); T.opening(a); T.planOf(a)
         for (const p of messages.flatMap((m) => m.images || [])) await T.imageFrom(a, p.uuid, p.i)
         const file = T.locate(kind, sessionId, cwd)
+        if (KNOWN[kind].finds !== 'sent') { T.discoverSession(kind, cwd, 0, new Set(), { said: TURNS[0].text }); continue }
         T.startOf(kind, file); T.heardIn(kind, file, 0)
         if (kind === 'codex') T.codexMeta(file)
       }
-      const agent = { paneId: 'p', kind, cwd, status: 'idle', sessionId: ids[0] }
+      if (KNOWN[kind].finds === 'named') continue
+      const agent = { paneId: 'p', kind, cwd, status: 'idle', sessionId: ids[kind][0] }
       const rt = { fleet: async () => ({ agents: [{ ...agent }] }), read: async () => '', whence: () => ({ startedAt: Date.now() - 400000, left: null, submittedAt: Date.now(), given: false }), setSession: async () => {} }
-      await makeWhoseChat({ rt, sentTo: () => [{ text: 'Go on.', in: Date.now() - 60000, mid: false }] }).look({ ...agent }, { now: true })
+      await (KNOWN[kind].finds === 'starts' ? makeAgyChat : makeWhoseChat)({ rt, sentTo: () => [{ text: 'Go on.', in: Date.now() - 60000, mid: false }] }).look({ ...agent }, { now: true })
     }
   } finally { JSON.parse = parse }
   return seen
@@ -208,13 +261,13 @@ export function driftOf(seen, KNOWN) {
 
 // The kinds the readers name in their source (type === '…'), which no sample shows when they're new:
 // the ones known.js doesn't have among those Chat reads. (others: what's compared that way and isn't
-// a kind of these two CLIs' logs.)
+// a kind of these CLIs' logs.)
 export function kindsNamed(files, KNOWN, others = []) {
   const known = new Set([...others, ...Object.values(KNOWN).flatMap((K) => Object.entries(K.reads).flatMap(([k, s]) => [...k.split(' '), ...Object.keys(s.lists?.types || {})]))])
   const named = new Set()
   for (const f of files) {
     const src = fs.readFileSync(f, 'utf8')
-    for (const m of src.matchAll(/\btype\s*[!=]==?\s*'([\w-]+)'/g)) named.add(m[1])
+    for (const m of src.matchAll(/\b(?:type|sessionUpdate)\s*[!=]==?\s*'([\w-]+)'/g)) named.add(m[1])
     for (const m of src.matchAll(/\[((?:\s*'[\w-]+'\s*,?)+)\]\.includes\([\w?.]*\btype\)/g)) for (const n of m[1].matchAll(/'([\w-]+)'/g)) named.add(n[1])
   }
   return [...named].filter((n) => !known.has(n)).sort()

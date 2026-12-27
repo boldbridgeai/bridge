@@ -5,7 +5,8 @@
 //     the message box each go into its terminal and are sent, once, as written, with the paste and
 //     the wait before Enter that CLI needs (one sent too soon after a paste is a new line or lost);
 //   Chat: from its own log where Bridge AI reads one (Claude Code, Codex, Gemini CLI, Qwen Code,
-//     Copilot CLI, Cursor Agent, Antigravity CLI, which writes its log only once it has a message),
+//     Copilot CLI, Cursor Agent, Antigravity CLI, which writes its log only once it has a message,
+//     Grok Build, in the conversation Bridge AI named as it started it),
 //     each as its current version writes it (the stand-ins': Codex 0.174's, made with its first
 //     message, Gemini CLI 0.72's, Qwen Code 0.29's, Copilot CLI 1.0.124's, Cursor Agent 2026.12's),
 //     its reply whole and what it puts in as your words but you didn't say left out; else made from
@@ -14,7 +15,7 @@
 //   Send while it works: held by Bridge AI and sent once its turn is over, nothing typed into it
 //     meanwhile, the turn not stopped;
 //   Stop while it works: the keys that stop that one (Esc; Esc twice for Copilot CLI, OpenCode, Amp
-//     and Crush; Ctrl+C for Cursor Agent, Droid, Aider and Goose, and not once it's idle), and its
+//     and Crush; Ctrl+C for Cursor Agent, Droid, Aider, Goose and Grok Build, and not once it's idle), and its
 //     turn stopped;
 //   Send now while it works: never Esc, never the turn stopped; an agent that takes a message while
 //     it works (caps.typeAhead, as its docs say) has it typed in then, any other has it first in line
@@ -26,16 +27,20 @@
 //     without the screen tools: Start Again), any other's why it can't have it, never only files whose
 //     names match "screen";
 //   its model, from the message box's menu: switched in place (Claude Code, Aider), by a restart in
-//     the same conversation (Codex, Gemini CLI, Antigravity CLI, Cursor Agent), or with its own list
+//     the same conversation (Codex, Gemini CLI, Antigravity CLI, Cursor Agent, Grok Build), or with its own list
 //     in its terminal (/model, OpenCode's /models, Amp's Ctrl+S, Crush's Ctrl+L: the menu sends it
 //     and opens the Terminal tab); one with none of those (Goose, Muse Code, your own) has the menu say Bridge AI can't
 //     change it; and the effort it starts at, for those that take one (Claude Code, Codex, Antigravity
 //     CLI): Codex's as its model_reasoning_effort, for that session;
+//   two programs called grok, xAI's (Grok Build) and another maker's, each started as its own: xAI's
+//     by its full path, with a conversation of its own and what it may do on its command line, waiting
+//     on you at its permission prompt, and its Chat following a /new;
 //   termchat.js's reading of a screen: replies between your messages, the box and hints left out.
 // In the browser named by BRIDGE_TEST_BROWSER (Chat and @screen); the rest through the API.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, sleep, browser, page, shot, TEST, IS_WIN, listening, showView } from '../lib/harness.mjs'
+import { xaiGrok, npmGrok } from '../lib/groks.mjs'
 import { repliesFrom } from '../../server/termchat.js'
 
 const { ok, skip, done } = checks('agent-parity')
@@ -56,7 +61,8 @@ const ALL = [
   { kind: 'amp', bin: 'amp', log: false, ahead: true },
   { kind: 'goose', bin: 'goose', log: false, ahead: false },
   { kind: 'crush', bin: 'crush', log: false, ahead: true },
-  { kind: 'grok', bin: 'grok', log: false, ahead: false },
+  { kind: 'grok', bin: 'grok', log: true, ahead: true },
+  { kind: 'grok-cli', bin: 'grok', log: false, ahead: false },
   { kind: 'aider', bin: 'aider', log: false, ahead: false },
   { kind: 'muse', bin: 'muse', log: false, ahead: false },
   { kind: 'kiro', bin: 'kiro-cli', log: false, ahead: true },
@@ -73,10 +79,10 @@ const short = (k) => k.replace(/^custom-/, '')
 // or the key that opens it: Amp's Ctrl+S, Crush's Ctrl+L); the rest
 // (Goose, Muse Code, your own) can't, which the menu says.
 // What Stop sends each while it works (agents.js stop): Esc, unless its docs say otherwise.
-const STOP = { copilot: 'esc esc', opencode: 'esc esc', amp: 'esc esc', crush: 'esc esc', cursor: 'ctrl+c', droid: 'ctrl+c', aider: 'ctrl+c', goose: 'ctrl+c' }
+const STOP = { copilot: 'esc esc', opencode: 'esc esc', amp: 'esc esc', crush: 'esc esc', cursor: 'ctrl+c', droid: 'ctrl+c', aider: 'ctrl+c', goose: 'ctrl+c', grok: 'ctrl+c' }
 const MODEL = { claude: 'switch', aider: 'switch', codex: 'switch', gemini: 'restart', agy: 'switch', cursor: 'restart',
   copilot: 'its /model', qwen: 'its /model', amp: 'its Ctrl+S', kiro: 'its /model', crush: 'its Ctrl+L', droid: 'its /model',
-  kimi: 'its /model', auggie: 'its /model', vibe: 'its /model', grok: 'its /model', opencode: 'its /models' }
+  kimi: 'its /model', auggie: 'its /model', vibe: 'its /model', grok: 'restart', 'grok-cli': 'its /model', opencode: 'its /models' }
 
 const kit = await startKit('agent-parity', {
   config: { moreModels: true, customAgents: [{ kind: OWN.kind, name: OWN.name, command: OWN.command, firstMessage: OWN.firstMessage }] },
@@ -86,7 +92,9 @@ const kit = await startKit('agent-parity', {
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const tui = fs.readFileSync(path.join(TEST, 'stand-ins', 'agent-tui.cjs'), 'utf8')
-for (const a of ALL) if (a.kind !== 'claude' && a.kind !== 'codex') kit.program(a.bin, tui)
+for (const a of ALL) if (a.kind !== 'claude' && a.kind !== 'codex' && a.bin !== 'grok') kit.program(a.bin, tui)
+xaiGrok(kit.home, tui)
+npmGrok(kit.home, kit.bin, tui)
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 kit.program('codex', fs.readFileSync(path.join(TEST, 'stand-ins', 'codex.cjs'), 'utf8'))
 fs.mkdirSync(path.join(kit.home, '.codex'), { recursive: true })
@@ -205,7 +213,7 @@ try {
   ok(cat.every((x) => !!x.caps?.typeAhead === !!ALL.find((a) => a.kind === x.kind)?.ahead || !ALL.some((a) => a.kind === x.kind)), 'which take a message while they work (typeAhead) is as each one\'s docs say', cat.map((x) => [x.kind, !!x.caps?.typeAhead]))
   // How hard it thinks, for that session: Claude Code's --effort, Antigravity CLI's, and Codex's own
   // (its model_reasoning_effort, on its command line), the effort chip there for each of them.
-  ok(JSON.stringify(cat.filter((x) => x.effort).map((x) => x.kind).sort()) === JSON.stringify(['agy', 'claude', 'codex']), 'the agents that take an effort: Claude Code, Codex and Antigravity CLI', cat.filter((x) => x.effort).map((x) => x.kind))
+  ok(JSON.stringify(cat.filter((x) => x.effort).map((x) => x.kind).sort()) === JSON.stringify(['agy', 'claude', 'codex', 'grok']), 'the agents that take an effort: Claude Code, Codex, Antigravity CLI and Grok Build', cat.filter((x) => x.effort).map((x) => x.kind))
   {
     const dir = path.join(kit.home, 'work', 'codex-effort')
     fs.mkdirSync(dir, { recursive: true })
@@ -221,7 +229,7 @@ try {
     const r = results[i]
     const n = a.own ? 'your own agent' : a.kind
     if (r.crashed) { ok(false, `${n}: crashed`, r.crashed); return }
-    ok(r.first, `${n}: its first message goes in once (${['claude', 'codex', 'gemini', 'agy', 'qwen', 'kiro', 'auggie', 'droid', 'vibe'].includes(a.kind) ? 'on its command line' : 'typed in once it\'s up'})`, r)
+    ok(r.first, `${n}: its first message goes in once (${['claude', 'codex', 'gemini', 'agy', 'qwen', 'kiro', 'auggie', 'droid', 'vibe', 'grok'].includes(a.kind) ? 'on its command line' : 'typed in once it\'s up'})`, r)
     ok(r.delivered, `${n}: a message from the message box goes into its terminal and is sent, once, as written`, r.deliveredWhy)
     if (a.log) ok(!r.chat.terminal && r.chat.user && (a.kind === 'claude' ? r.chat.reply.length > 0 : r.chat.reply.includes(`Done: hello ${n}`)) && !r.chat.context.length && !r.chat.problem, `${n}: Chat from its own log as its current version writes it, your message and its reply (whole), nothing it put in as your words`, r.chat)
     else ok(r.chat.terminal && r.chat.user && r.chat.reply.some((x) => x === `Done: hello ${short(a.kind)}`), `${n}: Chat made from its terminal, your message and its reply as the terminal showed it (no box, hints or marks)`, r.chat)
@@ -373,6 +381,64 @@ try {
     ok(!!(await until(async () => (await v.p.evaluate(() => document.querySelector('.console [role="tab"][aria-selected="true"]')?.getAttribute('title') || '')) === 'Terminal', 5000, 100)), 'and Open Terminal there switches to its terminal')
     ok(!v.errors.length, 'no page errors on the phone', v.errors)
     await v.ctx.close()
+  }
+
+  // ---------- Two programs called grok ----------
+  const grok = ALL.find((a) => a.kind === 'grok')
+  if (grok.paneId) {
+    const started = (kind, dir) => lines('tui-started.log').filter((x) => x.kind === kind && x.cwd === dir).map((x) => x.args)
+    const other = ALL.find((a) => a.kind === 'grok-cli')
+    const first = started('grok', grok.dir)[0] || []
+    const id = first[first.indexOf('--session-id') + 1]
+    ok(first[0] === '--session-id' && first.at(-1) === 'Start grok' && (await agentOf(grok.paneId))?.sessionId === id, 'Grok Build: started in a conversation Bridge AI names, its first message last', first)
+    ok(started('grok-cli', other.dir).length === 1 && !started('grok-cli', grok.dir).length && !started('grok', other.dir).length, 'another maker\'s grok, first on your PATH: started as itself, and xAI\'s never in its place, nor it in xAI\'s', lines('tui-started.log').filter((x) => /grok/.test(x.kind)).map((x) => [x.kind, x.cwd]))
+    // Waiting on you at its permission prompt; answered, it goes on.
+    await send(grok, 'ask npm run deploy')
+    ok(!!(await until(async () => (await agentOf(grok.paneId))?.status === 'blocked', 10000, 200)), 'Grok Build: at its permission prompt it waits on you, not working', (await agentOf(grok.paneId))?.status)
+    await kit.api(`/agents/${enc(grok.paneId)}/keys`, { keys: ['1'] })
+    ok(!!(await until(async () => ['idle', 'done'].includes((await agentOf(grok.paneId))?.status), 15000, 200)), 'answered, it works and is done', (await agentOf(grok.paneId))?.status)
+    // A new conversation begun in its terminal: Chat goes on in that one.
+    await free(grok)
+    await send(grok, '/new')
+    await sleep(1000)
+    await send(grok, 'hello again')
+    const again = await until(async () => { const c = await chat(grok); return has(c.messages, 'user', /^hello again$/) && has(c.messages, 'assistant', /^Done: hello again$/) && c }, 20000, 400) || await chat(grok)
+    const now = (await agentOf(grok.paneId))?.sessionId
+    ok(!again.terminal && again.messages?.length === 2 && now && now !== id, 'Grok Build: /new, and its Chat goes on in the new conversation, without the one before it', { id, now, terminal: again.terminal, messages: (again.messages || []).map((m) => m.text) })
+    // Its model: started again on it, in the same conversation.
+    await free(grok)
+    const mv = await kit.api(`/agents/${enc(grok.paneId)}/model`, { model: 'grok-4.7' }).catch((e) => ({ error: e.message }))
+    const on = await until(() => started('grok', grok.dir).find((x) => x.includes('--resume')), 15000, 200) || []
+    ok(on[on.indexOf('--model') + 1] === 'grok-4.7' && on[on.indexOf('--resume') + 1] === now, 'Grok Build: a model picked: started again on it, in the same conversation', { mv, on })
+    // A folder with instructions for agents in it: it asks whether you trust it, before anything.
+    {
+      const dir = path.join(kit.home, 'work', 'grok-asks')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'Be brief.\n')
+      const out = await kit.api('/agents/launch', { kind: 'grok', cwd: dir, label: 'grok-asks', newSpace: 'grok-asks', prompt: 'Start here' })
+      ok(!!(await until(async () => (await agentOf(out.paneId))?.status === 'blocked', 15000, 200)), 'Grok Build asking whether to trust a folder: it waits on you, not idle', (await agentOf(out.paneId))?.status)
+      for (const phone of [false, true]) {
+        const v = await page(b, kit.url, phone ? { mode: 'dark', theme: 'midnight', phone: true } : { mode: 'light', theme: 'sky' })
+        await listening(v.p, 'bridge-open-agent')
+        await v.p.evaluate((paneId) => { localStorage.setItem('cc-agent-views', JSON.stringify({ [paneId]: 'chat' })); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })) }, out.paneId)
+        const card = v.p.locator('.blocked-card')
+        const has2 = await until(async () => { const x = await card.locator('.blocked-actions .btn').allInnerTexts(); return JSON.stringify(x) === '["Yes, proceed","No, quit"]' }, 15000, 200)
+        ok(!!has2, `${phone ? 'on a phone' : 'in Chat'}: what it asks, and its own two answers`, await card.innerText().catch(() => ''))
+        await shot(v.p, `${tag}agent-parity-grok-trust${phone ? '-phone' : ''}`)
+        if (phone) await card.locator('.btn', { hasText: 'Yes, proceed' }).tap()
+        await v.ctx.close()
+      }
+      const said = await until(async () => { const c = await chat({ ...grok, paneId: out.paneId }); return has(c.messages, 'assistant', /^Done: Start here$/) && c }, 20000, 400)
+      ok(!!said && ['idle', 'done'].includes((await agentOf(out.paneId))?.status), 'trusted: it goes on with the message it was started with', (await agentOf(out.paneId))?.status)
+    }
+    // What it may do without asking.
+    for (const [access, flags] of [['edits', '--permission-mode acceptEdits'], ['full', '--always-approve']]) {
+      const dir = path.join(kit.home, 'work', `grok-${access}`)
+      fs.mkdirSync(dir, { recursive: true })
+      const out = await kit.api('/agents/launch', { kind: 'grok', cwd: dir, label: `grok-${access}`, newSpace: `grok-${access}`, access, effort: 'high' }).catch((e) => ({ error: e.message }))
+      const args = (await until(() => started('grok', dir)[0], 15000, 200)) || []
+      ok(!!out.paneId && args.join(' ').includes(flags) && args[args.indexOf('--effort') + 1] === 'high', `Grok Build with ${access === 'edits' ? 'file edits' : 'everything'} allowed, at an effort: ${flags}`, { out, args })
+    }
   }
 
   // ---------- termchat.js on screens as agents draw them ----------

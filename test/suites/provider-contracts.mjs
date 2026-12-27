@@ -82,7 +82,7 @@ const bundled = catalogMod.BUNDLED_CATALOG
     if (!route) continue
     for (const m of spec.models || []) assertAlive(`speech.SERVICES.${svc}`, route, m)
   }
-  const cliRoute = { claude: 'anthropic', codex: 'openai', gemini: 'gemini', grok: 'xai', kimi: 'moonshot', vibe: 'mistral' }
+  const cliRoute = { claude: 'anthropic', codex: 'openai', gemini: 'gemini', grok: 'xai', 'grok-cli': 'xai', kimi: 'moonshot', vibe: 'mistral' }
   for (const ad of agents.AGENTS) {
     if (ad.kind === 'agy') {
       for (const id of ad.models || []) {
@@ -171,7 +171,7 @@ const bundled = catalogMod.BUNDLED_CATALOG
 
   // Check src/components/settings/providerCatalog.js AGENT_LABEL covers every built-in agent.
   const pcSrc = fs.readFileSync(path.join(ROOT, 'src', 'components', 'settings', 'providerCatalog.js'), 'utf8')
-  const missingUiLabels = agentKinds.filter((k) => !new RegExp(`\\b${k}\\s*:`).test(pcSrc))
+  const missingUiLabels = agentKinds.filter((k) => !new RegExp(`\\b${k}'?\\s*:`).test(pcSrc))
   ok(missingUiLabels.length === 0, 'every built-in agent has an AGENT_LABEL in providerCatalog.js', missingUiLabels)
 
   const kindSet = new Set(agentKinds)

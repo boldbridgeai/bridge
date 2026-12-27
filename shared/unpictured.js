@@ -273,7 +273,11 @@ function loadsNothing(written) {
   // (As it's written, and as Mermaid reads it, without its lines of %%.)
   const read = written.replace(/^[^\S\n]*%%(?!\{)[^\n]+\n?/gm, '')
   const kind = /^\s*(\w*)/.exec(read)[1]
-  return [written, read].every((x) => drawsAlone(x, kind))
+  // (And as it's read once more: before it reads a diagram, Mermaid takes the last ; off a line of styles,
+  // which it knows by "style" or "classDef" anywhere in it. What that ; kept apart could be a picture's.)
+  const off = (x) => { const i = x.lastIndexOf(';'); return i < 0 ? x : x.slice(0, i) + x.slice(i + 1) }
+  const without = (...words) => read.split('\n').map((x) => words.reduce((y, w) => (w.test(y) ? off(y) : y), x)).join('\n')
+  return [written, read, without(/style|classDef/), without(/style/, /classDef/)].every((x) => drawsAlone(x, kind))
 }
 const WORDY = /^(?:mindmap|timeline|kanban|journey|gantt|treeView|sequenceDiagram)$/i
 const LOOSE = /^(?:state|er|requirement|block|treemap)/i

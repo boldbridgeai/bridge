@@ -120,9 +120,13 @@ try {
   // ---------- Not a request ----------
   const key = kit.key('claude')
   const port = Number(new URL(kit.started('claude').at(-1).env.ANTHROPIC_BASE_URL).port)
+  const connections = new WeakSet()
   const send = (body, o = {}) => new Promise((resolve) => {
     const q = http.request({ host: '127.0.0.1', port, path: o.path || '/v1/messages', method: 'POST', headers: { authorization: `Bearer ${o.key || key}`, 'content-type': 'application/json', ...o.headers } }, (res) => { let t = ''; res.on('data', (b) => { t += b }); res.on('error', () => resolve({ status: 0, text: 'cut' })); res.on('end', () => resolve({ status: res.statusCode, text: t })) })
     q.on('error', (e) => resolve({ status: 0, text: e.code }))
+    // (Turned down before all of it was sent: Node tells the connection's end to the connection alone, once
+    // it has the answer.)
+    q.on('socket', (x) => { if (!connections.has(x)) { connections.add(x); x.on('error', () => {}) } })
     if (o.part) q.write(body); else q.end(body)
     o.on?.(q)
   })

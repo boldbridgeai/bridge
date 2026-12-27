@@ -37,6 +37,11 @@ export function writeLog(kit, kind, { id = uuid(), cwd, say, at = Date.now(), br
   if (kind === 'qwen') file = put(path.join(h, '.qwen', 'projects', slug(cwd), 'chats', `${id}.jsonl`), jsonl(say.map(([role, text], i) => ({ uuid: `u${i}`, parentUuid: i ? `u${i - 1}` : null, sessionId: id, timestamp: ts(i + 1), type: role, cwd, message: { role: role === 'user' ? 'user' : 'model', parts: [{ text }] } }))), at)
   if (kind === 'copilot') file = put(path.join(h, '.copilot', 'session-state', id, 'events.jsonl'), jsonl([{ type: 'session.start', timestamp: ts(0), data: { sessionId: id, context: { cwd, branch } } }, ...say.map(([role, text], i) => ({ type: `${role}.message`, timestamp: ts(i + 1), data: { content: text } }))]), at)
   if (kind === 'cursor') file = put(path.join(h, '.cursor', 'projects', cwd.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, ''), 'agent-transcripts', id, `${id}.jsonl`), jsonl(say.map(([role, text]) => ({ role, message: { content: [{ type: 'text', text: role === 'user' ? `<user_query>\n${text}\n</user_query>` : text }] } }))), at)
+  if (kind === 'grok') {
+    file = path.join(h, '.grok', 'sessions', encodeURIComponent(cwd), id, 'updates.jsonl')
+    put(path.join(path.dirname(file), 'summary.json'), JSON.stringify({ info: { id, cwd }, session_summary: '', ...more }))
+    put(file, jsonl(say.map(([role, text], i) => ({ timestamp: Math.floor((at - (say.length - i - 1) * 1000) / 1000), method: 'session/update', params: { sessionId: id, update: { sessionUpdate: `${role === 'user' ? 'user' : 'agent'}_message_chunk`, content: { type: 'text', text }, ...(role === 'user' ? { _meta: { promptIndex: i } } : {}) } } }))), at)
+  }
   return { id, file, cwd, kind }
 }
 // The agents you closed, as archive.js keeps them, the latest first.

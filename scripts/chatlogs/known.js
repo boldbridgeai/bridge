@@ -1,35 +1,57 @@
-// What Chat knows of the logs Claude Code and Codex keep: the kinds of entry it reads and which of
-// their fields, the kinds it passes over on purpose, where the files are and how they're named. Data
-// only: compare.mjs holds a new version's logs against it, and the cli-versions suite fails when it
-// and the readers (server/transcripts.js, codexcode.js, whosechat.js, edits.js) no longer say the
-// same. So a reader that starts or stops reading something changes this file with it.
+// What Chat knows of the logs Claude Code, Codex, Antigravity CLI and Grok Build keep: the kinds of entry
+// it reads and which of their fields, the kinds it passes over on purpose, where the files are and how
+// they're named. Data only: compare.mjs holds a new version's logs against it, and the cli-versions suite
+// fails when it and the readers (server/transcripts.js, codexcode.js, otherlogs.js, whosechat.js,
+// agychat.js, edits.js) no longer say the same. So a reader that starts or stops reading something
+// changes this file with it.
 //
 //   reads    kind -> { needs, may, lists }. needs: on every entry of that kind, or Chat misses it. may:
 //            read when it's there. Each field with the types Chat can take: text, number, yesno, list,
 //            group ({ … }), none (null). A path: message.content; [] each of a list; * each of a
 //            group whose names are somebody's own (file paths).
 //   lists    a list of blocks inside an entry: { at, types: { block's type: { needs, may } }, passes }.
+//            as: what each is, for a list whose blocks don't say (Antigravity CLI's tool calls).
 //   every    fields looked at on any entry, whatever its kind.
 //   passes   kinds known, and not read for Chat. A kind in neither is new.
 //   skips    fields known, and not read. One that's in none of these is new.
 //   where    the files Chat reads. named: how the CLI names those. also: files that hold words of a
 //            conversation too, and aren't read for it. * is any name, ** any place under it, <id> a
 //            conversation's, <time> a date or time.
+//   instead  a log read only where another isn't beside it: { its name: the other's }.
+//   shows    what Chat says of what happened in its terminal: the model switched, a /compact.
+//   finds    how Chat finds its conversation: 'sent', by what was sent to it (whosechat.js);
+//            'starts', by when and with what it was started, and after a /clear by what was sent
+//            (otherlogs.js discover, agychat.js); or 'named', by the id Bridge AI gave it, and after a
+//            /new by when that was (runtime/builtin.js, otherlogs.js discover).
+//   carriesOn  what says, in a log, which one it carries on (null: nothing does).
 //   upTo     the version the readers were last changed for.
 //
 // From this code, its notes and its tests; the blocks and the message around them from Anthropic's
 // Messages API; Codex's names from openai/codex (codex-rs/protocol/src/protocol.rs and items.rs,
-// codex-rs/rollout/src/policy.rs, December 2026). Claude Code's own format isn't published, and only
-// what's been met here is listed: whatever else it writes shows as new the first time it's checked,
-// and is added here once somebody has looked at it.
+// codex-rs/rollout/src/policy.rs, December 2026); Antigravity CLI's from its docs (hooks) and what
+// 1.6.4 wrote here, 27 December 2026; Grok Build's from its user guide (17-sessions), its source
+// (github.com/xai-org/grok-build, xai-grok-shell/src/session/storage) and what 1.0.116 wrote here,
+// the same day. Claude Code's and Antigravity CLI's own formats aren't
+// published, and only what's been met here is listed: whatever else they write shows as new the first
+// time it's checked, and is added here once somebody has looked at it.
 
 const ANY = 'text number yesno list group none'
+// What a step was given, whichever tool it used: what otherlogs.js looks for in any CLI's.
+const GIVEN = ['toolSummary', 'CommandLine', 'Description', 'Path', 'AbsolutePath', 'TargetFile', 'ScriptPath', 'Role', 'command', 'description', 'file_path', 'filePath', 'path', 'Query', 'Pattern', 'pattern', 'query', 'Url', 'url', 'dir_path', 'DirectoryPath', 'SearchPath']
+// A step of Grok Build's, begun or gone on with.
+const STEP = {
+  may: { timestamp: 'number', 'params.update.title': 'text', 'params.update.kind': 'text', 'params.update.status': 'text', 'params.update.content': 'list', 'params.update.locations': 'list', 'params.update.locations[].path': 'text', 'params.update.rawInput': ANY, ...Object.fromEntries(GIVEN.map((x) => [`params.update.rawInput.${x}`, ANY])) },
+  skips: ['params.update.rawOutput'],
+  lists: { at: 'params.update.content', types: { diff: { needs: { path: 'text', newText: 'text' }, may: { oldText: 'text none' }, skips: ['_meta'] } }, passes: ['content', 'terminal'] },
+}
 
 export const KNOWN = {
   claude: {
     name: 'Claude Code',
     upTo: '2.1.354',
     folder: '.claude',
+    finds: 'sent',
+    shows: ['model', 'compact'],
     where: ['projects/*/*.jsonl'],
     named: ['projects/*/<id>.jsonl'],
     also: ['projects/*/<id>/**', 'projects/*/memory/**', 'history.jsonl', 'sessions/*', 'session-env/**', 'todos/**', 'file-history/**'],
@@ -46,7 +68,7 @@ export const KNOWN = {
       user: {
         needs: { uuid: 'text', parentUuid: 'text none', timestamp: 'text', 'message.content': 'text list' },
         may: { isSidechain: 'yesno', isMeta: 'yesno', isCompactSummary: 'yesno', toolUseResult: ANY, 'toolUseResult.structuredPatch': 'list none', 'toolUseResult.structuredPatch[].oldStart': 'number', 'toolUseResult.structuredPatch[].oldLines': 'number', 'toolUseResult.structuredPatch[].newStart': 'number', 'toolUseResult.structuredPatch[].newLines': 'number', 'toolUseResult.structuredPatch[].lines': 'list', 'toolUseResult.originalFile': 'text none', 'toolUseResult.filePath': 'text' },
-        skips: ['message.role', 'toolUseResult.*'],
+        skips: ['message.role', 'toolUseResult.*', 'promptId', 'permissionMode', 'origin', 'promptSource', 'turnOrigin', 'turnPromptId', 'turnPosition', 'sandboxed', 'sourceToolAssistantUUID', 'toolResultScreened', 'permissionDecision', 'rowSource', 'isVisibleInTranscriptOnly'],
         lists: {
           at: 'message.content',
           types: {
@@ -60,7 +82,7 @@ export const KNOWN = {
       assistant: {
         needs: { uuid: 'text', parentUuid: 'text none', timestamp: 'text', 'message.content': 'text list', 'message.model': 'text' },
         may: { isSidechain: 'yesno', error: ANY, isApiErrorMessage: 'yesno' },
-        skips: ['message.id', 'message.type', 'message.role', 'message.stop_reason', 'message.stop_sequence', 'message.stop_details', 'message.usage', 'message.container', 'message.context_management', 'requestId', 'apiErrorStatus', 'costUSD'],
+        skips: ['message.id', 'message.type', 'message.role', 'message.stop_reason', 'message.stop_sequence', 'message.stop_details', 'message.usage', 'message.container', 'message.context_management', 'requestId', 'apiErrorStatus', 'costUSD', 'serverClassifierRequest', 'apiBlockIndex', 'requestRef', 'requestedModel', 'promptCacheRequested', 'effort', 'perTurnEffort', 'madeBy', 'toolInputStreamMs'],
         lists: {
           at: 'message.content',
           types: {
@@ -75,21 +97,26 @@ export const KNOWN = {
         },
       },
       // Anything the terminal said itself: whether a limit carries on by itself, /model's command and answer.
-      system: { needs: { timestamp: 'text' }, may: { content: ANY }, skips: ['subtype', 'level'] },
+      system: { needs: { timestamp: 'text' }, may: { content: ANY }, skips: ['subtype', 'level', 'durationMs', 'messageCount', 'commandRun'] },
       'system compact_boundary': { needs: { uuid: 'text' }, may: { parentUuid: 'text none', logicalParentUuid: 'text none', content: 'text', compactMetadata: 'group', 'compactMetadata.preservedMessages': 'group none', 'compactMetadata.preservedMessages.allUuids': 'list', 'compactMetadata.preservedMessages.uuids': 'list', 'compactMetadata.preservedSegment': 'group none', 'compactMetadata.preservedSegment.headUuid': 'text' }, skips: ['subtype', 'level', 'compactMetadata.*'] },
       // A message sent while it worked.
       'attachment queued_command': { needs: { uuid: 'text', timestamp: 'text', 'attachment.prompt': 'text list' }, may: { parentUuid: 'text none', isSidechain: 'yesno', 'attachment.commandMode': 'text', 'attachment.origin': 'group none', 'attachment.origin.kind': 'text', 'attachment.prompt[].type': 'text', 'attachment.prompt[].text': 'text' } },
       // The conversations this one carries on.
       'derived-from': { needs: { sessions: 'list', 'sessions[].via': 'text', 'sessions[].id': 'text none' }, skips: ['v', 'sessions[].type'] },
     },
-    passes: ['api-request-blob', 'queue-operation', 'system informational', 'system local_command'],
-    skips: ['sessionId', 'cwd', 'version', 'gitBranch', 'entrypoint', 'agentId'],
+    // (Most of these were first met in 2.1.346, taken through the conversation on 27 Dec 2026.)
+    passes: ['api-request', 'api-request-blob', 'api-request-route', 'api-request-shape', 'queue-operation', 'file-history-snapshot', 'file-history-delta', 'mode', 'permission-mode', 'ai-title', 'atis-latch', 'last-prompt', 'cost-state', 'tools-used',
+      ...['informational', 'local_command', 'turn_duration'].map((x) => `system ${x}`),
+      ...['prompt_snapshot', 'model', 'environment', 'deferred_tools_delta', 'agent_listing_delta', 'skill_listing', 'session_context', 'date', 'remote_session_change', 'auto_mode', 'compact_file_reference'].map((x) => `attachment ${x}`)],
+    skips: ['sessionId', 'session_id', 'cwd', 'version', 'gitBranch', 'entrypoint', 'agentId', 'userType', 'slug'],
   },
 
   codex: {
     name: 'Codex',
     upTo: '0.180.0',
     folder: '.codex',
+    finds: 'sent',
+    shows: [],
     // The day folders are today's, yesterday's or tomorrow's by this computer's clock. One a week old
     // is packed (.zst). A thread rewound goes on in a file of its own, _<id>.
     where: ['sessions/<time>/<time>/<time>/*<id>.jsonl', 'sessions/<time>/<time>/<time>/*<id>.jsonl.zst'],
@@ -138,6 +165,85 @@ export const KNOWN = {
       ...['reasoning', 'additional_tools', 'agent_message', 'local_shell_call', 'tool_search_call', 'tool_search_output', 'web_search_call', 'image_generation_call', 'configuration_update', 'compaction', 'context_compaction'].map((x) => `response_item ${x}`),
       ...['token_count', 'thread_goal_updated', 'mcp_tool_call_end', 'agent_reasoning', 'agent_reasoning_raw_content', 'entered_review_mode', 'exited_review_mode', 'patch_apply_end', 'context_compacted', 'web_search_end', 'image_generation_end', 'sub_agent_activity', 'raw_response_completed'].map((x) => `event_msg ${x}`),
       ...['UserMessage', 'FunctionCallOutput', 'HookPrompt', 'Plan', 'Reasoning', 'SubAgentActivity', 'Extension', 'ImageGeneration', 'EnteredReviewMode', 'ExitedReviewMode', 'ContextCompaction'].map((x) => `event_msg item_completed ${x}`)],
-    skips: ['ordinal', 'payload.type', 'payload.turn_id', 'payload.thread_id', 'payload.started_at_ms', 'payload.completed_at_ms', 'payload.item.*'],
+    skips: ['ordinal', 'metadata', 'payload.type', 'payload.turn_id', 'payload.thread_id', 'payload.started_at_ms', 'payload.completed_at_ms', 'payload.item.*'],
+  },
+
+  agy: {
+    name: 'Antigravity CLI',
+    upTo: '1.6.4',
+    folder: '.gemini/antigravity-cli',
+    finds: 'starts',
+    // (A switch of the model is in your next message, as a note of its own.)
+    shows: ['compact'],
+    // One file for a conversation, resumed or summed up, and one of its own after a /clear. The short
+    // one beside it has long steps cut, and is read only where there's no whole one.
+    where: ['brain/<id>/.system_generated/logs/transcript_full.jsonl', 'brain/<id>/.system_generated/logs/transcript.jsonl'],
+    named: ['brain/<id>/.system_generated/logs/transcript_full.jsonl'],
+    instead: { 'transcript.jsonl': 'transcript_full.jsonl' },
+    // (chunks: both once more, in pieces of 100 KB, however long the conversation: the whole one
+    // stays whole. Its own store is SQLite.)
+    also: ['brain/<id>/.system_generated/logs/chunks/**', 'brain/<id>/.system_generated/messages/*', 'brain/<id>/.system_generated/steps/**', 'conversations/<id>.db', 'conversations/<id>.db-wal', 'conversations/<id>.db-shm', 'conversation_summaries.db', 'conversation_summaries.db-wal', 'conversation_summaries.db-shm', 'history.jsonl', 'cache/conversation_metadata.json', 'log/*', 'cli.log'],
+    carriesOn: null,
+    every: { type: 'text', step_index: 'number', source: 'text', created_at: 'text', content: ANY },
+    reads: {
+      USER_INPUT: { needs: { content: 'text', created_at: 'text', source: 'text' } },
+      // What it said, or the steps it takes next: each reply, with the model it's from.
+      PLANNER_RESPONSE: {
+        needs: { step_index: 'number', created_at: 'text', model: 'text' },
+        may: { content: 'text list', tool_calls: 'list none', error: ANY },
+        skips: ['thinking', 'input_tokens', 'cache_read_tokens', 'output_tokens', 'response_id'],
+        lists: {
+          at: 'tool_calls',
+          as: 'call',
+          types: {
+            // What a step was given, whichever tool it used (the names its retired ones had too, and
+            // other CLIs' that otherlogs.js reads alike); then what each tool Chat knows is given.
+            call: { needs: { name: 'text', args: 'group' }, may: Object.fromEntries([...GIVEN, 'Target', 'Replacement', 'Edits', 'Content', 'content', 'questions', 'Subagents', 'ServerName', 'ToolName', 'todos', 'plan', 'steps', 'Edits[].Target', 'Edits[].Replacement', 'questions[].question', 'Subagents[].Role', 'Subagents[].TypeName', ...['title', 'status', 'content', 'step', 'description'].map((x) => `steps[].${x}`)].map((x) => [`args.${x}`, ANY])) },
+            'call run_command': { needs: { 'args.CommandLine': 'text' } },
+            'call read_file': { needs: { 'args.Path': 'text' } },
+            'call edit_file': { needs: { 'args.Path': 'text' }, may: { 'args.Target': 'text', 'args.Replacement': 'text', 'args.Edits': 'list text' } },
+            'call write_file': { needs: { 'args.Path': 'text', 'args.Content': 'text' } },
+          },
+          passes: [],
+        },
+      },
+      // What came back from a step: whether it worked.
+      GENERIC: { needs: { status: 'text' }, skips: ['exit_code', 'error'] },
+      // A /compact, and what it summed up.
+      CHECKPOINT: { needs: { content: 'text', created_at: 'text' }, skips: ['input_tokens', 'cache_read_tokens', 'output_tokens', 'response_id'] },
+    },
+    passes: ['SYSTEM_MESSAGE'],
+    skips: ['status'],
+  },
+
+  grok: {
+    name: 'Grok Build',
+    upTo: '1.0.116',
+    folder: '.grok',
+    finds: 'named',
+    // (Its log has nothing of either: a switch shows in the model your next message goes to.)
+    shows: [],
+    // One file for a conversation, resumed or summed up, and one of its own after a /new. The folder's
+    // name is the path of the one it runs in, URL-encoded.
+    where: ['sessions/*/<id>/updates.jsonl'],
+    named: ['sessions/*/<id>/updates.jsonl'],
+    also: [...['chat_history.jsonl', 'events.jsonl', 'rewind_points.jsonl', 'prompt_context.json', 'resources_state.json', 'signals.json', 'summary.json', 'usage.json', 'system_prompt.txt', 'tool_definitions.json', 'compaction_requests/*', 'terminal/*'].map((x) => `sessions/*/<id>/${x}`),
+      'sessions/*/prompt_history.jsonl', 'sessions/session_search.sqlite', 'sessions/session_search.sqlite-wal', 'sessions/session_search.sqlite-shm', 'logs/*', 'memtrace/*'],
+    carriesOn: null,
+    // (An older version's lines have no params around them: read, and not held against this.)
+    every: { params: 'group', 'params.update': 'group', 'params.update.sessionUpdate': 'text', 'params.update.content': ANY, 'params.update.content.type': 'text', timestamp: 'number' },
+    reads: {
+      // What you said, in one piece or more: which message each is of, and the model it goes to.
+      user_message_chunk: { needs: { timestamp: 'number', 'params.update.content.text': 'text', 'params.update._meta.promptIndex': 'number', 'params.update._meta.modelId': 'text' }, may: { 'params.update._meta.hostTurn': 'yesno', 'params._meta': 'group', 'params._meta.promptIndex': 'number', 'params._meta.hostTurn': 'yesno' } },
+      agent_message_chunk: { needs: { timestamp: 'number', 'params.update.content.text': 'text' } },
+      tool_call: { needs: { timestamp: 'number', 'params.update.toolCallId': 'text', 'params.update.title': 'text' }, ...STEP },
+      tool_call_update: { needs: { 'params.update.toolCallId': 'text' }, ...STEP },
+      plan: { needs: { timestamp: 'number', 'params.update.entries': 'list' }, may: { 'params.update.entries[].content': 'text', 'params.update.entries[].status': 'text' } },
+      // The conversation taken back to before one of your messages.
+      rewind_marker: { needs: { 'params.update.target_prompt_index': 'number' }, skips: ['params.update.*'] },
+    },
+    // (The first two met in 1.0.116; the others in its source.)
+    passes: ['turn_completed', 'background_tasks', 'agent_thought_chunk', 'available_commands_update', 'diff_review', 'git_branch_update', 'hook_annotation', 'memory_flush_started', 'subagent_spawned', 'subagent_finished'],
+    skips: ['method', 'timestamp_us', 'params.sessionId', 'params._meta', 'params.update._meta'],
   },
 }
