@@ -234,12 +234,15 @@ function tryDiscover(p, force = false) {
   const now = Date.now()
   if (!force && now - (p.lastDiscover || 0) < 1500) return
   p.lastDiscover = now
+// The first message to one: what it was started with, else the first sent since (Antigravity CLI's is
+// what its conversation begins with, so two started together empty are told apart by it).
+const firstTo = (p) => p.launchOpts?.opening || p.firstSaid || ''
   if (sought(p)) { finder.seek?.(p.paneId); return }
-  const looking = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId && x.launchOpts?.opening)
+  const looking = [...panes.values()].filter((x) => x !== p && x.kind === p.kind && !x.sessionId && firstTo(x))
   const taken = takenIds(p.kind, p)
   let sid = null
   for (let i = 0; i < 8; i++) {
-    sid = discoverSession(p.kind, p.cwd, p.startedAt, taken, { said: p.launchOpts?.opening || '', others: looking.map((x) => x.launchOpts.opening) })
+    sid = discoverSession(p.kind, p.cwd, p.startedAt, taken, { said: firstTo(p), others: looking.map(firstTo) })
     if (!sid || !finder.notIts({ paneId: p.paneId, kind: p.kind, cwd: p.cwd, sessionId: sid }, [...panes.values()].filter((x) => x !== p && x.kind === p.kind).map((x) => x.paneId))) break
     taken.add(sid)
     sid = null
@@ -259,14 +262,15 @@ function findSoon(p) {
     setTimeout(() => { if (ms === 15000) p.discoverSoon = false; tryDiscover(p, true) }, ms).unref?.()
   }
 }
-// A message just went in: an agent with no session found yet is looked at again.
-export function lookForSession(paneId) {
+// A message (said) just went in: an agent with no session found yet is looked at again.
+export function lookForSession(paneId, said = '') {
   const p = panes.get(paneId)
   if (p) findSession(p, false, [1500, 5000, 12000, 30000])
 }
 
 // If a CLI started with a pinned --model exits non-zero quickly blaming the model name, retry once
 // in place without --model so the user gets a working agent rather than a dead shell pane.
+  if (p && !p.sessionId) p.firstSaid ||= String(said)
 function maybeRecoverBadModel(p, exitCode) {
   if (stopping || !exitCode || exitCode === 0) return false
   if (!p.model || p.modelFallbackTried || p.kind === 'shell' || p.kind === 'chat') return false

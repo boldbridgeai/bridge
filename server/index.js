@@ -1252,7 +1252,7 @@ onTyped((paneId, text, agent, entered = Date.now()) => {
   if (startsNew(agent.kind, text) && (agent.kind !== 'claude' || /^\s*\/clear/i.test(text)) && !mid && rt.leave) {
     rt.leave(paneId, entered).then(() => { for (const push of chatStreams.get(paneId) || []) push(); pushFleet() }, () => { /* closed since */ })
   }
-  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
+  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId, text)
   // With its Chat closed too: its tile, and what a restart resumes, go on with it as well.
   if (ownLog(agent.kind) || agent.kind === 'agy') for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await lookFor(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
 })
