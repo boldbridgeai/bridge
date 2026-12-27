@@ -64,7 +64,7 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
   let laterN = 0
   let run = null // the one attempt going
   let told = null // resolved as that attempt first has something to show
-  let wants = {} // asked of it meanwhile: restart, end, reload
+  let wants = {} // asked of it meanwhile: restart, end, reload (nothing outlasts it: done)
   let poke = () => {}
   let loadingAt = 0
 
@@ -125,7 +125,11 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
     crashed = []
   }
 
+  // Over, in one go with its last look at what was asked: what's asked from here on is a new
+  // attempt's, never this one's left for a later one to act on.
+  const done = (r) => { run = null; told = null; wants = {}; return r }
   async function attempt() {
+    await null // (bringUp has it as the one going, before anything is done)
     ended = null
     let looked = false // whether what answers was looked at (stale) since the last start
     let quiet = 0 // how long what runs hasn't answered
@@ -133,7 +137,7 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
     let at = now()
     const spent = () => { const t = now(); const ms = Math.min(Math.max(t - at, 0), L.step); at = t; return ms }
     for (;;) {
-      if (leaving()) return
+      if (leaving()) return done()
       const { restart = false, end: over = false } = wants
       delete wants.restart
       delete wants.end
@@ -146,8 +150,10 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
         if (await stale().catch(() => false)) { say('starting'); await end(running(true)); quiet = 0; continue }
       }
       const how = is ? await prove() : 'down'
-      if (leaving()) return
-      if (how === 'ok') return open()
+      if (leaving()) return done()
+      // (Start Over, asked as it proved itself, still ends it. Restart doesn't: it answers.)
+      if (how === 'ok' && wants.end) continue
+      if (how === 'ok') return done(open())
       if (how === 'wrong') { failed('notOurs'); say('notOurs'); quiet = 0; await rest(L.slow); spent(); continue }
 
       const s = running()
@@ -165,7 +171,7 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
         continue
       }
       // (Stopped on purpose as this waited for it, with npm run stop, say: left so, until you ask.)
-      if (ended?.asked && !restart) return say('stopped')
+      if (ended?.asked && !restart) return done(say('stopped'))
       // From source it's started once: what npm does with it from there is waited for.
       if (!mayStart()) {
         quiet += spent()
@@ -227,8 +233,7 @@ function create({ ready = async () => true, spawn, leftover = () => null, up, ta
     const said = new Promise((r) => { first = r })
     told = first
     words = 'starting'
-    const going = attempt().finally(() => { if (run === mine) { run = null; told = null } })
-    const mine = Promise.race([going.then((r) => r?.loaded), said])
+    const mine = Promise.race([attempt().then((r) => r?.loaded, (e) => { done(); throw e }), said])
     run = mine
     mine.catch(() => {})
     return mine

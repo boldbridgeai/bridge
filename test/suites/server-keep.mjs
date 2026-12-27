@@ -19,6 +19,7 @@ import http from 'node:http'
 import net from 'node:net'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { checks, until, sleep, ROOT, TEST, OUT, IS_WIN, freePort } from '../lib/harness.mjs'
@@ -188,6 +189,34 @@ await one('won\'t end', async (w) => {
   await w.keep.bringUp({ end: true, reload: true })
   ok(await until(() => w.page === 'app' && !w.keep.going && w.loads === 2, 5000, 20) && w.running().length === 1 && w.running()[0] !== c && !w.beside && !w.logs.some((l) => /stopped/.test(l)), 'Start Over with a server that won\'t end when asked: ended outright first, the page shown anew, and not counted as a crash', { page: w.page, loads: w.loads, beside: w.beside, logs: w.logs })
 })
+// Restart or Start Over, asked just as a held-up server answers again: done then (Start Over) or not
+// needed any more (Restart), and never left for a later reload to end a healthy server with.
+for (const [what, how, ends] of [['nothing', null, 0], ['Restart', { restart: true }, 0], ['Start Over', { end: true, reload: true }, 1]]) {
+  const ended = []
+  let page = null
+  let up = true
+  let proving = false
+  const keep = serverKeep.create({
+    spawn: async () => { const c = new EventEmitter(); return Object.assign(c, { pid: 1, exitCode: null, signalCode: null, kill: (s) => { ended.push(s); c.signalCode = s; setImmediate(() => c.emit('exit', null, s)) } }) },
+    up: async () => up, prove: async () => { proving = true; await sleep(60); proving = false; return 'ok' }, show: async (x) => { page = x === 'app' ? 'loading' : x; if (x === 'app') setImmediate(() => { page = 'app' }) }, page: () => page, limits: SHORT,
+  })
+  const settled = () => until(() => !keep.going && page === 'app', 5000, 5)
+  // (A reload while it's busy for a moment.)
+  const busy = async () => { up = false; page = null; keep.bringUp().catch(() => {}); await sleep(80); up = true }
+  up = false
+  keep.bringUp().catch(() => {})
+  await until(() => keep.child, 2000, 2)
+  up = true
+  await settled()
+  await busy()
+  await until(() => proving, 2000, 1)
+  if (how) keep.bringUp(how).catch(() => {})
+  await settled()
+  const then = ended.length
+  await busy()
+  await settled()
+  ok(then === ends && ended.length === ends && page === 'app', `${what} asked as a server proves itself again: ${ends ? 'done then' : 'it\'s left as it is'}, and nothing of it's left for a later reload`, { then, ended, page })
+}
 await one('always crashes', async (w) => {
   w.how({ crash: true })
   w.keep.bringUp().catch(() => {})
