@@ -296,7 +296,11 @@ function Ask({ it: row, paneId, canOk, seen, onAll, onRefresh, onNote }) {
 }
 
 // Its changes no longer fit your folder: which files, its changes to read and copy, and what you can do.
-// Nothing here applies them (nor does the server). onAsk: a message to the agent, as you'd send it.
+// Nothing here applies them (nor does the server). onAsk: a message to the agent, sent as yours. So it's
+// fixed words and the run's id, in the shape Bridge AI gives one (multisubagent.js): never its name, a
+// file's or anything else an agent wrote, which could be @screen, or say something as you. Its own tools
+// tell the agent which files (get_subagent).
+const RUN_ID = /^ms-[0-9a-z]{6,12}-[0-9a-f]{6}$/
 function NoFit({ it: row, paneId, onAll, onRefresh, onNote, onAsk }) {
   const [busy, setBusy] = useState(null)
   const [asked, setAsked] = useState(false)
@@ -304,11 +308,8 @@ function NoFit({ it: row, paneId, onAll, onRefresh, onNote, onAsk }) {
   const it = more.it
   const ask = async () => {
     setBusy('ask')
-    const files = it.overlap.slice(0, 5).join(', ') + (it.overlap.length > 5 ? ` ${t('and {n} more', { n: it.overlap.length - 5 })}` : '')
     try {
-      if (await onAsk(files
-        ? t("Run your subagent “{title}” ({id}) again on the files as they are now, then discard the old one. Its changes can't be applied: these changed in the folder since it started: {files}.", { title: it.description, id: it.id, files })
-        : t("Run your subagent “{title}” ({id}) again on the files as they are now, then discard the old one. Its changes can't be applied: the folder has changed since it started.", { title: it.description, id: it.id }))) setAsked(true)
+      if (await onAsk(t('Run subagent {id} again on the files as they are now, then discard the old one.', { id: row.id }))) setAsked(true)
     } finally { setBusy(null) }
   }
   const discard = async () => {
@@ -328,7 +329,7 @@ function NoFit({ it: row, paneId, onAll, onRefresh, onNote, onAsk }) {
       <Cautions it={it} more={more} />
       <Diff it={it} paneId={paneId} onAll={onAll} />
       <div className="sa-ask-acts">
-        {onAsk && <button type="button" className="btn small primary" disabled={!!busy || asked} onClick={ask}>{asked ? t('Asked') : t('Ask it to redo this on the new files')}</button>}
+        {onAsk && RUN_ID.test(row.id) && <button type="button" className="btn small primary" disabled={!!busy || asked} onClick={ask}>{asked ? t('Asked') : t('Ask it to redo this on the new files')}</button>}
         <button type="button" className="btn small" disabled={!!busy} onClick={discard}>{t('Discard')}</button>
       </div>
     </div>
