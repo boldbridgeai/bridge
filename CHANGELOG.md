@@ -90,6 +90,12 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **A whiteboard or meeting you delete** is off Home at once.
 - **Hand Off's button** comes on when the agent finishes, with its panel already open.
 - **Long computer names** end in "…" on Home and the Agents board.
+- **New Agent has the microphone and attachments** a chat has, on the phone and the computer. What you wrote, said or attached stays when you close it.
+- **Settings has a search** that knows everyday words, such as "dark mode" or "stop notifications", and opens the setting. ⌘K finds settings by the same words.
+- **An agent started from a meeting's action item** opens in the project's own space.
+- **Its own branch** is offered to an agent only where git can make one. In a repository with no commits yet, it says why not.
+- **Words you dictate** go to the end of a draft you haven't clicked in.
+- **About & Updates** says where your data is kept and how to delete it.
 
 ## 3.30.0-beta.9
 
