@@ -46,7 +46,7 @@ export const KNOWN = {
       user: {
         needs: { uuid: 'text', parentUuid: 'text none', timestamp: 'text', 'message.content': 'text list' },
         may: { isSidechain: 'yesno', isMeta: 'yesno', isCompactSummary: 'yesno', toolUseResult: ANY, 'toolUseResult.structuredPatch': 'list none', 'toolUseResult.structuredPatch[].oldStart': 'number', 'toolUseResult.structuredPatch[].oldLines': 'number', 'toolUseResult.structuredPatch[].newStart': 'number', 'toolUseResult.structuredPatch[].newLines': 'number', 'toolUseResult.structuredPatch[].lines': 'list', 'toolUseResult.originalFile': 'text none', 'toolUseResult.filePath': 'text' },
-        skips: ['message.role', 'toolUseResult.*', 'promptId', 'permissionMode', 'origin', 'promptSource', 'turnOrigin', 'turnPromptId', 'turnPosition', 'sandboxed', 'sourceToolAssistantUUID', 'toolResultScreened', 'permissionDecision'],
+        skips: ['message.role', 'toolUseResult.*', 'promptId', 'permissionMode', 'origin', 'promptSource', 'turnOrigin', 'turnPromptId', 'turnPosition', 'sandboxed', 'sourceToolAssistantUUID', 'toolResultScreened', 'permissionDecision', 'rowSource', 'isVisibleInTranscriptOnly'],
         lists: {
           at: 'message.content',
           types: {
