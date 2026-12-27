@@ -210,6 +210,10 @@ export async function drive({ kind, program, folder, version = null, turns = TUR
       }
     } finally {
       await close()
+      if (kind === 'agy') { // (For now: what it keeps, to see its form once.)
+        const dump = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) dump(f); else { const st = fs.statSync(f); say(`file ${path.relative(home, f)} ${st.size}`); if (/\.jsonl$/.test(f) && st.size < 400000) fs.readFileSync(f, 'utf8').split('\n').forEach((l) => l && say(`  > ${l.slice(0, 900).replace(/::/g, ': :')}`)); else if (/\.json$/.test(f) && st.size < 4000) say(`  = ${fs.readFileSync(f, 'utf8').replace(/\s+/g, ' ')}`) } } }
+        try { dump(path.join(home, '.gemini')) } catch (e) { say(e.message) }
+      }
       if (model.other().length) say(`it asked the model for these too, which aren't there: ${model.other().slice(0, 20).join(', ')}`)
       fs.writeFileSync(path.join(folder, 'said.json'), JSON.stringify(said, null, 1))
     }

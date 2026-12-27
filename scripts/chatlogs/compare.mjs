@@ -180,12 +180,13 @@ async function conversations(kind, said, R, K) {
     const sent = []
     const rt = { fleet: async () => ({ agents: [{ ...a }] }), read: async () => '', whence: () => w, setSession: async (_, id) => { a.sessionId = id; w.given = false } }
     const starts = K.finds === 'starts'
-    const whose = (starts ? R.makeAgyChat : R.makeWhoseChat)({ rt, sentTo: () => sent })
+    const whose = starts ? null : R.makeWhoseChat({ rt, sentTo: () => sent })
     const settle = async () => {
       if (sent.length) {
         // (runtime/builtin.js tryDiscover)
         if (starts && !a.sessionId && !w.left) a.sessionId = R.discoverSession(kind, said.cwd, run.startedAt, new Set(all.map((c) => c.id).filter(Boolean)), { said: sent[0].text })
-        await whose.look({ ...a }, { now: true })
+        // (A new one each time: it takes no second look within a moment of the first.)
+        await (whose || R.makeAgyChat({ rt, sentTo: () => sent })).look({ ...a }, { now: true })
       }
       all.at(-1).id = a.sessionId
     }
@@ -352,7 +353,7 @@ export async function compare({ folder, kind = null, known = KNOWN }) {
     if (K.shows.includes('model') && c.sent.some((s) => s.before === 'model') && !m.some((x) => x.role === 'event' && /^set model to/i.test(x.text))) miss('Chat doesn\'t say that the model was switched.')
     if (K.shows.includes('compact') && c.sent.some((s) => s.before === 'compact') && !m.some((x) => x.role === 'event' && x.summary)) miss('Chat doesn\'t say that the conversation was summed up (/compact).')
     const on = sent.at(-1).model
-    if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}).`)
+    if (c.id && on && !lost.its.some((l) => l.s === sent.at(-1)) && R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model !== on) miss(`Chat doesn't know the model it was on last (after ${sent.at(-1).step}): ${R.modelOf({ kind, sessionId: c.id, cwd: said.cwd })?.reply?.model} ${on}.`)
     if (c.id && !lost.its.some((l) => l.s === sent.at(-1)) && !R.preview({ kind, sessionId: c.id, cwd: said.cwd })?.text) miss('Its tile has nothing to show for what it said last.')
   }
   // The conversation kept in a place not known, beside the one that is (where it's going, maybe).
