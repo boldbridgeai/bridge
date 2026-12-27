@@ -9,7 +9,8 @@
 //
 // What it reads, and nothing else: the agents open here, the ones you closed (archive.json), and the
 // conversation logs: Claude Code's and Codex's (as search.js), Bridge AI's own chats
-// (chatagent.js), and Gemini CLI's, Antigravity CLI's, Qwen Code's, Copilot CLI's and Cursor Agent's
+// (chatagent.js), and Gemini CLI's, Antigravity CLI's, Qwen Code's, Copilot CLI's, Cursor Agent's and
+// Grok Build's
 // (otherlogs.js). Only what you and the agents said is matched and shown, never a tool's output. Left
 // out always: Computer Use's runs (as search.js leaves them out), the bots' answers to other people
 // and what Bridge AI asks an agent for itself (consult.js): conversations that were never yours.
@@ -27,7 +28,7 @@ import { spawn } from 'node:child_process'
 import { loginPath } from './agents.js'
 import { DATA, IS_WIN, dataFile } from './paths.js'
 import { sayOf as sayOfLine, ownRun, ownRuns, ownLog, ownLogs } from './search.js'
-import { OTHER, geminiPlaces, MAX_WHOLE } from './otherlogs.js'
+import { OTHER, geminiPlaces, grokFolder, grokBegan, MAX_WHOLE } from './otherlogs.js'
 import { logsOf } from './agenttokens.js'
 import { codexRoot, codexMeta, locate, readsLog, written } from './transcripts.js'
 import { CLAUDE_LOGS, CODEX_LOGS } from './localhome.js'
@@ -142,6 +143,7 @@ async function otherLogs() {
   for (const file of await logsOf('copilot').catch(() => [])) out.push({ kind: 'copilot', id: path.basename(path.dirname(file)), file })
   for (const file of await logsOf('cursor').catch(() => [])) { const at = path.basename(path.dirname(path.dirname(path.dirname(file)))); if (!notYoursCursor(at)) out.push({ kind: 'cursor', id: path.basename(file, '.jsonl'), file, at }) }
   for (const file of await logsOf('agy').catch(() => [])) out.push({ kind: 'agy', id: path.basename(path.dirname(path.dirname(path.dirname(file)))), file })
+  for (const file of await logsOf('grok').catch(() => [])) out.push({ kind: 'grok', id: path.basename(path.dirname(file)), file, cwd: folder(grokFolder(path.basename(path.dirname(path.dirname(file))))) })
   return out
 }
 // Every log, the latest first.
@@ -212,6 +214,7 @@ async function headOf(x) {
     const id = x.kind === 'gemini' ? e?.sessionId || (x.file.endsWith('.json') ? await fs.promises.readFile(x.file, 'utf8').then((s) => JSON.parse(s).sessionId, () => null) : null) : x.kind === 'copilot' ? e?.data?.sessionId || x.id : x.id
     const said = OTHER[x.kind].read(x.file).find((m) => m.role === 'user')
     h = { id, cwd: x.cwd || folder(x.kind === 'qwen' ? e?.cwd : x.kind === 'copilot' ? e?.data?.context?.cwd : null), branch: branchOf(x.kind === 'qwen' ? e?.gitBranch : x.kind === 'copilot' ? e?.data?.context?.branch : null), first: said ? firstOf(said.text) : null }
+    if (x.kind === 'grok') { const began = grokBegan(x.file) || ''; if (began.startsWith('subagent')) h.skip = true; else if (began === 'headless') h.quiet = true }
   } else if (x.packed) h = headFrom('codex', (await unpack(x)).subarray(0, 1024 * 1024).toString('utf8').split('\n'), x)
   else {
     for (const n of [64 * 1024, 1024 * 1024]) {

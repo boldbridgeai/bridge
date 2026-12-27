@@ -10,6 +10,9 @@
 //   a Codex thread rewound (a new log going on from part of the old one), rolled back, or packed away
 //     (.jsonl.zst); Gemini CLI's $patch, Qwen Code's entries in parts, Copilot CLI's events kept twice
 //     after a rotation: read in this process;
+//   Grok Build's (1.0): found by its folder's name, as it's written or, for a very long one, by the
+//     .cwd in it, and by its id; what's said in pieces whole, what isn't yours left out, what it did
+//     and changed (with its diff), its plan, the model it's on, a rewind taking the conversation back; an older line without its envelope;
 //   a new conversation begun in the same terminal (Codex's /new, Claude Code's /clear, each a new log
 //     of its own; Claude Code moved to the background, followed while it works): Chat follows it
 //     there, and server.log says so; a log found that stops having what's
@@ -40,7 +43,7 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   fs.rmSync(base, { recursive: true, force: true })
   process.env.BRIDGE_HOME = path.join(base, 'data')
   process.env.CODEX_HOME = path.join(base, 'codex')
-  const { transcript, preview, opening, logsNear, heardIn, words } = await import('../../server/transcripts.js')
+  const { transcript, preview, opening, logsNear, heardIn, words, replyDiffs, modelOf } = await import('../../server/transcripts.js')
   const { OTHER } = await import('../../server/otherlogs.js')
   const day = path.join(process.env.CODEX_HOME, 'sessions', '2026', '12', '01')
   fs.mkdirSync(day, { recursive: true })
@@ -134,6 +137,50 @@ if (IS_WIN) { skip('chat-logs', 'the stand-in Codex draws and reads as a POSIX t
   fs.writeFileSync(c, [JSON.stringify({ type: 'session.journal_link', data: { previousFile: 'events.1.jsonl', sessionId: 's' } }), ev('1', 'user.message', { content: 'hi copilot' }), ev('1', 'user.message', { content: 'hi copilot' }),
     ev('2', 'assistant.message', { content: 'Hel', chunkIndex: 0, chunkCount: 2 }), ev('3', 'assistant.message', { content: 'lo.', chunkIndex: 1, chunkCount: 2 }), ev('4', 'assistant.message', { content: 'a subagent', agentId: 'sub' })].join('\n') + '\n')
   ok(JSON.stringify(texts({ messages: OTHER.copilot.read(c) })) === JSON.stringify(['user: hi copilot', 'assistant: Hello.']), 'Copilot CLI 1.0.124: each event once, a reply in parts whole, a subagent\'s left out', texts({ messages: OTHER.copilot.read(c) }))
+
+  // Grok Build 1.0, as its user guide and its source have it.
+  {
+    process.env.GROK_HOME = path.join(base, 'grok')
+    const at = path.join(base, 'a shop (new)')
+    fs.mkdirSync(at, { recursive: true })
+    const enc = encodeURIComponent(at).replace(/[()]/g, (x) => (x === '(' ? '%28' : '%29'))
+    const [G, L] = [crypto.randomUUID(), crypto.randomUUID()]
+    const up = (update, more = {}) => ({ timestamp: 1798300000, method: 'session/update', params: { sessionId: G, update, ...more } })
+    const you = (text, n) => up({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text }, ...(n == null ? {} : { _meta: { modelId: 'grok-code-1', promptIndex: n } }) })
+    const it = (text) => up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+    const put = (dir, id, rows) => { const d = path.join(process.env.GROK_HOME, 'sessions', dir, id); fs.mkdirSync(d, { recursive: true }); const f = path.join(d, 'updates.jsonl'); fs.writeFileSync(f, rows.map((r) => `${JSON.stringify(r)}\n`).join('')); return f }
+    const rows = [
+      up({ sessionUpdate: 'available_commands_update', availableCommands: [] }),
+      you('<fork-context>\nwhat was said before\n</fork-context>\nFix the ', 0), you('totals', 0),
+      up({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Hm.' } }), it('Looking '), it('now.'),
+      up({ sessionUpdate: 'plan', entries: [{ content: 'Read it', status: 'completed', priority: 'medium' }, { content: 'Fix it', status: 'in_progress', priority: 'medium' }] }),
+      up({ sessionUpdate: 'tool_call', toolCallId: 'call_1', title: 'Edit `totals.js`', kind: 'edit', status: 'pending', locations: [{ path: path.join(at, 'totals.js') }] }),
+      up({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: 'completed', content: [{ type: 'diff', path: path.join(at, 'totals.js'), oldText: 'a\nb', newText: 'a\nc\nd' }] }),
+      up({ sessionUpdate: 'tool_call', toolCallId: 'call_2', title: 'npm test', kind: 'execute', status: 'completed', rawInput: { command: 'npm test' } }),
+      it('Fixed.'), you('a reminder of its own'),
+      you('and the footer', 1), it('Done, wrongly.'),
+      { timestamp: 1798300100, method: '_x.ai/session/update', params: { sessionId: G, update: { sessionUpdate: 'rewind_marker', target_prompt_index: 1 } } },
+      { sessionId: G, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'and the header' }, _meta: { modelId: 'grok-code-2', promptIndex: 1 } } }, it('The header is done.'),
+    ]
+    const f = put(enc, G, rows)
+    const g = transcript({ kind: 'grok', sessionId: G, cwd: at })
+    ok(OTHER.grok.locate(G, at) === f && OTHER.grok.locate(G, '') === f && OTHER.grok.locate('../../x', at) === null, 'Grok Build: a conversation found by its folder and its id, or its id alone', OTHER.grok.locate(G, at))
+    const said = (g.messages || []).filter((m) => m.role !== 'tool').map((m) => `${m.role}: ${m.text}`)
+    ok(JSON.stringify(said) === JSON.stringify(['user: Fix the totals', 'assistant: Looking now.', 'assistant: Fixed.', 'user: and the header', 'assistant: The header is done.']), 'what\'s said in pieces is whole, its own reminders and a fork\'s context left out, and a rewind takes back what it did', said)
+    const did = OTHER.grok.read(f).filter((m) => m.role === 'tool')
+    ok(did.length === 3 && did[0].plan?.map((x) => x.status).join() === 'done,active' && did[1].tool === 'Edit' && did[1].file.endsWith('totals.js') && did[1].changes?.[0]?.add === 2 && did[1].changes[0].del === 1 && did[2].tool === 'Bash' && did[2].hint === 'npm test', 'its plan, the file it changed and by how much, and the command it ran', did)
+    const [d] = replyDiffs({ kind: 'grok', sessionId: G, cwd: at }, [did[1].call || '']).files
+    ok(d?.path === path.join(at, 'totals.js') && d.lines.join('|') === '@@| a|-b|+c|+d', 'what it changed opens as a diff', d)
+    ok(modelOf({ kind: 'grok', sessionId: G, cwd: at })?.reply?.model === 'grok-code-2', 'and the model it\'s on is the one its latest message went to', modelOf({ kind: 'grok', sessionId: G, cwd: at }))
+    const long = path.join(base, 'x'.repeat(120), 'y'.repeat(120))
+    fs.mkdirSync(long, { recursive: true })
+    const lf = put(`${'y'.repeat(30)}-0123456789abcdef`, L, [you('hi', 0), it('Hello.')])
+    fs.writeFileSync(path.join(path.dirname(path.dirname(lf)), '.cwd'), long)
+    ok(OTHER.grok.locate(L, long) === lf && OTHER.grok.discover(long, Date.now() - 60e3) === L && !OTHER.grok.discover(long, Date.now() - 60e3, new Set([L])), 'one in a folder with a very long name: by the .cwd kept with it', OTHER.grok.locate(L, long))
+    fs.writeFileSync(path.join(path.dirname(lf), 'summary.json'), JSON.stringify({ session_kind: 'subagent' }))
+    ok(!OTHER.grok.discover(long, Date.now() - 60e3), 'a subagent\'s conversation is never taken for the agent\'s')
+    delete process.env.GROK_HOME
+  }
 
   // When Chat may be behind (server/chatlag.js), from what a terminal shows, what Chat and the log
   // have and what was sent: said when the agent's words or steps, or what you sent, aren't there;

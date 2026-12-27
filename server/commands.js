@@ -244,7 +244,26 @@ const VIBE_BUILTINS = [
   { name: 'help', description: 'Show all available commands', mode: 'terminal' },
 ]
 
+// Grok Build's (its user guide, 04-slash-commands). Not /resume or /fork: Chat stays on the
+// conversation it was started in.
 const GROK_BUILTINS = [
+  { name: 'model', description: 'Switch the active Grok model', mode: 'terminal' },
+  { name: 'effort', description: 'Set how hard it thinks', mode: 'terminal' },
+  { name: 'new', description: 'Start a fresh conversation (clears context)', mode: 'fill' },
+  { name: 'compact', description: 'Summarize the conversation to free context', mode: 'fill' },
+  { name: 'context', description: 'Show what is using the context window', mode: 'terminal' },
+  { name: 'rewind', description: 'Roll the conversation back to an earlier turn', mode: 'terminal' },
+  { name: 'btw', description: 'Ask a quick side question without interrupting the main task', mode: 'fill', hint: 'your side question' },
+  { name: 'usage', description: 'Credit usage and billing', mode: 'terminal' },
+  { name: 'mcps', description: 'MCP servers and their status', mode: 'terminal' },
+  { name: 'skills', description: 'Skills it can use', mode: 'terminal' },
+  { name: 'memory', description: 'Browse and manage saved memories', mode: 'terminal' },
+  { name: 'settings', description: 'Settings', mode: 'terminal' },
+  { name: 'session-info', description: 'Sign-in, model and turn count of this conversation', mode: 'terminal' },
+  { name: 'doctor', description: 'Check the terminal and the installation', mode: 'terminal' },
+]
+
+const GROK_CLI_BUILTINS = [
   { name: 'model', description: 'Switch the active Grok model', mode: 'terminal' },
   { name: 'clear', description: 'Clear conversation history', mode: 'fill' },
   { name: 'help', description: 'Show all available commands', mode: 'terminal' },
@@ -275,6 +294,7 @@ export const BUILTINS = {
   droid: DROID_BUILTINS,
   vibe: VIBE_BUILTINS,
   grok: GROK_BUILTINS,
+  'grok-cli': GROK_CLI_BUILTINS,
   chat: CHAT_BUILTINS,
 }
 

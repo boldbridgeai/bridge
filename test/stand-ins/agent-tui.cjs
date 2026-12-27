@@ -1,5 +1,6 @@
 // Stand-in for the agent CLIs that have no stand-in of their own (Antigravity CLI, Gemini CLI, Qwen
-// Code, Copilot CLI, Cursor Agent, OpenCode, Amp, Goose, Crush, Grok, Aider, Muse, Kiro CLI, Kimi
+// Code, Copilot CLI, Cursor Agent, OpenCode, Amp, Goose, Crush, Grok Build, another maker's Grok
+// CLI (grok-cli.cjs), Aider, Muse, Kiro CLI, Kimi
 // Code, Auggie, Droid, Mistral Vibe, and one of your own), put on PATH under each one's program
 // name: which it is comes from its file's name (agy.cjs; cursor-agent.cjs is Cursor Agent, any name
 // it doesn't know is one of your own). Each takes keys and draws its screen as that CLI does where
@@ -13,16 +14,22 @@
 //                "↑/↓ Navigate · tab Amend", "esc to cancel"): 1, 2 or 3 runs it, 4 or Esc doesn't;
 //                the arrows move the pointer and Enter picks it; Tab on "No, cancel" takes words to
 //                say instead, and Enter turns it down with them ("amended" in tui-events.log)
+//                Grok Build: its line over its box, a spinner and what it's at with [stop] at the
+//                end while it works, a diamond there while it waits on you; its permission prompt
+//                in its box's place ("Allow command?", three numbered answers, its keys under them:
+//                its source, views/turn_status.rs and views/permission_view.rs)
+//                And, before any of that, whether you trust a folder with an AGENTS.md in it (a menu
+//                of two, y and n at the ends of its rows: views/welcome/mod.rs), once a folder
 //   keys         it turns bracketed paste on and takes a paste as one; an Enter that comes too soon
 //                after a paste is a new line (Gemini CLI's 40 ms, Antigravity CLI's 150 ms here) or
 //                is lost (Qwen Code's 500 ms, OpenCode's and Crush's 250 ms: a paste that hasn't
 //                landed); Alt+Enter a new line; Backspace; Esc stops a turn ("Request cancelled"),
 //                as most do; Copilot CLI, OpenCode, Amp and Crush stop it only on a second Esc within
-//                2 s ('esc2'), Cursor Agent, Droid, Aider and Goose only on Ctrl+C ('ctrlc'), and
+//                2 s ('esc2'), Cursor Agent, Droid, Aider, Goose and Grok Build only on Ctrl+C ('ctrlc'), and
 //                Goose's Ctrl+C on an empty line, not working, ends it (agents.js stop); Amp's
 //                Ctrl+S and Crush's Ctrl+L open its model list (pickModel)
 //   while it works  what's sent waits in its own queue and goes when the turn ends ('queue': Gemini
-//                CLI, Antigravity CLI ("▸ … (alt+m to send immediately)"), Kimi Code), or is taken
+//                CLI, Antigravity CLI ("▸ … (alt+m to send immediately)"), Kimi Code, Grok Build), or is taken
 //                in at its next step ('steer': Qwen Code, Copilot CLI, OpenCode, Amp, Crush, Kiro
 //                CLI, Auggie): the turn goes on either way. The others ('interrupt') stop the turn
 //                and take the new one instead, losing the work: what Bridge AI must never cause
@@ -32,19 +39,22 @@
 //                Qwen Code's projects (0.29: what you typed in systemPayload, a snapshot of its own
 //                after each reply, last in the file but not in the conversation), Copilot CLI's
 //                session-state (1.0.124: event ids, a reply in two parts), Cursor Agent's
-//                agent-transcripts (2026.12: a turn_ended line after each turn), and Antigravity
+//                agent-transcripts (2026.12: a turn_ended line after each turn), Grok Build's
+//                updates.jsonl (1.0: what's said in pieces, numbered by your message), and Antigravity
 //                CLI's transcript in brain/<conversation>/.system_generated/logs, made with its
 //                first message
 //   its status   Antigravity CLI with AGY_CLI_OSC7501=on says it in OSC 7501 (idle, working, blocked, done, error),
 //                unless ~/agy-no-osc is there
 // Messages: "busy <s>" works <s> seconds, "hold" until ~/tui-go-<kind> is there, "ask <command>"
-// (Antigravity CLI) asks for permission first (1 runs it, Esc doesn't), "quietly ask <command>" the
+// (Antigravity CLI, Grok Build) asks for permission first (1 runs it, Esc doesn't), "quietly ask <command>" the
 // same without saying so in OSC 7501 and with only "↑/↓ Navigate" under it (its issue 189), "plan" (Antigravity CLI)
 // ends its turn and then says it's blocked on "Approve plan", anything else a second.
 // "fail" (Antigravity CLI) ends its turn with an error on its screen and OSC 7501's error state, with
 // nothing said in its log. Its /clear (and /new) starts a new conversation in the same terminal, its
 // transcript made with its next message (docs/cli/reference); and it says it's idle, a state its
-// 1.6.1 changelog lists, once it's up, after /clear and when its prompt is dismissed.
+// 1.6.1 changelog lists, once it's up, after /clear and when its prompt is dismissed. Grok Build's
+// /new (and /clear) the same, and it takes its conversation's id as it starts (--session-id), or an
+// earlier one's to go on with (--resume).
 // Each ends saying "Done: <message>". Its first message can come on its command line, as each CLI
 // takes one (-i, chat …, its last argument).
 // Logs, in its home: tui-started.log ({ kind, args, cwd }), tui-got.log ({ kind, cwd, text, how:
@@ -77,7 +87,8 @@ const P = {
   auggie: { look: 'plain', busy: 'steer', first: 'last' },
   droid: { look: 'plain', busy: 'interrupt', first: 'last', stop: 'ctrlc' },
   vibe: { look: 'plain', busy: 'interrupt', first: 'last' },
-  grok: { look: 'plain', busy: 'interrupt' },
+  grok: { look: 'grok', busy: 'queue', log: 'grok', first: 'last', stop: 'ctrlc' },
+  'grok-cli': { look: 'plain', busy: 'interrupt' },
   goose: { look: 'plain', busy: 'interrupt', stop: 'ctrlc' },
   aider: { look: 'plain', busy: 'interrupt', stop: 'ctrlc' },
   muse: { look: 'plain', busy: 'interrupt' },
@@ -109,11 +120,11 @@ note('tui-started.log', { args, cwd: CWD })
 const argAt = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : null)
 let agyModel = (() => { const m = argAt('--model') || 'gemini-4-neon-high'; const e = argAt('--effort'); return e ? `${m.replace(/-(low|medium|high|xhigh|max)$/, '')}-${e}` : m })()
 const opening = P.first?.startsWith('--') ? argAt(P.first) : P.first === 'i' ? (args.includes('-i') ? args[args.indexOf('-i') + 1] : null)
-  : P.first === 'last' ? (args.filter((a, i) => !a.startsWith('-') && a !== 'chat' && !['--model', '--mode'].includes(args[i - 1])).pop() || null) : null
+  : P.first === 'last' ? (args.filter((a, i) => !a.startsWith('-') && a !== 'chat' && !['--model', '--mode', '--session-id', '--resume', '--effort', '--permission-mode'].includes(args[i - 1])).pop() || null) : null
 
 // ---------- its logs ----------
 const iso = () => new Date().toISOString()
-let sid = crypto.randomUUID()
+let sid = (P.log === 'grok' && (argAt('--session-id') || argAt('--resume'))) || crypto.randomUUID()
 let logFile = null
 let last = null // the latest entry's id (Qwen Code links them)
 let step = 0
@@ -149,7 +160,21 @@ function logSaid(role, text) {
     fs.mkdirSync(d, { recursive: true })
     logFile = path.join(d, 'transcript.jsonl')
   }
+  if (P.log === 'grok' && !logFile) {
+    const d = path.join(HOME, '.grok', 'sessions', encodeURIComponent(CWD), sid)
+    fs.mkdirSync(d, { recursive: true })
+    logFile = path.join(d, 'updates.jsonl')
+    step = 0
+    try { step = fs.readFileSync(logFile, 'utf8').split('user_message_chunk').length - 1 } catch { grokLine({ sessionUpdate: 'available_commands_update', availableCommands: [] }) }
+  }
   if (!logFile) return
+  if (P.log === 'grok') {
+    const half = Math.ceil(text.length / 2)
+    if (role === 'user') { grokLine({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text }, _meta: { promptIndex: step++ } }); return }
+    grokLine({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'What to say.' } })
+    for (const piece of [text.slice(0, half), text.slice(half)]) if (piece) grokLine({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: piece } })
+    return
+  }
   const at = iso()
   let e = null
   const more = [] // entries after it
@@ -179,6 +204,7 @@ function logSaid(role, text) {
   }
   fs.appendFileSync(logFile, [e, ...more].map((x) => `${JSON.stringify(x)}\n`).join(''))
 }
+const grokLine = (update) => fs.appendFileSync(logFile, `${JSON.stringify({ timestamp: Math.floor(Date.now() / 1000), method: 'session/update', params: { sessionId: sid, update } })}\n`)
 logStart()
 
 // ---------- its screen ----------
@@ -188,6 +214,8 @@ const said = [] // lines of the conversation
 let box = '' // what's typed
 let working = null // { text, at, timer, ask? }
 const waiting = [] // its own queue: what was sent while it worked
+const trusted = path.join(HOME, '.grok', 'trusted_folders.toml')
+let trusting = KIND === 'grok' && fs.existsSync(path.join(CWD, 'AGENTS.md')) && !(() => { try { return fs.readFileSync(trusted, 'utf8').includes(CWD) } catch { return false } })()
 let asking = null // Antigravity CLI's permission prompt: { command, then }
 // (~/agy-no-osc there: it says nothing, as one started without AGY_CLI_OSC7501, read from its screen.)
 const osc = process.env.AGY_CLI_OSC7501 === 'on' && KIND === 'agy' && !fs.existsSync(path.join(HOME, 'agy-no-osc'))
@@ -196,21 +224,33 @@ const tell = (state) => { if (osc && state !== stateSaid) { stateSaid = state; p
 const pad = (s, n) => (s.length >= n ? s.slice(0, n) : s + ' '.repeat(n - s.length))
 const secs = () => Math.max(1, Math.round((Date.now() - working.at) / 1000))
 function draw() {
+  if (trusting) {
+    const mid = (s) => ' '.repeat(Math.max(0, Math.floor((W - s.length) / 2))) + s
+    const rows = ['Do you trust the contents of this directory?', CWD, '', 'Grok Build may run or modify contents in this directory,', 'posing security risks.', '', `Yes, proceed${' '.repeat(17)}y`, `No, quit${' '.repeat(21)}n`, '', '1.0.116']
+    process.stdout.write(`\x1b[?25l\x1b[2J\x1b[H${rows.map(mid).join('\r\n')}`)
+    return
+  }
   const lines = [...said]
-  if (asking) {
+  if (asking && P.look === 'grok') {
+    const opts = ['Yes, proceed', `Always allow: ${asking.command.split(' ')[0]}`, 'No, reject (type to add feedback)']
+    lines.push('', '◆ Waiting for you 1s        [stop]', '', 'Allow command?', asking.command, '', ...opts.map((o, i) => `${i + 1} (${i ? '○' : '●'}) ${o}`), '', '1-3 select  Tab next option  Ctrl+o always-approve  Ctrl+c cancel  Esc back')
+  } else if (asking) {
     const first = asking.command.split(' ')[0]
     const opts = ['Yes, run command', `Yes, and always allow in this conversation for commands that start with '${first}'`, `Yes, and always allow for commands that start with '${first}' (Persist to settings.json)`, 'No, cancel']
     lines.push('', 'Requesting permission for:', asking.command, 'Run this command?', ...opts.map((o, i) => `${i === asking.at ? '>' : ' '} ${i + 1}. ${o}`), '', asking.quiet ? '  ↑/↓ Navigate' : '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', ...(asking.amend != null ? [`  Tell Antigravity what to do instead: ${asking.amend}`] : []), 'esc to cancel')
   } else {
     if (working) {
       if (P.look === 'agy') lines.push('', `Thinking... ${secs()}s`)
+      else if (P.look === 'grok') lines.push('', `⠧ Thinking… ${secs()}s        ${secs()}s ⇣1.2k [stop]`)
       else if (P.look === 'ink') lines.push('', `⠋ Thinking… (esc to cancel, ${secs()}s)`)
       else lines.push('', `⠋ Working… (${secs()}s · esc to interrupt)`)
     }
     if (P.look === 'agy') for (const q of waiting) lines.push(`▸ ${q.split('\n')[0]} (alt+m to send immediately)`)
     if (P.look === 'agy' && working) lines.push('esc to cancel')
     const typed = box.split('\n')
-    if (P.look === 'plain') {
+    if (P.look === 'grok') {
+      lines.push('', '─'.repeat(W), ...typed.map((l, i) => `${i ? '  ' : '❯ '}${l}`), '─'.repeat(W), '  Ctrl+. shortcuts')
+    } else if (P.look === 'plain') {
       lines.push('', '─'.repeat(W), ...typed.map((l, i) => `${i ? '  ' : '> '}${l}`), '─'.repeat(W), `  ${P.foot || '? for shortcuts'}`)
     } else {
       const hint = P.look === 'agy' ? 'Ask anything, @ for files, / for commands' : 'Type your message or @path/to/file'
@@ -229,7 +269,7 @@ function begin(text, how) {
   said.push('', ...text.split('\n').map((l, i) => `${i ? '  ' : '> '}${l}`))
   logSaid('user', text)
   const m = /^ask (.+)$/.exec(text.trim())
-  if (m && KIND === 'agy') {
+  if (m && (KIND === 'agy' || KIND === 'grok')) {
     asking = { command: m[1], at: 0, amend: null }
     tell('blocked')
     draw()
@@ -290,7 +330,7 @@ function submit() {
   const text = box.trim()
   box = ''
   if (!text) { draw(); return }
-  if (KIND === 'agy' && !working && /^\/(clear|new)$/.test(text)) {
+  if ((KIND === 'agy' || KIND === 'grok') && !working && /^\/(clear|new)$/.test(text)) {
     note('tui-events.log', { ev: 'cleared', text })
     sid = crypto.randomUUID()
     logFile = null
@@ -325,13 +365,25 @@ let pasting = null
 let pastedAt = 0
 let escAt = 0 // the first Esc of two, for one that stops on the second
 function key(k) {
+  if (trusting) {
+    if (k === 'n') process.exit(0)
+    if (k !== 'y') return
+    trusting = false
+    fs.mkdirSync(path.dirname(trusted), { recursive: true })
+    fs.appendFileSync(trusted, `["${CWD}"]\n`)
+    if (opening) begin(opening, 'turn')
+    return
+  }
   if (asking) {
     const pick = (i) => {
       const a = asking
       asking = null
       if (i < 3) { note('tui-events.log', { ev: 'answered', text: a.command, key: String(i + 1) }); run(`ran ${a.command}`) } else { note('tui-events.log', { ev: 'cancelled', text: 'permission' }); said.push('', 'Cancelled.'); tell('idle') }
     }
-    if (asking.amend != null) {
+    if (P.look === 'grok') {
+      if (/^[12]$/.test(k)) pick(Number(k) - 1)
+      else if (k === '3' || k === '\x03') pick(3)
+    } else if (asking.amend != null) {
       if (k === '\r') { const a = asking; asking = null; note('tui-events.log', { ev: 'amended', text: a.amend }); finish(`Not run. You said: ${a.amend}`) } else if (k === '\x7f') asking.amend = asking.amend.slice(0, -1); else if (k !== '\x1b') asking.amend += k.replace(/\x1b\[20[01]~/g, '')
     } else if (/^[1-4]$/.test(k)) pick(Number(k) - 1)
     else if (k === '\x1b[A' || k === '\x1bOA') asking.at = Math.max(0, asking.at - 1)
@@ -389,5 +441,5 @@ process.stdin.on('data', (chunk) => {
   draw()
 })
 said.push(KIND === 'agy' ? 'Antigravity CLI (stand-in)' : `${BIN} (stand-in)`)
-if (opening) begin(opening, 'turn')
+if (opening && !trusting) begin(opening, 'turn')
 else { tell('idle'); draw() }

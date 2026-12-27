@@ -945,6 +945,13 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
   // eslint-disable-next-line no-control-regex
   const plain = (data?.ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')
   const tail = plain.split('\n').filter((l) => l.trim() && !/^[─━\s]+$/.test(l)).slice(-12).join('\n')
+  // Grok Build's own menus at its start (trusting a folder, signing in, a notice): each row's words, with
+  // the key for it at the row's end.
+  const menu = agent.kind === 'grok' && !q ? [...tail.matchAll(/^\s*(\S.*?\S)\s{2,}([a-z])\s*$/gm)].slice(-2).map((m) => ({ label: m[1], key: m[2] })) : []
+  const byKey = /\bquit$/i.test(menu.at(-1)?.label || '') ? menu : [] // (each ends in its Quit)
+  // (Drawn in the middle of its terminal: only its words, down to the menu.)
+  const asked = byKey.length ? tail.split('\n').map((l) => l.trim()) : null
+  const shown = asked ? asked.slice(0, asked.findIndex((l) => l.startsWith(byKey[0].label))).join('\n') : tail
   const send = async (steps, picked) => {
     setBusy(true)
     // Which question it answers, and what you picked: with your computer offline, the phone keeps
@@ -961,14 +968,16 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
       {agent.setup === 'trust' && <p className="blocked-why">{t('{name} asks whether you trust the files in this folder. If you say yes, it can read and change them; say no to stop it.', { name: agent.kindLabel || t('The agent') })}</p>}
       {q ? <Question q={q} send={send} busy={busy} keysIn={pane} /> : (
         <>
-          <pre className="blocked-screen">{tail || t('Loading…')}</pre>
+          <pre className="blocked-screen">{shown || t('Loading…')}</pre>
           <div className="blocked-actions">
             {agent.kind === 'agy' && <button className="btn primary" onClick={() => onKey(['ctrl+k'])}><kbd>⌃K</kbd> {t('Approve')}</button>}
             {agent.kind === 'agy' && <button className="btn" onClick={() => onKey(['alt+j'])}><kbd>⌥J</kbd> {t('Next')}</button>}
             {agent.kind === 'gemini' && <button className="btn" onClick={() => onKey(['ctrl+y'])}><kbd>⌃Y</kbd> {t('Auto-approve')}</button>}
-            {['1', '2', '3'].map((k) => <button key={k} className="btn" onClick={() => onKey([k])}>{k}</button>)}
-            <button className={`btn${agent.kind === 'agy' ? '' : ' primary'}`} onClick={() => onKey(['enter'])}>Enter</button>
-            <button className="btn" onClick={() => onKey(['esc'])}>Esc</button>
+            {byKey.length > 0 ? byKey.map((x) => <button key={x.key} className="btn" onClick={() => onKey([x.key])}>{x.label}</button>) : <>
+              {['1', '2', '3'].map((k) => <button key={k} className="btn" onClick={() => onKey([k])}>{k}</button>)}
+              <button className={`btn${agent.kind === 'agy' ? '' : ' primary'}`} onClick={() => onKey(['enter'])}>Enter</button>
+              <button className="btn" onClick={() => onKey(['esc'])}>Esc</button>
+            </>}
           </div>
         </>
       )}
