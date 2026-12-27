@@ -12,7 +12,9 @@
 // no Dictations, Whiteboards, Files or Folders row, and New space's icon isn't Studio's. On a
 // 1280x800 window with the meetings' list long, the sidebar scrolls as one (no list in it scrolls on
 // its own), Spaces' heading stays in sight however far it's scrolled, and the window is never pushed
-// up past the top bar; Spaces fold to how many there are, and stay folded after a reload.
+// up past the top bar; Spaces fold to how many there are, and stay folded after a reload. An agent
+// with no name is called one thing in the sidebar, its tab, its header, the board, ⌘K, Agent Map and
+// Needs You.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, checks, until, browser, page, shot, TEST, ROOT } from '../lib/harness.mjs'
@@ -240,6 +242,38 @@ try {
   ok(errors.filter((e) => !/\/api\/\S+ due to access control checks/.test(e)).length === 0, 'no page errors', errors)
   await ctx.close()
   await kit.api(`/meetings/${live.id}/stop`, {}).catch(() => {})
+
+  // ---------- An agent nobody has named ----------
+  // One name wherever it's listed: its agent's own, not "agent", its tab's number (as herdr calls a
+  // tab nobody named) or "Untitled".
+  await part('an unnamed agent', async () => {
+    const dir = path.join(kit.home, 'unnamed-app')
+    fs.mkdirSync(dir, { recursive: true })
+    const a = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: '2', newSpace: 'Unnamed', prompt: 'ask npm run deploy' })
+    await until(async () => (await kit.api('/fleet')).agents.find((x) => x.paneId === a.paneId)?.status === 'blocked', 30000, 300)
+    const v = await page(b, kit.url, { mode: 'light', theme: 'sky', height: 950 })
+    const q = v.p
+    await q.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await q.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), a.paneId)
+    const said = {}
+    const see = async (where, loc) => { said[where] = ((await until(async () => { const x = (await loc.first().innerText().catch(() => '')).trim(); return x && x }, 10000)) || '(not there)').split('\n')[0] }
+    await see('the sidebar', q.locator('.rail .ws', { hasText: 'Unnamed' }).locator('.tab-row .tab-name'))
+    await see('its tab', q.locator('.ws-tab.main .ws-tab-name'))
+    await see('its header', q.locator('.console .console-title'))
+    await see('the Agents board', q.locator('.board .tile', { hasText: 'Unnamed' }).locator('.tile-title'))
+    await shot(q, `${tag}rail-unnamed`)
+    await q.keyboard.press('ControlOrMeta+KeyK')
+    await q.locator('.palette input').fill('unnamed-app')
+    await see('⌘K', q.locator(`.pal-item[data-id="${a.paneId}"] .pal-text`))
+    await q.keyboard.press('Escape')
+    await q.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:map' } })))
+    await see('Agent Map', q.locator('.am-row.s-blocked .am-name'))
+    await q.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-needs-you', { detail: {} })))
+    await see('Needs You', q.locator('.ny-panel .ny-item', { hasText: 'npm run deploy' }).locator('.ny-name, .ny-agent, .ny-who'))
+    ok(Object.values(said).every((x) => x === 'Claude Code'), 'an agent with no name is called Claude Code in every list', said)
+    ok(v.errors.filter((e) => !/\/api\/\S+ due to access control checks/.test(e)).length === 0, 'an unnamed agent: no page errors', v.errors)
+    await v.ctx.close()
+  })
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

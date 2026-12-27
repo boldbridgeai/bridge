@@ -24,7 +24,7 @@
 // people and 160 names in memory: the same pages, and Memory's page grouped, folded and searched,
 // in a light and a dark theme, and on 375, 390 and 430 px phones, each fitting the screen.
 // Last, a computer of its own with Meeting Insights never set: on by itself at the fifth meeting,
-// said once on Meetings with Show Insights (Insights, at Meetings) and Turn off, its switch in
+// said once on Meetings with Show Meeting Insights (Insights, at Meetings) and Turn off, its switch in
 // Settings › Meetings & Voice › Meetings on and
 // saying when (and not in Beta Features), and not on again once turned off. And one from before
 // 3.22.0 with its Beta Features switch turned off: off, and not on by itself at the fifth.
@@ -239,7 +239,7 @@ try {
   const tabBtn = (v) => p.locator(`.mt-view .seg button[data-view="${v}"]`)
   ok(!!(await until(() => tabBtn('people').isVisible(), 15000)) && !(await tabBtn('insights').count()), 'on: People a tab of Meetings, and no Insights tab (it\'s in Insights)')
   await openInsightsIn(p)
-  ok(!!(await until(async () => /No meetings to add up yet\..*Record a meeting and Insights adds it up here.*After 5 meetings: when in the week you meet/s.test(await meetSec().locator('.mi-empty').innerText().catch(() => '')), 8000)), 'Insights\' Meetings with no meetings says what it needs, and what comes after 5')
+  ok(!!(await until(async () => /No meetings to add up yet\..*Record a meeting and Meeting Insights adds it up here.*After 5 meetings: when in the week you meet/s.test(await meetSec().locator('.mi-empty').innerText().catch(() => '')), 8000)), 'Insights\' Meetings with no meetings says what it needs, and what comes after 5')
   await openMeetings()
   await tabBtn('people').click()
   ok(!!(await until(async () => /Nobody here yet\..*Record a meeting and the people in it show up here.*After 3 meetings with invites/s.test(await p.locator('.mi-people').innerText().catch(() => '')), 8000)), 'and so does People')
@@ -629,17 +629,17 @@ try {
   await openMeetingsIn(ow.p)
   const note = ow.p.locator('.mt-insights-on')
   ok(!!(await until(() => note.isVisible(), 10000)) && /Meeting Insights is on\. With 5 meetings recorded on this computer, Insights and People add them up.*Its switch is in Settings › Meetings & Voice › Meetings › Meeting Insights\./s.test(await note.innerText()) && !/beta/i.test(await note.innerText()) && (await note.locator('button', { hasText: 'Turn off' }).count()) === 1 && (await ow.p.locator('.mt-view .seg button[data-view="people"]').count()) === 1,
-    'Meetings says so, with where its switch is, Show Insights and Turn off, and the People tab is there', await note.innerText().catch(() => ''))
+    'Meetings says so, with where its switch is, Show Meeting Insights and Turn off, and the People tab is there', await note.innerText().catch(() => ''))
   ok(!(await ow.p.locator('.mt-view .seg button[data-view="insights"]').count()), 'and no Insights tab: Meeting Insights is in Insights')
   await shot(ow.p, `${tag}insights-on-by-itself`)
-  // Show Insights: Insights, at its Meetings section. (Its "said" held back here, so the note stays
+  // Show Meeting Insights: Insights, at its Meetings section. (Its "said" held back here, so the note stays
   // for Turn off below.)
   await ow.ctx.route('**/api/meetings/auto-insights', (r) => r.abort())
-  await note.locator('button', { hasText: 'Show Insights' }).click()
+  await note.locator('button', { hasText: 'Show Meeting Insights' }).click()
   ok(!!(await until(async () => {
     const [sec, body] = await Promise.all([ow.p.locator('.ip [data-section="meetings"]').boundingBox(), ow.p.locator('.ip .ip-body').boundingBox()])
     return sec && body && (await ow.p.locator('.ip [data-section="meetings"] .mi').isVisible()) && Math.abs(sec.y - body.y) < 40
-  }, 15000)), 'Show Insights opens Insights at its Meetings section, Meeting Insights there')
+  }, 15000)), 'Show Meeting Insights opens Insights at its Meetings section, Meeting Insights there')
   await ow.ctx.unroute('**/api/meetings/auto-insights')
   await ow.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'meeting-insights' } })))
   const sw = ow.p.locator('[data-setting="meeting-insights"] .st-check')

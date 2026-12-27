@@ -153,7 +153,7 @@ function useView() {
 }
 
 // What a task says about when, and where it is.
-const STATUS = { open: tx('To do'), doing: tx('Chief of Staff is on it'), waiting: tx('Waiting on you') }
+const STATUS = { open: tx('To do'), doing: tx('Chief of Staff is on it'), waiting: tx('Needs You') }
 const ANSWER = { accepted: tx('You accepted'), tentative: tx('You said maybe'), declined: tx('You declined'), none: tx('Not answered yet'), organizer: tx('You organised it') }
 const ANSWER_ICON = { accepted: 'check', tentative: 'unknown', declined: 'x', none: 'clock', organizer: 'users' }
 

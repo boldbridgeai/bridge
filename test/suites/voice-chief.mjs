@@ -26,7 +26,7 @@
 //   stay in the chat.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, OUT } from '../lib/harness.mjs'
+import { startKit, startSpeechModels, checks, until, sleep, browser, page, shot, noServiceWorker, TEST, OUT, redIn } from '../lib/harness.mjs'
 
 const { ok, done } = checks('voice-chief')
 
@@ -236,6 +236,9 @@ try {
     await listens(p)
     const line = await cardLine(p)
     ok(/Listening… press Talk again when you're done/.test(line), 'tapped: it listens on, and says to press Talk again when you\'re done (not to let go)', line)
+    const red = await redIn(p, '.talk-btn, .talk-card')
+    ok(!red.length, 'listening isn\'t red: that\'s a meeting recording\'s', red)
+    await shot(p, `${tag}talk-listening`)
     await sleep(1200)
     await p.keyboard.press('Enter')
     ok(!!(await until(() => prompts.at(-1) === 'Anything new.', 8000, 100)), 'pressed again: what was said goes to the Chief of Staff', prompts.at(-1))

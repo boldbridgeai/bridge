@@ -569,6 +569,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .tile-blocked { border-color: color-mix(in srgb, var(--needs) 50%, transparent); background: color-mix(in srgb, var(--needs) 6%, var(--pane-2)); }
 .tile-main { text-align: left; padding: 14px 15px 6px; display: grid; gap: 6px; min-width: 0; }
 .tile-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.tile-failed { flex: none; margin-left: auto; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--ink-2); font-size: 11px; font-weight: 600; }
 .tile-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-meta { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-3); min-width: 0; white-space: nowrap; overflow: hidden; }
 .tile-meta span { overflow: hidden; text-overflow: ellipsis; }
@@ -1157,7 +1158,11 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 
 /* ============ Composer v2 ============ */
 .composer-stack { width: 100%; max-width: min(1040px, max(860px, 74%)); margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
-.composer.rec { border-color: color-mix(in srgb, var(--critical) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--critical) 12%, transparent); }
+/* Listening (dictation, Ask, Computer Use): the microphone and how loud, in the app's own colour. Red,
+   and the red dot, are a meeting recording's alone. */
+.composer.rec { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.listen-mic { flex: none; color: var(--accent); animation: sp-listen 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .listen-mic { animation: none; } }
 .comp-note { font-size: 12px; color: var(--ink-2); padding: 0 6px; max-width: 820px; margin: 0 auto 4px; }
 .voice-setup { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); font-size: 12.5px; }
 .voice-setup p { margin: 0; color: var(--ink-2); line-height: 1.45; }
@@ -1176,13 +1181,12 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .attach-chip button:hover { background: var(--pane-3); color: var(--ink); }
 .send.mic { background: var(--pane-3); color: var(--ink); }
 .send.mic:not(:disabled):hover { background: var(--accent-fill); color: #fff; }
-.send.rec-stop { background: var(--critical); }
 .rec-bar { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 2px 4px; }
 .rec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--critical); animation: pulse-r 1.2s ease-in-out infinite; }
 @keyframes pulse-r { 50% { opacity: .35; } }
 .rec-time { font: 600 13px var(--font-mono); font-variant-numeric: tabular-nums; }
 .rec-meter { flex: 1; height: 6px; border-radius: 999px; background: var(--pane-3); overflow: hidden; }
-.rec-meter span { display: block; height: 100%; background: var(--critical); transform-origin: left; transition: transform .08s linear; }
+.rec-meter span { display: block; height: 100%; background: var(--accent-fill); transform-origin: left; transition: transform .08s linear; }
 .rec-cancel { font-size: 12.5px; color: var(--ink-2); padding: 4px 8px; border-radius: 7px; }
 .rec-cancel:hover { background: var(--pane-3); }
 .app.narrow .composer textarea { font-size: 16px; } /* stops iOS zooming into the field */
@@ -4100,6 +4104,8 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .mc-chip.going { color: var(--ink); }
 .mc-chip.going > .icon:first-child { color: var(--accent); }
 .mc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Something needs you on another computer: a dot, as the number counts them all (needs.js). */
+.needs-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--needs); }
 .mc-needs { min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--needs-fill); color: #fff; font: 600 10.5px/17px var(--font); text-align: center; }
 .mc-menu { left: 0; right: auto; width: 300px; max-width: calc(100vw - 24px); }
 .mc-head { padding: 6px 9px 4px; font: 600 10.5px var(--font); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); }
@@ -4215,7 +4221,8 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 /* ---------- The phone's top bar (App.jsx) and the line under it (TopNotes.jsx) ----------
    What needs you now (a recording, an agent waiting), then search and Settings at the right edge:
    each a 40px target, nothing clipped. .top-right's children join the bar's own row, so their order
-   is set here; the devices menu gives way first (its name, then the mark, on the smallest phones). */
+   is set here. The computer's name keeps its room: while a meeting records, and on the smallest
+   phones, the mark, Focus and Sounds leave the bar (the last two are in More's sheet always). */
 .app.narrow .topbar { height: calc(52px + var(--safe-top)); gap: 4px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); }
 .app.narrow .top-left { flex: 0 1 auto; min-width: 0; gap: 6px; margin-right: auto; }
 .app.narrow .top-right { display: contents; overflow: visible; }
@@ -4231,7 +4238,15 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .app.narrow .mc-chip:active, .app.narrow .mc-chip[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .app.narrow .mc-chip > .mc-caret { flex: none; color: var(--ink-3); }
 .app.narrow .mc-name { max-width: 30vw; }
-@media (max-width: 359px) { .app.narrow .mc-name, .app.narrow .mc-chip > .mc-caret, .app.narrow .topbar .mark { display: none; } }
+@media (max-width: 599px) {
+  .app.narrow .topbar:has(.rec-pill) :is(.mark, .focus-btn, .sound-btn) { display: none; }
+  .app.narrow .topbar:has(.rec-pill) .mc-name { max-width: none; }
+}
+@media (max-width: 359px) {
+  .app.narrow .topbar :is(.mark, .focus-btn, .sound-btn), .app.narrow .mc-chip > .mc-caret { display: none; }
+  .app.narrow .mc-name { max-width: none; }
+  .app.narrow .topbar:has(.rec-pill) .mc-chip:not(.going) > .icon:first-child { display: none; }
+}
 .settings-btn { position: relative; }
 .top-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-fill); box-shadow: 0 0 0 2px var(--pane); }
 /* A window showing another computer that can't reach it just now (Machines.jsx AwayNote). */
@@ -4306,6 +4321,20 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 @media (max-width: 600px) { .chat-term-note .term-why { display: none; } .chat-term-note { flex-wrap: nowrap; } }
 .chat-term-note.problem > .icon { color: var(--warning); }
 .away-note { position: static; flex: none; margin: 10px 14px; }
+/* Chat may be behind its agent's terminal (Console.jsx BehindNote): a quiet line where what's missing
+   would be. */
+.chat-behind { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--ink-3); font-size: 12.5px; line-height: 1.45; }
+.chat-behind > .icon { flex: none; color: var(--warning); }
+.chat-behind > span { min-width: 0; }
+.chat-behind .btn { flex: none; }
+@media (max-width: 600px) { .chat-behind { flex-wrap: nowrap; } .chat-behind .btn { min-height: 40px; } }
+/* Scrolled up in Chat: back to the newest message. It takes no room of its own. */
+.chat-newest { position: sticky; bottom: 12px; z-index: 6; height: 0; display: flex; justify-content: center; align-items: flex-end; pointer-events: none; }
+.chat-newest button { pointer-events: auto; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 34px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--pane); color: var(--ink-2); font-size: 12.5px; font-weight: 550; box-shadow: var(--shadow-lg); cursor: pointer; }
+.chat-newest button:hover { color: var(--ink); background: var(--pane-2); }
+.chat-newest .news { padding: 0 14px 0 11px; color: var(--ink); }
+.chat-newest .news .icon { color: var(--accent); }
+.app.narrow .chat-newest button { min-width: 44px; height: 44px; }
 .tab-path .tp-away { color: var(--warning); }
 .term-empty p { max-width: 440px; }
 .msg .term-reply { margin: 0; font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: none; }

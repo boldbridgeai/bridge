@@ -247,6 +247,7 @@ try {
   {
     const { p, errors } = await open({ mode: 'dark', theme: 'midnight', phone: true })
     await openMeeting(p, C.id)
+    await p.locator('.mt-top').tap()
     await p.waitForSelector('.mt-meta .mt-tag', { timeout: 10000 })
     let f = await phoneFaults(p, '.mt-view')
     ok(!f.wider && !f.past?.length && !f.small?.length && !f.covered?.length && !f.zooms?.length, 'a phone: its tags fit, each a whole target', f)

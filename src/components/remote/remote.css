@@ -228,7 +228,6 @@ p.rs-locked { margin: 0; }
 .cp-dot { width: 7px; height: 7px; border-radius: 50%; background: #3e63dd; animation: cp-beat 1.4s ease-in-out infinite; }
 .cp-tile.s-done .cp-dot { background: #30a46c; animation: none; }
 .cp-tile.s-paused .cp-dot, .cp-tile.s-confirm .cp-dot { background: #e2a336; }
-.cp-tile.s-listening .cp-dot { background: #e5484d; }
 @keyframes cp-beat { 50% { opacity: .35; } }
 .cp-caption { grid-column: 2; margin: 0; max-width: 320px; max-height: 4.2em; overflow: hidden; padding: 6px 10px; border-radius: 10px; color: #fff; background: rgba(17, 17, 19, .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 2px 12px rgba(0, 0, 0, .18); font-weight: 400; }
 .cp-says { color: rgba(255, 255, 255, .7); }

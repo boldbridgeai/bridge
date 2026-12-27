@@ -2,7 +2,7 @@
 .ask-bar { display: flex; align-items: center; gap: 10px; width: 100%; max-width: min(1040px, max(860px, 74%)); min-width: 0; margin: 0 auto 8px; }
 .ask-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px 0 11px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 500 12.5px var(--font); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ask-btn:hover { background: var(--pane-2); }
-.ask-btn.on { border-color: color-mix(in srgb, var(--critical) 45%, var(--line-2)); background: color-mix(in srgb, var(--critical) 9%, var(--pane)); color: var(--critical); }
+.ask-btn.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); background: color-mix(in srgb, var(--accent) 9%, var(--pane)); color: var(--accent); }
 .ask-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
 .ask-line.error { color: var(--ink-2); }
 .ask-act { flex: none; }
@@ -21,12 +21,13 @@
 .st-better { margin-top: 2px; }
 
 /* Talk to Chief of Staff (Talk.jsx). The Talk button: in the top bar, on the card, above the Chief of
-   Staff's message box. Calm: the colour is the icon's, red only while it listens. */
+   Staff's message box. Calm: the colour is the icon's, on the whole button while it listens (red is a
+   meeting recording's). */
 .talk-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 500 12.5px var(--font); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .talk-btn:hover { background: var(--pane-2); }
 .talk-btn > svg { color: var(--accent); }
-.talk-btn.on { border-color: color-mix(in srgb, var(--critical) 45%, var(--line-2)); background: color-mix(in srgb, var(--critical) 9%, var(--pane)); color: var(--critical); }
-.talk-btn.on > svg { color: var(--critical); }
+.talk-btn.on { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); background: color-mix(in srgb, var(--accent) 9%, var(--pane)); color: var(--accent); }
+.talk-btn.on > svg { color: var(--accent); }
 .talk-btn.round { width: 32px; padding: 0; justify-content: center; }
 .topbar .talk-btn { height: 28px; }
 
@@ -37,14 +38,14 @@
 .talk-card.talk-only-sends { padding: 10px 12px; }
 .talk-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .talk-mark { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--pane-2); color: var(--accent); }
-.talk-mark.on { color: var(--critical); background: color-mix(in srgb, var(--critical) 9%, var(--pane)); }
+.talk-mark.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--pane)); }
 .talk-title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-title .link-btn { color: inherit; text-decoration: none; font-weight: 600; }
 .talk-x { flex: none; }
 .talk-line { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.4; min-width: 0; }
 .talk-line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .talk-line.error { color: var(--ink-2); }
-.talk-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--critical); animation: talk-pulse 1.2s ease-in-out infinite; }
+.talk-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: talk-pulse 1.2s ease-in-out infinite; }
 .talk-dot.follow { background: var(--accent); }
 @keyframes talk-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .talk-dot { animation: none; } }

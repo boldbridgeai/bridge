@@ -14,6 +14,7 @@ import { randomInt, randomUUID, createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
+import { makeChatLag } from './chatlag.js'
 import { startsNew } from '../shared/newchat.js'
 import { transcript, earlier, replyDiffs, markUndone, preview, previewFrom, opening, locate, imageFrom, written, readsLog, whyNoSession, words, forget as forgetLog, modelOf as loggedModel } from './transcripts.js'
 import { makeTermChat } from './termchat.js'
@@ -65,6 +66,7 @@ import * as conductor from './conductor.js'
 import * as savedPrompts from './prompts.js'
 import { search as searchSessions } from './search.js'
 import { makeFinder } from './find.js'
+import { make as makeFindMine } from './findmine.js'
 import { SESSION_ID } from '../shared/findclean.js'
 import http from 'node:http'
 import { makeQuota, makeWeather, makeMortgage } from './feeds.js'
@@ -236,7 +238,7 @@ import * as needsYou from './needsyou.js'
 import * as agentMap from './agentmap.js'
 import * as home from './home.js'
 import * as engagedJs from './engaged.js'
-import { blocking, isQuiet, compare as needsOrder } from '../shared/focus.js'
+import { blocking, isQuiet, needsOf, HERE, compare as needsOrder } from '../shared/focus.js'
 import { nowOf } from '../shared/now.js'
 import { parse as parseSchedule } from '../shared/schedule.js'
 import { isTile, USES } from '../shared/homelayout.js'
@@ -474,6 +476,7 @@ const remote = makeRemote({
   onTick: (id) => relay.letBackIn(id),
   tell: (ev) => screenTell.tell(ev), onChange: () => screenTell.changed(), notifyTo: () => screenTell.notifyTo(), blockThere: (hop, id) => screenTell.blockThere(hop, id),
   version: VERSION, openApp: (go) => fixes.openBridge(go), here: (req) => atThisComputer(req),
+  meetingNow: () => meetings.recording(),
   // (Insights' count last: it never comes before an agent's use of the screen ending.)
   onAgentEnd: (x) => { screenUse.onRemoteEnd(x); screenPilot.onRemoteEnd(x); mytime.ran(x.started, x.seconds) },
 })
@@ -1280,6 +1283,8 @@ const agyChat = makeAgyChat({ rt, sentTo: termChat.sentTo, signedIn: agySignedIn
   console.log(`chat: ${adapter(a.kind).label} (${a.paneId}) goes on in another conversation now: what was sent ${Math.round(ago / 1000)} s ago wasn't in the one it had`)
 } })
 const lookFor = (a, o) => (a.kind === 'agy' ? agyChat.look(a) : whose.look(a, o))
+// Its log found and read, and still without what its terminal shows or what was sent: chatlag.js.
+const chatLag = makeChatLag({ read: (id, n) => rt.read(id, n), missing: whose.missing, late: LOG_LATE })
 const typedLooks = new Map() // pane -> the look due after an Enter in it
 rt.useFinder?.({
   seek: (paneId) => { findAgent(paneId).then((a) => lookFor(a)).catch(() => { /* closed since */ }) },
@@ -1300,7 +1305,7 @@ onTyped((paneId, text, agent, entered = Date.now()) => {
   if (startsNew(agent.kind, text) && (agent.kind !== 'claude' || /^\s*\/clear/i.test(text)) && !mid && rt.leave) {
     rt.leave(paneId, entered).then(() => { for (const push of chatStreams.get(paneId) || []) push(); pushFleet() }, () => { /* closed since */ })
   }
-  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId)
+  if (adapter(agent.kind).sessionId === 'discover' && !agent.sessionId) rt.lookForSession?.(paneId, text)
   // With its Chat closed too: its tile, and what a restart resumes, go on with it as well.
   if (ownLog(agent.kind) || agent.kind === 'agy') for (const s of [0.3, 1, 3, 10, 30]) setTimeout(async () => { try { await lookFor(await findAgent(paneId), { now: true }) } catch { /* closed since */ } }, s * 1000).unref()
 })
@@ -1322,7 +1327,11 @@ async function chatOf(a, ...more) {
   const saying = (x) => (stopped ? { ...x, messages: [...(x.messages || []), { id: `stopped-${stopped.ts}`, role: 'event', status: 'failed', error: true, ...stopped }] } : x)
   if (own && !a.sessionId && whose.unsure(a.paneId)) t = { ...t, why: 'unsure' }
   else if (own && !a.sessionId && whose.unreadable(a.paneId)) t = { ...t, why: 'unreadable' }
-  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages, whose.since(a.paneId) || 0))))) return is(saying(withTidy(t, a)), a)
+  if (t.supported && !t.why && (own || (t.messages?.length && (a.kind !== 'agy' || termChat.matches(a.paneId, t.messages, whose.since(a.paneId) || 0))))) {
+    // (behind: Chat says it may be, with its terminal a tap away, until it isn't.)
+    if (own && await chatLag.look(a, t, locate(a.kind, a.sessionId, a.cwd))) { t = { ...t, behind: true }; sayBehind(a) }
+    return is(saying(withTidy(t, a)), a)
+  }
   const problem = await chatProblem(a, t)
   // (Claude Code or Codex with no log yet, nothing wrong: what's sent shows as sending meanwhile.)
   if (own && !problem) return is(t, a)
@@ -1344,6 +1353,13 @@ function behind(a) {
 // without what was sent to it (behind). Said in server.log once for each conversation and reason,
 // with its CLI's version and what was looked at.
 const problemsSaid = new Set()
+async function sayBehind(a) {
+  const key = `${a.paneId}|${a.sessionId || ''}|behind`
+  if (problemsSaid.has(key)) return
+  problemsSaid.add(key)
+  const version = await versionOf(a.kind).catch(() => null)
+  console.log(`chat: ${adapter(a.kind).label}${version ? ` ${version}` : ''} (${a.paneId}) may be behind: its terminal shows what the log found for it doesn't have, or what was sent isn't in it`)
+}
 async function chatProblem(a, t) {
   // (For one with its own log: only what that would have, not a command to it, nor its Enter; after a
   // /clear, only since.)
@@ -3077,6 +3093,12 @@ app.get('/api/find', wrap(async (req, res) => {
   const out = await finder.find({ q: String(q || ''), names: names === '1', all: all === '1', id: id ? String(id) : null, limit, signal: leaving(req, res) })
   return { ...out, computer: relay.thisName() }
 }))
+// ⌘K's Meetings, To-dos and Dictations, by name and by what was said in them (findmine.js).
+const findMine = makeFindMine({ meetings, todos, dictations })
+app.get('/api/find/mine', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  return findMine(String(req.query.q || ''), { limit: req.query.limit, signal: leaving(req, res) })
+}))
 // never: an agent closed before it got as far as a conversation (its log was never written), which
 // Resume starts fresh, as History says.
 app.get('/api/archive', wrap(async () => {
@@ -3976,7 +3998,7 @@ app.get('/api/dictation/fixes', wrap(() => ({ words: dictation.fixes() })))
 // Your dictations, kept on this computer (dictations.js): listed and searched, one whole, what
 // became of it, deleted (and put back, for Undo), all of them deleted, a recording kept and played,
 // an app's icon. An agent named by its pane only is named from the fleet.
-dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : a.title || a.tab || a.workspace || '', chief: !!a.chief } : null } })
+dictations.configure(cfg, { onChange: (ats) => dictNotes.changed(ats), agent: (id) => { const a = lastFleet?.agents?.find((x) => x.paneId === id); return a ? { name: a.chief ? 'Chief of Staff' : needsYou.nameOf(a), chief: !!a.chief } : null } })
 const said = (fn) => async (req, res) => { try { res.json(await fn(req)) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) } }
 app.get('/api/dictations', said((req) => dictations.list({ q: String(req.query.q || ''), before: req.query.before || null, limit: req.query.limit })))
 // The names said in each one kept go on memory's names (memoryview.js said).
@@ -6257,7 +6279,7 @@ app.get('/api/brief', wrap(async (req) => {
     lines.push({
       key: 'agents',
       text: f.down ? `${f.session ? `The herdr session ${f.session}` : 'herdr'} isn't running.${away}` : `${where}${working.length} working, ${needs.length} waiting on you, ${done.length} finished and unread.${away}`,
-      items: [...needs, ...done].slice(0, 5).map((a) => ({ paneId: a.paneId, status: a.status, label: a.title || a.tab || a.workspace })),
+      items: [...needs, ...done].slice(0, 5).map((a) => ({ paneId: a.paneId, status: a.status, label: needsYou.nameOf(a) })),
     })
   }
   // The chief of staff's own open tasks, the ones waiting on you first.
@@ -7144,9 +7166,17 @@ app.get('/api/needs-you', wrap(async (req) => {
   const linked = machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked')
   const there = linked.flatMap((m) => (Array.isArray(m.needs) ? m.needs : needsYou.fromAgents(m.agents))
     .map((i) => ({ ...i, machine: m.id, device: m.name, online: !!m.online, asOf: m.at, old: !Array.isArray(m.needs) })))
+  // (A cloud agent seen from two of your computers is one here, as it is on Home: home.js tidy.)
+  const all = [...here, ...there]
+  const one = new Set(home.tidy(all.map(home.fromNeeds)).map((i) => `${i.machine || HERE}|${i.nid}`))
+  // What needs you that only Home lists (Chief of Staff's tasks, a meeting that went wrong), by
+  // computer, and what's pinned there: so the inbox comes to the number Home does (needsOf).
+  const more = featureOn('home') ? await homeOf(req).then((h) => h.items.filter((i) => i.kind !== 'agent'), () => []) : []
+  const pins = featureOn('home') ? homeList.pins() : []
   return {
-    items: needsYou.order([...here, ...there]),
-    devices: [{ id: null, name, online: true }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, ...(m.notLetIn ? { notLetIn: true } : {}) }))],
+    items: needsYou.order(all.filter((i) => one.has(`${i.machine || HERE}|${i.id}`))),
+    onHome: needsOf({ items: more, pins }).by, pins,
+    devices: [{ id: null, name, online: true }, ...linked.map((m) => ({ id: m.id, name: m.name, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.needs), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
     // What other apps ask of you through Bridge AI's MCP server, here: a change to keep or discard,
     // a message for an agent to send or not (outside.js).
     outside: outside.waiting().map((x) => ({ ...x, change: outsideView(x) })),
@@ -7210,11 +7240,11 @@ const homeList = home.make({ waiting, tasks: homeTasks, meetings, unsent: (id) =
 // minute apart), an issue assigned to you (looked for in the background, at most every ten minutes),
 // an agent, another computer, a meeting, what models cost (once something this week has a cost: a
 // plan has none, so it would say only that no price is known).
-const homeHas = { issues: false, issuesAt: 0, todos: false, todosAt: 0, usage: false, usageAt: 0 }
+const homeHas = { issues: false, issuesAt: 0, todos: 0, todosAt: 0, usage: false, usageAt: 0 }
 function tilesThatHave(items) {
   const now = Date.now()
   if (now - homeHas.issuesAt > 10 * 60e3) { homeHas.issuesAt = now; issues.list().then((r) => { homeHas.issues = (r.issues || []).some((i) => i.assigned) }, () => {}) }
-  if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() > 0 } catch { /* none */ } }
+  todosOpen()
   if (now - homeHas.usageAt > 10 * 60e3) { homeHas.usageAt = now; costSince(new Date(now - 7 * 864e5)).then((x) => { homeHas.usage = x }, () => {}) }
   const agents = (lastFleet?.agents || []).filter((a) => !a.chief && !a.shellTab)
   const cal = calendar.cached()
@@ -7230,6 +7260,12 @@ function tilesThatHave(items) {
   if (homeHas.usage) has.push('usage')
   return has
 }
+// How many of your to-dos are open, a minute apart.
+function todosOpen() {
+  const now = Date.now()
+  if (now - homeHas.todosAt > 60e3) { homeHas.todosAt = now; try { homeHas.todos = todos.openCount() } catch { homeHas.todos = 0 } }
+  return homeHas.todos
+}
 // The Now tile's answer (shared/now.js), from what this computer has: a meeting recording, today's and
 // tomorrow's calendar as last read for the app (never a read of its own, so it asks macOS nothing),
 // what waits on you in focus order, the agents at work.
@@ -7241,7 +7277,7 @@ function homeNow(items) {
   const working = (lastFleet?.agents || []).filter((a) => a.status === 'working' && !a.shellTab && !a.chief)
   let said = null
   if (rec) { try { said = meetings.lastSaid(rec.id) } catch { /* not yet */ } }
-  return nowOf({ recording: rec ? { ...rec, said } : null, events: cal ? [...(cal.today || []), ...(cal.tomorrow || [])] : [], waits, working, calendar: !IS_MAC ? 'none' : cal ? 'ok' : calendar.state() })
+  return nowOf({ recording: rec ? { ...rec, said } : null, events: cal ? [...(cal.today || []), ...(cal.tomorrow || [])] : [], waits, working, todos: todosOpen(), calendar: !IS_MAC ? 'none' : cal ? 'ok' : calendar.unasked() ? 'setup' : calendar.state() })
 }
 // An Agent widget whose last run failed (and hasn't run since) waits on you, as Home's other failed runs do.
 function widgetsFailed() {
@@ -7296,7 +7332,9 @@ const tokenWords = (n) => (!n ? null : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M toke
 const widgetRead = {
   ...widgetModel,
   fleet: async () => lastFleet || fleetView(),
-  needs: async () => (await homeList.items()).map(home.needing).filter((i) => i.group === 'needs'),
+  // (This computer's alone, as every widget is; counted as Home counts them, shared/focus.js needsOf.)
+  needs: async () => needsOf({ items: [...await homeList.items(), ...widgetsFailed()].map(home.needing), pins: homeList.pins() }).items,
+  needsTotal: async () => needsOf({ items: [...await homeList.items(), ...widgetsFailed()].map(home.needing), pins: homeList.pins(), outside: outside.waiting(), slack: desk.waiting(), folders: await desk.foldersWaiting().catch(() => []), letIn: remote.waiting(), security: pqLocal.needs() }).total,
   meetings: async () => meetings.list().map((m) => ({ ...m, items: null })),
   calendar: async (days) => {
     const c = calendar.cached()
@@ -7320,8 +7358,8 @@ const widgetRead = {
 }
 // A widget's read failing is counted by why (source missing, signed out, timed out, other).
 const widgetCounted = (reason) => counts.add(`home.failed.${['missing', 'signedout', 'timedout'].includes(reason) ? reason : 'other'}`)
-app.get('/api/home', featureOff('home'), wrap(async (req) => {
-  await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
+// Everything Home lists, here and on your other computers, as the device asking may see it.
+async function homeOf(req) {
   const name = relay.thisName()
   const mine = [...await homeList.items(), ...widgetsFailed()].map((i) => ({ ...i, machine: null, device: name, online: true }))
   const linked = machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked')
@@ -7330,7 +7368,11 @@ app.get('/api/home', featureOff('home'), wrap(async (req) => {
     const from = own ? m.home : (Array.isArray(m.needs) ? m.needs : needsYou.fromAgents(m.agents)).map(home.fromNeeds)
     return from.map((i) => ({ ...i, machine: m.id, device: m.name, online: !!m.online, asOf: m.at, old: !own && !Array.isArray(m.needs) }))
   })
-  const items = home.tidy([...mine, ...there])
+  return { name, linked, items: home.tidy([...mine, ...there]) }
+}
+app.get('/api/home', featureOff('home'), wrap(async (req) => {
+  await machines.fresh({ maxAge: req.query.live ? 2500 : 8000 })
+  const { name, linked, items } = await homeOf(req)
   return {
     items,
     devices: [{ id: null, name, os: machines.OS, online: true, here: true }, ...linked.map((m) => ({ id: m.id, name: m.name, os: m.os, online: !!m.online, lastSeen: m.lastSeen, at: m.at, partial: !Array.isArray(m.home), ...(m.notLetIn ? { notLetIn: true } : {}) }))],
@@ -7764,8 +7806,23 @@ app.post('/api/updates/install', wrap((req) => {
   const forId = d?.kind === 'computer' && /^[\w-]{1,40}$/.test(String(req.headers['x-bridge-for-id'] || '')) ? String(req.headers['x-bridge-for-id']) : null
   const no = d ? remote.mayUpdate(d.id, forId) : null
   if (no) throw Object.assign(new Error(no), { status: 403, code: 'remoteAccess' })
-  return updates.install({ app: req.body?.app === true, auto: req.body?.auto === true })
+  const app = req.body?.app === true
+  if (req.body?.auto === true) return updates.install({ app, auto: true })
+  // A meeting recording to this computer, from here or from a phone: an update stops it, so it's asked
+  // about first (code 'recording', with the meeting). meeting: 'wait', the update goes in once it has
+  // ended (updates.js afterMeeting); 'now', it's stopped as Stop does, everything recorded kept, right
+  // before the update starts.
+  const rec = meetings.recording()
+  if (req.body?.meeting === 'wait' && (rec || meetings.busy())) return updates.afterMeeting({ app, title: rec?.title })
+  if (rec && req.body?.meeting !== 'now') throw Object.assign(new Error(`"${rec.title}" is recording, and updating stops it. Stop the recording first, then update.`), { status: 409, code: 'recording', data: { meeting: { id: rec.id, title: rec.title } } })
+  return updates.install({ app, before: stopRecordings })
 }))
+async function stopRecordings() {
+  const done = new Set()
+  for (let m; (m = meetings.recording()) && !done.has(m.id);) { done.add(m.id); await meetings.stop(m.id) }
+}
+// Not once the meeting ends after all.
+app.delete('/api/updates/after-meeting', wrap(() => updates.notAfter()))
 app.post('/api/updates/relaunch-dismiss', wrap(() => updates.dismissRelaunchFailed()))
 // Updating by itself while you're away (updates.js autoView): whether it's the time, and what it
 // waits for. The desktop app says what it waits for itself (POST, from this computer).

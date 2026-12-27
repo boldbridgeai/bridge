@@ -3,6 +3,7 @@ import { api } from '../api.js'
 import { isLeaving, whenStaying } from '../leaving.js'
 import { t } from '../i18n/index.js'
 import { ReportButton } from './CrashReport.jsx'
+import { installAsked, reloadFirst } from './meetings/first.jsx'
 
 // One broken view shouldn't blank the whole app: show what failed, in place, with a way out. full:
 // the whole window broke (the boundary around the app), so the way out is in the middle of the
@@ -49,7 +50,7 @@ export default class ErrorBoundary extends Component {
         <code>{String(error.message || error)}</code>
         <div className="crash-actions">
           <button className="btn" onClick={retry}>{t('Try again')}</button>
-          <button className="ghost-btn" onClick={() => location.reload()}>{t('Reload')}</button>
+          <button className="ghost-btn" onClick={() => reloadFirst()}>{t('Reload')}</button>
           <CopyDetails error={error} stack={stack} where={this.props.name} />
           <ReportButton where={this.props.name} error={error} stack={stack} />
         </div>
@@ -120,7 +121,7 @@ function CrashScreen({ name, error, stack, onRetry }) {
   }
   const install = async () => {
     setInstalling(true)
-    try { await api('/updates/install', { method: 'POST' }) } catch (e) { setInstalling(false); setUpd({ error: e.message }) }
+    try { const r = await installAsked({}, { onAsk: () => setInstalling(false) }); setInstalling(!!r.started) } catch (e) { setInstalling(false); setUpd({ error: e.message }) }
   }
   const reset = <button type="button" className={again ? 'btn primary' : 'btn'} onClick={resetLayout}>{t("Reset this window's layout")}</button>
   return (
@@ -132,7 +133,7 @@ function CrashScreen({ name, error, stack, onRetry }) {
         <code className="crash-msg">{String(error?.message || error)}</code>
         <div className="crash-acts">
           {again ? reset : <button type="button" className="btn primary" onClick={onRetry}>{t('Try again')}</button>}
-          <button type="button" className="btn" onClick={() => location.reload()}>{t('Reload')}</button>
+          <button type="button" className="btn" onClick={() => reloadFirst()}>{t('Reload')}</button>
           {again ? <button type="button" className="btn" onClick={onRetry}>{t('Try again')}</button> : reset}
         </div>
         <div className="crash-update">

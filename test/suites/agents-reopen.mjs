@@ -8,7 +8,10 @@
 //   any held up don't hold up the rest for long; the terminal host gone while it runs is the same;
 //   a message held for one whose program ends as it starts is never typed into the shell left there;
 //   one that can't be reopened keeps its tab, says why, is kept at the next start, and opens with Try
-//     Again once it can, or goes with Close.
+//     Again once it can, or goes with Close; it's in Needs You, with Try Again there too, on the phone
+//     as well, once however many starts it's tried in;
+//   one whose terminal never finishes opening says that after a while, the same way: Try Again starts
+//     it once more, and never two of it.
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -168,11 +171,36 @@ try {
   const says = await until(async () => { const x = (await note(p, M).count()) && (await note(p, M).first().innerText()); return /couldn't/.test(x || '') && x }, 8000, 100)
   ok(/couldn't be reopened/.test(says || '') && /Try Again/.test(says || '') && /Close/.test(says || ''), 'with Try Again and Close', says)
   await shot(p, `${tag}agents-reopen-failed`)
+  // In Needs You too, with Try Again; once, however often Bridge AI starts over.
+  const needs = async () => (await kit.api('/needs-you')).items.filter((i) => i.paneId === M)
+  const inList = await until(async () => { const x = await needs(); return x.length && x }, 8000, 200)
+  ok(inList?.length === 1 && inList[0].type === 'failed' && inList[0].reopen === true && /couldn't be reopened after Bridge AI restarted\. \S/.test(inList[0].text), 'and it\'s in Needs You, saying why', inList)
   const refused = await send(M, 'anyone there').then(() => null, (e) => e.message)
   ok(/Try Again/.test(refused || ''), 'a message to it is refused, saying so, not held for good', refused)
   await kit.restart()
   await back(A)
   ok(!!(await until(async () => (await agentOf(M))?.cantReopen, 10000, 250)), 'still there at the next start')
+  await phone.goto(`${kit.url}/?agent=${enc(M)}&ask=1&inbox=1`)
+  const card = phone.locator('.ny-item', { hasText: 'Couldn\'t be reopened' })
+  await card.first().waitFor({ timeout: 15000 }).catch(() => {})
+  ok(await card.count() === 1 && await card.getByRole('button', { name: 'Try Again' }).count() === 1 && await card.getByRole('button', { name: 'Reply' }).count() === 0, 'a phone notification\'s link opens it there, with Try Again and nothing to reply to', await phone.locator('body').innerText().catch(() => ''))
+  await shot(phone, `${tag}agents-reopen-needs-phone`)
+  {
+    const { p: small, ctx: its } = await page(b, `${kit.url}/?agent=${enc(M)}&ask=1&inbox=1`, { phone: true, mode: 'dark', theme: 'midnight' })
+    await small.setViewportSize({ width: 320, height: 640 })
+    const item = small.locator('.ny-item', { hasText: 'Couldn\'t be reopened' }).first()
+    await item.waitFor({ timeout: 15000 }).catch(() => {})
+    const box = await item.boundingBox()
+    ok(!!box && box.x >= 0 && box.x + box.width <= 320 && await item.getByRole('button', { name: 'Try Again' }).isVisible(), 'on the narrowest phone too, with Try Again', box)
+    await shot(small, `${tag}agents-reopen-needs-phone-320`)
+    await its.close()
+  }
+  await kit.api('/needs-you/clear', { id: `${M}@reopen` })
+  await sleep(1000) // (kept half a second after)
+  await kit.restart()
+  await until(async () => (await agentOf(M))?.cantReopen, 15000, 250)
+  await sleep(1500)
+  ok((await needs()).length === 0, 'cleared, it stays off the list at the next start, though it still can\'t be reopened', await needs())
   await kit.restart(() => fs.writeFileSync(conf, JSON.stringify(kept)))
   ok(await back(M), 'and reopened by itself at a start when it can be')
   // Can't, then can, with Try Again: its definition taken out and put back while the server runs.
@@ -192,6 +220,41 @@ try {
   await kit.restart(() => fs.writeFileSync(conf, JSON.stringify(kept)))
   await back(A)
   ok(!(await agentOf(M)), 'and not back at the next start')
+
+  // ---------- one whose terminal never finishes opening ----------
+  fs.writeFileSync(path.join(kit.home, 'reopen-slow.txt'), '4000')
+  const O = await launch(own, 'omega')
+  await until(() => starts('omega') === 1, 15000, 100)
+  await back(O)
+  slow({ omega: 600000 })
+  await kit.restart()
+  const stuck = await until(async () => (await agentOf(O))?.cantReopen, 30000, 200)
+  ok(/taking too long to open/.test(stuck || ''), 'its terminal still not open after a while: it says so', stuck || await agentOf(O))
+  await open(p, O)
+  const stuckSays = await until(async () => { const x = (await note(p, O).count()) && (await note(p, O).first().innerText()); return /taking too long/.test(x || '') && x }, 8000, 100)
+  const listed = await until(async () => (await kit.api('/needs-you')).items.some((i) => i.paneId === O && i.reopen), 5000, 200)
+  ok(/Try Again/.test(stuckSays || '') && !!listed, 'with Try Again, and in Needs You', { stuckSays, listed })
+  await shot(p, `${tag}agents-reopen-stuck`)
+  await note(p, O).getByRole('button', { name: 'Try Again' }).click()
+  ok(await until(async () => (await agentOf(O))?.reopening, 3000, 50), 'Try Again: it\'s being reopened once more')
+  const stuckAgain = await until(async () => (await agentOf(O))?.cantReopen, 15000, 200)
+  ok(!!stuckAgain && await until(async () => (await note(p, O).getByRole('button', { name: 'Try Again' }).count()) === 1 && await note(p, O).getByRole('button', { name: 'Try Again' }).isEnabled(), 5000, 100), 'still held up: it says so again, with Try Again there to press')
+  await until(async () => { await note(p, O).getByRole('button', { name: 'Try Again' }).click({ timeout: 1000 }).catch(() => {}); return (await agentOf(O))?.reopening }, 5000, 200)
+  slow({})
+  ok(await back(O), 'once it can open, it\'s back')
+  await sleep(1500)
+  ok(starts('omega') === 2 && !(await agentOf(O)).cantReopen && !(await kit.api('/needs-you')).items.some((i) => i.paneId === O && i.reopen), 'started once, though it was tried three times, and off the list', starts('omega'))
+  // Left alone, it's back by itself when it opens after all.
+  slow({ omega: 600000 })
+  await kit.restart()
+  await until(async () => (await agentOf(O))?.cantReopen, 30000, 200)
+  slow({})
+  const itself = await back(O)
+  await until(() => starts('omega') >= 3, 8000, 100) // (its terminal is there a moment before its program says it started)
+  await sleep(500)
+  ok(itself && starts('omega') === 3, 'and by itself, if it opens after all', { itself, starts: starts('omega') })
+  fs.rmSync(path.join(kit.home, 'reopen-slow.txt'))
+  await kit.api(`/tabs/${enc((await fleet()).tabs.find((t) => t.panes.some((x) => x.paneId === O)).tabId)}/close`, {})
 
   // ---------- one whose program ends as it starts, with a message held for it ----------
   const X = await launch(own, 'nu')

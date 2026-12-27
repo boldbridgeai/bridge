@@ -245,7 +245,7 @@ function readNative(bin, from, to, light, exclude) {
     execFile(bin, ['events', from, to, light ? 'light' : 'full', ...exclude], { timeout: 20000, maxBuffer: 8 * 1024 * 1024 }, (err, out, errOut) => {
       const said = String(out || '').trim()
       if (said === 'granted') return resolve(null)
-      if (/^(denied|restricted|unknown)$/.test(said)) return reject(fail('Bridge AI isn\'t allowed to see your calendars yet.', 'calendarAccess'))
+      if (/^(denied|restricted|unknown)$/.test(said)) return reject(Object.assign(fail('Bridge AI isn\'t allowed to see your calendars yet.', 'calendarAccess'), { unasked: said === 'unknown' }))
       if (err) return reject(unread('Bridge AI couldn\'t read macOS Calendar just now.', err))
       try { resolve(JSON.parse(said).map((e) => eventOf({ ...e, start: new Date(e.start), end: new Date(e.end) })).sort(byStart)) } catch (e) { reject(unread('Bridge AI couldn\'t make sense of what macOS Calendar sent back.', e)) }
     })
@@ -294,6 +294,9 @@ export function makeCalendar(cfg) {
   // yet since Bridge AI started), access (macOS hasn't let Bridge AI see your calendars), setup (it
   // needs icalBuddy) or error (the last read failed otherwise, with nothing read before it).
   get.state = () => (cache ? 'ok' : !failed ? 'unread' : failed.code === 'calendarAccess' ? 'access' : failed.code === 'noIcalBuddy' ? 'setup' : 'error')
+  // Whether that's only that macOS was never asked: no calendar connected yet, rather than one it
+  // won't let Bridge AI see (Home's Now tile, which offers Connect for the first alone).
+  get.unasked = () => !cache && failed?.unasked === true
   // Any span up to a year, for the week, month and year views. Long spans skip notes and
   // attendees (the year view only needs titles and times).
   get.range = async (from, to, force = false) => {

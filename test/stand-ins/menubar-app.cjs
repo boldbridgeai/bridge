@@ -94,7 +94,7 @@ globalThis.make = (id, { platform = 'darwin', host = true } = {}) => {
     Tray: class extends StandInTray { constructor(i) { super(i); trays.push(this) } },
     Menu, nativeImage, platform, appName: 'Bridge AI', api, tellMain, ask,
     openLink: (u) => globalThis.links.push(u),
-    quiet: (i) => !!focus?.isQuiet(i),
+    focus: async () => focus,
     showCard: (f) => globalThis.did.push(['showCard', f]),
     showApp: () => globalThis.did.push(['showApp']),
     quit: () => globalThis.did.push(['quit']),

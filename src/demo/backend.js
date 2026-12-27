@@ -1267,6 +1267,21 @@ export function createDemo({ everything = true } = {}) {
     results.sort((a, b) => rank(b) - rank(a) || inWhen(when, b.last) - inWhen(when, a.last) || b.last - a.last)
     return { ...base, results, total: results.length }
   })
+  // ⌘K's meetings, to-dos and dictations (server/findmine.js), of the made-up ones.
+  on('GET', '/find/mine', ({ query }) => {
+    const { q, words } = parse(query.get('q') || '')
+    if (!words.length) return { q, words, meetings: [], todos: [], dictations: [], failed: [] }
+    const at = (m) => ({ id: m.id, title: m.title, startedAt: m.startedAt })
+    const named = S.meetings.filter((m) => hasAll(m.title, words))
+    const said = S.meetings.filter((m) => !named.includes(m)).map((m) => {
+      const l = m.transcript.find((x) => hasAll(x.text, words))
+      if (l) return { ...at(m), where: 'transcript', who: l.src === 'them' ? 'Them' : 'You', t: `${Math.floor(l.t0 / 60)}:${String(Math.round(l.t0) % 60).padStart(2, '0')}`, snippet: l.text }
+      const s = String(m.summary || '').split('\n').find((x) => hasAll(x, words))
+      return s ? { ...at(m), where: 'summary', snippet: s.replace(/^[-#*\s[\]]+/, '') } : null
+    }).filter(Boolean)
+    return { q, words, failed: [], meetings: [...named.map((m) => ({ ...at(m), where: 'title' })), ...said].slice(0, 5), todos: myTodos().filter((x) => hasAll(x.text, words)).map((x) => ({ key: x.key, text: x.text, done: !!x.done, meeting: x.meeting })),
+      dictations: S.dictations.filter((r) => hasAll(r.text, words)).slice(0, 5).map((r) => ({ id: r.id, at: r.at, text: r.text, app: r.app?.name || null, agent: r.agent?.name || null })) }
+  })
   on('POST', '/sessions/resume', ({ body }) => {
     const x = S.archive.find((y) => y.sessionId === body?.sessionId) || fail("That conversation can't be resumed")
     const ws = S.spaces.find((w) => w.label === x.workspace)
@@ -1546,7 +1561,7 @@ export function createDemo({ everything = true } = {}) {
     const has = ['ready', 'coming', 'chief', 'issues', 'agents', 'away', 'meetings', 'usage']
     const cal = F.calendar()
     const waits = items.filter((i) => i.group === 'needs')
-    const now = nowOf({ events: [...cal.today, ...cal.tomorrow], waits, working: [...S.agents.values()].filter((a) => a.status === 'working' && !a.chief).map((a) => ({ title: a.title || a.tab || a.workspace || '', project: a.project })), calendar: 'ok' })
+    const now = nowOf({ events: [...cal.today, ...cal.tomorrow], waits, working: [...S.agents.values()].filter((a) => a.status === 'working' && !a.chief).map((a) => ({ title: a.title || a.tab || a.workspace || '', project: a.project })), todos: myTodos().length, calendar: 'ok' })
     return { items, devices: devices().map((d, n) => ({ ...d, os: 'mac', ...(n ? {} : { here: true }) })), pins, layouts: homeLayouts(has), now, outside: [], slack: [], folders: [], letIn: [] }
   })
   // Home's tiles as a computer that's been used has them (shared/homelayout.js), each tile with

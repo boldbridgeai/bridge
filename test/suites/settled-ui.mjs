@@ -156,9 +156,10 @@ try {
   await ctx.close()
 
   // ---------- dark, and the board ----------
-  const d = await page(b, a.url, { width: 1280, height: 800, mode: 'dark', store: { 'cc-rail-earlier': { [ws]: true }, 'cc-board-earlier': true } })
+  const d = await page(b, a.url, { width: 1280, height: 900, mode: 'dark', store: { 'cc-rail-earlier': { [ws]: true }, 'cc-board-earlier': true } })
   await there(d.p.locator('.board, .rail'), 15000)
-  await d.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } })))
+  await there(row(d.p, 'Deploy'), 15000)
+  await row(d.p, 'Deploy').locator('.tab-main').click() // (The board is under an agent's Chat.)
   await sleep(1500)
   await shot(d.p, `${tag}settled-board-dark`)
   ok(await there(d.p.locator('.board .board-earlier .aline')) && /2/.test(await d.p.locator('.board .earlier-fold').innerText()), 'the Agents board: Earlier at its end, each one line', await d.p.locator('.board .earlier-fold').innerText().catch(() => 'no board'))

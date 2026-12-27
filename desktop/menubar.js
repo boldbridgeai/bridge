@@ -22,7 +22,7 @@
 // your phones'. While it's on, the menu keeps what needs you and a meeting that's on now (or
 // recording), and leaves out the meetings after it, Pass to Your Devices and what's to review.
 //
-// create({ Tray, Menu, nativeImage, platform, api, tellMain, openLink, ask, quiet, showCard, showApp,
+// create({ Tray, Menu, nativeImage, platform, api, tellMain, openLink, ask, focus, showCard, showApp,
 // quit, settingsAt, trayHost, icons, appName, notify, look }):
 //   api(path, { method, body })  the app's own server (main.js: its key), the answer's JSON; throws
 //                                with the server's words when it says no
@@ -30,7 +30,7 @@
 //                                show), its answer; null when Bridge AI's server isn't there yet
 //   openLink(url)                a link in its own app (Join)
 //   ask(options)                 dialog.showMessageBox, for a question or what went wrong
-//   quiet(item)                  shared/focus.js isQuiet: a wait gone quiet for days isn't counted
+//   focus()                      shared/focus.js (a promise): what counts as needing you, and as quiet
 //   showCard(forShare)           the floating card back, from the menu bar
 //   showApp(), quit()            the main window in front; Quit
 //   settingsAt()                 "Settings › You" in English (shared/places.js)
@@ -45,7 +45,6 @@ const { execFile } = require('node:child_process')
 const ICONS = path.join(__dirname, 'tray')
 // What needs you, by name, at most; the rest are counted.
 const SHOWN = 5
-const ASKS = new Set(['permission', 'question'])
 // Every kind of use the usage stats count (shared/telemetry-schema.json, menuBar.*).
 const COUNTS = {
   opened: 'menuBar.opened', join: 'menuBar.join', takeNotes: 'menuBar.takeNotes', record: 'menuBar.record', stop: 'menuBar.stop',
@@ -77,22 +76,19 @@ function meetingLine(m, now = Date.now()) {
   return `Next: ${title}${day} at ${timeOf(m.start)}`
 }
 
-// What needs you, from /api/needs-you (server/needsyou.js, as the inbox reads it), counted as the
-// window's title counts it: what stops an agent until you answer (a permission, a question) on a
-// computer that can hear you, and hasn't gone quiet for days, and what else waits in Needs You (an
-// app's ask, a bot's answer, a folder, a device to let in). Finished and failed work to look over is
-// said apart. null: nothing to go by.
-function needsOf(d, quiet = () => false) {
-  if (!d || typeof d !== 'object') return null
-  const items = (Array.isArray(d.items) ? d.items : []).filter((i) => i && i.online !== false && !quiet(i))
-  const asks = items.filter((i) => ASKS.has(i.type))
-  const other = ['outside', 'slack', 'letIn', 'folders'].reduce((n, k) => n + (Array.isArray(d[k]) ? d[k].length : 0), 0)
+// What needs you, from /api/needs-you (server/needsyou.js, as the inbox reads it): the number the
+// window's title says, counted by the same rule (focus: shared/focus.js, needsOf and isQuiet), with the
+// first few agents by name and the rest said to be in Needs You. Finished work to look over is said
+// apart. null: nothing to go by.
+function needsOf(d, focus) {
+  if (!d || typeof d !== 'object' || !focus) return null
+  const c = focus.needsOf(d)
   return {
-    count: asks.length + other,
-    asks: asks.slice(0, SHOWN).map((i) => ({ paneId: String(i.paneId || ''), machine: i.machine || null, device: i.machine ? i.device || null : null, type: i.type, agent: i.agent?.title || null, text: i.text || null })),
-    more: Math.max(0, asks.length - SHOWN),
-    other,
-    review: items.filter((i) => i.type === 'review' || i.type === 'failed').length,
+    count: c.total,
+    asks: c.items.slice(0, SHOWN).map((i) => ({ paneId: String(i.paneId || ''), machine: i.machine || null, device: i.machine ? i.device || null : null, ...(i.online === false ? { off: true } : {}), type: i.type, agent: i.agent?.title || null, text: i.text || null })),
+    more: Math.max(0, c.items.length - SHOWN),
+    other: c.total - c.items.length,
+    review: (Array.isArray(d.items) ? d.items : []).filter((i) => i?.type === 'review' && i.online !== false && !focus.isQuiet(i)).length,
   }
 }
 // A job's line: "Compress PDF · Contract.pdf: 64%".
@@ -102,8 +98,8 @@ function jobLine(j) {
   return `${clip(what, 56)}: ${f == null ? 'working…' : `${Math.round(f * 100)}%`}`
 }
 const askLine = (a) => {
-  const who = `${a.agent || 'An agent'}${a.device ? ` on ${a.device}` : ''}`
-  return clip(a.text ? `${who}: ${a.text}` : `${who} ${a.type === 'permission' ? 'asks for your OK' : 'has a question'}`, 72)
+  const who = `${a.agent || 'An agent'}${a.device ? ` on ${a.device}${a.off ? ' (offline)' : ''}` : ''}`
+  return clip(a.text ? `${who}: ${a.text}` : `${who} ${a.type === 'permission' ? 'asks for your OK' : a.type === 'failed' ? 'stopped with an error' : a.type === 'signin' ? 'needs you to sign in' : 'has a question'}`, 72)
 }
 
 // Pass to Your Devices, from /api/passit: where things can go (four at most) and the last three
@@ -262,7 +258,6 @@ function create(o = {}) {
   const icons = o.icons || ICONS
   const name = o.appName || 'Bridge AI'
   const api = o.api || (async () => null)
-  const quiet = o.quiet || (() => false)
   const say = (opts) => Promise.resolve(o.ask ? o.ask(opts) : { response: 1 }).catch(() => ({ response: 1 }))
   // Where a tray can show: a Mac's menu bar and Windows' notification area always; Linux once asked.
   let can = MAC || platform === 'win32' ? true : null
@@ -486,7 +481,7 @@ function create(o = {}) {
   async function load() {
     if (loading) { more = true; return loading }
     loading = (async () => {
-      try { st.needs = needsOf(await api('/needs-you'), quiet) || { error: true } } catch { st.needs = { error: true } }
+      try { st.needs = needsOf(await api('/needs-you'), await o.focus()) || { error: true } } catch { st.needs = { error: true } }
       try { st.pass = passOf(await api('/passit')) } catch { st.pass = null }
     })()
     await loading

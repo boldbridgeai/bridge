@@ -97,10 +97,14 @@ try {
   const readyAgent = await kit.api('/agents/launch', { kind: 'claude', cwd: APP, label: 'Settings page', prompt: 'idle', ownBranch: true, branch: 'ready-one' })
   await until(async () => (await kit.api('/fleet')).agents.filter((a) => [fixAgent.paneId, readyAgent.paneId].includes(a.paneId)).length === 2, 20000)
 
+  // (The Agents board is under an agent.)
+  const openAgent = async (p) => { await p.waitForSelector('.rail-nav-btn', { timeout: 30000 }); await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), fixAgent.paneId) }
+
   // ---------- A computer ----------
   for (const [mode, theme] of [['light', 'sky'], ['dark', 'midnight']]) {
     await part(`computer, ${mode}`, async () => {
       const { ctx, p, errors } = await page(b, kit.url, { mode, theme, before: win })
+      await openAgent(p)
       await p.locator('.board .board-more').click({ timeout: 20000 })
       await p.locator('.board .menu-item', { hasText: 'Issues' }).click()
       const view = p.locator('.issues')
@@ -244,6 +248,7 @@ try {
   await part('no gh', async () => {
     for (const f of fs.readdirSync(kit.bin).filter((x) => /^gh(\.cjs|\.cmd)?$/.test(x))) fs.rmSync(path.join(kit.bin, f))
     const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', before: win })
+    await openAgent(p)
     await p.locator('.board .board-more').click({ timeout: 20000 })
     await p.locator('.board .menu-item', { hasText: 'Issues' }).click()
     const fix = p.locator('.issues .is-fix')
