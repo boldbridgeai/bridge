@@ -28,8 +28,8 @@ import * as notesync from '../shared/notesync.js'
 import * as voices from './voices.js'
 import * as sights from './sights.js'
 import * as doctext from './doctext.js'
-import { DECK_RULES, withoutPictures } from './studio.js'
-import { unpicturedFront, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
+import { DECK_RULES, slidesIn, withoutPictures } from './studio.js'
+import { unpicturedValue, unpicturedNote, keeper, folderIn } from '../shared/unpictured.js'
 import { canOpen } from './files.js'
 import { mayLook, noteAsked } from './projects.js'
 import { isLimit, search as searchWeb, searchVia } from './consult.js'
@@ -4870,12 +4870,11 @@ function renderNotes(id, m, o, has) {
   // was said can hold what somebody else wrote. unpictured.js.)
   const keep = keeper()
   const invited = m.event?.attendees || []
-  const plain = unpicturedFront([m.title, ...invited, ...people, ...projects, ...orgs])
   const front = (type, extra) => (o.frontmatter ? [
-    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(plain(type === 'transcript' ? `${m.title} - Transcript` : m.title))}`], ['type', ` ${type}`],
+    ['meeting_id', ` ${m.id}`], ['title', ` ${JSON.stringify(unpicturedValue(type === 'transcript' ? `${m.title} - Transcript` : m.title))}`], ['type', ` ${type}`],
     ['created', ` ${at.toISOString()}`], ['updated', ''], ['date', ` ${dayOf(at)}`], ['duration', ` ${clock(m.seconds || 0)}`],
-    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(invited.map(plain))}`],
-    ...(o.people ? [['people', ` ${yamlList(people.map(plain).map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${plain(p)}]]`))}`], ...(orgs.length ? [['organizations', ` ${yamlList(orgs.map((p) => `[[${plain(p)}]]`))}`]] : [])] : []),
+    ['kind', ` ${JSON.stringify(KINDS[m.kind]?.label || KINDS.general.label)}`], ['attendees', ` ${yamlList(invited.map(unpicturedValue))}`],
+    ...(o.people ? [['people', ` ${yamlList(people.map(unpicturedValue).map(personLink))}`], ['projects', ` ${yamlList(projects.map((p) => `[[${unpicturedValue(p)}]]`))}`], ...(orgs.length ? [['organizations', ` ${yamlList(orgs.map((p) => `[[${unpicturedValue(p)}]]`))}`]] : [])] : []),
     ['tags', ` ${yamlList(type === 'transcript' ? ['meeting', 'transcript'] : ['meeting'])}`], ['source', ' bridge-ai'], ...extra,
   ] : null)
   // With front matter off, who it was with and what it was about go under its name instead.
@@ -5701,8 +5700,11 @@ export async function deck(id, { model, allowed = null } = {}) {
     'Answer with the deck and nothing else: a front matter block (---, marp: true, paginate: true, ---), then its slides.',
   ].filter(Boolean).join('\n')
   const r = await replyAny(use, [{ role: 'user', text: ask }], { system: 'You turn meeting notes into clear, short slide decks in Marp Markdown.', ...how(pick) })
-  let md = await withoutPictures(String(r.text || '').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1').trim())
-  if (!/^---\s*\n[\s\S]*?\bmarp:\s*true\b/.test(md)) md = `---\nmarp: true\npaginate: true\n---\n\n${md.replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '')}`
+  const answer = String(r.text || '').replace(/\r\n?/g, '\n').trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/, '$1').trim()
+  let front = /^---[ \t]*\n(?:[^\n]*\n){0,100}?---[ \t]*(?:\n|$)/.exec(answer)?.[0] || ''
+  if (!/^\s*(?:marp|title|theme|paginate|pack)\s*:/m.test(front)) front = '' // (a slide of its own)
+  const slides = slidesIn(answer.slice(front.length)).join('\n\n---\n\n')
+  const md = await withoutPictures(`${/^\s*marp:\s*true\b/m.test(front) ? front.trim() : '---\nmarp: true\npaginate: true\n---'}\n\n${slides}`)
   const dir = path.join(DATA, 'studio', 'files')
   fs.mkdirSync(dir, { recursive: true })
   const stem = fileSafe(`${m.title} deck`)

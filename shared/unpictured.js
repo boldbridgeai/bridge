@@ -1,243 +1,305 @@
 // Words a model or a meeting wrote, for wherever they leave the page to: a note that's saved, a file that's
 // exported, what an agent is given, what's copied. A notes app, Files or Studio shows the pictures a note
 // names, and one from the web would tell its server the note was opened, with whatever its address
-// carries. So the only pictures left are those written plainly and kept beside the note (or all in the
-// text, data:); every other way of asking for one is taken apart, whichever program reads the note: its
-// words stay, a link to it where it's on the web.
+// carries. So the only pictures left are those kept beside the note (or all in the text, data:).
+//
+// Nothing anybody wrote is dropped, and nothing has to be told apart by where it is (code, a list, a page's
+// own HTML), since programs that read Markdown don't agree on that. What could load something gets a space
+// where no program reads a picture or a tag any more, "! [" and "< ", wherever it stands. Two things
+// are nicer than that, and neither is needed for it to hold: a picture written plainly in a paragraph
+// is a link with its words, and a block of code nobody could take for anything else stays as it is.
 
 const FAR = /^(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i
-const OURS = /^(?:data:image\/|bridge-ai:picture\/)/i // (bridge-ai:picture: meetings.js PIC_AT, a picture of the screen)
-const PLAIN = /!\[((?:[^[\]\n`<\\]|\\[^[\]<\n])*)\]\((<[^[\]<>\n`\\]*>|[^\s[\]()<>`\\\x00-\x1f\x7f]*)((?:[ \t]+"[^[\]"\n`<>\\]*")?)\)/y
-const TAG = /<(?:\/([a-z][a-z0-9-]*)\s*|([a-z][a-z0-9-]*)((?:\s+[a-z_:][\w:.-]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))?)*)\s*\/?)>/iy
-const ATTR = /([a-z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>=`]+)))?/gi
-const WORDS = /^(?:alt|title|aria-label)$/
-const LOADS = /^(?:style|script|iframe|object|embed|link|meta|base)(?![\w-])/i // (with what's inside it, or by being there)
-// (An address in < > is a tag to a page's own HTML.)
-const tagged = (to) => to[0] === '<' && (to.includes('=') || LOADS.test(to.slice(1)))
-const bare = (to) => to.replace(/[\x00-\x20()<>"'`\\]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`)
-// The start of what a browser could read as a tag, whatever its name goes on with (a.b, x_y, a=b); and a
-// comment and an address on its own (<https://…>, <name@example.com>), a link and nothing more. What's kept
-// has no picture named in it either: after a \ or a ` it isn't a tag, and what's in it is read as text.
-const TAGLIKE = /<(?:\/?([a-z][a-z0-9-]*)|[!?])/iy
-const COMMENT = /<!--(?:[^<>![-]|!(?!\\*\[)|\[|-(?!-))*-->/y
-const AUTO = /<(?:(?:https?:\/\/|mailto:)[^\s<>"'()`[\]]*|[^\s<>:/\\@"'()`[\]]+@[^\s<>:/\\@"'()`[\]]+)>/iy
-
-const ending = (x) => { let z = x.length; while (z && x[z - 1] === '\\') z--; return x.length - z } // (its last \s)
+const OURS = /^(?:data:image\/|bridge-ai:picture\/)\S*$/i // (bridge-ai:picture: meetings.js PIC_AT, a picture of the screen)
 const at = (re, s, i) => { re.lastIndex = i; return re.exec(s) }
-// (As a page reads one: whatever's in it that isn't seen is left out first.)
-const near = (address) => { const a = String(address).replace(/[\x00-\x20]+/g, ''); return OURS.test(a) || !(FAR.test(a) || /[\\&]/.test(a)) }
-// (An attribute can hold several: a srcset's.)
-const allNear = (v) => near(v) && !v.includes('//') && v.split(/[\s,]+/).every(near)
-const nameIn = (src) => { try { return decodeURIComponent(new URL(src, 'https://x.invalid/').pathname.split('/').pop()) } catch { return '' } }
-const words = (said, src) => String(said || nameIn(src) || 'Picture').replace(/[[\]<>`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200).replace(/[!\\\s]+$/, '') || 'Picture'
+// A picture in full, ![words](address "title"), and a notes app's own, ![[name]]: groups 1 to 3 are its
+// words, its address and its title.
+const PLAIN = /!\[((?:[^[\]\n`<\\]|\\[^[\]<\n])*)\]\((<[^[\]<>\n`\\]*>|(?:[^\s[\]()<>`\\\x00-\x1f\x7f]|\([^\s[\]()<>`\\\x00-\x1f\x7f]*\))*)((?:[ \t]+(?:"[^[\]"\n`<>\\]*"|'[^[\]'\n`<>\\]*'))?)\)/y
+const EMBED = /!()\[\[([^[\]\n<>`\\]+)\]\](?![[(])/y
+// (As a page reads an address: whatever's in it that isn't seen is left out first. One written in codes,
+// &#58; for ":", isn't told from one on the web.)
+const near = (address) => { const a = String(address).replace(/[\x00-\x20]+/g, ''); return OURS.test(a) || !(FAR.test(a) || /\\|&(?:#|\w+;)/.test(a)) }
 
-// A line or a name by itself.
-export function unpictured(text) {
-  const r = reader(String(text ?? ''))
-  r.read()
-  return r.out()
+// What may follow a "<" and stay: a whole tag every browser reads the same (names 1 and 2: closing, opening;
+// 3: what's in it), an address on its own (<https://…>, <name@example.com>: a link and nothing more), and
+// a type's name in code or words with nothing in them a program could make anything of (Map<K, V>). One
+// may write out a page's own HTML with Markdown in it, so a tag holds nothing that could cut it in two.
+// (To that HTML an address is a tag too, and what follows a slash can be said in it: <x:/style=…>. So it's
+// only one every reader takes for an address, with nothing of the kind.)
+const TAG = /<(?:\/([a-z][a-z0-9-]*)\s*|([a-z][a-z0-9-]*)((?:\s+[a-z_:][\w:.-]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))?)*)\s*\/?)>/iy
+const AUTO = /<(?:[a-z][a-z0-9+.-]{1,31}:(?:(?!\/[a-z_:][\w:.-]*=)[^\s<>"'`[\]\\|\x00-\x1f])*|[\w.+-]+@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)>/iy
+const WORDS = /<(?!base\b)[a-z](?:[a-z0-9 \t,.|?<-]|::){0,120}>/iy
+// (Whole, with nothing said in it, and what's after it is read as it was.)
+const LIGHT = /<\/?(?:br?|em|i|mark|s|small|strong|sub|sup|u)\s*\/?>/iy
+const CUT = /[\n\\`*~|[\]]|_(?![a-z0-9])/i
+const ATTR = /([a-z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>=`]+)))?/gi
+// Not these, though: what follows one is read as styles, a program or a drawing; and with anything said in
+// it, one of the others loads something by being there.
+const INSIDE = /<(?:style|script|svg)(?![\w-])/iy
+const NEVER = /^(?:iframe|object|embed|link|meta|base|frame)$/i
+const attrsOf = (x) => [...(x || '').matchAll(ATTR)].map((m) => [m[1].toLowerCase(), m[2] ?? m[3] ?? m[4] ?? ''])
+// Whether something said in a tag loads nothing: words, where a link goes, a style with no address in it,
+// or addresses beside the note (a srcset has several). (class="mermaid": what's in it is drawn.)
+const asksNobody = (tag, [k, v]) => {
+  if (/^(?:alt|title|aria-label)$/.test(k) || (/^a$/i.test(tag) && k === 'href')) return true
+  if (k === 'style') return /^[\w\s:;#%.,!-]*$/.test(v)
+  return !/^on/.test(k) && !/mermaid/i.test(v) && (k === 'src' ? near(v) : OURS.test(v) || (!v.includes('(') && v.split(/[\s,]+/).every(near)))
 }
-// What goes in a note's properties (its title, who was there), given all of them: they're shown as
-// they're written, so a "<" is never written &lt;. One that could begin a tag has a space after it, but
-// only where one of them has something ("=") a tag could be given to load.
-export function unpicturedFront(all) {
-  const kept = !all.some((x) => String(x).includes('='))
-  return (text) => {
-    const r = reader(String(text ?? ''), { less: (name) => (kept && name && !LOADS.test(name) ? '<' : '< '), front: true })
-    r.read()
-    return r.out()
-  }
+// Whether what a browser could take for a tag at i ends as one, and whether it loads nothing, wherever it is.
+const whole = (s, i) => at(AUTO, s, i) || at(WORDS, s, i) || at(TAG, s, i)
+function harmless(s, i) {
+  if (!/[a-z]/i.test(s[i + 1] || '')) return true
+  if (at(INSIDE, s, i)) return false
+  if (at(AUTO, s, i) || at(WORDS, s, i)) return true
+  const tag = at(TAG, s, i)
+  return !!tag && !(NEVER.test(tag[2]) && tag[3].trim()) && !CUT.test(tag[0]) && attrsOf(tag[3]).every((a) => asksNobody(tag[2], a))
 }
+// An <img> that says nothing but which picture, as a link with its words.
+function pictureLink([, , tag, attrs]) {
+  const has = attrsOf(attrs)
+  if (tag?.toLowerCase() !== 'img' || !has.every(([k]) => /^(?:src|srcset|alt|title|width|height|align|border|loading|decoding)$/.test(k))) return null
+  const val = (k) => (has.find(([a]) => a === k)?.[1] || '').replace(/\s+/g, ' ').trim()
+  const src = val('src') || val('srcset').split(/[\s,]/)[0]
+  const said = val('alt') || val('title')
+  return /^(?:https?:)?\/\/[^\s()<>"'`\\[\]]+$/i.test(src) && !/[[\]<>`\\]/.test(said) ? `[${said || nameIn(src)}](${src.replace(/^\/\//, 'https://')})` : null
+}
+// (An address in < >, ![words](<My shots/a.png>), is a tag to a page's own HTML: it's only a name when it
+// isn't one of those.)
+const NAMED = /^(?:style|script|svg|iframe|object|embed|link|meta|base|frame)(?![\w-])/i
+const nameIn = (src) => { let n = ''; try { n = decodeURIComponent(new URL(src, 'https://x.invalid/').pathname.split('/').pop()) } catch { /* no name in it */ } return n.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'Picture' }
 
-// Reads s in order, a piece at a time: read(from, to), a note's text, with nothing in it going on past
-// its end; copy(x), as it is. less: what a "<" that isn't plainly a tag's is written as; front: it's a
-// note's properties, where nothing is escaped.
-function reader(s, { less = () => '&lt;', front = false } = {}) {
-  // Whether brackets close on an address further on in the paragraph (looked for once for each), or any
-  // is named elsewhere in the text ([name]: …).
-  const named = /\]:[ \t]*\S/.test(s)
-  let next = { index: -1 }
-  const linked = (i) => { if (next && next.index < i) next = at(/\][([]|\n[ \t]*\n/g, s, i); return next?.[0][0] === ']' }
+// Reads s in order, a piece at a time: read(from, to), and copy(x), as it is. code: these words could be
+// code to somebody, so nothing but a space is put in. refs: whether a name isn't to be given an address
+// ([name]: …), for your own words have a picture that goes by it. bare: no tag with anything said in it
+// stays, for yours have one that's never ended ("a <b"), which would take that in.
+function reader(s, { refs = null, bare = false } = {}) {
   let out = ''
-  let last = '' // the last letter written but for any \ after it, and how many of those there are
-  let slashes = 0
-  const copy = (x) => {
-    const n = ending(x)
-    slashes = n + (n < x.length ? 0 : slashes)
-    if (n < x.length) last = x[x.length - n - 1]
-    out += x
-  }
-  // (What takes a picture's or a tag's place never joins what's before it into another one: "!" and a
-  // link would be a picture again. A link's words are read a second time without the \ before their
-  // brackets, so "!\[" is as good as "![" in one.)
-  const link = (x) => { if (last === '!') copy(' '); copy(x) }
-  // A "!" before a bracket that's to stay one (then: the bracket's own \, where it has none).
-  const bang = (then = '') => copy(front ? '! ' : `${slashes % 2 ? '' : '\\'}!${then}`)
-  const read = (from = 0, to = s.length) => {
+  const copy = (x) => { out += x }
+  const read = (from = 0, to = s.length, code = false) => {
     const t = s.slice(from, to)
-    const more = /<|!\\*\[/g
-    for (let i = 0; i < t.length;) {
+    const more = refs ? /<|!\\*\[|\]:/g : /<|!\\*\[/g
+    let last = '' // the letter before
+    for (let i = 0; ;) {
       const n = at(more, t, i)
       const x = t.slice(i, n ? n.index : t.length)
-      if (!n) { copy(x); return }
-      i = n.index
-      if (n[0] === '<') {
-        // Not plainly a tag, an address or a comment: shown as it's written.
-        const as = at(AUTO, t, i) || at(COMMENT, t, i)
-        const tag = !as && at(TAG, t, i)
-        const odd = !as && !tag && at(TAGLIKE, t, i)
-        const now = as ? as[0] : tag ? tagWithout(tag, less) : odd ? less(odd[1]?.toLowerCase()) : '<'
-        // (Escaped already, "\<": not twice.)
-        const twice = now.startsWith('&lt;') && ending(x) % 2
-        copy(twice ? x.slice(0, -1) : x)
-        copy(now)
-        i += (as || tag)?.[0].length || 1
-        continue
-      }
       copy(x)
-      const m = n[0] === '![' && at(PLAIN, t, i)
-      const src = m && m[2].replace(/^<|>$/g, '')
-      if (m && near(src) && !tagged(m[2])) copy(m[0])
-      // (In a link already, that one stays: its words alone.)
-      else if (m) link(last === '[' && t.startsWith('](', i + m[0].length) ? words(m[1], src) : `[${words(m[1], src)}](${bare(src)}${m[3]})`)
-      // By reference, or one in another's words: a link. Nothing it could be a picture of: as it reads.
-      else if (n[0] === '![' && (named || linked(from + i))) link('')
-      else bang(n[0] === '![' ? '\\' : '')
-      i += m ? m[0].length : 1
+      if (!n) return
+      last = x[x.length - 1] || last
+      i = n.index
+      let now = n[0][0]
+      let long = 1
+      if (now === ']') now = refs(t.slice(Math.max(0, i - 1000), i)) ? '] ' : ']'
+      else if (now === '<') {
+        if (bare ? /[a-z/!?]/i.test(t[i + 1] || '') && !at(LIGHT, t, i) : !harmless(t, i)) {
+          const tag = !code && at(TAG, t, i)
+          const link = tag && pictureLink(tag)
+          now = !link ? '< ' : /^$|\s/.test(last) ? link : ` ${link}`
+          if (link) long = tag[0].length
+        }
+      } else {
+        const m = n[0] === '![' && (at(EMBED, t, i) || at(PLAIN, t, i))
+        const [, said, src, title] = m || []
+        if (m && near(src.replace(/^<|>$/g, '')) && (src[0] !== '<' || !(src.includes('=') || NAMED.test(src.slice(1))))) { now = m[0]; long = m[0].length }
+        // (After a letter, the "!" is what was said.)
+        else if (m && title != null && src[0] !== '<' && !code && /^$|[\s([|>*_]/.test(last)) {
+          now = `[${said.trim() ? said : nameIn(src)}](${src}${title})`
+          long = m[0].length
+        } else now = '! '
+      }
+      copy(now)
+      last = now[now.length - 1]
+      i += long
     }
   }
   return { read, copy, out: () => out }
 }
-// A tag as it is when nothing in it loads anything; a picture's words, a link to it; and any other
-// that would load something with nothing said in it but its name.
-function tagWithout([all, close, tag, attrs], less) {
-  const name = (close || tag).toLowerCase()
-  if (LOADS.test(name)) return all.replace('<', () => less(name))
-  if (!attrs) return all
-  const has = [...attrs.matchAll(ATTR)].map((m) => [m[1].toLowerCase(), m[2] ?? m[3] ?? m[4] ?? ''])
-  if (!/!\\*\[/.test(attrs) && has.every(([k, v]) => WORDS.test(k) || (name === 'a' && k === 'href') || (!/^(?:style$|on)/.test(k) && allNear(v)))) return all
-  if (name !== 'img') return `<${name}${all.endsWith('/>') ? ' /' : ''}>`
-  const val = (k) => has.find(([a]) => a === k)?.[1] || ''
-  const src = (val('src') || val('srcset')).trim().split(/\s/)[0]
-  const said = words(val('alt') || val('title'), src)
-  return /^(?:https?:)?\/\/[^()<>"'`\\]+$/i.test(src) ? ` [${said}](${src.replace(/^\/\//, 'https://')})` : ` ${said}`
-}
 
+// A line or a name by itself.
+export function unpictured(text) {
+  const s = String(text ?? '')
+  const r = reader(s)
+  r.read(0, s.length, s.includes('`'))
+  return r.out()
+}
+// One in a note's properties, which a program may read otherwise than Markdown: no tag at all, when there's
+// a "=" for something to be said in one.
+export const unpicturedValue = (text) => unpictured(String(text ?? '').replace(/<(?=[a-z/!?])/gi, (m, i, all) => (all.includes('=') ? '< ' : m)))
 // The folder beside a note its pictures are in, as their addresses there (in < >) name it.
-export const folderIn = (name) => `${LOADS.test(name) ? './' : ''}${name.replace(/[%&=[\]]/g, encodeURIComponent)}`
+export const folderIn = (name) => `${NAMED.test(name) ? './' : ''}${name.replace(/[%&=#`[\]]/g, encodeURIComponent)}`
 
 // ---------- A whole note ----------
 // Your own words in one stay as they are: keep(yours) where the note is put together, a line or more of
-// it, and unpicturedNote(note, keep) once it is.
+// it, and unpicturedNote(note, keep) once it is. (A block of code you never ended ends with your words, so
+// what comes after isn't in it.)
 export function keeper() {
   const id = globalThis.crypto.randomUUID()
   const keep = (x) => `${id}<\n${x}\n>${id}`
   keep.parts = (text) => text.split(new RegExp(`${id}<\n|\n>${id}`)) // (every other one is yours)
   return keep
 }
-// Code stays as it's written too, with any address in it: nobody's asked for a picture that's only shown
-// as code. But one program's code can be another's text, and that one would load it, so only what every
-// reader of Markdown takes for code is: a fence at the start of its line, closed by the very next one, the
-// same; and `words` on one line, in a paragraph where each ` has its pair and nothing else could take one
-// of them for its own (an address, a tag, a link's title). Past anything that could be read two ways (a
-// fence left open or in a list, HTML that holds what's after it, a notes app's own comments and formulas)
-// none is: it's read as text, which only ever takes pictures out.
-const FENCE = /`{3}|~{3}/
-const OPENS = /^(`{3,}|~{3,}) ?[\w+#.-]*$/
-const BLANK = /^[ \t]*$/
-const ODD = /[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]/
-const INLINE = /^(?:a|abbr|b|bdi|bdo|br|cite|del|em|i|img|ins|kbd|mark|q|s|small|span|strong|sub|sup|u|var|wbr)$/i
-// A fence whose words are drawn rather than shown (a diagram, a notes app's query) can ask for a picture
-// itself: one that's none of these is marked as text. A diagram with no address in it stays one.
-const LABEL = /^([ \t>*+\-\d.)]*(?:`{3,}|~{3,}))[ \t]*([^`~\s][^`]*)$/
-const SHOWN = /^(?:te?xt|plain|plaintext|md|markdown|html?|xml|css|s[ac]ss|less|[cm]?jsx?|javascript|tsx?|typescript|json[5cl]?|ya?ml|toml|ini|env|csv|sh|bash|zsh|fish|shell|console|shell-session|powershell|ps1|bat|py|python|rb|ruby|go|golang|rs|rust|java|kt|kotlin|swift|objc|objective-c|c|h|cc|cpp|c\+\+|cs|csharp|c#|php|perl|r|lua|dart|scala|elixir|erlang|haskell|clojure|sql|graphql|gql|proto|protobuf|diff|patch|log|http|nginx|docker|dockerfile|make|makefile|cmake|hcl|terraform|tf|vue|svelte|vb|asm|groovy|gradle)$/i
-const ADDRESS = /https?:|\/\/|&[#\w]+;|#\w+;|\\[xu/\d]/i
-
+const leftOpen = (mine) => {
+  let run = ''
+  for (const x of mine.split('\n')) {
+    const [, set = '', mark, more = ''] = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(x) || []
+    if (mark && run) { if (mark.startsWith(run.trim()) && !more.trim()) run = '' } else if (mark && !(mark[0] === '`' && more.includes('`'))) run = set + mark
+  }
+  return /^[`~]/.test(run) && !opened(mine) ? `\n${run}` : ''
+}
 export function unpicturedNote(text, keep = null) {
-  const whole = String(text ?? '').replace(/\r\n?/g, '\n')
+  const all = String(text ?? '').replace(/\r\n?/g, '\n')
   const lines = []
   const yours = []
-  for (const [k, part] of (keep ? keep.parts(whole) : [whole]).entries()) {
-    for (const [n, x] of part.split('\n').entries()) {
+  for (const [k, part] of (keep ? keep.parts(all) : [all]).entries()) {
+    for (const [n, x] of `${part}${k % 2 ? leftOpen(part) : ''}`.split('\n').entries()) {
       if (n || !k) { lines.push(x); yours.push(k % 2 === 1) } else { lines[lines.length - 1] += x; yours[yours.length - 1] ||= k % 2 === 1 }
     }
   }
   const s = lines.join('\n')
   if (!/!\\*\[|<|`{3}|~{3}/.test(s)) return s
-  const starts = []
-  lines.reduce((n, x) => { starts.push(n); return n + x.length + 1 }, 0)
-  const ends = (i) => starts[i] + lines[i].length
-  const asIs = [] // [from, to, what's written there instead], in order
-  let odd = /\$\$|%%|\{[%{]/.test(s) || /^\s*(?:---|\+\+\+)/.test(s)
-  let last = lines.length // (the last line with an address in it)
-  while (last-- && !ADDRESS.test(lines[last]));
-  let on = '' // what the paragraph a line would go on from has in it, outside its code
-  for (let i = 0; i < lines.length;) {
-    if (BLANK.test(lines[i])) { on = ''; i++; continue }
-    let z = i + 1
+  const starts = startsOf(lines)
+  // (A picture of yours that goes by name is ![name] or ![words][name]: only you say where it is. Any of
+  // your words between brackets could be a name, all of them once a bracket's left open.)
+  const mine = lines.filter((x, i) => yours[i]).join('\n')
+  const named = mine.replace(/!\[[^[\]]*\]\([^()\n]*\)|!\[\[/g, '')
+  const fold = (x) => x.toLowerCase().toUpperCase().replace(/[^\p{L}\p{N}^]/gu, '')
+  const names = new Set(named.split(/[[\]]/).map(fold))
+  const every = /!\[[^[\]\n]*$/m.test(named)
+  const r = reader(s, {
+    refs: named.includes('![') && ((before) => { const from = Math.max(before.lastIndexOf('['), before.lastIndexOf(']')); return every || from < 0 || names.has(fold(before.slice(from + 1))) }),
+    bare: [...mine.matchAll(/<[a-z]/gi)].some((m) => !whole(mine, m.index)),
+  })
+  for (const { i, z, kind, odd } of blocks(lines, yours)) {
+    const [from, to] = [starts[i], starts[z]]
+    if (yours[i] || kind === 'blank') { r.copy(s.slice(from, to)); continue }
+    if (kind === 'words') { r.read(from, to, odd || s.slice(from, to).includes('`')); continue }
+    // A fence: the line that begins it, and (when it's surely one) what's in it as it is.
+    const first = starts[i + 1]
+    const drawn = drawnAt(lines, i)
+    if (drawn) {
+      r.read(from, from + drawn, true)
+      r.copy('text ')
+    }
+    r.read(from + drawn, first, true)
+    r.copy(s.slice(first, to))
+  }
+  return r.out()
+}
+// A text with all of it but its code put through fn, a stretch at a time (studio.js: a deck's).
+export function butCode(text, fn) {
+  const lines = text.split('\n')
+  const starts = startsOf(lines)
+  let out = ''
+  let from = 0
+  for (const { i, z, kind } of blocks(lines)) {
+    if (kind !== 'code') continue
+    out += fn(text.slice(from, starts[i])) + text.slice(starts[i], starts[z])
+    from = starts[z]
+  }
+  return out + fn(text.slice(from))
+}
+const startsOf = (lines) => { const all = [0]; for (const x of lines) all.push(all[all.length - 1] + x.length + 1); all[lines.length]--; return all }
+
+// A text's lines in stretches, i to z: 'blank', 'words' (a paragraph), 'mark' (a line with a fence's mark
+// in it) and 'code': a fence at the start of its line, closed, that every reader takes for one. Past
+// anything one could read otherwise (odd) none is taken for one: a fence left open or set in, HTML that
+// could hold what's after it, a notes app's own comments, formulas and templates.
+const FENCE = /`{3}|~{3}/
+const OPENS = /^(?:(`{3,})[^`]*|(~{3,})[^~`]*)$/
+const BLANK = /^[ \t]*$/
+const CONTROL = /[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]/
+const INLINE = /^(?:a|abbr|b|bdi|bdo|br|cite|del|em|i|img|ins|kbd|mark|q|s|small|span|strong|sub|sup|u|var|wbr)$/i
+function* blocks(lines, yours = []) {
+  let odd = /^(?:---|\+\+\+)/.test(lines.find((x) => !BLANK.test(x)) || '')
+  let on = '' // the paragraph a line would go on from
+  for (let i = 0, z; i < lines.length; i = z) {
+    z = i + 1
+    if (BLANK.test(lines[i])) { on = ''; yield { i, z, kind: 'blank' }; continue }
     if (FENCE.test(lines[i])) {
-      const run = OPENS.exec(lines[i])?.[1]
+      const run = !odd && OPENS.exec(lines[i])?.slice(1).find(Boolean)
       // (Straight after a paragraph only where nothing there could take it in: a tag, a table, a link's
       // own line, [name]:.)
-      const could = run && !odd && (!on || (run[0] === '`' && !/<[a-z/!?]|\||\]:/i.test(on)))
-      while (could && z < lines.length && !FENCE.test(lines[z])) z++
-      const closed = could && lines[z] === run && !ODD.test(s.slice(starts[i], starts[z]))
-      const [, before, label] = (!yours[i] && LABEL.exec(lines[i])) || []
-      const drawn = label && !SHOWN.test(label.trim().split(/[\s,:]/)[0]) && !(/^mermaid\s*$/i.test(label) && (closed ? !lines.slice(i, z).some((x) => ADDRESS.test(x)) : i > last))
-      if (drawn) asIs.push([starts[i], ends(i), unpictured(`${before}text ${label}`)])
-      else if (closed || yours[i]) asIs.push([starts[i], ends(i)])
-      if (closed) asIs.push([ends(i), ends(z)])
-      else odd = true
+      if (run && (!on || (run[0] === '`' && !/<[a-z/!?]|\||\]:/i.test(on)))) {
+        while (z < lines.length && !lines[z].trimStart().startsWith(run)) z++
+        const code = lines.slice(i, z)
+        if (lines[z]?.replace(/ +$/, '') === run && !code.some((x, n) => CONTROL.test(x) || !yours[i + n] !== !yours[z])) { z++; on = ''; yield { i, z, kind: 'code' }; continue }
+        z = i + 1
+      }
+      odd = true
       on = ''
-      i = closed ? z + 1 : i + 1
+      yield { i, z, kind: 'mark' }
       continue
     }
-    while (z < lines.length && !BLANK.test(lines[z]) && !FENCE.test(lines[z]) && yours[z] === yours[i]) z++
-    const { spans, bare } = yours[i] || odd ? { spans: [], bare: lines.slice(i, z).join('\n') } : spansIn(lines.slice(i, z))
-    if (yours[i]) asIs.push([starts[i], ends(z - 1)])
-    for (const [n, a, b] of spans) asIs.push([starts[i + n] + a, starts[i + n] + b])
-    on = bare
-    odd ||= (yours[i] ? opened : holds)(bare)
-    i = z
+    while (z < lines.length && !BLANK.test(lines[z]) && !FENCE.test(lines[z]) && !yours[z] === !yours[i]) z++
+    on = lines.slice(i, z).join('\n')
+    yield { i, z, kind: 'words', odd }
+    odd ||= /\$\$|%%|\{[%{]/.test(on) || (yours[i] ? opened : holds)(on)
   }
-  const r = reader(s)
-  let from = 0
-  for (const [a, b, instead] of asIs) { r.read(from, a); r.copy(instead ?? s.slice(a, b)); from = b }
-  r.read(from)
-  return r.out()
 }
 // Whether a tag or a comment at the start of a line could hold what's after it (one inside a line can't);
 // and, in your own words, whether any could, or one is left open.
 const holds = (x) => [...x.matchAll(/^[ \t>*+\-\d.)]*(<(?:\/?([a-z][\w.:-]*)|[!?]))/gim)].some((m) => !INLINE.test(m[2] || '') && !at(AUTO, x, m.index + m[0].length - m[1].length))
 const opened = (x) => [...x.matchAll(/<(?:\/?([a-z][\w.:-]*)|[!?])/gi)].some((m) => !(at(AUTO, x, m.index) || (INLINE.test(m[1] || '') && at(TAG, x, m.index))))
-// The `words` in a paragraph's lines that are code to anyone: { spans: [[line, from, to]], bare: the rest
-// of it }, or none of them when one ` could be anything else's.
-function spansIn(lines) {
-  const all = lines.join('\n')
-  const none = { spans: [], bare: all }
-  if (!all.includes('`') || ODD.test(all)) return none
-  const spans = []
-  const rest = []
-  for (const [n, x] of lines.entries()) {
-    const runs = [...x.matchAll(/`+/g)]
-    if (runs.length % 2) return none
-    let bare = ''
-    let from = 0
-    for (let k = 0; k < runs.length; k += 2) {
-      const [a, b] = [runs[k], runs[k + 1]]
-      const before = x.slice(from, a.index)
-      const code = x.slice(a.index + a[0].length, b.index)
-      // (Not joined to an address, which would take it in; not across a table's cells; and not a notes
-      // app's `= query`.)
-      if (a[0] !== b[0] || /[:.@]/.test(before.slice(Math.max(before.lastIndexOf(' '), before.lastIndexOf('\t')) + 1)) || /\||\\$|^\s*\$?=/.test(code)) return none
-      from = b.index + b[0].length
-      spans.push([n, a.index, from])
-      bare += `${before}\0`
+
+// Where in its line a fence's label is, when what's in it could be drawn by a notes app rather than shown
+// (a diagram, a query), which can ask for a picture itself; 0 when it's fine. Shown: the languages here,
+// and a Mermaid diagram that ends where it surely does and can't load anything.
+const SHOWN = new Set(`text txt plain plaintext output console shell shellsession shell-session sh bash zsh fish powershell pwsh ps1 bat cmd batch
+  md markdown mdx rst asciidoc html htm xhtml xml xsl css scss sass less stylus js mjs cjs jsx javascript ts mts cts tsx typescript vue svelte astro angular
+  json json5 jsonc jsonl yaml yml toml ini env dotenv properties conf config csv tsv editorconfig gitignore diff patch log http https regex
+  py python py3 python3 ipython rb ruby erb go golang rs rust java kt kotlin swift objc objective-c objectivec c h cc cpp cxx hpp c++ cs csharp c# fs fsharp f# vb vbnet vba
+  php perl pl r rmd lua luau dart scala sbt groovy gradle elixir ex exs heex erlang erl haskell hs ocaml ml reason elm purescript clojure clj cljs lisp elisp scheme racket julia jl nim
+  zig crystal d v odin gleam solidity sol vyper move cairo wasm wat asm assembly nasm mips arm llvm cuda glsl hlsl wgsl metal verilog systemverilog vhdl ada pascal delphi fortran cobol
+  matlab octave mathematica wolfram stata sas spss latex tex bibtex typst apex abap sql mysql postgres postgresql pgsql plsql tsql sqlite graphql gql cypher sparql prisma dbml kql promql
+  proto protobuf thrift avro nginx apache caddy docker dockerfile compose make makefile cmake bazel starlark nix hcl terraform tf bicep puppet jenkinsfile helm rego cue jsonnet
+  handlebars hbs mustache jinja jinja2 j2 liquid twig ejs pug haml blade razor applescript autohotkey ahk awk sed jq vim viml tcl prolog coq lean agda gherkin cucumber robot
+  smalltalk qml gdscript actionscript coffee coffeescript`.split(/\s+/))
+function drawnAt(lines, i) {
+  const m = /^(.*?)(?<![`~])(`{3,}(?=[^`]*$)|~{3,})[ \t]*(?=[^\s`~])/.exec(lines[i])
+  if (!m || /\p{L}/u.test(m[1].replace(/\[\^[^\]]{0,200}\]:/g, ''))) return 0
+  const label = lines[i].slice(m[0].length)
+  if (SHOWN.has(label.split(/[\s,:;{([]/)[0].toLowerCase())) return 0
+  if (!/^mermaid\s*$/i.test(label)) return m[0].length
+  let z = i + 1
+  while (z < lines.length && !lines[z].includes(m[2])) z++
+  const ends = lines[z]?.replace(/ +$/, '') === m[1].replace(/[^\s>]/g, ' ') + m[2]
+  // (Each line as it is there: not set in, nor in a quote.)
+  return ends && loadsNothing(lines.slice(i + 1, z).map((x) => x.replace(/^[ \t>]+/, '')).join('\n')) ? 0 : m[0].length
+}
+// Whether a diagram loads nothing once it's drawn. An address can be spelt so that nobody sees it's one, so
+// what counts is that nothing's there to load it: Mermaid 11 has a picture only from a tag in a label, a
+// node's or a person's own (@{ img: … }, properties), a style or settings. An address somewhere else, in
+// words or in a click, is only words or a link.
+function loadsNothing(written) {
+  // (As it's written, and as Mermaid reads it, without its lines of %%.)
+  const read = written.replace(/^[^\S\n]*%%(?!\{)[^\n]+\n?/gm, '')
+  const kind = /^\s*(\w*)/.exec(read)[1]
+  // (And as it's read once more: before it reads a diagram, Mermaid takes the last ; off a line of styles,
+  // which it knows by "style" or "classDef" anywhere in it. What that ; kept apart could be a picture's.)
+  const off = (x) => { const i = x.lastIndexOf(';'); return i < 0 ? x : x.slice(0, i) + x.slice(i + 1) }
+  const without = (...words) => read.split('\n').map((x) => words.reduce((y, w) => (w.test(y) ? off(y) : y), x)).join('\n')
+  return [written, read, without(/style|classDef/), without(/style/, /classDef/)].every((x) => drawsAlone(x, kind))
+}
+const WORDY = /^(?:mindmap|timeline|kanban|journey|gantt|treeView|sequenceDiagram)$/i
+const LOOSE = /^(?:state|er|requirement|block|treemap)/i
+function drawsAlone(code, kind) {
+  // Every "<" is a new line (<br>), a type's name (<<interface>>), an arrow, a relation or a "less than".
+  if (/<(?!br ?\/?>|<?-|[|=.[ \d])/i.test(code.replace(/<<(?!br|style|script)[\w-]+>>/gi, 'x'))) return false
+  // No settings, no node made of a picture, no formula, no letter written another way, Mermaid's own (ﬂ°, ¶ß)
+  // among them, and no style that names an address, however it's put together.
+  if (/@\{|%%[ \t]*\{|^[ \t]*---|!\[|\$\$|[\\ﬂ¶\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]|&(?:#|\w+;|[lg]t|amp|quot)|(?:url|src|image(?:-set)?)\(|@import|!important/im.test(code)) return false
+  // A line of styles is letters, digits and little else, all of it on that line. (WORDY: kinds with none,
+  // where it's words. LOOSE: kinds where one may follow something else after a space.) Mermaid takes the
+  // last ; off one itself: any other could end a letter's code.
+  if (!WORDY.test(kind)) {
+    for (const [, x] of code.matchAll(LOOSE.test(kind) ? /(?:^|[;{}\s])((?:style|classDef|linkStyle)(?:[^\S\n].*|$))/gim : /(?:^|[;{}])[^\S\n]*((?:style|classDef|linkStyle)(?:[^\S\n].*|$))/gim)) {
+      if (!/^[\p{L}\p{N}_ \t:#,.%;-]+$/u.test(x) || !/^\w+[ \t]+[^ \t:]+[ \t]+[^ \t:][^:]*:/.test(x)) return false
     }
-    rest.push(bare + x.slice(from))
   }
-  const bare = rest.join('\n')
-  // (What's left: no tag, escape or formula, and no bracket but a task's and a plain link's.)
-  const plain = bare.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\](?=[ \t])/gm, '').replace(/\[[^[\]\n]*\]\([^()\s"'<>\0]*\)/g, '')
-  return /<[a-z/!?]|[\\${}[\]]|%%/i.test(plain) ? none : { spans, bare }
+  if (/#(?!quot;)\w+;/.test(code.replace(/^([ \t]*(?:style|classDef|linkStyle)[ \t].*);[ \t]*$/gim, '$1'))) return false
+  // A type between ~ is put between < and >, a C4 colour is any words in quotes, and a person in a sequence
+  // can be given a picture.
+  const type = code.search(/~[a-z/!?]/i)
+  if (type >= 0 && code.includes('=', type)) return false
+  if (/Color[^\S\n]*=[^\S\n]*"[^"]*\(|Update(?:Element|Rel)Style\s*\([^()]*\(/i.test(code)) return false
+  return !(/sequenceDiagram/i.test(code) && /(?:^|[;}]|\bend|sequenceDiagram)[^\S\n]*(?:properties|details)\b/im.test(code))
 }
