@@ -86,7 +86,21 @@ export function submitted(paneId, from, agent = null, { spoken = spokenNow() } =
 // lines are. typing: just before they go in. (Ctrl+M is Enter to a terminal.)
 const ENTER = /^(enter|return|ctrl\+m)$/i
 // (As a terminal is sent it: a return, or Enter as the newer keyboard protocols and a keypad write it.)
-export const ENTERS = /[\r\n]|\x1bOM|\x1b\[(?:13|57414)(?:[;:][\d;:]*)?u/ // eslint-disable-line no-control-regex
+const ENTERS = /[\r\n]|\x1bOM|(?:\x1b\[|\x9b)(?:0*(?:10|13|57414)(?:[;:][\d;:]*)?u|0*27;[\d:]*;0*(?:10|13)~)/ // eslint-disable-line no-control-regex
+const PART = /^(?:\x1b(?:O|\[[\d;:]*)?|\x9b[\d;:]*)$/ // eslint-disable-line no-control-regex
+// What a terminal's socket types, piece by piece: whether each has an Enter in it, one that comes in
+// two pieces too. (A key's name goes on for ever: taken as one.)
+export function enterWatch() {
+  let part = ''
+  return (d) => {
+    const all = part + d
+    const last = all.slice(Math.max(all.lastIndexOf('\x1b'), all.lastIndexOf('\x9b'), 0))
+    part = PART.test(last) ? last : ''
+    const hit = ENTERS.test(all) || part.length > 60
+    if (hit) part = ''
+    return hit
+  }
+}
 const entered = (steps) => steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => ENTER.test(String(k)))) || (typeof s?.text === 'string' && ENTERS.test(s.text.replace(/\n/g, ''))))
 const typist = (req) => known(personOf(req))
 export function typing(req, paneId, steps = []) { if (req && entered(steps)) before(paneId, typist(req)) }

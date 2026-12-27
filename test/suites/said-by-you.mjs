@@ -18,6 +18,7 @@ import WebSocket from 'ws'
 import { startKit, startRelay, startModel, checks, until, sleep, asPerson, windowFetch, windowHeader } from '../lib/harness.mjs'
 import { botKit } from '../lib/bots.mjs'
 import { linkAs, linkKept, keepNew } from '../lib/linkclient.mjs'
+import { enterWatch } from '../../server/runtime/origin.js'
 
 const { ok, done } = checks('said-by-you')
 const relays = [], kits = [], links = []
@@ -165,6 +166,10 @@ try {
       ws.close()
       return { file: read().includes(`- ${line}`), waits: await waits(line) }
     }
+    const seen = (...parts) => { const w = enterWatch(); return parts.map(w).some(Boolean) }
+    const all = [['\r'], ['\x1b[13u'], ['\x1b[0013;1:1u'], ['\x1b[13', 'u'], ['\x1b', '[13;1', 'u'], ['\x1bO', 'M'], ['\x1b[27;1;13~'], ['\x1b[57414u'], [`\x1b[13;${'0'.repeat(300)}`, 'u'], ['words, then \r']]
+    const none = [['a line'], ['\x1b[A'], ['\x1b[<0;13;13M'], ['\x1b[113u'], ['\x1b[200~pasted\x1b[201~'], ['\x1b', '[', 'B'], ['13', 'u']]
+    ok(all.every((x) => seen(...x)) && !none.some((x) => seen(...x)), 'Enter however a terminal writes it, whole or in pieces, is one', { missed: all.filter((x) => !seen(...x)), wrong: none.filter((x) => seen(...x)) })
     const prog = await typed('Typed by a program', null)
     ok(!prog.file && prog.waits, 'typed by a program into Chief of Staff\'s terminal while your own turn is at work: it waits for you', prog)
     await clear()

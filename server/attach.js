@@ -2,7 +2,7 @@
 // out, like `tmux attach` or `herdr session attach`. While a client is attached the pane takes its
 // size; when the last one leaves it goes back to the default. Built-in runtime only.
 import { WebSocketServer } from 'ws'
-import { ENTERS } from './runtime/origin.js'
+import { enterWatch } from './runtime/origin.js'
 
 // hold(req, pane, data): settles, or throws why what's typed waits (index.js inputHold: an answer to
 // what the agent waits on, or shift+tab, while an agent has this screen): it's dropped, and the
@@ -32,8 +32,7 @@ export function attachHandler(rt, { hold = async () => {}, pass = () => null, li
     // (In order: each waits for the one before it to be checked.)
     let chain = Promise.resolve()
     let by = null
-    let tail = '' // (what came just before: an Enter may come in two parts)
-    const enters = (d) => { const hit = ENTERS.test(tail + d); tail = hit ? '' : (tail + d).slice(-24); return hit }
+    const enters = enterWatch()
     const put = (d) => {
       chain = chain.then(() => hold(req, pane, d)).then(() => (enters(d) ? line(pane, by, () => link.write(d)) : link.write(d)), (e) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'held', message: e.message })) }).catch(() => {})
     }
