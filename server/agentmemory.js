@@ -237,8 +237,8 @@ export function harness(pid) {
 // read again as it goes (swap). One that waits is replaced by a later one only when that has all of it,
 // each line it added and each it took out; else both wait.
 //
-// The Chief ticks off a line of the ledger it wrote itself, or adds how it went, whoever's turn it is
-// (ticked): that's kept too. A line of yours it doesn't change, and the playbook is as above.
+// The Chief ticks off a line of the ledger it wrote itself, or adds how it went in one short line, whoever's
+// turn it is (ticked): that's kept too. A line of yours it doesn't change, and the playbook is as above.
 //
 // With no app on this computer (a server started from a terminal, or in Docker) there's no window to
 // tell you from a program by. There nothing is put back: what isn't known to be the Chief's or yours
@@ -451,10 +451,15 @@ function loadKept() {
 }
 const firstCopies = () => { for (const name of NAMES) if (kept[name] == null) { const t = textOf(name); if (typeof t === 'string') { kept[name] = t; remember(name) } } }
 const remember = (name) => { const h = sha(kept[name]); past[name] = [...past[name].filter((x) => x !== h), h].slice(-50) }
-// by: 'chief', what it wrote itself, so which of the ledger's lines are its own.
+// by: 'chief', what it wrote itself, so which of the ledger's lines are its own; 'tick', what it did to
+// those on a turn no person sent (ticked): one of them changed still is, a line set under it isn't.
 function accept(name, text, by = null) {
   if (name === 'ledger') {
-    if (by === 'chief') for (const d of diffLines(kept[name], text)) if (d.op === '+' && d.text.trim()) own.add(lineSha(d.text))
+    if (by) {
+      const d = diffLines(kept[name], text).filter((x) => x.text.trim())
+      const gone = d.filter((x) => x.op === '-' && own.has(lineSha(x.text))).map((x) => x.text.trim())
+      for (const x of d) if (x.op === '+' && (by === 'chief' || gone.some((l) => grows(l, x.text.trim())))) own.add(lineSha(x.text))
+    }
     const there = new Set(text.split('\n').map(lineSha))
     for (const h of own) if (!there.has(h)) own.delete(h)
   }
@@ -642,6 +647,7 @@ function settle(name, { hold = false, all: atOnce = false } = {}, again = 0) {
   const working = hold || going.size > 0 || turns.size > 0
   const back = working && !noApp() && !lost.has(name)
   const tick = name === 'ledger' && !lost.has(name) && atWork('bridge') && now !== from && ticked(from, now)
+  let by = null
   if (now === from) {
     doubt.delete(name); quiet.delete(name)
     if (!live || !back) return
@@ -655,9 +661,9 @@ function settle(name, { hold = false, all: atOnce = false } = {}, again = 0) {
     return
   } else if (!kept[name].trim() && asMade(name, now)) {
     accept(name, now); return // (made again as Bridge AI makes it: chief.js)
-  } else if (!lost.has(name) && (written(name, from, now) || (tick && written(name, from, now, 'bridge')))) {
+  } else if (!lost.has(name) && (by = written(name, from, now) ? 'chief' : tick && written(name, from, now, 'bridge') ? 'tick' : null)) {
     const mine = saidBy(kept[name], from, now)
-    accept(name, mine, 'chief')
+    accept(name, mine, by)
     if (mine === now) { letGo(live); return }
   } else if (!hold && (!atOnce || atOnce === 'list')) {
     // On a turn of yours (or for a line it ticks off), its log is given a moment to show it; with no
@@ -704,32 +710,37 @@ function tell() {
 }
 // The Chief's own ledger lines, ticked off or with how it went: each line that's gone is one it wrote
 // itself, and is there again with its status (the few words it ends with) changed, or its box ticked, or
-// more after it; and what's new otherwise is set in under one of them. (A few words: what can't be seen in them is none of this.)
-const TICK_MAX = 400
+// a few words more after it; and under each, one short line of how it went, if it has none yet. (No
+// more than that: it's read again as what the Chief handed out. What can't be seen in it is none of this.)
+const TICK_MAX = 160 // what's added to a line, or one under it
+const LINE_MAX = 400 // a line of the ledger, with all that was added to it
+const depth = (s) => /^[ \t]*/.exec(s)[0].replace(/\t/g, '    ').length
 function ticked(from, now) {
   const d = diffLines(from, now).filter((x) => x.text.trim())
   const gone = d.filter((x) => x.op === '-').map((x) => x.text.trim())
   const came = d.filter((x) => x.op === '+')
-  if (!came.length || came.length > 12 || !gone.every((l) => own.has(lineSha(l)))) return false
+  if (!came.length || came.length > 12 || came.some((x) => seenLine(x.text) !== x.text) || !gone.every((l) => own.has(lineSha(l)))) return false
   const grown = new Set()
   for (const l of gone) {
     const x = came.find((c) => !grown.has(c) && grows(l, c.text.trim()))
     if (!x) return false
     grown.add(x)
   }
-  const depth = (s) => /^[ \t]*/.exec(s)[0].replace(/\t/g, '    ').length
-  let under = null // how far in the Chief's line above is set
-  for (const x of d) {
-    if (x.op === '-') continue
-    if (x.op === ' ' || grown.has(x)) {
-      if (x.op === '+' && seenLine(x.text) !== x.text) return false
-      if (under == null || depth(x.text) <= under) under = grown.has(x) || own.has(lineSha(x.text)) ? depth(x.text) : null
-    } else if (under == null || depth(x.text) <= under || x.text.length > TICK_MAX || seenLine(x.text) !== x.text || /^\s*(#|```|~~~)/.test(x.text)) return false
-  }
-  return true
+  const is = d.filter((x) => x.op !== '-')
+  const itsOwn = (x) => grown.has(x) || (x.op === ' ' && own.has(lineSha(x.text)))
+  return is.every((x, i) => {
+    if (x.op === ' ' || grown.has(x)) return true
+    if (x.text.length > TICK_MAX || /^\s*(#|```|~~~)/.test(x.text)) return false
+    // (The line it's set in under, the Chief's own, and what else is under that one: nothing but its own.)
+    let up = i - 1
+    while (up >= 0 && depth(is[up].text) >= depth(x.text)) up--
+    if (up < 0 || !itsOwn(is[up])) return false
+    for (let k = up + 1; k < is.length && depth(is[k].text) > depth(is[up].text); k++) if (k !== i && !itsOwn(is[k])) return false
+    return true
+  })
 }
 function grows(was, is) {
-  if (is.length > was.length + TICK_MAX) return false
+  if (is.length > was.length + TICK_MAX || is.length > Math.max(LINE_MAX, was.length)) return false
   const box = was.replace(/^([-*+] )\[ \]/, '$1[x]')
   if ([was, box].some((w) => is.replace(/^([-*+] )\[X\]/, '$1[x]').startsWith(w))) return true
   const status = /^(.*(?: · |, | \| | [-–—] |: | \())[^·|]{1,40}$/.exec(was)
