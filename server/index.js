@@ -8177,7 +8177,7 @@ const mcpKept = (req, next) => { if (next?.mcpServer?.on === true && settings.re
 // so is Memory in Your Vault, turned back on after it was off (BR-304).
 const syncKept = (req, next) => {
   const was = settings.readUser().obsidianSync || {}
-  if ((next?.obsidianSync?.on === true && was.on !== true) || (next?.obsidianSync?.memory === true && was.memory === false)) remoteHere(req)
+  if ((next?.obsidianSync?.on === true && was.on !== true) || (was.memory === false && next?.obsidianSync && next.obsidianSync.memory !== false)) remoteHere(req)
 }
 // The screen (Settings › Meetings & Voice › Screen: off unless turned on): watching the call's window
 // turned on, or Screen recording from Off to a size, only by a person, as Reduce Size is started
@@ -8186,7 +8186,9 @@ const syncKept = (req, next) => {
 const screenKept = (req, next) => {
   const was = outOfBeta(settings.readUser())?.meetings || {}
   const now = next?.meetings || {}
-  const on = (now.screenWatch === true && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
+  // (Not said either way, the next start settles it by Speakers From the Call's Video: below.)
+  const watches = typeof now.screenWatch === 'boolean' ? now.screenWatch : now.callVideo === true && typeof was.screenWatch === 'boolean'
+  const on = (watches && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
   if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
   // A rule that has calls recorded by themselves (meetings.captureRules, shared/capture.js), added
   // or changed to record: by a person too. Taken out, or made Not this one, by anyone.
@@ -8241,23 +8243,37 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
 // (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
 const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false], ['computerUse', 'model', null]]
+// What the settings would become (next) past every one of those, by either way of changing them. One
+// that can't tell (settings it can't read) refuses too, and nothing is saved: never let through as if
+// it had nothing to say.
+function settingsKept(req, next) {
+  try {
+    channelKept(req, next)
+    remoteTrialKept(req, next)
+    mcpKept(req, next)
+    syncKept(req, next)
+    screenKept(req, next)
+    macKept(req, next)
+    shareKept(req, next)
+    // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while an
+    // agent has this screen: with someone at it. A switch turned on, or a key picked or changed: the
+    // Tools key's is a key, not true.)
+    const was = settings.readUser()
+    if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => { const v = next?.[k]?.[f]; return !!v && v !== (was[k]?.[f] ?? dflt) })) agentHold(req)
+  } catch (e) {
+    if (e.status) throw e
+    throw Object.assign(new Error(`These settings couldn't be checked, so nothing was saved: ${e.message}`), { status: 400 })
+  }
+}
 app.patch('/api/settings', async (req, res) => {
   try {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
       // The AI providers a phone may send to change only through their own routes, which say when
       // and from which device (/api/ai-consent).
       delete req.body.aiConsent
-      const next = settings.merged(settings.readUser(), req.body)
-      channelKept(req, next)
-      remoteTrialKept(req, next)
-      mcpKept(req, next)
-      syncKept(req, next)
-      screenKept(req, next)
-      macKept(req, next)
-      shareKept(req, next)
-      // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while
-      // an agent has this screen: with someone at it.)
+      settings.groupsOk(req.body)
       const was = settings.readUser()
+      settingsKept(req, settings.merged(was, req.body))
       if ('modelRouter' in req.body) {
         if (req.body.modelRouter !== null) {
           if (!req.body.modelRouter || typeof req.body.modelRouter !== 'object' || Array.isArray(req.body.modelRouter)) {
@@ -8274,8 +8290,6 @@ app.patch('/api/settings', async (req, res) => {
           req.body.handoffFlow = normalizeHandoffFlow({ ...normalizeHandoffFlow(was.handoffFlow), ...req.body.handoffFlow })
         }
       }
-      // (A switch turned on, or a key picked or changed: the Tools key's is a key, not true.)
-      if (Object.entries(next?.trials || {}).some(([k, v]) => v === true && was.trials?.[k] !== true) || HELD_ON.some(([k, f, dflt]) => { const v = next?.[k]?.[f]; return !!v && v !== (was[k]?.[f] ?? dflt) })) agentHold(req)
     }
     const changed = settings.patch(req.body || {})
     res.json(afterChange(plus(changed, await moveNotesModel())))
@@ -8284,7 +8298,7 @@ app.patch('/api/settings', async (req, res) => {
 app.put('/api/settings/raw', async (req, res) => {
   try {
     const text = String(req.body?.text ?? '')
-    try { const next = outOfBeta(JSON.parse(text)); channelKept(req, next); remoteTrialKept(req, next); mcpKept(req, next); syncKept(req, next); screenKept(req, next); macKept(req, next); shareKept(req, next) } catch (e) { if (e.status) throw e }
+    settingsKept(req, settings.parseRaw(text))
     const changed = settings.replaceRaw(text)
     res.json(afterChange(plus(changed, await moveNotesModel())))
   } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
