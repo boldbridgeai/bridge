@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon, { Gi, areaColor } from './Icon.jsx'
+import FocusButton from './FocusButton.jsx'
+import SoundButton from './SoundButton.jsx'
+import { cloudOnly, usePoll } from '../api.js'
 import { t } from '../i18n/index.js'
+import './status.css'
 import './phonetabs.css'
 
 // The phone's tabs (App.jsx): five slots along the bottom that never scroll, each the same width,
@@ -12,7 +16,9 @@ import './phonetabs.css'
 // More is lit while one of its places is showing, and has a count when one of them does (their
 // sum). Its sheet comes up from the bottom over the page: each place a squircle in its own colour
 // (as the sidebar and Settings have it) over its name, the one showing marked. A tap outside it, a
-// swipe down or Esc closes it, as a place opened (from it or anywhere) does.
+// swipe down or Esc closes it, as a place opened (from it or anywhere) does. Under the places, Focus
+// and Notification sounds, each a switch: the top bar has no room for theirs while a meeting records,
+// or on the smallest phones.
 //
 // Arrow keys (and Home, End) move between the slots, and in the sheet between its places; Enter or
 // Space opens one, as a tap does.
@@ -99,15 +105,16 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
     e.preventDefault()
     list[j].focus()
   }
-  // In the sheet: arrow keys across and down its rows, Home and End; Tab round its places.
+  // In the sheet: arrow keys across and down its rows, Home and End; Tab round its places and switches.
   const onSheetKey = (e) => {
-    const list = [...sheet.current.querySelectorAll('.more-item')]
-    const i = list.indexOf(document.activeElement)
     if (e.key === 'Tab') {
       e.preventDefault()
-      list[(Math.max(0, i) + (e.shiftKey ? -1 : 1) + list.length) % list.length]?.focus()
+      const all = [...sheet.current.querySelectorAll('.more-item, .more-switches button')]
+      all[(Math.max(0, all.indexOf(document.activeElement)) + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus()
       return
     }
+    const list = [...sheet.current.querySelectorAll('.more-item')]
+    const i = list.indexOf(document.activeElement)
     if (i < 0 || e.altKey || e.metaKey || e.ctrlKey) return
     const j = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + COLS, ArrowUp: i - COLS, Home: 0, End: list.length - 1 }[e.key]
     if (j == null) return
@@ -175,9 +182,17 @@ export default function PhoneTabs({ tabs, items = [], on, current = null, onPick
                 </li>
               ))}
             </ul>
+            {/* (A pull that ends on one doesn't switch it.) */}
+            <div className="more-switches" onClickCapture={(e) => { if (pull.current?.moved) { e.preventDefault(); e.stopPropagation() } }}><Switches /></div>
           </div>
         </div>
       )}
     </>
   )
+}
+
+// Focus and Notification sounds, under the sheet's places.
+function Switches() {
+  const conf = usePoll(cloudOnly ? null : '/config', 10 * 60 * 1000).data
+  return cloudOnly ? null : <><FocusButton row via="phone" /><SoundButton conf={conf} row /></>
 }

@@ -24,7 +24,7 @@
 // language, model and template each a whole row of one box, with History and Copy, named, under it.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, changeAnswer, TEST } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('phone-meetings')
 // (A meeting is deleted from the app's own window: server/index.js deletePerson.)
@@ -194,10 +194,45 @@ try {
   // What's wrong on the phone's screen, within its tab (or the dialog or menu over it).
   const faults = (p) => phoneFaults(p, '.mt-dialog-back, .modal-back, .ctx-menu, .menu', '.m-body')
   const box = (p, sel) => p.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, h: r.height, w: r.width } }).catch(() => null)
+  // The phone's top bar while it records: the computer's name (a long one) keeps its room at 390 and
+  // 320 px, with an agent waiting on you too; Focus and Sounds are in More's sheet, a tap away.
+  const LONG = 'Priya Venkataraman-Oyelaran\'s Studio Display Workstation'
+  const topBar = async (p, at, w) => {
+    const h = p.viewportSize().height
+    for (const width of [390, 320]) {
+      await p.setViewportSize({ width, height: 844 })
+      await sleep(300)
+      const g = await p.evaluate(() => {
+        const r = (s) => { const e = document.querySelector(`.topbar ${s}`); const b = e?.getBoundingClientRect(); return b?.width ? { l: b.left, r: b.right, w: Math.round(b.width) } : null }
+        return { name: r('.mc-name'), text: document.querySelector('.topbar .mc-name')?.textContent, pill: r('.rec-pill'), focus: r('.focus-btn'), sound: r('.sound-btn'), search: r('.search-btn'), settings: r('.settings-btn'), wide: document.documentElement.scrollWidth - window.innerWidth }
+      })
+      const f = await phoneFaults(p, '.topbar')
+      ok(g.text === LONG && g.name?.w >= (width === 390 ? 110 : 60) && g.pill && !g.focus && !g.sound && g.search && g.settings?.r <= width && g.wide <= 0 && !Object.keys(f).filter((k) => k !== 'cut').length, `${at}: recording, at ${width} px: the computer's name keeps its room in the top bar, by the recording, search and Settings`, { g, f })
+      await shot(p, `${tag}phone-topbar-recording-${width}-${at.split(' ')[1]}`)
+      await p.locator('.tabbar [data-tab="more"]').click()
+      const rows = p.locator('.more-sheet .more-switches [role="switch"]')
+      ok(!!(await until(async () => (await rows.allInnerTexts()).map((x) => x.trim()).join('|') === 'Focus|Notification sounds', 5000)), `${at}: Focus and Notification sounds are in More's sheet`, await rows.allInnerTexts())
+      await sleep(300)
+      const sf = await phoneFaults(p, '.more-sheet')
+      ok(!Object.keys(sf).length, `${at}: and the sheet fits at ${width} px`, sf)
+      await shot(p, `${tag}phone-more-recording-${width}-${at.split(' ')[1]}`)
+      if (width === 320) {
+        const was = await rows.nth(1).getAttribute('aria-checked')
+        await rows.nth(1).click()
+        ok(!!(await until(async () => (await kit.api('/config')).alertSounds === (was !== 'true'), 5000)), `${at}: Notification sounds switches there`)
+        await rows.nth(1).click()
+        await until(async () => (await kit.api('/config')).alertSounds === (was === 'true'), 5000)
+      }
+      await p.keyboard.press('Escape')
+      await until(async () => !(await p.locator('.more-sheet').count()), 4000)
+    }
+    await p.setViewportSize({ width: w, height: h })
+    await sleep(200)
+  }
   for (const [w, look] of [[375, { mode: 'light', theme: 'sky' }], [430, { mode: 'dark', theme: 'midnight' }]]) {
     const at = `${w}px ${look.mode}`
     const these = await finished(w)
-    const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: (c) => (which === 'webkit' ? c.addInitScript(toneMic) : null) })
+    const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: async (c) => { await noServiceWorker(c); await changeAnswer(c, /\/api\/machines(\?|$)/, (real) => ({ ...real, here: { ...real.here, name: LONG } })); if (which === 'webkit') await c.addInitScript(toneMic) } })
     await p.setViewportSize({ width: w, height: w === 375 ? 812 : 932 })
     const fits = async (what, file) => {
       await sleep(350)
@@ -219,6 +254,7 @@ try {
       said(rid, [['you', 1, 'Okay, let us go through the launch checklist.'], ['you', 4, 'The landing page copy still needs a pass from legal before we ship.']])
       await until(async () => (await tab.locator('.mt-transcript .mt-line').count()) >= 2, 8000)
       await fits('recording: the bar, My notes and the transcript', 'meeting-recording')
+      await topBar(p, at, w)
       const bar = await box(p, '.m-meetings .mt-recbar')
       const btns = await tab.locator('.mt-recbar .btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: e.innerText.trim(), h: Math.round(r.height), l: r.left, r: r.right } }))
       ok(btns.length >= 3 && btns.every((x) => x.h >= 40 && x.l >= bar.left && x.r <= bar.right), `${at}: the recording bar's buttons each a whole 40 px, inside it`, btns)

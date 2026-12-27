@@ -317,7 +317,7 @@ try {
     await ready(p)
     await p.locator('.tabbar [role="tab"][data-tab="mate"]').click()
     await showing(p, 'mate', 'mate')
-    const focused = () => p.evaluate(() => ({ id: document.activeElement?.dataset?.tab || document.activeElement?.dataset?.more || null, ring: document.activeElement ? getComputedStyle(document.activeElement).outlineStyle : null }))
+    const focused = () => p.evaluate(() => ({ id: document.activeElement?.dataset?.tab || document.activeElement?.dataset?.more || (document.activeElement?.matches('.more-switches .focus-row') ? 'focus' : document.activeElement?.matches('.more-switches .sound-btn') ? 'sounds' : null), ring: document.activeElement ? getComputedStyle(document.activeElement).outlineStyle : null }))
     await p.locator('.tabbar [role="tab"][aria-selected="true"]').focus()
     const steps = []
     for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'ArrowRight', 'ArrowLeft', 'Home']) { await p.keyboard.press(key); steps.push(await focused()) }
@@ -330,8 +330,8 @@ try {
     await sleep(350)
     const inSheet = []
     inSheet.push(await focused())
-    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'End', 'Home', 'Tab', 'Shift+Tab', 'Shift+Tab']) { await p.keyboard.press(key); inSheet.push(await focused()) }
-    ok(inSheet.map((x) => x.id).join() === 'tools,computer-use,bots,devices,settings,tools,computer-use,tools,settings', 'Enter on More opens its sheet, the focus on its first place; arrow keys across and down, Home and End, and Tab kept inside it, round', inSheet)
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'End', 'Home', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) { await p.keyboard.press(key); inSheet.push(await focused()) }
+    ok(inSheet.map((x) => x.id).join() === 'tools,computer-use,bots,devices,settings,tools,computer-use,tools,sounds,focus,settings', 'Enter on More opens its sheet, the focus on its first place; arrow keys across and down, Home and End, and Tab kept inside it, round by Focus and Sounds', inSheet)
     ok(inSheet.every((x) => x.ring === 'solid'), 'the focus shown there too', inSheet)
     await p.keyboard.press('ArrowLeft')
     await p.keyboard.press('Enter')
