@@ -185,6 +185,16 @@ try {
   await card.first().waitFor({ timeout: 15000 }).catch(() => {})
   ok(await card.count() === 1 && await card.getByRole('button', { name: 'Try Again' }).count() === 1 && await card.getByRole('button', { name: 'Reply' }).count() === 0, 'a phone notification\'s link opens it there, with Try Again and nothing to reply to', await phone.locator('body').innerText().catch(() => ''))
   await shot(phone, `${tag}agents-reopen-needs-phone`)
+  {
+    const { p: small, ctx: its } = await page(b, `${kit.url}/?agent=${enc(M)}&ask=1&inbox=1`, { phone: true, mode: 'dark', theme: 'midnight' })
+    await small.setViewportSize({ width: 320, height: 640 })
+    const item = small.locator('.ny-item', { hasText: 'Couldn\'t be reopened' }).first()
+    await item.waitFor({ timeout: 15000 }).catch(() => {})
+    const box = await item.boundingBox()
+    ok(!!box && box.x >= 0 && box.x + box.width <= 320 && await item.getByRole('button', { name: 'Try Again' }).isVisible(), 'on the narrowest phone too, with Try Again', box)
+    await shot(small, `${tag}agents-reopen-needs-phone-320`)
+    await its.close()
+  }
   await kit.api('/needs-you/clear', { id: `${M}@reopen` })
   await sleep(1000) // (kept half a second after)
   await kit.restart()
