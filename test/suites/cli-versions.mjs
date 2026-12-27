@@ -166,7 +166,10 @@ for (const [kind, k, e] of [['claude', 'derived-from', { type: 'derived-from', s
   const [cmd, edit] = [{ does: 'command', command: 'echo hi' }, { does: 'edit', file: 'a', path: '/a', from: 'x', to: 'y', after: 'y' }]
   const names = (kind, t, tools) => callsFor(kind, t, tools).calls.map((c) => c.name).join()
   ok(names('claude', edit, [{ name: 'Read' }, { name: 'Edit' }]) === 'Read,Edit' && names('codex', cmd, [{ type: 'custom', name: 'exec' }]) === 'exec' && names('codex', cmd, [{ name: 'shell_command' }]) === 'shell_command' && names('codex', edit, [{ type: 'custom', name: 'apply_patch' }]) === 'apply_patch', 'the stand-in model asks for a step with whichever tool the CLI offers')
-  ok(/offers no tool/.test(callsFor('claude', cmd, [{ name: 'Terminal' }]).why), 'and says so when it knows none of them')
+  const grouped = callsFor('codex', cmd, [{ type: 'namespace', name: 'box', tools: [{ type: 'function', name: 'exec_command' }] }]).calls[0]
+  ok(grouped?.name === 'exec_command' && grouped.group === 'box', 'also one that comes in a group of tools', JSON.stringify(grouped))
+  const why = callsFor('claude', cmd, [{ name: 'Terminal' }, { type: 'custom', name: 'my secret\n::error::x' }]).why
+  ok(/offers no tool/.test(why) && /Terminal \(tool\), \* \(custom\)\)/.test(why), 'and says so when it knows none of them, with which it offers', why)
 }
 
 // ---------- The whole of it, with the stand-in CLIs ----------
@@ -176,18 +179,20 @@ else {
     const program = path.join(base, 'bin', `${name}.mjs`)
     fs.symlinkSync(path.join(ROOT, 'test', 'stand-ins', 'chat-cli.mjs'), program)
     const folder = path.join(base, 'driven', name)
-    const told = []
-    await drive({ kind: name.split('.')[0], program, folder, version: '9.9.9', pace: { quiet: 400, answer: 20000, again: 3000 }, say: (s) => told.push(s) })
-    return { told, folder, ...(await check(folder)) }
+    const [told, seen] = [[], []]
+    await drive({ kind: name.split('.')[0], program, folder, version: '9.9.9', pace: { quiet: 400, answer: 20000, again: 3000 }, say: (s) => told.push(s), look: (step, lines) => seen.push({ step, lines }) })
+    return { told, seen, folder, ...(await check(folder)) }
   }
-  const [c, x, m, r, q, s] = await Promise.all(['claude', 'codex', 'claude.moves', 'codex.renamed', 'claude.quits', 'codex.stuck'].map((n) => go(n).catch((e) => ({ told: [], out: '', err: e.message }))))
+  const [c, x, m, r, q, s, a] = await Promise.all(['claude', 'codex', 'claude.moves', 'codex.renamed', 'claude.quits', 'codex.stuck', 'claude.asks'].map((n) => go(n).catch((e) => ({ told: [], seen: [], out: '', err: e.message }))))
   const all = (o) => TURNS.every((t) => o.told.includes(`done: ${t.step}`))
   for (const [o, n] of [[c, 'Claude Code'], [x, 'Codex']]) ok(all(o) && o.code === 0 && o.out.includes(`## ${n} 9.9.9 and Chat`) && /Chat shows everything/.test(o.out), `a stand-in ${n} goes through every step in its terminal, and Chat shows it all`, `${o.told.join('\n')}\n${o.out}${o.err}`)
   ok(all(m) && m.code === 0 && /split over 2 files.*Chat follows it there/.test(m.out), 'one that moves to a new file when it\'s resumed is seen to, and Chat follows', `${m.told.join('\n')}\n${m.out}${m.err}`)
   ok(r.code === 1 && /Your messages would be missing from Chat.*`response_item human_turn`/.test(r.out), 'one that logs your messages another way is red', `${r.told.join('\n')}\n${r.out}${r.err}`)
   ok(q.code === 1 && /Not everything could be tried/.test(q.out) && /A shell command: it closed by itself \(code 3\)/.test(q.out) && /A message after \/clear: the one before it/.test(q.out), 'one that closes by itself is red, with what couldn\'t be tried', `${q.told.join('\n')}\n${q.out}${q.err}`)
   ok(s.code === 1 && /The first message: the model was never asked/.test(s.out), 'and one that never asks the model', `${s.told.join('\n')}\n${s.out}${s.err}`)
-  const got = [c, x, m, r, q, s].flatMap((o) => leaks(`${o.told.join('\n')}\n${o.out}`))
+  ok(all(a) && a.code === 0, 'one that asks whether the model is really to be switched gets its Yes', `${a.told.join('\n')}\n${a.out}${a.err}`)
+  ok(!c.seen.length && !x.seen.length && s.seen.length === 1 && s.seen[0].step === TURNS[0].step && s.seen[0].lines.some((l) => /Ready\./.test(l)), 'when a step doesn\'t go through, what was on the screen is there to be looked at', JSON.stringify(s.seen))
+  const got = [c, x, m, r, q, s, a].flatMap((o) => leaks(`${o.told.join('\n')}\n${o.out}`))
   ok(!got.length, 'and nothing of the conversation is in what it prints', got.join(' | '))
   const env = JSON.stringify(process.env)
   const inside = fs.readFileSync(path.join(c.folder || base, 'said.json'), 'utf8')

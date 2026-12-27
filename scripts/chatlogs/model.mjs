@@ -10,11 +10,22 @@ const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) 
 const isResult = (m) => /_output$/.test(m?.type || '') || (Array.isArray(m?.content) && m.content.some((b) => b?.type === 'tool_result'))
 const resultText = (m) => (Array.isArray(m.content) ? m.content.filter((b) => b?.type === 'tool_result').map((b) => textOf(b.content)).join('\n') : textOf(m.output))
 
+// Tools can come in groups (a `namespace` with tools of its own): each by itself, and which group it's in.
+const each = (tools, group = null) => tools.flatMap((t) => (Array.isArray(t?.tools) ? each(t.tools, t.name || null) : t ? [group ? { ...t, group } : t] : []))
+// What the program calls one, for a report: a plain name, or nothing of it.
+const plain = (x) => (/^[a-z_][\w.-]{0,40}$/i.test(x || '') ? x : '*')
+const listed = (tools) => tools.slice(0, 12).map((t) => `${t.group ? `${plain(t.group)}/` : ''}${plain(t.name || t.type)} (${plain(t.type || 'tool')})`).join(', ')
+
 // What a turn takes, with the tools offered: the calls, one after the other; or why it can't be.
-export function callsFor(kind, turn, tools) {
+export function callsFor(kind, turn, offered) {
+  const tools = each(offered)
+  const r = calling(kind, turn, tools)
+  return { ...r, calls: r.calls.map((c) => { const g = tools.find((t) => (t.name || t.type) === c.name)?.group; return g ? { ...c, group: g } : c }) }
+}
+function calling(kind, turn, tools) {
   if (!turn.does) return { calls: [] }
   const has = (n) => tools.find((t) => (t.name || t.type) === n)
-  const none = () => ({ calls: [], why: `it offers no tool for it that the stand-in model knows (of ${tools.length} it offers)` })
+  const none = () => ({ calls: [], why: `it offers no tool for it that the stand-in model knows (it offers ${listed(tools) || 'none'})` })
   if (kind === 'claude') {
     if (turn.does === 'command') return has('Bash') ? { calls: [{ name: 'Bash', input: { command: turn.command, description: 'Run the check' } }] } : none()
     const read = has('Read') ? [{ name: 'Read', input: { file_path: turn.path } }] : []
@@ -102,7 +113,7 @@ export async function startModel(kind) {
   }
   function responses(res, body, words, call, done) {
     const id = `${Date.now().toString(36)}${++n}`
-    const item = call ? { type: call.custom ? 'custom_tool_call' : 'function_call', id: `${call.custom ? 'ctc' : 'fc'}_${id}`, call_id: `call_${id}`, name: call.name, ...(call.custom ? { input: call.input } : { arguments: JSON.stringify(call.input) }), status: 'completed' }
+    const item = call ? { type: call.custom ? 'custom_tool_call' : 'function_call', id: `${call.custom ? 'ctc' : 'fc'}_${id}`, call_id: `call_${id}`, name: call.name, ...(call.group && { namespace: call.group }), ...(call.custom ? { input: call.input } : { arguments: JSON.stringify(call.input) }), status: 'completed' }
       : { type: 'message', id: `msg_${id}`, role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: words, annotations: [] }] }
     const whole = { id: `resp_${id}`, object: 'response', model: body.model, status: 'completed', output: [item], usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 20, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 1020 } }
     res.on('finish', done)
