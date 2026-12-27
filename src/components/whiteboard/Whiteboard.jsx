@@ -143,7 +143,7 @@ async function withPending(X, b, look) {
 // where it can't be (changed somewhere else meanwhile, or gone), kept as a whiteboard of its own, said.
 // Closing the window meanwhile asks first.
 const leftOver = new Map() // the drawing -> its name
-holdWindow(() => leftOver.size && t("Your last changes to {name} aren't saved yet. Close or quit again to leave without them.", { name: [...leftOver.values()].join(', ') }))
+holdWindow(() => leftOver.size && t("Your last changes to {name} aren't saved yet. Close or quit again to discard them.", { name: [...leftOver.values()].join(', ') }))
 async function keepLeft(s, name) {
   leftOver.set(s, name)
   const { elements, appState, files } = s.last
@@ -153,7 +153,7 @@ async function keepLeft(s, name) {
     try {
       if (!theirs) await s.store.save({ X: s.X, elements, appState, files, mtime: s.mtime, force: false })
       else {
-        const b = await api('/boards', { method: 'POST', body: { title: t('{name}, yours', { name }), source: { kind: 'excalidraw', text: s.X.serializeAsJSON(elements, appState, files, 'local') } } })
+        const b = await api('/boards', { method: 'POST', body: { title: t('{name}, your version', { name }), source: { kind: 'excalidraw', text: s.X.serializeAsJSON(elements, appState, files, 'local') } } })
         refetch('/boards')
         window.alert(t('{name} was changed or deleted somewhere else while you were drawing on it, so yours is kept as a whiteboard of its own: {copy}.', { name, copy: b.title || b.id }))
       }
@@ -161,7 +161,7 @@ async function keepLeft(s, name) {
       return
     } catch (e) {
       if (!theirs && (e.conflict || e.status === 404)) { theirs = true; continue }
-      if (!why) window.alert(t("Your last changes to {name} aren't saved yet: {error} Keep this window open: they're saved as soon as it can be.", { name, error: e.message }))
+      if (!why) window.alert(t("Your last changes to {name} aren't saved yet: {error} Keep this window open: they're saved as soon as possible.", { name, error: e.message }))
       why = e.message
     }
     await new Promise((r) => setTimeout(r, Math.min(30_000, 1000 * 2 ** i)))

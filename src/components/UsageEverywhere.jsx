@@ -257,7 +257,7 @@ export function UsageEverywhereBrief() {
         <b>{t('Last 7 days: {tokens} tokens', { tokens: fmtTokens(view.total.tokens) })}</b>
         {view.total.priced && <span className="muted"> · {t('{cost} on API keys', { cost: fmtCost(view.total.cost) })}</span>}
       </p>
-      {unread && <p className="muted small">{t("Not counted, as it couldn't be read just now: {names}", { names: unread })}</p>}
+      {unread && <p className="muted small">{t("Couldn't be read just now, so not counted: {names}", { names: unread })}</p>}
       {shown.length > 0 && (
         <ul className="ue-brief-list">
           {shown.map((s) => <li key={s.k}><i className="us-sw" style={{ background: view.colorOf(s.k) }} /><span className="us-ell">{label(data, s.k)}</span><span className="num">{fmtTokens(s.tokens)}</span></li>)}

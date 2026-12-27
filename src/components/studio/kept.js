@@ -113,10 +113,10 @@ function takeOn() {
 if (typeof window !== 'undefined') {
   if (typeof indexedDB !== 'undefined') takeOn()
   window.addEventListener('online', () => { if (all.size) { tries = 0; sendAll() } })
-  holdWindow(() => unwritten.size && t("Your last changes to {name} aren't saved yet. Close or quit again to leave without them.", { name: [...unwritten].map((k) => all.get(k)?.name).filter(Boolean).join(', ') }))
+  holdWindow(() => unwritten.size && t("Your last changes to {name} aren't saved yet. Close or quit again to discard them.", { name: [...unwritten].map((k) => all.get(k)?.name).filter(Boolean).join(', ') }))
 }
 
 // What's said once a file is left with changes that weren't saved: they're kept, and where.
 export const saidLeft = (name, where, error) => (where === 'draft'
   ? t("Your last changes to {name} couldn't be saved: {error} They're kept: open it again in Studio to see them.", { name, error })
-  : t("Your last changes to {name} aren't saved yet: {error} They're kept on this device, and saved as soon as it can be.", { name, error }))
+  : t("Your last changes to {name} aren't saved yet: {error} They're kept on this device and saved as soon as possible.", { name, error }))

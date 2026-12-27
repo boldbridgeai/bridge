@@ -163,7 +163,7 @@ export function Markdown({ text, pane, filePath, onOpenPath, base = BASE }) {
       // One on the web, as it comes; one that can't be had is its words, a link to it.
       const web = img.getAttribute('data-web')
       if (web) {
-        if (!img.getAttribute('src')) webPicture(web).then((url) => { img.src = url }, () => leaveOut(img, web, t("This picture didn't load. This opens it in your browser.")))
+        if (!img.getAttribute('src')) webPicture(web).then((url) => { img.src = url }, () => leaveOut(img, web, t("This picture didn't load. The link opens it in your browser.")))
         return
       }
       const src = img.getAttribute('src') || ''
@@ -244,7 +244,7 @@ function noteUnsaved(key, on) {
   if (on) unsaved.set(key, holdBusy('file'))
   else { unsaved.get(key)(); unsaved.delete(key) }
 }
-holdWindow(() => unsaved.size && t("Changes you made in Files aren't saved yet: {names}. Open Files to save them, or close or quit again to leave without them.", { names: [...unsaved.keys()].map((k) => k.split('\n')[1].split('/').pop()).join(', ') }))
+holdWindow(() => unsaved.size && t("Changes you made in Files aren't saved yet: {names}. Open Files to save them, or close or quit again to discard them.", { names: [...unsaved.keys()].map((k) => k.split('\n')[1].split('/').pop()).join(', ') }))
 
 function Editor({ value, onChange, onSave }) {
   const onKey = (e) => {

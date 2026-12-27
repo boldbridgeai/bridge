@@ -56,7 +56,7 @@ function withoutPictures(html) {
   for (const el of doc.querySelectorAll('img, video, audio, svg')) {
     const src = (el.getAttribute('src') || (el.localName === 'img' ? el.getAttribute('srcset') : el.querySelector('source')?.getAttribute('src')) || '').trim().split(/\s/)[0]
     if (el.localName === 'img' && INSIDE.test(src)) continue
-    leaveOut(el, src, t("Pictures from the web aren't loaded here. This opens it in your browser."))
+    leaveOut(el, src, t("Pictures from the web aren't loaded here. The link opens it in your browser."))
   }
   return doc.body.innerHTML
 }

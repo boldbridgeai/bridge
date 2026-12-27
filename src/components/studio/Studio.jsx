@@ -573,7 +573,7 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     const itself = kept && !moved && SAVES_ITSELF.has(m.kind)
     setRestored(kept && !moved && !itself ? { at: kept.at } : null)
     if (itself) { later(); setNote({ text: t('Changes you made here before weren\'t saved. They\'re back, and being saved.'), info: true }) }
-    if (notRead) setNote({ text: t('Changes you made here before that weren\'t saved couldn\'t be read: {error}', { error: notRead.message }), bad: true })
+    if (notRead) setNote({ text: t('Your earlier unsaved changes here couldn\'t be read: {error}', { error: notRead.message }), bad: true })
     setLost(null)
     keepLast({ root: f.root, path: f.path, name: m.name })
     return m
@@ -729,7 +729,7 @@ function FilePage({ root, path: rel, onBack, backLabel = t('Back to Studio'), on
     saidOnce.add(id)
     keepRef.current?.({ away: true }).then((ok) => {
       if (!ok) window.alert(t("Couldn't save {name}: {error}", { name, error: t('it changed elsewhere while you were editing it.') }))
-      else if (first) window.alert(t('{name} changed elsewhere while you were editing it, so your changes aren\'t saved over it. They\'re kept: open it again in Studio to pick.', { name }))
+      else if (first) window.alert(t('{name} changed elsewhere while you were editing it, so your changes aren\'t saved over it. They\'re kept: open it again in Studio to choose which one to keep.', { name }))
     })
   }, [f])
   // The window put away (another app in front on a phone, which may close this one without a word) or

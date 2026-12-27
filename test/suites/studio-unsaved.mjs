@@ -112,7 +112,7 @@ try {
   await w.code.fill(page1('Typed offline'))
   await w.other()
   const away = await until(() => w.said.find((x) => /away\.html/.test(x)), 8000, 100)
-  ok(/isn't answering/.test(away || '') && /They're kept on this device, and saved as soon as it can be/.test(away || ''), 'left with its computer not answering: said, and kept on this device', w.said)
+  ok(/isn't answering/.test(away || '') && /They're kept on this device and saved as soon as possible/.test(away || ''), 'left with its computer not answering: said, and kept on this device', w.said)
   await sleep(1500)
   ok(/As it was/.test(read('away.html')), '(nothing reached the file)')
   await answer()
@@ -258,8 +258,8 @@ try {
   await p.route(/\/api\/boards\/Wall%20plan$/, (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'This whiteboard was changed somewhere else since you opened it', conflict: true }) }) : r.fallback()))
   await draw('rectangle', 700, 450)
   await w.other()
-  const copied = await until(() => drawnIn('Wall plan, yours')?.includes('rectangle'), 10000, 150)
-  ok(!!copied && !drawnIn('Wall plan')?.length && w.said.some((x) => /yours is kept as a whiteboard of its own: Wall plan, yours/.test(x)), 'a whiteboard changed elsewhere and left: yours kept as a board of its own, and said', { yours: drawnIn('Wall plan, yours'), theirs: drawnIn('Wall plan'), said: w.said.slice(-2) })
+  const copied = await until(() => drawnIn('Wall plan, your version')?.includes('rectangle'), 10000, 150)
+  ok(!!copied && !drawnIn('Wall plan')?.length && w.said.some((x) => /yours is kept as a whiteboard of its own: Wall plan, your version/.test(x)), 'a whiteboard changed elsewhere and left: yours kept as a board of its own, and said', { yours: drawnIn('Wall plan, your version'), theirs: drawnIn('Wall plan'), said: w.said.slice(-2) })
   await p.unroute(/\/api\/boards\/Wall%20plan$/)
 
   // ---------- Files' own editor ----------
