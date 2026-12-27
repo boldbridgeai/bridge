@@ -697,7 +697,7 @@ export function makeRemote({ trialOn, deviceOf, thisName, os, hosted = () => fal
   // isn't let in here: kept out with it (it came only through it).
   // Paired here and not kept yet (Keep, where the app says it paired: relay.js unkept). Any program here
   // can pair a device of its own, so until you keep it, it has nothing of this screen.
-  const unkept = (id) => { const d = deviceOf(id); return !!d?.fresh && !d.through }
+  const unkept = (id) => !!deviceOf(id)?.fresh
   const viaOut = (id) => { const t = deviceOf(id)?.through; return !!t?.id && t.id !== id && !admits(t.id) }
   const allows = (id) => { if (!id) return false; if (!conf.known?.includes(id)) sync(); return !conf.blocked.includes(id) && !conf.fresh.includes(id) && !viaOut(id) }
   // Which Devices May Connect for everything a device does here (letin.js), not only the screen. One

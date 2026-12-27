@@ -1502,9 +1502,9 @@ export function keepDevice(id) {
   return status()
 }
 // Paired and nobody has said it's theirs yet: it may do what a program here may, and no more, as any
-// program here can pair one of its own. Not one that came with a code another of your computers handed
-// a phone it keeps (through): it reached this one as that before, and that computer is kept here.
-export const unkept = (d) => !!d?.fresh && !d.through
+// program here can pair one of its own. One that came with a code another of your computers handed it
+// (through) too: that computer says it's a phone of yours, and only you say so here.
+export const unkept = (d) => !!d?.fresh
 // Another of your computers, paired here and kept (or allowed when it asked, or from before Keep).
 export const kept = (relayAt) => { const r = cleanRelay(relayAt); return !!r && (conf.devices || []).some((d) => d.kind === 'computer' && d.relay === r && !d.fresh) }
 export const isKept = (deviceId) => !!deviceId && (conf.devices || []).some((d) => d.id === deviceId && !d.fresh)
