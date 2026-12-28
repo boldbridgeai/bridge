@@ -3833,15 +3833,26 @@ app.get('/api/insights/report', async (req, res) => {
 
 // ---------- Ideas backlog (ideas.md) ----------
 app.get('/api/ideas', wrap(() => ideas.list()))
-app.post('/api/ideas', wrap((req) => ideas.add(req.body?.text)))
-app.patch('/api/ideas/:id', wrap((req) => ideas.update(req.params.id, req.body || {})))
+// (An idea as you last wrote it: agentmemory.js youWrote.)
+const ideaSaid = (it) => [it.text, ...it.tags.map((x) => `#${x}`)].join(' ')
+app.post('/api/ideas', wrap((req) => { const it = ideas.add(req.body?.text); agentMemory.youWrote(req, `idea ${it.id}`, ideaSaid(it)); return it }))
+app.patch('/api/ideas/:id', wrap((req) => {
+  const was = ideas.list().items.find((x) => x.id === req.params.id)
+  const it = ideas.update(req.params.id, req.body || {})
+  if (was) agentMemory.youWrote(req, `idea ${it.id}`, ideaSaid(it), ideaSaid(was))
+  return it
+}))
 app.delete('/api/ideas/:id', wrap((req) => { ideas.remove(req.params.id); return { ok: true } }))
 app.post('/api/ideas/:id/send', wrap(async (req) => {
   const it = ideas.list().items.find((x) => x.id === req.params.id)
   if (!it) throw new Error('No such idea')
+  // (shown: the idea as the page had it. Changed since, by a program, say, it isn't what you pressed Send on.)
+  if (typeof req.body?.shown === 'string' && req.body.shown !== it.raw) throw Object.assign(new Error('That idea was changed after it was shown to you. Look it over, then send it again.'), { status: 409, code: 'changed' })
   const tags = it.tags.length ? ` (${it.tags.map((t) => '#' + t).join(' ')})` : ''
   // As the chief's other messages: in now if it's waiting, else after what it's doing.
-  const r = await tellChief(`From my ideas backlog${tags}: ${it.text}\n\nWork out which agent should take it (or whether it needs a new one), tell me the plan in a few lines, and check with me before handing it off.`)
+  // One a program wrote, or changed, isn't yours alone (origin.js withOthers), whoever presses Send.
+  const tell = () => tellChief(`From my ideas backlog${tags}: ${it.text}\n\nWork out which agent should take it (or whether it needs a new one), tell me the plan in a few lines, and check with me before handing it off.`)
+  const r = await (agentMemory.isYours(`idea ${it.id}`, ideaSaid(it)) ? tell() : origin.withOthers(tell))
   if (!r.sent) throw new Error(r.error || 'The chief of staff is not running')
   ideas.update(it.id, { sent: true })
   return { ok: true, ...r }
