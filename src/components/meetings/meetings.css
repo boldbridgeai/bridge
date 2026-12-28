@@ -157,7 +157,7 @@ span.rec-dot { animation: none; }
 .mt-mine:is(:focus, :focus-visible) { outline: none; border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
 .mt-summary { padding: 4px 4px 8px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .mt-summary :is(th, td) { overflow-wrap: break-word; }
-.mt-summary a, .mt-a a { color: var(--accent); }
+.mt-summary a, .mt-a a, .mt-item-text a { color: var(--accent); }
 .mt-summary h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin: 14px 0 4px; }
 .mt-summary ul { margin: 4px 0; padding-left: 20px; }
 .mt-summary input[type="checkbox"] { margin-right: 6px; }

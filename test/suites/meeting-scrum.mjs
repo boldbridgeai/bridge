@@ -35,7 +35,7 @@ const SAID = [
 const LINES = Array.from({ length: 400 }, (_, i) => ({ src: SAID[i % 8][0], text: SAID[i % 8][1], t0: i * 6.75, t1: i * 6.75 + 5, engine: 'stand-in' }))
 const NOTES = `Things to ask\n${Array.from({ length: 36 }, (_, i) => `- [${i}:12] ${['refund = with tax, write it up', 'load test 850 rps, need 1200', 'index on Monday not Friday', 'juniper-otter only in staging'][i % 4]}`).join('\n')}\n- the last line I wrote`
 const DO = ['clear the disk on the staging box and put the log rotation back', 'find the 312 orders with no postcode and send the list to the warehouse', 'write up that the refund screen shows the amount with the tax, so that support can point people to it']
-const SUMMARY = `## Summary\n- The staging box is back in an hour. See [the ticket](https://tickets.example.com/browse/HBL-4821).\n${'- The warehouse sync still has 312 orders stuck, down from 1,240 on Friday, and almost all of them have no postcode.\n'.repeat(12)}\n## Action items\n${Array.from({ length: 22 }, (_, i) => `- [ ] ${PEOPLE[i % 5]}: ${DO[i % 3]}`).join('\n')}\n`
+const SUMMARY = `## Summary\n- The staging box is back in an hour. See [the ticket](https://tickets.example.com/browse/HBL-4821).\n${'- The warehouse sync still has 312 orders stuck, down from 1,240 on Friday, and almost all of them have no postcode.\n'.repeat(12)}\n## Action items\n${Array.from({ length: 22 }, (_, i) => `- [ ] ${PEOPLE[i % 5]}: ${DO[i % 3]}${i === 3 ? ' (https://tickets.example.com/browse/HBL-4821)' : ''}`).join('\n')}\n`
 const SMART = `Purpose: To go through what is in the way before the release.\n\n## Summary\nThe staging box is being brought back today.\n\n## Action items\n| What | Who | When |\n|---|---|---|\n${Array.from({ length: 8 }, (_, i) => `| ${DO[i % 3]} | ${PEOPLE[i % 5]} | ${['Before lunch', 'Monday', 'Wednesday afternoon'][i % 3]} |`).join('\n')}\n`
 const BOARD = [
   ...['Keep the old label printer service until 9 January', 'Show refunds with the tax included, everywhere', 'Test the labels on Friday morning', 'No database changes on a Friday', 'Leave juniper-otter off for customers', 'Use HBL-4821 for the disk', 'Designs by Wednesday noon'].map((text, i) => ({ part: 'decision', text, t: i * 60 })),
@@ -133,6 +133,8 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     await p.waitForSelector('.mt-summary a', { timeout: 15000 })
     const link = await p.evaluate(() => { const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; document.querySelector('.mt-view').append(probe); const want = getComputedStyle(probe).color; probe.remove(); return { got: getComputedStyle(document.querySelector('.mt-summary a')).color, want } })
     ok(link.got === link.want, 'a link in the summary is in the accent, not the browser\'s own blue', link)
+    const inItem = await until(async () => p.locator('.mt-item-text a').first().evaluate((e) => getComputedStyle(e).color, null, { timeout: 1000 }).catch(() => null), 8000)
+    ok(inItem === link.want, 'and one in an action item', { got: inItem, want: link.want })
     const top = await until(async () => (await p.locator('.mt-transcript .mt-line').count()) > 300 && p.locator('.mt-lines').evaluate((e) => ({ top: e.scrollTop, more: e.scrollHeight > e.clientHeight + 500 })), 15000)
     ok(top?.top === 0 && top.more, 'the transcript of a meeting that has ended is there from its start', top)
 
