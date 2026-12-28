@@ -122,7 +122,6 @@ const apps = native
       name: (n) => native.post({ type: 'name', name: n }),
       paired: () => {}, // the app saves it with the pairing
       other: () => false, // a link to another relay pairs right here (setRelay)
-      activity: (state) => native.post({ type: 'activity', state }),
     }
   : android
     ? {
@@ -669,8 +668,13 @@ shared = sharedOf(native ? native.shared : (() => { try { return JSON.parse(wind
 
 // ---------- agents at work, on the lock screen (the apps) ----------
 // Bridge AI tells this page about its agents (bridgeRelay.activity). While any are working or
-// waiting on you, the apps show them on the lock screen: a Live Activity on iPhone, a notification
-// on Android. The ones that ran meanwhile stay on it as finished, until all are done.
+// waiting on you, the Android app shows them on the lock screen, in a notification it keeps current.
+// The ones that ran meanwhile stay on it as finished, until all are done.
+// Not on an iPhone: iOS stops the app soon after it's left, so its card (a Live Activity) said how
+// things were then, and the Mac it's paired with showed it in its menu bar, beside Bridge AI's own icon
+// (mobile/LOCK-SCREEN-CARD.md). One left up goes here: the app takes down every card that isn't the
+// named computer's, and puts up none for a state that's over.
+if (native) native.post({ type: 'activity', state: { computer: '', working: 0, blocked: 0, finished: 0, agents: [], ended: true } })
 const lock = { agents: new Map(), sent: '', session: undefined }
 function activity(agents, view) {
   if (!apps?.activity || !Array.isArray(agents) || away) return // what it last sent isn't news

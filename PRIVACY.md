@@ -1185,8 +1185,8 @@ and, through it, end to end to your computer. Tools on the phone (below) send no
 - **AI providers**: what you send an agent from the phone, and what AI Assist works on there, goes on
   from your computer to that agent's or model's provider, once you've allowed it on the phone (AI
   providers and your phone, below).
-- **Lock screen**: the agents notification on Android and the Live Activity on iPhone are made on
-  the phone from what your computer sends over the encrypted link.
+- **Lock screen**: the agents notification on Android is made on the phone from what your computer sends
+  over the encrypted link.
 
 ### Tools on the phone
 
