@@ -76,7 +76,6 @@ import * as places from './places.js'
 import { makeCalendar, viewOf as calendarView, viewPatch as calendarViewPatch } from './calendar.js'
 import { makeMail, setRule, setMark, keepMailCopy } from './mail.js'
 import { makeMailAssist, meetHint } from './mailassist.js'
-import { scheduleOf } from './freetimes.js'
 import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
@@ -3237,11 +3236,10 @@ app.delete('/api/command-history/:id', wrap((req) => cmdHistory.remove(req.param
 setInterval(() => cmdHistory.tidy().catch(() => {}), 6 * 60 * 60 * 1000).unref()
 // Insights over every agent and account (insights.js), and Claude Code's own /insights report
 // when you've run one, as a link. With Meeting Insights on, the meetings too, as numbers only
-// (meetinsights.js spans), against your working week (Settings › Mail & Calendar, Find a Time).
+// (meetinsights.js spans).
 insights.setup({
   chiefDir: CHIEF_DIR,
   meetings: () => (featureOn('meeting-insights') ? meetInsights.spans() : null),
-  workWeek: () => { const w = scheduleOf(cfg); return (w.days.length * (w.end - w.start)) / 60 },
   you: async () => { const can = await coachCan(); return coach.digest(await myweeks.both(Date.now(), { open: can.open }), can, myweeks.yours()) },
 })
 // Insights › You (insightsyou.js): your own time, kept on this computer, and what's counted beside it:

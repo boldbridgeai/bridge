@@ -13,8 +13,7 @@
 //     to Claude Code and Codex conversations.
 //   Meetings (while Meeting Insights is on): meetinsights.js spans, each meeting's start, length
 //     and whether it's in a series, and nothing that names anyone. Your Week adds their hours up
-//     beside the agents', with what's left of your working week (Find a Time's working days and
-//     hours, in Settings › Mail & Calendar).
+//     beside the agents'.
 //   What You Learned: project memory's kept notes of the week (projmemory.js learned).
 //   You: your own time, what your agents did while you were away and what that saved (mynumbers.js),
 //     from the same sessions (sessionsFrom) and the record of your time (mytime.js).
@@ -58,16 +57,13 @@ const readJSON = (f, dflt) => { try { return JSON.parse(fs.readFileSync(f, 'utf8
 const writeJSON = (f, v) => { try { ensureDir(path.dirname(f)); fs.writeFileSync(f, JSON.stringify(v) + '\n', { mode: 0o600 }) } catch { /* read-only disk */ } }
 
 let chiefDir = null
-// meetings(): meetinsights.js spans while Meeting Insights is on, else null. workWeek(): the hours
-// of your working week (freetimes.js scheduleOf: Monday to Friday, 9 to 5, unless you set them).
+// meetings(): meetinsights.js spans while Meeting Insights is on, else null.
 // you(): your own week and what you're working on, for the write-up, as numbers (mycoach.js digest).
 let meetingSpans = async () => null
-let workWeek = () => 40
 let yourNumbers = async () => []
 export function setup(o) {
   chiefDir = o.chiefDir ? path.resolve(o.chiefDir) : null
   if (o.meetings) meetingSpans = async () => { try { return await o.meetings() } catch (e) { console.log(`Insights couldn't read the meetings: ${e.message}`); return null } }
-  if (o.workWeek) workWeek = o.workWeek
   if (o.you) yourNumbers = async () => { try { return await o.you() } catch (e) { console.log(`Insights couldn't count your week: ${e.message}`); return [] } }
 }
 // Bridge AI's own one-off runs (consults, these write-ups) aren't your work.
@@ -662,9 +658,8 @@ export function weekOf(sessions, monday) {
   }
 }
 // A week's meetings (spans, as meetinsights.js gives them): how many started in it, their hours and
-// each day's, and what's left of your working week besides them. Agent hours aren't taken off: your
-// agents work while you do something else.
-export function meetWeek(spans, monday, weekHours = 40) {
+// each day's.
+export function meetWeek(spans, monday) {
   const dates = Array.from({ length: 7 }, (_, i) => day(plusDays(monday, i)))
   const daily = new Map(dates.map((d) => [d, 0]))
   let n = 0
@@ -676,16 +671,15 @@ export function meetWeek(spans, monday, weekHours = 40) {
     s += m.seconds
     daily.set(d, daily.get(d) + m.seconds)
   }
-  const week = Math.round(weekHours * 10) / 10
-  return { n, hours: hours(s * 1000), workWeek: week, left: Math.max(0, Math.round((week - s / 3600) * 10) / 10), daily: dates.map((d) => ({ date: d, hours: hours(daily.get(d) * 1000) })) }
+  return { n, hours: hours(s * 1000), daily: dates.map((d) => ({ date: d, hours: hours(daily.get(d) * 1000) })) }
 }
 // last: last week whole; now: this week so far (its days to come at 0); each with before, the week
 // before it's sessions and hours; and meetings, the week's meetings (spans given: Meeting Insights
 // on), else null.
-export function recapOf(sessions, now = Date.now(), spans = null, weekHours = 40) {
+export function recapOf(sessions, now = Date.now(), spans = null) {
   const mon = mondayOf(now)
   const was = (m) => { const w = weekOf(sessions, m); return { sessions: w.sessions, hours: w.hours } }
-  const met = (m) => (spans ? meetWeek(spans, m, weekHours) : null)
+  const met = (m) => (spans ? meetWeek(spans, m) : null)
   return {
     last: { ...weekOf(sessions, plusDays(mon, -7)), before: was(plusDays(mon, -14)), meetings: met(plusDays(mon, -7)) },
     now: { ...weekOf(sessions, mon), before: was(plusDays(mon, -7)), today: day(now), meetings: met(mon) },
@@ -693,7 +687,7 @@ export function recapOf(sessions, now = Date.now(), spans = null, weekHours = 40
 }
 export async function recap() {
   const [s, spans] = await Promise.all([scan({ last: true, fresh: 60 * 60 * 1000 }), meetingSpans()]) // (Home's tile, open all day)
-  return { ...recapOf(s.sessions, Date.now(), spans, workWeek()), generatedAt: s.value.generatedAt }
+  return { ...recapOf(s.sessions, Date.now(), spans), generatedAt: s.value.generatedAt }
 }
 
 // Monday's note: last week in a line, said once a week on Monday from 9 in the morning (or on
@@ -707,7 +701,7 @@ export async function weekNote(now = Date.now()) {
   const monday = day(mondayOf(now))
   if (readJSON(TOLD(), {}).told === monday) return null
   const [s, spans] = await Promise.all([scan({ quiet: true }), meetingSpans()])
-  const w = recapOf(s.sessions, now, spans, workWeek()).last
+  const w = recapOf(s.sessions, now, spans).last
   writeJSON(TOLD(), { told: monday })
   if (!w.sessions) return null
   const tools = w.tools.slice(0, 2).map((x) => `${x.label} ${x.hours} h`).join(', ')
@@ -956,7 +950,7 @@ const learnedIn = (w) => { try { return projMemory.learned(w.from, w.to) } catch
 export async function view({ claudeReport, you = false } = {}) {
   const [s, w, spans] = await Promise.all([scan({ last: true }), writersNow(), meetingSpans()])
   const { report } = reportFor(you)
-  const week = recapOf(s.sessions, Date.now(), spans, workWeek())
+  const week = recapOf(s.sessions, Date.now(), spans)
   const targets = report?.tryNext?.length ? targetsOf(s).map(({ name }) => ({ name })) : []
   return {
     stats: s.value, week, meetingsOn: !!spans, learned: { last: learnedIn(week.last), now: learnedIn(week.now) },

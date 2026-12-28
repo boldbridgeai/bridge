@@ -7,7 +7,7 @@
 // open item edited but still open); and a write-up with two Try next items. The checks:
 //   The week: last week whole and this week so far, each with its sessions, hours, projects, each
 //     day, the tools by name and the top projects; a session counts in the week it was active in;
-//     its meetings (how many, their hours, what's left of a 40-hour week), none with Meeting
+//     its meetings (how many, their hours), none with Meeting
 //     Insights off.
 //   One click from the sidebar: its row opens Insights; ⌘K's Insights and Monday's notification's
 //     link (?insights=week) open it too; Today has no Insights card any more.
@@ -171,8 +171,8 @@ try {
   ok(wk.last.daily.length === 7 && wk.last.daily[1].hours === 2 && wk.last.daily[3].hours === 1 && wk.last.daily.reduce((n, d) => n + d.hours, 0) === 3, 'each day of it, Monday first', wk.last.daily)
   if (thisWeekToo) ok(wk.now.sessions === 1 && wk.now.top[0]?.name === 'acme-billing' && wk.now.before.sessions === 2, 'this week so far: its session, with last week to compare', wk.now)
   const lm = wk.last.meetings
-  ok(lm && lm.n === 2 && lm.hours === 1.5 && lm.workWeek === 40 && lm.left === 38.5 && lm.daily[1].hours === 1 && lm.daily[2].hours === 0.5 && wk.now.meetings?.n === 0,
-    'its meetings: 2 last week, 1.5 h (Tuesday 1 h, Wednesday 30 min), 38.5 h left of a 40-hour working week; none this week', { last: lm, now: wk.now.meetings })
+  ok(lm && lm.n === 2 && lm.hours === 1.5 && lm.daily[1].hours === 1 && lm.daily[2].hours === 0.5 && wk.now.meetings?.n === 0,
+    'its meetings: 2 last week, 1.5 h (Tuesday 1 h, Wednesday 30 min); none this week', { last: lm, now: wk.now.meetings })
   ok(!MEETING_WORDS.test(JSON.stringify(wk)), 'and nothing of a meeting but its numbers: no title, nobody in it', JSON.stringify(wk).match(MEETING_WORDS))
 
   // ---------- What You Learned, as the server says it ----------
@@ -213,8 +213,8 @@ try {
     await week.waitFor({ timeout: 5000 })
     const said = await week.innerText()
     ok(/3 h\s*Agents worked\s*2 sessions/i.test(said) && /While you were away/.test(said), `${mode}: Your Week, last week: agents' hours and sessions`, said.slice(0, 300))
-    ok(/1\.5 h\s*In meetings\s*2 meetings/i.test(said) && /Your agents worked 3 h, .* while you were away\. Meetings took 1\.5 h, which leaves 38\.5 h of your 40-hour week\./.test(await week.locator('[data-lead]').innerText()) && !MEETING_WORDS.test(said),
-      `${mode}: and its meetings: a tile, and agents and meetings in plain words with what's left of the week; no meeting named`, said.slice(0, 400))
+    ok(/1\.5 h\s*In meetings\s*2 meetings/i.test(said) && /Your agents worked 3 h, .* while you were away\.$/.test(await week.locator('[data-lead]').innerText()) && !MEETING_WORDS.test(said),
+      `${mode}: and its meetings: a tile, never set against a working week; no meeting named`, said.slice(0, 400))
     const went = `${await ip.locator('[data-section="where"]').innerText()} ${await ip.locator('[data-section="away"]').innerText()}`
     ok(/acme-billing\s+2 h\s+secret-launch\s+1 h/.test(went) && /Claude Code\s+2 h\s+Codex\s+1 h/.test(went), `${mode}: the projects, most time first, and by tool`, went.slice(0, 600))
     ok(await ip.locator('[data-section="away"] .iy-days > span').count() === 7, `${mode}: a bar for each day`)
@@ -398,7 +398,7 @@ try {
     await ip.locator('.ip-week [role="tab"]', { hasText: 'Last week' }).click()
     await ip.locator('.ip-week[data-week="last"]').waitFor({ timeout: 5000 })
     await ip.locator('.ip-learn-row').first().waitFor({ timeout: 15000 })
-    ok(/Your agents worked 3 h/.test(await ip.locator('[data-lead]').innerText()) && /Meetings took 1\.5 h/.test(await ip.locator('[data-lead]').innerText()) && (await ip.locator('.ip-learn-row').count()) === 3,
+    ok(/Your agents worked 3 h/.test(await ip.locator('[data-lead]').innerText()) && /1\.5 h\s*In meetings/i.test(await ip.locator('.ip-week').innerText()) && !/-hour week/.test(await ip.innerText()) && (await ip.locator('.ip-learn-row').count()) === 3,
       'phone: the same week, with its meetings and What You Learned', await ip.locator('[data-lead]').innerText())
     const faults = await phoneFaults(p, '.ip.phone')
     ok(!Object.keys(faults).length, 'phone: nothing too small to tap, cut short or off the screen', faults)

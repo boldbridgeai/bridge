@@ -3,7 +3,6 @@ import Icon from '../Icon.jsx'
 import AgentMark from '../settings/agentMark.jsx'
 import { api, usePoll, refetch } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
-import { where } from '../settings/search.js'
 import { Dialog } from '../meetings/tools.jsx'
 import { openToKeep, memoryTab } from '../memory/open.js'
 import { openMeetings } from '../meetings/recording.jsx'
@@ -65,7 +64,7 @@ function change(r) {
 const sessions = (n) => (n === 1 ? t('{n} session', { n }) : t('{n} sessions', { n }))
 
 // w: the week (insightsyou.js shown); r: the same week's recap (insights.js), for Share Your Week,
-// the week before and your working week.
+// and the week before.
 export function WeekTop({ w, r, which, setWhich, onShare }) {
   const own = w.you.min != null
   const worked = w.agents.ms > 0
@@ -79,14 +78,14 @@ export function WeekTop({ w, r, which, setWhich, onShare }) {
   return (
     <section className="ip-sec ip-week" aria-labelledby="ip-week-h" data-week={which} data-section="week">
       <Head id="ip-week-h" title={t('Your Week')}><Which which={which} setWhich={setWhich} /><Range w={w} which={which} /></Head>
-      <p className="iy-lead" data-lead>{line}{m?.n > 0 && ` ${t('Meetings took {meetings} h, which leaves {left} h of your {week}-hour week.', { meetings: m.hours, left: m.left, week: m.workWeek })}`}</p>
+      <p className="iy-lead" data-lead>{line}</p>
       {bare(w) && <p className="muted small ip-none" data-bare>{t('Where your time went, what your agents did while you were away and the time saved show here once there\'s a week to go by.')}</p>}
       {(w.you.min > 0 || worked || m?.n > 0) && (
         <div className="ins-stats ip-stats">
           {own && <div data-stat="you"><b>{time(w.you.min * MIN)}</b><span>{t('Your time')}</span>{w.you.since && <small>{t('kept since {date}', { date: shortDay(w.you.since) })}</small>}</div>}
           <div data-stat="agents"><b>{agents}</b><span>{t('Agents worked')}</span><small>{sessions(w.agents.sessions)}</small></div>
           <div data-stat="away"><b>{time(w.away.ms)}</b><span>{t('While you were away')}</span>{worked && <small>{t('{pct}% of their time', { pct: Math.round((w.away.ms / w.agents.ms) * 100) })}</small>}</div>
-          {m && <div data-stat="meetings" title={t('Meetings recorded on this computer. Your working week is the days and hours in {place}.', { place: where('find-a-time') })}><b>{time(m.hours * HOUR)}</b><span>{t('In meetings')}</span><small>{m.n === 1 ? t('{n} meeting', { n: 1 }) : t('{n} meetings', { n: m.n })}</small></div>}
+          {m && <div data-stat="meetings" title={t('Meetings recorded on this computer.')}><b>{time(m.hours * HOUR)}</b><span>{t('In meetings')}</span><small>{m.n === 1 ? t('{n} meeting', { n: 1 }) : t('{n} meetings', { n: m.n })}</small></div>}
         </div>
       )}
       {vs && <p className="muted small ip-vs">{t('Agents: {change}', { change: vs })}</p>}
