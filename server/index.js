@@ -8402,6 +8402,7 @@ const syncKept = (req, next) => {
 // turned on, or Screen recording from Off to a size, only by a person, as Reduce Size is started
 // (personOf: this computer's own window, or a phone paired with it), never a program with the key,
 // an agent or a browser tab, by either way of changing the settings. Turned off by anyone.
+const yourPlace = () => (windowkey.noneNow() === true ? `from a phone paired with ${relay.thisName()}` : `in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it`)
 const screenKept = (req, next) => {
   const was = outOfBeta(settings.readUser())?.meetings || {}
   const now = next?.meetings || {}
@@ -8410,13 +8411,13 @@ const screenKept = (req, next) => {
   const unsaid = (m) => typeof m.screenWatch !== 'boolean' && m.callVideo === true
   const watches = now.screenWatch === true || (unsaid(now) && !unsaid(was))
   const on = (watches && was.screenWatch !== true) || (screenSizeOf(now.screenVideo) !== 'off' && screenSizeOf(was.screenVideo) === 'off')
-  if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  if (on && !personOf(req)) throw Object.assign(new Error(`The screen is turned on ${yourPlace()}: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
   // A rule that has calls recorded by themselves (meetings.captureRules, shared/capture.js), added
   // or changed to record: by a person too. Taken out, or made Not this one, by anyone.
   if ('captureRules' in now) {
     const before = new Map(capture.cleanRules(was.captureRules).map((r) => [`${r.by}:${r.value.toLowerCase()}`, r.choice]))
     const records = capture.cleanRules(now.captureRules).some((r) => r.choice !== 'skip' && before.get(`${r.by}:${r.value.toLowerCase()}`) !== r.choice)
-    if (records && !personOf(req)) throw Object.assign(new Error(`A rule that takes notes by itself is made in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+    if (records && !personOf(req)) throw Object.assign(new Error(`A rule that takes notes by itself is made ${yourPlace()}: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
   }
 }
 // On This Mac's switches that reach outside Bridge AI (Quick Actions in Finder, the Tools key, no
@@ -8445,10 +8446,10 @@ const botsKept = (req, next) => {
 const macKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   const on = MAC_PERSON.some(([k, f]) => { const v = next?.[k]?.[f]; return !!v && v !== (was?.[k]?.[f] ?? null) })
-  if (on && !personOf(req)) throw Object.assign(new Error(`That's turned on in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  if (on && !personOf(req)) throw Object.assign(new Error(`That's turned on ${yourPlace()}: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
   // Which model Computer Use sends your screen to (computerUse.model): any change, back to Automatic
   // too, only by a person (Automatic isn't "off": it can be a cloud model where one on this computer was picked).
-  if ((next?.computerUse?.model ?? null) !== (was?.computerUse?.model ?? null) && !personOf(req)) throw Object.assign(new Error(`Computer Use's model is changed in Bridge AI's own window on ${relay.thisName()}, or on a phone paired with it: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+  if ((next?.computerUse?.model ?? null) !== (was?.computerUse?.model ?? null) && !personOf(req)) throw Object.assign(new Error(`Computer Use's model is changed ${yourPlace()}: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
 }
 app.get('/api/settings', wrap(() => settingsView()))
 // Meeting notes' model as Meetings & Voice had it (meetings.model: saved before 3.22.0, sent by an
@@ -8497,6 +8498,24 @@ function settingsKept(req, next) {
     if (e.status) throw e
     throw Object.assign(new Error(`These settings couldn't be checked, so nothing was saved: ${e.message}`), { status: 400 })
   }
+}
+// Many settings at once (a backup's): those that pass, one by one where they don't as a whole, and each
+// one left out, by its name in Settings, with why.
+const NAMED_SETTINGS = { 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
+function settingsThatMay(req, p) {
+  const was = settings.readUser()
+  const check = (x) => { settings.groupsOk(x); settingsKept(req, settings.merged(was, x)) }
+  try { check(p); return { take: p, left: [] } } catch (e) { if (!(e.status < 500)) throw e }
+  let take = {}
+  const left = []
+  for (const [k, v] of Object.entries(p)) {
+    const group = v && typeof v === 'object' && !Array.isArray(v)
+    for (const [f, x] of group ? Object.entries(v) : [[null, v]]) {
+      const next = { ...take, [k]: f === null ? v : { ...take[k], [f]: x } }
+      try { check(next); take = next } catch (e) { const at = f === null ? k : `${k}.${f}`; left.push({ name: NAMED_SETTINGS[at] || `"${at}"`, why: e.message }) }
+    }
+  }
+  return { take, left }
 }
 app.patch('/api/settings', async (req, res) => {
   try {
@@ -10873,8 +10892,9 @@ backup.use({
   },
   pauseBot: (id, why) => { const { before, after } = botsStore.save(id, { paused: true }); desk.record(id, 'settings.changed', { setting: 'paused', old: before.paused, new: after.paused, by: 'Bridge AI', why }); desk.pause(id).catch(() => {}) },
   unpauseBot: (id) => { const { before, after } = botsStore.save(id, { paused: false }); desk.record(id, 'settings.changed', { setting: 'paused', old: before.paused, new: after.paused, by: botOwnerName() }) },
-  // (Past the same checks as one changed in Settings, from where it's applied.)
-  saveSettings: (p, req) => { settings.groupsOk(p); settingsKept(req, settings.merged(settings.readUser(), p)); return afterChange(settings.patch(p)) },
+  // (Past the same checks as one changed in Settings, from where it's applied: what's refused is left
+  // out, and comes back with why; the rest is saved.)
+  saveSettings: (p, req) => { const { take, left } = settingsThatMay(req, p); if (Object.keys(take).length) afterChange(settings.patch(take)); return { saved: Object.keys(take), left } },
   saveOwnAgents: (list) => saveOwn(list),
   teamsPort: () => freeTeamsPort(),
   synced: () => { hubs.sync(); desk.sync(); pushFleet() },

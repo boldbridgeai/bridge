@@ -243,7 +243,7 @@ try {
     const opened = async () => (await desk.api('/backup/open', { file: JSON.stringify(made), passphrase })).id
     const parts = { bots: false, connections: false, chief: false, settings: true }
     const r = await tried(desk.api('/backup/apply', { id: await opened(), parts }))
-    ok(cfg().bots?.on === false && /settings couldn't be saved: Only you can/.test((r.r?.problems || []).join() || r.said || ''), 'a backup file whose settings turn bots back on, applied by a program: they stay off, and it says why', { r: r.r?.problems ?? r, bots: cfg().bots })
+    ok(cfg().bots?.on === false && /Not brought here: Bots\. Only you can turn your bots back on/.test((r.r?.problems || []).join() || r.said || ''), 'a backup file whose settings turn bots back on, applied by a program: they stay off, and it says why', { r: r.r?.problems ?? r, bots: cfg().bots })
     const y = await tried(you('/backup/apply', { id: await opened(), parts }))
     ok(!(y.r?.problems || []).length && cfg().bots?.on !== false, 'by you: applied', { y: y.r?.problems ?? y, bots: cfg().bots })
     fs.writeFileSync(file, JSON.stringify(mine))

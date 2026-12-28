@@ -378,7 +378,17 @@ export async function apply(x, { parts = {}, why = 'Paused', pausedBy = 'restore
   // bot that uses one finds it.)
   if (on('settings')) {
     const p = settingsOf(x.settings)
-    if (Object.keys(p).length) { try { h.saveSettings(p, req); out.settings = Object.keys(p) } catch (e) { out.problems.push(`The settings couldn't be saved: ${e.message}`) } }
+    if (Object.keys(p).length) {
+      try {
+        const r = h.saveSettings(p, req)
+        out.settings = r.saved
+        // (What only you turn on, from where this is applied: left as it is here, and said, once for each reason.)
+        for (const why of new Set(r.left.map((x) => x.why))) {
+          const names = r.left.filter((x) => x.why === why).map((x) => x.name)
+          out.problems.push(`Not brought here: ${names.join(', ')}. ${why}`)
+        }
+      } catch (e) { out.problems.push(`The settings couldn't be saved: ${e.message}`) }
+    }
     // The words Bridge AI gets wrong: added to meeting memory here, as yours when they were yours.
     for (const w of x.words) {
       try { memory.add({ term: w.term, heard: w.heard }, { source: w.you ? 'you' : 'learned' }); out.words++ } catch (e) { out.problems.push(`${w.term} couldn't be added to Memory: ${e.message}`); if (/full/i.test(e.message)) break }

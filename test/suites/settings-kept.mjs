@@ -94,14 +94,22 @@ try {
   const cfgFile = path.join(kit.data, 'config.json')
   await patch({ mac: { quickActions: null } }) // (off is anyone's)
   const mineNow = file()
-  fs.writeFileSync(cfgFile, JSON.stringify({ ...mineNow, units: 'metric', meetings: { ...mineNow.meetings, screenWatch: true } }))
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...mineNow, units: 'metric', enterKey: 'mod', meetings: { ...mineNow.meetings, screenWatch: true } }))
   const made = await kit.api('/backup/file', { passphrase })
   fs.writeFileSync(cfgFile, JSON.stringify(mineNow))
   const open = async () => (await kit.api('/backup/open', { file: JSON.stringify(made), passphrase })).id
   const parts = { bots: false, connections: false, chief: false, settings: true }
   const byProgram = await tried(kit.api('/backup/apply', { id: await open(), parts }).then((r) => r.problems))
   const r1 = await kit.api('/backup/apply', { id: await open(), parts })
-  ok(file().meetings.screenWatch === false && file().units === mineNow.units && /^The settings couldn't be saved: The screen is turned on in Bridge AI's own window/.test(r1.problems[0] || ''), 'a backup whose settings turn on what\'s yours to, applied by a program: none of them is saved, and it says why', { byProgram, problems: r1.problems, screenWatch: file().meetings.screenWatch })
+  ok(file().meetings.screenWatch === false && file().enterKey === 'mod' && r1.settings.includes('enterKey') && r1.problems.length === 1 && /^Not brought here: Watch the call's window by itself\. The screen is turned on in Bridge AI's own window/.test(r1.problems[0]), 'a backup whose settings turn on what\'s yours to, applied by a program: that one is left out, by its name and with why, and the rest is brought', { byProgram, problems: r1.problems, saved: r1.settings, screenWatch: file().meetings.screenWatch })
+  const none = await startKit('settings-kept-none', { config: { meetings: { screenWatch: false } } })
+  try {
+    await none.api('/setup', { name: 'Tester' })
+    const page = asPerson(none, { cookieOnly: true })
+    const r = await page('/backup/apply', { id: (await page('/backup/open', { file: JSON.stringify(made), passphrase })).id, parts })
+    const now = JSON.parse(fs.readFileSync(path.join(none.data, 'config.json'), 'utf8'))
+    ok(now.enterKey === 'mod' && now.meetings.screenWatch === false && r.problems.length === 1 && /^Not brought here: Watch the call's window by itself\. The screen is turned on from a phone paired with /.test(r.problems[0]), 'on a server with no app, its own page: the rest is brought there too, and it says where that one is turned on', { problems: r.problems, enterKey: now.enterKey })
+  } finally { none.stop() }
   const r2 = await asPerson(kit)('/backup/apply', { id: await open(), parts })
   ok(!r2.problems.length && r2.settings.includes('meetings') && file().meetings.screenWatch === true, 'control: applied in the app\'s own window, they are', { problems: r2.problems, settings: r2.settings })
 } catch (e) { ok(false, `the suite stopped: ${e.stack}`) } finally { kit?.stop() }
