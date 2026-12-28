@@ -377,8 +377,8 @@ agentMemory.configure({
   // (Who's a person here, whether there's an app to be one in, and the files as Bridge AI makes them.)
   person: (req) => personHere(req), noApp: () => windowkey.noneNow(), appKnown: () => windowkey.knownSoon(), thisName: () => relay.thisName(),
   template: (name) => chiefTemplates(name, cfg),
-  // (Whether a pane's agent was running before this server was. One it's reopening starts anew.)
-  wasRunning: (pane) => { const w = rt.whence?.(pane); return !w?.unknown && !(w?.startedAt >= performance.timeOrigin) },
+  // (Whether a pane's agent is known to have been started since this server was: herdr can't say.)
+  startedSince: (pane) => { const w = rt.whence?.(pane); return !!w && !w.unknown && !w.exact && w.startedAt >= performance.timeOrigin },
   // (When its program was started (ms), where that's known: herdr says only since when it was seen.)
   startedAt: (pane) => { const w = rt.whence?.(pane); return w?.exact ? 0 : w?.startedAt || 0 },
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
@@ -2857,7 +2857,7 @@ app.post('/api/agents/:pane/stop', wrap(async (req) => {
     await rt.keys(a.paneId, [k])
   }
   // (Stopped, it puts back in its box what it was holding, which may have been a program's.)
-  if (agentMemory.seen(a.paneId, a) && !(MINE.has(origin.whose(req)) && origin.attended(a.paneId))) origin.stray(a.paneId)
+  if (agentMemory.seen(a.paneId, a) && !(MINE.has(origin.whose(req)) && !wasOthers(a.paneId, a))) origin.stray(a.paneId)
   touched(a.paneId, a)
   answeredFrom(req, a.paneId)
   return { ok: true, keys }
