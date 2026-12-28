@@ -16,7 +16,7 @@
 .snooze-own input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 400 13.5px var(--font); }
 .snooze-own .btn { min-height: 40px; padding: 0 14px; }
 
-.undo-note { position: fixed; z-index: 95; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: min(520px, calc(100vw - 28px)); padding: 9px 14px; border-radius: 12px; background: var(--pane); border: 1px solid var(--line-2); box-shadow: 0 12px 32px rgb(0 0 0 / .2); font: 400 13px/1.4 var(--font); color: var(--ink); animation: fade-in .12s ease; }
+.undo-note { position: fixed; z-index: 104; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: min(520px, calc(100vw - 28px)); padding: 9px 14px; border-radius: 12px; background: var(--pane); border: 1px solid var(--line-2); box-shadow: 0 12px 32px rgb(0 0 0 / .2); font: 400 13px/1.4 var(--font); color: var(--ink); animation: fade-in .12s ease; }
 .undo-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
 .undo-note .link-btn { flex: none; min-height: 28px; }
 @media (max-width: 899px) {

@@ -164,7 +164,7 @@ export function SettleHost() {
     <>
       {ask && <SnoozeBox key={ask.a.paneId} {...ask} onClose={() => show({ ask: null })} />}
       {note && createPortal(
-        <div className="undo-note" role="status"><span>{note.text}</span>{note.undo && <button type="button" className="link-btn" onClick={undo}>{t('Undo')}</button>}</div>, document.body)}
+        <div className="undo-note" role="status">{/* (its words pressed: put away, as it is over the page) */}<span onClick={() => show({ note: null })}>{note.text}</span>{note.undo && <button type="button" className="link-btn" onClick={undo}>{t('Undo')}</button>}</div>, document.body)}
     </>
   )
 }

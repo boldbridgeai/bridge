@@ -397,6 +397,9 @@ try {
     await p.locator('.mt-dialog .mt-pick-opt').first().click()
     ok(!!(await until(async () => !(await kit.api('/meetings')).meetings.some((x) => x.id === halves[1]) && (await kit.api(`/meetings/${halves[0]}`)).transcript.length === 2, 10000)), `${at}: merged from the phone`)
     ok(!!(await until(() => tab.locator('.mt-merged button', { hasText: 'Separate' }).isVisible().catch(() => false), 10000)), `${at}: the merged meeting opens, with Separate`)
+    // The note that says so, with Undo, is over the page for ten seconds: a tap on its words puts it away.
+    await p.locator('.undo-note > span').tap()
+    ok(await p.locator('.undo-note').waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false), `${at}: the note goes when it's tapped`)
     await fits('a merged meeting', 'meeting-merged')
     // As Bridge AI starting again marks a recording it closed in the middle of (server meetings.js recover).
     const file = path.join(kit.data, 'meetings', halves[0], 'meeting.json')

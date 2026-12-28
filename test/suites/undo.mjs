@@ -358,6 +358,7 @@ try {
   const KEY = 'ControlOrMeta'
   const note = (p) => p.locator('.undo-note')
   const saidNote = async (p, re, ms = 6000) => !!(await until(async () => re.test(await note(p).innerText().catch(() => '')), ms, 60))
+  const noteIn = (p) => until(async () => (await note(p).evaluate((x) => Number(getComputedStyle(x).opacity)).catch(() => 0)) === 1, 3000, 40) // (it fades in)
   const rowOf = (p, title) => p.locator('.mt-home .mt-row', { hasText: title })
   const choose = async (p, title, item) => { await rowOf(p, title).locator('.mt-row-open').click({ button: 'right' }); await p.locator('.ctx-menu button', { hasText: item }).first().click() }
   const toMeetings = async (p, phone) => { if (phone) await tapPlace(p, 'meetings'); else await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click(); await p.locator('.mt-home .mt-row').first().waitFor({ timeout: 15000 }) }
@@ -375,7 +376,7 @@ try {
     await shot(p, `${tag}undo-ask`)
     await ask.locator('.btn.danger').click()
     ok(await saidNote(p, /Deleted Quarterly review .*Undo/s) && !(await rowOf(p, 'Quarterly review').count()), 'deleted: the note says so, with Undo', await note(p).innerText().catch(() => null))
-    await shot(p, `${tag}undo-note`)
+    await noteIn(p); await shot(p, `${tag}undo-note`)
     await sleep(6000)
     ok(await note(p).count() === 1, 'it stays long enough to reach (6 seconds on, it is still there)')
     await note(p).locator('button').click()
@@ -443,8 +444,8 @@ try {
     const asked = []
     p.on('dialog', (d) => { asked.push(d.message()); d.dismiss().catch(() => {}) })
     const pic = p.locator('.mt-pic button[aria-label="Remove this picture"]')
-    if (!(await pic.count())) await p.locator('[data-view="pictures"], .mt-tabs button, [role="tab"]').filter({ hasText: /Screen|Pictures/ }).first().click().catch(() => {})
-    await pic.first().click({ timeout: 6000 }).catch(() => {})
+    await p.locator('.mt-page [data-view="transcript"]').click()
+    await pic.first().click({ timeout: 6000 })
     ok(await saidNote(p, /Picture removed\..*Undo/s) && !asked.length && !metaOf(REVIEW).captures.length, 'a picture removed: no question, the note with Undo', { asked, note: await note(p).innerText().catch(() => null) })
     await note(p).locator('button').click().catch(() => {})
     ok(await until(() => metaOf(REVIEW).captures.length === 1, 5000, 60), 'Undo puts it back')
@@ -465,7 +466,7 @@ try {
     await tab.click()
     await p.locator('.rd-row').first().waitFor({ timeout: 8000 })
     const text = await p.locator('.rd').innerText()
-    ok(await p.locator('.rd-row').count() === 4 && /Vendor call/.test(text) && /Video of Quarterly review/.test(text) && /Deleted \d+m ago, kept 30 more days/.test(text) && /\d+ KB/.test(text) && !/Ask about your meetings/.test(await p.locator('.mt-home').innerText()), 'each with its name, when, its size and how long it is kept', text)
+    ok(await p.locator('.rd-row').count() === 4 && /Vendor call/.test(text) && /Video of Quarterly review/.test(text) && /Deleted just now, kept 30 more days/.test(text) && /\d+ KB/.test(text) && !/Ask about your meetings/.test(await p.locator('.mt-home').innerText()), 'each with its name, when, its size and how long it is kept', text)
     await shot(p, `${tag}undo-list`)
     await p.locator('.rd-row', { hasText: 'Vendor call' }).locator('.btn').click()
     ok(await saidNote(p, /Vendor call is back/) && fs.existsSync(dirOf(gone[1])), 'Restore', await note(p).innerText().catch(() => null))
@@ -506,7 +507,7 @@ try {
     await shot(d.p, `${tag}undo-ask-dark`)
     await d.p.locator('.mt-dialog .btn.danger').click()
     await saidNote(d.p, /Deleted Hiring plan/)
-    await shot(d.p, `${tag}undo-note-dark`)
+    await noteIn(d.p); await shot(d.p, `${tag}undo-note-dark`)
     await d.ctx.close()
     for (const [mode, width] of [['light', 390], ['dark', 390], ['light', 320]]) {
       const x = await page(b, kit.url, { window: kit.windowSecret, phone: true, mode })
@@ -530,7 +531,7 @@ try {
       const box = await note(x.p).locator('button').boundingBox()
       const nb = await note(x.p).boundingBox()
       ok(box.width >= 44 && box.height >= 40 && nb.x >= 0 && nb.x + nb.width <= width, `phone ${width} ${mode}: Undo is big enough to tap, and the note is on the screen`, [box, nb])
-      await shot(x.p, `${tag}${at}-note`)
+      await noteIn(x.p); await shot(x.p, `${tag}${at}-note`)
       await note(x.p).locator('button').tap()
       ok(await until(() => fs.existsSync(dirOf(REVIEW)), 6000, 60) && await saidNote(x.p, /is back\./), `phone ${width} ${mode}: Undo brings it back`)
       ok(!x.errors.length, 'no errors on the page', x.errors)

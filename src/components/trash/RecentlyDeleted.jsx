@@ -21,6 +21,7 @@ const KINDS = {
   file: ['file', tx('File')],
 }
 export const MEETING_KINDS = ['meeting', 'video', 'picture', 'file']
+const ago = (iso) => (Date.now() - Date.parse(iso) < 60_000 ? t('just now') : fmtRelative(iso))
 const left = (iso) => { const n = Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 864e5)); return n <= 1 ? t('kept 1 more day') : t('kept {n} more days', { n }) }
 
 export default function RecentlyDeleted({ kinds = null }) {
@@ -46,6 +47,7 @@ export default function RecentlyDeleted({ kinds = null }) {
   const what = (x) => [
     x.kind === 'meeting' ? (x.parts ? t('Combined meeting') : length(x.seconds)) : x.of && x.kind !== 'video' ? t('{what} in {title}', { what: t(KINDS[x.kind][1]), title: x.of }) : null,
     x.bytes ? size(x.bytes) : null,
+    t('Deleted {when}, {left}', { when: ago(x.at), left: left(x.until) }),
   ].filter(Boolean).join(' · ')
   return (
     <div className="rd" data-setting="deleted">
@@ -62,8 +64,7 @@ export default function RecentlyDeleted({ kinds = null }) {
               <span className="rd-icon"><Icon name={KINDS[x.kind]?.[0] || 'trash'} size={16} /></span>
               <span className="rd-what">
                 <b title={nameOf(x)}>{nameOf(x)}</b>
-                {what(x) && <span className="muted small">{what(x)}</span>}
-                <span className="muted small">{t('Deleted {when}, {left}', { when: fmtRelative(x.at), left: left(x.until) })}</span>
+                <span className="muted small">{what(x)}</span>
                 {x.with?.map((w, i) => <span key={i} className="muted small">{t('With {title}, the combined meeting it was in', { title: w.title })}</span>)}
               </span>
               <span className="rd-acts">
@@ -76,7 +77,7 @@ export default function RecentlyDeleted({ kinds = null }) {
       )}
       {all && (
         <Dialog title={items.length === 1 ? t('Delete it for good?') : t('Delete all {n} for good?', { n: items.length })} onClose={() => setAll(false)}>
-          <div className="mt-fix mt-confirm">
+          <div className="mt-fix mt-confirm rd-ask">
             <p>{t("They go from this computer now, and {size} comes free. This can't be undone.", { size: size(bytes) })}</p>
             <div className="mt-dialog-acts">
               <button type="button" className="ghost-btn" onClick={() => setAll(false)} autoFocus>{t('Cancel')}</button>

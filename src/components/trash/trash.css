@@ -1,9 +1,11 @@
 /* Recently Deleted (RecentlyDeleted.jsx), in Meetings and in Settings. */
 .rd { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .rd p { margin: 0; }
-.rd-head { display: flex; align-items: flex-start; gap: 16px; }
-.rd-head > p { flex: 1; min-width: 0; max-width: 62ch; line-height: 1.5; }
+.rd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.rd-head > p { min-width: 0; max-width: 62ch; line-height: 1.5; }
 .rd-all { flex: none; }
+/* Asked in Settings too, a window of its own: over it. */
+.mt-dialog-back:has(.rd-ask) { z-index: 160; }
 .rd-none { padding: 22px 0; text-align: center; font-size: 13px; }
 .rd-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--pane); }
 .rd-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }

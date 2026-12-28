@@ -56,7 +56,7 @@ const redoStep = () => turn(async () => {
 // ---------- The keys ----------
 const TYPING = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="range"]):not([type="color"]):not([type="file"]), textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'
 // Screens with an undo of their own (or whose keys go on to a program: a terminal).
-const OWN = '.xterm, .wb-canvas, .excalidraw, .sd-file, .mailv, .tl-shot, iframe'
+const OWN = '.xterm, .wb-canvas, .excalidraw, .sd-file, .mailv, .shot-ed, iframe'
 let pressedIn = null // the last press was in one of them: its keys then come to the page itself
 const theirs = (el) => !!el?.closest?.(`${TYPING}, ${OWN}`) || ((!el || el === document.body || el === document.documentElement) && !!pressedIn?.isConnected)
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
