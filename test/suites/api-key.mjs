@@ -155,7 +155,7 @@ try {
     const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
     const ready = main.slice(main.indexOf('app.whenReady()'))
     ok(ready.indexOf('await letInWindows()') > 0 && ready.indexOf('await letInWindows()') < ready.indexOf('createWindow()'), 'the desktop app lets its windows in before the first one opens')
-    ok(main.split('globalThis.fetch(').length === 2 && /const fetch = \(u, o = \{\}\) => globalThis\.fetch\(u, ownServer\(u\)/.test(main), 'and its own requests to its server all send the key (one fetch, which sends it to its server alone)')
+    ok(main.split('globalThis.fetch(').length === 4 && /const fetch = \(u, o = \{\}\) => \{\n\s+if \(!ownServer\(u\)\) return globalThis\.fetch\(u, o\)\n\s+return BUNDLED \? ownLine\.ask\(u, o, \(\) => ownHeaders\(u, o\)\) : globalThis\.fetch\(u, \{ \.\.\.o, headers: ownHeaders\(u, o\) \}\)\n\}\nconst health = \(\) => globalThis\.fetch\(`\$\{URL_BASE\}\/api\/health`, /.test(main), 'and its own requests to its server all send the key (one fetch, which sends it to its server alone, built on a connection it proved itself on), but /api/health, asked without it')
     ok(/'Open in Browser', click: \(\) => \{ openInBrowser\(\)/.test(main), 'View › Open in Browser opens a one-time link')
     const preload = fs.readFileSync(path.join(ROOT, 'desktop', 'preload.js'), 'utf8')
     ok(!/token|apiKey|api-token|cookie/i.test(preload), 'the preload hands no page the key or the cookie')
