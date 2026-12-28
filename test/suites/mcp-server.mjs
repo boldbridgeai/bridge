@@ -26,7 +26,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
 import { parse as parseToml } from 'smol-toml'
-import { ROOT, TEST, IS_WIN, startKit, checks, until, sleep, browser, page, shot, rawFetch } from '../lib/harness.mjs'
+import { ROOT, TEST, IS_WIN, startKit, checks, until, sleep, browser, page, shot, rawFetch, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('mcp-server')
 // Where each app's own folder of settings is (VS Code's user folder): Application Support, AppData or .config.
@@ -67,6 +67,7 @@ function client(env = {}) {
 
 try {
   kit = await startKit('mcp-server', {
+    window: true, // (kit.you: a yes to what an app asked is a person's)
     config: { trials: { 'mcp-server': true } },
     env: ({ data, home }) => {
       const mh = path.join(path.dirname(data), 'mcp-home')
@@ -192,7 +193,12 @@ try {
   ok(it?.kind === 'suggestion' && it.client?.name === 'Test Client' && it.summary === 'Move the beta to Monday' && it.change?.edits?.[0]?.find === 'Friday', 'it waits in Needs You, with the app\'s name and its summary', it)
   const waitingRead = await c.call('bridge_read', { address: `bridge://asks/${askId}` })
   ok(/still waiting for the user/.test(waitingRead.text), 'read back: still waiting', waitingRead.text)
-  const kept = await kit.api(`/outside/${askId}`, { yes: true })
+  // The app that asked holds the key, so a yes said with it isn't yours.
+  const said = (p) => p.then((r) => ({ status: 200, r }), (e) => ({ status: e.status, code: e.j?.code || e.code, said: e.message }))
+  const tab = asPerson(kit, { cookieOnly: true })
+  const itself = [await said(kit.api(`/outside/${askId}`, { yes: true })), await said(tab(`/outside/${askId}`, { yes: true }))]
+  ok(itself.every((r) => r.status === 403 && r.code === 'person' && /^Only you can keep a change another app suggested: in the Bridge AI app on /.test(r.said || '')) && /Friday/.test(fs.readFileSync(planFile, 'utf8')) && (await kit.api('/needs-you')).outside.some((x) => x.id === askId), 'kept by a program with the key, or a browser tab: refused, the file as it was, and it still waits', itself)
+  const kept = await kit.you(`/outside/${askId}`, { yes: true })
   ok(kept.item?.status === 'kept' && /Monday/.test(fs.readFileSync(planFile, 'utf8')), 'kept: the file changes', kept)
   ok(/was kept by the user/.test((await c.call('bridge_read', { address: `bridge://asks/${askId}` })).text), 'and the app can read that it was kept')
   const twice = await c.call('bridge_suggest_change', { address: addr('plan.md'), summary: 'x', edits: [{ find: 'nowhere in it', replace: 'y' }] })
@@ -200,13 +206,13 @@ try {
   const whole = await c.call('bridge_suggest_change', { address: addr('budget.csv'), summary: 'Add a row', text: 'item,cost\nservers,1200\nads,300\nsupport,90\n' })
   const wid = /asks\/([\w-]+)/.exec(whole.text)?.[1]
   fs.appendFileSync(path.join(kit.home, 'Projects', 'budget.csv'), 'travel,50\n')
-  const late = await kit.api(`/outside/${wid}`, { yes: true }).then(() => null, (e) => e)
+  const late = await kit.you(`/outside/${wid}`, { yes: true }).then(() => null, (e) => e)
   ok(late?.status === 409 && /changed since this was suggested/.test(late.message) && /travel/.test(fs.readFileSync(path.join(kit.home, 'Projects', 'budget.csv'), 'utf8')), 'a whole new text for a file that changed since: not kept, saying why, and nothing lost', late?.message)
-  await kit.api(`/outside/${wid}`, { yes: false })
+  ok((await said(kit.api(`/outside/${wid}`, { yes: false }))).status === 200, 'discarded: anyone may say no')
   const docx = await c.call('bridge_suggest_change', { address: 'bridge://boards/Roadmap', summary: 'Add a step', format: 'mermaid', diagram: 'flowchart LR\n  B[Build] --> C[Launch]' })
   const did = /asks\/([\w-]+)/.exec(docx.text)?.[1]
   const before = JSON.stringify((await kit.api('/boards/Roadmap')).data.bridge?.pending || null)
-  await kit.api(`/outside/${did}`, { yes: true })
+  await kit.you(`/outside/${did}`, { yes: true })
   const after = (await kit.api('/boards/Roadmap')).data.bridge?.pending
   ok(!!did && after?.mode === 'add' && /Launch/.test(after.text) && !/Launch/.test(before), 'a whiteboard\'s suggestion, kept: added beside what\'s there', after)
 
@@ -231,7 +237,10 @@ try {
   ok(!!sid && /nothing is sent to api-refactor until they approve/.test(sent.text), 'a send waits for approval', sent.text)
   await sleep(1500)
   ok(!/MCP-SEND-1/.test(got()) && (await kit.api('/needs-you')).outside.some((x) => x.id === sid && x.kind === 'send' && x.change.message.includes('MCP-SEND-1')), 'and in the meantime, nothing reaches the agent; it\'s in Needs You', null)
-  const approved = await kit.api(`/outside/${sid}`, { yes: true })
+  const own = await said(kit.api(`/outside/${sid}`, { yes: true }))
+  await sleep(1500)
+  ok(own.status === 403 && own.code === 'person' && /^Only you can send what another app wrote to an agent: /.test(own.said || '') && !/MCP-SEND-1/.test(got()), 'approved by a program with the key: refused, and nothing reaches the agent', own)
+  const approved = await kit.you(`/outside/${sid}`, { yes: true })
   ok(approved.item?.status === 'sent' && !!(await until(() => /MCP-SEND-1[\s\S]*Sent by Test Client through Bridge AI, with your approval/.test(got()), 30000)), 'approved: the agent gets it, saying who sent it', { item: approved.item, got: got().slice(-400) })
   ok(/sent by the user|approved and sent/.test((await c.call('bridge_read', { address: `bridge://asks/${sid}` })).text), 'and the app can read that it was sent')
 
@@ -421,7 +430,7 @@ try {
 
   {
     // Needs You: the suggestion, the app's words as its own, kept from there.
-    const { ctx, p } = await page(b, kit.url)
+    const { ctx, p } = await page(b, kit.url, { window: kit.windowSecret })
     const chip = p.locator('.needs-chip')
     await chip.waitFor({ timeout: 15000 })
     await chip.click()

@@ -9712,9 +9712,13 @@ app.post('/api/mcp-server/add', wrap((req) => { onComputer(req); return bridgeMc
 // Taken out of an app again: only Bridge AI's own entry, at this computer only.
 app.post('/api/mcp-server/remove', wrap((req) => { onComputer(req); return bridgeMcp.remove(String(req.body?.app || ''), installed) }))
 // What other apps asked of you, answered from Needs You: keep or send (yes), discard or don't (no).
-app.post('/api/outside/:id', async (req, res) => {
-  try { res.json(await outside.decide(req.params.id, req.body?.yes === true)) } catch (e) { res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ...failures.causeIn(e), error: e.message }) }
-})
+// A yes is yours, as an answer to a bot is (botsSaid): the app that asked has the key this is asked with,
+// and could say it for you. A no is anyone's.
+app.post('/api/outside/:id', wrap(async (req) => {
+  await windowkey.none()
+  if (req.body?.yes === true) botsSaid(req, outside.get(req.params.id)?.kind === 'send' ? 'send what another app wrote to an agent' : 'keep a change another app suggested')
+  return outside.decide(req.params.id, req.body?.yes === true)
+}))
 // /mcp: the same over HTTP, for an app that takes an address (Streamable HTTP, a JSON answer per
 // request). Only with Bridge AI's key as a bearer token, only at this computer's own address, never
 // from a page (any Origin is refused, as the protocol asks against DNS rebinding) nor through a

@@ -28,7 +28,7 @@ export function openJs(place) {
 export function placeOf(url, { waits = false } = {}) {
   const p = String(url || '').replace(/^.*?\/api\//, '/').split('?')[0]
   if (waits || /^\/memory\//.test(p)) return 'keep'
-  if (/^\/bots\/(questions|sessions)\//.test(p)) return 'needs'
+  if (/^\/(bots\/(questions|sessions)|outside)\//.test(p)) return 'needs'
   const bot = /^\/bots\/(b\d{1,4})(\/|$)/.exec(p)?.[1]
   if (bot) return `bot:${bot}`
   if (/^\/bots(\/|$)/.test(p)) return 'bots'
