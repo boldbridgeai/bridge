@@ -83,6 +83,7 @@ const TABBED = {
   'Agents & Models': ['Agents', 'Model Providers', 'Which Model Does What', 'MCP Servers'],
   'Meetings & Voice': TABS,
   'Devices & Access': ['Phone', 'Computers', 'Remote Access', 'Share Links', 'Pass It'],
+  'Back Up & Move': ['Back Up & Move', 'Recently Deleted'],
 }
 const SECTIONS = ['You', 'Agents & Models', 'Meetings & Voice', ...(IS_MAC ? ['Mail & Calendar'] : []), 'Studio', 'Bots', 'Devices & Access', 'Notifications', 'Back Up & Move', 'About & Updates']
 const FIRST = {
@@ -294,7 +295,7 @@ try {
       if (FIRST[name]) ok(!want.length, `${name}: what most people change shows first`, { missing: want.map(String), shown: shown.slice(0, 600) })
       const has = await adv(p).count() && await adv(p).isVisible()
       if (TABBED[section]) ok(await p.locator('.st-head p').count() === 0, `${name}: no line under the section's name, where its tabs are`)
-      if (['Which Model Does What', 'Ask From Any App', 'Speech Models', 'Spoken Answers', 'Computers', 'Remote Access', 'Share Links', 'Bots', 'MCP Servers', 'Studio'].includes(name)) ok(!has, `${name}: nothing under Advanced, so no Advanced`, { has })
+      if (['Which Model Does What', 'Ask From Any App', 'Speech Models', 'Spoken Answers', 'Computers', 'Remote Access', 'Share Links', 'Bots', 'MCP Servers', 'Studio', 'Recently Deleted'].includes(name)) ok(!has, `${name}: nothing under Advanced, so no Advanced`, { has })
       else ok(has && (await isOpen(p)) === false, `${name}: the rest under Advanced, at the end, closed`, { has, open: await isOpen(p) })
       // A feature out of beta: its switch here, an ordinary one.
       for (const [id, at] of Object.entries(OUT_AT)) {
@@ -399,7 +400,7 @@ try {
     ok(await lands('beta-usage-everywhere', 'Agents & Models', 'Model Providers', '[data-setting="usage-everywhere"]') && await lands('beta-assist-answers', 'Meetings & Voice', 'Meetings', '[data-setting="assist-answers"]')
       && await lands('beta-remote-screen', 'Devices & Access', 'Remote Access', '[data-setting="remote-screen-on"]') && await lands('beta-share-links', 'Devices & Access', 'Share Links', '[data-setting="share-links-on"]'), 'the old Beta switches\' places land at their own switches now', await at())
     ok(await lands('config', 'About & Updates', null, '[data-setting="config-file"]') && await isOpen(p) === true, 'the config file: About & Updates, under Advanced', await at())
-    ok(await lands('backup', 'Back Up & Move', null, '[data-setting="backup"]'), 'Back Up & Move', await at())
+    ok(await lands('backup', 'Back Up & Move', 'Back Up & Move', '[data-setting="backup"]') && await lands('deleted', 'Back Up & Move', 'Recently Deleted', '[data-setting="deleted"]'), 'Back Up & Move, and Recently Deleted beside it', await at())
     ok(await lands('ask-before-signing', 'Studio', null, '[data-setting="ask-before-signing"]') && await lands('signatures', 'Studio', null, '[data-setting="signatures"]') && await lands('studio', 'Studio', null, '[data-setting="signatures"]'), 'Ask Before Signing and Your Signatures: Studio', await at())
     ok(await lands('setup', 'Agents & Models', 'Agents', '[data-setting="setup"]') && await lands('features', 'You', null, '[data-setting="tools"]'), 'Set up: Agents & Models › Agents; and a link to Your Features, which went with Home\'s tiles, opens Settings at its first, You', await at())
     await lands('meetings', 'Meetings & Voice', 'Meetings', '.st-meet')

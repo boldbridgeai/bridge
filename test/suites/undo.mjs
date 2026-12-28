@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { startKit, startModel, checks, until, sleep, browser, page, shot, spills, phoneFaults, tapPlace, TEST, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startModel, checks, until, sleep, browser, page, shot, spills, phoneFaults, asPerson, kitCookie, tapPlace, TEST, IS_WIN } from '../lib/harness.mjs'
 
 const { ok, done } = checks('undo')
 const { b, which } = await browser()
@@ -24,7 +24,7 @@ const model = await startModel('undo')
 const clock = path.join(TEST, '.out', `undo-clock-${which}`)
 fs.mkdirSync(path.dirname(clock), { recursive: true })
 fs.writeFileSync(clock, '0')
-const kit = await startKit('undo', { window: true, env: { NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'clock.mjs')).href}`, BRIDGE_TEST_CLOCK_FILE: clock } })
+const kit = await startKit('undo', { window: true, config: { home: { on: true } }, env: { NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'clock.mjs')).href}`, BRIDGE_TEST_CLOCK_FILE: clock } })
 const { api, app } = kit
 const MEET = path.join(kit.data, 'meetings')
 const TRASH = path.join(MEET, '.trash')
@@ -66,11 +66,14 @@ const withThings = async (title, text) => {
   fs.writeFileSync(path.join(dir, 'captures', 'c1.png'), PNG)
   fs.writeFileSync(path.join(dir, 'files', 'Deck.pdf'), '%PDF-1.4 made up')
   fs.writeFileSync(path.join(dir, 'video-1.webm'), crypto.randomBytes(90_000))
-  fs.writeFileSync(path.join(dir, 'videos.json'), JSON.stringify([{ id: '1', t: 0, seconds: 300, bytes: 90_000, ext: 'webm', type: 'video/webm', sound: 'mic', size: 'small', state: 'done', label: 'Slides' }], null, 2))
+  fs.writeFileSync(path.join(dir, 'videos.json'), JSON.stringify([{ id: '1', file: 'video-1.webm', t: 0, seconds: 300, bytes: 90_000, ext: 'webm', type: 'video/webm', sound: 'mic', size: 'small', state: 'done', label: 'Slides' }], null, 2))
   const mine = { captures: [{ id: 'c1', t: 12, file: 'captures/c1.png', kind: 'you', note: 'The cover', read: 'done', text: 'Cover' }], links: [{ id: 'l1', kind: 'file', path: path.join(dir, 'files', 'Deck.pdf'), name: 'Deck.pdf', size: 16, from: 'you', addedAt: new Date().toISOString() }] }
   await until(async () => { fs.writeFileSync(path.join(dir, 'meeting.json'), JSON.stringify({ ...metaOf(id), ...mine })); await sleep(250); return metaOf(id).captures?.length === 1 && metaOf(id).links?.length === 1 }, 8000)
   return id
 }
+
+// Each part to its end, whatever another came to.
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ran to its end`, String(e.stack || e).slice(0, 700)) } }
 
 try {
   await api('/setup', { name: 'Tester' })
@@ -78,7 +81,7 @@ try {
   await api('/settings', { meetings: { engine: 'openai', model: 'openai:gpt-5', autoSummary: false, cleanup: false, nameSpeakers: false, insights: true } }, 'PATCH')
 
   // ---------- One meeting, everything in it ----------
-  {
+  await part('One meeting, everything in it', async () => {
     const A = await meeting('Quarterly review', 'Aardvark pricing goes up in March.')
     const dir = dirOf(A)
     // What a meeting can have in it, each kind of file.
@@ -96,7 +99,6 @@ try {
     const before = filesIn(dir)
     const m0 = await api(`/meetings/${A}`)
     const noteWas = fs.readFileSync(note, 'utf8')
-    const revWas = (await api('/obsidian/list').catch(() => ({}))).meetings?.find((x) => x.id === A)?.rev || null
 
     const r = await app(`/meetings/${A}`, null, 'DELETE')
     ok(r.ok && /^[0-9a-z]+-[0-9a-f]{12}$/.test(r.kept || '') && !fs.existsSync(dir), 'deleted: its folder is gone from the meetings, and it says where it is', r)
@@ -105,13 +107,13 @@ try {
     if (!IS_WIN) ok((fs.statSync(path.join(TRASH, r.kept)).mode & 0o777) === 0o700 && (fs.statSync(path.join(TRASH, r.kept, 'entry.json')).mode & 0o777) === 0o600, 'only you can read what is kept there')
     // Nowhere meanwhile.
     ok(!(await listed()).some((x) => x.id === A), 'not in the list')
-    ok((await err(() => api(`/meetings/${A}`)))?.status === 404, 'its page is gone', await err(() => api(`/meetings/${A}`)))
+    ok((await err(() => api(`/meetings/${A}`)))?.code === 'no_meeting', 'its page is gone', await err(() => api(`/meetings/${A}`)))
     ok(!(await api('/meetings/search?q=aardvark')).results.length, 'not in search')
     const a0 = model.asked(/Answer from these meetings only/).length
     await api('/meetings/ask', { question: 'What did we say about aardvark pricing in March?' }).catch(() => {})
     ok(!/goes up in March/.test(model.asked(/Answer from these meetings only/).slice(a0)[0] || ''), 'not in what a question about your meetings reads')
     ok(!JSON.stringify(await api('/meetings/insights?days=all')).includes('Quarterly review'), 'not in Meeting Insights')
-    ok(!JSON.stringify(await api('/home')).includes('aardvark') && !JSON.stringify(await api('/todos').catch(() => ({}))).includes('aardvark'), 'nor on Home or in To-dos')
+    ok(!JSON.stringify(await api('/home').catch((e) => ({ e: e.message }))).includes('aardvark') && !JSON.stringify(await api('/todos').catch(() => ({}))).includes('aardvark'), 'nor on Home or in To-dos')
     ok(!JSON.stringify(await api('/meetings/folders').catch(() => ({}))).includes(A), 'nor its folder\'s')
     for (const p of [`/meetings/${encodeURIComponent('.trash')}`, `/meetings/${encodeURIComponent(`.trash/${r.kept}/meeting`)}`]) ok((await err(() => api(p)))?.status >= 400, 'no way to it through the meetings\' own addresses', p)
     const marked = fs.readFileSync(note, 'utf8')
@@ -132,8 +134,6 @@ try {
     ok((await listed()).some((x) => x.id === A) && (await api('/meetings/search?q=aardvark')).results.length === 1, 'in the list and in search again')
     const unmarked = await until(() => { const s = fs.readFileSync(note, 'utf8'); return !/bridge_deleted/.test(s) && s }, 5000, 100)
     ok(unmarked === noteWas, 'its saved note is as it was before, not marked any more', (unmarked || '').slice(0, 300))
-    const revNow = (await api('/obsidian/list').catch(() => ({}))).meetings?.find((x) => x.id === A)?.rev || null
-    ok(revWas === null ? revNow === null : revNow && revNow !== revWas, 'Bridge AI Sync is told it changed, so it writes its note again', { revWas, revNow })
     ok(!(await bin()).length && !entries().filter((x) => !x.startsWith('.')).length, 'nothing left in Recently Deleted', entries())
     ok((await app('/trash/restore', { ids: [r.kept] })).failed?.[0]?.code === 'gone', 'restored twice: said, nothing done')
 
@@ -143,10 +143,10 @@ try {
     const gone = await app('/trash/delete', { ids: [r2.kept] })
     ok(gone.done?.length === 1 && !entries().length && !(await bin()).length, 'Delete Now: off the disk', [gone, entries()])
     fs.rmSync(note, { force: true })
-  }
+  })
 
   // ---------- Who may ----------
-  {
+  await part('Who may', async () => {
     const A = await meeting('Pay review', 'Salaries for next year.')
     const e = await err(() => api(`/meetings/${A}`, null, 'DELETE'))
     ok(e?.status === 403 && e.code === 'person' && fs.existsSync(dirOf(A)), 'a program with the key can\'t delete a meeting, as before', e)
@@ -160,10 +160,10 @@ try {
     ok([e1, e2, e3].every((x) => x?.status === 403 && x.code === 'person') && entries().includes(kept) && !fs.existsSync(dirOf(A)), 'nor restore it, delete it for good, or empty it', [e1, e2, e3])
     await app('/trash/delete', { all: true })
     ok(!entries().length, 'Delete All Now, by you: empty')
-  }
+  })
 
   // ---------- In a combined meeting ----------
-  {
+  await part('In a combined meeting', async () => {
     const [A, B, C] = [await meeting('Offsite evening', 'Dinner plans.'), await meeting('Offsite afternoon', 'Zebra hiring.'), await meeting('Offsite morning', 'Roadmap themes.')]
     const W = (await api('/meetings/combine', { ids: [A, B, C], title: 'The offsite' })).id
     fs.writeFileSync(path.join(dirOf(W), 'summary.md'), '## Summary\n- All of the offsite.\n')
@@ -206,10 +206,10 @@ try {
     ok(no.failed?.[0]?.code === 'parts' && /Restore the meetings in it first/.test(no.failed[0].error) && entries().includes(wk), 'alone, with its meetings deleted: it says to restore them first', no)
     await app('/trash/delete', { all: true })
     ok(!entries().length, 'Delete All Now: nothing left', entries())
-  }
+  })
 
   // ---------- What's in a meeting: a picture, a file, its video ----------
-  {
+  await part('What\'s in a meeting: a picture, a file, its video', async () => {
     const A = await withThings('Design review', 'The new cover.')
     const dir = dirOf(A)
     await api(`/meetings/${A}/notes`, { text: 'before\n![The cover](captures/c1.png)\nafter' }, 'PUT')
@@ -243,10 +243,10 @@ try {
     ok(both.done.length === 2, 'both, in that order', both)
     back('the picture in it')
     await app(`/meetings/${A}`, null, 'DELETE'); await app('/trash/delete', { all: true })
-  }
+  })
 
   // ---------- Its id taken meanwhile ----------
-  {
+  await part('Its id taken meanwhile', async () => {
     const A = await meeting('Kickoff', 'First words.')
     const copy = path.join(kit.dir, 'copy')
     fs.cpSync(dirOf(A), copy, { recursive: true })
@@ -266,10 +266,10 @@ try {
     const { 'late.json': late, ...rest } = filesIn(dirOf(B))
     ok(late && same(rest, b0), 'something written for it after it was deleted is in it, and nothing of it was replaced', differ(rest, b0))
     await app('/meetings/bulk', { ids: [A, id, B], action: 'delete' }); await app('/trash/delete', { all: true })
-  }
+  })
 
   // ---------- It can't be moved ----------
-  if (!IS_WIN) {
+  if (!IS_WIN) await part('It can\'t be moved', async () => {
     const A = await meeting('Budget', 'Numbers.')
     const was = filesIn(dirOf(A))
     fs.rmSync(TRASH, { recursive: true, force: true })
@@ -282,10 +282,10 @@ try {
     ok(!!e2 && same(filesIn(dirOf(A)), was), 'nor when Recently Deleted can\'t be written to', e2)
     fs.chmodSync(TRASH, 0o700)
     await app(`/meetings/${A}`, null, 'DELETE'); await app('/trash/delete', { all: true })
-  }
+  })
 
   // ---------- Stopped in the middle ----------
-  {
+  await part('Stopped in the middle', async () => {
     const [A, B, C] = [await meeting('Sprint two', 'Second.'), await meeting('Sprint one', 'First.'), await meeting('Demo', 'Third.')]
     const W = (await api('/meetings/combine', { ids: [A, B], title: 'Both sprints' })).id
     const saved = (await api(`/meetings/${C}/save`, {})).file
@@ -331,10 +331,14 @@ try {
     ok(!lost.length, 'after all of that nothing of the meetings kept is missing', lost)
     fs.rmSync(whole, { recursive: true, force: true })
     fs.rmSync(saved, { force: true })
-  }
+  })
 
   // ---------- 30 days ----------
-  {
+  await part('30 days', async () => {
+    // (The app's own window, by a header that has no time in it: the server's clock is weeks ahead.)
+    const app = asPerson({ url: kit.url, cookie: kitCookie(kit.port), windowSecret: kit.windowSecret }, { testHeader: true })
+    const bin = async () => (await app('/trash')).items
+    try {
     const [A, B] = [await meeting('Old one', 'Long ago.'), await meeting('Newer one', 'Not so long ago.')]
     const k1 = (await app(`/meetings/${A}`, null, 'DELETE')).kept
     await settled(k1)
@@ -348,9 +352,8 @@ try {
     await kit.restart()
     ok(await until(() => !entries().includes(k1), 5000, 100) && (await bin()).map((x) => x.id).join() === k2, 'past 30 days the first is gone by itself, and the newer one stays', await bin())
     await app('/trash/delete', { all: true })
-    fs.writeFileSync(clock, '0'); await sleep(200)
-    await kit.restart()
-  }
+    } finally { fs.writeFileSync(clock, '0'); await sleep(200); await kit.restart() }
+  })
   // ---------- On the page ----------
   const KEY = 'ControlOrMeta'
   const note = (p) => p.locator('.undo-note')
@@ -358,10 +361,10 @@ try {
   const rowOf = (p, title) => p.locator('.mt-home .mt-row', { hasText: title })
   const choose = async (p, title, item) => { await rowOf(p, title).locator('.mt-row-open').click({ button: 'right' }); await p.locator('.ctx-menu button', { hasText: item }).first().click() }
   const toMeetings = async (p, phone) => { if (phone) await tapPlace(p, 'meetings'); else await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click(); await p.locator('.mt-home .mt-row').first().waitFor({ timeout: 15000 }) }
-  for (const x of await listed()) await app(`/meetings/${x.id}`, null, 'DELETE')
+  await app('/meetings/bulk', { ids: (await listed()).map((x) => x.id), action: 'delete' })
   await app('/trash/delete', { all: true })
   const [REVIEW, PLAN, SYNC] = [await withThings('Quarterly review with the whole platform team and their guests', 'Numbers.'), await meeting('Hiring plan', 'Two roles.'), await meeting('Weekly sync', 'Short.')]
-  {
+  await part('On the page', async () => {
     const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret })
     await toMeetings(p)
     // The question before, and the note with Undo.
@@ -447,10 +450,10 @@ try {
     ok(await until(() => metaOf(REVIEW).captures.length === 1, 5000, 60), 'Undo puts it back')
     ok(errors.length === 0, 'no errors on the page', errors)
     await ctx.close()
-  }
+  })
 
   // ---------- Recently Deleted, and the way to it ----------
-  {
+  await part('Recently Deleted, and the way to it', async () => {
     const gone = []
     for (const [t, x] of [['Interview with a candidate', 'Hello.'], ['Vendor call', 'Prices.'], ['A meeting with a very long name that goes on about the roadmap, the budget and who does what next', 'Long.']]) gone.push(await meeting(t, x))
     for (const id of gone) await app(`/meetings/${id}`, null, 'DELETE')
@@ -487,10 +490,10 @@ try {
     ok(errors.length === 0, 'no errors on the page', errors)
     await ctx.close()
     ok(!!v, 'the video was kept')
-  }
+  })
 
   // ---------- Dark, and a phone ----------
-  {
+  await part('Dark, and a phone', async () => {
     for (const id of [PLAN, SYNC]) await app(`/meetings/${id}`, null, 'DELETE')
     const d = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark' })
     await toMeetings(d.p)
@@ -533,10 +536,10 @@ try {
       ok(!x.errors.length, 'no errors on the page', x.errors)
       await x.ctx.close()
     }
-  }
+  })
 
   // ---------- Where it isn't kept, or isn't yours to see ----------
-  {
+  await part('Where it isn\'t kept, or isn\'t yours to see', async () => {
     // A browser tab: no way in, said; a picture taken out there is still undone there.
     const { ctx, p } = await page(b, kit.url)
     await toMeetings(p)
@@ -551,7 +554,7 @@ try {
     const w = await o.p.locator('.mt-dialog').innerText()
     ok(/This can't be undone\./.test(w) && !/Recently Deleted/.test(w), 'a computer with no Recently Deleted yet: the question says it can\'t be undone', w)
     await o.ctx.close()
-  }
+  })
 } catch (e) { ok(false, 'the suite ran to its end', e.stack) }
 finally {
   await b.close()

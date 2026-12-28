@@ -76,7 +76,7 @@ export function move(from, to) {
 }
 const whyNot = (e) => (noRoom(e) ? "there's no room left on this computer's disk. Make some room (Delete All Now in Recently Deleted does), then try again"
   : ['EPERM', 'EACCES', 'EBUSY'].includes(e?.code) ? "something else is using it, or Bridge AI isn't allowed to move it. Try again in a moment"
-    : e?.code === 'EXDEV' ? "it's on another disk" : String(e?.code || e?.message || e))
+    : e?.code === 'EXDEV' ? "it's on another disk" : ['ENOTDIR', 'EEXIST', 'EROFS'].includes(e?.code) ? "Bridge AI can't write to the folder it keeps deleted things in" : String(e?.code || e?.message || e))
 
 // Deleted, to be kept: moved into Recently Deleted. because: the one whose deleting took this with it
 // (a combined meeting left with one of its meetings): shown, restored and deleted with that one.
@@ -96,7 +96,7 @@ export function put(kind, { title, data = {}, because = null }) {
   } catch (err) {
     let whole = true
     for (const f of moved.reverse()) { try { move(path.join(dir, f.to), f.from) } catch { whole = false } }
-    if (whole) fs.rmSync(dir, { recursive: true, force: true })
+    if (whole) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* never made, or the next start's to clear */ } }
     throw fail(`It couldn't be moved to Recently Deleted, so it wasn't deleted: ${whyNot(err)}.`, noRoom(err) ? 507 : 500, 'trash')
   }
   sizes.delete(id)
@@ -130,6 +130,7 @@ async function bringBack(id) {
 
 // Deleted for good, with what went because of it.
 export async function purge(id) {
+  await restoring.get(String(id))?.catch(() => {}) // (being put back just now: then it isn't here to delete)
   const e = need(id)
   const all = [e, ...every().filter((x) => x.because === e.id)]
   const aside = all.map((x) => { const dir = dirOf(x); move(dir, `${dir}.gone`); sizes.delete(x.id); return `${dir}.gone` })
