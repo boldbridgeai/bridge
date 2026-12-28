@@ -719,15 +719,18 @@ app.use((req, res, next) => ((req.method === 'POST' && PERSON_SENDS.test(req.pat
 // known to be yours, it isn't yours alone: agentmemory.js givenBack, fromLog. Nor is Continue, pressed or
 // typed, on what somebody else had sent.)
 const NUDGE = 'Continue from where you stopped.'
-const CARRIES_ON = /^\s*continue(?: from where you stopped)?[.!]?\s*$/i
+const CARRIES_ON = /^\s*(?:please,? )?(?:continue|go on|carry on|keep going)(?: with (?:that|this|it))?(?: from where you stopped)?(?:,? please)?[.!]*\s*$/i
 const lastSaid = (a) => { try { const m = transcript(a).messages.findLast((x) => x.role === 'user'); return m ? { text: m.text, at: Date.parse(m.ts) || 0 } : null } catch { return null } }
 const wasOthers = (pane, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => agentMemory.isChief(pane, a) && agentMemory.wasOthers(pane, () => lastSaid(a))
 const takenUp = (pane, text, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => { try { return agentMemory.isChief(pane, a) && agentMemory.fromLog(transcript(a).messages, text) } catch { return false } }
-app.use('/api/agents/:pane', (req, res, next) => {
+app.use('/api/agents/:pane', async (req, res, next) => {
   const text = origin.mine(origin.current()) && typeof req.body?.text === 'string' ? req.body.text : null
   if (text == null) return next()
-  if (agentMemory.cameBack(req.params.pane, text) || takenUp(req.params.pane, text)) return origin.withOthers(next)
-  return CARRIES_ON.test(text) && wasOthers(req.params.pane) ? origin.withOthers(next, 'mid') : next()
+  // (Not in the last look at the fleet, as just after Bridge AI starts: looked up.)
+  const pane = req.params.pane
+  const a = lastFleet?.agents?.find((x) => x.paneId === pane) || await findAgent(pane).catch(() => undefined)
+  if (agentMemory.cameBack(pane, text) || takenUp(pane, text, a)) return origin.withOthers(next)
+  return CARRIES_ON.test(text) && wasOthers(pane, a) ? origin.withOthers(next, 'mid') : next()
 })
 // Say it, then send (talk.js): work a Chief of Staff hands out (bridge send, new or delegate, each
 // naming its thread) while its last line is one said out loud is held a moment, shown everywhere
