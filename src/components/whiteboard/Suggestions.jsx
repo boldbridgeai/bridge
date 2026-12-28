@@ -54,15 +54,15 @@ export default function Suggestions({ board, bar = true }) {
           const whole = Math.min(360, both + 14 + wordsWide(o.by ? t('Suggested by {name}', { name: o.by }) : t('Suggested')))
           return { ...o, whole: seen ? put(whole) : null, small: seen ? put(both) : null, tag: null }
         }).filter(Boolean).sort((a, b) => a.x - b.x || a.y - b.y)
-        // A few of them: each one's tag, whole where it's clear of the others, else only its
-        // buttons, else when it's pointed at.
+        // A few of them: each one's buttons first, where they're clear of the others', then who made
+        // it too where that still leaves the others theirs. One with no room has its when it's
+        // pointed at.
         if (list.length <= FEW) {
-          const taken = []
-          for (const s of list) {
-            if (!s.whole) continue
-            const room = [s.whole, s.width >= 90 ? s.small : null].find((x) => x && !taken.some((y) => over(x, y)))
-            if (room) { taken.push(room); s.tag = { ...room, small: room === s.small } }
-          }
+          const placed = []
+          const clear = (r, me) => !placed.some((o) => o !== me && over(r, o.tag))
+          for (const s of list) if (s.small && clear(s.small)) { s.tag = { ...s.small, small: true }; placed.push(s) }
+          for (const s of placed) if (clear(s.whole, s)) s.tag = { ...s.whole, small: false }
+          for (const s of placed) if (s.tag.small && s.width < 90) s.tag = null
         }
         const sel = Object.entries(st.selectedElementIds || {}).filter(([, on]) => on).map(([id]) => id)
         const picked = sel.length ? list.find((s) => sel.every((id) => s.ids.includes(id)))?.id || null : null
@@ -125,7 +125,7 @@ export default function Suggestions({ board, bar = true }) {
     <div className="wb-sugs" ref={host} aria-label={t('Suggestions')}>
       {view.list.map((s) => <div key={s.id} className={`wb-sug${front.has(s.id) ? ' on' : ''}`} style={{ left: s.left, top: s.top, width: Math.max(0, s.width), height: Math.max(0, s.height) }} />)}
       {tags.map((s) => (
-        <div key={`${s.id}-tag`} className={`wb-sug-tag${s.tag.front ? ' front' : ''}`} style={{ left: s.tag.left, top: s.tag.top }} role="group" aria-label={t('Suggested by {name}', { name: s.by || t('AI Assist') })}>
+        <div key={`${s.id}-tag`} className={`wb-sug-tag${s.tag.front ? ' front' : ''}`} style={{ left: s.tag.left, top: s.tag.top }} role="group" aria-label={t('Suggested by {name}', { name: s.by || t('AI Assist') })} title={s.tag.small ? t('Suggested by {name}', { name: s.by || t('AI Assist') }) : undefined}>
           <Icon name="wand" size={11} />
           {!s.tag.small && <span className="wb-sug-by">{s.by ? t('Suggested by {name}', { name: s.by }) : t('Suggested')}</span>}
           <button type="button" className="wb-sug-btn keep" onClick={() => settle(keep, s.id)}>{t('Keep')}</button>
