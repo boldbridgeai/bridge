@@ -260,6 +260,7 @@ try {
     await see('the sidebar', q.locator('.rail .ws', { hasText: 'Unnamed' }).locator('.tab-row .tab-name'))
     await see('its tab', q.locator('.ws-tab.main .ws-tab-name'))
     await see('its header', q.locator('.console .console-title'))
+    await q.locator('.board.is-min button[aria-label="Restore pane"]').click({ timeout: 5000 }).catch(() => {}) // (One line until it's opened.)
     await see('the Agents board', q.locator('.board .tile', { hasText: 'Unnamed' }).locator('.tile-title'))
     await shot(q, `${tag}rail-unnamed`)
     await q.keyboard.press('ControlOrMeta+KeyK')

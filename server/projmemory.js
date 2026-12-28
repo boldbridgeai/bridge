@@ -1005,7 +1005,7 @@ export async function fromMeeting(id) {
   return said
 }
 
-// ---------- What You Learned (Insights, BR-335) ----------
+// ---------- Kept in Memory (Insights, BR-335) ----------
 // A week's kept notes, by project: the decisions kept, the open items closed and the rules added in
 // those days (from, to: this computer's days, YYYY-MM-DD). Kept notes only, never a proposal. An
 // open item is closed when it was marked done (from To Keep or your vault) or past its date: both

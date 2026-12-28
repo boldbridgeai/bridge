@@ -572,7 +572,7 @@ export default function Terminal({ paneId, active, focusKey, onChat, onAsk, swit
   return (
     <div className={`live-term ${focused ? 'focused' : ''}`} data-find="terminal" ref={wrapRef}>
       <FindBar host={wrapRef} finder={finder} label={t('Find in this terminal')} />
-      <div className="terminal-host" ref={hostRef} onClick={onClick} />
+      <div className="terminal-host" data-pane={paneId} ref={hostRef} onClick={onClick} />
       {held && (
         <button className="term-jump" onClick={() => { termRef.current?.scrollToBottom(); if (pendingRef.current != null) paint(pendingRef.current); setHeld(false) }}>
           <Icon name="chevron" size={11} className="rot90" /> {t('New output · jump to latest')}

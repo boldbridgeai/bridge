@@ -12,7 +12,7 @@ import { load } from './appearance.js'
 const RECENT = 2 * 60 * 1000
 const TOUCHES = ['keydown', 'pointerdown', 'wheel', 'touchstart']
 
-// Your own time, for Insights › You (server/mytime.js): the same minute, said to the computer this
+// Your own time, for Insights › Overview (server/mytime.js): the same minute, said to the computer this
 // window shows, which keeps it for you there and nowhere else. It's apart from the usage counts below
 // (kept whether or not those are shared, and never part of them), and a paired phone and a window
 // showing another of your computers say it too, over the same encrypted link. It says the part of

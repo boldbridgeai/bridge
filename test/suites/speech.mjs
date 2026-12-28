@@ -161,7 +161,7 @@ try {
 const cppKit = await startKit('speech-whispercpp', {
   env: ({ bin }) => {
     fs.writeFileSync(path.join(bin, 'whisper-cli.cjs'), fs.readFileSync(path.join(TEST, 'stand-ins', 'whisper-cli.cjs')))
-    fs.writeFileSync(path.join(bin, 'whisper-cli'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'whisper-cli.cjs')}" "$@"\n`, { mode: 0o755 })
+    fs.writeFileSync(path.join(bin, 'whisper-cli'), `#!/bin/sh\n[ -f "${path.join(bin, 'slowly')}" ] && sleep 1\nexec "${process.execPath}" "${path.join(bin, 'whisper-cli.cjs')}" "$@"\n`, { mode: 0o755 })
     return { ...kitEnv({ BRIDGE_SHERPA: broken, BRIDGE_MACHINE: JSON.stringify({ platform: 'darwin', arch: 'x64', os: '14.7', docker: false }) })({ bin }), BRIDGE_WHISPER_LOG: path.join(bin, 'whisper.log') }
   },
   config: { speech: { model: 'parakeet-v3' } },
@@ -185,6 +185,23 @@ try {
   const said = (() => { try { return fs.readFileSync(path.join(cppKit.bin, 'whisper.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) } catch { return [] } })()
   ok(r.status === 200 && r.text === 'Heard by whisper.cpp.' && r.engine === 'whisper.cpp Base, English', 'a voice note is transcribed by the whisper.cpp installed there', r)
   ok(said.at(-1)?.model === 'ggml-base.en-q5_1.bin' && said.at(-1).language === 'en' && Math.abs(said.at(-1).seconds - 2) < 0.1, 'given its model, English for an English-only one, and the recording', said.at(-1))
+  // The window it was said in closes before the words are ready: a dictation is kept in Dictations, a
+  // voice note (no x-bridge-dictation) isn't.
+  fs.writeFileSync(path.join(cppKit.bin, 'slowly'), '')
+  const leave = async (more) => {
+    const stop = new AbortController()
+    setTimeout(() => stop.abort(), 500)
+    await fetch(`${cppKit.url}/api/transcribe`, { method: 'POST', headers: { 'content-type': 'audio/wav', ...more }, body: wav(2), signal: stop.signal }).catch(() => {})
+  }
+  const list = async () => (await cppKit.api('/dictations')).items || []
+  const before = (await list()).length
+  await leave({})
+  await sleep(1500)
+  const none = (await list()).length
+  await leave({ 'x-bridge-dictation': '1' })
+  const left = await until(async () => { const l = await list(); return l.length > before && l }, 8000, 100)
+  fs.rmSync(path.join(cppKit.bin, 'slowly'))
+  ok(none === before && left?.length === before + 1 && left[0].text === 'Heard by whisper.cpp.', 'the window closed before the words were ready: kept in Dictations', { before, none, left: left?.[0] })
   const plan = await cppKit.api('/setup/plan')
   ok(plan.items.filter((i) => ['meetings', 'voice'].includes(i.id)).every((i) => i.parts.join() === 'model'), 'Set up everything asks for no program for speech there (its speech items need only a model)', plan.items.map((i) => [i.id, i.parts]))
 } catch (e) {

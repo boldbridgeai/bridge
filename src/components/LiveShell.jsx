@@ -122,7 +122,7 @@ function Attached({ paneId }) {
   return (
     <div className="live-term live-shell" data-find="terminal" ref={wrapRef}>
       <FindBar host={wrapRef} finder={finder} label={t('Find in this terminal')} />
-      <div className="terminal-host" ref={hostRef} />
+      <div className="terminal-host" data-pane={paneId} ref={hostRef} />
       <div className="term-hint">
         {error ? <span className="error-text">{error}</span>
           : held ? <span className="error-text">{held}</span>

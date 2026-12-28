@@ -707,8 +707,8 @@ computer.
 
 ### Your own time
 
-Insights › You shows how you spend your time in Bridge AI, from a record kept on your computer, on
-unless you turn it off. While you're using Bridge AI (a key, a click or a scroll in the last two
+Insights uses a record of when you were in Bridge AI, kept on your computer, on unless you turn it off:
+it's how it tells what your agents did while you were away. While you're using Bridge AI (a key, a click or a scroll in the last two
 minutes), its page tells the computer it shows, once a minute, which part of Bridge AI you're in and
 which agent you're on. That computer keeps, for each five minutes, which of them you were there, from
 where (that computer, a phone, or another of your computers), the part, the agent's project folder and
@@ -723,14 +723,19 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
 - `insights/weeks.json`: each week that's over, as totals, until you delete them. Hours by day, project
   folder, space, tool, part and device; how many messages, answers and agents started, by device; how
   long agents waited for you, by project folder, and how often they asked; how long they worked while
-  you were away, with when the longest stretch began and how many worked at once; how many action items
-  were open; and your meetings', dictations' and Computer Use's counts and time.
-- `insights/yours.json`: what you're working on, the suggestions you put away and how Time Saved is
+  you were away, with when the longest stretch began and how many worked at once; how many commits, pull
+  requests and changed files they finished, and how often you stopped them or turned down what they
+  asked to do, by day and by project folder; how many action items were open; and your meetings', dictations' and Computer Use's counts and time.
+- `insights/yours.json`: what you keep an eye on, the suggestions you put away and how Time Saved is
   worked out.
 - `insights/report-you.json`: the last write-up made with your weeks.
 - `activity.json` (the agents Bridge AI ran) and `insights/sessions.json` (the numbers read from your
-  agents' own logs) say in which five minutes each agent worked, and in which you wrote to it. They're
-  there whether this record is on or off: Usage's split by account and the last 30 days use them.
+  agents' own logs) say in which five minutes each agent worked, and in which you wrote to it, stopped it
+  or turned down what it asked to do. `insights/sessions.json`, and the sessions in
+  `insights/stats.json`, also have what each one finished: a commit's short number, and a code in place
+  of each pull request's address and each changed file's name, so the same one isn't counted twice. No
+  name, address, title or message is kept with them. They're there whether this record is on or off:
+  Usage's split by account and the last 30 days use them.
 - `insights/stats.json` (the last 30 days' numbers and the sessions they're from, with their project
   folders) and `insights/usage-claude.json`, `usage-codex.json`, `usage-30-claude.json` and
   `usage-30-codex.json` (tokens and cost by day, project folder and model, for up to a year) are those
@@ -738,7 +743,7 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
   usage files for a year, also after Claude Code or Codex clears that day's logs. No words of yours or
   theirs are in them, and they're there whether this record is on or off too.
 
-Bridge AI's API gives the record, the weeks, what you're working on and the write-up made with them to
+Bridge AI's API gives the record, the weeks, what you keep an eye on and the write-up made with them to
 Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the API key. That
 is what Bridge AI gives out. The files themselves are ordinary files of yours, so a program running as
 you on that computer, an agent among them, can open them as it can your other files. And a program
@@ -746,7 +751,7 @@ running as you on a computer you've linked to it could read what the page shows,
 AI's page there.
 
 You can turn the record off from any page of Bridge AI on that computer, a browser tab too, or from your
-phone, at any time. Turning it on, deleting it, Work on This and Remember This are taken only in the
+phone, at any time. Turning it on, deleting it, Keep an Eye on This and Remember This are taken only in the
 Bridge AI app on that computer or from a phone it keeps: not from a browser tab, another computer or a
 program, nor while an agent has the screen and nobody has been at it lately. Where Bridge AI runs with no
 app (`npm start`, the command line or Docker), its page in your browser does all of it.
@@ -759,22 +764,22 @@ they were most in, with their hours.
 
 It stays on your own computers unless you press one of these:
 
-- **Write insights** gives the agent or API key you pick your weeks in numbers and what you're working
+- **Write Insights** gives the agent or API key you pick your weeks in numbers and what you keep an eye
   on, with no project or space named by them, beside the sessions it reads. They go to the company
   behind that agent or key, and an agent may keep what it was given in its own log, as with anything you
   ask it. The write-up is kept apart from one a program asks for, which is made without them.
-- **Share Your Week** puts one of your own numbers on the picture only if you tick it.
+- **Share Your Week** (Share, in Overview) puts one of your own numbers on the picture only if you tick it.
 - **Remember This** keeps one line, the one shown beside it before you press: in that project's memory
   (To Keep first) or in About You, which your agents can read if you share it with them.
 
-Keep a Record of My Time, at the foot of Insights › You, stops it: nothing more is kept from then on,
+Keep a Record of My Time, under More at the foot of Insights › Overview, stops it: nothing more is kept from then on,
 nor a week that ends while it's off. Delete This Record, there too, deletes the minutes, the counts,
-every week's totals, what you're working on and the write-up made with them, for good. Your agents' own
+every week's totals, what you keep an eye on and the write-up made with them, for good. Your agents' own
 conversations and logs, `activity.json`, `insights/sessions.json`, `insights/stats.json`, the
 `insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and Insights can still count the last weeks' agents and
 meetings from them.
 
-If one of these files can't be read, Bridge AI leaves it as it is, says so in Insights › You and tries
+If one of these files can't be read, Bridge AI leaves it as it is, says so in Insights › Overview and tries
 again. If the record is damaged, it begins again turned off, whatever it was before, and the page says
 so; the damaged file is kept beside it until you delete the record.
 

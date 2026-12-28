@@ -107,10 +107,38 @@ export function fitOf(mod, m, o = {}) {
   if (least.level === 'no') return least
   return at.find((x) => x.level === 'tight' && x.need <= least.need + 0.75) || least
 }
+// Memory as people know it: 17.2 GB as the OS counts it is a "16 GB" computer, and so is one that
+// gives a little of it to its graphics; 14 is 14.
+const GIB = 1.073741824
+const SIZES = [2, 4, 6, 8, 12, 16, 18, 24, 32, 36, 48, 64, 96, 128, 192, 256, 512]
+export const sizeGB = (memGB) => { const g = (memGB || 0) / GIB; return SIZES.find((x) => Math.abs(g - x) / x <= 0.07) || Math.max(1, Math.round(g)) }
 // The memory a computer needs to run it well, in the sizes they come in (as Apple Silicon has it);
 // null when none is enough.
-const SOLD = [8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 512]
-export const memoryFor = (mod) => SOLD.find((g) => fitOf(mod, { platform: 'darwin', arch: 'arm64', memGB: g * 1.0737 }, { gpu: 'Apple' }).level === 'good') || null
+export const SOLD = [8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 512]
+export const memoryFor = (mod) => SOLD.find((g) => fitOf(mod, { platform: 'darwin', arch: 'arm64', memGB: g * GIB }, { gpu: 'Apple' }).level === 'good') || null
+// What a computer of this one's kind needs for it: { least, well }, the memory it runs with at all
+// (tight) and well, in the sizes they come in, or null when none is enough. By the same sums that say
+// how it fits here, and with this computer's own size held to what's true of it, so the two can't
+// disagree: least is this computer's memory or less exactly when it runs here. Kind: Apple Silicon,
+// a graphics card (this one: what fits in its own memory needs little of the computer's), or neither;
+// a Mac without graphics it can use is told of Apple Silicon. smallest: the model a computer has to
+// have room for to run any (llm.js).
+export function needsFor(mod, m, o = {}, smallest = null) {
+  const kind = gpuKind(m, o.gpu)
+  const apple = kind === 'apple' || (m.platform === 'darwin' && (mod.gpu || m.arch === 'arm64'))
+  const own = sizeGB(m.memGB)
+  const level = (c, g) => (smallest && fitOf(smallest, c, { ...g, ctx: undefined }).level === 'no' ? 'no' : fitOf(mod, c, g).level)
+  const at = (g) => (g === own && !(apple && kind !== 'apple') ? level(m, o)
+    : apple ? level({ platform: 'darwin', arch: 'arm64', memGB: g * GIB }, { ctx: o.ctx, gpu: 'Apple' }) : level({ ...m, memGB: g * GIB }, o))
+  const first = (ok) => {
+    const here = ok(at(own))
+    return SOLD.filter((g) => (here ? g < own : g > own)).find((g) => ok(at(g))) || (here ? own : null)
+  }
+  return { least: first((l) => l !== 'no'), well: first((l) => l === 'good') }
+}
+// The graphics card that holds all of it, in GB, in the sizes they come in; null when none does.
+const CARD = [4, 6, 8, 12, 16, 24, 32, 48, 96]
+export const cardFor = (mod) => CARD.find((g) => allOnCard(mod, { platform: 'win32', arch: 'x64', memGB: 64 }, { gpu: 'NVIDIA', gpuMB: g * 1024 })) || null
 // The largest file that runs well here, in GB, for "Runs models up to about 14 GB well": on a
 // processor alone, one small enough to keep up.
 export function largestGB(m, o = {}) {

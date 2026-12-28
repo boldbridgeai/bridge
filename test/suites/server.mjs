@@ -4,6 +4,7 @@
 // it loads is one the desktop app is built with (desktop/stage.js), or the built app's wouldn't start.
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import http from 'node:http'
 import path from 'node:path'
 import { startKit, startModel, checks, until, IS_WIN, ROOT } from '../lib/harness.mjs'
@@ -23,6 +24,13 @@ const { ok, skip, done } = checks('server')
   }
   load(path.join(ROOT, 'server', 'index.js'), 'the app')
   ok(seen.size > 50 && seen.has('src/recommended.js') && !missing.length, 'every file it loads is one the desktop app is built with', missing.length ? missing : seen.size)
+  // Its packages too, the ones it starts by their path among them: ccusage was left out of the app when it
+  // was no longer asked for by name, so Usage couldn't be read there.
+  const { usedPackages } = createRequire(import.meta.url)('../../desktop/usedpackages.js')
+  const used = usedPackages(['server', 'shared', 'scripts', 'chief'].map((d) => path.join(ROOT, d)))
+  const has = Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).dependencies)
+  const kept = has.filter((d) => used.has(d)), left = has.filter((d) => !used.has(d))
+  ok(['ccusage', 'express', 'node-pty', 'ws', 'sharp', 'sherpa-onnx-node'].every((d) => !has.includes(d) || kept.includes(d)) && kept.includes('ccusage') && left.includes('react') && left.includes('@xterm/xterm'), "and every package it uses is in the app, one it starts by its path too; the page's stay out", { kept, left })
 }
 const kit = await startKit('server', { env: { BRIDGE_TAILNET_OWNER: 'me@example.com' } }) // who this computer is on Tailscale
 // The data folder (recordings, transcripts, notes, logs) is readable by you only, whatever the umask.

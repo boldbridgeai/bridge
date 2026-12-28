@@ -81,7 +81,6 @@ import * as places from './places.js'
 import { makeCalendar, viewOf as calendarView, viewPatch as calendarViewPatch } from './calendar.js'
 import { makeMail, setRule, setMark, keepMailCopy } from './mail.js'
 import { makeMailAssist, meetHint } from './mailassist.js'
-import { scheduleOf } from './freetimes.js'
 import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
@@ -910,6 +909,8 @@ const launchAgent = async (o) => {
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
       // up. One held for Conductor's setup is noted as it goes in, after it.)
       if (kind !== 'shell' && kind !== 'chat' && o.prompt && !hold && out?.paneId && !out.existing) termChat.noteSent(out.paneId, o.prompt, { opening: true, entered: begun })
+      // (Not one with more in it than you said, noteAs: its chat shows your words once its log has them.)
+      if (kind !== 'shell' && o.prompt && !hold && out?.paneId && !out.existing && (o.noteAs ?? o.prompt) === o.prompt) queue.opened(out.paneId, o.prompt)
       if (cd?.found && out) {
         out.conductor = { files: cd.config.files, port: Number(cd.vars.CONDUCTOR_PORT), needsOk: !!cd.needsOk, problems: cd.config.problems.length, setup: hold ? 'running' : null }
         if (hold) conductorSetup(out.paneId, cd.folder, { prompt: o.prompt })
@@ -3389,14 +3390,13 @@ app.delete('/api/command-history/:id', wrap((req) => cmdHistory.remove(req.param
 setInterval(() => cmdHistory.tidy().catch(() => {}), 6 * 60 * 60 * 1000).unref()
 // Insights over every agent and account (insights.js), and Claude Code's own /insights report
 // when you've run one, as a link. With Meeting Insights on, the meetings too, as numbers only
-// (meetinsights.js spans), against your working week (Settings › Mail & Calendar, Find a Time).
+// (meetinsights.js spans).
 insights.setup({
   chiefDir: CHIEF_DIR,
   meetings: () => (featureOn('meeting-insights') ? meetInsights.spans() : null),
-  workWeek: () => { const w = scheduleOf(cfg); return (w.days.length * (w.end - w.start)) / 60 },
   you: async () => { const can = await coachCan(); return coach.digest(await myweeks.both(Date.now(), { open: can.open }), can, myweeks.yours()) },
 })
-// Insights › You (insightsyou.js): your own time, kept on this computer, and what's counted beside it:
+// Insights › Overview (insightsyou.js): your own time, kept on this computer, and what's counted beside it:
 // meetings (with Meeting Insights on) and those with written notes, your dictations while their history
 // is on (how long each took and how many words), and Computer Use's runs from before they were counted
 // here (remote.js onAgentEnd).
@@ -3414,7 +3414,7 @@ async function coachCan() {
   const here = await installed().catch(() => [])
   let open = 0
   try { open = todos.notHanded() } catch { /* none read */ }
-  return { agents: here.length > 0, access: here.some((k) => adapter(k.kind).access), notify: cfg.notify?.needsYou === false || !push.channel.ready(), routines: featureOn('routines'), dictation: dictations.keeping(), open }
+  return { agents: here.length > 0, access: here.some((k) => adapter(k.kind).access), notify: cfg.notify?.needsYou === false || !push.channel.ready(), routines: featureOn('routines'), dictation: dictations.keeping(), open, memoryOf: (dir) => { try { return agentNote.projectAt(dir)?.id || null } catch { return null } } }
 }
 // Where a request is from, for your own time: this computer, a phone (through a relay or Tailscale,
 // or through another of your computers) or another of your computers; null for anything that isn't
@@ -3455,7 +3455,6 @@ insightsYou.routes(app, wrap, {
   itself: (req) => computerItself(req),
   fromOlder: (req) => { const d = relay.deviceOf(provenDevice(req)); return d?.kind === 'computer' && !req.headers[ITSELF] ? plainName(d.name) : null },
   agentAt: (pane) => findAgent(pane),
-  spaces: async () => new Map(((await rt.fleet().catch(() => null))?.workspaces || []).map((w) => [String(w.id), w.label])),
   can: coachCan,
   tokens: tokensByDay,
   machines: {
@@ -3485,7 +3484,7 @@ app.get('/api/insights', wrap(async (req) => {
   return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null, you: ownPage(req) })
 }))
 // (Your own weeks go into the write-up, and one made with them comes back, for Bridge AI's own page
-// alone, as in Insights › You: a program with the key gets the write-up without them.)
+// alone, as in Insights › Overview: a program with the key gets the write-up without them.)
 const ownPage = (req) => !!whereFrom(req, { page: true })
 app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || ''), { you: ownPage(req) }) }))
 // A Try next item of the write-up proposed to one of your projects' memory: from Bridge AI's own
@@ -3905,10 +3904,16 @@ app.post('/api/fix/install', wrap(async (req) => {
 // Not set up yet: 409 with what's needed in words (error), code needs-model and the model, which
 // the page offers to download, then sends the recording again.
 // hearing: how many are being turned into text now (an update waits for them, updates.js).
+// A dictation (x-bridge-dictation) whose window went before the words were ready, closed or
+// reloaded: kept in Dictations all the same, so they aren't lost with it.
 let hearing = 0
 app.post('/api/transcribe', express.raw({ type: () => true, limit: '30mb' }), async (req, res) => {
   hearing++
-  try { res.json(await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources), via: typeof req.query.via === 'string' && req.query.via ? req.query.via.slice(0, 40) : null })); counts.add('voice.transcribed') } catch (e) {
+  try {
+    const heard = await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources), via: typeof req.query.via === 'string' && req.query.via ? req.query.via.slice(0, 40) : null })
+    if (res.destroyed && req.headers['x-bridge-dictation'] === '1' && heard?.text?.trim()) await dictations.add({ text: heard.text, how: null, place: 'field', ms: Math.round((Math.max(0, req.body.length - 44) / 2 / 16000) * 1000) }).then(toMemory).catch(() => {})
+    res.json(heard); counts.add('voice.transcribed')
+  } catch (e) {
     // Counted by its cause (failures.js), but not one waiting on something to set up first: a model
     // to download, whisper, ffmpeg.
     if (!/^needs-/.test(String(e.code || ''))) failures.fail(e, speech.causeOf(e))
@@ -9117,15 +9122,17 @@ app.get('/api/local-models', wrap(() => chatModels.localModels(cfg.localModel)))
 // button, never by itself; the first one is what Bridge AI's own jobs use (llmModel), and another
 // after it comes beside it, for you to choose (Use for Bridge AI's Jobs on its row). Remove
 // (and a download's Cancel) stops it first, and a model you'd picked that's removed goes back to the
-// one recommended. Hugging Face is asked only by its search, Trending and files.
+// one recommended. The other open models are listed from a file that comes with Bridge AI (catalog);
+// Hugging Face is asked only by its search, its files and a download.
 // runsHosted: with your Hugging Face key, whether Hugging Face runs that model itself now, from the
 // list it gave for the key (livemodels.js; nothing is asked for here).
 const hostedNow = (id) => !!(id && hfHub.hasKey() && !labs.hiddenModel(`huggingface:${id}`) && listedLive('huggingface', id))
 const withHosted = (list) => list.map((m) => ({ ...m, runsHosted: hostedNow(m.hosted) }))
 const llmView = async () => { const s = await llm.status(); return { ...s, models: withHosted(s.models), hidden: withHosted(s.hidden) } }
 app.get('/api/llm', wrap(() => llmView()))
+app.get('/api/llm/catalog', wrap(async () => ({ models: withHosted((await llm.others()).models) })))
 app.get('/api/llm/hf/search', wrap(async (req) => {
-  const r = await llm.searchHub({ q: String(req.query.q || ''), trending: req.query.trending === '1' })
+  const r = await llm.searchHub({ q: String(req.query.q || '') })
   return { ...r, results: r.results.map((m) => ({ ...m, runsHosted: hostedNow(m.from || m.repo) })) }
 }))
 app.get('/api/llm/hf/files', wrap((req) => llm.listHfFiles(req.query.repo)))

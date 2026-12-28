@@ -12,6 +12,7 @@ import AgentFind, { SearchEverything, matchesAgent } from './AgentFind.jsx'
 import { plainOf } from '../../shared/excerpt.js'
 import { split, settleItems, EarlierFold, Since } from '../settled.jsx'
 import { Dialog } from './meetings/tools.jsx'
+import { DraftMark } from '../drafts.jsx'
 import './board-mobile.css'
 
 const FILTERS = [
@@ -68,6 +69,7 @@ function Line({ a, selected, onOpen }) {
       <button type="button" className="aline-main" onClick={() => onOpen(a.paneId)} title={awayWord(a) || undefined}>
         <StatusDot status={a.status} />
         <span className="tile-title">{agentName(a)}</span>
+        {!selected && <DraftMark id={a.paneId} />}
         <span className="aline-where">{awayWord(a) || a.workspace}</span>
         <Since agent={a} />
       </button>
@@ -95,6 +97,7 @@ function Tile({ a, p, failed = false, selected, onOpen, onOpenInHerdr, onOpenSid
         <div className="tile-top">
           <StatusDot status={a.status} />
           <span className="tile-title">{agentName(a)}</span>
+          {!selected && <DraftMark id={a.paneId} />}
           {failed && <span className="tile-failed">{t('Failed')}</span>}
         </div>
         <div className="tile-meta">
@@ -315,7 +318,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
           </div>
         )}
         {/* Issues and the Agent Map under ⋯ (in ⌘K too): the filters are what's needed here. */}
-        {!minimized && !compact && (onIssues || onMap) && (
+        {!compact && (onIssues || onMap) && (
           <span className="menu-anchor">
             <button type="button" className="win-btn board-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues and the Agent Map')}><Icon name="more" size={14} /></button>
             {more && <Menu onClose={() => setMore(false)} items={[

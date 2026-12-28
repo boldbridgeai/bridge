@@ -45,7 +45,7 @@ import TopNotes, { useUpdateNote, FreshChip } from './components/TopNotes.jsx'
 import { useFresh, oldApp } from './fresh.js'
 import { useRelayMove } from './moved.js'
 import RuntimeNotice from './components/RuntimeNotice.jsx'
-import { nameOf, popOut } from './components/Solo.jsx'
+import { agentIn, nameOf, popOut } from './components/Solo.jsx'
 import { CHANNEL, STUDIO, studioId, studioOf, tell } from './components/windows.js'
 import Palette from './components/Palette.jsx'
 import { NextMeetingChip } from './components/Agenda.jsx'
@@ -536,7 +536,6 @@ function App() {
   const [tour, setTour] = useState(false)
   const [toured, setToured] = usePersisted('cc-toured', {}) // { desktop, phone }: seen on this device
   const [cmdRef, cmdW] = useWidth()
-  const shortWindow = useMedia('(max-height: 899px)')
   const [rowRef, rowW] = useWidth()
   const quota = usePoll('/quota', 5 * 60 * 1000)
   const updates = usePoll('/updates', 6 * 60 * 60 * 1000)
@@ -762,11 +761,21 @@ function App() {
   // left at, as this computer's tabs and phone tab were saved (none: it never had one).
   const homed = useRef(false)
   const picked = useRef(false)
+  const soon = useRef([]) // agents to open once they're listed: { paneId, opts, until }
   const lastPlace = useRef(null)
   if (lastPlace.current === null) lastPlace.current = { wide: W.active || null, phone: store.get('cc-mtab', null) }
   // replace: the chief's thread bar shows another thread in the same tab.
-  const openAgent = useCallback((paneId, { toSide = false, replace = null } = {}) => {
+  // then: what else to do once it's open (its place in a tab group, the one compared beside it).
+  const openAgent = useCallback((paneId, { toSide = false, replace = null, then = null } = {}) => {
     picked.current = true
+    // One just started, which the list here doesn't have yet: asked for now, and opened the moment
+    // it's in it (a few tenths of a second), rather than after a wait long enough for any computer.
+    // (One that took another's place, a model or account switched, opens in its tab right away.)
+    if (fleet && !fleet.down && !isView(paneId) && !isRemote(paneId) && !byIdRef.current[paneId] && !(replace && !isView(replace))) {
+      soon.current = [...soon.current.filter((x) => x.paneId !== paneId), { paneId, opts: { toSide, replace, then }, until: Date.now() + 8000 }]
+      refetch()
+      return
+    }
     // (An agent opened, whose word you'd want when it needs you; not a page, setup's New among them.)
     if (!String(paneId).startsWith('view:') && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission()
     // Memory is a tab of Meetings and of Dictations, no longer a page of its own: ⌘K's Memory,
@@ -837,7 +846,16 @@ function App() {
       return { ...w, tabs, active: paneId, group: 'main' }
     })
     setL((l) => (l.max ? { ...l, max: null } : l))
+    then?.()
   }, [wide, fleet, mobileAgent]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const now = soon.current.filter((x) => byId[x.paneId])
+    soon.current = soon.current.filter((x) => !byId[x.paneId] && x.until > Date.now())
+    for (const x of now) openAgent(x.paneId, x.opts)
+    if (!soon.current.length) return undefined
+    const t = setTimeout(() => refetch(), 250)
+    return () => clearTimeout(t)
+  }, [fleet]) // eslint-disable-line react-hooks/exhaustive-deps
   // An agent wherever it runs (the needs-you inbox, Home, the agent map): here, on the device this
   // window shows; or in a tab here for one elsewhere (the device this page comes from too, while it
   // shows another), so what you're doing here stays. chat: at its Chat, where a question's card is.
@@ -1111,7 +1129,7 @@ function App() {
     window.addEventListener('bridge-new-routine', on)
     return () => window.removeEventListener('bridge-new-routine', on)
   }, [])
-  // A new agent, its dialog filled in (Insights › What You Can Do Better: on its own branch).
+  // A new agent, its dialog filled in (Insights › Worth Trying: on its own branch).
   useEffect(() => {
     const on = (e) => setNewAgent({ mode: 'project', ...(e.detail || {}) })
     window.addEventListener('bridge-new-agent', on)
@@ -1227,10 +1245,10 @@ function App() {
   const onLaunched = (out) => {
     const into = newAgent?.group
     setNewAgent(null)
-    if (out?.paneId) setTimeout(() => { openAgent(out.paneId); if (into) setW((w) => (w.tabGroups?.[into] ? inGroup(w, out.paneId, into) : w)); if (out.alsoPaneId) openAgent(out.alsoPaneId, { toSide: true }) }, 1200)
+    if (out?.paneId) openAgent(out.paneId, { then: () => { if (into) setW((w) => (w.tabGroups?.[into] ? inGroup(w, out.paneId, into) : w)); if (out.alsoPaneId) openAgentRef.current?.(out.alsoPaneId, { toSide: true }) } })
   }
   // Started from Home: the agent takes Home's tab, as the thread takes the new-thread page in T3.
-  const fromHome = (out) => { if (out?.paneId) setTimeout(() => { if (wide) openAgent(out.paneId, { replace: 'view:new' }); else openAgent(out.paneId) }, 1200) }
+  const fromHome = (out) => { if (out?.paneId) openAgent(out.paneId, wide ? { replace: 'view:new' } : {}) }
   const openNew = () => openAgent('view:new')
   const queuedFor = (id) => fleet?.queue?.[id] || []
   const deliveredFor = (id) => fleet?.delivered?.[id] || []
@@ -1335,7 +1353,7 @@ function App() {
     // On a phone, every agent's terminal, live (a computer has the Herdr view, or each agent's own).
     !wide && !cloudOnly && { id: 'a:terminals', label: t('Terminals'), sub: t('Every agent\'s terminal, live'), icon: 'terminal', keywords: 'terminal terminals shell panes herdr live console', run: () => setMtab('terminals') },
     // Insights: every session with your coding agents, your week and a picture of it to share.
-    !cloudOnly && { id: 'a:coding-insights', label: t('Insights'), sub: t('Your sessions with every coding agent, and your week'), icon: 'sparkle', keywords: 'insights sessions hours projects week weekly recap share card claude code codex cursor coding agents time spent', run: () => openAgent('view:insights') },
+    !cloudOnly && { id: 'a:coding-insights', label: t('Insights'), sub: t('What your agents got done, your meetings and usage'), icon: 'sparkle', keywords: 'insights sessions hours projects week weekly recap share card claude code codex cursor coding agents time spent', run: () => openAgent('view:insights') },
     // Open Models: the open models this computer can run, downloaded and to download.
     !cloudOnly && { id: 'a:open-models', label: t('Open Models'), sub: t('Models that run on this computer, free and offline'), icon: 'cube', keywords: 'open models local model offline private hugging face download gemma llama gpt-oss phi granite nemotron gguf llama.cpp ollama lm studio run on this computer', run: () => openModels() },
     !cloudOnly && { id: 'a:issues', label: t('Issues'), icon: 'issue', keywords: 'github issues pull requests pr checks ci review comments merge fix the checks', run: openIssues },
@@ -1366,7 +1384,7 @@ function App() {
     { id: 'a:ideas', label: t('Add an idea'), icon: 'bulb', keywords: 'backlog todo', run: () => { showCard('bulb'); setTimeout(() => document.querySelector('.idea-add input')?.focus(), 250) } },
     conf?.calendar !== false && { id: 'a:cal', label: t('Open calendar'), icon: 'calendar', keywords: 'week month year schedule meetings', run: () => showToday('calendar') },
     conf?.mail && { id: 'a:mail', label: t('Open mail'), icon: 'mail', keywords: 'inbox email outlook needs you', run: () => showToday('mail') },
-    conf?.mail && { id: 'a:triage', label: t('Triage my inbox with an agent'), icon: 'sparkle', keywords: 'mail email', run: async () => { try { const o = await api('/mail/triage', { method: 'POST' }); if (o.paneId) setTimeout(() => openAgent(o.paneId), 1200) } catch { showToday('mail') } } },
+    conf?.mail && { id: 'a:triage', label: t('Triage my inbox with an agent'), icon: 'sparkle', keywords: 'mail email', run: async () => { try { const o = await api('/mail/triage', { method: 'POST' }); if (o.paneId) openAgent(o.paneId) } catch { showToday('mail') } } },
     // Mail's keys, taught here: each action with its key beside it. Mail is only where it can be read.
     wide && conf?.mail && { id: 'a:mail-done', label: t('Mail: Done'), icon: 'check', hint: 'E', keywords: 'mail email archive done finished mark inbox zero clear', run: () => { showToday('mail'); mailDo('done') } },
     wide && conf?.mail && { id: 'a:mail-later', label: t('Mail: Remind me…'), icon: 'clock', hint: 'H', keywords: 'mail email snooze later remind reminder set aside nobody answers follow up', run: () => { showToday('mail'); mailDo('later') } },
@@ -1406,7 +1424,7 @@ function App() {
   useEffect(() => { setTalkChief(talkChief) }, [talkChief])
   const overlays = (
     <>
-      {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
+      {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} agentAt={(id) => agentIn(fleetRef.current, id)} list />}
       {/* Talk to Chief of Staff (voice/Talk.jsx): its key anywhere here, and its card over whatever's on screen. */}
       {!cloudOnly && <TalkKeys conf={conf?.talk} />}
       {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} sends={fleet?.talkSends} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
@@ -1860,10 +1878,10 @@ function App() {
   // your computers): not under Home, Meetings, Chief of Staff or any other page, which the sidebar and
   // Agent Map are beside anyway.
   const showBoard = L.max === 'board' || (agents.some((a) => !a.chief && !a.shellTab) && [W.active, split && W.side].some((id) => byId[id] && !byId[id].view && !byId[id].chief && !byId[id].shellTab))
-  // In a short window (a small laptop) it starts as one line, so the chat keeps its room, until you
+  // It starts as one line, so the chat has the room (the sidebar has the same agents), until you
   // open, close or size it yourself: then it's as you left it (boardSet; a size dragged before there
   // was one says so too).
-  const boardMin = L.boardMin || (shortWindow && !L.boardSet && L.boardH === LAYOUT.boardH)
+  const boardMin = L.boardMin || (!L.boardSet && L.boardH === LAYOUT.boardH)
   const sideW = Math.max(MIN_PANE, Math.min(L.sideW, rowW ? rowW - MIN_PANE - 10 : L.sideW))
 
   // A pane id names another agent in another herdr session: its views start afresh.

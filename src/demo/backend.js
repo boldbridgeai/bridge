@@ -10,7 +10,7 @@ import { editLines, gitDiff, count, undoHunk } from './diff.js'
 import { createClouds } from './clouds.js'
 import { makeHistory, digestOf, createInsights } from './meetinsights.js'
 import { createYou } from './you.js'
-import { demoModels } from './openmodels.js'
+import { demoCatalogue, demoModels } from './openmodels.js'
 import { ADAPTERS } from '../../shared/cloud/index.js'
 import { follow } from '../../shared/cloud/follow.js'
 import { effortsFor, defaultEffort, CODEX_MODELS } from '../recommended.js'
@@ -1438,6 +1438,7 @@ export function createDemo({ everything = true } = {}) {
   on('POST', '/insights/you/remember', ({ body }) => you.remember(body))
   // Open Models: what the page shows; a download and Hugging Face need the app.
   on('GET', '/llm', () => demoModels())
+  on('GET', '/llm/catalog', () => demoCatalogue())
   on('GET', '/llm/hf/search', () => needs('Searching Hugging Face'))
   on('POST', '/llm/download', () => needs('Downloading a model'))
   on('DELETE', '/llm', () => needs('Removing a model'))

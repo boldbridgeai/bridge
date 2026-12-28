@@ -138,7 +138,7 @@ function WhatToSend() {
       <label className="ph-check"><input type="checkbox" checked={n.needsYou !== false} onChange={(e) => set('needsYou', e.target.checked)} /><span>{t('An agent needs you (a question, a permission)')}</span></label>
       <label className="ph-check"><input type="checkbox" checked={n.finished !== false} onChange={(e) => set('finished', e.target.checked)} /><span>{t('An agent finished')}</span></label>
       <label className="ph-check"><input type="checkbox" checked={n.inbox !== false} onChange={(e) => set('inbox', e.target.checked)} /><span>{t('Files arrive in Bridge AI Inbox (from your phone or another computer)')}</span></label>
-      <label className="ph-check" data-setting="notify-week"><input type="checkbox" checked={n.week !== false} onChange={(e) => set('week', e.target.checked)} /><span>{t('Your week, on Monday: last week\'s sessions and hours from Insights')}</span></label>
+      <label className="ph-check" data-setting="notify-week"><input type="checkbox" checked={n.week !== false} onChange={(e) => set('week', e.target.checked)} /><span>{t('Your week, on Monday: what your agents got done last week, from Insights')}</span></label>
       <label className="ph-check">{t('Usage running low:')}
         <select className="st-input ph-select" value={below} onChange={(e) => set('quotaBelow', Number(e.target.value))}>
           <option value={0}>{t('Don\'t tell me')}</option>

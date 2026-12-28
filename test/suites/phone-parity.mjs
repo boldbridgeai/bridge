@@ -174,6 +174,7 @@ const PATHS = {
   // The sidebar's Bots (a beta feature), and its +: More's Bots on a phone, its three tabs and New bot.
   'rail:Bots': { phone: 'More › Bots', shows: '[data-setting="phone-bots"]' },
   'rail:New bot': { phone: 'More › Bots › New bot', shows: '.bp-new [data-setting="bots-chat"]' },
+  'rail:More': { none: 'It opens Studio, Tools, Computer Use, Insights and Open Models in the sidebar; a phone has them in its own More' },
   'rail:Collapse all spaces': { none: 'Spaces fold in the sidebar; a phone lists the agents in Agents' },
   'rail:Expand all spaces': { none: 'Spaces fold in the sidebar; a phone lists the agents in Agents' },
 }
@@ -323,7 +324,7 @@ try {
 
     // ⌘K's usage on a phone, from another tab: what's left in Usage, its history in Insights.
     const notThere = []
-    for (const [label, place, shows] of [['Show usage', 'usage', '.m-place > .ustats'], ['Usage stats and history', 'insights', '.m-place .ip > .ustats']]) {
+    for (const [label, place, shows] of [['Show usage', 'usage', '.m-place > .ustats'], ['Usage stats and history', 'insights', '.m-place .ip .ustats']]) {
       await ph.p.goto(kit.url)
       await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
       await tab(ph.p, 'Chief').click()

@@ -36,10 +36,12 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **On this computer** has a place of its own in the picker, with More open models to open Open Models.
 - **Settings, Meetings, Studio, Whiteboards, Dictation, Routines, Computer Use and Insights** choose a model from the same list, by provider, with a search.
 - **In a chat**, a model picked on another account continues the conversation there on that model; one picked on another agent opens the hand off with it chosen.
-- **Open Models**: a page of its own in the sidebar, under More on the phone and in ⌘K, for the open models that run on this computer. It has this computer's chip, memory and the size of model it runs well; what's downloaded, with Chat, Use for Bridge AI's Jobs, Remove and the room left on the disk; and the curated models that fit, the recommended one first. Settings › Agents & Models › Model Providers keeps one row that opens it.
-- **How a model fits**: Good fit, Tight or too big, worked out from the model's file, the memory it needs for what it reads and what the computer needs for itself. It was a fixed memory tier per model. Gemma 4 26B-A4B is now offered with 24 GB, as Tight; Gemma 4 31B is a good fit from 48 GB; with 64 GB the recommended model is Gemma 4 26B-A4B; and a graphics card with room for all of a larger model gets that one recommended. A model that would write slower than people read says it's slow.
+- **Open Models**: a page of its own in the sidebar, under More on the phone and in ⌘K. About a hundred open models in one list, with what each is good at, its download size, the memory and graphics it needs, and how it runs on this computer. Downloaded models are first, then the recommended one. Settings › Agents & Models › Model Providers keeps one row that opens it.
+- **Runs on this computer**: a switch over the list that shows only the models this computer can run, and says how many do. Search, filter by what a model is good at, and sort by best for this computer, smallest, fastest or newest.
+- **What a model needs in full**: open its row for the memory, graphics, disk space and oldest macOS it needs, how much it reads at a time, its licence and its file.
+- **How a model fits**: whether it runs well, runs slowly, is tight or needs more, and the least memory it runs with, worked out from the model's file, the memory it needs for what it reads and what the computer needs for itself. It was a fixed memory tier per model. Gemma 4 26B-A4B is now offered with 24 GB, as Tight; Gemma 4 31B is a good fit from 48 GB; with 64 GB the recommended model is Gemma 4 26B-A4B; and a graphics card with room for all of a larger model gets that one recommended. A model that would write slower than people read says it's slow.
 - **How fast here**: an estimated range in words a second before a download, and the speed measured on this computer once the model has answered.
-- **From Hugging Face**: search or Trending, each only when pressed. Each model says who made it and who packaged it, how it fits, and has its file picked for this computer. Models that aren't for chatting are left out.
+- **From Hugging Face**: search it from the same page for a model that isn't in the list, only when pressed. Each model says who made it and who packaged it, how it fits, and has its file picked for this computer. Models that aren't for chatting are left out.
 - **Downloads** can be paused, resumed and cancelled, from the phone too, and show the time left. A second model downloaded no longer replaces the one Bridge AI's own jobs use.
 - **Every model file is checked**: only files Hugging Face lists with a SHA-256, at one version, can be downloaded. Others say why they can't.
 - **Models that ask you to agree first** say what to do. Your Hugging Face key is used when you've added one, and is sent only to huggingface.co.
@@ -61,6 +63,18 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Go to file** finds the files of an agent's folder that another repository around it ignores. It said No matching files.
 - **Meetings keeps one header and one row of tabs** on every tab. At Dictations, To-dos and People went away and the name, icon and buttons changed. Dictations' Settings is on its page, beside the search.
 - **Memory** has From meetings, From dictations and All memory in one place, and starts at From dictations when opened from Dictations.
+- **A new agent opens as soon as it has started**, wherever it's started from. Bridge AI waited more than a second first.
+- **Your first message is in the chat from the moment it opens**, marked Sent. It said No messages yet until the agent's log had it.
+- **Your agents are in sight when Bridge AI opens**: with four or more, Studio, Tools, Computer Use, Insights and Open Models start under More in the sidebar, as on a phone. Open or fold More yourself and it stays that way.
+- **Insights has three tabs in one design**: Overview, Meetings and Usage, each with a period to pick, the most useful thing about it in a line, a few numbers beside the period before, and a chart. Overview takes the place of You and Agents.
+- **Overview opens with what your agents got done**: pull requests merged or opened, commits, files changed, their longest stretch on their own, or where they waited for you. It's counted on this computer from your agents' logs, with no model asked. Each project shows what was finished in it.
+- **Worth Trying** in Overview gives up to three suggestions from the week's numbers, each with one button that does it. One is new: give a project a rule when its agents are often stopped or turned down.
+- **The 40-hour work week is gone from Insights**, and the hours "left" of it. Time Saved, Where You Worked From, Week by Week, the write-up and the record of your time are under More.
+- **Share Your Week** can include pull requests and commits, and Monday's notification says what your agents got done last week.
+- **Insights with nothing to show yet** says what will be there and offers Start an Agent.
+- **Fixed**: meetings no longer show in Overview after Meeting Insights is turned off.
+- **The Agents board starts as one line** under a chat, at any window size, with Issues and the Agent Map in its ⋯. One you've opened, closed or resized stays as you left it.
+- **⌘1 to ⌘9 and Ctrl+Tab** go between tabs in the desktop app (Ctrl+1 to Ctrl+9 on Windows and Linux). ⌘9 is the last tab.
 - **Fixed**: Sonnet 5.5's cache reads cost $0.10 a million tokens in Usage, as Anthropic lists them. They were counted at twice that.
 - **A meeting that's recording is safe from updates**: updating, restarting, reloading, closing or quitting while a meeting records asks first. An update can wait until the meeting ends.
 - **On a phone, a finished meeting opens on its summary**, with its details and controls under one row.
@@ -110,6 +124,10 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Fixed**: Computer Use's microphone button stopped listening as soon as the microphone was on. It listens until you press it again.
 - **Fixed**: a long message you sent to Claude Code could be left out of ↑ in the message box, and show Claude Code's own tags in lists and search.
 - **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
+- **Dictated words stay with their chat**: words said in one chat's message box went into another chat, or nowhere, when you had moved on before they were ready. They now go into the box they were said for, at its cursor, with a line saying so and Go to It. The cursor stays where you're typing.
+- **Dictating into something that has closed** (a search, a form): the words are shown to copy, and are in Dictations. They went into the message box on screen before.
+- **Closing or reloading the window** while words are being written out keeps them in Dictations.
+- **A pencil by an agent's name** in the sidebar and the Agents list marks a message you've started and not sent.
 
 ### Security
 

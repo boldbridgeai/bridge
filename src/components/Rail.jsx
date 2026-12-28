@@ -24,6 +24,7 @@ import { openComputerUse } from './remote/remote.js'
 import { openProjectMemory, openSpaceMemory } from './memory/open.js'
 import { agentName as plainName } from '../agentTitle.js'
 import { useFocus } from '../focusmode.js'
+import { DraftMark } from '../drafts.jsx'
 import { tucked, say, split, settleItems, EarlierFold, Since } from '../settled.jsx'
 
 // Mirrors herdr's sidebar: numbered workspaces, each with its tabs. Spaces fold,
@@ -198,6 +199,15 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const [spacesOpen, setSpacesOpen] = usePersisted('cc-rail-spaces', true)
   // Meetings, listed under their row like a space's tabs: open once you go to Meetings.
   const [meetingsOpen, setMeetingsOpen] = usePersisted('cc-rail-meetings', false)
+  // Studio, Tools, Computer Use, Insights and Open Models are under More, as they are on a phone.
+  // More is open while you're finding your way; from your fourth agent on, it starts folded, so your
+  // agents are in sight as the app opens. Never folded while you're looking (settled as the page
+  // loads), and as you left it once you've opened or folded it yourself.
+  const [placesOpen, setPlacesOpen] = usePersisted('cc-rail-places', null)
+  const crowd = useRef(null)
+  if (crowd.current === null && fleet?.agents) crowd.current = fleet.agents.filter((a) => !a.chief && !a.shellTab).length >= 4
+  const moreOpen = placesOpen ?? !crowd.current
+  const underMore = [whiteboards && sideHas('studio'), tools && sideHas('tools'), computerUse, insights, openModels].filter(Boolean).length
   const [menu, setMenu] = useState(null) // row id or `ws:<id>`
   const [renaming, setRenaming] = useState(null) // { kind: 'tab'|'ws', id }
   const [hover, setHover] = useState(null) // { row, rect }
@@ -493,27 +503,36 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             </Dialog>
           )}
           {meetingsOpen && <Quiet name="Meetings list"><RailMeetings selected={selected} onOpen={openMeeting} /></Quiet>}
-          {whiteboards && sideHas('studio') && (
+          {/* The rest of the places, folded away once there are agents to show (placesOpen); the one you're
+              on keeps its row. */}
+          {underMore > 1 && (
+            <div className="rail-nav-row">
+              <button type="button" className="rail-nav-btn rail-more" onClick={() => setPlacesOpen(!moreOpen)} aria-expanded={moreOpen} title={moreOpen ? t('Show fewer') : t('Studio, Tools, Computer Use, Insights and Open Models')}>
+                <NavIcon icon="more" /> {t('More')}<Icon name="chevron" size={10} className={`caret ${moreOpen ? 'rot90' : ''}`} />
+              </button>
+            </div>
+          )}
+          {whiteboards && sideHas('studio') && (moreOpen || inStudio) && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')}><NavIcon icon="layers" /> {t('Studio')}</button>
             </div>
           )}
-          {tools && sideHas('tools') && (
+          {tools && sideHas('tools') && (moreOpen || selected === 'view:tools') && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')}><NavIcon icon="toolbox" /> {t('Tools')}</button>
             </div>
           )}
-          {computerUse && (
+          {computerUse && moreOpen && (
             <div className="rail-nav-row">
               <button className="rail-nav-btn" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} title={t('A model of yours uses the screen for a task')}><NavIcon icon="pointer" /> {t('Computer Use')}</button>
             </div>
           )}
-          {insights && (
+          {insights && (moreOpen || selected === 'view:insights') && (
             <div className="rail-nav-row">
-              <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('Your sessions with every coding agent, and your week')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
+              <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('What your agents got done, your meetings and usage')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
             </div>
           )}
-          {openModels && (
+          {openModels && (moreOpen || selected === 'view:models') && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${selected === 'view:models' ? 'on' : ''}`} data-place="models" onClick={() => onOpen('view:models')} title={t('Models that run on this computer, free and offline')}><NavIcon icon="cube" /> {t('Open Models')}</button>
             </div>
@@ -647,6 +666,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                             {r.kind === 'agent' && r.agent.chief && <Icon name="helm" size={12} className="tab-badge" />}
                             {r.kind === 'agent' && r.agent.local && <span className="here-tag" role="img" title={t('On this computer: {model}', { model: r.agent.local.label || '' })} aria-label={t('On this computer')}><Icon name="laptop" size={12} /></span>}
                             {r.kind === 'agent' && !r.agent.local && !r.agent.onSpace && (r.agent.offSpace?.label || r.agent.account) && <span className="acct-tag" title={t('On the {name} account', { name: r.agent.offSpace?.label || r.agent.account })}>{r.agent.offSpace?.label || r.agent.account}</span>}
+                            {r.kind === 'agent' && r.id !== selected && <DraftMark id={r.agent.paneId} />}
                             {r.kind === 'agent' && r.agent.muted && <Icon name="bell-off" size={11} className="muted" />}
                             {r.kind === 'agent' && r.agent.subagents?.running > 0 && !focused && <span className="tab-subs" title={r.agent.subagents.items.map((i) => i.title).join('\n')} aria-label={r.agent.subagents.running === 1 ? t('{n} subagent running', { n: 1 }) : t('{n} subagents running', { n: r.agent.subagents.running })}><Icon name="layers" size={10} />{r.agent.subagents.running}</span>}
                             {r.kind === 'shell' && tab.panes.length > 1 && !focused && <span className="tab-count">{tab.panes.length}</span>}

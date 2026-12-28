@@ -3,7 +3,7 @@ import { locale, t, tx } from '../../i18n/index.js'
 // The week's recap as Insights, Home's tile and the share card say it (server/insights.js recapOf:
 // { last, now }, each { from, to, sessions, hours, projects, tools, top, daily, before }).
 
-export const WEEKS = [['last', tx('Last week')], ['now', tx('This week')]]
+export const PERIODS = [['now', tx('This week')], ['last', tx('Last week')], ['month', tx('30 days')]]
 // The week it opens at: last week on Monday and Tuesday (its recap is news then) or while this week
 // has nothing yet, else this week so far.
 export function defaultWeek(week, now = new Date()) {

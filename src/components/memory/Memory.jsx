@@ -129,7 +129,7 @@ export default function Memory({ from = 'meetings', onFrom = null }) {
           </div>
           {focus.kind === 'keep'
             ? <ToKeep keep={keepFrom} scope={focus.scope} onShowAll={() => setFocus({ kind: 'keep', scope: null })} onOpenProject={(id) => setFocus({ kind: 'project', id })} />
-            : !focus.id ? <NoProject space={focus.space} /> : <ProjectMemory id={focus.id} note={focus.note || null} keep={keepFrom} onToKeep={(scope) => setFocus({ kind: 'keep', scope })} />}
+            : !focus.id ? <NoProject space={focus.space} /> : <ProjectMemory id={focus.id} note={focus.note || null} add={focus.add || null} keep={keepFrom} onToKeep={(scope) => setFocus({ kind: 'keep', scope })} />}
         </div>
       </div>
     )

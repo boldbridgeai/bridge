@@ -308,7 +308,7 @@ export function setAboutYou({ text, on } = {}) {
   store({ quiet: true })
   return aboutYou()
 }
-// A line about how you work, that you pressed Remember This for (Insights › What You Can Do Better):
+// A line about how you work, that you pressed Remember This for (Insights › Worth Trying):
 // at the end of what you wrote, or under the draft. Never added by itself. -> { added } or { already }.
 const ADDED_MOST = 8
 export function addAboutYou(line) {

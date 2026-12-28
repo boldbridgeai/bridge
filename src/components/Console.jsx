@@ -1336,7 +1336,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     try {
       const r = await api(`/agents/${pid}/fork`, { method: 'POST' })
       setFlash(t('Forked into a new tab next to this one'))
-      setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId } })), 1200)
+      window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId } }))
     } catch (e) { setFlash(e.message) }
   }
   // Said once the agent shows in the terminal app (the server waits to hear from it), or why not.

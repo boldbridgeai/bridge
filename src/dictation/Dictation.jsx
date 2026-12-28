@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import { VoiceSetup, MicFix, FellBack } from '../components/Composer.jsx'
 import { parseKey, keyLabel, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
-import { useDictation, getState, configure, setOnScreen, press, release, finish, cancel, dismiss, retry, targetFromFocus, isPaused, box, keysPlatform, dictationKey, listeningHint, answerOffer, eventTime, take, lentTarget, lookAt, lendTo } from './controller.js'
+import { useDictation, getState, configure, setOnScreen, setAgentAt, press, release, finish, cancel, dismiss, retry, targetFromFocus, isPaused, box, keysPlatform, dictationKey, listeningHint, answerOffer, eventTime, take, takeFor, lentTarget, lookAt, lendTo } from './controller.js'
 import { embedded } from '../api.js'
+import { copyText } from '../copy.js'
 import { t } from '../i18n/index.js'
 import { Morph, Listening, Working, Done } from './Pill.jsx'
 import './dictation.css'
@@ -19,7 +20,8 @@ import ReportThis from '../components/ReportThis.jsx'
 // While it listens: the message box it's for shows its own bar (Composer.jsx); anywhere else (a
 // terminal, a search box, a meeting's notes, another device's agent in a tab), the pill at the bottom
 // of the window (Pill.jsx), as the dictation window shows over other apps. conf: /api/config's
-// dictation; onScreen: the agent shown.
+// dictation; onScreen: the agent shown; agentAt: the agent an id is now (Solo.jsx agentIn); list: the
+// Dictations page can be opened from here.
 //
 // This device's agent in a tab of another device's window (embedded: RemoteAgent.jsx there) hands
 // its presses to that window's page, which listens and gives the words back (controller.js, lent);
@@ -29,11 +31,14 @@ import ReportThis from '../components/ReportThis.jsx'
 // kept as the one you looked at last while this window has the focus, for the dictation window.
 const lend = { press: (at, from) => press(from ? lentTarget(from) : targetFromFocus(), at), release, cancel, finish, state: getState }
 
-export default function Dictation({ conf, onScreen, looking = null }) {
+export default function Dictation({ conf, onScreen, looking = null, agentAt = null, list = false }) {
   const s = useDictation()
   const seen = useRef(onScreen)
   seen.current = onScreen
   useEffect(() => { setOnScreen(() => seen.current?.() || null) }, [])
+  const at = useRef(agentAt)
+  at.current = agentAt
+  useEffect(() => { setAgentAt((id) => at.current?.(id) || null) }, [])
   useEffect(() => { configure(conf) }, [conf])
   const off = conf?.on === false
   const key = dictationKey(conf)
@@ -89,8 +94,12 @@ export default function Dictation({ conf, onScreen, looking = null }) {
   useEffect(() => {
     const heard = (e) => { if (e.detail && typeof e.detail === 'object') e.detail.put = take(e.detail.text) }
     window.addEventListener('bridge-dictated', heard)
-    return () => window.removeEventListener('bridge-dictated', heard)
+    window.addEventListener('bridge-dictating', takeFor)
+    return () => { window.removeEventListener('bridge-dictated', heard); window.removeEventListener('bridge-dictating', takeFor) }
   }, [])
+  // Back at the chat your words were left in: said and done.
+  useEffect(() => { if (s.left && looking?.pane === s.left.id && box(s.left.id)?.visible()) dismiss() }, [s.left, looking?.pane])
+  useEffect(() => { if (!s.left) return; const id = setTimeout(dismiss, 20_000); return () => clearTimeout(id) }, [s.left])
   // A line said for a moment, then gone.
   // (A line with something to do, another model having written it, stays until it's closed.)
   // (A failure that can be reported stays until it's closed, Report this beside it.)
@@ -109,28 +118,64 @@ export default function Dictation({ conf, onScreen, looking = null }) {
   const inBox = k === 'field' && !!last.current?.el?.closest?.('.sp-panel')
   // (A new agent's box, closed meanwhile: the words are in its draft.)
   const away = k === 'composer' && !!box(last.current.id)?.away?.()
-  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !inBox && (k === 'terminal' || k === 'field' || k === 'list' || frame || away)
+  const done = s.phase === 'idle' && s.result && over !== s.result.at && !s.note && !s.setup && !s.left && !s.lost && !inBox && (k === 'terminal' || k === 'field' || k === 'list' || frame || away)
     ? (away ? t('Kept in New Agent') : k === 'terminal' ? t('Typed into the terminal') : k === 'list' ? t('Kept in Dictations') : t('Added where you were typing')) : null
 
   const label = keyLabel(key, keysPlatform())
   if (s.offer && s.phase === 'idle') return <Dock card><Offer s={s.offer} label={label} /></Dock>
   // The message box shows its own (another device's agent in a tab can't: the pill, with its name).
   const into = s.target?.kind === 'composer' || s.target?.kind === 'frame' ? box(s.target.id) : null
-  if ((into && !into.frame && !into.away?.()) || (s.phase === 'idle' && !s.note && !s.setup && !done)) return null
+  // (Its box on a page that isn't showing: said here.)
+  const more = s.phase === 'idle' && (s.left || s.lost)
+  if (!more && ((into && !into.frame && !into.away?.() && into.visible()) || (s.phase === 'idle' && !s.note && !s.setup && !done))) return null
   const listening = s.phase === 'opening' || s.phase === 'listening'
   // Talk to Chief of Staff's card shows its own listening (voice/Talk.jsx); what to set up or what
   // went wrong is said here, as for any dictation.
   if (s.target?.kind === 'talk' && (listening || s.phase === 'working')) return null
-  const to = <span className="dp-to">{s.target?.kind === 'talk' || s.target?.ask ? t('To {name}', { name: t('Chief of Staff') }) : into?.name ? t('To {name}', { name: into.name }) : s.target?.kind === 'terminal' ? t('Into the terminal') : s.target?.kind === 'list' ? t('Into Dictations') : t('Where you\'re typing')}</span>
+  const to = <span className="dp-to">{s.target?.kind === 'talk' || s.target?.ask ? t('To {name}', { name: t('Chief of Staff') }) : into?.name || (s.target?.kind === 'composer' && s.target.name) ? t('To {name}', { name: into?.name || s.target.name }) : s.target?.kind === 'terminal' ? t('Into the terminal') : s.target?.kind === 'list' ? t('Into Dictations') : t('Where you\'re typing')}</span>
   if (listening) return <Dock><Listening s={s} to={to} hint={listeningHint(s.mode, label)} onCancel={cancel} onStop={finish} /></Dock>
   if (s.phase === 'working') return <Dock><Working s={s} text={s.early ? t('Still writing out the last one…') : undefined} /></Dock>
   if (done && !s.note && !s.setup) return <Dock><Done text={done} /></Dock>
+  if (more && !s.note && !s.setup) return <Dock card high>{s.lost ? <Lost s={s.lost} list={list} /> : <Left s={s.left} />}</Dock>
   return <Dock card><Note s={s} /></Dock>
 }
 
+// You'd gone on to something else by the time the words were ready: which chat they're waiting in,
+// and the way there.
+function Left({ s }) {
+  const go = () => { dismiss(); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: s.id, view: 'chat' } })) }
+  return (
+    <div className="dp-card dict-note dict-left" role="status">
+      <div className="dict-row">
+        <Icon name="mic" size={14} className="listen-mic" />
+        <span className="dict-hint">{s.name ? t('Added to your message to {name}.', { name: s.name }) : t('Added to your message in the chat you left.')}</span>
+        <button className="btn small" onClick={go}>{t('Go to It')}</button>
+        <button className="dp-x" onClick={dismiss} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>
+      </div>
+    </div>
+  )
+}
+// What they were for has gone (a search closed, an agent ended): the words, till you've done with them.
+function Lost({ s, list }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => { if (await copyText(s.text)) setCopied(true) }
+  const open = () => { dismiss(); window.dispatchEvent(new CustomEvent('bridge-open-dictations', { detail: {} })) }
+  return (
+    <div className="dp-card dict-note dict-lost" role="status">
+      <div className="dict-row"><span className="dict-hint">{t('Where you were typing has closed. You said:')}</span><button className="dp-x" onClick={dismiss} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button></div>
+      <p className="dict-said">{s.text}</p>
+      <div className="dict-row dict-acts">
+        {s.inList && list && <button className="comp-text-btn" onClick={open}>{t('Open Dictations')}</button>}
+        <button className="btn small" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={12} /> {copied ? t('Copied') : t('Copy')}</button>
+      </div>
+    </div>
+  )
+}
+
 // At the bottom of the window, in the middle: the pill, growing up into a card when there's more.
-function Dock({ card = false, children }) {
-  return <div className="dict-dock"><Morph anchor="bottom" className={`dict-pill${card ? ' card' : ''}`}>{children}</Morph></div>
+// high: about another chat, over the one on screen: on a phone at the top, clear of its message box.
+function Dock({ card = false, high = false, children }) {
+  return <div className={`dict-dock${high ? ' high' : ''}`}><Morph anchor="bottom" className={`dict-pill${card ? ' card' : ''}`}>{children}</Morph></div>
 }
 // Asked once, after the first words in Bridge AI: the key from any app too?
 function Offer({ s, label }) {

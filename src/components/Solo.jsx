@@ -22,6 +22,18 @@ import { agentName } from '../agentTitle.js'
 // A chief of staff's thread other than Main goes by its topic.
 export const nameOf = (a) => (a.chief ? (a.thread && !a.thread.main ? `Chief of Staff · ${a.title}` : 'Chief of Staff') : String(agentName(a)).replace(/^[^\p{L}\p{N}]+/u, '') || t('Agent'))
 
+// The agent an id is now, for words said to it (dictation/controller.js): { id, name }, following it to
+// the pane it went on in after a restart. null: closed, or a terminal, with no message box to wait in.
+// (The agents not known just now: the id as it is.)
+export function agentIn(fleet, id) {
+  if (!id) return null
+  if (!fleet?.agents) return { id, name: null }
+  const seen = new Set()
+  let at = id, a = null
+  while (!(a = fleet.agents.find((x) => x.paneId === at)) && fleet.replaced?.[at] && !seen.has(at)) { seen.add(at); at = fleet.replaced[at] }
+  return a && !a.shellTab && !a.shell ? { id: at, name: nameOf(a) } : null
+}
+
 export const popOut = (agent) => openWindow(agent.paneId, nameOf(agent))
 
 export default function Solo({ paneId }) {
@@ -159,7 +171,7 @@ function SoloAgent({ paneId: initialPaneId }) {
     <div className="solo">
       <SettleHost />
       <SignInHost solo />
-      <Dictation conf={conf?.dictation} onScreen={() => paneId} looking={agent && !embedded ? { machine: machineId, pane: paneId, name: nameOf(agent) } : null} />
+      <Dictation conf={conf?.dictation} onScreen={() => paneId} agentAt={(id) => agentIn(fleet, id)} looking={agent && !embedded ? { machine: machineId, pane: paneId, name: nameOf(agent) } : null} />
       {!fleet ? <div className="pad"><div className="skeleton-rows"><div /><div /></div></div>
         : agent
           ? <ErrorBoundary name="This agent's view" resetKey={agent.paneId}><Console agent={agent} variant="focus" extraActions={embedded ? null : back} queued={fleet.queue?.[paneId] || []} delivered={fleet.delivered?.[paneId] || []} /></ErrorBoundary>

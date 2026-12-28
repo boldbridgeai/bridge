@@ -161,7 +161,7 @@ export default function Palette({ fleet, activeId, screenId = activeId, onClose,
       // A scheduled one (Scheduled Routines): when it runs next, or why its last run didn't go.
       const when = r.when && (r.paused ? t('paused') : ['error', 'missed'].includes(r.state) ? r.note : r.next?.[0] ? t('next {time}', { time: new Date(r.next[0]).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }) : null)
       out.push({ id: `r:${r.id}`, group: t('Routines'), label: t('Run {name}', { name: r.name }), sub: `${r.command} · ${when || (r.state === 'ok' ? t('up to date') : r.note || r.state)}`, icon: 'play', text: `run routine ${r.name} ${r.command}`,
-        run: async () => { await api(`/routines/${r.id}/run`, { method: 'POST' }).then((o) => { setFlash(t('{name} started', { name: r.name })); if (o.paneId) setTimeout(() => onOpen(o.paneId), 1200) }).catch((e) => setFlash(e.message)); return 'keep' } })
+        run: async () => { await api(`/routines/${r.id}/run`, { method: 'POST' }).then((o) => { setFlash(t('{name} started', { name: r.name })); if (o.paneId) onOpen(o.paneId) }).catch((e) => setFlash(e.message)); return 'keep' } })
     }
     // (One that's on this screen's list already isn't offered twice.)
     for (const a of actions) if (!here.some((x) => x.label === a.label)) out.push({ ...a, group: t('Actions'), text: `${a.label} ${a.keywords || ''}` })
