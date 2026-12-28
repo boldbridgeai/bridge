@@ -720,10 +720,17 @@ function activity(agents, view) {
 
 // The lock screen card was tapped: show that agent.
 let openOnLoad = null
+let talkOnLoad = false
 window.bridgeOpenAgent = (paneId) => {
   const w = appShown && $('app').contentWindow
   if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
   else openOnLoad = paneId
+}
+// Talk, listening at once (bridgeai://talk: a widget, the lock screen, a shortcut).
+window.bridgeOpenTalk = () => {
+  const w = appShown && $('app').contentWindow
+  if (w?.document?.readyState === 'complete') w.dispatchEvent(new CustomEvent('bridge-open-talk'))
+  else talkOnLoad = true
 }
 
 // ---------- the link ----------
@@ -1928,8 +1935,9 @@ function showApp() {
   if (away) awayBanner() // back from a start screen to what it last sent
   if (appShown) return
   appShown = true
-  const src = openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : `/${location.search}`
+  const src = openOnLoad ? `/?agent=${encodeURIComponent(openOnLoad)}` : talkOnLoad ? '/?talk' : `/${location.search}`
   openOnLoad = null
+  talkOnLoad = false
   const n = ++shown
   const load = () => {
     if (!appShown || n !== shown) return

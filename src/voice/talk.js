@@ -22,11 +22,12 @@
 import { useSyncExternalStore } from 'react'
 import { api } from '../api.js'
 import { press as listen, release as letGo, cancel as dropMic, getState as micState, subscribe as onMic, registerTalk, screenNow, amend } from '../dictation/controller.js'
-import { speaker, unlock, ready, how, onVoices, choice, choiceTalking, offer, download, usePlain } from './speak.js'
+import { speaker, unlock, ready, how, onVoices, choice, choiceTalking, plain, offer, download, usePlain } from './speak.js'
 import { restSound } from './player.js'
 import { spoken, forEar, earWords } from './ear.js'
 import { t, currentLang } from '../i18n/index.js'
 import { saysEnd, saysStop } from './talkwords.js'
+import { iosApp, androidApp } from '../download.js'
 import { converse, shortWords } from './converse.js'
 
 const TAP_MS = 300 // Talk let go sooner than this is a tap
@@ -47,7 +48,8 @@ const START_MS = 90_000 // the same, for one started by what you said: it takes 
 // (its pane), voice (whether this device has a voice to read with; without one the answer is in the
 // card only), offer (the only voice here is a basic one, or none, till the natural one is downloaded: { mb,
 // downloading, error, plain }, speak.js), lone (the card shows a report after the conversation ended: no follow-up after it).
-let st = { open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, sends: [], speaking: false, follow: false, error: null, note: null, report: null, chief: null, voice: true, offer: null, lone: false, conv: null, ended: null }
+// full: a phone's conversation, on a screen of its own (PhoneTalk.jsx); small: that screen swiped down to a bar.
+let st = { open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, sends: [], speaking: false, follow: false, error: null, note: null, report: null, chief: null, voice: true, offer: null, lone: false, conv: null, ended: null, full: false, small: false }
 const subs = new Set()
 const set = (p) => { st = { ...st, ...p }; for (const f of subs) f() }
 const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
@@ -62,8 +64,10 @@ export const configureTalk = (c) => { cfg = { ...cfg, ...(c || {}) } }
 export const setTalkChief = (id) => { if (id && !st.chief) set({ chief: id }) }
 
 let conv = null // the conversation going on (converse.js)
+// A phone's conversation asks nothing on the way in: with no natural voice here yet, the phone's own reads.
+const talkingVoice = () => choiceTalking() || (st.full ? plain() : null)
 const voice = speaker({
-  choose: () => (conv ? choiceTalking() : choice()),
+  choose: () => (conv ? talkingVoice() : choice()),
   onState: (on, stopped) => { set({ speaking: on }); if (conv) conv.changed(); else if (!on && !stopped) afterSpeaking() },
   onSound: () => conv?.sounded(),
   onNote: (why) => set({ note: t('The natural voice stopped working ({why}), so this device\'s own voice is reading.', { why }) }),
@@ -79,7 +83,7 @@ async function voiceCheck({ fresh = false } = {}) {
   if (!h) return
   const was = st.offer
   const now = offer(h)
-  const have = !!choice(h)
+  const have = !!choice(h) || (st.full && !!plain(h))
   if (was?.downloading != null && !now && have) { if (turn) turn.said = turn.last || 0; set({ note: t('The voice is ready. What comes next is read aloud.') }) }
   set({ voice: have, offer: now })
   if (now?.downloading != null && st.open) looking = setTimeout(() => voiceCheck({ fresh: true }), 1500)
@@ -112,10 +116,6 @@ const reported = new Set()
 const announced = new Set()
 const cid = () => `talk-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 
-// ---------- Talking ----------
-// Talk going down (a button, the key, a tab held): the card, the voice stopped, listening. In a conversation, it
-// breaks in. Let go again, it's one question; only tapped, a conversation.
-let pressed = 0 // when, while it's down in a conversation
 // Everything read aloud goes through here, as a microphone that's on may hear it, and what's said through Talk
 // counts as yours. In a conversation the microphone expects it (converse.js: its own words are told from yours, and
 // it's quiet while you talk). Listening by itself for "stop": that ends first, and begins again after. You talking
@@ -132,6 +132,10 @@ function canSay() {
   return !!conv || m.target?.auto || (m.phase !== 'opening' && m.phase !== 'listening')
 }
 
+// ---------- Talking ----------
+// Talk going down (a button, the key, a tab held): the card, the voice stopped, listening. In a conversation, it
+// breaks in. Let go again, it's one question; only tapped, a conversation.
+let pressed = 0 // when, while it's down in a conversation
 let closing = null
 export function talkPress(at = Date.now()) {
   clearTimeout(closing)
@@ -153,8 +157,8 @@ function startTalking(pcm) {
   if (!st.open) openCard()
   const c = converse({
     voice,
-    add: (what, o) => { if (st.voice) voice.add(what, o) },
-    overheard: () => choiceTalking()?.kind !== 'system',
+    add: aloud,
+    overheard: () => talkingVoice()?.kind !== 'system',
     show: (s) => { if (conv === c) set({ conv: s }) },
     ask, chief: () => st.chief, lang,
     working: () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0,
@@ -167,11 +171,32 @@ function startTalking(pcm) {
     quietMs: cfg.quietMs,
   })
   conv = c
-  const v = choiceTalking()
+  const v = talkingVoice()
   unlock(v)
   ready(shortWords(), v)
   c.attach(pcm)
 }
+// One tap and you're talking, on a phone (its Talk button on every tab, and the address that opens Talk: ?talk, and
+// the app's bridgeai://talk): a conversation, on a screen of its own, with nothing asked on the way in but the
+// phone's own microphone question.
+export function startTalk() {
+  if (conv) { set({ small: false }); return }
+  // (Conversations off in Settings: one question, as Talk held is.)
+  if (cfg.follow === false) { talkPress(); letGo(Date.now()); return }
+  set({ full: true, small: false })
+  if (meeting) { set({ open: true, ended: null, phase: 'error', error: t('A meeting is being recorded on this phone, so it can\'t listen. Talk again when the meeting has ended.') }); return }
+  talkPress()
+  letGo(Date.now())
+}
+// By its address (?talk). In the phone app it listens at once: the app asked. In a browser any web page can open an
+// address, and then play words at an open microphone, so there it takes a tap.
+export function openTalk() {
+  if (iosApp || androidApp) { startTalk(); return }
+  if (conv) return
+  set({ full: true, small: false, ended: null, phase: 'ready' })
+  openCard()
+}
+export const foldTalk = (on) => set({ small: !!on })
 // It ended by itself, or by what was said: with nothing going on, the card says why and goes; with an answer
 // still to come, it stays for it, the microphone off.
 function ended(why) {
@@ -222,7 +247,7 @@ export function endTalk() {
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null
-  set({ open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, follow: false, report: null, error: null, note: null, lone: false, conv: null, ended: null })
+  set({ open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, follow: false, report: null, error: null, note: null, lone: false, conv: null, ended: null, full: false, small: false })
   clearTimeout(looking)
   restSound()
   if (cfg.reports !== false && since) { reportsUntil = Date.now() + REPORTS_MS; loop() }
@@ -434,6 +459,9 @@ export async function talkSend(id, what) {
 function reports(list, chief) {
   for (const r of list) {
     if (reported.has(r.id) || !r.texts?.length || chief?.status === 'working') continue
+    // (You're talking, or it's being turned into text, or its answer is still to come: at the next look.)
+    const m = micState()
+    if (!meeting && (!canSay() || (m.target?.kind === 'talk' && m.phase === 'working') || conv?.talking() || st.phase === 'asking')) return
     reported.add(r.id)
     const first = String(r.texts[0]).split(/\n\s*\n/)[0]
     const short = forEar(first, '', { lang: lang(), max: 320 }).trim()
@@ -453,6 +481,3 @@ onMic(() => {
   if (on && voice.busy() && !m.target?.auto) stopVoice()
   if (st.follow && m.phase !== 'idle' && !(on && m.target?.auto)) set({ follow: false })
 })
-    // (You're talking, or it's being turned into text, or its answer is still to come: at the next look.)
-    const m = micState()
-    if (!meeting && (!canSay() || (m.target?.kind === 'talk' && m.phase === 'working') || conv?.talking() || st.phase === 'asking')) return

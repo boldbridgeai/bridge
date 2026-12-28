@@ -97,7 +97,6 @@
 .talk-gap { flex: 1; }
 .app.narrow .talk-btn, .talk-card.phone .talk-btn { height: 40px; padding: 0 16px 0 14px; font-size: 14px; }
 .talk-card.phone .btn.small { height: 34px; padding: 0 12px; font-size: 13px; }
-.app.narrow .hm-acts .talk-btn.round { width: 40px; padding: 0; }
 
 /* A conversation (Talk.jsx Conversation): what's going on in the middle, big enough to tell at a glance; what's
    been said under it; Mute and End always at the bottom. */
@@ -133,6 +132,79 @@
 .talk-card.phone.tk-conv .tk-acts .btn { height: 44px; font-size: 15px; max-width: none; }
 .talk-card.phone.tk-conv .tk-mark { width: 72px; height: 72px; }
 .talk-card.phone.tk-conv .tk-said { font-size: 15px; }
+
+/* Talking on a phone (PhoneTalk.jsx): a screen of its own. One shape in the middle, a ring while it listens, a
+   small disc while it thinks, a full one while it speaks; the words under it; Mute and End where a thumb is. */
+/* (Talk is in a phone's top bar on every tab: once is enough.) */
+.app.narrow .talk-bar { display: none; }
+.app.narrow .topbar .pt-btn.on { color: var(--ink); background: var(--pane-3); }
+.pt { position: fixed; inset: 0; z-index: 420; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); padding: var(--safe-top) max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); touch-action: none; user-select: none; -webkit-user-select: none; animation: pt-in .24s cubic-bezier(.2, .8, .2, 1); }
+.pt.pulled { border-radius: 24px 24px 0 0; box-shadow: var(--shadow-lg); }
+@keyframes pt-in { from { transform: translateY(28px); opacity: 0; } }
+.pt-top { flex: none; display: flex; align-items: center; height: 56px; margin: 0 -8px; }
+.pt-name { flex: 1; min-width: 0; text-align: center; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--ink-3); }
+.pt-icon.on { color: var(--ink); }
+.pt-down { transform: rotate(90deg); }
+.pt-now { flex: 1 1 44%; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.pt-shape-btn { padding: 0; border: 0; background: none; border-radius: 50%; }
+.pt-shape-btn:disabled { opacity: 1; }
+.pt-shape { --loud: 0; --size: 168px; --hole: 0; position: relative; display: grid; place-items: center; width: var(--size); height: var(--size); color: var(--ink-3); }
+.pt-shape > * { grid-area: 1 / 1; }
+.pt-shape > i { width: 100%; height: 100%; border-radius: 50%; background: color-mix(in srgb, var(--accent) 14%, transparent); transform: scale(calc(.7 + var(--loud) * .3)); transition: transform .3s, background .3s; }
+.pt-shape > b { position: relative; width: 62%; height: 62%; border-radius: 50%; background: var(--accent); transition: transform .35s cubic-bezier(.3, 1.3, .5, 1), background .3s; }
+.pt-shape > b::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--pane); transform: scale(var(--hole)); transition: transform .35s cubic-bezier(.3, 1, .5, 1); }
+.pt-shape > svg { position: relative; }
+.pt-shape.listening { --hole: .78; }
+.pt-shape.listening > i, .pt-shape.speaking > i { transition: none; }
+.pt-shape.speaking > b { transform: scale(calc(1.08 + var(--loud) * .34)); transition: none; }
+.pt-shape.speaking > i { transform: scale(calc(.82 + var(--loud) * .3)); }
+.pt-shape.thinking > b { transform: scale(.42); animation: pt-think 1.5s ease-in-out infinite; }
+.pt-shape.thinking > i { transform: scale(.52); }
+@keyframes pt-think { 50% { transform: scale(.6); } }
+.pt-shape.opening { --hole: .78; }
+.pt-shape.opening > b { opacity: .4; }
+.pt-shape:is(.muted, .paused, .lost, .ended) > b { background: var(--pane-3); }
+.pt-shape:is(.muted, .paused, .lost, .ended) > i { background: none; }
+.pt-shape.lost { color: var(--warning); }
+.pt-state { margin-top: 18px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.pt-line { margin-top: 4px; font-size: 15px; line-height: 1.4; color: var(--ink-3); max-width: 34ch; min-height: 1.4em; overflow-wrap: anywhere; }
+.pt-said { flex: 1 1 36%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; user-select: text; -webkit-user-select: text; width: 100%; max-width: 560px; margin: 0 auto; padding: 8px 0; font-size: 18px; line-height: 1.45; -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); }
+.pt-said p { margin: 0 0 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pt-you { color: var(--ink-3); }
+.pt-you.now { color: var(--ink); }
+.pt-said .pt-note { font-size: 13.5px; color: var(--ink-3); }
+.pt > .talk-sends { flex: none; width: 100%; max-width: 560px; margin: 4px auto 0; padding: 12px 14px; border-radius: 14px; background: var(--pane-2); }
+.pt .talk-send, .pt-bar .talk-send { font-size: 15px; }
+.pt .talk-send .btn, .pt-bar .talk-send .btn { height: 40px; padding: 0 16px; font-size: 15px; }
+.pt-acts { flex: none; display: flex; justify-content: center; gap: 56px; padding-top: 18px; }
+.pt-act { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 72px; padding: 0; border: 0; background: none; color: var(--ink-2); font: 500 13px var(--font); }
+.pt-act > span { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--pane-3); color: var(--ink); }
+.pt-act:active > span { filter: brightness(.94); }
+.pt-act.on > span { background: var(--ink); color: var(--pane); }
+.pt-act:disabled { opacity: .45; }
+.pt.no-words .pt-shape { --size: 216px; }
+@media (max-height: 620px) and (orientation: portrait) { .pt-shape { --size: 128px; } .pt.no-words .pt-shape { --size: 168px; } .pt-state { margin-top: 10px; } }
+/* On its side: the shape on the left, the words on the right, Mute and End under the shape. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .pt { display: grid; grid-template: "top top" 48px "now said" minmax(0, 1fr) "acts sends" auto / minmax(0, 1fr) minmax(0, 1.1fr); column-gap: 28px; }
+  .pt.no-words { grid-template: "top" 48px "now" minmax(0, 1fr) "sends" auto "acts" auto / minmax(0, 1fr); }
+  .pt-top { grid-area: top; height: 48px; } .pt-now { grid-area: now; } .pt-said { grid-area: said; } .pt-acts { grid-area: acts; padding-top: 6px; } .pt > .talk-sends { grid-area: sends; }
+  .pt-shape, .pt.no-words .pt-shape { --size: 104px; } .pt-state { margin-top: 6px; font-size: 19px; } .pt-act { flex-direction: row; } .pt-act > span { width: 48px; height: 48px; }
+}
+/* Pulled down: a bar over the tabs, still going, with what's about to be sent. */
+.pt-bar { position: fixed; z-index: 390; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); bottom: calc(70px + env(safe-area-inset-bottom)); padding: 6px; border-radius: 18px; background: var(--pane); border: 1px solid var(--line-2); box-shadow: var(--shadow-lg); color: var(--ink); }
+.app.narrow:has(.pt-bar) .m-body { box-sizing: border-box; padding-bottom: 72px; }
+.pt-bar .talk-sends { padding: 8px 8px 10px; }
+.pt-bar-row { display: flex; align-items: center; gap: 2px; }
+.pt-bar-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 2px; height: 48px; border: 0; background: none; color: inherit; text-align: left; font: inherit; }
+.pt-bar .pt-shape { flex: none; --size: 44px; }
+.pt-bar .pt-shape > svg { width: 16px; height: 16px; }
+.pt-bar-words { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 1.35; color: var(--ink-3); }
+.pt-bar-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-bar-words > b { font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.pt-bar-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { .pt { animation: none; } .pt-shape > *, .pt-shape > b::after { transition: none; } .pt-shape.thinking > b { animation: none; transform: scale(.5); } }
 
 /* In the Chief of Staff's chat: a message said with Talk, marked so (Console.jsx UserText). */
 /* On your message's own colour, so in its ink, a little quieter. */

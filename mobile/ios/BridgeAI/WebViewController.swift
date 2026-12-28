@@ -28,6 +28,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     private let shared = SharedFiles() // what you shared from another app, until it's sent or let go
     private var givenShared: String? // the one the page showing has (its id)
     private var pageReady = false // the page showing has loaded (it hears more shared at once)
+    private var talkWhenReady = false // Talk was asked for (bridgeai://talk) before it had
 
     // The computer showing now, by its relay (from its pairing link). The others are in the Keychain.
     private var relay: String? {
@@ -295,9 +296,22 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
             if let link, usePairingLink(link) { return }
             return alert("That isn't a Bridge AI pairing code. On your computer, open Settings › Devices & Access › Phone and click Pair a device.")
         }
+        // Talk to Chief of Staff, listening at once (a widget, the lock screen, a shortcut).
+        if url.scheme == "bridgeai", url.host == "talk" { return openTalk() }
         guard url.scheme == "bridgeai", url.host == "agent",
               let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value else { return }
         web.evaluateJavaScript("window.bridgeOpenAgent && window.bridgeOpenAgent(\(Self.js(id)))")
+    }
+
+    // On the phone page, once it's there: it opens Talk in Bridge AI, now or as it opens.
+    func openTalk() {
+        guard relay != nil else { return }
+        guard !showingBundled, pageReady else {
+            talkWhenReady = true
+            if showingBundled { load(fragment: nil) }
+            return
+        }
+        web.evaluateJavaScript("window.bridgeOpenTalk && window.bridgeOpenTalk()")
     }
 
     // What you shared from another app, out of the extension's container (by its id, or the newest
@@ -457,7 +471,10 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if webView === web, !showingBundled { pageReady = true }
+        if webView === web, !showingBundled {
+            pageReady = true
+            if talkWhenReady { talkWhenReady = false; openTalk() }
+        }
     }
 
     // ---------- Back: a swipe from the left edge ----------

@@ -108,7 +108,7 @@ export function choice(h = here(), p = read()) {
 // hand, ahead of the device's own, as only the page's own sound can be told from yours while it speaks.
 export const choiceTalking = (h = here(), p = read()) => (!p.voice && h.natural?.have ? { kind: 'natural', voice: naturalKey(h, p) } : choice(h, p))
 // This device's basic voice (else the computer's eSpeak NG): what reads when nothing better can.
-function plain(h) { return h.system?.[0] ? { kind: 'system', voice: h.system[0] } : h.espeak ? { kind: 'espeak' } : null }
+export function plain(h = here()) { return h.system?.[0] ? { kind: 'system', voice: h.system[0] } : h.espeak ? { kind: 'espeak' } : null }
 
 // With nothing to read with but a voice that has to be downloaded first: { id, mb, name (the voice), downloading (its
 // percent, or null), error, plain (there's a basic voice here to use instead) }, else null.

@@ -77,7 +77,7 @@ import OpenInApp from './components/OpenInApp.jsx'
 import TerminalCode from './components/TerminalCode.jsx'
 import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
-import { TalkCard, TalkKeys, TalkButton } from './voice/Talk.jsx'
+import { TalkCard, TalkKeys, TalkButton, PhoneTalkButton } from './voice/Talk.jsx'
 import { talkPress, talkRelease, setTalkChief } from './voice/talk.js'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
@@ -1543,6 +1543,7 @@ function App() {
           </>
         )}
         {toStart && <button className="win-btn" onClick={toStart} aria-label={t('Your computer')} title={t('Back to the start: pair or open a computer')}><Icon name="laptop" size={wide ? 15 : 18} /></button>}
+        {!cloudOnly && !wide && <PhoneTalkButton />}
         {!cloudOnly && !wide && <Quiet name="Focus"><FocusButton phone size={18} via="phone" /></Quiet>}
         {!cloudOnly && !wide && <Quiet name="Sounds"><SoundButton conf={conf} size={18} /></Quiet>}
         <button className="win-btn settings-btn" data-tour="settings" onClick={() => { if (setDot) { upNote.seen(); setSettings('about') } else setSettings('all') }} aria-label={t('Settings')}
