@@ -783,7 +783,9 @@ function DiffView({ pane, filePath, onChanged, notes, onNote, onDrop }) {
   const [pick, setPick] = useState(null) // { a, b }: the lines you're commenting on
   const [text, setText] = useState('')
   // Hold the diff still while you write a comment, so the lines don't move under you.
-  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/diff?path=${enc(filePath)}`, 10000, { enabled: !pick })
+  const [every, setEvery] = useState(10000) // (longer where git is slow: server/files.js diffOf)
+  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/diff?path=${enc(filePath)}`, every, { enabled: !pick })
+  useEffect(() => { if (data) setEvery(data.every || 10000) }, [data])
   const [busy, setBusy] = useState(null)
   const [wrapRef, wrapW] = useWidth()
   // While you drag, the comment box waits: opening it under the first line would push the rest

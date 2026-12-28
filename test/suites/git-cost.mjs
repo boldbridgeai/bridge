@@ -7,7 +7,8 @@
 //   a time at most in all; no git for a folder in no repository; each count is what that agent's
 //   Changes lists (new folders, renames, a folder inside the repository, no commits yet); an index
 //   that isn't touched, and is read while another git holds its lock. Its list of changes is read once
-//   for all the windows showing it, and afresh after a commit.
+//   for all the windows showing it, and afresh after a commit; and one file's diff, read against its own
+//   last version, says what git diff HEAD does.
 //   The page: only the agents on screen are asked for, the others as they're scrolled to; nothing
 //   while the window's hidden, and at once when it's back; a commit in Changes sets the button's
 //   count without another look; nothing said when a repository's changes weren't read.
@@ -15,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { startKit, checks, until, sleep, browser, page, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, TEST, IS_WIN } from '../lib/harness.mjs'
 import { folders, waitOf } from '../../server/places.js'
 import { snapshot } from '../../server/perf.js'
 
@@ -101,6 +102,25 @@ try {
     const older = kit.api(`/agents/${agents[4]}/git`)
     await kit.api(`/agents/${agents[4]}/commit`, { message: 'Both', paths: ['first.txt', 'second.txt'] })
     ok(!(await kit.api(`/agents/${agents[4]}/git`)).files.length && (await older).repo, 'after a commit the list is read afresh, not one from before it')
+  })
+
+  await part('one file\'s diff', async () => {
+    // Its own, read the quick way, against what git diff HEAD says of it.
+    const dir = path.join(code, 'project-2'), id = agents[7]
+    const long = Array.from({ length: 40 }, (_, i) => `line ${i}`)
+    for (const f of ['src/a [1] é.js', 'run.sh', 'src/none.js']) write(dir, f, `${long.join('\n')}\n`)
+    git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'More')
+    write(dir, 'src/a [1] é.js', `${long.map((l, i) => (i === 5 ? 'LINE' : l)).filter((_, i) => i !== 30).join('\n')}`)
+    fs.chmodSync(path.join(dir, 'run.sh'), 0o755)
+    write(dir, 'staged.js'); git(dir, 'add', 'staged.js'); write(dir, 'loose.js')
+    const said = (f) => execFileSync('git', ['diff', 'HEAD', '--no-color', '-U3', '--', `:(literal)${f}`], { cwd: dir, encoding: 'utf8' })
+    const got = {}
+    for (const f of ['src/a [1] é.js', 'run.sh', 'src/none.js', 'staged.js', 'loose.js']) got[f] = await kit.api(`/agents/${id}/diff?path=${encodeURIComponent(f)}`)
+    const off = ['src/a [1] é.js', ...(IS_WIN ? [] : ['run.sh']), 'staged.js'].filter((f) => !said(f) || got[f].diff !== said(f))
+    ok(!off.length, 'a changed file, one whose mode changed and a new staged one read as git diff HEAD says them', off.map((f) => [f, got[f].diff, said(f)]))
+    ok(got['loose.js'].untracked && /^\+loose\.js$/m.test(got['loose.js'].diff), 'an untracked one is all new', got['loose.js'])
+    ok(got['src/none.js'].diff === '' && !got['src/none.js'].untracked, 'one that isn\'t changed has none (it read as all new)', got['src/none.js'])
+    git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'Done')
   })
 
   await part('an agent\'s own git', async () => {

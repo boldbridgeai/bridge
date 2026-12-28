@@ -350,9 +350,18 @@ async function ownFilterOn(top, relTop, own) {
 export async function gitDiff(root, rel) {
   const { real, realRoot } = await safePath(root, rel)
   const relToRoot = path.relative(realRoot, real)
-  const d = await onFiles(realRoot, ['diff', 'HEAD', '--no-color', '-U3', '--', relToRoot])
-  const diff = d.ok ? d.out : null
-  if (diff) return { diff }
+  const st = await fsp.lstat(real).catch(() => null)
+  let d = null, tracked = true
+  // The file against its own last version, which gives the same words: git diff HEAD with a path reads
+  // its way through the whole repository (7 to 20 s of CPU in one of 100,000 files, each time asked).
+  if (st?.isFile() || st?.isSymbolicLink()) {
+    d = await onFiles(realRoot, ['diff', '--no-color', '-U3', `HEAD:./${relToRoot.split(path.sep).join('/')}`, '--', relToRoot])
+    if (d.ok) return { diff: d.out } // (none: it's as it was committed)
+    tracked = !!(await git(realRoot, ['ls-files', '--', `:(literal)${relToRoot.split(path.sep).join('/')}`])).out.trim()
+  }
+  // One that's deleted, or new and staged.
+  if (tracked) d = await onFiles(realRoot, ['diff', 'HEAD', '--no-color', '-U3', '--', relToRoot])
+  if (d?.ok && tracked && d.out) return { diff: d.out }
   // Untracked: show the whole file as added.
   const f = await readFile(root, rel)
   if (f.kind !== 'text') return { diff: '', note: `${f.kind} file` }
@@ -375,17 +384,17 @@ async function repoOf(root, rel) {
 const ownFilterRefused = (rel, name) => new Error(`Bridge AI didn't undo ${rel}: this repository's own git settings have a program of theirs write it (filter "${name}"), which Bridge AI doesn't run. Undo it in a terminal with git checkout -- ${rel}`)
 // The folder's changes for the windows showing them: one look shared by all who ask while it's going
 // (not one from before a commit or an undo here). every: when the next should be, in ms, when this one
-// was slow (100,000 files): ten times as long as it took, to a minute, instead of every 8 seconds.
+// was slow (100,000 files): ten times as long as it took, to a minute, instead of every 8 seconds; and
+// the same for one file's diff.
+const whenNext = (from) => { const wait = (performance.now() - from) * 10; return wait > 8000 ? { every: Math.min(64_000, 8000 * 2 ** Math.ceil(Math.log2(wait / 8000))) } : {} }
+export const diffOf = async (root, rel) => { const from = performance.now(); return { ...await gitDiff(root, rel), ...whenNext(from) } }
 const reading = new Map() // root -> the look going on
 export function changesOf(root) {
   const going = reading.get(root)
   if (going) return going
   const from = performance.now()
   tally('gitLists')
-  const p = gitStatus(root).then((st) => {
-    const wait = (performance.now() - from) * 10
-    return wait > 8000 ? { ...st, every: Math.min(64_000, 8000 * 2 ** Math.ceil(Math.log2(wait / 8000))) } : st
-  }).finally(() => { if (reading.get(root) === p) reading.delete(root) })
+  const p = gitStatus(root).then((st) => ({ ...st, ...whenNext(from) })).finally(() => { if (reading.get(root) === p) reading.delete(root) })
   reading.set(root, p)
   return p
 }
