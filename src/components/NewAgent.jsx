@@ -12,6 +12,7 @@ import NewCloudAgent from './NewCloudAgent.jsx'
 import { AskMemory, LocalNote, useMemoryAsk } from './models/LocalAgent.jsx'
 import LaunchPicker, { autoSays, useLaunch } from './picker/LaunchPicker.jsx'
 import { ConductorScripts } from './Conductor.jsx'
+import { SubagentModelsMenu, useSubagentProviders, summarizeWorkers } from './SubagentModelsPicker.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { AGENT_LABEL } from './settings/providerCatalog.js'
@@ -62,6 +63,12 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const [picking, setPicking] = useState(false) // the picker shows
   // Compare: the same first message to a second agent, side by side.
   const [also, setAlso] = useState('')
+  // Cross-provider subagents: optional worker models the orchestrator can delegate subtasks to.
+  const [subWorkers, setSubWorkers] = useState([])
+  const [subOpen, setSubOpen] = useState(false)
+  // (Only for a main agent that can take their tools: Claude Code, Antigravity CLI, Codex.)
+  const subProviders = useSubagentProviders(mode === 'project' && kind !== 'chat')
+  const agentLeads = mode === 'project' && kind !== 'chat' && !!subProviders?.find((p) => p.kind === kind)?.leads
   const [dirs, setDirs] = useState({ dirs: [], exists: true })
   const [dirsVer, setDirsVer] = useState(0) // look at the folder again (after Allow access)
   const [showDirs, setShowDirs] = useState(false)
@@ -114,6 +121,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
     if ('account' in x) setAccount((m) => ({ ...m, [x.kind]: x.account }))
     if ('effort' in x) setEffort(x.effort)
   }
+  // (Not on a model that runs on this computer: it has no tools of Bridge AI's.)
+  const canSubagents = agentLeads && !pick.localPick
   const anyBlocked = kind === 'chat' && (!pick.data.chatRows || !pick.usable.length)
   const reloadKinds = () => ask('/agent-kinds').then((ks) => { setKinds(ks); if (ks.length && kind !== 'chat' && !ks.some((k) => k.kind === kind)) swapKind(ks[0].kind) }).catch(() => {})
   // Own branch, for a folder in a git repo: off unless you turned it on there last time.
@@ -207,6 +216,7 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
         newSpace: space === '__new' ? (spaceName || name || folderName) : null,
         alsoKind: also && prompt ? also : undefined,
         ...(repo && !noOwn ? { remember: true, ownBranch: own, ...(own ? { branch: branch.trim() || undefined, base: base || undefined, setup } : {}) } : {}),
+        ...(canSubagents && subWorkers.length ? { subagentModels: subWorkers } : {}),
       } })
       first.clear()
       const clean = tildePath(dirs.path || cwd).replace(/\/$/, '')
@@ -375,6 +385,22 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
             </>}
           </div>
         )}
+        {canSubagents && (
+          <div className="na-field na-subagents">
+            <button type="button" className="na-subagents-toggle" aria-expanded={subOpen} onClick={() => setSubOpen(!subOpen)}>
+              <Icon name="layers" size={13} />
+              <span className="na-label">{t('Subagents')} <i>{t('optional')}</i></span>
+              {subWorkers.length > 0 && <span className="na-subagents-badge">{summarizeWorkers(subWorkers, subProviders || [])}</span>}
+              <Icon name="chevron" size={12} className={subOpen ? 'rot90' : ''} />
+            </button>
+            {subOpen && (
+              <div className="na-subagents-body">
+                <SubagentModelsMenu providers={subProviders} value={subWorkers} onChange={setSubWorkers} primaryKind={kind} titled={false} />
+              </div>
+            )}
+          </div>
+        )}
+
         {error && errorCode === 'EPERM' && protectedFolder(cwd)
           ? <PermissionFix pane="files" folder={protectedFolder(cwd)} onCheck={() => { setError(null); setErrorCode(null) }}><p>{t("This folder is in your {folder} folder, and macOS hasn't let Bridge AI in yet.", { folder: protectedFolder(cwd) })}</p></PermissionFix>
           : error && <p className="error-text"><Failure error={error} /></p>}

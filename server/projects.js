@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fork } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { DATA, dataFile, expand, writeFileAtomic, keepRootList } from './paths.js'
+import { DATA, dataFile, expand, writeFileAtomic, keepRootList, SUBAGENTS } from './paths.js'
 
 const HOME = os.homedir()
 const CLAUDE = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'projects')
@@ -66,7 +66,7 @@ const skip = (p) => {
   return r === HOME || r === path.dirname(HOME) || r === '/' || tmp.some((t) => under(r, t)) ||
     r === path.join(HOME, 'Downloads') || r.startsWith(path.join(HOME, 'Downloads') + path.sep) ||
     r.startsWith(path.join(HOME, 'Library') + path.sep) || // apps' own folders (Claude's scratch spaces)
-    r === path.resolve(DATA) || r.startsWith(path.resolve(DATA) + path.sep) || r.includes(`${path.sep}.t3${path.sep}`)
+    [DATA, SUBAGENTS].some((d) => under(r, path.resolve(d))) || r.includes(`${path.sep}.t3${path.sep}`)
 }
 
 // Its git remote ("owner/name" on GitHub and the like), or null; and whether it's a copy made for a branch.

@@ -16,6 +16,7 @@ import { InstallAgentButton } from './SignIn.jsx'
 import Composer, { carryDraft } from './Composer.jsx'
 import { useScreenGate, ScreenUseBar, NOT_ASKED } from './ScreenUse.jsx'
 import ModelChip, { heldWhy } from './ModelChip.jsx'
+import { SubagentModelsChip } from './SubagentModelsPicker.jsx'
 import MoveFolder from './MoveFolder.jsx'
 import Lightbox from './Lightbox.jsx'
 import { addAccount } from '../addaccount.js'
@@ -374,8 +375,8 @@ const splitAttached = (text) => {
 }
 // Claude turns an attached image path into "[Image #3]" and "[Image: source: /path]"; the image itself is shown separately.
 const IMAGE_MARK = /\[Image (?:#\d+|: source: [^\]\n]+)\]\s*/g
-// Claude Code wraps text you pasted in <pasted_content> tags; show the text alone.
-// (What Chief of Staff was told with it, shared/chieftold.js, isn't yours to read.)
+// Claude Code wraps text you pasted in <pasted_content> tags: the text alone is shown (unpaste). What
+// Chief of Staff was told with it (shared/chieftold.js) isn't yours to read.
 const normMsg = (t) => splitAttached(withoutTold(unpaste(t)).replace(IMAGE_MARK, '').replace(/<\/?image\b[^>]*>/g, '')).body.replace(/\s+/g, ' ').trim()
 // The agent's copy can differ from what was sent: Claude rewrites attachments, and text already
 // in its input box could get merged in. Containment covers both.
@@ -1486,7 +1487,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
                   {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={openFromChat} onBoard={() => setView('tasks')} />}
-                  {agent.caps?.subagents && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
+                  {(agent.caps?.subagents || agent.subagentModels?.length > 0 || !!agent.subagents) && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} onNote={setFlash} onAsk={(text) => send(text, { review: true })} />}
             {agent.asking && view === 'terminal' && (
               <div className="ask-strip" role="status">
                 <StatusDot status="blocked" />
@@ -1531,11 +1532,11 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               commandsUrl={agent.caps?.commands ? `/agents/${encodeURIComponent(agent.paneId)}/commands` : null}
               filesUrl={`/agents/${encodeURIComponent(agent.paneId)}/mentions`}
               historyUrl={agent.caps?.chat ? `/agents/${encodeURIComponent(agent.paneId)}/transcript` : null}
-              tools={<ModelChip agent={agent} account={account} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} onPicker={async (pk) => {
+              tools={<><ModelChip agent={agent} account={account} phone={variant === 'mobile'} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} onPicker={async (pk) => {
                 // (Its own model list: its command sent as a message is, or its keys pressed.)
                 if (pk.keys) { try { await api(`/agents/${pid}/keys`, { method: 'POST', body: { keys: pk.keys } }) } catch (e) { setFlash(e.message); return } } else if ((await send(pk.command)) === false) return
                 setView('terminal'); setTermFocus(Date.now())
-              }} />}
+              }} /><SubagentModelsChip agent={agent} onNote={setFlash} phone={variant === 'mobile'} /></>}
               onInteractive={() => { setView('terminal'); setTermFocus(Date.now()) }} phone={variant === 'mobile'} />
           </div>
               </>
