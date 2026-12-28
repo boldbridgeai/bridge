@@ -109,6 +109,7 @@ const PATHS = {
   'a:topbar': { none: 'What\'s pinned to the desktop\'s top bar; a phone\'s bar keeps to what needs you now, the rest in Today and a line under it' },
   'a:theme': { phone: 'Search › Color mode' },
   'a:ideas': { phone: 'Search › Add an idea' },
+  'a:today': { phone: 'Today', shows: '.m-today' },
   'a:cal': { phone: 'Today › Calendar', mac: true }, // the calendar reads macOS Calendar
   'a:mail': { phone: 'Today › Mail', mac: true },
   'a:triage': { phone: 'Search › Triage my inbox', mac: true },
