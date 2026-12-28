@@ -10,6 +10,10 @@
 //            that it went, and that another program has its port. When a page itself (a main frame) is
 //            refused, main.js shows the main window a page saying why, and opens any other again once
 //            the server has proved itself. (The app's own requests: ownline.js.)
+//   answer   and what comes back, before any of it is used (a page shown, a script run): held until the
+//            server has proved itself once more, since the answer began, and is still the start the
+//            request was let go to. Chromium sends a request whose connection closed unanswered again by
+//            itself, to whatever has the port then, and nothing asks request() about that.
 //   alias    another name for this computer at one of those ports (localhost, [::1], 0.0.0.0, …):
 //            refused outright, from source too. The app's server is only ever at 127.0.0.1, and
 //            another program can listen at the others while it does.
@@ -56,7 +60,9 @@ const byFrame = (e) => { try { return !e?.initiator || !!e.initiator.parent } ca
 // isServer(url), isAlias(url): what's at the server's address, and at another name for it. prove():
 // one proof, 'ok' | 'wrong' | 'slow' | 'down' (true and false for 'ok' and 'wrong'). patience: the
 // waits between proofs that weren't answered in time (each waits 3 s for its answer: about 15 s).
-function create({ bundled, isServer, isAlias = () => false, prove, patience = [500, 1000, 2000], wait = pause }) {
+// which(): the start of the server the app goes by now (any value that differs from one to the next).
+function create({ bundled, isServer, isAlias = () => false, prove, which = () => null, patience = [500, 1000, 2000], wait = pause }) {
+  const sent = new Map() // request id -> the start it was let go to
   let proven = false
   let last = null
   let proving = null
@@ -99,7 +105,21 @@ function create({ bundled, isServer, isAlias = () => false, prove, patience = [5
       try {
         if (isAlias(d.url)) return { cancel: true }
         if (!bundled || !isServer(d.url)) return { cancel: false }
-        return { cancel: !(await fresh()) }
+        const cancel = !(await fresh())
+        if (!cancel) {
+          sent.set(d.id, which())
+          if (sent.size > 5000) sent.delete(sent.keys().next().value) // (those that never got an answer)
+        }
+        return { cancel }
+      } catch { return { cancel: bundled } }
+    },
+    // Electron's webRequest.onHeadersReceived details: { cancel }.
+    async answer(d) {
+      try {
+        if (!bundled || !isServer(d.url)) return { cancel: false }
+        const to = sent.has(d.id) ? sent.get(d.id) : which()
+        sent.delete(d.id)
+        return { cancel: !(await fresh()) || which() !== to }
       } catch { return { cancel: bundled } }
     },
     // Whether a failed page load at url was one held back here (ERR_BLOCKED_BY_CLIENT).
@@ -109,12 +129,13 @@ function create({ bundled, isServer, isAlias = () => false, prove, patience = [5
 }
 
 // The gate in Electron, as main.js has it (and the tests, the same way): every request the session's
-// windows make through request() (then after(details, answer), before it goes); a frame never sends
-// its window anywhere; and a page held back, said to blocked(webContents, url).
+// windows make through request() (then after(details, answer), before it goes), and what comes back
+// through answer(); a frame never sends its window anywhere; and a page held back, said to blocked(webContents, url).
 function wire(gate, { session, app, after = () => {}, blocked = () => {} }) {
   session.webRequest.onBeforeRequest({ urls: ALL }, (d, cb) => {
     gate.request(d).then((r) => { try { after(d, r) } catch { /* it still goes as decided */ } cb(r) })
   })
+  session.webRequest.onHeadersReceived({ urls: ALL }, (d, cb) => { gate.answer(d).then((r) => cb(r.cancel ? { cancel: true } : {})) })
   app.on('web-contents-created', (_e, wc) => {
     if (wc.session === session) wc.on('will-navigate', (e) => { if (byFrame(e)) e.preventDefault() })
     wc.on('did-fail-load', (_ev, code, _desc, url, isMain) => { if (isMain && gate.blocked(code, url)) blocked(wc, url) })

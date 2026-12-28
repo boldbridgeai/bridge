@@ -53,6 +53,20 @@ const windowAuth = require(path.join(ROOT, 'desktop', 'windowauth.js'))
   ok(wrong === false && proofs === 1 && g.wrong(), 'a wrong answer: another program\'s, at once', { wrong, proofs })
   said = ['ok']
   await g.check()
+  // An answer: used only once the server has proved itself since it began, as the start the request went to.
+  let start = 'one'
+  const a = servergate.create({ bundled: true, isServer, isAlias, prove: async () => said.shift() ?? 'ok', which: () => start, patience: [1], wait: async () => {} })
+  const ask = async (id, before = () => {}) => { const d = { id, url: 'http://127.0.0.1:7999/', resourceType: 'mainFrame' }; const went = !(await a.request(d)).cancel; before(); return went && !(await a.answer(d)).cancel }
+  said = []
+  const same = await ask(1)
+  const others = await ask(2, () => { said = ['wrong'] })
+  const nothing = await ask(3, () => { said = ['down'] })
+  const held = await ask(4, () => { said = ['slow'] ; start = 'two' })
+  const next = await ask(5)
+  const elsewhere = await a.answer({ id: 6, url: 'http://localhost:5173/', resourceType: 'subFrame' })
+  ok(same && !others && !nothing && !held && next && !elsewhere.cancel, 'an answer is used once the server has proved itself again: not another program\'s, not one from a port nothing has now, nor one held up till the server had started anew; a project\'s app isn\'t asked', { same, others, nothing, held, next, elsewhere })
+  said = ['ok']
+  await g.check()
   const aliasProven = await g.request({ url: 'http://[::1]:7999/', resourceType: 'mainFrame' })
   const dev = servergate.create({ bundled: false, isServer, isAlias, prove: async () => false })
   const aliasDev = await dev.request({ url: 'http://localhost:7999/api/config', resourceType: 'xhr' })
@@ -666,6 +680,17 @@ else {
     ok(again.api === 'refused' && again.ws === 'refused' && !(await seen()).some((s) => s.startsWith('S ws ')), 'its feed gone: a terminal reconnecting is refused, and so is its API, until it proves itself again', again)
     await run(() => { globalThis.proveAs = 'ok' })
     await load(`${A}/`)
+
+    // A page asked for while it was proven, answered once another program has its port (Chromium sends a
+    // request that went unanswered again by itself): never shown, and said as one held back is.
+    await clear()
+    await load(`${A}/taken`)
+    await sleep(300)
+    const taken = { title: await title(), blocked: await run(() => globalThis.blocked.slice()), heard: await seen() }
+    ok(taken.title !== 'APP' && taken.blocked.includes(`${A}/taken`) && taken.heard.includes('S /taken'), 'an answer from another program that has taken the port since: its page isn\'t shown', taken)
+    await run(() => { globalThis.proveAs = 'ok' })
+    await load(`${A}/`)
+    ok((await title()) === 'APP', 'and the server\'s own page is, once it proves itself again')
 
     // Another name for this computer at the same port, the server proven: refused, as a page, its API
     // or a WebSocket, and that program hears nothing.

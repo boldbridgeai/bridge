@@ -339,6 +339,7 @@ const gate = servergate.create({
     const is = await windowAuth.proof({ port: SERVER_PORT, launch })
     return is === 'ok' && !(await letInWindows(launch)) ? 'slow' : is
   },
+  which: () => appKeys().launch, // (new with each start)
 })
 let devProven = false
 const serverProven = () => (BUNDLED ? gate.proven : devProven)

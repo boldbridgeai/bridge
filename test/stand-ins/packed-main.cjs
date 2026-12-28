@@ -99,8 +99,9 @@ class BrowserWindow extends EventEmitter {
 const LIVE = process.env.PACKED_LIVE === '1'
 let mayGo = (d, cb) => cb({ cancel: false })
 let headersOf = (d, cb) => cb({ requestHeaders: d.requestHeaders })
+let cameBack = (d, cb) => cb({})
 const jar = new Map()
-const liveSession = standIn('session', { cookies: { set: async (c) => { jar.set(c.name, c.value) }, remove: async () => {} }, webRequest: standIn('webRequest', { onBeforeRequest: (_f, fn) => { mayGo = fn || mayGo }, onBeforeSendHeaders: (_f, fn) => { headersOf = fn || headersOf } }), clearStorageData: async () => {}, clearCache: async () => {}, clearCodeCaches: async () => {} })
+const liveSession = standIn('session', { cookies: { set: async (c) => { jar.set(c.name, c.value) }, remove: async () => {} }, webRequest: standIn('webRequest', { onBeforeRequest: (_f, fn) => { mayGo = fn || mayGo }, onBeforeSendHeaders: (_f, fn) => { headersOf = fn || headersOf }, onHeadersReceived: (_f, fn) => { cameBack = fn || cameBack } }), clearStorageData: async () => {}, clearCache: async () => {}, clearCodeCaches: async () => {} })
 const windows = []
 // A request of a page's, as Chromium makes it: let go or held back by the session, given its cookies and
 // (to the API) the app's headers, then sent. answer: the response, or null when it was held back.
@@ -109,7 +110,9 @@ function pageAsks(url, type, answer, fail = () => {}) {
   const d = { id: `r${++asked}`, url, method: 'GET', resourceType: type }
   mayGo(d, ({ cancel }) => {
     if (cancel) return void answer(null)
-    const go = ({ requestHeaders }) => { http.get(url.replace(/^ws:/, 'http:'), { agent: false, headers: requestHeaders }, answer).on('error', fail) }
+    // (Its answer held back by the session: ended, as Chromium ends it.)
+    const got = (r) => { r.on('error', () => {}); cameBack({ ...d, statusCode: r.statusCode }, ({ cancel: no }) => { if (no) { r.destroy(); answer(null) } else answer(r) }) }
+    const go = ({ requestHeaders }) => { http.get(url.replace(/^ws:/, 'http:'), { agent: false, headers: requestHeaders }, got).on('error', fail) }
     const requestHeaders = jar.size ? { Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } : {}
     if (/^\/(m\/[^/]+\/)?api\//.test(new URL(url).pathname)) headersOf({ ...d, requestHeaders }, go)
     else go({ requestHeaders })

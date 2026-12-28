@@ -38,6 +38,8 @@ app.whenReady().then(async () => {
     const u = new URL(q.url, 'http://x')
     // /go?to=: a redirect, as a linked computer's page can answer one.
     if (u.pathname === '/go') { s.writeHead(302, { location: u.searchParams.get('to') || '/' }); s.end(); return }
+    // /taken: asked for while the server was there, answered by another program that has its port since.
+    if (u.pathname === '/taken') globalThis.proveAs = 'wrong'
     s.setHeader('content-type', 'text/html')
     const frame = u.searchParams.get('frame')
     s.end(page('APP', frame ? `<iframe src="${frame}" style="border:0;width:400px;height:300px"></iframe>` : ''))
