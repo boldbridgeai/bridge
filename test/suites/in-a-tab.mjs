@@ -145,7 +145,7 @@ try {
     const uses = { it: await from(`/bots/${id}/tokens`, NOTHING, pass), other: await from(`/bots/${beacon}/tokens`, NOTHING, pass), else: await from(`/bots/${spare}/create`, { rev: 1 }, pass), again: (await tried(tab('/terminal-code', { code: last, ask: yours.ask }))).status }
     ok(uses.it.code !== 'terminalCode' && uses.other.code === 'terminalCode' && uses.else.code === 'terminalCode' && uses.again === 409, 'for that bot\'s tokens, and nothing else; the code is good once', uses)
     const shown = kit.log()
-    ok(/asks to set its tokens \(Atlas\)/.test(shown) && /asks to make a bot from its draft \(Ledger\)/.test(shown) && /for that and nothing else/.test(shown), 'the terminal says what for, and which bot')
+    ok(/is asked, on its page or with bridge-ai in a terminal, to set its tokens \(Atlas\)\./.test(shown) && / to make a bot from its draft \(Ledger\)\./.test(shown) && /for that and nothing else/.test(shown), 'the terminal says what for, and which bot')
     for (const [mode, width] of [['dark', 1280], ['light', 390], ['dark', 390], ['light', 320]]) {
       const other = await draftOn(kit, `Tally ${width}`)
       const x = await page(b, kit.url, { mode, theme: 'sky', width, height: width < 700 ? 780 : 860 })
@@ -167,7 +167,7 @@ try {
   })
 
   await part('no app and no terminal', async () => {
-    const kit = await startKit('in-a-tab-none', { config: { trials: { 'slack-bot': true } } })
+    const kit = await startKit('in-a-tab-none', { config: { trials: { 'slack-bot': true } }, env: { BRIDGE_TEST_TERMINAL: '' } })
     kits.push(kit)
     await kit.api('/setup', { name: 'Tester' })
     const x = await kit.api('/bots', { name: 'Atlas' })

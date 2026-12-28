@@ -5,7 +5,7 @@
 const passes = []
 let ask = null // { say, id, yes, no }
 let show = null
-const OURS = /^\/api\/(bots|connections|account)(\/|\?|$)/
+const OURS = /^\/api\/(bots|connections|account|relay|machines|settings)(\/|\?|$)/
 export const codeHeaders = (url) => (passes.length && OURS.test(url) ? { 'x-bridge-code': passes.join(',') } : {})
 export const codeAsked = (status, data, asked) => status === 403 && data?.code === 'terminalCode' && !asked.includes('terminalCode') && !!show
 export const onCodeAsked = (fn) => { show = fn; return () => { if (show === fn) show = null } }

@@ -311,7 +311,7 @@ try {
     ok((await desk.api('/account')).signedIn, 'setup: Desk is signed in')
     const tries = [await x.request('POST', via('/api/account/offer'), { grant: 'x' }), await x.request('POST', via('/api/account/offer'), { grant: 'x' }, SAYS), await deskWindow('/api/account/offer', { grant: 'x' })]
     ok(tries.every((r) => refused(r) && /^Only another of your computers hands/.test(r.json.error)) && !(await studio.api('/account')).signedIn, 'through Desk, Studio takes no sign-in', tries)
-    const r = await desk.api('/account/others', { ids: [S.id] })
+    const r = await desk.you('/account/others', { ids: [S.id] })
     const st = await studio.api('/account')
     ok(r.results?.[0]?.ok === true && st.signedIn && st.account?.email === email, 'control: Desk itself signs Studio in too', [r.results, st.signedIn])
   })

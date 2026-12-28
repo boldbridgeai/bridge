@@ -572,6 +572,9 @@ const keep = (id, s) => {
 // as each last said in its summary: those it keeps out (keepOut), or, with a guardrail set there,
 // the only ones it lets in (letIn), so one it hasn't let in yet sees nothing of it either. What this
 // one shows of them, it hides from that device.
+// Linked, and one of yours: not one a program linked, or that linked back with a code of this one's, and
+// nobody has kept yet.
+export const isYours = (id) => { const m = byId(id); return m?.state === 'linked' && !m.held && !m.unkept }
 const hides = (s, deviceId) => !!s && (s.keepOut?.includes(deviceId) || (Array.isArray(s.letIn) && !s.letIn.includes(deviceId)))
 export const keptFrom = (deviceId) => new Set(deviceId ? conf.machines.filter((m) => hides(kept.get(m.id), deviceId)).map((m) => m.id) : [])
 // for: the device of this computer's that asks (its id here), from whom what a computer that keeps it

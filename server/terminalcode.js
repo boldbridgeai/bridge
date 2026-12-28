@@ -1,9 +1,10 @@
 // With no Bridge AI app on this computer (npm start, Docker) there's no window of its to do what only
-// you may do in (a bot's tokens, Create), and its page can't be told from a program's. So besides a
-// phone paired and kept, the page takes a code: Bridge AI shows it in the terminal it runs in, you type
-// it on the page, and that page may do that one thing, for a quarter of an hour. Whoever asks has tries
-// of their own (ask), so a program guessing never uses up yours. Only where there's a terminal to show it
-// in (or a container's log): written to a file, any program here could read it.
+// you may do in (a bot's tokens, Create, a phone removed), and its page can't be told from a program's. So
+// besides a phone paired and kept, the page takes a code: Bridge AI shows it in the terminal it runs in, you
+// type it on the page (or where bridge-ai asks for it, in another terminal), and whoever typed it may do that
+// one thing, for a quarter of an hour. Whoever asks has tries of their own (ask), so a program guessing never
+// uses up yours. Only where there's a terminal to show it in (or a container's log): written to a file, any
+// program here could read it.
 import { randomInt, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 
@@ -15,6 +16,7 @@ const ASKS = 10 // askers a code
 const LIVE = 6 // codes shown and good at once, each for something else
 const inDocker = !!process.env.BRIDGE_DOCKER || fs.existsSync('/.dockerenv')
 const inTerminal = process.stdout.isTTY === true || inDocker || process.env.BRIDGE_TEST_TERMINAL === '1'
+export const shows = inTerminal
 export const where = inDocker && !process.stdout.isTTY ? 'in its container\'s log (docker logs)' : 'in the terminal it runs in'
 const codes = new Map() // what's asked for -> [{ digits, at, asks: Map(ask -> tries left) }], the newest last
 const grants = new Map() // a page's pass -> { until, action }
@@ -40,7 +42,7 @@ export function show(action, what, name = 'this computer') {
     code = { digits: String(randomInt(0, 100_000_000)).padStart(8, '0'), at: now, asks: new Map() }
     codes.set(action, [...(codes.get(action) || []), code])
     const said = String(what).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').slice(0, 160) // eslint-disable-line no-control-regex
-    console.log(`\nBridge AI's page on ${name} asks to ${said}.\nIf that's you, type this code there: ${code.digits.slice(0, 4)} ${code.digits.slice(4)} (good for ten minutes, for that and nothing else). If it isn't, do nothing.\n`)
+    console.log(`\nBridge AI on ${name} is asked, on its page or with bridge-ai in a terminal, to ${said}.\nIf that's you, type this code there: ${code.digits.slice(0, 4)} ${code.digits.slice(4)} (good for ten minutes, for that and nothing else). If it isn't, do nothing.\n`)
   }
   const id = randomUUID()
   code.asks.set(id, TRIES)

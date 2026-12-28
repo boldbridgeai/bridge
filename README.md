@@ -599,6 +599,7 @@ docker compose exec bridge bridge-ai pair          # shows a QR code: scan it wi
 - **What's kept**: three volumes. Your home folder in the container (every agent's sign-in, git and SSH settings, agents you install), Bridge AI's data folder, and `~/code` for your repos.
 - **Restarts**: after a crash or a reboot it starts again and reconnects to the relay. `docker compose exec bridge bridge-ai status` shows how it's doing.
 - **Updates**: `docker compose pull && docker compose up -d`.
+- **A code**: once it keeps a phone, or is signed in to your Bold Bridge account, what could cut it off asks for a code first: another relay, a phone removed, signing out. The code is in `docker compose logs bridge`; without Docker, it's in the terminal Bridge AI runs in.
 - **No open port**: your phone comes in through the relay. For a browser on that device or over `ssh -L 7420:127.0.0.1:7420`, see the comments in [docker-compose.yml](docker-compose.yml); the port stays on 127.0.0.1.
 - **Usage stats and crash reports**: on, as anywhere else. With no window of Bridge AI to show the card that says so, the log says so as it starts, and nothing is sent for its first day. `BRIDGE_TELEMETRY: "0"` under `environment` turns them off ([PRIVACY.md](PRIVACY.md#usage-stats-on-unless-you-turn-them-off)).
 

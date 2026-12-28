@@ -87,6 +87,7 @@ try {
   await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)
   await desk.you('/machines', { link: (await studio.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Desk')?.online && (await desk.api('/machines')).machines.find((m) => m.name === 'Studio')?.online, 30000)), 'Studio and Desk are linked, each reaching the other')
+  await studio.you(`/relay/devices/${(await studio.api('/relay')).devices.find((d) => d.name === 'Desk').id}/keep`, {})
   // (No service worker: in WebKit what a page asks for once one has it skips the test's routes.)
   const s = await page(b, studio.url, { mode: 'light', theme: 'sky', before: noServiceWorker, window: studio.windowSecret })
   pages.push(s)
