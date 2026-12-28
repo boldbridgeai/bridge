@@ -24,16 +24,18 @@
 //   they're written, never before they're finished, with what it's doing meanwhile. A send held
 //   while you talk: said, shown with Stop and Send now (and in another window), stopped by Stop or
 //   by saying "stop", sent by Send now or once its three seconds are up. A helper's report said
-//   aloud. The Talk key held anywhere, the desktop app's key, and another key picked in Settings ›
-//   Meetings & Voice › Spoken Answers (Talk to Chief of Staff: the key, follow-up listening, spoken
-//   reports, and a key that's your dictation key too said so). The desktop app's side of the key
-//   (desktop/macmode.js, bridgekeys stood in for). On a phone through the relay: the Chief tab held
+//   aloud. The Talk key held anywhere, and the desktop app's. The desktop app's side of the key
+//   (desktop/talkkey.js, keyhear.js, bridgekeys a stand-in program): its listener ended by force and
+//   heard again by itself, whichever key it is, then said when it can't be; Input Monitoring not on
+//   yet; another app having it; Wayland. With that behind the page, the key picked in Settings ›
+//   Meetings & Voice › Spoken Answers as dictation's is: recorded, on the button, a key that's another
+//   of yours said there and beside dictation's, off, back. On a phone through the relay: the Chief tab held
 //   down talks, the card fits the phone with a long name, a held send stopped there.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, noServiceWorker, phoneNotes, phoneSaw, asPerson, TEST, ROOT, OUT } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, noServiceWorker, phoneNotes, phoneSaw, asPerson, TEST, ROOT, OUT, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, done } = checks('talk-chief')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -138,44 +140,120 @@ await part('sends held a moment', async () => {
   off.open()
   ok(off.report('Report from x') === 'Report from x', 'with spoken reports off: as it is')
 })
+// The desktop app's side of the key (desktop/talkkey.js, keyhear.js), with bridgekeys stood in for by
+// stand-ins/bridgekeys.cjs, a program of its own as the real one is: its presses made through its
+// stdin, and ended as macOS or a crash would end it.
+const req = createRequire(import.meta.url)
+const talkDesk = req(path.join(ROOT, 'desktop', 'talkkey.js'))
+const dictDesk = req(path.join(ROOT, 'desktop', 'dictation.js'))
+const K = { ...(await import(path.join(ROOT, 'shared', 'dictation', 'keys.js'))), ...(await import(path.join(ROOT, 'shared', 'dictation', 'platform.js'))) }
+const desktopKey = (o = {}) => {
+  const got = { did: [], lines: [], told: [], procs: [], allowed: true, taken: '' }
+  const facts = o.facts || { platform: 'darwin', arch: 'arm64', desktop: true, helper: true }
+  const spawnFn = (_bin, args) => {
+    const p = spawn(process.execPath, [path.join(TEST, 'stand-ins', 'bridgekeys.cjs'), ...args], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, BRIDGEKEYS_LISTEN: got.allowed ? 'yes' : 'no', BRIDGEKEYS_TAKEN: got.taken } })
+    got.procs.push({ args: args.join(' '), p })
+    p.on('exit', () => { got.procs.find((x) => x.p === p).gone = true })
+    return p
+  }
+  const shortcuts = new Map()
+  const k = talkDesk.start({
+    ROOT, globalShortcut: { register: (a, fn) => { if (got.taken === a) return false; shortcuts.set(a, fn); return true }, unregister: (a) => shortcuts.delete(a) },
+    hears: async () => ({ lib: K, facts, g: K.globalKey(facts) }), sources: { ...dictDesk.SOURCES, helperSource: (x) => dictDesk.helperSource({ ...x, spawnFn }) },
+    leaving: () => got.leaving === true, log: (l) => got.lines.push(l), down: (at, key) => { got.did.push(['down', key]); o.down?.(at) }, up: (at, x) => { got.did.push(['up', !!x.gone]); o.up?.(at) }, cancel: () => got.did.push(['cancel']), onStatus: (s) => { got.told.push(s); o.onStatus?.(s) }, fnUsage: async () => 'emoji', wait: 5000, again: 150,
+  })
+  const now = () => got.procs.filter((x) => !x.gone).at(-1)
+  return Object.assign(got, { k, now, shortcuts, set: async (key, background = true) => { await k.ready; await k.apply({ talk: { key, background } }) }, press: () => now().p.stdin.write('press\n'), release: () => now().p.stdin.write('release\n'), end: () => now().p.kill('SIGKILL') })
+}
 await part('the Talk key, in the desktop app', async () => {
-  const { create, TALK_KEYS, TALK_CODES, HOLD_MS } = createRequire(import.meta.url)(path.join(ROOT, 'desktop', 'macmode.js'))
-  const keys = await import(path.join(ROOT, 'shared', 'dictation', 'keys.js'))
-  const server = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8')
-  ok(server.includes(`const TALK_KEYS = ${JSON.stringify(TALK_KEYS).replace(/","/g, "', '").replace(/^\["/, "['").replace(/"\]$/, "']")}`), 'the server offers the keys the app takes', TALK_KEYS)
-  ok(TALK_KEYS[0] === 'Control+Shift+Space' && TALK_KEYS.every((k) => JSON.stringify(keys.macKey(k)) === JSON.stringify(TALK_CODES[k])), '⌃⇧Space first; each key\'s code as dictation\'s keys have it', TALK_KEYS)
-  const taken = ['Alt+Space', 'Alt+Shift+Space', 'Control+Space', 'Control+Alt+Space', 'Command+Space', 'Alt+Command+Space', 'Control+Command+Space', 'Alt+Command+A', 'Command+Shift+J', 'Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command+T', 'Control+Alt+Command+.', 'Control+Alt+Command+Space', 'Control+Alt+Command+P']
-  const same = (a, b) => a.split('+').sort().join() === b.split('+').sort().join()
-  ok(TALK_KEYS.every((k) => !taken.some((x) => same(x, k))), 'none is one macOS or Bridge AI uses already (dictation\'s ⌥Space, Computer Use\'s ⌥⇧Space and the others, input sources, Spotlight)')
-  const did = []
-  const lines = []
-  const told = []
-  const srcs = []
-  let answer = () => ({ ready: true })
-  const listen = (o) => { const me = { ...o, stop() { did.push(['stopped', o.code]) } }; srcs.push(me); setTimeout(() => { const a = answer(o); if (a) o.onState(a) }, 5); return me }
-  const gs = { register: (k) => { did.push(['register', k]); return true }, unregister: () => {} }
-  const m = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, wait: 400, log: (l) => lines.push(l), talkDown: (at) => did.push(['down', at]), talkUp: (at, o) => did.push(['up', at, o.tap]), talkPress: () => did.push('press'), report: (x) => told.push(x) })
-  m.apply({ menuBar: true, mac: { talkKey: 'Control+Shift+Space', heard: true } })
-  await sleep(30)
-  const src = srcs.find((x) => x.code === 49 && x.mods === (4096 | 512))
-  ok(!!src && told.at(-1)?.talkKey === 'Control+Shift+Space' && told.at(-1)?.talkKeyOk === true && !did.some((d) => d[0] === 'register'), 'heard held and let go from any app (bridgekeys), not a press-only shortcut; told it\'s on', told.at(-1))
-  ok(lines.some((l) => /^Talk key: ⌃⇧Space is on: held in any app, you talk to your Chief of Staff/.test(l)), 'written in the app\'s log, in macOS\'s marks', lines)
-  src.onDown(1000); src.onUp(1080)
-  ok(JSON.stringify(did.slice(-2)) === JSON.stringify([['down', 1000], ['up', 1080, true]]), `down at once; let go within ${HOLD_MS} ms: a tap`, did.slice(-2))
-  src.onDown(2000); src.onDown(2010); src.onUp(2900)
-  ok(did.filter((d) => d[0] === 'down').length === 2 && JSON.stringify(did.at(-1)) === JSON.stringify(['up', 2900, false]), 'held: down once, then let go, not a tap', did.slice(-3))
-  m.apply({ menuBar: true, mac: { talkKey: null, heard: true } })
-  ok(did.some((d) => d[0] === 'stopped' && d[1] === 49) && told.at(-1)?.talkKey === null, 'off: no longer heard', told.at(-1))
-  m.stop()
-  answer = () => ({ error: 'taken', by: 'SomeApp' })
-  const lines2 = []
-  const told2 = []
-  const m2 = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, wait: 400, log: (l) => lines2.push(l), talkDown: () => {}, talkUp: () => {}, report: (x) => told2.push(x) })
-  m2.apply({ menuBar: true, mac: { talkKey: 'Control+Shift+Space', heard: true } })
-  await sleep(40)
-  ok(told2.at(-1)?.talkKeyOk === false && lines2.some((l) => /⌃⇧Space couldn't be taken \(SomeApp uses it\), so it works only in Bridge AI's window: pick another in Settings › Meetings & Voice › Spoken Answers\./.test(l)), 'another app has it: said, and told, never silent', lines2)
-  m2.stop()
-  ok(/talkDown:/.test(fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')) && /bridge-talk-key/.test(fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')), 'and the app tells the main window\'s page')
+  ok(K.TALK_KEY === 'Control+Shift+Space' && !['Alt+Space', 'Alt+Shift+Space', 'Control+Space', 'Control+Alt+Space', 'Command+Space', 'Alt+Command+Space', 'Control+Command+Space', 'Alt+Command+A', 'Command+Shift+J'].includes(K.TALK_KEY) && K.keyUse(K.TALK_KEY, 'darwin') === null, '⌃⇧Space unless another is picked: none of macOS\'s, dictation\'s, Computer Use\'s or Ask\'s')
+  ok(K.keyUse('Command+C', 'darwin') === 'apps' && K.keyUse('Control+C', 'win32') === 'apps' && K.keyUse('Command+Space', 'darwin') === 'system' && K.keyUse('Super+D', 'win32') === 'system' && !K.keyUse('Control+Alt+K', 'darwin') && !K.keyUse('F5', 'win32') && !K.keyUse('Fn', 'darwin'), 'a key macOS, Windows or most apps use themselves is known for one')
+  const d = desktopKey()
+  await d.set('Control+Shift+Space')
+  const code = (k) => { const m = K.macKey(k); return `hotkey ${m.code} ${m.mods}` }
+  ok(d.procs.length === 1 && d.procs[0].args === code('Control+Shift+Space') && d.k.status().active && d.k.status().mode === 'hold', 'on a Mac: heard held and let go from any app, by bridgekeys', d.k.status())
+  ok(d.lines.some((l) => /^Talk key: ⌃⇧Space is on: held in any app, you talk to your Chief of Staff/.test(l)), 'written in the app\'s log, in macOS\'s marks', d.lines)
+  d.press(); await until(() => d.did.length === 1, 3000, 20)
+  d.release(); await until(() => d.did.length === 2, 3000, 20)
+  ok(JSON.stringify(d.did) === '[["down","Control+Shift+Space"],["up",false]]', 'down, and let go', d.did)
+  // Its listener ended by itself (3.31.0-beta.2's Talk key stayed dead until Bridge AI was opened again).
+  const comesBack = async (name, args) => {
+    const n = d.procs.length
+    const from = d.lines.length
+    d.press(); await until(() => d.did.at(-1)?.[0] === 'down', 3000, 20)
+    d.end()
+    await until(() => d.k.status().lost === 'again', 3000, 10)
+    ok(d.did.at(-1)?.[0] === 'up' && d.did.at(-1)[1] === true && d.told.some((s) => s.lost === 'again' && !s.active), `${name}: its listener ended while it was held: let go of, and said`, d.did.slice(-2))
+    ok(d.lines.slice(from).some((l) => /^Talk key: .+ stopped being heard \(its listener ended[^)]*\): heard again in a moment\.$/.test(l)), `${name}: in the log, in the words the fresh-install check knows`, d.lines.slice(from))
+    await until(() => d.k.status().active, 5000, 20)
+    d.press(); await until(() => d.did.at(-1)?.[0] === 'down', 3000, 20)
+    d.release(); await until(() => d.did.at(-1)?.[0] === 'up', 3000, 20)
+    ok(d.procs.length === n + 1 && d.now()?.args === args && d.k.status().lost === null && JSON.stringify(d.did.slice(-2).map((x) => [x[0], x[1] === true])) === '[["down",false],["up",false]]', `${name}: heard again by itself, and the key works`, { procs: d.procs.map((x) => x.args), did: d.did.slice(-2) })
+  }
+  await comesBack('the usual key', code('Control+Shift+Space'))
+  // The app ending: an update's installer stops all its programs at once, and the listener goes a moment
+  // before the app hears of it (the fresh-install check of 3.31.0-beta.2: both keys' within 3 ms). Not a fault, so not logged.
+  const quiet0 = [d.lines.length, d.procs.length, d.told.length]
+  d.end()
+  await sleep(20)
+  d.leaving = true
+  await sleep(600)
+  ok(JSON.stringify([d.lines.length, d.procs.length, d.told.length]) === JSON.stringify(quiet0) && !d.now(), 'the app ending, its listener a moment before it: nothing in the log, nothing started', d.lines.slice(quiet0[0]))
+  // ...and the quit called off (a window with unsaved changes kept it): the key comes back.
+  d.leaving = false
+  ok(!!(await until(() => d.k.status().active && d.now(), 5000, 20)) && /heard again in a moment\.$/.test(d.lines[quiet0[0]] || ''), 'the quit called off: said, and heard again', d.lines.slice(quiet0[0]))
+  await d.set('Control+Alt+K')
+  await comesBack('one recorded in Settings', code('Control+Alt+K'))
+  await d.set('Fn')
+  ok(d.now().args === 'modifier fn' && d.k.status().active && d.k.status().fnUsage === 'emoji', 'one key on its own (Fn): heard, with what macOS does with 🌐', d.k.status())
+  await comesBack('one key on its own', 'modifier fn')
+  d.press(); await until(() => d.did.at(-1)?.[0] === 'down', 3000, 20)
+  d.now().p.stdin.write('other\n')
+  ok(!!(await until(() => d.did.at(-1)?.[0] === 'cancel', 3000, 20)), 'another key pressed with it: not Talk after all')
+  // Three times in ten minutes: then it waits, and says so.
+  for (let i = 0; i < 2; i++) { d.end(); await until(() => d.k.status().lost === 'again', 3000, 10); await until(() => d.k.status().active, 5000, 20) }
+  const n = d.procs.length
+  d.end()
+  await until(() => d.k.status().lost === 'stopped', 3000, 10)
+  await sleep(500)
+  ok(d.k.status().lost === 'stopped' && d.procs.length === n && /it stopped three times in ten minutes, so it waits until/.test(d.lines.at(-1)), 'it stopped three times in ten minutes: not started on and on, told to Settings and the Talk button, and in the log', { status: d.k.status(), line: d.lines.at(-1) })
+  await d.k.retry()
+  d.press(); await until(() => d.did.at(-1)?.[0] === 'down', 3000, 20)
+  d.release(); await until(() => d.did.at(-1)?.[0] === 'up', 3000, 20)
+  ok(d.k.status().active && d.k.status().lost === null && d.did.at(-1)[0] === 'up', 'Try Again: heard again', d.k.status())
+  // While a new key is recorded in Settings nothing is heard, so its keys reach the page.
+  await d.k.rest(true)
+  const quiet = !!(await until(() => !d.now(), 3000, 20))
+  await d.k.rest(false)
+  ok(quiet && d.now()?.args === 'modifier fn' && d.k.status().active, 'while a new key is recorded none is heard, and it is again after', { quiet })
+  // Fn before Input Monitoring is on: the usual key meanwhile.
+  d.allowed = false
+  await d.set(null); await d.set('Fn')
+  ok(d.k.status().needs === 'input-monitoring' && d.k.status().fallback === 'Control+Shift+Space' && d.k.status().active && d.now().args === code('Control+Shift+Space'), 'Fn with no Input Monitoring yet: needed, and ⌃⇧Space works meanwhile', d.k.status())
+  d.allowed = true
+  await d.k.retry()
+  ok(d.now().args === 'modifier fn' && !d.k.status().needs, 'allowed: Fn')
+  // Another app has it.
+  d.taken = String(K.macKey('Control+Alt+K').code)
+  await d.set('Control+Alt+K')
+  ok(d.k.status().taken === 'app' && !d.k.status().active && d.lines.some((l) => /⌃⌥K couldn't be taken \(another app has it\), so it works only in Bridge AI's window: pick another in Settings › Meetings & Voice › Spoken Answers\./.test(l)), 'another app has it: said, and told, never silent', d.lines.at(-1))
+  await d.set('Control+Shift+Space', false)
+  ok(!!(await until(() => !d.now(), 3000, 20)) && !d.k.status().active, 'not from other apps: nothing listens')
+  await d.set(null)
+  ok(!!(await until(() => !d.now(), 3000, 20)) && d.k.status().off === true && /^Talk key: off/.test(d.lines.at(-1)), 'off: nothing listens', d.k.status())
+  d.k.stop()
+  // The other systems, as dictation's key is heard there.
+  const wayland = desktopKey({ facts: { platform: 'linux', arch: 'x64', desktop: true, wayland: true, session: 'KDE', portal: true, electron: 45 } })
+  await wayland.set('Control+Shift+Space')
+  wayland.shortcuts.get('Control+Shift+Space')?.()
+  ok(wayland.k.status().mode === 'toggle' && wayland.k.status().active && JSON.stringify(wayland.did.map((x) => x[0])) === '["down","up"]', 'Wayland: heard as a press, so each press is a tap', { status: wayland.k.status(), did: wayland.did })
+  const sway = desktopKey({ facts: { platform: 'linux', arch: 'x64', desktop: true, wayland: true, session: 'sway', portal: false } })
+  await sway.set('Control+Shift+Space')
+  ok(sway.k.status().mode === null && !!sway.k.status().why && !sway.k.status().active, 'where a key can\'t be heard from other apps, it says so', sway.k.status())
+  for (const x of [wayland, sway]) x.k.stop()
+  const main = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
+  const files = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop', 'package.json'), 'utf8')).build.files
+  ok(/startTalkKey\(\)/.test(main) && /bridge-talk-key/.test(main) && files.includes('talkkey.js') && files.includes('keyhear.js'), 'and the app starts it, tells the main window\'s page, and has both in its build')
 })
 
 // ---------- The computer's side ----------
@@ -289,10 +367,16 @@ try {
 
   await part('the Talk key\'s settings', async () => {
     const c = (await kit.api('/config')).talk
-    ok(c.key === 'Control+Shift+Space' && c.keys.length === 3 && !c.clash && c.follow === true && c.reports === true, 'the Talk key ⌃⇧Space, follow-up listening and spoken reports on, to start with', c)
+    ok(c.key === 'Control+Shift+Space' && c.background === IS_MAC && !c.clash && c.follow === true && c.reports === true, 'the Talk key ⌃⇧Space (from other apps on a Mac; elsewhere once turned on), follow-up listening and spoken reports on, to start with', c)
     await kit.api('/settings', { dictation: { key: 'Control+Shift+Space' } }, 'PATCH')
-    ok((await kit.api('/config')).talk.clash === 'dictation', 'your dictation key too: said, and it does dictation')
-    await kit.api('/settings', { dictation: { key: null } }, 'PATCH')
+    const both = await kit.api('/config')
+    ok(both.talk.clash === 'dictation' && both.dictation.clash === 'talk' && (await kit.api('/calls')).talk.key === null, 'your dictation key too: said for both, it does dictation, and the desktop app doesn\'t take it for Talk', { talk: both.talk, dictation: both.dictation.clash })
+    await kit.api('/settings', { dictation: { key: null }, talk: { key: 'Control+Alt+K' } }, 'PATCH')
+    const any = await kit.api('/calls')
+    ok((await kit.api('/config')).talk.key === 'Control+Alt+K' && any.talk.key === 'Control+Alt+K' && (!IS_MAC || any.mac.pilotAvoid.includes('Control+Alt+K')), 'any key can be the Talk key, and Computer Use never moves to it', any.talk)
+    await kit.api('/settings', { talk: { key: 'Space' } }, 'PATCH')
+    ok((await kit.api('/config')).talk.key === 'Control+Shift+Space', 'one that can\'t be a key (Space alone): the usual one')
+    await kit.api('/settings', { dictation: { key: null }, talk: { key: null } }, 'PATCH')
   })
 
   // ---------- In the browser ----------
@@ -345,7 +429,7 @@ try {
       await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
       const btn = p.locator('.topbar .talk-btn')
       await btn.waitFor({ timeout: 15000 })
-      ok(/Talk/.test(await btn.innerText()) && /⌃⇧Space|Ctrl\+Shift\+Space/.test(await btn.getAttribute('title')), `${mode}: Talk in the top bar, its key in its tip`, await btn.getAttribute('title'))
+      ok(/Talk/.test(await btn.innerText()) && /⌃⇧Space|Ctrl\+Shift\+Space/.test(await btn.innerText()) && /⌃⇧Space|Ctrl\+Shift\+Space/.test(await btn.getAttribute('title')), `${mode}: Talk in the top bar, with its key`, await btn.getAttribute('title'))
       const n0 = chiefGot().length
       said.push('how is the payments agent doing')
       // (Its place once the agents are in: "3 to review" comes with them, and moves it along.)
@@ -552,29 +636,143 @@ try {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'up', at: Date.now() } })))
     ok(!!(await until(() => chiefGot().slice(n1).find((x) => x.text.startsWith('(Said out loud) From another app.')), 15000, 200)), 'the desktop app\'s key, heard from any app: the same')
     await p.locator('.talk-card .talk-end').click()
-    // Another key picked in Settings.
-    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'spoken' } })))
+    ok(real(errors).length === 0, 'no page errors', errors)
+    await ctx.close()
+  })
+
+  // The key picked in Settings as dictation's is, with the desktop app's own side of it behind the page
+  // (desktop/talkkey.js on the stand-in bridgekeys; only Electron's windows are stood in for).
+  await part('the Talk key picked in Settings', async () => {
+    let pg = null
+    const tell = (detail) => pg?.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: x })), detail).catch(() => {})
+    const d = desktopKey({ down: (at) => tell({ type: 'down', at }), up: (at) => tell({ type: 'up', at }), onStatus: () => tell({ type: 'status', status: d.k.status() }) })
+    await d.k.ready
+    const { ctx, p, errors } = await page(b, kit.url, { width: 1360, height: 900, before: async (c) => {
+      await before(c)
+      await c.exposeFunction('__talkKey', async (op) => { if (op === 'look') await d.k.apply(await kit.api('/calls')); return op === 'retry' ? d.k.retry() : d.k.status() })
+      await c.exposeFunction('__restKeys', (on) => d.k.rest(on))
+      await c.route(/\/api\/fix(\?|$)/, (r) => r.fulfill({ json: { mac: true, win: false, app: { name: 'Bridge AI', desktop: true }, panes: {}, restart: [], tools: {}, canReset: true, desktop: null, asked: null } }))
+      await c.addInitScript(() => {
+        const st = { mode: 'hold', via: 'bridgekeys', key: 'Alt+Space', background: true, active: true, lone: { keys: ['Fn', 'RightAlt'], asks: 'input-monitoring' }, paste: { can: false } }
+        window.__asked = []
+        window.bridgeApp = {
+          platform: 'darwin', desktop: true, talkKey: (op) => window.__talkKey(op || 'status'), restKeys: (on) => window.__restKeys(on),
+          dictateStatus: async () => st, dictateConfigure: async (x) => ({ ...st, key: x.key || 'Alt+Space' }),
+          permission: { kinds: async () => ['microphone', 'input-monitoring'], status: async (k) => (k === 'input-monitoring' && !window.__listen ? 'ask' : 'ok'), ask: async (k) => { window.__asked.push(k); return 'asked' }, open: async () => 'opened', reset: async () => 'asked', canReset: async () => true },
+          fixTile: async () => true, closeFixTile: async () => true,
+        }
+      })
+    } })
+    pg = p
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await d.k.apply({ talk: (await kit.api('/calls')).talk ?? { key: 'Control+Shift+Space', background: true } })
+    const settings = async (section) => { await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: x } })), section) }
+    const press = async (...keys) => { for (const k of keys) await p.keyboard.down(k); for (const k of keys.reverse()) await p.keyboard.up(k) }
+    const talkKeyIs = (k) => until(async () => (await kit.api('/config')).talk.key === k, 5000, 100)
+    const top = p.locator('.topbar .talk-btn')
+    await settings('spoken')
     const sec = p.locator('.st-talk')
-    await sec.waitFor({ timeout: 10000 })
+    await sec.locator('.dict-key').waitFor({ timeout: 10000 })
     const words = await sec.innerText()
-    ok(/Talk to Chief of Staff/.test(words) && /Talk key/.test(words) && /Listen for a follow-up/.test(words) && /Say reports aloud/.test(words), 'Settings › Meetings & Voice › Spoken Answers: Talk to Chief of Staff, its key and two switches', words)
-    await shot(p, `${tag}talk-chief-settings`)
-    await sec.locator('select').selectOption('Control+Alt+Shift+Space')
-    await until(async () => (await kit.api('/config')).talk.key === 'Control+Alt+Shift+Space', 5000, 100)
-    await p.keyboard.press('Escape')
+    ok(/Talk to Chief of Staff/.test(words) && /⌃⇧Space/.test(words) && /Change/.test(words) && /Turn off/.test(words) && /Works while Bridge AI is in the background/.test(words) && /Or hold one key/.test(words) && /Listen for a follow-up/.test(words) && /Say reports aloud/.test(words) && !(await sec.locator('select').count()), 'Settings › Meetings & Voice › Spoken Answers: the Talk key as dictation\'s is (Change, Turn off, from other apps, one key on its own), no list to pick from', words)
+    ok(/⌃⇧Space/.test(await top.innerText()), 'the top bar\'s Talk shows it', await top.innerText())
+    await shot(p, `${tag}talk-key-settings`)
+    // Any key: recorded, kept, heard from other apps, and on the button.
+    const change = sec.locator('.key-change')
+    await change.click()
+    ok(/Press the keys…/.test(await sec.locator('.dict-key').innerText()) && !!(await until(() => !d.now(), 3000, 20)), 'Change: Press the keys…, and none of Bridge AI\'s own keys is heard meanwhile')
+    await press('Control', 'Alt', 'KeyK')
+    ok(!!(await talkKeyIs('Control+Alt+K')) && !!(await until(async () => /⌃⌥K/.test(await sec.locator('.dict-key').innerText()) && /⌃⌥K/.test(await top.innerText()), 5000, 100)), 'any key pressed is the Talk key, in Settings and on the button', { sec: await sec.locator('.dict-key').innerText(), top: await top.innerText() })
+    ok(!!(await until(() => d.now()?.args === `hotkey ${K.macKey('Control+Alt+K').code} ${K.macKey('Control+Alt+K').mods}` && d.k.status().active, 5000, 50)), 'and the desktop app hears it from any app at once', d.procs.map((x) => x.args))
+    const n = chiefGot().length
+    said.push('from the new key')
+    d.press()
+    await listens(p)
+    await sleep(1200)
+    d.release()
+    ok(!!(await until(() => chiefGot().slice(n).find((x) => x.text.startsWith('(Said out loud) From the new key.')), 15000, 200)), 'held in another app: said to the Chief of Staff')
+    await p.locator('.talk-card .talk-end').click()
+    // Its listener ended for good: Settings, the button and the card say so, with Try again.
+    for (let i = 0; i < 3; i++) { d.end(); await until(() => d.k.status().lost === 'again', 3000, 10); await until(() => d.k.status().active, 5000, 20) }
+    d.end()
+    ok(!!(await until(async () => /⌃⌥K stopped being heard from other apps, and starting it again didn't work\. It still works inside Bridge AI\./.test(await sec.innerText()), 5000, 100)) && await top.getAttribute('data-lost') === '' && /stopped being heard from other apps/.test(await top.getAttribute('title')), 'its listener ended for good: said in Settings and on the Talk button', { words: await sec.innerText(), title: await top.getAttribute('title') })
+    await shot(p, `${tag}talk-key-lost`)
+    await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: Date.now() } })))
+    await listens(p)
+    ok(/⌃⌥K stopped being heard from other apps\./.test(await p.locator('.talk-card .talk-key-lost').innerText().catch(() => '')), 'and in the card')
+    await p.locator('.talk-card .talk-end').click()
+    await sec.locator('.key-note button', { hasText: 'Try again' }).click()
+    ok(!!(await until(async () => d.k.status().active && !/stopped being heard/.test(await sec.innerText()) && (await top.getAttribute('data-lost')) === null, 5000, 100)), 'Try again: heard again, and nothing said any more')
+    // Another of your keys: said in both places, with what to do.
+    await change.click()
+    await press('Alt', 'Space')
+    ok(!!(await until(async () => /⌥Space is your dictation key too, so it does dictation\. Pick another Talk key\./.test(await sec.innerText()), 5000, 100)) && !!(await until(() => !d.now(), 3000, 20)) && !(await top.locator('kbd').count()), 'your dictation key: said, and not taken for Talk', await sec.innerText())
+    await shot(p, `${tag}talk-key-clash`)
+    await kit.api('/settings', { dictation: { background: true } }, 'PATCH')
+    await settings('dictation')
+    const dict = p.locator('.st-dictation')
+    ok(!!(await until(async () => /⌥Space is your Talk key too, so Talk doesn't use it\. Pick another for one of them\./.test(await dict.innerText().catch(() => '')), 5000, 100)), 'and said beside the dictation key too', await dict.innerText().catch(() => ''))
+    await shot(p, `${tag}talk-key-clash-dictation`)
+    // (The same part for both: its parts, in the same order.)
+    const parts = (s) => s.locator('.key-row > *, .key-background, .dict-lone > *').evaluateAll((els) => els.map((e) => `${e.tagName} ${e.className.replace(/ (off|primary)\b/g, '')}`))
+    const inDict = (await parts(dict)).filter((x) => !/key-usual|key-off/.test(x))
+    await settings('spoken')
+    await sec.locator('.dict-key').waitFor({ timeout: 10000 })
+    ok(JSON.stringify((await parts(sec)).filter((x) => !/key-usual|key-off/.test(x))) === JSON.stringify(inDict) && inDict.length >= 6, 'the same key picker in both', inDict)
+    for (const [keys, words2, name] of [[['Alt', 'Shift', 'Space'], /⌥⇧Space is your Computer Use Key too, so it does Computer Use/, 'Computer Use\'s'], [['Meta', 'KeyC'], /Most apps use ⌘C themselves/, 'one most apps use (⌘C)'], [['Alt', 'Meta', 'KeyA'], /⌥⌘A shows and hides Bridge AI, so Talk doesn't use it/, 'the one that shows and hides Bridge AI']]) {
+      if (/Computer Use|shows and hides/.test(String(words2)) && !IS_MAC) continue
+      await change.click()
+      await press(...keys)
+      ok(!!(await until(async () => words2.test(await sec.innerText()), 5000, 100)), `${name}: said`, await sec.innerText())
+    }
+    // One key on its own, with Input Monitoring asked for as it's picked.
+    d.allowed = false
+    await sec.locator('.key-usual').click()
+    await talkKeyIs('Control+Shift+Space')
+    await sec.locator('.dict-lone button', { hasText: 'Right ⌥' }).click()
+    ok(!!(await talkKeyIs('RightAlt')) && !!(await until(() => p.evaluate(() => window.__asked.includes('input-monitoring')), 5000, 100)) && !!(await until(async () => /Holding Right ⌥ in other apps needs Input Monitoring for Bridge AI, so it can hear it\. Until it's on, ⌃⇧Space works there\./.test(await sec.innerText()), 5000, 100)) && !!(await until(async () => /⌃⇧Space/.test(await top.innerText()), 3000, 100)), 'the right ⌥ on its own: Input Monitoring asked for right then, and ⌃⇧Space works till it\'s on', await sec.innerText())
+    ok(/Talk to Chief of Staff/.test(await p.locator('.perm-sheet').innerText().catch(() => '')), 'the Permissions panel, for Talk', await p.locator('.perm-sheet').innerText().catch(() => ''))
+    await shot(p, `${tag}talk-key-lone`)
+    d.allowed = true
+    await p.evaluate(() => { window.__listen = true })
+    ok(!!(await until(async () => d.k.status().active && !d.k.status().needs && d.now()?.args === 'modifier ralt' && !(await p.locator('.perm-sheet').count()) && /Right ⌥/.test(await top.innerText()), 10000, 200)), 'allowed: noticed with no click, and the right ⌥ is the key', d.k.status())
+    // A character typed with it isn't talking.
+    d.press()
+    await listens(p)
+    d.now().p.stdin.write('other\n')
+    await tell({ type: 'cancel' })
+    ok(!!(await until(async () => !(await card(p).count()), 4000, 100)), 'a character typed with it: not talking after all, and the card goes')
+    // Off, and back to the usual one.
+    await sec.locator('.key-off').click()
+    ok(!!(await talkKeyIs('off')) && !!(await until(async () => /^Off$/.test((await sec.locator('.dict-key').innerText()).trim()) && !(await top.locator('kbd').count()) && !d.now(), 5000, 100)), 'Turn off: Off, nothing heard, and no key on the button', { key: await sec.locator('.dict-key').innerText(), top: await top.innerText() })
+    await shot(p, `${tag}talk-key-off`)
+    await sec.locator('.key-usual').click()
+    ok(!!(await talkKeyIs('Control+Shift+Space')) && !!(await until(() => d.now()?.args.startsWith('hotkey 49 ') && d.k.status().active, 5000, 50)), 'Back to ⌃⇧Space: heard again')
+    await sec.locator('.key-background input').click()
+    ok(!!(await until(async () => (await kit.api('/config')).talk.background === false && !d.now(), 5000, 100)), 'not from other apps: only in Bridge AI\'s window')
+    // In the window the one picked works, and the old one doesn't.
+    await kit.api('/settings', { talk: { key: 'Control+Alt+Shift+Space', background: null } }, 'PATCH')
     await p.reload()
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await sleep(800)
-    await p.keyboard.down('Control'); await p.keyboard.down('Shift'); await p.keyboard.down('Space')
-    await sleep(700)
-    await p.keyboard.up('Space'); await p.keyboard.up('Shift'); await p.keyboard.up('Control')
-    ok(!(await card(p).count()), 'the old key does nothing now')
+    await press('Control', 'Shift', 'Space')
+    await sleep(300)
+    ok(!(await card(p).count()), 'one of the three keys there were before, saved then: the first does nothing')
     await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.down('Shift'); await p.keyboard.down('Space')
-    ok(!!(await listens(p)), 'the new one talks')
+    ok(!!(await listens(p)), 'and that one talks, as before')
     await p.keyboard.up('Space'); await p.keyboard.up('Shift'); await p.keyboard.up('Alt'); await p.keyboard.up('Control')
     await kit.api('/settings', { talk: { key: null } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
+    d.k.stop()
     await ctx.close()
+    // Dark, and a narrower window.
+    const n2 = await page(b, kit.url, { width: 1040, height: 800, mode: 'dark', before })
+    await n2.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await n2.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'spoken' } })))
+    await n2.p.locator('.st-talk .dict-key').waitFor({ timeout: 10000 })
+    ok(/In the desktop app, the key works from other apps too\./.test(await n2.p.locator('.st-talk').innerText()), 'in a browser: the key works here, and from other apps in the desktop app')
+    await shot(n2.p, `${tag}talk-key-settings-dark`)
+    await n2.ctx.close()
   })
 
   // ---------- On a phone, through the relay ----------

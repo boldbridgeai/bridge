@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import Icon from '../components/Icon.jsx'
 import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
-import { parseKey, keyLabel, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
-import { useTalk, talkPress, talkRelease, talkTap, endTalk, stopVoice, stopSends, heldSends, sayAgain, talkSend, configureTalk, talkState } from './talk.js'
+import { parseKey, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
+import { useKeyStatus, talkKeyNow, talkKeyLabel, keyLost, keyStatus } from './key.js'
+import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, sayAgain, talkSend, configureTalk, talkState } from './talk.js'
 import { usePoll, cloudOnly } from '../api.js'
 import { t } from '../i18n/index.js'
 import './voice.css'
@@ -15,12 +16,16 @@ const QUIET = { phase: 'idle' }
 const NONE = []
 const ofTalk = (m) => (m.target?.kind === 'talk' ? m : QUIET)
 
-// The Talk key as it's shown (⌃⇧Space), or null while it's off.
-export const talkKeyLabel = (conf) => (conf?.key && conf.key !== 'off' && !conf.clash ? keyLabel(conf.key, keysPlatform()) : null)
-
-// Held, it listens until let go; tapped (or Enter on it), until it's pressed again.
-export function TalkButton({ className = '', label = true, size = 14, title = null }) {
+// Held, it listens until let go; tapped (or Enter on it), until it's pressed again. keys: /api/config's
+// talk, for the top bar's: its key beside the name (key.js), and a dot when it stopped being heard
+// from other apps, which its title and the card say.
+export function TalkButton({ className = '', label = true, size = 14, keys = null }) {
   const mic = useDictation(ofTalk)
+  const status = useKeyStatus()
+  const key = keys && talkKeyLabel(keys, status)
+  const lost = keys && keyLost(keys, status)
+  const title = lost ? t('Hold to talk to your Chief of Staff. {key} stopped being heard from other apps: Settings › Meetings & Voice › Spoken Answers can start it again.', { key })
+    : key ? t('Hold to talk to your Chief of Staff ({key}); it answers out loud', { key }) : t('Hold to talk to your Chief of Staff; it answers out loud')
   const on = mic.phase === 'opening' || mic.phase === 'listening'
   const down = (e) => {
     if (e.button !== 0) return
@@ -33,8 +38,8 @@ export function TalkButton({ className = '', label = true, size = 14, title = nu
   return (
     <button type="button" className={`talk-btn${on ? ' on' : ''}${className ? ` ${className}` : ''}`} onPointerDown={down}
       onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); talkTap() } }}
-      aria-pressed={on} aria-label={t('Talk to Chief of Staff')} title={title || t('Hold to talk to your Chief of Staff; it answers out loud')}>
-      <Icon name={on ? 'wave' : 'talk-back'} size={size} />{label && <span>{t('Talk')}</span>}
+      aria-pressed={on} aria-label={t('Talk to Chief of Staff')} title={title} data-lost={lost ? '' : undefined}>
+      <Icon name={on ? 'wave' : 'talk-back'} size={size} />{label && <span>{t('Talk')}</span>}{key && <kbd className="hide-touch">{key}</kbd>}{lost && <i className="talk-lost" aria-hidden="true" />}
     </button>
   )
 }
@@ -42,7 +47,7 @@ export function TalkButton({ className = '', label = true, size = 14, title = nu
 // Above the Chief of Staff's message box: Talk, and how to use it.
 export function TalkBar() {
   const conf = usePoll(cloudOnly ? null : '/config', 10 * 60 * 1000).data
-  const key = talkKeyLabel(conf?.talk)
+  const key = talkKeyLabel(conf?.talk, useKeyStatus())
   return (
     <div className="ask-bar talk-bar" role="group" aria-label={t('Talk')}>
       <TalkButton className="ask-btn" />
@@ -52,23 +57,24 @@ export function TalkBar() {
 }
 
 // The Talk key anywhere in the window: held, it listens until let go; tapped, until it's pressed
-// again. The desktop app hears it from other apps too (desktop/macmode.js) and tells this window
-// (bridge-talk-key), as it does the Computer Use Key. Esc stops what's about to be sent, else the
+// again. The desktop app hears it from other apps too (desktop/talkkey.js) and tells this window
+// (bridge-talk-key), as it does the Computer Use Key. One key on its own (the right Alt) isn't kept
+// from the page: another key pressed while it's held is a character typed with it, and drops it. Esc stops what's about to be sent, else the
 // voice, and with nothing going on, ends the conversation (the card's data-esc keeps the window's own
 // Esc out of it). conf: /api/config's talk.
 export function TalkKeys({ conf }) {
   useEffect(() => { configureTalk(conf) }, [conf])
-  const accel = conf?.key && conf.key !== 'off' && !conf.clash ? conf.key : null
+  const accel = talkKeyNow(conf, useKeyStatus())
   useEffect(() => {
     const k = accel ? parseKey(accel, keysPlatform()) : null
     let held = false
     const down = (e) => {
       if (k && isKeyDown(e, k)) {
-        e.preventDefault()
-        e.stopPropagation()
+        if (!k.lone) { e.preventDefault(); e.stopPropagation() }
         if (!e.repeat && !held && !isPaused()) { held = true; talkPress(eventTime(e)) }
         return
       }
+      if (k?.lone && held && e.code !== 'ControlLeft') { held = false; talkCancel(); return }
       if (e.key !== 'Escape') return
       const s = talkState()
       // (Before anything else has it: a send is held only a moment.)
@@ -79,8 +85,8 @@ export function TalkKeys({ conf }) {
     }
     const up = (e) => { if (k && held && isKeyUp(e, k)) { held = false; e.preventDefault(); talkRelease(eventTime(e)) } }
     const blur = () => { if (held) { held = false; talkRelease() } }
-    // From the desktop app: { type: 'down' | 'up', at }.
-    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') talkPress(Number(d.at) || Date.now()); else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()) }
+    // From the desktop app: { type: 'down' | 'up' | 'cancel', at } (and its status: key.js).
+    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') { if (!isPaused()) talkPress(Number(d.at) || Date.now()) } else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()); else if (d.type === 'cancel') talkCancel() }
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)
     window.addEventListener('blur', blur)
@@ -128,8 +134,9 @@ function Sends({ sends }) {
 
 // The card: over whatever you're on, never taking you from it. With it closed, the sends held a
 // moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
-export function TalkCard({ phone = false, sends = NONE, onOpenChief = null }) {
+export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys = null }) {
   const s = useTalk()
+  const status = useKeyStatus()
   const mic = useDictation(ofTalk)
   const answerEl = useRef(null)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
@@ -174,6 +181,7 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null }) {
       {shown && <div className="talk-answer" ref={answerEl}>{s.report ? s.report : shown}</div>}
       {!s.voice && shown && <p className="muted small talk-note">{t('This device has no voice to read answers with, so they\'re shown here.')}</p>}
       {s.note && <p className="muted small talk-note">{s.note}</p>}
+      {!phone && keyLost(keys, status) && <p className="muted small talk-note talk-key-lost">{t('{key} stopped being heard from other apps.', { key: talkKeyLabel(keys, status) })} <button type="button" className="link-btn" onClick={() => keyStatus('retry')}>{t('Try again')}</button></p>}
       {s.sends.length > 0 && <Sends sends={s.sends} />}
       <div className="talk-acts">
         <TalkButton className="talk-main" />

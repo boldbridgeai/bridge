@@ -30,6 +30,10 @@
 .talk-btn.on > svg { color: var(--accent); }
 .talk-btn.round { width: 32px; padding: 0; justify-content: center; }
 .topbar .talk-btn { height: 28px; }
+/* Its key beside the name, quieter, as Search's is; gone where the bar is short of room. */
+.talk-btn kbd { margin: 0 -3px 0 1px; padding: 0; border: 0; background: none; box-shadow: none; font: 500 11.5px var(--font); color: var(--ink-3); white-space: nowrap; }
+@media (max-width: 1180px) { .talk-btn kbd { display: none; } }
+.talk-lost { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
 
 /* The card: under the top bar on the right on a computer; above the tabs, the phone's width less its
    margins, on a phone. Over what's there, never moving it. */

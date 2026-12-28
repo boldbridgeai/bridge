@@ -47,7 +47,8 @@ const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
 export const useTalk = (select = (x) => x) => useSyncExternalStore(subscribe, () => select(st))
 export const talkState = () => st
 
-// Settings › Meetings & Voice › Talk to Chief of Staff, from /api/config: { key, follow, reports }.
+// Settings › Meetings & Voice › Talk to Chief of Staff, from /api/config: { key, clash, background,
+// follow, reports }.
 let cfg = { follow: true, reports: true }
 export const configureTalk = (c) => { cfg = { ...cfg, ...(c || {}) } }
 // The main Chief of Staff, as the fleet says (App.jsx), until the computer says which it talked to.
@@ -91,6 +92,13 @@ function dropFollow() {
   if (st.follow) set({ follow: false })
 }
 export const talkRelease = (at = Date.now()) => letGo(at)
+// It wasn't Talk after all (a character typed with the right Alt held): nothing it heard is kept, and
+// a card it had only just opened goes again.
+export function talkCancel() {
+  const m = micState()
+  if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
+  if (st.open && st.phase === 'ready' && !st.sends.length) endTalk()
+}
 // From the keyboard on a button: as a tap (it listens until pressed again).
 export function talkTap() { talkPress(); letGo(Date.now()) }
 
