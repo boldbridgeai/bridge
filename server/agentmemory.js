@@ -655,12 +655,10 @@ origin.onSubmit((pane, rec, agent) => {
   turns.set(pane, turnOf(from, at, who, rec.from === 'page'))
 })
 // Whether there's something to look for: index.js looks at the fleet meanwhile, a page open or not.
-let looked = false // (once as it starts too, for what was in a box before: know)
-export const watching = () => !looked || telling.size > 0 || empty.size > 0 || turns.size > 0 || doubt.size > 0 || going.size > 0 || quiet.size > 0
+export const watching = () => telling.size > 0 || empty.size > 0 || turns.size > 0 || doubt.size > 0 || going.size > 0 || quiet.size > 0
 // Each look at the fleet (index.js): a turn is over once its thread is no longer at work; a thread
 // at work on nothing that went in to it is on a turn no person sent.
 export function observe(f) {
-  looked = true
   if (!loadKept()) return
   if (keptSig !== sigOf(KEPT_FILE())) saveKept() // (changed or deleted while it runs: written again)
   const chiefs = (f?.agents || []).filter((a) => a.chief)
