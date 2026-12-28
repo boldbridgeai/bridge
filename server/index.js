@@ -8093,17 +8093,44 @@ const accountView = async (p) => {
   return s?.available ? { ...s, earlyLeft: !!cfg.earlyAccess?.left, earlyHere: updates.canPick(), relayHere: !!relay.status().hosted } : s
 }
 const yours = (fn) => wrap((req) => { notByMachine(req); return accountView(fn(req)) })
+// Signed out here (or into another account in its place), this computer loses Bridge AI's relay, and with
+// it each device it keeps that comes by that: yours to do then, as taking the relay away is (relayYours).
+// What reaches further than this computer always is: the account deleted, another device taken off it.
+// Where there's no app, its own page may with the code from its terminal (pageCode).
+async function accountYours(req, what, { always = false } = {}) {
+  if (personOf(req) || (!always && !relay.status().devices.some((d) => !d.fresh))) return
+  const none = await windowkey.none()
+  if (pageCode(req, what)) return
+  throw Object.assign(new Error(none
+    ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program or an agent.`
+    : `Only you can ${what}: in the Bridge AI app on ${relay.thisName()}, or on a phone it keeps. Not from a browser tab, a program or an agent.`), { status: 403, code: 'person' })
+}
+const SIGN_OUT = 'sign this computer out of your Bold Bridge account'
 app.get('/api/account', yours((req) => (req.query.fresh === '1' && account.available() ? account.refresh() : account.status())))
 app.post('/api/account/code', yours((req) => { accountOn(); return account.sendCode(req.body?.email) }))
 app.post('/api/account/cancel', yours(() => account.cancelCode()))
 // Signed in by hand: from then on, linked computers may sign this one in again.
-app.post('/api/account/verify', yours((req) => { accountOn(); account.follow(); return account.verify({ email: req.body?.email, code: req.body?.code, replace: req.body?.replace }) }))
+app.post('/api/account/verify', yours(async (req) => {
+  accountOn()
+  if (req.body?.replace) await accountYours(req, 'remove a device from your account to sign in here', { always: true })
+  else if (account.status().signedIn) await accountYours(req, 'sign this computer in to another account')
+  account.follow()
+  return account.verify({ email: req.body?.email, code: req.body?.code, replace: req.body?.replace })
+}))
 app.post('/api/account/request', yours((req) => { accountOn(); return account.request(req.body?.kind, req.body?.note) }))
-app.delete('/api/account/devices/:id', yours((req) => { accountOn(); return account.removeDevice(req.params.id) }))
-app.post('/api/account/signout', yours(() => account.signOut()))
-app.delete('/api/account', yours((req) => { accountOn(); return account.deleteAccount(req.body?.email) }))
+app.delete('/api/account/devices/:id', yours(async (req) => {
+  accountOn()
+  if (account.status().device?.id === req.params.id) await accountYours(req, SIGN_OUT)
+  else await accountYours(req, 'remove a device from your account', { always: true })
+  return account.removeDevice(req.params.id)
+}))
+app.post('/api/account/signout', yours(async (req) => { await accountYours(req, SIGN_OUT); return account.signOut() }))
+app.delete('/api/account', yours(async (req) => { accountOn(); await accountYours(req, 'delete your Bold Bridge account', { always: true }); return account.deleteAccount(req.body?.email) }))
 // Signed in by another of your computers: kept, or signed out and not again that way.
-app.post('/api/account/followed', yours((req) => account.followed(req.body?.keep === true)))
+app.post('/api/account/followed', yours(async (req) => {
+  if (req.body?.keep !== true) await accountYours(req, SIGN_OUT)
+  return account.followed(req.body?.keep === true)
+}))
 app.post('/api/account/follow', yours(() => account.follow()))
 // Your other computers (linked to this one), and whether each is signed in: to offer signing them
 // in too. One that's offline, or too old to say, is listed as such.
@@ -8629,6 +8656,12 @@ const shareKept = (req, next) => {
 const chiefKept = (req, next) => {
   if ((next?.chief?.path || null) !== (settings.readUser()?.chief?.path || null) && !personHere(req)) throw Object.assign(new Error('Chief of Staff\'s folder is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
 }
+// Where your Bold Bridge account and Bridge AI's relay are: elsewhere, this computer is signed out and off
+// the relay, so once it's signed in that's changed as signing out is (accountYours), but never from a tab.
+const accountKept = (req, next) => {
+  const at = (s) => JSON.stringify([s?.account ?? null, s?.relay?.hostedUrl ?? null])
+  if (at(next) !== at(settings.readUser()) && account.status().signedIn && !personHere(req)) throw Object.assign(new Error('Where your Bold Bridge account is kept is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab, so nothing was saved.'), { status: 403, code: 'person' })
+}
 // Bots turned back on, with any here to answer: each of them does again, so it's yours to do, as taking
 // off one bot's pause is (botsYours).
 const botsKept = (req, next) => {
@@ -8680,6 +8713,7 @@ function settingsKept(req, next) {
     shareKept(req, next)
     chiefKept(req, next)
     botsKept(req, next)
+    accountKept(req, next)
     // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while an
     // agent has this screen: with someone at it. A switch turned on, or a key picked or changed: the
     // Tools key's is a key, not true.)
@@ -9904,16 +9938,18 @@ function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /*
 // allowed), is yours too, never a program's here (botsSaid).
 // (With no app here, its own page may with the code it shows in its terminal, for this one thing:
 // terminalcode.js.)
-function botsPerson(req, what) {
-  if (personOf(req)) return
+function pageCode(req, what, name = null) {
   if (pageHere(req)) {
     const action = `${req.method} ${req.path}\n${what}`
-    if (terminalCode.granted(req.headers['x-bridge-code'], action)) return
-    const name = botsStore.get(String(req.params.id || ''))?.name || conns.get(String(req.params.id || ''))?.name
+    if (terminalCode.granted(req.headers['x-bridge-code'], action)) return true
     const ask = terminalCode.show(action, name ? `${what} (${name})` : what, relay.thisName())
     if (ask?.busy) throw Object.assign(new Error(`Bridge AI on ${relay.thisName()} is showing as many codes as it does at once. Try again in a minute, or do it on a phone paired with it. If you didn't ask for them, a program there did.`), { status: 403, code: 'codeBusy' })
-    if (ask) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}, or do it on a phone paired with it.`), { status: 403, code: 'terminalCode', ask: ask.id })
+    if (ask) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}, or do it on a phone paired with it.`), { status: 403, code: 'terminalCode', ask: ask.id, data: { ask: ask.id } })
   }
+  return false
+}
+function botsPerson(req, what) {
+  if (personOf(req) || pageCode(req, what, botsStore.get(String(req.params.id || ''))?.name || conns.get(String(req.params.id || ''))?.name)) return
   botsNo(req, what, windowkey.noneNow() === true
     ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program, an agent or another computer.`
     : null)
