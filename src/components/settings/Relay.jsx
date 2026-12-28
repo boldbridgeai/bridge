@@ -152,13 +152,10 @@ export default function Relay({ way, setWay, onOffer }) {
       <section className="st-sec" data-setting="relay">
         <h4>{t('From anywhere')}</h4>
         <p className="muted small"><Icon name="check" size={12} /> {st.hosted ? t('This phone is connected to your computer through Bridge AI\'s relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.') : t('This phone is connected to your computer through your own relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.')}</p>
-<<<<<<< HEAD
         <NetworkCerts c={st.certificates} />
-=======
         {/* One that just paired there: kept or turned away here too, on a phone it keeps (AskBanner). */}
         {st.mayKeep && <Phones list={(st.devices || []).filter((d) => d.kind !== 'computer' && d.fresh)} st={st} setSt={setSt} setErr={setErr} />}
         {err && <p className="st-note bad"><Icon name="alert" size={13} /> <Failure error={err} /></p>}
->>>>>>> origin/fix-guards
         {phoneComputers() && <Computers />}
       </section>
     )
