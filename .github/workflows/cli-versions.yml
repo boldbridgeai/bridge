@@ -1,7 +1,7 @@
 # Checks Chat against one version of Claude Code, Codex, Antigravity CLI (agy) or Grok Build (grok). Chat
 # reads the logs they keep, whose format changes without notice (Claude Code 2.1.354 moved a conversation
 # to a new file, and people's last messages were missing from Chat before we knew). This takes that
-# version through a short made-up conversation (a question, a shell command, a file edit, another model,
+# version through a short made-up conversation (a question, a shell command, a file edit, a long message, another model,
 # resuming, /compact, /clear; Grok Build's question about a folder too) and says what's new in its logs
 # and what Chat would miss. The report is in the run's summary: kinds of entry, names of fields and
 # counts, never contents. Red when Chat would miss something, or when not everything could be tried.
@@ -23,7 +23,9 @@
 name: CLI versions
 on:
   schedule:
-    - cron: '40 6 * * *' # daily, about 11 PM Pacific
+    # Once a day. GitHub starts these hours late and leaves some out, so there are four tries, and the
+    # first to start does it (the job "due").
+    - cron: '40 0,6,12,18 * * *'
   workflow_dispatch:
     inputs:
       cli:
@@ -42,7 +44,37 @@ on:
 permissions:
   contents: read
 jobs:
+  due:
+    name: Not done yet today
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      yes: ${{ steps.look.outputs.yes }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Done when a scheduled run of the last 18 hours took the CLIs through it, whatever it found.
+          # If GitHub doesn't say, it's done again.
+          yes=true
+          if [ "$EVENT" = schedule ]; then
+            since=$(date -u -d '18 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+            for id in $(gh api "repos/$REPO/actions/workflows/cli-versions.yml/runs?event=schedule&created=%3E$since&per_page=20" --jq '.workflow_runs[].id'); do
+              [ "$id" = "$GITHUB_RUN_ID" ] && continue
+              n=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=50" --jq '[.jobs[] | select((.name | startswith("Chat against")) and .conclusion != "skipped" and .conclusion != "cancelled")] | length') || n=0
+              if [ "${n:-0}" -gt 0 ]; then yes=false; echo "Done today, in run $id"; break; fi
+            done
+          fi
+          echo "yes=$yes" >> "$GITHUB_OUTPUT"
+
   chat:
+    needs: due
+    if: needs.due.outputs.yes == 'true'
     name: Chat against ${{ matrix.cli }}
     strategy:
       fail-fast: false
