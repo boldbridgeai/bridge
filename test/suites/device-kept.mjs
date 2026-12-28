@@ -266,6 +266,11 @@ try {
     for (const as of [studio.api, tab]) for (const u of [`/relay/devices/${mine.deviceId}`, `/machines/${its.id}`]) no.push(await tried(as(u, undefined, 'DELETE')))
     ok(no.every((r) => r.status === 403 && r.code === 'person' && /in the Bridge AI app on Studio\b.* Not from a browser tab, a program or an agent\.$/.test(r.said || '')) && /only you can remove Pocket/.test(no[0].said) && /^Only you can unlink Home/.test(no[1].said) && !(await device(studio, mine.deviceId))?.fresh && !!(await here('Home')), 'a phone you keep, and a computer you linked: not by a program, nor in a browser tab, and it says where', no)
     ok(placeOf(`/api/relay/devices/${mine.deviceId}`) === 'machines' && placeOf(`/api/machines/${its.id}`) === 'machines', 'and a browser tab offers Open in Bridge AI, at your devices')
+    // (A program that says it is that phone, going by its number: only the relay's own link can say so.)
+    const as = async (u, method = 'DELETE', more = {}) => tried(fetch(`${studio.url}/api${u}`, { method, headers: { authorization: `Bearer ${studio.key}`, 'x-bridge-relay': mine.deviceId, ...more } }).then(async (r) => { const j = await r.json().catch(() => null); if (!r.ok) throw Object.assign(new Error(j?.error || `HTTP ${r.status}`), { status: r.status, j }); return j }))
+    const spoofed = [await as(`/relay/devices/${mine.deviceId}`), await as(`/relay/devices/${mine.deviceId}`, 'DELETE', { 'x-bridge-relay-proof': 'x'.repeat(43) })]
+    const seen = await as('/relay', 'GET')
+    ok(spoofed.every((r) => r.status === 403) && !!(await device(studio, mine.deviceId)) && seen.r?.here !== mine.deviceId, 'nor by a program that says it\'s Pocket itself, and nothing here takes it for Pocket', { spoofed, here: seen.r?.here })
     const left = await pair(studio, 'Nobody Knows')
     ok((await tried(studio.api(`/relay/devices/${left.deviceId}`, undefined, 'DELETE'))).status === 200 && !(await device(studio, left.deviceId)), 'control: one that\'s New goes, whoever says so')
     const itself = await pair(studio, 'Going')

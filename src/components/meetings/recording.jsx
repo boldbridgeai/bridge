@@ -185,6 +185,12 @@ const lookWait = () => Number(window.__bridgeLookWait) || 20_000
 // pickWait. (window.__bridgeReaskMs: the tests'.)
 const timedOut = (e) => e?.name === 'AbortError' && /timeout starting video source/i.test(e?.message || '')
 const reaskMs = () => Number(window.__bridgeReaskMs) || 1000
+// macOS's picker that failed as it was opened: "Could not start video source" (NotReadableError)
+// within this long of the click, sooner than anyone closes one. Asked for once more by itself.
+// (Electron's patch gives that same error for a picker macOS couldn't open and for one that was
+// closed, where macOS says it was: whyFrom says both, and a later one isn't asked again.)
+const QUICK_MS = 1200
+const notStarted = (e) => e?.name === 'NotReadableError'
 // What a picked screen is, for the log: its kind and its size (not its name: a window's title can
 // be anything, and the log goes with a crash report).
 const pickedOf = (stream) => {
@@ -211,11 +217,11 @@ const pickedIn = (how) => { const app = window.bridgeApp; return !app || app.pla
 // Nothing picked (the picker closed, or Cancel there) is said too, as none, but only where there was
 // a picker to pick in; and the screen locking (or the computer sleeping) while it was asked for is
 // said as that (a: the try, with away when it did). The app's reason goes with it (app), for the log.
-async function whyNot(e, a = null) {
+async function whyNot(e, a = null, shot = null) {
   const app = window.bridgeApp
   const said = app?.screenWhy ? await Promise.resolve(app.screenWhy(a?.asked || a?.at || 0)).catch(() => null) : null
   const how = a ? await a.how : null
-  const err = a?.away && (!said?.why || said.why === 'locked') ? awayErr(a.away, app?.platform === 'darwin' && !!how?.picker) : whyFrom(e, said, how)
+  const err = a?.away && (!said?.why || said.why === 'locked') ? awayErr(a.away, app?.platform === 'darwin' && !!how?.picker) : whyFrom(e, said, how, shot)
   return Object.assign(err, { app: said?.why || null })
 }
 // macOS 14 in the desktop app (bridgeApp.screenByHelper): no picker of macOS's own, so the main screen,
@@ -232,7 +238,8 @@ async function helperMain(film, k) {
   const a = pickAsked(k)
   return helperStream(s.id, { w: film ? a.width.max : 1920, h: film ? a.height.max : 1200, fps: film ? a.frameRate.max : 2 })
 }
-function whyFrom(e, said, how = null) {
+// shot: the call app whose window Capture takes with no picker, when there's one (said as the way round it).
+function whyFrom(e, said, how = null, shot = null) {
   const app = window.bridgeApp
   const mac = app?.platform === 'darwin'
   switch (said?.why) {
@@ -258,18 +265,22 @@ function whyFrom(e, said, how = null) {
   }
   // The capture didn't start in time: with macOS's picker in the desktop app, nothing picked in it
   // while it was asked (timedOut, above), else a screen that didn't start. Not "nothing picked".
-  if (timedOut(e)) return mac && how?.picker ? screenErr(t("macOS's picker hasn't given a screen. If it closed or you can't see it, click Watch a screen to open it again.")) : screenErr(t("Couldn't start watching the screen ({why}). Click Watch a screen to try again.", { why: e.message }))
+  if (timedOut(e)) return screenErr(mac && how?.picker ? t("macOS's picker hasn't given a screen. If it closed or you can't see it, click Watch a screen to open it again.") : t("The screen didn't start in time. Click Watch a screen to try again."))
   // Asked without a click (Safari says InvalidAccessError, Chromium InvalidStateError).
   if (e?.name === 'InvalidStateError' || e?.name === 'InvalidAccessError' || /activation|gesture/i.test(e?.message || '')) return screenErr(t('Click Watch a screen here: the picker opens only from a click in this window.'), 'click')
   if (e?.name === 'NotAllowedError' || e?.name === 'AbortError') {
     // The desktop app's own answer has no picker: never "nothing was picked" there.
-    if (!pickedIn(how)) return screenErr(t("Bridge AI couldn't take the screen ({why}). Click Watch a screen to try again.", { why: e.message || e.name }))
+    if (!pickedIn(how)) return screenErr(t("Bridge AI couldn't take the screen. Click Watch a screen to try again."))
     const text = !app ? t("Nothing was picked in the browser's picker. Click Watch a screen to pick the window or tab being shared.")
       : mac ? t("Nothing was picked in macOS's picker. Click Watch a screen to pick the window being shared.")
         : t('No screen was picked. Click Watch a screen to try again.')
     return Object.assign(screenErr(text), { none: true })
   }
-  if (e?.name === 'NotReadableError' || e?.name === 'NotFoundError') return screenErr(t("Couldn't start watching the screen ({why}). Click Watch a screen to try again.", { why: e.message || e.name }))
+  // (The browser's own words, "Could not start video source", are the log's: they say nothing to do.)
+  if (notStarted(e) || e?.name === 'NotFoundError') {
+    if (mac && how?.picker) return screenErr(shot ? t("No screen came from macOS's picker: it was closed, or macOS couldn't open it. Click Watch a screen to pick one, or Capture to keep a picture of {app}'s window without it.", { app: shot }) : t("No screen came from macOS's picker: it was closed, or macOS couldn't open it. Click Watch a screen to pick one."))
+    return screenErr(t("That screen or window couldn't be started. Click Watch a screen to pick it again, or another one."))
+  }
   return screenErr(e?.message || t("Couldn't watch that screen"))
 }
 
@@ -565,7 +576,7 @@ export function MeetingsProvider({ children }) {
   const tell = (a, x) => {
     if (!a) return
     const more = ++a.lines > 1
-    a.how.then((how) => api('/meetings/screen-log', { method: 'POST', body: { n: a.n, from: a.from, via: !window.bridgeApp ? 'browser' : how?.picker ? 'macos-picker' : 'app', off: how?.off || null, meeting: a.mid || null, more, ...(a.took ? { took: a.took } : {}), ...(a.away ? { away: a.away } : {}), ...x } })).catch(() => {})
+    a.how.then((how) => api('/meetings/screen-log', { method: 'POST', body: { n: a.n, from: a.from, via: !window.bridgeApp ? 'browser' : how?.picker ? 'macos-picker' : 'app', off: how?.off || null, meeting: a.mid || null, more, ...(a.took ? { took: a.took } : {}), ...(a.failed ? { failed: 1 } : {}), ...(a.away ? { away: a.away } : {}), ...x } })).catch(() => {})
   }
   // The screen went away (locked, or the computer slept) since try a began: how ('locked' or
   // 'asleep'), kept on it for what's said, or null.
@@ -644,8 +655,11 @@ export function MeetingsProvider({ children }) {
           // A pick slower than Chromium lets a capture start: asked again (above), not said as none.
           // Not once the screen has locked or the computer slept since this try began: macOS's
           // picker can't be used then, and none is opened into it.
-          if (app?.platform !== 'darwin' || !a.via?.picker || !timedOut(e) || pickNo.current !== n || Date.now() - a.at >= pickWait() || awaySince(a)) throw e
-          a.again++
+          // One that failed as it opened is asked for once more (QUICK_MS).
+          const quick = notStarted(e) && !a.failed && Date.now() - x.at < QUICK_MS
+          if (app?.platform !== 'darwin' || !(quick || timedOut(e)) || !(a.via || await a.how)?.picker || pickNo.current !== n || Date.now() - a.at >= pickWait() || awaySince(a)) throw e
+          if (quick) a.failed = 1
+          else a.again++
           await new Promise((r) => setTimeout(r, reaskMs()))
           if (pickNo.current !== n) return {}
         }
@@ -660,7 +674,7 @@ export function MeetingsProvider({ children }) {
     } catch (e) {
       if (pickNo.current !== n) return {}
       awaySince(a)
-      const error = await whyNot(e, a)
+      const error = await whyNot(e, a, app?.callShot ? callNow()?.app || null : null)
       tell(a, { end: 'refused', why: `${e?.name || 'Error'}: ${e?.message || ''}`, app: error.app, said: error.message, ms: Date.now() - a.at, again: a.again })
       return { error }
     } finally {

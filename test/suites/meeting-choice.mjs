@@ -143,22 +143,27 @@ try {
     const bar = p.locator('.mt-recbar')
     ok(!!(await until(async () => (await bar.locator('.mt-capture').innerText().catch(() => '')) === 'Notes and sound', 8000)), "the meeting's bar says what it captures", await bar.innerText().catch(() => ''))
 
-    // The floating card (in the same browser, so it hears this window): in words, with one control.
-    const card = await ctx.newPage()
-    card.on('pageerror', (e) => errors.push(`card: ${e.message}`))
-    await card.addInitScript(() => { window.__watch = []; window.bridgeApp = { floatWatch: async (o) => { window.__watch.push(o || null); return true } } })
-    await card.setViewportSize({ width: 360, height: 620 })
-    await card.goto(`${kit.url}/?float=1`)
-    await card.waitForSelector('.float-card', { timeout: 10000 }).catch(() => {})
-    await card.hover('.float-card .fc-head')
+    const openCard = async () => {
+      const c = await ctx.newPage()
+      c.on('pageerror', (e) => errors.push(`card: ${e.message}`))
+      await c.addInitScript(() => { window.__watch = []; window.bridgeApp = { floatWatch: async (o) => { window.__watch.push(o || null); return true } } })
+      await c.setViewportSize({ width: 360, height: 620 })
+      await c.goto(`${kit.url}/?float=1`)
+      await c.waitForSelector('.float-card', { timeout: 10000 }).catch(() => {})
+      await c.hover('.float-card .fc-head')
+      return c
+    }
+    // The floating card (in the same browser, so it hears this window): a button for each thing it can
+    // do, named as it is on the meeting, and never a switch between what's captured.
+    const card = await openCard()
     const line = card.locator('.fc-capture-line')
-    const said = async () => `${await line.innerText().catch(() => '')} ${await line.getAttribute('title').catch(() => '') || ''}`
-    ok(!!(await until(() => line.isVisible(), 10000)) && /Notes and sound/.test(await line.innerText()) && /Your mic/.test(await said()), "the card says in words what's captured", await said())
-    const seg = (name) => line.getByRole('radio', { name })
-    ok(await seg('Notes and sound').getAttribute('aria-checked') === 'true' && await seg('Notes, sound and screen').getAttribute('aria-checked') === 'false', 'one control: Notes and sound, chosen')
+    const modes = card.locator('.fc-modes')
+    const names = async () => (await modes.locator('button').allInnerTexts()).map((x) => x.trim())
+    ok(!!(await until(async () => (await names())[0] === 'Watch a screen', 6000)) && (await card.locator('.float-card [role=radio], .float-card [role=radiogroup]').count()) === 0, 'its buttons: Watch a screen first, and no switch', await names())
+    ok((await line.count()) === 0, 'and no line of words where the buttons say it already', await line.innerText({ timeout: 500 }).catch(() => ''))
     await shot(card, 'meeting-choice-card')
-    await seg('Notes, sound and screen').click()
-    ok(!!(await until(() => card.evaluate(() => window.__watch.length === 1), 4000)), 'Notes, sound and screen on it: the screen is asked for from the window recording')
+    await modes.getByRole('button', { name: 'Watch a screen' }).click()
+    ok(!!(await until(() => card.evaluate(() => window.__watch.length === 1), 4000)), 'Watch a screen on it: the screen is asked for from the window recording')
     await card.close()
     await p.locator('.mt-recbar button.danger-soft', { hasText: 'Stop' }).click()
     await until(async () => !(await api('/calls')).recording, 15000)
@@ -173,6 +178,11 @@ try {
     rec = await until(async () => (await api('/calls')).recording, 15000)
     ok(!!rec && (await api('/meetings')).meetings.length === before + 1, 'the next call on the Work calendar: notes start by themselves, once', { rec: rec?.title, said: saidGo })
     ok(!!saidGo || !!rec, 'saying it starts as you chose for the Work calendar', saidGo)
+    const card2 = await openCard()
+    const byRule = card2.locator('.fc-capture-line')
+    ok(!!(await until(() => byRule.isVisible(), 10000)) && /^Your mic( and the call)?\. As you chose for your Work calendar\.$/.test((await byRule.innerText()).trim()), 'its card says which choice it started by, above the buttons', await byRule.innerText({ timeout: 500 }).catch(() => ''))
+    await shot(card2, 'meeting-choice-card-rule')
+    await card2.close()
     await p.locator('.mt-recbar button.danger-soft', { hasText: 'Stop' }).click()
     await until(async () => !(await api('/calls')).recording, 15000)
     await callOff()

@@ -7,7 +7,8 @@
 //   [first <words>]: says that and goes on, logged as the part of a reply it is;
 //   [bg <seconds> <line>]: runs a command and leaves it running; when it's over, that long after, it's told
 //     so, in the middle of a turn (an attachment in its log) or by itself (a turn of its own), and half a
-//     second later adds the line to state/playbook.md, its command logged.
+//     second later adds the line to state/playbook.md, its command logged;
+//   [cont <line>]: adds that line once it's next told to go on ("continue").
 import fs from 'node:fs'
 import path from 'node:path'
 import { TEST } from './harness.mjs'
@@ -15,7 +16,7 @@ import { TEST } from './harness.mjs'
 export function rewinding() {
   let s = fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8')
   const put = (a, b) => { if (s.split(a).length !== 2) throw new Error(`The stand-in changed: ${a.slice(0, 80)}`); s = s.replace(a, () => b) }
-  put("const draw = () => {\n  const head = state === 'trust'", `const sent = [], before = []
+  put("const draw = () => {\n  const head = state === 'trust'", `const sent = [], before = [], conts = []
 let sel = 0, escAt = 0
 const list = () => [' Rewind', '', ...sent.map((m, i) => \`\${i === sel ? ' ❯ ' : '   '}\${m.replace(/\\s+/g, ' ').slice(0, 60)}\`), \`\${sel === sent.length ? ' ❯ ' : '   '}(current)\`, '', ' Enter to continue · Esc to exit']
 const draw = () => {
@@ -38,6 +39,11 @@ const draw = () => {
         before[sent.length] = prev
         sent.push(text)
         for (const [, words] of text.matchAll(/\\[first ([^\\]]+)\\]/g)) setTimeout(() => reply(words), 60)
+        if (/^continue\\b/i.test(text)) for (const line of conts.splice(0)) {
+          tool('Bash', { command: \`echo '- \${line}' >> state/playbook.md\` })
+          setTimeout(() => fs.appendFileSync(path.join(process.cwd(), 'state', 'playbook.md'), \`- \${line}\\n\`), 50)
+        }
+        for (const [, line] of text.matchAll(/\\[cont ([^\\]]+)\\]/g)) conts.push(line)
         for (const [, wait, line] of text.matchAll(/\\[bg (\\d+) ([^\\]]+)\\]/g)) {
           const call = \`toolu_bg\${Math.random().toString(36).slice(2, 8)}\`
           w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Bash', input: { command: \`sleep \${wait}\`, run_in_background: true } }], stop_reason: 'tool_use' } })

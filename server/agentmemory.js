@@ -41,9 +41,12 @@ import { asidesOf } from './chief.js'
 const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
 let o = {
   cfg: {}, chiefDir: null, you: () => 'the user', fleet: async () => ({ agents: [] }), agentOf: async () => null, computer: () => true,
-  bots: () => [], botMemory: null, botsOn: () => false, skillHomes: () => [], vault: () => null, changed: () => {}, wasRunning: () => false,
+  bots: () => [], botMemory: null, botsOn: () => false, skillHomes: () => [], vault: () => null, changed: () => {}, startedSince: () => false,
 }
-export function configure(opts = {}) { o = { ...o, ...opts }; if (loadKept()) loadYours() }
+export function configure(opts = {}) {
+  o = { ...o, ...opts }
+  if (loadKept()) origin.useStrays(loadYours().stray, (panes) => { loadYours().stray = panes; saveYours() })
+}
 
 // ---------- Who's proposing ----------
 // The Chief of Staff's turn, as the guard below has it (turns): the pane of the thread it says it's in
@@ -576,11 +579,12 @@ export function waiting() {
 //   back: what came back to your message box and isn't known to be yours (a reply undone, whose message is
 //     offered to edit and send again; a program's waiting message changed as it went; words a program had
 //     left in Chief of Staff's box): your next line with any of it isn't yours alone, for a day.
+//   stray: the panes a program typed in and whose box isn't known to be empty since (origin.js stray).
 const YOURS_FILE = () => dataFile('agents', 'chief', 'yours.json')
 const WROTE_MAX = 2000
 const SAID_MAX = 4000
 const BACK_MS = 24 * 60 * 60_000
-let ours = null // { wrote: Map (what -> hash), said: Set (hashes), back: [{ pane, text, at }], since }
+let ours = null // { wrote: Map (what -> hash), said: Set (hashes), back: [{ pane, text, at }], stray: [pane], since }
 function loadYours() {
   if (ours) return ours
   let j = null
@@ -590,16 +594,17 @@ function loadYours() {
     wrote: new Map(list(j?.wrote).filter((x) => typeof x?.[0] === 'string' && /^[a-f0-9]{64}$/.test(x[1]))),
     said: new Set(list(j?.said).filter((h) => /^[a-f0-9]{32}$/.test(h))),
     back: list(j?.back).filter((x) => typeof x?.text === 'string' && x.at > 0),
+    stray: list(j?.stray).filter((p) => typeof p === 'string'),
     since: j?.since > 0 ? j.since : 0,
   }
   if (!ours.since) { ours.since = Date.now(); saveYours() }
   return ours
 }
 function saveYours() {
-  const { wrote, said, back, since } = ours
+  const { wrote, said, back, stray, since } = ours
   while (wrote.size > WROTE_MAX) wrote.delete(wrote.keys().next().value)
   while (said.size > SAID_MAX) said.delete(said.values().next().value)
-  try { fs.mkdirSync(path.dirname(YOURS_FILE()), { recursive: true, mode: 0o700 }); writeFileAtomic(YOURS_FILE(), JSON.stringify({ since, wrote: [...wrote], said: [...said], back }), { mode: 0o600 }) } catch (e) { console.log(`Couldn't note which words of Chief of Staff's are yours: ${e.message}`) }
+  try { fs.mkdirSync(path.dirname(YOURS_FILE()), { recursive: true, mode: 0o700 }); writeFileAtomic(YOURS_FILE(), JSON.stringify({ since, wrote: [...wrote], said: [...said], back, stray }), { mode: 0o600 }) } catch (e) { console.log(`Couldn't note which words of Chief of Staff's are yours: ${e.message}`) }
 }
 // was: what it said before, when it was there: left as it was, it's still whoever's it was, and with any
 // of another's words left in it, it isn't yours alone (as a waiting message changed: queue.js edit).
@@ -613,20 +618,29 @@ export function youWrote(req, what, text, was = null) {
 }
 export const isYours = (what, text) => loadYours().wrote.get(what) === sha(text)
 // A line as its agent's log has it and as it went in, alike: without what Chief of Staff is told with it,
-// the tags of a paste, its spaces, or how a picture attached is written.
-const lineKey = (text) => sha(withoutTold(unpaste(plainText(text))).replace(/\[Image: source: [^\]\n]+\]/g, '').replace(/\[Image #\d+\]|(?<=\s)(?:~|\.{0,2})\/\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, '[Image]').replace(/\s+/g, '')).slice(0, 32)
-export const sameLine = (a, b) => lineKey(a) === lineKey(b)
+// the tags of a paste, its spaces, or its files, which each agent writes its own way. files: what's
+// said to be one, which may be any words at all, so it's yours only as one you attached or named.
+const hash = (s) => sha(s).slice(0, 32)
+const PICTURE = /\[Image: source: ([^\]\n]+)\]|(?<=\s|^)((?:~|\.{0,2})\/\S+\.(?:png|jpe?g|gif|webp))(?=\s|$)/gi
+function lineOfYours(text) {
+  const files = []
+  const words = withoutTold(unpaste(plainText(text))).replace(/<image name=\[Image #\d+\]>|<\/image>|\[Image #\d+\]/g, ' ')
+    .replace(/(^|\n)[ \t]*Attached:([^\n]*)/g, (_, pre, list) => { files.push(...list.split(/\s+/)); return pre })
+    .replace(PICTURE, (_, source, file) => { files.push(...(source || file).split(/\s+/)); return '' })
+  return [hash(words.replace(/\s+/g, '')), ...files.filter(Boolean).map((f) => hash(`file ${f}`))]
+}
+export const sameLine = (a, b) => lineOfYours(a).join() === lineOfYours(b).join()
 // A line that went in to a Chief of Staff, by who it's from, in the ways its log may have it.
 export function wentIn(pane, from, ...texts) {
   const m = loadYours()
   const n = m.back.length
   if (from === 'quoted') m.back = m.back.filter((x) => x.pane !== String(pane) || !texts.some((t) => origin.keeps(x.text, t)))
   let more = m.back.length !== n
-  if (origin.mine(from)) for (const h of texts.filter(Boolean).map(lineKey)) { more ||= !m.said.has(h); m.said.delete(h); m.said.add(h) }
+  if (origin.mine(from)) for (const h of texts.filter(Boolean).flatMap(lineOfYours)) { more ||= !m.said.has(h); m.said.delete(h); m.said.add(h) }
   if (more) saveYours()
 }
 // at: when it went in, by its log (ms; asked for only when its words don't say).
-const isSaid = (text, at) => { const m = loadYours(); if (m.said.has(lineKey(text))) return true; const t = at(); return t > 0 && t < m.since }
+const isSaid = (text, at) => { const m = loadYours(); if (lineOfYours(text).every((h) => m.said.has(h))) return true; const t = at(); return t > 0 && t < m.since }
 // Whether words that aren't known to be yours are in a line of yours: from the message it takes the place of...
 export const hasOthers = (was, at, text) => !isSaid(was, at) && origin.keeps(withoutTold(was), text)
 // ...from any in its log, taken up again from there (↑ in the message box, one being edited as the page was
@@ -668,13 +682,12 @@ export const isChief = (pane, agent) => !!agent?.chief || chiefPanes.has(pane) |
 // come between.)
 // (started: just started, by index.js.)
 export function seen(pane, agent, { started = false } = {}) { const is = isChief(pane, agent); if (is) started ? chiefPanes.add(String(pane)) : know(String(pane)); return is }
-// One that was running before this server started (Bridge AI updated, say, its agents carrying on): what's
-// in its box isn't known, and may be a program's, noted by the server before (origin.js stray), so it's
-// as if it were until the box is seen empty.
+// First seen since Bridge AI started: one started again with it has a box of its own, with nothing in it
+// of what a program had typed in the one before (origin.js stray, kept).
 function know(pane) {
   if (chiefPanes.has(pane)) return
   chiefPanes.add(pane)
-  if (o.wasRunning?.(pane) && !origin.of(pane)) origin.stray(pane)
+  if (o.startedSince(pane)) origin.unstray(pane, origin.strayed(pane))
 }
 // (page: your line came from Bridge AI's own page where there's no app, which project memory doesn't
 // take as you: origin.js.)

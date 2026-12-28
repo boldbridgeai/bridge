@@ -9,7 +9,7 @@ import { t } from '../../i18n/index.js'
 // outside your company beside it. The same on the call's prompt in the window (recording.jsx
 // CallPrompt), the floating card (FloatCard.jsx), the menu bar (desktop/menubar.js, without Always)
 // and a phone, which asks the computer to start it. While a meeting records, its card says in words
-// what's captured, with one control to change it (CaptureSwitch). Settings › Meetings lists the
+// what's captured, beside the buttons that change it (CaptureLine). Settings › Meetings lists the
 // rules made this way (RuleList).
 
 // The three, in words.
@@ -71,29 +71,12 @@ export function captureWords({ screen = null, picking = false, call = true }) {
   return call ? t('Your mic and the call.') : t('Your mic.')
 }
 
-// While a meeting records: what's captured in words, and one control to change it: Notes and sound,
-// or Notes, sound and screen (the screen picked then, and watched; back to Notes and sound stops
-// watching it, and what was kept stays). canScreen: the screen can be watched from here.
-// onScreen(true or false). rule: the rule it started by, said once.
-// quiet: its line of words only when it says more than the half chosen does (which screen, a kept
-// choice, your mic alone), the whole of it on hover either way: the floating card, short of room.
-// short: the screen's half named Screen (its whole name, Notes, sound and screen, said to a screen
-// reader and on hover), so it shares a row with the card's chips.
-export function CaptureSwitch({ screen, picking, call, canScreen, onScreen, rule = null, quiet = false, short = false, className = '' }) {
-  const on = !!screen || !!picking
-  const words = `${captureWords({ screen, picking, call })}${rule ? ` ${t('As you chose for {rule}.', { rule: ruleWords(rule) })}` : ''}`
-  const say = !quiet || !canScreen || on || !!rule || !call
-  return (
-    <div className={`cc-capture${short ? ' short' : ''} ${className}`} data-state={screen ? 'screen' : picking ? 'picking' : 'notes'} title={say ? undefined : words}>
-      {canScreen
-        ? (
-          <div className="cc-capture-seg" role="radiogroup" aria-label={t('What this meeting captures')}>
-            <button type="button" role="radio" data-choice="notes" aria-checked={!on} className={!on ? 'on' : ''} onClick={() => on && onScreen(false)}><Icon name="meeting" size={11} /> {t('Notes and sound')}</button>
-            <button type="button" role="radio" data-choice="screen" aria-checked={on} className={on ? 'on' : ''} onClick={() => !on && onScreen(true)} {...(short ? { 'aria-label': t('Notes, sound and screen'), title: t('Notes, sound and screen') } : {})}><Icon name="screen" size={11} /> {short ? t('Screen') : t('Notes, sound and screen')}</button>
-          </div>
-        )
-        : <b className="cc-capture-name">{choiceName(on ? 'screen' : 'notes')}</b>}
-      {say && <span className="cc-capture-words" title={words}>{words}</span>}
-    </div>
-  )
+// While a meeting records: what's captured, in words, where the card's buttons don't say it by
+// themselves: which screen is watched, or a kept choice it started by. Nothing otherwise. (The
+// buttons are the card's own: Watch a screen, Record screen and Capture. A two-way switch stood here
+// from 3.29.0 to 3.31.0-beta.2, and read as a setting rather than as what to click.)
+export function CaptureLine({ screen, call, rule = null, className = '' }) {
+  if (!screen && !rule) return null
+  const words = `${captureWords({ screen, call })}${rule ? ` ${t('As you chose for {rule}.', { rule: ruleWords(rule) })}` : ''}`
+  return <p className={`cc-capture-words ${className}`} title={words}>{words}</p>
 }
