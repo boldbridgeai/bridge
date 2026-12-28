@@ -3049,7 +3049,8 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
 // sent, or gone.
 // (Its words changed: what it held of @screen goes, and it's given only as a new message's would be,
 // checked again now, with this request's own nonce. One in it that wasn't the person's ask, a file's
-// name or a program's, isn't by being sent again: asksAgain.)
+// name or a program's, isn't by being sent again: asksAgain. The same words sent again keep all of it as
+// it was, whoever sends them, as they keep whose they are: queue.js edit.)
 app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const text = typeof req.body?.text === 'string' ? req.body.text : null
   const was = text != null ? (queue.all()[req.params.pane] || []).find((x) => x.id === req.params.id) : null

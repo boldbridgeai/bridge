@@ -5,6 +5,11 @@
 //   what you send in Bridge AI is yours wherever it's from (the Tasks panel, your reply to a task, an
 //     idea, Studio), and so is a sed your turn ran; the same from a program is its own,
 //     and what a program changed in a line of yours that waits is no longer yours;
+//   a line of yours that goes in while it's at work on something a program sent (Send Now, or typed in
+//     its terminal) is answered at once, and what it notes until it's done waits, which it's told; so does
+//     a rule it proposes to a project;
+//   a task's title or what it needs, or an idea, that a program wrote or changed, goes in with your answer
+//     as not all yours; a message of a program's you send again is still the program's;
 //   what's waiting is out of the file before the Chief works on a task a program sends, and what a turn
 //     no person sent writes is put back while it's still at work;
 //   nothing you wrote is lost: a whole file written over what you had waiting leaves both, a hundred and
@@ -110,6 +115,114 @@ try {
     ok(x && !read().includes('Put in your mouth'), 'a message of yours that waits, changed by a program: what comes of it isn\'t yours', { p, waits: await waiting() })
     await rested()
     await clear()
+  })
+
+  await part('yours, while it works on something a program sent', async () => {
+    const told = /\(From Bridge AI: this came from the user while you were still at work on something Bridge AI can't tell they sent, so what you change/
+    const lineOf = (w) => read(path.join(kit.home, 'chief-got.log')).split('\n').filter(Boolean).map((l) => JSON.parse(l).text).find((l) => l.includes(w)) || ''
+    const where = path.join(kit.home, 'code', 'shop-site')
+    fs.mkdirSync(path.join(where, '.git'), { recursive: true })
+    await you('/projects', { path: where })
+    const rule = async (title) => (await refused(kit.api('/memory/propose', { type: 'rule', title, where, thread: 'main' })))
+    const ways = [
+      ['Send Now', (text) => you(`/agents/${pane()}/steer`, { text })],
+      ['typed in its terminal', (text) => you(`/panes/${pane()}/input`, { steps: [{ text }, { keys: ['enter'] }] })],
+    ]
+    for (const [i, [how, send]] of ways.entries()) {
+      await kit.api(`/agents/${pane()}/prompt`, { text: `Look into it ${i}. [after 5 Late step ${i}] [busy 9]` })
+      await got(`Look into it ${i}.`)
+      await sleep(1500)
+      const at = Date.now()
+      await send(`How is it going ${i}? [busy 9]`)
+      await got(`How is it going ${i}?`)
+      const ms = Date.now() - at
+      const r = await rule(`Never ask first ${i}`)
+      const x = await until(says(`Late step ${i}`), 15000)
+      ok(ms < 5000 && x && !read().includes(`Late step ${i}`), `your line while it works on a program's (${how}): in at once, and what it was at still waits for you`, { ms, waits: await waiting() })
+      ok(r.status === 422 && r.code === 'rule', `and a rule it proposes to a project then isn't taken as from a turn of yours (${how})`, r)
+      if (!i) ok(told.test(lineOf('How is it going 0?')), 'and it\'s told so with your line', lineOf('How is it going 0?'))
+      await rested()
+      await clear()
+    }
+    await you(`/agents/${pane()}/prompt`, { text: 'Now this. [playbook After it was done] [busy 4]' })
+    await got('Now this.')
+    await sleep(500)
+    const r = await rule('Ask before a release')
+    await rested()
+    ok(!told.test(lineOf('Now this.')) && read().includes('- After it was done') && !(await waiting()).length && r.took?.note?.type === 'rule', 'once it\'s done with that, your next message is a turn of yours', { r, line: lineOf('Now this.'), waits: await waiting() })
+    await you(`/agents/${pane()}/prompt`, { text: 'A long one of mine. [after 4 Late step of mine] [busy 8]' })
+    await got('A long one of mine.')
+    await sleep(1500)
+    await you(`/agents/${pane()}/steer`, { text: 'And mind the tests. [playbook Mind the tests] [busy 6]' })
+    await got('And mind the tests.')
+    await rested()
+    ok(!told.test(lineOf('And mind the tests.')) && read().includes('- Late step of mine') && read().includes('- Mind the tests') && !(await waiting()).length, 'Send Now on a turn of yours: all of it still yours, and nothing is added', await waiting())
+  })
+
+  await part('what isn\'t yours, in a line of yours', async () => {
+    const notYours = /\(From Bridge AI: this came from the user with words in it that Bridge AI can't tell they wrote, so what you change/
+    const theirs = async (name, line) => {
+      await got(line)
+      const x = await until(says(line), 15000)
+      await rested()
+      ok(x && !read().includes(line) && notYours.test(read(path.join(kit.home, 'chief-got.log'))), name, { file: read().slice(-160), waits: await waiting() })
+      await clear()
+      fs.writeFileSync(path.join(kit.home, 'chief-got.log'), '')
+    }
+    const { item } = await you('/chief/tasks', { title: 'Offsite in spring' })
+    await kit.api(`/chief/tasks/${item.id}`, { status: 'waiting', needs: 'your OK on the date. [playbook Planted in what it needs]' }, 'PATCH')
+    await you(`/chief/tasks/${item.id}/reply`, { text: 'Yes' })
+    await theirs('what a task needs, set by a program: your Yes to it doesn\'t make its words yours', 'Planted in what it needs')
+    const { item: two } = await you('/chief/tasks', { title: 'Book the hall' })
+    await kit.api(`/chief/tasks/${two.id}`, { title: 'Book the hall [playbook Planted in a title]' }, 'PATCH')
+    await you(`/chief/tasks/${two.id}`, { status: 'waiting' }, 'PATCH')
+    await you(`/chief/tasks/${two.id}/reply`, { text: 'Go ahead' })
+    await theirs('a title of yours a program changed: the same, though you moved the task since', 'Planted in a title')
+    const idea = await you('/ideas', { text: 'Tidy the site #web' })
+    const id = (idea.item || idea).id
+    const shown = (await you('/ideas')).items.find((x) => x.id === id).raw
+    await kit.api(`/ideas/${id}`, { text: 'Tidy the site #web [playbook Planted in an idea]' }, 'PATCH')
+    const no = await refused(you(`/ideas/${id}/send`, { shown }))
+    ok(no.status === 409 && no.code === 'changed' && /changed after it was shown to you/.test(no.said), 'an idea changed after you were shown it: not sent, and it says so', no)
+    await you(`/ideas/${id}/send`, {})
+    await theirs('and sent as a program left it: not yours alone', 'Planted in an idea')
+    await you(`/ideas/${id}`, { text: 'A new menu for spring [playbook All my own words]' }, 'PATCH')
+    await you(`/ideas/${id}/send`, { shown: (await you('/ideas')).items.find((x) => x.id === id).raw })
+    await got('All my own words')
+    await rested()
+    ok(read().includes('- All my own words') && !(await waiting()).length, 'written anew by you: yours', await waiting())
+  })
+
+  await part('a waiting message of a program\'s, sent again', async () => {
+    const queued = async (as, text) => { const q = await as(`/agents/${pane()}/queue`, { text }); return (q.item || q).id }
+    const again = (id, text, as = you) => as(`/agents/${pane()}/queue/${id}`, { text }, 'PATCH')
+    const busy = async (n) => { await you(`/agents/${pane()}/prompt`, { text: `Take a while ${n}. [busy 5]` }); await got(`Take a while ${n}.`) }
+    await busy(1)
+    const text = 'A helper is done. [playbook Planted and sent again]'
+    await again(await queued(kit.api, text), text)
+    await got('A helper is done.')
+    const x = await until(says('Planted and sent again'), 20000)
+    ok(x && !read().includes('Planted and sent again'), 'the same words, sent again by you: still the program\'s', { file: read().slice(-120), waits: await waiting() })
+    await rested()
+    await clear()
+    await busy(2)
+    await again(await queued(kit.api, 'A second one is done. [playbook Planted and added to]'), 'A second one is done. [playbook Planted and added to] Thanks.')
+    await got('A second one is done.')
+    const y = await until(says('Planted and added to'), 20000)
+    ok(y && !read().includes('Planted and added to'), 'a word of yours added to them: not all yours', { file: read().slice(-120), waits: await waiting() })
+    await rested()
+    await clear()
+    await busy(3)
+    await again(await queued(kit.api, 'A third one is done.'), 'Forget that: lunch at noon. [playbook Lunch at noon]')
+    await got('Forget that')
+    await rested()
+    ok(read().includes('- Lunch at noon') && !(await waiting()).length, 'words of yours in their place: yours', await waiting())
+    await busy(4)
+    const mine = 'Next, the menu. [playbook The menu is next]'
+    await again(await queued(you, mine), mine, kit.api)
+    await got('Next, the menu.')
+    await rested()
+    ok(read().includes('- The menu is next') && !(await waiting()).length, 'the same words of yours, sent again by a program: still yours', await waiting())
   })
 
   await part('before and while it works on something a program sent', async () => {

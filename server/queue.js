@@ -7,7 +7,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
-import { current as sentBy, spokenNow } from './runtime/origin.js'
+import { current as sentBy, spokenNow, mine, keeps } from './runtime/origin.js'
 import { boxUp } from './promptsafe.js'
 import { hasScreen } from '../shared/remote.js'
 
@@ -111,8 +111,11 @@ export function remove(paneId, id) {
 // Changed before it went: { text } puts the new words in its place (the same words: sent again, one
 // the agent didn't take); { editing: true } holds this agent's messages while you change it (for
 // two minutes at most), { editing: false } lets them go. { now: true }: this one goes next, as soon as
-// its agent is at its prompt, signed out or not. New words are whoever's put them there: a person's line
-// a program changed isn't the person's any more (runtime/origin.js).
+// its agent is at its prompt, signed out or not. New words are whoever's put them there, and the same
+// words keep whose they were (and whether an @screen in them was the person's ask), whoever sends them
+// again: a person's line a program changed isn't the person's any more, and a program's doesn't become
+// theirs by Send again. One of a program's the person changed is both (runtime/origin.js 'quoted'), as
+// long as any of its words stayed.
 const EDIT_MS = 2 * 60 * 1000
 export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
   ours()
@@ -122,11 +125,16 @@ export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
   if (it.sending) throw going()
   if (typeof text === 'string') {
     if (!text.trim()) throw new Error('Empty message')
-    it.text = text.trim()
-    if (hasScreen(it.text)) it.asks = !!asks
-    else delete it.asks
-    if (sentBy()) it.origin = sentBy()
-    else { delete it.origin; delete it.spoken }
+    const now = text.trim()
+    if (now !== it.text) {
+      const by = sentBy()
+      const both = mine(by) && !mine(it.origin) && keeps(it.text, now)
+      it.text = now
+      if (hasScreen(now)) it.asks = !!asks
+      else delete it.asks
+      if (by) it.origin = both ? 'quoted' : by
+      else { delete it.origin; delete it.spoken }
+    }
     delete it.editing
     delete it.failed
   } else if (now) {
