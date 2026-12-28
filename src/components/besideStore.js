@@ -42,6 +42,15 @@ export function tellRoom(id, now, could) {
   for (const f of subs) f()
 }
 export const useRoomOf = (id) => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => (id && roomed.id === id ? roomed : NO_ROOM))
+// A file to show in an agent's Files (a notification's link, Search), kept until its page is there to
+// take it: on a busy computer that's after it was asked for, and Files opened without it.
+const wished = new Map() // pane -> { path, t }
+export const wishFile = (id, path) => { wished.set(id, { path, t: Date.now() }) }
+export function takeFile(id) {
+  const w = wished.get(id)
+  wished.delete(id)
+  return w && Date.now() - w.t < 30_000 ? w.path : null
+}
 // An agent that goes on in another pane (restarted, moved, on another account) keeps what it had open.
 export function carryBeside(from, to) {
   if (from && to && from !== to && besideOf(from) !== NONE) setBeside(to, besideOf(from))

@@ -6,7 +6,8 @@
 //   same place on each, in both of what Settings called Simple and Everything.
 //   An agent: Changes (with its count), Files and Preview open beside its chat, drawn within 100 ms,
 //   and the same button closes them; nothing is asked for while they're closed. Dragged, moved with the arrows
-//   and put back with a double-click; which is open and how wide are kept for each agent and over a
+//   and put back with a double-click; a notification's link opens its file there, however late the agent's
+//   page is; which is open and how wide are kept for each agent and over a
 //   reload. Escape closes and goes back to the message box, but not from words being typed. Full size
 //   and back. Ctrl+` changes Chat and Terminal with Changes still there. A long line scrolls in the
 //   code only; commit and push are in view under it.
@@ -154,6 +155,11 @@ try {
     ok(await showView(p, shop, 'files', { path: 'README.md' }), 'a link to a file opens it beside the chat'); ok(await main(p).isVisible(), 'with the chat there')
     await btn(p, 'files').click(); asked.length = 0; await p.waitForTimeout(6000); ok(!asked.length, 'closed again, nothing is asked for', asked)
     ok(!errors.length, 'no page errors', errors); await ctx.close()
+    // A notification's link to a file, on a computer so busy that the agent's page isn't there yet when
+    // its Files is told of it: said before anyone listens.
+    const late = await page(b, `${kit.url}/?agent=${encodeURIComponent(billing)}&file=README.md`, { before: (c) => c.addInitScript(() => addEventListener('cc-set-view', (e) => e.stopImmediatePropagation())) })
+    ok(await late.p.locator('.beside .viewer .crumbs b', { hasText: 'README.md' }).waitFor({ timeout: 15000 }).then(() => true, () => false), 'a notification\'s link opens its file beside the chat, however late the agent\'s page is')
+    await late.ctx.close()
   })
 
   await part('narrow', async () => {

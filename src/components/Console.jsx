@@ -24,7 +24,7 @@ import { leftOf, nameOf } from './AccountMenu.jsx'
 import CloudConsole from './CloudConsole.jsx'
 import { useEnter, EnterHint } from './EnterHint.jsx'
 import { BesideButtons, BesideSplit, useBeside } from './Beside.jsx'
-import { carryBeside, isBeside } from './besideStore.js'
+import { carryBeside, isBeside, takeFile } from './besideStore.js'
 import { PaneHeader } from './layout.jsx'
 import { tildePath, Menu } from './Rail.jsx'
 import { useRead } from '../readit.js'
@@ -1156,10 +1156,12 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   const screenGate = useScreenGate(agent?.paneId, setFlash)
   // The sidebar's "Browse folder" asks an open agent to switch views.
   useEffect(() => {
-    const on = (e) => { if (e.detail?.paneId === agent?.paneId) { setView(e.detail.view); if (e.detail.path) setOpenPath(e.detail.path) } }
+    const on = (e) => { if (e.detail?.paneId === agent?.paneId) { setView(e.detail.view); if (e.detail.path) { takeFile(agent.paneId); setOpenPath(e.detail.path) } } }
     window.addEventListener('cc-set-view', on)
     return () => window.removeEventListener('cc-set-view', on)
   })
+  // (Asked for before this was here to hear it.)
+  useEffect(() => { const p = takeFile(agent?.paneId); if (p) setOpenPath(p) }, [agent?.paneId])
 
   useEffect(() => {
     setFlash(null)

@@ -52,7 +52,7 @@ import { TodayButton } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday, todayTabOf } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
 import { shareRoom } from './components/room.js'
-import { tellRoom, useBesideOf } from './components/besideStore.js'
+import { tellRoom, useBesideOf, wishFile } from './components/besideStore.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
 import { SettleHost, PinsSaid } from './settled.jsx'
@@ -1279,6 +1279,7 @@ function App() {
     else {
       try { const v = JSON.parse(localStorage.getItem('cc-agent-views') || '{}'); localStorage.setItem('cc-agent-views', JSON.stringify({ ...v, [id]: 'files' })) } catch { /* private mode */ }
     }
+    if (filePath) wishFile(id, filePath)
     openAgent(id)
     setTimeout(() => window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId: id, view: 'files', path: filePath } })), 60)
   }
