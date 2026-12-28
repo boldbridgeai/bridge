@@ -32,6 +32,7 @@ const { ok, done } = checks('right-side')
   const base = { railW: 232, railOpen: true, railKept: false, todayW: 380 }
   const at = (width, more) => shareRoom({ width, ...base, today: false, beside: false, besideLast: false, ...more })
   ok(at(1416).rail && !at(1416).today, 'nothing open: the sidebar, and no Today')
+  ok(at(940).rail && !at(938).rail, 'and the sidebar folds for the page alone in a window under about 960 px, as it always has')
   ok(!at(1076, { beside: true }).rail, 'at 1100, a panel beside a chat folds the sidebar')
   ok(at(1076, { beside: true, railKept: true }).rail, 'but not when you opened it again yourself')
   ok(!at(1076, { beside: true, today: true, todayAsked: true, besideLast: true }).today, 'Changes opened last: Today waits')

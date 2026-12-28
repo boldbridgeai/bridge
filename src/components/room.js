@@ -4,6 +4,7 @@ export const CHAT_MIN = 440 // an agent's chat, with something open beside it
 export const BESIDE_MIN = 360 // what's open beside it
 export const WORK_MIN = 620 // the page in front, with Today beside it
 export const RAIL_MIN = 52 // the sidebar folded to its icons
+const PAGE_MIN = 698 // the page alone, with the sidebar open: folded at the same window widths as ever
 const EASY = 900 // room for a chat and what's beside it that the sidebar folds for
 const GAP = 10 // a handle, or the space where one would be
 const EDGE = 2 // the pane's own borders
@@ -31,5 +32,5 @@ export function shareRoom({ width, railW, railOpen, railKept = false, todayW, to
   let showToday = today && beforeIt >= WORK_MIN
   if (showToday && beside && (besideLast || !todayAsked) && beforeIt < both && left(kept, false) >= both) showToday = false
   const besideShown = beside && left(kept, showToday) >= both
-  return { rail: railOpen && (kept || left(true, showToday) >= (besideShown ? EASY : WORK_MIN)), today: showToday, todayFits, beside: besideShown }
+  return { rail: railOpen && (kept || left(true, showToday) >= (besideShown ? EASY : showToday ? WORK_MIN : PAGE_MIN)), today: showToday, todayFits, beside: besideShown }
 }
