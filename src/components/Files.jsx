@@ -997,7 +997,14 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
   const [note, setNote] = useState(null)
   const [prOpen, setPrOpen] = useState(false)
   const pane = agent.paneId
-  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/git`, 8000)
+  // (A folder that takes git long to read says how long to leave it: server/files.js changesOf.)
+  const [every, setEvery] = useState(8000)
+  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/git`, every)
+  useEffect(() => { if (data) setEvery(data.every || 8000) }, [data])
+  // The agent has just finished: what it changed, now.
+  const working = agent.status === 'working'
+  const wasWorking = useRef(working)
+  useEffect(() => { if (wasWorking.current && !working) refresh(); wasWorking.current = working }, [working, refresh])
   useEffect(() => { noteFolder(agent.cwd, data) }, [agent.cwd, data])
   // The branch's pull request, when the remote is on GitHub and gh is installed. The server keeps
   // gh's answer a minute or more, so this stays cheap.

@@ -62,6 +62,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('bridge-busy', () => { if (wait > PACE) { wait = PACE; if (timer) next(Math.max(0, asked + PACE - Date.now())) } })
 }
 
+const letGo = (el) => { watcher?.unobserve(el); wanted.delete(el); seen.delete(el) }
+
 // What's known: (cwd) -> its facts, null (not a repository), or undefined (not looked at yet).
 export function useFolders() {
   const now = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => facts)
@@ -71,14 +73,20 @@ export function useFolders() {
 export function useFolderShown(pane, cwd, ref) {
   const mine = useRef(null)
   const at = ref || mine
+  const now = useRef({})
+  // (After each drawing: the element may be another one now, as when its pane was folded away.)
   useEffect(() => {
-    const el = at.current
-    if (!el || !pane || !cwd) return undefined
+    const el = pane && cwd ? at.current : null
+    const was = now.current
+    if (el === was.el && pane === was.pane && cwd === was.cwd) return
+    now.current = { el, pane, cwd }
+    if (was.el && was.el !== el) letGo(was.el)
+    if (!el) return
     wanted.set(el, { pane, cwd })
-    if (watcher) watcher.observe(el); else seen.add(el)
+    if (was.el !== el) { if (watcher) watcher.observe(el); else seen.add(el) }
     if (seen.has(el)) came(cwd)
-    return () => { watcher?.unobserve(el); wanted.delete(el); seen.delete(el) }
-  }, [pane, cwd]) // eslint-disable-line react-hooks/exhaustive-deps
+  })
+  useEffect(() => () => { if (now.current.el) letGo(now.current.el); now.current = {} }, [])
   return at
 }
 // Its Changes were read here: its count is theirs, at once.

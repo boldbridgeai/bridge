@@ -6,7 +6,8 @@
 //   The server: one look for a repository however many agents are in it, and windows ask; two at
 //   a time at most in all; no git for a folder in no repository; each count is what that agent's
 //   Changes lists (new folders, renames, a folder inside the repository, no commits yet); an index
-//   that isn't touched, and is read while another git holds its lock.
+//   that isn't touched, and is read while another git holds its lock. Its list of changes is read once
+//   for all the windows showing it, and afresh after a commit.
 //   The page: only the agents on screen are asked for, the others as they're scrolled to; nothing
 //   while the window's hidden, and at once when it's back; a commit in Changes sets the button's
 //   count without another look; nothing said when a repository's changes weren't read.
@@ -92,6 +93,14 @@ try {
     await tallies(true)
     for (let i = 0; i < 5; i++) await ask()
     ok(!(await tallies()).gitLooks, 'asked again within the 15 seconds: no git at all')
+    // Its Changes, open in four windows.
+    await tallies(true)
+    const same = await Promise.all(Array.from({ length: 4 }, () => kit.api(`/agents/${agents[4]}/git`)))
+    ok((await tallies()).gitLists === 1 && same.every((x) => x.files.length === 1), 'one list of changes shown in four windows is read once', (await tallies()).gitLists)
+    write(fresh, 'second.txt')
+    const older = kit.api(`/agents/${agents[4]}/git`)
+    await kit.api(`/agents/${agents[4]}/commit`, { message: 'Both', paths: ['first.txt', 'second.txt'] })
+    ok(!(await kit.api(`/agents/${agents[4]}/git`)).files.length && (await older).repo, 'after a commit the list is read afresh, not one from before it')
   })
 
   await part('an agent\'s own git', async () => {

@@ -2183,7 +2183,7 @@ app.get('/api/agents/:pane/find', wrap(async (req) => ({ files: await files.find
 app.get('/api/agents/:pane/locate', wrap(async (req) => fileLinks.locate(await rootOf(req.params.pane), await findAgent(req.params.pane).catch(() => null), String(req.query.path || '').slice(0, 1000))))
 app.get('/api/agents/:pane/git', wrap(async (req) => {
   const root = await rootOf(req.params.pane)
-  const st = await files.gitStatus(root)
+  const st = await files.changesOf(root)
   await places.sawChanges(root, st)
   return st
 }))
