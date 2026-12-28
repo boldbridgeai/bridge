@@ -47,7 +47,7 @@ export default function ToKeep({ keep, scope: only = null, onShowAll, onOpenProj
     setDone({ text: t('Dropped: {title}. It won\'t be proposed again.', { title: x.title || '' }) })
   })
   const keepAll = (s, g) => act(async () => {
-    const r = await api('/memory/review/keep-group', { method: 'POST', body: { scope: s.scope, source: g.source } })
+    const r = await api('/memory/review/keep-group', { method: 'POST', body: { scope: s.scope, source: g.source, ids: g.items.map((x) => x.id) } })
     setGone((was) => ({ ...was, ...Object.fromEntries(g.items.map((x) => [`${s.scope}/${x.id}`, true])) }))
     const undo = r.undo ? async () => { try { await api('/memory/review/undo-group', { method: 'POST', body: { undo: r.undo } }); setGone((was) => { const n = { ...was }; for (const x of g.items) delete n[`${s.scope}/${x.id}`]; return n }) } catch (e) { setErr(e.message) } after() } : null
     setDone({ text: r.problems?.length ? t('Kept {n}; {m} couldn\'t be: {why}', { n: r.kept, m: r.problems.length, why: r.problems[0] }) : t('Kept all {n}', { n: r.kept }), undo, ms: 10_000 })

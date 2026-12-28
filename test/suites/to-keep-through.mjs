@@ -6,10 +6,11 @@
 //   an edit of yours put back while the Chief works: one notification, which opens To Keep;
 //   Go Through Them: one at a time, whatever it's about, Keep, Drop or Not now, then the next; Show all;
 //     what had an earlier save of the same change says so on its card, and asks once;
+//   Keep all keeps what the page showed: one a program proposed since stays, and is there to look at;
 //   on a computer, 390 and 320 px wide, light and dark, nothing cut off or too small.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, asPerson, phoneFaults, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, asPerson, phoneFaults, noServiceWorker, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('to-keep-through')
 const { b, which } = await browser()
@@ -130,6 +131,33 @@ try {
       await sleep(300)
       for (const x of await items()) await you(`/memory/review/c.playbook/${x.id}/keep`, {}).catch(() => {})
     }
+  })
+
+  await part('Keep all, and one more since', async () => {
+    const where = path.join(kit.home, 'code', 'shop-site')
+    fs.mkdirSync(path.join(where, '.git'), { recursive: true })
+    await you('/projects', { path: where })
+    const propose = async (title) => (await kit.api('/memory/propose', { where, type: 'fact', title, body: `${title}.` })).note
+    const names = ['The shop uses port 5000', 'The menu is a Markdown file']
+    const [one] = [await propose(names[0]), await propose(names[1])]
+    const { ctx, p, errors } = await page(b, `${kit.url}/?keep=1`, { mode: 'light', theme: 'sky', width: 1280, height: 860, window: kit.windowSecret, before: noServiceWorker })
+    const group = p.locator(`.mk-scope[data-scope="${one.scope}"] .mk-group`)
+    await group.getByRole('button', { name: 'Keep all 2' }).waitFor({ timeout: 20000 })
+    // (What it showed, still, as another comes: its next look at the list is held till it's pressed.)
+    let go
+    const pressed = new Promise((r) => { go = r })
+    await p.route('**/api/memory/review', async (r) => { await pressed; await r.continue().catch(() => {}) })
+    await sleep(1000) // (one it had asked for already)
+    const late = await propose('Releases go out from the staging branch')
+    try { await group.getByRole('button', { name: 'Keep all 2' }).click() } finally { go() }
+    const mine = async () => (await kit.api(`/memory/projects/${one.scope.slice(2)}`))
+    const at = await until(async () => { const v = await mine(); return v.notes.fact.length >= 2 ? v : null }, 10000)
+    ok(at?.notes.fact.map((x) => x.title).sort().join() === [...names].sort().join() && at.waiting === 1, 'the two it showed are kept, and the one proposed since still waits', { kept: at?.notes.fact.map((x) => x.title), waiting: at?.waiting })
+    ok(!!(await until(async () => /Releases go out from the staging branch/.test(await group.innerText().catch(() => '')) && !/port 5000/.test(await group.innerText()), 12000)) && /Kept all 2/.test(await p.locator('.mk-view').innerText()), 'and it\'s there to look at, on its own', await p.locator('.mk-view').innerText())
+    await shot(p, `${tag}to-keep-all-since`)
+    ok(!errors.length, 'no page errors', errors)
+    await ctx.close()
+    await you(`/memory/review/${late.scope}/${late.id}/drop`, {})
   })
 
   await part('more than anyone makes', async () => {

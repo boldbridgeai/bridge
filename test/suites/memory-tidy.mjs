@@ -100,7 +100,7 @@ try {
     ok(c?.target === 'n_gggggggggg' && c.replaces === 'n_hhhhhhhhhh' && c.before?.title === 'Launch the beta in January' && c.with?.title === 'Launch the beta in March', 'the contradiction: the older marked replaced by the newer, with the before', c)
     ok(card.items.every((x) => x.before), 'each with its before')
     ok((await kit.api(`/memory/projects/${PID}`)).notes.decision.every((n) => !n.replaced_by), 'nothing changed before Keep')
-    const keep = await asPage('/memory/review/keep-group', { scope: `p.${PID}`, source: card.source })
+    const keep = await asPage('/memory/review/keep-group', { scope: `p.${PID}`, source: card.source, ids: card.items.map((x) => x.id) })
     const v = await kit.api(`/memory/projects/${PID}`)
     const idx = v.index
     ok(keep.kept === 4 && v.notes.decision.find((n) => n.id === 'n_gggggggggg')?.replaced_by === 'n_hhhhhhhhhh' && v.notes.open.find((n) => n.id === 'n_eeeeeeeeee')?.retired && !/Launch the beta in January|Send the deck to finance/.test(idx) && /Launch the beta in March/.test(idx), 'Keep all: the notes changed, MEMORY.md without the replaced and the retired', { keep, idx })

@@ -558,12 +558,16 @@ export function keep(scope, id, { edits = null, from } = {}) {
   changed(sc.scope)
   return { note: view(kept) }
 }
-// Keep all of one source's proposals at once (To Keep's Keep all): undone within 10 seconds.
+// Keep all of one source's proposals at once (To Keep's Keep all): undone within 10 seconds. ids: those
+// the page showed, and only those: one proposed since stays, to be looked at like any other. (What a
+// proposal says never changes under its id: propose.)
 const undos = new Map() // token -> { until, scope, notes: [{ id, kept: note before, target: note before }] }
-export function keepGroup(scope, source, { from } = {}) {
+export function keepGroup(scope, source, { from, ids } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
-  const list = readNotes(sc, 'proposed').filter((n) => groupOf(n) === String(source))
+  if (!Array.isArray(ids) || !ids.length) throw fail('Keep all keeps the ones you were shown, and this page didn\'t say which. Load it again, then press Keep all.', 409, 'shown')
+  const shown = new Set(ids.map(String))
+  const list = readNotes(sc, 'proposed').filter((n) => groupOf(n) === String(source) && shown.has(n.id))
   if (!list.length) throw fail('Nothing from there is waiting any more', 404)
   const done = [], problems = []
   for (const n of list) {
@@ -1169,7 +1173,7 @@ export function routes(app, wrap) {
   app.patch('/api/memory/notes/:scope/:id', wrap((req) => edit(req.params.scope, req.params.id, req.body || {}, { from: page(req) })))
   app.delete('/api/memory/notes/:scope/:id', wrap((req) => { const from = page(req); return req.query.undo != null ? undrop(req.params.scope, req.params.id, { from }) : drop(req.params.scope, req.params.id, { from }) }))
   app.get('/api/memory/review', wrap((req) => review(req)))
-  app.post('/api/memory/review/keep-group', wrap((req) => keepGroup(String(req.body?.scope || ''), String(req.body?.source || ''), { from: page(req) })))
+  app.post('/api/memory/review/keep-group', wrap((req) => keepGroup(String(req.body?.scope || ''), String(req.body?.source || ''), { from: page(req), ids: req.body?.ids })))
   app.post('/api/memory/review/undo-group', wrap((req) => undoGroup(String(req.body?.undo || ''), { from: page(req) })))
   app.post('/api/memory/review/:scope/:id/keep', wrap((req) => keep(req.params.scope, req.params.id, { edits: req.body?.edits || null, from: personFor(req, req.params.scope) })))
   app.post('/api/memory/review/:scope/:id/drop', wrap((req) => drop(req.params.scope, req.params.id, { from: personFor(req, req.params.scope) })))
