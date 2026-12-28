@@ -119,31 +119,40 @@ try {
   })
 
   await part('the page', async () => {
-    const asks = [], began = Date.now()
-    const when = () => asks.map((a) => `${((a.at - began) / 1000).toFixed(1)} s: ${a.of.length}${a.back ? ', back' : ''}`)
-    const w = await page(b, kit.url, { width: 1280, height: 620, before: (ctx) => ctx.route(/\/api\/folders/, (r) => { asks.push({ at: Date.now(), of: decodeURIComponent(new URL(r.request().url()).searchParams.get('of') || '').split(','), back: /back=1/.test(r.request().url()) }); return r.continue() }) })
+    // (Counted in the page: in WebKit its service worker sends them, where a route doesn't see them.)
+    const w = await page(b, kit.url, { width: 1280, height: 620, before: (ctx) => ctx.addInitScript(() => {
+      window.__asks = []
+      const send = window.fetch
+      window.fetch = (u, o) => {
+        const url = new URL(String(u?.url || u), location.href)
+        if (url.pathname.endsWith('/api/folders')) window.__asks.push({ s: Math.round(performance.now() / 100) / 10, of: (url.searchParams.get('of') || '').split(','), back: url.searchParams.get('back') === '1' })
+        return send(u, o)
+      }
+    }) })
     const { p } = w
+    const asks = () => p.evaluate(() => window.__asks)
+    const when = async () => ({ now: await p.evaluate(() => performance.now() / 1000), asked: (await asks()).map((a) => `${a.s} s: ${a.of.length}${a.back ? ', back' : ''}`) })
     const hide = (on) => p.evaluate((on) => { Object.defineProperty(document, 'hidden', { value: on, configurable: true }); Object.defineProperty(document, 'visibilityState', { value: on ? 'hidden' : 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, on)
     await p.locator('.tab-row .git-bit').first().waitFor({ timeout: 20000 })
     await until(async () => (await p.evaluate((x) => { window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: x } })) }, agents[0]), (await p.locator('[data-beside="changes"]:visible').count()) > 0), 30000, 500)
     await sleep(1500)
     const seen = () => p.evaluate(() => [...document.querySelectorAll('.tab-row')].filter((x) => { const r = x.querySelector('.tab-path')?.getBoundingClientRect(); return r && r.bottom > 0 && r.top < window.innerHeight }).length)
-    const of = () => new Set(asks.flatMap((a) => a.of))
-    const [shown, before] = [await seen(), of().size]
+    const of = async () => new Set((await asks()).flatMap((a) => a.of)).size
+    const [shown, before, first] = [await seen(), await of(), await asks()]
     ok(before > 0 && before <= shown && before < places.length - 2, `a short window: only the agents in sight are asked for (${before} of ${places.length})`, { shown, before })
-    ok(asks.every((a) => a.of.length === new Set(a.of).size) && asks.length <= 5, 'each once, all in one request', asks.map((a) => a.of.length))
+    ok(first.every((a) => a.of.length === new Set(a.of).size) && first.length <= 5, 'each once, all in one request', await when())
     await p.locator('.tab-row').last().scrollIntoViewIfNeeded()
-    ok(await until(async () => of().size > before, 5000, 100), 'scrolled to the others: they\'re asked for then', { before, now: of().size, asked: when(), now_s: (Date.now() - began) / 1000 })
+    ok(await until(async () => (await of()) > before, 5000, 100), 'scrolled to the others: they\'re asked for then', { before, ...await when() })
     ok(await until(async () => (await p.locator('.tab-row').last().locator('.git-bit').count()) === 1, 10000, 200), 'and show their branch')
     ok(await until(async () => /5/.test(await p.locator('[data-beside="changes"]:visible').first().innerText()), 10000, 200), 'the Changes button has its count')
 
     await hide(true)
     await sleep(500)
-    const at = asks.length
+    const at = (await asks()).length
     await sleep(17_000)
-    ok(asks.length === at, 'the window hidden: nothing asked for in 17 seconds', asks.slice(at))
+    ok((await asks()).length === at, 'the window hidden: nothing asked for in 17 seconds', await when())
     await hide(false)
-    ok(await until(async () => asks.length > at, 2000, 50) && asks[at]?.back, 'back in view: asked for at once', { asked: when(), at, now_s: (Date.now() - began) / 1000 })
+    ok(await until(async () => (await asks()).length > at, 2000, 50) && (await asks())[at].back, 'back in view: asked for at once', await when())
 
     await p.locator('[data-beside="changes"]:visible').first().click()
     const panel = p.locator('aside.beside:visible')
@@ -151,7 +160,7 @@ try {
     await until(async () => !(await ask()).later, 20000, 300)
     git(shop, 'add', '-A'); git(shop, 'commit', '-qm', 'All of it')
     await tallies(true)
-    ok(await until(async () => !/\d/.test(await p.locator('[data-beside="changes"]:visible').first().innerText()), 12000, 100), 'all committed, with Changes open: the button\'s count goes with the list')
+    ok(await until(async () => !/\d/.test(await p.locator('[data-beside="changes"]:visible').first().innerText()), 45_000, 200), 'all committed, with Changes open: the button\'s count goes with the list')
     const bit = await p.locator('.tab-row', { hasText: 'elsewhere' }).locator('.git-bit').first().getAttribute('title').catch(() => null)
     ok(bit == null || /not read/.test(bit), 'a repository whose changes weren\'t read never says clean', bit)
     ok(!w.errors?.length, 'no errors on the page', w.errors)

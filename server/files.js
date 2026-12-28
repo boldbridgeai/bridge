@@ -375,7 +375,7 @@ async function repoOf(root, rel) {
 const ownFilterRefused = (rel, name) => new Error(`Bridge AI didn't undo ${rel}: this repository's own git settings have a program of theirs write it (filter "${name}"), which Bridge AI doesn't run. Undo it in a terminal with git checkout -- ${rel}`)
 // The folder's changes for the windows showing them: one look shared by all who ask while it's going
 // (not one from before a commit or an undo here). every: when the next should be, in ms, when this one
-// was slow (100,000 files): twenty times as long as it took, to a minute, instead of every 8 seconds.
+// was slow (100,000 files): ten times as long as it took, to a minute, instead of every 8 seconds.
 const reading = new Map() // root -> the look going on
 export function changesOf(root) {
   const going = reading.get(root)
@@ -383,7 +383,7 @@ export function changesOf(root) {
   const from = performance.now()
   tally('gitLists')
   const p = gitStatus(root).then((st) => {
-    const wait = (performance.now() - from) * 20
+    const wait = (performance.now() - from) * 10
     return wait > 8000 ? { ...st, every: Math.min(64_000, 8000 * 2 ** Math.ceil(Math.log2(wait / 8000))) } : st
   }).finally(() => { if (reading.get(root) === p) reading.delete(root) })
   reading.set(root, p)
