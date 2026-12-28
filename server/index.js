@@ -4004,9 +4004,10 @@ app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
   // (To an agent, with the meeting's words: not a line of yours.)
   const placed = origin.asBridge(() => meetItems.answerTask(it.id, text, { allowed: aiConsent.allowedNow() }))
   if (placed) { const r = await placed; engaged.task(it.id); homeList.forget(); return { ok: true, sent: true, ...r } }
-  // (shown: what it waits on you for, as the page had it. Changed since, by a program, say, it isn't what
-  // you answered.)
-  if (typeof req.body?.shown === 'string' && req.body.shown !== (it.needs || '')) throw Object.assign(new Error('What that task waits on you for changed after it was shown to you. Look it over, then send your answer again.'), { status: 409, code: 'changed' })
+  // (shown: what it waits on you for, and title: its name, as the page had them. Changed since, by a
+  // program, say, it isn't what you answered.)
+  const shown = (v, now) => typeof v !== 'string' || v === (now || '')
+  if (!shown(req.body?.shown, it.needs) || !shown(req.body?.title, it.title)) throw Object.assign(new Error('That task changed after it was shown to you. Look it over, then send your answer again.'), { status: 409, code: 'changed' })
   // Its title and what it waits on you for are mostly not your words: Chief of Staff's, a meeting's or a
   // program's. Those stay out of your line, which is yours alone then: it has the task's number, and Chief
   // of Staff reads the task on its own list.
