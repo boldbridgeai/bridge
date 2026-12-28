@@ -639,6 +639,7 @@ else {
     await until(() => hud.told.slice(h0).some((js) => js.includes('"type":"up"')), 3000, 50)
     const forIt = hud.told.slice(h0).find((js) => js.includes('"type":"down"')) || ''
     ok(forIt.includes('"into":true') && !forIt.includes('TextEdit') && !downIn(ours.told.slice(o0)), 'one showing another of your devices: the dictation window listens for it (not for an app to paste into)', { hud: hud.told.slice(h0), page: ours.told.slice(o0) })
+    ok(ours.told.slice(o0).some((js) => js.includes('bridge-dictating')), 'and that window is told as it starts, so the words go where you are in it then', ours.told.slice(o0))
     await sleep(300)
     ok(reads() === r0, 'with edit by voice on, nothing selected is read from Bridge AI for it', pasted().slice(-2))
     ours.answer = true

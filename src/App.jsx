@@ -45,7 +45,7 @@ import TopNotes, { useUpdateNote, FreshChip } from './components/TopNotes.jsx'
 import { useFresh, oldApp } from './fresh.js'
 import { useRelayMove } from './moved.js'
 import RuntimeNotice from './components/RuntimeNotice.jsx'
-import { nameOf, popOut } from './components/Solo.jsx'
+import { agentIn, nameOf, popOut } from './components/Solo.jsx'
 import { CHANNEL, STUDIO, studioId, studioOf, tell } from './components/windows.js'
 import Palette from './components/Palette.jsx'
 import { NextMeetingChip } from './components/Agenda.jsx'
@@ -1406,7 +1406,7 @@ function App() {
   useEffect(() => { setTalkChief(talkChief) }, [talkChief])
   const overlays = (
     <>
-      {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} />}
+      {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} agentAt={(id) => agentIn(fleetRef.current, id)} list />}
       {/* Talk to Chief of Staff (voice/Talk.jsx): its key anywhere here, and its card over whatever's on screen. */}
       {!cloudOnly && <TalkKeys conf={conf?.talk} />}
       {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} sends={fleet?.talkSends} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}

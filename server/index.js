@@ -3905,10 +3905,16 @@ app.post('/api/fix/install', wrap(async (req) => {
 // Not set up yet: 409 with what's needed in words (error), code needs-model and the model, which
 // the page offers to download, then sends the recording again.
 // hearing: how many are being turned into text now (an update waits for them, updates.js).
+// A dictation (x-bridge-dictation) whose window went before the words were ready, closed or
+// reloaded: kept in Dictations all the same, so they aren't lost with it.
 let hearing = 0
 app.post('/api/transcribe', express.raw({ type: () => true, limit: '30mb' }), async (req, res) => {
   hearing++
-  try { res.json(await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources), via: typeof req.query.via === 'string' && req.query.via ? req.query.via.slice(0, 40) : null })); counts.add('voice.transcribed') } catch (e) {
+  try {
+    const heard = await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources), via: typeof req.query.via === 'string' && req.query.via ? req.query.via.slice(0, 40) : null })
+    if (res.destroyed && req.headers['x-bridge-dictation'] === '1' && heard?.text?.trim()) await dictations.add({ text: heard.text, how: null, place: 'field', ms: Math.round((Math.max(0, req.body.length - 44) / 2 / 16000) * 1000) }).then(toMemory).catch(() => {})
+    res.json(heard); counts.add('voice.transcribed')
+  } catch (e) {
     // Counted by its cause (failures.js), but not one waiting on something to set up first: a model
     // to download, whisper, ffmpeg.
     if (!/^needs-/.test(String(e.code || ''))) failures.fail(e, speech.causeOf(e))

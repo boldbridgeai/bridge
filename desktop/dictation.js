@@ -369,7 +369,8 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
     }
     route = 'hud'
     // A window of ours showing another device: the words are for it, not for an app to paste into.
-    if (mine) { into = w.webContents; front = null }
+    // (Told now, so they go where you are in it now, not where you've gone by the time they're ready.)
+    if (mine) { into = w.webContents; front = null; into.executeJavaScript?.("window.dispatchEvent(new CustomEvent('bridge-dictating'))")?.catch?.(() => {}) }
     // Pressed while the window had the keyboard (its words being edited): Bridge AI is in front only
     // for that, so the words are for the app the last ones were for, and the keyboard goes back there.
     else if (keyboard) giveKeys()

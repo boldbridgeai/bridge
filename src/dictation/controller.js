@@ -48,9 +48,12 @@ const SOUND_MS = 3000
 // memory while idle and is loading again (warmModels, below): "Loading the model…" until it's in.
 // noteCause: what failed, when the note is a failure with a cause (shared/failures.js), for Report
 // this beside it; a note set without one has none.
+// left: { id, name } the chat whose message box the words are waiting in, when that isn't on screen
+// (you went on to another while they were turned into text); lost: { text, inList } the words when what
+// they were for has gone for good (a search box, a closed agent), and whether Dictations has them.
 export const LEVELS = 18
 const QUIET = Array(LEVELS).fill(0)
-let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false, loadingModel: false, fellBack: null, useService: null }
+let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, live: '', since: 0, note: null, setup: null, result: null, retry: false, offer: null, tidying: false, early: false, loadingModel: false, fellBack: null, useService: null, left: null, lost: null }
 const subs = new Set()
 // Done with listening (the text is in, or it isn't coming): its live words go with it.
 const set = (p) => { st = { ...st, ...('note' in p && !('noteCause' in p) ? { noteCause: null } : {}), ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false, loadingModel: false } : {}) }; for (const f of subs) f() }
@@ -103,6 +106,8 @@ let lastBox = null
 let onScreen = () => null // the agent on screen (App.jsx)
 export function registerBox(id, box) {
   boxes.set(id, box)
+  // Back at the chat words were left in: nothing more to say about them.
+  if (st.left?.id === id && !box.start) setTimeout(() => { if (st.left?.id === id && box.visible()) set({ left: null }) }, 0)
   // Another device's page in a tab: told this page is here, in case it said hello before its address
   // was known here (Between a tab's page and this one, below).
   if (box.frame) setTimeout(() => toTab(box, 'host', hostSays()))
@@ -121,6 +126,15 @@ export function keepHere(k) { keeper = k; return () => { if (keeper === k) keepe
 // Talking to the Chief of Staff (voice/talk.js, { kind: 'talk' }): its own way to take the words.
 let talker = null
 export function registerTalk(fn) { talker = fn; return () => { if (talker === fn) talker = null } }
+// The agent an id is now ({ id, name }): the same one, or the one its conversation went on in after a
+// restart on another model or account; null when there's none any more (App.jsx, Solo.jsx).
+let agentAt = null
+export const setAgentAt = (fn) => { agentAt = fn }
+const agentNow = (id) => { try { return (id && agentAt?.(id)) || null } catch { return null } }
+// Words said for a chat whose message box isn't on the page now (you went on to another): into that
+// chat's own draft, waiting there when you come back (Composer.jsx).
+let drafts = null
+export const setDrafts = (fn) => { drafts = fn }
 function fallbackBox() {
   for (const [id, b] of boxes) if (b.over?.()) return id
   const a = onScreen()
@@ -136,7 +150,7 @@ export function targetFromFocus() {
   const el = document.activeElement
   if (el?.classList?.contains('xterm-helper-textarea')) {
     const host = el.closest('.terminal-host')
-    if (host) return { kind: 'terminal', el: host, sentence: false }
+    if (host) return { kind: 'terminal', el: host, pane: host.dataset.pane || null, sentence: false }
   }
   const id = el?.getAttribute?.('data-composer')
   if (id && boxes.has(id)) return { kind: 'composer', id, caret: [el.selectionStart, el.selectionEnd] }
@@ -148,7 +162,12 @@ export function targetFromFocus() {
 }
 
 // Typed into a field at its cursor, as if you had: React and undo both see it.
-function typeInto(el, text, sel) {
+// quiet: you're typing somewhere else by now, and have the cursor back there after.
+function typeInto(el, text, sel, quiet = false) {
+  const back = quiet ? document.activeElement : null
+  try { typeAt(el, text, sel) } finally { back?.focus?.({ preventScroll: true }) }
+}
+function typeAt(el, text, sel) {
   el.focus()
   if (sel && el.setSelectionRange) { try { el.setSelectionRange(sel[0], sel[1]) } catch { /* not a text input */ } }
   const before = el.isContentEditable ? '' : String(el.value || '').slice(0, el.selectionStart ?? 0)
@@ -160,30 +179,62 @@ function typeInto(el, text, sel) {
   if (setter) setter.call(el, v.slice(0, a) + ins + v.slice(b)); else el.value = v.slice(0, a) + ins + v.slice(b)
   el.dispatchEvent(new Event('input', { bubbles: true }))
 }
+// What a press is for, with where the focus was then and the agent's name (its box may be gone by the
+// time there are words).
+const pressedFor = (target) => (target ? { ...target, from: document.activeElement, name: boxes.get(target.id)?.name || agentNow(target.id || target.pane)?.name || null } : target)
+// You're typing somewhere else by now: the words still go where they were said, and the cursor stays
+// with you.
+function movedOn(target) {
+  const a = document.activeElement
+  if (!a || a === document.body || a === target.from) return false
+  if (!editable(a) && a.tagName !== 'IFRAME' && !a.classList.contains('xterm-helper-textarea')) return false
+  return target.kind === 'composer' ? a.getAttribute('data-composer') !== target.id : target.kind === 'field' ? a !== target.el : !target.el?.contains(a)
+}
 // at: the words' time, by which they're kept (amend), for Talk to say what came of them.
 // Whether they went in: for a tab's page here (another device's), a promise of what it said.
 const went = (r) => (typeof r?.then === 'function' ? r.then((x) => x !== false, () => false) : r !== false)
+// They only ever go where they were said: never into another chat that happens to be on screen when
+// they're ready. What they were for has gone, and can't have them later: false.
 function deliver(target, text, at) {
   if (!target || target.kind === 'hud' || target.kind === 'list') return true
   if (target.kind === 'talk') { const f = talker; if (f) f(text, { at }); return !!f }
   // Listened for the page in a tab here: given back to it, to put where it would have.
   if (target.kind === 'frame') { try { return went(target.give(text, at)) } catch { return false } }
-  if (target.kind === 'composer' && boxes.get(target.id)) return went(boxes.get(target.id).insert(text, target.caret))
-  // Typed into the terminal, without Enter (Terminal.jsx and LiveShell.jsx listen for this).
-  if (target.kind === 'terminal' && target.el?.isConnected) { target.el.dispatchEvent(new CustomEvent('bridge-type', { detail: text })); return true }
-  if (target.kind === 'field' && target.el?.isConnected) { typeInto(target.el, text, target.sel); return true }
-  // What you were in has gone: the message box on screen.
-  const b = fallbackBox()
-  if (b) return went(boxes.get(b).insert(text))
-  return false
+  const quiet = movedOn(target)
+  if (target.kind === 'field') { if (!target.el?.isConnected) return false; typeInto(target.el, text, target.sel, quiet); return true }
+  const now = agentNow(target.id || target.pane)
+  if (target.kind === 'terminal') {
+    // Typed into the terminal, without Enter (Terminal.jsx and LiveShell.jsx listen for this): the one
+    // it was, or the same agent's, drawn again since. Else into that agent's message box.
+    const el = target.el?.isConnected ? target.el : now && [...document.querySelectorAll('.terminal-host[data-pane]')].find((x) => x.dataset.pane === now.id)
+    if (el) { el.dispatchEvent(new CustomEvent('bridge-type', { detail: text })); return true }
+  }
+  const id = boxes.has(target.id) ? target.id : now?.id
+  const b = boxes.get(id)
+  if (b) {
+    const put = went(b.insert(text, target.caret, { quiet }))
+    // (Its box is there, on a tab or a page that isn't showing: said where they are.)
+    if (!b.frame && !b.away?.() && !b.visible()) set({ left: { id, name: now?.name || target.name || null } })
+    return put
+  }
+  if (!now || !drafts) return false
+  drafts(id, text, target.caret)
+  set({ left: { id, name: now.name || target.name || null } })
+  return true
 }
 // Words heard for this page by another: the page of a window showing this device's agent in a tab
 // (handOver), or the desktop app's dictation window, for its window showing this device
 // (desktop/dictation.js). Put where they'd have gone had they been heard here. Whether they were
 // (a promise, when that's another device's page in a tab here). Not into the Dictations page's list:
 // the dictation window keeps them itself.
+// It says when it starts listening (takeFor), so the words go where you were then.
+let forTake = null
+const TAKE_MS = 15 * 60_000
+export function takeFor() { const target = pressedFor(targetFromFocus()); forTake = target ? { target, at: Date.now() } : null }
 export function take(text) {
-  const target = typeof text === 'string' && text.trim() ? targetFromFocus() : null
+  const was = forTake && Date.now() - forTake.at < TAKE_MS ? forTake.target : null
+  forTake = null
+  const target = typeof text === 'string' && text.trim() ? was || targetFromFocus() : null
   return !!target && target.kind !== 'password' && target.kind !== 'list' && deliver(target, text)
 }
 
@@ -196,10 +247,11 @@ export function take(text) {
 //     listen itself, whatever starts it there: the key, its mic button, Talk), and whether
 //     it put the words it was given (given, took);
 //   this page says whether it listens for it (host), how that's going (state), and the words: heard
-//     for a press there (give), or heard here with the focus in it or it on screen (words).
+//     for a press there (give), or heard here with the focus in it or it on screen (words), which it
+//     says as it starts to listen for them (for), so they go where you were in it then.
 const MSG = 'bridge-dictation'
 const FROM_TAB = new Set(['hello', 'press', 'release', 'cancel', 'finish', 'given', 'took'])
-const FROM_HOST = new Set(['host', 'state', 'give', 'words'])
+const FROM_HOST = new Set(['host', 'state', 'give', 'words', 'for'])
 const PHASES = new Set(['idle', 'opening', 'listening', 'working'])
 const ANSWER_MS = 3000
 
@@ -315,6 +367,7 @@ function fromHost(e) {
   if (type === 'host') { const first = !around; around = { origin: e.origin, listens: d.listens === true, app: d.app === true }; if (first) toHost('hello'); return }
   if (e.origin !== around?.origin) return
   if (type === 'state') { stated = pressed; mirror = { phase: PHASES.has(d.phase) ? d.phase : 'idle', mode: d.mode === 'free' || d.mode === 'hold' ? d.mode : null }; return }
+  if (type === 'for') { takeFor(); return }
   const text = typeof d.text === 'string' ? d.text.slice(0, 200_000) : ''
   const was = type === 'give' ? (typeof d.n === 'string' ? pending.get(d.n) : [...pending.values()].at(-1)) : null
   const put = type === 'give' ? (was && text ? was.give(text, Number.isFinite(d.at) ? d.at : Date.now()) : false) : take(text)
@@ -364,8 +417,9 @@ let lastAudio = null // { blob, target }, to try again
 export const eventTime = (e) => Date.now() - Math.max(0, performance.now() - (e?.timeStamp ?? performance.now()))
 
 // The key (or the mic button) going down: starts listening, or ends hands-free listening.
-export async function press(target, at = Date.now()) {
+export async function press(what, at = Date.now()) {
   if (paused) return
+  const target = pressedFor(what)
   // In a tab of another device's window: that window's page listens (above).
   const h = host()
   if (h && (h.state().phase !== 'idle' || (target && target.kind !== 'password'))) {
@@ -390,7 +444,8 @@ export async function press(target, at = Date.now()) {
   pressAt = at
   ending = false
   // (Listening by itself, Talk's follow-up: hands-free from the start, ending by itself: autoEnd.)
-  set({ phase: 'opening', mode: target.auto ? 'free' : 'hold', target, level: 0, levels: QUIET, live: '', since: Date.now(), note: null, setup: null, result: null, retry: false, offer: null, fellBack: null, useService: null })
+  set({ phase: 'opening', mode: target.auto ? 'free' : 'hold', target, level: 0, levels: QUIET, live: '', since: Date.now(), note: null, setup: null, result: null, left: null, lost: null, retry: false, offer: null, fellBack: null, useService: null })
+  { const b = boxes.get(target.id); if (b?.frame) toTab(b, 'for') }
   words()
   // The models it needs, loaded while you talk rather than after (warmModels).
   warmModels(id, tidyFor(target))
@@ -507,7 +562,7 @@ export function cancel() {
   rec = null
   set({ phase: 'idle', mode: null, level: 0, note: null, setup: null })
 }
-export const dismiss = () => set({ note: null, setup: null, retry: false, result: null, fellBack: null, useService: null })
+export const dismiss = () => set({ note: null, setup: null, retry: false, result: null, left: null, lost: null, fellBack: null, useService: null })
 
 // Stop listening, turn it into text, put it where it goes.
 export async function finish() {
@@ -535,13 +590,13 @@ export async function finish() {
 export async function retry(via = null) {
   if (!lastAudio || st.phase !== 'idle') return
   const id = ++seq
-  set({ phase: 'working', target: lastAudio.target, note: null, retry: false, setup: null, fellBack: null, useService: null })
+  set({ phase: 'working', target: lastAudio.target, note: null, left: null, lost: null, retry: false, setup: null, fellBack: null, useService: null })
   await transcribe(id, typeof via === 'string' ? via : null)
 }
 async function transcribe(id, via = null) {
   const { blob, target } = lastAudio
   try {
-    const res = await fetch(apiUrl(`/transcribe${via ? `?via=${encodeURIComponent(via)}` : ''}`), { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob })
+    const res = await fetch(apiUrl(`/transcribe${via ? `?via=${encodeURIComponent(via)}` : ''}`), { method: 'POST', headers: { 'Content-Type': 'audio/wav', ...(target?.kind === 'hud' && target.anywhere ? {} : { 'x-bridge-dictation': '1' }) }, body: blob })
       .catch((e) => { throw Object.assign(new Error(plainError(e, { where: viaRelay || machineId ? 'computer' : 'server' })), { said: null }) })
     const data = await res.json().catch(() => ({}))
     if (seq !== id) return
@@ -579,12 +634,16 @@ async function transcribe(id, via = null) {
     keep(at, target, put, { text: out, raw: data.text, ...(said ? { said, tidiedBy: tidy.by } : {}), ms: Math.round(((blob.size - 44) / 2 / RATE) * 1000) }, blob)
     // (A tab's page answers in a moment: by then you may be saying the next thing.)
     if (seq !== id) return
-    if (!put) set({ note: t('Nowhere to put it, so here it is: {text}', { text: out }) })
+    if (!put) {
+      // What they were for has gone: the words themselves, to copy, and whether Dictations has them.
+      const inList = !!(await Promise.race([Promise.resolve(kept.get(at)).catch(() => null), new Promise((r) => setTimeout(r, 2000, null))]))
+      if (seq === id) set({ lost: { text: out, inList } })
+    }
     else {
       // The model picked couldn't run, so another wrote it: one line saying so, with Fix and Download
       // again (FellBack, Composer.jsx).
       if (data.note) set({ note: data.note, fellBack: data.fellBack || null })
-      if (target?.kind !== 'hud') offerAnyApp()
+      if (target?.kind !== 'hud' && !st.left) offerAnyApp()
     }
   } catch (e) {
     if (seq !== id) return

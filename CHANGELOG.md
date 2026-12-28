@@ -110,6 +110,10 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Fixed**: Computer Use's microphone button stopped listening as soon as the microphone was on. It listens until you press it again.
 - **Fixed**: a long message you sent to Claude Code could be left out of ↑ in the message box, and show Claude Code's own tags in lists and search.
 - **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
+- **Dictated words stay with their chat**: words said in one chat's message box went into another chat, or nowhere, when you had moved on before they were ready. They now go into the box they were said for, at its cursor, with a line saying so and Go to It. The cursor stays where you're typing.
+- **Dictating into something that has closed** (a search, a form): the words are shown to copy, and are in Dictations. They went into the message box on screen before.
+- **Closing or reloading the window** while words are being written out keeps them in Dictations.
+- **A pencil by an agent's name** in the sidebar and the Agents list marks a message you've started and not sent.
 
 ### Security
 

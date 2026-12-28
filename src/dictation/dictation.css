@@ -61,10 +61,13 @@ button.dp-to:hover { background: var(--pane-2); color: var(--ink); }
 .dict-dock { position: fixed; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 400; display: flex; justify-content: center; pointer-events: none; }
 /* On a phone: over the tab bar, never on it, so its places can still be tapped. */
 body:has(.app.narrow > .tabbar) .dict-dock { bottom: calc(72px + env(safe-area-inset-bottom)); }
+body:has(.app.narrow) .dict-dock.high { bottom: auto; top: calc(112px + env(safe-area-inset-top)); }
 .dict-dock > .dp { pointer-events: auto; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent), var(--shadow-lg, 0 8px 28px rgb(0 0 0 / .18)); }
 .dict-dock .voice-setup { border: 0; padding: 2px 0; background: transparent; }
 .dict-row { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 12.5px; }
 .dict-acts { justify-content: flex-end; }
+.dict-left .dict-hint { overflow-wrap: anywhere; }
+.dict-said { margin: 0; max-height: 40vh; overflow: auto; color: var(--ink); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .dict-hint { flex: 1; min-width: 0; color: var(--ink-2); line-height: 1.4; }
 
 /* The desktop app's dictation window (?dictate=1): transparent, the pill is what shows, in the

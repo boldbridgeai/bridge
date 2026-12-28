@@ -11,8 +11,9 @@ import { t, tx, locale } from '../i18n/index.js'
 import { keyLabel } from '../../shared/dictation/keys.js'
 import { endsInFence, hasScreen, mentionText, openFence, screenQuoted } from '../../shared/remote.js'
 import { LiveWords } from '../dictation/Pill.jsx'
-import { useDictation, registerBox, noteBoxFocus, press, release, finish, cancel, dismiss, retry, settings, keysPlatform, dictationKey, listeningHint, eventTime } from '../dictation/controller.js'
+import { useDictation, registerBox, setDrafts, noteBoxFocus, press, release, finish, cancel, dismiss, retry, settings, keysPlatform, dictationKey, listeningHint, eventTime } from '../dictation/controller.js'
 import { useBusy } from '../busy.js'
+import { draftsChanged } from '../drafts.jsx'
 import { useEnter, SendKeys } from './EnterHint.jsx'
 import { modKey } from '../enter.js'
 import { useScreenRow, screenItem, screenAside, fixScreen, NOT_ASKED } from './ScreenUse.jsx'
@@ -40,6 +41,7 @@ const saveDraft = (id, d) => {
     if (!d.text && !d.files.length) localStorage.removeItem(draftKey(id))
     else localStorage.setItem(draftKey(id), JSON.stringify(d))
   } catch { /* private mode */ }
+  draftsChanged()
 }
 // The message boxes open now, by agent: what each holds (saved 250 ms after a change) and a way to
 // change it, for carryDraft.
@@ -486,6 +488,15 @@ const tickKind = (it) => (it.meeting ? 'meeting' : 'file')
 const QUIET = { phase: 'idle', level: 0 }
 // A file said in dictation (@payments.ts): the one file of that name in the agent's folder, by its
 // path there. Left as said when there's none or more than one.
+// Words said for an agent whose message box isn't on the page now: into its draft, there when it is.
+// (In at once, so they're there however soon you're back; a file said aloud becomes its mention after.)
+setDrafts(async (id, said, caret) => {
+  const put = (words) => { const d = loadDraft(id); saveDraft(id, { ...d, text: words(d.text) }); window.dispatchEvent(new CustomEvent('bridge-draft', { detail: { pane: id } })) }
+  put((was) => saidInto(was, said, caret).text)
+  const text = await mentionFiles(said, `/agents/${encodeURIComponent(id)}/mentions`)
+  // (Not over anything typed meanwhile.)
+  if (text !== said && !boxes.has(id)) put((was) => was.replace(said, () => text))
+})
 async function mentionFiles(text, url) {
   if (!url) return text
   let out = text
@@ -846,13 +857,14 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
   const rootRef = useRef(null)
   useEffect(() => registerBox(id, {
     visible: () => !!rootRef.current?.getClientRects().length,
-    insert: async (said, caret) => {
+    insert: async (said, caret, { quiet = false } = {}) => {
       const text = await mentionFiles(said, filesRef.current)
       const next = saidInto(draftRef.current.text, text, caret)
       hist.current = null
       setDraft({ ...draftRef.current, text: next.text })
       setDictated(true)
-      caretTo(next.at)
+      // (Typing somewhere else by now: the cursor stays there.)
+      if (!quiet) caretTo(next.at)
     },
   }), [id]) // eslint-disable-line react-hooks/exhaustive-deps
   const attach = useAttach({ setDraft, setNote, count: uploading, setCount: setUploading })
