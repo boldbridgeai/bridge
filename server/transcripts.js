@@ -1399,8 +1399,9 @@ function noticeOf(e) {
   const typed = (!from || from === 'human') && (!mid || (e.attachment.commandMode || 'prompt') === 'prompt') && !/^\s*<task-notification>/.test(text)
   return typed ? null : { mid, id: /<tool-use-id>([^<\s]+)<\/tool-use-id>/.exec(text.split('<summary>')[0])?.[1] || null }
 }
-// (One that starts a turn by itself is no part of yours.)
-const othersNews = (n) => !!n && !n.mid
+// (A command a turn started itself, over while that turn goes on, is that turn's own. One from before
+// it isn't, and nor is one that starts a turn by itself.)
+const othersNews = (n, own) => !!n && !(n.mid && n.id && own.has(n.id))
 
 // How an agent's turn stands, by its own log, since a moment (ms): { state, others }. state: 'work'
 // (something is still to come), 'end' (its reply is done, as the log says: Claude Code's stop_reason,

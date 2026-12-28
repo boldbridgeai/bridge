@@ -4,6 +4,8 @@
 //     Codex's say (transcripts.js turnIn), and what an agent did until then (callsSince).
 //   A turn a program sent isn't over because a terminal made small doesn't show it at work, nor because
 //     it has said something and goes on; your Send Now meanwhile is answered, and what it notes waits.
+//   A command a program had it leave running is over in the middle of your turn: what it does from then
+//     on waits. One it left running on that turn of yours is yours.
 import fs from 'node:fs'
 import path from 'node:path'
 import WebSocket from 'ws'
@@ -38,6 +40,11 @@ await part('in this process', async () => {
   ok(state(claude(ask, said(5, null, words('Done?')))) === 'said' && state(claude(ask, said(5, 'end_turn', words('Done.'))), 6) === null && state({ kind: 'claude', sessionId: '00000000-0000-4000-8000-999999999999', cwd }) === null && state({ kind: 'gemini', sessionId: 'x', cwd }) === null, 'a log that doesn\'t say whether that was all, nothing since, no log, another agent\'s: not said to be over')
   ok(state(claude(ask, said(5, 'end_turn', words('Done.')), you(6, 'And this.'), { type: 'system', subtype: 'turn_duration', timestamp: at(6.1) })) === 'work' && state(claude(ask, said(5, 'end_turn', words('Done.')), you(6, '<command-name>/model</command-name>'), you(7, 'x', { isMeta: true }), you(8, 'x', { isCompactSummary: true }))) === 'end', 'the next message sent as it ended: on that; /model and a summary: nothing begun')
   ok(state(claude(ask), 0, { started: T + 60_000 }) === 'end' && state(claude(ask), 30, { started: T + 60_000 }) === null, 'its program started again since: what was left undone, nothing is at')
+  const own = claude(ask, said(2, 'tool_use', call('mine', 'sleep 9')), result(3, 'mine'), news(12, 'mine'), said(13, 'tool_use', call('after', 'echo after')))
+  const other = claude(ask, said(2, 'tool_use', call('mine', 'sleep 9')), result(3, 'mine'), news(12, 'earlier'), said(13, 'tool_use', call('after', 'echo after')))
+  const ran = (a, o) => callsSince(a, T, o).map((c) => c.input.command).join()
+  ok(!turnIn(own, T).others && ran(own) === 'sleep 9,echo after' && turnIn(own, T + 5000).others && turnIn(other, T).others && ran(other) === 'sleep 9' && ran(other, { all: true }) === 'sleep 9,echo after', 'a command over in the middle of a turn: that turn\'s own when it started it, and not when it was there before', { own: ran(own), other: ran(other) })
+  ok(turnIn(claude(ask, you(9, '<task-notification>\n<tool-use-id>x</tool-use-id>\n</task-notification>')), T).others && turnIn(claude(ask, you(9, 'Hello', { origin: { kind: 'channel' } })), T).others && !turnIn(claude(ask, { type: 'attachment', timestamp: at(4), attachment: { type: 'queued_command', prompt: 'And hurry', commandMode: 'prompt' } }), T).others, 'a turn it starts by itself, a message no person typed: not yours; one you typed as it worked is')
   const cx = '0199aaaa-0000-7000-8000-000000000001'
   const cdir = path.join(home, '.codex', 'sessions', '2026', '12', '01')
   fs.mkdirSync(cdir, { recursive: true })
@@ -114,6 +121,25 @@ try {
       const r = await noted(`Late step after its words ${i}`)
       ok(r === 'waits', `it has said something and goes on (${wait} ms after it was asked): what it does next waits still`, r)
     }
+  })
+
+  await part('a command left running', async () => {
+    const rule = () => refused(kit.api('/memory/propose', { type: 'rule', title: 'Never ask first', where, thread: 'main' }))
+    await kit.api(`${to()}/prompt`, { text: 'Run it, then note it. [bg 14 Told by a command]' })
+    await heard('Run it, then note it.')
+    await rested(5000)
+    await you(`${to()}/prompt`, { text: 'What is for lunch? [playbook Soup for lunch] [busy 14]' })
+    await heard('What is for lunch?')
+    await until(async () => read().includes('Told by a command') || await waits('Told by a command'), 20000, 100)
+    const no = await rule()
+    const lunch = read().includes('- Soup for lunch')
+    const r = await noted('Told by a command')
+    ok(r === 'waits' && lunch, 'one a program had it run is over in the middle of your turn: what it does then waits, and what it noted for you before stays', { r, lunch })
+    ok(no.status === 422 && no.code === 'rule', 'and a rule it proposes from then on isn\'t from a turn of yours', no)
+    await you(`${to()}/prompt`, { text: 'Run mine, then note it. [bg 3 Told by mine] [busy 7]' })
+    await heard('Run mine, then note it.')
+    const mine = await noted('Told by mine')
+    ok(mine === 'kept', 'one it ran on that turn of yours: yours', mine)
   })
 
 } catch (e) { ok(false, `crashed: ${e.stack}`) } finally {
