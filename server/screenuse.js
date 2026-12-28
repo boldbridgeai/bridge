@@ -23,7 +23,8 @@
 // window, the notification, the badge), a guardrail changing (remote.js), the desktop app going, or
 // SCREEN_USE_MINUTES, whichever is first. Another @screen message gives it again. Nothing of it is
 // kept to begin again after a restart: a message queued with @screen when Bridge AI stops goes in
-// without it; one a device gave, queued longer than HELD_MS, goes in without it too.
+// without it; one a device gave, queued longer than HELD_MS, goes in without it too. Either way the
+// agent is told so with it (deliver).
 //
 // What it may do (act, from the agent's screen tools only: screenmcp.js, with its grant's own key,
 // apiauth.js and screentools.js, made as the grant begins and no use once it ends): screenshot,
@@ -221,7 +222,9 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     const want = old || changed ? null : had
     // (Too long in the queue, or changed: it goes in without the screen, and the agent is told why,
     // to say so; its tools say so too.)
-    const why = old ? 'it waited too long to go in after it was given from another device' : changed ? `Remote Access changed on ${thisName()} while it waited to go in` : null
+    // (Asked for by the person, and what gave it is gone: it's kept in memory only.)
+    const lost = !had && item?.asks === true && hasScreen(item.text)
+    const why = old ? 'it waited too long to go in after it was given from another device' : changed ? `Remote Access changed on ${thisName()} while it waited to go in` : lost ? 'it waited too long to go in, or Bridge AI was started again meanwhile' : null
     if (changed) ended.set(pane, { why: 'changed', at: Date.now() })
     const text = why ? `${item.text}\n\n(From Bridge AI: you weren't given ${thisName()}'s screen for this: ${why}. The person can give it again with @screen.)` : item.text
     const r = await send(before(pane, want, text))
