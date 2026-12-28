@@ -2812,7 +2812,9 @@ export function screenLine(b = {}) {
   const meeting = typeof b.meeting === 'string' && /^[\w-]{1,80}$/.test(b.meeting) ? ` for meeting ${b.meeting}` : ''
   // (again: asked again, its capture not started in Chromium's 10 seconds while the picker was up.)
   const again = Number.isInteger(b.again) && b.again > 0 ? `, asked again ${b.again} time${b.again === 1 ? '' : 's'} as Chromium's 10 s to start ran out` : ''
-  const after = secs(b.ms) ? ` after ${secs(b.ms)}${again}` : again
+  // (failed: macOS's picker didn't open the first time, and was asked for once more by itself.)
+  const twice = b.failed ? ', opened a second time as the first failed at once' : ''
+  const after = secs(b.ms) ? ` after ${secs(b.ms)}${twice}${again}` : `${twice}${again}`
   // What was picked: its kind as the browser says it (Electron 45's picker says window for a screen
   // too) and its size; not its name, which can be any window's title.
   const what = () => {

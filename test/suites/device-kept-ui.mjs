@@ -7,7 +7,7 @@
 //   tab's Keep and Allow were always refused.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page, shot, asPerson, noServiceWorker } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, asPerson, noServiceWorker, withoutCutOff } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('device-kept-ui')
@@ -156,6 +156,34 @@ try {
   ok(!!(await until(async () => !(await list()).some((d) => d.id === third.deviceId) && !(await v.count()), 10000, 200)), 'Remove, tapped there: it\'s turned away', await words(x.app.locator('.ask-banner').first()))
   await x.ctx.close()
 
+  // ---------- one that pairs as the page is looking ----------
+  // (Its look at your devices answered just before, and slow to arrive, as through a relay: with the
+  // page told of the change meanwhile, it looks again, not a minute later.)
+  let slow = null
+  const l = await page(b, studio.url, { width: 1280, before: async (cx) => {
+    await noServiceWorker(cx)
+    await cx.route('**/api/machines', async (r) => { const s = slow; const a = await r.fetch(); if (s) { s.asked = true; await until(() => s.over, 30000, 50) } await r.fulfill({ response: a }).catch(() => {}) })
+  } })
+  await l.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await l.p.evaluate(() => window.addEventListener('bridge-changed', (e) => { if (e.detail === 'machines') window.__told = true }))
+  slow = {}
+  await l.p.evaluate(() => window.dispatchEvent(new Event('bridge-machines')))
+  await until(() => slow.asked, 10000, 50)
+  const soon = await pair('Late')
+  const heard = await until(() => l.p.evaluate(() => !!window.__told), 20000, 100)
+  slow.over = true
+  ok(!!heard && !!(await until(() => row(l.p, 'Late').count(), 10000, 100)), 'one that pairs while the page\'s look at your devices is on its way shows at once', { heard: !!heard })
+  await l.ctx.close()
+  await studio.api(`/relay/devices/${soon.deviceId}`, undefined, 'DELETE')
+  // (And one that pairs just after the first page since Bridge AI started has looked.)
+  const { code: ready } = (await desk.api('/relay/pair', {})).pairing
+  let looked = false
+  const f = await page(b, desk.url, { width: 1280, before: async (cx) => { await noServiceWorker(cx); cx.on('response', (r) => { if (/\/api\/machines$/.test(r.url())) looked = true }) } })
+  await until(() => looked, 10000, 20)
+  links.push(await linkAs(desk.rel.url, { code: ready, name: 'Early', about: { name: 'Early' } }))
+  ok(looked && !!(await until(() => row(f.p, 'Early').count(), 10000, 100)), 'and so does one that pairs as the first page opens')
+  await f.ctx.close()
+
   // ---------- the code, where it was asked for ----------
   const w = await page(b, studio.url, { window: studio.windowSecret })
   const t = await page(b, studio.url, {})
@@ -179,7 +207,7 @@ try {
   const lr = row(w.p, 'Late')
   await lr.waitFor({ timeout: 15000 })
   ok(!!late.deviceId && !(await words(lr)).includes(ODD) && (await buttons(lr))[0] === 'Keep', 'and the window\'s pairs yours, with nothing odd said of it', await words(lr))
-  const errors = [...w.errors, ...t.errors]
+  const errors = withoutCutOff([...w.errors, ...t.errors])
   ok(!errors.length, 'no page errors', errors)
   await w.ctx.close()
   await t.ctx.close()
