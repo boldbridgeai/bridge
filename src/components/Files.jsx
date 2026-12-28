@@ -42,7 +42,7 @@ import { FindFile } from './FileLinks.jsx'
 import { MidName, holdName } from './files/names.jsx'
 import { STUDIO_OPENS } from './files/fsapi.js'
 import { plainError } from '../../shared/failures.js'
-import { hasScreen } from '../../shared/remote.js'
+import { hasScreen, nameText } from '../../shared/remote.js'
 export { STUDIO_OPENS }
 
 Object.entries({ javascript, typescript, python, json, bash, css, xml, markdown, yaml, sql, go, rust, java, ini, diff: diffLang, dockerfile })
@@ -749,7 +749,7 @@ function noteOn(path, lines, a, b, text) {
 }
 const QUOTE_MAX = 30
 const reviewMessage = (notes) => `I reviewed your changes. Please address these comments:\n\n${notes.map((c, i) => [
-  `${i + 1}. ${c.where}`,
+  `${i + 1}. ${nameText(c.path)}${c.where.slice(c.path.length)}`,
   ...c.quote.slice(0, QUOTE_MAX).map((q) => `   > ${q}`), ...(c.quote.length > QUOTE_MAX ? ['   > ...'] : []),
   ...c.text.split('\n').map((t) => `   ${t}`),
 ].join('\n')).join('\n\n')}`

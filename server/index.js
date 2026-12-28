@@ -3568,7 +3568,7 @@ async function pollFleet() {
       let f = await fleetView()
       if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, (t) => { if (!item?.pick) origin.before(id, item?.origin, a); return promptSafe(rt, id, t, a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) origin.submitted(id, item?.origin, a); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
-        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
+        const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
         insights.observe(f.agents)
         counts.most('agents.peak', f.agents.length)
@@ -3617,7 +3617,7 @@ function nudge() {
   if (!to.length) return
   const keys = {}
   try {
-    keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name, a.settled?.at, a.snoozed?.until, a.activity?.slice(0, 16)])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
+    keys.machines = JSON.stringify([machines.here().name, machines.list().map((m) => [m.id, m.name, m.os, m.version, m.state, m.online, m.notLetIn, m.held, m.code, m.why, m.error, m.reach, m.counts, m.needs, (m.agents || []).map((a) => [a.paneId, a.status, a.title, a.name, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)])]), relay.status().asks, newDevices(), machines.strays().length, !!relay.relayUrl()])
   } catch { /* not ready yet */ }
   try { keys.needs = JSON.stringify([outside.waiting().map(nudgeId), desk.waiting().map(nudgeId), remote.waiting().map(nudgeId), pqLocal.needs().map(nudgeId)]) } catch { /* not ready yet */ }
   for (const [what, k] of Object.entries(keys)) {

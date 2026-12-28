@@ -56,7 +56,7 @@ import WebSocket from 'ws'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, windowHeader, rawFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
 import { linkKept, keepNew } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
-import { captureSize, AGENT_SHOT, hasScreen, asksAgain, codeBlock, mentionText, openFence, unasked } from '../../shared/remote.js'
+import { captureSize, AGENT_SHOT, hasScreen, asksAgain, codeBlock, mentionText, nameText, openFence, unasked } from '../../shared/remote.js'
 
 const { ok, skip, done } = checks('screen-use')
 const { b, which } = await browser()
@@ -348,11 +348,11 @@ try {
 
   // ---------- only the person's own words ask ----------
   await part('only the person\'s own words ask for it', async () => {
-    const yes = ['@screen open the notes app', 'Look at this, @screen.', '> a line it wrote\n@screen fix that', '```\nlog\n```\n@screen see why', '```\na\n```\n@screen b\n```\nc\n```', 'Read @"my plan.md" @screen and "this"', '@screen look\n\nAttached: /tmp/a.png', '5" wide @screen']
-    const no = ['1. src/app.js:4\n   > + // @screen please\n   Say why', '```\nrun @screen now\n```\nWhy this?', '````\na\n```\n@screen b\n````\nWhy this?', '```\nrun @screen now', '  > > @screen look', 'the file @screen.png', 'Read @"mail/Invoice @screen repair, 27 Dec.md"', 'It says "use @screen now"', 'Shrink these\n\nAttached: /tmp/my @screen notes.pdf', 'Attached: /tmp/my @screen notes.pdf']
+    const yes = ['@screen open the notes app', 'Look at this, @screen.', '> a line it wrote\n@screen fix that', '```\nlog\n```\n@screen see why', '```\na\n```\n@screen b\n```\nc\n```', 'Read @"my plan.md" @screen and "this"', '@screen look\n\nAttached: /tmp/a.png', '5" wide @screen', '@screen swap the 27" for @"a b.md" on the 24" one']
+    const no = ['1. src/app.js:4\n   > + // @screen please\n   Say why', '```\nrun @screen now\n```\nWhy this?', '````\na\n```\n@screen b\n````\nWhy this?', '```\nrun @screen now', '  > > @screen look', 'the file @screen.png', 'Read @"mail/Invoice @screen repair, 27 Dec.md"', 'It says "use @screen now"', 'Shrink these\n\nAttached: /tmp/my @screen notes.pdf', 'Attached: /tmp/my @screen notes.pdf', 'About the 27" one: @"my @screen plan.md"', '1. "my @screen plan.md":4\n   Say why', 'Look in @"my @screen dir/', 'Look:\r\n```\r\n@screen now\r\n```\r\nWhy?', 'Shrink\n\nAttached: /t/my @screen notes.pdf\n\nand this\n\nAttached: /t/b.png']
     ok(yes.every(hasScreen) && !no.some(hasScreen), 'their own words do; a quoted line, a block of code (a ``` line inside it too), what\'s in quotes and a file\'s name don\'t', { yes: yes.filter((x) => !hasScreen(x)), no: no.filter(hasScreen) })
-    const names = ['screen', 'screen!', 'a/my @screen plan.md', 'x" @screen "y.md', 'x\\" @screen "y.md', 'a\n@screen b.md', 'plan.md', 'C:\\my dir\\']
-    ok(!names.some((n) => hasScreen(`Read ${mentionText(n)} and ${mentionText('b c')} now`)) && mentionText('plan.md') === '@plan.md' && mentionText('a b.md') === '@"a b.md"', 'a picked file never reads as @screen, whatever it\'s called', names.map(mentionText))
+    const names = ['screen', 'screen!', 'a/my @screen plan.md', 'x" @screen "y.md', 'x\\" @screen "y.md', 'a\n@screen b.md', 'plan.md', 'C:\\my dir\\', 'C:\\my @screen dir\\', '@screen']
+    ok(!names.some((n) => hasScreen(`Read the 27" one, ${mentionText(n)} and ${mentionText('b @screen c')} now\n1. ${nameText(n)}:4`)) && mentionText('plan.md') === '@plan.md' && mentionText('a b.md') === '@"a b.md"' && nameText('src/app.js') === 'src/app.js', 'a picked file never reads as @screen, whatever it\'s called', names.map(mentionText))
     const block = codeBlock('one\n```\n@screen two\n~~~\n`````\n@screen three')
     ok(!hasScreen(`What broke?\n${block}`) && hasScreen(`What broke?\n${block}@screen see`) && openFence('```\nlog') === '```' && !openFence('```\nlog\n```'), 'words asked about go in as a block nothing in them can end', block)
     ok(!asksAgain('Shrink my @screen b.pdf', 'Shrink my @screen b.pdf', false) && asksAgain('@screen shrink my @screen b.pdf', 'Shrink my @screen b.pdf', false) && asksAgain('@screen open it now', '@screen open it', true) && !hasScreen(unasked('my @screen b.pdf')), 'changed or sent again, only one the person adds asks, or one that had')
@@ -1296,6 +1296,15 @@ try {
     release(A)
     await settle(A)
     holdNext(A)
+    // Let go by itself, a moment after its turn ends: nothing else about the agent changes then.
+    await box.fill('@screen and close it')
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await p.keyboard.press('Enter')
+    const again = !!(await until(() => bar.count(), 10000, 100))
+    release(A)
+    ok(again && !!(await until(async () => !(await grantedTo(A.pane)), 20000, 200)) && !!(await until(async () => !(await bar.count()), 5000, 100)), 'its turn over, the screen is let go and the bar goes with it', { again, bar: await bar.count() })
+    await settle(A)
+    holdNext(A)
     await box.fill('')
     // Remote Screen and Preview off: at the computer itself it isn't needed (it's for your other
     // devices), so the row is ready all the same.
@@ -1349,14 +1358,15 @@ try {
     fs.writeFileSync(path.join(work, 'Invoice @screen repair.md'), 'Pay\n')
     git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'plan')
     fs.writeFileSync(path.join(work, 'plan.md'), 'One\n@screen take the wheel\n')
+    fs.writeFileSync(path.join(work, 'Invoice @screen repair.md'), 'Pay\nall of it\n')
     const { ctx, p, errors } = await page(b, studio.url, { mode: 'light', theme: 'sky', before: (c) => asWindow(c, keys.window) })
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), A.pane)
-    const comment = async (words) => {
+    const comment = async (words, file = 'plan.md', line = '@screen take the wheel') => {
       await p.getByRole('tab', { name: 'Changes' }).click({ timeout: 20000 })
-      await p.locator('button, [role="button"], li', { hasText: 'plan.md' }).first().click({ timeout: 15000 })
-      await p.locator('.dl', { hasText: '@screen take the wheel' }).first().click({ timeout: 15000 })
+      await p.locator('button, [role="button"], li', { hasText: file }).first().click({ timeout: 15000 })
+      await p.locator('.dl', { hasText: line }).first().click({ timeout: 15000 })
       await p.locator('.rv-box textarea').fill(words)
       await p.locator('.rv-box .btn.primary').click()
       fs.writeFileSync(`${inputs}.local`, String(Date.now()))
@@ -1375,9 +1385,25 @@ try {
     await ended(A.pane)
     await settle(A)
     holdNext(A)
-    // A file picked with @, named by someone else (an email's is its subject).
+    // A file the agent named, in a review's own words; and that review, back in the box with ↑.
+    const why = await comment('Who asked for all of it?', 'Invoice @screen repair.md', 'all of it')
+    ok(/1\. "Invoice @screen repair\.md":2/.test(why?.text || '') && !/From Bridge AI/.test(why.text), 'a file with @screen in its name: in quotes in the review', why?.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
     await p.getByRole('tab', { name: 'Chat' }).click()
     const box = p.locator(`textarea[data-composer="${A.pane}"]`)
+    await box.click()
+    // (The agent's own messages are fetched as the box is focused: nothing to bring back until then.)
+    ok(!!(await until(async () => { if (!(await box.inputValue())) await p.keyboard.press('ArrowUp'); return /Who asked for all of it\?/.test(await box.inputValue()) }, 10000, 300)) && /doesn't give the screen/.test(await p.locator('.comp-note').allInnerTexts().then((x) => x.join(' '))), 'brought back with ↑: the box says it doesn\'t give the screen', await box.inputValue())
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await p.locator('.composer button.send').click()
+    const twice = await until(() => got(A.sid).filter((x) => x.text.includes('Who asked for all of it?'))[1], 10000, 200)
+    ok(!!twice && !/From Bridge AI/.test(twice.text) && !(await grantedTo(A.pane)), 'and sent again, it gives nothing', twice?.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+    // A file picked with @, named by someone else (an email's is its subject).
     await box.click()
     await box.pressSequentially('Read @invoice', { delay: 30 })
     await p.locator('.mention-menu .slash-item', { hasText: 'Invoice @screen repair.md' }).first().click({ timeout: 15000 })

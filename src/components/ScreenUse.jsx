@@ -111,7 +111,7 @@ export function screenDraft(pane) {
 }
 
 // Said when a message has @screen in it and none of them is the person's own ask (shared/remote.js).
-export const NOT_ASKED = tx('@screen in a quote, in code or in a file\'s name doesn\'t give the screen. Write it yourself to give it.')
+export const NOT_ASKED = tx('@screen in a quote, in code or in a file\'s name doesn\'t give the screen. To give it, start your message with @screen.')
 
 // ---------- before a message with @screen goes ----------
 // From one of your devices, the computer asks first (server/remote.js agentReady): its Remote Access

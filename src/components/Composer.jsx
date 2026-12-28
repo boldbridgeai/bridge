@@ -9,7 +9,7 @@ import PermissionFix from './PermissionFix.jsx'
 import { openSettings } from './SignIn.jsx'
 import { t, tx, locale } from '../i18n/index.js'
 import { keyLabel } from '../../shared/dictation/keys.js'
-import { hasScreen, mentionText, openFence, screenQuoted } from '../../shared/remote.js'
+import { endsInFence, hasScreen, mentionText, openFence, screenQuoted } from '../../shared/remote.js'
 import { LiveWords } from '../dictation/Pill.jsx'
 import { useDictation, registerBox, noteBoxFocus, press, release, finish, cancel, dismiss, retry, settings, keysPlatform, dictationKey, listeningHint, eventTime } from '../dictation/controller.js'
 import { useBusy } from '../busy.js'
@@ -448,7 +448,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     // Added to what you're writing (a picture from Preview), not an edit.
     if (prefill.append) {
       // add: goes after what you've written (a file mentioned from Files); otherwise only into an empty box.
-      setDraft((d) => ({ text: !d.text.trim() ? prefill.text || '' : prefill.add ? `${d.text.replace(/\s*$/, '')}${prefill.block ? `\n${openFence(d.text) ? `${openFence(d.text)}\n` : ''}` : ' '}${prefill.text}` : d.text, files: [...d.files, ...(prefill.files || [])] }))
+      setDraft((d) => ({ text: !d.text.trim() ? prefill.text || '' : prefill.add ? `${d.text.trimEnd()}${prefill.block || endsInFence(d.text) ? `\n${prefill.block && openFence(d.text) ? `${openFence(d.text)}\n` : ''}` : ' '}${prefill.text}` : d.text, files: [...d.files, ...(prefill.files || [])] }))
       caretTo(Infinity)
       return
     }
