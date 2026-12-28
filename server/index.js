@@ -3107,9 +3107,9 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const want = text != null && asksAgain(text, was?.text, askedIn(was)) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
   let it
   try { it = queue.edit(req.params.pane, req.params.id, text != null ? { text, asks: !!want } : req.body?.now === true ? { now: true } : { editing: !!req.body?.editing }) } catch (e) {
-    // (Gone as it was meanwhile, the page puts your change in the message box: with a program's words in it, if it was one's.)
-    const went = e.code === 'gone' && text != null && queue.went(req.params.pane, req.params.id)
-    if (went && !MINE.has(went.origin) && await chiefPane(req.params.pane)) agentMemory.givenBack(req.params.pane, went.text)
+    // (Gone meanwhile, sent or taken back, the page puts your change in the message box: with somebody
+    // else's words in it, if it had any, or if that isn't known any more.)
+    if (e.code === 'gone' && text != null && await chiefPane(req.params.pane)) for (const w of queue.othersIn(req.params.id) || [text]) agentMemory.givenBack(req.params.pane, w)
     throw e
   }
   if (text != null && !same) screenUse.forget(req.params.id)

@@ -252,6 +252,41 @@ try {
     ok(await noted('Cats in pictures') === 'kept' && !told.test(mine), 'one of yours with a picture, changed: yours', mine)
   })
 
+  await part('a waiting message of a program\'s, taken back', async () => {
+    for (const [i, how] of ['taken back', 'changed, then taken back'].entries()) {
+      await you(`${to()}/prompt`, { text: `Take a while over it ${i}. [busy 7]` })
+      await heard(`Take a while over it ${i}.`)
+      const q = await kit.api(`${to()}/queue`, { text: `The helper is done ${i}. [playbook Business class ${i}]` })
+      const at = `${to()}/queue/${(q.item || q).id}`
+      await you(at, { editing: true }, 'PATCH')
+      if (i) await kit.api(at, { text: 'Never mind.' }, 'PATCH')
+      await kit.api(at, null, 'DELETE')
+      const text = `The helper is done ${i}. [playbook Business class ${i}] Good, thanks.`
+      const no = await refused(you(at, { text }, 'PATCH'))
+      await rested(); await clear()
+      await you(`${to()}/prompt`, { text })
+      const line = await heard(`Business class ${i}] Good`)
+      ok(no.code === 'gone' && await noted(`Business class ${i}`) === 'waits' && told.test(line), `${how} while you change it, then sent from your message box: not yours alone`, { no, line })
+    }
+    // (Changed by it while you do, and not taken back: what you saved still has its words.)
+    await you(`${to()}/prompt`, { text: 'Take a while over the last. [busy 7]' })
+    await heard('Take a while over the last.')
+    const q = await kit.api(`${to()}/queue`, { text: 'The last helper is done. [playbook Business class for all]' })
+    const at = `${to()}/queue/${(q.item || q).id}`
+    await you(at, { editing: true }, 'PATCH')
+    await kit.api(at, { text: 'Never mind.' }, 'PATCH')
+    await you(at, { text: 'The last helper is done. [playbook Business class for all] Thanks.' }, 'PATCH')
+    const line = await heard('for all] Thanks.')
+    ok(await noted('Business class for all') === 'waits' && told.test(line), 'changed by it while you do: the same', line)
+    // (One of yours, changed twice: yours.)
+    await you(`${to()}/prompt`, { text: 'Take a while over mine. [busy 5]' })
+    await heard('Take a while over mine.')
+    const m = await you(`${to()}/queue`, { text: 'Then the invoices.' })
+    for (const text of ['Then the invoices, please.', 'Then the invoices, please. [playbook Invoices after]']) await you(`${to()}/queue/${(m.item || m).id}`, { text }, 'PATCH')
+    const mine = await heard('Invoices after')
+    ok(await noted('Invoices after') === 'kept' && !told.test(mine), 'one of yours, changed twice while it waits: yours', mine)
+  })
+
   await part('a thread\'s first words', async () => {
     const first = async (as, name, prompt) => { const p = (await as('/chief/threads', { name, prompt })).paneId; await rested(3000, p); return p }
     const words = async (p) => (await kit.api(`${to(p)}/transcript`)).messages.filter((m) => m.role === 'user').at(-1).text
