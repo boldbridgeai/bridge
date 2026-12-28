@@ -1331,7 +1331,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   // so it doesn't make what the agent was started with yours. From anyone else it's typing like any other.)
   const who = origin.whose(req)
   if (req.body?.setup && MINE.has(who)) await rt.input(req.params.pane, steps)
-  else await typesIn(who, req.params.pane, steps, async () => { origin.typing(req, req.params.pane, steps); await rt.input(req.params.pane, steps); origin.typed(req, req.params.pane, steps) })
+  else await typesIn(who, req.params.pane, steps, async (as) => { origin.typing(as, req.params.pane, steps); await rt.input(req.params.pane, steps); origin.typed(as, req.params.pane, steps) })
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
   if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps); if (steps.some((s) => s?.keys?.map?.((k) => String(k).toLowerCase()).includes('enter') || /[\r\n]/.test(s?.text || ''))) typedIn.set(req.params.pane, Date.now()) }
@@ -2597,14 +2597,20 @@ async function chiefPane(pane) {
   if (a) { notChiefs.set(pane, Date.now()); if (notChiefs.size > 200) notChiefs.delete(notChiefs.keys().next().value) }
   return false
 }
-// Typed in a pane's terminal, by who (origin.whose), type putting it there. A program's words are noted
-// on Chief of Staff's pane as they go in (origin.stray), and take their turn there as a message does, so
-// none slip into one of yours on its way.
+// Typed in a pane's terminal, by who (origin.whose), type putting it there (as: whose it goes in as). A
+// program's words are noted on Chief of Staff's pane as they go in (origin.stray), and take their turn there
+// as a message does, so none slip into one of yours on its way. A line of yours typed there is known as yours
+// from then on, as one sent from Chat is (sent: the steps as you made them, drafts.js yourLines).
 const MINE = new Set(['person', 'page'])
-async function typesIn(who, pane, steps, type) {
-  const yours = MINE.has(who)
-  if ((yours && !origin.entered(steps)) || !(await chiefPane(pane)) || yours) return type()
-  return onPane(pane, () => { origin.stray(pane, steps.reduce((n, st) => n + (typeof st?.text === 'string' ? st.text.length : 0) + (Array.isArray(st?.keys) ? st.keys.length : 0), 0)); return type() })
+async function typesIn(who, pane, steps, type, sent = steps) {
+  if (!MINE.has(who)) {
+    if (!(await chiefPane(pane))) return type('bridge')
+    return onPane(pane, () => { origin.stray(pane, steps.reduce((n, st) => n + (typeof st?.text === 'string' ? st.text.length : 0) + (Array.isArray(st?.keys) ? st.keys.length : 0), 0)); return type('bridge') })
+  }
+  if (!(origin.entered(steps) ? await chiefPane(pane) : agentMemory.isChief(pane))) return type(who)
+  const lines = drafts.yourLines(pane, sent)
+  agentMemory.wentIn(pane, who, ...lines)
+  return type(lines.some((l) => CARRIES_ON.test(l)) && wasOthers(pane) ? 'mid' : who)
 }
 // A line of yours about to go in where a program left words: the box is emptied first, so they don't go
 // with it. What showed there comes back, for the app to give back. One that can't be told to be empty
@@ -2836,7 +2842,7 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
   // (Answering a permission prompt, or Claude Code's modes cycled toward asking for nothing: while an
   // agent has this screen, with someone at it.)
   await inputHold(req, req.params.pane, { keys })
-  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async () => { await rt.keys(req.params.pane, keys); origin.pressed(req, req.params.pane, keys) })
+  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async (as) => { await rt.keys(req.params.pane, keys); origin.pressed(as, req.params.pane, keys) })
   touched(req.params.pane)
   drafts.typed(req.params.pane, [{ keys }])
   answeredFrom(req, req.params.pane)
@@ -6435,12 +6441,12 @@ app.get('/api/panes', wrap(async () => ({ panes: (await rt.fleet()).panes || [] 
 app.post('/api/panes/:pane/text', wrap(async (req) => {
   const text = String(req.body?.text ?? '')
   const steps = [{ text }, ...(req.body?.enter ? [{ keys: ['enter'] }] : [])]
-  await typesIn(origin.whose(req), req.params.pane, steps, async () => {
-    origin.typing(req, req.params.pane, steps)
+  await typesIn(origin.whose(req), req.params.pane, steps, async (as) => {
+    origin.typing(as, req.params.pane, steps)
     if (text && req.body?.enter) await typeLine(req.params.pane, text, { fresh: false })
     else if (text) await rt.text(req.params.pane, text)
     else if (req.body?.enter) await rt.paneKeys(req.params.pane, ['enter'])
-    origin.typed(req, req.params.pane, steps)
+    origin.typed(as, req.params.pane, steps)
   })
   touched(req.params.pane)
   return { ok: true }
@@ -6459,7 +6465,7 @@ app.post('/api/panes/:pane/attach-pass', wrap((req) => {
 app.post('/api/panes/:pane/keys', wrap(async (req) => {
   const keys = (req.body?.keys || []).map(String)
   if (!keys.length || !keys.every((k) => ALLOWED_KEYS.test(k))) throw new Error('Unsupported key')
-  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async () => { await rt.paneKeys(req.params.pane, keys); origin.pressed(req, req.params.pane, keys) })
+  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async (as) => { await rt.paneKeys(req.params.pane, keys); origin.pressed(as, req.params.pane, keys) })
   touched(req.params.pane)
   return { ok: true }
 }))
@@ -11630,7 +11636,7 @@ const upgrades = [
     // (Yours while no agent has this screen: it could type in that window.)
     typed: (pane, by, data, enter, put) => {
       const from = by && !(by.here && agentAtIt('computer')) ? by.by : null
-      return typesIn(from, pane, [{ text: data }, ...(enter ? [{ keys: ['enter'] }] : [])], () => { if (enter) origin.before(pane, from); put(); if (enter) origin.submitted(pane, from) })
+      return typesIn(from, pane, [{ text: data }, ...(enter ? [{ keys: ['enter'] }] : [])], (as) => { if (enter) origin.before(pane, as); put(); if (enter) origin.submitted(pane, as) }, [{ raw: data }])
     },
   })]] : []),
 ]
