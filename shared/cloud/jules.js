@@ -29,6 +29,13 @@ export const status = (state) => STATE[state] || (state ? 'idle' : 'working')
 
 const planText = (plan) => ['Plan:', ...(plan?.steps || []).map((s, i) => `${(s.index ?? i) + 1}. ${s.title || ''}`)].join('\n')
 
+// A plan as you'd approve it: every step, with what it says it does. key: that plan, no later one.
+function allowsOf(list) {
+  const a = [...list].reverse().find((x) => x.planGenerated)
+  if (!a) return null
+  return { text: (a.planGenerated.plan?.steps || []).map((s, i) => [`${(s.index ?? i) + 1}. ${s.title || ''}`, s.description].filter(Boolean).join('\n')).join('\n'), key: String(a.id || a.name) }
+}
+
 // One activity as a chat entry (null for ones with nothing to show).
 function entry(a) {
   const ts = a.createTime || null
@@ -158,6 +165,7 @@ export function create({ key, fetch, base = info.base }) {
       try { list = await activities(out.id) } catch (e) { if (e.status !== 404) throw e }
       const msgs = [{ id: `${out.id}:prompt`, role: 'user', text: out.prompt, ts: out.createdAt }, ...list.map(entry).filter(Boolean)]
       if (out.prUrl) msgs.push({ id: `pr:${out.prUrl}`, role: 'event', status: 'completed', text: `Pull request: ${out.prUrl}`, ts: out.updatedAt })
+      if (s.state === 'AWAITING_PLAN_APPROVAL') out.allows = allowsOf(list)
       const lastAgent = [...msgs].reverse().find((m) => m.role === 'assistant')
       if (out.status === 'blocked' && s.state === 'AWAITING_USER_FEEDBACK' && lastAgent) out.ask = oneLine(lastAgent.text, 300)
       return { ...out, messages: msgs.filter((m) => m.text || m.tool) }
@@ -168,7 +176,8 @@ export function create({ key, fetch, base = info.base }) {
       await call('POST', `/v1alpha/sessions/${sid(id)}:sendMessage`, { body: { prompt: t } })
       return { ok: true }
     },
-    async approve(id) {
+    async approve(id, key) {
+      if (allowsOf(await activities(id))?.key !== key) throw new CloudError('It has another plan now. Nothing was approved: look again.', { status: 409 })
       await call('POST', `/v1alpha/sessions/${sid(id)}:approvePlan`, { body: {} })
       return { ok: true }
     },

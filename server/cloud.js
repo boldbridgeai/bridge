@@ -176,7 +176,7 @@ export function routes(app, { pushFleet = () => {}, onComputer: here = null } = 
   app.get('/api/cloud/agents/:pane', wrap((req) => cloud.open(cloud.need(req.params.pane), { fresh: req.query.refresh === '1' })))
   app.post('/api/cloud/agents/:pane/send', wrap((req) => cloud.send(cloud.need(req.params.pane), req.body?.text)))
   app.post('/api/cloud/agents/:pane/stop', wrap((req) => cloud.stop(cloud.need(req.params.pane))))
-  app.post('/api/cloud/agents/:pane/approve', wrap((req) => cloud.approve(cloud.need(req.params.pane))))
+  app.post('/api/cloud/agents/:pane/approve', wrap((req) => cloud.approve(cloud.need(req.params.pane), req.body?.key)))
   app.post('/api/cloud/agents/:pane/seen', wrap((req) => cloud.seen(cloud.need(req.params.pane))))
   app.delete('/api/cloud/agents/:pane/held/:id', wrap((req) => cloud.dropHeld(cloud.need(req.params.pane), req.params.id)))
   // Remove from Bridge AI: it stops being followed here. The agent itself stays with the provider.

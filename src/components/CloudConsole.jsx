@@ -10,6 +10,8 @@ import { CloudMark, linkOf, stateLabel, whereOf } from './cloudBits.jsx'
 import { api, usePoll, fmtTime } from '../api.js'
 import { t } from '../i18n/index.js'
 import { useEnter, SendKeys } from './EnterHint.jsx'
+import { useStill } from './AllOf.jsx'
+import { shown } from '../../shared/unseen.js'
 import './cloud.css'
 
 // Runs of tool steps fold into one line.
@@ -90,7 +92,10 @@ export default function CloudConsole({ agent, variant = 'focus', controls = {}, 
   }
   const send = (text) => act('send', () => api(`/cloud/agents/${pid}/send`, { method: 'POST', body: { text } }), (r) => (r?.queued ? t('Held: {name} takes the next message once this run ends.', { name: c.label }) : null))
   const stop = () => act('stop', () => api(`/cloud/agents/${pid}/stop`, { method: 'POST' }), t('Asked it to stop'))
-  const approve = () => act('approve', () => api(`/cloud/agents/${pid}/approve`, { method: 'POST' }), c.approveLabel === 'Allow' ? t('Allowed') : t('Plan approved'))
+  // (Only what's on show, by its key: nothing it asked since.)
+  const allows = c.allows?.text && c.allows.key ? c.allows : null
+  const still = useStill(allows?.key || '')
+  const approve = () => act('approve', () => api(`/cloud/agents/${pid}/approve`, { method: 'POST', body: { key: allows.key } }), c.approveLabel === 'Allow' ? t('Allowed') : t('Plan approved'))
   const mute = (on) => act('mute', () => api(`/agents/${pid}/mute`, { method: 'POST', body: { muted: on } }), on ? t('Muted: no notifications from this agent until you unmute it') : t('Notifications are back on for this agent'))
   const remove = () => {
     if (!window.confirm(`${t('Stop following "{name}" in Bridge AI?', { name: agent.title })}\n\n${t('The agent stays in {where}, with its branch and any pull request.', { where: c.label })}`)) return
@@ -166,9 +171,11 @@ export default function CloudConsole({ agent, variant = 'focus', controls = {}, 
           {agent.status === 'blocked' && (
             <div className="blocked-card" role="alert">
               <div className="blocked-head"><StatusDot status="blocked" /> {t('Needs You')}</div>
-              <div className="cloud-ask">
+              {allows && <pre className="blocked-screen cloud-allows" tabIndex={0} aria-label={t('What it would do')}>{shown(allows.text)}</pre>}
+              <div className="cloud-ask" ref={still.ref}>
                 <p>{c.ask || t('{name} needs an answer. Reply below.', { name: c.label })}</p>
-                {c.canApprove && <button className="btn primary small" onClick={approve} disabled={busy === 'approve'}>{busy === 'approve' ? t('Sending…') : c.approveLabel || t('Approve')}</button>}
+                {c.canApprove && !allows && <span className="muted small">{t("What it asks to do can't be shown here. Open it in {where} to answer.", { where: c.label })}</span>}
+                {c.canApprove && allows && <button className="btn primary small" onClick={still.hold(approve)} disabled={busy === 'approve'}>{busy === 'approve' ? t('Sending…') : c.approveLabel || t('Approve')}</button>}
               </div>
             </div>
           )}
