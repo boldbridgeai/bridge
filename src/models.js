@@ -206,10 +206,11 @@ export function modelToStart(kind, id, level, models = []) {
 }
 
 // The models of a chat with any model, a provider at a time. items: /api/chat/models. Each on this
-// computer has local: true; one a coding agent can run on says which (agents: ['claude', …]).
-export function chatRows(items = []) {
+// computer has local: true; one a coding agent can run on says which (agents: ['claude', …]). Only what
+// can be used now: a sign-in nobody can vouch for (unsure) is left out, unless it's in use (keep).
+export function chatRows(items = [], keep = []) {
   const first = new Map()
-  const rows = (items || []).filter((x) => x?.id).map((x) => {
+  const rows = (items || []).filter((x) => x?.id && (!x.unsure || keep.includes(x.id))).map((x) => {
     const route = x.route || String(x.id).split(':')[0]
     const signIn = x.via === 'sign-in' || route === 'cli'
     const local = x.via === 'local' || x.local === true

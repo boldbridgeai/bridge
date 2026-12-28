@@ -230,7 +230,7 @@ export default function ModelPicker({ sources, start, settled = true, anchor, on
     return (
       <div key={keyOf(x)} className={`mpk-row ${here === x ? 'at' : ''} ${on ? 'on' : ''}`} role="presentation" onMouseMove={() => { if (here !== x) setActive(keyOf(x)) }}>
         <button type="button" id={`${id}-${i}`} role="option" aria-selected={on} tabIndex={-1} className={`mpk-item ${x.top || (r.sub && !x.from && !x.maker) || sub ? 'two' : ''}`} data-model={r.id} data-source={x.s.key} disabled={!can(x)} onClick={() => pick(x)}
-          title={r.id && r.id !== r.name && !x.top ? `${r.name} (${r.id})` : r.name}>
+          title={r.name}>
           <span className="mpk-check">{on && <Icon name="check" size={13} />}</span>
           {x.from ? <SourceMark s={x.s} size={16} /> : r.mark && <SourceMark s={r.mark} size={16} />}
           <span className="mpk-text"><span className="mpk-name">{r.name}</span>{(sub || r.note || r.here) && <span className="mpk-sub">{[sub, r.note, hereSaid(r.here)].filter(Boolean).join(' · ')}</span>}</span>

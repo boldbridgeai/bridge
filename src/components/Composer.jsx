@@ -9,6 +9,7 @@ import PermissionFix from './PermissionFix.jsx'
 import { openSettings } from './SignIn.jsx'
 import { t, tx, locale } from '../i18n/index.js'
 import { keyLabel } from '../../shared/dictation/keys.js'
+import { withoutTold } from '../../shared/chieftold.js'
 import { endsInFence, hasScreen, mentionText, openFence, screenQuoted } from '../../shared/remote.js'
 import { LiveWords } from '../dictation/Pill.jsx'
 import { useDictation, registerBox, setDrafts, noteBoxFocus, press, release, finish, cancel, dismiss, retry, settings, keysPlatform, dictationKey, listeningHint, eventTime } from '../dictation/controller.js'
@@ -773,7 +774,7 @@ export default function Composer({ id, placeholder, onSend, keysOpen, onToggleKe
     pastAt.current = Date.now()
     api(historyUrl).then((d) => {
       past.current = (d.messages || []).filter((m) => m.role === 'user' && m.text && !m.text.startsWith('<') && !m.text.startsWith('[Request interrupted'))
-        .map((m) => m.text.replace(/\n*\((Sent|Started) by .*chief of staff[^)]*\)$/, '').trim())
+        .map((m) => withoutTold(m.text).replace(/\n*\((Sent|Started) by .*chief of staff[^)]*\)$/, '').trim())
     }).catch(() => {})
   }
   const recall = (e) => {

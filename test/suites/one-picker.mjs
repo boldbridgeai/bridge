@@ -5,7 +5,7 @@
 //   2  Home: its button says what will run; the picker has each agent and account at its side, one row
 //      a model, the one in use ticked, search, arrows, Enter, Esc, ⌘1 to ⌘9, favorites kept in the
 //      settings, effort under the models, and what's picked is what starts
-//   3  an account signed out, or an agent that isn't here: set up right there
+//   3  an account signed out, or an agent that isn't here: under +, set up right there
 //   4  On this computer, and More open models; a model an agent can run on says Run with
 //   5  adding an account from +: named, signed in step by step with no terminal shown, and picked
 //   6  a field for a model alone (Settings): grouped, searched, by name, over the dialog it's in
@@ -179,10 +179,12 @@ try {
     } })
     const btn = await home(p)
     await openPicker(p, btn)
-    const out = await until(async () => (await pickerSides(p)).find((x) => /Personal/.test(x.name) && x.dim), 10000)
-    ok(!!out && /signed out/.test(out.name), 'an account signed out is dimmed, and says so', await pickerSides(p))
-    await pickerSide(p, /Personal/)
-    ok(!!(await until(async () => await p.locator('.mpk-setup .as-signin[data-signin="claude"]').count() === 1, 8000)) && /Sign in/.test(await p.locator('.mpk-setup').innerText()), 'picked: its sign-in, right there', await p.locator('.mpk-main').innerText())
+    ok(!!(await until(async () => { const x = await pickerSides(p); return x.length > 2 && !x.some((y) => /Personal/.test(y.name)) }, 10000)), 'an account signed out isn\'t down the side: only what can be used now is', await pickerSides(p))
+    await pickerSide(p, 'add')
+    const wait = p.locator('.mpk [data-waiting]', { hasText: 'Personal' })
+    ok(/^\s*Sign in to Claude Code, Personal\s*$/.test(await wait.innerText()), 'it waits under +, to sign in to', await p.locator('.mpk-main').innerText())
+    await wait.click()
+    ok(!!(await until(async () => await p.locator('.mpk .as-signin[data-signin="claude"]').count() === 1, 8000)) && /Sign in/.test(await p.locator('.mpk-main').innerText()), 'picked: its sign-in, right there', await p.locator('.mpk-main').innerText())
     await shot(p, `${tag}one-picker-signed-out`)
     await pickerSide(p, 'local')
     const here = await until(async () => { const x = await pickerRows(p); return x.length && x }, 8000) || []

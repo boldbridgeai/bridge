@@ -472,7 +472,7 @@ try {
   ok(!!(await until(async () => (await look(fk.p)).app, 25000, 200)) && !(await forgot()), 'and opens Desk once the relay is honest')
   await fk.c.close()
   const appOnDesk = (await kit2.api('/relay')).devices.find((d) => d.kind === 'phone')
-  await kit2.api(`/relay/devices/${appOnDesk.id}`, null, 'DELETE')
+  await kit2.you(`/relay/devices/${appOnDesk.id}`, null, 'DELETE')
   const gn = await phoneApp({ relay: relay2.url, pairing: pair2, computers })
   await gn.p.goto(`${relay2.url}/`)
   const unpaired = await until(() => gn.p.evaluate(() => (window.__posts.some((m) => m.type === 'keep' && m.pairing === null) && !document.getElementById('pair').hidden ? document.getElementById('pair-err').textContent : null)), 15000, 200)

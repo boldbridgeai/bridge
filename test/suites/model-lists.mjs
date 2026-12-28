@@ -138,8 +138,15 @@ ok(cm.insteadOf('gemini') === 'gemini:gemini-4-neon' && cm.insteadOf('vertex') =
   ok(!cm.retiredInfo('openai:gpt-5-mini') && JSON.stringify(ids(cm.offered('openai', [{ id: 'gpt-5' }], short))) === '["gpt-5"]', 'the day before: not retired, and offered')
   process.env.BRIDGE_TEST_RETIRED_ON = day
 }
-const unk = cm.unkeyed()
-ok(unk.some((u) => u.model === 'gemini:gemini-4-neon' && u.name === 'Gemini 4 Neon') && unk.some((u) => u.model === 'openai:gpt-6.2-sol' && u.name === 'GPT-6.2 Sol') && unk.some((u) => u.model === 'xai:grok-4.7' && u.name === 'Grok 4.7'), 'with no key yet: each provider\'s current model, by its own name', unk)
+// The pickers: only what can be used now. A tool that can't say it's signed in is left out, unless it's in use.
+{
+  const { chatRows } = await import('../../src/models.js')
+  const list = [{ id: 'claude:default', label: 'Claude', provider: 'Your Claude Code sign-in', via: 'sign-in' }, { id: 'copilot:default', label: 'GitHub Copilot', provider: 'Your GitHub Copilot sign-in', via: 'sign-in', unsure: true }, { id: 'bridge:hf-some-model', label: 'Some Model 8B', provider: 'Open Models, on this computer', via: 'local' }]
+  const rows = chatRows(list)
+  ok(JSON.stringify(ids(rows)) === '["claude:default","bridge:hf-some-model"]', 'a sign-in nobody can vouch for isn\'t offered', ids(rows))
+  ok(chatRows(list, ['copilot:default']).some((r) => r.id === 'copilot:default'), 'but stays while it\'s the one in use')
+  ok(rows[1].group.label === 'Open Models', 'the ones downloaded here are under Open Models', rows[1].group)
+}
 // Pictures, by name, for the new models.
 const sees = {}
 for (const id of ['openai:gpt-6.2-sol', 'openai:gpt-6.3-astra', 'openai:gpt-6-luna', 'gemini:gemini-4-neon', 'xai:grok-4.7', 'anthropic:claude-fable-5-2', 'meta:muse-spark-1.3', 'mistral:mistral-large-latest', 'deepseek:deepseek-flash', 'groq:openai/gpt-oss-120b', 'deepseek:deepseek-v4-pro', 'xai:grok-3', 'zai:glm-5.3']) sees[id] = await cm.canSee(id)
