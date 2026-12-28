@@ -305,6 +305,16 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     await by.ctx.close()
     mode.slow = 0
     ok(!!(await until(async () => /The staging box is back in an hour/.test(await p.locator('.mt-notes[aria-label="Summary"]').innerText().catch(() => '')), 20000)), 'and there it comes, with nothing to press')
+
+    // ---------- Since last time: yesterday's 22 ----------
+    const day = 864e5, was = await scrum(TITLE)
+    patch(was.id, { startedAt: new Date(+was.at - day).toISOString(), endedAt: new Date(+was.at - day + 27e5).toISOString() })
+    await open(p, was.id)
+    await open(p, id)
+    await p.locator('.mt-since-head').click({ timeout: 15000 })
+    await sleep(300)
+    const since = await p.locator('.mt-since').evaluate((e) => ({ items: e.querySelectorAll('.mt-since-item').length, h: Math.round(e.offsetHeight / document.querySelector('.mt-page').clientHeight * 100), none: (e.innerText.match(/not handed on/g) || []).length }))
+    ok(since.items >= 20 && since.h < 45 && !since.none, 'Since last time, opened: all of yesterday\'s in a part of the page, not over all of it', since)
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
 

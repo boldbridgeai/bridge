@@ -1074,7 +1074,8 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-since-head .rot { transform: rotate(90deg); }
 .mt-since-body { display: grid; gap: 6px; padding: 0 12px 10px; }
 .mt-since-body p { margin: 0; }
-.mt-since-body ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+/* (Many, as after a daily scrum: they scroll here, and the meeting stays on the page.) */
+.mt-since-body ul { display: grid; gap: 6px; max-height: min(220px, 32dvh); margin: 0; padding: 0; overflow: auto; list-style: none; }
 .mt-since-item { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .mt-since-item > svg { margin-top: 4px; }
 .mt-since-item > div { display: grid; gap: 2px; min-width: 0; }
