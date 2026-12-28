@@ -20,7 +20,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Setting up a bot in a browser** says which steps are done in Bridge AI. On a computer with no app, a code in the terminal does them.
 - **A bot's Activity** says when a program or a browser tab made a change.
 - **`bridge-ai pair`** asks to keep the phone on a computer with no app, and `bridge-ai phones keep <name>` does it later.
-- **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it.
+- **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it. The notice to keep one shows as soon as it pairs: it could be up to a minute late.
 - **Subagents at work** count as work before Bridge AI restarts itself.
 - **A message that asked for the screen** and goes in without it says so.
 - **Model lists** show only what you can use now: signed in, with a key saved, or downloaded. Agents and accounts to set up or sign in to are under **+**. Models you downloaded are under **Open Models**.
@@ -28,7 +28,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 ### Security
 
 - **Your bots**: only you can let one do more, rename it, change what it's told, undo a change it made, or say yes to what it waits on: in Bridge AI's window, or on a phone you keep. Programs can propose. File changes, pushes and Share Links a bot asks for are approved on its own computer, or on a phone paired with it.
-- **Chief of Staff's playbook and ledger**: changes you didn't make wait in Memory › To Keep, and nothing you wrote there is lost. So does what it notes when you send it something while it's still at work on something you didn't send, or when your line has somebody else's words in it (an idea a program changed, a program's message you edit and send again, words a program left in its box). Your answer to a task is yours, and what it notes on it stays.
+- **Chief of Staff's playbook and ledger**: changes you didn't make wait in Memory › To Keep, and nothing you wrote there is lost. So does what it notes when you send it something while it's still at work on something you didn't send, or when your line has somebody else's words in it (an idea a program changed, a program's message you edit and send again, words a program left in its box). What you type in its terminal is as yours as what you send from Chat. Your answer to a task is yours, and what it notes on it stays.
 - **Your devices**: only you can keep a phone or computer that pairs, in Bridge AI's window or on a phone you already keep. A pairing code shows only where you asked for it. Once a device is kept, removing it, unlinking a computer, and changing or stopping the relay are yours alone.
 - **Your Bold Bridge account**: deleting it, or taking another device off it, is yours alone. So is signing out: always where there's an app, and on a computer with no app once it keeps a device.
 - **To Keep**: Keep all keeps the ones you were shown, and Keep or Send on what another app asked is yours alone. An idea changed after you were shown it isn't sent until you've seen it.
