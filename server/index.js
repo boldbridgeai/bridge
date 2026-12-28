@@ -5709,13 +5709,14 @@ app.post('/api/meetings/:id/assist', wrap(async (req) => {
 app.patch('/api/meetings/:id/assist/:aid', wrap((req) => meetings.markAssist(req.params.id, req.params.aid, String(req.body?.state || ''))))
 // AI Assist's live board (meetings.js boardLook, meetboard.js), a beta feature: on or off for this
 // meeting (and so for the meetings after), Update now, an item kept or discarded (or every one
-// still suggested), and its action items onto Chief of Staff's task list.
+// still suggested), something it heard and left off put on after all, and its action items onto Chief
+// of Staff's task list.
 app.use('/api/meetings/:id/board', trialOff('meeting-board', 'Live Meeting Board'))
 const liveBoard = async (m) => {
   const b = meetings.boardOf(m.id)
   const on = await meetBoard.brief(m.id, b.board || m.boardId || null).catch(() => ({ id: null, items: [], other: 0, counts: {} }))
   const tasked = new Set(b.tasked || [])
-  return { on: !!m.board, ...on, items: on.items.map((x) => (tasked.has(x.key) ? { ...x, tasked: true } : x)), at: b.at || null, error: b.error || null, looks: b.looks || 0, busy: meetings.boardBusy(m.id), model: b.model || null, use: await meetings.boardModel(m).catch(() => null) }
+  return { on: !!m.board, ...on, items: on.items.map((x) => (tasked.has(x.key) ? { ...x, tasked: true } : x)), at: b.at || null, error: b.error || null, looks: b.looks || 0, busy: meetings.boardBusy(m.id), left: b.left || [], model: b.model || null, use: await meetings.boardModel(m).catch(() => null) }
 }
 const boardOfMeeting = async (id) => {
   const b = meetings.boardOf(id)
@@ -5734,6 +5735,7 @@ app.post('/api/meetings/:id/board', wrap(async (req) => {
 }))
 app.patch('/api/meetings/:id/board', wrap(async (req) => meetBoard.settle(req.params.id, await boardOfMeeting(req.params.id), null, String(req.body?.state || ''))))
 app.patch('/api/meetings/:id/board/:key', wrap(async (req) => meetBoard.settle(req.params.id, await boardOfMeeting(req.params.id), String(req.params.key), String(req.body?.state || ''))))
+app.post('/api/meetings/:id/board/left/:key', wrap(async (req) => meetings.boardPut(req.params.id, String(req.params.key))))
 // Each action item on the board once, as the board's own Action items puts them on the list
 // ("Priya: Send the deck · Friday"); one on the list already and not done, word for word, isn't
 // added again.
@@ -6020,7 +6022,7 @@ app.post('/api/meetings/:id/chief', wrap(async (req) => {
   // (Not ones handed on by themselves, or placed since: they have their own task, meetitems.js.)
   const placed = meetWork.placedBy(m.id)
   const asked = (Array.isArray(req.body?.items) ? req.body.items : fresh.length ? fresh : meetings.actions(req.params.id)).map((x) => String(x).trim()).filter(Boolean)
-  const items = asked.filter((x) => !placed(x)).slice(0, 30)
+  const items = asked.filter((x) => !placed(x)).slice(0, 100)
   if (!items.length) throw new Error(asked.length ? 'They\'re all with Chief of Staff already: see where each went on the meeting' : 'No action items in the summary')
   // One that's already on Chief of Staff's list and not done, word for word, is the same task, not
   // a copy: Send again with nothing new hands over the same tasks (it added all of them again).
@@ -11611,6 +11613,7 @@ meetings.setHelpers({
   board: {
     scene: async (m, hint) => { const id = await meetBoard.find(m.id, hint || m.boardId || null); return id ? meetBoard.itemsOf((await boards.read(id)).data, m.id) : { items: [], other: [] } },
     add: (m, items, o) => meetBoard.add(m, items, o),
+    update: (m, id, patches) => meetBoard.update(m.id, id, patches),
     retag: (id, from, to, shift) => meetBoard.retag(id, from, to, shift),
     labelOf: meetBoard.labelOf,
     nameOf: async (id) => (await chatModels.models().catch(() => [])).find((x) => x.id === id)?.label || id,

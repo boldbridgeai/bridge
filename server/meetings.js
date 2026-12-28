@@ -48,6 +48,7 @@ import * as aiConsent from './aiconsent.js'
 import { ofModel } from '../shared/aiproviders.js'
 import { diff as listDiff } from '../shared/listdelta.js'
 import { nameOfId } from '../src/models.js'
+import { BOARD_MOST, gist, sortHeard, saysHow, freshTips } from './meetrules.js'
 
 const DIR = path.join(DATA, 'meetings')
 const RATE = 16000
@@ -1710,7 +1711,7 @@ export function get(id, { tx, cx } = {}) {
   const hot = isLive(m) ? strained(id, m) : null
   const { captures: _all, ...rest } = m
   // While it records: whether the desktop app keeps the computer awake for it (power).
-  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, missing: missingOf(m), waits: m.waits ? { ...m.waits, ...(speech.modelNamed(m.waits.model) || {}) } : null, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistTip: tipOf(help), summaryNext: summaryNext(id, m), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
+  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, missing: missingOf(m), waits: m.waits ? { ...m.waits, ...(speech.modelNamed(m.waits.model) || {}) } : null, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistTip: tipOf(help), assistLook: Math.max(0, ...help.items.map((x) => x.look || 0)), summaryNext: summaryNext(id, m), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
 }
 
 export function setKind(id, kind) { return patchMeta(id, { kind: KINDS[kind] ? kind : 'general', kindPicked: true }) }
@@ -2208,8 +2209,9 @@ export async function merge(id, otherId, { allowed = null } = {}) {
   const boardId = bb?.board || b.boardId || null
   if (boardId) await helpers.board?.retag?.(boardId, b.id, a.id, at).catch(() => {})
   const ba = readJSON(path.join(da, 'board.json'), null)
-  if (bb && !ba) writeFileAtomic(path.join(da, 'board.json'), JSON.stringify({ ...bb, upTo: at + (bb.upTo || 0) }, null, 1))
-  else if (bb) writeFileAtomic(path.join(da, 'board.json'), JSON.stringify({ ...ba, added: [...(ba.added || []), ...(bb.added || [])].slice(-400) }, null, 1))
+  const carried = (list) => (list || []).map((x) => ({ ...x, t: Math.round((x.t || 0) + at) }))
+  if (bb && !ba) writeFileAtomic(path.join(da, 'board.json'), JSON.stringify({ ...bb, upTo: at + (bb.upTo || 0), left: carried(bb.left) }, null, 1))
+  else if (bb) writeFileAtomic(path.join(da, 'board.json'), JSON.stringify({ ...ba, added: [...(ba.added || []), ...(bb.added || [])].slice(-400), left: [...(ba.left || []), ...carried(bb.left)].slice(-200) }, null, 1))
   // Your notes, after yours.
   const nb = restamp(readText(inB('notes.md')), at).trim()
   const na = readText(path.join(da, 'notes.md'))
@@ -3961,11 +3963,13 @@ export const strainOf = (id) => { try { const m = readMeta(id); return m && isLi
 // ask, raise or check next: from what's been said, the invite, the files that go with it (the
 // candidate's resume, the deck) and your notes. Each says what it's based on, so you can tell a
 // good one at a glance. Meeting memory is only background, used when today's meeting touches it.
-// It's asked after a new line comes in, at most every ASSIST_MS and only once enough more has been
-// said (both by the level you pick: ASSIST_LEVELS); Suggest now asks straight away.
-// With Answers in AI Assist on too (meetings.answers, off until turned on), the same look answers questions
-// raised since the last one that have a general or factual answer ("what's the difference between
-// SOC 2 Type 1 and Type 2?", "what did we agree on pricing with them last time?"), not ones put to
+// It's asked after a new line comes in, one thing at a time: about every three minutes at Medium
+// and only once enough more has been said (both by the level you pick: ASSIST_LEVELS), greetings and
+// "yes, okay" not counted (meetrules.js saysHow); Suggest now asks straight away.
+// With Answers in AI Assist on too (meetings.answers, off until turned on), a question raised brings
+// a look within the minute, for its answer alone when no suggestion is due (tipAt, tipTo: when it
+// last looked for one, and up to which line). It answers questions raised since the last look that
+// have a general or factual answer ("what's the difference between SOC 2 Type 1 and Type 2?", "what did we agree on pricing with them last time?"), not ones put to
 // someone about themselves or their plans ("how are you?"). The lines that ask something (ASKS) go
 // to the model numbered, with the past meetings they may be about (pastFor, picked the way askAll
 // picks them), and in that one call it answers at most two (ANSWERS_MOST, besides the level's
@@ -3983,8 +3987,9 @@ export const strainOf = (id) => { try { const m = readMeta(id); return m && isLi
 const ASSIST_MS = Number(process.env.BRIDGE_ASSIST_MS || 60_000)
 // How often it looks and how much it says, by the level picked in Settings › Voice & Meetings or on Assist
 // while it records: every (times ASSIST_MS), once this many words were said since it last looked,
-// at most this many suggestions. Low says one thing, and only when something clearly stands out.
-export const ASSIST_LEVELS = { low: { every: 3, words: 120, most: 1 }, medium: { every: 1, words: 40, most: 3 }, high: { every: 0.5, words: 20, most: 3 } }
+// at most this many suggestions. Low only when something clearly stands out. board: how often the
+// live board looks (times BOARD_MS).
+export const ASSIST_LEVELS = { low: { every: 6, words: 200, most: 1, board: 5 }, medium: { every: 3, words: 80, most: 1, board: 2 }, high: { every: 1, words: 40, most: 1, board: 1 } }
 export const assistLevel = () => (ASSIST_LEVELS[cfg.meetings?.assistLevel] ? cfg.meetings.assistLevel : 'medium')
 const ASSIST_KINDS = {
   interview: 'You\'re helping the interviewer. Compare what the candidate says with their resume and the role (from the invite and the files). Suggest probing follow-ups: the specifics behind a claim (numbers, their own part versus the team\'s, how they measured it, trade-offs, what went wrong), a gap or a mismatch with the resume, an important part of the resume or the role not covered yet, and, when time is short, what\'s left (their questions, next steps).',
@@ -4057,7 +4062,9 @@ function assistSoon(id) {
   try { m = meta(id) } catch { return }
   if (!m.assist || m.status !== 'recording' || assisting.has(id) || assistLater.has(id)) return
   const a = assistOf(id)
-  const wait = Math.max(0, ASSIST_MS * ASSIST_LEVELS[assistLevel()].every * slower(id, 'assist') - (Date.now() - Date.parse(a.at || 0)))
+  const sinceTip = Date.now() - Date.parse(a.tipAt || a.at || 0)
+  const soon = answersOn() && ASSIST_LEVELS[assistLevel()].every > 1 && transcript(id).some((l) => l.text && l.t1 > (a.upTo || 0) && ASKS.test(l.text))
+  const wait = Math.max(0, soon ? ASSIST_MS * slower(id, 'assist') - (Date.now() - Date.parse(a.at || 0)) : ASSIST_MS * ASSIST_LEVELS[assistLevel()].every * slower(id, 'assist') - sinceTip)
   assistLater.set(id, setTimeout(() => { assistLater.delete(id); assist(id).catch(() => {}) }, wait))
 }
 export function setAssist(id, on) {
@@ -4084,7 +4091,13 @@ export function assist(id, { now = false, model, allowed } = {}) {
     const said = transcript(id).filter((l) => l.text)
     const fresh = said.filter((l) => l.t1 > (a.upTo || 0))
     const lv = ASSIST_LEVELS[assistLevel()]
-    if (!now && fresh.reduce((n, l) => n + tokens(l.text).length, 0) < lv.words) return a
+    // A suggestion is due: once its time has gone by and enough has been said since the last.
+    const sinceTip = said.filter((l) => l.t1 > (a.tipTo ?? a.upTo ?? 0))
+    const every = ASSIST_MS * lv.every
+    const tipDue = now || (Date.now() - Date.parse(a.tipAt || a.at || 0) >= every - 50 && saysHow(sinceTip.map((l) => l.text)) >= lv.words)
+    // Answers: the questions asked since the last look (the latest six).
+    const asked = answersOn() && m.assist ? fresh.filter((l) => ASKS.test(l.text)).slice(-6) : []
+    if (!now && !tipDue && !asked.length) return a
     if (!said.length && !now) return a
     // Live suggestions, which Auto keeps on your cloud model: a small model here is slow and weaker
     // at them (research/local-models.md).
@@ -4093,7 +4106,7 @@ export function assist(id, { now = false, model, allowed } = {}) {
     if (!use) throw noModel()
     // Its model on this computer while the computer is under strain: a look a third as often.
     ranHere(id, 'assist', isLocal(use))
-    if (!now && slower(id, 'assist') > 1 && Date.now() - Date.parse(a.at || 0) < ASSIST_MS * lv.every * SLOW_LOOKS) return a
+    if (!now && slower(id, 'assist') > 1 && Date.now() - Date.parse(a.at || 0) < (tipDue ? every : ASSIST_MS) * SLOW_LOOKS) return a
     const me = String(cfg.name || '').trim()
     const people = guests(m)
     const secs = nowIn(id, m) ?? m.seconds ?? 0
@@ -4106,10 +4119,9 @@ export function assist(id, { now = false, model, allowed } = {}) {
     const size = local ? await budget(use, text, { answer: 1024 }) : null
     const { text: notes, shown } = notesFor(filled(readText(path.join(dirOf(id), 'notes.md')), m.sections), m.captures || [])
     const more = await extras(id, { ...m, captures: (m.captures || []).slice(-6) }, local ? Math.min(24_000, Math.floor(size / 4)) : 24_000, { shown })
-    // Answers, with AI Assist on for the meeting: the questions asked since the last look (the
-    // latest six), and the past meetings they may be about, which on a model on this computer come
-    // out of the transcript's room. (Suggest now with it off suggests, and answers nothing.)
-    const asked = answersOn() && m.assist ? fresh.filter((l) => ASKS.test(l.text)).slice(-6) : []
+    // For answers, with AI Assist on for the meeting: the past meetings the questions may be about,
+    // which on a model on this computer come out of the transcript's room. (Suggest now with it off
+    // suggests, and answers nothing.)
     let past = { text: '', sources: [] }
     try { if (asked.length) past = pastFor(id, asked, local ? Math.min(3000, Math.floor(size / 6)) : 9000) } catch { /* a meeting that can't be read: answered without, and the card says from what */ }
     // The latest meetings with the same tags, for background.
@@ -4131,7 +4143,8 @@ export function assist(id, { now = false, model, allowed } = {}) {
       earlier ? `\n${earlier}\nUse them only when today's meeting clearly touches them, and say so in "why".` : '',
       before ? `\nSuggested already (don't repeat these or anything already covered):\n${before}` : '',
       '', `This meeting is going on now. ${ASSIST_KINDS[m.kind] || ASSIST_KINDS.general}`,
-      lv.most === 1 ? 'At most one suggestion, a sentence or two to read at a glance mid-conversation, and only when something clearly stands out. None is usually right.' : 'At most three suggestions, each a sentence or two to read at a glance mid-conversation. Fewer is better, and none is right when nothing stands out.',
+      !tipDue ? 'No suggestion this time, only answers: "items" is an empty list.'
+        : `One suggestion at most, the one that helps most now, a sentence or two to read at a glance mid-conversation${assistLevel() === 'low' ? ', and only when something clearly stands out. None is usually right.' : '. None is right when nothing stands out.'}`,
       `Base each one on something specific: what was just said, the invite, a file or the notes, and say which in "why", briefly${local ? ' (the file or the time, and what it says)' : ' ("Resume: moved the fleet to electric vans at Northwind", "At 12:04 they said the launch slipped a month")'}. Never make up facts.`,
       'kind: "question" (to ask), "point" (to raise or say), "check" (a claim or number that doesn\'t add up, or worth checking), "idea".',
       ...(asked.length ? [
@@ -4153,8 +4166,7 @@ export function assist(id, { now = false, model, allowed } = {}) {
       throw e
     }
     const items = [].concat(r.value?.items || [])
-    const was = new Set(a.items.map((x) => x.text.toLowerCase()))
-    const add = items.filter((x) => x && typeof x.text === 'string' && x.text.trim() && !was.has(x.text.trim().toLowerCase())).slice(0, lv.most)
+    const add = freshTips(tipDue ? items.filter((x) => x && typeof x.text === 'string' && x.text.trim()) : [], a.items, lv.most)
       .map((x) => ({ id: crypto.randomBytes(4).toString('hex'), t: Math.round(secs), kind: KIND_WORD[x.kind] && x.kind !== 'answer' ? x.kind : 'idea', text: clean(x.text, 300), why: clean(x.why, 200), state: 'new', model: r.model }))
     // The answers: each to a question it was given, not one answered before (in other words too),
     // at most ANSWERS_MOST. One from what it knows alone, of facts that change, goes to the web next,
@@ -4176,7 +4188,7 @@ export function assist(id, { now = false, model, allowed } = {}) {
     // read along and found nothing. It looks again with the next lines.
     const error = r.value ? null : `${nameOfId(r.model)} answered, but not in a form Assist can read. It tries again in a minute.`
     const look = { look: (a.looks || 0) + 1, at: new Date().toISOString() }
-    const out = assistSave(id, (x) => ({ ...x, items: [...x.items, ...[...add, ...answers].map((y) => ({ ...y, ...look }))].slice(-60), at: look.at, upTo: said.length ? said[said.length - 1].t1 : 0, error, looks: (x.looks || 0) + 1 }))
+    const out = assistSave(id, (x) => ({ ...x, items: [...x.items, ...[...add, ...answers].map((y) => ({ ...y, ...look }))].slice(-60), at: look.at, upTo: said.length ? said[said.length - 1].t1 : 0, ...(tipDue ? { tipAt: look.at, tipTo: said.length ? said[said.length - 1].t1 : 0 } : {}), error, looks: (x.looks || 0) + 1 }))
     for (const x of answers) if (x.web?.state === 'looking') lookUp(id, x)
     return out
   })().finally(() => assisting.delete(id))
@@ -4232,21 +4244,24 @@ export const assisted = (id) => assisting.has(id)
 
 // ---------- AI Assist's live board ----------
 // A Beta Feature (Live Meeting Board, src/trials.js): while a meeting records with its board on,
-// AI Assist keeps a whiteboard of it from what's said: what was decided, a timeline with owners and
-// dates, who does what, and the questions still open. meetboard.js puts each on the board as a
-// suggestion to keep or discard (helpers.board, set by index.js). It works in batches: once about a
-// minute has gone by since its last look (BOARD_MS) and a sentence or two more has been said
-// (BOARD_WORDS), and never more often than AI Assist's level has Suggest what to ask look
-// (ASSIST_LEVELS: Low waits three times as long; High no less than the minute). Each time it's sent what was said since, the lines just before it for
-// context, what's on the board already (yours too) and what was taken off it, so it adds only
-// what's new and never the same thing twice. Update now asks straight away; once the meeting stops
+// AI Assist keeps a whiteboard of it from what's said: what was decided, what's blocked and work
+// given to someone, in every kind of meeting. meetboard.js puts each on the board as a suggestion to
+// keep or discard (helpers.board, set by index.js). It works in batches: once about two minutes have
+// gone by since its last look (BOARD_MS times AI Assist's level, ASSIST_LEVELS' board) and a
+// sentence or two that says something has been said (BOARD_WORDS; meetrules.js saysHow). Each time
+// it's sent what was said since, the lines just before it for context, what's on the board already
+// (yours too) and what was taken off it. What it answers goes through the rules in meetrules.js:
+// at most three new things a look, the same thing said again put with the one that's there, and what's
+// left off kept (left), on the meeting's Board under a count. Update now asks straight away; once the meeting stops
 // and every line is in, one more look takes in the last of it. The model is the one meeting notes
 // are written with (this meeting's pick, Settings', or the one Automatic is), local ones too.
-// Kept in board.json: { at, upTo, error, looks, model, board, added: [{ key, part, text }], tasked }.
+// Kept in board.json: { at, upTo, error, looks, model, board, added: [{ key, part, text, who }],
+// left: [{ key, part, text, who, when, t, why }], tasked }.
 const BOARD_MS = Number(process.env.BRIDGE_BOARD_MS || 60_000)
 const BOARD_WORDS = 30 // at least this much said since, a sentence or two: not a look for "OK" and "Yes"
-const BOARD_PARTS = { decisions: 'decision', timeline: 'step', actions: 'action', questions: 'question' }
-const BOARD_SAY = { decision: 'Decision', step: 'Timeline', action: 'Who does what', question: 'Open question' }
+const BOARD_PARTS = { decisions: 'decision', blockers: 'blocker', actions: 'action' }
+const BOARD_SAY = { decision: 'Decision', blocker: 'Blocker', step: 'Timeline', action: 'Who does what', question: 'Open question' }
+const boardEvery = () => BOARD_MS * ASSIST_LEVELS[assistLevel()].board
 const boardItem = { type: 'object', properties: { text: { type: 'string' }, who: { type: 'string' }, when: { type: 'string' } }, required: ['text'] }
 const BOARD_SCHEMA = { type: 'object', properties: Object.fromEntries(Object.keys(BOARD_PARTS).map((k) => [k, { type: 'array', maxItems: 6, items: boardItem }])), required: Object.keys(BOARD_PARTS) }
 const boardOk = (v) => Object.keys(BOARD_PARTS).some((k) => Array.isArray(v[k])) && Object.keys(BOARD_PARTS).every((k) => v[k] == null || Array.isArray(v[k]))
@@ -4256,9 +4271,8 @@ export const boardOf = (id) => readJSON(boardFile(id), null) || { at: null, upTo
 const boarding = new Map() // id -> promise
 const boardLater = new Map() // id -> timer
 const clip = (s, n) => { s = String(s || ''); return s.length > n ? `${s.slice(0, n)}\n(…cut)` : s }
-// The same thing said another way: most of the words of the shorter one are in the other.
-const BOARD_STOP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'will', 'are', 'was', 'our', 'its', 'has', 'have', 'from', 'into', 'about', 'should', 'need', 'needs'])
-const gist = (s) => new Set(String(s || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 2 && !BOARD_STOP.has(w)))
+// The same thing said another way: most of the words of the shorter one are in the other. (The
+// board's own, which also minds who, numbers and "don't": meetrules.js sameItem.)
 export function sameThing(a, b) {
   const x = gist(a), y = gist(b)
   if (!x.size || !y.size) return clean(a, 300).toLowerCase() === clean(b, 300).toLowerCase()
@@ -4290,7 +4304,7 @@ function boardSoon(id, { last = false } = {}) {
   if (!m.board || boarding.has(id) || boardLater.has(id)) return
   if (!last && m.status !== 'recording') return
   const b = boardOf(id)
-  const wait = Math.max(0, BOARD_MS * Math.max(1, ASSIST_LEVELS[assistLevel()].every) * slower(id, 'board') - (Date.now() - Date.parse(b.at || 0)))
+  const wait = Math.max(0, boardEvery() * slower(id, 'board') - (Date.now() - Date.parse(b.at || 0)))
   boardLater.set(id, setTimeout(() => { boardLater.delete(id); boardLook(id, { last }).catch(() => {}) }, wait))
 }
 export function setBoard(id, on) {
@@ -4313,13 +4327,13 @@ export function boardLook(id, { now = false, last = false, model, allowed } = {}
     const b = boardOf(id)
     const said = transcript(id).filter((l) => l.text)
     const fresh = said.filter((l) => l.t1 > (b.upTo || 0))
-    const n = fresh.reduce((k, l) => k + tokens(l.text).length, 0)
+    const n = saysHow(fresh.map((l) => l.text))
     if (!fresh.length || (!now && n < (last ? 8 : BOARD_WORDS))) return b
     const only = aiConsent.onlyOf(goes(m, 'board', allowed))
     const pick = { ...(model ? { id: model, job: 'diagrams' } : await boardPick(m)), ...(only ? { only } : {}) }
     const use = pick.id || null
     if (use) ranHere(id, 'board', isLocal(use))
-    if (!now && !last && slower(id, 'board') > 1 && Date.now() - Date.parse(b.at || 0) < BOARD_MS * Math.max(1, ASSIST_LEVELS[assistLevel()].every) * SLOW_LOOKS) return b
+    if (!now && !last && slower(id, 'board') > 1 && Date.now() - Date.parse(b.at || 0) < boardEvery() * SLOW_LOOKS) return b
     const fail = (e) => { writeFileAtomic(boardFile(id), JSON.stringify({ ...b, at: new Date().toISOString(), error: e.message }, null, 1)); throw e }
     if (!use) fail(noModel())
     try { await roomy(use, 'a live board') } catch (e) { fail(e) }
@@ -4339,43 +4353,43 @@ export function boardLook(id, { now = false, last = false, model, allowed } = {}
     const people = guests(m)
     const secs = nowIn(id, m) ?? m.seconds ?? 0
     const ask = [
-      `Keep a live board of a meeting${last ? ' that has just ended' : ' going on now'}: what was decided, a timeline, who does what, and the open questions.`,
+      `Keep a live board of a meeting${last ? ' that has just ended' : ' going on now'}: what was decided, what's blocked, and work given to someone.`,
       `Meeting: ${m.title}`, people.length ? `Invited, besides You: ${people.join(', ')}` : '', me ? `"You" is ${me}, who is recording it.` : '"You" is the person recording it.',
       last ? '' : `It's ${clock(secs)} in.`,
-      onBoard ? `\nOn the board already (don't add these again, or anything that says the same):\n${clip(onBoard, local ? 3000 : 12_000)}` : '\nThe board is empty so far.',
+      onBoard ? `\nOn the board already (don't add these again, or anything that says the same; only when one got an owner or a date since, give it again in the same words, with them):\n${clip(onBoard, local ? 3000 : 12_000)}` : '\nThe board is empty so far.',
       off ? `\nTaken off the board by the user (don't add these again):\n${clip(off, local ? 1500 : 4000)}` : '',
-      '\nFrom what was said since the board was last updated, add only what is new and was clearly said:',
+      '\nFrom what was said since the board was last updated, add only what is new and was clearly said, the most important first in each list:',
       '- "decisions": what was decided or agreed, in plain words, a short sentence each.',
-      '- "timeline": a step or milestone with a date or an order: "text" (what), "who" (its owner, when said), "when" (the date or time as said, like "Friday" or "1 Dec").',
-      '- "actions": something a person is to do: "who" (their name as said, or "You" for the person recording), "text" (what, starting with a verb), "when" (when said).',
-      '- "questions": a question raised and not answered yet.',
+      '- "blockers": what stops or holds up someone\'s work, or puts a date at risk: "text", and "who" (whose work it holds up, when said).',
+      '- "actions": work given to a person, or that they took on, in this meeting: "who" (their name as said, or "You" for the person recording), "text" (what, starting with a verb), "when" (the date or time as said, like "Friday" or "1 Dec").',
+      `The board takes ${BOARD_MOST} new things at a time, so give only what someone who missed the meeting would have to know. Not plain updates: what someone did, is doing or carries on with isn't an action. Not questions, opinions or ideas either.`,
       'Leave out "who" and "when" when they weren\'t said. Leave a list empty when there\'s nothing new for it; all empty is often right. Never make up names, dates or anything that wasn\'t said.',
-      'Answer with one JSON object and nothing else: {"decisions": [{"text": "..."}], "timeline": [{"text": "...", "who": "...", "when": "..."}], "actions": [{"who": "...", "text": "...", "when": "..."}], "questions": [{"text": "..."}]}',
+      'Answer with one JSON object and nothing else: {"decisions": [{"text": "..."}], "blockers": [{"text": "...", "who": "..."}], "actions": [{"who": "...", "text": "...", "when": "..."}]}',
     ].filter((x) => x !== '').join('\n')
     const msg = `${ask}${before ? `\n\nSaid before (already looked at, for context):\n${clip(before, local ? 1500 : 4000)}` : ''}\n\nSaid since the board was last updated:\n${freshIn}`
     let r
-    try { r = await jsonReply(use, [{ role: 'user', text: msg }], { system: 'You keep a meeting\'s board up to date as it goes: its decisions, timeline, action items and open questions, from what was said. You are brief and never make things up.', feature: 'board', ...how(pick) }, { schema: BOARD_SCHEMA, check: boardOk, schemaFirst: true }) } catch (e) { fail(e) }
-    // What's new: each part's items, in plain words, none that's on the board already, was taken
-    // off it, or came twice in this answer.
-    const seen = [...scene.items.map((x) => x.label), ...scene.items.map((x) => x.text), ...scene.other, ...gone.map((x) => x.text)]
-    const items = []
+    try { r = await jsonReply(use, [{ role: 'user', text: msg }], { system: 'You keep a meeting\'s board up to date as it goes: its decisions, its blockers and who took on what, from what was said. You are brief and never make things up.', feature: 'board', ...how(pick) }, { schema: BOARD_SCHEMA, check: boardOk, schemaFirst: true }) } catch (e) { fail(e) }
+    // What it heard, in plain words, through the rules (meetrules.js): what goes on the board, what's
+    // there already and only gets its owner or date, and what's left off, kept with why.
+    const heard = []
     for (const [k, part] of Object.entries(BOARD_PARTS)) {
       for (const x of [].concat(r.value?.[k] || []).slice(0, 6)) {
         const text = clean(x?.text, 200).replace(/[.;]+$/, '')
         if (!text) continue
-        const who = clean(x.who, 60) || null, when = clean(x.when, 40) || null
-        const it = { part, text, ...(who && part !== 'decision' && part !== 'question' ? { who } : {}), ...(when && part !== 'decision' && part !== 'question' ? { when } : {}), t: Math.round(saidAt(text, fresh) ?? secs) }
-        const words = [text, helpers.board.labelOf(it)]
-        if (seen.some((s) => words.some((w) => sameThing(w, s)))) continue
-        seen.push(...words)
-        items.push(it)
+        const who = part !== 'decision' && clean(x.who, 60), when = part === 'action' && clean(x.when, 40)
+        heard.push({ part, text, ...(who ? { who } : {}), ...(when ? { when } : {}), t: Math.round(saidAt(text, fresh) ?? secs) })
       }
     }
+    const { add: items, merge, left } = sortHeard(heard, { on: scene.items, written: scene.other, gone, before: b.left })
+    for (const x of left) x.key ||= crypto.randomBytes(5).toString('hex')
     const error = r.value ? null : `${nameOfId(r.model)} answered, but not in a form the board can read. It tries again with the next lines.`
     let put = { id: b.board || null, keys: [] }
-    try { put = await helpers.board.add(m, items.slice(0, 10), { by: helpers.board.nameOf ? await helpers.board.nameOf(r.model) : r.model, hint: b.board }) } catch (e) { fail(e) }
-    const added = [...(b.added || []), ...put.keys.map((key, i) => ({ key, part: items[i].part, text: items[i].text }))].slice(-400)
-    const out = { ...b, at: new Date().toISOString(), upTo: fresh[fresh.length - 1].t1, error, looks: (b.looks || 0) + 1, model: r.model, board: put.id || b.board || null, added }
+    try {
+      const again = merge.filter((x) => x.patch)
+      if (again.length && b.board) await helpers.board.update?.(m, b.board, again)
+      put = await helpers.board.add(m, items, { by: helpers.board.nameOf ? await helpers.board.nameOf(r.model) : r.model, hint: b.board })
+    } catch (e) { fail(e) }
+    const out = { ...b, ...addedTo(b, put.keys, items), left, at: new Date().toISOString(), upTo: fresh[fresh.length - 1].t1, error, looks: (b.looks || 0) + 1, model: r.model, board: put.id || b.board || null }
     writeFileAtomic(boardFile(id), JSON.stringify(out, null, 1))
     if (put.id && m.boardId !== put.id) patchMeta(id, { boardId: put.id })
     return out
@@ -4384,6 +4398,21 @@ export function boardLook(id, { now = false, last = false, model, allowed } = {}
   return p
 }
 export const boardBusy = (id) => boarding.has(id)
+const addedTo = (b, keys, items) => ({ added: [...(b.added || []), ...keys.map((key, i) => ({ key, part: items[i].part, text: items[i].text, ...(items[i].who ? { who: items[i].who } : {}) }))].slice(-400) })
+// Something it heard and left off, put on the board after all: kept, as you asked for it.
+export async function boardPut(id, key) {
+  await boarding.get(id)?.catch(() => {})
+  const m = meta(id), b = boardOf(id)
+  const x = (b.left || []).find((y) => y.key === key)
+  if (!x) throw Object.assign(new Error('That was put on the board, or let go, already'), { status: 404 })
+  const { why, ...it } = x
+  const put = await helpers.board.add(m, [it], { hint: b.board, mine: true })
+  const now = boardOf(id)
+  const out = { ...now, ...addedTo(now, put.keys, [it]), left: (now.left || []).filter((y) => y.key !== key), board: put.id }
+  writeFileAtomic(boardFile(id), JSON.stringify(out, null, 1))
+  if (put.id && m.boardId !== put.id) patchMeta(id, { boardId: put.id })
+  return { put: it.text }
+}
 // The action items on the board, as tasks once: tasked keeps which went, so a second click adds
 // only the ones that came since.
 export function boardTasked(id, keys) {
