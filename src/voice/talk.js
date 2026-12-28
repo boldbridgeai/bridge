@@ -207,6 +207,8 @@ export function setListening(what = null, by = null) {
   if (now) { dropFollow(); saidNow() }
   pauses()
 }
+// The page closed: the conversation with it, and its quick answers on the computer.
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { if (!conv) return; conv.stop(); conv = null; set({ conv: null, open: false }) })
 const inMeeting = () => meeting || elsewhere === 'meeting'
 // One conversation at a time, on whichever device you began last: two in one room take each other's voice for yours.
 export function setTalking(x) { if (conv && x && x.id !== conv.id && conv.order() && x.n > conv.order()) conv.taken() }
@@ -243,6 +245,9 @@ function startTalking(pcm) {
 // phone's own microphone question.
 export function startTalk() {
   if (conv) { set({ small: false }); return }
+  // (Tapped twice: the first is opening the microphone.)
+  const m = micState()
+  if (m.target?.kind === 'talk' && m.phase === 'opening') return
   // (Conversations off in Settings: one question, as Talk held is.)
   if (cfg.follow === false) { talkPress(); letGo(Date.now()); return }
   set({ full: true, small: false })

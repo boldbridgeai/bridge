@@ -128,29 +128,77 @@ await part('one exchange a turn', async () => {
   for (const id of ['', '../x', 'a'.repeat(99)]) await take(id, { at: 0, base: 0 }).catch((e) => { bad += e.status === 400 })
   ok(bad === 3, 'and so is a turn by a name that isn\'t one')
 })
-// What's about to be sent, while a conversation is open: said there first, however long the road takes.
+// A conversation holds what's about to be sent till it has been heard, whether or not its page is asking how it goes.
 await part('a send waits till it\'s said', async () => {
-  const { makeTalk } = await import('../../server/talk.js')
-  const talk = makeTalk({})
+  const talk = (await import('../../server/talk.js')).makeTalk({})
   const how = {}
   const hold = (k) => { talk.hold({ to: k, brief: 'Go on' }).then((x) => { how[k] = x }); return talk.sends().find((x) => x.to === k) }
-  const a = hold('one')
-  ok(a.left <= 3000, 'with no conversation open: three seconds, as ever', a)
-  talk.act(a.id, 'stop')
-  talk.conversation('conv-a', true)
+  const n = talk.conversation('conv-a', true, true)
   const c = hold('two')
   await sleep(3400)
-  ok(how.two === undefined && talk.sends().some((x) => x.id === c.id), 'in one: it doesn\'t go before it has been said', [how, c])
-  talk.act(c.id, 'said', 400)
-  const left = talk.sends().find((x) => x.id === c.id).left
-  ok(left > 3000 && left <= 3400, 'said: three seconds from the end of it', left)
-  talk.act(c.id, 'said', 9000)
-  ok(talk.sends().find((x) => x.id === c.id).left <= left, 'said twice (the first answer got lost): not held again')
-  ok(!!(await until(() => how.two === 'sent', 5000, 50)) && !talk.went().length, 'then it goes', how)
-  talk.conversation('conv-a', false)
-  const d = hold('three')
-  ok(d.left <= 3000, 'the conversation over: three seconds again', d)
-  talk.act(d.id, 'now')
+  ok(how.two === undefined && talk.sends().some((x) => x.id === c.id && x.unsaid), 'with a conversation open: it doesn\'t go before it has been heard', [how, talk.sends()])
+  talk.act(c.id, 'said')
+  ok(talk.sends()[0].left > 2500 && !!(await until(() => how.two === 'sent', 5000, 50)), 'heard: three seconds from there, then it goes', how)
+  // One conversation at a time.
+  const m = talk.conversation('conv-b', true, true)
+  ok(n > 0 && m > n && talk.talking()?.id === 'conv-b', 'a second one, on another device: it\'s the newest', [n, m, talk.talking()])
+  ok(!talk.conversation('conv-a', true) && talk.talking()?.id === 'conv-b', 'and the first, still there, doesn\'t take it back')
+  talk.conversation('conv-b', false)
+  ok(talk.talking() === null, 'over: none')
+})
+// Quick answers go only where the Chief of Staff's own do.
+await part('quick answers follow the Chief of Staff', async () => {
+  const slow = path.join(OUT, 'kits', 'talk-converse-slow.sh')
+  fs.mkdirSync(path.dirname(slow), { recursive: true })
+  fs.writeFileSync(slow, '#!/bin/sh\nexec sleep 20\n', { mode: 0o755 })
+  const q = Q.makeQuick({ find: async () => slow, log: () => {} })
+  const on = q.open('conv-aaaaaa', { kind: 'claude', accountId: null })
+  await sleep(500)
+  const r = [on, q.open('conv-aaaaaa', { kind: 'codex', accountId: null }), q.open('conv-aaaaaa', { kind: 'claude', local: true })]
+  ok(r[0].ready && !r[1].ready && !r[2].ready, 'it\'s moved to another agent, or to a model on this computer, while a conversation is open: no quick answers from then on', r)
+  const other = q.open('conv-cccccc', { kind: 'claude', accountId: 'work' })
+  await sleep(300)
+  ok(other.ready, 'on Claude Code: there again', other)
+  q.stop()
+})
+// Talk's card over other apps, the desktop app's side: only Electron's windows are stood in for.
+await part('the card over other apps, its window', async () => {
+  const { makeTalkCard } = (await import('../../desktop/talkcard.js')).default
+  const wins = []
+  let loads = 'did-finish-load'
+  class Win {
+    constructor(o) {
+      this.o = o; this.up = false; this.gone = false; this.on = () => {}; this.said = []; const on = {}
+      this.webContents = { on() {}, once: (e, f) => { on[e] = f }, setWindowOpenHandler() {}, executeJavaScript: async (js) => { this.said.push(js) } }
+      this.loadURL = async (u) => { this.url = u; setTimeout(() => on[loads]?.(), 30) }
+      wins.push(this)
+    }
+    setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} setContentProtection() {}
+    isDestroyed() { return this.gone } isVisible() { return this.up } showInactive() { this.up = true } hide() { this.up = false }
+    destroy() { this.gone = true; this.up = false } setBounds(x) { this.at = x } getBounds() { return this.at || this.o }
+  }
+  let front = true
+  const told = []
+  const c = makeTalkCard({ BrowserWindow: Win, screen: { getCursorScreenPoint: () => ({ x: 1, y: 1 }), getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }) }, onscreen: { fitOn: (_s, x) => x }, preload: '/p.js', URL_BASE: 'http://x', inFront: () => front, tellPage: (d) => told.push(d) })
+  const st = { state: 'listening', label: 'Listening', line: 'Just talk. It answers when you pause.', sends: [] }
+  ok((await c.show(st)).seen && !wins.length, 'Bridge AI in front: its own card shows it, and no other')
+  front = false
+  await c.moved()
+  const w = wins[0]
+  ok(w?.up && w.o.focusable === false && w.o.alwaysOnTop && /\?talkcard=1$/.test(w.url) && /Listening/.test(w.said.at(-1)) && !told.length, 'you switch to another app: a small card over it, which never takes the keyboard', [w?.up, w?.url])
+  front = true; await c.moved(); const hid = !w.up
+  front = false; await c.moved(); const back = w.up
+  ok(hid && back, 'gone while Bridge AI is in front, and back after')
+  c.pressed({ do: 'end' }); c.pressed({ do: 'stop', id: 's1' }); c.pressed({ height: 104 })
+  ok(told[0]?.type === 'end' && told[1]?.type === 'stop' && told[1].id === 's1' && w.at.height === 104, 'End and Stop on it reach the conversation, and it fits what it shows', [told, w.at])
+  await c.show(null)
+  ok(!w.up, 'nothing listening: gone')
+  loads = 'did-fail-load'
+  w.destroy(); told.length = 0
+  c.close()
+  ok((await c.show(st)).seen === false && wins.at(-1).gone, 'it can\'t be drawn: said, so nothing listens')
+  await c.moved()
+  ok(told[0]?.type === 'unseen', 'found out later: the conversation is told', told)
 })
 
 // ---------- The computer's side ----------
@@ -440,6 +488,7 @@ try {
     const R = await until(async () => (await kit.api('/meetings')).meetings.find((x) => x.status === 'recording'), 15000)
     ok(!!R && !!(await until(async () => /A meeting is being recorded, so it isn't listening/.test(await card()), 6000, 50)), 'a meeting starts: the card says it isn\'t listening, and why', await card())
     await shot(T.p, 'talk-converse-meeting')
+    ok(await T.p.evaluate(() => window.__talk.micsOn()) <= 1, 'and its own microphone is off meanwhile', await T.p.evaluate(() => window.__talk.micsOn()))
     await T.say('what are the agents doing?'); await sleep(3500)
     ok(o.posts === 0, 'what\'s said in the meeting isn\'t sent to the Chief of Staff', o.posts)
     const n = T.voice.asked?.length || 0
@@ -447,7 +496,7 @@ try {
     o.reports = [{ id: 'mr', texts: ['The billing helper finished the export.'] }]
     await sleep(6000)
     ok((T.voice.asked?.length || 0) === n, 'nothing is read aloud into it, a send or a report', T.voice.asked?.slice(n))
-    ok(o.did.length >= 2 && o.did.every((x) => x === 'wait') && await T.p.locator('.talk-card').getByRole('button', { name: /Stop/ }).first().isVisible(), 'the send that can\'t be said is held on, with Stop in the card', o.did)
+    ok(!o.did.some((x) => x !== 'wait') && await T.p.locator('.talk-card').getByRole('button', { name: /Stop/ }).first().isVisible(), 'the send that can\'t be said isn\'t told as said (the computer holds it), with Stop in the card', o.did)
     ok(/billing helper finished/.test(await card()), 'and the report is in the card')
     await shot(T.p, 'talk-converse-meeting-send')
     await T.p.locator('.mt-recbar button', { hasText: 'Pause' }).first().click()
@@ -729,6 +778,13 @@ try {
     await shot(T.p, `${tag}talk-converse-lost`)
     await T.p.getByRole('button', { name: 'Try again' }).click()
     ok(!!(await T.is('listening')), 'Try again: listening')
+    // Pressed twice, with the microphone slow to open.
+    await T.p.evaluate(() => { const g = MediaDevices.prototype.getUserMedia; MediaDevices.prototype.getUserMedia = async function (...a) { const x = await g.apply(this, a); if (window.__slow) await new Promise((r) => { setTimeout(r, 700) }); return x }; window.__slow = true; window.__talk.end() })
+    await T.is('lost')
+    await T.p.getByRole('button', { name: 'Try again' }).dblclick()
+    await T.is('listening'); await sleep(1500)
+    ok(await T.p.evaluate(() => window.__talk.micsOn()) === 1, 'pressed twice: one microphone, not two', await T.p.evaluate(() => window.__talk.micsOn()))
+    await T.p.evaluate(() => { window.__slow = false })
     await sleep(300)
     const a = await T.say("what's blocked?")
     ok(!!(await T.sound(true, a.to)), 'and it answers')
@@ -767,8 +823,10 @@ try {
     await T.hush(await T.sound(true, b1.to))
     const n1 = asks().length
     const c1 = chiefGot().length
+    const n2 = asks().length
     await T.say('did you see the game last night', { loud: 0.1 })
     await sleep(3000)
+    ok(asks().length === n2 && !standIn.heard.some((x) => /the game/i.test(x.text || '')), 'someone far quieter: not turned into text, and no model has it', [asks().slice(n2).map((x) => x.said), standIn.heard.slice(-2)])
     ok(chiefGot().length === c1 && /much quieter than you/.test(await T.p.locator('.talk-card').innerText()), 'a far quieter voice: left out, and said', await T.p.locator('.talk-card').innerText())
     // A dictation into the message box: not for the Chief of Staff.
     await T.p.locator('.composer textarea, textarea[data-composer]').first().click()
@@ -779,6 +837,177 @@ try {
     await T.close()
   })
 
+  // One listener at a time, on the whole computer: a dictation in another window, Talk held on a phone, a meeting.
+  await part('something else listening', async () => {
+    const T = await open({ name: 'something else listening' })
+    await T.tap(); await warm(); await sleep(400)
+    const mics = () => T.p.evaluate(() => window.__talk.micsOn())
+    const c0 = chiefGot().length
+    const n0 = asks().length
+    const h = await T.ctx.newPage()
+    await h.goto(`${kit.url}/?dictate=1`); await sleep(1500)
+    await h.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-dictate-key', { detail: { type: 'down', at: Date.now() } })))
+    await until(async () => await h.evaluate(() => window.__talk.micsOn()) === 1, 5000, 50)
+    ok(!!(await T.is('paused', 3000)) && /You're dictating/.test(await T.line()) && await mics() === 0, 'a dictation into another app: the conversation pauses, says why, its microphone off', [await T.state(), await T.line(), await mics()])
+    await shot(T.p, `${tag}talk-converse-paused`)
+    await T.say('dear Maria please delete the draft contract and send the new one tomorrow'); await sleep(4000)
+    ok(chiefGot().length === c0 && asks().length === n0, 'and what\'s dictated goes to nobody here', [chiefGot().slice(c0), asks().slice(n0)])
+    await h.close()
+    ok(!!(await T.is('listening', 14000)) && !!(await until(async () => await mics() === 1, 3000, 50)), 'that window gone, even without a word: it goes on by itself', [await T.state(), await mics()])
+    // Talk held on a phone, beside it.
+    await kit.you('/dictation/listening', { id: 'mic-aphone', on: true, what: 'talk' })
+    ok(!!(await T.is('paused', 3000)) && /held on another device/.test(await T.line()), 'Talk held on another device: paused for it', await T.line())
+    await kit.you('/dictation/listening', { id: 'mic-aphone', on: false })
+    ok(!!(await T.is('listening', 4000)), 'let go there: it goes on')
+    const a = await T.say("what's blocked?")
+    ok(!!(await T.sound(true, a.to)), 'and it answers')
+    await T.close()
+  })
+  await part('a meeting in another window', async () => {
+    await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1' } }, 'PUT')
+    await kit.api('/settings', { meetings: { engine: 'openai', model: 'openai:gpt-5', autoSummary: false } }, 'PATCH')
+    const M = await open({ name: 'the meeting window' })
+    await until(async () => { await M.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return M.p.locator('.mt-home').isVisible() }, 10000, 1000)
+    const T = await open({ name: 'a phone', phone: true })
+    const line = () => T.p.locator('.pt-line').innerText({ timeout: 500 }).catch(() => '')
+    await T.tap()
+    await M.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: {} })))
+    await until(async () => (await kit.api('/meetings')).meetings.find((x) => x.status === 'recording'), 15000)
+    ok(!!(await T.is('paused', 5000)) && /A meeting is being recorded/.test(await line()) && await T.p.evaluate(() => window.__talk.micsOn()) === 0, 'a meeting recorded on the computer: Talk on the phone pauses, says why, its microphone off', [await T.state(), await line()])
+    const c0 = chiefGot().length
+    const n0 = asks().length
+    await T.say('we should cancel the supplier contract and tell everyone'); await sleep(4000)
+    ok(chiefGot().length === c0 && asks().length === n0, 'and nothing said in the meeting is sent')
+    await M.p.locator('.mt-recbar button', { hasText: 'Stop' }).first().click()
+    ok(!!(await T.is('listening', 8000)), 'the meeting over: it goes on by itself', [await T.state(), await line()])
+    await T.close(); await M.close()
+    await kit.api('/settings', { meetings: { engine: 'local' } }, 'PATCH')
+    await kit.api('/providers/openai', {}, 'DELETE')
+  })
+  await part('two devices', async () => {
+    const A = await open({ name: 'the computer' })
+    const B = await open({ name: 'the phone', phone: true })
+    await A.tap(); await sleep(500)
+    await B.tap()
+    ok(!!(await A.is('ended', 4000)) && /started talking somewhere else/.test(await A.line()) && await A.p.evaluate(() => window.__talk.micsOn()) === 0, 'a conversation begun on the phone: the one on the computer ends, and says why', [await A.state(), await A.line()])
+    await sleep(1500)
+    ok(await B.state() === 'listening', 'and the phone\'s goes on', await B.state())
+    const e0 = logOf('quick.log').filter((x) => x.at === 'end').length
+    await B.p.goto('about:blank')
+    ok(!!(await until(() => logOf('quick.log').filter((x) => x.at === 'end').length > e0, 4000, 50)), 'its page closed without End: the quick answers\' process goes too')
+    await A.close(); await B.ctx.close()
+  })
+  // The Talk key in another app: it only listens on with its own card there.
+  const APP = (seen) => (ctx) => ctx.addInitScript((x) => {
+    window.__cards = []; window.__seen = x
+    window.bridgeApp = { platform: 'darwin', desktop: true, talkKey: async () => ({ active: true, background: true, key: 'Control+Shift+Space' }), restKeys: async () => true, talkCard: async (c) => { window.__cards.push(c); return { seen: !c || window.__seen } },
+      dictateStatus: async () => null, dictateConfigure: async () => null, permission: { kinds: async () => [], status: async () => 'ok', ask: async () => 'ok', open: async () => 'opened', reset: async () => null } }
+  }, seen)
+  await part('the key, from another app', async () => {
+    const T = await open({ name: 'the key, from another app', also: APP(false) })
+    await T.talk.waitFor(); await sleep(800)
+    const key = (type) => T.p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: x, at: Date.now(), away: true } })), type)
+    const mics = () => T.p.evaluate(() => window.__talk.micsOn())
+    const card = () => T.p.locator('.talk-card').innerText({ timeout: 500 }).catch(() => '')
+    const c0 = chiefGot().length
+    const n0 = asks().length
+    await key('down'); await sleep(80); await key('up')
+    ok(!!(await until(async () => /hold the key while you talk/.test(await card()), 5000, 50)) && await mics() === 0, 'tapped, and its card can\'t be shown there: no microphone, and it says how to ask', [await card(), await mics()])
+    await T.say('honestly I think we should let the whole Lisbon team go in March'); await sleep(3500)
+    ok(chiefGot().length === c0 && asks().length === n0, 'nothing said then goes anywhere', chiefGot().slice(c0))
+    await key('down'); await sleep(500)
+    const h = await T.say('tell the payments agent to add a note'); await sleep(h.to - await T.now() + 200); await key('up')
+    ok(!!(await until(() => chiefGot()[c0], 8000, 50)), 'held: one question, as ever', chiefGot().slice(c0).map((x) => x.text.slice(0, 60)))
+    await until(async () => await mics() === 0, 3000, 50)
+    // With the card there.
+    await T.p.evaluate(() => { window.__seen = true })
+    await T.p.keyboard.press('Escape'); await sleep(1500)
+    await key('down'); await sleep(80); await key('up')
+    ok(!!(await T.is('listening')) && !!(await until(() => T.p.evaluate(() => { const c = window.__cards.filter(Boolean); return c[0]?.state && c.at(-1)?.state === 'listening' && /talk/i.test(c.at(-1).line) }), 3000, 50)), 'tapped, with its card there: a conversation, shown on it', await T.p.evaluate(() => window.__cards.slice(-3)))
+    await warm(); await sleep(400)
+    const a = await T.say("what's blocked?")
+    await T.sound(true, a.to)
+    ok(!!(await until(() => T.p.evaluate(() => window.__cards.at(-1)?.state === 'speaking'), 2000, 25)), 'speaking: the card says so', await T.p.evaluate(() => window.__cards.at(-1)))
+    await T.hush(a.to)
+    await T.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'unseen' } })))
+    ok(!!(await T.is('paused', 2000)) && await mics() === 0, 'its card gone wrong later: the microphone is off', [await T.state(), await mics()])
+    await T.p.evaluate(() => window.dispatchEvent(new Event('focus')))
+    ok(!!(await T.is('listening', 3000)), 'back in Bridge AI: it goes on')
+    await T.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'end' } })))
+    ok(!!(await until(async () => !(await T.p.locator('.talk-card').count()), 3000, 50)) && await mics() === 0 && await T.p.evaluate(() => window.__cards.at(-1)) === null, 'End on the card: over, and the card gone')
+    await T.close()
+  })
+  await part('the card over other apps', async () => {
+    for (const [name, o] of [['light', {}], ['dark', { mode: 'dark' }]]) {
+      const x = await page(b, kit.url, { width: 340, height: 130, ...o, before: async (ctx) => { await noServiceWorker(ctx); await ctx.addInitScript(() => { window.__did = []; window.bridgeApp = { platform: 'darwin', desktop: true, talkCard: async (d) => { window.__did.push(d) } } }) } })
+      await x.p.goto(`${kit.url}/?talkcard=1`)
+      const tell = (s) => x.p.evaluate((c) => { window.bridgeTalkNow = c; window.dispatchEvent(new Event('bridge-talk-now')) }, s)
+      await until(async () => { await tell({ state: 'speaking', label: 'Speaking', line: 'Talk any time to break in.', sends: [] }); return x.p.locator('.mini-talk').isVisible() }, 10000, 200)
+      await x.p.evaluate(() => { document.documentElement.style.setProperty('background', '#7a8a99', 'important') })
+      await shot(x.p, `${tag}talk-card-over-${name}`)
+      await tell({ state: 'listening', label: 'Listening', line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', what: 'Sending to The quarterly reconciliation of every subsidiary ledger across all regions: Reconcile the March ledgers and say what does not add up' }] })
+      await x.p.getByRole('button', { name: 'Stop' }).click(); await x.p.getByRole('button', { name: 'End' }).click()
+      const did = await x.p.evaluate(() => window.__did)
+      const wide = await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+      ok(did.some((d) => d.do === 'stop' && d.id === 's1') && did.some((d) => d.do === 'end') && did.some((d) => d.height > 90) && wide, `the card, ${name}: Stop, End, its height told, a long name inside it`, did)
+      await shot(x.p, `${tag}talk-card-over-send-${name}`)
+      await x.ctx.close()
+    }
+  })
+  // Nobody there: a television, say. (Six seconds here for the five minutes.)
+  await part('still talking?', async () => {
+    const also = (ctx) => ctx.route('**/api/config', async (r) => { const x = await r.fetch(); const j = await x.json(); return r.fulfill({ json: { ...j, talk: { ...j.talk, stillMs: 6000 } } }) })
+    const T = await open({ name: 'still talking?', quickOff: true, also })
+    await T.tap()
+    const asked = () => T.voice.asked?.filter((x) => /Still talking\?/.test(x)).length || 0
+    const drone = async (till) => { for (let i = 0; i < 8 && !(await till()); i++) { const x = await T.say('and then she said that the train was late again'); await sleep(Math.max(0, x.to - await T.now()) + 1600) } }
+    await drone(asked)
+    ok(asked() === 1 && !!(await until(async () => /Say "yes" or tap/.test(await T.line()), 3000, 50)), 'talk in the room, and nobody answering it: "Still talking?", aloud and on the card', [T.voice.asked, await T.line()])
+    await shot(T.p, `${tag}talk-converse-still`)
+    await T.hush()
+    const c0 = chiefGot().length
+    await T.say('the weather tomorrow is mostly dry'); await sleep(2500)
+    ok(chiefGot().length === c0, 'what\'s said then, but a yes, isn\'t sent')
+    await T.say('yes'); await sleep(2000)
+    ok(await T.state() !== 'ended' && !/Say "yes"/.test(await T.line()) && chiefGot().length === c0, '"yes": it goes on', [await T.state(), await T.line()])
+    await drone(() => asked() > 1)
+    ok(asked() === 2, 'asked again later')
+    ok(!!(await T.is('ended', 32000)) && /wasn't sure you were still there/.test(await T.line()) && await T.p.evaluate(() => window.__talk.micsOn()) === 0, 'no answer: the microphone is off, and it says why', [await T.state(), await T.line()])
+    await T.close()
+  })
+  await part('an answer that fails', async () => {
+    const o = { posts: [], turns: [], fail: false }
+    const T = await open({ name: 'an answer that fails', quickOff: true, also: (ctx) => ctx.route(/\/api\/talk(\?.*)?$/, (r) => {
+      const rq = r.request()
+      if (rq.method() === 'POST') { if (o.fail) return r.fulfill({ status: 500, json: { error: 'It went wrong' } }); o.posts.push(rq.postDataJSON().text); return r.fulfill({ json: { ok: true, paneId: chief, turn: `t${o.posts.length}`, at: 1000 } }) }
+      const id = /[?&]turn=(\w+)/.exec(rq.url())?.[1]
+      if (id) o.turns.push(id)
+      return r.fulfill({ json: { chief: { paneId: chief, status: 'idle', queued: 0 }, sends: [], ...(id ? { answer: id === 't1' ? { found: true, texts: [], doing: null } : { found: true, texts: ['Billing is exporting now.'], doing: null } } : {}) } })
+    }) })
+    await T.tap(); await sleep(400)
+    await T.say('tell the travel agent to look at flights'); await until(() => o.posts.length === 1, 6000, 50); await sleep(2500)
+    await T.say('tell billing to run the export'); await until(() => o.posts.length === 2, 8000, 50)
+    ok(!!(await until(() => T.voice.asked.some((x) => /Billing is exporting now/.test(x)), 40000, 200)) && T.voice.asked.some((x) => /stopped before it answered/.test(x)), 'the first is never answered: said, and the second\'s answer is read', T.voice.asked)
+    ok(/Billing is exporting now/.test(await T.it()), 'and shown', await T.p.locator('.talk-card').innerText())
+    await T.hush()
+    o.fail = true
+    await T.say('tell the payments agent to run the refund test')
+    ok(!!(await until(() => T.voice.asked.some((x) => /It went wrong/.test(x)), 6000, 50)), 'one the computer turns down: said aloud too', T.voice.asked.slice(-2))
+    await T.close()
+  })
+  await part('an answer about a limit', async () => {
+    quick({ answers: [['why did', 'Payments has stopped. It is out of credits, so nothing runs there.'], ['blocked', 'Nothing is blocked right now.']] })
+    const T = await open({ name: 'an answer about a limit' })
+    await T.tap(); await warm(); await sleep(400)
+    const c0 = chiefGot().length
+    const a = await T.say('why did payments stop?')
+    await T.hush(await T.sound(true, a.to))
+    ok(T.voice.asked.some((x) => /out of credits/.test(x)) && chiefGot().length === c0, 'an agent out of credits, in an answer: read to the end, and not sent on', T.voice.asked)
+    const n0 = asks().length
+    await T.say("what's blocked?")
+    ok(!!(await until(() => asks().length > n0, 5000, 50)), 'and the next question is answered quickly too')
+    quick(); await T.close()
+  })
   await part('no quick answers', async () => {
     const T = await open({ name: 'no quick answers', quickOff: true })
     await T.tap(); await sleep(600)
@@ -898,7 +1127,11 @@ try {
     void a
     // The address that opens it.
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-talk')))
-    ok(await is('listening'), 'asked by the phone app (bridge-open-talk): open and listening')
+    await sleep(1500)
+    ok(await T.p.evaluate(() => window.__talk.micsOn()) === 0 && /Tap Talk to start/.test(await p.locator('.pt-line').innerText()), 'asked by an address (the phone app\'s bridgeai://talk, which any page can open): open, the microphone off till it\'s tapped', await p.locator('.pt-line').innerText())
+    // (Tapped twice, with the microphone slow to open.)
+    await p.evaluate(() => { const g = MediaDevices.prototype.getUserMedia; MediaDevices.prototype.getUserMedia = async function (...a) { const x = await g.apply(this, a); await new Promise((r) => { setTimeout(r, 700) }); return x }; const x = document.querySelector('.pt-act'); x.click(); setTimeout(() => x.click(), 200) })
+    ok(await is('listening') && await T.p.evaluate(() => window.__talk.micsOn()) === 1, 'tapped twice: listening, once', await p.locator('.pt-line').innerText())
     await pt.locator('.pt-act', { hasText: 'End' }).click()
     await T.close()
   })

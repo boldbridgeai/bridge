@@ -554,7 +554,7 @@ export function converse(o) {
       pcm = null
       level = 0
       voice.go()
-      api(`/talk/quick/${id}`, { method: 'POST', body: { close: true } }).catch(() => {})
+      api(`/talk/quick/${id}`, { method: 'POST', body: { close: true }, keepalive: true }).catch(() => {})
     },
   }
 }
