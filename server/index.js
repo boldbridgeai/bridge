@@ -2806,7 +2806,7 @@ app.post('/api/talk', wrap(async (req) => {
 // on this device, so reports go aloud for a while yet.
 app.get('/api/talk', wrap(async (req) => {
   talkPage(req)
-  if (req.query.open === '1') talk.open()
+  if (req.query.open === '1') talk.open(); else if (req.query.open === '0') talk.shut()
   const f = await fleetView()
   const turn = talk.turnOf(req.query.turn)
   const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
@@ -2820,11 +2820,11 @@ app.get('/api/talk', wrap(async (req) => {
   if (since) out.reports = talkJs.reportsOf(msgs, since)
   return out
 }))
-// A held send: stopped, sent now, or waited for while you're talking.
+// A held send: stopped, sent now, waited for while you're talking, or heard to the end of what it is.
 app.post('/api/talk/sends/:id', wrap(async (req) => {
   talkPage(req)
   const what = String(req.body?.do || '')
-  if (!['stop', 'now', 'wait'].includes(what)) throw Object.assign(new Error('Say stop, now or wait'), { status: 400 })
+  if (!['stop', 'now', 'wait', 'said'].includes(what)) throw Object.assign(new Error('Say stop, now, wait or said'), { status: 400 })
   if (!talk.act(req.params.id, what)) throw Object.assign(new Error('That one has gone already'), { status: 404, code: 'gone' })
   return { ok: true, sends: talk.sends() }
 }))
