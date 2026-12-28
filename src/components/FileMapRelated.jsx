@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { api, onThisComputer } from '../api.js'
+import { usePersisted } from './layout.jsx'
 import { t } from '../i18n/index.js'
 import './filemap.css'
 
 // Related files from AI File Map, mounted inside a meeting's view: matches indexed work files
 // against this meeting's title, attendees, tags and Memory people/customers. Offers 1-click open,
-// reveal in Finder, and link to meeting; shows a calm 1-line setup link when File Map isn't set up.
+// reveal in Finder, and link to meeting. While File Map isn't set up, one line offers it, once: under
+// the first meeting you open, not under every one, until you close it there or set it up.
 
 const extBadge = (name, ext) => {
   const e = String(ext || (name || '').split('.').pop() || '').replace(/^\./, '').toUpperCase()
@@ -17,6 +19,9 @@ export default function FileMapRelated({ meetingId, links = [], onLinked = null,
   const [data, setData] = useState(null)
   const [linking, setLinking] = useState(null)
   const here = onThisComputer()
+  const [offered, setOffered] = usePersisted('cc-filemap-offered', null) // the meeting it's under, or 'no'
+  const offer = !!data && !data.configured && here
+  useEffect(() => { if (offer && !offered) setOffered(meetingId) }, [offer, offered, meetingId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(() => {
     if (!meetingId) return
@@ -58,7 +63,7 @@ export default function FileMapRelated({ meetingId, links = [], onLinked = null,
   if (!data) return null
 
   if (!data.configured) {
-    if (!here) return null
+    if (!here || (offered && offered !== meetingId)) return null
     return (
       <div className="fm-rel-setup" data-fm-meeting-setup>
         <span className="fm-rel-setup-text">
@@ -66,6 +71,7 @@ export default function FileMapRelated({ meetingId, links = [], onLinked = null,
           <span>{t('See related decks, docs and sheets from OneDrive, Dropbox, iCloud or your folders.')}</span>
         </span>
         <button type="button" className="link-btn small" onClick={openSetup}>{t('Set up AI File Map')}</button>
+        <button type="button" className="ghost-btn" onClick={() => setOffered('no')} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={12} /></button>
       </div>
     )
   }

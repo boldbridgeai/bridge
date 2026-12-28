@@ -329,6 +329,11 @@ try {
     await tab.locator('.mt-from').scrollIntoViewIfNeeded()
     ok(/Written from/.test(await tab.locator('.mt-from').innerText()), `${at}: Written from`)
     await fits('Written from')
+    // What to do with one: under the one you tap, named, two or more open if you like.
+    ok(!(await tab.locator('.mt-item-acts').count()), `${at}: action items without buttons until you tap one`)
+    await tab.locator('.mt-item').first().locator('.mt-item-text').tap()
+    ok((await tab.locator('.mt-item').first().locator('.mt-item-acts .btn').allInnerTexts()).map((x) => x.trim()).join('|').startsWith('Start an agent|To Chief of Staff'), `${at}: a tap on one: Start an agent and To Chief of Staff under it, in words`, await tab.locator('.mt-item').first().innerText())
+    await fits('an action item tapped', 'meeting-item-open')
     await tab.locator('.mt-item').first().locator('button', { hasText: 'Start an agent' }).click()
     await tab.locator('.mt-start select, .mt-start-dir').first().waitFor({ timeout: 8000 })
     await tab.locator('.mt-start').scrollIntoViewIfNeeded()
@@ -460,7 +465,7 @@ try {
     const named = (e) => (e.getAttribute('aria-label') || e.innerText || String(e.className)).trim()
     const seg = h.querySelector('.seg'), title = h.querySelector('.mt-title')
     const parts = ['.win-btn.back', '.mt-title', '.mt-state', 'button[aria-label="More actions"]', '.seg', '.mt-ai-btn'].map((s) => h.querySelector(s)).filter(Boolean).map((e) => ({ n: named(e), ...box(e) }))
-    const views = [...seg.children].map((e) => { const s = e.querySelector('span'); const shown = !!s && s.offsetWidth > 0; return { n: e.getAttribute('aria-label'), v: e.dataset.view, ...box(e), shown, cut: shown && s.scrollWidth > s.clientWidth + 1 } })
+    const views = [...seg.children].map((e) => { const s = e.querySelector('span'); const shown = !!s && s.offsetWidth > 0; return { n: e.getAttribute('aria-label'), v: e.dataset.view, on: e.getAttribute('aria-selected') === 'true', ...box(e), shown, cut: shown && s.scrollWidth > s.clientWidth + 1 } })
     const taps = [...h.querySelectorAll('button, input, [role=tab]')].filter((e) => e.offsetWidth > 0).map((e) => ({ n: named(e), w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }))
     return { W: innerWidth, wider: document.documentElement.scrollWidth - innerWidth, head: box(h), parts, views, seg: box(seg), taps, title: { value: title.value, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', longer: title.scrollWidth > title.clientWidth + 1, ...box(title) } }
   })
@@ -473,10 +478,9 @@ try {
     const out = [...x.parts, ...x.views].filter((e) => e.l < Math.max(0, x.head.l) - 0.5 || e.r > Math.min(x.W, x.head.r) + 0.5).map((e) => e.n)
     const outSeg = x.views.filter((e) => e.l < x.seg.l - 0.5 || e.r > x.seg.r + 0.5).map((e) => e.n)
     ok(!out.length && !outSeg.length && x.wider <= 1, `${at}: nothing in it cut off or past the screen's edge, and nothing wider than the screen`, { out, outSeg, wider: x.wider })
-    ok(x.views.every((e) => e.n && !e.cut) && (x.views.every((e) => e.shown) || x.views.every((e) => !e.shown)), `${at}: the views each named, their names whole, or all of them by their icons`, x.views)
+    ok(x.views.every((e) => e.n && !e.cut) && (x.views.every((e) => e.shown) || x.views.every((e) => e.shown === e.on)), `${at}: the views each named, their names whole, or the one you're on with its name and the rest by their icons`, x.views)
     const back = by['All meetings'], more = by['More actions'], wand = by['AI Assist'], seg = x.parts.find((e) => e.n === 'Show')
-    // (AI Assist goes up beside ⋯ only where the views' icons beside it would be under 44 px: six
-    // views on a 320 px phone.)
+    // (AI Assist goes up beside ⋯ where the views' names take its room.)
     ok(Math.abs(mid(back) - mid(more)) < 3 && Math.abs(mid(x.title) - mid(back)) < 3 && seg.t >= more.b - 1 && !!wand && Math.abs(mid(wand) - mid(up ? more : seg)) < 3 && (rows == null || Math.abs(x.head.b - x.head.t - rows) <= 1), `${at}: two rows, as a meeting without a video has: Back, the name and ⋯, then the views and ${up ? '(no room beside them) AI Assist up beside ⋯' : 'AI Assist'}`, { head: x.head.b - x.head.t, rows, back, more, wand, seg })
     const long = /design teams$/.test(x.title.value) // (longer than any phone's header has room for)
     ok(x.title.ellipsis && x.title.b - x.title.t <= 44 && (!long || x.title.longer), `${at}: the name on one line${long ? ', cut short with "…"' : ''}`, x.title)
@@ -501,7 +505,7 @@ try {
       await sleep(400)
       const x = await header(p)
       ok(x.views.length === n && x.views.some((e) => e.v === 'video'), `${at}, ${what}: its views, Video among them`, x.views)
-      headOk(`${at}, ${what}`, x, rows, n === 6 && w === 320)
+      headOk(`${at}, ${what}`, x, rows, n === 6 || w === 320)
       const f = await phoneFaults(p, '.m-meetings .mt-view > .pane-head')
       if (f.cut) { f.cut = f.cut.filter((e) => !/<input\.mt-title>/.test(e)); if (!f.cut.length) delete f.cut }
       ok(!Object.keys(f).length, `${at}, ${what}: the header fits the phone, each target uncovered`, f)

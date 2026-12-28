@@ -98,7 +98,7 @@ export const SETTINGS = [
     ['mcp-list', tx('MCP Servers'), 'add a server connectors plugins integrations mcp servers tools add install playwright github browser'],
   ]),
   ...at('meetings', [
-    ['beta-meeting-board', tx('Live Meeting Board'), 'whiteboard in meetings beta live board whiteboard decisions timeline'],
+    ['beta-meeting-board', tx('Live Meeting Board'), 'whiteboard in meetings beta live board whiteboard decisions blockers'],
     ['transcribe', tx('Transcribe with'), 'transcription who types the meeting speech engine transcription service local apple'],
     ['meetings-speech-model', tx('Speech models'), 'download speech model parakeet whisper download speech model', { near: 'transcribe' }],
     ['speech-services', tx('Speech Services'), 'online transcription openai groq deepgram assemblyai elevenlabs gemini service', { near: 'transcribe' }],

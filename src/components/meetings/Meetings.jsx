@@ -17,7 +17,7 @@ import ExportDialog from './exportall.jsx'
 import { canShareOut } from '../../share/out.js'
 import { useMeeting } from './meetingpoll.js'
 import { useNotes, edit as typeNotes, forget as forgetNotes } from './notesaver.js'
-import { AskPanel, NeedsModel, useAgentsHere, agentsWay, md } from './ask.jsx'
+import { AskPanel, NeedsModel, useAgentsHere, agentsWay, askedAlready, md } from './ask.jsx'
 import { FixWord, TranscribeAgain, useChatModels, NOTE_LANGS, Dialog, openMemory } from './tools.jsx'
 import { Menu as AtMenu } from '../FileExtras.jsx'
 import { FilesPane, linkFiles } from './context.jsx'
@@ -333,24 +333,24 @@ function useSearch(q, archived = false) {
   return hits?.archived === archived ? hits : null
 }
 
-// Meeting Insights turned itself on (5 meetings recorded here): said once, with the way to look
-// (Insights, at its Meetings section) and Turn off. Either, or OK, and it isn't said again on any
-// device.
+// Meeting Insights turned itself on (5 meetings recorded here): said once, in a line over the list,
+// with the way to look (Insights, at its Meetings section) and Turn off. Any of them, or ×, and it's
+// gone at once and isn't said again on any device. What it adds up, and that it's never sent, is in
+// its tooltip, and by its switch in Settings.
 function InsightsOn({ n, onShow }) {
-  const [busy, setBusy] = useState(false)
+  const [gone, setGone] = useState(false)
   const done = async (off = false) => {
-    setBusy(true)
-    try { await api('/meetings/auto-insights', { method: 'POST', body: { off } }); refetch('/meetings'); refetch('/config') } catch { setBusy(false) }
+    setGone(true)
+    try { await api('/meetings/auto-insights', { method: 'POST', body: { off } }); refetch('/meetings'); refetch('/config') } catch { if (off) setGone(false) /* it's still on: the way to turn it off stays */ }
   }
+  if (gone) return null
   return (
     <div className="mt-insights-on" role="status">
-      <Icon name="trend" size={15} />
-      <p className="small"><b>{t('Meeting Insights is on.')}</b> {t('With {n} meetings recorded on this computer, Insights and People add them up: the time you spend in meetings, when, in which series and with whom. Worked out here and never sent. Its switch is in {place}.', { place: where('meeting-insights'), n })}</p>
-      <div className="mt-insights-acts">
-        <button type="button" className="btn small primary" disabled={busy} onClick={() => { onShow(); done() }}>{t('Show Meeting Insights')}</button>
-        <button type="button" className="btn small" disabled={busy} onClick={() => done(true)}>{t('Turn off')}</button>
-        <button type="button" className="ghost-btn" disabled={busy} onClick={() => done()} aria-label={t('Got it')} title={t('Got it')}><Icon name="x" size={13} /></button>
-      </div>
+      <Icon name="trend" size={14} />
+      <span className="mt-insights-line" title={t('With {n} meetings recorded on this computer, Insights and People add them up: the time you spend in meetings, when, in which series and with whom. Worked out here and never sent. Its switch is in {place}.', { place: where('meeting-insights'), n })}><b>{t('Meeting Insights is on.')}</b> <span className="muted">{t('It adds up your meetings on this computer.')}</span></span>
+      <button type="button" className="link-btn" onClick={() => { onShow(); done() }} aria-label={t('Show Meeting Insights')}>{t('Show')}</button>
+      <button type="button" className="link-btn" onClick={() => done(true)}>{t('Turn off')}</button>
+      <button type="button" className="ghost-btn" onClick={() => done()} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={13} /></button>
     </div>
   )
 }
@@ -470,6 +470,8 @@ export function MeetingsHome({ onOpen }) {
   // On a phone (or any touch screen) a row's box shows only while selecting (⋯ › Select), and a tap
   // on the row then selects it rather than opening it.
   const phoneList = narrow || touch
+  // Ask about your meetings, open under its button (as it was, when there are answers in it).
+  const [asking, setAsking] = useState(() => askedAlready('/meetings/ask'))
   const n = all.length - archivedN
   // Bring In From Granola (granola.jsx): opened from ⋯ here, the empty list or anywhere (openGranola).
   const [granola, setGranola] = useGranolaOpen()
@@ -521,10 +523,10 @@ export function MeetingsHome({ onOpen }) {
         </span>
       </PaneHeader>
     {dictations ? <Dictations /> : tab === 'memory' ? <Memory key={memFrom} from={memFrom} onFrom={anyDictation ? setMemFrom : null} /> : <div className={`mt-home${selection.selecting ? ' mt-selecting' : ''}${phoneList ? ' mt-touch' : ''}`}>
-      {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => openInsights('meetings')} />}
       {tab === 'people' && <PeopleView onOpen={onOpen} person={person} setPerson={setPerson} />}
       {tab === 'todos' && <TodosView onOpen={onOpen} onMeetings={() => setTab('list')} />}
       {tab === 'list' && <>
+      {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => openInsights('meetings')} />}
       {first ? <MeetingsSetup onDone={doneSetup} /> : <SpeechSetup recording={!!m?.rec} />}
       <FilesPanel />
       <GranolaPanel open={granola} onClose={() => setGranola(false)} />
@@ -538,7 +540,6 @@ export function MeetingsHome({ onOpen }) {
         </div>
       )}
       {next && !m?.rec && nextNotes && <div className="mt-next-notes"><EarlyNotes event={next} onOpen={onOpen} heading={false} autoFocus /></div>}
-      {next && !m?.rec && <SinceLastTime className="mt-since-next" path={`/meetings/since?${new URLSearchParams({ title: next.title || '', people: (next.attendees || []).join(','), start: next.start || '' })}`} onOpen={onOpen} />}
       {err && (err.code === 'mic' ? <MicFix stale={err.stale} onClose={() => setErr(null)} onAllowed={() => go(last.current || {})} /> : <p className="error-text small" role="alert"><Failure error={err} /></p>)}
       {error && !data && <p className="error-text small">{error}</p>}
       {data && !all.length && !first && (
@@ -549,10 +550,19 @@ export function MeetingsHome({ onOpen }) {
           {!granola && <p className="muted small">{t('Coming from Granola?')} <button type="button" className="link-btn" onClick={openGranola}>{t('Bring In From Granola')}</button></p>}
         </NextStep>
       )}
-      {n > 0 && (models?.length === 0 ? <NeedsModel className="mt-askall" what={t('Questions about your meetings need a model.')} /> : (
-        <AskPanel path="/meetings/ask" body={sel.size ? { ids: [...sel] } : null} onOpen={onOpen} className="mt-askall"
-          placeholder={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
-      ))}
+      {/* Search, Ask and Since last time (for what's next), in one row: the last two open under it, so
+          the first meeting is on the screen as the page opens. */}
+      {(all.length > 0 || (next && !m?.rec)) && (
+        <div className="mt-findrow">
+          {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
+          {n > 0 && <button type="button" className={`btn small mt-ask-open${asking ? ' on' : ''}`} aria-expanded={asking} onClick={() => setAsking(!asking)} title={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} aria-label={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')}><Icon name="wand" size={13} className="mt-ask-wand" /> {t('Ask')}{sel.size > 0 && ` · ${sel.size}`}</button>}
+          {next && !m?.rec && <SinceLastTime className="mt-since-next" path={`/meetings/since?${new URLSearchParams({ title: next.title || '', people: (next.attendees || []).join(','), start: next.start || '' })}`} onOpen={onOpen} />}
+          {n > 0 && asking && (models?.length === 0 ? <NeedsModel className="mt-askall" what={t('Questions about your meetings need a model.')} /> : (
+            <AskPanel path="/meetings/ask" body={sel.size ? { ids: [...sel] } : null} onOpen={onOpen} className="mt-askall" autoFocus={!phoneList}
+              placeholder={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
+          ))}
+        </div>
+      )}
       {(folders.length > 0 || archivedN > 0) && (
         <div className="mt-places" role="tablist" aria-label={t('Which meetings')}>
           <button type="button" role="tab" aria-selected={!place} className={!place ? 'on' : ''} onClick={() => setPlace('')}>{t('All')}</button>
@@ -579,7 +589,6 @@ export function MeetingsHome({ onOpen }) {
       {folderDo?.kind === 'rename' && <FolderRename folder={folderDo.folder} onClose={() => setFolderDo(null)} onDone={(to) => { if (place === folderDo.folder) { renamed.current = to; setPlace(to) } }} />}
       {smartOf && <SmartMany folder={smartOf} onClose={() => setSmartOf(null)} />}
       <TagFilter meetings={inPlace} tag={tag} onTag={setTag} />
-      {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
       {q.trim() && hits?.q === q && !list.length && (
         <NextStep inline className="mt-filter-empty" icon="search" color="gray" title={t('Nothing matches "{q}".', { q: q.trim() })}
           actions={<button type="button" className="btn small" onClick={() => setQ('')}><Icon name="x" size={12} /> {t('Clear search')}</button>} />
@@ -864,6 +873,7 @@ const VIEWS = [['summary', 'sparkle', tx('Summary')], ['assist', 'bulb', tx('Sug
 const KIND_NAMES = { general: tx('Any meeting'), one_on_one: tx('1:1'), standup: tx('Standup'), customer: tx('Customer call'), interview: tx('Interview'), brainstorm: tx('Brainstorm') }
 // The least the meeting's name (with its icon) keeps in the header before the views go to icons.
 const TITLE_ROOM = 140
+const WHO_ROOM = 120 // of the names of who was there, a first name and some
 // Resume recording is offered in the header for this long after a meeting ended (stopped by
 // mistake, or by itself); after, it's in ⋯.
 const RESUME_MS = 4 * 3600e3
@@ -1026,11 +1036,13 @@ export function MeetingPage({ id, onBack }) {
   // squeezed out of the header: in a longer language (German, French) or a narrower window, before
   // the pane's own width says so (styles.css, at 880 px), as the header has more in it than most.
   // Their names come back once there's room for them and the meeting's name.
-  // On a phone (meetings.css), once a view's name would be crowded: in the views' row, beside AI
-  // Assist, when a meeting has more of them than that takes with their names (a video, Suggestions
-  // and the Board besides the rest; a narrow phone), or beside the name on a phone on its side. Where
-  // even their icons would be under a whole 44 px target, AI Assist goes up beside ⋯ (aiUp). Looked
-  // at again as the phone turns, or the views change (a recording ending, its video coming in).
+  // On a phone (meetings.css): each view with its name under its icon while they all fit; when they
+  // would with AI Assist up beside ⋯, it goes there (aiUp). Where they don't even then (a video,
+  // Suggestions and the Board besides the rest; a narrow phone), the one you're on keeps its name and
+  // the others are their icons, a whole 44 px each, with AI Assist up when it takes its room for
+  // that. Worked out from the names, whichever is picked, so nothing moves as you go from one to the
+  // next. On a phone on its side the views are beside the meeting's name, by their icons once names
+  // don't fit. Looked at again as the phone turns, or the views change.
   const [tight, setTight] = useState(false)
   const [aiUp, setAiUp] = useState(false)
   // Resume recording in a word, and with tight by its icon alone.
@@ -1044,6 +1056,19 @@ export function MeetingPage({ id, onBack }) {
     if (!seg || !w) return
     const n = seg.children.length
     const now = head.parentElement.classList
+    if (!matchMedia('(orientation: landscape) and (max-height: 520px)').matches) {
+      const hs = getComputedStyle(head)
+      const room = w - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - 8
+      const pen = document.createElement('canvas').getContext('2d')
+      pen.font = `500 11px ${getComputedStyle(seg).fontFamily}`
+      const names = [...seg.children].map((b) => Math.ceil(pen.measureText(b.textContent.trim()).width) + 1)
+      const all = names.reduce((s, x) => s + Math.max(44, x + 8), 0)
+      const one = (n - 1) * 44 + Math.max(...names) + 8
+      const named = all <= room
+      setTight(!named)
+      setAiUp(named ? all > room - 50 : one > room - 50)
+      return
+    }
     if (tightAt.current && (w > tightAt.current.w || n < tightAt.current.n)) { tightAt.current = 0; setTight(false); setAiUp(false) } else if (!now.contains('tight')) {
       if ([...seg.querySelectorAll(':scope > button > span')].some((s) => s.scrollWidth > s.clientWidth + 1)) { tightAt.current = { w, n }; setTight(true) }
     } else if (!now.contains('ai-up') && [...seg.children].some((b) => b.offsetWidth < 44)) { tightAt.current = { w, n }; setAiUp(true) }
@@ -1061,7 +1086,10 @@ export function MeetingPage({ id, onBack }) {
     const look = phone ? phoneViews : () => {
       const w = head.clientWidth
       if (!w) return
-      if (!tightAt.current && title.clientWidth < TITLE_ROOM) { tightAt.current = w + TITLE_ROOM - title.clientWidth; setTight(true); return }
+      // Who was there, readable under the name, comes before the views' words too: they have icons.
+      const who = title.querySelector('.mt-people > span')
+      const room = Math.max(TITLE_ROOM, who ? who.getBoundingClientRect().left - title.getBoundingClientRect().left + Math.min(WHO_ROOM, who.scrollWidth) + 8 : 0)
+      if (!tightAt.current && title.clientWidth < room) { tightAt.current = w + room - title.clientWidth; setTight(true); return }
       if (tightAt.current && w >= tightAt.current) { tightAt.current = 0; setTight(false) }
       // The name itself, without its icon: Resume recording's words give way to it before the views' do.
       const name = title.querySelector('.pane-titles')?.clientWidth ?? TITLE_ROOM
@@ -1509,7 +1537,7 @@ export function MeetingPage({ id, onBack }) {
     { label: t('Add an API key'), hint: where('providers'), run: () => openSettings('providers') },
   ] : [
     recording && { label: t('Suggest what to ask'), hint: t('While it records: what to ask, raise or check next, from what\'s said, the invite and the files'), on: !!data.assist, run: suggesting },
-    recording && lb && { label: t('Keep a live board'), hint: t('While it records: what\'s decided, a timeline, who does what and open questions, on a whiteboard of its own'), on: !!lb.on, run: boarding },
+    recording && lb && { label: t('Keep a live board'), hint: t('While it records: what\'s decided, what\'s blocked and who does what, on a whiteboard of its own'), on: !!lb.on, run: boarding },
     !recording && lb?.id && { label: t('Open the board'), hint: t('The whiteboard AI Assist kept of this meeting'), run: () => openBoard(lb.id) },
     !recording && (lines.length > 0 || combined) && { label: data.summary ? t('Write the summary again') : t('Write the summary'), hint: combined ? t('An overview across its meetings, from their summaries and notes') : t('With the language, model and template under Summary'), disabled: busy === 'summary' || data.summarizing, run: summarize },
     done && !combined && !fromFile && lines.length > 0 && String(notes ?? data.notes ?? '').trim() && { label: data.filled?.lines ? t('Fill in my notes again') : t('Fill in my notes'), hint: t('Each line you typed kept, with what the meeting said about it under it'), disabled: busy === 'fill' || !!data.filled?.working, run: fillIn },
@@ -1777,13 +1805,7 @@ export function MeetingPage({ id, onBack }) {
       {data.summary ? (todo ? (
         <>
           {todo.head.trim() && <div className="mt-summary md" dangerouslySetInnerHTML={{ __html: md(todo.head) }} />}
-          <ActionItems id={id} heading={todo.heading} fallback={todo.items} onMsg={setMsg} />
-          <div className="mt-chief" role="group" aria-label={t('Chief of Staff')}>
-            <button type="button" className="btn small" onClick={toChief} disabled={busy === 'chief'}><Icon name="helm" size={13} /> {data.chief ? t('Send again') : t('Send action items to Chief of Staff')}</button>
-            <span className="muted small">{data.chief
-              ? t('Sent to Chief of Staff on {when}. It tracks them on its task list and follows up.', { when: new Date(data.chief.at).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
-              : t('Chief of Staff tracks them on its task list and follows up: it hands yours to an agent and drafts follow-ups for the rest.')}{!data.chief && ` ${t("Ones already handed on aren't sent again.")}`}</span>
-          </div>
+          <ActionItems id={id} heading={todo.heading} fallback={todo.items} onMsg={setMsg} chief={data.chief} onChief={toChief} sending={busy === 'chief'} />
           {todo.tail.trim() && <div className="mt-summary md" dangerouslySetInnerHTML={{ __html: md(todo.tail) }} />}
         </>
       ) : (

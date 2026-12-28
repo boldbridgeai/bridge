@@ -1,5 +1,5 @@
 // A daily scrum as people have them: 45 minutes, six people with long names, 400 lines, your own long
-// notes, 13 suggestions still open, a board of 36 and a summary with links and 22 action items. The
+// notes, 13 suggestions still open, a board of 28 (and 9 left off it) and a summary with links and 22 action items. The
 // other meeting tests say two tidy lines, and the screens they pass on aren't the ones people see.
 // Everyone and everything said here is made up; the model is a stand-in, here, with answers as long
 // as a real one's.
@@ -39,10 +39,11 @@ const SUMMARY = `## Summary\n- The staging box is back in an hour. See [the tick
 const SMART = `Purpose: To go through what is in the way before the release.\n\n## Summary\nThe staging box is being brought back today.\n\n## Action items\n| What | Who | When |\n|---|---|---|\n${Array.from({ length: 8 }, (_, i) => `| ${DO[i % 3]} | ${PEOPLE[i % 5]} | ${['Before lunch', 'Monday', 'Wednesday afternoon'][i % 3]} |`).join('\n')}\n`
 const BOARD = [
   ...['Keep the old label printer service until 9 January', 'Show refunds with the tax included, everywhere', 'Test the labels on Friday morning', 'No database changes on a Friday', 'Leave juniper-otter off for customers', 'Use HBL-4821 for the disk', 'Designs by Wednesday noon'].map((text, i) => ({ part: 'decision', text, t: i * 60 })),
-  ...['Labels arrive', 'Label test', 'Index goes in', 'Release review', 'Old printer service goes off'].map((text, i) => ({ part: 'step', text, when: 'Friday', t: 600 + i * 60 })),
+  ...['Waiting on the supplier for the A6 labels', 'The staging box answers 502', 'No access to the order lines on the replica', 'The review needs the numbers first', 'Nobody can sign the new contract yet'].map((text, i) => ({ part: 'blocker', text, who: PEOPLE[i % 5], t: 600 + i * 60 })),
   ...Array.from({ length: 16 }, (_, i) => ({ part: 'action', text: `${DO[i % 3]}, part ${i + 1}`, who: PEOPLE[i % 5], t: 1200 + i * 50 })),
-  ...['Can the webhook retries run twice', 'Who switches the old service off', 'Do the 312 orders need a refund', 'Is the review on Thursday or Friday', 'What if the index is not enough', 'Who owns the postcodes', 'Is Wilhelmina back before the sale', 'Which ticket is the basket design'].map((text, i) => ({ part: 'question', text, t: 2000 + i * 40 })),
 ]
+// What AI Assist heard and left off it, with why.
+const LEFT = Array.from({ length: 9 }, (_, i) => ({ key: `left${i}`, part: 'action', text: `${DO[i % 3]}, more ${i + 1}`, ...(i % 3 === 2 ? {} : { who: PEOPLE[i % 5] }), t: 2000 + i * 40, why: ['more', 'update', 'nobody'][i % 3] }))
 // Suggestions from nine looks, two a look, the last one a moment ago; the first five kept or dismissed.
 const ago = (min) => new Date(Date.now() - min * 60000).toISOString()
 const ASSIST = (last = 0.2) => Array.from({ length: 18 }, (_, i) => ({ id: `sug${String(i).padStart(5, '0')}`, t: 120 + i * 140, look: 1 + Math.floor(i / 2), at: ago(last + (8 - Math.floor(i / 2)) * 1.5), kind: ['question', 'point', 'check'][i % 3], text: `Suggestion ${i + 1}: ask who switches the old label printer service off on 9 January, since nobody has said`, why: 'Just said', state: i < 3 ? 'kept' : i < 5 ? 'dismissed' : 'new', model: 'openai:gpt-5' }))
@@ -92,7 +93,7 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
   process.env.BRIDGE_HOME = kit.data
   const mb = await import(pathToFileURL(path.join(ROOT, 'server', 'meetboard.js')))
   const r = await mb.add({ id, title: TITLE, startedAt: at.toISOString() }, BOARD, { by: 'GPT-5' })
-  put(id, 'board.json', { at: ago(1), upTo: 2700, error: null, looks: 40, model: 'openai:gpt-5', board: r.id, added: r.keys.map((key, i) => ({ key, part: BOARD[i].part, text: BOARD[i].text })) })
+  put(id, 'board.json', { at: ago(1), upTo: 2700, error: null, looks: 40, model: 'openai:gpt-5', board: r.id, added: r.keys.map((key, i) => ({ key, part: BOARD[i].part, text: BOARD[i].text })), left: LEFT })
   patch(id, { assist: true, board: true, boardId: r.id })
 
   // ---------- A failure, in whole sentences ----------
@@ -147,10 +148,16 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     await view(p, 'board')
     const bt = await col.evaluate((e) => {
       const box = e.getBoundingClientRect(), all = [...e.querySelectorAll('button')].find((x) => /Keep all/.test(x.innerText))?.getBoundingClientRect()
-      return { top: e.scrollTop, all: !!all && all.top >= box.top && all.bottom <= box.bottom, text: e.innerText.slice(0, 400), checks: e.querySelectorAll('input').length, items: e.querySelectorAll('.mt-bitem').length }
+      return { top: e.scrollTop, all: !!all && all.top >= box.top && all.bottom <= box.bottom, text: e.innerText.slice(0, 400), checks: e.querySelectorAll('input').length, items: e.querySelectorAll('.mt-board-parts .mt-bitem').length, heads: [...e.querySelectorAll('.mt-bpart h5')].map((x) => x.textContent), more: [...e.querySelectorAll('.mt-bpart-more')].map((x) => x.textContent), left: e.querySelector('.mt-board-left')?.innerText }
     })
     ok(bt.top === 0, 'the Board opens at its top, however far down the last view was', bt.top)
-    ok(bt.items === 36 && bt.all, '36 on it: Keep all is there as it opens, not after all of them', bt)
+    ok(bt.items === 12 && bt.all && bt.heads.join('|') === 'Decisions · 7|Blockers · 5|Who does what · 16' && bt.more.join('|') === 'Show 3 earlier|Show 1 earlier|Show 12 earlier', '28 on it: twelve in view, the latest of each list, the rest under a count, and Keep all there as it opens', bt)
+    ok(bt.left === '9 more things heard, left off the board', 'what it heard and left off: under a count of its own', bt.left)
+    await p.locator('.mt-bpart.p-action .mt-bpart-more').click()
+    ok((await p.locator('.mt-bpart.p-action .mt-bitem').count()) === 16 && (await p.locator('.mt-board-parts .mt-bitem').count()) === 24, 'Show 12 earlier: that list whole, the others as they were')
+    await p.locator('.mt-board-left button').first().click()
+    const off = await p.locator('.mt-board-left li').allInnerTexts()
+    ok(off.length === 9 && /an update/.test(off[1]) && /nobody named/.test(off[2]) && /three at a time/.test(off[0]), 'and each thing left off, with why', off)
     ok(!bt.checks && /Kept while the meeting recorded/.test(bt.text) && !/as it comes/.test(bt.text), 'and it says it\'s finished: no switch, nothing going anywhere "as it comes"', bt.text)
 
     // No word of the Smart Summary's table broken over two lines ("befor", "e lunch").
@@ -187,8 +194,8 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     await p.setViewportSize({ width: 1440, height: 900 })
     await sleep(400)
     const c14 = await chips()
-    const head = await p.evaluate(() => ({ name: document.querySelector('.mt-view .pane-titles').clientWidth, views: [...document.querySelectorAll('.mt-view .pane-head .seg span')].filter((x) => x.offsetWidth).length, resume: document.querySelector('.mt-view .mt-resume').innerText.trim() }))
-    ok(head.name >= 140 && head.views >= 5 && head.resume === 'Resume', 'at 1440, its name has room, with the views and Resume still in words', head)
+    const head = await p.evaluate(() => ({ name: document.querySelector('.mt-view .pane-titles').clientWidth, who: Math.round(document.querySelector('.mt-view .pane-sub .mt-people > span').getBoundingClientRect().width), said: [...document.querySelectorAll('.mt-view .pane-head .seg button')].every((x) => x.getAttribute('aria-label') || x.title), resume: document.querySelector('.mt-view .mt-resume').innerText.trim() }))
+    ok(head.name >= 140 && head.who >= 100 && head.said && head.resume === 'Resume', 'at 1440, its name and who was there have room, before the views\' words, which have icons', head)
     ok(c14.length >= 2 && !wrong(c11).length && !wrong(c14).length, 'the line under its name: nobody\'s name cut by the edge, no chip down to a letter', { 1100: c11, 1440: c14 })
 
     // ---------- One whose summary failed ----------
@@ -264,6 +271,7 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     ok(small === 1, 'at 1100 too: Stop isn\'t on a row of its own', small)
     await view(p, 'assist')
     const tips = await p.locator('.mt-assist-list').evaluate((e) => { const c = e.getBoundingClientRect(), x = e.querySelector('.mt-tip-text').getBoundingClientRect(), ask = document.querySelector('.mt-recent-look')?.getBoundingClientRect(); return { of: Math.round(x.width / c.width * 100), under: !ask || ask.top >= c.bottom, ask: !!ask } })
+    ok((await p.locator('.mt-assist .mt-tip').count()) === 1 && /^15 earlier suggestions$/.test((await p.locator('.mt-assist-before').innerText()).trim()), 'while it records, one suggestion at a time: the latest, the others under a count', await p.locator('.mt-assist').innerText())
     ok(tips.of >= 85 && tips.under, 'at 1100, a suggestion has the column\'s width, and comes before the offer to look for files', tips)
     await p.setViewportSize({ width: 1440, height: 900 })
 

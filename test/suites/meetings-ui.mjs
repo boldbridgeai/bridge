@@ -286,6 +286,10 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   // Asking about your meetings: the answer's [1] opens the meeting it came from, and whatever else the
   // answer holds (a meeting's words can steer it) is cleaned: no styles, forms or pictures, no
   // links to other apps, and web links open outside.
+  // (Ask is a button beside the search, and its box opens under them, ready to type in.)
+  ok(!(await p.locator('.mt-askall').count()), 'asking about your meetings: closed until you press Ask')
+  await p.locator('.mt-findrow .mt-ask-open').click()
+  ok(!!(await until(() => p.locator('.mt-askall .mt-askbox input').evaluate((e) => e === document.activeElement).catch(() => false), 4000)), 'Ask opens its box under the search, ready to type in')
   await p.locator('.mt-askall .mt-askbox input').fill('What ships when? hostile')
   await p.locator('.mt-askall .mt-askbox input').press('Enter')
   const answer = p.locator('.mt-askall .mt-a').first()
@@ -371,7 +375,7 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   // ---------- Your notes while it records, then the summary and its action items ----------
   // A meeting recording (elsewhere): My notes stays in view beside what's picked. Once it ends, the
   // page leads with the summary, not what was picked while it recorded. Under the summary's action
-  // items, Send action items to Chief of Staff, saying what it does; the header has no helm icon of
+  // items' heading, Send all to Chief of Staff, saying how many; the header has no helm icon of
   // its own, and ⋯ says the same. Chief of Staff isn't running here, so they wait on its task list.
   const U = await api('/meetings', { title: 'Budget sync', call: false })
   said(U.id, [['you', 1, 'Let us look at the budget.'], ['them', 5, 'The beta ships on the third.']])
@@ -389,8 +393,8 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   ok((await p.locator('.pane-head button[aria-label="To the chief"]').count()) === 0, 'the header has no helm icon of its own')
   const chiefRow = p.locator('.mt-chief')
   const order = await p.evaluate(() => [...document.querySelectorAll('.mt-summary h2, .mt-chief')].map((e) => (e.classList.contains('mt-chief') ? 'chief' : e.textContent.trim().toLowerCase())))
-  ok(order.join('|') === 'summary|decisions|action items|chief|notes', 'Send action items to Chief of Staff is right under the action items', order)
-  ok((await chiefRow.locator('button').innerText({ timeout: 5000 }).catch(() => '')).trim() === 'Send action items to Chief of Staff' && /Chief of Staff tracks them on its task list and follows up/.test(await chiefRow.innerText({ timeout: 5000 }).catch(() => '')), 'labelled, with a line on what Chief of Staff does with them', await chiefRow.innerText().catch(() => ''))
+  ok(order.join('|') === 'summary|decisions|action items|chief|notes', 'Send all to Chief of Staff is right over the action items', order)
+  ok((await chiefRow.locator('button').innerText({ timeout: 5000 }).catch(() => '')).trim() === 'Send all 2 to Chief of Staff' && /It hands yours to an agent and drafts follow-ups for the rest\./.test(await chiefRow.innerText({ timeout: 5000 }).catch(() => '')), 'it says how many, with a line on what Chief of Staff does with them', await chiefRow.innerText().catch(() => ''))
   await p.locator('button[aria-label="More actions"]').click()
   ok((await p.locator('.menu .menu-item', { hasText: 'Send action items to Chief of Staff' }).count()) === 1, 'the ⋯ menu says the same', await p.locator('.menu .menu-item').allInnerTexts())
   await p.keyboard.press('Escape')
@@ -401,8 +405,8 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
 
   // ---------- Action items into work ----------
   // A project in git (gh a stand-in that knows one pull request), a stand-in Claude Code, and last
-  // week's meeting about it. Each item has Start an agent and To Chief of Staff (the one that leads
-  // fits the item); Start an agent picks the project the item names, says why, shows the branch and
+  // week's meeting about it. Each item has Start an agent and To Chief of Staff (at its
+  // right end, seen on the one you're on); Start an agent picks the project the item names, says why, shows the branch and
   // what it will be told, and starts it in one more click; what became of each shows under it.
   kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
   await api('/agents/catalog')
@@ -441,8 +445,17 @@ process.exit(1)`)
   await p.setViewportSize({ width: 1440, height: 900 })
   const item = (i) => p.locator('.mt-items .mt-item').nth(i)
   ok(!!(await until(async () => (await p.locator('.mt-items .mt-item').count()) === 3, 8000)), 'each action item on a line of its own', await p.locator('.mt-notes').innerText().catch(() => ''))
-  const leads = await p.evaluate(() => [...document.querySelectorAll('.mt-items .mt-item')].map((li) => [...li.querySelectorAll('.mt-item-acts .btn')].map((b) => `${b.textContent.trim()}${b.classList.contains('lead') ? '*' : ''}`).join('|')))
-  ok(leads[0] === 'Start an agent*|To Chief of Staff' && leads[2] === 'Start an agent|To Chief of Staff*', 'each with Start an agent and To Chief of Staff, one click each; code leads with the agent, the rest with Chief of Staff', leads)
+  const acts = () => p.evaluate(() => [...document.querySelectorAll('.mt-items .mt-item')].map((li) => { const a = li.querySelector('.mt-item-acts'); return { names: [...a.querySelectorAll('.btn')].map((b) => b.getAttribute('aria-label')).join('|'), seen: getComputedStyle(a).opacity === '1', high: Math.round(li.getBoundingClientRect().height), back: getComputedStyle(li).backgroundColor } }))
+  await p.mouse.move(5, 5)
+  const rest = await acts()
+  await item(1).hover()
+  const over = await acts()
+  ok(rest.every((x) => x.names === 'Start an agent|To Chief of Staff|Copy' && !x.seen) && over.map((x) => x.seen).join() === 'false,true,false', 'each with Start an agent, To Chief of Staff and Copy, in that order, seen on the one pointed at only', { rest, over })
+  ok(rest.every((x, i) => x.high === over[i].high && x.back === over[i].back), 'and nothing moves or lights up as you go from one to the next', { rest, over })
+  await p.mouse.move(5, 5)
+  await item(2).locator('.mt-to-agent').focus()
+  ok((await acts()).map((x) => x.seen).join() === 'false,false,true', 'and on the one a key is on', await acts())
+  await p.evaluate(() => document.activeElement?.blur())
   // In a new repository, with no commits: no branch of its own, and why; in a folder that isn't one, too.
   if (hasGit) {
     const labs = path.join(kit.home, 'code', 'labs')
@@ -533,7 +546,23 @@ process.exit(1)`)
     fs.writeFileSync(path.join(kit.data, 'meetings', PR.id, 'summary.md'), '## Action items\n- [ ] You: send Acme the new tiers\n- [ ] Priya: check the discount\n')
     await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click({ timeout: 5000 }).catch(() => {})
     const nextSince = p.locator('.mt-since-next')
-    ok(!!(await until(async () => await p.locator('.mt-next', { hasText: 'Pricing review' }).isVisible() && /Since last time\s*0 of 2 done/.test(await nextSince.innerText({ timeout: 1000 })), 45000)), 'the event about to start: since last time, under its Take notes', await p.locator('.mt-home').innerText().catch(() => ''))
+    ok(!!(await until(async () => await p.locator('.mt-next', { hasText: 'Pricing review' }).isVisible() && /Since last time\s*0 of 2 done/.test(await nextSince.innerText({ timeout: 1000 })), 45000)), 'the event about to start: since last time, in the row under its Take notes', await p.locator('.mt-home').innerText().catch(() => ''))
+    // What's next, the row to find one with, then the list: its first meeting is on the first screen.
+    const firstRow = (pg) => pg.locator('.mt-home .mt-row').first().evaluate((e) => { const r = e.getBoundingClientRect(), under = document.querySelector('.tabbar')?.getBoundingClientRect().top || innerHeight; return { bottom: Math.round(r.bottom), of: Math.round(under) } })
+    const row1 = await firstRow(p)
+    ok(row1.bottom <= 560 && row1.of === 900, 'the first meeting is on the screen as the page opens, at 1440 by 900', row1)
+    {
+      const ph = await page(b, kit.url, { phone: true })
+      await ph.p.setViewportSize({ width: 390, height: 844 })
+      await ph.p.waitForSelector('.tabbar button', { timeout: 15000 })
+      await ph.p.locator('.tabbar button', { hasText: 'Meetings' }).click()
+      await until(() => ph.p.locator('.mt-since-next .mt-since-head').isVisible(), 15000)
+      await sleep(400)
+      const row2 = await firstRow(ph.p)
+      ok(row2.bottom <= row2.of, 'and on a phone, 390 by 844', row2)
+      await shot(ph.p, `${tag}meetings-top-phone`)
+      await ph.ctx.close()
+    }
     await shot(p, `${tag}meetings-next-since`, { clip: { x: 0, y: 0, width: 1440, height: 420 } })
   } else skip('since last time on the Take notes card', 'the calendar is macOS Calendar')
 
@@ -555,9 +584,15 @@ process.exit(1)`)
   await p.keyboard.press('Escape')
   await p.locator('.mt-assist button', { hasText: 'Suggest now' }).click({ timeout: 5000 }).catch(() => {})
   const tip = p.locator('.mt-assist .mt-tip.k-question').first()
-  ok(!!(await until(async () => (await p.locator('.mt-assist .mt-tip').count()) >= 2, 10000)) && /Ask what they hope/.test(await tip.innerText({ timeout: 1000 }).catch(() => '')) && /The invite/.test(await tip.innerText({ timeout: 1000 }).catch(() => '')), 'Suggest now: suggestions, each saying what to do and what it\'s from', { page: await p.locator('.mt-assist').innerText().catch(() => ''), server: await api(`/meetings/${I.id}`).then((x) => ({ items: x.assistItems, error: x.assistError, assist: x.assist, status: x.status })) })
+  ok(!!(await until(async () => (await p.locator('.mt-assist-now .mt-tip').count()) === 1, 10000)) && /Ask what they hope/.test(await tip.innerText({ timeout: 1000 }).catch(() => '')) && /The invite/.test(await tip.innerText({ timeout: 1000 }).catch(() => '')), 'Suggest now: one suggestion, saying what to do and what it\'s from', { page: await p.locator('.mt-assist').innerText().catch(() => ''), server: await api(`/meetings/${I.id}`).then((x) => ({ items: x.assistItems, error: x.assistError, assist: x.assist, status: x.status })) })
   await tip.locator('button[aria-label="Add to my notes"]').click({ timeout: 5000 }).catch(() => {})
   ok(!!(await until(async () => /In your notes/.test(await tip.innerText({ timeout: 1000 }).catch(() => '')), 5000)) && /Ask/.test((await api(`/meetings/${I.id}`)).notes || ''), '✓ puts it in your notes')
+  // One at a time: the next takes its place, and it's under a count.
+  await p.locator('.mt-assist button', { hasText: 'Suggest now' }).click({ timeout: 5000 }).catch(() => {})
+  const earlier = p.locator('.mt-assist-before button')
+  ok(!!(await until(async () => /^1 earlier suggestion$/.test((await earlier.innerText({ timeout: 1000 }).catch(() => '')).trim()), 10000)) && (await p.locator('.mt-assist .mt-tip').count()) === 1 && !(await p.locator('.mt-assist-now').innerText()).includes('Ask what they hope'), 'the next one takes its place, and that one is under a count', await p.locator('.mt-assist').innerText().catch(() => ''))
+  await earlier.click()
+  ok(!!(await until(async () => (await p.locator('.mt-assist .mt-tip').count()) === 2, 3000)), 'which shows it')
   const resume = p.locator('.mt-assist .mt-recent-file', { hasText: 'Mara_Lind_Resume.pdf' })
   if (IS_MAC) {
     const look = p.locator('.mt-assist .mt-recent-look button')
@@ -570,9 +605,10 @@ process.exit(1)`)
   const level = p.locator('.mt-assist-level input')
   ok(await level.isVisible() && await level.inputValue() === '1' && /Medium/.test(await p.locator('.mt-assist-level').innerText()), 'How often: a slider, at Medium')
   await level.fill('2')
-  ok(!!(await until(async () => (await api('/settings')).user?.meetings?.assistLevel === 'high', 5000)) && /High/.test(await p.locator('.mt-assist-level').innerText()) && /about every 30 seconds/.test(await p.locator('.mt-assist').innerText()), 'moved to High: kept for every meeting, and it says how often it looks', (await api('/settings')).user?.meetings)
+  ok(!!(await until(async () => (await api('/settings')).user?.meetings?.assistLevel === 'high', 5000)) && /High/.test(await p.locator('.mt-assist-level').innerText()) && /about once a minute/.test(await p.locator('.mt-assist').innerText()), 'moved to High: kept for every meeting, and it says how often it looks', (await api('/settings')).user?.meetings)
   await level.fill('1')
   await until(async () => (await api('/settings')).user?.meetings?.assistLevel === 'medium', 5000)
+  const sortTips = async () => {
   const tipTexts = () => p.locator('.mt-assist .mt-tip .mt-tip-text').allInnerTexts().catch(() => [])
   const newest = await tipTexts()
   await p.locator('.mt-assist-sort select').selectOption('old')
@@ -580,6 +616,7 @@ process.exit(1)`)
   await p.locator('.mt-assist-sort select').selectOption('kind')
   ok(!!(await until(async () => /^Ask$/i.test((await p.locator('.mt-assist .mt-tip .mt-tip-kind').first().innerText().catch(() => '')).trim()), 4000)), 'Sort by kind: questions to ask first', await p.locator('.mt-assist .mt-tip .mt-tip-kind').allInnerTexts())
   await p.locator('.mt-assist-sort select').selectOption('new')
+  }
   // A short window: the columns keep room to read in, and the page scrolls instead.
   await p.setViewportSize({ width: 1100, height: 600 })
   await p.waitForTimeout(400)
@@ -590,6 +627,11 @@ process.exit(1)`)
   ok(!!(await until(async () => ((await api(`/meetings/${I.id}`)).links || []).some((l) => /Mara_Lind_Resume\.pdf$/.test(l.path || '')), 5000)), 'Add links it to the meeting')
   await api(`/meetings/${I.id}/assist`, { on: false })
   await api(`/meetings/${I.id}/stop`, {})
+  // After it, they're all there, to sort.
+  await until(async () => !/Recording|Finishing/.test(await p.locator('.mt-view .mt-state').first().innerText({ timeout: 1000 }).catch(() => 'Recording')), 10000)
+  await p.locator('.seg button[data-view="assist"]').click({ timeout: 5000 }).catch(() => {})
+  ok(!!(await until(async () => (await p.locator('.mt-assist .mt-tip').count()) === 2 && !(await earlier.count()), 5000)), 'after it, every suggestion is there', await p.locator('.mt-assist').innerText().catch(() => ''))
+  await sortTips()
 
   // ---------- Answers in AI Assist (off until turned on) ----------
   // An answer to a question raised, in Suggestions on a card of its own: the question as asked, who
@@ -603,7 +645,7 @@ process.exit(1)`)
   await api(`/meetings/${PM.id}/stop`, {})
   const VR = await api('/meetings', { title: 'Vendor review', call: false })
   await api(`/meetings/${VR.id}/assist`, { on: true })
-  const ans = (o) => ({ kind: 'answer', state: 'new', why: '', model: 'openai:gpt-5', current: false, web: null, sources: [{ kind: 'general' }], ...o })
+  const ans = (o) => ({ kind: 'answer', state: 'new', why: '', look: 1, model: 'openai:gpt-5', current: false, web: null, sources: [{ kind: 'general' }], ...o })
   fs.writeFileSync(path.join(kit.data, 'meetings', VR.id, 'assist.json'), JSON.stringify({ at: new Date().toISOString(), upTo: 0, error: null, items: [
     ans({ id: 'an1', t: 70, q: 'What did we agree on pricing with Northwind Traders last time?', asked: { who: 'You', text: 'And what did we agree on pricing with Northwind Traders last time?' }, text: 'Northwind Traders gets 20% off the Team plan for two years.', sources: [{ kind: 'meeting', id: PM.id, title: 'Northwind pricing call', startedAt: PM.startedAt }] }),
     ans({ id: 'an2', t: 130, q: "What's the difference between SOC 2 Type 1 and Type 2?", asked: { who: 'Them', text: "So what's the difference between SOC 2 Type 1 and Type 2?" }, text: 'Type 1 checks the controls at one point in time; Type 2 checks they worked over several months.' }),
@@ -669,7 +711,7 @@ process.exit(1)`)
   const boardMarks = (name) => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'boards', `${name}.excalidraw`), 'utf8')).elements.filter((e) => e.type === 'rectangle' && e.customData?.bridge?.suggestion).length } catch { return -1 } }
   const boardText = (name) => { try { return JSON.parse(fs.readFileSync(path.join(kit.data, 'boards', `${name}.excalidraw`), 'utf8')).elements.map((e) => e.text || '').join('\n') } catch { return '' } }
   const LB = await api('/meetings', { title: 'Launch sync', call: false, event: { title: 'Launch sync', attendees: ['Priya Shah', 'Dan Ruiz', 'Tester'] } })
-  said(LB.id, [['them', 2, 'We decided to ship the beta to ten customers first. Priya will send the pricing deck by Friday.'], ['you', 9, "Priya's beta ships on 24 Nov. Who owns the migration?"]])
+  said(LB.id, [['them', 2, 'We decided to ship the beta to ten customers first. Priya will send the pricing deck by Friday.'], ['you', 9, 'Dan is blocked by the staging password. Dan finished the release notes.']])
   await openMeeting('Launch sync')
   const boardTab = p.locator('.seg button[data-view="board"]')
   ok(!!(await until(() => boardTab.isVisible(), 8000)), 'with the beta feature on, a recording meeting has a Board')
@@ -678,14 +720,16 @@ process.exit(1)`)
   ok(!!(await until(async () => /AI Assist keeps a whiteboard of it from what's said/.test(await bp.innerText().catch(() => '')), 5000)) && !(await bp.locator('.mt-board-parts').count()), 'off, the Board says what it does, and there\'s no board', await bp.innerText().catch(() => ''))
   await bp.locator('.mt-assist-on input').click()
   ok(!!(await until(async () => (await api(`/meetings/${LB.id}`)).board === true && await bp.locator('.mt-assist-on input').isChecked(), 5000)), 'its switch turns the live board on for the meeting')
-  ok(!!(await until(async () => /It uses the model that writes your notes, gpt-5 \(OpenAI\): what's said goes there as it comes, a minute or so at a time, with what's on the board\./i.test(await bp.innerText()), 5000)), 'and says plainly where what\'s said goes, and who runs the model', await bp.innerText())
+  ok(!!(await until(async () => /It uses the model that writes your notes, gpt-5 \(OpenAI\): what's said goes there as it comes, a couple of minutes at a time, with what's on the board\./i.test(await bp.innerText()), 5000)), 'and says plainly where what\'s said goes, and who runs the model', await bp.innerText())
   await p.locator('.mt-view .pane-head button[aria-label="AI Assist"]').click()
   ok(await p.locator('.ai-menu [aria-checked="true"]', { hasText: 'Keep a live board' }).count() === 1, 'AI Assist\'s menu has it too, ticked')
   await p.keyboard.press('Escape')
   await bp.locator('button', { hasText: 'Update now' }).click()
-  ok(!!(await until(async () => (await bp.locator('.mt-bitem.sug').count()) === 4, 10000)), 'Update now: the board fills in, each one a suggestion', await bp.innerText())
+  ok(!!(await until(async () => (await bp.locator('.mt-bitem.sug').count()) === 3, 10000)), 'Update now: the board fills in, each one a suggestion', await bp.innerText())
   const partText = (part) => bp.locator(`.mt-bpart.p-${part}`).innerText().catch(() => '')
-  ok(/Ship the beta to ten customers first/.test(await partText('decision')) && /Beta ships · Priya · 24 Nov/.test(await partText('step')) && /Priya\s+Send the pricing deck · Friday/.test(await partText('action')) && /Who owns the migration\?/.test(await partText('question')), 'what was decided, the timeline with owner and date, who does what (by person) and the open question, each in its list', { d: await partText('decision'), s: await partText('step'), a: await partText('action'), q: await partText('question') })
+  ok(/Ship the beta to ten customers first/.test(await partText('decision')) && /Dan\s+Blocked by the staging password/.test(await partText('blocker')) && /Priya\s+Send the pricing deck · Friday/.test(await partText('action')) && (await bp.locator('.mt-bpart').count()) === 3, 'what was decided, what\'s blocked and who does what (by person), each in its list, and no list of anything else', { d: await partText('decision'), b: await partText('blocker'), a: await partText('action') })
+  const heard = bp.locator('.mt-board-left')
+  ok(!/Finished the release notes/.test(boardText((await api(`/meetings/${LB.id}`)).liveBoard.id)) && /^1 more thing heard, left off the board$/.test((await heard.innerText().catch(() => '')).trim()), 'a plain update isn\'t put up as work: it\'s under a count, kept', await bp.innerText())
   await shot(p, `${tag}meeting-board`)
   // What's said after comes in by itself: a line, the board's minute, and the page shows it.
   said(LB.id, [['them', 30, 'Dan will write the migration plan by Monday. We agreed to keep the old pricing for existing customers. The team went through the plan for the next two weeks in some detail.']])
@@ -694,10 +738,10 @@ process.exit(1)`)
   const lbId = (await api(`/meetings/${LB.id}`)).liveBoard.id
   const decision = bp.locator('.mt-bitem', { hasText: 'Ship the beta to ten customers first' })
   await decision.locator('button[aria-label="Keep"]').click()
-  ok(!!(await until(async () => /Kept/.test(await decision.innerText().catch(() => '')) && !(await decision.evaluate((e) => e.classList.contains('sug')).catch(() => true)), 5000)) && boardMarks(lbId) === 5, 'Keep: kept here, and on the board its mark comes off', boardMarks(lbId))
-  const question = bp.locator('.mt-bitem', { hasText: 'Who owns the migration?' })
-  await question.locator('button[aria-label="Discard"]').click()
-  ok(!!(await until(async () => (await question.count()) === 0, 5000)) && !/Who owns the migration/.test(boardText(lbId)) && /No open questions yet/.test(await partText('question')), 'Discard: off the list, and off the board', boardText(lbId))
+  ok(!!(await until(async () => /Kept/.test(await decision.innerText().catch(() => '')) && !(await decision.evaluate((e) => e.classList.contains('sug')).catch(() => true)), 5000)) && boardMarks(lbId) === 4, 'Keep: kept here, and on the board its mark comes off', boardMarks(lbId))
+  const blocked = bp.locator('.mt-bitem', { hasText: 'Blocked by the staging password' })
+  await blocked.locator('button[aria-label="Discard"]').click()
+  ok(!!(await until(async () => (await blocked.count()) === 0, 5000)) && !/staging password/.test(boardText(lbId)) && /Nothing is blocked/.test(await partText('blocker')), 'Discard: off the list, and off the board', boardText(lbId))
   // The floating card: one line, what's on the board, that opens it.
   const fcCalls = { watching: true, calls: [], detect: true, float: 'meetings', floatHover: true, prompt: null, recording: { id: LB.id, title: 'Launch sync', status: 'recording', startedAt: new Date(Date.now() - 60000).toISOString(), seconds: 60, callApps: [], callEnded: null, callEndedApp: null, stopsAt: null, callQuiet: false } }
   const fb = await page(b, kit.url, { before: async (c) => { await noServiceWorker(c); await c.route(/\/api\/calls(\?|$)/, (r) => r.fulfill({ json: fcCalls })) } })
@@ -716,15 +760,15 @@ process.exit(1)`)
   // The board itself: the same suggestions, dashed with Keep and Discard, and a link back.
   await bp.locator('button', { hasText: 'Open the board' }).click()
   const sugTags = p.locator('.wb-sug-tag')
-  ok(!!(await until(async () => (await sugTags.count()) === 4, 15000)), 'Open the board: the whiteboard, each suggestion outlined there with Keep and Discard', await sugTags.count())
+  ok(!!(await until(async () => (await sugTags.count()) === 3, 15000)), 'Open the board: the whiteboard, each suggestion outlined there with Keep and Discard', await sugTags.count())
   ok(await p.locator('.wb-view .wb-meeting').isVisible(), 'with the way back to its meeting')
   await sleep(800)
   await shot(p, `${tag}meeting-board-whiteboard`)
   await sugTags.first().locator('button', { hasText: 'Keep' }).click()
-  ok(!!(await until(() => boardMarks(lbId) === 3, 8000)), 'Keep on the board itself: saved', boardMarks(lbId))
+  ok(!!(await until(() => boardMarks(lbId) === 2, 8000)), 'Keep on the board itself: saved', boardMarks(lbId))
   await p.locator('.wb-view .wb-meeting').click()
   await boardTab.click({ timeout: 5000 }).catch(() => {})
-  ok(!!(await until(async () => (await bp.locator('.mt-bitem.sug').count()) === 3, 8000)), 'and the meeting\'s Board says so', await bp.locator('.mt-bitem.sug').count())
+  ok(!!(await until(async () => (await bp.locator('.mt-bitem.sug').count()) === 2, 8000)), 'and the meeting\'s Board says so', await bp.locator('.mt-bitem.sug').count())
   // Dark, and on a phone.
   for (const look of [{ mode: 'dark', theme: 'midnight' }, { phone: true }]) {
     const x = await page(b, kit.url, look)
@@ -756,6 +800,11 @@ process.exit(1)`)
   ok(!!(await until(() => toTasks.isVisible(), 5000)), 'its action items, a click from the task list')
   await toTasks.click()
   ok(!!(await until(async () => { const tl = ((await api('/chief/tasks')).items || []).map((x) => x.title); return tl.includes('Priya: Send the pricing deck · Friday') && tl.includes('Dan: Write the migration plan · Monday') }, 5000)) && !!(await until(async () => (await bp.locator('.mt-bitem', { hasText: 'On the task list' }).count()) === 2, 5000)), 'Add to Tasks: on the Chief of Staff\'s task list, and each says so', await bp.innerText({ timeout: 1000 }).catch(() => ''))
+  // What it left off, put on the board after all: kept, since you asked for it.
+  await heard.locator('button').first().click()
+  ok(!!(await until(async () => /Dan: Finished the release notes · an update/.test(await heard.innerText()), 3000)), 'what it left off, and why', await heard.innerText().catch(() => ''))
+  await heard.locator('button[aria-label="Put it on the board"]').click()
+  ok(!!(await until(async () => /Finished the release notes[\s\S]*Kept/.test(await partText('action')) && !(await heard.count()), 8000)) && /Finished the release notes/.test(boardText(lbId)), 'put on the board with a click, kept, and nothing left under the count', await bp.innerText())
   // On a phone after it: the views (the summary, the board, your notes, the transcript, the files)
   // still fit across, and the board stays.
   const ap = await page(b, kit.url, { phone: true })
@@ -1366,6 +1415,7 @@ process.exit(1)`)
       await nm.p.keyboard.press('Escape')
       await nm.p.locator('.rail-nav-btn', { hasText: 'Meetings' }).first().click()
       const all = nm.p.locator('.mt-askall')
+      await nm.p.locator('.mt-findrow .mt-ask-open').click({ timeout: 10000 }).catch(() => {})
       ok(!!(await until(async () => /Questions about your meetings need a model\./.test(await all.innerText().catch(() => '')) && await all.locator('.mt-askbox').count() === 0, 10000)), 'the Meetings page: no question box about your meetings either, the same line', await all.innerText().catch(() => ''))
       // A key (to the stand-in provider): back as you come back to the window.
       await k.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
