@@ -9,7 +9,7 @@
 .rp-by { margin-top: 6px !important; font-size: 13.5px; line-height: 1.55; color: var(--ink-3); max-width: 78ch; text-wrap: pretty; }
 .rp-by .link-btn { font-size: inherit; white-space: nowrap; }
 .rp-end { flex: none; display: flex; align-items: center; gap: 4px; padding-top: 3px; }
-.rp > .in-kept { margin: -20px 0 -28px; }
+.rp > .in-kept { margin: -8px 0 -28px; }
 
 .rp-glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 44px; padding: 26px 30px 28px; border-radius: 18px; background: var(--pane-2); }
 .rp-glance[data-n="3"] > :last-child { grid-column: 1 / -1; }

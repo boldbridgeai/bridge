@@ -279,12 +279,14 @@ const once = async (w, name) => {
 // ---------- Long names ----------
 {
   const LONG = { harbor: 'northwind-warehouse-migration-and-reporting-service', 'server/index.js': 'packages/warehouse-reporting/src/server/routes/monthly-stock-movements.controller.ts', Priya: 'Priyadarshini Venkataraghavan-Montgomery' }
-  const longer = (j) => JSON.parse(Object.entries(LONG).reduce((x, [k, v]) => x.replaceAll(k, v), JSON.stringify(j)))
+  // (What was put away above is back, for the file's name.)
+  const longer = (j) => { const x = JSON.parse(Object.entries(LONG).reduce((y, [k, v]) => y.replaceAll(k, v), JSON.stringify(j))); return x.away ? { ...x, away: [] } : x }
   const change = async (c) => { for (const u of [/\/api\/insights\/story$/, /\/api\/insights\/findings$/, /\/api\/insights\/you$/]) await changeAnswer(c, u, longer) }
   for (const phone of [false, true]) {
     const w = await open(kit, { phone, change })
     for (const tab of ['overview', 'meetings']) {
       await w.go(tab)
+      if (phone && tab === 'overview') await w.press(w.p.locator('.rp-prompt .rp-fold').first())
       const says = await w.says(w.p.locator('.ip-body'))
       ok(says.includes(LONG.Priya) && (tab === 'meetings' || (says.includes(LONG.harbor) && says.includes(LONG['server/index.js']))), `long names, ${phone ? 'phone' : 'computer'}, ${tab}: there in full`, Object.fromEntries(Object.entries(LONG).map(([k, v]) => [k, says.includes(v)])))
       for (const width of phone ? [390, 320] : [1440, 1280]) {

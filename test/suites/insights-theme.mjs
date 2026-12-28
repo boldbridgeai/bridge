@@ -25,7 +25,8 @@ people.from(+clock.at)
     if (f === 'ShareCard.jsx') continue
     // (Words in a comment aren't a colour.)
     const src = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    for (const m of src.matchAll(/#[0-9a-f]{3,8}\b(?![\w-])|\b(?:rgba?|hsla?|oklch|lab|lch)\(|(?:color|background|fill|stroke|border[\w-]*)\s*:\s*['"]?(?:white|black|red|green|blue|teal|orange|purple|yellow|pink|gray|grey)\b/gi)) found.push(`${f}: ${m[0]}`)
+    // (Nor is black to dim what's behind a dialog, or for its shadow.)
+    for (const m of src.replace(/rgb\(0 0 0 \/ \.\d+\)/g, '').matchAll(/#[0-9a-f]{3,8}\b(?![\w-])|\b(?:rgba?|hsla?|oklch|lab|lch)\(|(?:color|background|fill|stroke|border[\w-]*)\s*:\s*['"]?(?:white|black|red|green|blue|teal|orange|purple|yellow|pink|gray|grey)\b/gi)) found.push(`${f}: ${m[0]}`)
   }
   ok(!found.length, 'no colour is written into src/components/insights but in the picture to share', found)
 }
@@ -68,7 +69,7 @@ try {
   const painted = (tab) => p.evaluate((tab) => {
     const near = (a, z) => { const d = Math.abs(a - z) % 360; return Math.min(d, 360 - d) }
     const accents = ['var(--accent)', 'var(--accent-fill)'].map((v) => window.__hue(window.__var(v))[0])
-    const others = ['var(--warning)', 'var(--danger)', 'var(--success)'].map((v) => window.__hue(window.__var(v))).filter(([, s]) => s > 0.1).map(([h]) => h)
+    const others = ['var(--warning)', 'var(--critical)', 'var(--good)'].map((v) => window.__hue(window.__var(v))).filter(([, s]) => s > 0.1).map(([h]) => h)
     const own = tab === 'usage' ? new Set([1, 2, 3, 4, 5, 6, 7, 8, 'other'].map((n) => window.__var(`var(--series-${n})`).slice(0, 3).join())) : new Set()
     const out = { accent: 0, warns: [], own: 0, odd: [] }
     const seen = (css, what) => {
@@ -79,7 +80,8 @@ try {
       const [h, s] = window.__hue(c)
       if (s < 0.14) return
       if (own.has(c.slice(0, 3).join())) { out.own++; return }
-      if (accents.some((a) => near(a, h) <= 14)) { out.accent++; return }
+      // (A faint one is mostly the page under it, and the page has a trace of its own.)
+      if (accents.some((a) => near(a, h) <= (s < 0.2 ? 24 : 14))) { out.accent++; return }
       if (others.some((a) => near(a, h) <= 10) && /fx-|in-stop|stop|error|danger|warn/.test(what)) { out.warns.push(what); return }
       out.odd.push(`${what} ${css}`)
     }

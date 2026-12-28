@@ -133,8 +133,12 @@ try {
       await proj.first().locator('button').click()
       ok(await proj.count() === n, 'and clicked again, lets go')
       // Accounts by the colours they have in the rest of the app.
-      const acct = await card(us, 'accounts').locator('[data-acct]').evaluateAll((els) => els.map((e) => [e.dataset.acct, e.querySelector('.us-sw') && getComputedStyle(e.querySelector('.us-sw')).backgroundColor]))
-      ok(acct.length >= 2 && new Set(acct.map(([, c]) => c)).size === acct.length, 'each account by its own colour', acct)
+      // (Each agent's are told apart among themselves, beside the agent's own mark: usage-accounts.mjs.)
+      const acct = await card(us, 'accounts').locator('[data-acct]').evaluateAll((els) => els.map((e) => [e.dataset.acct, e.querySelector('.us-sw') && getComputedStyle(e.querySelector('.us-sw')).backgroundColor, !!e.querySelector('.pv-tile, .agent-mark, svg, img')]))
+      const { accounts } = await kit.api('/accounts')
+      const slot = (id) => accounts.find((a) => a.id === id)?.color || 1
+      const want = await us.evaluate((e, ns) => ns.map((n) => { const i = document.createElement('i'); i.style.background = `var(--series-${n})`; e.append(i); const c = getComputedStyle(i).backgroundColor; i.remove(); return c }), acct.map(([id]) => slot(id)))
+      ok(acct.length >= 2 && acct.every(([, c, mark], i) => c === want[i] && mark), 'each account by its agent\'s mark and the colour it has everywhere in the app', [acct, want])
       await pick(card(us, 'days'), 'cost')
       ok(/average cost/.test(await text(card(us, 'weekdays'))), 'Daily by model\'s figure is By weekday\'s too', await text(card(us, 'weekdays')))
       await pick(card(us, 'days'), 'tokens')
