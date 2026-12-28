@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import AgentMark from '../settings/agentMark.jsx'
 import { api, usePoll, refetch } from '../../api.js'
-import { t, tx } from '../../i18n/index.js'
+import { t } from '../../i18n/index.js'
 import { meetingsAt, openProjectMemory } from '../memory/open.js'
 import { openMeetings } from '../meetings/recording.jsx'
 import { StartAgent } from '../meetings/work.jsx'
@@ -10,7 +10,7 @@ import { mailtoOf } from '../mail/ReplyAssist.jsx'
 import { makeRoutine, forTonight } from '../routineDraft.js'
 import { Menu } from './parts.jsx'
 import { shortDay } from './week.js'
-import { says, briefly, ruleOf, goesIn, letter, quiet, listed } from './says.js'
+import { says, ruleOf, goesIn, letter, quiet, listed } from './says.js'
 import { Strip, Asks, Files, Saw, Lanes, Carried, Nights, Chain, Dots, Since } from './evidence.jsx'
 import './findings.css'
 
@@ -18,10 +18,10 @@ import './findings.css'
 // you, the best first and largest, each a sentence, why, what shows it (evidence.jsx), and a button that
 // does something about it (says.js). Nothing to say is said in a line. The numbers are under them
 // (parts.jsx).
-const send = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }))
+export const send = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }))
 // What was found last, at once, and again once it's been looked for behind it. set: the answer to something
 // pressed here, until the next look.
-const PATH = '/insights/findings'
+export const PATH = '/insights/findings'
 export function useFindings() {
   const [soon, setSoon] = useState(false)
   const { data, error, refresh } = usePoll(PATH, soon ? 2500 : 5 * 60 * 1000)
@@ -31,13 +31,13 @@ export function useFindings() {
 }
 
 // Its conversation, opened where it was left.
-async function openTalk(r) {
+export async function openTalk(r) {
   const out = await api('/sessions/resume', { method: 'POST', body: { kind: r.kind, sessionId: r.sid, cwd: r.cwd, label: r.name } })
   send('bridge-open-agent', { paneId: out.paneId })
 }
 
 // What shows it, for each.
-function Evidence({ f, open }) {
+export function Evidence({ f, open }) {
   if (f.id === 'told') return <Strip rows={f.from} onOpen={open} line={t('A dot for each conversation you said it in')} />
   if (f.id === 'wall') return <><pre className="fd-error">{f.line}</pre><Strip rows={f.from} onOpen={open} line={t('A dot for each conversation it came up in')} /></>
   if (f.id === 'helped') return <Strip rows={[...f.from, ...f.marks.filter((m) => !f.from.some((r) => Date.parse(r.at) === m)).map((m) => ({ at: new Date(m).toISOString(), name: f.text }))].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))} onOpen={(r) => r.sid && open(r)} days={30 + f.days} split={{ at: Date.parse(f.at), label: t('saved as a rule') }} line={t('A dot for each time you said it')} />
@@ -55,7 +55,7 @@ function Evidence({ f, open }) {
 
 // What its button does, where that's somewhere else in Bridge AI: New Agent with its first message written,
 // New Routine for tonight, the Settings part, or your to-dos. (What's done here opens under it: Finding.)
-const DOES = {
+export const DOES = {
   agent: (f, b) => send('bridge-new-agent', { cwd: b.cwd, prompt: b.ask }),
   handoff: () => send('bridge-open-settings', { section: 'handoff-flow' }),
   tonight: (f) => makeRoutine(forTonight({ cwd: f.where?.dir, begun: f.begun, like: f.like })),
@@ -68,8 +68,8 @@ function Button({ f, b, main, lead, onHere }) {
   return <button type="button" className={cls} data-does={b.does} onClick={() => (DOES[b.does] ? DOES[b.does](f, b) : onHere(b.does))}>{inside}</button>
 }
 
-function Rule({ f, onData, onClose }) {
-  const [text, setText] = useState(() => ruleOf(f))
+export function RuleForm({ f, text: at, onData, onClose }) {
+  const [text, setText] = useState(() => at || ruleOf(f))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const save = async (e) => {
@@ -88,7 +88,7 @@ function Rule({ f, onData, onClose }) {
   )
 }
 
-function Finding({ f, lead, onData, onDone }) {
+function Finding({ f, lead, plain, onData, onDone }) {
   const s = says(f)
   const [here, setHere] = useState(null) // what's being done about it, under it: 'rule' or 'hand'
   const [all, setAll] = useState(false)
@@ -96,14 +96,14 @@ function Finding({ f, lead, onData, onDone }) {
   const open = async (r) => { setErr(null); try { await openTalk(r) } catch (e) { setErr(e.message) } }
   const notNow = async () => { setErr(null); try { onData(await api(`${PATH}/not-now`, { method: 'POST', body: { id: f.id, key: f.key } })) } catch (e) { setErr(e.message) } }
   if (!s) return null
-  const shows = f.id !== 'yours' || f.n > 1
+  const shows = !plain && (f.id !== 'yours' || f.n > 1)
   const rows = f.from || []
   return (
-    <article className={`fd${lead ? ' lead' : ''}`} data-finding={f.id}>
+    <article className={`fd${lead ? ' lead' : plain ? ' plain' : ''}`} data-finding={f.id}>
       <div className="fd-says">
         <h3>{s.title}</h3>
         {s.why && <p>{s.why}</p>}
-        {here === 'rule' ? <Rule f={f} onData={onData} onClose={() => setHere(null)} />
+        {here === 'rule' ? <RuleForm f={f} onData={onData} onClose={() => setHere(null)} />
           : here === 'hand' ? <StartAgent id={f.item.id} item={{ key: f.item.key }} onStarted={(r) => onDone(f, r)} onCancel={() => setHere(null)} /> : (
             <div className="fd-acts">
               {s.act && <Button f={f} b={s.act} main lead={lead} onHere={setHere} />}
@@ -125,7 +125,7 @@ function Finding({ f, lead, onData, onDone }) {
 }
 
 // What was just done, over the rest: a rule kept (and where), or an agent started.
-function Done({ saved, started }) {
+export function Done({ saved, started }) {
   if (started) return <p className="small in-kept" role="status" data-started><Icon name="check" size={12} /> {t('An agent in {project} has “{what}” now.', { project: started.project, what: started.what })} <button type="button" className="link-btn" onClick={() => send('bridge-open-agent', { paneId: started.paneId })}>{t('Open')}</button></p>
   if (!saved) return null
   const where = saved.projects ? listed(saved.projects) : null
@@ -137,40 +137,30 @@ function Done({ saved, started }) {
   )
 }
 
-const TABS = { work: tx('Overview'), meetings: tx('Meetings'), usage: tx('Usage') }
-const AT = { work: 'overview', meetings: 'meetings', usage: 'usage' }
-// found: useFindings. tab: whose. most: how many in full. elsewhere: the best of the other tabs in a line
-// each, going there; with nothing of its own to say, the first of them in full instead (Overview). A
-// reminder of something you know (yours) is never the large one. children: under the line there is when
-// there's nothing to say.
-export default function Findings({ found, tab, most = 4, elsewhere = false, children }) {
+// Insights › Meetings' own (tab: 'meetings'), the best first and largest, and Overview's From Your Meetings
+// (plain: without what shows each, which is a tab away). found: useFindings. most: how many. A reminder of
+// something you know (yours) is never the large one. Nothing to say is said in a line.
+export default function Findings({ found, tab, most = 4, plain = false, children }) {
   const { data, error, set } = found
   const [started, setStarted] = useState(null)
   const onDone = useCallback(async (f, r) => {
     setStarted({ key: f.key, project: r.agent?.projectName, what: f.text || f.items?.[0]?.text, paneId: r.agent?.paneId })
     try { set(await api(`${PATH}/again`, { method: 'POST' })) } catch { /* the next look has it */ }
   }, [set])
-  if (error && !data) return <p className="error-text small" role="alert">{t('What\'s worth knowing couldn\'t be looked for: {why}', { why: error })}</p>
-  if (!data?.list) {
-    return data?.trouble ? <p className="error-text small" role="alert">{t('What\'s worth knowing couldn\'t be looked for: {why}', { why: data.trouble })}</p>
-      : data ? <p className="fd-none" role="status" data-looking>{t('Looking through your last 30 days with agents. The first time takes a minute or so.')}</p> : <div className="fd-wait" />
-  }
-  const list = data.list.filter((f) => f.key !== started?.key)
-  const others = Object.keys(TABS).filter((x) => x !== tab)
-  const mine = list.filter((f) => f.tab === tab).slice(0, most)
-  const best = elsewhere ? others.map((x) => list.find((f) => f.tab === x)).filter(Boolean) : []
-  const shown = mine.length ? mine : elsewhere ? list.filter((f) => f.tab === best[0]?.tab).slice(0, 2) : []
-  const other = best.filter((f) => !shown.includes(f))
+  if (!data?.list) return <Looking found={found} />
+  const shown = data.list.filter((f) => f.tab === tab && f.key !== started?.key).slice(0, most)
   return (
-    <section className="fds" data-section="findings" aria-label={t('Worth knowing')}>
-      <Done saved={data.saved} started={started} />
-      {shown.map((f, i) => <Finding key={`${f.id}:${f.key}`} f={f} lead={i === 0 && f.id !== 'yours'} onData={set} onDone={onDone} />)}
-      {!shown.length && <div className="fd-none" data-quiet><p>{quiet(tab, data.basis)}</p>{children}</div>}
-      {other.length > 0 && (
-        <ul className="fd-else">
-          {other.map((f) => <li key={f.tab}><button type="button" onClick={() => send('bridge-insights-at', { section: AT[f.tab] })}><b>{t(TABS[f.tab])}</b><span>{briefly(f)}</span><Icon name="chevron" size={13} /></button></li>)}
-        </ul>
-      )}
+    <section className={`fds${plain ? ' plain' : ''}`} data-section={plain ? undefined : 'findings'} aria-label={t('Worth knowing')}>
+      <Done saved={plain ? null : data.saved} started={started} />
+      {shown.map((f, i) => <Finding key={`${f.id}:${f.key}`} f={f} plain={plain} lead={!plain && i === 0 && f.id !== 'yours'} onData={set} onDone={onDone} />)}
+      {!plain && !shown.length && <div className="fd-none" data-quiet><p>{quiet(tab, data.basis)}</p>{children}</div>}
+      {error && !shown.length && <p className="error-text small" role="alert">{t('What\'s worth knowing couldn\'t be looked for: {why}', { why: error })}</p>}
     </section>
   )
+}
+// Before the first look is done, or when it couldn't be.
+export function Looking({ found: { data, error } }) {
+  const why = error && !data ? error : data?.trouble
+  return why ? <p className="error-text small" role="alert">{t('What\'s worth knowing couldn\'t be looked for: {why}', { why })}</p>
+    : data ? <p className="fd-none" role="status" data-looking>{t('Looking through your last 30 days with agents. The first time takes a minute or so.')}</p> : <div className="fd-wait" />
 }

@@ -64,10 +64,8 @@ const SAY = {
   }),
   room: (f) => ({
     title: t('{out} was stopped by its limit for {time}. {free} never hit one.', { out: f.out.name, free: f.free.name, time: time(f.ms) }),
-    why: [
-      f.usual ? t('That was {n} times in 30 days. Your agents worked {during} in those hours; at the same hours of other weekdays and weekends, it\'s about {usual}.', { n: f.times, during: time(f.during), usual: time(f.usual) }) : t('That was {n} times in 30 days.', { n: f.times }),
-      t('Bridge AI can move the work over by itself when a limit stops it.'),
-    ].join(' '),
+    // (so: what happened alone, where the button for it is somewhere else.)
+    so: f.usual ? t('That was {n} times in 30 days. Your agents worked {during} in those hours; at the same hours of other weekdays and weekends, it\'s about {usual}.', { n: f.times, during: time(f.during), usual: time(f.usual) }) : t('That was {n} times in 30 days.', { n: f.times }),
     act: { does: 'handoff', label: t('Set Up the Handoff'), icon: 'repeat' },
   }),
   start: (f) => ({

@@ -2,11 +2,12 @@
    (parts.jsx, .in-*), so they read as one page: one width, the period at the top, a headline, tiles,
    parts under a heading, rows with a bar, columns, and More. What only one tab has is after them:
    Overview's .iy-*, .ip-learn and the write-up's .ins-* (styles.css); Share Your Week (ShareCard.jsx) last.
-   A colour means one thing: the app's blue your agents' work, teal your meetings; lighter is the other
-   part of the same (agents with you there, meetings not in a series). */
-.ip { --in-rest: color-mix(in srgb, var(--ink-3) 30%, var(--pane)); --in-stop: color-mix(in srgb, var(--warning) 20%, var(--pane)); --in-agents: var(--accent-fill); --in-there: color-mix(in srgb, var(--accent-fill) 42%, var(--pane)); --in-meet: #0f9d8a; --in-once: color-mix(in srgb, var(--in-meet) 42%, var(--pane)); height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ip { --in-there: color-mix(in srgb, var(--accent-fill) 58%, var(--pane)); --in-meet: #1a9f8b; --in-once: color-mix(in srgb, var(--in-meet) 55%, var(--pane)); } }
-:root[data-theme="dark"] .ip { --in-there: color-mix(in srgb, var(--accent-fill) 58%, var(--pane)); --in-meet: #1a9f8b; --in-once: color-mix(in srgb, var(--in-meet) 55%, var(--pane)); }
+   Every colour is the theme's: the accent (--accent, the readable one in each theme and mode) for what a
+   chart is about, a lighter strength of it (--in-other, 3:1 on the pane) for the other part, and
+   neutrals of the text's for the rest, so a theme or an accent of your own shows here at once (suites/insights-theme.mjs). */
+.ip { --in-agents: var(--accent); --in-other: color-mix(in srgb, var(--accent) 72%, var(--pane)); --in-rest: color-mix(in srgb, var(--ink-3) 30%, var(--pane)); --in-stop: color-mix(in srgb, var(--warning) 20%, var(--pane));
+  --in-tone-1: var(--accent); --in-tone-2: var(--in-other); --in-tone-3: color-mix(in srgb, var(--accent) 45%, var(--ink)); --in-tone-4: color-mix(in srgb, var(--ink-3) 76%, var(--pane)); --in-tone-5: var(--in-rest);
+  height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
 .ip .pane-head .seg button { height: 28px; }
 .ip .pane-sub .sub-where { max-width: none; flex: 0 1 auto; }
 /* Three short names: they stay beside a Today panel, where other panes' tabs are icons alone. */
@@ -16,7 +17,7 @@
    one is as wide as the others. scrollbar-gutter isn't kept by every browser here.) */
 .ip-body { flex: 1; min-height: 0; overflow-y: scroll; overscroll-behavior: contain; padding: 26px max(24px, calc((100% - 980px) / 2)) 48px; container: insights / inline-size; }
 .ip-body p { margin: 0; }
-.in-page, .ip .mi, .ip .ustats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
+.in-page, .ip .mi { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
 /* The period, and at the other end what else can be asked. */
 .in-range { font-variant-numeric: tabular-nums; }
 .in-bar-end { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -50,8 +51,9 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-name small { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .in-share { height: 6px; border-radius: 3px; background: var(--pane-3); overflow: hidden; }
 .in-share i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--in-agents); }
-.in-rows[data-tone="meet"] .in-share i { background: var(--in-meet); }
-.in-rows[data-tone="you"] .in-share i { background: var(--in-there); }
+/* (People, without the colours of their own Meetings gives them.) */
+.ip .mi-av { background: color-mix(in srgb, var(--accent) 14%, var(--pane)); }
+.in-rows[data-tone="you"] .in-share i { background: var(--in-other); }
 [data-nobar] .in-share { visibility: hidden; }
 .in-val { text-align: right; white-space: nowrap; font-weight: 500; }
 .in-val small { display: inline-block; min-width: 58px; font-size: 12px; font-weight: 400; color: var(--ink-3); }
@@ -63,9 +65,9 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-keys > span { display: inline-flex; align-items: center; gap: 6px; }
 .in-keys i { width: 9px; height: 9px; border-radius: 2px; }
 .in-chart i[data-part] { background: var(--in-agents); }
-.in-chart i[data-part="there"] { background: var(--in-there); }
-.in-chart i[data-part="meet"] { background: var(--in-meet); }
-.in-chart i[data-part="once"] { background: var(--in-once); }
+.in-chart i[data-part="there"] { background: var(--in-other); }
+.in-chart i[data-part="meet"] { background: var(--in-agents); }
+.in-chart i[data-part="once"] { background: var(--in-other); }
 .in-plot { position: relative; display: flex; align-items: flex-end; padding-right: 48px; border-bottom: 1px solid var(--line-2); }
 .in-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .in-line i { position: absolute; right: 0; top: 3px; font: 11px var(--font); font-style: normal; color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -80,7 +82,6 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-ticks span { flex: 1; min-width: 0; display: flex; justify-content: center; white-space: nowrap; font-size: 11px; color: var(--ink-3); height: 15px; }
 .in-ticks .ahead { opacity: .5; }
 .in-table { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); contain: strict; white-space: nowrap; }
-.us-heat[data-tone="meet"] { --hm-1: color-mix(in srgb, var(--in-meet) 28%, var(--pane)); --hm-2: color-mix(in srgb, var(--in-meet) 52%, var(--pane)); --hm-3: color-mix(in srgb, var(--in-meet) 76%, var(--pane)); --hm-4: var(--in-meet); }
 /* Worth Trying: what it is and why, one button, and a ⋯ for the rest. */
 .in-tries { list-style: none; margin: 0; padding: 0; display: grid; }
 .in-try { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 20px; padding: 11px 0; border-top: 1px solid var(--line); }
@@ -108,6 +109,34 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-empty.quiet > svg { display: none; }
 .in-empty.quiet .in-empty-title { font-size: 14px; }
 .in-empty.quiet .btn { margin-top: 6px; }
+/* ---------- Usage ---------- */
+/* As it was in Today: a bar, cards close together, the year first (UsageStats.jsx). */
+.ip .ustats { flex: none; padding: 0; overflow: visible; gap: 12px; }
+.us-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.us-bar-end { margin-left: auto; }
+.us-pick .menu { left: 0; right: auto; max-width: min(320px, 80vw); }
+.us-grid > .us-card:last-child:nth-child(even) { grid-column: 1 / -1; } /* (one left over has the row to itself) */
+.us-trend { position: relative; }
+.us-trend svg { display: block; }
+.us-trend .axis-label { fill: var(--ink-3); font-size: 11px; font-family: var(--font); font-variant-numeric: tabular-nums; }
+.us-trend .grid { stroke: var(--line); stroke-width: 1; }
+.us-trend .hit { fill: transparent; }
+.us-trend rect.hl { opacity: .8; }
+.ustats [data-tone="1"] { --is: var(--in-tone-1); } .ustats [data-tone="2"] { --is: var(--in-tone-2); } .ustats [data-tone="3"] { --is: var(--in-tone-3); } .ustats [data-tone="4"] { --is: var(--in-tone-4); } .ustats [data-tone="5"] { --is: var(--in-tone-5); }
+.us-trend rect[data-tone] { fill: var(--is); }
+.ustats :is(i, span)[data-tone] { background: var(--is); }
+.us-row { width: 100%; display: grid; grid-template-columns: minmax(90px, 1.2fr) minmax(40px, 1fr) 54px 54px; gap: 10px; align-items: center; min-height: 28px; padding: 5px 6px; border-radius: 7px; text-align: left; font-size: 12.5px; color: var(--ink); }
+button.us-row:hover { background: var(--pane-2); }
+.us-row.on { background: var(--accent-soft); }
+.us-row-name { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
+.us-row-name > :is(svg, img, i) { flex: none; color: var(--ink-3); }
+.us-row-num { text-align: right; font-size: 12px; white-space: nowrap; }
+.us-more { padding: 4px 6px; }
+.ustats .us-note { margin: 8px 6px 0; }
+.us-cols-read { position: absolute; top: 0; right: 0; font-size: 11.5px; color: var(--ink-2); }
+.ustats .us-col-label { white-space: nowrap; overflow: visible; }
+.us-every { padding: 14px; }
+.us-every .in-head h3 { font-size: 13px; font-weight: 600; }
 /* ---------- Overview ---------- */
 .iy-trouble { display: grid; gap: 6px; }
 .iy-trouble p { display: flex; gap: 8px; font-size: 13px; line-height: 1.45; }
@@ -156,7 +185,7 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .app.narrow .ip .pane-head .seg button span { display: block; max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
 .app.narrow .ip .small-seg button { font-size: 12.5px; }
 .ip.phone .ip-body { padding: 12px 16px 32px; }
-.ip.phone :is(.in-page, .mi, .ustats) { gap: 24px; }
+.ip.phone :is(.in-page, .mi) { gap: 24px; }
 .ip.phone .in-period { flex: 1 1 auto; display: flex; }
 .ip.phone .in-period button { flex: 1 1 0; justify-content: center; padding: 0 6px; white-space: nowrap; }
 @media (max-width: 359px) { .ip.phone .in-period { flex-basis: 100%; } }
@@ -171,6 +200,13 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .ip.phone .in-more-btn { min-height: 44px; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
 .ip.phone .in-more-btn .muted { flex-basis: 100%; }
 .ip.phone .in-pick { height: 40px; font-size: 16px; }
+.ip.phone .us-bar .seg { flex: 1 1 100%; display: flex; order: 2; }
+.ip.phone .us-bar .seg:first-child { flex: 1 1 0; order: 0; }
+.ip.phone .us-bar-end { order: 1; }
+.ip.phone .us-bar > :is(.us-pick, .link-btn) { order: 3; }
+.ip.phone .us-bar .seg button { flex: 1 1 0; justify-content: center; }
+.ip.phone .ustats .us-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px 10px; padding: 6px 4px; }
+.ip.phone .ustats .us-row-bar { grid-row: 2; grid-column: 1 / -1; height: 4px; }
 .ip.phone .in-empty { padding: 32px 4px; }
 .ip.phone .in-empty.quiet { padding: 14px; }
 .ip.phone .iy-lines li { align-items: flex-start; }

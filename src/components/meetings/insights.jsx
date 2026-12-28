@@ -107,9 +107,9 @@ function HourMap({ cells }) {
   const hv = hover && by.get(hover.d * 24 + hover.h)
   const legend = t('Less {scale} More').split('{scale}')
   // Drawn once its room is known, so it's never wider than the card for a moment.
-  if (!width) return <div className="us-heat mi-heat" data-tone="meet" ref={ref} />
+  if (!width) return <div className="us-heat mi-heat" ref={ref} />
   return (
-    <div className="us-heat mi-heat" data-tone="meet" ref={ref}>
+    <div className="us-heat mi-heat" ref={ref}>
       <svg width={W} height={H} role="img" aria-label={t('Time in meetings by weekday and hour')} onPointerLeave={() => setHover(null)}>
         {Array.from({ length: n }, (_, i) => h0 + i).filter((h) => h % every === 0).map((h) => <text key={h} x={LEFT + (h - h0) * (cw + GAP)} y={10} className="axis-label">{hourName(h)}</text>)}
         {Array.from({ length: 7 }, (_, d) => <text key={d} x={0} y={TOP + d * (ch + GAP) + ch - 4} className="axis-label">{weekday(d)}</text>)}
@@ -142,12 +142,12 @@ export const Avatar = ({ id, name, big = false }) => <span className={`mi-av${bi
 // The series and the people that take the most of it, each opening where it leads.
 const Series = ({ data, onOpen }) => (
   <Part id="series" title={t('Series')} end={<span className="muted small">{t('{pct}% of the time', { pct: pct(data.recurring.seconds, data.seconds) })}</span>}>
-    <Rows tone="meet" rows={data.series.map((s) => ({ key: s.key, name: s.title, sub: meetingsN(s.n), value: time(s.seconds * 1000), share: s.seconds / (data.series[0].seconds || 1), title: t('Open the latest, {date}', { date: day(s.last) }), onClick: () => onOpen?.(s.id) }))} />
+    <Rows rows={data.series.map((s) => ({ key: s.key, name: s.title, sub: meetingsN(s.n), value: time(s.seconds * 1000), share: s.seconds / (data.series[0].seconds || 1), title: t('Open the latest, {date}', { date: day(s.last) }), onClick: () => onOpen?.(s.id) }))} />
   </Part>
 )
 const People = ({ data, onPerson, onPeople }) => (
   <Part id="people" title={t('People')} end={data.met.n > Math.min(5, data.people.length) && <button type="button" className="link-btn mi-all" onClick={onPeople}>{t('All {n} people', { n: num(data.met.n) })}</button>}>
-    <Rows tone="meet" rows={data.people.slice(0, 5).map((p) => ({ key: p.id, icon: <Avatar id={p.id} name={p.name} />, name: p.name, sub: meetingsN(p.n), value: time(p.s * 1000), share: p.s / (data.people[0].s || 1), title: t('Open {name}', { name: p.name }), onClick: () => onPerson?.(p.id) }))} />
+    <Rows rows={data.people.slice(0, 5).map((p) => ({ key: p.id, icon: <Avatar id={p.id} name={p.name} />, name: p.name, sub: meetingsN(p.n), value: time(p.s * 1000), share: p.s / (data.people[0].s || 1), title: t('Open {name}', { name: p.name }), onClick: () => onPerson?.(p.id) }))} />
   </Part>
 )
 // A day of the week's average.
@@ -233,7 +233,7 @@ export function InsightsView({ found, onPerson, onOpen, onPeople }) {
             {data.meetings >= ENOUGH && <Weekdays data={data} />}
             {known.length > 0 && (
               <Part id="talk" title={t('Your Share of the Talk')} end={<span className="muted small">{t('by kind of meeting')}</span>}>
-                <Rows tone="meet" rows={known.map((k) => ({ key: k.id, name: t(KINDS[k.id]), title: t(KIND_WHY[k.id]), sub: meetingsN(k.n), value: `${pct(k.you, k.talk)}%`, share: k.you / k.talk }))} />
+                <Rows rows={known.map((k) => ({ key: k.id, name: t(KINDS[k.id]), title: t(KIND_WHY[k.id]), sub: meetingsN(k.n), value: `${pct(k.you, k.talk)}%`, share: k.you / k.talk }))} />
               </Part>
             )}
             <Signals s={data.signals} />
@@ -268,7 +268,7 @@ function Signals({ s }) {
   if (!list.length) return null
   return (
     <Part id="signals" title={t('In Your Meetings')}>
-      <Rows tone="meet" most={9} rows={list.map((x) => ({ key: x.id, icon: <Icon name={x.icon} size={15} />, name: x.name, sub: x.how, value: x.value, share: x.of || 0, data: { 'data-signal': x.id, ...(x.of == null ? { 'data-nobar': '' } : {}) } }))} />
+      <Rows most={9} rows={list.map((x) => ({ key: x.id, icon: <Icon name={x.icon} size={15} />, name: x.name, sub: x.how, value: x.value, share: x.of || 0, data: { 'data-signal': x.id, ...(x.of == null ? { 'data-nobar': '' } : {}) } }))} />
     </Part>
   )
 }

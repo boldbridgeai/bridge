@@ -7,8 +7,8 @@ import { SPANS } from './week.js'
 
 // What Insights' three tabs are made of (insights.css .in-*), so they read as one page: the bar with the
 // period, the headline, tiles, a part with its heading, rows with a bar, columns, More at the foot, and
-// what stands in an empty place. A colour means one thing everywhere: your agents' (solid with you away,
-// lighter with you there), and meetings'.
+// what stands in an empty place. A chart's colours are the theme's accent for what it's about and a
+// lighter strength of it for the other part (insights.css).
 
 // A round number at or above x (1, 2, 2.5 or 5 times a power of ten), for the top of a chart.
 export const nice = (x) => { if (!(x > 0)) return 1; const p = 10 ** Math.floor(Math.log10(x)); return [1, 2, 3, 4, 5, 6, 8, 10].map((k) => k * p).find((v) => v >= x * 0.999) }

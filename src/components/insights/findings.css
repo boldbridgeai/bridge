@@ -51,7 +51,7 @@
 .fx-key i { width: 9px; height: 9px; border-radius: 2px; background: var(--in-agents); }
 .fx-key i.b { background: var(--in-rest); }
 .fx-key i.stop { background: var(--in-stop); }
-.fx-key i.dot { border-radius: 50%; background: var(--in-meet); }
+.fx-key i.dot { border-radius: 50%; background: var(--in-agents); }
 .fx-key i.dot.open { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
 .fx-key i.level { width: 14px; height: 0; border-radius: 0; background: none; border-top: 1px dashed var(--ink-2); }
 .fx-dot { cursor: pointer; }
@@ -92,7 +92,7 @@
 .fx-night.hot rect:last-of-type { filter: brightness(.8); }
 .fx-check { fill: none; stroke: var(--good); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .fx-item { fill: var(--pane); stroke: var(--ink-3); stroke-width: 1.5; cursor: pointer; }
-.fx-item.done { fill: var(--in-meet); stroke: none; }
+.fx-item.done { fill: var(--in-agents); stroke: none; }
 .fx-item.hot { stroke: var(--ink); stroke-width: 2; }
 .fx-asks { width: 100%; border-collapse: collapse; font-size: 13px; }
 .fx-asks :is(th, td) { padding: 5px 0; text-align: left; font-weight: 400; vertical-align: middle; }
@@ -106,10 +106,10 @@
 .fx-asks tfoot td { color: var(--ink-3); font-size: 12.5px; }
 .fx-chain { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .fx-chain li { position: relative; padding-top: 24px; min-width: 0; }
-.fx-chain li::before { content: ''; position: absolute; top: 6px; left: 0; right: 0; height: 2px; background: var(--in-meet); }
+.fx-chain li::before { content: ''; position: absolute; top: 6px; left: 0; right: 0; height: 2px; background: var(--in-agents); }
 .fx-chain li:last-child::before { right: auto; width: 0; }
-.fx-chain li::after { content: ''; position: absolute; top: 1px; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--in-meet); box-shadow: 0 0 0 2px var(--pane); }
-.fx-chain li:last-child::after { background: var(--pane); box-shadow: inset 0 0 0 2.5px var(--in-meet), 0 0 0 2px var(--pane); }
+.fx-chain li::after { content: ''; position: absolute; top: 1px; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--in-agents); box-shadow: 0 0 0 2px var(--pane); }
+.fx-chain li:last-child::after { background: var(--pane); box-shadow: inset 0 0 0 2.5px var(--in-agents), 0 0 0 2px var(--pane); }
 .fx-chain button { display: grid; gap: 3px; padding-right: 18px; text-align: left; font-size: 13.5px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
 .fx-chain time { font-size: 12px; color: var(--ink-3); }
 .fx-chain button:hover span { color: var(--accent); }
@@ -118,8 +118,8 @@
 .fx-said { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .fx-met { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .fx-met time { font-size: 12px; color: var(--ink-3); margin-right: 4px; }
-.fx-met i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--in-meet); }
-.fx-met i.said { background: var(--in-meet); width: 11px; height: 11px; }
+.fx-met i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--in-agents); }
+.fx-met i.said { background: var(--in-agents); width: 11px; height: 11px; }
 .fx-since small { font-size: 12.5px; color: var(--ink-3); }
 
 /* ---------- The numbers under them ---------- */

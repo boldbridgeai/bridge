@@ -27,6 +27,7 @@ import { totals } from './made.js'
 import * as projMemory from './projmemory.js'
 import * as projects from './projects.js'
 import * as findings from './findings.js'
+import * as report from './report.js'
 import { written, sentences } from './written.js'
 import { projectAt } from './agentnote.js'
 
@@ -231,7 +232,7 @@ export function routes(app, wrap, o) {
   let trouble = null
   // (Pressed: what it changed is in the answer, so one already under way is waited for first.)
   const afresh = async () => { if (going) await going.catch(() => {}); return given(await again()) }
-  const given = (k) => ({ list: k ? k.list : null, basis: k?.basis || null, updating: !!going || insights.updating(), ...(trouble && !k ? { trouble } : {}) })
+  const given = (k) => ({ list: k ? k.list : null, work: k?.work || [], basis: k?.basis || null, updating: !!going || insights.updating(), ...(trouble && !k ? { trouble } : {}) })
   const last = () => { const k = findings.kept(); return k && k.basis?.words === insights.words().on ? k : null }
   const at = (req) => { const f = (last()?.list || []).find((x) => x.id === String(req.body?.id || '') && x.key === String(req.body?.key || '')); if (!f) throw fail('That isn\'t here any more', 404); return f }
   app.get('/api/insights/findings', wrap(async (req) => {
@@ -244,6 +245,8 @@ export function routes(app, wrap, o) {
     }
     return given(last())
   }))
+  // ---------- The report (report.js) ----------
+  app.get('/api/insights/report', wrap(async (req) => { yours(req); return report.view() }))
   // Looked for again now: after something done about one here (an action item handed on).
   app.post('/api/insights/findings/again', wrap(async (req) => { yours(req); return afresh() }))
   app.post('/api/insights/findings/not-now', wrap(async (req) => {

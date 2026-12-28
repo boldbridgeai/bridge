@@ -8,8 +8,8 @@ import { openMeeting } from '../meetings/recording.jsx'
 
 // What each finding shows for itself (Findings.jsx): one drawing a finding, made for the point it makes,
 // so none is a chart you'd have to read twice. A dot, a row or a meeting that stands for something opens
-// it. A colour means one thing: blue your agents, teal your meetings, amber stopped by a limit; grey is
-// what it's held against.
+// it. Its colours are the theme's (insights.css): the accent for what it's about, amber for
+// stopped by a limit, and grey for what it's held against.
 const DAY = 864e5
 const clock = (t0) => new Date(t0).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
 const dayStart = (t0) => { const d = new Date(t0); d.setHours(0, 0, 0, 0); return d.getTime() }

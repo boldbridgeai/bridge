@@ -11,7 +11,7 @@ import { Days, time } from './charts.jsx'
 import { said, actOf, going, unit, FOCUS } from './coach.js'
 import { IN_MORE } from './open.js'
 import { Menu, Numbers, Part, Rows, More } from './parts.jsx'
-import Findings from './Findings.jsx'
+import Report, { useReport } from './Report.jsx'
 import { defaultWeek, range, num, useSpan } from './week.js'
 import OverviewMore from './OverviewMore.jsx'
 import YearMap, { ymd, enough } from './YearMap.jsx'
@@ -46,7 +46,7 @@ function numbers(w) {
   const d = w.done
   return [
     ...COUNTS.filter(([k]) => d?.[k] > 0).filter(([k], i, all) => !(k === 'opened' && all.some(([x]) => x === 'merged'))).slice(0, 2).map(([k, label]) => ({ id: k, label: t(label), value: num(d[k]) })),
-    w.agents.ms > 0 && { id: 'worked', label: t('Agents worked'), value: time(w.agents.ms), sub: w.agents.sessions === 1 ? t('{n} session', { n: 1 }) : t('{n} sessions', { n: num(w.agents.sessions) }) },
+    w.agents.ms > 0 && { id: 'worked', label: t('Agents worked'), value: time(w.agents.ms), sub: w.agents.sessions === 1 ? t('1 conversation') : t('{n} conversations', { n: num(w.agents.sessions) }) },
     w.away.ms > 60000 && { id: 'away', label: t('While you were away'), value: time(w.away.ms) },
     w.meetings?.n > 0 && { id: 'met', label: t('Meetings'), value: num(w.meetings.n), sub: time(w.meetings.seconds * 1000) },
   ].filter(Boolean)
@@ -93,7 +93,7 @@ function YourYear({ year }) {
         {has.map(([k, l]) => <button key={k} type="button" role="tab" data-year={k} aria-selected={k === key} className={k === key ? 'on' : ''} onClick={() => setPick(k)}>{t(l)}</button>)}
       </div>
     )}>
-      <YearMap values={new Map(Object.entries(by))} label={t(label)} tone={key === 'meetings' ? 'meet' : 'agents'} tip={(d) => by[d] > 0 && <div><b>{fmt(by[d])}</b></div>} />
+      <YearMap values={new Map(Object.entries(by))} label={t(label)} tip={(d) => by[d] > 0 && <div><b>{fmt(by[d])}</b></div>} />
     </Part>
   )
 }
@@ -199,6 +199,7 @@ const First = () => <button type="button" className="btn" data-start onClick={st
 // Your Week), null until it's in. at: a part asked for, once: { s }.
 export default function Overview({ you, data, found, at, onData, onChanged, refresh, setFast, onShare }) {
   const first = fresh(you)
+  const { data: report } = useReport()
   const [span, setSpan] = useSpan()
   const [more, setMore] = useState(() => IN_MORE.has(at?.s))
   useEffect(() => { if (IN_MORE.has(at?.s)) setMore(true) }, [at])
@@ -206,32 +207,30 @@ export default function Overview({ you, data, found, at, onData, onChanged, refr
   const go = (s) => { setMore(true); setTimeout(() => document.querySelector(`.ip [data-section="${s}"]`)?.scrollIntoView({ block: 'start' }), 60) }
   const share = defaultWeek({ now: { sessions: you.now.agents.sessions } })
   const inMore = <OverviewMore you={you} w={you.month} which={share} data={data} refresh={refresh} setFast={setFast} onChanged={onChanged} bare={!!first} />
+  const menu = [
+    { label: t('Monday\'s Notification'), icon: 'bell', run: () => settings('notifications') },
+    { label: t('The Record of Your Time'), icon: 'clock', run: () => go('record') },
+  ]
   if (first === 'none') {
     return <>
       <Trouble list={you.trouble} />
-      <Findings found={found} tab="work" elsewhere><First /></Findings>
+      <Report found={found} you={you} menu={menu}><First /></Report>
       <More what={t('The record of your time')} open={more} setOpen={setMore}>{inMore}</More>
     </>
   }
   const dates = w.weekly || daysOf(w)
   return <>
     <Trouble list={you.trouble} />
-    <Findings found={found} tab="work" elsewhere>{first && <First />}</Findings>
-    <Numbers range={span} onRange={setSpan} dates={range(w)} figures={numbers(w)} end={<>
-      {data?.week?.[share]?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(share)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}
-      <Menu label={t('Insights options')} items={[
-        { label: t('Write It Up'), icon: 'sparkle', run: () => go('writeup') },
-        { label: t('Monday\'s Notification'), icon: 'bell', run: () => settings('notifications') },
-        { label: t('The Record of Your Time'), icon: 'clock', run: () => go('record') },
-      ]} />
-    </>}>
+    <Report found={found} you={you} menu={menu} end={data?.week?.[share]?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(share)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}>{first && <First />}</Report>
+    <Numbers range={span} onRange={setSpan} dates={range(w)} figures={numbers(w)}>
       {!numbers(w).length && <p className="muted small" data-range>{t('Nothing in these days.')}{span !== '365' ? ` ${t('A longer range has the ones before them.')}` : ''}</p>}
       {w.agents.ms > 0 && (
         <Part id="days" title={t('Agents at Work')}>
           <Days dates={dates} weekly={!!w.weekly} today={w.today} label={w.weekly ? t('Hours a week') : t('Hours a day')} parts={[{ key: 'away', label: t('While you were away'), values: w.away.daily }, { key: 'there', label: t('With you there'), values: w.agents.daily.map((v, i) => Math.max(0, v - w.away.daily[i])) }]} />
         </Part>
       )}
-      {w.projects.filter((p) => p.name).length > 1 && <Projects w={w} />}
+      {/* (With nothing written, What You Worked On is these projects already.) */}
+      {report?.report && w.projects.filter((p) => p.name).length > 1 && <Projects w={w} />}
       <YourYear year={you.year} />
     </Numbers>
     <More what={t('Things to keep an eye on, time saved, each week, a write-up')} open={more} setOpen={setMore}><Worth data={you} onData={onData} />{inMore}</More>
