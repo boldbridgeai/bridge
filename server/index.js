@@ -6332,7 +6332,7 @@ const onlyItself = (req) => { if (viaMachine(req) && !computerItself(req)) throw
 const nameKey = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || String(s || '').trim()
 const namedAs = (d) => [...relay.status().devices.filter((x) => x.id !== d.id), ...machines.list().filter((m) => d.kind !== 'computer' || (d.relay && m.relay !== d.relay)), { name: relay.thisName() }]
   .find((x) => nameKey(x.name) === nameKey(d.name))?.name || null
-const newDevices = () => relay.status().devices.filter((d) => d.fresh).map(({ id, name, kind, relay: at, addedAt, through }) => ({ id, name, kind, relay: at, addedAt, same: namedAs({ id, name, kind, relay: at }), machine: kind === 'computer' ? machines.list().find((m) => m.relay === at)?.id || null : null, ...(through ? { through: through.name || null } : {}) }))
+const newDevices = () => relay.status().devices.filter((d) => d.fresh).map(({ id, name, kind, relay: at, addedAt, askedBy, through }) => ({ id, name, kind, relay: at, addedAt, askedBy: askedBy || null, same: namedAs({ id, name, kind, relay: at }), machine: kind === 'computer' ? machines.list().find((m) => m.relay === at)?.id || null : null, ...(through ? { through: through.name || null } : {}) }))
 // itself: asked by another of your computers itself, linked here, the key this one reaches it with, so
 // it can tell which device of its this one is (machines.js confirm).
 app.get('/api/machines', wrap(async (req) => {
@@ -6945,7 +6945,7 @@ relay.whenPaired((d) => {
   const out = !remote.admits(d.id)
   // (One that came through another of your computers, with the code it handed it: said which.)
   const via = d.through ? relay.deviceOf(d.through.id)?.name || 'another of your computers' : null
-  notify.send({ kind: 'machine', title: via ? `${d.name} is paired, through ${via}` : `${d.name} is paired`, body: out ? `It can't use ${relay.thisName()} until you allow it there, in Needs You. If that wasn't you, remove it in Bridge AI.` : 'If that wasn\'t you, remove it in Bridge AI.', url: '/#settings/machines', tag: `paired-${d.id}` }).catch(() => {})
+  notify.send({ kind: 'machine', title: via ? `${d.name} is paired, through ${via}` : `${d.name} is paired`, body: out ? `It can't use ${relay.thisName()} until you allow it there, in Needs You. If that wasn't you, remove it in Bridge AI.` : d.askedBy === 'program' ? `It paired with a code a terminal or a program on ${relay.thisName()} asked for. If that wasn't you, remove it in Bridge AI.` : 'If that wasn\'t you, remove it in Bridge AI.', url: '/#settings/machines', tag: `paired-${d.id}` }).catch(() => {})
 })
 // A device removed: its notifications stop too. A phone: the ones it paired on your other computers
 // through this one go too (machines.js forgetPhone), as they came only through it.
@@ -7323,7 +7323,16 @@ app.post('/api/home-widgets/:id/press', featureOff('home'), wrap(async (req) => 
 app.post('/api/relay/deploy', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.deploy({ method: req.body?.method, token: req.body?.token, account: req.body?.account })) }))
 app.post('/api/relay/update', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.update()) }))
 // review: the code for a computer set up for others to try (bridge-ai pair --review; relay.js).
-app.post('/api/relay/pair', wrap(async (req) => { onComputer(req); if (!req.body?.stop && !req.body?.review?.stop) agentHold(req); const rv = req.body?.review; if (rv) return rv.stop ? relay.stopReview() : relay.reviewPair(rv); return relayFor(req, await (req.body?.stop ? relay.stopPairing() : relay.pair({ window: signWindow(req) }))) }))
+app.post('/api/relay/pair', wrap(async (req) => {
+  onComputer(req)
+  if (!req.body?.stop && !req.body?.review?.stop) agentHold(req)
+  const rv = req.body?.review
+  if (rv) return rv.stop ? relay.stopReview() : relay.reviewPair(rv)
+  // (Who asks: each has a code of its own, and a device says which it paired with: relay.js pairings.)
+  const window = signWindow(req)
+  const asked = typeof req.query.asked === 'string' ? req.query.asked : null
+  return relayFor(req, await (req.body?.stop ? relay.stopPairing({ window, asked }) : relay.pair({ by: window ? 'window' : req.viaPage && await windowkey.none() ? 'page' : 'program', asked })))
+}))
 app.post('/api/relay/awake', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.setAwake(!!req.body?.on)) }))
 app.post('/api/relay/forget', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.forget()) }))
 // A phone can also remove itself (when it forgets this computer); another computer, only itself
