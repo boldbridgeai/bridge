@@ -165,7 +165,7 @@ import * as signing from './signing.js'
 import * as signPhone from './signphone.js'
 import * as signStore from './signstore.js'
 import * as windowkey from './windowkey.js'
-import { provenDevice, ITSELF } from './relayproof.js'
+import { provenDevice, onlyProven, ITSELF } from './relayproof.js'
 import { LEFT } from './inbox.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
@@ -377,8 +377,8 @@ agentMemory.configure({
   // (Who's a person here, whether there's an app to be one in, and the files as Bridge AI makes them.)
   person: (req) => personHere(req), noApp: () => windowkey.noneNow(), appKnown: () => windowkey.knownSoon(), thisName: () => relay.thisName(),
   template: (name) => chiefTemplates(name, cfg),
-  // (Whether a pane's agent was running before this server was. One it's reopening starts anew.)
-  wasRunning: (pane) => { const w = rt.whence?.(pane); return !w?.unknown && !(w?.startedAt >= performance.timeOrigin) },
+  // (Whether a pane's agent is known to have been started since this server was: herdr can't say.)
+  startedSince: (pane) => { const w = rt.whence?.(pane); return !!w && !w.unknown && !w.exact && w.startedAt >= performance.timeOrigin },
   // (When its program was started (ms), where that's known: herdr says only since when it was seen.)
   startedAt: (pane) => { const w = rt.whence?.(pane); return w?.exact ? 0 : w?.startedAt || 0 },
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
@@ -637,6 +637,8 @@ const app = express()
 // by its cause (failures.js), from the first thing that can answer.
 app.use(errorPages)
 failures.plainAnswers(app, { areaOf: (p) => AREAS.find(([re]) => re.test(p))?.[1] || null })
+// (Which device a request is from: only as the relay proves it, for everything that reads it after.)
+app.use((req, res, next) => { onlyProven(req); next() })
 app.use(guard.http)
 app.use(auth.http)
 // Which Devices May Connect, for everything after this (letin.js).
@@ -717,15 +719,18 @@ app.use((req, res, next) => ((req.method === 'POST' && PERSON_SENDS.test(req.pat
 // known to be yours, it isn't yours alone: agentmemory.js givenBack, fromLog. Nor is Continue, pressed or
 // typed, on what somebody else had sent.)
 const NUDGE = 'Continue from where you stopped.'
-const CARRIES_ON = /^\s*continue(?: from where you stopped)?[.!]?\s*$/i
+const CARRIES_ON = /^\s*(?:please,? )?(?:continue|go on|carry on|keep going)(?: with (?:that|this|it))?(?: from where you stopped)?(?:,? please)?[.!]*\s*$/i
 const lastSaid = (a) => { try { const m = transcript(a).messages.findLast((x) => x.role === 'user'); return m ? { text: m.text, at: Date.parse(m.ts) || 0 } : null } catch { return null } }
 const wasOthers = (pane, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => agentMemory.isChief(pane, a) && agentMemory.wasOthers(pane, () => lastSaid(a))
 const takenUp = (pane, text, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => { try { return agentMemory.isChief(pane, a) && agentMemory.fromLog(transcript(a).messages, text) } catch { return false } }
-app.use('/api/agents/:pane', (req, res, next) => {
+app.use('/api/agents/:pane', async (req, res, next) => {
   const text = origin.mine(origin.current()) && typeof req.body?.text === 'string' ? req.body.text : null
   if (text == null) return next()
-  if (agentMemory.cameBack(req.params.pane, text) || takenUp(req.params.pane, text)) return origin.withOthers(next)
-  return CARRIES_ON.test(text) && wasOthers(req.params.pane) ? origin.withOthers(next, 'mid') : next()
+  // (Not in the last look at the fleet, as just after Bridge AI starts: looked up.)
+  const pane = req.params.pane
+  const a = lastFleet?.agents?.find((x) => x.paneId === pane) || await findAgent(pane).catch(() => undefined)
+  if (agentMemory.cameBack(pane, text) || takenUp(pane, text, a)) return origin.withOthers(next)
+  return CARRIES_ON.test(text) && wasOthers(pane, a) ? origin.withOthers(next, 'mid') : next()
 })
 // Say it, then send (talk.js): work a Chief of Staff hands out (bridge send, new or delegate, each
 // naming its thread) while its last line is one said out loud is held a moment, shown everywhere
@@ -1329,7 +1334,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   // so it doesn't make what the agent was started with yours. From anyone else it's typing like any other.)
   const who = origin.whose(req)
   if (req.body?.setup && MINE.has(who)) await rt.input(req.params.pane, steps)
-  else await typesIn(who, req.params.pane, steps, async () => { origin.typing(req, req.params.pane, steps); await rt.input(req.params.pane, steps); origin.typed(req, req.params.pane, steps) })
+  else await typesIn(who, req.params.pane, steps, async (as) => { origin.typing(as, req.params.pane, steps); await rt.input(req.params.pane, steps); origin.typed(as, req.params.pane, steps) })
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
   if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps); if (steps.some((s) => s?.keys?.map?.((k) => String(k).toLowerCase()).includes('enter') || /[\r\n]/.test(s?.text || ''))) typedIn.set(req.params.pane, Date.now()) }
@@ -2595,14 +2600,20 @@ async function chiefPane(pane) {
   if (a) { notChiefs.set(pane, Date.now()); if (notChiefs.size > 200) notChiefs.delete(notChiefs.keys().next().value) }
   return false
 }
-// Typed in a pane's terminal, by who (origin.whose), type putting it there. A program's words are noted
-// on Chief of Staff's pane as they go in (origin.stray), and take their turn there as a message does, so
-// none slip into one of yours on its way.
+// Typed in a pane's terminal, by who (origin.whose), type putting it there (as: whose it goes in as). A
+// program's words are noted on Chief of Staff's pane as they go in (origin.stray), and take their turn there
+// as a message does, so none slip into one of yours on its way. A line of yours typed there is known as yours
+// from then on, as one sent from Chat is (sent: the steps as you made them, drafts.js yourLines).
 const MINE = new Set(['person', 'page'])
-async function typesIn(who, pane, steps, type) {
-  const yours = MINE.has(who)
-  if ((yours && !origin.entered(steps)) || !(await chiefPane(pane)) || yours) return type()
-  return onPane(pane, () => { origin.stray(pane, steps.reduce((n, st) => n + (typeof st?.text === 'string' ? st.text.length : 0) + (Array.isArray(st?.keys) ? st.keys.length : 0), 0)); return type() })
+async function typesIn(who, pane, steps, type, sent = steps) {
+  if (!MINE.has(who)) {
+    if (!(await chiefPane(pane))) return type('bridge')
+    return onPane(pane, () => { origin.stray(pane, steps.reduce((n, st) => n + (typeof st?.text === 'string' ? st.text.length : 0) + (Array.isArray(st?.keys) ? st.keys.length : 0), 0)); return type('bridge') })
+  }
+  if (!(origin.entered(steps) ? await chiefPane(pane) : agentMemory.isChief(pane))) return type(who)
+  const lines = drafts.yourLines(pane, sent)
+  agentMemory.wentIn(pane, who, ...lines)
+  return type(lines.some((l) => CARRIES_ON.test(l)) && wasOthers(pane) ? 'mid' : who)
 }
 // A line of yours about to go in where a program left words: the box is emptied first, so they don't go
 // with it. What showed there comes back, for the app to give back. One that can't be told to be empty
@@ -2834,7 +2845,7 @@ app.post('/api/agents/:pane/keys', wrap(async (req) => {
   // (Answering a permission prompt, or Claude Code's modes cycled toward asking for nothing: while an
   // agent has this screen, with someone at it.)
   await inputHold(req, req.params.pane, { keys })
-  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async () => { await rt.keys(req.params.pane, keys); origin.pressed(req, req.params.pane, keys) })
+  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async (as) => { await rt.keys(req.params.pane, keys); origin.pressed(as, req.params.pane, keys) })
   touched(req.params.pane)
   drafts.typed(req.params.pane, [{ keys }])
   answeredFrom(req, req.params.pane)
@@ -2855,7 +2866,7 @@ app.post('/api/agents/:pane/stop', wrap(async (req) => {
     await rt.keys(a.paneId, [k])
   }
   // (Stopped, it puts back in its box what it was holding, which may have been a program's.)
-  if (agentMemory.seen(a.paneId, a) && !(MINE.has(origin.whose(req)) && origin.attended(a.paneId))) origin.stray(a.paneId)
+  if (agentMemory.seen(a.paneId, a) && !(MINE.has(origin.whose(req)) && !wasOthers(a.paneId, a))) origin.stray(a.paneId)
   touched(a.paneId, a)
   answeredFrom(req, a.paneId)
   return { ok: true, keys }
@@ -3096,9 +3107,9 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const want = text != null && asksAgain(text, was?.text, askedIn(was)) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
   let it
   try { it = queue.edit(req.params.pane, req.params.id, text != null ? { text, asks: !!want } : req.body?.now === true ? { now: true } : { editing: !!req.body?.editing }) } catch (e) {
-    // (Gone as it was meanwhile, the page puts your change in the message box: with a program's words in it, if it was one's.)
-    const went = e.code === 'gone' && text != null && queue.went(req.params.pane, req.params.id)
-    if (went && !MINE.has(went.origin) && await chiefPane(req.params.pane)) agentMemory.givenBack(req.params.pane, went.text)
+    // (Gone meanwhile, sent or taken back, the page puts your change in the message box: with somebody
+    // else's words in it, if it had any, or if that isn't known any more.)
+    if (e.code === 'gone' && text != null && await chiefPane(req.params.pane)) for (const w of queue.othersIn(req.params.id) || [text]) agentMemory.givenBack(req.params.pane, w)
     throw e
   }
   if (text != null && !same) screenUse.forget(req.params.id)
@@ -3993,9 +4004,10 @@ app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
   // (To an agent, with the meeting's words: not a line of yours.)
   const placed = origin.asBridge(() => meetItems.answerTask(it.id, text, { allowed: aiConsent.allowedNow() }))
   if (placed) { const r = await placed; engaged.task(it.id); homeList.forget(); return { ok: true, sent: true, ...r } }
-  // (shown: what it waits on you for, as the page had it. Changed since, by a program, say, it isn't what
-  // you answered.)
-  if (typeof req.body?.shown === 'string' && req.body.shown !== (it.needs || '')) throw Object.assign(new Error('What that task waits on you for changed after it was shown to you. Look it over, then send your answer again.'), { status: 409, code: 'changed' })
+  // (shown: what it waits on you for, and title: its name, as the page had them. Changed since, by a
+  // program, say, it isn't what you answered.)
+  const shown = (v, now) => typeof v !== 'string' || v === (now || '')
+  if (!shown(req.body?.shown, it.needs) || !shown(req.body?.title, it.title)) throw Object.assign(new Error('That task changed after it was shown to you. Look it over, then send your answer again.'), { status: 409, code: 'changed' })
   // Its title and what it waits on you for are mostly not your words: Chief of Staff's, a meeting's or a
   // program's. Those stay out of your line, which is yours alone then: it has the task's number, and Chief
   // of Staff reads the task on its own list.
@@ -4045,10 +4057,10 @@ app.get('/api/events', (req, res) => {
   res.fleetDeltas = req.query.d === '1'
   clients.add(res)
   wakeFleet()
-  if (res.fleetDeltas) nudgeWhileWatched()
   // Usage stats: a phone's visit over Tailscale (one through a relay is counted as its link opens).
   if (!req.headers['x-bridge-relay'] && guard.viaTailnet(req)) counts.phoneVisit('tailnet').catch(() => {})
   if (res.fleetDeltas) res.write(`event: feed\ndata: ${JSON.stringify({ fd: 1, changed: Object.keys(nudged) })}\n\n`)
+  if (res.fleetDeltas) nudgeWhileWatched()
   if (res.fleetDeltas && letGo.loading().length) res.write(`event: loading\ndata: ${JSON.stringify({ list: letGo.loading() })}\n\n`)
   if (lastFleet) sendFleet([res], lastFleet)
   if (res.fleetDeltas) { beat(res, true); beatPages() }
@@ -4187,6 +4199,7 @@ let nudging = null
 const deltaPages = () => { for (const c of clients) if (c.fleetDeltas) return true; return false }
 function nudgeWhileWatched() {
   if (nudging) return
+  nudge() // (as it is now: what changes from here on is told, to the first page there is too)
   nudging = setInterval(() => { if (!deltaPages()) { clearInterval(nudging); nudging = null; return } nudge() }, 1500)
   nudging.unref?.()
 }
@@ -6444,12 +6457,12 @@ app.get('/api/panes', wrap(async () => ({ panes: (await rt.fleet()).panes || [] 
 app.post('/api/panes/:pane/text', wrap(async (req) => {
   const text = String(req.body?.text ?? '')
   const steps = [{ text }, ...(req.body?.enter ? [{ keys: ['enter'] }] : [])]
-  await typesIn(origin.whose(req), req.params.pane, steps, async () => {
-    origin.typing(req, req.params.pane, steps)
+  await typesIn(origin.whose(req), req.params.pane, steps, async (as) => {
+    origin.typing(as, req.params.pane, steps)
     if (text && req.body?.enter) await typeLine(req.params.pane, text, { fresh: false })
     else if (text) await rt.text(req.params.pane, text)
     else if (req.body?.enter) await rt.paneKeys(req.params.pane, ['enter'])
-    origin.typed(req, req.params.pane, steps)
+    origin.typed(as, req.params.pane, steps)
   })
   touched(req.params.pane)
   return { ok: true }
@@ -6468,7 +6481,7 @@ app.post('/api/panes/:pane/attach-pass', wrap((req) => {
 app.post('/api/panes/:pane/keys', wrap(async (req) => {
   const keys = (req.body?.keys || []).map(String)
   if (!keys.length || !keys.every((k) => ALLOWED_KEYS.test(k))) throw new Error('Unsupported key')
-  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async () => { await rt.paneKeys(req.params.pane, keys); origin.pressed(req, req.params.pane, keys) })
+  await typesIn(origin.whose(req), req.params.pane, [{ keys }], async (as) => { await rt.paneKeys(req.params.pane, keys); origin.pressed(as, req.params.pane, keys) })
   touched(req.params.pane)
   return { ok: true }
 }))
@@ -11639,11 +11652,12 @@ const upgrades = [
     // (Yours while no agent has this screen: it could type in that window.)
     typed: (pane, by, data, enter, put) => {
       const from = by && !(by.here && agentAtIt('computer')) ? by.by : null
-      return typesIn(from, pane, [{ text: data }, ...(enter ? [{ keys: ['enter'] }] : [])], () => { if (enter) origin.before(pane, from); put(); if (enter) origin.submitted(pane, from) })
+      return typesIn(from, pane, [{ text: data }, ...(enter ? [{ keys: ['enter'] }] : [])], (as) => { if (enter) origin.before(pane, as); put(); if (enter) origin.submitted(pane, as) }, [{ raw: data }])
     },
   })]] : []),
 ]
 const onUpgrade = async (req, socket, head) => {
+  onlyProven(req)
   if (!(await guard.upgrade(req)) || !pages.upgrade(req)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy() }
   if (!auth.upgrade(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy() }
   // A device not let in here (letin.js). Anything that goes wrong deciding: the socket goes, never the server.
