@@ -307,7 +307,9 @@ else {
     for (let j = i + 1; j < a.length && (!a[j].trim() || a[j].startsWith(`${m[1]}  `)); j++) body.push(a[j].slice(m[1].length + 2))
     runs.push(body.join('\n'))
   })
-  ok(/\npermissions:\n {2}contents: read\n(?! )/.test(code) && (code.match(/permissions:/g) || []).length === 1 && !/secrets\.|secrets:|github\.token/.test(code), 'the workflow can read the code and nothing else, and has no secrets')
+  const [, due, chat] = /\n {2}due:\n([\s\S]*?)\n {2}chat:\n([\s\S]*)$/.exec(code) || []
+  ok(!!chat && /\npermissions:\n {2}contents: read\n(?! )/.test(code) && !/permissions:|github\.token|GH_TOKEN/.test(chat) && !/secrets\.|secrets:/.test(code), 'the job a CLI runs in can read the code and nothing else, with no token and no secrets')
+  ok(!!due && /\n {4}permissions:\n {6}actions: read\n {4}\S/.test(due) && (code.match(/permissions:/g) || []).length === 2 && !/uses:|docker|npm|node /.test(due), 'the one that asks whether today\'s is done, on a machine of its own, can only read the runs, and downloads nothing')
   ok(runs.length >= 5 && runs.every((r) => !r.includes('${{')), 'what\'s typed into it never becomes part of a shell line', runs.filter((r) => r.includes('${{')).join('\n'))
   if (!IS_WIN) ok(runs.every((r) => spawnSync('bash', ['-n'], { input: r }).status === 0), 'and its shell lines are whole')
   const others = fs.readdirSync(dir).filter((f) => f !== 'cli-versions.yml').map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')
@@ -315,7 +317,23 @@ else {
   ok(uses.length && uses.every((u) => /@[0-9a-f]{40}$/.test(u) && others.includes(u)), 'its actions are pinned as the other workflows\' are', uses.join(', '))
   ok(/npm install [^\n]*--ignore-scripts/.test(code) && (code.match(/docker run /g) || []).length === 2 && (code.match(/docker run [^\n]*--network none --read-only --cap-drop ALL --security-opt no-new-privileges/g) || []).length === 2, 'the CLI is downloaded without its scripts, and runs and is read only in containers with no network')
   ok(/if \[ "\$CLI" = agy \]; then node scripts\/chatlogs\.mjs download "\$RUNNER_TEMP\/cli"; exit; fi/.test(code) && !/install\.sh|\bcurl\b|\bwget\b|\bnpx\b/.test(code), 'Antigravity CLI is downloaded by this repo\'s own script, not by Google\'s installer')
-  ok(/\n {2}schedule:\n {4}- cron: '\d+ \d+ \* \* \*'/.test(code) && /ANY_AGE: \$\{\{ inputs\.any-age \|\| github\.event_name == 'schedule' \}\}/.test(code), 'it runs every day, on the newest versions; run by hand, a version waits its 14 days unless it\'s told otherwise')
+  ok(/\n {2}schedule:\n {4}- cron: '\d+ [\d,]+ \* \* \*'/.test(code) && /ANY_AGE: \$\{\{ inputs\.any-age \|\| github\.event_name == 'schedule' \}\}/.test(code), 'it runs every day, on the newest versions; run by hand, a version waits its 14 days unless it\'s told otherwise')
+  // The first try GitHub starts does the day's check, the others see it's done (gh and date stand in:
+  // run 1 is this one, each other id with how many CLIs it took through; 'x' when GitHub doesn't say).
+  if (!IS_WIN) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-due-'))
+    fs.writeFileSync(path.join(dir, 'date'), '#!/bin/sh\necho 2026-12-28T00:00:00Z\n', { mode: 0o755 })
+    fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\n[ "$RUNS" = x ] && exit 1\ncase "$2" in\n*/jobs*) for r in $RUNS; do case "$2" in */runs/${r%%:*}/jobs*) [ "${r#*:}" = x ] && exit 1; echo "${r#*:}";; esac; done;;\n*) for r in $RUNS; do echo "${r%%:*}"; done;;\nesac\n', { mode: 0o755 })
+    const today = (event, seen) => {
+      const out = path.join(dir, 'out')
+      fs.writeFileSync(out, '')
+      const r = spawnSync('bash', ['-e', '-c', runs.find((x) => x.includes('GITHUB_OUTPUT') && x.includes('EVENT'))], { env: { PATH: `${dir}:${process.env.PATH}`, EVENT: event, REPO: 'o/r', RUNS: seen, GITHUB_RUN_ID: '1', GITHUB_OUTPUT: out }, encoding: 'utf8' })
+      return r.status === 0 ? fs.readFileSync(out, 'utf8').trim() : `exit ${r.status} ${r.stderr}`
+    }
+    const got = [['schedule', '1:4'], ['schedule', '1:0 2:0 3:0'], ['schedule', '1:0 2:0 3:4'], ['workflow_dispatch', '1:0 3:4'], ['schedule', 'x'], ['schedule', '1:0 2:x']].map(([e, r]) => today(e, r))
+    ok(got.join() === 'yes=true,yes=true,yes=false,yes=true,yes=true,yes=true', 'four tries a day and one check: a try is skipped once another took the CLIs through it, never because others were skipped, by hand it always runs, and it runs when GitHub doesn\'t say', got)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
   const first = runs.findIndex((r) => /chatlogs\.mjs version/.test(r))
   const guard = (cli, asked) => spawnSync('bash', ['-e', '-c', runs[first].replace(/^node .*$/m, 'echo taken')], { env: { PATH: process.env.PATH, CLI: cli, ASKED: asked, ANY_AGE: 'false' }, encoding: 'utf8' })
   if (!IS_WIN) ok(guard('claude', '').stdout === 'taken\n' && guard('codex', '0.180.0').stdout === 'taken\n' && guard('agy', '').stdout === 'taken\n' && guard('grok', '1.0.116').stdout === 'taken\n' && ['latest', '1.2.3; id', '--any-age', '1.2.3-beta.1', '$(id)', '1.2.3\nid'].every((v) => { const g = guard('claude', v); return g.status === 1 && !g.stdout.includes('taken') }) && guard('sh', '').status === 1, 'and a version is checked to be a plain number before anything uses it')
