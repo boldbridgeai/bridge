@@ -120,9 +120,9 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
   }
 
   // The waits answered from here (`${paneId}@${seq}`): off the list at once, however long the
-  // agent's screen takes to redraw (a terminal on Windows can take a while). A new question is a new
-  // wait (its seq), so it shows.
-  const answered = new Set()
+  // agent's screen takes to redraw (a terminal on Windows can take a while). A new question shows: in a
+  // new wait (its seq), or in the same one, asked the moment the last was answered.
+  const answered = new Map() // `${paneId}@${seq}` -> the question answered (its id)
   let last = { at: 0, items: null, p: null }
   let gen = 0 // a look begun before an answer isn't kept after it
   async function build() {
@@ -130,18 +130,22 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     if (f.down) return []
     const out = []
     const live = new Set((f.agents || []).map((a) => `${a.paneId}@${a.seq}`))
-    for (const k of answered) if (!live.has(k)) answered.delete(k)
+    for (const k of answered.keys()) if (!live.has(k)) answered.delete(k)
     for (const a of f.agents || []) {
       const handoff = exhaustedOf?.(a.paneId) || null
       if (a.status !== 'blocked' && a.status !== 'done' && !handoff?.exhausted) continue
-      if (a.status === 'blocked' && answered.has(`${a.paneId}@${a.seq}`)) continue
+      const q = a.status === 'blocked' ? await questionOf(a) : null
+      if (a.status === 'blocked' && answered.has(`${a.paneId}@${a.seq}`)) {
+        if (!q?.id || q.id === answered.get(`${a.paneId}@${a.seq}`)) continue
+        answered.delete(`${a.paneId}@${a.seq}`)
+      }
       let p = null
       if ((a.status === 'done' || handoff?.exhausted) && !a.cloud) {
         const key = `${a.paneId}@${a.seq}`
         if (!said.has(key)) { try { said.set(key, preview(a)) } catch { said.set(key, null) } }
         p = said.get(key)
       }
-      const it = itemOf(a, { q: a.status === 'blocked' ? await questionOf(a) : null, p, handoff })
+      const it = itemOf(a, { q, p, handoff })
       if (it) out.push({ ...it, seen: engaged?.of(a) || null })
     }
     const ids = new Set(out.map((i) => i.id))
@@ -176,7 +180,9 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     if (n === 'approve' && approve) { await approve(paneId); return { ok: true, answered: 'approve' } }
     if (!paneId || !qid || n == null) return { ok: false, why: 'changed' }
     const r = await pick(String(paneId), { seq: seq == null ? null : Number(seq), qid: String(qid), n: String(n) })
-    if (r.ok && seq != null) answered.add(`${paneId}@${Number(seq)}`)
+    if (r.ok && seq != null) answered.set(`${paneId}@${Number(seq)}`, String(qid))
+    // (What it asks now is read again, not kept from before: it may ask the next thing already.)
+    for (const k of asked.keys()) if (k.startsWith(`${paneId}@`)) asked.delete(k)
     forget()
     return r
   }

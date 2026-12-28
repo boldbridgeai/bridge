@@ -67,6 +67,10 @@
 //                                           if none), the way Claude Code does: 1 or 2 goes ahead,
 //                                           3 or Esc doesn't; the key is noted in ~/claude-answers.log
 //                                           (with the command), then it works a moment and is done
+//   claude --session-id <id> "ask-each <command> | <command> ..."  the same for each in turn, the
+//                                           next the moment one's answered, with nothing in between,
+//                                           each a command of 13 lines that differ only in the first
+//                                           (each: true in the log)
 //   claude --session-id <id> "fix"       a fix, done as Claude Code logs one: your message, its plan
 //                                           (TodoWrite), a search, a read, the tests run and failing,
 //                                           an edit to billing/ledger.py (its patch in the result), the
@@ -374,8 +378,22 @@ const padding = (mb) => { const line = JSON.stringify({ type: 'api-request-blob'
 // Its screen first, so its footer is up before the log is done.
 const limited = /limit$/.test(message)
 const stuck = message === 'stuck weekly limit'
-const asks = /^ask\b/.test(message) ? message.slice(3).trim() || 'npm run deploy' : null
-if (asks) {
+const asks = /^ask\b(?!-)/.test(message) ? message.slice(3).trim() || 'npm run deploy' : null
+const each = /^ask-each\b/.test(message) ? message.slice(8).split('|').map((x) => x.trim()) : null
+if (each) {
+  const show = () => process.stdout.write(`\x1b[2J\x1b[H${each.length ? ['✻ Brewed for 8s', '', rule, ' Bash command', '', `   ${each[0]}`, ...Array.from({ length: 12 }, (_, i) => `   echo step ${i + 1} of the release`), '',
+    ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, always', '   3. No, and tell Claude what to do differently (esc)', ''].join('\r\n') : `All done.\r\n\r\n✻ Brewed for 9s\r\n${rule}\r\n❯ \x1b[7m \x1b[27m\r\n${rule}\r\n`}`)
+  if (process.stdin.isTTY) process.stdin.setRawMode(true)
+  process.stdin.on('data', (d) => {
+    for (const k of String(d).match(/[123]|\x1b/g) || []) {
+      if (!each.length) return
+      fs.appendFileSync(path.join(os.homedir(), 'claude-answers.log'), JSON.stringify({ key: k === '\x1b' ? 'esc' : k, command: each.shift(), each: true }) + '\n')
+    }
+    show()
+  })
+  show()
+  setInterval(() => {}, 1 << 30)
+} else if (asks) {
   // A permission prompt under its rule, as Claude Code draws one, until a key answers it.
   process.stdout.write(['✻ Brewed for 8s', '', rule, ' Bash command', '', `   ${asks}`, '   Run what it asked for', '', ' Do you want to proceed?',
     ' ❯ 1. Yes', `   2. Yes, and don't ask again for ${asks.split(' ')[0]} commands`, '   3. No, and tell Claude what to do differently (esc)', ''].join('\r\n'))

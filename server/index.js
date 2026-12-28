@@ -865,7 +865,9 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const steps = Array.isArray(req.body?.steps) ? req.body.steps.slice(0, 200) : []
   if (!req.body?.setup) answeredFrom(req, req.params.pane)
   if (req.body?.atPrompt && draftIn(await rt.read(req.params.pane, 30)) === null) return { ok: false, notAtPrompt: true }
-  if (req.body?.expect && typeof req.body.expect === 'object' && !sameQuestion(parseScreen(await rt.read(req.params.pane, 60)), req.body.expect)) return { ok: false, changed: true }
+  const expect = req.body?.expect && typeof req.body.expect === 'object' ? req.body.expect : null
+  const same = async () => !expect || sameQuestion(parseScreen(await rt.read(req.params.pane, 60)), expect)
+  if (!(await same())) return { ok: false, changed: true }
   if (req.body?.setup) {
     const was = answered.get(req.params.pane)
     if (was?.setup === req.body.setup && Date.now() - was.at < 4000) return { ok: false, already: true }
@@ -880,6 +882,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const lines = Math.min(Number(want?.lines) || 300, 20000)
   const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
+  if (!(await same())) return { ok: false, changed: true } // (again, right before it's typed)
   await rt.input(req.params.pane, steps)
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).

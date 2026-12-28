@@ -13,7 +13,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
-import { parseScreen } from '../src/components/questionParse.js'
+import { parseScreen, markOf } from '../src/components/questionParse.js'
 
 const channels = new Set()
 export const use = (channel) => { channels.add(channel); return channel }
@@ -114,7 +114,8 @@ export function question(ansi) {
       simple = picks?.map(([o, title]) => (q.arrows ? { n: `@${o.i}`, title, steps: arrowSteps(q, o) } : { n: o.n, title })) || null
     }
   }
-  const id = crypto.createHash('sha256').update(JSON.stringify([q.kind, q.title, q.ask, q.tabs.map((t) => t.label), q.options.map((o) => [o.n, o.label, o.desc]), !!q.other, !!q.chat])).digest('base64url').slice(0, 22)
+  // (All of it, what it's about included: two commands or two edits that end alike are two questions.)
+  const id = crypto.createHash('sha256').update(markOf(q)).digest('base64url').slice(0, 22)
   return { text, id, simple }
 }
 // A cloud agent (cloud.js) has no screen: it says what it's waiting for itself. Nor does a
@@ -190,7 +191,16 @@ export async function answer(t, ctx = {}) {
 // (qid, and seq: the wait it was asked in). The needs-you inbox answers this way too (needsyou.js).
 // Turned down, it says what changed (what): the agent's gone, isn't waiting (its state), waits
 // anew, asks something else, or has no such answer.
-export async function pick(paneId, { seq, qid, n }) {
+// One at a time for each agent: it may ask its next question the moment this one's answered, in the
+// same wait, so an answer from another device at that moment is checked against what's up by then.
+const turns = new Map() // paneId -> the answer being typed
+export function pick(paneId, o) {
+  const p = (turns.get(paneId) || Promise.resolve()).then(() => typeIt(paneId, o))
+  const over = p.catch(() => {}).then(() => { if (turns.get(paneId) === over) turns.delete(paneId) })
+  turns.set(paneId, over)
+  return p
+}
+async function typeIt(paneId, { seq, qid, n }) {
   if (!rt) return { ok: false, why: 'changed', what: 'gone' }
   const a = (await rt.fleet()).agents.find((x) => x.paneId === paneId)
   if (!a || a.status !== 'blocked' || (seq != null && a.seq !== seq)) return { ok: false, why: 'changed', what: !a ? 'gone' : a.status !== 'blocked' ? a.status : 'another wait' }
