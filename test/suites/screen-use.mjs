@@ -282,8 +282,6 @@ try {
 
   // A phone, paired before any guardrail is set (one paired after starts New, not let in).
   const ph = phoneOf(await linkKept(studio, rs.url, { name: 'Phone', about: { name: 'Phone' } }))
-  // One a program paired by itself, never kept.
-  const theirs = await linkAs(rs.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Theirs', about: { name: 'Theirs' } })
   const PHONE = (await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Phone'), 8000, 200))?.id
   ok(!!PHONE, 'a phone is paired with Studio')
   // Another of your computers, linked before any guardrail too, its app's window stood in for.
@@ -295,6 +293,8 @@ try {
   await laptop.api('/setup', { name: 'Tester' })
   await laptop.you('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
   await keepNew(studio) // (Laptop used Studio's code: New there until it's kept)
+  // One a program paired by itself, never kept.
+  const theirs = await linkAs(rs.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Theirs', about: { name: 'Theirs' } })
   const S = await until(async () => (await laptop.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   ok(!!S, 'Laptop is linked with Studio')
   const A = await launch('Launch')
