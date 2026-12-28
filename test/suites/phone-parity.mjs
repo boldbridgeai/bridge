@@ -153,7 +153,8 @@ const PATHS = {
   // (server/account.js: account-ui follows it on a phone, and each way into the section and its tabs).
   'settings:account-backup': { phone: 'More › Settings › Back Up & Move' },
   'settings:account': { phone: 'More › Settings › Account & Backup › Account', accounts: true },
-  'settings:backup': { phone: 'More › Settings › Back Up & Move' },
+  'settings:backup': { phone: 'More › Settings › Back Up & Move › Back Up & Move' },
+  'settings:deleted': { phone: 'More › Settings › Back Up & Move › Recently Deleted', shows: '.modal.settings .st-tabs [role="tab"]:has-text("Recently Deleted")' },
   'settings:about': { phone: 'More › Settings › About & Updates' },
   // The sidebar's rows and tools, by their names (Rail.jsx).
   'rail:Home': { phone: 'Home', shows: '.hm', trial: 'home' },

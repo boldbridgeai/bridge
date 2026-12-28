@@ -147,6 +147,7 @@ import * as meetInsights from './meetinsights.js'
 import * as meetPrep from './meetprep.js'
 import * as meetNotes from './meetnotes.js'
 import * as meetSmart from './meetsmart.js'
+import * as trash from './trash.js'
 import * as todos from './todos.js'
 import * as reminders from './reminders.js'
 import * as speech from './speech.js'
@@ -4929,7 +4930,8 @@ app.post('/api/speech/models/:id', wrap(async (req) => { speech.fetchModel(req.p
 app.delete('/api/speech/models/:id', wrap(async (req) => { await speech.removeModel(req.params.id); return speech.status(cfg) }))
 // What earlier versions downloaded for whisper.cpp, which nothing uses now: removed when you say.
 app.delete('/api/speech/earlier', wrap(async () => { await speech.removeEarlier(); return speech.status(cfg) }))
-// Deleting a meeting, or a meeting's video (meetings.js remove, meetvideo.js remove), is for good:
+// Deleting a meeting (meetings.js remove), or a meeting's video
+// (meetvideo.js remove), and seeing, restoring or emptying what's in Recently Deleted (trash.js):
 // a person's press only, as signing checks it (personOf: this computer's own app window, or a phone
 // of yours paired here, kept and let in; while an agent has this screen, with someone at it). Never
 // a program with the key (Chief of Staff's `bridge`, `bridge-ai mcp`, a bot's tools, Terminal), an
@@ -4942,17 +4944,54 @@ function deleteNo(req, what) {
   return `Only you can delete ${what}: do it in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it. Not from a browser tab, a program or an agent.`
 }
 const deletePerson = (req, what) => { if (!personOf(req)) throw Object.assign(new Error(deleteNo(req, what)), { status: 403, code: 'person' }) }
-// The list without each meeting's pictures and files (counts only): they can be long. canDelete:
-// whether the one asking may delete (deletePerson), for the page to say where it's done instead
-// (and keepFirst, on a phone not kept yet).
+// One meeting to Recently Deleted: what's being made of it stops. -> its id there.
+const discard = (id) => { meetShrink.forget(id); try { return meetings.remove(id, { keep: true }).kept } finally { homeList.forget() } }
+// ---------- Recently Deleted (trash.js) ----------
+// What's there, put back, or deleted for good: a person's press only, as deleting is (deletePerson),
+// so a program or an agent can't read what you deleted, put it back to use it, or empty it. Anyone
+// else is told where it's done, and nothing of what's there.
+const TRASHED = 'see, restore or delete what is in Recently Deleted'
+const trashPerson = (req) => { if (!personOf(req)) throw Object.assign(new Error(keepFirst(req) ? `Keep this phone in Bridge AI on ${relay.thisName()} first: only you can ${TRASHED}, there or on a phone it keeps.` : `Only you can ${TRASHED}: do it in the Bridge AI app on ${relay.thisName()}, or on a phone paired with it. Not from a browser tab, a program or an agent.`), { status: 403, code: 'person' }) }
+app.get('/api/trash', wrap(async (req) => {
+  if (!personOf(req, { look: true })) return { days: trash.KEEP_DAYS, can: false, computer: relay.thisName(), ...(keepFirst(req) ? { keepFirst: true } : {}), items: [] }
+  const items = await trash.list()
+  return { days: trash.KEEP_DAYS, can: true, items, bytes: items.reduce((n, x) => n + x.bytes, 0) }
+}))
+// One after the other, each saying how it went: { done: [{ id, title, meeting }], failed: [{ id, error }] }.
+const eachTrashed = async (ids, fn) => {
+  const out = { done: [], failed: [] }
+  for (const id of ids) { try { out.done.push(await fn(id)) } catch (e) { out.failed.push({ id, error: e.message, ...(e.code ? { code: e.code } : {}) }) } }
+  homeList.forget()
+  return out
+}
+const trashIds = (req) => [...new Set([].concat(req.body?.ids || []).map(String))].slice(0, 500)
+// What any page may take out of a meeting (a picture, a file) comes with a key to put it back: Undo
+// works where it was done, a browser tab too, for that one and nothing else that's there.
+const undoKeys = new Map() // its id there -> its key, the last 200
+const withUndo = (r) => {
+  if (!r?.kept) return r
+  const key = randomUUID()
+  undoKeys.set(r.kept, key)
+  if (undoKeys.size > 200) undoKeys.delete(undoKeys.keys().next().value)
+  return { ...r, undo: key }
+}
+const byUndo = (req) => { const ids = trashIds(req); return ids.length > 0 && ids.every((id) => undoKeys.has(id) && undoKeys.get(id) === req.body?.keys?.[id]) }
+app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), (id) => trash.restore(id)) }))
+app.post('/api/trash/delete', wrap(async (req) => { trashPerson(req); return eachTrashed(req.body?.all === true ? (await trash.list()).map((x) => x.id) : trashIds(req), (id) => trash.purge(id)) }))
+// The list without each meeting's pictures and files (counts only): they can be long. keepDays: how
+// long a deleted one is kept in Recently Deleted (an older Bridge AI says none: it goes for good).
+// canDelete: whether the one asking may delete (deletePerson), for the page to say where it's done instead
+// (and keepFirst, on a phone not kept yet), and deleted: how many things from meetings are in
+// Recently Deleted, for who may see it.
 app.get('/api/meetings', wrap((req) => {
   const list = meetings.list()
   insightsByItself(list)
   const auto = featureOn('meeting-insights') && meetInsights.autoOn()
+  const person = !!personOf(req, { look: true })
   // mergeHint: the meeting one is the rest of (recorded during the same event, or just after), to
   // offer merging them.
   const hints = meetings.mergeHints(list)
-  return { meetings: list.map(({ captures, links, ...m }) => ({ ...m, pictures: captures?.length || 0, files: links?.length || 0, ...(hints[m.id] ? { mergeHint: hints[m.id] } : {}) })), folder: meetings.folder(), kinds: Object.entries(meetings.KINDS).map(([id, k]) => ({ id, label: k.label })), ...(auto && !auto.said ? { insightsOn: { at: auto.at, meetings: auto.meetings } } : {}), canDelete: !!personOf(req, { look: true }), ...(keepFirst(req) ? { keepFirst: true } : {}), computer: relay.thisName() }
+  return { meetings: list.map(({ captures, links, ...m }) => ({ ...m, pictures: captures?.length || 0, files: links?.length || 0, ...(hints[m.id] ? { mergeHint: hints[m.id] } : {}) })), folder: meetings.folder(), kinds: Object.entries(meetings.KINDS).map(([id, k]) => ({ id, label: k.label })), ...(auto && !auto.said ? { insightsOn: { at: auto.at, meetings: auto.meetings } } : {}), keepDays: trash.KEEP_DAYS, canDelete: person, ...(person ? { deleted: trash.count('meeting', 'video', 'picture', 'file') } : {}), ...(keepFirst(req) ? { keepFirst: true } : {}), computer: relay.thisName() }
 }))
 // The notes written before it from its calendar entry, and its template (picked then, or now, or the
 // one its name picks), come with it (meetnotes.js begin).
@@ -5022,7 +5061,7 @@ app.post('/api/meetings/bulk', wrap(async (req) => {
   if (action === 'delete') { deletePerson(req, 'meetings'); ids.sort((a, b) => whole(b) - whole(a)) }
   for (const id of ids) {
     try {
-      if (action === 'delete') { if (busy(id)) throw new Error('Still recording'); meetShrink.forget(id); meetSmart.forget(id); meetings.remove(id) }
+      if (action === 'delete') { if (busy(id)) throw new Error('Still recording'); (out.kept ||= []).push(discard(id)) }
       else if (action === 'save') await meetings.save(id)
       else if (action === 'summarize') { if (busy(id)) throw new Error('Still recording'); aiConsent.apart(() => meetings.summarize(id, { allowed })).catch(() => {}) }
       else if (action === 'transcribe') await transcribeAgain(id, { engine: req.body?.engine, localModel: req.body?.localModel, language: req.body?.language })
@@ -5622,7 +5661,7 @@ app.post('/api/meetings/:id/stop', wrap((req) => meetings.stop(req.params.id)))
 app.post('/api/meetings/:id/reopen', wrap((req) => { const m = meetings.reopen(req.params.id, { callApps: calls.now().calls.map((c) => c.app) }); meetings.askedFrom(req.params.id, ['after', 'assist', 'board'], aiConsent.fromPhone()); prompt = null; return m }))
 // A combined meeting's meetings: one more, or one taken out (the last but one separates it).
 app.post('/api/meetings/:id/parts', wrap((req) => meetings.addPart(req.params.id, String(req.body?.id || ''))))
-app.delete('/api/meetings/:id/parts/:pid', wrap((req) => meetings.removePart(req.params.id, req.params.pid)))
+app.delete('/api/meetings/:id/parts/:pid', wrap((req) => withUndo(meetings.removePart(req.params.id, req.params.pid))))
 // One meeting recorded as two (meetings.js merge): the later one becomes the next part of the
 // earlier, and Separate puts them back as two for a week. "Not the same meeting" stops suggesting
 // it; and the notice that a recording stopped when Bridge AI closed, once read.
@@ -5852,7 +5891,7 @@ app.post('/api/meetings/:id/captures/:cid/crop', express.raw({ type: () => true,
 }))
 // A note on it, or { crop }: its crop (true) or the picture as it was taken (false).
 app.patch('/api/meetings/:id/captures/:cid', wrap((req) => (typeof req.body?.crop === 'boolean' ? meetings.setCrop(req.params.id, req.params.cid, req.body.crop) : meetings.noteCapture(req.params.id, req.params.cid, req.body?.note))))
-app.delete('/api/meetings/:id/captures/:cid', wrap((req) => meetings.removeCapture(req.params.id, req.params.cid)))
+app.delete('/api/meetings/:id/captures/:cid', wrap((req) => withUndo(meetings.removeCapture(req.params.id, req.params.cid))))
 // The screen as a video (meetvideo.js, Record the screen too): started, its pieces as it records
 // and its end, then played in the meeting (the browser asks for parts of it as it seeks).
 app.post('/api/meetings/:id/videos', wrap((req) => meetVideo.start(req.params.id, req.body || {})))
@@ -5884,7 +5923,10 @@ app.post('/api/meeting-videos/reduce/cancel', wrap((req) => meetShrink.cancel({ 
 // What a Reduce Size left when Bridge AI closed in the middle of one goes as it starts (none is under
 // way yet). A meeting with a video being made smaller isn't merged or separated meanwhile.
 meetShrink.tidy().catch(() => {})
-meetings.setHelpers({ reducing: (id) => meetShrink.busy(id) })
+meetings.setHelpers({ reducing: (id) => meetShrink.busy(id), manyGone: (id, dir) => meetSmart.forget(id, dir), manyBack: (dir) => meetSmart.comeBack(dir) })
+// What was being deleted or put back when Bridge AI stopped is carried on with, and what's been in
+// Recently Deleted its 30 days goes.
+trash.recover().catch((e) => console.log(`Recently Deleted: ${e.message}`))
 // The call's sound as Bridge AI records it (a Mac), as it comes, for that video's sound: 16 kHz
 // mono 16-bit samples, until the page lets go.
 app.get('/api/meetings/:id/sound', (req, res) => {
@@ -5964,7 +6006,7 @@ app.post('/api/meetings/:id/links', wrap((req) => {
   return meetings.addLink(req.params.id, { path: req.body?.path, url: req.body?.url, name: req.body?.name, from: req.body?.from, mail: req.body?.mail })
 }))
 app.post('/api/meetings/:id/files', express.raw({ type: () => true, limit: '60mb' }), wrap((req) => meetings.keepFile(req.params.id, String(req.query.name || 'File'), req.body)))
-app.delete('/api/meetings/:id/links/:lid', wrap((req) => meetings.removeLink(req.params.id, req.params.lid)))
+app.delete('/api/meetings/:id/links/:lid', wrap((req) => withUndo(meetings.removeLink(req.params.id, req.params.lid))))
 app.post('/api/meetings/:id/links/:lid/open', wrap((req) => { hereOnly(req, 'Open it'); return meetings.openLink(req.params.id, req.params.lid, { reveal: !!req.body?.reveal }) }))
 app.get('/api/meetings/:id/links/:lid/file', (req, res) => {
   try {
@@ -6011,8 +6053,8 @@ app.post('/api/meetings/:id/handoff', wrap((req) => meetItems.run(req.params.id,
 app.get('/api/meetings/:id/since', wrap((req) => meetWork.since(meetings.get(req.params.id))))
 app.get('/api/meetings/:id/suggest', wrap((req) => meetings.suggest(req.params.id, { ask: req.query.ask === '1' })))
 app.post('/api/meetings/:id/reveal', wrap((req) => { hereOnly(req, 'Show it in Finder'); return meetings.revealSaved(req.params.id, req.body?.format || null) }))
-// Deleted for good: a person's press only (deletePerson).
-app.delete('/api/meetings/:id', wrap(async (req) => { deletePerson(req, 'meetings'); meetShrink.forget(req.params.id); meetSmart.forget(req.params.id); try { return await meetings.remove(req.params.id) } finally { homeList.forget() } }))
+// Deleted, to Recently Deleted (kept: its id there): a person's press only (deletePerson).
+app.delete('/api/meetings/:id', wrap((req) => { deletePerson(req, 'meetings'); return { ok: true, kept: discard(req.params.id) } }))
 // The action items (all of them, or the ones given), on the chief of staff's task list, and the
 // chief told once about all of them. Each item keeps its task, to show what became of it.
 app.post('/api/meetings/:id/chief', wrap(async (req) => {

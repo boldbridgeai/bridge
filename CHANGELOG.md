@@ -38,6 +38,9 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Action items**: Send all to Chief of Staff is one button above the list, and takes up to 100. Each item's own buttons show on the one you're on.
 - **Meetings** opens with your meetings on the first screen: search, Ask and Since last time share a row.
 - **On a phone**, the meeting view you're on always shows its name.
+- **Undo**: after you delete, archive, move, combine, merge or separate meetings, a note offers Undo. ⌘Z takes back up to ten steps, and ⇧⌘Z does them again.
+- **Recently Deleted**: meetings you delete, and videos, pictures and files you take out of one, are kept for 30 days. Restore puts them back as they were. Delete Now, pressed a second time as Delete for Good, removes them at once.
+- **Removing a picture or a video** from a meeting no longer asks first. Undo puts it back.
 - **The recording bar** keeps its buttons in one row, with Stop last.
 - **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do.
 - **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.

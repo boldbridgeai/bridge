@@ -257,7 +257,7 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   await row('Follow-up chat').click({ button: 'right' })
   await p.locator('.ctx-menu button', { hasText: 'Delete meeting…' }).click()
   const dlg = p.locator('.mt-dialog', { hasText: 'Delete this meeting?' })
-  ok(/Follow-up chat goes, with its recording, transcript, notes and summary\. This can't be undone\./.test(await dlg.innerText().catch(() => '')), 'Delete warns first and says what goes', await dlg.innerText().catch(() => ''))
+  ok(/Follow-up chat goes, with its recording, transcript, notes and summary\. It stays in Recently Deleted for 30 days, where you can restore it\./.test(await dlg.innerText().catch(() => '')), 'Delete warns first and says what goes', await dlg.innerText().catch(() => ''))
   // (Its Delete readable: white words on its red, not red on red as Bots' styles once made every one.)
   const delLook = await dlg.locator('.btn.danger').evaluate((el) => { const st = getComputedStyle(el); return { color: st.color, bg: st.backgroundColor, text: el.innerText.trim() } }).catch(() => null)
   ok(delLook?.text === 'Delete' && delLook.color === 'rgb(255, 255, 255)' && delLook.bg !== delLook.color, "and its Delete is readable: white on red", delLook)
@@ -272,7 +272,7 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   // ---------- The Meetings page ----------
   await p.locator('.rail-nav-btn', { hasText: 'Meetings' }).click()
   await p.waitForSelector('.mt-places', { timeout: 6000 }).catch(() => {})
-  ok((await p.locator('.mt-places button').allInnerTexts()).map((x) => x.trim()).join('|') === 'All|Planning|Archived · 1', 'Meetings: All, each folder, Archived', await p.locator('.mt-places button').allInnerTexts())
+  ok((await p.locator('.mt-places button').allInnerTexts()).map((x) => x.trim()).join('|') === 'All|Planning|Archived · 1|Recently Deleted · 1', 'Meetings: All, each folder, Archived, Recently Deleted', await p.locator('.mt-places button').allInnerTexts())
   await p.locator('.mt-places button', { hasText: 'Archived' }).click()
   const archivedOne = !!(await until(async () => (await p.locator('.mt-row').count()) === 1, 4000))
   // Otherwise, what showed and what's saved: read from the meetings' files, as asking the server
@@ -281,7 +281,7 @@ process.stdout.write('@@EV@@Pricing review (Work)\\u00a6' + d.getFullYear() + '-
   ok(archivedOne, 'Archived lists the archived one', archivedOne ? undefined : { tab: await p.locator('.mt-view .seg [aria-selected="true"]').allInnerTexts(), places: await p.locator('.mt-places button').allInnerTexts(), on: await p.locator('.mt-places button.on').allInnerTexts(), rows: await p.locator('.mt-row').allInnerTexts(), saved: savedMeetings() })
   await p.locator('.mt-row-open', { hasText: 'Vendor call' }).click({ button: 'right' })
   await p.locator('.ctx-menu button', { hasText: 'Unarchive' }).click()
-  ok(!!(await until(async () => (await p.locator('.mt-places button').allInnerTexts()).map((x) => x.trim()).join('|') === 'All|Planning|Vendors', 6000)), 'taken out of the archive from its menu')
+  ok(!!(await until(async () => (await p.locator('.mt-places button').allInnerTexts()).map((x) => x.trim()).join('|') === 'All|Planning|Vendors|Recently Deleted · 1', 6000)), 'taken out of the archive from its menu')
 
   // Asking about your meetings: the answer's [1] opens the meeting it came from, and whatever else the
   // answer holds (a meeting's words can steer it) is cleaned: no styles, forms or pictures, no

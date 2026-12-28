@@ -126,7 +126,7 @@ dictations into the folder you pick, and nowhere else. When that folder is a clo
 Dropbox, OneDrive, Google Drive), the cloud's own app copies it on, under that cloud's terms;
 Bridge AI never reaches the cloud itself. The folder isn't encrypted: anyone who can open it can
 read your meetings and dictations and play their recordings, so keep it somewhere only you can
-open. The voices Bridge AI remembers aren't put in it.
+open. The voices Bridge AI remembers and what's in Recently Deleted aren't put in it.
 
 How much of your plan is left is off until you turn it on (the Usage card, or Settings › General).
 Then Bridge AI asks each agent's own provider, with the sign-in that agent uses on your computer,
@@ -175,6 +175,18 @@ Record the screen too (off until you tick it) keeps a video of the window or scr
 meeting records, with the meeting's sound. It goes only to Bridge AI on your computer as it records,
 which keeps it in that meeting's folder (`video-1.mp4`, or `.webm`); it's never sent anywhere else,
 and it goes with the meeting when that's deleted, or on its own with Delete video.
+
+What you delete from your meetings (a meeting, its video, a picture or a file in it) is kept on your
+computer for 30 days, in Recently Deleted (at the end of Meetings, and in Settings › Account &
+Backup), so a mistake can be put back; then it goes from the disk by itself. Delete Now there,
+pressed again as Delete for Good, takes one off the disk at once, and Delete All Now everything
+there. Meanwhile it's in `~/.bridge-ai/meetings/.trash`, readable by you only, and used for nothing:
+it isn't in lists, search,
+Insights, questions about your meetings, what agents and Chief of Staff read, Bridge AI Sync or a
+backup, and only you see it, in the app or on a phone kept with this computer. Bridge AI starting is
+when what's past its 30 days goes, and every six hours while it runs. Elsewhere, a whiteboard you
+delete stays in the `.trash` folder beside your boards until you empty it, and a memory note you drop
+is kept 30 days. Dictations, your record of use, keys, sign-ins and devices go from the disk at once.
 
 Export… (Meetings, when you ask) writes the meetings you pick, or a folder's, into one zip or one
 document in your notes folder, on your computer: their summaries, transcripts, notes, pictures, and,
