@@ -141,7 +141,17 @@ export const VOICE = {
 // others need a dictionary of words (sherpa-onnx 2 no longer has eSpeak NG to sound out the rest),
 // and Kokoro and Kitten left out "agents", "minutes" and "PR 42" from an agent's answer; Pocket
 // TTS's ONNX form is for non-commercial use only.
+// engine: how tts-worker.js runs it. pace: its speed at the pace picked as Normal (Supertonic at 1 is about a
+// fifth slower than the Mac's and Windows' own voices at 1×). voices: which each is in the model (sid),
+// with a plain name of ours and how it sounds, by its makers' words. Another voice made on the computer
+// is one more entry in NATURALS, with its engine in tts-worker.js if that's new.
 export const NATURAL = {
+  engine: 'supertonic', pace: 1.2,
+  voices: [
+    { sid: 0, name: 'Clara', about: 'calm' }, { sid: 1, name: 'Lily', about: 'bright' }, { sid: 4, name: 'Emma', about: 'gentle' },
+    { sid: 5, name: 'Leo', about: 'lively' }, { sid: 7, name: 'Henry', about: 'polished' }, { sid: 9, name: 'Will', about: 'warm' },
+    { sid: 2, name: 'Nora', about: 'clear' }, { sid: 3, name: 'June', about: 'crisp' }, { sid: 6, name: 'James', about: 'deep' }, { sid: 8, name: 'Sam', about: 'soft' },
+  ],
   id: 'supertonic-3', runtime: 'sherpa', label: 'Supertonic 3', mb: 145, memGB: 2, license: 'OpenRAIL-M', by: 'Supertone',
   languages: ['en', 'ko', 'ja', 'ar', 'bg', 'cs', 'da', 'de', 'el', 'es', 'et', 'fi', 'fr', 'hi', 'hr', 'hu', 'id', 'it', 'lt', 'lv', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'tr', 'uk', 'vi'],
   repo: 'csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11', rev: 'cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4',
@@ -155,6 +165,8 @@ export const NATURAL = {
     { name: 'vector_estimator.int8.onnx', bytes: 78400833, sha256: '20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd' },
   ],
 }
+// Every voice made on the computer, the first the one it reads with till another is picked.
+export const NATURALS = [NATURAL]
 const standIns = (() => { try { return JSON.parse(fs.readFileSync(process.env.BRIDGE_SPEECH_MODELS, 'utf8')) } catch { return {} } })()
 export const filesOf = (m) => standIns[m.id]?.files || m.files
 const DIR = () => path.join(DATA, 'models')
@@ -388,7 +400,7 @@ async function fetchFile(m, f, d) {
   fs.renameSync(tmp, dest)
 }
 export function fetchModel(id) {
-  const m = [VOICE, NATURAL, ...(cppHere() ? [VAD] : [])].find((x) => x.id === id) || modelById(id)
+  const m = [VOICE, ...NATURALS, ...(cppHere() ? [VAD] : [])].find((x) => x.id === id) || modelById(id)
   if (!m) throw new Error('No such model')
   if (have(m) || (downloads.has(m.id) && !downloads.get(m.id).error)) return
   if (fitted && ALL.includes(m) && !shown(m.id)) throw new Error(fitted.models.get(m.id)?.why || 'That model can\'t run on this computer')

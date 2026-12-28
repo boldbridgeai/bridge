@@ -1,37 +1,42 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import { api } from '../api.js'
-import { how, onVoices, prefs, setPrefs, say, choice, keyOf, tier, quality, betterVoices } from './speak.js'
-import { t } from '../i18n/index.js'
+import { how, onVoices, prefs, setPrefs, speaker, unlock, choice, keyOf, tier, basic, naturalKey, download } from './speak.js'
+import { restSound } from './player.js'
+import { t, tx } from '../i18n/index.js'
 import { More } from '../components/settings/Advanced.jsx'
 import './voice.css'
 
-// Settings › Voice & Meetings › Spoken Answers: the voice that reads the Chief of Staff's answers aloud (Talk) on this
-// device (its own voices, the most natural first and picked unless you pick another; kept on this
-// device, since each has different ones), how fast, and a Test. Or the natural voice your computer
-// makes, where it can run: one download, said with its size before it starts, then picked; which
-// of its ten voices, and removing it, under Advanced. Where the device has only basic voices, where
-// to get better ones. With no voice of its own, the computer's natural voice or eSpeak NG reads
-// them, or, with neither, it says answers stay in the chat.
-const RATES = [[0.9, '0.9×'], [1, '1×'], [1.15, '1.15×'], [1.3, '1.3×']]
-const SAMPLE = () => t('Two agents need you. The payments agent is asking whether to run the migration.')
+// Settings › Meetings & Voice › Spoken Answers: the voice that reads the Chief of Staff's answers aloud
+// (Talk) on this device, picked by ear: a short list, each with a button that plays a sentence in it,
+// and the pace. First the natural ones: this device's own Premium and Enhanced voices, and the ones the
+// computer makes, where it can run them (one download, said with its size before it starts). Under More
+// Voices, the rest of those and this device's basic ones. Kept on this device, since each has its own.
+// With nothing picked it reads with a natural one, never a basic one unless there's nothing better to
+// be had here (speak.js choice).
+const PACES = [[0.9, tx('Slower')], [1, tx('Normal')], [1.15, tx('Faster')], [1.3, tx('Fastest')]]
+const SAMPLE = () => t('Good morning. Two things are waiting on you, and everything else is moving.')
+// How each of the computer's voices sounds (server/speech.js says which).
+const ABOUT = { calm: tx('Calm'), bright: tx('Bright'), clear: tx('Clear'), crisp: tx('Crisp'), gentle: tx('Gentle'), lively: tx('Lively'), deep: tx('Deep'), polished: tx('Polished'), soft: tx('Soft'), warm: tx('Warm') }
+const SHORT = 6 // of the computer's voices, before More Voices
 
 export default function SpokenAnswers() {
   const [h, setH] = useState(null)
   const [p, setP] = useState(prefs)
-  const [asking, setAsking] = useState(false) // the natural voice's download, waiting for a yes
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
+  const [playing, setPlaying] = useState(null) // the voice being heard, by its key here
+  const player = useRef(null)
   useEffect(() => {
     let on = true
     const check = () => how({ fresh: true }).then((x) => { if (on) setH(x) })
     check()
     const off = onVoices(check)
-    return () => { on = false; off() }
+    return () => { on = false; off(); player.current?.stop() }
   }, [])
-  // While it downloads, asked again every second and a half for how far it's got.
-  const dl = h?.natural?.downloading
-  const going = !!dl && !dl.error
+  // While one downloads, asked again every second and a half for how far it's got.
+  const engines = h?.naturals || []
+  const going = engines.some((x) => x.downloading && !x.downloading.error)
   useEffect(() => {
     if (!going) return undefined
     const id = setInterval(() => how({ fresh: true }).then(setH), 1500)
@@ -40,89 +45,79 @@ export default function SpokenAnswers() {
   if (!h) return null
   const pick = (patch) => { setPrefs(patch); setP(prefs()) }
   const act = async (fn) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(e.message) } finally { setBusy(false); setH(await how({ fresh: true })) } }
-  const list = h.system || []
-  const nat = h.natural
+  // Downloaded: the one that reads, unless you'd picked another of this device's yourself.
+  const get = (x) => act(async () => { await download(x.id) })
+  const remove = (x) => act(async () => { await api('/voice/natural', { method: 'DELETE', body: { id: x.id } }); if (prefs().voice === 'natural') pick({ voice: null, natural: null }) })
   const c = choice(h, p)
-  const value = asking || (p.voice === 'natural' && (nat?.have || dl)) ? 'natural' : c?.kind === 'system' ? keyOf(c.voice) : c?.kind || ''
-  const onPick = (v) => {
+
+  const mine = h.system.map((v) => ({ id: `s:${keyOf(v)}`, name: v.name.replace(/ \((Premium|Enhanced)\)$/, ''), about: [tier(v) && t(tier(v)), t('This device'), v.lang].filter(Boolean).join(' · '), plain: basic(v), on: c?.kind === 'system' && keyOf(c.voice) === keyOf(v), voice: { kind: 'system', voice: v }, use: { voice: keyOf(v) } }))
+  const made = engines.filter((x) => x.have).flatMap((x) => x.voices.map((v) => ({ id: `n:${v.key}`, name: v.name, about: ABOUT[v.about] ? t(ABOUT[v.about]) : '', on: c?.kind === 'natural' && naturalKey(h, p) === String(v.key), voice: { kind: 'natural', voice: String(v.key) }, use: { voice: 'natural', natural: v.key } })))
+  const espeak = !mine.length && h.espeak ? [{ id: 'espeak', name: 'eSpeak NG', about: t('Your computer'), plain: true, on: c?.kind === 'espeak', voice: { kind: 'espeak' }, use: { voice: 'espeak' } }] : []
+  const plain = [...mine.filter((v) => v.plain), ...espeak]
+  const good = mine.filter((v) => !v.plain)
+  // The one that reads is always in the short list, wherever it's from.
+  const top = [...good, ...made.slice(0, SHORT)]
+  const rest = [...made.slice(SHORT), ...plain]
+  const list = top.length ? [...top, ...rest.filter((v) => v.on)] : rest
+  const more = top.length ? rest.filter((v) => !v.on) : []
+
+  // A sentence in that voice, or why it couldn't be (it was silent); pressed again, stopped.
+  const play = (v) => {
+    player.current?.stop()
+    if (playing === v.id) { setPlaying(null); return }
     setErr(null)
-    if (v === 'natural' && !nat.have && !going) { setAsking(true); return }
-    setAsking(false)
-    pick({ voice: v })
+    unlock()
+    const mineNow = speaker({ voice: v.voice, onState: (on) => { if (!on && player.current === mineNow) { setPlaying(null); restSound() } }, onError: (why) => setErr(why ? t('{name} couldn\'t be played: {why}', { name: v.name, why }) : t('{name} couldn\'t be played.', { name: v.name })) })
+    player.current = mineNow
+    setPlaying(v.id)
+    mineNow.add(SAMPLE())
   }
-  const download = () => act(async () => { await api('/voice/natural', { method: 'POST' }); pick({ voice: 'natural' }); setAsking(false) })
-  const remove = () => act(async () => { await api('/voice/natural', { method: 'DELETE' }); if (prefs().voice === 'natural') pick({ voice: null }) })
-  const size = t('{n} MB', { n: nat?.mb })
-  const usingNatural = value === 'natural'
-  // Where to get a more natural voice, when this device's best is a basic one.
-  const better = !usingNatural && list.length ? betterVoices(list) : null
-  const basic = !usingNatural && list.length > 0 && quality(list[0]) >= 2
-  // The sample read aloud, or why it couldn't be (no voice here, the device said no): it was silent.
-  const testIt = async () => {
-    setErr(null)
-    const r = say(SAMPLE())
-    if (!r.error) await r.done
-    if (r.error && !['interrupted', 'canceled'].includes(r.error)) setErr(t('Couldn\'t read the test aloud: {why}', { why: r.error }))
-  }
-  const test = <button type="button" className="btn small" onClick={testIt}><Icon name="play" size={12} /> {t('Test')}</button>
-  const label = (v) => `${v.name}${tier(v) && !v.name.includes(tier(v)) ? ` · ${t(tier(v))}` : ''}${v.lang ? ` (${v.lang})` : ''}`
-  const options = [
-    ...list.map((v) => <option key={keyOf(v)} value={keyOf(v)}>{label(v)}</option>),
-    nat && <option key="natural" value="natural">{nat.have ? t('Natural voice, made on your computer') : t('Natural voice, made on your computer ({size} download)', { size })}</option>,
-    !list.length && h.espeak && <option key="espeak" value="espeak">{t('eSpeak NG, on your computer')}</option>,
-  ].filter(Boolean)
+  const row = (v) => (
+    <li key={v.id} className={`voice-row${v.on ? ' on' : ''}`}>
+      <button type="button" className="voice-play" onClick={() => play(v)} aria-label={playing === v.id ? t('Stop {name}', { name: v.name }) : t('Play {name}', { name: v.name })} title={playing === v.id ? t('Stop') : t('Play')}><Icon name={playing === v.id ? 'stop' : 'play'} size={12} /></button>
+      <label className="voice-pick"><input type="radio" name="spoken-voice" checked={v.on} onChange={() => pick(v.use)} />
+        <span className="voice-name">{v.name}</span><span className="muted small voice-about">{v.about}</span></label>
+    </li>
+  )
   return (
     <section className="st-sec st-voice-out">
-      <p className="muted small">{t('The voice that reads the Chief of Staff\'s answers to you, on this device.')} <More>{t('Hold Talk, ask "what\'s blocked?", and its answer is read to you by a voice on this device as it\'s written. What you say goes to the Chief of Staff like any message; nothing else is sent anywhere.')}</More></p>
+      <h4>{t('Voice')}</h4>
+      <p className="muted small">{t('Reads the Chief of Staff\'s answers to you, on this device. Play each to hear it.')} <More>{t('Nothing you hear leaves your computer: the voices are this device\'s own, or made on your computer.')}</More></p>
       {err && <p className="st-note bad"><Icon name="alert" size={13} /> {err}</p>}
-      {options.length > 0 && (
-        <>
-          <div className="st-row"><span>{t('Voice')}</span>
-            <select className="st-input" value={value} onChange={(e) => onPick(e.target.value)} aria-label={t('Voice')}>
-              {/* Nothing reads here yet (only the natural voice, not downloaded): None, so it can be picked. */}
-              {!c && !asking && <option value="">{t('None')}</option>}
-              {options}
-            </select>
-          </div>
-          {asking && nat && (
-            <div className="st-note st-natural-ask" role="group" aria-label={t('Natural voice')}>
-              <span>{t('The natural voice is made on your computer by {model}, so nothing you hear leaves it. It\'s one download of {size}, from Hugging Face.', { model: nat.label, size })}</span>
-              <span className="muted small">{t('{license}, by {by}.', { license: nat.license, by: nat.by })}</span>
+      {engines.filter((x) => !x.have).map((x) => {
+        const dl = x.downloading
+        const size = t('{n} MB', { n: x.mb })
+        return dl && !dl.error
+          ? <p key={x.id} className="small st-natural-dl"><span className="vs-bar" role="progressbar" aria-valuenow={dl.percent} aria-valuemin={0} aria-valuemax={100} aria-label={t('Downloading {model}', { model: t('Natural voices') })}><span style={{ width: `${dl.percent}%` }} /></span> <span className="muted">{t('Downloading the natural voices: {n}%', { n: dl.percent })}</span></p>
+          : (
+            <div key={x.id} className="st-note st-natural-ask" role="group" aria-label={t('Natural voices')}>
+              {dl?.error && <span className="bad"><Icon name="alert" size={13} /> {t('The natural voices didn\'t download: {why}', { why: dl.error })}</span>}
+              <span><b>{t('Natural voices')}</b> {t('{n} to choose from, made on your computer. One download of {size}, from Hugging Face.', { n: x.voices.length, size })}</span>
               <span className="st-natural-acts">
-                <button type="button" className="btn small primary" disabled={busy} onClick={download}><Icon name="download" size={12} /> {t('Download')}</button>
-                <button type="button" className="btn small" disabled={busy} onClick={() => setAsking(false)}>{t('Cancel')}</button>
+                <button type="button" className={`btn small${c?.kind === 'system' && !basic(c.voice) ? '' : ' primary'}`} disabled={busy} onClick={() => get(x)}><Icon name="download" size={12} /> {dl?.error ? t('Try again') : t('Download')}</button>
+                <span className="muted small">{t('{model} by {by}, {license}', { model: x.label, by: x.by, license: x.license })}</span>
               </span>
             </div>
-          )}
-          {going && <p className="small st-natural-dl"><span className="vs-bar" role="progressbar" aria-valuenow={dl.percent} aria-valuemin={0} aria-valuemax={100} aria-label={t('Downloading {model}', { model: t('Natural voice') })}><span style={{ width: `${dl.percent}%` }} /></span> <span className="muted">{t('Downloading the natural voice: {n}%. This device\'s own voice reads answers until it\'s here.', { n: dl.percent })}</span></p>}
-          {dl?.error && <p className="st-note bad"><Icon name="alert" size={13} /> {t('The natural voice didn\'t download: {why}', { why: dl.error })} <button type="button" className="btn small" disabled={busy} onClick={download}>{t('Try again')}</button></p>}
-          {!c ? null : c.kind === 'espeak' ? <p className="small">{test}</p> : (
-            <div className="st-row"><span>{t('Speed')}</span>
-              <select className="st-input" value={String(Number(p.rate) || 1)} onChange={(e) => pick({ rate: Number(e.target.value) })} aria-label={t('Speed')}>
-                {RATES.map(([r, l]) => <option key={r} value={String(r)}>{l}</option>)}
-              </select>
-              {test}
-            </div>
-          )}
-          {better === 'mac' && <p className="muted small st-better">{t('This Mac has only its basic voices. For a more natural one, download one in System Settings › Accessibility › Read & Speak › System voice › Manage Voices (those marked Premium or Enhanced); it shows here once it\'s downloaded.')}{nat ? ` ${t('Or pick Natural voice, made on your computer.')}` : ''}</p>}
-          {better === 'ios' && <p className="muted small st-better">{t('This device has only its basic voices. For a more natural one, download one in Settings › Accessibility › Read & Speak › Voices (those marked Premium or Enhanced).')}{nat ? ` ${t('Or pick Natural voice, made on your computer.')}` : ''}</p>}
-          {!better && basic && nat && <p className="muted small st-better">{t('For a more natural voice, pick Natural voice, made on your computer.')}</p>}
-          {!list.length && !nat?.have && h.espeak && <p className="muted small">{t('This device has no voice of its own, so eSpeak NG on this computer reads them.')}</p>}
-        </>
-      )}
-      {!c && !going && <p className="st-note"><Icon name="info" size={13} /> {nat ? t('This device has no voice to read answers with, so they stay in the chat until you pick Natural voice.') : t('This device has no voice to read answers with, so they stay in the chat. On Linux, installing eSpeak NG (espeak-ng) adds one.')}</p>}
-      {nat?.have && (
-        <details className="st-fold st-natural">
-          <summary><Icon name="chevron" size={12} />{t('Natural voice options')}</summary>
-          <div className="st-row"><span>{t('Natural voice')}</span>
-            <select className="st-input" value={String(Number(p.natural) || 0)} onChange={(e) => pick({ natural: Number(e.target.value) })} aria-label={t('Natural voice')}>
-              {Array.from({ length: nat.voices || 10 }, (_, i) => <option key={i} value={String(i)}>{i < 5 ? t('Female {n}', { n: i + 1 }) : t('Male {n}', { n: i - 4 })}</option>)}
-            </select>
-            <button type="button" className="ghost-btn" aria-label={t('Remove {model}', { model: t('Natural voice') })} title={t('Remove the download')} disabled={busy} onClick={remove}><Icon name="trash" size={13} /></button>
-          </div>
-          <p className="muted small">{t('{model}, by {by}, made on your computer ({size}). {license}.', { model: nat.label, by: nat.by, size, license: nat.license })}</p>
+          )
+      })}
+      {list.length > 0 && <ul className="voice-list" aria-label={t('Voice')}>{list.map(row)}</ul>}
+      {more.length > 0 && (
+        <details className="st-fold voice-more"><summary><Icon name="chevron" size={12} />{t('More voices')}</summary>
+          <ul className="voice-list">{more.map(row)}</ul>
+          {plain.length > 0 && <p className="muted small">{t('This device\'s own voices are basic ones here. Premium and Enhanced ones show above once they\'re downloaded in its settings.')}</p>}
         </details>
       )}
+      {(c || list.length > 0) && c?.kind !== 'espeak' && (
+        <div className="st-row voice-pace"><span>{t('Pace')}</span>
+          <select className="st-input" value={String(Number(p.rate) || 1)} onChange={(e) => pick({ rate: Number(e.target.value) })} aria-label={t('Pace')}>
+            {PACES.map(([r, l]) => <option key={r} value={String(r)}>{t(l)}</option>)}
+          </select>
+        </div>
+      )}
+      {!c && !going && <p className="st-note"><Icon name="info" size={13} /> {engines.length ? t('Until you download the natural voices or pick one here, answers are shown, not read aloud.') : t('This device has no voice to read answers with, so they stay in the chat. On Linux, installing eSpeak NG (espeak-ng) adds one.')}</p>}
+      {engines.filter((x) => x.have).map((x) => (
+        <p key={x.id} className="muted small voice-engine">{t('{model} by {by}, {license}: made on your computer ({size}).', { model: x.label, by: x.by, license: x.license, size: t('{n} MB', { n: x.mb }) })} <button type="button" className="link-btn" disabled={busy} onClick={() => remove(x)}>{t('Remove the download')}</button></p>
+      ))}
     </section>
   )
 }
