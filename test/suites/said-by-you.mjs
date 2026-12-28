@@ -314,6 +314,8 @@ try {
       const ph = await first.request('POST', `/api/bots/questions/none/${at}`, body)
       ok(w.status === 403 && w.code === 'person' && own.test(w.said || '') && here.code !== 'person' && ph.json?.code !== 'person', `${what}: not from Studio's window; from Desk's, or a phone it keeps`, { w, here, ph })
     }
+    // (No bot answers in #launch by default from here on: the one named does.)
+    await you(`/connections/${conn.id}`, { defaults: [] }, 'PATCH')
     await you('/bots', { name: 'Hiring', description: 'Offers and roles' })
     const hi = (await desk.api('/bots')).bots.find((x) => x.name === 'Hiring').id
     await you(`/bots/${hi}/settings`, { who: 'named', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/Hiring'], answerIn: 'thread', auto: true })

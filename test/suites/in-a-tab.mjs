@@ -141,7 +141,8 @@ try {
     const pass = (await tried(tab('/terminal-code', { code: last, ask: yours.ask }))).r?.pass
     ok(!!pass, 'yours still works', pass)
     const spare = await draftOn(kit, 'Ledger')
-    const uses = { it: await from(`/bots/${id}/tokens`, NOTHING, pass), other: await from(`/bots/${spare}/tokens`, NOTHING, pass), else: await from(`/bots/${spare}/create`, { rev: 1 }, pass), again: (await tried(tab('/terminal-code', { code: last, ask: yours.ask }))).status }
+    const beacon = (await kit.api('/bots', { name: 'Beacon', description: 'Prices' })).id
+    const uses = { it: await from(`/bots/${id}/tokens`, NOTHING, pass), other: await from(`/bots/${beacon}/tokens`, NOTHING, pass), else: await from(`/bots/${spare}/create`, { rev: 1 }, pass), again: (await tried(tab('/terminal-code', { code: last, ask: yours.ask }))).status }
     ok(uses.it.code !== 'terminalCode' && uses.other.code === 'terminalCode' && uses.else.code === 'terminalCode' && uses.again === 409, 'for that bot\'s tokens, and nothing else; the code is good once', uses)
     const shown = kit.log()
     ok(/asks to set its tokens \(Atlas\)/.test(shown) && /asks to make a bot from its draft \(Ledger\)/.test(shown) && /for that and nothing else/.test(shown), 'the terminal says what for, and which bot')
@@ -161,7 +162,7 @@ try {
     }
     // (No more than a few at once, however many are asked for: those shown stay good.)
     const flood = []
-    for (let i = 0; i < 8; i++) flood.push((await from(`/bots/${await draftOn(kit, `Filler ${i}`)}/tokens`, NOTHING)).code)
+    for (let i = 0; i < 8; i++) flood.push((await from(`/bots/${await draftOn(kit, `Filler ${i}`)}/create`, { rev: 1 })).code)
     ok(flood.includes('codeBusy') && codes().length <= n + 10, 'asked for many at once: the rest are told to wait', { flood, shown: codes().length })
   })
 
