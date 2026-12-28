@@ -12,6 +12,9 @@
 //   the microphone, faint, then loud; no echo cancelling: it listens only once it's done; a pause to think;
 //   "stop" while a send is held; a slow answer; the voice failing; the microphone unplugged, and a dictation
 //   meanwhile; muted; nobody talking for a while; End. Pictures of every state, light and dark, phone too.
+//   One listener at a time: a dictation in the window over other apps, Talk held on a phone, a meeting in another
+//   window, a second conversation; the Talk key from another app, with Talk's card there and without; "Still
+//   talking?"; an answer that fails, and the next one read; the connection dropped, for a moment and for long.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -35,6 +38,8 @@ await part('words', async () => {
   is('maybe', ['The billing agent is stuck on the refund test.', 'I think we should ship it.'])
   ok(W.quietAfter("What's blocked?") < W.quietAfter('I think we should ship it.') && W.quietAfter('I think we should ship it.') < W.quietAfter('Tell the payments agent to'), 'and the longer the pause it leaves for it')
   ok(['Mm-hm.', 'Yeah.', 'Uh-huh', 'Okay.', 'Right, right.'].every(W.saysNod) && !['Yeah, but what about billing?', 'Stop.', 'Okay, tell payments to go on'].some(W.saysNod), 'a nod is only a nod')
+  const yes = ['Yes.', 'Yes, still here', 'I\'m still talking', 'Ja, noch da', 'Sí, sigo aquí', 'Oui, toujours', 'はい', '是的', '还在']
+  ok(yes.every(W.saysYes) && !['And then she said that the train was late', 'The weather tomorrow is mostly dry', 'Yesterday was better', 'No'].some(W.saysYes), 'a yes to "Still talking?", in the languages it hears', yes.filter((x) => !W.saysYes(x)))
   const READ = 'Two things. The payments agent is waiting for you to approve the migration.'
   ok(['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration'].every((x) => W.sameWords(x, READ)) && !['approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].some((x) => W.sameWords(x, READ)), 'its own words are known, a few of them cut short too, and yours aren\'t', ['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration', 'approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].map((x) => W.sameWords(x, READ)))
 })
