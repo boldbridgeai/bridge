@@ -13,9 +13,10 @@
 //     checks that in every build). Asked to run something as Node, it says it doesn't, and stops.
 //     With nothing to run, the app opens: the setting was another app's, passed on by macOS's `open`.
 //   - A --type argument, read as Chromium reads one, stops it: Chromium's processes run on the Helpers.
-//   - Every NODE_ and ELECTRON_ setting is dropped but NODE_EXTRA_CA_CERTS (your network's
-//     certificates) and the three startgate.js refuses by name, and so is SSLKEYLOGFILE (a file
-//     Chromium would write its connections' keys to). It starts itself once more without them, so what
+//   - Every NODE_ and ELECTRON_ setting is dropped but the three startgate.js refuses by name, and so
+//     is SSLKEYLOGFILE (a file Chromium would write its connections' keys to). NODE_EXTRA_CA_CERTS (your
+//     network's certificates), which Electron would take away itself, goes on as BRIDGE_NET_CA_CERTS,
+//     which the app hands its server (desktop/cacerts.js). It starts itself once more without them, so what
 //     reads the environment it was started with (bridgekeys) doesn't find them either.
 // Built by desktop/launcher.js as the app is packaged, for its chip and against its own framework.
 #include <crt_externs.h>
@@ -34,7 +35,7 @@ static bool starts(const char *s, const char *with) { return strncmp(s, with, st
 
 // A setting that isn't kept.
 static bool dropped(const char *e) {
-  static const char *const KEPT[] = {"NODE_EXTRA_CA_CERTS=", "NODE_USE_ENV_PROXY=", "ELECTRON_ENABLE_LOGGING=", "ELECTRON_LOG_FILE="};
+  static const char *const KEPT[] = {"NODE_USE_ENV_PROXY=", "ELECTRON_ENABLE_LOGGING=", "ELECTRON_LOG_FILE="};
   if (starts(e, "SSLKEYLOGFILE=")) return true;
   if (!starts(e, "NODE_") && !starts(e, "ELECTRON_")) return false;
   for (size_t i = 0; i < sizeof KEPT / sizeof *KEPT; i++) if (starts(e, KEPT[i])) return false;
@@ -73,6 +74,8 @@ int main(int argc, char *argv[]) {
   bool asNode = false;
   int kept = 0, all = 0;
   for (; env[all]; all++) {
+    // (The two names are as long as each other, so it's written over.)
+    if (starts(env[all], "NODE_EXTRA_CA_CERTS=")) memcpy(env[all], "BRIDGE_NET_CA_CERTS", 19);
     if (starts(env[all], "ELECTRON_RUN_AS_NODE=") && env[all][21]) asNode = true;
     if (!dropped(env[all])) env[kept++] = env[all];
   }

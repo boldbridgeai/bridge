@@ -37,17 +37,19 @@
 //   Bridge AI's relay, with its share domain: each link at an address of its own, what it shows at a
 //     content address of its own, a site and an app running there, unable to reach the page holding
 //     the secret, or anywhere but its own address; a page of it never opened outside its frame;
+//     uploads to the app, big, slow, several at once or turned down: byte for byte, the link open;
 //     before its password a page costs the account nothing.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import crypto from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import WebSocket, { WebSocketServer } from 'ws'
 import { startKit, startRelay, startAccounts, startHostedRelay, checks, until, browser, page, sleep, shot, freePort, phoneFaults, TEST, IS_WIN, stopTree, listening } from '../lib/harness.mjs'
 import { viewAs } from '../lib/viewer.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
-import { K, plainFrame } from '../../relay/web/link.js'
+import { K, plainFrame, CHUNK, WINDOW } from '../../relay/web/link.js'
 
 const { ok, skip, done } = checks('share-links')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.stack || e.message).split('\n').slice(0, 4).join(' | ')}`) } }
@@ -85,6 +87,7 @@ const EX = `http://127.0.0.1:${elsewhere.address().port}`
 // absolute paths, a cookie it sets, a look at what it was sent, and a try at the page around it.
 const APP = String.raw`
 import http from 'node:http'
+import { createHash } from 'node:crypto'
 let count = 0
 const ex = process.argv[3]
 const page = '<!doctype html><html><head><meta charset="utf-8"><title>Counter App</title><link rel="stylesheet" href="/style.css"></head><body><h1 id="n">0</h1><button id="add">Add</button><p id="api">?</p><p id="parent">?</p>' +
@@ -101,6 +104,13 @@ http.createServer((req, res) => {
   if (u.pathname === '/add' && req.method === 'POST') { count++; res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ count })) }
   if (u.pathname === '/whoami') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ cookie: req.headers.cookie || '', auth: req.headers.authorization || null, host: req.headers.host, bridge: Object.keys(req.headers).filter((k) => k.startsWith('x-bridge')) })) }
   if (u.pathname === '/upload') { req.on('error', () => {}); return req.once('data', () => { req.pause(); res.statusCode = 413; res.end('too big for the app'); setTimeout(() => req.destroy(), 100) }) }
+  if (u.pathname === '/take') { // what it was sent, by its hash; ?slow=<ms>: that long over each piece it reads
+    const h = createHash('sha256'); let n = 0; const slow = Number(u.searchParams.get('slow')) || 0
+    req.on('error', () => {})
+    req.on('data', (c) => { h.update(c); n += c.length; if (slow) { req.pause(); setTimeout(() => req.resume(), slow) } })
+    return req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ size: n, sha: h.digest('hex') })) })
+  }
+  if (u.pathname === '/shut') { req.on('error', () => {}); return req.once('data', () => res.socket.destroy()) }
   if (u.pathname === '/go') { res.statusCode = 302; res.setHeader('location', 'http://localhost:' + process.argv[2] + '/count'); return res.end() }
   res.statusCode = 404; res.end('the app has no ' + u.pathname)
 }).listen(Number(process.argv[2]), '127.0.0.1', () => console.log('app on', process.argv[2]))
@@ -1006,6 +1016,19 @@ try {
     await fr.click('#add')
     await fr.click('#add')
     ok(!!(await until(async () => (await fr.locator('#n').innerText()) === '2', 8000)) && (await (await fetch(`http://127.0.0.1:${port}/count`)).json()).count === 2, 'its buttons work, for real (a POST to the app)')
+    // An upload from its page (the link's page, its service worker and the relay in between).
+    const sent = await fr.evaluate(async (sizes) => {
+      const out = []
+      for (const mb of sizes) {
+        const x = new Uint8Array(mb * 1024 * 1024)
+        for (let i = 0; i < x.length; i++) x[i] = (i * 31 + (i >> 9)) & 255
+        const r = await fetch('/take', { method: 'POST', body: x }).catch((e) => ({ status: 0, text: async () => e.message }))
+        out.push({ mb, status: r.status, text: await r.text() })
+      }
+      return out
+    }, [1, 5, 25])
+    const patterned = (mb) => { const x = new Uint8Array(mb * 1024 * 1024); for (let i = 0; i < x.length; i++) x[i] = (i * 31 + (i >> 9)) & 255; return crypto.createHash('sha256').update(x).digest('hex') }
+    ok(sent.slice(0, 2).every((x) => x.status === 200 && JSON.parse(x.text).sha === patterned(x.mb)) && sent[2].status === 413 && /takes at once \(10 MB\)/.test(sent[2].text) && (await fr.evaluate(() => fetch('/count').then((r) => r.status))) === 200, 'an upload from its page: 1 and 5 MB get there byte for byte, 25 MB is turned down in words, and the app goes on', sent.map((x) => ({ ...x, text: x.text.slice(0, 200) })))
     const api = await until(async () => { const x = await fr.locator('#api').innerText(); return x !== '?' ? x : null }, 8000)
     ok(/the app has no \/api\/config/.test(api || '') && !/keepAgents/.test(api || ''), 'its /api/config is the app\'s, never Bridge AI\'s', api)
     ok((await fr.locator('#parent').innerText()) === 'blocked|blocked|blocked|blocked' && !loot.some((x) => x.path === '/loot-app'), 'it can\'t reach the page holding the link, nor send anything elsewhere')
@@ -1038,22 +1061,98 @@ try {
     const countAfter = (await (await fetch(`http://127.0.0.1:${port}/count`)).json()).count
     ok(dupErr && countAfter === countBefore + 1, 'duplicate stream IDs are refused and duplicate K.END does not execute a request twice', { dupErr, countBefore, countAfter })
     v.close()
-    // An app that turns an upload down before all of it came, and closes: its answer, and Bridge AI goes
-    // on. (Each on a page of its own: a link can close on this much, which isn't what's asked here.)
-    const refused = []
-    for (let i = 0; i < 4 && (i < 2 || !refused.includes(413)); i++) {
-      const up = await viewAs(s.link)
-      try {
-        await up.request('GET', '/c/count') // (let in)
-        await up.send(K.REQ, 500, { m: 'POST', u: '/c/upload', h: [['content-type', 'application/octet-stream']], body: true })
-        for (let n = 0; n < 11; n++) await up.send(K.BODY, 500, new Uint8Array(190 * 1024))
-        await up.send(K.END, 500)
-        for (;;) { const r = await up.next(8000); if (r.kind === K.HEAD) { refused.push(JSON.parse(Buffer.from(r.body).toString('utf8')).s); break } if (r.kind === K.ERR || r.kind === K.END) { refused.push(Buffer.from(r.body).toString('utf8')); break } }
-      } catch (e) { refused.push(e.message) }
-      await sleep(400)
-      up.close?.()
+    // Uploads: what the app gets is what was sent, byte for byte, and the link stays open. As the page
+    // sends them (pieces of CHUNK, each as soon as the last is sealed), in ones and at once, from a
+    // visitor on a slow connection, to an app slow to read, and more than a link takes, said in words.
+    const bytes = (mb) => { const x = new Uint8Array(mb * 1024 * 1024); for (let i = 0; i < x.length; i += 65536) crypto.getRandomValues(x.subarray(i, i + 65536)); return x }
+    const sha = (x) => crypto.createHash('sha256').update(x).digest('hex')
+    const upload = async (from, id, u, x, { every = 0 } = {}) => {
+      await from.send(K.REQ, id, { m: 'POST', u, h: [['content-type', 'application/octet-stream']], body: true, w: WINDOW })
+      for (let o = 0; o < x.length; o += CHUNK) { await from.send(K.BODY, id, x.subarray(o, o + CHUNK)); if (every) await sleep(every) }
+      await from.send(K.END, id)
     }
-    ok(refused.includes(413) && await alive(hk), 'an upload the app turns down halfway: its answer, and Bridge AI goes on', refused)
+    // Every answer on a link, by request, until each of ids has one (or the link closes).
+    const answers = async (from, ids, wait = 30000) => {
+      const got = Object.fromEntries(ids.map((id) => [id, { text: '' }]))
+      try {
+        while (ids.some((id) => !got[id].done)) {
+          const r = await from.next(wait)
+          const g = got[r.id]
+          if (!g) continue
+          if (r.kind === K.HEAD) g.status = JSON.parse(Buffer.from(r.body).toString('utf8')).s
+          else if (r.kind === K.BODY) g.text += Buffer.from(r.body).toString('utf8')
+          else if (r.kind === K.END || r.kind === K.ERR) { g.done = true; if (r.kind === K.ERR) g.error = Buffer.from(r.body).toString('utf8') }
+        }
+      } catch (e) { got.closed = from.closed || e.message }
+      return got
+    }
+    const same = (g, x) => { try { const j = JSON.parse(g.text); return g.status === 200 && j.size === x.length && j.sha === sha(x) } catch { return false } }
+    for (const [name, sizes, o = {}, q = ''] of [
+      ['1, 2, 5 and 9 MB, one after another', [1, 2, 5, 9]],
+      ['5 MB from a visitor on a slow connection', [5], { every: 120 }],
+      ['5 MB to an app slow to read it', [5], {}, '?slow=40'],
+    ]) {
+      const up = await viewAs(s.link)
+      await up.request('GET', '/c/count') // (let in)
+      const went = []
+      for (const [i, mb] of sizes.entries()) {
+        const x = bytes(mb)
+        await upload(up, 600 + i, `/c/take${q}`, x, o)
+        const got = await answers(up, [600 + i])
+        went.push({ mb, same: same(got[600 + i], x), status: got[600 + i].status, closed: got.closed })
+      }
+      ok(went.every((w) => w.same) && !up.closed, `an upload to a shared app, ${name}: byte for byte, the link open`, went)
+      up.close()
+    }
+    {
+      const up = await viewAs(s.link)
+      await up.request('GET', '/c/count')
+      const xs = [bytes(3), bytes(4), bytes(2)]
+      await Promise.all(xs.map((x, i) => upload(up, 620 + i, '/c/take', x)))
+      const got = await answers(up, [620, 621, 622])
+      ok(xs.every((x, i) => same(got[620 + i], x)) && !up.closed, 'three uploads at once, their pieces between each other: each byte for byte', got)
+      // 25 MB, past what a link takes: said at once, nothing of it to the app, and the link goes on.
+      const over = upload(up, 630, '/c/take', bytes(25))
+      const no = await answers(up, [630])
+      await over
+      const then = await up.request('GET', '/c/count')
+      ok(no[630].status === 413 && /more than a shared app takes at once \(10 MB\)/.test(no[630].text) && then.status === 200 && !up.closed, '25 MB: more than a link takes, said in words (413), and the link stays open', { no, then: then.status, closed: up.closed })
+      // Several at once, past what's held here for one page: the one too many is said, the others go.
+      const ys = [bytes(8), bytes(7), bytes(6)]
+      await Promise.all(ys.map((x, i) => upload(up, 640 + i, '/c/take', x)))
+      const three = await answers(up, [640, 641, 642])
+      const refusedOf = [0, 1, 2].filter((i) => three[640 + i].status === 413 && /More is on its way/.test(three[640 + i].text))
+      ok(refusedOf.length === 1 && [0, 1, 2].every((i) => refusedOf.includes(i) || same(three[640 + i], ys[i])) && !up.closed, 'more at once than is held for one page: the one too many said, the others byte for byte', three)
+      up.close()
+      // ...and those that all came, still held for an app slow to read them, count too, until they're
+      // over: answered, or stopped by the page. (On a link of its own: a relay takes so much from one.)
+      const on = await viewAs(s.link)
+      await on.request('GET', '/c/count')
+      const zs = [bytes(7), bytes(8), bytes(3), bytes(9)]
+      for (const i of [0, 1]) await upload(on, 660 + i, '/c/take?slow=40', zs[i])
+      await upload(on, 662, '/c/take', zs[2])
+      const { 660: first, 661: second, 662: third } = await answers(on, [660, 661, 662])
+      await on.send(K.REQ, 663, { m: 'POST', u: '/c/take', h: [], body: true, w: WINDOW })
+      for (let o = 0; o < zs[1].length; o += CHUNK) await on.send(K.BODY, 663, zs[1].subarray(o, o + CHUNK))
+      await on.send(K.CANCEL, 663)
+      await upload(on, 664, '/c/take', zs[3])
+      const after = (await answers(on, [664]))[664]
+      ok(third.status === 413 && /More is on its way/.test(third.text) && same(first, zs[0]) && same(second, zs[1]) && same(after, zs[3]) && !on.closed, 'uploads that all came and wait for a slow app count towards that too: one more is said, and goes once they\'re over', { third: third.status, first, second, after, closed: on.closed })
+      on.close()
+    }
+    // An app that turns an upload down before all of it came: its answer, on a link that stays open;
+    // one that only closes: said so; and Bridge AI goes on.
+    {
+      const up = await viewAs(s.link)
+      await up.request('GET', '/c/count')
+      for (const id of [650, 651]) await upload(up, id, '/c/upload', bytes(2))
+      const no = await answers(up, [650, 651], 8000)
+      await upload(up, 652, '/c/shut', bytes(5))
+      const shut = await answers(up, [652], 8000)
+      const then = await up.request('GET', '/c/count')
+      ok([650, 651].some((id) => no[id].status === 413 && no[id].text === 'too big for the app') && [650, 651].every((id) => no[id].status === 413 || no[id].status === 502) && shut[652].status === 502 && /closed the connection before it had all/.test(shut[652].text) && then.status === 200 && !up.closed && await alive(hk), 'an upload the app turns down halfway: its answer; one it closes on: said so; the link stays open, and Bridge AI goes on', { no, shut, then: then.status, closed: up.closed })
+      up.close()
+    }
     // Asked again once the last answer is a few seconds old: its server still the one its terminal
     // started, it answers at once, without every process listed again (Windows lists them through
     // PowerShell, seconds each time, and the app's every request asks).

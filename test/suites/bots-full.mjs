@@ -123,7 +123,9 @@ try {
   await part('undo', async () => {
     const w = events().find((e) => e.type === 'write.proposed' && e.full)
     ok(!!w && (w.files || []).some((f) => /faq\.md$/.test(f.path)), 'its edits are kept as a change made', w)
-    const r = await kit.api(`/bots/b1/writes/${w.change}/undo`, {})
+    const prog = await kit.api(`/bots/b1/writes/${w.change}/undo`, {}).then(() => null, (e) => e)
+    ok(prog?.status === 403 && prog.j?.code === 'person' && /^Only you can undo a change a bot made: /.test(prog.message) && fs.readFileSync(path.join(PROJ, 'faq.md'), 'utf8') === 'New answers.\n', 'Undo from a program: refused, the files as they are', prog?.message)
+    const r = await kit.app(`/bots/b1/writes/${w.change}/undo`, {})
     ok(r?.change?.state === 'undone' || events().some((e) => e.type === 'write.undone' && e.change === w.change), 'Undo', r)
     ok(fs.readFileSync(path.join(PROJ, 'faq.md'), 'utf8') === 'Old answers.\n' && !fs.existsSync(path.join(PROJ, 'notes.md')), 'its edits are put back: the file as it was, the new one gone')
     ok(fs.existsSync(path.join(PROJ, 'made.txt')), '(what its command made stays: that can\'t be undone)')
@@ -143,7 +145,7 @@ try {
     ok(git(ORIGIN, 'rev-parse', 'main') === before, 'nothing pushed yet')
     const item = await until(async () => (await needs()).find((x) => x.push?.state === 'waiting'), 20000)
     ok(item?.push?.head === head && item.push.branch === 'main', 'the push waits for you in Needs You, with the commit it would push', item?.push)
-    const r = await kit.api(`/bots/questions/${item.id}/push`, { act: 'approve', hash: head })
+    const r = await kit.app(`/bots/questions/${item.id}/push`, { act: 'approve', hash: head })
     ok(!!r && git(ORIGIN, 'rev-parse', 'main') === head, 'approved: your branch is pushed, as you were shown it', r)
   })
 
@@ -221,7 +223,9 @@ try {
     const dm = await until(async () => (await posted()).find((x) => /^D/.test(x.channel || '') && /asks to share the file “faq\.md”/.test(x.text || '') && JSON.stringify(x.blocks || []).includes(`share:${d.share.id}`)), 20000)
     ok(!!dm, 'and your direct messages, with Approve and Deny', dm?.text)
     const before = (await kit.api('/shares')).shares.length
-    await kit.api(`/bots/questions/${d.id}/share`, { act: 'approve', code: d.share.code })
+    const prog = await kit.api(`/bots/questions/${d.id}/share`, { act: 'approve', code: d.share.code }).then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code }))
+    ok(prog.status === 403 && prog.code === 'person' && (await kit.api('/shares')).shares.length === before, 'approved by a program: refused, no link made', prog)
+    await kit.app(`/bots/questions/${d.id}/share`, { act: 'approve', code: d.share.code })
     const told = await replyIn(q.ts, /Here's a link to faq\.md/)
     ok(!!told && (await kit.api('/shares')).shares.length === before + 1, 'approved: the link is made and posted where it was asked', told?.text)
   })
@@ -280,7 +284,7 @@ try {
 
   // ---------- Turned off: yours are limited too ----------
   await part('off', async () => {
-    await kit.api('/bots/b1/settings', { fullAccess: false })
+    await kit.app('/bots/b1/settings', { fullAccess: false })
     ok((await botOf()).settings.fullAccess === false, 'turned off in its settings')
     const q = await slack.ask({ user: OWNER.id, text: `${M} Off now. [run ls] [answer Limited.]` })
     await replyIn(q.ts, /Limited\./)

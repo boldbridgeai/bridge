@@ -25,6 +25,10 @@ const starts = () => log().filter((l) => l.launch)
 const chats = () => log().filter((l) => l.chat)
 // Every model loaded at this moment, looked at the whole time: the most there ever were.
 const args = (extra = []) => execFileSync('ps', ['-axww', ...extra, '-o', 'args'], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').filter((l) => l.includes(kit.data))
+// ...and with its environment, as another program of yours could read it: ps's on a Mac, /proc's on Linux
+// (whose ps has no switch for it that goes with these).
+const readProc = (f) => { try { return fs.readFileSync(f, 'utf8').replaceAll('\0', ' ') } catch { return '' } }
+const withEnvironment = () => (process.platform === 'darwin' ? args(['-E']) : fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map((d) => `${readProc(`/proc/${d}/cmdline`)} ${readProc(`/proc/${d}/environ`)}`).filter((l) => l.includes(kit.data)))
 const loaded = () => args().filter((l) => /llama-server\.mjs/.test(l) && /--alias/.test(l)).length
 let most = 0
 const counting = setInterval(() => { try { most = Math.max(most, loaded()) } catch { /* ps busy */ } }, 150)
@@ -57,8 +61,8 @@ try {
   const file = path.join(kit.data, 'local-agents', 'chats', `${session}.json`)
   const way = () => JSON.parse(fs.readFileSync(file, 'utf8'))
   const k1 = way()
-  const everyone = args(process.platform === 'darwin' ? ['-E'] : ['e']).join('\n')
-  ok((fs.statSync(file).mode & 0o77) === 0 && (fs.statSync(path.dirname(file)).mode & 0o77) === 0 && !everyone.includes(k1.key) && !kit.log().includes(k1.key) && !kit.read(path.join(kit.data, 'chat-logs', `${session}.jsonl`)).includes(k1.key) && !kit.read(path.join(kit.data, 'local-agents', 'gate.json')).includes(session), 'its key is in a file only you can read: in no command line, environment or log')
+  const everyone = withEnvironment().join('\n')
+  ok(everyone.includes(`BRIDGE_HOME=${kit.data}`) && (fs.statSync(file).mode & 0o77) === 0 && (fs.statSync(path.dirname(file)).mode & 0o77) === 0 && !everyone.includes(k1.key) && !kit.log().includes(k1.key) && !kit.read(path.join(kit.data, 'chat-logs', `${session}.jsonl`)).includes(k1.key) && !kit.read(path.join(kit.data, 'local-agents', 'gate.json')).includes(session), 'its key is in a file only you can read: in no command line, environment or log')
   const ask = (w, p, o = {}) => rawFetch(`${w.url}${p}`, { method: 'POST', ...o, headers: { authorization: `Bearer ${w.key}`, 'content-type': 'application/json', ...o.headers }, ...(o.method === 'GET' ? {} : { body: o.body || '{}' }) }).then((r) => r.status, () => 0)
   const reach = [await ask(k1, '/slots', { method: 'GET' }), await ask(k1, '/v1/messages'), await ask(k1, '/v1/responses'), await ask(k1, '/v1/chat/completions', { headers: { origin: 'https://example.com' } }), await ask(k1, '/v1/chat/completions', { body: '{"model":"gpt-5","messages":[]}' }), await ask({ ...k1, key: 'nope' }, '/state', { method: 'GET' }), await ask(k1, '/state', { method: 'GET' })]
   ok(reach.join() === '404,404,404,403,400,401,200', 'it opens a chat\'s own way of asking, for a model that\'s here, and no more', reach)

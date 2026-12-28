@@ -80,6 +80,9 @@ export const screenQuoted = (text) => SCREEN_MENTION.test(String(text || '')) &&
 // A message changed, or sent again: it asks when it had asked before (had), or when an @screen was
 // added to it. One that was there and didn't ask (a file's name, in words the app wrote) still doesn't.
 export const asksAgain = (text, was, had) => (had ? hasScreen(text) : asksIn(String(text || '')) > asksIn(String(was || '')))
+// Whether a message that waits had asked for it (server/queue.js asks). One from a version that didn't
+// say yet: only when a person's request put it there.
+export const askedIn = (x) => x?.asks ?? (x?.origin === 'person' || x?.origin === 'page')
 // In what an agent was sent, that its message asked for the screen: given, or not and why (screenuse.js).
 export const GIVEN = /\(From Bridge AI: (?:for this task only, you may see and use |you weren't given [^\n]*'s screen for this: )/
 // The app's own words put in someone's message box, with nothing in them that asks.

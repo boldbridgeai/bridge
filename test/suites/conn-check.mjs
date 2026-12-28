@@ -61,7 +61,7 @@ try {
   await kit.api('/agents/catalog')
   const C = (await kit.api('/connections', { platform: 'slack', name: 'tester_bot' })).id
   await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  const PD = (await kit.api('/bots', { name: 'Pricing Desk', description: 'Answers pricing questions', readsFrom: ['~/pricing'] })).id
+  const PD = (await kit.app('/bots', { name: 'Pricing Desk', description: 'Answers pricing questions', readsFrom: ['~/pricing'] })).id
   const up = await until(async () => { const c = await conn(C); return c.state === 'connected' ? c : null }, 20000)
   ok(!!up && up.owner === null && up.chief === null && up.numConnections === 1 && up.others === null && up.check === null, 'a shared connection, connected: nobody linked as you, no Chief, Slack counting one connection, never tested', up && { owner: up.owner, chief: up.chief, n: up.numConnections, check: up.check })
 
@@ -196,7 +196,7 @@ try {
     ok(!!(await until(async () => (await conn(C)).state === 'connected', 15000)), 'Connect: connected again')
   })
   await part('a channel it isn\'t in', async () => {
-    await kit.api(`/connections/${C}`, { defaults: [{ id: 'C0NOTIN', name: 'not-here', bot: PD }] }, 'PATCH')
+    await kit.app(`/connections/${C}`, { defaults: [{ id: 'C0NOTIN', name: 'not-here', bot: PD }] }, 'PATCH')
     const r = await check(C)
     ok(by(r).channels?.state === 'warn' && /#not-here \(Pricing Desk's channel\)/.test(by(r).channels.detail) && /\/invite @bridge_ai/.test(by(r).channels.fix), 'a channel\'s bot where the app isn\'t: said, with /invite', by(r).channels)
     await kit.api(`/connections/${C}`, { defaults: [] }, 'PATCH')
@@ -243,7 +243,7 @@ try {
     // A slash command for each bot, two of them with no Latin letters in their names: each its own,
     // as Slack wants an app's commands to be, in its manifest, on its page, and each reaching its bot.
     const JB2 = (await kit.api('/bots', { name: '採用ボット', description: 'Answers hiring questions' })).id
-    await kit.api(`/connections/${C}`, { perBot: true }, 'PATCH')
+    await kit.app(`/connections/${C}`, { perBot: true }, 'PATCH')
     const cmds = Object.fromEntries((await conn(C)).bots.map((b) => [b.id, b.command]))
     const n = (id) => id.replace(/\D/g, '')
     ok(cmds[JB] === `/ask-bot-${n(JB)}` && cmds[JB2] === `/ask-bot-${n(JB2)}` && new Set(Object.values(cmds)).size === Object.keys(cmds).length, 'each bot\'s own command unique: /ask-bot and its number for a name with no Latin letters', cmds)

@@ -114,6 +114,8 @@ export const of = (bot, platform) => { const own = ownOf(bot, platform); if (own
 // The bots a connection reaches, of those given: its own bot's, or every one without its own there
 // (of those it was made for, when it's one made by a bot's Create).
 export const botsOn = (c, bots) => (c.bot ? bots.filter((b) => b.id === c.bot) : bots.filter((b) => !ownOf(b.id, c.platform) && reaches(c, b.id)))
+// Whether a bot whose own connection there went would be on the shared one instead.
+export const joins = (c) => { const s = c.bot && sharedOf(c.platform); return !!s && reaches(s, c.bot) }
 // The bots a connection would reach that it doesn't now, of those given: on a shared one made for
 // some only, the others without their own there; on a bot's own, every one without its own there
 // (Use It for All Your Bots makes it the shared one). Listed, with who may ask each, before either.

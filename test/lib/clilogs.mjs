@@ -96,7 +96,8 @@ export class CliLog {
       this.notice = false
       return
     }
-    if (this.kind === 'claude') return this.c({ type: 'user', message: { role: 'user', content: text } })
+    // (A long one between tags of its own, as Claude Code writes it.)
+    if (this.kind === 'claude') return this.c({ type: 'user', message: { role: 'user', content: text.length > 800 ? `<pasted_content id="43ee">\n${text}\n</pasted_content id="43ee">` : text } })
     if (this.kind === 'grok') return this.g({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text }, _meta: { modelId: this.model, promptIndex: this.asked++ } })
     if (!this.file) this.meta()
     this.x('turn_context', { cwd: this.cwd, model: this.model, effort: 'low', summary: 'none', approval_policy: 'never' })

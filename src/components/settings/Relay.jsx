@@ -5,11 +5,14 @@ import { InstallNode, openSettings } from '../SignIn.jsx'
 import { SignIn } from './Account.jsx'
 import { where } from './search.js'
 import { api, viaRelay, phoneComputers } from '../../api.js'
-import { usePhoneComputers, phoneSays } from '../Machines.jsx'
+import { usePhoneComputers, phoneSays, keepWhere, sameNameSays, codeElsewhere, codeSays } from '../Machines.jsx'
+import { relayApi } from '../../relayapi.js'
 import { canScan, scan } from '../../scan.js'
 import { t, tn, tx, locale } from '../../i18n/index.js'
 import { Advanced, More } from './Advanced.jsx'
+import { OpenInAppButton } from '../OpenInApp.jsx'
 import { Failure } from '../ReportThis.jsx'
+import NetworkCerts from './NetworkCerts.jsx'
 
 // Settings › Account & Devices › Phone, "From anywhere": your own relay on your Cloudflare account
 // (server/relay.js). Optional: Bridge AI works the same without it.
@@ -52,7 +55,7 @@ export default function Relay({ way, setWay, onOffer }) {
   const [working, setWorking] = useState(false)
   const [changing, setChanging] = useState(false) // choosing another way, with a relay in use
   const timer = useRef(null)
-  const load = () => api('/relay').then(setSt).catch((e) => setErr(e))
+  const load = () => relayApi().then(setSt).catch((e) => setErr(e))
   useEffect(() => { load(); return () => clearInterval(timer.current) }, [])
   const offer = !!st?.hostedAvailable && !viaRelay
   useEffect(() => { onOffer?.(offer) }, [offer]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -111,7 +114,7 @@ export default function Relay({ way, setWay, onOffer }) {
   // (Bridge AI's relay being full is said by its own box, from st.hostedFull, not an error line.)
   const run = async (path, body) => {
     setErr(null)
-    try { const r = await api(path, { method: 'POST', body }); setSt(r); return r } catch (e) { setErr(e.code === 'hostedFull' ? null : e.message); load() }
+    try { const r = await relayApi(path, { method: 'POST', body }); setSt(r); return r } catch (e) { setErr(e.code === 'hostedFull' ? null : e.message); load() }
   }
   const deploy = async (account) => {
     if (st.hosted && !account && !window.confirm(t('Move to a relay on your own Cloudflare account? Phones and computers paired here come along: they find this computer there by themselves.'))) return
@@ -149,6 +152,10 @@ export default function Relay({ way, setWay, onOffer }) {
       <section className="st-sec" data-setting="relay">
         <h4>{t('From anywhere')}</h4>
         <p className="muted small"><Icon name="check" size={12} /> {st.hosted ? t('This phone is connected to your computer through Bridge AI\'s relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.') : t('This phone is connected to your computer through your own relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.')}</p>
+        <NetworkCerts c={st.certificates} />
+        {/* One that just paired there: kept or turned away here too, on a phone it keeps (AskBanner). */}
+        {st.mayKeep && <Phones list={(st.devices || []).filter((d) => d.kind !== 'computer' && d.fresh)} st={st} setSt={setSt} setErr={setErr} />}
+        {err && <p className="st-note bad"><Icon name="alert" size={13} /> <Failure error={err} /></p>}
         {phoneComputers() && <Computers />}
       </section>
     )
@@ -198,6 +205,7 @@ export default function Relay({ way, setWay, onOffer }) {
       <section className="st-sec" data-setting="relay">
         <h4>{t('Use Bridge AI on your phone')}</h4>
         <p className="muted small">{st.configured ? t('Pick how your phone reaches this computer when you\'re away from it. Moving to another relay keeps your phones paired: they follow this computer there by themselves, with no need to stop using this one first.') : t('Pick how your phone reaches this computer when you\'re away from it.')}</p>
+        <NetworkCerts c={st.certificates} />
         <div className="ph-ways" role="radiogroup" aria-label={t('How your phone reaches this computer')}>
           {WAYS.map((w) => (
             <button key={w.id} type="button" role="radio" aria-checked={pick === w.id} className={`ph-way ${pick === w.id ? 'on' : ''}`} onClick={() => setWay?.(w.id)}>
@@ -248,6 +256,7 @@ export default function Relay({ way, setWay, onOffer }) {
         ? <p className="muted small">{t('End-to-end encrypted: the relay sees IP addresses and how much data passes. With the phone apps, never what you do; in a browser, the page\'s code comes from the relay.')} <More>{t('Your phone reaches this computer through a relay run by Bold Bridge, for your Bold Bridge account. Everything between them is end-to-end encrypted: the relay sees IP addresses, and when and how much data passes. With the iPhone or Android app it can\'t read the rest, since the app carries the code that does the encrypting; in a phone\'s browser that code comes from the relay. Your account has a fair-use allowance every 8 hours and each week.')}</More></p>
         : <p className="muted small">{t('On your own free Cloudflare account, end-to-end encrypted: neither the relay nor Cloudflare can read it.')} <More>{t('Your phone reaches this computer through a small relay on your own free Cloudflare account. No VPN and no app to keep running: Bridge AI connects to it whenever it\'s open. Everything between phone and computer is end-to-end encrypted, so neither the relay nor Cloudflare can read it.')}</More></p>}
 
+      <NetworkCerts c={st.certificates} />
       {!st.configured ? cloudflare : (
         <>
           <div className="st-row">
@@ -277,21 +286,7 @@ export default function Relay({ way, setWay, onOffer }) {
 
           {st.paired && !st.pairing && <AwakeAsk st={st} onChange={setSt} />}
 
-          {phones.length > 0 && (
-            <ul className="ph-devices">
-              {phones.map((d) => (
-                <li key={d.id}>
-                  <span className="ph-dev-name"><Icon name="phone" size={14} /><span>{d.name}</span></span>
-                  {d.fresh && <span className="st-chip">{t('New')}</span>}
-                  {d.moving && <span className="st-chip">{t('Not moved yet')} <More>{t('It follows this computer here the next time it opens Bridge AI.')}</More></span>}
-                  <span className="muted small">{[d.through && t('paired through {name}', { name: d.through.name || t('another of your computers') }), d.connected ? t('connected now') : d.lastSeen ? t('last used {when}', { when: new Date(d.lastSeen).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : ''].filter(Boolean).join(' · ')}</span>
-                  {/* Just paired: Keep it (yours), as the app's notice offers too. */}
-                  {d.fresh && <button type="button" className="ghost-btn" onClick={async () => { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })); window.dispatchEvent(new Event('bridge-machines')) } catch (e) { setErr(e) } }}>{t('Keep')}</button>}
-                  <button type="button" className="ghost-btn" onClick={async () => { if (window.confirm((d.through ? t('Remove {name}? It won\'t be able to reach this computer until you pair it again here, and {computer} doesn\'t pair it here again.', { name: d.name, computer: d.through.name || t('the computer it came through') }) : t('Remove {name}? It won\'t be able to reach this computer until you pair it again.', { name: d.name })))) { setErr(null); try { setSt(await api(`/relay/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' })) } catch (e) { setErr(e) } } }}>{t('Remove')}</button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <Phones list={phones} st={st} setSt={setSt} setErr={setErr} />
 
           <Advanced order={20}><KeepAwake st={st} onChange={setSt} /></Advanced>
           <div className={offer ? 'st-row' : undefined}>
@@ -302,6 +297,31 @@ export default function Relay({ way, setWay, onOffer }) {
       )}
       {problem}
     </section>
+  )
+}
+
+// Phones paired here (or, on a phone, those not kept yet), each with Remove, and Keep where who's looking
+// may keep one (st.mayKeep); elsewhere, where to do it.
+function Phones({ list, st, setSt, setErr }) {
+  if (!list.length) return null
+  const odd = (d) => d.fresh && st.mayKeep && codeElsewhere(d)
+  const keep = (d) => d.fresh && st.mayKeep && <button type="button" className="ghost-btn" onClick={async () => { setErr(null); try { setSt(await relayApi(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })); window.dispatchEvent(new Event('bridge-machines')) } catch (e) { setErr(e) } }}>{t('Keep')}</button>
+  return (
+    <ul className="ph-devices">
+      {list.map((d) => (
+        <li key={d.id}>
+          <span className="ph-dev-name"><Icon name="phone" size={14} /><span>{d.name}</span></span>
+          {d.fresh && <span className="st-chip">{t('New')}</span>}
+          {d.moving && <span className="st-chip">{t('Not moved yet')} <More>{t('It follows this computer here the next time it opens Bridge AI.')}</More></span>}
+          <span className="muted small">{[d.through && t('paired through {name}', { name: d.through.name || t('another of your computers') }), d.connected ? t('connected now') : d.lastSeen ? t('last used {when}', { when: new Date(d.lastSeen).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : ''].filter(Boolean).join(' · ')}</span>
+          {/* Just paired: Keep it (yours), as the app's notice offers too. */}
+          {!odd(d) && keep(d)}
+          <button type="button" className="ghost-btn" onClick={async () => { if (window.confirm((d.through ? t('Remove {name}? It won\'t be able to reach this computer until you pair it again here, and {computer} doesn\'t pair it here again.', { name: d.name, computer: d.through.name || t('the computer it came through') }) : t('Remove {name}? It won\'t be able to reach this computer until you pair it again.', { name: d.name })))) { setErr(null); try { setSt(await relayApi(`/relay/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' })) } catch (e) { setErr(e) } } }}>{t('Remove')}</button>
+          {odd(d) && keep(d)}
+          {d.fresh && (d.same || odd(d) || !st.mayKeep) && <small className="muted ph-dev-says">{[odd(d) && codeSays(), d.same && sameNameSays(d.same), !st.mayKeep && keepWhere(st.computer)].filter(Boolean).join(' ')}{!st.mayKeep && <> <OpenInAppButton place="machines" /></>}</small>}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -413,11 +433,11 @@ export function HostedFull({ onWay, onRetry, busy }) {
 // when the caller has it.
 export function KeepAwake({ st: given = null, onChange }) {
   const [own, setOwn] = useState(null)
-  useEffect(() => { if (!given) api('/relay').then(setOwn).catch(() => {}) }, [given])
+  useEffect(() => { if (!given) relayApi().then(setOwn).catch(() => {}) }, [given])
   const st = given || own
   if (viaRelay || !st?.canAwake) return null
   const set = async (on) => {
-    try { const s = await api('/relay/awake', { method: 'POST', body: { on } }); setOwn(s); onChange?.(s) } catch { /* left as it was */ }
+    try { const s = await relayApi('/relay/awake', { method: 'POST', body: { on } }); setOwn(s); onChange?.(s) } catch { /* left as it was */ }
   }
   return (
     <div className="ph-awake" data-setting="keep-awake">
@@ -438,7 +458,7 @@ function AwakeAsk({ st, onChange }) {
   if (viaRelay || !st.canAwake || st.awakeAsked) return null
   const answer = async (on) => {
     setBusy(true); setErr(null)
-    try { onChange(await api('/relay/awake', { method: 'POST', body: { on } })) } catch (e) { setErr(e); setBusy(false) }
+    try { onChange(await relayApi('/relay/awake', { method: 'POST', body: { on } })) } catch (e) { setErr(e); setBusy(false) }
   }
   return (
     <div className="ph-ask" role="group" aria-label={t('Keep this computer awake for your phone?')}>

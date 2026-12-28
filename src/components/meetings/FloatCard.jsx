@@ -9,7 +9,7 @@ import { Among, useCallEvents, MeetingName } from './cardparts.jsx'
 import { KIND, setAssist, markAssist, fromWords, webWords } from './assist.jsx'
 import { boardWords } from './board.jsx'
 import { useMeeting } from './meetingpoll.js'
-import { CallChoice, CaptureSwitch, choose, startWords } from './choice.jsx'
+import { CallChoice, CaptureLine, choose, startWords } from './choice.jsx'
 import { PrepGlance } from './prep.jsx'
 import { useScreenAccess, useAllowCall, allowSteps, noteOpened } from './allowcall.jsx'
 import { joined } from '../Agenda.jsx'
@@ -22,7 +22,7 @@ import './meetings.css'
 // The floating card (desktop app, ?float=1): a small window over your other windows. While a
 // meeting records it's a slim bar (how long, what, Pause or Resume), and opens on hover: when it
 // ends, the last things said, how loud you and the call are and who's talked how much, a quick
-// note, what it captures in words with the one control that adds or stops the screen (choice.jsx),
+// note, a button each for the screen (Watch a screen, Record screen, Capture),
 // Suggest what to ask and Capture, New section and Stop, and the
 // way back to the meeting or to every meeting. The bar is the same open or closed, so the button
 // under the pointer as it opens stays where it was. Pinned, it stays open. Set to open on a click
@@ -419,7 +419,8 @@ export default function FloatCard() {
     const end = m?.event?.end ? new Date(m.event.end) : null
     const toEnd = end ? Math.round((end.getTime() - Date.now()) / 60000) : null
     const part = m?.sections?.length > 1 ? m.sections[m.sections.length - 1].title : null
-    const tip = m?.assist ? [...(m.assistItems || [])].reverse().find((x) => x.state === 'new') : null
+    // (One at a time, from its last look only, and for a few minutes: server meetings.js tipOf.)
+    const tip = m?.assist && m.assistTip ? (m.assistItems || []).find((x) => x.id === m.assistTip && x.state === 'new') : null
     tallKey = open ? 'h' : tip ? 'tip' : null
     const info = [part, toEnd != null && (toEnd >= 0 ? t('Ends {time}, in {n} min', { time: end.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }), n: toEnd }) : t('{n} min past its end', { n: -toEnd })), m?.event?.attendees?.length ? t('{n} invited', { n: m.event.attendees.length }) : null].filter(Boolean).join(' · ')
     const call = m?.call === 'on'
@@ -496,21 +497,13 @@ export default function FloatCard() {
               </div>
             </div>
             <QuickNote id={r.id} className="fc-note" />
-            <div className="fc-modes">
-              {/* What it captures, in words, and the one control that changes it (choice.jsx): Notes,
-                  sound and screen picks the screen to watch; Notes and sound stops watching it (or
-                  stops waiting for the picker). Only in words where the screen can't be watched here.
-                  In the chips' row it replaced, beside Suggest what to ask (its screen half named
-                  Screen there), and its line of words only when it says more than the half chosen
-                  (which screen, a kept choice, no call): a short screen's card keeps its room for
-                  what's been said. */}
-              <CaptureSwitch quiet short className="fc-capture-line" screen={screen} picking={here && !!live.picking} call={call} rule={here ? live.rec.rule : null}
-                canScreen={here && (!!screen || !!live.picking || (live.canWatch && !!app().floatWatch))}
-                onScreen={(on) => { setErr(null); if (on) watch(); else chan.current?.postMessage({ type: 'op', op: live.picking ? 'cancelPick' : 'unwatch' }) }} />
-
-              <button type="button" className={`fc-chip fc-ai${m?.assist ? ' on' : ''}`} aria-pressed={!!m?.assist} onClick={() => act(() => setAssist(r.id, !m?.assist))} title={m?.assist ? t('AI Assist is suggesting what to ask or check next. Click to stop') : t('AI Assist: while it records, suggest what to ask or check next, from what\'s said and the files')}><Icon name="wand" size={12} /> {t('Suggest what to ask')}</button>
+            <CaptureLine className="fc-capture-line" screen={screen} call={call} rule={here ? live.rec.rule : null} />
+            {/* What it can do as it records, a button each: the screen first (Watch a screen, Record
+                screen, Capture; each lit while it's on, and a click stops it), then AI Assist. */}
+            <div className="fc-modes" data-state={screen ? 'screen' : here && live.picking ? 'picking' : 'notes'}>
               {here && (screen
                 ? <>
+                  <button type="button" className="fc-chip on fc-watch" aria-pressed="true" onClick={() => { setErr(null); chan.current?.postMessage({ type: 'op', op: 'unwatch' }) }} title={t('Watching {name}. Click to stop.', { name: screen.label })}><Icon name="screen" size={12} /> {t('Watching')}</button>
                   <button type="button" className={`fc-chip fc-capture${kept ? ' on' : ''}`} onClick={capture} aria-busy={capAsked || capBusy ? 'true' : undefined} title={t("Keep what's on {name} now", { name: screen.label })}><Icon name={kept ? 'check' : 'camera'} size={12} /> {kept ? t('Kept') : capBusy ? t('Taking…') : t('Capture')}{screen.kept ? ` · ${screen.kept}` : ''}</button>
                   {/* The screen as a video, apart from the meeting's sound, which records on either way:
                       its size so far, and a click stops it (what was recorded is kept); or Record screen. */}
@@ -526,10 +519,12 @@ export default function FloatCard() {
                   // watching another.
                   ? <><button type="button" className="fc-chip fc-picking" aria-disabled="true" aria-busy="true" title={t("Pick the window or screen to watch in the picker. It may be behind other windows.")}><Icon name="screen" size={12} /> {t('Picking…')}</button><button type="button" className="fc-chip" onClick={() => { setErr(null); chan.current?.postMessage({ type: 'op', op: 'cancelPick' }) }} title={t('Stop waiting for the picker')}>{t('Cancel')}</button></>
                   : live.canWatch && app().floatWatch && <>
+                    <button type="button" className="fc-chip fc-watch" onClick={() => watch()} title={t('Pick the window or screen being shared. A picture is kept each time it changes, for your notes.')}><Icon name="screen" size={12} /> {t('Watch a screen')}</button>
                     {live.canFilm && <button type="button" className="fc-chip fc-film" onClick={() => watch(true)} title={t("Pick the window or screen to record as a video, with the meeting's sound, on this computer.")}><Icon name="record" size={12} /> {t('Record screen')}</button>}
                     {/* On a call on a Mac: one picture of the call's own window (Teams' meeting window), with no picker. */}
                     {live.callShot && <button type="button" className={`fc-chip fc-capture${kept ? ' on' : ''}`} onClick={capture} aria-busy={capAsked || capBusy ? 'true' : undefined} title={t("Keep a picture of {app}'s window now, cropped to what's shared in it", { app: live.callShot })}><Icon name={kept ? 'check' : 'camera'} size={12} /> {kept ? t('Kept') : capBusy ? t('Taking…') : t('Capture')}{live.shots ? ` · ${live.shots}` : ''}</button>}
                   </>)}
+              <button type="button" className={`fc-chip fc-ai${m?.assist ? ' on' : ''}`} aria-pressed={!!m?.assist} onClick={() => act(() => setAssist(r.id, !m?.assist))} title={m?.assist ? t('AI Assist is suggesting what to ask or check next. Click to stop') : t('AI Assist: while it records, suggest what to ask or check next, from what\'s said and the files')}><Icon name="wand" size={12} /> {t('Suggest what to ask')}</button>
             </div>
             {/* The picture Capture just kept, for a few seconds, with Undo: a wrong window is one click to take back out. */}
             {here && shot && shot.meeting === r.id && (

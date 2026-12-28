@@ -80,10 +80,11 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
     const r = await api(`${meeting(id)}/board/tasks`, { method: 'POST', body: {} })
     onMsg({ text: r.added === 1 ? t('1 action item is on the Chief of Staff\'s task list.') : t('{n} action items are on the Chief of Staff\'s task list.', { n: r.added }) })
   })
-  const state = !on ? (b.id ? t('Off now; the board stays') : t('Off'))
+  const state = !live && b.id && !b.busy ? t('Kept while the meeting recorded')
+    : !on ? (b.id ? t('Off now; the board stays') : t('Off'))
     : b.busy ? t('Adding to the board…')
       : live ? (b.at ? t('Looked at {time}. It adds to the board {every} as people talk.', { time: fmtTime(b.at), every }) : t('It starts once there\'s something to go on, {every}.', { every }))
-        : b.id ? t('Kept while the meeting recorded') : t('On for this meeting')
+        : t('On for this meeting')
   const byPerson = (list) => {
     const out = new Map()
     for (const x of list) { const k = x.who || ''; if (!out.has(k)) out.set(k, []); out.get(k).push(x) }
@@ -93,19 +94,34 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
     <div className="mt-assist mt-board">
       <div className="mt-phead">
         <Icon name="wand" size={13} className="mt-assist-wand" />
-        <label className="mt-assist-on" title={t('AI Assist: while it records, keep a board of what\'s decided, the timeline, who does what and the open questions')}>
-          <input type="checkbox" checked={on} onChange={toggle} disabled={busy === 'on'} />
-          <b>{t('Live board')}</b>
-        </label>
+        {live ? (
+          <label className="mt-assist-on" title={t('AI Assist: while it records, keep a board of what\'s decided, the timeline, who does what and the open questions')}>
+            <input type="checkbox" checked={on} onChange={toggle} disabled={busy === 'on'} />
+            <b>{t('Live board')}</b>
+          </label>
+        ) : <b className="mt-assist-on">{t('Live board')}</b>}
         <span className="muted small" role="status">{state}</span>
         <span className="mt-grow" />
         {on && (live || data.waiting > 0) && <button type="button" className="btn small" onClick={now} disabled={!!busy || b.busy} title={t('Put what was said since the last look on the board now')}><Icon name="wand" size={12} /> {busy === 'now' || b.busy ? t('Updating…') : t('Update now')}</button>}
         {b.id && <button type="button" className="btn small" onClick={() => openBoard(b.id)} title={t('Open "{name}", the whiteboard of this meeting', { name: b.id })}><Icon name="shapes" size={12} /> {t('Open the board')}</button>}
       </div>
-      {(on || b.id) && <p className="muted small mt-board-where">{goesTo(model)}</p>}
+      {(on || b.id) && (live || data.waiting > 0) && <p className="muted small mt-board-where">{goesTo(model)}</p>}
       {!on && !b.id && <p className="muted small mt-hint">{t('Turn it on and, while the meeting records, AI Assist keeps a whiteboard of it from what\'s said: what\'s decided, a timeline with owners and dates, who does what and the questions still open. In any call app or a room. Each is a suggestion you keep or discard, here or on the board; it only adds, and never moves or takes away what you put there.')}</p>}
       {b.error && <p className="error-text small" role="alert">{t("Couldn't add to the board: {error}", { error: b.error })}</p>}
       {on && !b.id && !b.error && <p className="muted small mt-hint">{live ? t('The board is made once there\'s something to put on it. Update now looks straight away.') : t('Nothing was put on the board.')}</p>}
+      {/* What acts on all of it, over the lists: a long meeting's are screens long. */}
+      {b.id && (waiting.length > 1 || todo.length > 0 || b.other > 0) && (
+        <div className="mt-board-foot">
+          {waiting.length > 1 && <>
+            <span className="muted small">{t('{n} suggestions wait on the board.', { n: waiting.length })}</span>
+            <button type="button" className="btn small primary" onClick={() => all('kept')} disabled={!!busy}><Icon name="check" size={12} /> {t('Keep all')}</button>
+            <button type="button" className="btn small" onClick={() => all('dismissed')} disabled={!!busy}>{t('Discard all')}</button>
+          </>}
+          <span className="mt-grow" />
+          {todo.length > 0 && <button type="button" className="btn small" onClick={toTasks} disabled={!!busy} title={todo.map((x) => x.label).join('\n')}><Icon name="check" size={12} /> {busy === 'tasks' ? t('Adding…') : todo.length === 1 ? t('Add 1 action item to Tasks') : t('Add {n} action items to Tasks', { n: todo.length })}</button>}
+          {b.other > 0 && <span className="muted small">{b.other === 1 ? t('And 1 more thing written on the board.') : t('And {n} more things written on the board.', { n: b.other })}</span>}
+        </div>
+      )}
       {b.id && (
         <div className="mt-board-parts">
           {PARTS.map(([part, title]) => {
@@ -125,18 +141,6 @@ export function BoardPane({ id, data, onChange, onMsg, models }) {
               </section>
             )
           })}
-        </div>
-      )}
-      {b.id && (waiting.length > 1 || todo.length > 0 || b.other > 0) && (
-        <div className="mt-board-foot">
-          {waiting.length > 1 && <>
-            <span className="muted small">{t('{n} suggestions wait on the board.', { n: waiting.length })}</span>
-            <button type="button" className="btn small primary" onClick={() => all('kept')} disabled={!!busy}><Icon name="check" size={12} /> {t('Keep all')}</button>
-            <button type="button" className="btn small" onClick={() => all('dismissed')} disabled={!!busy}>{t('Discard all')}</button>
-          </>}
-          <span className="mt-grow" />
-          {todo.length > 0 && <button type="button" className="btn small" onClick={toTasks} disabled={!!busy} title={todo.map((x) => x.label).join('\n')}><Icon name="check" size={12} /> {busy === 'tasks' ? t('Adding…') : todo.length === 1 ? t('Add 1 action item to Tasks') : t('Add {n} action items to Tasks', { n: todo.length })}</button>}
-          {b.other > 0 && <span className="muted small">{b.other === 1 ? t('And 1 more thing written on the board.') : t('And {n} more things written on the board.', { n: b.other })}</span>}
         </div>
       )}
     </div>

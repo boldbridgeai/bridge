@@ -23,7 +23,8 @@
 // window, the notification, the badge), a guardrail changing (remote.js), the desktop app going, or
 // SCREEN_USE_MINUTES, whichever is first. Another @screen message gives it again. Nothing of it is
 // kept to begin again after a restart: a message queued with @screen when Bridge AI stops goes in
-// without it; one a device gave, queued longer than HELD_MS, goes in without it too.
+// without it; one a device gave, queued longer than HELD_MS, goes in without it too. Either way the
+// agent is told so with it (deliver).
 //
 // What it may do (act, from the agent's screen tools only: screenmcp.js, with its grant's own key,
 // apiauth.js and screentools.js, made as the grant begins and no use once it ends): screenshot,
@@ -83,9 +84,9 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // tools, a computer whose desktop can't be controlled).
   // A device's request through another of your computers that computer didn't mark as a person's
   // (its app's window, or a phone of its: machines.js personOf), a program there holding its key, or
-  // one too old to say: told so, never given it.
+  // one too old to say: told so, never given it. (why: a device not kept here yet, in its own words.)
   const unmarked = (who) => !!who && !who.person
-  const unmarkedWhy = (who) => `${plain(who.dev?.name, 60) || 'That computer'} didn't say a person asked this (from its Bridge AI app's own window, or a phone paired with it). Use one of those, or update Bridge AI there.`
+  const unmarkedWhy = (who) => who.why || `${plain(who.dev?.name, 60) || 'That computer'} didn't say a person asked this (from its Bridge AI app's own window, or a phone paired with it). Use one of those, or update Bridge AI there.`
   // Not offered (show: false) still says why (code, why): with @ alone the menu leaves the row out,
   // but @screen typed out shows it with that, rather than only files whose names match.
   async function status(req, pane) {
@@ -221,7 +222,9 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
     const want = old || changed ? null : had
     // (Too long in the queue, or changed: it goes in without the screen, and the agent is told why,
     // to say so; its tools say so too.)
-    const why = old ? 'it waited too long to go in after it was given from another device' : changed ? `Remote Access changed on ${thisName()} while it waited to go in` : null
+    // (Asked for by the person, and what gave it is gone: it's kept in memory only.)
+    const lost = !had && item?.asks === true && hasScreen(item.text)
+    const why = old ? 'it waited too long to go in after it was given from another device' : changed ? `Remote Access changed on ${thisName()} while it waited to go in` : lost ? 'it waited too long to go in, or Bridge AI was started again meanwhile' : null
     if (changed) ended.set(pane, { why: 'changed', at: Date.now() })
     const text = why ? `${item.text}\n\n(From Bridge AI: you weren't given ${thisName()}'s screen for this: ${why}. The person can give it again with @screen.)` : item.text
     const r = await send(before(pane, want, text))

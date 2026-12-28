@@ -120,12 +120,12 @@ try {
   const desk = await kitWith('Desk', rb)
   const laptop = await kitWith('Laptop', rc)
   ok(!!(await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online && (await laptop.api('/relay')).online, 20000)), 'each is connected to its own relay')
-  await studio.api('/machines', { link: (await desk.api('/relay/pair', {})).pairing.link })
+  await studio.you('/machines', { link: (await desk.api('/relay/pair', {})).pairing.link })
   ok(!!(await online(studio, 'Desk')) && !!(await online(desk, 'Studio')), 'Studio and Desk linked, both ways')
   // (Studio linked with Desk's code, so it's New on Desk until kept there.)
   for (const [k, r] of [[desk, ra], [studio, rb]]) {
     const d = (await devices(k)).find((x) => x.kind === 'computer' && x.relay === r.url)
-    if (d?.fresh) await k.api(`/relay/devices/${d.id}/keep`, {})
+    if (d?.fresh) await k.you(`/relay/devices/${d.id}/keep`, {})
   }
   const S = await other(desk, 'Studio') // Studio as Desk lists it: /m/<S.id>/ on Desk
   const via = (p) => `/m/${S.id}${p}`
@@ -133,9 +133,9 @@ try {
   // A page in Desk's own window, going through Desk to Studio.
   const deskWindow = (p, body, method = 'POST') => fetch(`${desk.url}${via(p)}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }))
   const pocket = await phone(ra, (await studio.api('/relay/pair', {})).pairing.code, 'Pocket')
-  await studio.api(`/relay/devices/${pocket.id}/keep`, {})
+  await studio.you(`/relay/devices/${pocket.id}/keep`, {})
   const tablet = await phone(rb, (await desk.api('/relay/pair', {})).pairing.code, 'Tablet')
-  await desk.api(`/relay/devices/${tablet.id}/keep`, {})
+  await desk.you(`/relay/devices/${tablet.id}/keep`, {})
   const x = await phone(rb, (await desk.api('/relay/pair', {})).pairing.code, 'Stranger')
   // Paired with Studio's own Pair a device code, saying (sealed, as a computer does) it's a computer at
   // Desk's relay address: Posing. And Moving, paired the same way at an address of its own (another
@@ -182,7 +182,7 @@ try {
 
   // ---------- a computer asking to link with Studio ----------
   await part('asks', async () => {
-    await laptop.api('/machines/ask', { relay: ra.url, name: 'Studio' })
+    await laptop.you('/machines/ask', { relay: ra.url, name: 'Studio' })
     const ask = await until(async () => (await studio.api('/machines')).asks.find((a) => a.name === 'Laptop'), 20000, 300)
     ok(!!ask, 'setup: Laptop asks to link with Studio', ask)
     const tries = [await x.request('POST', via(`/api/machines/asks/${ask.id}`), { allow: true }), await x.request('POST', via(`/api/machines/asks/${ask.id}`), { allow: true }, SAYS), await deskWindow(`/api/machines/asks/${ask.id}`, { allow: true })]
@@ -199,7 +199,7 @@ try {
     await studio.api(`/relay/devices/${newcomer.id}`, null, 'DELETE')
     // Allowed on Studio: Laptop links back (Laptop itself), and Studio introduces it to Desk with a
     // code Studio itself asks Desk for (invite), which Laptop takes (intro) and links back with.
-    await studio.api(`/machines/asks/${ask.id}`, { allow: true })
+    await studio.you(`/machines/asks/${ask.id}`, { allow: true })
     ok(!!(await online(studio, 'Laptop', 60000)) && !!(await online(laptop, 'Studio')), 'control: allowed on Studio itself, Laptop and Studio link, both ways (Laptop itself linking back)')
     ok(!!(await online(desk, 'Laptop', 60000)) && !!(await online(laptop, 'Desk', 60000)), 'control: Studio itself introduces Laptop to Desk, with a code from Desk: linked both ways')
   })
@@ -272,7 +272,7 @@ try {
     await sleep(2500)
     const after = await other(studio, 'Desk')
     ok(after?.relay === rb.url && after.safety === before.safety && !!(await online(studio, 'Desk', 15000)), 'and saying Desk moved, with a key of its own, it takes Studio\'s link to Desk nowhere: Desk is reached at its own address, with its own key', [before?.relay, before?.safety, after?.relay, after?.safety, after?.online])
-    for (const p of [again, moving]) { p.stop(); await studio.api(`/relay/devices/${p.id}`, null, 'DELETE') }
+    for (const p of [again, moving]) { p.stop(); await studio.you(`/relay/devices/${p.id}`, null, 'DELETE') }
   })
 
   // ---------- removing a computer, unlinking ----------
@@ -363,7 +363,7 @@ try {
 
   // ---------- unlinking, from the computer itself ----------
   await part('unlinked, from the computer itself', async () => {
-    await desk.api(`/machines/${(await other(desk, 'Laptop')).id}`, null, 'DELETE')
+    await desk.you(`/machines/${(await other(desk, 'Laptop')).id}`, null, 'DELETE')
     ok(!!(await until(async () => !(await other(laptop, 'Desk')) && !(await devices(laptop)).some((d) => d.relay === rb.url), 15000, 300)), 'control: Desk itself unlinks Laptop, and Laptop forgets Desk too (unlinked)')
   })
 } catch (e) {

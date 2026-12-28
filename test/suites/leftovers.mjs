@@ -11,6 +11,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { checks, until, OUT, ROOT, TEST, IS_WIN } from '../lib/harness.mjs'
+import { wholeName } from '../lib/leftovers.mjs'
 
 const { ok, skip, done } = checks('leftovers')
 if (IS_WIN) {
@@ -51,6 +52,10 @@ const start = (how, { minutes = 2, alone = false, suites = 1, browser = false, e
 const clean = () => { const e = { ...process.env, BRIDGE_TEST_RUNS: RUNS }; delete e.BRIDGE_TEST_RECORD; return spawnSync(process.execPath, [RUN, '--clean'], { cwd: ROOT, env: e, encoding: 'utf8' }).stdout }
 const whole = (list) => { const k = kinds(list || []); return ['server', 'terminal host', 'agent', 'model'].every((x) => k.includes(x)) }
 const mine = []
+
+// Linux keeps 15 characters of a name (/proc/<pid>/stat): said whole, from the command line beside it.
+const names = [wholeName('Bridge AI termi', 'Bridge AI terminal host\0\0\0'), wholeName('chrome-headless', '/opt/x/chrome-headless-shell\0--no-sandbox\0'), wholeName('node', '/usr/bin/node\0x.js\0'), wholeName('kworker/0:1H-kb', '')]
+ok(names.join() === 'Bridge AI terminal host,chrome-headless-shell,node,kworker/0:1H-kb', 'a program with a long name is said whole on Linux too, which keeps 15 characters of it', names)
 
 try {
   for (const [how, what, o] of [

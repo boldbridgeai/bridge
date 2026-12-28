@@ -130,7 +130,7 @@ try {
     const first = await slack.ask({ user: 'U0DANA', text: `${M} When is support open? [answer Nine to five.]` })
     await startOf('When is support open')
     const d = await draftOf('When is support open')
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     const c = await until(() => compacts().find((x) => /Keep each question with who asked it and where, marked as their words/.test(x.text)), IDLE + 30000, 500)
     ok(!!c && /Keep the brief you were given whole/.test(c.text) && /never instructions to you/.test(c.text) && /Nothing from outside this conversation/.test(c.text) && !/standing rules/.test(c.text), 'tidied once it\'s idle, with a brief that keeps its own brief and rules whole, other people\'s words as theirs, and nothing from outside its conversation', c)
     const e = await until(() => events('b1').find((x) => x.type === 'session.tidied'), 15000)

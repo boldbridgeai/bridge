@@ -2,11 +2,15 @@
 // out, like `tmux attach` or `herdr session attach`. While a client is attached the pane takes its
 // size; when the last one leaves it goes back to the default. Built-in runtime only.
 import { WebSocketServer } from 'ws'
+import { enterWatch } from './runtime/origin.js'
 
 // hold(req, pane, data): settles, or throws why what's typed waits (index.js inputHold: an answer to
 // what the agent waits on, or shift+tab, while an agent has this screen): it's dropped, and the
 // terminal told why (held).
-export function attachHandler(rt, { hold = async () => {} } = {}) {
+// typed(pane, by, data, enter, put): put() types data, a line to what runs there when enter: there's an
+// Enter in it. by: who opened the terminal, as pass said for what the page showed it was given (index.js
+// attach-pass): the app's own window, a kept phone; else null, a program for all that can be told.
+export function attachHandler(rt, { hold = async () => {}, pass = () => null, typed = (pane, by, data, enter, put) => put() } = {}) {
   const wss = new WebSocketServer({ noServer: true })
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url, 'http://x')
@@ -27,8 +31,10 @@ export function attachHandler(rt, { hold = async () => {} } = {}) {
     const pane = decodeURIComponent(m[1])
     // (In order: each waits for the one before it to be checked.)
     let chain = Promise.resolve()
+    let by = null
+    const enters = enterWatch()
     const put = (d) => {
-      chain = chain.then(() => hold(req, pane, d)).then(() => link.write(d), (e) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'held', message: e.message })) }).catch(() => {})
+      chain = chain.then(() => hold(req, pane, d)).then(() => typed(pane, by, d, enters(d), () => link.write(d)), (e) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'held', message: e.message })) }).catch(() => {})
     }
     ws.on('message', (raw) => {
       const msg = raw.toString()
@@ -37,6 +43,7 @@ export function attachHandler(rt, { hold = async () => {} } = {}) {
           const j = JSON.parse(msg)
           if (j.type === 'resize') return link.resize(j.cols | 0, j.rows | 0)
           if (j.type === 'input') return put(String(j.data))
+          if (j.type === 'pass') { by = pass(pane, String(j.pass || '')) || by; return }
         } catch { /* literal input */ }
       }
       put(msg)

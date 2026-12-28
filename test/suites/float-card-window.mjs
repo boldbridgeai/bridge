@@ -89,6 +89,7 @@ try {
     id: ID, title: TITLE, status: 'recording', call: 'on', me: 'Sam', assist: assistOn, levels: { you: 0.4, them: 0.6 },
     // An Idea, as the owner saw: it took the Ideas list's .idea, laid out with its words 18 pixels wide.
     // Longer than three lines at the card's usual width, where it used to be cut off.
+    assistTip: 'a1', // the one the card shows (server/meetings.js tipOf)
     assistItems: [{ id: 'a1', t: 300, kind: 'idea', text: 'Ask each integration lead to name the one dependency that would slip their date, who owns unblocking it, and what they need from the platform team this week to keep the second-quarter launch on track.', why: 'Just said', state: 'new' }],
     transcript: [
       ...Array.from({ length: 9 }, (_, i) => ({ src: i % 2 ? 'them' : 'you', t0: 600 + i * 10, t1: 606 + i * 10, text: `Earlier line ${i + 1}: where the pilot stands, and who's waiting on what.` })),
@@ -112,7 +113,7 @@ try {
   await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-float-pin', '0') } catch { /* no storage */ } })
   const main = await el.firstWindow()
   await main.waitForLoadState('domcontentloaded')
-  // The main window recording this meeting, with a screen to watch (the card's Watch screen).
+  // The main window recording this meeting, with a screen to watch (the card's Watch a screen).
   const live = () => main.evaluate((id) => {
     clearInterval(window.__live)
     const ch = new BroadcastChannel('bridge-meetings')
@@ -351,7 +352,7 @@ try {
     const bad = []
     for (const k of KINDS.slice(1)) {
       if (!(await show(k))) { bad.push({ kind: k.name, shown: false }); continue }
-      if (k.open && !(await until(() => card.$('.fc-capture-line .cc-capture-seg'), 3000, 100))) bad.push({ kind: k.name, watch: 'no Notes, sound and screen' })
+      if (k.open && !(await until(() => card.$('.fc-modes button.fc-watch'), 3000, 100))) bad.push({ kind: k.name, watch: 'no Watch a screen' })
       const l = await until(async () => { const x = await look(); return whole(x) ? x : null }, 4000, 100) || await look()
       if (!whole(l) || l.past.length || l.cut.length) bad.push({ kind: k.name, ...l })
       if (k.open) await capture(`float-${lang}-open`)

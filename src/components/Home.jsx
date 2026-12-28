@@ -16,6 +16,7 @@ import { Dialog } from './meetings/tools.jsx'
 import { useStartBox, boxProps, StartFiles, StartWords, StartNotes, StartActs } from './StartBox.jsx'
 import { noBranchWhy, useLookAgain } from '../ownbranch.js'
 import { projectSpace, spaceName } from '../../shared/projectspace.js'
+import { SubagentModelsMenu, useSubagentProviders, summarizeWorkers } from './SubagentModelsPicker.jsx'
 import './home.css'
 
 // Home: "What should we build in <project>?" and one message box, like starting a thread in T3
@@ -136,6 +137,7 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const [cdOpen, setCdOpen] = useState(false)
   const [effort, setEffort] = useState(null) // the effort picked for this message (null: as suggested)
   const [accounts, setAccounts] = useState({}) // kind -> the account picked for this message (none: its space's, else your default)
+  const [subWorkers, setSubWorkers] = useState([]) // the subagents picked for this message (none: off)
   const box = start.ta
   const pickFolder = window.bridgeApp?.pickFolder
 
@@ -161,6 +163,9 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
   const project = noProject ? null : projects.find((p) => p.path === pref.project) || projects[0] || null
   const choices = [...(kinds || []), ANY]
   const kind = choices.find((k) => k.kind === pref.kind)?.kind || kinds?.find((k) => k.kind === 'claude')?.kind || kinds?.[0]?.kind || 'chat'
+  // Subagents: only for a main agent that can take their tools (Claude Code, Antigravity CLI, Codex).
+  const subProviders = useSubagentProviders(!!project && kind !== 'chat')
+  const agentLeads = !!project && kind !== 'chat' && !!subProviders?.find((p) => p.kind === kind)?.leads
   const agent = choices.find((k) => k.kind === kind) || ANY
   // The space it goes in: the one already working in this project, else a new one named for it.
   const space = useMemo(() => {
@@ -171,6 +176,8 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
     text, files: !!project, open: open === 'pick', spaces: space ? fleet?.workspaces?.find((w) => w.id === space)?.accounts : null,
     value: { kind, model: kind === 'chat' ? pref.model : pref.agentModels?.[kind] || '', account: accounts[kind] || null, effort, models: { ...(pref.agentModels || {}), chat: pref.model } },
   })
+  // (Not on a model that runs on this computer: it has no tools of Bridge AI's.)
+  const canSubagents = agentLeads && !pick.localPick
   const added = useRef(null) // an account added from the picker, once it's signed in
   added.current = (d) => setPick({ kind: d.kind, model: pref.agentModels?.[d.kind] || '', account: d.id })
   const setPick = (x) => {
@@ -227,10 +234,12 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
           kind, cwd: project.path, prompt, typed: 'new', access: access.id, ...send,
           workspaceId: space, newSpace: space ? null : spaceName(project.name), label: start.words.replace(/\s+/g, ' ').slice(0, 40),
           ...(repo && !noOwn ? { remember: true, ownBranch: own } : {}),
+          ...(canSubagents && subWorkers.length ? { subagentModels: subWorkers } : {}),
         } })
         : await api('/chats', { method: 'POST', body: { kind, prompt, title: start.words, typed: 'new', ...send } })
       start.clear()
       setEffort(null)
+      setSubWorkers([]) // (for the one just started: the next has none until you say)
       setAccounts({})
       onLaunched?.(out)
     } catch (x) { setErr(x.message) } finally { setBusy(false) }
@@ -306,6 +315,17 @@ export default function Home({ fleet, onLaunched, onMore, autoFocus = true, tile
               }} title={t('Work in a project folder (optional)')}>
                 <Icon name="folder" size={13} /><span>{t('Add folder')}</span>
               </button>
+            )}
+            {canSubagents && (
+              <span className="home-chip-wrap home-chip-subagents">
+                <button type="button" className={`home-chip${subWorkers.length ? ' on' : ''}`} onClick={() => setOpen(open === 'subagents' ? null : 'subagents')} aria-haspopup="dialog" aria-expanded={open === 'subagents'}
+                  title={subWorkers.length ? t('Subagents: {list}', { list: summarizeWorkers(subWorkers, subProviders || []) }) : t('Hand parts of the job to your other agents')}>
+                  <Icon name="layers" size={13} /><span>{subWorkers.length ? t('Subagents · {list}', { list: summarizeWorkers(subWorkers, subProviders || []) }) : t('Subagents')}</span><Icon name="down" size={11} />
+                </button>
+                <Pop open={open === 'subagents'} onClose={() => setOpen(null)} className="home-pop-subagents" portal>
+                  <SubagentModelsMenu providers={subProviders} value={subWorkers} onChange={setSubWorkers} primaryKind={kind} compact />
+                </Pop>
+              </span>
             )}
             <span className="home-grow" />
             <button type="submit" className="home-send" disabled={!start.message || !start.ready || busy || soon} aria-label={t('Start')}><Icon name={busy || soon ? 'refresh' : 'send'} size={15} className={busy || soon ? 'spin' : ''} /></button>

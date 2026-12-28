@@ -257,6 +257,9 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     // (both are on unless turned off). Nor Bridge AI's hosted relay, nor Bold Bridge's accounts: a
     // test gives a stand-in in its config.json (relay.hostedUrl, account.url), or there's none.
     BRIDGE_COUNTS_URL: '', BRIDGE_CRASHES_URL: '', BRIDGE_HOSTED_URL: '', BRIDGE_ACCOUNTS_URL: '', BRIDGE_ACCOUNTS_KEY: '',
+    // Nor an organization's settings for the agents on this computer (agentlimits.js): a folder that
+    // isn't there, unless a test makes one in it.
+    BRIDGE_ORG_ROOT: path.join(dir, 'org'),
     // Nor GitHub for a release's phone page (relaycheck.js): a test gives a stand-in, or there's none.
     BRIDGE_RELAY_SOURCE: 'http://127.0.0.1:9',
     // Nor for the update check: GitHub's releases stood in for, with this version the newest. And
@@ -389,7 +392,15 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, j })
     return j
   }
-  return { port, url, dir, home, data, bin, api, app, windowSecret: winKeys?.window || null, program, restart, crash, get pid() { return server?.pid || null }, stop: () => stopTree(server), log: () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'), get key() { return keyOf(port) }, get cookie() { return kitCookie(port) } }
+  // you(path, body, method): as you, for what only you may do (keep a device, allow one, link one): the
+  // app's own window (window: true, or the keys its env gives the server: appKeysFor), or, on a server
+  // with no app, its own signed-in page.
+  const you = (p, body, method) => {
+    const f = more?.BRIDGE_TEST_WINDOW_FILE || base.BRIDGE_TEST_WINDOW_FILE
+    const secret = f ? JSON.parse(fs.readFileSync(f, 'utf8')).window : null
+    return asPerson({ url, cookie: kitCookie(port), windowSecret: secret }, { cookieOnly: !secret })(p, body, method)
+  }
+  return { port, url, dir, home, data, bin, api, app, you, windowSecret: winKeys?.window || null, program, restart, crash, get pid() { return server?.pid || null }, stop: () => stopTree(server), log: () => fs.readFileSync(path.join(dir, 'server.log'), 'utf8'), get key() { return keyOf(port) }, get cookie() { return kitCookie(port) } }
 }
 
 // A Mac with or without Apple's command line developer tools, whatever this one has: a stand-in
@@ -879,7 +890,7 @@ export const asPerson = (kit, { cookieOnly = false, testHeader = false } = {}) =
   const headers = { 'content-type': 'application/json', cookie: `${c.name}=${c.value}`, ...(cookieOnly ? {} : { 'x-bridge-window': testHeader ? `test.${kit.windowSecret}` : windowHeader(kit.windowSecret, m, url, text ?? null) }) }
   const r = await rawFetch(url, { method: m, headers, body: text })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code })
+  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code, j })
   return j
 }
 // fetch as the app's window: (url, init) with the key (the harness's fetch) and the window's MAC.

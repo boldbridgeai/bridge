@@ -3,6 +3,7 @@
 // Codex:       $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>[_<rollout id>].jsonl
 //              (~/.codex without CODEX_HOME), packed to .jsonl.zst once a week old
 import { plainText, unpaste } from '../shared/plaintext.js'
+import { withoutTold } from '../shared/chieftold.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -1107,13 +1108,18 @@ export function asksOf({ kind, sessionId, cwd }) {
   if (kind !== 'codex' || !sessionId) return null
   const file = locate(kind, sessionId, cwd)
   if (!file) return null
-  let size
-  try { size = fs.statSync(file).size } catch { return null }
-  let c = askState.get(file)
-  if (!c || size < c.size) c = { size: 0, state: { open: [], working: null } }
+  let s
+  try { s = readOn(askState, file, TAIL_BYTES, () => ({ open: [], working: null }), (state, line) => { if (ASK_LINE.test(line)) askStep(state, JSON.parse(line)) }) } catch { return null }
+  return { open: s.open.map((q) => ({ ...q, options: [...q.options] })), working: s.working }
+}
+// What a log's lines come to, read on from where the last look stopped: from its tail the first time,
+// then only what was added (whole lines; a partial one waits). seen: file -> { size, state }.
+function readOn(seen, file, bytes, start, step) {
+  const { size } = fs.statSync(file)
+  let c = seen.get(file)
+  if (!c || size < c.size) c = { size: 0, state: start() }
   if (size > c.size) {
-    // From the tail the first time, then only what was added (whole lines; a partial one waits).
-    const from = c.size || Math.max(0, size - TAIL_BYTES)
+    const from = c.size || Math.max(0, size - bytes)
     const fd = fs.openSync(file, 'r')
     const buf = Buffer.alloc(size - from)
     try { fs.readSync(fd, buf, 0, buf.length, from) } finally { fs.closeSync(fd) }
@@ -1121,13 +1127,12 @@ export function asksOf({ kind, sessionId, cwd }) {
     if (end >= 0) {
       let lines = buf.subarray(0, end).toString('utf8').split('\n')
       if (!c.size && from > 0) lines = lines.slice(1)
-      for (const line of lines) if (ASK_LINE.test(line)) { try { askStep(c.state, JSON.parse(line)) } catch { /* not JSON */ } }
+      for (const line of lines) { try { step(c.state, line) } catch { /* not JSON */ } }
       c = { size: from + end + 1, state: c.state }
     }
-    askState.set(file, c)
+    seen.set(file, c)
   }
-  const s = c.state
-  return { open: s.open.map((q) => ({ ...q, options: [...q.options] })), working: s.working }
+  return c.state
 }
 function askStep(s, e) {
   const p = e.payload || {}
@@ -1199,7 +1204,7 @@ function previewOf(kind, sessionId, file) {
   const stopped = (m) => m.role === 'user' && /^\[Request interrupted by user[^\]]*\]\s*$/.test(m.text || '')
   const words = last && stopped(last) ? [...msgs].reverse().find((m) => (m.role === 'assistant' || m.role === 'user') && !stopped(m)) || last : last
   return {
-    text: words ? excerpt(words.text, 220) : '',
+    text: words ? excerpt(words.role === 'user' ? withoutTold(words.text) : words.text, 220) : '',
     said: words ? words.text.slice(0, 4000) : '',
     ends: words ? words.text.slice(-4000) : '',
     failed: !!last?.error,
@@ -1348,6 +1353,108 @@ export function usedPaths({ kind, sessionId, cwd }) {
   used.set(file, { size: st.size, mtime: st.mtimeMs, at: Date.now(), out })
   if (used.size > 50) used.delete(used.keys().next().value)
   return out
+}
+
+// The calls an agent made since a moment (ms), from its own log: [{ name, input, text }], text all it
+// gave the tool, in words; never what a tool answered. From the first thing its agent was told that no
+// person typed (othersNews), what it does isn't part of it any more, unless all of it is asked for.
+// null when its log can't say (none yet, or one that doesn't say when): the guard on the Chief of
+// Staff's playbook, agentmemory.js.
+const SINCE_BYTES = 4 * 1024 * 1024
+export function callsSince({ kind, sessionId, cwd }, since, { all = false } = {}) {
+  const file = sessionId && locate(kind, sessionId, cwd)
+  if (!file) return null
+  let entries
+  if (file.endsWith('.json')) { const j = JSON.parse(fs.readFileSync(file, 'utf8')); entries = Array.isArray(j) ? j : j.messages || [] } else entries = parseLines(readTail(file, SINCE_BYTES).lines)
+  const out = []
+  const words = (v, depth = 0) => (typeof v === 'string' ? v : depth > 8 || !v || typeof v !== 'object' ? '' : Object.values(v).map((x) => words(x, depth + 1)).filter(Boolean).join('\n'))
+  const plain = (v) => { if (typeof v !== 'string' || !/^\s*["{[]/.test(v)) return v; try { return JSON.parse(v) } catch { return v } }
+  const add = (name, given) => { const input = plain(given); out.push({ name: String(name || ''), input, text: words(input) }) }
+  const own = new Set() // (its calls' ids: a command one of them left running is the turn's own)
+  for (const e of entries) {
+    if (!(Date.parse(e?.timestamp || e?.created_at || '') >= since)) continue
+    const c = e.message?.content
+    if (!all && othersNews(noticeOf(e), own)) break
+    if (e.type === 'assistant' && Array.isArray(c)) for (const b of c) if (b?.type === 'tool_use') { own.add(b.id); add(b.name, b.input) }
+    if (e.type === 'assistant' && Array.isArray(e.message?.parts)) for (const p of e.message.parts) if (p?.functionCall) add(p.functionCall.name, p.functionCall.args) // Qwen Code
+    if (e.type === 'gemini' && Array.isArray(e.toolCalls)) for (const x of e.toolCalls) add(x?.name, x?.args)
+    if (e.type === 'PLANNER_RESPONSE' && Array.isArray(e.tool_calls)) for (const x of e.tool_calls) add(x?.name, Object.fromEntries(Object.entries(x?.args || {}).map(([k, v]) => [k, plain(v)]))) // Antigravity CLI (each value written as JSON)
+    if (e.type === 'assistant.message' && Array.isArray(e.data?.toolRequests)) for (const x of e.data.toolRequests) add(x?.name, x?.arguments) // Copilot CLI
+    const p = e.payload // Codex, and Bridge AI's own chat
+    if (isCode(p)) for (const x of codeCalls(p.input)) add(x.tool, x.input)
+    else if (['function_call', 'custom_tool_call', 'local_shell_call'].includes(p?.type)) add(p.name, p.arguments ?? p.input ?? p.action)
+  }
+  return out
+}
+
+// What Claude Code tells its agent that no person typed (a command left running is over, a prompt it was
+// asked to schedule is due): a message of its own, or taken in between two steps of a turn (mid). id: the
+// call that command was, where it says. null for any other entry.
+const firstText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.find((b) => b?.type === 'text')?.text || '' : '')
+function noticeOf(e) {
+  const mid = e.type === 'attachment' && e.attachment?.type === 'queued_command'
+  if ((!mid && e.type !== 'user') || e.isSidechain) return null
+  const text = firstText(mid ? e.attachment.prompt : e.message?.content)
+  const from = (mid ? e.attachment.origin : e.origin)?.kind
+  const due = e.turnOrigin === 'scheduled' || !!e.scheduledTaskId
+  const typed = !due && (!from || from === 'human') && (!mid || (e.attachment.commandMode || 'prompt') === 'prompt') && !/^\s*<task-notification>/.test(text)
+  return typed ? null : { mid, id: /<tool-use-id>([^<\s]+)<\/tool-use-id>/.exec(text.split('<summary>')[0])?.[1] || null }
+}
+// (A command a turn started itself, over while that turn goes on, is that turn's own. One from before
+// it isn't, and nor is one that starts a turn by itself.)
+const othersNews = (n, own) => !!n && !(n.mid && n.id && own.has(n.id))
+
+// How an agent's turn stands, by its own log, since a moment (ms): { state, others }. state: 'work'
+// (something is still to come), 'end' (its reply is done, as the log says: Claude Code's stop_reason,
+// Codex's task_complete), 'said' (words last, by a log that doesn't say whether that was all), or null (a
+// log that says none of it, nothing in it yet since then, or no log). others: it was told something
+// since that no person typed (othersNews). started: when its program was started (ms): what one before
+// it left undone, nothing is at work on.
+const turnMarks = new Map() // file -> { size, state: [{ at, is, asked, calls, news }] }
+const MARKS = 5000
+const DONE = new Set(['end_turn', 'stop_sequence', 'refusal'])
+export function turnIn({ kind, sessionId, cwd }, since, { started = 0 } = {}) {
+  const none = { state: null, others: false }
+  const file = (kind === 'claude' || kind === 'codex') && sessionId && locate(kind, sessionId, cwd)
+  if (!file) return none
+  const marks = readOn(turnMarks, file, SINCE_BYTES, () => [], (list, line) => {
+    const e = JSON.parse(line)
+    const at = Date.parse(e?.timestamp || '')
+    const m = at && (kind === 'codex' ? codexMark(e) : claudeMark(e, list.at(-1)))
+    if (m) list.push({ at, ...m })
+    if (list.length > MARKS * 2) list.splice(0, list.length - MARKS)
+  })
+  const last = marks.at(-1)
+  if (!last) return none
+  const own = new Set()
+  const others = marks.some((m) => { if (m.at < since) return false; if (m.news && othersNews(m.news, own)) return true; for (const id of m.calls || []) own.add(id); return false })
+  const left = last.is === 'work' && last.at < started
+  return { state: last.is === 'work' && !left ? 'work' : last.at < since ? null : left ? 'end' : last.is, others }
+}
+function codexMark(e) {
+  const p = e.payload?.type
+  return ['task_started', 'turn_started', 'user_message'].includes(p) ? { is: 'work' } : ['task_complete', 'turn_complete', 'turn_aborted'].includes(p) ? { is: 'end' } : null
+}
+function claudeMark(e, last) {
+  if (e.isSidechain) return null
+  const news = noticeOf(e)
+  if (news) return { is: 'work', news }
+  // (How long its turn took, logged as it ends: of a message put in since, nothing.)
+  if (e.type === 'system') return e.subtype === 'turn_duration' && !last?.asked ? { is: 'end' } : null
+  if (e.type === 'attachment') return e.attachment?.type === 'queued_command' ? { is: 'work', asked: true } : null
+  if (e.isMeta || e.isCompactSummary || (e.type !== 'user' && e.type !== 'assistant')) return null
+  const c = e.message?.content
+  if (e.type === 'user') {
+    if (Array.isArray(c) && c.some((b) => b?.type === 'tool_result')) return { is: 'work' }
+    const text = firstText(c)
+    if (/^\s*\[Request interrupted by user/.test(text)) return { is: 'end' }
+    return /^\s*<(command-|local-command|bash-|system-reminder)/.test(text) ? null : { is: 'work', asked: true }
+  }
+  const calls = Array.isArray(c) ? c.filter((b) => b?.type === 'tool_use').map((b) => b.id) : []
+  if (calls.length) return { is: 'work', calls }
+  const why = e.message?.stop_reason
+  if (e.isApiErrorMessage || DONE.has(why)) return { is: 'end' }
+  return { is: why === 'tool_use' || why === 'pause_turn' || !firstText(c).trim() ? 'work' : 'said' }
 }
 
 // The session an agent of another kind (otherlogs.js) started after `since` in `cwd`: the oldest there

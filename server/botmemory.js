@@ -10,7 +10,7 @@
 // there only until you say it may be used everywhere (widen).
 //
 // An item: { id, kind: 'bot' | 'channel' | 'person', of (the channel's or person's Slack id), ofName,
-//   text, source: 'remember' | 'edit' | 'asked' | 'owner' | 'import', from: { q, conv, person },
+//   text, source: 'remember' | 'edit' | 'asked' | 'owner' | 'import' | 'program', from: { q, conv, person },
 //   private, place: { kind: 'dm' | 'channel', name }, state: 'proposed' | 'kept', at, keptAt, by }
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,7 +19,7 @@ import { writeFileAtomic } from './paths.js'
 export const TEXT_MAX = 500
 const MAX_ITEMS = 2000
 const KINDS = ['bot', 'channel', 'person']
-const SOURCES = ['remember', 'edit', 'asked', 'owner', 'import']
+const SOURCES = ['remember', 'edit', 'asked', 'owner', 'import', 'program']
 const clean = (s, n) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
 
 export function makeMemory(dir) {
@@ -130,7 +130,7 @@ export function reviewAdapter({ bots, memory, on = () => true, you = () => 'the 
   const item = (b, x) => ({
     scope: `b.${b.id}`, id: x.id, state: 'proposed', type: 'fact', title: clip(x.text, 100), body: x.text, by: 'bot', by_name: b.name,
     created: x.at, source: `bot:${b.id}:${x.from?.conv || 'memory'}`.slice(0, 200), flags: [], private: !!x.private, where: placeOf(x),
-    why: x.source === 'edit' ? 'from your edit to its draft' : x.source === 'asked' ? 'someone asked it to remember' : x.source === 'remember' ? 'it noted it from an answer' : null,
+    why: x.source === 'edit' ? 'from your edit to its draft' : x.source === 'asked' ? 'someone asked it to remember' : x.source === 'remember' ? 'it noted it from an answer' : x.source === 'program' ? 'a program on this computer added it' : null,
     scopeName: b.name, sourceLabel: 'Bot memory', group: 'bot',
   })
   return {

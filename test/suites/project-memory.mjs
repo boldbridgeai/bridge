@@ -125,12 +125,18 @@ const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${n
     const a = pm.propose({ scope, type: 'open', title: 'Send the deck to finance', body: 'Dana: send the deck', owner: 'Dana Shah', due: '2027-01-08', source: `meeting:${meeting}@3:02`, by })
     const b = pm.propose({ scope, type: 'decision', title: 'Pricing stays at $12', body: 'Pricing stays.', source: `meeting:${meeting}@4:10`, by })
     ok(a.note.valid_until === '2027-01-22', 'an open item is good until 14 days past its due date', a.note)
-    const g = pm.keepGroup(scope, `meeting:${meeting}`, from)
-    ok(g.kept >= 2 && pm.notes(scope).some((x) => x.id === a.note.id) && pm.notes(scope).some((x) => x.id === b.note.id), 'Keep all: one source\'s proposals kept', g)
+    const later = pm.propose({ scope, type: 'fact', title: 'Finance wants it in euros', body: 'The deck in euros.', source: `meeting:${meeting}@5:00`, by })
+    const shown = { ...from, ids: [a.note.id, b.note.id] }
+    let no = null
+    try { pm.keepGroup(scope, `meeting:${meeting}`, from) } catch (e) { no = e }
+    ok(no?.code === 'shown' && /Load it again, then press Keep all/.test(no.message) && !pm.notes(scope).some((x) => x.id === a.note.id), 'Keep all from a page that doesn\'t say what it showed: nothing kept, and it says what to do', no)
+    const g = pm.keepGroup(scope, `meeting:${meeting}`, shown)
+    ok(g.kept === 2 && pm.notes(scope, { state: 'proposed' }).some((x) => x.id === later.note.id) && pm.notes(scope).some((x) => x.id === a.note.id) && pm.notes(scope).some((x) => x.id === b.note.id), 'Keep all: the ones shown of one source\'s proposals kept, one proposed since still waiting', g)
     ok(pm.notes(scope, { state: 'proposed' }).some((x) => x.by === 'agent'), '(another source\'s left waiting)')
     pm.undoGroup(g.undo, from)
     ok(!pm.notes(scope).some((x) => x.id === a.note.id) && pm.notes(scope, { state: 'proposed' }).some((x) => x.id === a.note.id), 'Undo: back to waiting')
-    pm.keepGroup(scope, `meeting:${meeting}`, from)
+    pm.keepGroup(scope, `meeting:${meeting}`, shown)
+    pm.drop(scope, later.note.id, from)
     // The tidy's changes: retire and replace.
     const r = pm.propose({ scope, type: 'open', act: 'retire', target: a.note.id, title: 'Past its date: Send the deck', body: 'Keep takes it out.', source: 'tidy:2027-01-30', by: { kind: 'tidy', name: 'Nightly tidy' } })
     pm.keep(scope, r.note.id, from)

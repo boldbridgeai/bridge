@@ -208,7 +208,7 @@ try {
     const opened = await until(() => frame()?.locator('.tabbar button').count(), 40000)
     // (Kept once paired, as a phone you keep: what a phone may do waits for that.)
     const dev = await until(async () => (await kit.api('/relay')).devices.find((x) => !before.has(x.id) && x.kind !== 'computer'), 15000, 200)
-    if (dev) await until(() => kit.api(`/relay/devices/${dev.id}/keep`, {}).then(() => true, () => false), 10000, 200)
+    if (dev) await until(() => kit.you(`/relay/devices/${dev.id}/keep`, {}).then(() => true, () => false), 10000, 200)
     const fr = frame()
     const pic = async (name) => { await fr.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getComputedTiming?.().iterations !== Infinity).map((x) => x.finished.catch(() => {})))).catch(() => {}); await sleep(200); await shotNow(ph, name) }
     // (When it didn't: how far the phone page got, and what broke if Bridge AI broke in it.)

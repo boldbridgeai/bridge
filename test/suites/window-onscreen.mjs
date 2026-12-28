@@ -175,7 +175,7 @@ const FIRST = { width: 1500, height: 960 } // the main window the first time (de
     // ...and never left behind: gone as the main window closes, if it couldn't be made (which is said,
     // in a box and the log), or half a minute after it was; where to put a window not worked out, in
     // the middle of the main screen.
-    ends: /win\.on\('closed', \(\) => \{ if \(win === self\) win = null; closeOpening\(\) \}\)/.test(main) && /function openFailed\(e\) \{\n\s+if \(win && !win\.isDestroyed\(\)\) \{[^\n]*return \}\n\s+closeOpening\(\)\n\s+desktopLog\([^\n]*\n\s+dialog\.showErrorBox\(/.test(main) && /function closeOpening\(\) \{\n\s+clearTimeout\(openingTimer\)\n\s+clearTimeout\(openingEnd\)/.test(main) && /function onScreen\(bounds, min = null\) \{\n\s+try \{[^]*?\} catch \(e\) \{/.test(main),
+    ends: /win\.on\('closed', \(\) => \{ if \(win === self\) \{ win = null; mainPage = null \} closeOpening\(\) \}\)/.test(main) && /function openFailed\(e\) \{\n\s+if \(win && !win\.isDestroyed\(\)\) \{[^\n]*return \}\n\s+closeOpening\(\)\n\s+desktopLog\([^\n]*\n\s+dialog\.showErrorBox\(/.test(main) && /function closeOpening\(\) \{\n\s+clearTimeout\(openingTimer\)\n\s+clearTimeout\(openingEnd\)/.test(main) && /function onScreen\(bounds, min = null\) \{\n\s+try \{[^]*?\} catch \(e\) \{/.test(main),
     shown: /const showMain = \(\) => \{[^\n]*onscreen\.keep\(win, screen\); win\.show\(\)/.test(main),
     ask: /onscreen\.fitOn\(screen, \{ x: Math\.round\(b\.x \+ \(b\.width - nw\) \/ 2\), y: b\.y, width: nw, height: nh \}\)/.test(read('askapp.js')),
     dictation: /onscreen\.fitOn\(screen, \{ x: Math\.round\(b\.x \+ \(b\.width - nw\) \/ 2\), y: b\.y, width: nw, height: nh \}\)/.test(read('dictation.js')),

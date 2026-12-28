@@ -4,7 +4,8 @@
 // named by BRIDGE_TEST_BROWSER.
 //   A bot exported from your computer (its instructions, memory and settings; never its tokens) is
 //   brought into the Docker server with `bridge-ai bots import`, its Slack app connected by you (as
-//   on your paired phone: `bridge-ai bots connect` takes no tokens, and says where), and answers
+//   on your paired phone: `bridge-ai bots connect` takes no tokens, and says where), what lets it do
+//   more than a new one left for you to set there too, and answers
 //   the same question the same way. The health check tells the bots only to a program with the key.
 //   The health check (scripts/health.js, the image's HEALTHCHECK) says each bot's connection, and
 //   is unhealthy while one can't connect until something's fixed; `bridge-ai status` lists them.
@@ -50,7 +51,7 @@ try {
   await kit.api('/bots', { name: 'Atlas' })
   await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.app('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/docs'], owner: OWNER, instructions: '# Atlas\n\nAnswer from the handbook. [sign — Atlas]\n', limits: { day: 50, atOnce: 2, minutes: 10 } })
-  await kit.api('/bots/b1/memory', { kind: 'bot', text: 'Atlas speaks for the people team.' })
+  await kit.app('/bots/b1/memory', { kind: 'bot', text: 'Atlas speaks for the people team.' })
   ok(!!(await mac.connected()), 'a bot on your computer, connected')
 
   // ---------- Exported here, imported into the Docker server ----------
@@ -65,6 +66,10 @@ try {
     fs.writeFileSync(fileOut, text)
     const imp = await cli(docker.kit, ['bots', 'import', fileOut])
     ok(imp.code === 0 && /Brought in Atlas\./.test(imp.out) && /Connect its Slack app here/.test(imp.out) && /on your phone, paired with this machine: Bots › Atlas/.test(imp.out), 'brought into the Docker server with bridge-ai bots import, which says to connect its Slack app there', imp.out)
+    // (Who may ask it and what it reads come only from you: set as on the phone paired with it.)
+    const bare = (await docker.botOf('b1')).settings
+    ok(/Atlas came without what only you can let it do \(.*who can ask.*the folders it reads.*\): set it in the Bridge AI app on .+, or on a phone paired with it/.test(imp.out) && bare.who === 'named' && !bare.askers.length && !bare.readsFrom.length, 'without who may ask it and the folders it reads, saying so and where you set them', { out: imp.out, bare })
+    await docker.kit.app('/bots/b1/settings', { who: j.settings.who, askers: j.settings.askers, readsFrom: j.settings.readsFrom, limits: j.settings.limits })
     const listed = await cli(docker.kit, ['bots'])
     ok(/Atlas\s+not connected yet/.test(listed.out), 'bridge-ai bots: it\'s there, not connected yet', listed.out)
     // Its tokens: never from a program there (an agent's could point it at another workspace), so
@@ -122,12 +127,18 @@ try {
   // ---------- Scheduled posts, through Routines ----------
   let timed = null
   await part('scheduled posts', async () => {
-    const made = await kit.api('/routines', { name: 'Morning post', command: 'Write the morning post [answer Good morning, team.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } })
+    const post = { name: 'Morning post', command: 'Write the morning post [answer Good morning, team.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } }
+    const no = (p) => p.then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code }))
+    const prog = await no(kit.api('/routines', post))
+    ok(prog.status === 403 && prog.code === 'person' && !(await kit.api('/routines')).routines.some((r) => r.to === 'bot'), 'a post scheduled by a program: refused, none made', prog)
+    const made = await kit.app('/routines', post)
+    const tried = [await no(kit.api(`/routines/${made.id}`, { command: 'Say something else' }, 'PATCH')), await no(kit.api(`/routines/${made.id}/run`, {}))]
+    ok(tried.every((x) => x.status === 403 && x.code === 'person') && (await kit.api('/routines')).routines.find((r) => r.id === made.id)?.command === post.command, 'changed, or run now, by a program: refused', tried)
     ok(made.to === 'bot' && made.bot === 'b1' && made.channel?.id === 'C0LAUNCH' && !made.cwd, 'a scheduled post is a routine: its bot and channel', made)
-    await kit.api(`/routines/${made.id}/run`, {})
+    await kit.app(`/routines/${made.id}/run`, {})
     const d = await mac.draftOf('Write the morning post')
     ok(d?.how === 'scheduled' && d.draft === 'Good morning, team. — Atlas' && d.place?.id === 'C0LAUNCH' && d.from?.id === OWNER.id, 'run: its bot writes the post, as from you, waiting for you first', d && { how: d.how, draft: d.draft })
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     const top = await until(async () => (await slack.state()).posted.find((x) => x.text === 'Good morning, team. — Atlas'), 15000)
     ok(top && !top.thread_ts && top.channel === 'C0LAUNCH', 'sent: posted at the top of the channel, not in a thread', top)
     ok(mac.events().some((e) => e.type === 'received' && e.how === 'scheduled' && e.routine?.id === made.id), 'its record says which routine it was')
@@ -138,19 +149,19 @@ try {
   // ---------- Answering without a mention, in a channel you pick ----------
   let listened = null
   await part('without a mention', async () => {
-    await kit.api('/bots/b1/settings', { auto: false, listen: [{ id: 'C0LAUNCH', name: 'launch' }] })
+    await kit.app('/bots/b1/settings', { auto: false, listen: [{ id: 'C0LAUNCH', name: 'launch' }] })
     listened = await slack.ask({ user: 'U0DANA', text: 'What is our leave policy? [answer Ten days.]' })
     const d = await mac.draftOf('our leave policy')
     ok(d?.how === 'listen' && d.draft === 'Ten days. — Atlas', 'in a channel you picked, someone who may ask is answered without a mention', d && { how: d.how, draft: d.draft })
     ok(/without mentioning you: if it isn't a question for you/.test(mac.briefOf(await mac.startOf('our leave policy'))), 'its agent is told to stay quiet when it isn\'t for it')
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     await until(async () => (await inThread(listened.ts)).some((x) => x.text === 'Ten days. — Atlas'), 15000)
     await slack.ask({ user: 'U0EVE', text: 'Does anyone know the leave policy? [answer Twenty days.]' })
     await slack.ask({ user: 'U0DANA', text: 'Lunch anyone? [notforme]' })
     await until(async () => (await mac.convs('b1', 'Lunch anyone'))[0]?.outcome === 'skipped', 20000)
     ok(!(await mac.convs('b1', 'anyone know the leave')).length && !mac.logOf('helpers-started.log').some((x) => /----- question from Eve -----/.test(mac.briefOf(x))), 'someone who may not ask: left alone, nothing kept')
     ok((await mac.convs('b1', 'Lunch anyone'))[0]?.outcome === 'skipped' && !(await mac.needs()).some((x) => /Lunch anyone/.test(x.text)), 'and a message that isn\'t for it: nothing said, nothing waiting')
-    await kit.api('/bots/b1/settings', { listen: [] })
+    await kit.app('/bots/b1/settings', { listen: [] })
     await slack.ask({ user: 'U0DANA', text: 'And sick days? [answer Five.]' })
     await sleep(2500)
     ok(!(await mac.convs('b1', 'And sick days')).length, 'off again: a message without a mention isn\'t for it')
@@ -162,10 +173,10 @@ try {
   // commands on); and its post waits for you, though the bot may answer on its own, as Dana's words
   // are in it.
   await part('a post that sums up the channel', async () => {
-    await kit.api('/bots/b1/settings', { auto: true })
+    await kit.app('/bots/b1/settings', { auto: true })
     try {
-      const made = await kit.api('/routines', { name: 'Channel digest', command: 'Sum up the channel today [run ls] [answer Here is the digest.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } })
-      await kit.api(`/routines/${made.id}/run`, {})
+      const made = await kit.app('/routines', { name: 'Channel digest', command: 'Sum up the channel today [run ls] [answer Here is the digest.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' } })
+      await kit.app(`/routines/${made.id}/run`, {})
       const s = await mac.startOf('Sum up the channel today', 30000)
       const brief = mac.briefOf(s)
       ok(!!s && /latest messages from the people who may ask you/.test(brief) && /Lunch anyone\?/.test(brief) && !/Does anyone know the leave policy/.test(brief) && !/Eve:/.test(brief), 'it reads the channel\'s recent messages from those who may ask it, and nobody else\'s', brief.slice(0, 1200))
@@ -174,7 +185,7 @@ try {
       ok(d?.how === 'scheduled' && !(await slack.state()).posted.some((x) => x.channel === 'C0LAUNCH' && /Here is the digest/.test(x.text || '')), 'its post waits for you, though the bot may answer on its own: others\' words are in it', d && { draft: d.draft, state: d.state })
       if (d) await kit.api(`/bots/questions/${d.id}`, { send: false })
       await kit.api(`/routines/${made.id}`, {}, 'DELETE').catch(() => null)
-    } finally { await kit.api('/bots/b1/settings', { auto: false, bash: 'off' }) }
+    } finally { await kit.app('/bots/b1/settings', { auto: false, bash: 'off' }) }
   })
 
   // ---------- Back after being away: oldest first ----------
@@ -201,7 +212,7 @@ try {
   await part('a post at its time, set', async () => {
     const slot = new Date(Math.ceil((Date.now() + 15000) / 60000) * 60000)
     const hhmm = `${String(slot.getHours()).padStart(2, '0')}:${String(slot.getMinutes()).padStart(2, '0')}`
-    timed = await kit.api('/routines', { name: 'Noon post', command: 'Write the noon post [answer Lunch is at noon.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' }, schedule: `every day at ${hhmm}` })
+    timed = await kit.app('/routines', { name: 'Noon post', command: 'Write the noon post [answer Lunch is at noon.]', to: 'bot', bot: 'b1', channel: { id: 'C0LAUNCH', name: 'launch' }, schedule: `every day at ${hhmm}` })
     ok(timed.auto && timed.at === hhmm && Date.parse(timed.since) < slot, 'one with a time of its own, still to come today', { at: timed.at, auto: timed.auto, since: timed.since, slot: slot.toISOString() })
   })
 
@@ -238,7 +249,7 @@ try {
   await part('at its time', async () => {
     const d = await mac.draftOf('Write the noon post', 130000)
     ok(d?.how === 'scheduled' && d.draft === 'Lunch is at noon. — Atlas', 'at its time, by itself: its bot writes the post, and it waits for you', d && { how: d.how, draft: d.draft })
-    if (d) await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    if (d) await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     const noon = await until(async () => (await slack.state()).posted.find((x) => x.text === 'Lunch is at noon. — Atlas'), 15000)
     ok(noon && !noon.thread_ts && noon.channel === 'C0LAUNCH', 'sent: at the top of the channel', noon)
     const run = (await kit.api('/routines')).routines.find((r) => r.id === timed?.id)?.runs?.[0]

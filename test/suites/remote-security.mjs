@@ -52,7 +52,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import WebSocket from 'ws'
 import { startKit, startRelay, checks, until, sleep, freePort, stopTree, browser, page, asWindow, windowHeader, kitCookie, TEST, ROOT, IS_WIN } from '../lib/harness.mjs'
-import { linkAs } from '../lib/linkclient.mjs'
+import { linkAs, linkKept, keepNew } from '../lib/linkclient.mjs'
 import { K, json, text, newKey } from '../../relay/web/link.js'
 import { unpackFrame, packFrame, cleanInput, ACCESS } from '../../shared/remote.js'
 
@@ -107,14 +107,14 @@ function over(c) {
       by.get(r.id)?.(r)
     }
   })()
-  const request = (m, u, body, headers = []) => new Promise((resolve) => {
+  // feed: told of what has come so far, for an answer that doesn't end (an event feed).
+  const request = (m, u, body, headers = [], feed = null) => new Promise((resolve) => {
     const id = ids++
     let head = null
     const parts = []
     by.set(id, (r) => {
       if (r.kind === K.HEAD) head = json(r.body)
-      else if (r.kind === K.BODY) parts.push(Buffer.from(r.body))
-      else if (r.kind === K.ERR) { by.delete(id); resolve({ error: text(r.body) }) } else if (r.kind === K.END) {
+      else if (r.kind === K.BODY) { parts.push(Buffer.from(r.body)); feed?.(Buffer.concat(parts).toString('utf8')) } else if (r.kind === K.ERR) { by.delete(id); resolve({ error: text(r.body) }) } else if (r.kind === K.END) {
         by.delete(id)
         const b = Buffer.concat(parts)
         let j = null
@@ -252,12 +252,13 @@ try {
   fs.rmSync(pushedL, { force: true })
   const laptop = await kitWith('Laptop', rb, { BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_PUSH: pushedL })
   ok(!!(await until(async () => (await studio.api('/relay')).online && (await laptop.api('/relay')).online, 20000)), 'each is connected to its own relay')
-  await laptop.api('/machines', { link: `${ra.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
+  await laptop.you('/machines', { link: `${ra.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
+  await keepNew(studio) // (Laptop used Studio's code: New there until it's kept)
   const S = await until(async () => (await laptop.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   ok(!!S && !!(await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Laptop' && m.online), 30000, 300)), 'Laptop and Studio are linked')
-  const ph = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone', about: { name: 'Phone' } }))
-  const ph2 = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone2', about: { name: 'Phone2' } }))
-  const pk = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } }))
+  const ph = over(await linkKept(studio, ra.url, { name: 'Phone', about: { name: 'Phone' } }))
+  const ph2 = over(await linkKept(studio, ra.url, { name: 'Phone2', about: { name: 'Phone2' } }))
+  const pk = over(await linkKept(laptop, rb.url, { name: 'Pocket', about: { name: 'Pocket' } }))
   const devs = await until(async () => { const d = (await studio.api('/remote')).access.devices; return ['Phone', 'Phone2', 'Laptop'].every((n) => d.some((x) => x.name === n)) ? d : null }, 8000, 200)
   const PHONE = devs.find((d) => d.name === 'Phone').id
   const PHONE2 = devs.find((d) => d.name === 'Phone2').id
@@ -289,7 +290,7 @@ try {
     await sleep(300)
     ok([401, 403].includes(forged.status) && [401, 403].includes(fakeProof.status) && !answers().length, 'an answer made on this computer itself (Bridge AI\'s key, no relay proof or a made-up one) is refused, and the app hears nothing', { forged: forged.status, fakeProof: fakeProof.status })
     // A phone paired after it was asked: refused.
-    const late = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Late Phone', about: { name: 'Late Phone' } }))
+    const late = over(await linkKept(studio, ra.url, { name: 'Late Phone', about: { name: 'Late Phone' } }))
     await until(async () => (await studio.api('/remote')).access.devices.some((d) => d.name === 'Late Phone'), 8000, 200)
     const fromLate = await late.request('POST', '/api/remote/control-answer', { on: true })
     await sleep(300)
@@ -449,7 +450,7 @@ try {
   await part('a device paired once a guardrail is set starts unticked', async () => {
     // (Its name says it's someone else, with a character that turns text around.)
     const RLO = String.fromCharCode(0x202e)
-    const p3 = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: `Phone3${RLO}x`, about: { name: `Phone3${RLO}x` } }))
+    const p3 = over(await linkKept(studio, ra.url, { name: `Phone3${RLO}x`, about: { name: `Phone3${RLO}x` } }))
     const d = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name.startsWith('Phone3')), 8000, 200)
     ok(d && !d.allowed && d.fresh, 'with a password set, a phone paired after it isn\'t let connect until it\'s ticked here', d)
     ok(d?.name === 'Phone3x', 'and its name comes without what turns text around', d?.name)
@@ -574,7 +575,7 @@ try {
     await again.wait((x) => msg(x, 'error'))
     ok(msg(again, 'error')?.code === 'device' && /Laptop doesn't let Pocket/.test(msg(again, 'error').why), 'so it can\'t come through Laptop again: Laptop turns it away itself', msg(again, 'error'))
     // With a device unticked at Laptop, one paired there after it starts unticked too.
-    const pk2 = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Pocket2', about: { name: 'Pocket2' } }))
+    const pk2 = over(await linkKept(laptop, rb.url, { name: 'Pocket2', about: { name: 'Pocket2' } }))
     const d2 = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Pocket2'), 8000, 200)
     const v2 = pk2.socket(`/m/${S.id}${V}`)
     await v2.wait((x) => msg(x, 'error') || msg(x, 'password'), 8000)
@@ -707,13 +708,14 @@ try {
     ok(pageOf.status === 200 && /<div id="root">/.test(pageOf.text), 'the app\'s own page still loads, to show why', pageOf.status)
     const told = await ph2.request('GET', '/api/relay')
     ok(shut(told) && told.json.here === PHONE2 && Object.keys(told.json).sort().join() === 'code,computer,error,here', 'GET /api/relay: told it isn\'t let in, with its own id (to forget Studio), nothing of the relay', told.json && Object.keys(told.json))
-    // This computer itself never is; a browser through Tailscale isn't a paired device, but one
-    // that says it's an unticked device is that device.
+    // This computer itself never is; a browser through Tailscale isn't a paired device, and saying it's
+    // one, without the relay's proof, makes it none (relayproof.js onlyProven).
     ok(!!(await studio.api('/fleet')), 'Studio itself: never refused')
     const ts = { host: TS, 'tailscale-user-login': OWNER, authorization: `Bearer ${studio.key}` }
     const tsOwn = await raw(studio, 'GET', '/api/fleet', { headers: ts })
     const tsAs = await raw(studio, 'GET', '/api/fleet', { headers: { ...ts, 'x-bridge-relay': PHONE2 } })
-    ok(tsOwn.status === 200 && shut(tsAs), 'through Tailscale: not this computer, and as an unticked device, refused', [tsOwn.status, tsAs.status])
+    const tsTold = await raw(studio, 'GET', '/api/relay', { headers: { ...ts, 'x-bridge-relay': PHONE2 } })
+    ok(tsOwn.status === 200 && tsAs.status === 200 && tsTold.json?.here !== PHONE2, 'through Tailscale: its own way in, and saying it\'s one of your devices doesn\'t make it that one', [tsOwn.status, tsAs.status, tsTold.json?.here])
     // Remote Screen and Preview's switch is a guardrail too: switched at Studio itself only, by either
     // way of changing the settings, from a device, another computer's window or Tailscale; its Beta
     // Features switch from before 3.23.1, sent the old way, is that switch, and held the same.
@@ -728,7 +730,7 @@ try {
     ok([fromPhone.status, oldWay.status, gone0.status, rawOff.status, fromLaptop.status, fromTs.status].every((x) => x === 403) && await trial() === true, 'Remote Screen and Preview can\'t be turned off from a phone (nor by its old Beta Features switch, its settings file, or the setting taken away), Laptop\'s window or Tailscale', [fromPhone.status, oldWay.status, gone0.status, rawOff.status, fromLaptop.status, fromTs.status])
     ok((await ph.request('PATCH', '/api/settings', { trials: { 'meeting-board': false } })).status === 200, 'a Beta Feature still changes from a phone')
     // Turned off at Studio: one you unticked stays out; a New one is let in until it's on again.
-    const p5 = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone5', about: { name: 'Phone5' } }))
+    const p5 = over(await linkKept(studio, ra.url, { name: 'Phone5', about: { name: 'Phone5' } }))
     const d5 = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name === 'Phone5'), 8000, 200)
     ok(d5?.fresh && !d5.out && shut(await p5.request('GET', '/api/fleet')), 'Phone5, paired with a password set: New, waiting')
     const newerNew = await Promise.all(NEWER.map(([m, u, b]) => p5.request(m, u, b)))
@@ -806,20 +808,24 @@ try {
     const pocket = await pk.request('PUT', `/m/${S.id}${P}`, body)
     const still = (await studio.api('/passit')).settings.phonesTake
     ok([prog, tab, ts, tsWin, viaLaptop, laptopWin, pocket].every(person) && still === false, 'refused, saying where they change: a program on Studio with its key, a browser tab (its cookie), Tailscale (with the key, and with a window\'s proof), Laptop through their link (a program there, and its own app window), and Laptop\'s phone through it', [prog, tab, ts, tsWin, viaLaptop, laptopWin, pocket].map((r) => [r.status, r.json?.code]))
-    // A phone paired with Studio, kept there and ticked (Phone, paired before, was never kept: as one
-    // not kept, it's refused too).
-    const kc = await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Keeper', about: { name: 'Keeper' } })
+    // A phone paired with Studio, kept there and ticked; and one ticked but not kept, refused too.
+    const kc = await linkKept(studio, ra.url, { name: 'Keeper', about: { name: 'Keeper' } })
     const keeper = over(kc)
     await keeper.request('GET', '/api/version')
-    await studio.api(`/relay/devices/${kc.deviceId}/keep`, {})
     await until(async () => (await studio.api('/remote')).access.devices.some((d) => d.id === kc.deviceId), 8000, 200)
     await studio.app('/remote/devices', { id: kc.deviceId, allowed: true })
-    const notKept = await ph.request('PUT', P, body)
+    const nk = await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Not Kept', about: { name: 'Not Kept' } })
+    const unkept = over(nk)
+    await unkept.request('GET', '/api/version')
+    await until(async () => (await studio.api('/remote')).access.devices.some((d) => d.id === nk.deviceId), 8000, 200)
+    await studio.app('/remote/devices', { id: nk.deviceId, allowed: true })
+    const notKept = await unkept.request('PUT', P, body)
+    await studio.you(`/relay/devices/${nk.deviceId}`, null, 'DELETE')
     const looks = [(await studio.api('/passit')).canSet, (await studio.app('/passit')).canSet, (await keeper.request('GET', '/api/passit')).json?.canSet]
     ok(person(notKept) && looks.join() === 'false,true,true', 'a phone not kept on Studio: refused too; and the view says where they change: in Studio\'s window and on the phone, not to a program with the key (nor a browser tab)', { notKept: notKept.json, looks })
     const fromPhone = await keeper.request('PUT', P, body)
     ok(fromPhone.status === 200 && fromPhone.json?.phonesTake === true, 'from Keeper, paired with Studio and kept (the relay proving it): changed', fromPhone.json)
-    await studio.api(`/relay/devices/${kc.deviceId}`, null, 'DELETE')
+    await studio.you(`/relay/devices/${kc.deviceId}`, null, 'DELETE')
     keeper.stop()
     ok((await studio.app('/passit/settings', { phonesTake: false }, 'PUT')).phonesTake === false, 'from Studio\'s own app window: changed')
   })
@@ -870,8 +876,8 @@ try {
     // Paired with both with the same key: unticked at Studio, it's kept out through Laptop as well,
     // and what it has open through Laptop ends then.
     const key = await newKey(true)
-    const bothS = over(await linkAs(ra.url, { device: key, code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Both', about: { name: 'Both' } }))
-    const bothL = over(await linkAs(rb.url, { device: key, code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Both', about: { name: 'Both' } }))
+    const bothS = over(await linkKept(studio, ra.url, { device: key, name: 'Both', about: { name: 'Both' } }))
+    const bothL = over(await linkKept(laptop, rb.url, { device: key, name: 'Both', about: { name: 'Both' } }))
     const atS = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Both' && !d.through), 8000, 200)
     const atL = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Both'), 8000, 200)
     for (const [k, d] of [[studio, atS], [laptop, atL]]) if (d && !d.allowed) await k.app('/remote/devices', { id: d.id, allowed: true })
@@ -912,10 +918,11 @@ try {
     await laptop.api('/alerts/sound', { on: true })
     // A session on Studio's screen meanwhile: Laptop's event feed and its notifications leave it out
     // for Pocket, and keep it for Laptop itself.
-    const feedOf = async (headers) => {
+    const feedOf = async (from = null) => {
       const ac = new AbortController()
       let got = ''
-      fetch(`${laptop.url}/api/events`, { headers: { accept: 'text/event-stream', authorization: `Bearer ${laptop.key}`, ...headers }, signal: ac.signal })
+      if (from) from.request('GET', '/api/events', null, [['accept', 'text/event-stream']], (all) => { got = all })
+      else fetch(`${laptop.url}/api/events`, { headers: { accept: 'text/event-stream', authorization: `Bearer ${laptop.key}` }, signal: ac.signal })
         .then(async (r) => { for await (const c of r.body) got += Buffer.from(c).toString('utf8') }).catch(() => {})
       await until(() => /event: screen\ndata: /.test(got), 5000, 50)
       ac.abort()
@@ -927,8 +934,8 @@ try {
     const v = ph.socket(V)
     await through(v)
     await until(async () => (await laptop.api('/remote/live')).list.some((x) => x.machine === S.id), 8000, 200)
-    const asPocket = await feedOf({ 'x-bridge-relay': POCKET })
-    const asLaptop = await feedOf({})
+    const asPocket = await feedOf(pk)
+    const asLaptop = await feedOf()
     const live = (await pk.request('GET', '/api/remote/live')).json?.list || []
     await sleep(1500)
     const toPocket = lines(pushedL).slice(n0).filter((x) => x.device === POCKET)
@@ -940,7 +947,7 @@ try {
     ok(!!(await until(async () => { await laptop.api(`/needs-you?fresh=${S.id}`); return seen(pk) }, 15000, 500)), 'let in again: shown again')
     // A device new at Laptop that hasn't asked Studio anything yet: with Studio's guardrails set,
     // Laptop shows it nothing of Studio until Studio lets it in.
-    const nu = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Newcomer', about: { name: 'Newcomer' } }))
+    const nu = over(await linkKept(laptop, rb.url, { name: 'Newcomer', about: { name: 'Newcomer' } }))
     const nd = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Newcomer'), 8000, 200)
     if (nd && !nd.allowed) await laptop.app('/remote/devices', { id: nd.id, allowed: true })
     await laptop.api(`/needs-you?fresh=${S.id}`)
@@ -953,7 +960,7 @@ try {
 
   await part('a device first seen through Laptop, Laptop too old to say which, and one kept out pairing again', async () => {
     // Dual, paired with Laptop only (a key of its own): New at Studio the first time it comes through.
-    const dual = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Dual', about: { name: 'Dual' } }))
+    const dual = over(await linkKept(laptop, rb.url, { name: 'Dual', about: { name: 'Dual' } }))
     const dl = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Dual'), 8000, 200)
     if (!dl.allowed) await laptop.app('/remote/devices', { id: dl.id, allowed: true })
     const first = await dual.request('GET', `/m/${S.id}/api/fleet`)
@@ -963,7 +970,7 @@ try {
     await studio.app('/remote/devices', { id: e.id, allowed: true })
     ok((await dual.request('GET', `/m/${S.id}/api/fleet`)).status === 200, 'allowed at Studio: in')
     // Paired with Studio directly too, with a key of its own: listed twice, each offered as the other.
-    const dualS = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Dual', about: { name: 'Dual' } }))
+    const dualS = over(await linkKept(studio, ra.url, { name: 'Dual', about: { name: 'Dual' } }))
     const both = await until(async () => { const l = (await studio.api('/remote')).access.devices.filter((d) => d.name === 'Dual'); return l.length === 2 ? l : null }, 8000, 200)
     const direct = both?.find((d) => !d.through)
     ok(!!direct && direct.same.includes(e.id) && both.find((d) => d.through).same.includes(direct.id), 'the same phone, paired here and through Laptop: two entries, each naming the other as maybe the same', both?.map((d) => ({ id: d.id, through: d.through, same: d.same })))
@@ -972,7 +979,7 @@ try {
     dual.stop()
     // A computer too old to say which of its devices it's for: its devices are told to update it;
     // what it asks as itself goes on.
-    const old = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'OldBox', about: { name: 'OldBox', kind: 'computer' }, hello: { kind: 'computer' } }))
+    const old = over(await linkKept(studio, ra.url, { name: 'OldBox', about: { name: 'OldBox', kind: 'computer' }, hello: { kind: 'computer' } }))
     const od = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'OldBox'), 8000, 200)
     if (!od.allowed) await studio.app('/remote/devices', { id: od.id, allowed: true })
     const itself = await old.request('GET', '/api/fleet')
@@ -984,12 +991,12 @@ try {
     old.stop()
     // Kept out, then unpairing and pairing again with the same key: kept out again, with the switch off too.
     const key = await newKey(true)
-    const k1 = over(await linkAs(ra.url, { device: key, code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Again', about: { name: 'Again' } }))
+    const k1 = over(await linkKept(studio, ra.url, { device: key, name: 'Again', about: { name: 'Again' } }))
     const a1 = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Again'), 8000, 200)
     await studio.app('/remote/devices', { id: a1.id, allowed: false })
     await k1.request('DELETE', `/api/relay/devices/${encodeURIComponent(a1.id)}`)
     k1.stop()
-    const k2 = over(await linkAs(ra.url, { device: key, code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Again', about: { name: 'Again' } }))
+    const k2 = over(await linkKept(studio, ra.url, { device: key, name: 'Again', about: { name: 'Again' } }))
     const a2 = await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Again'), 8000, 200)
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const off = await k2.request('GET', '/api/fleet')
@@ -1002,12 +1009,12 @@ try {
   await part('an unticked device that unpairs itself leaves the guardrail', async () => {
     const was = JSON.parse(fs.readFileSync(path.join(laptop.data, 'remote.json'), 'utf8'))
     ok(!was.password && !was.askFirst && !(was.blocked || []).length, 'Laptop: no password, no Ask Here First, nobody kept out', { password: !!was.password, askFirst: was.askFirst, blocked: was.blocked })
-    const x = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Xphone', about: { name: 'Xphone' } }))
+    const x = over(await linkKept(laptop, rb.url, { name: 'Xphone', about: { name: 'Xphone' } }))
     const xd = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Xphone'), 8000, 200)
     ok(xd?.allowed && !xd.fresh, 'Xphone, paired at Laptop with no guardrail: let in', xd)
     await laptop.app('/remote/devices', { id: xd.id, allowed: false })
     const gone = await x.request('DELETE', `/api/relay/devices/${encodeURIComponent(xd.id)}`)
-    const z = over(await linkAs(rb.url, { code: (await laptop.api('/relay/pair', {})).pairing.code, name: 'Zphone', about: { name: 'Zphone' } }))
+    const z = over(await linkKept(laptop, rb.url, { name: 'Zphone', about: { name: 'Zphone' } }))
     const zd = await until(async () => (await laptop.api('/remote')).access.devices.find((d) => d.name === 'Zphone'), 8000, 200)
     ok(gone.status === 200 && zd?.fresh && !zd.allowed && shut(await z.request('GET', '/api/fleet'), 'Laptop'), 'kept out, then unpairing itself: the next one paired at Laptop still starts New', [gone.status, zd])
     await laptop.app('/remote/devices', { id: zd.id, allowed: true })
@@ -1382,13 +1389,13 @@ try {
   })
 
   await part('device removal immediately revokes active sessions, asks, and @screen readiness', async () => {
-    const temp = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'TempPhone', about: { name: 'TempPhone' } }))
+    const temp = over(await linkKept(studio, ra.url, { name: 'TempPhone', about: { name: 'TempPhone' } }))
     const td = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name === 'TempPhone'), 8000, 200)
     await studio.app('/remote/devices', { id: td.id, allowed: true })
     const v = temp.socket(V)
     await through(v)
     ok((await studio.api('/remote')).sessions.some((s) => s.by?.id === td.id), 'TempPhone has an active screen session')
-    await studio.api(`/relay/devices/${encodeURIComponent(td.id)}`, {}, 'DELETE')
+    await studio.you(`/relay/devices/${encodeURIComponent(td.id)}`, {}, 'DELETE')
     await v.wait((s) => msg(s, 'error') || s.closed, 5000)
     ok(msg(v, 'error')?.code === 'device' && !(await studio.api('/remote')).sessions.some((s) => s.by?.id === td.id), 'removing TempPhone immediately closes its active session with code "device"', msg(v, 'error'))
     temp.stop()
@@ -1485,7 +1492,7 @@ try {
     })
     await until(async () => (await studio.api('/relay')).online, 20000)
     // (A phone paired now: those from before the restart don't reconnect in the link client.)
-    const p4 = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone4', about: { name: 'Phone4' } }))
+    const p4 = over(await linkKept(studio, ra.url, { name: 'Phone4', about: { name: 'Phone4' } }))
     const d4 = await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.name === 'Phone4'), 8000, 200)
     await studio.app('/remote/devices', { id: d4.id, allowed: true })
     const v = p4.socket(V)
@@ -1549,7 +1556,7 @@ try {
       ok(!!(await until(async () => (await studio.api('/remote')).access.devices.find((x) => x.id === d.id)?.allowed, 5000, 100)), 'Allow lets it in: ticked in Which Devices May Connect')
       ok(!!(await f.locator('.settings-btn').waitFor({ timeout: 20000 }).then(() => true, () => false)), 'and the phone\'s page opens Bridge AI by itself')
       // A computer on an older Bridge AI, paired with Studio: Settings says its devices can't be kept out apart from it.
-      const older = over(await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'OldBox2', about: { name: 'OldBox2', kind: 'computer', version: '3.21.0' }, hello: { kind: 'computer' } }))
+      const older = over(await linkKept(studio, ra.url, { name: 'OldBox2', about: { name: 'OldBox2', kind: 'computer', version: '3.21.0' }, hello: { kind: 'computer' } }))
       await s.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'remote-devices' } })))
       const list = s.p.locator('[data-setting="remote-devices"]')
       const oldSaid = /OldBox2 runs an older Bridge AI: devices reaching this computer through it can't be told apart from OldBox2 itself, so the list can't keep them out separately\. Update Bridge AI on OldBox2\./

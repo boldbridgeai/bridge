@@ -1077,6 +1077,9 @@ export class Hub {
   // Saved every 100 messages or 256 KB, and when a connection ends, with what the registry and its
   // Account haven't heard yet (pend, acctPend): in between it's only in memory, so a Hub put to sleep
   // (as it is whenever nothing passes for a few seconds) forgets at most that much.
+  // Never waited for: a message that waited here for its save while the next one didn't would go on
+  // after it, and the link it's on ends at the first piece out of order. (Cloudflare holds messages
+  // back while a save is on its way, and what's sent until it's kept; this doesn't count on it.)
   async saveDay(force) {
     const d = this.day
     const more = d && (d.bytes !== d.sb || d.msgs !== d.sm)
@@ -1086,7 +1089,7 @@ export class Hub {
     d.sb = d.bytes
     d.sm = d.msgs
     this.unsaved = false
-    await this.ctx.storage.put({ day: d, pend: this.pend || null, acct: this.acctPend || 0, vw: this.views || null, vk: this.vweek || null })
+    this.ctx.storage.put({ day: d, pend: this.pend || null, acct: this.acctPend || 0, vw: this.views || null, vk: this.vweek || null }).catch(() => {})
   }
 
   // This computer's use since its last tally, for the registry's counts (/_relay/stats): sent when

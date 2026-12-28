@@ -159,7 +159,7 @@ export const SETTINGS = [
     ['talk-key', tx('Talk key'), 'push to talk key talk key shortcut hold control shift space', { when: 'wide', near: 'talk' }],
     ['talk-follow', tx('Listen for a follow-up'), 'keep listening follow up listen conversation hands free keep talking', { near: 'talk' }],
     ['talk-reports', tx('Say reports aloud'), 'tell me out loud reports aloud spoken update helper finished stuck', { near: 'talk' }],
-    ['spoken-answers', tx('Spoken Answers'), 'read answers aloud text to speech change voice read aloud voice speed speak answers talk out loud speaking'],
+    ['spoken-answers', tx('Spoken Answers'), 'read answers aloud text to speech change voice natural voice robotic read aloud voice speed pace speak answers talk out loud speaking'],
   ]),
   ...at('mail', [
     ['how-you-write', tx('How You Write'), 'my writing style email tone sound like me tone voice profile replies drafts learn'],
@@ -177,7 +177,7 @@ export const SETTINGS = [
     ['bots-open', tx('Open Bots'), 'set up a bot make a bot bots connections who can ask instructions reads from answers limits channels scheduled posts export activity memory pause tokens socket mode manifest'],
   ]),
   ...at('phone', [
-    ['relay', tx('From anywhere'), 'phone use from my phone away from home connect phone pair phone relay cloudflare pair a device remote away'],
+    ['relay', tx('From anywhere'), 'phone use from my phone away from home connect phone pair phone relay cloudflare pair a device remote away certificates company proxy network'],
     ['tailscale', tx('Tailscale'), 'private network tailscale phone access vpn'],
     ['keep-awake', tx('Keep this computer awake while your phone can reach it'), 'stop sleeping do not sleep sleep awake sleep lid', { near: 'relay' }],
   ]),

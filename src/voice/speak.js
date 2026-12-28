@@ -1,17 +1,18 @@
-// Answers read aloud (the Chief of Staff's, talked to: talk.js), by a voice on the
-// device you're using: the system's own voices that run on it (macOS's, Windows', the phone's), never
-// one the browser fetches from the internet (Chrome's "Google" voices say localService: false and
-// are left out), the most natural first. Or by the natural voice your computer makes, once it's
-// downloaded there (picked in Settings › Voice & Meetings; server/voicespeak.js), a sentence or two at a time,
-// and played here. Where the device has no voice of its own (Linux, mostly), that, or eSpeak NG when
-// it's installed on the computer. Where there's none, nothing is offered: the answer is in the chat
-// as always.
+// Answers read aloud (the Chief of Staff's, talked to: talk.js), by a voice on the device you're using
+// or one your computer makes, never one from the internet (Chrome's "Google" voices say localService:
+// false and are left out). A natural one unless you pick otherwise (Settings › Meetings & Voice › Spoken
+// Answers): the device's own Premium or Enhanced voice, else the natural voice the computer makes
+// (server/voicespeak.js), a sentence at a time, played here (player.js) with the pauses a person leaves.
+// A device's basic voice only when it's picked by hand, or where nothing better can run: until the natural voice
+// is downloaded, the card asks (offer) and answers are shown. What's said of an answer: ear.js.
 import { api, apiUrl } from '../api.js'
 import { currentLang, tx } from '../i18n/index.js'
 import { plainError } from '../../shared/failures.js'
+import { pieces } from './ear.js'
+import { unlockSound, playSound, soundOf } from './player.js'
 
-// { voice: the one picked on this device (its voiceURI, which in Chrome is its name; or 'natural'),
-// natural: which of the natural voice's ten (0 to 9), rate }
+// { voice: the one picked on this device (its voiceURI, which in Chrome is its name; 'natural', one the
+// computer makes; or 'espeak'), natural: which of those (its key: server/voicespeak.js), rate }
 const STORE = 'cc-voice'
 const read = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} } }
 export const prefs = read
@@ -63,227 +64,234 @@ export function onVoices(fn) {
   return () => s.removeEventListener('voiceschanged', fn)
 }
 
-// Where to get a more natural voice for this device, when the best it has in the app's language is
-// an ordinary one: 'mac' or 'ios' (each has Premium and Enhanced voices to download), else null
-// (elsewhere the natural voice on the computer is the way).
-export function betterVoices(list = voices()) {
-  const best = list.find((v) => String(v.lang || '').toLowerCase().startsWith(appLang())) || list[0]
-  if (best && quality(best) <= 1) return null
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
-  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios'
-  return /Macintosh|Mac OS X/.test(ua) ? 'mac' : null
-}
-
-// What this device can read with: { system: [voices], natural, espeak }. natural: the computer's
-// natural voice where it can run, in the app's language ({ have, downloading, mb, voices... }), else
+// What this device can read with: { system: [voices], naturals, natural, espeak }. naturals: the voices
+// the computer makes, where they can run, for each engine that speaks the app's language ({ id, label, mb, have,
+// downloading, voices: [{ key, name, about }] }); natural: the one of the voice picked (else the first), or
 // null. Asked of the computer at most every 10 seconds (fresh: now).
 let server = null // { at, p }
 let known = {}
 export async function how({ fresh = false } = {}) {
   if (fresh || !server || Date.now() - server.at > 10_000) server = { at: Date.now(), p: api('/voice/speak').catch(() => ({})) }
   const s = await server.p
-  known = { natural: s.natural?.languages?.includes(appLang()) ? s.natural : null, espeak: !!s.espeak }
-  return { system: voices(), ...known }
+  const naturals = (s.naturals || []).filter((x) => x.languages?.includes(appLang()))
+  known = { naturals, espeak: !!s.espeak }
+  return here()
 }
+const here = (p = read()) => ({ system: voices(), espeak: !!known.espeak, naturals: known.naturals || [], natural: engineOf(known.naturals || [], p) })
+const engineOf = (naturals, p) => naturals.find((x) => x.voices.some((v) => String(v.key) === String(p.natural ?? ''))) || naturals[0] || null
+// Which of the computer's voices reads: the one picked, else the engine's first.
+export const naturalKey = (h, p = read()) => String((h.natural?.voices.find((v) => String(v.key) === String(p.natural ?? '')) || h.natural?.voices[0])?.key ?? 0)
 
-// The voice it reads with: the one picked on this device while it's still there; else the most
-// natural of the device's own; else the computer's natural voice, once it's downloaded; else eSpeak
-// NG. { kind: 'system', voice } or { kind: 'natural' } or { kind: 'espeak' } or null.
-export function choice(h = { system: voices(), ...known }, p = read()) {
+const inAppLang = (v) => String(v.lang || '').toLowerCase().startsWith(appLang())
+// One a person would mind listening to: neither Premium, Enhanced, Siri's nor one of Windows' and
+// Android's natural ones.
+export const basic = (v) => quality(v) > 1
+
+// The voice it reads with: the one picked on this device, while it's still there. Else a natural one:
+// the device's own Premium or Enhanced voice in the app's language, else the computer's natural voice.
+// That one not here yet but able to be: none (offer() asks for its download), never this device's basic
+// voice by surprise. A basic one only when it's picked by hand, or nothing better can run here.
+// { kind: 'system', voice } or { kind: 'natural', voice } or { kind: 'espeak' } or null.
+export function choice(h = here(), p = read()) {
   const sys = h.system || []
-  if (p.voice === 'natural' && h.natural?.have) return { kind: 'natural' }
-  const v = sys.find((x) => keyOf(x) === p.voice) || sys.find((x) => x.name === p.voice) || sys[0]
+  const natural = h.natural?.have ? { kind: 'natural', voice: naturalKey(h, p) } : null
+  if (p.voice === 'natural' && natural) return natural
+  if (p.voice === 'espeak' && h.espeak) return { kind: 'espeak' }
+  const mine = p.voice && (sys.find((x) => keyOf(x) === p.voice) || sys.find((x) => x.name === p.voice))
+  const v = mine || sys.find((x) => inAppLang(x) && !basic(x))
   if (v) return { kind: 'system', voice: v }
-  if (h.natural?.have) return { kind: 'natural' }
-  return h.espeak ? { kind: 'espeak' } : null
+  if (natural) return natural
+  if (h.natural) return null
+  return plain(h)
+}
+// This device's basic voice (else the computer's eSpeak NG): what reads when nothing better can.
+function plain(h) { return h.system?.[0] ? { kind: 'system', voice: h.system[0] } : h.espeak ? { kind: 'espeak' } : null }
+
+// With nothing to read with but a voice that has to be downloaded first: { id, mb, downloading (its
+// percent, or null), error, plain (there's a basic voice here to use instead) }, else null.
+export function offer(h = here(), p = read()) {
+  if (choice(h, p) || !h.natural) return null
+  const dl = h.natural.downloading
+  return { id: h.natural.id, mb: h.natural.mb, downloading: dl && !dl.error ? dl.percent : null, error: dl?.error || null, plain: !!plain(h) }
+}
+export const download = (id) => api('/voice/natural', { method: 'POST', body: { id } })
+// "Use the basic voice": picked by hand from then on, as one picked in Settings is.
+export function usePlain(h = here()) { const v = plain(h); if (v) setPrefs({ voice: v.kind === 'espeak' ? 'espeak' : keyOf(v.voice) }) }
+
+// ---------- Read aloud ----------
+// The pause after a sentence, and before a new thought (a paragraph, a list): what a person leaves, over
+// the speed picked. The sounds themselves come with none of their own (server/voicesound.js).
+const PAUSE = 0.28
+const PAUSE_PARA = 0.5
+const AHEAD = 2 // sentences made while one is heard
+const FAILED_MS = 60_000 // the natural voice not tried again this long after it stopped working
+
+let failedAt = 0
+let failedWhy = null
+async function make(text, voice, signal) {
+  const p = read()
+  const body = JSON.stringify({ text, lang: currentLang() || 'en', engine: voice.kind, voice: voice.voice ?? 0, rate: Number(p.rate) || 1 })
+  const res = await fetch(apiUrl('/voice/speak'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal })
+  if (!res.ok) throw new Error(plainError((await res.json().catch(() => ({}))).error || '', { status: res.status }))
+  return soundOf(await res.arrayBuffer())
 }
 
-// An answer as it's heard rather than read: no Markdown, code, links' addresses, pane ids or
-// tables; a list's items as sentences; cut to a few sentences, with where the rest is.
-export function forEar(text, more = 'There\'s more in the chat.') {
-  let s = String(text || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/\S+/g, 'a link')
-    .replace(/^\s*\|.*\|\s*$/gm, ' ')
-    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
-    .replace(/^\s*[-*•]\s+/gm, '')
-    .replace(/^\s*\d+[.)]\s+/gm, '')
-    .replace(/[*_~]{1,3}([^*_~\n]+)[*_~]{1,3}/g, '$1')
-    // Pane ids, as the Chief of Staff names agents: (w1:2), (%12), (pane 3), and as Talk's snapshot
-    // does, [w1:2].
-    .replace(/\s*\((?:w\d+:\d+|%\d+|pane \d+)\)/g, '')
-    .replace(/\s*\[(?:w\d+:p?\d+|%\d+)\]/g, '')
-  // Each line its own sentence.
-  s = s.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (/[.!?:;,]$/.test(l) ? l : `${l}.`)).join(' ').replace(/\s+/g, ' ').trim()
-  if (s.length <= 600) return s
-  const cut = s.slice(0, 600)
-  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '))
-  return `${end > 200 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' '))}…`} ${more}`
-}
-
-// An answer in the pieces the natural voice makes: the first sentence on its own, so it's heard
-// soonest, then a sentence or two at a time (up to about 300 characters), each cut where a sentence
-// ends ("3.5" and "PR 42." stay whole).
-export function pieces(text) {
-  const s = String(text || '').trim()
-  const all = []
-  let at = 0
-  for (const m of s.matchAll(/[.!?…]+["')\]]*(?:\s+|$)/g)) { const end = m.index + m[0].length; all.push(s.slice(at, end).trim()); at = end }
-  if (at < s.length) all.push(s.slice(at).trim())
-  const out = []
-  for (const x of all.filter(Boolean)) {
-    if (out.length > 1 && out.at(-1).length + x.length < 300) out[out.length - 1] += ` ${x}`
-    else out.push(x)
-  }
-  return out
-}
-
-// The end of the last whole sentence in some text (after its full stop and the space after it), or
-// 0: what can be said of an answer still being written (Talk, talk.js). A blank line ends one too.
-export function sentenceEnd(text) {
-  const s = String(text || '')
-  let end = 0
-  for (const m of s.matchAll(/[.!?…]+["')\]]*(?:\s+|$)|\n\s*\n/g)) end = m.index + m[0].length
-  return end
-}
-
-// One thing after another, read aloud: Talk's answer a few sentences at a time as it's written, and
-// what it's doing ("Sending the payments agent…") first. add(text, { first }); stop() at once, the
-// rest dropped; busy(). onState(speaking, stopped) as it starts and once it's all been heard (or
-// stopped: stopped true);
-// onNote(why): the natural voice didn't work, so this device's did; onError(why): nothing was heard.
-export function speaker({ onState = () => {}, onNote = () => {}, onError = () => {} } = {}) {
-  let queue = []
-  let cur = null
-  let on = false
-  const state = (x, stopped = false) => { if (x !== on) { on = x; onState(x, stopped) } }
-  const next = async () => {
-    if (cur || !queue.length) return
-    const text = queue.shift()
-    let s
-    try { s = say(text) } catch (e) { onError(e?.message || null); queue = []; state(false); return }
-    cur = s
-    state(true)
-    const ok = await s.done
-    if (cur !== s) return
-    cur = null
-    if (!ok && !s.stopped) { onError(s.error || null); queue = [] } else if (s.note) onNote(s.note)
-    if (queue.length) next()
-    else state(false)
-  }
-  return {
-    add(text, { first = false } = {}) {
-      const x = String(text || '').trim()
-      if (!x) return
-      if (first) queue.unshift(x); else queue.push(x)
-      next()
-    },
-    stop() { queue = []; const s = cur; cur = null; s?.stop(); state(false, true) },
-    busy: () => !!cur || queue.length > 0,
-  }
-}
-
-// The sound the computer makes plays here, on one player, so a phone that let it play once (as you
-// pressed Ask out loud) lets it play the answer long after.
-let player = null
-const audio = () => (player ||= typeof Audio !== 'undefined' ? new Audio() : null)
-// A hundredth of a second of quiet, as a WAV.
-const SILENT = (() => {
-  const b = new DataView(new ArrayBuffer(44 + 160))
-  const w = (o, s) => { for (let i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i)) }
-  w(0, 'RIFF'); b.setUint32(4, 36 + 160, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true)
-  b.setUint32(24, 8000, true); b.setUint32(28, 16000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, 160, true)
-  return `data:audio/wav;base64,${btoa(String.fromCharCode(...new Uint8Array(b.buffer)))}`
-})()
-function play(blob) {
-  const a = audio()
-  if (!a) return Promise.resolve()
-  const url = URL.createObjectURL(blob)
-  a.src = url
-  return new Promise((resolve) => {
-    const end = () => { a.onended = null; a.onerror = null; a.onpause = null; URL.revokeObjectURL(url); resolve() }
-    a.onended = end
-    a.onerror = end
-    a.onpause = end
-    a.play().catch(end)
-  })
-}
-
-// Phones (iOS above all) only let a page start speaking from a tap: a silent word said as you press
-// Ask out loud (or a moment of silence on the player, for the computer's voice) lets the answer be
-// read when it comes, long after.
+// As you press Talk: this device may make sound from now on (a phone only lets a page from a tap),
+// and the computer's natural voice is loaded while you're still speaking, so the answer's first
+// sentence doesn't wait for it.
+let warmed = 0
 export function unlock() {
   const c = choice()
   const s = synth()
-  if (s && voices().length) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u) } catch { /* not needed here */ } }
-  if (c && c.kind !== 'system' && audio()) { const a = audio(); a.src = SILENT; a.play().catch(() => {}) }
+  if (s && voices().length && c?.kind !== 'natural') { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; s.speak(u) } catch { /* not needed here */ } }
+  unlockSound()
+  if (c?.kind === 'natural' && Date.now() - warmed > 60_000) { warmed = Date.now(); api('/voice/speak', { method: 'POST', body: { warm: true, voice: c.voice } }).catch(() => { warmed = 0 }) }
 }
 
-// Reads it aloud: { done: Promise (true once it's all been heard), stop(), voice, error, note }.
-// With the voice picked in Settings › Voice & Meetings on this device (choice() above). The natural voice
-// failing before a word is heard (its download gone, the computer out of reach) hands it to this
-// device's own voice, and says why in note; error says why nothing was heard.
-export function say(text, { voice = null } = {}) {
-  const p = { ...read(), ...(voice ? { voice } : {}) }
-  const c = choice(undefined, p)
-  const rate = Number(p.rate) || 1
-  if (!c) return { done: Promise.resolve(false), stop() {}, voice: null, error: 'No voice here can read it' }
-  if (c.kind === 'system') return system(text, c.voice, rate)
-  const sys = voices()
-  return fromComputer(text, { engine: c.kind, voice: Number(p.natural) || 0, rate, fallback: c.kind === 'natural' && sys.length ? () => system(text, sys[0], rate) : null })
+// One thing after another, read aloud: Talk's answer a sentence at a time as it's written, a report,
+// what's about to be sent. add(what, { first }): text, or sentences ([{ text, para }], ear.js); first: next, before the rest.
+// stop() at once, the rest dropped; busy(). heard(): what's been heard since it last began, word for word as
+// it was said (a sentence cut short: the part that was). voice: read with this one rather than the one picked (Settings' samples).
+// onState(speaking, stopped) as it starts and once it's all been heard (or stopped: stopped true);
+// onNote(why): the natural voice stopped working, so this device's did; onError(why): the rest wasn't heard.
+export function speaker({ onState = () => {}, onNote = () => {}, onError = () => {}, voice = null } = {}) {
+  let queue = [] // [{ text, para, sound: a promise of it, as it's made }]
+  let now = null // what's heard now: { text, heard(), stop() }
+  let on = false
+  let run = 0
+  let said = []
+  let making = null
+  const state = (x, stopped = false) => { if (x !== on) { on = x; onState(x, stopped) } }
+  // (Each asked for once the one before is in: asked for together, the second could be made first, and
+  // the first heard later for it.)
+  const ahead = (v) => {
+    let before = null
+    for (const q of queue.slice(0, AHEAD)) {
+      const { signal } = making
+      if (!q.sound) { q.sound = before ? before.catch(() => {}).then(() => make(q.text, v, signal)) : make(q.text, v, signal); q.sound.catch(() => {}) }
+      before = q.sound
+    }
+  }
+
+  async function go() {
+    const me = ++run
+    making = new AbortController()
+    said = []
+    let end = 0 // when the last sentence's sound ended, on the mixer's clock
+    let fallen = null
+    state(true)
+    try {
+      while (queue.length) {
+        if (!server) await how()
+        if (me !== run) return
+        // (Stopped working a moment ago: the device's own again, and said again.)
+        if (!voice && !fallen && Date.now() - failedAt < FAILED_MS && choice()?.kind === 'natural') { fallen = instead(); if (fallen) onNote(failedWhy) }
+        const v = voice || fallen || choice()
+        if (!v) throw new Error('')
+        if (v.kind === 'natural') {
+          ahead(v)
+          const x = queue[0]
+          let sound
+          try { sound = await x.sound } catch (e) {
+            if (me !== run) return
+            // (Once more before anything else is tried: its process starts again by itself.)
+            try { sound = await make(x.text, v, making.signal) } catch (again) {
+              if (me !== run) return
+              if (voice) throw again
+              fallen = instead()
+              if (!fallen) throw again
+              failedAt = Date.now()
+              failedWhy = again.message || e.message
+              onNote(failedWhy)
+              continue
+            }
+          }
+          if (me !== run) return
+          // (Something to say first came in while this one was made: that, then this.)
+          if (queue[0] !== x) continue
+          queue.shift()
+          ahead(v)
+          const s = await playSound(sound, { from: end ? end + (x.para ? PAUSE_PARA : PAUSE) : 0 })
+          if (me !== run) { s.stop(); return }
+          now = { text: x.text, heard: s.heard, stop: s.stop }
+          await s.done
+          if (me !== run) return
+          end = s.end
+          said.push(x.text)
+        } else {
+          // The device's own voices (and eSpeak NG) pause by themselves between sentences, and would
+          // take a moment to start each: all there is so far, in one go.
+          const text = queue.map((x) => x.text).join(' ')
+          queue = []
+          const s = v.kind === 'espeak' ? await playSound(await make(text, v, making.signal)) : await system(text, v.voice)
+          if (me !== run) { s.stop(); return }
+          now = { text, heard: s.heard, stop: s.stop }
+          await s.done
+          if (me !== run) return
+          if (s.error) throw new Error(s.error)
+          said.push(text)
+        }
+        now = null
+      }
+      state(false)
+    } catch (e) {
+      if (me !== run) return
+      now = null
+      queue = []
+      run++
+      onError(e?.message || null)
+      state(false)
+    }
+  }
+  return {
+    add(what, { first = false } = {}) {
+      const list = pieces(what, currentLang() || 'en').filter((x) => x.text)
+      if (!list.length) return
+      queue = first ? [...list, ...queue] : [...queue, ...list]
+      if (!on) go()
+      else if (queue.length <= AHEAD && making && (voice || choice())?.kind === 'natural' && Date.now() - failedAt > FAILED_MS) ahead(voice || choice())
+    },
+    stop() {
+      if (now) { const part = cutAt(now.text, now.heard()); if (part) said.push(part) }
+      run++
+      queue = []
+      making?.abort()
+      const s = now
+      now = null
+      s?.stop()
+      state(false, true)
+    },
+    busy: () => on,
+    heard: () => [...said, now ? cutAt(now.text, now.heard()) : ''].filter(Boolean).join(' '),
+  }
+}
+// The natural voice not working: the device's own best, whatever it is, rather than silence halfway (said in the card).
+const instead = () => { const h = here(); const good = h.system.find((x) => inAppLang(x) && !basic(x)); return good ? { kind: 'system', voice: good } : plain(h) }
+// The words of a sentence heard so far, by how much of its sound has been.
+function cutAt(text, share) {
+  if (share >= 0.98) return text
+  const at = Math.floor(text.length * share)
+  const end = text.lastIndexOf(' ', at)
+  return end > 0 ? text.slice(0, end) : ''
 }
 
-function system(text, v, rate) {
+// This device's own voice: { done, error, heard(), stop() }.
+async function system(text, v) {
   const s = synth()
   const u = new SpeechSynthesisUtterance(text)
   u.voice = v
   u.lang = v.lang
-  u.rate = rate
-  const out = { stopped: false, error: null, voice: v.name }
+  u.rate = Number(read().rate) || 1
+  const out = { error: null, stopped: false }
+  let at = 0
+  u.onboundary = (e) => { at = Math.max(at, Number(e.charIndex) || 0) }
   out.done = new Promise((resolve) => {
-    u.onend = () => resolve(true)
-    u.onerror = (e) => { if (!out.stopped) out.error = e?.error || null; resolve(false) }
+    u.onend = () => { at = text.length; resolve(true) }
+    u.onerror = (e) => { if (!out.stopped) out.error = e?.error || 'it stopped'; resolve(false) }
   })
-  s.cancel()
+  if (s.speaking || s.pending) s.cancel()
   s.speak(u)
+  out.heard = () => at / text.length
   out.stop = () => { out.stopped = true; s.cancel() }
-  return out
-}
-
-// Made on the computer and played here: the natural voice a piece at a time, the next made while
-// one plays; eSpeak NG all at once (it's quick).
-function fromComputer(text, { engine, voice, rate, fallback }) {
-  const parts = engine === 'natural' ? pieces(text) : [String(text || '')]
-  const stop = new AbortController()
-  const lang = currentLang() || 'en'
-  const out = { stopped: false, error: null, note: null, voice: engine === 'natural' ? 'natural' : 'eSpeak NG', sub: null }
-  const make = (words) => {
-    const r = fetch(apiUrl('/voice/speak'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: words, lang, engine, voice, rate }), signal: stop.signal })
-      .then(async (res) => { if (!res.ok) throw new Error(plainError((await res.json().catch(() => ({}))).error || '', { status: res.status })); return res.blob() })
-    r.catch(() => {})
-    return r
-  }
-  let heard = false
-  out.done = (async () => {
-    let next = make(parts[0])
-    for (let i = 0; i < parts.length; i++) {
-      const blob = await next
-      if (out.stopped) return false
-      if (i + 1 < parts.length) next = make(parts[i + 1])
-      heard = true
-      await play(blob)
-      if (out.stopped) return false
-    }
-    return true
-  })().catch((e) => {
-    if (out.stopped) return false
-    if (!heard && fallback) { out.note = e.message; out.sub = fallback(); return out.sub.done }
-    out.error = e.message
-    return false
-  })
-  out.stop = () => { out.stopped = true; stop.abort(); player?.pause(); out.sub?.stop() }
   return out
 }

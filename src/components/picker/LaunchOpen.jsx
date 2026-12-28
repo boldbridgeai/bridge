@@ -1,5 +1,5 @@
 import ModelPicker from './ModelPicker.jsx'
-import { addSource, agentSources, hereRows, LimitLine, modelSources } from './sources.jsx'
+import { addSource, agentSources, hereRows, LimitLine, modelSources, readyFirst } from './sources.jsx'
 import { rowsFor } from './data.js'
 import { autoSays, levelName, levelShort } from './LaunchPicker.jsx'
 import { effortNote, suggestEffort } from '../../recommended.js'
@@ -18,7 +18,7 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
     if (kind === p.kind && (!a || !group || group.accounts.length < 2 || a.id === p.account?.id)) return p.value.account || null
     return !a || !group || a.id === usualOf(kind, group) ? null : a.id
   }
-  const agents = agentSources(data, {
+  const { shown: agents, waiting } = readyFirst(agentSources(data, {
     only,
     make: (k, a, group, several) => {
       const mine = k.kind === p.kind && (!several || a.id === p.account?.id)
@@ -36,7 +36,7 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
       const itself = { id: '', name: k.label, sub: t('Picks its own model'), ids: [''] }
       const isAuto = several && (k.kind === p.kind ? p.auto : !p.spaces?.[k.kind] && group.setting === 'auto') && a.id === group.pick
       return {
-        usual: !several || a.id === (k.kind === p.kind ? p.account?.id : usualOf(k.kind, group)),
+        runsHere: here.length > 0, usual: !several || a.id === (k.kind === p.kind ? p.account?.id : usualOf(k.kind, group)),
         rows: rows && here.length ? [...rows, ...here] : rows, on: mine || (p.localPick && k.kind === p.kind && mainOne) ? p.model || '' : null, like: k.kind === p.kind ? p.model : start || usual, pick: pickRow, typed: !!k.modelFlag,
         top: rows && !usual ? itself : null,
         more: k.modelFlag && mine && p.picked && known && !known.ids.includes(p.picked) ? <button type="button" className="link-btn small" onClick={() => { onPick({ kind: k.kind, model: '' }); done() }}>{t('Back to the usual one, {model}', { model: known.name })}</button> : null,
@@ -48,7 +48,7 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
         ) : null,
       }
     },
-  })
+  }), data.chatRows?.length > 0)
   // A model on this computer that a coding agent can run on (its row says which): in Bridge AI's own
   // chat, or in that agent.
   const runs = (row) => {
@@ -62,7 +62,7 @@ export default function LaunchOpen({ p, onPick, only, anchor, onClose }) {
     // (One picked while an agent runs on another of them: in that agent still, where it can.)
     pick: (row) => { onPick({ kind: p.localPick && row.agents?.includes(p.kind) ? p.kind : 'chat', model: row.id, account: null }); done() },
   }).filter(() => !only || only({ kind: 'chat' }))
-  const sources = [...agents, ...chat, addSource(data, onClose)]
+  const sources = [...agents, ...chat, addSource(data, onClose, waiting)]
   const start = sources.find((s) => p.localPick && s.key === 'local') || sources.find((s) => s.on != null) || sources.find((s) => s.kind === p.kind) || sources[0]
   return <ModelPicker sources={sources} start={start?.key} settled={data.settled && (!(p.any || p.localPick) || !!data.chatRows)} anchor={anchor} onClose={onClose} label={t('Agent, model and effort')} />
 }

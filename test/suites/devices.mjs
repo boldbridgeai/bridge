@@ -100,7 +100,7 @@ try {
   ok(/^<svg/.test(p?.qr || '') && p.link === `${ra.url}/#pair=${p.code}&name=Studio` && /^[A-Z2-9]{4}(-[A-Z2-9]{4}){4}$/.test(p.code), 'Pair a device gives a QR code, a link (with the computer\'s name, for the phone\'s "Pair with Studio?") and a code', p && { link: p.link, code: p.code })
   // Typed on the other computer: its address and the code, as they come (lower case, spaces).
   const typed = `${ra.url} ${p.code.toLowerCase().replace(/-/g, ' ')}`
-  const added = await b.api('/machines', { link: typed })
+  const added = await b.you('/machines', { link: typed })
   ok(added.machine?.state === 'linked' && added.machine.name === 'Studio', 'Laptop links with the address and code typed in', added.machine)
   ok(!!(await online(a, 'Laptop')), 'and Studio links back by itself')
   ok(!!(await online(b, 'Studio')), 'both online')
@@ -114,14 +114,15 @@ try {
   const pairCode = async () => (await a.api('/relay/pair', {})).pairing.code
   const devOf = async (id) => (await a.api('/relay')).devices.find((d) => d.id === id) || null
   const evil = { kind: 'computer', relay: 'http://127.0.0.1:9' }
-  const code1 = await pairCode()
+  const pair1 = (await a.api('/relay/pair', {})).pairing
+  const code1 = pair1.code
   // A phone pairing now, its hello made to say (as a relay in between could) it's a computer called
   // Studio Mac at another relay; sealed, it says it's Pocket.
   const pocket = await linkAs(ra.url, { code: code1, name: 'Studio Mac', hello: evil, about: { name: 'Pocket' } })
   ok((await pocket.request?.('GET', '/api/version'))?.status === 200, 'a phone pairs with Pair a device\'s code, and is answered', pocket.refused)
   const pd = await devOf(pocket.deviceId)
   ok(pd?.name === 'Pocket' && pd.kind === 'phone' && !pd.relay && pd.fresh, 'what its hello said in the clear (a computer, its name, a relay) counts for nothing: it\'s a phone, by the name it sent sealed, and new until kept', pd)
-  const st1 = await a.api('/relay')
+  const st1 = await a.api(`/relay?asked=${encodeURIComponent(pair1.asked)}`)
   ok(!st1.pairing && st1.paired?.name === 'Pocket', 'a code pairs one device: its QR code goes, and Studio says which device it paired', { pairing: !!st1.pairing, paired: st1.paired })
   ok((await a.api('/machines')).newDevices.some((d) => d.id === pocket.deviceId && d.kind === 'phone'), 'and the app says so on Studio, to keep or remove')
   const second = await linkAs(ra.url, { code: code1, name: 'Second' })
@@ -155,14 +156,14 @@ try {
   const sub = { endpoint: `https://127.0.0.1:9/push/${Date.now()}`, keys: { p256dh: 'not-a-key', auth: 'not-a-secret' } }
   const subbed = await oldAgain.request('POST', '/api/push/subscribe', { subscription: sub, label: 'Old phone' })
   ok(subbed.status === 200 && (await a.api('/push/devices')).some((x) => x.label === 'Old phone'), 'the old phone turns notifications on, through the link', subbed)
-  await a.api(`/relay/devices/${oldPhone.deviceId}`, null, 'DELETE')
+  await a.you(`/relay/devices/${oldPhone.deviceId}`, null, 'DELETE')
   const after = await oldAgain.request('GET', '/api/version')
   ok(/removed/.test(after.error || ''), 'removed on Studio: what it asks right after is turned down at once', after)
   ok(!(await a.api('/push/devices')).some((x) => x.label === 'Old phone'), 'and its notifications stop: its subscription goes with it', await a.api('/push/devices'))
   oldAgain.close()
   const oldBack = await linkAs(ra.url, { device: oldPhone.device, hostKey: oldPhone.hostKey, old: true })
   ok(oldBack.refused?.why === 'not-paired', 'connecting again, a phone from before is refused in the clear, as it always was', oldBack.refused)
-  await a.api(`/relay/devices/${pocket.deviceId}`, null, 'DELETE')
+  await a.you(`/relay/devices/${pocket.deviceId}`, null, 'DELETE')
   const removedNow = await linkAs(ra.url, { device: pocket.device, hostKey: pocket.hostKey })
   const word = removedNow.welcome ? await removedNow.next().catch(() => null) : null
   ok(word?.kind === K.GONE, 'one from now on is told it was removed in a sealed record, the only word that unpairs it', { refused: removedNow.refused, kind: word?.kind })
@@ -233,7 +234,7 @@ try {
   relays.push(rd)
   const desk = await kitWith('Desk', rd, { fast: false })
   ok(!!(await until(async () => (await desk.api('/relay')).online, 20000)), 'Desk, which checks its links every 30 s, is on its relay')
-  await desk.api('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
+  await desk.you('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
   ok(!!(await online(desk, 'Studio')), 'and linked with Studio')
 
   // ---------- one that linked with Studio's code meets the others once kept there ----------
@@ -243,7 +244,7 @@ try {
   ok(!(await other(desk, 'Laptop')) && !(await other(b, 'Desk')), 'so Desk and Laptop don\'t meet through Studio yet')
   const asksInvite = await fetch(`${desk.url}/m/${(await other(desk, 'Studio')).id}/api/machines/invite`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }))
   ok(asksInvite.status >= 400 && /^Keep Desk in Bridge AI on Studio first/.test(asksInvite.error || ''), 'nor can Desk get a code of Studio\'s to hand on', asksInvite)
-  for (const d of fresh.newDevices.filter((x) => ['Laptop', 'Desk'].includes(x.name))) await a.api(`/relay/devices/${d.id}/keep`, {})
+  for (const d of fresh.newDevices.filter((x) => ['Laptop', 'Desk'].includes(x.name))) await a.you(`/relay/devices/${d.id}/keep`, {})
   ok(!!(await online(desk, 'Laptop')) && !!(await online(b, 'Desk')), 'kept on Studio: Desk and Laptop are introduced, and linked both ways')
   ok(!(await a.api('/machines')).newDevices.some((d) => ['Laptop', 'Desk'].includes(d.name)), 'and Studio says no more about them')
   const studioOnDesk = await other(desk, 'Studio')
@@ -263,7 +264,7 @@ try {
   const away = await fetch(`${b.url}/m/${studio.id}/`, { headers: { accept: 'text/html' } })
   const awayHtml = await away.text()
   ok(away.status === 503 && /Studio isn't reachable/.test(awayHtml) && /http-equiv="refresh"/.test(awayHtml) && /Trying again/.test(awayHtml), 'a page of Studio\'s while it\'s away says it isn\'t reachable, and tries again by itself', { status: away.status, html: awayHtml.slice(0, 300) })
-  const pasted = b.api('/machines', { link: `${ra.url}/#pair=AAAA-BBBB-CCCC-DDDD-EEEE` }).then((r) => r, (e) => ({ error: e.message }))
+  const pasted = b.you('/machines', { link: `${ra.url}/#pair=AAAA-BBBB-CCCC-DDDD-EEEE` }).then((r) => r, (e) => ({ error: e.message }))
   await a.restart()
   const bogus = await pasted
   ok((await other(b, 'Studio'))?.state === 'linked', 'an old link pasted for a device that\'s linked leaves it linked', bogus)
@@ -304,21 +305,21 @@ try {
   ok(!!changed, 'Studio with a new key: Laptop says the answer couldn\'t be checked, and stays linked, trying again', await other(b, 'Studio'))
   ok(/set up again, link it again with a code from Studio/.test((await other(b, 'Studio'))?.error || ''), 'with what to do')
   const p2 = (await a.api('/relay/pair', {})).pairing
-  const relinked = await b.api('/machines', { link: p2.link })
+  const relinked = await b.you('/machines', { link: p2.link })
   ok(relinked.machine?.state === 'linked', 'a new code from Studio links it again, with its new key', relinked.machine)
   ok(!!(await online(b, 'Studio')), 'online again')
 
   // ---------- it forgot this device ----------
   const laptopAtStudio = await other(a, 'Laptop')
   b.stop()
-  await a.api(`/machines/${laptopAtStudio.id}`, null, 'DELETE')
+  await a.you(`/machines/${laptopAtStudio.id}`, null, 'DELETE')
   await b.restart()
   ok(!!(await until(async () => (await other(b, 'Studio'))?.state === 'removed', 30000, 300)), 'Studio unlinked Laptop while it was closed: Laptop is told so, sealed, and says so', await other(b, 'Studio'))
-  const asked = await b.api('/machines/ask', { relay: ra.url, name: 'Studio' })
+  const asked = await b.you('/machines/ask', { relay: ra.url, name: 'Studio' })
   ok(asked.machine?.state === 'asking' && /^\d{3} \d{3}$/.test(asked.machine.code || ''), 'Link again asks Studio, with six digits to check', asked.machine)
   const ask = await until(async () => (await a.api('/machines')).asks.find((x) => x.name === 'Laptop'), 15000)
   ok(ask?.code === asked.machine.code, 'Studio shows the same six digits', ask)
-  await a.api(`/machines/asks/${ask.id}`, { allow: true })
+  await a.you(`/machines/asks/${ask.id}`, { allow: true })
   ok(!!(await online(b, 'Studio')), 'allowed there: linked again')
   ok(!!(await online(a, 'Laptop')), 'both ways')
 

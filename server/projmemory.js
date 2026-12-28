@@ -73,7 +73,9 @@ let atComputer = () => true
 // request: windowkey.js), 'phone' (a paired phone, kept and let in, the relay proving it), or null.
 // The page's cookie alone isn't enough: any program that can read the key can make it.
 let personOf = null
-export function configure(c, { chief, changed, computer, person } = {}) {
+let appless = () => false // no app here: its own window isn't a place to send you
+export function configure(c, { chief, changed, computer, person, noApp } = {}) {
+  if (noApp) appless = noApp
   cfg = c || {}
   if (chief) chiefDir = chief
   if (changed) onChange = changed
@@ -86,8 +88,11 @@ export function personAt(req) {
   if (!personOf) return req.headers['x-bridge-relay'] ? 'phone' : 'computer'
   const at = personOf(req)
   if (at === 'computer' || at === 'phone') return at
-  throw fail('Keep, edit and drop memory in Bridge AI\'s own window on this computer, or from your phone.', 403, 'window')
+  throw fail(appless() ? 'Keep, edit and drop memory from a phone paired with this computer.' : 'Keep, edit and drop memory in Bridge AI\'s own window on this computer, or from your phone.', 403, 'window')
 }
+// ...of something another part lists in To Keep (addReviewSource), which can have a rule of its own for
+// who may: the Chief's playbook and bots' memory, where there's no app here to keep from (may).
+const personFor = (req, scope) => { const a = adapters.get(parseScope(scope)?.kind); return a?.may?.(req) ? canKeep(req) || 'computer' : personAt(req) }
 export const canKeep = (req) => { try { return personAt(req) } catch { return null } }
 const you = () => String(cfg.name || '').trim() || 'the user'
 const now = () => new Date().toISOString()
@@ -553,12 +558,16 @@ export function keep(scope, id, { edits = null, from } = {}) {
   changed(sc.scope)
   return { note: view(kept) }
 }
-// Keep all of one source's proposals at once (To Keep's Keep all): undone within 10 seconds.
+// Keep all of one source's proposals at once (To Keep's Keep all): undone within 10 seconds. ids: those
+// the page showed, and only those: one proposed since stays, to be looked at like any other. (What a
+// proposal says never changes under its id: propose.)
 const undos = new Map() // token -> { until, scope, notes: [{ id, kept: note before, target: note before }] }
-export function keepGroup(scope, source, { from } = {}) {
+export function keepGroup(scope, source, { from, ids } = {}) {
   yours(from)
   const sc = scopeOrThrow(scope)
-  const list = readNotes(sc, 'proposed').filter((n) => groupOf(n) === String(source))
+  if (!Array.isArray(ids) || !ids.length) throw fail('Keep all keeps the ones you were shown, and this page didn\'t say which. Load it again, then press Keep all.', 409, 'shown')
+  const shown = new Set(ids.map(String))
+  const list = readNotes(sc, 'proposed').filter((n) => groupOf(n) === String(source) && shown.has(n.id))
   if (!list.length) throw fail('Nothing from there is waiting any more', 404)
   const done = [], problems = []
   for (const n of list) {
@@ -829,7 +838,7 @@ const sourceLabel = (n) => {
   if (n.by === 'bot') return n.by_name || 'A bot'
   return 'You'
 }
-export function review() {
+export function review(req = null) {
   const scopes = [...allProjects().map((p) => ({ kind: 'project', key: p.id, scope: `p.${p.id}` })), ...allRoles().map((r) => ({ kind: 'role', key: r, scope: `r.${r}` }))]
   const out = []
   for (const sc of scopes) {
@@ -852,9 +861,11 @@ export function review() {
     try { list = a.list() || [] } catch (e) { console.log(`To Keep couldn't read ${kind}'s proposals: ${e.message}`) }
     const by = new Map()
     for (const x of list) { if (!by.has(x.scope)) by.set(x.scope, []); by.get(x.scope).push(x) }
-    for (const [scope, items] of by) out.push({ scope, kind, name: items[0]?.scopeName || nameOfScope(parseScope(scope) || { kind }), count: items.length, overflow: 0, groups: [{ source: kind, label: items[0]?.sourceLabel || (kind === 'bot' ? 'Bot memory' : 'Playbook'), count: items.length, items }] })
+    // (may: this page may keep and drop these; more: how many wait beyond the ones listed.)
+    const more = Number(a.more?.()) || 0
+    for (const [scope, items] of by) out.push({ scope, kind, name: items[0]?.scopeName || nameOfScope(parseScope(scope) || { kind }), ...(req && a.may ? { may: !!a.may(req) } : {}), ...(more ? { more } : {}), count: items.length + more, overflow: 0, groups: [{ source: kind, label: items[0]?.sourceLabel || (kind === 'bot' ? 'Bot memory' : 'Playbook'), count: items.length, items }] })
   }
-  return { count: out.reduce((a, s) => a + s.count, 0), scopes: out }
+  return { count: out.reduce((a, s) => a + s.count, 0), scopes: out, ...(appless() ? { app: false } : {}) }
 }
 
 // ---------- Meeting memory's terms ----------
@@ -1161,11 +1172,11 @@ export function routes(app, wrap) {
   app.post('/api/memory/projects/:pid/link', wrap((req) => { page(req); here(req); return { project: link(String(req.params.pid), { path: req.body?.path ?? undefined, term: req.body?.term ?? undefined }) } }))
   app.patch('/api/memory/notes/:scope/:id', wrap((req) => edit(req.params.scope, req.params.id, req.body || {}, { from: page(req) })))
   app.delete('/api/memory/notes/:scope/:id', wrap((req) => { const from = page(req); return req.query.undo != null ? undrop(req.params.scope, req.params.id, { from }) : drop(req.params.scope, req.params.id, { from }) }))
-  app.get('/api/memory/review', wrap(() => review()))
-  app.post('/api/memory/review/keep-group', wrap((req) => keepGroup(String(req.body?.scope || ''), String(req.body?.source || ''), { from: page(req) })))
+  app.get('/api/memory/review', wrap((req) => review(req)))
+  app.post('/api/memory/review/keep-group', wrap((req) => keepGroup(String(req.body?.scope || ''), String(req.body?.source || ''), { from: page(req), ids: req.body?.ids })))
   app.post('/api/memory/review/undo-group', wrap((req) => undoGroup(String(req.body?.undo || ''), { from: page(req) })))
-  app.post('/api/memory/review/:scope/:id/keep', wrap((req) => keep(req.params.scope, req.params.id, { edits: req.body?.edits || null, from: page(req) })))
-  app.post('/api/memory/review/:scope/:id/drop', wrap((req) => drop(req.params.scope, req.params.id, { from: page(req) })))
+  app.post('/api/memory/review/:scope/:id/keep', wrap((req) => keep(req.params.scope, req.params.id, { edits: req.body?.edits || null, from: personFor(req, req.params.scope) })))
+  app.post('/api/memory/review/:scope/:id/drop', wrap((req) => drop(req.params.scope, req.params.id, { from: personFor(req, req.params.scope) })))
   // A proposal: the page's (yours, attended), the Chief's bin/bridge (Bridge AI's key), an agent's
   // (the agents' key: the project of the folder it says it's in, nothing else). Lane B narrows the
   // Chief's turns and adds helpers (callerOf).

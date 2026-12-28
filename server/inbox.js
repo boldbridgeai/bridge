@@ -11,6 +11,9 @@
 //   on the way, never does anything. Ids are kept for as long as a note could still be accepted.
 // - Only what a phone can leave: a message to an agent (sent, or held for when it's free, as
 //   usual), or the answer to a question an agent is asking, if it's still the same question.
+// - Yours only when the phone hands it over itself, over its own link, which proves the phone. One
+//   that waited in the relay was sealed with keys this computer has too, so it goes on marked (LEFT):
+//   what Chief of Staff notes in its playbook or ledger on that turn waits for you (runtime/origin.js).
 //
 // Kept in ~/.bridge-ai/relay-inbox.json: each id, when, from which phone, and what became of it.
 import fs from 'node:fs'
@@ -23,6 +26,7 @@ import { openNote, sealNote, unb64u, NOTE_DAYS } from '../relay/web/link.js'
 import { placeEn } from '../shared/places.js'
 import * as failures from './failures.js'
 
+export const LEFT = 'x-bridge-left'
 const FILE = dataFile('relay-inbox.json')
 const DAY = 24 * 3600 * 1000
 const MAX_AGE = (NOTE_DAYS + 1) * DAY
@@ -76,13 +80,13 @@ export async function receive(note, { host, devices, base, from }) {
   }
   const paired = device && (!from || from === device.id)
   if (!paired) console.warn(`relay: a message from a phone that isn't paired with this computer (any more) was refused: ${id}`)
-  const outcome = paired ? await once(id, note, device, plain, base) : fail('not-paired')
+  const outcome = paired ? await once(id, note, device, plain, base, !!from) : fail('not-paired')
   return { id, ...outcome, device: device?.id, receipt: await sealNote(host, d, JSON.stringify({ ...outcome, at: Date.now() }), 'down', { id }) }
 }
 
 // The id is checked, and marked, before anything is sent: a second copy waits for the first one's
 // outcome and is never sent itself.
-async function once(id, note, device, plain, base) {
+async function once(id, note, device, plain, base, itself) {
   if (inflight.has(id)) return inflight.get(id)
   const s = load()[id]
   if (s) {
@@ -95,7 +99,7 @@ async function once(id, note, device, plain, base) {
   if (note.at - now > DAY) return fail('clock')
   seen[id] = { at: note.at, device: device.id, done: false }
   save()
-  const p = deliver(plain, device, base).catch((e) => fail('error', e.message)).then((r) => {
+  const p = deliver(plain, device, base, itself).catch((e) => fail('error', e.message)).then((r) => {
     console.log(`relay: a message from ${device.name || 'a phone'} ${r.ok ? 'was delivered' : `wasn't delivered (${failures.codesLine(failures.codes(r.text)) || 'no code'})`}`)
     seen[id] = { ...seen[id], ...r, done: true }
     save()
@@ -108,9 +112,9 @@ async function once(id, note, device, plain, base) {
 const pick = ({ ok, why, text, held }) => (ok ? { ok, ...(held ? { held } : {}) } : { ok, why, text })
 
 // Through this server, as the phone: the same routes, with the phone's own device id.
-async function deliver(plain, device, base) {
+async function deliver(plain, device, base, itself) {
   const call = async (m, u, body) => {
-    const res = await fetch(new URL(u, base), { method: m, headers: { 'content-type': 'application/json', 'x-bridge-relay': device.id, [PROOF]: proofOf(device.id), ...authHeaders(localKey()) }, body: body ? JSON.stringify(body) : undefined })
+    const res = await fetch(new URL(u, base), { method: m, headers: { 'content-type': 'application/json', 'x-bridge-relay': device.id, [PROOF]: proofOf(device.id), ...(itself ? {} : { [LEFT]: '1' }), ...authHeaders(localKey()) }, body: body ? JSON.stringify(body) : undefined })
     return { status: res.status, json: await res.json().catch(() => ({})) }
   }
   const u = String(plain?.u || '')

@@ -95,7 +95,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
   // A person's: the app's own window here, or one of your devices marked as a person's. Else 403.
   function person(req) {
     const who = req ? asker(req) : null
-    if (who) { if (!who.person) throw err(403, 'Only a person at a paired Bridge AI app may use Computer Use.', 'person'); return { who, here: false } }
+    if (who) { if (!who.person) throw err(403, who.why || 'Only a person at a paired Bridge AI app may use Computer Use.', 'person'); return { who, here: false } }
     if (req && fromWindow(req)) return { who: null, here: true }
     throw err(403, usedFrom(), 'window')
   }
@@ -750,7 +750,7 @@ export function makeScreenPilot({ remote, chatModels, thisName = () => 'This com
   // (fresh: what macOS lets Bridge AI do read now, as the box opens and while it waits.)
   async function needs(req, { fresh = false } = {}) {
     const who = req ? asker(req) : null
-    if (who) return who.person ? (await remote.agentNeeds?.(who, { fresh })) || null : { code: 'person', why: 'Only a person at a paired Bridge AI app may use Computer Use.', never: true }
+    if (who) return who.person ? (await remote.agentNeeds?.(who, { fresh })) || null : { code: 'person', why: who.why || 'Only a person at a paired Bridge AI app may use Computer Use.', ...(who.why ? {} : { never: true }) }
     return req && fromWindow(req) ? (await remote.agentNeeds?.(null, { fresh })) || null : { code: 'window', why: usedFrom(), never: true }
   }
   // Its first-run list (remote.js agentSetup), for a person only: where: 'here' (this computer's own

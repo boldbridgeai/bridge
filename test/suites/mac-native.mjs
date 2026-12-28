@@ -514,6 +514,11 @@ try {
       const on = await kit.app('/mac/keys', { toolsKey: 'Control+Alt+T' })
       const calls = await kit.api('/calls')
       ok(on.app.toolsKey === 'Control+Alt+T' && calls.mac?.toolsKey === 'Control+Alt+T' && calls.mac.heard === false, 'picked: the app takes it from what it asks every few seconds', calls.mac)
+      // Your dictation key too: dictation has it, said beside both keys, and the app isn't given it for Tools.
+      await kit.api('/settings', { dictation: { key: 'Control+Alt+T' } }, 'PATCH')
+      const both = { dictation: (await kit.api('/config')).dictation.clash, tools: (await kit.api('/mac')).app.toolsClash, key: (await kit.api('/calls')).mac.toolsKey }
+      await kit.api('/settings', { dictation: { key: null } }, 'PATCH')
+      ok(both.dictation === 'tools' && both.tools === 'dictation' && both.key === null && (await kit.api('/calls')).mac.toolsKey === 'Control+Alt+T', 'your dictation key too: dictation has it, and both say so', both)
       const far = await raw('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false }, { 'x-bridge-relay': '1' })
       await kit.app('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false, dockHidden: false })
       const said = await kit.api('/mac')
@@ -668,7 +673,7 @@ try {
         const frame = () => ph.frames().find((f) => f !== ph.mainFrame() && f.url().startsWith(relay.url))
         const opened = await until(() => frame()?.locator('.tabbar button').count(), 40000)
         const dev = await until(async () => (await kit.api('/relay')).devices.find((x) => !before.has(x.id) && x.kind !== 'computer'), 15000, 200)
-        if (dev) await until(() => kit.api(`/relay/devices/${dev.id}/keep`, {}).then(() => true, () => false), 10000, 200)
+        if (dev) await until(() => kit.you(`/relay/devices/${dev.id}/keep`, {}).then(() => true, () => false), 10000, 200)
         ok(!!opened && !!dev, `paired through the relay (${mode})`, opened && dev ? null : await phoneSaw(ph))
         if (!opened || !dev) { await ctx.close(); return }
         const fr = frame()

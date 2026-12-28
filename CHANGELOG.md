@@ -2,6 +2,54 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.31.0-beta.3
+
+An agent can hand parts of its job to subagents on your other agents, what your bots and the Chief of Staff may change is yours to say, and the app comes back by itself when its server stops.
+
+### Changes
+
+- **Subagents on your other agents**: an agent on Claude Code, Codex or Antigravity CLI can hand parts of its job to your Claude Code or Codex, on a model you pick. It's off until you turn it on for an agent: in New Agent, at Home, or under Subagents in its model menu.
+- **Each subagent works in a copy** of the agent's folder. Its changes reach yours only when they're applied, to exactly the files they were made to. When one of those has changed since, nothing is applied: the card says which, and can ask your agent to redo that part.
+- **The Subagents card** has all of a change to read before it's applied, and names every settings or instructions file in it. A check a subagent wants to run waits for your OK. On a phone too, subagents can be followed, stopped, applied and discarded.
+- **What a subagent is held to**: your own deny and ask rules, your organization's Claude Code settings, and its space's account. It shows its account and tokens. Where an organization has requirements for Codex, or its settings can't be read in full, subagents don't start and say why.
+- **Applying a subagent's changes** is on Macs for now. On Windows and Linux they can be read and copied. Subagents that change files don't start in a SHA-256 repository.
+- **The app's window comes back by itself** after its server stops, crashes or restarts, with one server running. Meanwhile it says what's happening, with Restart or Try Again.
+- **A slow server isn't ended**: Bridge AI no longer takes one that's slow to answer for an older one, and an older one is replaced only once a meeting or other work is done. One that never answers is tried three times, then the window says so.
+- **Behind a company's proxy**: the desktop app, and the agents it starts, use your network's own certificates (`NODE_EXTRA_CA_CERTS`). Settings › Devices & Access › Phone says which file is used, or why it isn't.
+- **Share Links**: uploads of 2 MB and more to a shared app keep the link open and arrive whole. One over 10 MB is turned down in words, and the link stays open.
+- **Setting up a bot in a browser** says which steps are done in Bridge AI. On a computer with no app, a code in the terminal does them.
+- **A bot's Activity** says when a program or a browser tab made a change.
+- **`bridge-ai pair`** asks to keep the phone on a computer with no app, and `bridge-ai phones keep <name>` does it later.
+- **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it. The notice to keep one shows as soon as it pairs: it could be up to a minute late.
+- **Subagents at work** count as work before Bridge AI restarts itself.
+- **A message that asked for the screen** and goes in without it says so.
+- **Model lists** show only what you can use now: signed in, with a key saved, or downloaded. Agents and accounts to set up or sign in to are under **+**. Models you downloaded are under **Open Models**.
+- **Switching to a model on this computer** in Bridge AI's own chat works again, from any model and back, in the same conversation. It starts to load as you pick it. One that isn't downloaded says so.
+- **The model button** stops turning as soon as the chat has switched, also back to a model it was on before.
+- **The floating meeting card** has a button each for Watch a screen, Record screen and Capture again, in place of the switch between Notes and sound and Screen.
+- **A screen that doesn't start** during a meeting says so in plain words, with the button to click. When macOS's picker fails as it opens, it's opened once more by itself.
+- **A long meeting's live board** opens large enough to read, from the top. Point at a suggestion, or tap it, for its Keep and Discard; the arrows at the foot of the board go from one to the next. They used to lie on top of each other, and the bar over undo.
+- **AI Assist's suggestions on the floating card** come one at a time, from its last look, and stay for five minutes at most. Dismissing one no longer brings up an older one.
+- **A meeting recording on the phone** has Pause and Stop at the top. A view you tap scrolls into place, and the transcript follows what's being said.
+- **When a meeting ends**, it opens on Summary and says what it's waiting for. A meeting nobody was heard in, or that wasn't transcribed, says so.
+- **After a meeting**, Keep all and Discard all are above its suggestions and its board, My notes shows all of your notes, and Back from the whiteboard returns to the Board view.
+- **The recording bar** keeps its buttons in one row, with Stop last.
+- **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do.
+- **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.
+- **Talk's voice** is a natural one. When it isn't downloaded yet, the card asks first, with its size, and shows the answer as text meanwhile. Settings › Meetings & Voice › Spoken Answers lists the voices by name, with a button to hear each, and the pace.
+- **Spoken answers** say versions, times, amounts and names as a person does, with even pauses and loudness.
+
+### Security
+
+- **Your bots**: only you can let one do more, rename it, change what it's told, undo a change it made, or say yes to what it waits on: in Bridge AI's window, or on a phone you keep. Programs can propose. File changes, pushes and Share Links a bot asks for are approved on its own computer, or on a phone paired with it.
+- **Chief of Staff's playbook and ledger**: changes you didn't make wait in Memory › To Keep, and nothing you wrote there is lost. So does what it notes when you send it something while it's still at work on something you didn't send, or when your line has somebody else's words in it (an idea a program changed, a program's message you edit and send again, words a program left in its box). What you type in its terminal is as yours as what you send from Chat. Your answer to a task is yours, and what it notes on it stays.
+- **Your devices**: only you can keep a phone or computer that pairs, in Bridge AI's window or on a phone you already keep. A pairing code shows only where you asked for it. Once a device is kept, removing it, unlinking a computer, and changing or stopping the relay are yours alone.
+- **Your Bold Bridge account**: deleting it, or taking another device off it, is yours alone. So is signing out: always where there's an app, and on a computer with no app once it keeps a device.
+- **To Keep**: Keep all keeps the ones you were shown, and Keep or Send on what another app asked is yours alone. An idea changed after you were shown it isn't sent until you've seen it.
+- **Settings changed as a whole file, or from a backup**, pass the same checks as in Settings. A backup leaves out only the settings that are yours to turn on, and names them. Restoring Chief of Staff's files, starting restored bots and undoing a move take you.
+- **Bridge AI's key** goes from the app only to a server that has just proved it's the app's own, even when another program takes its port as the server ends.
+- **In a browser tab**, what only you can do offers Open in Bridge AI.
+
 ## 3.31.0-beta.2
 
 Talk to the Chief of Staff out loud from anywhere, run open models on your own computer, pick any agent and model in one place, and set up an agent with one button.

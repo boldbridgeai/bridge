@@ -3,7 +3,7 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import Terminal from './Terminal.jsx'
-import { openSocket, usePoll } from '../api.js'
+import { api, openSocket, usePoll } from '../api.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
 import { READABLE, termTheme } from '../termReadable.js'
@@ -64,7 +64,12 @@ function Attached({ paneId }) {
       // Its history too, so you can scroll back to before you opened it.
       ws = openSocket(`/api/panes/${encodeURIComponent(paneId)}/attach?cols=${term.cols}&rows=${term.rows}&history=1`)
       ws.binaryType = 'arraybuffer'
-      ws.onopen = () => { term.reset(); setState('live'); setError(null) } // a reconnect paints it all again
+      const at = ws
+      ws.onopen = () => {
+        term.reset(); setState('live'); setError(null) // a reconnect paints it all again
+        // (Whose terminal this is, for a line typed to an agent in it: a socket can't show it itself.)
+        api(`/panes/${encodeURIComponent(paneId)}/attach-pass`, { method: 'POST' }).then((r) => { if (r?.pass && at.readyState === 1) at.send(JSON.stringify({ type: 'pass', pass: r.pass })) }, () => {})
+      }
       ws.onmessage = (e) => {
         const d = typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)
         if (d.startsWith('{"type":')) {

@@ -34,13 +34,13 @@ try {
   await studio.api('/setup', { name: 'Tester' })
   await desk.api('/setup', { name: 'Tester' })
   const online = await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)
-  await studio.api('/machines', { link: (await desk.api('/relay/pair', {})).pairing.link })
+  await studio.you('/machines', { link: (await desk.api('/relay/pair', {})).pairing.link })
   const other = async (k, name) => (await k.api('/machines')).machines.find((m) => m.name === name) || null
   const linked = await until(async () => (await other(studio, 'Desk'))?.online && (await other(desk, 'Studio'))?.online, 40000, 300)
   // (Each computer kept on the other, as you'd keep it.)
   for (const [k, r] of [[desk, ra], [studio, rb]]) {
     const d = (await k.api('/relay')).devices.find((x) => x.kind === 'computer' && x.relay === r.url)
-    if (d?.fresh) await k.api(`/relay/devices/${d.id}/keep`, {})
+    if (d?.fresh) await k.you(`/relay/devices/${d.id}/keep`, {})
   }
   ok(!!online && !!linked, 'Studio and Desk linked, each through its own relay')
   const S = await other(desk, 'Studio')

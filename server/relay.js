@@ -70,6 +70,7 @@ import { plainName } from '../shared/remote.js'
 import { plainError } from '../shared/failures.js'
 import { placeEn } from '../shared/places.js'
 import { awakeProcess, CAN_AWAKE } from './awake.js'
+import * as netCerts from './netcerts.js'
 
 const FILE = dataFile('relay.json')
 const WRANGLER = 'wrangler@4.149.0'
@@ -123,7 +124,14 @@ let lastNeeds = null // what the last sign-in needed first ('node'), for the app
 let busy = null // what's being done right now ('signing in', 'deploying', …)
 let loginUrl = null
 let relayBuild = null
-let pairing = null // { id, secret, code, expires, uses, tries, paired: { name, at } once a device has }
+// The codes Pair a device made, each standing for whoever asked for it, whatever's asked for elsewhere:
+// [{ id, secret, code, expires, uses, tries, by, asked, paired: { name, at } once a device has }]. by:
+// 'window' (the app's own), 'page' (the signed-in page of a server with no app) or 'program' (a
+// terminal's, a browser tab's or any program's); asked: the word given with it.
+let pairings = []
+const CODES = 6 // asked for outside the window at once: past that, the oldest goes
+const codeWorks = (p) => p.expires > Date.now() && p.uses < PAIR_USES
+const codeOf = new Map() // a device just paired -> the word its code was given with
 // The review code, while it works: for this relay's address, not run out, not used up.
 const review = () => { const r = REVIEW && conf.review; return r && conf.url && r.link.startsWith(`${conf.url.replace(/\/$/, '')}/#`) && r.expires > Date.now() && r.uses < r.max ? r : null }
 let retry = null
@@ -209,12 +217,18 @@ export const thisName = () => computerName()
 // This device's public key, for the security code your devices show for it.
 export const publicKey = () => conf.key?.public || null
 
-export function status() {
+// A code that pairs a device is in it only for who asked for it: the app's own window (window), or by
+// the word given with it (asked). Anyone else is told of none: a program or another device that read a
+// code meant for your phone could pair in its place. And the window never shows one asked for
+// elsewhere, nor says what that paired.
+export function status({ window = false, asked = null, review: reviewed = false } = {}) {
   const live = new Set([...conns.values(), ...prior.conns.values()].filter((c) => c.proven).map((c) => c.device?.id))
   const m = conf.moved
+  const theirs = pairings.findLast((p) => (window && p.by === 'window') || (!!asked && asked === p.asked)) || null
   return {
     configured: !!(conf.url && conf.token),
     computer: computerName(),
+    certificates: netCerts.state(), // your network's own, or why they aren't used (netcerts.js)
     url: conf.url || null,
     online,
     error: lastError,
@@ -237,22 +251,25 @@ export function status() {
     use: conf.hosted ? use : null,
     needsUpdate: !!(!conf.hosted && online && relayBuild && relayBuild !== relayCode().build),
     // fresh: paired with Pair a device's code and not kept yet (Keep or Remove, said in the app).
+    // askedBy: who asked for that code ('window', 'page' or 'program', above), or 'here' for whoever's
+    // asking now: a program can ask for one, and pair as "iPhone" just as you pair yours.
     // moving: not seen at this address yet since this computer moved here (it finds it through the
     // old one, moved).
     // A computer's version and whether it says which of its devices a request is for (builtOf), and
     // its relay address once it's shown to be its own (where; null until then).
     // through: a phone of another of your computers' that paired here with the code that computer
     // handed it ({ id: that computer here, for: the phone's id there, name: that computer's }).
-    devices: (conf.devices || []).map(({ id, name, kind, relay, addedAt, lastSeen, fresh, version, forDevices, through }) => ({ id, name, kind: kind || 'phone', relay: relay || null, addedAt, lastSeen, connected: live.has(id), fresh: !!fresh, moving: !!m?.left?.includes(id), ...(kind === 'computer' ? { version: version || null, forDevices: !!forDevices } : {}), ...(through ? { through: { id: through.id, for: through.for, name: deviceOf(through.id)?.name || null } } : {}) })),
+    devices: (conf.devices || []).map(({ id, name, kind, relay, addedAt, lastSeen, fresh, askedBy, version, forDevices, through }) => ({ id, name, kind: kind || 'phone', relay: relay || null, addedAt, lastSeen, connected: live.has(id), fresh: !!fresh, ...(fresh && askedBy ? { askedBy: asked && codeOf.get(id) === asked ? 'here' : askedBy } : {}), moving: !!m?.left?.includes(id), ...(kind === 'computer' ? { version: version || null, forDevices: !!forDevices } : {}), ...(through ? { through: { id: through.id, for: through.for, name: deviceOf(through.id)?.name || null } } : {}) })),
     // Moved here from another relay: which, until when this computer stays connected there for the
     // devices not seen here yet, and whether it is now.
     moved: m ? { from: m.url, hosted: !!m.hosted, at: m.at, until: m.until, connected: prior.ws?.readyState === 1 } : null,
     asks: [...asks.values()].filter((a) => a.code && a.at > Date.now() - ASK_MINUTES * 60000).map(({ id, name, os, relay, at, code }) => ({ id, name, os, relay, at, code })),
-    pairing: pairing && pairing.expires > Date.now() && pairing.uses < PAIR_USES ? { code: pairing.code, expires: pairing.expires, link: pairing.link, qr: pairing.qr } : null,
+    pairing: theirs && codeWorks(theirs) ? { code: theirs.code, expires: theirs.expires, link: theirs.link, qr: theirs.qr, asked: theirs.asked } : null,
     // The code was used: which device it paired, for "Add another device" (its QR is gone).
-    paired: pairing?.paired && pairing.paired.at > Date.now() - PAIR_MINUTES * 60000 ? pairing.paired : null,
+    paired: theirs?.paired && theirs.paired.at > Date.now() - PAIR_MINUTES * 60000 ? theirs.paired : null,
     // The code for people trying this computer (bridge-ai pair --review), and how many it has paired.
-    review: review() ? (({ code, link, expires, uses, max }) => ({ code, link, expires, uses, max }))(review()) : null,
+    // (review: asked at this computer, where relay.json has it. A phone or another computer hears only when it ends.)
+    review: review() ? (({ code, link, expires, uses, max }) => ({ ...(reviewed ? { code, link } : {}), expires, uses, max }))(review()) : null,
     awake: conf.awake !== false,
     awakeAsked: typeof conf.awake === 'boolean',
     awakeNow: !!awakeProc,
@@ -590,6 +607,7 @@ class Conn {
     this.q = Promise.resolve()
     this.out = Promise.resolve()
     this.streams = new Map() // id -> { abort, body: [], ws }
+    this.held = 0 // bytes of what a Share Link's page has sent, held here (letGo)
     this.proven = false // its first sealed record opened: it holds its key
     // Anyone can open a connection to the relay; one that hasn't shown it's a paired phone in time
     // (a sealed record that opens) is closed, so strangers can't sit on the relay's connections.
@@ -661,7 +679,7 @@ class Conn {
     // unanswered, so no one can keep this computer working out keys for them.
     if (!helloRoom(typeof msg?.d === 'string' && !msg.pair && devices.some((d) => d.key === msg.d))) { turnedAway(msg, 'busy'); this.close(); return }
     // The phone's code, or a one-time code for another of your devices.
-    const code = (pid) => (pairing && pairing.id === pid && pairing.expires > Date.now() && pairing.uses < PAIR_USES && pairing.tries < 5 ? pairing : null)
+    const code = (pid) => pairings.find((p) => p.id === pid && codeWorks(p) && p.tries < 5)
       || invites.find((p) => p.id === pid && p.expires > Date.now() && p.uses < 1 && p.tries < 5)
       // A device moving here with this computer, with the code made for it alone (moveFor).
       || moves.find((p) => p.id === pid && p.expires > Date.now() && p.uses < 1 && p.tries < 5 && deviceOf(p.device))
@@ -692,7 +710,7 @@ class Conn {
     if (bound && bound.key !== r.newDevice.key) { bound.tries++; r.refuse = 'code-expired' }
     else if (bound && !handedHolds(bound)) { bound.uses = 1; r.refuse = 'code-expired' }
     if (r.refuse) {
-      if (r.refuse === 'wrong-code') { const p = [pairing, ...invites, ...moves, ...handed].find((x) => x?.id === r.pairId); if (p) p.tries++ }
+      if (r.refuse === 'wrong-code') { const p = [...pairings, ...invites, ...moves, ...handed].find((x) => x?.id === r.pairId); if (p) p.tries++ }
       // Another of your devices asking to link, with no code: it waits for you (askFrom). A code
       // that didn't work gets one answer whatever was wrong with it (used, expired or mistyped), so
       // nothing tells a guess at one from another.
@@ -723,7 +741,7 @@ class Conn {
     const told = { name: typeof msg.name === 'string' ? msg.name.trim().slice(0, 60) : null, kind: msg.kind, relay: msg.relay }
     let id = r.device?.id
     if (r.newDevice) {
-      const used = [pairing, review(), ...invites, ...moves, ...handed].find((p) => p?.id === r.newDevice.pairId)
+      const used = [...pairings, review(), ...invites, ...moves, ...handed].find((p) => p?.id === r.newDevice.pairId)
       if (used) used.uses++
       // The review code's count is kept, with the device it paired (prove) or now if it never shows its key.
       if (used && used === conf.review) save()
@@ -732,8 +750,9 @@ class Conn {
       // the key it has here.
       const again = devices.find((d) => d.key === r.newDevice.key)
       id = used?.device || again?.id || randomBytes(6).toString('base64url')
-      const by = used?.device ? 'move' : used?.through ? 'handed' : used === pairing || used === conf.review ? 'code' : 'invite'
-      this.pending = { id, key: r.newDevice.key, told, by, code: used === pairing ? used : null, from: used?.from || null, ...(by === 'invite' && used.to ? { to: used.to } : {}), ...(by === 'handed' ? { through: used.through, forId: used.forId, made: used.made } : {}) }
+      const code = pairings.includes(used) ? used : null
+      const by = used?.device ? 'move' : used?.through ? 'handed' : code || used === conf.review ? 'code' : 'invite'
+      this.pending = { id, key: r.newDevice.key, told, by, code, from: used?.from || null, ...(by === 'invite' && used.to ? { to: used.to } : {}), ...(by === 'invite' && used.fresh ? { fresh: true } : {}), ...(by === 'handed' ? { through: used.through, forId: used.forId, made: used.made } : {}) }
     }
     this.device = devices.find((d) => d.id === id) || { id, name: told.name || 'A new device', kind: told.kind === 'computer' ? 'computer' : undefined }
     // ping: this computer answers PING (a phone checks it's still there with it).
@@ -809,13 +828,26 @@ class Conn {
       const s = this.streams.get(id)
       if (!s?.body || s.ran) return
       s.size = (s.size || 0) + body.byteLength
-      const held = [...this.streams.values()].reduce((n, x) => n + (x.body && !x.ran ? x.size || 0 : 0), 0)
-      if (s.size > (s.cap ?? VIEW_ASK_BYTES) || held > VIEW_HELD_BYTES) { s.abort?.abort(); this.streams.delete(id); return this.send(K.ERR, id, utf8('That\'s more than a link takes at once.')) }
+      this.held += body.byteLength
+      if (s.size > (s.cap ?? VIEW_ASK_BYTES) || this.held > VIEW_HELD_BYTES) {
+        // For an app: answered now, in words (413), and the rest of it let go as it comes.
+        if (s.cap === VIEW_BODY_BYTES) { s.body = []; s.tooMuch = { several: s.size <= s.cap }; s.ran = true; this.letGo(s); s.run(); return }
+        s.abort?.abort()
+        this.letGo(s)
+        this.streams.delete(id)
+        return this.send(K.ERR, id, utf8('That\'s more than a link takes at once.'))
+      }
       s.body.push(Buffer.from(body))
       return
     }
     if (kind === K.END) { const s = this.streams.get(id); if (s?.run && !s.ran) { s.ran = true; s.run() } return }
-    if (kind === K.CANCEL) { this.streams.get(id)?.abort?.abort(); this.streams.delete(id); return }
+    if (kind === K.CANCEL) {
+      const s = this.streams.get(id)
+      s?.abort?.abort()
+      if (s?.body && !s.ran) this.letGo(s) // (one at the app already is held until that's over: s.run)
+      this.streams.delete(id)
+      return
+    }
     if (kind === K.MORE) { this.streams.get(id)?.more?.(moreOf(body)); return }
     if (kind === K.WS_OPEN) {
       if (!this.view.passed || this.streams.has(id) || this.streams.size >= SHARE_LIMITS.streams.page) return this.send(K.WS_CLOSE, id, { c: 1008, r: 'Not now' })
@@ -831,6 +863,9 @@ class Conn {
     }
     if (kind === K.WS_CLOSE) { const s = this.streams.get(id); this.streams.delete(id); try { s?.ws?.close() } catch { /* closed */ } }
   }
+
+  // What a request of its page's sent, no longer held here: it was let go, or its app has answered it.
+  letGo(s) { this.held -= s.size || 0; s.size = 0 }
 
   // Its link ended (stopped, or its time ran out): it's told so, sealed, and let go.
   endView(said) {
@@ -861,9 +896,10 @@ class Conn {
       if (p.from) device.movedFrom = p.from
       if (cleanName(said?.name)) device.name = cleanName(said.name)
       roster().catch(() => {})
-    } else if (p && !device && p.by === 'handed' && !handedHolds(p)) {
+    } else if (p && !device && (p.by === 'move' || (p.by === 'handed' && !handedHolds(p)))) {
       // A handed code, and what it was made for no longer holds (the phone removed or kept out, or the
-      // computer it came through unlinked, since it said hello): not paired.
+      // computer it came through unlinked, since it said hello): not paired. Nor with a code made for a
+      // device moving here, once that device is removed: it's that device, or nothing.
       this.gone = true
       setTimeout(() => this.close(), 0)
       return
@@ -878,7 +914,7 @@ class Conn {
       // Through: the computer whose phone it is, and that phone's id there. New, as a phone paired with
       // Pair a device's code is: Keep it here if it's yours.
       const through = p.by === 'handed' ? { through: { id: p.through, for: p.forId, at: new Date().toISOString() } } : {}
-      device = { id: p.id, key: p.key, name: cleanName(s.name) || (computer ? 'Another computer' : 'Phone'), ...(computer ? { kind: 'computer', ...where(cleanRelay(s.relay), p.to), ...builtOf(said) } : {}), addedAt: new Date().toISOString(), ...(p.by === 'code' || p.by === 'handed' ? { fresh: true } : {}), ...through }
+      device = { id: p.id, key: p.key, name: cleanName(s.name) || (computer ? 'Another computer' : 'Phone'), ...(computer ? { kind: 'computer', ...where(cleanRelay(s.relay), p.to), ...builtOf(said) } : {}), addedAt: new Date().toISOString(), ...(p.by === 'code' || p.by === 'handed' || p.fresh ? { fresh: true } : {}), ...(p.code ? { askedBy: p.code.by } : p.fresh ? { askedBy: 'program' } : {}), ...through }
       conf.devices = [...(conf.devices || []), device]
       conf.removed = (conf.removed || []).filter((x) => x.key !== p.key)
       roster().catch(() => {})
@@ -918,6 +954,9 @@ class Conn {
     }
     if (!device) return
     // Pair a device's code is used up: which device it paired, for Add another device.
+    // (One not kept yet that pairs again, with a code you asked for: by that one.)
+    if (p?.code) codeOf.set(device.id, p.code.asked)
+    if (p?.code && device.fresh && p.code.by !== 'program') device.askedBy = p.code.by
     if (p?.code) p.code.paired = { id: device.id, name: device.name, kind: device.kind || 'phone', at: Date.now() }
     this.device = device
     device.lastSeen = new Date().toISOString()
@@ -974,7 +1013,8 @@ class Conn {
         // real ones below. It's run here as you, with this server's key (apiauth.js): the device has
         // shown its own key to get this far.
         let res
-        if (this.view) res = await shares.answer(this.view, { m, u, h: Array.isArray(h) ? h.filter((x) => Array.isArray(x) && x.length === 2) : [], body: s.body ? Buffer.concat(s.body) : null, content: c === 1 })
+        if (s.tooMuch) res = shares.tooMuch(s.tooMuch.several)
+        else if (this.view) res = await shares.answer(this.view, { m, u, h: Array.isArray(h) ? h.filter((x) => Array.isArray(x) && x.length === 2) : [], body: s.body ? Buffer.concat(s.body) : null, content: c === 1 })
         else {
           const headers = Object.fromEntries((h || []).filter(([k]) => !DROP.has(k.toLowerCase()) && !/^(sec-|x-bridge-relay$|x-bridge-relay-proof$|x-bridge-window$|authorization$)/i.test(k) && (computer || (!FOR.test(k) && k.toLowerCase() !== ITSELF && k.toLowerCase() !== 'x-bridge-handoff'))))
           headers['x-bridge-relay'] = this.device.id
@@ -1020,6 +1060,7 @@ class Conn {
         if (!abort.signal.aborted) await this.send(K.ERR, sid, utf8(e.message))
       }
       if (s.idle) await this.send(K.ERR, sid, utf8('Stopped waiting for this to be read')).catch(() => {})
+      this.letGo(s)
       this.streams.delete(sid)
     }
     if (!body) { s.ran = true; s.run() }
@@ -1046,7 +1087,9 @@ class Conn {
 }
 
 // ---------- pairing a phone ----------
-export async function pair() {
+// by: who asks (pairings, above). A new code takes the place of the one this same asker had, and of no
+// other: asked: the word it has from that one.
+export async function pair({ by = 'program', asked = null } = {}) {
   if (!conf.url) throw new Error('Set up the relay first')
   await key()
   const code = newPairCode()
@@ -1054,12 +1097,18 @@ export async function pair() {
   // This computer's name after the code, for the phone's "Pair with …?" (one from before, or an
   // app that reads only the code, leaves it).
   const link = `${conf.url.replace(/\/$/, '')}/#pair=${formatCode(code)}&name=${encodeURIComponent(computerName())}`
-  pairing = { id, secret, code: formatCode(code), link, expires: Date.now() + PAIR_MINUTES * 60000, uses: 0, tries: 0 }
-  pairing.qr = await QRCode.toString(link, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
-  return status()
+  const made = { id, secret, code: formatCode(code), link, expires: Date.now() + PAIR_MINUTES * 60000, uses: 0, tries: 0, by, asked: randomBytes(18).toString('base64url') }
+  made.qr = await QRCode.toString(link, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
+  const stand = pairings.filter((p) => p.expires + PAIR_MINUTES * 60000 > Date.now() && (by === 'window' ? p.by !== 'window' : p.asked !== asked))
+  pairings = [...stand.filter((p) => p.by === 'window'), ...[...stand, made].filter((p) => p.by !== 'window').slice(-CODES), ...(by === 'window' ? [made] : [])]
+  return status({ asked: made.asked })
 }
 
-export function stopPairing() { pairing = null; return status() }
+// The window's own, the one that word came with, or (asked from a terminal, with neither) all but the window's.
+export function stopPairing({ window = false, asked = null } = {}) {
+  pairings = pairings.filter((p) => (window ? p.by !== 'window' : asked ? p.asked !== asked : p.by === 'window'))
+  return status()
+}
 
 // The review code (above). With one that works already, days and uses change how long it lasts
 // (from now) and how many it pairs, and it stays the same code, so a QR code already sent keeps
@@ -1075,14 +1124,14 @@ export async function reviewPair({ days, uses, fresh } = {}) {
     if (days != null) now.expires = Date.now() + within(days, REVIEW_DAYS, REVIEW_MAX_DAYS) * 86400000
     if (uses != null) now.max = within(uses, REVIEW_USES, 100)
     save()
-    return status()
+    return status({ review: true })
   }
   const code = newPairCode()
   const { id, secret } = splitCode(code)
   const link = `${conf.url.replace(/\/$/, '')}/#pair=${formatCode(code)}&name=${encodeURIComponent(computerName())}`
   conf.review = { id, secret, code: formatCode(code), link, expires: Date.now() + within(days, REVIEW_DAYS, REVIEW_MAX_DAYS) * 86400000, uses: 0, max: within(uses, REVIEW_USES, 100) }
   save()
-  return status()
+  return status({ review: true })
 }
 export function stopReview() { delete conf.review; save(); return status() }
 
@@ -1154,12 +1203,14 @@ export function endViewers(id, said) { for (const c of viewing(id)) c.endView(sa
 // code to link back; when one introduces another, it asks this one for a code to hand on.
 // to: the relay address of the computer this one hands it to itself, over their link (machines.js
 // linkBack): the device that pairs with it is that computer, at that address (prove).
-export async function invite({ to = null } = {}) {
+// fresh: nobody said the computer it links is theirs (a program here asked for the code): New until
+// it's kept, as one that used Pair a device's code is.
+export async function invite({ to = null, fresh = false } = {}) {
   if (!conf.url) throw new Error(`This device has no relay yet. Set it up in ${placeEn('phone')}.`)
   await key()
   const c = newPairCode()
   const { id, secret } = splitCode(c)
-  invites = [...invites.filter((p) => p.expires > Date.now() && p.uses < 1), { id, secret, expires: Date.now() + 10 * 60000, uses: 0, tries: 0, ...(cleanRelay(to) ? { to: cleanRelay(to) } : {}) }].slice(-10)
+  invites = [...invites.filter((p) => p.expires > Date.now() && p.uses < 1), { id, secret, expires: Date.now() + 10 * 60000, uses: 0, tries: 0, ...(cleanRelay(to) ? { to: cleanRelay(to) } : {}), ...(fresh ? { fresh: true } : {}) }].slice(-10)
   return { link: `${relayUrl()}/#pair=${formatCode(c)}`, name: computerName() }
 }
 // A computer that said it's at an address (says) showed it: it handed this computer a code from there
@@ -1487,9 +1538,13 @@ export const whenKept = (fn) => { onKept = fn }
 export function keepDevice(id) {
   const d = (conf.devices || []).find((x) => x.id === id)
   if (!d) throw Object.assign(new Error('That device isn\'t paired here any more'), { status: 404 })
-  if (d.fresh) { delete d.fresh; save(); onKept(d) }
+  if (d.fresh) { delete d.fresh; delete d.askedBy; save(); onKept(d) }
   return status()
 }
+// Paired and nobody has said it's theirs yet: it may do what a program here may, and no more, as any
+// program here can pair one of its own. One that came with a code another of your computers handed it
+// (through) too: that computer says it's a phone of yours, and only you say so here.
+export const unkept = (d) => !!d?.fresh
 // Another of your computers, paired here and kept (or allowed when it asked, or from before Keep).
 export const kept = (relayAt) => { const r = cleanRelay(relayAt); return !!r && (conf.devices || []).some((d) => d.kind === 'computer' && d.relay === r && !d.fresh) }
 export const isKept = (deviceId) => !!deviceId && (conf.devices || []).some((d) => d.id === deviceId && !d.fresh)
@@ -1875,7 +1930,7 @@ async function moveTo(next) {
     ...(next.shareUrl ? { shareUrl: next.shareUrl } : next.shareError ? { shareError: next.shareError } : {}),
     ...(from && left.length ? { moved: { ...from, at: new Date().toISOString(), until: Date.now() + MOVE_DAYS * 86400000, left } } : {}),
   }
-  pairing = null
+  pairings = []
   limit = null
   use = null
   save()
@@ -2101,7 +2156,7 @@ export async function forget() {
   limit = null
   use = null
   disconnect()
-  pairing = null
+  pairings = []
   moves = []
   handed = []
   const phones = (conf.devices || []).filter((d) => d.kind !== 'computer')

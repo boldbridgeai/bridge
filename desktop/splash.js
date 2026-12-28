@@ -5,7 +5,7 @@
 // here, as a picture (an SVG shown as an <img> runs no script and loads nothing), and a Content
 // Security Policy lets them load nothing else and run only the Restart button's one line.
 //   page(html, { dark })  the page, as a data: URL; html is the app's own words, never a file's
-//   restartButton()       Restart: the page's title set to RESTART (main.js restartAsked)
+//   restartButton(label)  Restart, or Try Again: the page's title set to RESTART (main.js restartAsked)
 // LOGO is public/mark.svg in base64; the window-onscreen test checks it still is. To make it again:
 //   node -e "console.log(require('fs').readFileSync('public/mark.svg').toString('base64'))"
 const crypto = require('node:crypto')
@@ -25,13 +25,13 @@ const CSP = [
   "base-uri 'none'",
 ].join('; ')
 
-const restartButton = () => `<button onclick="${RESTART_JS}" style="-webkit-app-region:no-drag;margin-top:14px;padding:8px 18px;border:0;border-radius:8px;background:#3b6df5;color:#fff;font:inherit;cursor:pointer">Restart</button>`
+const restartButton = (label = 'Restart') => `<button onclick="${RESTART_JS}" style="-webkit-app-region:no-drag;margin-top:14px;padding:8px 18px;border:0;border-radius:8px;background:#3b6df5;color:#fff;font:inherit;cursor:pointer">${label}</button>`
 
 function page(text, { dark = false } = {}) {
   const bg = dark ? '#0f1115' : '#eef0f3'
   const fg = dark ? '#a9b0bf' : '#4a5263'
   const logo = `<div style="width:64px;height:64px;margin:0 auto 16px;border-radius:15px;overflow:hidden;box-shadow:0 10px 30px rgb(0 0 0 / .25)"><img src="data:image/svg+xml;base64,${LOGO}" width="64" height="64" alt="" style="display:block"></div>`
-  return `data:text/html;charset=utf-8,${encodeURIComponent(`<html><head><meta http-equiv="Content-Security-Policy" content="${CSP}"></head><body style="margin:0;height:100vh;display:grid;place-items:center;background:${bg};color:${fg};font:14px -apple-system,system-ui,sans-serif;-webkit-app-region:drag"><div style="text-align:center">${logo}${text}</div></body></html>`)}`
+  return `data:text/html;charset=utf-8,${encodeURIComponent(`<html><head><meta http-equiv="Content-Security-Policy" content="${CSP}"></head><body style="margin:0;height:100vh;display:grid;place-items:center;background:${bg};color:${fg};font:14px -apple-system,system-ui,sans-serif;-webkit-app-region:drag"><div style="text-align:center;padding:0 20px">${logo}${text}</div></body></html>`)}`
 }
 
 module.exports = { LOGO, RESTART, RESTART_JS, CSP, page, restartButton }

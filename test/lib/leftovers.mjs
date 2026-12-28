@@ -29,6 +29,13 @@ const now = performance.now.bind(performance)
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const read = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
 
+// Linux keeps 15 characters of a program's name (or of the title it gave itself): the whole of one that
+// long, from its command line, whose first part is its title or its file.
+export const wholeName = (name, cmdline) => {
+  if (name.length < 15) return name
+  const first = String(cmdline).split('\0')[0]
+  return [first, path.basename(first)].find((x) => x.startsWith(name)) || name
+}
 // Your programs running now: pid -> { pid, ppid, start, at, name }. start: when it started, as the
 // system has it, which never changes while it runs; at: the same, to compare. null when it can't be
 // read (then nothing is ended).
@@ -56,7 +63,7 @@ export function programs() {
           const stat = fs.readFileSync(`/proc/${d}/stat`, 'utf8')
           const [state, ppid, ...f] = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
           if (state === 'Z' || !/^\d+$/.test(f[17])) continue
-          all.set(Number(d), { pid: Number(d), ppid: Number(ppid), start: `${boot}-${f[17]}`, at: Number(f[17]), name: stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')')) })
+          all.set(Number(d), { pid: Number(d), ppid: Number(ppid), start: `${boot}-${f[17]}`, at: Number(f[17]), name: wholeName(stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')')), read(`/proc/${d}/cmdline`)) })
         } catch { /* ended meanwhile */ }
       }
     }

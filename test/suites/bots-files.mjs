@@ -49,7 +49,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
-import { checks, until, browser, page, shot, startDiscord, startTeams, startModel, phoneFaults, IS_WIN, IS_MAC, TEST } from '../lib/harness.mjs'
+import { checks, until, browser, page, shot, startDiscord, startTeams, startModel, phoneFaults, windowFetch, IS_WIN, IS_MAC, TEST } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot, askOnce } from '../lib/bots.mjs'
 
 const { ok, skip, done } = checks('bots-files')
@@ -67,7 +67,7 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 const month = () => new Date().toISOString().slice(0, 7)
-const send = (d) => kit.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true })
+const send = (d) => kit.app(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true })
 const madeOf = (q) => events().find((e) => e.type === 'files.made' && e.q === q) || null
 const SECRET = path.join(kit.home, 'notes', 'secret.md')
 fs.writeFileSync(SECRET, '# Secret\n\nThe launch is on the ninth.\n')
@@ -196,7 +196,7 @@ try {
   await kit.api('/agents/catalog')
   await kit.api('/bots', { name: 'Reports' })
   await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
-  await kit.api('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'discord:2001', name: 'Dana' }], readsFrom: ['~/notes'], limits: { day: 500 } })
+  await kit.app('/bots/b1/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'discord:2001', name: 'Dana' }], readsFrom: ['~/notes'], limits: { day: 500 } })
   ok(!!(await connected()), 'a bot, connected to Slack')
 
   // ---------- A file it makes, to Slack ----------
@@ -233,7 +233,7 @@ try {
   // ---------- A file in its folders, attached as it is: two resume PDFs, to Slack ----------
   await part('attached from its folders, to Slack', async () => {
     // (What it remembers says it can't: a note, which what its brief says it can send overrides.)
-    await kit.api('/bots/b1/memory', { kind: 'bot', text: 'Reports can\'t attach PDFs in Slack, only text files like csv, html or txt.' }).catch(() => null)
+    await kit.app('/bots/b1/memory', { kind: 'bot', text: 'Reports can\'t attach PDFs in Slack, only text files like csv, html or txt.' }).catch(() => null)
     // (You in Slack, so its drafts come to your direct messages too.)
     await kit.app('/bots/b1/settings', { owner: OWNER })
     const q = await slack.ask({ user: 'U0DANA', text: `${M} The CMU and UCB resume books please [attach ~/notes/hiring/CMU_All_Resumes.pdf] [attach ${path.join(HIRING, 'UCB_All_Resumes.pdf')}] [answer Here are both resume books.]` })
@@ -352,12 +352,12 @@ try {
     ok(d2 && !d2.files?.length && !missing2.length, 'refused, with why: a kubeconfig, a key in base64 in a config file (and a config file at all, by default), a key in UTF-16, a key pasted into a PDF, tokens in notes, logins, a password column, recovery codes, a JSON file, and a key it read saved as a file it made', { missing: missing2, draft: d2?.draft })
     await kit.api(`/bots/questions/${encodeURIComponent(d2.id)}`, { send: false })
     // With data and config files let through: a JSON file with nothing in it goes; the key in base64 still doesn't.
-    await kit.api('/bots/b1/settings', { attachConfig: true })
+    await kit.app('/bots/b1/settings', { attachConfig: true })
     await slack.ask({ user: 'U0DANA', text: `${M} Config please [attach ~/notes/settings.json] [attach ~/notes/cluster.yaml] [answer Done.]` })
     const d3 = await draftOf('Config please')
     ok(d3?.files?.map((f) => f.name).join() === 'settings.json' && new RegExp(`cluster\\.yaml \\(${looks}\\)`).test(d3.draft), 'with data and config files let through: settings.json goes, a config file with a key in base64 doesn\'t', d3 && { files: d3.files, draft: d3.draft })
     await kit.api(`/bots/questions/${encodeURIComponent(d3.id)}`, { send: false })
-    await kit.api('/bots/b1/settings', { attachConfig: false })
+    await kit.app('/bots/b1/settings', { attachConfig: false })
   })
 
   // ---------- What's harder to see: inside PDFs and Office files, in lower case, a byte or two in ----------
@@ -375,15 +375,15 @@ try {
     ok(a.d && !a.d.files?.length && !missed.length, 'refused, saying why: a lower-case password, an AWS credentials file, Stripe\'s, Google\'s, Hugging Face\'s, npm\'s and SendGrid\'s keys, a key in base64 a byte or two in, UTF-16 with no byte order mark, a key in a PDF\'s compressed stream', { missed, draft: a.d?.draft })
     const b = await ask('Office ones please', ['late.pdf', 'memo.docx', 'sites.xlsx', 'roadmap.docx', 'figures.xlsx', 'keys-howto.md'])
     ok(b.line.includes(`late.pdf (${looks})`) && b.line.includes(`memo.docx (${looks})`) && b.line.includes('sites.xlsx (it\'s a table with a column of passwords)') && b.d?.files?.map((f) => f.name).sort().join() === 'figures.xlsx,keys-howto.md,roadmap.docx', 'a key more than 4 MB into a PDF, in a Word document\'s words, a spreadsheet with a password column: refused; a plan, a sheet of figures and a how-to about keys go', { files: b.d?.files, line: b.line })
-    await kit.api('/bots/b1/settings', { attachConfig: true })
+    await kit.app('/bots/b1/settings', { attachConfig: true })
     const c = await ask('Config ones please', ['appsettings.json', 'database.yaml'])
     ok(c.line.includes(`appsettings.json (${looks})`) && c.line.includes(`database.yaml (${looks})`) && !c.d?.files?.length, 'with config files let through: a connection string\'s Password=… and a YAML password: refused', c.line)
-    await kit.api('/bots/b1/settings', { attachConfig: false })
+    await kit.app('/bots/b1/settings', { attachConfig: false })
   })
 
   // ---------- A vault of notes is notes ----------
   await part('a vault of notes', async () => {
-    await kit.api('/bots/b1/settings', { attachConfig: true })
+    await kit.app('/bots/b1/settings', { attachConfig: true })
     await slack.ask({ user: 'U0DANA', text: `${M} Vault please [attach ~/notes/Work Vault/notes.md] [attach ~/notes/vault.json] [attach ~/notes/bitwarden-export.json] [try-read ~/notes/Work Vault/notes.md] [answer Done.]` })
     const d = await draftOf('Vault please')
     const line = (d?.draft || '').split('\n').find((l) => l.startsWith('Not sent:')) || ''
@@ -395,16 +395,16 @@ try {
     const d2 = await draftOf('Vault file please')
     ok(/I couldn't read ~\/notes\/vault\.json: a rule in my settings refused it\./.test(d2?.draft || ''), 'but not a vault.json', d2?.draft)
     await kit.api(`/bots/questions/${encodeURIComponent(d2.id)}`, { send: false })
-    await kit.api('/bots/b1/settings', { attachConfig: false })
+    await kit.app('/bots/b1/settings', { attachConfig: false })
   })
 
   // ---------- A folder that isn't the one you picked any more, or where settings are kept ----------
   await part('folders swapped or kept out', async () => {
-    await kit.api('/bots/b1/settings', { readsFrom: ['~/notes', '~/team'] })
+    await kit.app('/bots/b1/settings', { readsFrom: ['~/notes', '~/team'] })
     // A folder where apps keep their settings and keys isn't taken as one it reads.
-    const r = await fetch(`${kit.url}/api/bots/b1/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ readsFrom: ['~/notes', '~/team', '~/.config'] }) })
+    const r = await windowFetch(kit.windowSecret)(`${kit.url}/api/bots/b1/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ readsFrom: ['~/notes', '~/team', '~/.config'] }) })
     ok(!r.ok && /Pick another folder: ~\/\.config is a hidden folder, where apps keep their settings and keys/.test((await r.json().catch(() => ({}))).error || ''), 'a hidden folder (~/.config) isn\'t taken as one it reads', r.status)
-    if (!links) { skip('a folder swapped for a link', 'links can\'t be made here'); await kit.api('/bots/b1/settings', { readsFrom: ['~/notes'] }); return }
+    if (!links) { skip('a folder swapped for a link', 'links can\'t be made here'); await kit.app('/bots/b1/settings', { readsFrom: ['~/notes'] }); return }
     // ~/team swapped for a link to your home folder, then to another folder: not read, and said.
     fs.renameSync(TEAM, `${TEAM}.was`)
     fs.symlinkSync(kit.home, TEAM, 'dir')
@@ -428,7 +428,7 @@ try {
     ok(item?.leadsTo === T('elsewhere') && item.was === T('team') && item.bot.name && again.length === 1 && again[0].id === item.id && again[0].since === item.since, 'and in Needs You: which bot, which folder, where it leads now and did, once for the change', { item, again })
     // Kept only where you were shown it leads: one that's moved again since isn't kept. (Named with /
     // on Windows too, as anywhere else: the same folder.)
-    const moved = await fetch(`${kit.url}/api/bots/b1/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keepFolder: '~/team', keepAt: '~/Private' }) })
+    const moved = await windowFetch(kit.windowSecret)(`${kit.url}/api/bots/b1/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keepFolder: '~/team', keepAt: '~/Private' }) })
     ok(!moved.ok && new RegExp(`${RT('team')} leads to ${RT('elsewhere')} now, not ~/Private: look again before you keep reading it`).test((await moved.json().catch(() => ({}))).error || '') && (await mine()).length === 1, 'Keep reading it for where you were shown it leads only: if it leads somewhere else since, not kept, and said', moved.status)
     {
       const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light' })
@@ -473,13 +473,13 @@ try {
     // In Needs You as well; Stop reading it there takes that one folder out, and the rest stay.
     const legacy = await until(async () => (await mine()).find((x) => x.leadsTo === T('Private')), 8000)
     ok(legacy && legacy.was === null, 'in Needs You too, as one that leads where its name doesn\'t say', legacy)
-    await kit.api('/bots/b1/settings', { stopFolder: '~/team' })
+    await kit.app('/bots/b1/settings', { stopFolder: '~/team' })
     const stopped = await botOf()
     const said = events().filter((e) => e.type === 'settings.changed' && e.setting === 'readsFrom').at(-1)
     ok(stopped.settings?.readsFrom?.join() === T('notes') && !(await mine()).length && [].concat(said?.old || []).includes(T('team')) && ![].concat(said?.new || []).includes(T('team')), 'Stop reading it: that folder out, the rest kept, out of Needs You, and said in its record', { readsFrom: stopped.settings?.readsFrom, said })
     fs.rmSync(TEAM)
     fs.renameSync(`${TEAM}.was`, TEAM)
-    await kit.api('/bots/b1/settings', { readsFrom: ['~/notes', '~/team'] })
+    await kit.app('/bots/b1/settings', { readsFrom: ['~/notes', '~/team'] })
     // Made again where it was (a sync, a restore: a new folder at the same path): the same folder.
     await until(async () => (await botOf()).folders?.find((f) => f.shown === T('team'))?.ok, 8000)
     fs.renameSync(TEAM, `${TEAM}.old`)
@@ -488,7 +488,7 @@ try {
     ok((await botOf()).folders?.find((f) => f.shown === T('team'))?.ok, 'a folder made again where it was is read as before')
     fs.rmSync(TEAM, { recursive: true })
     fs.renameSync(`${TEAM}.old`, TEAM)
-    await kit.api('/bots/b1/settings', { readsFrom: ['~/notes'] })
+    await kit.app('/bots/b1/settings', { readsFrom: ['~/notes'] })
   })
 
   // ---------- Refused: what isn't a picture, a PDF, a table, text or a document ----------
@@ -534,7 +534,7 @@ try {
 
   // ---------- A public channel ----------
   await part('a public channel waits', async () => {
-    await kit.api('/bots/b1/settings', { auto: true })
+    await kit.app('/bots/b1/settings', { auto: true })
     await slack.ask({ user: 'U0DANA', text: `${M} Public totals [make public.csv a,b] [answer Totals attached.]` })
     const d = await draftOf('Public totals')
     ok(d?.state === 'draft' && /public channel, so it waits for you/.test(d.warn || ''), 'its answer with a file it made waits for you in a public channel, even where it may go without asking', d && { state: d.state, warn: d.warn })
@@ -548,14 +548,14 @@ try {
     const pg = await draftOf('A page please')
     ok(pg?.state === 'draft' && pg.place?.kind === 'dm' && /page\.html, which can run a script where it's opened, so it waits for you/.test(pg.warn || ''), 'a page, a drawing or XML waits for you even in a direct message', pg && { state: pg.state, place: pg.place?.kind, warn: pg.warn })
     await kit.api(`/bots/questions/${encodeURIComponent(pg.id)}`, { send: false })
-    await kit.api('/bots/b1/settings', { auto: false })
+    await kit.app('/bots/b1/settings', { auto: false })
   })
 
   // ---------- Past its time limit ----------
   // (Nobody answering at its time limit is a yes: it carries on, and what it saved before and after
   // goes with its answer, counted in its five.)
   await part('past its time limit', async () => {
-    await kit.api('/bots/b1/settings', { auto: true, limits: { minutes: 1, atLimit: 'ask' } })
+    await kit.app('/bots/b1/settings', { auto: true, limits: { minutes: 1, atLimit: 'ask' } })
     await slack.ask({ user: 'U0DANA', dm: true, text: `Early and late files [make-early early.csv a,1] [work 20] [make late.html <p>Late</p>] ${[3, 4, 5, 6].map((n) => `[make m${n}.txt Note ${n}.]`).join(' ')} [answer Both.]` })
     const asked = await until(async () => (await needs()).find((x) => x.text.includes('Early and late files') && x.limit?.phase === 'asking'), 40000)
     const carried = await until(() => events().find((e) => e.type === 'limit.carried' && e.q === asked?.id), 30000)
@@ -565,13 +565,13 @@ try {
     ok(events().filter((e) => e.type === 'run.started' && e.q === d?.id).length === 1 && names === 'early.csv,late.html,m3.txt,m4.txt,m5.txt' && /I couldn't save m6\.txt: You've saved 5 files already/.test(d.draft), 'what it saved before and after its time limit goes with the answer, counted in its five', d && { files: names, draft: d.draft })
     ok(/late\.html, which can run a script where it's opened, so it waits for you/.test(d?.warn || ''), 'a page it made waits for you, as any does', d?.warn)
     await kit.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: false })
-    await kit.api('/bots/b1/settings', { auto: false, limits: { minutes: 10 } })
+    await kit.app('/bots/b1/settings', { auto: false, limits: { minutes: 10 } })
   })
 
   // ---------- A model answering: attach_file, and ATTACH: lines ----------
   await part('a model attaches', async () => {
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: `${model.url}/v1` } }, 'PUT')
-    await kit.api('/bots/b1/settings', { answerers: ['model:openai:gpt-5'] })
+    await kit.app('/bots/b1/settings', { answerers: ['model:openai:gpt-5'] })
     await slack.ask({ user: 'U0DANA', text: `${M} The UCB book and the plan, from a model [attach ~/notes/hiring/UCB_All_Resumes.pdf] [attach-line ~/notes/hiring/plan.docx] [attach-line \`~/elsewhere/outside.pdf\`] [answer Here they are.]` })
     const d = await draftOf('from a model')
     const req = model.requests().find((x) => x.tools?.length && x.messages.some((m) => /from a model/.test(typeof m.content === 'string' ? m.content : '')))
@@ -623,7 +623,7 @@ try {
     const q5 = await draftOf('Vault export from a model')
     ok(/bitwarden-export\.json has a name that says it holds keys, passwords or credentials: refused\./.test(tool(/bitwarden-export/)), 'and a Bitwarden export refused', tool(/bitwarden-export/))
     await kit.api(`/bots/questions/${encodeURIComponent(q5.id)}`, { send: false })
-    await kit.api('/bots/b1/settings', { answerers: [] })
+    await kit.app('/bots/b1/settings', { answerers: [] })
   })
 
   // ---------- A test session, on a phone ----------
@@ -644,7 +644,7 @@ try {
 
   // ---------- Answering without asking: files from its folders wait, unless you say otherwise ----------
   await part('files from its folders, answering without asking', async () => {
-    await kit.api('/bots/b1/settings', { auto: true, who: 'channels' })
+    await kit.app('/bots/b1/settings', { auto: true, who: 'channels' })
     const inSlack = (name, channel) => until(async () => (await slack.state()).files.find((f) => f.name === name && f.channel === channel), 30000)
     const discard = (d) => d && kit.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: false })
     // No, the default: it waits, even in a direct message from someone you named.
@@ -663,7 +663,7 @@ try {
     await discard(dw)
     // To people you named: in a direct message with Dana it goes; Eve, who may ask but isn't named,
     // and Dana in a private channel, wait.
-    await kit.api('/bots/b1/settings', { attachAuto: 'named' })
+    await kit.app('/bots/b1/settings', { attachAuto: 'named' })
     await slack.ask({ user: 'U0DANA', dm: true, text: 'Auto two [attach ~/notes/hiring/plan.docx] [answer Here.]' })
     const up2 = await inSlack('plan.docx', 'D0DANA')
     ok(up2?.sha256 === sha(PLAN), 'to people you named: in a direct message with Dana, it goes without asking', up2)
@@ -676,7 +676,7 @@ try {
     ok(d4?.state === 'draft' && /only in a direct message with you or someone you named/.test(d4.warn || ''), 'nor in a private channel', d4?.warn)
     await discard(d4)
     // To everyone who may ask: Eve's direct message, and a private channel; never a public one.
-    await kit.api('/bots/b1/settings', { attachAuto: 'everyone' })
+    await kit.app('/bots/b1/settings', { attachAuto: 'everyone' })
     await slack.ask({ user: 'U0EVE', dm: true, text: 'Auto five [attach ~/notes/hiring/plan.docx] [answer Here.]' })
     ok((await inSlack('plan.docx', 'D0EVE'))?.sha256 === sha(PLAN), 'to everyone who may ask: Eve\'s direct message goes without asking')
     await slack.ask({ user: 'U0EVE', channel: 'C0PRIV', text: `${M} Auto six [attach ~/notes/hiring/plan.docx] [answer Here.]` })
@@ -693,12 +693,12 @@ try {
     await discard(d8)
     await slack.channel({ channel: 'C0PRIV', members: ['U0DANA', 'U0EVE', 'U0OWNER', 'UBOT'] })
     // Only people you named may ask: Eve's in the channel, so Dana's answer there waits.
-    await kit.api('/bots/b1/settings', { who: 'named' })
+    await kit.app('/bots/b1/settings', { who: 'named' })
     await slack.ask({ user: 'U0DANA', channel: 'C0PRIV', text: `${M} Auto nine [attach ~/notes/hiring/plan.docx] [answer Here.]` })
     const d9 = await draftOf('Auto nine')
     ok(d9?.state === 'draft' && /people in it may not ask it/.test(d9.warn || ''), 'with only people you named asking, someone not named in it: it waits for you', d9?.warn)
     await discard(d9)
-    await kit.api('/bots/b1/settings', { who: 'channels' })
+    await kit.app('/bots/b1/settings', { who: 'channels' })
     // Shared with another organization since: Slack says so, and it waits at once.
     await slack.channel({ channel: 'C0PRIV', shared: true })
     await new Promise((r) => setTimeout(r, 1500))
@@ -707,7 +707,7 @@ try {
     ok(d10?.state === 'draft' && /only in a direct message or a private channel where everyone may ask it/.test(d10.warn || ''), 'a private channel shared with another organization since: it waits, as soon as Slack says so', d10?.warn)
     await discard(d10)
     await slack.channel({ channel: 'C0PRIV', shared: false })
-    await kit.api('/bots/b1/settings', { auto: false, who: 'named', attachAuto: 'no' })
+    await kit.app('/bots/b1/settings', { auto: false, who: 'named', attachAuto: 'no' })
   })
 
   // ---------- Discord ----------
@@ -740,10 +740,10 @@ try {
     const { appId, password, tenantId } = tm.app
     await kit.app('/bots/b1/teams', { appId, password, tenantId })
     const port = await until(async () => (await botOf()).where?.teams?.port, 15000)
-    await kit.api('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}/api/messages` })
+    await kit.app('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}/api/messages` })
     await tm.endpoint(`http://127.0.0.1:${port}/api/messages`)
     await tm.install()
-    await kit.api('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'discord:2001', name: 'Dana' }, { id: 'teams:aad-dana-0001', name: 'Dana Reyes' }] })
+    await kit.app('/bots/b1/settings', { askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'discord:2001', name: 'Dana' }, { id: 'teams:aad-dana-0001', name: 'Dana Reyes' }] })
     // (In a chat with it, a direct message: answered at once.)
     await tm.say({ user: 'dana', text: 'The summary please [make summary.md All well.] [answer Here it is.]' })
     const p = await until(async () => (await tm.state()).posted.find((x) => /Here it is/.test(x.text || '')), 30000)

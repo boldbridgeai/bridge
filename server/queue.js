@@ -7,7 +7,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
-import { current as sentBy, spokenNow } from './runtime/origin.js'
+import { current as sentBy, spokenNow, mine, keeps } from './runtime/origin.js'
 import { boxUp } from './promptsafe.js'
 import { hasScreen } from '../shared/remote.js'
 
@@ -40,6 +40,22 @@ export function delivered() {
     if (fresh.length && inView(k)) out[paneOfKey(k)] = fresh.map(({ id, cid, text, at, pick, cleared }) => ({ id, ...(cid ? { cid } : {}), text, at, ...(cleared ? { cleared } : {}), ...(pick ? { pick: true } : {}) }))
   }
   return out
+}
+
+// What a message here has said that isn't known to be a person's, before each change too (its others):
+// with any of that left in it, a person's change isn't theirs alone (edit). Kept a while once it's gone,
+// sent or taken back, for a change that came too late (index.js); null: one not known here any more.
+const left = new Map() // id -> [words]
+export const othersIn = (id) => left.get(id) || null
+function noteOthers(x) {
+  // (One a person changed already has what was somebody else's in it noted: the rest is theirs.)
+  if (mine(x.origin) || x.others?.includes(x.text) || (x.others && x.origin === 'quoted')) return
+  x.others = [...(x.others || []), x.text]
+}
+function leaves(x) {
+  noteOthers(x)
+  left.set(x.id, x.others || [])
+  if (left.size > 1000) left.delete(left.keys().next().value)
 }
 
 // A new agent's first message, which it was started with: shown as sent in its chat from the moment
@@ -78,9 +94,9 @@ export function add(paneId, text, { now = false, cid = null, pick = false, asks 
     const had = (q[k] || []).find((x) => x.cid === cid) || (sent.get(k) || []).find((x) => x.cid === cid)
     if (had) return had
   }
-  // (origin: a person's, when a person's request held it, runtime/origin.js; else Bridge AI's.
+  // (origin: a person's, when a person's request held it ('page': runtime/origin.js); else Bridge AI's.
   // spoken: said out loud, Talk to Chief of Staff's.)
-  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() === 'person' ? { origin: 'person' } : {}), ...(spokenNow() ? { spoken: true } : {}) }
+  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spokenNow() ? { spoken: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   save()
   try { added?.() } catch { /* the listener's problem */ }
@@ -103,6 +119,7 @@ export function remove(paneId, id) {
   const it = (q[k] || []).find((x) => x.id === id)
   if (!it) throw gone(k, id)
   if (it.sending) throw going()
+  leaves(it)
   q[k] = q[k].filter((x) => x.id !== id)
   if (!q[k].length) delete q[k]
   save()
@@ -111,7 +128,11 @@ export function remove(paneId, id) {
 // Changed before it went: { text } puts the new words in its place (the same words: sent again, one
 // the agent didn't take); { editing: true } holds this agent's messages while you change it (for
 // two minutes at most), { editing: false } lets them go. { now: true }: this one goes next, as soon as
-// its agent is at its prompt, signed out or not.
+// its agent is at its prompt, signed out or not. New words are whoever's put them there, and the same
+// words keep whose they were (and whether an @screen in them was the person's ask), whoever sends them
+// again: a person's line a program changed isn't the person's any more, and a program's doesn't become
+// theirs by Send again. One of a program's the person changed is both (runtime/origin.js 'quoted'), as
+// long as any of its words stayed.
 const EDIT_MS = 2 * 60 * 1000
 export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
   ours()
@@ -121,9 +142,17 @@ export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
   if (it.sending) throw going()
   if (typeof text === 'string') {
     if (!text.trim()) throw new Error('Empty message')
-    it.text = text.trim()
-    if (hasScreen(it.text)) it.asks = !!asks
-    else delete it.asks
+    const now = text.trim()
+    if (now !== it.text) {
+      const by = sentBy()
+      noteOthers(it)
+      const both = mine(by) && !!it.others?.some((w) => keeps(w, now))
+      it.text = now
+      if (hasScreen(now)) it.asks = !!asks
+      else delete it.asks
+      if (by) it.origin = both ? 'quoted' : by
+      else { delete it.origin; delete it.spoken }
+    }
     delete it.editing
     delete it.failed
   } else if (now) {
@@ -195,6 +224,7 @@ export async function deliver(agents, prompt, readScreen) {
     try {
       // (The message itself too, for what it was held with: an @screen in it, screenuse.js.)
       const r = await prompt(paneId, next.text, a, next)
+      leaves(next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
       sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(next.pick ? { pick: true } : {}) }])

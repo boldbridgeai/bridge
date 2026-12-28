@@ -163,7 +163,7 @@ try {
 
   // Linked: Laptop to Desk, and so each way.
   const pairing = (await desk.api('/relay/pair', {})).pairing
-  await lap.api('/machines', { link: `${ra.url} ${pairing.code}` })
+  await lap.you('/machines', { link: `${ra.url} ${pairing.code}` })
   const deskOnLap = await until(async () => (await lap.api('/machines')).machines.find((m) => m.name === 'Desk' && m.online), 30000, 300)
   const lapOnDesk = await until(async () => (await desk.api('/machines')).machines.find((m) => m.name === 'Laptop' && m.online), 30000, 300)
   ok(!!deskOnLap && !!lapOnDesk, 'Desk and Laptop are linked, each way')

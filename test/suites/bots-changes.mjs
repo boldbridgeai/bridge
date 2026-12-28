@@ -63,9 +63,9 @@ try {
   await kit.app('/bots/b1/tokens', { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.app('/bots/b1/settings', { answerIn: 'thread', who: 'channels', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/code/app'], owner: OWNER })
   ok(!!(await connected()), 'a bot, connected, reading a repository')
-  const bad = await kit.api('/bots/b1/settings', { repo: '~/elsewhere' }).then(() => null, (e) => e.message)
+  const bad = await kit.app('/bots/b1/settings', { repo: '~/elsewhere' }).then(() => null, (e) => e.message)
   ok(/one of the folders it reads from/.test(bad || ''), 'its changes\' repository has to be one of its folders', bad)
-  await kit.api('/bots/b1/settings', { changes: 'suggest' })
+  await kit.app('/bots/b1/settings', { changes: 'suggest' })
   const v = await botOf()
   ok(v.settings.changes === 'suggest' && v.changes.repo && slashed(v.changes.repo) === '~/code/app' && v.changes.gh && v.changes.agentOk && !v.changes.problem, 'changes: suggest, in its repository, with gh there', v.changes)
 
@@ -113,12 +113,12 @@ try {
 
   // ---------- pr: no more; it proposes, as suggest does ----------
   await part('pr', async () => {
-    await kit.api('/bots/b1/settings', { changes: 'pr' })
+    await kit.app('/bots/b1/settings', { changes: 'pr' })
     ok((await botOf()).settings.changes === 'suggest', 'set to pr, it\'s kept as suggest: a pull request always waits for you')
     const q = await slack.ask({ user: 'U0DANA', text: `${M} Add a changelog line [edit CHANGELOG.md Added a line] [answer Added it.]` })
     const d = await draftOf('Add a changelog line')
     ok(d?.change && !d.change.pr && !branches().includes(d.change.branch) && !/pull request/i.test(d.draft), 'nothing opened at once: the change waits for you', d && { draft: d.draft, change: d.change })
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     const sent = await until(async () => (await inThread(q.ts)).find((x) => /Draft pull request: (\S+)/.test(x.text)), 15000)
     const url = /Draft pull request: (\S+)/.exec(sent?.text || '')?.[1]
     ok(!!url && branches().includes(d.change.branch), 'approved: its pull request opens, sent with its link', sent?.text)
@@ -126,7 +126,7 @@ try {
     await slack.ask({ user: 'U0DANA', thread: q.ts, text: 'And one more line please [edit CHANGELOG.md Added two lines] [answer Added another.]' })
     const f = await draftOf('one more line please')
     ok(f?.change?.branch === d.change.branch && f.session === d.session, 'a follow-up goes on in the same session, on the same branch', f && { change: f.change, session: f.session, was: d.session })
-    await kit.api(`/bots/questions/${f.id}`, { send: true, text: f.draft })
+    await kit.app(`/bots/questions/${f.id}`, { send: true, text: f.draft })
     const again = await until(async () => (await inThread(q.ts)).find((x) => /Added another\.[\s\S]*Draft pull request:/.test(x.text)), 15000)
     ok(again?.text.includes(url) && git(ORIGIN, 'show', `${d.change.branch}:CHANGELOG.md`) === 'Added two lines' && git(ORIGIN, 'rev-list', '--count', `main..${d.change.branch}`) === '2', 'approved, it adds to the same branch and pull request', again?.text)
   })
@@ -137,12 +137,12 @@ try {
     const q = await slack.ask({ user: 'U0DANA', text: `${M} Bump the version [edit VERSION 1.1.0] [answer Bumped.]` })
     const d0 = await draftOf('Bump the version')
     // (Approved while gh is signed out: its pull request can't open.)
-    const r0 = await kit.api(`/bots/questions/${d0.id}`, { send: true, text: d0.draft })
+    const r0 = await kit.app(`/bots/questions/${d0.id}`, { send: true, text: d0.draft })
     const d = r0.item
     ok(/gh isn't signed in to GitHub, so the pull request couldn't be opened \(the branch is pushed\)/.test(d?.problem || '') && d.state === 'draft' && !/pull request:/i.test(d.draft) && (await timelineOf('b1', 'Bump the version')).some((e) => e.type === 'change.failed' && e.step === 'pr'), 'gh signed out: said in the draft and the record, not hidden', d && { problem: d.problem, state: d.state })
     ok(!(await inThread(q.ts)).some((x) => /Bumped/.test(x.text)), 'and nothing is sent')
     fs.rmSync(path.join(kit.home, 'gh-signed-out'))
-    const r = await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    const r = await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
     ok(!!(await until(async () => (await inThread(q.ts)).find((x) => /Bumped\.[\s\S]*Draft pull request: https:/.test(x.text)), 20000)), 'signed in again: Send opens it, and sends the link', r.item?.state)
   })
 
@@ -226,7 +226,7 @@ try {
   })
 
   // ---------- In Bridge AI ----------
-  await kit.api('/bots/b1/settings', { changes: 'suggest' })
+  await kit.app('/bots/b1/settings', { changes: 'suggest' })
   await slack.ask({ user: 'U0DANA', text: `${M} Fix the title [edit README.md Hello there] [answer Retitled.]` })
   const waiting = await draftOf('Fix the title')
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true]]) {

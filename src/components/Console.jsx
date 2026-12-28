@@ -16,6 +16,7 @@ import { InstallAgentButton } from './SignIn.jsx'
 import Composer, { carryDraft } from './Composer.jsx'
 import { useScreenGate, ScreenUseBar, NOT_ASKED } from './ScreenUse.jsx'
 import ModelChip, { heldWhy } from './ModelChip.jsx'
+import { SubagentModelsChip } from './SubagentModelsPicker.jsx'
 import MoveFolder from './MoveFolder.jsx'
 import Lightbox from './Lightbox.jsx'
 import { addAccount } from '../addaccount.js'
@@ -31,7 +32,8 @@ import { agentName } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
-import { asksAgain, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
+import { asksAgain, askedIn, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
+import { withoutTold } from '../../shared/chieftold.js'
 import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
 import { LocalTrouble, localDoing } from './models/LocalAgent.jsx'
@@ -373,9 +375,9 @@ const splitAttached = (text) => {
 }
 // Claude turns an attached image path into "[Image #3]" and "[Image: source: /path]"; the image itself is shown separately.
 const IMAGE_MARK = /\[Image (?:#\d+|: source: [^\]\n]+)\]\s*/g
-// Claude Code wraps text you pasted in <pasted_content> tags; show the text alone.
-const PASTE_TAG = /<\/?pasted_content\b[^>]*>\n?/g
-const normMsg = (t) => splitAttached(String(t || '').replace(IMAGE_MARK, '').replace(PASTE_TAG, '').replace(/<\/?image\b[^>]*>/g, '')).body.replace(/\s+/g, ' ').trim()
+// Claude Code wraps text you pasted in <pasted_content> tags: the text alone is shown (unpaste). What
+// Chief of Staff was told with it (shared/chieftold.js) isn't yours to read.
+const normMsg = (t) => splitAttached(withoutTold(unpaste(t)).replace(IMAGE_MARK, '').replace(/<\/?image\b[^>]*>/g, '')).body.replace(/\s+/g, ' ').trim()
 // The agent's copy can differ from what was sent: Claude rewrites attachments, and text already
 // in its input box could get merged in. Containment covers both.
 const sameMsg = (a, b) => {
@@ -398,8 +400,9 @@ const REPORTED = /^\(Spoken report\) /
 // files as chips that open them.
 function UserText({ text, images = [], paneId }) {
   const [view, setView] = useState(null) // index into pics
-  // (Its paste tags off first: they'd come before its mark, from another computer on an earlier version.)
-  const own = unpaste(text)
+  // (Its paste tags off first: they'd come before its mark, and after what Chief of Staff was told, from
+  // another computer on an earlier version.)
+  const own = withoutTold(unpaste(text))
   const said = SAID.exec(own)
   const split = splitAttached((said ? said[1] : own.replace(REPORTED, '')).replace(IMAGE_MARK, ''))
   const body = split.body.trim()
@@ -835,7 +838,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
                   {fromPhone(m) && <span className="msg-sent"><Icon name="check" size={11} /> {t('Delivered from your phone')}</span>}
                   {m.role === 'user' && !m.mid && onEdit && i >= editFrom && <button className="msg-edit-btn" onClick={() => onEdit({ original: m.text, back: messages.slice(i).filter((x) => x.role === 'user' && !x.mid).length })}
                     aria-label={t('Edit this message')} title={t('Edit and resend: the agent goes back to this point')}><Icon name="edit" size={11} /> {t('Edit')}</button>}
-                  {routinesOn && m.role === 'user' && !m.mid && m.text && !m.text.startsWith('<') && !agent.cloud && <button className="msg-edit-btn msg-routine-btn" onClick={() => makeRoutine(fromMessage(agent, m.text, m.ts))}
+                  {routinesOn && m.role === 'user' && !m.mid && m.text && !m.text.startsWith('<') && !agent.cloud && <button className="msg-edit-btn msg-routine-btn" onClick={() => makeRoutine(fromMessage(agent, withoutTold(m.text), m.ts))}
                     aria-label={t('Make this a routine')} title={t('Make this a routine: send it again on a schedule')}><Icon name="repeat" size={11} /> {t('Routine')}</button>}
                 </div>
               </div>
@@ -1290,7 +1293,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     try {
       const r = await api(`/agents/${pid}/undo`, { method: 'POST', body: { id, original, back } })
       setEditTarget(null)
-      setUndone({ text: original, files: r.files })
+      setUndone({ text: withoutTold(original), files: r.files })
     } catch (e) { setFlash(e.message) }
   }
   // A queued message, before it goes (QueuedMsg). A change that comes too late (it went as it was)
@@ -1303,7 +1306,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       // (@screen in it now: asked for as a new message's is. One that wasn't your ask, in a file's
       // name or a program's message, still isn't: only one you add.)
       const q = queued.find((x) => x.id === qid)
-      const asks = asksAgain(text, q?.text, q?.asks !== false)
+      const asks = asksAgain(text, q?.text, askedIn(q))
       if (!asks && hasScreen(text)) setFlash(t(NOT_ASKED))
       const screen = await screenGate.check(text, asks)
       if (!screen) return false
@@ -1461,7 +1464,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
           {isAway(agent) && <AwayNote pane={agent} tabId={agent.tabId} name={title} canClose={!agent.chief && !steer} />}
           <div className="console-body">
             <PaneCtx.Provider value={agent.paneId}><PathCtx.Provider value={openFromChat}>
-              {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: t.original, n: Date.now() }) } : null}
+              {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: withoutTold(t.original), n: Date.now() }) } : null}
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
                 onReview={!agent.plainChat && !steer && !(simple && agent.chief) ? () => setView('changes') : null}
                 accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}
@@ -1484,7 +1487,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
                   {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={openFromChat} onBoard={() => setView('tasks')} />}
-                  {agent.caps?.subagents && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
+                  {(agent.caps?.subagents || agent.subagentModels?.length > 0 || !!agent.subagents) && view === 'chat' && !(showBlocked && variant === 'mobile') && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} onNote={setFlash} onAsk={(text) => send(text, { review: true })} />}
             {agent.asking && view === 'terminal' && (
               <div className="ask-strip" role="status">
                 <StatusDot status="blocked" />
@@ -1529,11 +1532,11 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
               commandsUrl={agent.caps?.commands ? `/agents/${encodeURIComponent(agent.paneId)}/commands` : null}
               filesUrl={`/agents/${encodeURIComponent(agent.paneId)}/mentions`}
               historyUrl={agent.caps?.chat ? `/agents/${encodeURIComponent(agent.paneId)}/transcript` : null}
-              tools={<ModelChip agent={agent} account={account} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} onPicker={async (pk) => {
+              tools={<><ModelChip agent={agent} account={account} phone={variant === 'mobile'} onNote={setFlash} onSent={() => { mirrored.current = ''; syncMirror() }} onPicker={async (pk) => {
                 // (Its own model list: its command sent as a message is, or its keys pressed.)
                 if (pk.keys) { try { await api(`/agents/${pid}/keys`, { method: 'POST', body: { keys: pk.keys } }) } catch (e) { setFlash(e.message); return } } else if ((await send(pk.command)) === false) return
                 setView('terminal'); setTermFocus(Date.now())
-              }} />}
+              }} /><SubagentModelsChip agent={agent} onNote={setFlash} phone={variant === 'mobile'} /></>}
               onInteractive={() => { setView('terminal'); setTermFocus(Date.now()) }} phone={variant === 'mobile'} />
           </div>
               </>

@@ -73,9 +73,11 @@ import Manual from './components/Manual.jsx'
 import RemoteAgent from './components/RemoteAgent.jsx'
 import { RemoteHere, ScreenLive } from './components/remote/Here.jsx'
 import AiConsent from './components/AiConsent.jsx'
+import OpenInApp from './components/OpenInApp.jsx'
+import TerminalCode from './components/TerminalCode.jsx'
 import { consentSetup } from './aiconsent.js'
 import Dictation from './dictation/Dictation.jsx'
-import { TalkCard, TalkKeys, TalkButton, talkKeyLabel } from './voice/Talk.jsx'
+import { TalkCard, TalkKeys, TalkButton } from './voice/Talk.jsx'
 import { talkPress, talkRelease, setTalkChief } from './voice/talk.js'
 import BackForward from './components/BackForward.jsx'
 import { start as navStart, stop as navStop, seen as navSeen, recheck as navRecheck, usePlaces, placeOf, placeLabel, showPlaceIn, replacedWith, renamedTab, slotOf } from './backForward.js'
@@ -911,6 +913,8 @@ function App() {
       }
       if (!id) return
       if (id === 'view:map') { openMapRef.current?.(); return }
+      // (To Keep, in Memory: from a browser tab's Open in Bridge AI, shared/appplaces.js.)
+      if (id === 'view:to-keep') { setSettings(null); setInbox(null); openToKeep(); return }
       // (Asked for from Settings, or a list over the page: it comes to the front.)
       if (id === 'view:models') { setSettings(null); setInbox(null); setNewAgent(null) }
       // From a "needs you" notification: at its Chat, where the question card is. From a finished
@@ -1427,7 +1431,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} agentAt={(id) => agentIn(fleetRef.current, id)} list />}
       {/* Talk to Chief of Staff (voice/Talk.jsx): its key anywhere here, and its card over whatever's on screen. */}
       {!cloudOnly && <TalkKeys conf={conf?.talk} />}
-      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} sends={fleet?.talkSends} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
+      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} keys={conf?.talk} sends={fleet?.talkSends} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}
@@ -1445,6 +1449,9 @@ function App() {
           by your computer, by the demo and by Cloud Agents, which sends from this phone, once at
           setup and, for a provider not allowed then, by a line by the message box at its first use. */}
       <Quiet name="AI provider consent"><AiConsent local={cloudOnly} demo={import.meta.env.MODE === 'demo'} /></Quiet>
+      {/* What only you can do, asked for in a browser tab beside the app: Open in Bridge AI. */}
+      {!cloudOnly && <Quiet name="Open in Bridge AI"><OpenInApp /></Quiet>}
+      {!cloudOnly && <Quiet name="Terminal code"><TerminalCode /></Quiet>}
       {/* (Tools' first: what it doesn't take, audio and video, is Transcribe's.) */}
       {toolsOn && <ToolHost />}
       {/* (Calculate and Convert needs none of the computer's tools: with Tools off, or no computer, too.) */}
@@ -1504,7 +1511,7 @@ function App() {
       <div className="top-right">
         <Quiet name="Recording"><RecordingPill /></Quiet>
         {/* Talk to Chief of Staff, from anywhere (voice/Talk.jsx): held, it listens. */}
-        {!cloudOnly && wide && <TalkButton title={talkKeyLabel(conf?.talk) ? t('Hold to talk to your Chief of Staff ({key}); it answers out loud', { key: talkKeyLabel(conf?.talk) }) : null} />}
+        {!cloudOnly && wide && <TalkButton keys={conf?.talk || null} />}
         {/* What needs you opens Home when it's on, so the chip waits for the settings that say:
             clicked before they were in (just after a reload), it opened the inbox instead. */}
         {cloudOnly

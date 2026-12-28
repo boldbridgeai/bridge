@@ -41,6 +41,7 @@ const { spawn, execFile } = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const { zoomOf } = require('./floatfit.js')
 const onscreen = require('./onscreen.js')
+const keyhear = require('./keyhear.js')
 
 // ---------- What hears the key ----------
 // Each: { ok, stop() }, calling onDown(at, info) and onUp(at). at: when, in ms since 1970.
@@ -314,9 +315,10 @@ const BUNDLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 // perms: the app's permissions (permissions.js), which ask for Accessibility the same way everywhere.
 // onStatus(view): what Settings is told, each time the key is set (main.js keeps what it needs).
 // fnUsage(): what macOS does when 🌐 is pressed (System Settings › Keyboard), for the Fn key's note.
+// log(line): the app's log; leaving(): the app is ending (keyhear.js). Returns a promise of { rest(on) }, the key put aside while a new one is recorded.
 const openBundle = (bundle) => new Promise((resolve) => execFile('/usr/bin/open', ['-b', bundle], { timeout: 5000 }, () => resolve()))
 const byPath = (u) => { try { const m = /^\/m\/([A-Za-z0-9_-]{1,20})\//.exec(new URL(u).pathname); return m ? { kind: 'machine', machine: m[1] } : { kind: 'own', machine: null } } catch { return null } }
-function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, isOurs, askAccess, trusted = () => true, pageOf = byPath, sentFrom = (e) => pageOf(e?.senderFrame?.url || ''), openApp = openBundle, perms = null, onStatus = null, fnUsage = readFnUsage, screen: helper = null, tool = null }) {
+function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, isOurs, askAccess, trusted = () => true, pageOf = byPath, sentFrom = (e) => pageOf(e?.senderFrame?.url || ''), openApp = openBundle, perms = null, onStatus = null, fnUsage = readFnUsage, screen: helper = null, tool = null, log = null, leaving = null }) {
   const { BrowserWindow, globalShortcut, screen, ipcMain, clipboard, shell } = electron
   const IS_MAC = process.platform === 'darwin'
   let lib = null
@@ -326,12 +328,11 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
   let ev = { can: false } // editByVoice: whether edit by voice can work here
   let sel = null // the selection read when the key was let go (edit by voice): a promise of { text } | { error }
   let front = null // the app in front when the key was pressed there (a Mac: { app, pid })
-  let source = null
+  let hear = null // what hears the key (keyhear.js)
   let status = { mode: null }
   let settings = {}
   let route = null // where the key's press went: a page's webContents, or 'hud'
   let into = null // ...and with 'hud', the window of ours showing another device it's for (its webContents)
-  let heardByPage = false // the key is one the page hears itself even from here (the right Alt)
   let hud = null
   let pending = null // a press from before the dictation window's page was ready
   let ready = false
@@ -362,7 +363,7 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
     into = null
     if (mine && !elsewhere(w)) {
       // The right Alt as the key reaches the page in front too (a lone key isn't kept from it): it hears it itself.
-      if (heardByPage) { route = null; return }
+      if (hear.using() === 'RightAlt') { route = null; return }
       route = w.webContents
       say(route, { type: 'down', at })
       return
@@ -581,7 +582,7 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
     if (BrowserWindow.getFocusedWindow()) return { error: 'focus' }
     if (p.via === 'wtype') return typeIn({ text })
     const terminal = process.platform === 'linux' && lib.isTerminal(await activeClass())
-    const keys = source
+    const keys = hear.source()
     return keyPaste({ text, clipboard, hook: loadHook(), terminal, ready: keys?.modsUp ? () => keys.modsUp(1500) : null })
   }
   // ---------- Edit by voice ----------
@@ -674,68 +675,11 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
   }
 
   // ---------- The key ----------
-  let applying = 0
+  // (Heard, started again when its listener ends, and its status: keyhear.js, as the Talk key is.)
   async function apply() {
-    const gen = ++applying
-    source?.stop()
-    source = null
-    let key = settings.key || lib.defaultKey(facts.platform)
-    const background = settings.background === true // off until you say yes (shared/dictation/platform.js)
-    // One key on its own (Fn, the right ⌥): what can be heard here, and whether it needs a permission
-    // first (needs: 'input-monitoring', until a Mac lets Bridge AI listen; the usual key works meanwhile).
-    const lone = lib.loneKeys(facts)
-    status = { mode: g.mode, via: g.via || null, asks: !!g.asks, why: g.why || null, key, background, active: false, taken: null, fallback: null, error: null, lone: lone.keys.length ? lone : null, needs: null, fnUsage: null }
-    // A lone key picked on another computer, which this one can't hear from other apps: the usual one, said once.
-    if (lib.isLone(key) && !lone.keys.includes(key)) { status.loneFallback = key; key = lib.defaultKey(facts.platform) }
-    if (key === 'Fn') status.fnUsage = await fnUsage().catch(() => null)
-    if (settings.on === false || !background || !g.mode) return status
-    const handlers = { onDown, onUp, onCancel }
-    heardByPage = key === 'RightAlt'
-    if (g.via === 'bridgekeys' && lib.isLone(key)) {
-      const r = await new Promise((resolve) => {
-        const timer = setTimeout(() => resolve({ ready: true }), 3000)
-        const s = helperSource({ bin: helperBin(), lone: lib.macLone(key), spawnFn: permitted, ...handlers, onState: (j) => { clearTimeout(timer); resolve(j) }, onExit: () => { if (source === s) { source = null; status.active = false } } })
-        source = s
-      })
-      if (gen !== applying) return status
-      if (r.ready) { status.active = true; return status }
-      source?.stop()
-      source = null
-      if (r.error === 'input-monitoring') status.needs = 'input-monitoring'
-      else status.error = r.error || 'failed'
-      key = lib.defaultKey(facts.platform)
-      status.fallback = key
-      heardByPage = false
-    }
-    if (g.via === 'uiohook' && lib.isLone(key)) {
-      source = loneHookSource({ code: lib.hookKey(key, process.platform).key, hook: loadHook(), ...handlers })
-      if (source.ok) status.active = true
-      else { source = null; status.error = 'failed' }
-      return status
-    }
-    if (g.via === 'bridgekeys') {
-      const tryKey = (k) => new Promise((resolve) => {
-        const mk = lib.macKey(k)
-        if (!mk) return resolve({ error: 'key' })
-        let s = null
-        const timer = setTimeout(() => resolve({ ready: true }), 3000)
-        s = helperSource({ bin: helperBin(), ...mk, ...handlers, onState: (j) => { clearTimeout(timer); resolve(j) }, onExit: () => { if (source === s) { source = null; status.active = false } } })
-        source = s
-      })
-      let r = await tryKey(key)
-      // macOS 15 for a while turned down hotkeys with only ⌥ (it says "failed"): ⌃⌥Space then.
-      if (r.error === 'failed' && (!settings.key || status.fallback) && gen === applying) { r = await tryKey('Control+Alt+Space'); if (r.ready) status.fallback = 'Control+Alt+Space' }
-      if (gen !== applying) return status // settings changed meanwhile: that one's in charge
-      if (r.ready) status.active = true
-      else { source?.stop(); source = null; if (r.error === 'taken') status.taken = r.by || 'app'; else status.error = r.error || 'failed' }
-      return status
-    }
-    const accel = key
-    if (g.via === 'uiohook') source = hookSource({ accel, codes: lib.hookKey(key, process.platform), globalShortcut, hook: loadHook(), settle: process.platform === 'linux' ? 40 : 0, modOf: lib.hookMod, ...handlers })
-    else source = shortcutSource({ accel, globalShortcut, ...handlers })
-    if (source.ok) status.active = true
-    else { source = null; status.taken = 'app' }
-    return status
+    // (background: off until you say yes, shared/dictation/platform.js)
+    await hear.set({ key: settings.key, on: settings.on !== false, background: settings.background === true })
+    return (status = hear.status())
   }
 
   // What Settings and the dictation window are told: the key's status, and pasting's.
@@ -750,28 +694,41 @@ function start({ electron, ROOT, importShared = null, DATA, URL_BASE, preload, i
 
   // What this computer has, then the key as Settings has it.
   return (async () => {
-    // (The built app: through main.js's rootImport, held to the list in the app's own archive.)
-    const imp = (f) => (importShared ? importShared(path.join('shared', 'dictation', f)) : import(pathToFileURL(path.join(ROOT, 'shared', 'dictation', f)).href))
-    const [keys, platform] = await Promise.all([imp('keys.js'), imp('platform.js')])
-    lib = { ...keys, ...platform }
-    facts = { platform: process.platform, arch: process.arch, desktop: true, electron: Number(String(process.versions.electron).split('.')[0]) }
-    if (IS_MAC) facts.helper = fs.existsSync(helperBin())
-    if (process.platform === 'linux') {
-      facts.wayland = String(process.env.XDG_SESSION_TYPE || '').toLowerCase() === 'wayland'
-      facts.session = process.env.XDG_CURRENT_DESKTOP || ''
-      if (facts.wayland) { [facts.portal, facts.wtype] = await Promise.all([hasPortal(), onPath('wtype')]); facts.entry = hasEntry() }
-    }
-    // Only loaded where it's used: never on a Mac (it asks for Accessibility there) or on Wayland.
-    if (process.platform === 'win32' || (process.platform === 'linux' && !facts.wayland)) facts.hook = !!loadHook()
-    g = lib.globalKey(facts)
+    ;({ lib, facts, g } = await whatHears({ ROOT, importShared, helperBin }))
     pz = lib.pasteInto(facts)
     ev = lib.editByVoice(facts)
+    hear = keyhear.create({
+      lib, facts, g, sources: SOURCES, bin: helperBin, permitted, globalShortcut, loadHook, onDown, onUp, onCancel, fnUsage,
+      usual: lib.defaultKey(facts.platform), other: 'Control+Alt+Space', leaving, log: (line) => log?.(`Dictation key: ${line}`),
+      // (Changed by itself, its listener having ended: Settings asks for it again.)
+      onStatus: (v) => { status = v },
+    })
     settings = readSettings()
     await apply()
     onStatus?.(view())
-    return view()
+    return { rest: (on) => hear.rest(on) }
   })()
 }
+
+// What this computer hears its keys with, for each of Bridge AI's (this one, the Talk key's): { lib
+// (shared/dictation's keys.js and platform.js), facts, g (globalKey) }. helperBin(): bridgekeys.
+async function whatHears({ ROOT, importShared = null, helperBin }) {
+  // (The built app: through main.js's rootImport, held to the list in the app's own archive.)
+  const imp = (f) => (importShared ? importShared(path.join('shared', 'dictation', f)) : import(pathToFileURL(path.join(ROOT, 'shared', 'dictation', f)).href))
+  const [keys, platform] = await Promise.all([imp('keys.js'), imp('platform.js')])
+  const lib = { ...keys, ...platform }
+  const facts = { platform: process.platform, arch: process.arch, desktop: true, electron: Number(String(process.versions.electron).split('.')[0]) }
+  if (process.platform === 'darwin') facts.helper = fs.existsSync(helperBin())
+  if (process.platform === 'linux') {
+    facts.wayland = String(process.env.XDG_SESSION_TYPE || '').toLowerCase() === 'wayland'
+    facts.session = process.env.XDG_CURRENT_DESKTOP || ''
+    if (facts.wayland) { [facts.portal, facts.wtype] = await Promise.all([hasPortal(), onPath('wtype')]); facts.entry = hasEntry() }
+  }
+  // Only loaded where it's used: never on a Mac (it asks for Accessibility there) or on Wayland.
+  if (process.platform === 'win32' || (process.platform === 'linux' && !facts.wayland)) facts.hook = !!loadHook()
+  return { lib, facts, g: lib.globalKey(facts) }
+}
+const SOURCES = { helperSource, hookSource, loneHookSource, shortcutSource }
 
 // What macOS does when 🌐 is pressed (System Settings › Keyboard › "Press 🌐 key to"): none (Do
 // Nothing), input (change the input source), emoji, dictation; null when it isn't said. Read without
@@ -783,4 +740,4 @@ function readFnUsage() {
 }
 
 // The helper goes with the app (it watches for that), and the shortcuts with will-quit (main.js).
-module.exports = { start, helperSource, hookSource, loneHookSource, shortcutSource, helperPaste, keyPaste, typeIn, activeClass, hasEntry, loadHook, hasPortal, onPath }
+module.exports = { start, whatHears, SOURCES, readFnUsage, helperSource, hookSource, loneHookSource, shortcutSource, helperPaste, keyPaste, typeIn, activeClass, hasEntry, loadHook, hasPortal, onPath }

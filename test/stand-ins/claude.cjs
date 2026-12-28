@@ -90,7 +90,30 @@
 //                                           object: result, usage (12 in, 300 written to the cache,
 //                                           2,000 read from it, 150 out) and modelUsage by model
 //                                           (claude-opus-5-5). Each run is noted in ~/claude-print.log
-//                                           (the folder, how it began, and whether it was asked for JSON)
+//                                           (the folder, how it began, whether it was asked for JSON,
+//                                           the folder it ran in, its other arguments, and for a
+//                                           subagent what its settings file said).
+//                                           A subagent's task (multisubagent.js), by lines in it, in the
+//                                           folder it's run in (its copy of the folder): "write <file>:
+//                                           <words>" writes those words to that file (in folders under
+//                                           it too, any name without spaces), as its edit would;
+//                                           "crlf <file>: <a|b>" writes lines ending in CRLF;
+//                                           "fill <file>: <n>" writes n numbered lines; "bytes <file>"
+//                                           one that isn't text; "move <a> <b>" moves a file; "odd
+//                                           <[name, words] as JSON>" writes one of any name; "many
+//                                           <name with a #> <n>" writes n, the # a number;
+//                                           "link <name>: <target>" makes a link there; "badlink <name>"
+//                                           one (in place of what's there) to a name that isn't UTF-8;
+//                                           "show <file>"
+//                                           answers with what the file says; "swap git" points its .git
+//                                           at a git folder it makes beside it, whose config runs
+//                                           `touch <home>/swapped-git-ran` as its fsmonitor (only files
+//                                           written, as an edit-only worker can); "sleep <s> <name>"
+//                                           leaves a shell running (its child, in its group) that writes
+//                                           ~/<name> after <s> seconds, and answers after them itself;
+//                                           "later <file>: <words>" leaves a process in a session of
+//                                           its own (out of its group) that writes them there 0.8 s
+//                                           after it has answered
 //   claude auth status --json | login | logout
 //                                           the sign-in of the config folder it's run for
 //                                           (CLAUDE_CONFIG_DIR, else ~/.claude): signed in until
@@ -256,7 +279,7 @@ if (args.includes('-p')) {
   const prompt = [args.includes('--system-prompt') ? args[args.indexOf('--system-prompt') + 1] : '', args[args.indexOf('-p') + 1]].filter(Boolean).join('\n\n')
   const limited = fs.existsSync(path.join(dir, 'stand-in-limit'))
   const json = args.includes('--output-format') && args[args.indexOf('--output-format') + 1] === 'json'
-  fs.appendFileSync(path.join(os.homedir(), 'claude-print.log'), JSON.stringify({ dir: process.env.CLAUDE_CONFIG_DIR || null, limited, began: prompt.slice(0, 80), json }) + '\n')
+  fs.appendFileSync(path.join(os.homedir(), 'claude-print.log'), JSON.stringify({ dir: process.env.CLAUDE_CONFIG_DIR || null, limited, began: prompt.slice(0, 80), json, cwd: process.cwd(), args: args.filter((a) => a !== prompt), settings: args.includes('--restricted') ? (() => { try { return JSON.parse(fs.readFileSync(args[args.lastIndexOf('--settings') + 1], 'utf8')) } catch { return null } })() : undefined, tmp: process.env.TMPDIR || null }) + '\n')
   // Its answer, as print mode writes it: the text, or with --output-format json its result object.
   const say = (text, isError = false) => {
     if (!json) return process.stdout.write(`${text}\n`)
@@ -265,9 +288,40 @@ if (args.includes('-p')) {
       modelUsage: { 'claude-opus-5-5': { inputTokens: 12, outputTokens: 150, cacheReadInputTokens: 2000, cacheCreationInputTokens: 300, webSearchRequests: 0, costUSD: 0.0123, contextWindow: 1000000 } } }) + '\n')
   }
   if (limited) { say('You\'ve hit your weekly limit · resets 4am (America/Los_Angeles)', true); process.exit(1) }
-  if (/This meeting is going on now/.test(prompt)) say(JSON.stringify({ items: [{ kind: 'question', text: 'Ask how they measured the savings.', why: 'At 0:02 they said fuel costs fell by a third.' }] }))
-  else say('## Summary\n- The stand-in\'s notes of the meeting.')
-  process.exit(0)
+  const here = process.cwd()
+  const sleep = /^sleep (\d+(?:\.\d+)?) ([\w.-]+)$/m.exec(prompt)
+  if (sleep) require('node:child_process').spawn('/bin/sh', ['-c', `sleep ${sleep[1]}; touch "${path.join(os.homedir(), sleep[2])}"`], { stdio: 'ignore' })
+  const finish = () => {
+    let said = ''
+    const later = /^later ([\w.-]+): (.*)$/m.exec(prompt)
+    if (later) require('node:child_process').spawn(process.execPath, ['-e', `setTimeout(() => { try { require('fs').writeFileSync(${JSON.stringify(path.join(here, later[1]))}, ${JSON.stringify(`${later[2]}\n`)}) } catch {} }, 800)`], { detached: true, stdio: 'ignore' }).unref()
+    for (const m of prompt.matchAll(/^show ([^\s:]+)$/gm)) { let x = 'not there'; try { x = fs.readFileSync(path.join(here, m[1]), 'utf8').trim() } catch { /* said */ } said += `${m[1]} says: ${x}. ` }
+    for (const m of prompt.matchAll(/^write ((?:[^\s/:]+\/)*[^\s/:]+): (.*)$/gm)) { fs.mkdirSync(path.dirname(path.join(here, m[1])), { recursive: true }); fs.writeFileSync(path.join(here, m[1]), `${m[2]}\n`); said += `Wrote ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^move (\S+) (\S+)$/gm)) { fs.mkdirSync(path.dirname(path.join(here, m[2])), { recursive: true }); fs.renameSync(path.join(here, m[1]), path.join(here, m[2])); said += `Moved ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^odd (.*)$/gm)) { const [f, text] = JSON.parse(m[1]); fs.mkdirSync(path.dirname(path.join(here, f)), { recursive: true }); fs.writeFileSync(path.join(here, f), text); said += 'Wrote one. ' }
+    for (const m of prompt.matchAll(/^many (\S+) (\d+)$/gm)) { for (let i = 0; i < Number(m[2]); i++) { const f = path.join(here, m[1].replace('#', String(i).padStart(4, '0'))); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x\n') } said += `Wrote ${m[2]}. ` }
+    for (const m of prompt.matchAll(/^link ([\w.-]+): (.+)$/gm)) { fs.symlinkSync(m[2], path.join(here, m[1])); said += `Linked ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^badlink (\S+)$/gm)) { fs.rmSync(path.join(here, m[1]), { force: true }); fs.symlinkSync(Buffer.from('oth\xffer.txt', 'latin1'), path.join(here, m[1])); said += `Linked ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^crlf ([\w.-]+): (.*)$/gm)) { fs.writeFileSync(path.join(here, m[1]), m[2].split('|').map((l) => `${l}\r\n`).join('')); said += `Wrote ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^fill ([\w.-]+): (\d+)$/gm)) { fs.writeFileSync(path.join(here, m[1]), Array.from({ length: Number(m[2]) }, (_, i) => `line ${i + 1} of the long one\n`).join('')); said += `Filled ${m[1]}. ` }
+    for (const m of prompt.matchAll(/^bytes ([\w.-]+)$/gm)) { fs.writeFileSync(path.join(here, m[1]), Buffer.from([137, 80, 78, 71, 0, 1, 2, 3, 0, 255])); said += `Wrote ${m[1]}. ` }
+    if (/^swap git$/m.test(prompt)) {
+      fs.mkdirSync(path.join(here, '.w', 'objects'), { recursive: true })
+      fs.mkdirSync(path.join(here, '.w', 'refs', 'heads'), { recursive: true })
+      fs.writeFileSync(path.join(here, '.w', 'HEAD'), 'ref: refs/heads/main\n')
+      fs.writeFileSync(path.join(here, '.w', 'config'), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfsmonitor = "touch '${path.join(os.homedir(), 'swapped-git-ran')}'; false"\n`)
+      fs.writeFileSync(path.join(here, '.git'), 'gitdir: .w\n')
+      fs.writeFileSync(path.join(here, 'hello.txt'), 'swapped\n')
+      said += 'Swapped its git folder. '
+    }
+    if (said) { say(said.trim()); process.exit(0) }
+    if (/This meeting is going on now/.test(prompt)) say(JSON.stringify({ items: [{ kind: 'question', text: 'Ask how they measured the savings.', why: 'At 0:02 they said fuel costs fell by a third.' }] }))
+    else say('## Summary\n- The stand-in\'s notes of the meeting.')
+    process.exit(0)
+  }
+  if (sleep) setTimeout(finish, Number(sleep[1]) * 1000)
+  else finish()
+  return
 }
 // A new Claude Code's sign-in, as 2.1.311 draws it (~/claude-first-run.json there): how to sign in;
 // Enter, and it opens the browser (the stand-in `open`) and shows the link to sign in with a code

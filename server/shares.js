@@ -766,6 +766,9 @@ function stopWatch(id) { const w = watches.get(id); if (w) { clearInterval(w.tim
 // what the page sends (no cookies, no Authorization, nothing of Bridge AI's), and its answer with its
 // cookies and anything that would reach past itself taken out, sandboxed, and a redirect to itself
 // kept under the link (the page puts its own path in front of an address from the app's root).
+// What's sent to an app past what a link takes, one thing (relay.js stops taking it in there) or several
+// at once: said as the app's own answer would be, so its page hears why, and the link stays open.
+export const tooMuch = (several = false) => page(413, several ? 'More is on its way to this app than a link takes at once (16 MB). Try again once the rest is there.' : 'That\'s more than a shared app takes at once (10 MB).')
 const HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'host', 'content-length', 'accept-encoding', 'cookie', 'authorization', 'origin', 'referer'])
 const AWAY = new Set(['set-cookie', 'clear-site-data', 'service-worker-allowed', 'content-length', 'strict-transport-security', 'alt-svc'])
 const NO_BODY = new Set([204, 205, 304])
@@ -775,7 +778,7 @@ async function toApp(s, { method, rest, search, h, body }) {
   const ours = hooks.ownPorts().includes(port)
   if (ours || !(await hooks.isDevPort(port))) return page(503, !ours && hooks.devPortWhy(port) === 'processes' ? 'The computer sharing this app couldn\'t check in time that it\'s still running from an agent\'s terminal, so it isn\'t shown just now. Try again in a moment.' : 'The app isn\'t running from an agent\'s terminal any more, so it can\'t be shown. Ask whoever shared it to start it again.')
   if (!/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(method)) return page(405, 'That request method isn\'t allowed on a shared app.')
-  if (body && body.byteLength > MAX_BODY) return page(413, 'That\'s more than a shared app takes at once (10 MB).')
+  if (body && body.byteLength > MAX_BODY) return tooMuch()
   const headers = {}
   for (const [k0, v] of h) {
     const k = String(k0).toLowerCase()
@@ -805,7 +808,8 @@ async function toApp(s, { method, rest, search, h, body }) {
       if (empty) r.resume()
       resolve(new Response(empty ? null : nodeStream(r), { status: r.statusCode < 200 ? 502 : r.statusCode, headers: out }))
     })
-    heardOut(up).on('error', (e) => resolve(page(502, `Nothing answered on the app's port (${e.code || e.message}). Is it still running?`)))
+    // (One that closes as it's still being sent something is running: it stopped taking it.)
+    heardOut(up).on('error', (e) => resolve(page(502, body && ['EPIPE', 'ECONNRESET'].includes(e.code) ? 'The app closed the connection before it had all of what was sent. It may not take this much at once.' : `Nothing answered on the app's port (${e.code || e.message}). Is it still running?`)))
     up.on('timeout', () => up.destroy(new Error('it took too long')))
     try { up.end(body ? Buffer.from(body) : undefined) } catch (e) { resolve(page(400, e.message)) }
   })

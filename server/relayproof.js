@@ -2,8 +2,8 @@
 // while the computer was offline (inbox.js) run a device's requests here over HTTP with this server's
 // key, saying which device in x-bridge-relay; a program on this computer that reads the key could say
 // the same. So they also send x-bridge-relay-proof: an HMAC of the device's id with a secret this
-// server process makes as it starts and keeps only in memory, which no file holds. What only a
-// device may do (answer Sign on Phone, sign with its PIN: signing.js) believes the device only with it.
+// server process makes as it starts and keeps only in memory, which no file holds. Without it, no
+// device is believed, by anything here (onlyProven).
 import crypto from 'node:crypto'
 
 const SECRET = crypto.randomBytes(32)
@@ -17,6 +17,10 @@ export function provenDevice(req) {
   const want = Buffer.from(proofOf(id)), got = Buffer.from(said)
   return want.length === got.length && crypto.timingSafeEqual(want, got) ? id : null
 }
+// Before anything here reads that header (index.js, requests and WebSockets alike): one that names a
+// device without the proof, from a program with the key, is from no device of yours. It's still not from
+// this computer's own page, so it may do less than that program could without it, never more.
+export function onlyProven(req) { if (req.headers['x-bridge-relay'] != null && !provenDevice(req)) req.headers['x-bridge-relay'] = 'unproven' }
 // What another of your computers' own Bridge AI asks of this one over their link (machines.js
 // Link.call there) carries ITSELF. Its /m/ proxy passes on only a few plain headers (PASS there),
 // so a page or device going through that computer never carries it; relay.js drops it from any

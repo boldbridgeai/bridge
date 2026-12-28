@@ -1,4 +1,4 @@
-import { api, BASE, noAnswer } from '../../api.js'
+import { api, BASE, noAnswer, saidElsewhere } from '../../api.js'
 import { plainError } from '../../../shared/failures.js'
 
 // A Studio file is named as Files names it: root (an agent's pane, or place:<id>) and a path in
@@ -66,6 +66,7 @@ export async function saveFile(f, data, { mtime, force = false, auto = false, in
   const r = await ask(`${BASE}/api/studio/file?${q(f)}&mtime=${encodeURIComponent(mtime ?? '')}${force ? '&force=1' : ''}${auto ? '&auto=1' : ''}${inParts ? '&parts=1' : ''}${draft ? '&draft=1' : ''}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body, credentials: 'same-origin' })
   const j = await r.json().catch(() => ({}))
   if (!r.ok) throw Object.assign(new Error(plainError(j.error || '', { status: r.status })), { conflict: r.status === 409, code: j.code, status: r.status, data: j })
+  saidElsewhere('/api/studio/file', r.status, j)
   return j
 }
 export const openFile = (f, where) => api(`/studio/open?${q(f)}${where ? `&where=${encodeURIComponent(where)}` : ''}`)

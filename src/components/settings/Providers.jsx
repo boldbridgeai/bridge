@@ -341,18 +341,8 @@ const JOB_TEXT = {
   diagrams: [tx('Diagrams'), tx('Draw this and Change it on the whiteboard')],
 }
 
-// Every model to pick from, for a ModelSelect: the ones you reach now, a provider at a time, then the
-// providers a key would reach (a model they use unless told, marked No key yet, or Add a key, whose id
-// is "key:<route>"). taken: in the list already.
-function jobRows(d, taken = []) {
-  const have = chatRows(d.models || []).map((r) => ({ ...r, note: taken.includes(r.id) ? t('in the list') : null, off: taken.includes(r.id) }))
-  const more = (d.unkeyed || []).map((u) => {
-    const group = { id: `nokey-${u.route}`, label: u.label }
-    return u.model ? { id: u.model, name: u.name || nameOfId(u.model), note: t('No key yet'), group, route: u.route, nokey: true, off: taken.includes(u.model) }
-      : { id: `key:${u.route}`, name: t('Add a key to see its models'), group, route: u.route, add: true }
-  })
-  return [...have, ...more]
-}
+// Every model you reach now, for a ModelSelect, a provider at a time. taken: in the list already.
+const jobRows = (d, taken = []) => chatRows(d.models || [], taken).map((r) => ({ ...r, note: taken.includes(r.id) ? t('in the list') : null, off: taken.includes(r.id) }))
 
 function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
   const [d, setD] = useState(null)
@@ -377,7 +367,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
   const now = (j) => {
     if (!here) return cloud ? t('{model}, the first model you reach.', { model: cloud }) : t('No model yet: sign in to an agent, or add a key in Model Providers.')
     if (j.set === 'local') return local ? t('Always on this computer, with {model}.', { model: local }) : d.anyHere ? t('Always on this computer.') : t('Set to stay here, but {why}: it says so instead of running.', { why: d.missing?.why || t('there\'s no model on this computer') })
-    if (j.set === 'cloud') return cloud ? t('{model} first, as before.', { model: cloud }) : t('Your sign-in or key first; there isn\'t one yet, so a model here.')
+    if (j.set === 'cloud') return cloud ? t('{model} first.', { model: cloud }) : t('Your sign-in or key first; there isn\'t one yet, so a model here.')
     if (!local) return cloud ? t('{model}. Download a local model in Model Providers to run short ones here.', { model: cloud }) : t('No model yet: download one in Model Providers, or add a key.')
     if (!cloud) return t('{model}, on this computer: there\'s no other model.', { model: local })
     if (j.cloudBetter) return t('{model}: small models are weaker at this.', { model: cloud })
@@ -396,9 +386,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
   // m: one of jobRows', or Automatic (no id). add: one more to fall back on.
   const chosen = async (j, m, add) => {
     const ids = (j.own || []).map((e) => e.id)
-    if (m.add) { setKeyOf({ job: j.id, route: m.route }); return }
     if (!m.id) { setKeyOf(null); await setList(j.id, []); return }
-    if (m.nokey && keyless(m.route)) setKeyOf({ job: j.id, route: m.route })
     await setList(j.id, add ? [...ids, m.id] : [m.id, ...ids.slice(1).filter((x) => x !== m.id)])
   }
   return (
@@ -422,7 +410,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
             <li key={j.id} data-job={j.id} data-set={j.set} data-own={own ? ids.join(' ') : undefined}>
               <span className="pv-job-name"><b>{(j.id === 'assist' || j.id === 'live') && <Icon name="wand" size={12} />}{t(label)}</b><span className="muted small">{t(about)}</span></span>
               <span className="pv-job-acts">
-                <ModelSelect className="st-input pv-job-model" label={t('Model for {job}', { job: t(label) })} value={first?.id || ''} disabled={busy} rows={jobRows(d)} tops={[{ id: '', name: t('Automatic') }]} name={own ? first.label : null} onChange={(id, m) => chosen(j, m, false)} />
+                <ModelSelect className="st-input pv-job-model" label={t('Model for {job}', { job: t(label) })} value={first?.id || ''} disabled={busy} rows={jobRows(d, ids)} addKey tops={[{ id: '', name: t('Automatic') }]} name={own ? first.label : null} onChange={(id, m) => chosen(j, m, false)} />
                 {!own && here && (
                   <select className="st-input" value={j.set} disabled={busy} onChange={(e) => set(j.id, e.target.value)} aria-label={t('Where {job} runs', { job: t(label) })}>
                     <option value="auto">{t('Auto')}</option>
@@ -463,7 +451,7 @@ function ModelJobs({ stamp, providers = [], labels, installedSet, onSaved }) {
                   {!ready
                     ? <span className="small pv-local-warn pv-job-now" data-job-now>{firstKey && own.length === 1 ? t('Can\'t run until there\'s a {provider} key.', { provider: firstKey.name }) : t('Can\'t run until one of these can.')}</span>
                     : ready.id !== first.id && <span className="small muted pv-job-now" data-job-now>{t('{model} runs for now.', { model: ready.label })}</span>}
-                  {own.length < (d.most || 6) && <ModelSelect className="pv-job-add" label={t('Add one to fall back on')} says={t('Add one to fall back on…')} value="" disabled={busy} rows={jobRows(d, ids)} onChange={(id, m) => chosen(j, m, true)} />}
+                  {own.length < (d.most || 6) && <ModelSelect className="pv-job-add" label={t('Add one to fall back on')} says={t('Add one to fall back on…')} value="" disabled={busy} rows={jobRows(d, ids)} addKey onChange={(id, m) => chosen(j, m, true)} />}
                 </>
               )}
               {key && (
@@ -500,7 +488,7 @@ function LocalModels({ stamp }) {
     <div className="pv-local" data-local-models>
       <label className="pv-local-pick">
         <span>{t('Model on this computer for the Chief of Staff, Insights and pull requests')}</span>
-        <ModelSelect className="st-input" label={t('Model on this computer')} value={d.pick || ''} onChange={pick} disabled={busy} items={d.models.map((m) => ({ ...m, via: 'local' }))} tops={[{ id: '', name: t('Any (one already running first)') }]} />
+        <ModelSelect className="st-input" label={t('Model on this computer')} value={d.pick || ''} onChange={pick} disabled={busy} items={d.models.map((m) => ({ ...m, via: 'local' }))} addKey="here" tops={[{ id: '', name: t('Any (one already running first)') }]} />
       </label>
       {d.pick && d.using && d.using !== d.pick && <p className="pv-note pv-local-warn">{t("{name} isn't running, so {other} answers for now.", { name: name(d.pick), other: name(d.using) })}</p>}
       <ul className="pv-local-list">

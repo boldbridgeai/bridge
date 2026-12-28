@@ -17,7 +17,7 @@
 // a phone: nothing past its edge, every target whole, fields iOS doesn't zoom into.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, startAccounts, checks, until, sleep, browser, page, shot, phoneFaults, advanced, noServiceWorker } from '../lib/harness.mjs'
+import { startKit, startRelay, startAccounts, checks, until, sleep, browser, page, shot, phoneFaults, advanced, noServiceWorker, asPerson } from '../lib/harness.mjs'
 
 const { ok, done } = checks('account-ui')
 const kits = []
@@ -51,9 +51,11 @@ const lands = async (p, ways) => {
 let acc = null
 try {
   acc = await startAccounts('account-ui')
-  const kitWith = async (name, rel, config = {}) => {
+  // (window: with the app's own window, which taking a device off the account and deleting it want.)
+  const kitWith = async (name, rel, config = {}, { window = true, env: more = {} } = {}) => {
     const k = await startKit(`account-ui-${name.toLowerCase()}`, {
-      env: ({ data }) => { if (rel) fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500' } },
+      window,
+      env: ({ data }) => { if (rel) fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_LINK_PING_MS: '1500', ...(window ? { BRIDGE_TEST_APP: '1' } : {}), ...more } },
       config,
     })
     kits.push(k)
@@ -83,10 +85,10 @@ try {
   const studio = await kitWith('Studio', ra, { account: acc.accountConfig })
   const desk = await kitWith('Desk', rd, { account: acc.accountConfig })
   await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)
-  await desk.api('/machines', { link: (await studio.api('/relay/pair', {})).pairing.link })
+  await desk.you('/machines', { link: (await studio.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Desk')?.online && (await desk.api('/machines')).machines.find((m) => m.name === 'Studio')?.online, 30000)), 'Studio and Desk are linked, each reaching the other')
   // (No service worker: in WebKit what a page asks for once one has it skips the test's routes.)
-  const s = await page(b, studio.url, { mode: 'light', theme: 'sky', before: noServiceWorker })
+  const s = await page(b, studio.url, { mode: 'light', theme: 'sky', before: noServiceWorker, window: studio.windowSecret })
   pages.push(s)
   s.p.on('dialog', (d) => d.accept())
   await s.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
@@ -162,7 +164,7 @@ try {
   ok(!!(await result.waitFor({ timeout: 30000 }).then(() => true, () => false)) && /Desk is signed in/.test(await result.innerText()), 'Sign it in: Desk is signed in, it says', await result.innerText().catch(() => ''))
   const dst = await desk.api('/account')
   ok(dst.signedIn && dst.account.email === 'sam@example.com' && dst.signedInBy?.name === 'Studio', 'Desk is signed in to the same account, without the email, and knows Studio did it', { signedIn: dst.signedIn, by: dst.signedInBy })
-  const d = await page(b, desk.url, { mode: 'dark', theme: 'midnight' })
+  const d = await page(b, desk.url, { mode: 'dark', theme: 'midnight', window: desk.windowSecret })
   pages.push(d)
   d.p.on('dialog', (x) => x.accept())
   await d.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
@@ -226,6 +228,22 @@ try {
   await s.p.reload()
   await s.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
   await openAccount(s.p)
+  // In a browser tab beside the app: said, with the way to the app's own window.
+  for (const mode of ['light', 'dark']) {
+    const tab = await page(b, studio.url, { mode, theme: 'sky', width: 1280, height: 860, before: noServiceWorker })
+    tab.p.on('dialog', (x) => x.accept())
+    await tab.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+    await openAccount(tab.p)
+    const row = tab.p.locator('.acct-devices li', { hasText: 'Mini' })
+    await row.waitFor({ timeout: 10000 })
+    await row.locator('button', { hasText: 'Remove' }).click()
+    const line = tab.p.locator('.aic-line[data-place="account"]')
+    const there = await line.waitFor({ timeout: 10000 }).then(() => true, () => false)
+    ok(there && /Only you can remove a device from your account: in the Bridge AI app on Studio, or on a phone it keeps\./.test(await tab.p.locator('.modal.settings').innerText()) && await line.getByRole('button', { name: 'Open in Bridge AI' }).count() === 1 && await row.count() === 1, `${mode}: Remove in a browser tab beside the app: not done, saying where, with Open in Bridge AI`, await tab.p.locator('.modal.settings').innerText().catch(() => ''))
+    await sleep(500)
+    await shot(tab.p, `${tag}account-tab-${mode}`)
+    await tab.ctx.close()
+  }
   const mini = s.p.locator('.acct-devices li', { hasText: 'Mini' })
   await mini.waitFor({ timeout: 10000 })
   await mini.locator('button', { hasText: 'Remove' }).click()
@@ -278,6 +296,35 @@ try {
   await d.p.locator('.acct-in').waitFor({ timeout: 10000 })
   ok(!(await desk.api('/account')).signedIn && (await acc.admin('GET', '/admin/accounts?q=sam@')).total === 0 && (await acc.admin('GET', `/admin/accounts/${sam.id}`)).code === 'none', 'deleted: Desk is signed out, and the service has nothing of the account', null)
   ok(!!(await until(async () => !(await studio.api('/account?fresh=1')).signedIn, 5000)), 'and Studio, asked, isn\'t signed in either')
+
+  // ---------- Where there's no app: its own page, with the code from its terminal ----------
+  const dock = await kitWith('Dock', null, { account: acc.accountConfig }, { window: false, env: { BRIDGE_TEST_TERMINAL: '1' } })
+  const own = asPerson(dock, { cookieOnly: true })
+  await acc.clock(3 * 61 * MIN)
+  await own('/account/code', { email: 'dana@example.com' })
+  await own('/account/verify', { email: 'dana@example.com', code: await acc.code('dana@example.com') })
+  for (const [mode, width] of [['light', 1280], ['dark', 390]]) {
+    const x = await page(b, dock.url, { mode, theme: 'sky', ...(width < 700 ? { phone: true } : { width, height: 860 }), before: noServiceWorker })
+    pages.push(x)
+    x.p.on('dialog', (y) => y.accept())
+    await x.p.waitForSelector(width < 700 ? '.tabbar button' : '.rail-nav-btn', { timeout: 15000 })
+    await openAccount(x.p)
+    await x.p.locator('.acct-who').waitFor({ timeout: 10000 })
+    await advanced(x.p)
+    await x.p.locator('.acct-del button', { hasText: 'Delete account…' }).click()
+    await x.p.locator('.acct-delete input').fill('dana@example.com')
+    await x.p.locator('.acct-delete button', { hasText: 'Delete account' }).click()
+    const line = x.p.locator('[data-terminal-code]')
+    ok(await line.waitFor({ timeout: 10000 }).then(() => true, () => false) && /Only you can delete your Bold Bridge account\. Type the code Bridge AI on Dock shows in the terminal it runs in/.test(await line.innerText()) && (await dock.api('/account')).signedIn, `no app, ${mode}, ${width} px: Delete account asks for the code in the terminal, and nothing is deleted yet`, await line.innerText().catch(() => ''))
+    await sleep(500)
+    await shot(x.p, `${tag}account-code-${mode}-${width}`)
+    if (width < 700) {
+      await line.locator('input').fill([...dock.log().matchAll(/type this code there: (\d{4} \d{4})/g)].at(-1)[1])
+      await line.getByRole('button', { name: 'Go on' }).click()
+      ok(!!(await until(async () => !(await dock.api('/account')).signedIn, 10000)) && !(await line.count()), 'the code typed: deleted, by itself')
+    }
+    await x.ctx.close()
+  }
 
   const errs = pages.flatMap((x) => x.errors).filter((e) => !/\/api\/\S+ due to access control checks|WebSocket|_relay/.test(e))
   ok(errs.length === 0, 'no page errors', errs)

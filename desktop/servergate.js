@@ -5,10 +5,15 @@
 //   request  every request any of the app's windows makes to the server's address, its port or a
 //            computer's at its own (its pages, their scripts, its API, a WebSocket: a terminal, a
 //            reload, a new window: popouts, a device's window, the floating card, the capture
-//            window, dictation's): refused while it isn't proven. A page itself (a main frame: a
-//            window opening, a reload, a navigation) is held until the server proves itself again,
-//            then let through or refused; refused, main.js shows the main window a page saying why
-//            and opens any other again once the server has proved itself.
+//            window, dictation's): held until the server has proved itself since it was made, then let
+//            through or refused. What it proved before says nothing: the app may not have heard yet
+//            that it went, and that another program has its port. When a page itself (a main frame) is
+//            refused, main.js shows the main window a page saying why, and opens any other again once
+//            the server has proved itself. (The app's own requests: ownline.js.)
+//   answer   and what comes back, before any of it is used (a page shown, a script run): held until the
+//            server has proved itself once more, since the answer began, and is still the start the
+//            request was let go to. Chromium sends a request whose connection closed unanswered again by
+//            itself, to whatever has the port then, and nothing asks request() about that.
 //   alias    another name for this computer at one of those ports (localhost, [::1], 0.0.0.0, …):
 //            refused outright, from source too. The app's server is only ever at 127.0.0.1, and
 //            another program can listen at the others while it does.
@@ -55,29 +60,40 @@ const byFrame = (e) => { try { return !e?.initiator || !!e.initiator.parent } ca
 // isServer(url), isAlias(url): what's at the server's address, and at another name for it. prove():
 // one proof, 'ok' | 'wrong' | 'slow' | 'down' (true and false for 'ok' and 'wrong'). patience: the
 // waits between proofs that weren't answered in time (each waits 3 s for its answer: about 15 s).
-function create({ bundled, isServer, isAlias = () => false, prove, patience = [500, 1000, 2000], wait = pause }) {
+// which(): the start of the server the app goes by now (any value that differs from one to the next).
+function create({ bundled, isServer, isAlias = () => false, prove, which = () => null, patience = [500, 1000, 2000], wait = pause }) {
+  const sent = new Map() // request id -> the start it was let go to
   let proven = false
   let last = null
   let proving = null
+  let next = null
+  let lost = 0 // how often it was said to have gone (set)
   const back = new Set()
   const once = () => Promise.resolve().then(prove).then((v) => (v === true ? 'ok' : VERDICTS.has(v) ? v : 'wrong'), () => 'down')
   // One proof at a time: everything waiting on it hears the same answer.
   const check = () => (proving ||= (async () => {
-    let v = await once()
-    for (const ms of patience) {
-      if (v !== 'slow') break
-      await wait(ms)
+    let v
+    let since
+    do {
+      since = lost
       v = await once()
-    }
+      for (const ms of patience) {
+        if (v !== 'slow') break
+        await wait(ms)
+        v = await once()
+      }
+    } while (v === 'ok' && since !== lost) // (it proved itself, and went meanwhile: asked again)
     const was = proven
     last = v
     proven = v === 'ok'
     if (proven && !was) for (const fn of back) { try { fn() } catch { /* the next one still hears */ } }
     return proven
   })().finally(() => { proving = null }))
+  // One begun after this was asked: everything asked while one is going waits for the one after it.
+  const fresh = () => (proving ? (next ||= proving.catch(() => {}).then(() => { next = null; return check() })) : check())
   return {
     get proven() { return !bundled || proven },
-    set(v) { proven = !!v },
+    set(v) { proven = !!v; if (!v) lost++ },
     check,
     // How the last proof went (null before the first): 'wrong' is the only one that's another program's.
     get last() { return last },
@@ -89,8 +105,21 @@ function create({ bundled, isServer, isAlias = () => false, prove, patience = [5
       try {
         if (isAlias(d.url)) return { cancel: true }
         if (!bundled || !isServer(d.url)) return { cancel: false }
-        if (d.resourceType === 'mainFrame') return { cancel: !(await check()) }
-        return { cancel: !proven }
+        const cancel = !(await fresh())
+        if (!cancel) {
+          sent.set(d.id, which())
+          if (sent.size > 5000) sent.delete(sent.keys().next().value) // (those that never got an answer)
+        }
+        return { cancel }
+      } catch { return { cancel: bundled } }
+    },
+    // Electron's webRequest.onHeadersReceived details: { cancel }.
+    async answer(d) {
+      try {
+        if (!bundled || !isServer(d.url)) return { cancel: false }
+        const to = sent.has(d.id) ? sent.get(d.id) : which()
+        sent.delete(d.id)
+        return { cancel: !(await fresh()) || which() !== to }
       } catch { return { cancel: bundled } }
     },
     // Whether a failed page load at url was one held back here (ERR_BLOCKED_BY_CLIENT).
@@ -100,12 +129,13 @@ function create({ bundled, isServer, isAlias = () => false, prove, patience = [5
 }
 
 // The gate in Electron, as main.js has it (and the tests, the same way): every request the session's
-// windows make through request() (then after(details, answer), before it goes); a frame never sends
-// its window anywhere; and a page held back, said to blocked(webContents, url).
+// windows make through request() (then after(details, answer), before it goes), and what comes back
+// through answer(); a frame never sends its window anywhere; and a page held back, said to blocked(webContents, url).
 function wire(gate, { session, app, after = () => {}, blocked = () => {} }) {
   session.webRequest.onBeforeRequest({ urls: ALL }, (d, cb) => {
     gate.request(d).then((r) => { try { after(d, r) } catch { /* it still goes as decided */ } cb(r) })
   })
+  session.webRequest.onHeadersReceived({ urls: ALL }, (d, cb) => { gate.answer(d).then((r) => cb(r.cancel ? { cancel: true } : {})) })
   app.on('web-contents-created', (_e, wc) => {
     if (wc.session === session) wc.on('will-navigate', (e) => { if (byFrame(e)) e.preventDefault() })
     wc.on('did-fail-load', (_ev, code, _desc, url, isMain) => { if (isMain && gate.blocked(code, url)) blocked(wc, url) })

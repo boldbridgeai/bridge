@@ -526,13 +526,14 @@ else {
     ask: async (what) => { asked.push(what); return what === 'accessibility' ? allowed : false },
   }
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')
-  const env = { BRIDGE_KEYS: process.env.BRIDGE_KEYS, BRIDGEKEYS_PRESS: process.env.BRIDGEKEYS_PRESS, BRIDGEKEYS_LOG: process.env.BRIDGEKEYS_LOG, BRIDGEKEYS_LISTEN: process.env.BRIDGEKEYS_LISTEN }
+  const env = { BRIDGE_KEYS: process.env.BRIDGE_KEYS, BRIDGEKEYS_PRESS: process.env.BRIDGEKEYS_PRESS, BRIDGEKEYS_LOG: process.env.BRIDGEKEYS_LOG, BRIDGEKEYS_LISTEN: process.env.BRIDGEKEYS_LISTEN, BRIDGEKEYS_PIDS: process.env.BRIDGEKEYS_PIDS }
   Object.assign(process.env, { BRIDGE_KEYS: helper, BRIDGEKEYS_PRESS: '1', BRIDGEKEYS_LOG: log })
   Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
   const me = { own: true }
   const brought = []
+  const lines = []
   try {
-    await desk.start({ electron, ROOT, DATA: data, URL_BASE: 'http://127.0.0.1:9', preload: '', isOurs: (w) => w === ours, tellMain: async () => {}, askAccess: (pane) => tiles.push(pane), trusted: (e) => e.own === true, pageOf: pages.of, sentFrom: pages.from, openApp: async (b) => { brought.push(b) }, fnUsage: async () => 'emoji', screen: screenStandIn })
+    await desk.start({ log: (l) => lines.push(l), electron, ROOT, DATA: data, URL_BASE: 'http://127.0.0.1:9', preload: '', isOurs: (w) => w === ours, tellMain: async () => {}, askAccess: (pane) => tiles.push(pane), trusted: (e) => e.own === true, pageOf: pages.of, sentFrom: pages.from, openApp: async (b) => { brought.push(b) }, fnUsage: async () => 'emoji', screen: screenStandIn })
   } finally {
     Object.defineProperty(process, 'platform', platform)
   }
@@ -710,6 +711,16 @@ else {
     const fnOn = await call('bridge:dictate-configure', me, { background: true, to: 'last', key: 'Fn' })
     ok(fnOn.active && !fnOn.needs && !fnOn.fallback && !!(await until(() => hud.told.slice(told2).some((js) => js.includes('"type":"down"')), 3000, 50)), 'allowed: Fn is the key, and held in TextEdit it opens the dictation window', fnOn)
     ok(viaScreen.includes('bridgekeys modifier') && !viaScreen.includes('bridgekeys hotkey') && !ownAsked.length, 'Fn held on its own (Input Monitoring) runs as Bridge AI Screen\'s; the usual key, which needs nothing, as before; Bridge AI\'s own Accessibility never looked at', { viaScreen, ownAsked })
+    // Its listener ended by itself (a crash, macOS): heard again in a moment, and in the app's log.
+    const pids = path.join(bin, 'pids.log')
+    process.env.BRIDGEKEYS_PIDS = pids
+    await call('bridge:dictate-configure', me, { background: true, to: 'last' })
+    const pid = await until(() => (fs.existsSync(pids) ? Number(fs.readFileSync(pids, 'utf8').trim().split('\n').at(-1)) : null), 3000, 50)
+    await sleep(800)
+    const told3 = hud.told.length
+    process.kill(pid, 'SIGKILL')
+    ok(!!(await until(async () => { const s = await call('bridge:dictate-status', me); return s.lost === 'again' && !s.active }, 3000, 50)) && lines.some((l) => /^Dictation key: ⌥Space stopped being heard \(its listener ended[^)]*\): heard again in a moment\.$/.test(l)), 'the key\'s listener ended by itself: said, in Settings and the log', lines)
+    ok(!!(await until(async () => { const s = await call('bridge:dictate-status', me); return s.active && !s.lost }, 6000, 100)) && !!(await until(() => hud.told.slice(told3).some((js) => js.includes('"type":"down"')), 3000, 50)), 'and heard again by itself: the key opens the dictation window', hud.told.slice(told3))
   } catch (e) {
     ok(false, `the desktop app pasting crashed: ${e.stack}`)
   } finally {

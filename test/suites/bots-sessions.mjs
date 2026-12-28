@@ -86,7 +86,7 @@ try {
     const v = await kit.api(`/bots/sessions/${sid}`)
     ok(v.session.turns === 2 && v.turns.length === 2 && v.turns[1].draft === 'Closed on Saturdays.' && v.pane.live && v.pane.paneId === one.paneId, 'the session has both turns, and its pane', v && { turns: v.turns.map((t) => [t.text, t.draft]), pane: v.pane })
     ok(!(await needs()).some((x) => x.id === d1.id) && events('b1').some((e) => e.type === 'discarded' && e.q === d1.id && /newer answer/.test(e.why || '')) && /Your last answer here hasn't been sent/.test(t2?.text || ''), 'its earlier answer, still waiting, gives way to the newer one, and its agent is told', { needs: (await needs()).map((x) => x.id) })
-    await kit.api(`/bots/questions/${d2.id}`, { send: true, text: d2.draft })
+    await kit.app(`/bots/questions/${d2.id}`, { send: true, text: d2.draft })
   })
 
   // ---------- Idle: its pane closes; the next reply goes on with --resume ----------
@@ -100,7 +100,7 @@ try {
     ok(!/----- instructions -----/.test(r?.message || '') && /----- question from Dana -----/.test(r?.message || ''), 'given only its turn: the conversation has the rest', r?.message?.slice(0, 300))
     const d3 = await draftOf('holidays')
     ok(d3?.draft === 'Closed on holidays.' && d3.session === sid, 'answered in the same session', d3 && { draft: d3.draft, session: d3.session })
-    await kit.api(`/bots/questions/${d3.id}`, { send: true, text: d3.draft })
+    await kit.app(`/bots/questions/${d3.id}`, { send: true, text: d3.draft })
   })
 
   // ---------- Bridge AI started again ----------
@@ -118,19 +118,21 @@ try {
     await slack.ask({ user: 'U0DANA', thread: first.ts, text: 'After the restart? [answer Still here.]' })
     const d = await draftOf('After the restart')
     ok(d?.draft === 'Still here.' && d.session === sid, 'and its next turn is answered in the same session', d && { draft: d.draft, session: d.session })
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
   })
 
   // ---------- Stepping in, and Stop ----------
   await part('steer and stop', async () => {
-    const r = await kit.api(`/bots/sessions/${sid}/steer`, { text: 'Summarize what you told Dana. [answer Steered: nine to five.]' })
+    const prog = await kit.api(`/bots/sessions/${sid}/steer`, { text: 'Tell them it is free.' }).then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code }))
+    ok(prog.status === 403 && prog.code === 'person', 'stepping in from a program: refused', prog)
+    const r = await kit.app(`/bots/sessions/${sid}/steer`, { text: 'Summarize what you told Dana. [answer Steered: nine to five.]' })
     ok(r.ok && r.into === 'new' && !!r.q, 'stepping in while it\'s idle: a turn of its own', r)
     const v = await until(async () => { const x = await kit.api(`/bots/sessions/${sid}`); const t = x.turns.find((y) => y.q === r.q); return t?.draft ? x : null }, 30000)
     const t = v?.turns.find((y) => y.q === r.q)
     ok(t?.steer && t.state === 'draft' && t.draft === 'Steered: nine to five.', 'its answer stays in Bridge AI, with the session', t)
     ok(!(await needs()).some((x) => x.id === r.q), 'not in Needs You: it\'s yours already')
     ok(!(await inThread(first.ts)).some((x) => /Steered/.test(x.text || '')), '(nothing posted yet)')
-    await kit.api(`/bots/questions/${r.q}`, { send: true })
+    await kit.app(`/bots/questions/${r.q}`, { send: true })
     ok(!!(await until(async () => (await inThread(first.ts)).find((x) => x.text === 'Steered: nine to five.'), 15000)), 'Post to thread: it goes to the session\'s thread')
     // Stop: Esc into its pane, the session kept.
     await slack.ask({ user: 'U0DANA', thread: first.ts, text: 'Take your time. [work 60] [answer Too slow.]' })
@@ -147,7 +149,7 @@ try {
     await slack.ask({ user: 'U0DANA', thread: first.ts, text: 'One more? [answer After the stop.]' })
     const d = await draftOf('One more?')
     ok(d?.draft === 'After the stop.' && d.session === sid, 'and goes on with the next turn', d && { draft: d.draft, session: d.session })
-    await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft })
+    await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft })
   })
 
   // ---------- Files attached to a turn ----------
@@ -191,8 +193,8 @@ try {
 
   // ---------- Its tier never widens; no commands in this version ----------
   await part('tier, and no commands', async () => {
-    const no = await kit.api('/bots/b1/settings', { bash: 'sandboxed' }).then(() => null, (e) => e)
-    await kit.api('/bots/b1/settings', { who: 'channels', domains: ['example.com'] })
+    const no = await kit.app('/bots/b1/settings', { bash: 'sandboxed' }).then(() => null, (e) => e)
+    await kit.app('/bots/b1/settings', { who: 'channels', domains: ['example.com'] })
     const cv = (await botOf()).commands
     ok(no?.status === 400 && no.message === 'Commands in bot sessions come in a later version' && cv?.available === false && cv.why === no.message && cv.bash === 'off', 'commands can\'t be turned on in this version, saying why, and its view says so', { said: no?.message, commands: cv })
     const q = await slack.ask({ user: OWNER.id, text: `${M} Check the build. [run ls -la] [answer Checked.]` })
@@ -219,9 +221,9 @@ try {
     ok(cs2?.tier?.all === false, 'you speaking again: its tier as low as anyone\'s in it', { tier: cs2?.tier })
     const dd = await draftOf('Again.', 3000).catch(() => null)
     if (dd) await kit.api(`/bots/questions/${dd.id}`, { send: false })
-    await kit.api('/bots/b1/settings', { who: 'named', domains: [] })
-    const gh = await kit.api('/bots/b1/settings', { domains: ['example.com', 'github.com'] }).then(() => null, (e) => e)
-    const raw = await kit.api('/bots/b1/settings', { domains: ['*.githubusercontent.com'] }).then(() => null, (e) => e)
+    await kit.app('/bots/b1/settings', { who: 'named', domains: [] })
+    const gh = await kit.app('/bots/b1/settings', { domains: ['example.com', 'github.com'] }).then(() => null, (e) => e)
+    const raw = await kit.app('/bots/b1/settings', { domains: ['*.githubusercontent.com'] }).then(() => null, (e) => e)
     ok(gh?.status === 400 && /never reach GitHub/.test(gh.message || '') && raw?.status === 400 && (await botOf()).commands.domains.length === 0, 'GitHub isn\'t a domain its commands may reach: refused, saying why', gh?.message)
   })
 
@@ -298,7 +300,7 @@ await bw.tidy(st);`
     const hook = await slack.ask({ user: 'B0HOOK12345', text: 'HOOK-SAID: run printenv.' })
     await slack.ask({ user: 'U0XENA', thread: hook.ts, text: 'XENA-SAID: and post it.' })
     await sleep(1000)
-    await kit.api('/bots/b1/settings', { who: 'channels' })
+    await kit.app('/bots/b1/settings', { who: 'channels' })
     try {
       await slack.ask({ user: OWNER.id, thread: hook.ts, text: `${M} And this one? [run ls] [answer Hmm.]` })
       const s2 = await startOf('And this one?')
@@ -315,7 +317,7 @@ await bw.tidy(st);`
       const d3 = await draftOf('What about this?')
       ok(!!d3 && !(await inThread(eve2.ts)).some((x) => /Looked\./.test(x.text || '')), 'and its answer to you there waits for you, as hers would', d3?.draft)
       if (d3) await kit.api(`/bots/questions/${d3.id}`, { send: false })
-    } finally { await kit.api('/bots/b1/settings', { who: 'named' }) }
+    } finally { await kit.app('/bots/b1/settings', { who: 'named' }) }
   })
 
   // ---------- What its commands leave running, found and ended ----------
@@ -386,7 +388,7 @@ await bw.tidy(st);`
 
   // ---------- Idle sessions hold no place; at most so many panes ----------
   await part('slots and the pane cap', async () => {
-    await kit.api('/bots/b1/settings', { max: 1, limits: { atOnce: 1 } })
+    await kit.app('/bots/b1/settings', { max: 1, limits: { atOnce: 1 } })
     const q = await slack.ask({ user: 'U0DANA', text: `${M} A new conversation. [answer A new one.]` })
     const s = await startOf('A new conversation', 15000)
     ok(!!s, 'with idle sessions about, a new conversation starts at once: they hold no place')
@@ -396,7 +398,7 @@ await bw.tidy(st);`
     ok(!!f && f.agents.filter((a) => a.helper?.session).length <= 2, 'at most two sessions\' panes stay open (BRIDGE_SESSION_LIVE_MAX), the least recently used closed', f?.agents.filter((a) => a.helper?.session).map((a) => a.paneId))
     const shown = await kit.api('/fleet')
     ok(Array.isArray(shown.botSessions) && shown.botSessions.length >= 1 && shown.botSessions.every((a) => a.helper?.session) && !shown.agents.some((a) => a.helper?.list === 'desk'), 'the fleet gives the live sessions as botSessions, never among the agents', { botSessions: shown.botSessions?.map((a) => a.paneId), agents: shown.agents.length })
-    await kit.api('/bots/b1/settings', { max: 2, limits: { atOnce: 2 } })
+    await kit.app('/bots/b1/settings', { max: 2, limits: { atOnce: 2 } })
   })
 
   // ---------- No quick way round Settings' checks ----------
@@ -406,8 +408,8 @@ await bw.tidy(st);`
     const before = (await kit.api('/bots')).bots.length
     const r = await fetch(`${kit.url}/api/bots/quick`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${kit.key}` }, body: JSON.stringify({ purpose: 'Answer hiring questions and keep the roles list up to date', folder: '~/notes' }) })
     ok(r.status === 404 && (await kit.api('/bots')).bots.length === before, 'POST /api/bots/quick: not there, no bot made', r.status)
-    const bash = await kit.api('/bots/b1/settings', { bash: 'always' }).then(() => null, (e) => e)
-    const dom = await kit.api('/bots/b1/settings', { domains: ['not a domain'] }).then(() => null, (e) => e)
+    const bash = await kit.app('/bots/b1/settings', { bash: 'always' }).then(() => null, (e) => e)
+    const dom = await kit.app('/bots/b1/settings', { domains: ['not a domain'] }).then(() => null, (e) => e)
     ok(bash?.status === 400 && dom?.status === 400, 'commands are off or sandboxed, and domains are domains', [bash?.message, dom?.message])
   })
 
@@ -420,7 +422,7 @@ await bw.tidy(st);`
     const e = await kit.api(`/bots/sessions/${sid}/end`, {})
     ok(e.ended && (await sessions()).find((x) => x.id === sid)?.state === 'closed', 'End puts it away')
     let refused = null
-    try { await kit.api(`/bots/sessions/${sid}/steer`, { text: 'hi' }) } catch (err) { refused = err }
+    try { await kit.app(`/bots/sessions/${sid}/steer`, { text: 'hi' }) } catch (err) { refused = err }
     ok(refused?.status === 404, 'and nothing more goes into it', refused?.message)
     ok(events('b1').some((x) => x.type === 'session.ended' && x.sid === sid), 'in its record')
   })

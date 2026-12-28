@@ -80,7 +80,7 @@ try {
   const b = await kitWith('Laptop', rb)
   ok(!!(await until(async () => (await a.api('/relay')).online && (await b.api('/relay')).online, 20000)), 'each is connected to its own relay')
   const p = (await a.api('/relay/pair', {})).pairing
-  await b.api('/machines', { link: `${ra.url} ${p.code}` })
+  await b.you('/machines', { link: `${ra.url} ${p.code}` })
   ok(!!(await online(a, 'Laptop')) && !!(await online(b, 'Studio')), 'Studio and Laptop are linked, both ways')
   const laptop = (await other(a, 'Laptop')).id
   const studio = (await other(b, 'Studio')).id
@@ -88,7 +88,7 @@ try {
   const phone = async (name, keep = true) => {
     const c = await linkAs(ra.url, { code: (await a.api('/relay/pair', {})).pairing.code, name, about: { name } })
     await c.request('GET', '/api/version')
-    if (keep) await a.api(`/relay/devices/${c.deviceId}/keep`, {})
+    if (keep) await a.you(`/relay/devices/${c.deviceId}/keep`, {})
     return c
   }
   const pocket = await phone('Pocket')
@@ -223,7 +223,7 @@ try {
   ok(/isn't one of yours/.test(notMine.error || ''), 'to a device that isn\'t one of yours: refused', notMine)
   const stranger = await linkAs(ra.url, { code: 'AAAA-AAAA-AAAA-AAAA-AAAA', name: 'Stranger' })
   ok(!!stranger.refused || !!stranger.unanswered, 'a stranger with no pairing never gets a link to ask anything', stranger.refused || stranger.unanswered)
-  await a.api(`/relay/devices/${spare.deviceId}`, null, 'DELETE')
+  await a.you(`/relay/devices/${spare.deviceId}`, null, 'DELETE')
   const gone = await spare.request('GET', '/api/passit')
   ok(!!gone.error || gone.gone || gone.status === 403, 'Spare removed on Studio: refused at once', gone)
   ok(!(await list(a)).targets.some((t) => t.name === 'Spare'), 'and it\'s no longer somewhere things can go')
@@ -276,7 +276,7 @@ try {
   const keptNow = (await list(a)).items.length
   const full = (await refusal(a.api('/passit/send', { to: drawer.deviceId, kind: 'text', text: 'one more' }))).error || ''
   ok(answers.includes('full') && keptNow <= LIMITS.items && /keeps up to .* 200 things on Studio/.test(full), `what waits never takes Studio past ${LIMITS.items} things: past that, more is refused, saying why`, { keptNow, refused: answers.filter((x) => x === 'full').length, full })
-  for (const ph of [idle, drawer, filler, ...senders]) await a.api(`/relay/devices/${ph.deviceId}`, null, 'DELETE')
+  for (const ph of [idle, drawer, filler, ...senders]) await a.you(`/relay/devices/${ph.deviceId}`, null, 'DELETE')
 
   // ---------- what the relays saw ----------
   const stranger2 = await linkAs(ra.url, { name: 'Stranger 2' })

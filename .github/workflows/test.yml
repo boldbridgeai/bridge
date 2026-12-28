@@ -344,7 +344,11 @@ jobs:
         if: failure()
         with:
           name: test-output-${{ matrix.name }}
-          path: test/.out
+          # (Of a kit's folder, its logs alone: with one file in its made-up home that has a " in its
+          # name, as people's have, nothing is uploaded at all.)
+          path: |
+            test/.out
+            !test/.out/kits/*/*/**
           include-hidden-files: true
           retention-days: 7
 

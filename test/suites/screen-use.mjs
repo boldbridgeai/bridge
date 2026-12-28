@@ -54,7 +54,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import WebSocket from 'ws'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, windowHeader, rawFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
-import { linkAs } from '../lib/linkclient.mjs'
+import { linkKept, keepNew } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
 import { captureSize, AGENT_SHOT, hasScreen, asksAgain, codeBlock, mentionText, nameText, openFence, unasked } from '../../shared/remote.js'
 
@@ -205,6 +205,12 @@ try {
     ok(!su.active() && /waited too long to go in after it was given from another device/.test(sent[0] || ''), 'a device\'s, queued too long: it goes in without the screen, saying why', sent[0])
     await su.deliver('p6', { kind: 'claude' }, { id: 'q2', text: '@screen now' }, (t) => sent.push(t))
     ok(su.active() && /for this task only, you may see and use/.test(sent[1] || ''), 'one given here: still given', sent[1])
+    // Queued with @screen, and Bridge AI started again since: what gave it is gone, and it's said.
+    su.submitted('p6')
+    const pane = 'p8'
+    await su.deliver(pane, { kind: 'claude' }, { id: 'q3', text: '@screen book it', asks: true }, (t) => sent.push(t))
+    await su.deliver(pane, { kind: 'claude' }, { id: 'q4', text: 'Read my @screen notes', asks: false }, (t) => sent.push(t))
+    ok(!su.active() && /^@screen book it\n\n\(From Bridge AI: you weren't given Studio's screen for this: it waited too long to go in, or Bridge AI was started again meanwhile\. The person can give it again with @screen\.\)$/.test(sent[2] || '') && sent[3] === 'Read my @screen notes', 'one that asked, with nothing kept of it: it goes in without the screen, saying why; one that never asked, as it is', sent.slice(2))
     // Waiting on the person as it acts: nothing, and its use ends.
     const su2 = makeScreenUse({ remote, tools: { canHave: () => true, grant: () => true, drop: () => {} }, thisName: () => 'Studio', findAgent: async () => ({ paneId: 'p7', status: 'blocked' }), fromWindow: () => false, asker: () => null })
     su2.begin('p7', { kind: 'claude' }, { from: { here: true } }, '@screen c')
@@ -275,7 +281,7 @@ try {
   const ended = (pane) => until(async () => !(await grantedTo(pane)) && !(await agentSessions()).some((s) => s.agent?.pane === pane), 20000, 300)
 
   // A phone, paired before any guardrail is set (one paired after starts New, not let in).
-  const ph = phoneOf(await linkAs(rs.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Phone', about: { name: 'Phone' } }))
+  const ph = phoneOf(await linkKept(studio, rs.url, { name: 'Phone', about: { name: 'Phone' } }))
   const PHONE = (await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Phone'), 8000, 200))?.id
   ok(!!PHONE, 'a phone is paired with Studio')
   // Another of your computers, linked before any guardrail too, its app's window stood in for.
@@ -285,7 +291,8 @@ try {
   const laptop = await startKit('screen-use-laptop', { window: true, config: { remoteScreen: { on: true } }, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rl.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Laptop', BRIDGE_TEST_SCREEN: 'fake', BRIDGE_TEST_INPUT: `${inputs}-laptop`, BRIDGE_REMOTE_LOCAL_MS: String(LOCAL_MS) } } })
   kits.push(laptop)
   await laptop.api('/setup', { name: 'Tester' })
-  await laptop.api('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
+  await laptop.you('/machines', { link: `${rs.url} ${(await studio.api('/relay/pair', {})).pairing.code}` })
+  await keepNew(studio) // (Laptop used Studio's code: New there until it's kept)
   const S = await until(async () => (await laptop.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   ok(!!S, 'Laptop is linked with Studio')
   const A = await launch('Launch')
@@ -355,6 +362,8 @@ try {
     const block = codeBlock('one\n```\n@screen two\n~~~\n`````\n@screen three')
     ok(!hasScreen(`What broke?\n${block}`) && hasScreen(`What broke?\n${block}@screen see`) && openFence('```\nlog') === '```' && !openFence('```\nlog\n```'), 'words asked about go in as a block nothing in them can end', block)
     ok(!asksAgain('Shrink my @screen b.pdf', 'Shrink my @screen b.pdf', false) && asksAgain('@screen shrink my @screen b.pdf', 'Shrink my @screen b.pdf', false) && asksAgain('@screen open it now', '@screen open it', true) && !hasScreen(unasked('my @screen b.pdf')), 'changed or sent again, only one the person adds asks, or one that had')
+    const { askedIn } = await import('../../shared/remote.js')
+    ok(askedIn && !askedIn({ text: '@screen look', origin: 'agent' }) && !askedIn({ text: '@screen look' }) && askedIn({ text: '@screen look', origin: 'person' }) && !askedIn({ origin: 'person', asks: false }) && askedIn({ asks: true }), 'one that waits from before Bridge AI said whether it asked: only a person\'s did', askedIn && askedIn({ text: '@screen look', origin: 'agent' }))
     const t0 = Date.now()
     ok(!hasScreen(`${' '.repeat(400000)}x\n`.repeat(2)) && [`${'```\n'.repeat(200000)}> @screen`, `${'@"\\"'.repeat(200000)} "@screen `, `${'\\"'.repeat(400000)}> @screen `, `${'"'.repeat(500001)} @screen x`].map(hasScreen).length === 4 && Date.now() - t0 < 1500, 'a very long message is read as fast', Date.now() - t0)
     // From the app's own window, where @screen needs nothing more: what an agent wrote, quoted back to it

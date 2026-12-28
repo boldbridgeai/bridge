@@ -602,7 +602,9 @@ const TRY = {
 // connections.js), ahead of the bot's own. synced(): its bots' channels started or stopped (sync()).
 // screenAsk(system, prompt): AI Assist's model, for the screen of a request to a bot that changes
 // files (botwrite.js screenWith); none, the screen's own rules only.
-export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => true, you = () => 'the owner', changed = () => {}, close = async () => {}, told = () => {}, toldFolder = () => {}, readsOf = async () => [], transcriptOf = () => null, modelOf = () => null, computer = () => os.hostname(), commandOf = () => null, shortcutOf = () => null, toolsOf = async () => [], nowOf = async () => null, models = async () => [], reply = null, signedIn = async () => null, ownersOf = () => ({}), synced = () => {}, screenAsk = null, tidy = null }) {
+// (doer(): whose doing what's asked of it now is, for a bot's record: you, or a program or a browser tab,
+// as near as index.js can tell.)
+export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => true, you = () => 'the owner', doer = you, changed = () => {}, close = async () => {}, told = () => {}, toldFolder = () => {}, readsOf = async () => [], transcriptOf = () => null, modelOf = () => null, computer = () => os.hostname(), commandOf = () => null, shortcutOf = () => null, toolsOf = async () => [], nowOf = async () => null, models = async () => [], reply = null, signedIn = async () => null, ownersOf = () => ({}), synced = () => {}, screenAsk = null, tidy = null }) {
   let data = { v: 2, outbox: [] }
   let old = null // the Slack Bot's questions (#216), to carry over
   try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (Array.isArray(j.questions)) old = j; else if (Array.isArray(j.outbox)) data = { v: 2, outbox: j.outbox } } catch { /* none yet */ }
@@ -676,7 +678,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       st.convs.set(e.conv, c)
       const had = st.questions.get(e.q)
       if (had) { had.more.push({ person: e.person, text: e.text || '', ts: e.ts, at: e.at, files: e.files || [], ...(e.flags ? { flags: e.flags } : {}) });return }
-      st.questions.set(e.q, { id: e.q, bot: e.bot, conv: e.conv, how: e.how, from: e.person || null, text: e.text || '', channel: e.channel, place: e.place || null, thread: e.thread_ts || null, ts: e.ts, reply: e.reply || null, at: e.asked || e.at, heardAt: e.at, late: !!e.late, migrated: !!e.migrated, state: e.how === 'command' ? 'command' : 'received', more: [], runs: [], files: e.files || [], try: !!e.try, routine: e.routine || null, carried: !!e.carried, ...(e.consult ? { consult: e.consult } : {}), ...(e.how === 'steer' ? { steer: true } : {}), ...((e.consult || e.handed)?.people ? { chiefPeople: (e.consult || e.handed).people } : {}), ...(e.handed?.by ? { handedBy: String(e.handed.by) } : {}), ...(e.untyped ? { untyped: true } : {}), ...(e.about ? { about: e.about } : {}) })
+      st.questions.set(e.q, { id: e.q, bot: e.bot, conv: e.conv, how: e.how, from: e.person || null, text: e.text || '', channel: e.channel, place: e.place || null, thread: e.thread_ts || null, ts: e.ts, reply: e.reply || null, at: e.asked || e.at, heardAt: e.at, late: !!e.late, migrated: !!e.migrated, state: e.how === 'command' ? 'command' : 'received', more: [], runs: [], files: e.files || [], try: !!e.try, ...(e.program ? { program: true } : {}), routine: e.routine || null, carried: !!e.carried, ...(e.consult ? { consult: e.consult } : {}), ...(e.how === 'steer' ? { steer: true } : {}), ...((e.consult || e.handed)?.people ? { chiefPeople: (e.consult || e.handed).people } : {}), ...(e.handed?.by ? { handedBy: String(e.handed.by) } : {}), ...(e.untyped ? { untyped: true } : {}), ...(e.about ? { about: e.about } : {}) })
       c.questions.push(e.q)
       return
     }
@@ -1152,7 +1154,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       conv, channel: m.channel, thread_ts: m.thread || null, ts: m.ts, person: { id: m.from?.id || null, name: asker?.name || m.from?.name || null },
       place: m.place || null, how, text: clip(m.text, 4000), ...(m.from?.untyped ? { untyped: true } : {}), asked: m.at || now(), late: !!m.late, reply: m.reply,
       ...(m.files?.length ? { files: m.files.slice(0, 10).map((f) => ({ id: f.id || null, name: clip(f.name, 120), type: f.type || null, size: Number(f.size) || 0 })) } : {}),
-      ...(m.via ? { via: m.via } : {}), ...(m.about && m.via === 'shortcut' ? { about: clip(String(m.about), 40) } : {}), ...(m.try ? { try: true } : { platform: m.platform || platOf(m.channel) }), ...(m.routine ? { routine: m.routine } : {}),
+      ...(m.via ? { via: m.via } : {}), ...(m.about && m.via === 'shortcut' ? { about: clip(String(m.about), 40) } : {}), ...(m.try ? { try: true, ...(m.program ? { program: true } : {}) } : { platform: m.platform || platOf(m.channel) }), ...(m.routine ? { routine: m.routine } : {}),
       ...(m.attached?.length ? { notRead: m.attached.slice(0, 10).map((x) => clip(x, 120)) } : {}),
       ...(m.routed?.by ? { routed: m.routed } : {}), ...(goesOn ? { carried: true } : {}),
       ...(m.handed?.by ? { handed: { by: m.handed.by, name: clip(m.handed.name, 80), ...(m.handed.people ? { people: peopleIn(m.handed.people) } : {}) } } : {}),
@@ -1346,6 +1348,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // comes from a direct message or a private channel (your edit to a draft there, its agent's
   // REMEMBER) holds what was said there: it's that place's, waits for you whatever the setting, and
   // is used only there until you say it may be used everywhere (botmemory.js widen).
+  // Nothing is kept straight away from a Try It a program asked, or one it took part in: it waits for you.
   function propose(id, x) {
     const b = bots.get(id)
     const bot = botOf(id)
@@ -1354,7 +1357,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const priv = x.kind === 'bot' && !!q && !q.try && !isPublic(q.place)
     const dm = q?.place?.kind === 'dm'
     const y = priv ? { ...x, kind: 'channel', of: q.channel, ofName: dm ? null : q.place?.name || null, private: true, place: { kind: dm ? 'dm' : 'channel', name: dm ? q.from?.name || null : q.place?.name || null } } : x
-    const keep = bot.memory === 'auto' && !priv
+    const program = !!q?.try && [...b.st.questions.values()].some((y) => y.conv === q.conv && y.program)
+    const keep = bot.memory === 'auto' && !priv && !program
     let r
     try { r = b.memory.add({ ...y, keep, by: keep ? 'kept straight away' : null }) } catch (e) { record(id, 'memory.proposed', { ...(x.q ? at(x.q) : {}), ok: false, error: e.message }); return null }
     if (!r.added) return r.item
@@ -1390,7 +1394,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   }
   // Your decisions about what it remembers (Settings, or your Slack direct messages). device: the
   // one of yours Settings was open on, when it isn't this computer.
-  function memoryAct(id, mid, act, { text = null, by = you(), via = 'app', device = null } = {}) {
+  function memoryAct(id, mid, act, { text = null, by = doer(), via = 'app', device = null } = {}) {
     const b = bots.get(id)
     if (!b) throw Object.assign(new Error('No such bot'), { status: 404 })
     const handle = b.st.memAsked.get(mid)
@@ -1462,7 +1466,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   }
   // Your decisions about someone's running context, from the bot's Conversations: what waits kept or
   // let go, or all of it forgotten. device: the one of yours it was done on, when it isn't this computer.
-  function contextAct(id, pid, act, { by = you(), device = null } = {}) {
+  function contextAct(id, pid, act, { by = doer(), device = null } = {}) {
     const b = bots.get(id)
     if (!b) throw Object.assign(new Error('No such bot'), { status: 404 })
     const p = b.people.of(pid)
@@ -2481,7 +2485,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // Your decision about a request held before it started: Allow Once (it starts now, under every
   // limit as any request does), or Deny (it doesn't, and they're told). Only you: from Needs You, your
   // Slack direct messages, or your words.
-  async function screenAct(qid, allow, { by = you(), via = 'app', device = null } = {}) {
+  async function screenAct(qid, allow, { by = doer(), via = 'app', device = null } = {}) {
     const found = locate(qid)
     if (!found) throw Object.assign(new Error('That isn\'t waiting any more'), { status: 404 })
     const { id, q } = found
@@ -2665,7 +2669,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // A change undone: each file back as it was, while each is still as the change left it (else none
   // is, and it's said). By you, or whoever asked when theirs are made without asking you; they're told
   // where they asked.
-  async function undoWrite(id, cid, { by = you(), via = 'app', device = null, nonce = null } = {}) {
+  async function undoWrite(id, cid, { by = doer(), via = 'app', device = null, nonce = null } = {}) {
     const b = bots.get(id)
     const w = b?.st.writes.get(String(cid || ''))
     const q = w && b.st.questions.get(w.q)
@@ -3078,7 +3082,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // can be (limitView how), still one of that person's at once (it waits its turn when they're at
   // it). Each is in the record, by whom and from where. { item, said: what it came to, in a sentence
   // for your words' reply, already: nothing waited }.
-  async function limitAct(qid, act, { minutes = MORE[0], by = you(), via = 'app', device = null } = {}) {
+  async function limitAct(qid, act, { minutes = MORE[0], by = doer(), via = 'app', device = null } = {}) {
     const found = locate(qid)
     if (!found) throw Object.assign(new Error('That isn\'t waiting any more'), { status: 404 })
     const { id, q } = found
@@ -3307,7 +3311,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // Discard denies it, and whoever asked is told nothing was changed. Only the change you were shown:
   // write names it (its id and hash from Needs You; its id and its button's code from Slack), and any
   // other isn't made (409).
-  async function decide(qid, { send, text, by = you(), via = 'app', write: w = null, device = null } = {}) {
+  async function decide(qid, { send, text, by = doer(), via = 'app', write: w = null, device = null } = {}) {
     const found = locate(qid)
     if (!found) throw Object.assign(new Error('That isn\'t waiting any more'), { status: 404 })
     const { id, q } = found
@@ -3846,7 +3850,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   }
   // Your decision about a push: approve (hash: the commit you were shown; one that's moved on since
   // is shown again, 409) or deny. Only you: from Needs You, its button, or your words.
-  async function pushAct(qid, act, { hash = null, by = you(), via = 'app' } = {}) {
+  async function pushAct(qid, act, { hash = null, by = doer(), via = 'app' } = {}) {
     const found = locate(qid)
     if (!found) throw Object.assign(new Error('That isn\'t waiting any more'), { status: 404 })
     const { id, q } = found
@@ -4096,7 +4100,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
   // Your decision about a link a session asked for someone else: approve (it's made, and posted where
   // it was asked) or deny. Only you: Needs You, or its buttons in your direct messages (code: the
   // link's own, so an old button never decides a newer one).
-  async function shareAct(qid, act, { code = null, by = you(), via = 'app' } = {}) {
+  async function shareAct(qid, act, { code = null, by = doer(), via = 'app' } = {}) {
     const found = locate(qid)
     if (!found) throw Object.assign(new Error('That isn\'t waiting any more'), { status: 404 })
     const { id, q } = found
@@ -4220,6 +4224,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     }
   }
   const sessionsApi = {
+    // Whether what's said in it, as you, could change files: Full Access when you ask, or a bot that may.
+    mayChange(sid) { const s = sessions.get(sid); const bot = s && botOf(s.bot); return !!(s?.launch?.full || (bot && !s.try && (bot.changes !== 'none' || bot.fullAccess !== false))) },
     async list({ bot = null, state = null } = {}) {
       const f = await fleet().catch(() => null)
       const up = new Set((f?.agents || []).map((a) => a.paneId))
@@ -4289,7 +4295,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       if (working && h?.paneId && h.state === 'working') {
         await keysOf?.(h.paneId, ['esc']).catch(() => {})
         paneQueue.add(h.paneId, [`${ownerName(bot)}, who set you up, stepped in, between the two lines below: theirs, to do within what you can do here. Then finish what you were doing.`, '', `----- question from ${ownerName(bot)} -----`, clip(fence(words), 18000), '----- end of question -----'].join('\n'), { now: true })
-        record(s.bot, 'session.steered', at(working, { sid: s.id, text: clip(words, 4000), by: you() }))
+        record(s.bot, 'session.steered', at(working, { sid: s.id, text: clip(words, 4000), by: doer() }))
         changed()
         return { ok: true, q: working.id, into: 'turn' }
       }
@@ -4304,15 +4310,15 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       if (!s) throw Object.assign(new Error('No such session'), { status: 404 })
       let n = 0
       for (const q of questionsIn(s).filter((x) => x.state === 'answering' || x.state === 'queued')) {
-        if (q.state === 'queued') { record(s.bot, 'stopped', at(q, { by: you(), why: 'Stop' })); n++; continue }
-        if (await stopRun(s.bot, q, { why: 'Stop', by: you() })) n++
+        if (q.state === 'queued') { record(s.bot, 'stopped', at(q, { by: doer(), why: 'Stop' })); n++; continue }
+        if (await stopRun(s.bot, q, { why: 'Stop', by: doer() })) n++
       }
       return { stopped: n }
     },
     async end(sid) {
       const s = sessions.get(sid)
       if (!s) throw Object.assign(new Error('No such session'), { status: 404 })
-      return { ended: await endSession(s, { why: 'Ended', by: you() }) }
+      return { ended: await endSession(s, { why: 'Ended', by: doer() }) }
     },
     ofQuestion: (qid) => { const f = locate(qid); return f?.q.session ? sessions.get(f.q.session) : null },
     // A test session's, for Start a test session to open: its first turn starts it a moment after the
@@ -4492,7 +4498,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const months = b.trace.clear()
     botwrite.prune(writesDir(id))
     b.st = fresh()
-    record(id, 'trace.deleted', { months, all: true, by: you(), ...(device ? { device } : {}), why })
+    record(id, 'trace.deleted', { months, all: true, by: doer(), ...(device ? { device } : {}), why })
   }
 
   // The threads it's answering in, lately, for its channel to read what was missed in them.
@@ -4529,7 +4535,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
 
   // A question from Try It (Settings › Bots › Try It): asked as one of the people who may ask (or
   // you), answered the whole way, as in Slack, but nothing posted.
-  async function tryIt(id, { text, as = null, sid = null } = {}) {
+  // program: asked by one, for all Bridge AI can tell (index.js youSaid).
+  async function tryIt(id, { text, as = null, sid = null, program = false } = {}) {
     const bot = botOf(id)
     if (!bot || !bots.has(id)) throw Object.assign(new Error('No such bot'), { status: 404 })
     const words = String(text || '').trim()
@@ -4543,7 +4550,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     const s = sid ? sessions.get(sid) : null
     if (sid && (!s || s.bot !== id || !s.try || s.state === 'closed')) throw Object.assign(new Error('No such test session'), { status: 404 })
     const first = s ? String(s.convs?.[0] || '').slice('TRY:'.length) : null
-    await hear(id, { ts, channel: 'TRY', thread: first, mention: true, dm: true, try: true, from: { id: person.id, name: person.name || you(), ...(person.you ? { you: true } : {}) }, text: words, place: { kind: 'try', id: 'TRY', name: null }, at: now(), late: false, reply: { channel: 'TRY', thread: first } })
+    await hear(id, { ts, channel: 'TRY', thread: first, mention: true, dm: true, try: true, program, from: { id: person.id, name: person.name || you(), ...(person.you ? { you: true } : {}) }, text: words, place: { kind: 'try', id: 'TRY', name: null }, at: now(), late: false, reply: { channel: 'TRY', thread: first } })
     const conv = s ? s.convs[0] : `TRY:${ts}`
     return { q: qid, conv, sid: sessions.byConv(id, conv)?.id || null }
   }
@@ -4619,8 +4626,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       b.channel = null
       data.outbox = data.outbox.filter((o) => o.bot !== id)
       save()
-      for (const q of b.st.questions.values()) if (['draft', 'answering', 'queued', 'starting'].includes(q.state)) record(id, 'discarded', at(q, { by: you(), why: 'The bot was deleted' }))
-      record(id, 'settings.changed', { setting: 'deleted', old: null, new: { history: history ? 'deleted' : 'kept' }, by: you(), ...(device ? { device } : {}) })
+      for (const q of b.st.questions.values()) if (['draft', 'answering', 'queued', 'starting'].includes(q.state)) record(id, 'discarded', at(q, { by: doer(), why: 'The bot was deleted' }))
+      record(id, 'settings.changed', { setting: 'deleted', old: null, new: { history: history ? 'deleted' : 'kept' }, by: doer(), ...(device ? { device } : {}) })
       if (history) clear(id, 'Its activity history was deleted with the bot', { device })
       changed()
     },
@@ -4676,6 +4683,8 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     hear,
     act,
     decide,
+    // Whether sending this one makes a change to files, or opens a pull request.
+    changesFiles: (qid) => { const q = locate(qid)?.q; return !!(q && (q.write?.state === 'waiting' || (q.change && !q.change.pr))) },
     flush,
     threads,
     prune,
@@ -4708,11 +4717,11 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     async stopTry(id, qid) {
       const f = locate(qid)
       if (!f || f.id !== id || !f.q.try) throw Object.assign(new Error('No such question'), { status: 404 })
-      return { stopped: await stopWhere(id, { conv: f.q.conv }, { by: you(), why: 'Stop' }) }
+      return { stopped: await stopWhere(id, { conv: f.q.conv }, { by: doer(), why: 'Stop' }) }
     },
     // Paused (Settings, or !pause one day): each answer running stopped at once, and what waits its
     // turn passed to you.
-    async pause(id, by = you()) {
+    async pause(id, by = doer()) {
       const b = bots.get(id)
       if (!b) return 0
       let n = 0
@@ -4725,12 +4734,21 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     // the one of yours Settings was open on, when it isn't this computer).
     memory: {
       list: (id) => bots.get(id)?.memory.list() || [],
-      add(id, x, { device = null } = {}) {
+      // (yours: false, a program's: proposed, for you to keep in To Keep or Settings › Bots › Memory.)
+      add(id, x, { device = null, yours = true } = {}) {
         const b = bots.get(id)
         if (!b) throw Object.assign(new Error('No such bot'), { status: 404 })
-        const r = b.memory.add({ ...x, source: x.source || 'owner', keep: true, by: you() })
         const from = device ? { device } : {}
+        if (!yours) {
+          const r = b.memory.add({ ...x, source: 'program' })
+          if (r.added) record(id, 'memory.proposed', { item: pub(r.item), by: 'a program', ...from })
+          changed()
+          return r.item
+        }
+        const r = b.memory.add({ ...x, source: x.source || 'owner', keep: true, by: you() })
         if (r.added) { record(id, 'memory.proposed', { item: pub(r.item), by: you(), ...from }); record(id, 'memory.kept', { item: pub(r.item), by: you(), ...from }) }
+        // (Proposed already, in the same words: you've kept it.)
+        else if (r.item.state === 'proposed') memoryAct(id, r.item.id, 'keep', { device })
         changed()
         return r.item
       },
@@ -4746,7 +4764,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
         for (const x of items || []) {
           try { const r = b.memory.add({ kind: x.kind, of: x.of, ofName: x.ofName, text: x.text, source: 'import', keep: x.state !== 'proposed', by: 'imported', private: x.private === true, place: x.place || null }); if (r.added) n++ } catch { /* not a memory */ }
         }
-        if (n) record(id, 'memory.kept', { item: null, imported: n, by: you() })
+        if (n) record(id, 'memory.kept', { item: null, imported: n, by: doer() })
         return n
       },
     },

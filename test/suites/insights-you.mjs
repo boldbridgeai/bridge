@@ -156,7 +156,7 @@ try {
       await openMore(ip)
       await ip.locator('[data-computers]').waitFor({ timeout: 10000 })
       const inside = await ip.locator('.in-more-body > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
-      ok(inside.join() === `saved,from,computers,${early ? '' : 'over,'}writeup,record`, `${mode}: More: only what there's something to say of`, inside)
+      ok(inside.join() === 'saved,from,computers,over,writeup,record', `${mode}: More: only what there's something to say of`, inside)
       const comps = await text(ip.locator('[data-computers]'))
       ok(/This computer 13 h/.test(comps) && /Second Floor Claude Code, Codex · harbor-site 6\.5 h/.test(comps) && /Offline, so not counted: Laptop/.test(comps) && /Update Bridge AI on these to count them: Old Mac/.test(comps) && /Shed couldn't be read: It didn't answer in time/.test(comps), `${mode}: your other computers: hours, and in a line each why one isn't counted`, comps)
       const from = await text(ip.locator('[data-section="from"]'))
@@ -370,6 +370,8 @@ try {
   // Someone new: nothing yet, then a first day.
   await part('computer: someone new', async () => {
     for (const [name, sow] of [['none', () => {}], ['few', (home) => claudeLog(home, 'acme-billing', Date.now() - 50 * MIN, 48, [0], { ran: [commit(20, 'd1b2c31')], edits: 3 })]]) {
+      // (Its first day is today, worked just now: in a Monday's first hour that's last week's, shown as a week.)
+      if (name === 'few' && Date.now() - mon0 - (Date.now() - mon0 >= 7 * 24 * H ? 7 * 24 * H : 0) < H) { skip('a first day', 'what it did is last week\'s for a Monday\'s first hour'); continue }
       const fresh = await startKit(`insights-you-${name}`, { window: true, env: ({ home }) => { sow(home); return { BRIDGE_MYTIME_SAVE_MS: '200' } } })
       try {
         await fresh.api('/setup', { name: 'Tester' })

@@ -240,14 +240,17 @@ export function guardOf(dir) {
 // its turns and its pane, and what you do with one: open it (its pane started again where it left
 // off, to watch), step in (type into it), stop what it's doing (Esc, the session kept), end it. A test
 // session (Start a test session: Try It as a session). A push it asked for, approved or denied. And
-// a bot's commands (bash, domains), checked and kept before the rest of its settings are (index.js),
+// a bot's commands (bash, domains), checked before the rest of its settings are and kept with them (index.js),
 // as the rest are. (A new bot is made only through its draft's Create, or Settings' own route, each
 // through Settings' checks: the quick one from a purpose and a folder is gone.)
 // rt: the runtime (keys); you(): your name. (connect, resolve, view and changed: taken, as index.js
 // gives them, for what was the quick route.)
-export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, resolve, view = (b) => b, you = () => 'the owner', changed = () => {} }) {
+export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, resolve, view = (b) => b, you = () => 'the owner', changed = () => {}, yours = () => { throw Object.assign(new Error('Only you can do that'), { status: 403 }) }, yoursHere = yours, byYou = () => false }) {
   desk.useRuntime?.({ keys: (paneId, k) => rt.keys(paneId, k), pidOf: (paneId) => rt.pidOf?.(paneId) || null })
   const bad = (msg, status = 400) => Object.assign(new Error(msg), { status })
+  // (What a session does for you, approved or said as you, is yours: index.js botsSaid. What lets files
+  // change, a push or a Share Link, only from here or a phone kept here, whatever another of your
+  // computers says: yoursHere, botsYours. Denied, stopped or ended, anyone's.)
   return {
     routes(app) {
       app.get('/api/bots/sessions', guard, wrap(async (req) => ({ sessions: await desk.sessions.list({ bot: req.query.bot ? String(req.query.bot) : null, state: req.query.state ? String(req.query.state) : null }) })))
@@ -257,22 +260,23 @@ export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, res
         return v
       }))
       app.post('/api/bots/sessions/:sid/open', guard, wrap(async (req) => desk.sessions.open(String(req.params.sid))))
-      app.post('/api/bots/sessions/:sid/steer', guard, wrap(async (req) => desk.sessions.steer(String(req.params.sid), String(req.body?.text || ''))))
+      app.post('/api/bots/sessions/:sid/steer', guard, wrap(async (req) => { (desk.sessions.mayChange(String(req.params.sid)) ? yoursHere : yours)(req, 'step into a bot\'s session'); return desk.sessions.steer(String(req.params.sid), String(req.body?.text || '')) }))
       app.post('/api/bots/sessions/:sid/stop', guard, wrap(async (req) => desk.sessions.stop(String(req.params.sid))))
       app.post('/api/bots/sessions/:sid/end', guard, wrap(async (req) => desk.sessions.end(String(req.params.sid))))
       // Start a test session (or its next turn: sid), as you or someone who may ask.
       app.post('/api/bots/:id/sessions', guard, wrap(async (req) => {
-        const r = await desk.tryIt(String(req.params.id), { text: req.body?.text, as: req.body?.as || null, sid: req.body?.sid ? String(req.body.sid) : null })
+        const r = await desk.tryIt(String(req.params.id), { text: req.body?.text, as: req.body?.as || null, sid: req.body?.sid ? String(req.body.sid) : null, program: !byYou(req) })
         // (Its session, once its first turn has started one: null when it's answered without one.)
         return { ...r, sid: r.sid || (await desk.sessions.soon(String(req.params.id), r.q, r.conv))?.id || null }
       }))
       // A Share Link it asked for someone else: approve (named by its own code) or deny.
-      app.post('/api/bots/questions/:id/share', guard, wrap(async (req) => desk.shareAct(String(req.params.id), String(req.body?.act || ''), { code: req.body?.code ? String(req.body.code) : null, by: you(), via: 'app' })))
+      app.post('/api/bots/questions/:id/share', guard, wrap(async (req) => { if (req.body?.act !== 'deny') yoursHere(req, 'approve a Share Link a bot asked for'); return desk.shareAct(String(req.params.id), String(req.body?.act || ''), { code: req.body?.code ? String(req.body.code) : null, by: you(), via: 'app' }) }))
       // A push it asked for: approve (named by the commit you were shown, hash) or deny.
-      app.post('/api/bots/questions/:id/push', guard, wrap(async (req) => desk.pushAct(String(req.params.id), String(req.body?.act || ''), { hash: req.body?.hash ? String(req.body.hash) : null, by: you(), via: 'app' })))
+      app.post('/api/bots/questions/:id/push', guard, wrap(async (req) => { if (req.body?.act !== 'deny') yoursHere(req, 'approve a push a bot asked for'); return desk.pushAct(String(req.params.id), String(req.body?.act || ''), { hash: req.body?.hash ? String(req.body.hash) : null, by: you(), via: 'app' }) }))
       // Its commands (bash: off or sandboxed) and the domains they may reach, and When You Ask: Full
-      // Access (fullAccess, true or false), checked, kept and in its record; then the rest of its
-      // settings, as they always were.
+      // Access (fullAccess, true or false), checked here; then kept with the rest of its settings
+      // (index.js applySettings, given them as req.botCommands), so they're all kept, by who may, or
+      // none of them is.
       app.post('/api/bots/:id/settings', guard, (req, res, next) => {
         const x = req.body || {}
         if (x.bash === undefined && x.domains === undefined && x.fullAccess === undefined) return next()
@@ -302,11 +306,7 @@ export function makeBotSessions({ desk, rt, guard, wrap, connect = () => {}, res
             if (typeof x.fullAccess !== 'boolean') throw bad('Full Access is on or off')
             patch.fullAccess = x.fullAccess
           }
-          const { before, after } = store.save(b.id, patch)
-          for (const k of Object.keys(patch)) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) desk.record(b.id, 'settings.changed', { setting: k, old: before[k], new: after[k], by: you() })
-          delete x.bash
-          delete x.domains
-          delete x.fullAccess
+          req.botCommands = patch
           next()
         } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
       })

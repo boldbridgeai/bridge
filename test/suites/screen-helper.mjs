@@ -1299,14 +1299,18 @@ else {
       const bad = await h2.run('bridgecapture', ['shot', '1'])
       const ran = fs.readFileSync(RAN, 'utf8')
       ok(good.code === 0 && order[0] === 'check bridgekeys bridgekeys' && ran === 'ran bridgekeys\n' && bad.error?.code === 'EHELPER' && bad.error.helper === 'unsigned' && /bridgecapture isn't the one built with this Bridge AI \(its signature doesn't match\), so it isn't run\. Install Bridge AI again\./.test(bad.error.message) && !bad.stdout && order.includes('check bridgecapture bridgecapture'), 'each tool checked against the app\'s signature before it runs: a signed one runs after its check; one that isn\'t never runs at all, and says why', { order, ran, bad: bad.error?.message })
-      // The server's pipe: the same check, before anything runs.
-      fs.writeFileSync(RAN, '')
-      const f2 = serverScript(`out.screen = await exec('callwatch', ['screen'], { direct: '/nowhere/callwatch', timeout: 5000 })`)
-      const c2 = spawn(process.execPath, [f2], { stdio: ['ignore', 'pipe', 'inherit', 'ignore', 'pipe'], env: { ...process.env, BRIDGE_SCREEN_FD: '4' } })
-      h2.relay(c2.stdio[4], { controlOn: () => false, looks: {} })
-      let j2 = null
-      try { j2 = JSON.parse((await text(c2)).out.trim().split('\n').pop()) } catch { /* below */ }
-      ok(j2?.screen?.err && /callwatch isn't the one built with this Bridge AI/.test(j2.screen.err.message) && !fs.readFileSync(RAN, 'utf8'), 'the server\'s pipe too: an unsigned callwatch never runs, and the server is told why', j2)
+      // The server's pipe: the same check, before anything runs. (Only a Mac's server has that pipe:
+      // server/screenhelper.js.)
+      if (!IS_MAC) skip('the server\'s pipe too: an unsigned callwatch never runs', 'macOS only: elsewhere the server has no pipe to the app\'s screen tools')
+      else {
+        fs.writeFileSync(RAN, '')
+        const f2 = serverScript(`out.screen = await exec('callwatch', ['screen'], { direct: '/nowhere/callwatch', timeout: 5000 })`)
+        const c2 = spawn(process.execPath, [f2], { stdio: ['ignore', 'pipe', 'inherit', 'ignore', 'pipe'], env: { ...process.env, BRIDGE_SCREEN_FD: '4' } })
+        h2.relay(c2.stdio[4], { controlOn: () => false, looks: {} })
+        let j2 = null
+        try { j2 = JSON.parse((await text(c2)).out.trim().split('\n').pop()) } catch { /* below */ }
+        ok(j2?.screen?.err && /callwatch isn't the one built with this Bridge AI/.test(j2.screen.err.message) && !fs.readFileSync(RAN, 'utf8'), 'the server\'s pipe too: an unsigned callwatch never runs, and the server is told why', j2)
+      }
       h2.stop()
       // bridgekeys own-access: its file checked before it starts (never run when it isn't the one built
       // with the app), then its running process before it answers.
@@ -1402,30 +1406,72 @@ process.exit(0)
   // it) has no pipe to its screen tools: its setup says Restart Bridge AI to finish, and the app starts
   // such a server again, with the pipe, when that keeps your agents or none is working.
   const mainNow = fs.readFileSync(path.join(ROOT, 'desktop', 'main.js'), 'utf8')
-  ok(j?.pipeless?.restart === true && j.pipeless.pipe === false && j.pipeless.screen === false && /async function replacePipeless\(\)/.test(mainNow) && /if \(await serverUp\(\) && BUNDLED && serverProven\(\)\) await replacePipeless\(\)/.test(mainNow) && /const keep = conf\.runtime\?\.keep === true \|\| conf\.runtime\?\.name === 'herdr'/.test(mainNow) && /get\('\/api\/system\/busy'\)/.test(mainNow) && /a relaunch of the app alone can't keep the server for Screen Recording/.test(mainNow), 'a server without the pipe to its screen tools: Restart Bridge AI to finish; started again by the relaunched app only when nothing it runs would be cut (below), else left and said', j?.pipeless)
-  // Re-check LOW-4: replacePipeless (main.js), run as written with stand-ins around it (no process is
-  // signalled): it starts a pipeless server again only when nothing at all would be cut, or when your
+  ok(j?.pipeless?.restart === true && j.pipeless.pipe === false && j.pipeless.screen === false && /async function pipelessServer\(\)/.test(mainNow) && /stale: async \(asked\) => BUNDLED && \(await olderServer\(asked\) \|\| await unprovenServer\(asked\) \|\| await pipelessServer\(\)\)/.test(mainNow) && /const kept = conf\.runtime\?\.keep === true \|\| conf\.runtime\?\.name === 'herdr'/.test(mainNow) && /get\('\/api\/system\/busy'\)/.test(mainNow) && /a relaunch of the app alone can't keep the server for Screen Recording/.test(mainNow), 'a server without the pipe to its screen tools: Restart Bridge AI to finish; started again by the relaunched app only when nothing it runs would be cut (below), else left and said', j?.pipeless)
+  // An older build's server found running (olderServer, main.js), run as written with stand-ins around
+  // it: one that doesn't say in time what it is isn't older; one that is older is ended only once it
+  // has said what it's running, or, when it can't be asked, with no meeting recording on disk.
+  {
+    const lines = mainNow.split('\n')
+    const fn = (name) => { const a = lines.findIndex((l) => l.startsWith(`async function ${name}(`) || l.startsWith(`function ${name}(`)); return lines.slice(a, lines.findIndex((l, i) => i > a && l === '}') + 1).join('\n') }
+    const code = `let olderAgain = null\n${['olderServer', 'cutByEnding', 'recordingOnDisk'].map(fn).join('\n')}`
+    const run = async ({ theirs, proven = 'ok', busy, status = 200, meeting, asked = false, endsWithIt = false }) => {
+      const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-stale-'))
+      if (meeting) { fs.mkdirSync(path.join(data, 'meetings', 'm1'), { recursive: true }); fs.writeFileSync(path.join(data, 'meetings', 'm1', 'meeting.json'), JSON.stringify({ id: 'm1', status: meeting })) }
+      const logs = []
+      const env = {
+        ROOT, DATA: data, fs, path, URL_BASE: 'http://127.0.0.1:1', quitting: false,
+        app: { getVersion: () => '9.9.9' }, whoAnswers: async () => theirs, pidFile: () => 4242, bundledServer: (pid) => pid === 4242, agentsEndWithIt: () => endsWithIt,
+        proveServer: async () => proven === 'ok', gate: { wrong: () => proven === 'wrong' },
+        fetch: async () => { if (busy === 'timeout') throw new Error('timeout'); return { ok: status === 200, status, json: async () => busy } },
+        AbortSignal: { timeout: () => null }, desktopLog: (l) => logs.push(l), setTimeout: () => ({ unref() {} }), clearTimeout: () => {},
+        connect: async () => {},
+      }
+      // eslint-disable-next-line no-new-func
+      const ended = await new Function(...Object.keys(env), `${code}\nreturn olderServer`)(...Object.values(env))(asked)
+      fs.rmSync(data, { recursive: true, force: true })
+      return { ended: ended === true, left: ended === false, said: logs[0] || '' }
+    }
+    const older = { bundled: true, version: '3.29.0', build: 'x' }
+    const idle = { agents: 0, meeting: false, dictation: false, jobs: { tools: 0, exports: 0 } }
+    const r = {
+      slow: await run({ theirs: null, busy: idle }),
+      same: await run({ theirs: { bundled: true, version: '9.9.9', build: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).bridgeBuild || null }, busy: idle }),
+      older: await run({ theirs: older, busy: idle }),
+      agents: await run({ theirs: older, busy: { ...idle, agents: 2 } }),
+      recording: await run({ theirs: older, busy: { ...idle, meeting: true } }),
+      exporting: await run({ theirs: older, busy: { ...idle, jobs: { tools: 0, exports: 1 } } }),
+      silent: await run({ theirs: older, busy: 'timeout' }),
+      unproven: await run({ theirs: older, proven: 'slow', busy: idle }),
+      before: await run({ theirs: older, status: 404 }),
+      beforeRecording: await run({ theirs: older, status: 404, meeting: 'recording' }),
+      noKeys: await run({ theirs: older, proven: 'wrong' }),
+      noKeysPaused: await run({ theirs: older, proven: 'wrong', meeting: 'paused' }),
+      noKeysDone: await run({ theirs: older, proven: 'wrong', meeting: 'done' }),
+      asked: await run({ theirs: older, busy: { ...idle, meeting: true }, asked: true }),
+      noKeysAgents: await run({ theirs: older, proven: 'wrong', endsWithIt: true }),
+    }
+    const ends = ['older', 'agents', 'before', 'noKeys', 'noKeysDone', 'asked']
+    ok(Object.entries(r).every(([k, x]) => (ends.includes(k) ? x.ended : x.left)) && r.slow.said === '' && /a meeting recording/.test(r.recording.said) && /exports 1/.test(r.exporting.said) && /didn't say in time/.test(r.silent.said), 'an older build\'s server found running: ended only once it has said what it runs and nothing would be cut; one that\'s only slow to answer, or has a meeting recording, is left, and why is written down', r)
+  }
+  // Re-check LOW-4: pipelessServer (main.js), run as written with stand-ins around it: it has a
+  // pipeless server started again (serverkeep.js does it: server-keep.mjs) only when nothing at all would be cut, or when your
   // agents carry on through it and nothing else runs; anything not answered in time counts as busy.
   {
     const lines = mainNow.split('\n')
-    const a = lines.findIndex((l) => l.startsWith('async function replacePipeless('))
+    const a = lines.findIndex((l) => l.startsWith('async function pipelessServer('))
     const b = lines.findIndex((l, i) => i > a && l === '}')
     const code = lines.slice(a, b + 1).join('\n')
     const run = async (o) => {
-      const killed = []
       const logs = []
-      let up = true
       const env = {
-        IS_MAC: true, BUNDLED: true, SECOND_COPY: false, serverChild: o.serverChild ?? null,
+        IS_MAC: true, BUNDLED: true, SECOND_COPY: false, keep: { child: o.child ?? null },
         serverProven: () => o.proven ?? true, pidFile: () => 4242, bundledServer: (pid) => (o.bundled ?? true) && pid === 4242, URL_BASE: 'http://127.0.0.1:1',
         fetch: async (u) => { const r = o.answers?.[new URL(u).pathname]; if (r === 'timeout') throw new Error('timeout'); if (r === undefined) return { ok: false, json: async () => null }; return { ok: true, json: async () => r } },
         AbortSignal: { timeout: () => null }, desktopLog: (l) => logs.push(l),
-        process: { kill: (pid, sig) => { killed.push(`${pid} ${sig}`); up = false } },
-        serverUp: async () => up, startServer: async () => { up = true; return true }, proveServer: async () => true,
       }
       // eslint-disable-next-line no-new-func
-      await new Function(...Object.keys(env), `${code}\nreturn replacePipeless`)(...Object.values(env))()
-      return { restarted: killed.length > 0, log: logs[0] || '' }
+      const restarted = await new Function(...Object.keys(env), `${code}\nreturn pipelessServer`)(...Object.values(env))()
+      return { restarted, log: logs[0] || '' }
     }
     const idle = { tools: 0, smaller: 0, exports: 0, copies: 0 }
     const keepOn = { runtime: { name: 'builtin', keep: true } }
@@ -1445,7 +1491,7 @@ process.exit(0)
       configTimeout: await run({ answers: { '/api/config': 'timeout', '/api/system/busy': busy() } }),
       agentsUnknown: await run({ answers: { '/api/config': keepOn, '/api/system/busy': busy({ agents: null }) } }),
       notProven: await run({ proven: false, answers: { '/api/config': keepOn, '/api/system/busy': busy() } }),
-      startedHere: await run({ serverChild: { pid: 4242 }, answers: { '/api/config': keepOn, '/api/system/busy': busy() } }),
+      startedHere: await run({ child: { pid: 4242 }, answers: { '/api/config': keepOn, '/api/system/busy': busy() } }),
     }
     const restarted = Object.entries(r).filter(([, x]) => x.restarted).map(([k]) => k).join()
     ok(restarted === 'keepOnAgent,herdrAgent,keepOffIdle' && /Make Smaller|smaller 1/.test(r.longJob.log) && /exports 1/.test(r.exporting.log) && /copies 2/.test(r.copying.log) && /a meeting recording/.test(r.meeting.log) && /didn't say in time/.test(r.busyTimeout.log) && /didn't say in time/.test(r.busyRefused.log) && /didn't say in time/.test(r.configTimeout.log) && /couldn't say whether agents are working/.test(r.agentsUnknown.log) && /with Keep agents running off/.test(r.keepOffAgent.log), 'a server without its screen tools\' pipe, started again only when nothing would be cut (or your agents carry on and nothing else runs): a long job (Make Smaller, an export, a copy), a meeting, agents with Keep agents running off, or anything not answered in time leaves it, said in the log', { restarted, r })

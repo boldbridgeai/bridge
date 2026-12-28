@@ -810,7 +810,7 @@ try {
     const link = async (name, computer) => { const c = await linkAs(rc.url, { code: (await attic.api('/relay/pair', {})).pairing.code, name, about: { name, ...(computer ? { kind: 'computer' } : {}) } }); await c.request('GET', '/api/version'); return c }
     const fresh = await link('New phone')
     const other = await link('Laptop', true)
-    await until(() => attic.api(`/relay/devices/${other.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
+    await until(() => attic.you(`/relay/devices/${other.deviceId}/keep`, {}).then(() => true, () => false), 10000, 100)
     const asOther = (m, p, b) => other.request(m, p, b, { 'x-bridge-person': 'page' })
     for (const [name, ask] of [['a program with the key', prog], ['a phone not kept yet', (m, p, b) => fresh.request(m, p, b)], ['another of your computers', asOther]]) {
       const got = []
@@ -846,7 +846,7 @@ try {
     const c = await linkAs(ra.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Pocket', about: { name: 'Pocket' } })
     ok(!!c.deviceId && (await c.request('GET', '/api/insights/you')).status === 200, 'a phone paired with it reads its numbers')
     ok((await win('/api/insights/you/record', undefined, 'DELETE')).json.on === true && !Object.keys(kept(studio).slots).length, 'Delete This Record empties it')
-    await studio.api(`/relay/devices/${c.deviceId}/keep`, {})
+    await studio.you(`/relay/devices/${c.deviceId}/keep`, {})
     const r = await until(async () => { const x = await c.request('POST', '/api/insights/here', { area: 'agents' }); return x.json?.counted ? x : null }, 70000, 1000)
     ok(!!r && !!(await until(() => froms(studio).has(1), 5000, 50)) && eq([...froms(studio)], [1]), 'its minutes are a phone\'s')
     ok((await c.request('POST', '/api/insights/you/record', { on: false })).json.on === false && (await page('/api/insights/here', { area: 'home' })).json.on === false, 'it can turn the record off, for every device')
@@ -855,10 +855,10 @@ try {
   })
 
   await part('another of your computers', async () => {
-    await studio.api('/machines', { link: (await desk.api('/relay/pair', {})).pairing.link })
+    await studio.you('/machines', { link: (await desk.api('/relay/pair', {})).pairing.link })
     const other = async (k, name) => (await k.api('/machines')).machines.find((m) => m.name === name) || null
     ok(!!(await until(async () => (await other(studio, 'Desk'))?.online && (await other(desk, 'Studio'))?.online, 40000, 300)), 'linked, both ways')
-    for (const k of [studio, desk]) for (const d of (await k.api('/relay')).devices) if (d.fresh) await k.api(`/relay/devices/${d.id}/keep`, {})
+    for (const k of [studio, desk]) for (const d of (await k.api('/relay')).devices) if (d.fresh) await k.you(`/relay/devices/${d.id}/keep`, {})
     const S = await other(desk, 'Studio')
     const via = `/m/${S.id}`
     await win('/api/insights/you/record', undefined, 'DELETE')
@@ -882,7 +882,7 @@ try {
     ok(!Object.keys(kept(desk)?.slots || {}).length, 'not on its own')
     const c = await linkAs(rb.url, { code: (await desk.api('/relay/pair', {})).pairing.code, name: 'Tablet', about: { name: 'Tablet' } })
     const d2 = (await desk.api('/relay')).devices.find((d) => d.name === 'Tablet')
-    if (d2?.fresh) await desk.api(`/relay/devices/${d2.id}/keep`, {})
+    if (d2?.fresh) await desk.you(`/relay/devices/${d2.id}/keep`, {})
     const t = await until(async () => { const x = await c.request('POST', `${via}/api/insights/here`, { area: 'home' }); return x.json?.counted ? x : x.status === 200 ? null : x }, 70000, 1000)
     ok(t?.status === 200 && !!(await until(() => froms(studio).has(1), 5000, 50)), `a phone through it is a phone (${t?.status} ${t?.json?.error || ''})`)
     c.close()

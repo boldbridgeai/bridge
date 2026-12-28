@@ -12,6 +12,7 @@ import { useControl } from './remote/useControl.js'
 import { canScan, scan } from '../scan.js'
 import { whyNot } from './machineWhy.js'
 import { useNeeds, needWords, SHOWN, HERE } from '../needs.js'
+import { OpenInAppButton } from './OpenInApp.jsx'
 
 // Your other devices (server/machines.js): Macs, Windows and Linux computers running Bridge AI,
 // linked to this one. The top bar's machine menu switches the window to one (its own Bridge AI,
@@ -36,10 +37,15 @@ export const openMap = () => window.dispatchEvent(new CustomEvent('bridge-open-a
 // says when they change (this page's own device, api.js feed), the page looks then, and only once a
 // minute meanwhile: every 5 s, through a relay, was a quarter of what an idle page asked for.
 const TOLD_MS = 60000
-const seen = { data: null, subs: new Set(), timer: null, busy: null }
+const seen = { data: null, subs: new Set(), timer: null, busy: null, next: null }
 function lookNow() {
   if (!seen.busy) seen.busy = hostApi('/machines').then((d) => { seen.data = d; for (const s of seen.subs) s.set(d) }, () => {}).finally(() => { seen.busy = null })
   return seen.busy
+}
+// Something changed: a look on its way may have been answered before it did, so there's another after it.
+function lookAgain() {
+  if (!seen.busy) return lookNow()
+  return seen.next ||= seen.busy.then(() => { seen.next = null; return lookNow() })
 }
 const told = () => !machineId && feed.tells('machines')
 function lookEvery() {
@@ -48,11 +54,11 @@ function lookEvery() {
   seen.timer = seen.subs.size ? setInterval(() => { if (!document.hidden) lookNow() }, told() ? Math.max(ms, TOLD_MS) : ms) : null
 }
 if (typeof window !== 'undefined') {
-  window.addEventListener('bridge-machines', () => { if (seen.subs.size) lookNow() })
-  window.addEventListener('bridge-changed', (e) => { if (e.detail === 'machines' && told() && seen.subs.size) lookNow() })
-  // The feed came (or went): as often as it then needs, and a look at once when it went, in case
-  // something changed meanwhile that it can't say now.
-  feed.subscribe(() => { if (!seen.subs.size) return; lookEvery(); if (!told()) lookNow() })
+  window.addEventListener('bridge-machines', () => { if (seen.subs.size) lookAgain() })
+  window.addEventListener('bridge-changed', (e) => { if (e.detail === 'machines' && told() && seen.subs.size) lookAgain() })
+  // The feed came (or went): as often as it then needs, and a look at once, for what changed before
+  // it could say so, or now that it can't.
+  feed.subscribe(() => { if (!seen.subs.size) return; lookEvery(); lookAgain() })
 }
 export function useMachines(ms = 10000, on = true) {
   const [data, setData] = useState(seen.data)
@@ -65,7 +71,7 @@ export function useMachines(ms = 10000, on = true) {
     lookNow()
     return () => { seen.subs.delete(sub); lookEvery() }
   }, [ms, on])
-  return { data, refresh: lookNow }
+  return { data, refresh: lookAgain }
 }
 
 // The computers this phone has (relay/web/shell.js bridgeRelay.computers: in the apps, and in a phone's
@@ -454,21 +460,30 @@ export function AwayNote({ live }) {
 // A banner that comes (or changes) while you're using the page still moves what's under it, so its
 // buttons take no tap for a moment: one meant for what was there doesn't Keep, Remove or Allow.
 const ARRIVING_MS = 600
+// Where a device is kept, said where it can't be (a browser tab beside the app: server/index.js mayKeep).
+export const keepWhere = (computer) => t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what: t('Keep it'), computer })
+// A new one that says a name one of yours has already.
+export const sameNameSays = (name) => t('Another device here is already called {name}. If you didn\'t just pair this one, remove it.', { name })
+// One that paired with a code asked for somewhere else (a terminal, a browser tab, any program): it may
+// be a program's own, by your phone's name, so Keep comes after Remove.
+export const codeElsewhere = (d) => d?.askedBy === 'program'
+export const codeSays = () => t('It paired with a code that wasn\'t asked for here. Keep it only if you did this.')
 export function AskBanner() {
   const [asks, setAsks] = useState([])
   const [fresh, setFresh] = useState([])
   const [err, setErr] = useState(null)
   const [seen, setSeen] = useState('')
-  const own = !machineId && !viaRelay
+  // Keep and Allow, where they'd be taken: this computer's own window, or a phone it keeps.
+  const [may, setMay] = useState({ keep: false, name: '' })
   // On the device this page comes from, the page's one look at your devices (every 5 s while this
   // shows), shared with the sidebar's and the menu's: it was a look of its own, on a phone's slow
   // link half again as many. On another computer's page, none: its asks are answered on it, or on a
-  // phone paired with it, never through this one (server/index.js), and its new devices only there.
+  // phone paired with it, never through this one (server/index.js), and so are its new devices.
   // Taken in the same draw it comes in, as the page shows with that first answer (useAsksIn): taken
   // after it, in an effect, the page showed a draw before the banner and moved down under it.
   const { data: shared } = useMachines(5000, !machineId)
   const [took, setTook] = useState(null)
-  if (!machineId && shared && shared !== took) { setTook(shared); setAsks(shared.asks || []); setFresh(own ? shared.newDevices || [] : []) }
+  if (!machineId && shared && shared !== took) { setTook(shared); setAsks(shared.asks || []); setFresh(!viaRelay || shared.mayKeep ? shared.newDevices || [] : []); setMay({ keep: !!shared.mayKeep, name: shared.here?.name || '' }) }
   const rows = [...fresh.map((d) => d.id), ...asks.map((a) => a.id)].join()
   useEffect(() => {
     if (rows === seen) return
@@ -493,22 +508,26 @@ export function AskBanner() {
   }
   return (
     <div className={`ask-banner ${rows !== seen ? 'arriving' : ''}`} role="alert">
-      {fresh.map((d) => (
-        <div key={d.id} className="ask-row new-device">
+      {fresh.map((d) => {
+        const odd = may.keep && codeElsewhere(d)
+        const buttons = [
+          may.keep && <button key="keep" type="button" className={`btn small ${odd ? '' : 'primary'}`} onClick={() => settle(d, true)}>{t('Keep')}</button>,
+          <button key="remove" type="button" className="btn small" onClick={() => settle(d, false)}>{t('Remove')}</button>,
+        ]
+        return <div key={d.id} className="ask-row new-device">
           <Icon name={d.kind === 'computer' ? 'laptop' : 'phone'} size={14} />
-          <span>{d.kind === 'computer' ? t('{name} linked with this computer. Keep it if it\'s yours: it then meets your other computers too.', { name: d.name }) : d.through ? t('{name} paired with this computer through {computer}, which it\'s paired with. Keep it if it\'s yours.', { name: d.name, computer: d.through }) : t('{name} paired with this computer. Keep it if it\'s yours.', { name: d.name })}</span>
+          <span>{odd ? `${d.kind === 'computer' ? t('{name} linked with this computer.', { name: d.name }) : t('{name} paired with this computer.', { name: d.name })} ${codeSays()}` : d.kind === 'computer' ? t('{name} linked with this computer. Keep it if it\'s yours: it then meets your other computers too.', { name: d.name }) : d.through ? t('{name} paired with this computer through {computer}, which it\'s paired with. Keep it if it\'s yours.', { name: d.name, computer: d.through }) : t('{name} paired with this computer. Keep it if it\'s yours.', { name: d.name })}{d.same && ` ${sameNameSays(d.same)}`}{!may.keep && <> {keepWhere(may.name)} <OpenInAppButton place="machines" /></>}</span>
           <span className="ask-btns">
-            <button type="button" className="btn small primary" onClick={() => settle(d, true)}>{t('Keep')}</button>
-            <button type="button" className="btn small" onClick={() => settle(d, false)}>{t('Remove')}</button>
+            {odd ? buttons.reverse() : buttons}
           </span>
         </div>
-      ))}
+      })}
       {asks.map((a) => (
         <div key={a.id} className="ask-row">
           <Icon name="link" size={14} />
-          <span>{tn('{who} asks to link with this device. Allow it only if {name} shows {code}.', { who: <b>{a.name}</b>, name: a.name, code: <b className="ask-code">{a.code}</b> })}</span>
+          <span>{tn('{who} asks to link with this device. Allow it only if {name} shows {code}.', { who: <b>{a.name}</b>, name: a.name, code: <b className="ask-code">{a.code}</b> })}{!may.keep && <> {t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what: t('Allow it'), computer: may.name })} <OpenInAppButton place="machines" /></>}</span>
           <span className="ask-btns">
-            <button type="button" className="btn small primary" onClick={() => answer(a.id, true)}>{t('Allow')}</button>
+            {may.keep && <button type="button" className="btn small primary" onClick={() => answer(a.id, true)}>{t('Allow')}</button>}
             <button type="button" className="btn small" onClick={() => answer(a.id, false)}>{t('Turn down')}</button>
           </span>
         </div>

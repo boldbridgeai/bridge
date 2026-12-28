@@ -52,11 +52,11 @@ try {
   const c = await kitWith('Desk')
   await until(async () => (await a.api('/relay')).online && (await c.api('/relay')).online, 20000)
   const pairing = (await a.api('/relay/pair', {})).pairing
-  await c.api('/machines', { link: `${a.rel.url} ${pairing.code}` })
+  await c.you('/machines', { link: `${a.rel.url} ${pairing.code}` })
   const desk = await until(async () => (await a.api('/machines')).machines.find((m) => m.name === 'Desk' && m.online), 30000)
   ok(!!desk, 'two computers, linked')
 
-  for (const d of (await a.api('/machines')).newDevices || []) await a.api(`/relay/devices/${encodeURIComponent(d.id)}/keep`, {})
+  for (const d of (await a.api('/machines')).newDevices || []) await a.you(`/relay/devices/${encodeURIComponent(d.id)}/keep`, {})
   const cart = await launch(a, 'shop', 'Fix the cart')
   const ws = (await agentOf(a, cart)).workspaceId
   const csv = await launch(a, 'shop', 'Add a CSV export with every column people asked for in the spring', 'busy 1 1', ws)

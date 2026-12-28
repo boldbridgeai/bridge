@@ -20,7 +20,7 @@ button.mn-t:hover { color: var(--accent); }
 .mn-wand { color: var(--ai); }
 .mn-notes-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mn-tpl { border: 1px solid var(--line); background: var(--pane-2); }
-.mn-tpl select { max-width: 170px; }
+.mn-tpl select { max-width: 170px; text-overflow: ellipsis; }
 
 /* ---------- Templates ---------- */
 .mt-dialog:has(.mn-tpls) { width: min(560px, 100%); }
