@@ -1281,7 +1281,7 @@ try {
           await sec.locator('button', { hasText: '⌥⇧Space' }).click()
           await until(async () => await on() === '⌥⇧Space', 8000, 150)
           // Your dictation key the same: said, and not taken by the app.
-          await kit.app('/settings', { dictation: { key: 'Alt+Shift+Space' } }, 'PATCH')
+          await kit.you('/settings', { dictation: { key: 'Alt+Shift+Space' } }, 'PATCH')
           await p.keyboard.press('Escape')
           await until(async () => !(await p.locator('.modal.settings').count()), 5000, 100)
           await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'pilot-key' } })))
@@ -1290,13 +1290,13 @@ try {
           ok(!!clash && calls?.mac?.pilotKey === null, 'your dictation key the same: said, and the app isn\'t told to take it', calls?.mac)
           ok(Array.isArray(calls?.mac?.pilotAvoid) && calls.mac.pilotAvoid.includes('Alt+Shift+Space'), 'and the app is told your dictation key, never to move the Computer Use Key onto it', calls?.mac?.pilotAvoid)
           // Spelled another way (as a hand-edited config might): the same key, said and avoided (#551's re-check, R2).
-          await kit.app('/settings', { dictation: { key: 'Shift+Option+space' } }, 'PATCH')
+          await kit.you('/settings', { dictation: { key: 'Shift+Option+space' } }, 'PATCH')
           const calls2 = await kit.api('/calls').catch(() => ({}))
           ok(calls2?.mac?.pilotKey === null && calls2.mac.pilotAvoid?.includes('Alt+Shift+Space'), 'your dictation key spelled Shift+Option+space: still the same key as ⌥⇧Space, said and avoided', calls2?.mac)
-          await kit.app('/settings', { dictation: { key: 'Ctrl+Option+Cmd+Space' } }, 'PATCH')
+          await kit.you('/settings', { dictation: { key: 'Ctrl+Option+Cmd+Space' } }, 'PATCH')
           const calls3 = await kit.api('/calls').catch(() => ({}))
           ok(calls3?.mac?.pilotAvoid?.includes('Control+Alt+Command+Space'), 'and Ctrl+Option+Cmd+Space as ⌃⌥⌘Space, which the app then never moves to', calls3?.mac?.pilotAvoid)
-          await kit.app('/settings', { dictation: { key: null } }, 'PATCH')
+          await kit.you('/settings', { dictation: { key: null } }, 'PATCH')
         }
         ok(!real(errors).length, `${mode}: no page errors`, errors)
         await ctx.close()
