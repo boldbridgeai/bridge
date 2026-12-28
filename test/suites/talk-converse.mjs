@@ -367,6 +367,20 @@ try {
     o.sends = []
     await T.p.locator('.mt-recbar button', { hasText: 'Stop' }).first().click().catch(() => {})
     await T.close()
+    // The card over a button you need (Meetings' Start recording): moved by its top, and it stays there.
+    const M = await open({ name: 'the card, moved' })
+    await until(async () => { await M.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return M.p.locator('.mt-home').isVisible() }, 10000, 1000)
+    await M.tap()
+    const box = () => M.p.locator('.talk-card').boundingBox()
+    const free = () => M.p.locator('.pane-head button', { hasText: 'Start recording' }).evaluate((e) => { const q = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)) })
+    const was = await box()
+    await M.p.mouse.move(was.x + was.width / 2, was.y + 28); await M.p.mouse.down(); await M.p.mouse.move(700, 420, { steps: 6 }); await M.p.mouse.up()
+    const now = await box()
+    ok(now.x < was.x - 200 && now.y > was.y + 200 && await free(), 'the card moved by its top: Start recording can be clicked', { was, now })
+    await M.p.keyboard.press('Escape'); await until(() => M.p.locator('.talk-card').count().then((n) => !n), 4000, 50)
+    await M.tap()
+    ok(Math.abs((await box()).x - now.x) < 2, 'opened again: where it was put')
+    await M.close()
   })
 
   await part('no echo cancelling', async () => {
@@ -671,6 +685,9 @@ try {
       const fits = async (what) => {
         const bad = await p.evaluate(() => { const box = document.querySelector('.pt, .pt-bar'); return [...box.querySelectorAll('button, .pt-state, .pt-line, .talk-send, p')].filter((e) => { const r = e.getBoundingClientRect(); const in2 = e.closest('.pt-said'); return r.width && (r.left < -1 || r.right > innerWidth + 1 || (!in2 && (r.top < -1 || r.bottom > innerHeight + 1))) }).map((e) => e.className || e.tagName) })
         ok(!bad.length, `${look}: ${what}: all of it on the screen`, bad)
+        // (The shape, its words, what's said, what's to be sent, the buttons: none over another.)
+        const on = await p.evaluate(() => { const l = [...document.querySelectorAll('.pt .pt-top, .pt .pt-shape, .pt .pt-state, .pt .pt-line, .pt .pt-said, .pt > .talk-sends, .pt .pt-acts')].map((e) => [e.className, e.getBoundingClientRect()]); const out = []; l.forEach(([a, x], i) => l.slice(i + 1).forEach(([b, y]) => { const w = Math.min(x.right, y.right) - Math.max(x.left, y.left); const h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top); if (w > 1 && h > 1) out.push([a, b, Math.round(h)]) })); return out })
+        ok(!on.length, `${look}: ${what}: nothing over anything else`, on)
       }
       await p.locator('.topbar .pt-btn').click(); await is('listening'); await warm(); await sleep(500)
       const snap = async (n) => { await pic(n); await fits(n) }

@@ -64,6 +64,10 @@
 /* The card: under the top bar on the right on a computer; above the tabs, the phone's width less its
    margins, on a phone. Over what's there, never moving it. */
 .talk-card { position: fixed; z-index: 390; top: 58px; right: 16px; width: min(380px, calc(100vw - 32px)); max-height: min(70vh, 560px); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px; border-radius: 14px; background: var(--pane); border: 1px solid var(--line); box-shadow: var(--shadow-lg); color: var(--ink); overflow: hidden; }
+/* (While a meeting records: clear of its Pause and Stop.) */
+.talk-card.low { top: auto; bottom: 24px; }
+.talk-card:not(.phone) .talk-head { cursor: grab; touch-action: none; }
+.talk-card:not(.phone) .talk-head:active { cursor: grabbing; }
 .talk-card.phone { top: auto; left: 16px; right: 16px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); max-height: 62vh; }
 .talk-card.talk-only-sends { padding: 10px 12px; }
 .talk-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
@@ -146,7 +150,7 @@
 .pt-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--ink-3); }
 .pt-icon.on { color: var(--ink); }
 .pt-down { transform: rotate(90deg); }
-.pt-now { flex: 1 1 44%; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.pt-now { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .pt-shape-btn { padding: 0; border: 0; background: none; border-radius: 50%; }
 .pt-shape-btn:disabled { opacity: 1; }
 .pt-shape { --loud: 0; --size: 168px; --hole: 0; position: relative; display: grid; place-items: center; width: var(--size); height: var(--size); color: var(--ink-3); }
@@ -169,7 +173,7 @@
 .pt-shape.lost { color: var(--warning); }
 .pt-state { margin-top: 18px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
 .pt-line { margin-top: 4px; font-size: 15px; line-height: 1.4; color: var(--ink-3); max-width: 34ch; min-height: 1.4em; overflow-wrap: anywhere; }
-.pt-said { flex: 1 1 36%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; user-select: text; -webkit-user-select: text; width: 100%; max-width: 560px; margin: 0 auto; padding: 8px 0; font-size: 18px; line-height: 1.45; -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); }
+.pt-said { flex: 0 1 44%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; user-select: text; -webkit-user-select: text; width: 100%; max-width: 560px; margin: 0 auto; padding: 8px 0; font-size: 18px; line-height: 1.45; -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); }
 .pt-said p { margin: 0 0 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pt-you { color: var(--ink-3); }
 .pt-you.now { color: var(--ink); }
@@ -184,12 +188,12 @@
 .pt-act.on > span { background: var(--ink); color: var(--pane); }
 .pt-act:disabled { opacity: .45; }
 .pt.no-words .pt-shape { --size: 216px; }
-@media (max-height: 620px) and (orientation: portrait) { .pt-shape { --size: 128px; } .pt.no-words .pt-shape { --size: 168px; } .pt-state { margin-top: 10px; } }
+@media (max-height: 620px) and (orientation: portrait) { .pt-shape { --size: 128px; } .pt.no-words .pt-shape { --size: 168px; } .pt-state { margin-top: 10px; } .pt:has(> .talk-sends) .pt-shape { --size: 76px; } }
 /* On its side: the shape on the left, the words on the right, Mute and End under the shape. */
 @media (orientation: landscape) and (max-height: 520px) {
   .pt { display: grid; grid-template: "top top" 48px "now said" minmax(0, 1fr) "acts sends" auto / minmax(0, 1fr) minmax(0, 1.1fr); column-gap: 28px; }
   .pt.no-words { grid-template: "top" 48px "now" minmax(0, 1fr) "sends" auto "acts" auto / minmax(0, 1fr); }
-  .pt-top { grid-area: top; height: 48px; } .pt-now { grid-area: now; } .pt-said { grid-area: said; } .pt-acts { grid-area: acts; padding-top: 6px; } .pt > .talk-sends { grid-area: sends; }
+  .pt-top { grid-area: top; height: 48px; } .pt-now { grid-area: now; min-height: 0; } .pt-said { grid-area: said; } .pt-acts { grid-area: acts; padding-top: 6px; } .pt > .talk-sends { grid-area: sends; }
   .pt-shape, .pt.no-words .pt-shape { --size: 104px; } .pt-state { margin-top: 6px; font-size: 19px; } .pt-act { flex-direction: row; } .pt-act > span { width: 48px; height: 48px; }
 }
 /* Pulled down: a bar over the tabs, still going, with what's about to be sent. */

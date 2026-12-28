@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
 import { parseKey, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
@@ -224,8 +224,30 @@ export function convLine(s, c, phone = false) {
   return s.heard ? t('Go on, or say "that\'s all".') : t('Just talk. It answers when you pause.')
 }
 
+// The card moved out of the way, by its top: a conversation can be open a good while, over buttons you need. Where
+// it was put is kept till the window is loaded again.
+let put = null // { x, y }
+function useMoved(phone) {
+  const [at, setAt] = useState(put)
+  const down = (e) => {
+    if (phone || e.button !== 0 || e.target.closest('button')) return
+    e.preventDefault()
+    const c = e.currentTarget.parentElement.getBoundingClientRect()
+    const dx = e.clientX - c.left
+    const dy = e.clientY - c.top
+    // (Not over the top bar, where the desktop app takes the mouse for moving the window.)
+    const move = (m) => { put = { x: Math.max(8, m.clientX - dx), y: Math.max(54, m.clientY - dy) }; setAt(put) }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+  return { down, style: at && !phone ? { left: `min(${at.x}px, calc(100vw - 396px))`, top: `min(${at.y}px, calc(100vh - 300px))`, right: 'auto', bottom: 'auto' } : undefined }
+}
+
 // A conversation's card.
-function Conversation({ s, phone, onOpenChief, notes }) {
+function Conversation({ s, phone, onOpenChief, notes, meeting }) {
+  const moved = useMoved(phone)
   const c = s.conv || { state: 'ended' }
   const you = c.live || s.heard
   const it = s.report || forCard(s.answer)
@@ -233,8 +255,8 @@ function Conversation({ s, phone, onOpenChief, notes }) {
   useEffect(() => { const x = el.current; if (x) x.scrollTop = x.scrollHeight }, [it, you])
   const state = s.ended ? 'ended' : c.state
   return (
-    <div className={`talk-card tk-conv${phone ? ' phone' : ''}`} role="dialog" aria-label={t('Talk to Chief of Staff')} data-state={state} data-phase={s.phase} data-esc>
-      <div className="talk-head">
+    <div className={`talk-card tk-conv${phone ? ' phone' : meeting ? ' low' : ''}`} style={moved.style} role="dialog" aria-label={t('Talk to Chief of Staff')} data-state={state} data-phase={s.phase} data-esc>
+      <div className="talk-head" onPointerDown={moved.down}>
         <b className="talk-title">{onOpenChief ? <button type="button" className="link-btn" onClick={onOpenChief}>{t('Chief of Staff')}</button> : t('Chief of Staff')}</b>
         <button type="button" className="win-btn talk-x" onClick={endTalk} aria-label={t('End')} title={t('End the conversation')}><Icon name="x" size={13} /></button>
       </div>
@@ -272,6 +294,7 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys
   const status = useKeyStatus()
   const mic = useDictation(ofTalk)
   const answerEl = useRef(null)
+  const moved = useMoved(phone)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
   useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
@@ -292,7 +315,7 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys
     </>
   )
   if (phone && s.full) return <PhoneTalk s={s} mic={mic.phase} />
-  if (s.conv || s.ended === 'quiet') return <Conversation s={s} phone={phone} onOpenChief={onOpenChief} notes={notes} />
+  if (s.conv || s.ended === 'quiet') return <Conversation s={s} phone={phone} onOpenChief={onOpenChief} notes={notes} meeting={meeting} />
   const listening = mic.phase === 'opening' || mic.phase === 'listening'
   const writing = mic.phase === 'working'
   const held = s.sends.length > 0 && !writing && (!listening || s.follow)
@@ -310,8 +333,8 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys
   const busy = s.phase === 'asking' || (s.phase === 'answering' && !s.speaking)
   const shown = s.report || s.answer
   return (
-    <div className={`talk-card${phone ? ' phone' : ''}${listening ? ' on' : ''}`} role="dialog" aria-label={t('Talk to Chief of Staff')} data-mic={mic.phase} data-phase={s.phase} data-esc onPointerMove={keepCard} onFocus={keepCard}>
-      <div className="talk-head">
+    <div className={`talk-card${phone ? ' phone' : meeting ? ' low' : ''}${listening ? ' on' : ''}`} style={moved.style} role="dialog" aria-label={t('Talk to Chief of Staff')} data-mic={mic.phase} data-phase={s.phase} data-esc onPointerMove={keepCard} onFocus={keepCard}>
+      <div className="talk-head" onPointerDown={moved.down}>
         <span className={`talk-mark${listening ? ' on' : ''}`} aria-hidden="true"><Icon name={listening ? 'wave' : 'talk-back'} size={14} /></span>
         <b className="talk-title">{onOpenChief ? <button type="button" className="link-btn" onClick={onOpenChief}>{t('Chief of Staff')}</button> : t('Chief of Staff')}</b>
         <button type="button" className="win-btn talk-x" onClick={endTalk} aria-label={t('End')} title={t('End the conversation')}><Icon name="x" size={13} /></button>
