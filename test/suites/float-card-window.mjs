@@ -112,7 +112,7 @@ try {
   await ctx.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })); localStorage.setItem('cc-float-pin', '0') } catch { /* no storage */ } })
   const main = await el.firstWindow()
   await main.waitForLoadState('domcontentloaded')
-  // The main window recording this meeting, with a screen to watch (the card's Watch screen).
+  // The main window recording this meeting, with a screen to watch (the card's Watch a screen).
   const live = () => main.evaluate((id) => {
     clearInterval(window.__live)
     const ch = new BroadcastChannel('bridge-meetings')
@@ -351,7 +351,7 @@ try {
     const bad = []
     for (const k of KINDS.slice(1)) {
       if (!(await show(k))) { bad.push({ kind: k.name, shown: false }); continue }
-      if (k.open && !(await until(() => card.$('.fc-capture-line .cc-capture-seg'), 3000, 100))) bad.push({ kind: k.name, watch: 'no Notes, sound and screen' })
+      if (k.open && !(await until(() => card.$('.fc-modes button.fc-watch'), 3000, 100))) bad.push({ kind: k.name, watch: 'no Watch a screen' })
       const l = await until(async () => { const x = await look(); return whole(x) ? x : null }, 4000, 100) || await look()
       if (!whole(l) || l.past.length || l.cut.length) bad.push({ kind: k.name, ...l })
       if (k.open) await capture(`float-${lang}-open`)
