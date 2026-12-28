@@ -77,11 +77,12 @@ await part('two sides', async () => {
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"stand":"in"}')
     fs.mkdirSync(path.join(data, 'accounts', WORK), { recursive: true })
     fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify({ accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(Date.now() - 90 * DAY).toISOString() }], active: { claude: 'claude-default' }, names: { claude: 'Personal' } }))
+    // (On both, within one five minutes of a clock's: not known there, and Work's after it.)
     // (Each account's own folder has a note of what ran on it, as Claude Code leaves one.)
     const ran = (dir, s, ago) => { const d = path.join(dir, 'session-env', s), at = new Date(Date.now() - ago * DAY - 3 * 36e5); fs.mkdirSync(d, { recursive: true }); fs.utimesSync(d, at, at) }
     mine.forEach((s, i) => ran(path.join(home, '.claude'), s, 5 - i)); work.forEach((s, i) => ran(path.join(data, 'accounts', WORK), s, 5 - i))
     const now = Date.now()
-    fs.writeFileSync(path.join(data, 'account-use.json'), JSON.stringify({ panes: {}, sessions: {}, runs: { [both[0]]: [['claude-default', now - DAY - 3 * 36e5, now - DAY - 3 * 36e5 + 240000], [WORK, now - DAY - 3 * 36e5 + 300000, now - DAY]] } }))
+    fs.writeFileSync(path.join(data, 'account-use.json'), JSON.stringify({ panes: {}, sessions: {}, runs: { [both[0]]: [['claude-default', now - DAY - 3 * 36e5, now - DAY - 3 * 36e5 + 60000], [WORK, now - DAY - 3 * 36e5 + 60000, now - DAY]] } }))
     return {}
   } })
   // Claude Code: asked once (-p), it answers as the report's stand-in does, and notes whose sign-in it was.
@@ -103,7 +104,8 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
     await until(async () => (await me('/insights/story')).reads > 0, 60000, 300)
     ok((await me('/insights/story')).reads >= 8 && !(await me('/insights/story')).sides?.length, 'two accounts and no space kept on either: one page, and nothing more to pick', (await me('/insights/story')).sides)
     // A space that stays on Work.
-    await kit.api('/agents/launch', { kind: 'claude', cwd: path.join(home, 'code', 'harbor'), prompt: 'busy 1', label: 'One', newSpace: 'Office' })
+    fs.mkdirSync(path.join(home, 'code', 'dock'), { recursive: true })
+    await kit.api('/agents/launch', { kind: 'claude', cwd: path.join(home, 'code', 'dock'), prompt: 'busy 1', label: 'One', newSpace: 'Office' })
     const office = await until(async () => (await kit.api('/fleet')).workspaces?.find((x) => x.label === 'Office'), 30000)
     await kit.api(`/workspaces/${encodeURIComponent(office.id)}/account`, { kind: 'claude', account: WORK })
     await until(async () => (await kit.api('/chat/models')).models.some((m) => m.id === 'cli:claude'), 60000, 1000)
@@ -115,7 +117,7 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
     await w.go()
     const { p } = w
     ok(await p.locator('.rp-side .ch-btn').count() === 1 && await w.says(p.locator('.rp-side .ch-btn')) === 'Personal', 'one small picker, by the account\'s own name', await w.says(p.locator('.rp-end')))
-    ok(/1 conversation isn't in any report: Bridge AI can't tell which account it was on\./.test(await w.says(p.locator('.rp-head'))), 'and one that ran on both is in neither, which is said', await w.says(p.locator('.rp-head')))
+    ok(/1 conversation isn't in any report: it ran on two accounts, or Bridge AI can't tell which\./.test(await w.says(p.locator('.rp-head'))), 'and one that ran on both is in neither, which is said', await w.says(p.locator('.rp-head')))
     await w.press(w.row.locator('[data-write="first"]'))
     await visible(w.dlg.locator('[data-goes]'))
     ok(/Claude Code is asked on your account Personal, and on no other\./.test(await w.says(w.dlg)) && /Keys and passwords Bridge AI recognizes are taken out first/.test(await w.says(w.dlg)), 'what goes: through which account, and that recognized keys are taken out', await w.says(w.dlg))
@@ -166,6 +168,13 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
       if (o.phone) { const x = await phoneFaults(m.p, '.rp'); ok(!Object.keys(x).length, `phone${o.mode ? ', dark' : ''}: the picker and the rest fit`, x) }
       await m.ctx.close()
     }
+    // (A long name for one, on a narrow phone.)
+    const n = await open(kit, { phone: true, change: (c) => changeAnswer(c, /\/api\/insights\/story(\?.*)?$/, (x) => ({ ...x, sides: (x.sides || []).map((y) => ({ ...y, name: `${y.name} for the harbor office and everyone in it` })) })) })
+    await n.p.setViewportSize({ width: 320, height: 640 }); await n.go()
+    const f = await phoneFaults(n.p, '.rp'), over = await n.p.evaluate(() => { const r = document.querySelector('.rp-end').getBoundingClientRect(); return { left: r.left, right: r.right, wide: innerWidth } })
+    ok(!Object.keys(f).length && over.left >= 0 && over.right <= over.wide, 'a long name at 320 px ends in "…", with the buttons beside it', [f, over])
+    await shot(n.p, `${tag}sides-phone-long`)
+    await n.ctx.close()
     // Delete This Record: both.
     await me('/insights/you/record', undefined, 'DELETE')
     ok(!fs.existsSync(path.join(dir, 'sides', WORK, 'story.json')) && !fs.existsSync(path.join(dir, 'story.json')) && !(await me(`/insights/story${S}`)).weekly, 'Delete This Record takes both sides\'', fs.existsSync(path.join(dir, 'sides')) && fs.readdirSync(path.join(dir, 'sides'), { recursive: true }))
@@ -227,8 +236,8 @@ await part('who writes it', async () => {
     await rule.scrollIntoViewIfNeeded(); await p.waitForTimeout(200)
     await shot(p, `${tag}who-rule`)
 
-    // It isn't running.
-    talk(home, path.join(home, 'code', 'harbor'), 0, [['Move the buoy list'], ['No, only the red ones'], ['Good']])
+    // It isn't running, with something new to read since. (Over as this is written.)
+    talk(home, path.join(home, 'code', 'harbor'), -0.1192, [['Move the buoy list'], ['No, only the red ones'], ['Good']])
     await kit.api('/insights?refresh=1'); up = false
     await until(async () => (await me('/insights/story/plan')).why === 'missing', 15000, 500)
     await p.reload(); await w.go()

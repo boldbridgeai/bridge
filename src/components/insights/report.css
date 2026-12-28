@@ -128,6 +128,9 @@ div.rp-by > span { display: block; } div.rp-by > .rp-new { display: flex; }
 .ip.phone .rp { gap: 38px; }
 .ip.phone .rp-head { margin-bottom: -18px; }
 .ip.phone .rp-head h1 { font-size: 24px; }
+/* (With an account to pick: that and the buttons over the title, so the lines under it have the page's width.) */
+.ip.phone .rp-head:has(.rp-side) { flex-direction: column-reverse; align-items: stretch; gap: 14px; }
+.ip.phone .rp-head:has(.rp-side) .rp-end > .rp-side { margin-right: auto; } .ip.phone .rp-side .ch-btn { max-width: min(230px, 60vw); }
 .ip.phone .rp-head .in-share-btn { font-size: 0; gap: 0; min-width: 40px; justify-content: center; }
 .ip.phone .rp-glance { padding: 18px 16px; border-radius: 16px; }
 .ip.phone .rp-glance p { font-size: 15px; }

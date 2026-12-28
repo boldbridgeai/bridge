@@ -8,8 +8,9 @@
 // an account of its own there's only that one, and nothing here shows.
 //
 // Whose a conversation is: the side of the account it ran on, when that's known; else its space's, else its
-// folder's. One that ran on two sides, or that nothing tells, is on neither (null): it's in no report, and
-// the page says how many there are.
+// folder's. One that ran on two sides, at any time, or that nothing tells, is on neither (null): it's in no
+// report, and the page says how many there are. So is one of which only some of the time is known, where its
+// space or folder says another side than that.
 import * as accounts from './accounts.js'
 import * as spaceAccounts from './spaceaccounts.js'
 import * as spaceMemory from './spacememory.js'
@@ -68,11 +69,12 @@ export function sorter(all = sides()) {
   }
   return (s) => {
     const ran = (s.accounts || []).filter(([id, ms]) => real(id) && (ms > 0 || s.accounts.length === 1)).map(([id]) => id)
-    const on = new Set(ran.map((id) => own.find((g) => g.ids.has(id))?.id || MAIN))
-    if (on.size === 1) return [...on][0]
+    const on = new Set([...ran, ...(s.ever || [])].map((id) => own.find((g) => g.ids.has(id))?.id || MAIN))
     if (on.size > 1) return null
-    if (s.space || s.spaceName) return spaceOf(s.space, s.spaceName)?.g.id || (s.spaceName ? usually : byFolder(s.cwd) ?? null)
-    return byFolder(s.cwd) ?? null
+    const kept = s.space || s.spaceName ? spaceOf(s.space, s.spaceName)?.g.id || (s.spaceName ? usually : byFolder(s.cwd)) : byFolder(s.cwd)
+    if (!on.size) return kept ?? null
+    const [one] = on
+    return (s.accounts || []).some(([id, ms]) => !real(id) && ms > 0) && kept !== undefined && kept !== one ? null : one
   }
 }
 // Made on that side's own account, and no other's, whatever limit it's at (accounts.js withAccounts).

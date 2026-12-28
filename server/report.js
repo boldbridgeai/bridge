@@ -139,18 +139,22 @@ const gone = (id, model, what) => {
 async function modelsFor(side, fresh = false) {
   const all = await o.ai.models({ fresh })
   const may = (m) => o.ai.can(m.id) && (m.id !== 'cli:claude' || !!side.claude)
-  return { can: all.filter(may), not: [...new Set(all.filter((m) => !may(m)).map((m) => o.ai.provider(m.id)))] }
+  return { can: all.filter(may), shut: new Set(all.filter((m) => !may(m)).map((m) => m.id)), not: [...new Set(all.filter((m) => !may(m)).map((m) => o.ai.provider(m.id)))] }
 }
 const named = (id, model) => ({ id, ...(model ? { model } : {}), local: o.ai.local(id), label: o.ai.name(id, model) })
 // ask: { who, takes } as you've just agreed to, or neither for the last report's own. -> { id, label,
 // local, takes: { id, model, label, local }, before: who took them last, when that's another provider's }, or why not.
 async function pick(side, { who = null, takes = null } = {}, { fresh = false, propose = false } = {}) {
   const r = kept(side.id)
-  const { can, not } = await modelsFor(side, fresh)
+  const { can, shut, not } = await modelsFor(side, fresh)
   const has = (id) => can.some((m) => m.id === id)
   let id = who || r?.who || null
   if (!id && propose) { const first = await o.ai.first().catch(() => null); id = has(first) ? first : can[0]?.id || null }
+  // (The list is up to a minute old. One on this computer may have been stopped since, and one that wasn't
+  // there may be running now: looked for again before either is said.)
+  if (!fresh && id && !shut.has(id) && (o.ai.local(id) || !has(id))) return pick(side, { who, takes }, { fresh: true, propose })
   if (!id) throw Object.assign(fail(can.length ? 'Choose which model writes it first.' : not.length ? `${ask.listed(not)} can't be held to reading and answering only, so they aren't used for this. Sign in to Claude Code, run a model on this computer, or add a provider's key in Model Providers.` : 'Nothing can write it yet: sign in to Claude Code, run a model on this computer, or add a provider\'s key in Model Providers.', 409, can.length ? 'who' : 'model'), { data: { not } })
+  if (shut.has(id)) throw Object.assign(fail(id === 'cli:claude' ? 'There\'s no Claude Code account for this side of your work, so nothing was sent.' : `${o.ai.name(id)} can't be held to reading and answering only, so nothing was sent to it.`, 409, 'missing'), { data: { model: o.ai.name(id), what: 'writes' }, can: can.map((m) => m.id) })
   if (!has(id)) throw Object.assign(gone(id, null, 'writes'), { can: can.map((m) => m.id) })
   // The note taker: the last report's, while its writer is the same; else the one proposed, which is
   // another provider's only once you've been shown it (takes).

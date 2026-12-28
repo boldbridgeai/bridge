@@ -563,6 +563,7 @@ async function gather(since) {
       const id = who[s.kind](s.sessionId, b0)
       s.acct[id] = (s.acct[id] || 0) + ms
     }
+    s.ever = who[s.kind].ever(s.sessionId)
   }
   // A Codex file that carries on a rewound conversation is part of that conversation.
   const index = new Map(all.map((s) => [`${s.kind}:${s.sessionId}`, s]))
@@ -577,6 +578,7 @@ async function gather(since) {
     for (const [f, at] of Object.entries(s.touched)) r.touched[f] = [...(r.touched[f] || []), ...at]
     for (const k of ['you', 'tools', 'files', 'failed', 'declined', 'stopped', 'tokens']) r[k] += s[k]
     if (r.acct) for (const [id, ms] of Object.entries(s.acct || {})) r.acct[id] = (r.acct[id] || 0) + ms
+    if (r.ever) r.ever = [...new Set([...r.ever, ...(s.ever || [])])]
     if (s.end > r.end) { r.end = s.end; r.reply = s.reply || r.reply; if (s.prompts.length) r.prompts[Math.min(3, r.prompts.length)] = s.prompts.at(-1) }
     r.forks = [...(r.forks || []), s.sessionId]
     index.set(`${s.kind}:${s.sessionId}`, r)

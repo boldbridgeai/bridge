@@ -45,7 +45,7 @@ const LEAST = 3 // conversations worth reading, for a report to say more than th
 
 // Who wrote it, when and from what; or what the page goes by without one.
 export function By({ r, writing: { data, plan, press } }) {
-  const lost = data.unknown > 0 && data.sides?.length > 1 && <p className="rp-by" data-unknown>{data.unknown === 1 ? t('1 conversation isn\'t in any report: Bridge AI can\'t tell which account it was on.') : t('{n} conversations aren\'t in any report: Bridge AI can\'t tell which account they were on.', { n: num(data.unknown) })}</p>
+  const lost = data.unknown > 0 && data.sides?.length > 1 && <p className="rp-by" data-unknown>{data.unknown === 1 ? t('1 conversation isn\'t in any report: it ran on two accounts, or Bridge AI can\'t tell which.') : t('{n} conversations aren\'t in any report: they ran on two accounts, or Bridge AI can\'t tell which.', { n: num(data.unknown) })}</p>
   if (!r.by) return <>{counted(r.n) && <p className="rp-by">{t('From {what}, counted on this computer.', { what: counted(r.n) })}</p>}{lost}</>
   const again = !data.job && data.words && data.new > 0 && plan?.ok
   return <>
