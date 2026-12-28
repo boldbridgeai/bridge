@@ -39,7 +39,7 @@
    both, the branch goes and the folder stays (a phone's header). */
 .console .path-chip { flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
 .console .path-chip > svg { flex: none; margin-block: 4px; }
-.console .path-chip > span { flex: 1 1 60px; max-width: max-content; line-height: 18px; }
+.console .path-chip > span { flex: 1 1 min(60px, 100% - 16px); min-width: 0; max-width: max-content; line-height: 18px; }
 .console .path-chip > .pc-git { flex: 0 1 auto; min-width: 0; max-width: 60%; height: 18px; }
 .console .pc-git > :not(.cut) { flex: none; }
 @container (max-width: 880px) {
