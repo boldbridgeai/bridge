@@ -199,7 +199,7 @@ export function useLoud(state) {
 function Mark({ state }) {
   const el = useLoud(state)
   return (
-    <span ref={el} className={`tk-mark ${state}`} aria-hidden="true">
+    <span ref={el} className={`tk-mark s-${state}`} aria-hidden="true">
       {state === 'speaking' ? <span className="tk-bars"><i /><i /><i /><i /><i /></span>
         : state === 'thinking' ? <span className="tk-dots"><i /><i /><i /></span>
           : <Icon name={state === 'paused' ? 'pause' : state === 'muted' || state === 'lost' || state === 'ended' ? 'mic-off' : 'mic'} size={22} />}

@@ -99,5 +99,5 @@ function Act({ icon, label, on, disabled, onClick }) {
 function Shape({ state }) {
   const el = useLoud(state)
   const icon = state === 'muted' || state === 'lost' || state === 'ended' ? 'mic-off' : state === 'paused' ? 'pause' : null
-  return <span ref={el} className={`pt-shape ${state}`} aria-hidden="true"><i /><b />{icon && <Icon name={icon} size={30} />}</span>
+  return <span ref={el} className={`pt-shape s-${state}`} aria-hidden="true"><i /><b />{icon && <Icon name={icon} size={30} />}</span>
 }
