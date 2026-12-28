@@ -8512,7 +8512,7 @@ function settingsThatMay(req, p) {
     const group = v && typeof v === 'object' && !Array.isArray(v)
     for (const [f, x] of group ? Object.entries(v) : [[null, v]]) {
       const next = { ...take, [k]: f === null ? v : { ...take[k], [f]: x } }
-      try { check(next); take = next } catch (e) { const at = f === null ? k : `${k}.${f}`; left.push({ name: NAMED_SETTINGS[at] || `"${at}"`, why: e.message }) }
+      try { check(next); take = next } catch (e) { const at = f === null ? k : `${k}.${f}`; left.push({ name: NAMED_SETTINGS[at] || `"${at}"`, why: e.message.replace(/, so nothing was saved\.$/, '.') }) }
     }
   }
   return { take, left }
