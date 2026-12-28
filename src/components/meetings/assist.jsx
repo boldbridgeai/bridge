@@ -131,17 +131,19 @@ export function AssistPane({ id, data, onChange, onMsg }) {
     <div className="mt-assist">
       <div className="mt-phead">
         <Icon name="wand" size={13} className="mt-assist-wand" />
-        <label className="mt-assist-on" title={t('AI Assist: while it records, a model reads along and suggests what to ask or check next')}>
-          <input type="checkbox" checked={on} onChange={toggle} disabled={busy === 'on'} />
-          <b>{t('Suggest what to ask')}</b>
-        </label>
-        <span className="muted small">{on ? (data.assisting ? t('Reading along…') : live ? (data.assistAt ? t('Looked at {time}. It looks again {every}.', { time: fmtTime(data.assistAt), every }) : t('It looks once there\'s something to go on, {every}.', { every })) : t('On for this meeting')) : t('Off')}</span>
+        {live ? (
+          <label className="mt-assist-on" title={t('AI Assist: while it records, a model reads along and suggests what to ask or check next')}>
+            <input type="checkbox" checked={on} onChange={toggle} disabled={busy === 'on'} />
+            <b>{t('Suggest what to ask')}</b>
+          </label>
+        ) : <b className="mt-assist-on">{t('Suggest what to ask')}</b>}
+        <span className="muted small">{!live ? (items.length ? t('From while the meeting recorded') : '') : on ? (data.assisting ? t('Reading along…') : data.assistAt ? t('Looked at {time}. It looks again {every}.', { time: fmtTime(data.assistAt), every }) : t('It looks once there\'s something to go on, {every}.', { every })) : t('Off')}</span>
         <span className="mt-grow" />
-        {(on || live) && <button type="button" className="btn small" onClick={now} disabled={!!busy || data.assisting} title={t('Suggest something now, from what has been said and the files')}><Icon name="wand" size={12} /> {busy === 'now' || data.assisting ? t('Thinking…') : t('Suggest now')}</button>}
+        {live && <button type="button" className="btn small" onClick={now} disabled={!!busy || data.assisting} title={t('Suggest something now, from what has been said and the files')}><Icon name="wand" size={12} /> {busy === 'now' || data.assisting ? t('Thinking…') : t('Suggest now')}</button>}
       </div>
-      {(on || items.length > 1) && (
+      {((on && live) || items.length > 1) && (
         <div className="mt-assist-opts">
-          {on && (
+          {on && live && (
             <label className="mt-assist-level" title={t('How often it suggests something, in every meeting')}>
               <small>{t('How often')}</small>
               <input type="range" min={0} max={2} step={1} value={LEVELS.indexOf(lv)} onChange={(e) => pickLevel(Number(e.target.value))} aria-label={t('How often AI Assist suggests something')} aria-valuetext={t(LEVEL[lv])} />
