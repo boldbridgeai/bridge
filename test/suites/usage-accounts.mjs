@@ -13,7 +13,7 @@
 //   Insights (server/insights.js), by the same rule: each account's conversations and Not known
 //     for the ones nothing records (never your usual login's), a conversation that moved counted
 //     on each account it ran on; the write-up's digest says the same; the Usage tab's By account
-//     tokens are the bars' to the token; Insights' By account has Not known too.
+//     tokens are the bars' to the token; Overview's By Account has Not known too.
 //   Live: an agent Bridge AI starts on Work and sees running goes to Work; a one-off answer
 //     (a question asked through Claude Code) is noted on the account it ran on.
 //   Colors: each account has its own by default (in the order added), the same in every list; one
@@ -374,21 +374,22 @@ try {
       await sleep(300)
       await shot(p, `${tag}usage-accounts-settings`)
       await p.locator('button[aria-label="Close settings"]').click().catch(() => p.keyboard.press('Escape'))
-      // Insights › Usage (stats, patterns, history): its By account card, each in its color.
+      // Insights › Usage (stats, patterns, history): its By Account part, each in its color.
       const again = await openUsage(p)
       await again.locator('button', { hasText: 'Stats, patterns and history' }).first().click()
-      const byAcct = p.locator('.ustats .us-card', { has: p.locator('h4', { hasText: /^By account$/ }) })
+      const byAcct = p.locator('.ip .ustats [data-section="accounts"]')
       await byAcct.waitFor({ timeout: 20000 })
       const sws = byAcct.locator('.us-sw')
-      ok(!!(await until(async () => (await sws.count()) >= 2, 8000)) && await bg(byAcct.locator('.us-row', { hasText: 'Work' }).locator('.us-sw')) === want7, `${t}: Insights › Usage's By account card has each account in its color, Work's Violet`, await byAcct.innerText().catch(() => ''))
+      ok(!!(await until(async () => (await sws.count()) >= 2, 8000)) && await bg(byAcct.locator('.in-row', { hasText: 'Work' }).locator('.us-sw')) === want7, `${t}: Insights › Usage's By Account has each account in its color, Work's Violet`, await byAcct.innerText().catch(() => ''))
       await byAcct.scrollIntoViewIfNeeded()
       await sleep(300)
       const unknownRow = byAcct.locator(`li[data-acct="?"]`)
       ok(/Not known/.test(await unknownRow.innerText().catch(() => '')) && await bg(unknownRow.locator('.us-sw')) === grey, `${t}: and Not known, in grey`, await byAcct.innerText().catch(() => ''))
       await shot(p, `${tag}usage-accounts-stats`)
-      // Insights › Agents: By account, with Not known.
-      await p.locator('.ip .pane-head [data-view="agents"]').click()
-      const insBy = p.locator('.ip .ins-split', { has: p.locator('h4', { hasText: /^By account$/ }) })
+      // Insights › Overview, under More: By Account, with Not known.
+      await p.locator('.ip .pane-head [data-view="overview"]').click()
+      await p.locator('.ip .in-more-btn').click()
+      const insBy = p.locator('.ip [data-section="accounts"]')
       await insBy.waitFor({ timeout: 20000 })
       ok(!!(await until(async () => /Not known/.test(await insBy.innerText()) && /Main/.test(await insBy.innerText()), 10000)), `${t}: Insights' By account has Not known too`, await insBy.innerText().catch(() => ''))
       await insBy.scrollIntoViewIfNeeded()

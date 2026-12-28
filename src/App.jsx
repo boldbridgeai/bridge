@@ -1129,7 +1129,7 @@ function App() {
     window.addEventListener('bridge-new-routine', on)
     return () => window.removeEventListener('bridge-new-routine', on)
   }, [])
-  // A new agent, its dialog filled in (Insights › What You Can Do Better: on its own branch).
+  // A new agent, its dialog filled in (Insights › Worth Trying: on its own branch).
   useEffect(() => {
     const on = (e) => setNewAgent({ mode: 'project', ...(e.detail || {}) })
     window.addEventListener('bridge-new-agent', on)
@@ -1353,7 +1353,7 @@ function App() {
     // On a phone, every agent's terminal, live (a computer has the Herdr view, or each agent's own).
     !wide && !cloudOnly && { id: 'a:terminals', label: t('Terminals'), sub: t('Every agent\'s terminal, live'), icon: 'terminal', keywords: 'terminal terminals shell panes herdr live console', run: () => setMtab('terminals') },
     // Insights: every session with your coding agents, your week and a picture of it to share.
-    !cloudOnly && { id: 'a:coding-insights', label: t('Insights'), sub: t('Your sessions with every coding agent, and your week'), icon: 'sparkle', keywords: 'insights sessions hours projects week weekly recap share card claude code codex cursor coding agents time spent', run: () => openAgent('view:insights') },
+    !cloudOnly && { id: 'a:coding-insights', label: t('Insights'), sub: t('What your agents got done, your meetings and usage'), icon: 'sparkle', keywords: 'insights sessions hours projects week weekly recap share card claude code codex cursor coding agents time spent', run: () => openAgent('view:insights') },
     // Open Models: the open models this computer can run, downloaded and to download.
     !cloudOnly && { id: 'a:open-models', label: t('Open Models'), sub: t('Models that run on this computer, free and offline'), icon: 'cube', keywords: 'open models local model offline private hugging face download gemma llama gpt-oss phi granite nemotron gguf llama.cpp ollama lm studio run on this computer', run: () => openModels() },
     !cloudOnly && { id: 'a:issues', label: t('Issues'), icon: 'issue', keywords: 'github issues pull requests pr checks ci review comments merge fix the checks', run: openIssues },

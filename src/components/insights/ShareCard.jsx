@@ -5,7 +5,7 @@ import { t, locale } from '../../i18n/index.js'
 import { add as count } from '../../counts.js'
 import { download } from '../../download.js'
 import { canShareOut, shareOut, shareFile } from '../../share/out.js'
-import { range, hours } from './week.js'
+import { range, hours, num } from './week.js'
 import { time } from './charts.jsx'
 
 // Share Your Week: the week's recap as a picture, for X and the like. It says the sessions, hours
@@ -143,8 +143,11 @@ export async function draw(w) {
   return new Promise((resolve, reject) => cv.toBlob((b) => (b ? resolve(b) : reject(new Error(t('The picture couldn\'t be made here.')))), 'image/png'))
 }
 
-// Your own numbers for the week (server/insightsyou.js), each only once ticked.
+// What got finished and your own numbers for the week (server/insightsyou.js), each only once ticked.
 const ownOf = (w) => (w ? [
+  w.done?.merged > 0 && { id: 'merged', name: t('Pull requests merged'), value: num(w.done.merged), label: w.done.merged === 1 ? t('PR merged') : t('PRs merged') },
+  !w.done?.merged && w.done?.opened > 0 && { id: 'opened', name: t('Pull requests opened'), value: num(w.done.opened), label: w.done.opened === 1 ? t('PR opened') : t('PRs opened') },
+  w.done?.commits > 0 && { id: 'commits', name: t('Commits'), value: num(w.done.commits), label: w.done.commits === 1 ? t('commit') : t('commits') },
   w.you.min > 0 && { id: 'you', name: t('Your time in Bridge AI'), value: time(w.you.min * 60000), label: t('of my own time') },
   w.away.ms > 0 && { id: 'away', name: t('Agents\' time while you were away'), value: time(w.away.ms), label: t('while I was away') },
   w.saved.enough && w.saved.ms > 0 && { id: 'saved', name: t('Time saved, an estimate'), value: `~${time(w.saved.ms)}`, label: t('saved (estimate)') },
@@ -244,7 +247,7 @@ export default function ShareCard({ week, mine = null, which, phone = false, onC
         )}
         {offered.length > 0 && (
           <fieldset className="ip-pick ip-pick-own">
-            <legend>{t('Your time')}</legend>
+            <legend>{t('Your numbers')}</legend>
             {offered.map((x) => (
               <label key={x.id} className="ip-pick-row">
                 <input type="checkbox" checked={own.includes(x.id)} disabled={full && !own.includes(x.id)} onChange={(e) => setOwn((l) => (e.target.checked ? [...l, x.id] : l.filter((y) => y !== x.id)))} />

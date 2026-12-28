@@ -1,9 +1,10 @@
-// Insights › What You Can Do Better: at most three suggestions from the week's numbers (mynumbers.js),
+// Insights › Overview, Worth Trying: at most three suggestions from the week's numbers (mynumbers.js),
 // by rules, no model: each has the number behind it and one thing that does something about it here. A
-// rule with too little to go by, or whose button would do nothing on this computer, says nothing.
+// rule with too little to go by, or whose button would do nothing on this computer, says nothing. They're
+// about how the agents are set to work; none counts your hours or says how you did.
 //
-// Work on This makes one your focus: its number when you began, and each week's since, whichever way
-// it went. Only whole weeks are compared: begun in one that isn't (a new install's first), its first
+// Keep an Eye on This makes one your focus: its number when you began, and each week's since, whichever
+// way it went. Only whole weeks are compared: begun in one that isn't (a new install's first), its first
 // whole week is the number to go by. Not Now puts one away for four weeks. Remember This writes a
 // pattern, or a focus you finished, down as one line, the one shown beside it: to a project's memory
 // through To Keep, or to About You; one at a time, when you press it (insightsyou.js). (The page says
@@ -24,6 +25,9 @@ const full = (w) => w.you.kept === 'all'
 export const RULES = [
   { id: 'waiting', up: false, act: (can) => (can.notify ? 'notifications' : can.access ? 'access' : null),
     when: (w) => (w.agents.waiting >= 2 * H && w.agents.asks >= 5 ? { asks: w.agents.asks } : null) },
+  // (Told the same thing again and again in one project: a rule in its memory is given to every agent.)
+  { id: 'stopped', up: false, act: (can, p) => (p && can.memoryOf?.(p.dir) ? 'rule' : null),
+    when: (w) => (figure(w, 'stopped') >= 5 ? {} : null) },
   { id: 'open', up: false, act: (can) => (can.agents ? 'todos' : null),
     when: (w, can) => (can.open >= 3 ? {} : null) },
   { id: 'away', up: true, act: (can) => (can.routines ? 'routine' : null),
@@ -62,13 +66,19 @@ export function suggest(b, can, y, now = Date.now()) {
 }
 function candidate(r, b, w, can) {
   const why = r.when(w, can)
-  const act = why && r.act(can)
+  const project = why && projectOf(r, w)
+  const act = why && r.act(can, project)
   const value = why && valueOf(r, w, can)
-  return act && value != null ? { id: r.id, value, act, up: r.up, ...why, week: w.from, last: w === b.last, project: projectOf(r, w) } : null
+  return act && value != null ? { id: r.id, value, act, up: r.up, ...why, week: w.from, last: w === b.last, project } : null
 }
 // The one project it's about, when most of it was there (its folder), else null: then it's about how
 // you work.
 function projectOf(r, w) {
+  if (r.id === 'stopped') {
+    const all = figure(w, 'stopped')
+    const [[dir, n] = []] = Object.entries(w.done.places).filter(([k]) => k).map(([k, v]) => [k, v[4]]).sort((a, b) => b[1] - a[1])
+    return dir && n >= 5 && n / all >= 0.6 ? { dir, name: placeName(dir), value: n } : null
+  }
   if (r.id !== 'waiting' || !(w.agents.waiting > 0)) return null
   const [[dir, ms] = []] = Object.entries(w.agents.waitPlaces).filter(([k]) => k).sort((a, b) => b[1] - a[1])
   return dir && ms / w.agents.waiting >= 0.7 ? { dir, name: placeName(dir), value: Math.round((ms / H) * 10) / 10 } : null
@@ -88,7 +98,7 @@ export function progress(b, can, y) {
   const weeks = all.slice(-12)
   const end = weeks.at(-1)
   const better = !end || end.value === base ? null : (end.value > base) === r.up
-  return { id: f.id, at: f.at, base, up: r.up, act: r.act(can), weeks, now: valueOf(r, b.now, can), better, same: !!end && end.value === base, ...(first ? { began: first.from } : {}) }
+  return { id: f.id, at: f.at, base, up: r.up, act: r.id === 'stopped' ? null : r.act(can), weeks, now: valueOf(r, b.now, can), better, same: !!end && end.value === base, ...(first ? { began: first.from } : {}) }
 }
 // The first whole week of a focus begun in one that wasn't, once it's over: kept as its number.
 export function settle(b, can, y) {
@@ -130,6 +140,7 @@ export function notNow(id, now = Date.now()) {
 // The line Remember This keeps, in English as memory is: only these words and the week's numbers.
 export const LINES = {
   waiting: (v) => `Agents waited ${v} h for my answers in a week, so ask me early, and all at once.`,
+  stopped: (v) => `I stopped agents or turned down what they asked ${v} times in a week: say what you're about to change before you do.`,
   open: (v) => `I had ${v} action items from meetings that no agent had: offer to take them on.`,
   away: (v) => `Agents did ${v} h of work in a week while I was away: suggest longer tasks to leave running.`,
   together: () => 'I mostly run one agent at a time: say when a task could be split between two.',
@@ -138,6 +149,7 @@ export const LINES = {
 }
 const FINISHED = {
   waiting: (a, b) => `I worked on answering agents sooner: they waited ${a} h a week for me when I began, and ${b} h by the end.`,
+  stopped: (a, b) => `I worked on giving agents clearer rules: I stopped or turned them down ${a} times a week when I began, and ${b} by the end.`,
   open: (a, b) => `I worked on handing action items to agents: ${a} had no agent when I began, and ${b} by the end.`,
   away: (a, b) => `I worked on leaving agents work to do while I'm away: ${a} h a week when I began, and ${b} h by the end.`,
   together: (a, b) => `I worked on running agents side by side: ${a} h a week when I began, and ${b} h by the end.`,
@@ -149,6 +161,7 @@ const FINISHED = {
 // what's kept is what was shown. -> { text, project } (project: { dir, name }, or null).
 export function lineOf(s, keepable = () => true) {
   const p = s.project && keepable(s.project.dir) ? s.project : null
+  if (p && s.id === 'stopped') return { text: `Agents here were stopped or turned down ${p.value} times in the week of ${s.week}: say what you're about to change before you do.`, project: { dir: p.dir, name: p.name } }
   return p ? { text: `Agents here waited ${p.value} h for answers in the week of ${s.week}: ask early, and all at once.`, project: { dir: p.dir, name: p.name } } : { text: LINES[s.id](s.value), project: null }
 }
 export const doneLine = (d) => ({ text: FINISHED[d.id](d.base, d.last), project: null })
@@ -179,6 +192,8 @@ export function digest(b, can, y) {
   const n = (w, name) => {
     const f = (k) => figure(w, k)
     const parts = [
+      f('merged') && `${f('merged')} pull requests merged`, f('opened') && `${f('opened')} pull requests opened`, f('commits') && `${f('commits')} commits`,
+      f('stopped') && `agents stopped or turned down ${f('stopped')} times`,
       f('you') != null && `${f('you')} h of theirs in Bridge AI`, `${f('agents')} agent hours, ${f('away')} h of them while they were away${w.away.longest ? ` (longest stretch ${Math.round((w.away.longest.ms / H) * 10) / 10} h)` : ''}`,
       `agents waited ${f('waiting')} h for them (${w.agents.asks} times)`, w.away.most && `${w.away.most} agents at once at most, ${w.away.typical} typically`,
       f('remote') != null && `${f('remote')} h from a phone or another computer`, f('answers') != null && `${f('answers')} questions answered`,
@@ -187,7 +202,7 @@ export function digest(b, can, y) {
     return `${name} (${w.from} to ${w.to}): ${parts.join('; ')}.`
   }
   const p = progress(b, can, y)
-  const FOCUS = { waiting: 'agents waiting less for their answers (hours a week)', open: 'action items from meetings with no agent (how many)', away: 'agents working while they\'re away (hours a week)', together: 'running agents side by side (hours a week)', answers: 'being asked less by agents (answers a week)', dictated: 'dictating instead of typing (words a week)' }
+  const FOCUS = { waiting: 'agents waiting less for their answers (hours a week)', stopped: 'agents needing to be stopped less (times a week)', open: 'action items from meetings with no agent (how many)', away: 'agents working while they\'re away (hours a week)', together: 'running agents side by side (hours a week)', answers: 'being asked less by agents (answers a week)', dictated: 'dictating instead of typing (words a week)' }
   return [
     'Their own time, as Bridge AI keeps it on their computer (numbers only):', n(b.last, 'Last week'), n(b.now, 'This week so far'),
     p && `What they're working on: ${FOCUS[p.id]}. ${p.base == null ? 'They began this week, so there\'s no whole week to go by yet' : `${p.base} when they began${p.weeks.length ? `, then ${p.weeks.map((x) => x.value).join(', ')}` : ', no full week since yet'}`}. Say how that's going, and don't suggest dropping it for something else.`,

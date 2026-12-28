@@ -66,6 +66,13 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **A new agent opens as soon as it has started**, wherever it's started from. Bridge AI waited more than a second first.
 - **Your first message is in the chat from the moment it opens**, marked Sent. It said No messages yet until the agent's log had it.
 - **Your agents are in sight when Bridge AI opens**: with four or more, Studio, Tools, Computer Use, Insights and Open Models start under More in the sidebar, as on a phone. Open or fold More yourself and it stays that way.
+- **Insights has three tabs in one design**: Overview, Meetings and Usage, each with a period to pick, the most useful thing about it in a line, a few numbers beside the period before, and a chart. Overview takes the place of You and Agents.
+- **Overview opens with what your agents got done**: pull requests merged or opened, commits, files changed, their longest stretch on their own, or where they waited for you. It's counted on this computer from your agents' logs, with no model asked. Each project shows what was finished in it.
+- **Worth Trying** in Overview gives up to three suggestions from the week's numbers, each with one button that does it. One is new: give a project a rule when its agents are often stopped or turned down.
+- **The 40-hour work week is gone from Insights**, and the hours "left" of it. Time Saved, Where You Worked From, Week by Week, the write-up and the record of your time are under More.
+- **Share Your Week** can include pull requests and commits, and Monday's notification says what your agents got done last week.
+- **Insights with nothing to show yet** says what will be there and offers Start an Agent.
+- **Fixed**: meetings no longer show in Overview after Meeting Insights is turned off.
 - **The Agents board starts as one line** under a chat, at any window size, with Issues and the Agent Map in its ⋯. One you've opened, closed or resized stays as you left it.
 - **⌘1 to ⌘9 and Ctrl+Tab** go between tabs in the desktop app (Ctrl+1 to Ctrl+9 on Windows and Linux). ⌘9 is the last tab.
 - **Fixed**: Sonnet 5.5's cache reads cost $0.10 a million tokens in Usage, as Anthropic lists them. They were counted at twice that.

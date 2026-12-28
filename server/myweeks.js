@@ -1,4 +1,4 @@
-// Insights › You, kept over time: each week that's over, its totals in insights/weeks.json for good
+// Insights › Overview, kept over time: each week that's over, its totals in insights/weeks.json for good
 // (numbers by day, project, space, tool, part and device: mynumbers.js week), as the logs they come
 // from are only read for the last 30 to 45 days; and in insights/yours.json what you're working on (your
 // focus, with its number when you began), the suggestions you put away, and how Time Saved is worked
@@ -17,8 +17,9 @@ import { dataFile, writeFileAtomic, ensureDir } from './paths.js'
 import * as insights from './insights.js'
 import * as mytime from './mytime.js'
 import * as numbers from './mynumbers.js'
+import { doneIn } from './made.js'
 
-const { day, mondayOf, plusDays } = insights
+const { day, mondayOf, plusDays, startsOf, folderOf } = insights
 const WEEKS = () => dataFile('insights', 'weeks.json')
 const YOURS = () => dataFile('insights', 'yours.json')
 const AFTER = 3 * 3600000
@@ -122,10 +123,22 @@ export async function both(now = Date.now(), { open, soon = false } = {}) {
   const before = plusDays(mon, -7)
   const all = await material(before.getTime(), { open, last: soon })
   // (What's open is what's open now: last week's own count is known only from its kept week.)
-  const last = k.weeks[day(before)] || numbers.week({ ...all, open: null }, before, now)
+  const kept1 = k.weeks[day(before)]
+  const last = kept1 ? { ...kept1, done: kept1.done || doneIn(all.sessions, startsOf(before, 7), folderOf) } : numbers.week({ ...all, open: null }, before, now)
   const past = Object.keys(k.weeks).filter((x) => x < day(mon)).sort().map((x) => k.weeks[x])
   const first = past.findIndex((w) => !numbers.empty(w))
-  return { last, now: { ...numbers.week(all, mon, now), today: day(now) }, past: first < 0 ? [] : past.slice(first), met: all.spans && byDay(all.spans, now) }
+  const was = { last: numbers.before(all.sessions, plusDays(before, -7), 7), now: numbers.before(all.sessions, before, 7, sameTime(now)) }
+  return { last: { ...last, before: was.last }, now: { ...numbers.week(all, mon, now), today: day(now), before: was.now }, all, past: first < 0 ? [] : past.slice(first), met: all.spans && byDay(all.spans, now) }
+}
+// The same day and time a week ago, by the clock.
+const sameTime = (now) => { const d = new Date(now); d.setDate(d.getDate() - 7); return d.getTime() }
+// The last 30 days, today with them, from what both() read. (The days before them are further back than
+// the logs are read, so there's nothing to compare them with.)
+export const DAYS = 30
+export function month(b, now = Date.now()) {
+  const first = new Date(now)
+  first.setHours(0, 0, 0, 0)
+  return { ...numbers.week({ ...b.all, open: null }, plusDays(first, 1 - DAYS), now, DAYS), today: day(now), before: null }
 }
 // Your year, a day at a time, from the weeks (both's): your agents' time and yours (ms), and meetings'
 // (met: each day's, or null with Meeting Insights off). Only the days with something in them.

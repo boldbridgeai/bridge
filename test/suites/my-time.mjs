@@ -696,7 +696,7 @@ try {
     await win('/api/insights/you/record', undefined, 'DELETE')
     const r = await until(async () => { const x = await page('/api/insights/here', { area: 'agents', pane: paneId }); return x.json?.counted ? x : null }, 70000, 1000)
     const v = (await page('/api/insights/you')).json.now
-    ok(!!r && v.projects.find((x) => x.name === 'harbor-site')?.you === MIN && v.spaces.find((x) => x.name === 'Harbor Front')?.you === MIN, `a minute on it is its project's and its space's, by name (${JSON.stringify([v.projects, v.spaces])})`)
+    ok(!!r && v.projects.find((x) => x.name === 'harbor-site')?.you === MIN && !('spaces' in v), `a minute on it is its project's, by name (${JSON.stringify(v.projects)})`)
     ok(kept(studio).places.every((p) => p === cwd || fs.realpathSync(cwd) === p), 'its folder found here, not taken from the page')
     await studio.api(`/agents/${encodeURIComponent(paneId)}/close`, {}).catch(() => {})
   })

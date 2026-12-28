@@ -529,7 +529,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
           )}
           {insights && (moreOpen || selected === 'view:insights') && (
             <div className="rail-nav-row">
-              <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('Your sessions with every coding agent, and your week')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
+              <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('What your agents got done, your meetings and usage')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
             </div>
           )}
           {openModels && (moreOpen || selected === 'view:models') && (

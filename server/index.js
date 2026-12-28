@@ -81,7 +81,6 @@ import * as places from './places.js'
 import { makeCalendar, viewOf as calendarView, viewPatch as calendarViewPatch } from './calendar.js'
 import { makeMail, setRule, setMark, keepMailCopy } from './mail.js'
 import { makeMailAssist, meetHint } from './mailassist.js'
-import { scheduleOf } from './freetimes.js'
 import { makeMacro } from './macro.js'
 import * as slash from './commands.js'
 import * as mentions from './mentions.js'
@@ -3391,14 +3390,13 @@ app.delete('/api/command-history/:id', wrap((req) => cmdHistory.remove(req.param
 setInterval(() => cmdHistory.tidy().catch(() => {}), 6 * 60 * 60 * 1000).unref()
 // Insights over every agent and account (insights.js), and Claude Code's own /insights report
 // when you've run one, as a link. With Meeting Insights on, the meetings too, as numbers only
-// (meetinsights.js spans), against your working week (Settings › Mail & Calendar, Find a Time).
+// (meetinsights.js spans).
 insights.setup({
   chiefDir: CHIEF_DIR,
   meetings: () => (featureOn('meeting-insights') ? meetInsights.spans() : null),
-  workWeek: () => { const w = scheduleOf(cfg); return (w.days.length * (w.end - w.start)) / 60 },
   you: async () => { const can = await coachCan(); return coach.digest(await myweeks.both(Date.now(), { open: can.open }), can, myweeks.yours()) },
 })
-// Insights › You (insightsyou.js): your own time, kept on this computer, and what's counted beside it:
+// Insights › Overview (insightsyou.js): your own time, kept on this computer, and what's counted beside it:
 // meetings (with Meeting Insights on) and those with written notes, your dictations while their history
 // is on (how long each took and how many words), and Computer Use's runs from before they were counted
 // here (remote.js onAgentEnd).
@@ -3416,7 +3414,7 @@ async function coachCan() {
   const here = await installed().catch(() => [])
   let open = 0
   try { open = todos.notHanded() } catch { /* none read */ }
-  return { agents: here.length > 0, access: here.some((k) => adapter(k.kind).access), notify: cfg.notify?.needsYou === false || !push.channel.ready(), routines: featureOn('routines'), dictation: dictations.keeping(), open }
+  return { agents: here.length > 0, access: here.some((k) => adapter(k.kind).access), notify: cfg.notify?.needsYou === false || !push.channel.ready(), routines: featureOn('routines'), dictation: dictations.keeping(), open, memoryOf: (dir) => { try { return agentNote.projectAt(dir)?.id || null } catch { return null } } }
 }
 // Where a request is from, for your own time: this computer, a phone (through a relay or Tailscale,
 // or through another of your computers) or another of your computers; null for anything that isn't
@@ -3457,7 +3455,6 @@ insightsYou.routes(app, wrap, {
   itself: (req) => computerItself(req),
   fromOlder: (req) => { const d = relay.deviceOf(provenDevice(req)); return d?.kind === 'computer' && !req.headers[ITSELF] ? plainName(d.name) : null },
   agentAt: (pane) => findAgent(pane),
-  spaces: async () => new Map(((await rt.fleet().catch(() => null))?.workspaces || []).map((w) => [String(w.id), w.label])),
   can: coachCan,
   tokens: tokensByDay,
   machines: {
@@ -3487,7 +3484,7 @@ app.get('/api/insights', wrap(async (req) => {
   return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null, you: ownPage(req) })
 }))
 // (Your own weeks go into the write-up, and one made with them comes back, for Bridge AI's own page
-// alone, as in Insights › You: a program with the key gets the write-up without them.)
+// alone, as in Insights › Overview: a program with the key gets the write-up without them.)
 const ownPage = (req) => !!whereFrom(req, { page: true })
 app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || ''), { you: ownPage(req) }) }))
 // A Try next item of the write-up proposed to one of your projects' memory: from Bridge AI's own

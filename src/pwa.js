@@ -66,7 +66,7 @@ export function openLink(href = location.href) {
   if (tools && /^[\w-]{1,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-tool-job', { detail: { id: tools } }))
   else if (tools != null && /^[\w-]{0,40}$/.test(tools)) window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))
   // ?insights=week: Insights, at the week's recap (Monday's notification); ?insights=<a tab or part of
-  // it>, there (insights/open.js: you, agents, meetings, usage, learned, better).
+  // it>, there (insights/open.js: overview, meetings, usage, better, learned, writeup, record; you and agents were tabs).
   const insights = url.searchParams.get('insights')
   if (insights != null) openInsights(insights)
   // ?models=: Open Models; ?models=hub at its search, =big with what's too large (models/open.js).
