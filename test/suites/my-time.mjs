@@ -850,7 +850,7 @@ try {
     const acts = [await far(`${via}/api/insights/you/record`, undefined, 'DELETE'), await far(`${via}/api/insights/you/record`, { on: false }), await far(`${via}/api/insights/you/focus`, { id: 'waiting' }), await far(`${via}/api/insights/you/remember`, { id: 'waiting', text: 'x' })]
     ok(acts.every((x) => x.status === 403 && x.json.code === 'person' && /app on Studio/.test(x.json.error)) && (await far(`${via}/api/insights/you`)).json.may.change === false && (await page('/api/insights/you')).json.record.on === true, `but turning it off, deleting it, a focus and Remember This are this computer's own (${acts.map((x) => x.status)})`)
     // The report, on that computer's page of this one: read there, never by a program there.
-    ok((await asPage(desk)(`${via}/api/insights/story`)).status === 200 && (await asPage(desk)(`${via}/api/insights/story/plan`)).status === 200, 'its page has the report too')
+    ok((await asPage(desk)(`${via}/api/insights/findings`)).status === 200 && (await asPage(desk)(`${via}/api/insights/story`)).status === 200 && (await asPage(desk)(`${via}/api/insights/story/plan`)).status === 200, 'its page has what was found, and the report, too')
     const pr = await rawFetch(`${desk.url}${via}/api/insights/story`, { headers: { authorization: `Bearer ${key}`, 'x-bridge-person': 'page' } })
     ok(pr.status === 403, `a program there doesn't (${pr.status})`)
     const r = await until(async () => { const x = await asPage(desk)(`${via}/api/insights/here`, { area: 'studio' }); return x.json?.counted ? x : null }, 70000, 1000)

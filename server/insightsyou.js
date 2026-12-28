@@ -239,7 +239,8 @@ export function routes(app, wrap, o) {
   const afresh = async () => { if (going) await going.catch(() => {}); return given(await again()) }
   // (away: what Not Now put away, so a report written before doesn't bring it up either.)
   const away = () => { const today = insights.day(new Date()); return Object.entries(myweeks.yours().away).filter(([, until]) => until > today).map(([k]) => k) }
-  const given = (k) => ({ list: k ? k.list : null, work: k?.work || [], basis: k?.basis || null, away: away(), updating: !!going || insights.updating(), ...(trouble && !k ? { trouble } : {}) })
+  // (Meeting Insights turned off since: nothing from a meeting, though the last look had some.)
+  const given = (k) => ({ list: k ? (o.met() ? k.list : k.list.filter((f) => f.tab !== 'meetings')) : null, work: k?.work || [], basis: k?.basis ? { ...k.basis, ...(o.met() ? {} : { meetings: 0 }) } : null, away: away(), updating: !!going || insights.updating(), ...(trouble && !k ? { trouble } : {}) })
   const last = () => { const k = findings.kept(); return k && k.basis?.words === insights.words().on ? k : null }
   // (One the report leans on is there for as long as the report is.)
   const at = (req) => { const [id, key] = [String(req.body?.id || ''), String(req.body?.key || '')]; const f = (last()?.list || []).find((x) => x.id === id && x.key === key) || report.kept()?.findings?.[`${id}:${key}`]; if (!f) throw fail('That isn\'t here any more', 404); return f }

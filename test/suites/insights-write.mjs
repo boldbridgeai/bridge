@@ -7,6 +7,7 @@
 //   While: how far it is, Stop, the page closed and opened again. When it can't: why, and the last one.
 //   After: every part, each point made in full once, quotes that open their conversation, each button to
 //     where it ends, and the week's question once.
+//   A linked computer with an older Bridge AI, which has no report: it says that, with its numbers.
 //   With a project, a file and people of long names, on every tab: nothing cut short or off the page.
 //   BRIDGE_TEST_PICTURES=1: the whole of each tab, as pictures (test/.out/shots), in more themes.
 import fs from 'node:fs'
@@ -285,7 +286,7 @@ const once = async (w, name) => {
     for (const tab of ['overview', 'meetings']) {
       await w.go(tab)
       const says = await w.says(w.p.locator('.ip-body'))
-      ok(says.includes(LONG.Priya) && (tab === 'meetings' || (says.includes(LONG.harbor) && says.includes(LONG['server/index.js']))), `long names, ${phone ? 'phone' : 'computer'}, ${tab}: there in full`, says.slice(0, 200))
+      ok(says.includes(LONG.Priya) && (tab === 'meetings' || (says.includes(LONG.harbor) && says.includes(LONG['server/index.js']))), `long names, ${phone ? 'phone' : 'computer'}, ${tab}: there in full`, Object.fromEntries(Object.entries(LONG).map(([k, v]) => [k, says.includes(v)])))
       for (const width of phone ? [390, 320] : [1440, 1280]) {
         await w.p.setViewportSize({ width, height: phone ? 844 : 900 }); await w.p.waitForTimeout(300)
         const x = phone ? await phoneFaults(w.p, '.ip.phone') : await spills(w.p, '.ip')
@@ -318,6 +319,11 @@ await kit.stop?.()
   await w.press(w.offer.locator('button'))
   ok(await visible(w.p.locator('.settings:visible, [class*="settings"]:visible').first()), 'the button opens Model Providers')
   await w.ctx.close()
+  // Another computer of theirs with an older Bridge AI, shown here: it has no report to give.
+  const old = await open(small, { change: (c) => c.route(/\/api\/insights\/story$/, (r) => r.fulfill({ status: 404, json: { error: 'Not found' } })) })
+  await visible(old.p.locator('.ip [data-older]'))
+  ok(/^Bridge AI on this computer is older and doesn't have the report yet\. Update it to see it here\.$/.test(await old.says(old.p.locator('.ip [data-older]'))) && await old.p.locator('.ip .nm').count() === 1 && !(await old.p.locator('.ip .error-text').count()), 'an older computer shown here: it says so, with its numbers under it', await old.says(old.p.locator('.ip-body')))
+  await old.ctx.close()
   await small.stop?.()
 }
 await model.close()

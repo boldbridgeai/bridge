@@ -372,7 +372,7 @@ try {
       const byAcct = p.locator('.ip .ustats [data-section="accounts"]')
       await byAcct.waitFor({ timeout: 20000 })
       const sws = byAcct.locator('.us-sw')
-      ok(!!(await until(async () => (await sws.count()) >= 2, 8000)) && await bg(byAcct.locator('.in-row', { hasText: 'Work' }).locator('.us-sw')) === want7, `${t}: Insights › Usage's By Account has each account in its color, Work's Violet`, await byAcct.innerText().catch(() => ''))
+      ok(!!(await until(async () => (await sws.count()) >= 2, 8000)) && await bg(byAcct.locator('.us-row', { hasText: 'Work' }).locator('.us-sw')) === want7, `${t}: Insights › Usage's By Account has each account in its color, Work's Violet`, await byAcct.innerText().catch(() => ''))
       await byAcct.scrollIntoViewIfNeeded()
       await sleep(300)
       const unknownRow = byAcct.locator(`li[data-acct="?"]`)

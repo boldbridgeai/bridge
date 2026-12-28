@@ -77,9 +77,11 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
     const notes = async (dir) => { const { project } = await ask('/memory/projects/at', { paths: [dir] }); return JSON.stringify(Object.values((await ask(`/memory/projects/${project.id}`)).notes).flat().map((n) => n.title)) }
     const work = (name) => path.join(kept.home, who === 'heavy' ? 'code' : 'work', name)
     // New Agent, with this message, there. start: started, and it's there.
+    const unfolded = new Set() // (one opened here stays so)
     const newAgent = async (id, says, dir, { start: go = false } = {}) => {
       const fold = f(id).locator('.rp-fold[aria-expanded="false"]')
-      ok(await fold.count() === (phone && PART_OF[id] === 'prompt' ? 1 : 0), S(`${id}: ${phone && PART_OF[id] === 'prompt' ? 'its prompt is folded to its name' : 'nothing to open first'}`))
+      ok(await fold.count() === (phone && PART_OF[id] === 'prompt' && !unfolded.has(id) ? 1 : 0), S(`${id}: ${phone && PART_OF[id] === 'prompt' ? 'its prompt is folded to its name' : 'nothing to open first'}`))
+      unfolded.add(id)
       if (await fold.count()) { await press(fold); await fits(sel(id), 'the prompt, open') }
       await press(does(id, 'agent'))
       const box = p.locator('.start-box textarea:visible').first()

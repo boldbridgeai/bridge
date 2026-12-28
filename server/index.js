@@ -3851,7 +3851,7 @@ insightsYou.routes(app, wrap, {
   agentAt: (pane) => findAgent(pane),
   can: coachCan,
   tokens: tokensByDay,
-  meetings: () => (featureOn('meeting-insights') ? meetInsights.forFindings().catch((e) => { console.log(`Insights: the meetings couldn't be read: ${e.message}`); return null }) : null),
+  met: () => featureOn('meeting-insights'), meetings: () => (featureOn('meeting-insights') ? meetInsights.forFindings().catch((e) => { console.log(`Insights: the meetings couldn't be read: ${e.message}`); return null }) : null),
   machines: {
     list: (req) => machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked').map((m) => ({ id: m.id, name: m.name })),
     ask: (id, u) => machines.callOn(id, 'GET', u, undefined, 20000),

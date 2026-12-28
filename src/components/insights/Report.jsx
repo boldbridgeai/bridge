@@ -152,7 +152,10 @@ export default function Report({ found, you, writing, menu, end, phone, children
   const { data, set } = writing
   const [err, setErr] = useState(null)
   const r = useMemo(() => (data?.report ? fromModel(data.report, { data: found.data, you }) : fromRules({ data: found.data, you })), [data, found.data, you])
-  if (!data && writing.error) return <p className="error-text small" role="alert">{t('The report couldn\'t be read: {why}', { why: writing.error })}</p>
+  if (!data && writing.error) return <>
+    {writing.error === 'Not found' ? <p className="rp-later" data-older>{t('Bridge AI on this computer is older and doesn\'t have the report yet. Update it to see it here.')}</p> : <p className="error-text small" role="alert">{t('The report couldn\'t be read: {why}', { why: writing.error })}</p>}
+    {children}
+  </>
   if (!data || (!data.report && !found.data?.list)) return <Looking found={found} />
   const of = r.cites
   const has = SECTIONS.filter((s) => r[s].length)

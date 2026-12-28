@@ -326,7 +326,7 @@ try {
   fs.writeFileSync(path.join(told, 'd0d0d0d0-0000-4000-8000-000000000001.jsonl'), JSON.stringify({ type: 'assistant', sessionId: 'd0d0d0d0-0000-4000-8000-000000000001', cwd: '/work/app', timestamp: new Date().toISOString(), requestId: 'r1', message: { id: 'm1', role: 'assistant', model: 'claude-sonnet-4-5-20250929', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 1200, output_tokens: 300, cache_read_input_tokens: 40000, cache_creation_input_tokens: 0 } } }) + '\n')
   fs.writeFileSync(path.join(path.dirname(kit.bin), 'ccusage-does'), '')
   await unread.locator('button', { hasText: 'Try again' }).click()
-  ok(!!(await until(async () => !(await unread.count()) && /Tokens\s*41\.5K/.test(await p.locator('.ustats .nm-figs').first().innerText({ timeout: 1000 }).catch(() => '')), 60000)), 'Try again, once it can be read: the stats, and the line gone', await p.locator('.ustats .nm-figs').first().innerText().catch(() => ''))
+  ok(!!(await until(async () => !(await unread.count()) && /Tokens\s*41\.5K/.test(await p.locator('.ustats .us-tiles [data-stat="tokens"]').innerText({ timeout: 1000 }).catch(() => '')), 60000)), 'Try again, once it can be read: the stats, and the line gone', await p.locator('.ustats .us-tiles [data-stat="tokens"]').innerText().catch(() => ''))
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

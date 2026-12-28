@@ -39,7 +39,7 @@ const LEAST = 3 // conversations worth reading, for a report to say more than th
 
 // Who wrote it, when and from what; or what the page goes by without one.
 export function By({ r, writing: { data, plan, press } }) {
-  if (!r.by) return <p className="rp-by">{t('From {what}, counted on this computer.', { what: counted(r.n) })}</p>
+  if (!r.by) return counted(r.n) && <p className="rp-by">{t('From {what}, counted on this computer.', { what: counted(r.n) })}</p>
   return (
     <div className="rp-by">
       <span>{t('Written {when} by {who}, from {what}.', { when: when(r.at), who: r.by, what: counted(r.n) })}</span>

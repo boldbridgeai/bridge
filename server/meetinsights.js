@@ -176,7 +176,7 @@ function seriesIn(list) {
   return (d) => { const s = seriesKey(d); return s && n.get(s) >= 3 ? s : null }
 }
 
-// Each finished meeting as numbers only, for Insights' week and its write-up (insights.js): when it
+// Each finished meeting as numbers only, for Insights' numbers and weeks (myweeks.js): when it
 // started (ms), how long it was recorded and whether it's in a series. No title, people or words,
 // so nothing that names anyone can get from here to a share card or a model.
 export async function spans() {

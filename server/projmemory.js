@@ -40,7 +40,7 @@ import * as meetMemory from './meetmemory.js'
 import * as counts from './counts.js'
 
 export const TYPES = ['decision', 'rule', 'fact', 'open', 'person', 'reference']
-// (insights: Insights' write-up, one of its Try next items you pressed Propose to memory on.)
+// (insights: a line of Insights' you pressed Remember This on.)
 const BY = ['you', 'chief', 'helper', 'agent', 'meeting', 'bot', 'vault', 'tidy', 'insights']
 // Work no person sent: never a rule, never a fact about you.
 const UNATTENDED = new Set(['meeting', 'helper', 'agent', 'bot', 'vault', 'tidy'])

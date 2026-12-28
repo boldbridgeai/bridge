@@ -144,7 +144,7 @@ export function fromModel(s, { data, you }) {
 }
 
 export const counted = (n) => [
-  n.sessions === 1 ? t('1 conversation') : t('{n} conversations', { n: num(n.sessions) }),
+  n.sessions > 0 && (n.sessions === 1 ? t('1 conversation') : t('{n} conversations', { n: num(n.sessions) })),
   n.meetings > 0 && (n.meetings === 1 ? t('1 meeting') : t('{n} meetings', { n: num(n.meetings) })),
 ].filter(Boolean).join(t(' and '))
 export const when = (at) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? t('today') : d === 1 ? t('yesterday') : d < 7 ? new Date(at).toLocaleDateString(locale(), { weekday: 'long' }) : shortDay(at) }
