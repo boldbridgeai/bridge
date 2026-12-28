@@ -23,7 +23,8 @@
 // a phone left while this computer was off, 'typed', a line of yours that went in to a box with a
 // program's words in it (stray, below), 'mid', one that went in while a Chief of Staff was still at
 // work on something you didn't send (useTurns, below), and 'quoted', one Bridge AI wrote with somebody
-// else's words beside yours (withOthers: a task's title, an idea a program changed), are as those are.
+// else's words beside yours (withOthers: an idea a program changed) or one of somebody else's you changed
+// and sent again (agentmemory.js hasOthers), are as those are.
 //
 // And whether it was said out loud (3.31.0, Talk to Chief of Staff: server/talk.js): a line sent by
 // the talk route (asSpoken, only for a request from Bridge AI's own page or a paired phone) is marked
@@ -66,11 +67,11 @@ export function asPerson(req, fn) {
 }
 // Bridge AI's own doing, whatever set it going: no one's line, and nothing said out loud.
 export const asBridge = (fn) => store.run(null, () => spokenStore.run(null, fn))
-// A line of yours that Bridge AI writes with words in it that aren't: not yours alone. (Another's stays
-// whose it was.)
-export function withOthers(fn) {
+// A line of yours with words in it that aren't, or ('mid') that goes on with what isn't yours: not yours
+// alone. (Another's stays whose it was.)
+export function withOthers(fn, as = 'quoted') {
   const s = store.getStore()
-  return s && mine(current()) ? store.run(Object.create(s, { from: { value: 'quoted' } }), fn) : fn()
+  return s && mine(current()) ? store.run(Object.create(s, { from: { value: as } }), fn) : fn()
 }
 // What's being sent now, said out loud (asSpoken, until what it runs is done): true, else false.
 export const spokenNow = () => { const s = spokenStore.getStore(); return !!s && !s.over }
@@ -95,15 +96,7 @@ export const strayPanes = () => [...strays.keys()]
 // (rec: the note as it was when the box was looked at, so words typed since aren't let go with it.)
 export const unstray = (paneId, rec) => { if (strays.get(String(paneId)) === rec) strays.delete(String(paneId)) }
 export const mine = (from) => from === 'person' || from === 'page'
-// The lines that went in to a pane and weren't yours alone, the last few: one sent again in its place,
-// changed (Edit on a message in Chat), has their words in it still, if any of them stayed (keeps).
-const theirs = new Map() // paneId -> [their words]
 const flat = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
-export function wentIn(paneId, text, from) {
-  if (mine(from) || !text) return
-  theirs.set(String(paneId), [...(theirs.get(String(paneId)) || []), flat(text)].slice(-50))
-}
-export const wasTheirs = (paneId, text) => (theirs.get(String(paneId)) || []).includes(flat(text))
 // Whether any of what a text said (12 characters of it in a row, or all of a shorter one) is in it now.
 export function keeps(was, now) {
   const a = flat(was), b = flat(now)
@@ -191,4 +184,4 @@ export const attended = (paneId) => of(paneId)?.from === 'person'
 export const spokenTurn = (paneId, ms) => { const r = of(paneId); return !!r?.spoken && Date.now() - r.at < ms }
 export const onSubmit = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 // (Tests and a pane that went: forgotten.)
-export const forget = (paneId) => { for (const m of [last, strays, midAs, theirs]) m.delete(String(paneId)) }
+export const forget = (paneId) => { for (const m of [last, strays, midAs]) m.delete(String(paneId)) }

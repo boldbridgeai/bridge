@@ -838,7 +838,7 @@ function Chat({ agent, going = [], queued = [], delivered = [], outbox = [], que
                   {fromPhone(m) && <span className="msg-sent"><Icon name="check" size={11} /> {t('Delivered from your phone')}</span>}
                   {m.role === 'user' && !m.mid && onEdit && i >= editFrom && <button className="msg-edit-btn" onClick={() => onEdit({ original: m.text, back: messages.slice(i).filter((x) => x.role === 'user' && !x.mid).length })}
                     aria-label={t('Edit this message')} title={t('Edit and resend: the agent goes back to this point')}><Icon name="edit" size={11} /> {t('Edit')}</button>}
-                  {routinesOn && m.role === 'user' && !m.mid && m.text && !m.text.startsWith('<') && !agent.cloud && <button className="msg-edit-btn msg-routine-btn" onClick={() => makeRoutine(fromMessage(agent, m.text, m.ts))}
+                  {routinesOn && m.role === 'user' && !m.mid && m.text && !m.text.startsWith('<') && !agent.cloud && <button className="msg-edit-btn msg-routine-btn" onClick={() => makeRoutine(fromMessage(agent, withoutTold(m.text), m.ts))}
                     aria-label={t('Make this a routine')} title={t('Make this a routine: send it again on a schedule')}><Icon name="repeat" size={11} /> {t('Routine')}</button>}
                 </div>
               </div>
@@ -1293,7 +1293,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
     try {
       const r = await api(`/agents/${pid}/undo`, { method: 'POST', body: { id, original, back } })
       setEditTarget(null)
-      setUndone({ text: original, files: r.files })
+      setUndone({ text: withoutTold(original), files: r.files })
     } catch (e) { setFlash(e.message) }
   }
   // A queued message, before it goes (QueuedMsg). A change that comes too late (it went as it was)
@@ -1464,7 +1464,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
           {isAway(agent) && <AwayNote pane={agent} tabId={agent.tabId} name={title} canClose={!agent.chief && !steer} />}
           <div className="console-body">
             <PaneCtx.Provider value={agent.paneId}><PathCtx.Provider value={openFromChat}>
-              {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: t.original, n: Date.now() }) } : null}
+              {view === 'chat' && <Chat agent={agent} going={going} queued={queued} delivered={delivered} outbox={outbox} queuedActions={queuedActions} onEdit={agent.caps?.rewind && !steer ? (t) => { setEditTarget({ ...t, undoFiles: false, canUndoFiles: agent.kind === 'claude' }); setPrefill({ text: withoutTold(t.original), n: Date.now() }) } : null}
                 onUndo={agent.caps?.undo && !steer ? undoReply : null} editingText={editTarget?.original} onOpenTerminal={() => setView('terminal')}
                 onReview={!agent.plainChat && !steer && !(simple && agent.chief) ? () => setView('changes') : null}
                 accounts={movable && quota.data ? { others, onContinue: (x) => continueOn(x, { nudge: true }) } : null} onLimit={setAtLimit}

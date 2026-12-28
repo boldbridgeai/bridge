@@ -156,14 +156,14 @@ try {
   const sub = { endpoint: `https://127.0.0.1:9/push/${Date.now()}`, keys: { p256dh: 'not-a-key', auth: 'not-a-secret' } }
   const subbed = await oldAgain.request('POST', '/api/push/subscribe', { subscription: sub, label: 'Old phone' })
   ok(subbed.status === 200 && (await a.api('/push/devices')).some((x) => x.label === 'Old phone'), 'the old phone turns notifications on, through the link', subbed)
-  await a.api(`/relay/devices/${oldPhone.deviceId}`, null, 'DELETE')
+  await a.you(`/relay/devices/${oldPhone.deviceId}`, null, 'DELETE')
   const after = await oldAgain.request('GET', '/api/version')
   ok(/removed/.test(after.error || ''), 'removed on Studio: what it asks right after is turned down at once', after)
   ok(!(await a.api('/push/devices')).some((x) => x.label === 'Old phone'), 'and its notifications stop: its subscription goes with it', await a.api('/push/devices'))
   oldAgain.close()
   const oldBack = await linkAs(ra.url, { device: oldPhone.device, hostKey: oldPhone.hostKey, old: true })
   ok(oldBack.refused?.why === 'not-paired', 'connecting again, a phone from before is refused in the clear, as it always was', oldBack.refused)
-  await a.api(`/relay/devices/${pocket.deviceId}`, null, 'DELETE')
+  await a.you(`/relay/devices/${pocket.deviceId}`, null, 'DELETE')
   const removedNow = await linkAs(ra.url, { device: pocket.device, hostKey: pocket.hostKey })
   const word = removedNow.welcome ? await removedNow.next().catch(() => null) : null
   ok(word?.kind === K.GONE, 'one from now on is told it was removed in a sealed record, the only word that unpairs it', { refused: removedNow.refused, kind: word?.kind })
@@ -312,7 +312,7 @@ try {
   // ---------- it forgot this device ----------
   const laptopAtStudio = await other(a, 'Laptop')
   b.stop()
-  await a.api(`/machines/${laptopAtStudio.id}`, null, 'DELETE')
+  await a.you(`/machines/${laptopAtStudio.id}`, null, 'DELETE')
   await b.restart()
   ok(!!(await until(async () => (await other(b, 'Studio'))?.state === 'removed', 30000, 300)), 'Studio unlinked Laptop while it was closed: Laptop is told so, sealed, and says so', await other(b, 'Studio'))
   const asked = await b.you('/machines/ask', { relay: ra.url, name: 'Studio' })

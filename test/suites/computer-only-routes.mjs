@@ -272,7 +272,7 @@ try {
     await sleep(2500)
     const after = await other(studio, 'Desk')
     ok(after?.relay === rb.url && after.safety === before.safety && !!(await online(studio, 'Desk', 15000)), 'and saying Desk moved, with a key of its own, it takes Studio\'s link to Desk nowhere: Desk is reached at its own address, with its own key', [before?.relay, before?.safety, after?.relay, after?.safety, after?.online])
-    for (const p of [again, moving]) { p.stop(); await studio.api(`/relay/devices/${p.id}`, null, 'DELETE') }
+    for (const p of [again, moving]) { p.stop(); await studio.you(`/relay/devices/${p.id}`, null, 'DELETE') }
   })
 
   // ---------- removing a computer, unlinking ----------
@@ -363,7 +363,7 @@ try {
 
   // ---------- unlinking, from the computer itself ----------
   await part('unlinked, from the computer itself', async () => {
-    await desk.api(`/machines/${(await other(desk, 'Laptop')).id}`, null, 'DELETE')
+    await desk.you(`/machines/${(await other(desk, 'Laptop')).id}`, null, 'DELETE')
     ok(!!(await until(async () => !(await other(laptop, 'Desk')) && !(await devices(laptop)).some((d) => d.relay === rb.url), 15000, 300)), 'control: Desk itself unlinks Laptop, and Laptop forgets Desk too (unlinked)')
   })
 } catch (e) {
