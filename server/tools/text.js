@@ -150,7 +150,9 @@ export async function translate(ctx) {
 // ---------- Read Aloud ----------
 const WAV_HEAD = 44
 function joinWavs(parts) {
-  const pcm = parts.map((w) => w.subarray(WAV_HEAD))
+  // (Each comes with no quiet of its own at its ends, voicesound.js: a pause between them.)
+  const gap = Buffer.alloc(Math.round(parts[0].readUInt32LE(24) * 0.35) * 2)
+  const pcm = parts.flatMap((w, i) => [...(i ? [gap] : []), w.subarray(WAV_HEAD)])
   const n = pcm.reduce((s, x) => s + x.length, 0)
   const h = Buffer.from(parts[0].subarray(0, WAV_HEAD))
   h.writeUInt32LE(36 + n, 4)

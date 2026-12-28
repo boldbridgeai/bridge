@@ -32,7 +32,7 @@ export const KINDS = {
   microphone: { label: tx('Microphone'), why: tx('Hears you when you dictate, leave a voice note or take meeting notes.'), uses: [tx('Dictation'), tx('Meetings'), tx('Voice notes')], icon: 'mic', color: 'red', app: true, reset: true, win: true },
   screen: { label: tx('Screen Recording'), paneLabel: tx('Screen & System Audio Recording'), why: tx('Lets Bridge AI see your screen.'), uses: [tx('Computer Use'), tx('Meeting slides'), tx('Remote Screen')], icon: 'screen', color: 'indigo', app: true, agents: true },
   accessibility: { label: tx('Accessibility'), why: tx('Lets Bridge AI click, type and paste for you.'), uses: [tx('Computer Use'), tx('Dictation'), tx('Remote Screen')], icon: 'pointer', color: 'indigo', app: true, agents: true },
-  'input-monitoring': { label: tx('Input Monitoring'), why: tx('Hears your dictation key (Fn or the right ⌥) while you\'re in other apps.'), uses: [tx('Dictation')], icon: 'keyboard', color: 'indigo', app: true, agents: true },
+  'input-monitoring': { label: tx('Input Monitoring'), why: tx('Hears your dictation or Talk key (Fn or the right ⌥) while you\'re in other apps.'), uses: [tx('Dictation'), tx('Talk to Chief of Staff')], icon: 'keyboard', color: 'indigo', app: true, agents: true },
   calendars: { label: tx('Calendars'), why: tx('Shows your day, and names meeting notes after their event.'), uses: [tx('Today'), tx('Meetings')], icon: 'calendar', color: 'red', reset: true },
   reminders: { label: tx('Reminders'), why: tx('Adds your own to-dos from meetings to the Reminders list you pick.'), uses: [tx('Meetings')], icon: 'check', color: 'orange', reset: true },
   'full-disk': { label: tx('Full Disk Access'), why: tx('Reads Mail, for your inbox and for meeting notes.'), uses: [tx('Mail')], icon: 'mail', color: 'blue', reset: true, restart: true },
@@ -51,6 +51,7 @@ export const KINDS = {
 export const FEATURES = {
   'computer-use': { label: tx('Computer Use'), needs: ['screen', 'accessibility'] },
   dictation: { label: tx('Dictation'), needs: ['microphone', 'accessibility'], maybe: ['input-monitoring'] },
+  talk: { label: tx('Talk to Chief of Staff'), needs: ['microphone'], maybe: ['input-monitoring'] },
   meetings: { label: tx('Meetings'), needs: ['microphone'], maybe: ['audio'] },
   'remote-screen': { label: tx('Remote Screen'), needs: ['screen', 'accessibility'] },
 }

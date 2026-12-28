@@ -24,6 +24,7 @@ import * as queue from './queue.js'
 import * as chatModels from './chatmodels.js'
 import * as llm from './llm.js'
 import * as localAgents from './localagents.js'
+import * as gate from './localgate.js'
 import { isLocal } from './localhome.js'
 import { BUILTINS } from './commands.js'
 import { NAMES as KNOWN } from './livemodels.js'
@@ -311,6 +312,10 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
           if (m?.switched?.at && ms(m.switched.at) >= s.at && (!s.model || m.switched.model === s.model) && (!s.effort || (m.effort?.level === s.effort && ms(m.effort.at) >= s.at))) said = `Model changed to ${m.switched.model}${s.effort ? ` ${s.effort}` : ''}`
           // Changed again since, to something else (in its terminal): this switch is over.
           else if (m?.switched?.at && ms(m.switched.at) >= s.at + 1500 && s.state === 'sent') { s.state = 'replaced'; pushFleet(); return }
+        } else if (a.kind === 'chat') {
+          // Bridge AI's own chat writes the model down as it takes it. (Its words alone aren't enough:
+          // back on one it was on before, they're on its screen already.)
+          if (s.state === 'sent' && m?.reply?.model === s.model && ms(m.reply.at) >= s.at) said = `Set model to ${s.model}`
         } else if (m?.set?.at && ms(m.set.at) >= s.at && (!s.model || !m.set.arg || m.set.arg === s.model)) { said = m.set.said; ok = m.set.ok }
       } catch { /* no transcript yet */ }
       // Codex's footer, its last line, showing what was asked.
@@ -648,16 +653,23 @@ export function makeModels({ rt, cfg, findAgent, restart, pushFleet, autoOf = nu
     if (effort != null && LIVE[a.kind] && ![...effortsFor(a.kind), ...(a.kind === 'codex' ? ['ultra', 'persistent'] : [])].includes(effort)) throw new Error(`${ad.label} has no ${effort} level`)
     if (speed != null && (!SPEEDS.includes(speed) || a.kind !== 'codex')) throw new Error('That isn\'t a speed')
     if (!model && !effort && !speed) throw new Error('That isn\'t a model name')
-    // Between here and an account only by Hand Off, which starts from a summary: what's been said on
-    // one never goes to the other by itself.
+    // An agent goes between here and an account only by Hand Off, which starts from a summary: what's
+    // been said on one never goes to the other by itself. (Bridge AI's own chat has no account and
+    // reaches every model itself, so it takes any of them in place, as its /model does.)
     const here = isLocal(a.accountId)
-    if (here !== llm.isOurs(model || (here ? a.model : null))) throw Object.assign(new Error(here ? `This agent is on a model on this computer. To go on with ${ad.label} on an account, hand it off.` : 'To go on with a model on this computer, hand it off: it starts there from a summary.'), { code: 'handOff', status: 409 })
+    if (a.kind !== 'chat' && here !== llm.isOurs(model || (here ? a.model : null))) throw Object.assign(new Error(here ? `This agent is on a model on this computer. To go on with ${ad.label} on an account, hand it off.` : 'To go on with a model on this computer, hand it off: it starts there from a summary.'), { code: 'handOff', status: 409 })
     if (here) {
       if (effort || speed) throw new Error('A model on this computer has no reasoning level to change')
       const size = await localAgents.sizeFor(model)
       if (size.no) throw new Error(size.no)
       if (localAgents.view(a).size > size.ctx * 0.8) throw new Error(`This conversation is longer than ${llm.labelOf(model)} reads at a time here (about ${llm.pagesFor(size.ctx)} pages). Send /compact first, which sums it up, or hand it off.`)
       return restartOn(a, model)
+    }
+    if (a.kind === 'chat' && llm.isOurs(model)) {
+      if (!llm.have(model)) throw Object.assign(new Error(`${llm.labelOf(model) || 'That model'} isn't downloaded on this computer. Download it in Open Models, or pick another one.`), { code: 'not_downloaded', status: 409 })
+      // Loaded as it's picked, so the next answer doesn't wait for that too: never in the place of one
+      // somebody's working with, nor while this chat still answers on another.
+      if (a.status !== 'working' && !gate.inWayOf(model)) llm.warm(model).catch(() => {})
     }
     const mode = modeOf(a.kind)
     if ((effort || speed) && !LIVE[a.kind]) throw new Error(`${ad.label} takes its reasoning level when it starts. Start a new agent to use another one.`)

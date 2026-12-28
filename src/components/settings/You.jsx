@@ -258,7 +258,8 @@ const keyLabel = (k) => { const p = String(k || '').split('+'); return [...p.sli
 function ToolsKey({ app, onSaid }) {
   const [busy, err, ask] = useAsk(onSaid)
   const said = app.said
-  const held = said && said.toolsKey === app.toolsKey && app.toolsKey && said.toolsKeyOk === false
+  const clash = app.toolsKey && CLASH[app.toolsClash] ? app.toolsClash : null
+  const held = !clash && said && said.toolsKey === app.toolsKey && app.toolsKey && said.toolsKeyOk === false
   return (
     <section className="st-sec st-mac" data-setting="tools-key">
       <Line label={t('Tools Key')} hint={t("Bridge AI's Tools from any app.")}>
@@ -268,7 +269,8 @@ function ToolsKey({ app, onSaid }) {
           ))}
         </div>
       </Line>
-      {app.toolsKey && !held && <p className="st-mac-line muted small">{said?.toolsKey === app.toolsKey && said.toolsKeyOk ? t('Press {key} in any app: Bridge AI comes forward at Tools.', { key: keyLabel(app.toolsKey) }) : t("Bridge AI's app takes {key} as it opens.", { key: keyLabel(app.toolsKey) })}</p>}
+      {clash && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t(CLASH[clash], { key: keyLabel(app.toolsKey) })}</p>}
+      {app.toolsKey && !held && !clash && <p className="st-mac-line muted small">{said?.toolsKey === app.toolsKey && said.toolsKeyOk ? t('Press {key} in any app: Bridge AI comes forward at Tools.', { key: keyLabel(app.toolsKey) }) : t("Bridge AI's app takes {key} as it opens.", { key: keyLabel(app.toolsKey) })}</p>}
       {held && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {t('Another app has {key} already: pick another.', { key: keyLabel(app.toolsKey) })}</p>}
       {err && <p className="st-note bad st-mac-line" role="alert"><Icon name="alert" size={13} /> {err}</p>}
     </section>
