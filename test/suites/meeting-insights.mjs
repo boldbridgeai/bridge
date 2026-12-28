@@ -376,7 +376,7 @@ try {
   ok(sb[0] === '1 the 90 days before' && sb[1] === '1 h the 90 days before' && sb[2] === '4 for the first time' && sb[3] === 'of the talk',
     'each tile says what its number is against: the days before, the people met for the first time; your share with none known before', sb)
   const head = p.locator('.mi .in-top')
-  ok((await head.getAttribute('data-headline')) === 'series' && /^Weekly payments sync took 57% of your meeting time in the last 90 days\./.test(await head.innerText()) && (await head.innerText()).includes(`Most of it was with ${ins.people[0].name}: `), 'the most useful of it first, in a line: the series that takes most of the time', await head.innerText())
+  ok((await head.getAttribute('data-headline')) === 'series' && /^Weekly payments sync took 57% of your meeting time in the last 90 days\./.test(await head.innerText()) && (await head.innerText()).includes(`You spent the most time with ${ins.people[0].name}: `), 'the most useful of it first, in a line: the series that takes most of the time', await head.innerText())
   // The weeks: what this week came to, a scale, the average week, the part in a series.
   const chart = p.locator('.mi-weeks')
   ok(/^This week so far: ([\d.]+ (min|h)|none)/.test(await chart.locator('.in-read').innerText()) && (await chart.locator('.in-line:not(.avg) i').allInnerTexts()).every((x) => /^\d+(\.5)? h$|^\d+ min$/.test(x)) && (await chart.locator('.in-line:not(.avg)').count()) === 2,

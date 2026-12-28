@@ -180,7 +180,7 @@ function headline(d, days) {
   const p = d.people[0]
   const was = d.prev?.meetings
   const c = d.heat.length && d.meetings >= ENOUGH ? d.heat.reduce((b, x) => (x[2] > b[2] ? x : b)) : null
-  const who = p?.n >= 2 ? t('Most of it was with {name}: {time} in {n} meetings.', { name: p.name, n: num(p.n), time: time(p.s * 1000) }) : null
+  const who = p?.n >= 2 ? t('You spent the most time with {name}: {time} in {n} meetings.', { name: p.name, n: num(p.n), time: time(p.s * 1000) }) : null
   const mostly = c ? t('{day} around {hour} is when you meet most.', { day: weekday(c[0], 'long'), hour: hourName(c[1]) }) : null
   const all = d.meetings === 1 ? t('You had 1 meeting {when}.', { when }) : t('You had {n} meetings {when}.', { n: num(d.meetings), when })
   const vs = was ? (d.meetings > was ? t('Up from {was} in the {days} days before.', { was: num(was), days }) : d.meetings < was ? t('It was {was} in the {days} days before.', { was: num(was), days }) : t('As many as in the {days} days before.', { days })) : null

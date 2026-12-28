@@ -73,7 +73,7 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .in-line i { position: absolute; right: 0; top: 3px; font: 11px var(--font); font-style: normal; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .in-line.avg { border-top: 1px dashed var(--ink-3); z-index: 1; }
-.in-line.avg i { right: auto; left: 0; top: auto; bottom: 2px; padding-right: 6px; background: color-mix(in srgb, var(--pane) 80%, transparent); }
+.in-line.avg i { right: auto; left: 0; top: auto; bottom: 2px; padding-right: 6px; background: var(--pane); border-radius: 0 4px 4px 0; }
 .in-col { position: relative; flex: 1; min-width: 0; height: 100%; padding: 0 1px; display: flex; align-items: flex-end; justify-content: center; }
 .in-stack { width: 100%; max-width: 26px; display: flex; flex-direction: column-reverse; gap: 2px; min-height: 0; }
 .in-stack i { display: block; flex-basis: 0; min-height: 1px; }
@@ -185,7 +185,7 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .ip.phone .in-empty { padding: 32px 4px; }
 .ip.phone .in-empty.quiet { padding: 14px; }
 .ip.phone .iy-lines li { align-items: flex-start; }
-.ip.phone :is(.iy-lines select, .iy-num) { min-height: 40px; font-size: 16px; }
+.ip.phone :is(.iy-lines select, .iy-num) { height: 40px; font-size: 16px; }
 .ip.phone .iy-num { width: 72px; }
 .ip.phone .iy-switch { min-height: 44px; }
 .ip.phone :is(.btn, .ghost-btn, .link-btn, .small-seg button, .ins-glance button, .ip-learn-row, .updated .icon-btn) { min-height: 40px; }
