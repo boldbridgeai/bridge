@@ -674,6 +674,9 @@ async function lost() {
   save()
 }
 
+// The smallest terminal that shows an agent's working line with its box under it (screenText reads 14).
+const SHOWS_ROWS = 14
+const SHOWS_COLS = 40
 // The last `lines` non-blank lines on screen (full-screen apps often leave the bottom empty).
 function screenText(p, lines = 14) {
   const buf = p.term.buffer.active
@@ -845,6 +848,9 @@ export async function fleet() {
       ...(p.modelFallback ? { modelFallback: p.modelFallback } : {}),
       ...(p.ended && !stopping ? { reopening: true } : {}),
       ...(p.gone ? { gone: true } : {}), // its program ended: Chat says so, with Restart
+      // (Its terminal too small to show whether it's at work, and nothing but its screen says: a phone's
+      // with its keyboard up, say. Not over by that, agentmemory.js.)
+      ...((p.term.rows < SHOWS_ROWS || p.term.cols < SHOWS_COLS) && !p.said ? { short: true } : {}),
       setup: p.setup?.step || null, setupUrl: p.setup?.url || null, setupKeys: p.setup?.keys || null, setupCode: p.setup?.code || null,
     }
   })

@@ -379,6 +379,8 @@ agentMemory.configure({
   template: (name) => chiefTemplates(name, cfg),
   // (Whether a pane's agent was running before this server was. One it's reopening starts anew.)
   wasRunning: (pane) => { const w = rt.whence?.(pane); return !w?.unknown && !(w?.startedAt >= performance.timeOrigin) },
+  // (When its program was started (ms), where that's known: herdr says only since when it was seen.)
+  startedAt: (pane) => { const w = rt.whence?.(pane); return w?.exact ? 0 : w?.startedAt || 0 },
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
   changed: memoryTold,

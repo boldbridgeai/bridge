@@ -1,0 +1,123 @@
+// Whose turn it is in the Chief of Staff's chat, to its end, and whose the words in a line of yours are,
+// with a stand-in Claude Code running it (stand-ins/helper-claude.cjs, with lib/rewinding.mjs).
+//   In this process: when a turn is over and what was told in the middle of it, as Claude Code's log and
+//     Codex's say (transcripts.js turnIn), and what an agent did until then (callsSince).
+//   A turn a program sent isn't over because a terminal made small doesn't show it at work, nor because
+//     it has said something and goes on; your Send Now meanwhile is answered, and what it notes waits.
+import fs from 'node:fs'
+import path from 'node:path'
+import WebSocket from 'ws'
+import { startKit, checks, until, sleep, asPerson, browser, page, shot, TEST } from '../lib/harness.mjs'
+import { rewinding } from '../lib/rewinding.mjs'
+
+const { ok, done } = checks('chief-turns')
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${String(e.stack || e.message).split('\n').slice(0, 5).join(' | ')}`) } }
+
+await part('in this process', async () => {
+  const home = path.join(TEST, '.out', 'kits', `chief-turns-own-${process.pid}`)
+  const was = process.env.HOME
+  process.env.HOME = home; process.env.BRIDGE_HOME = path.join(home, 'data')
+  const cwd = '/w/turns', dir = path.join(home, '.claude', 'projects', '-w-turns')
+  fs.mkdirSync(dir, { recursive: true })
+  const { turnIn, callsSince } = await import('../../server/transcripts.js')
+  process.env.HOME = was
+  const T = Date.parse('2026-12-01T10:00:00Z')
+  const at = (s) => new Date(T + s * 1000).toISOString()
+  const said = (s, stop, ...content) => ({ type: 'assistant', timestamp: at(s), message: { role: 'assistant', stop_reason: stop, content } })
+  const words = (text) => ({ type: 'text', text })
+  const call = (id, command = 'ls') => ({ type: 'tool_use', id, name: 'Bash', input: { command } })
+  const you = (s, content, more = {}) => ({ type: 'user', timestamp: at(s), message: { role: 'user', content }, ...more })
+  const result = (s, id) => you(s, [{ type: 'tool_result', tool_use_id: id, content: 'ok' }])
+  const news = (s, id) => ({ type: 'attachment', timestamp: at(s), attachment: { type: 'queued_command', commandMode: 'task-notification', prompt: `<task-notification>\n<tool-use-id>${id}</tool-use-id>\n<summary>Done</summary>\n</task-notification>` } })
+  let n = 0
+  const claude = (...entries) => { const sessionId = `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`; fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), entries.map((e) => JSON.stringify(e)).join('\n') + '\n'); return { kind: 'claude', sessionId, cwd } }
+  const state = (a, since = 0, o) => turnIn(a, T + since * 1000, o).state
+  const ask = you(1, 'Look into it.')
+  ok(state(claude(ask)) === 'work' && state(claude(ask, said(2, 'tool_use', words('Let me look.')))) === 'work' && state(claude(ask, said(2, null, words('Let me look.')), said(3, 'tool_use', call('a')))) === 'work' && state(claude(ask, said(3, 'tool_use', call('a')), result(4, 'a'))) === 'work', 'asked, its first words, a tool, what the tool said: a turn still going')
+  ok(state(claude(ask, said(5, 'end_turn', words('Done.')))) === 'end' && state(claude(ask, you(5, '[Request interrupted by user]'))) === 'end' && state(claude(ask, { ...said(5, 'stop_sequence', words('API Error')), isApiErrorMessage: true })) === 'end' && state(claude(ask, said(3, 'tool_use', call('a')), result(4, 'a'), { type: 'system', subtype: 'turn_duration', timestamp: at(5) })) === 'end', 'its reply done, stopped, an error: over')
+  ok(state(claude(ask, said(5, null, words('Done?')))) === 'said' && state(claude(ask, said(5, 'end_turn', words('Done.'))), 6) === null && state({ kind: 'claude', sessionId: '00000000-0000-4000-8000-999999999999', cwd }) === null && state({ kind: 'gemini', sessionId: 'x', cwd }) === null, 'a log that doesn\'t say whether that was all, nothing since, no log, another agent\'s: not said to be over')
+  ok(state(claude(ask, said(5, 'end_turn', words('Done.')), you(6, 'And this.'), { type: 'system', subtype: 'turn_duration', timestamp: at(6.1) })) === 'work' && state(claude(ask, said(5, 'end_turn', words('Done.')), you(6, '<command-name>/model</command-name>'), you(7, 'x', { isMeta: true }), you(8, 'x', { isCompactSummary: true }))) === 'end', 'the next message sent as it ended: on that; /model and a summary: nothing begun')
+  ok(state(claude(ask), 0, { started: T + 60_000 }) === 'end' && state(claude(ask), 30, { started: T + 60_000 }) === null, 'its program started again since: what was left undone, nothing is at')
+  const cx = '0199aaaa-0000-7000-8000-000000000001'
+  const cdir = path.join(home, '.codex', 'sessions', '2026', '12', '01')
+  fs.mkdirSync(cdir, { recursive: true })
+  const file = path.join(cdir, `rollout-2026-12-01T10-00-00-${cx}.jsonl`)
+  const ev = (s, type) => JSON.stringify({ timestamp: at(s), type: 'event_msg', payload: { type } }) + '\n'
+  fs.writeFileSync(file, JSON.stringify({ timestamp: at(0), type: 'session_meta', payload: { id: cx, cwd } }) + '\n' + ev(1, 'task_started') + ev(1, 'user_message') + ev(2, 'agent_message'))
+  const c = { kind: 'codex', sessionId: cx, cwd }
+  const going = state(c)
+  fs.appendFileSync(file, ev(5, 'task_complete'))
+  const over = state(c)
+  fs.appendFileSync(file, ev(6, 'task_started'))
+  ok(going === 'work' && over === 'end' && state(c) === 'work', 'Codex\'s, as it goes on: task_started to task_complete', { going, over })
+})
+
+const kit = await startKit('chief-turns', { window: true, env: { BRIDGE_PLAYBOOK_SETTLE_MS: '3000', BRIDGE_TEST_APP: '1' }, config: { keepAgents: true } })
+const you = asPerson(kit)
+kit.program('claude', rewinding())
+const { b, which } = await browser()
+const pb = path.join(kit.data, 'chief', 'state', 'playbook.md')
+const read = () => { try { return fs.readFileSync(pb, 'utf8') } catch { return '' } }
+const items = async () => (await kit.api('/memory/review')).scopes.find((x) => x.scope === 'c.playbook')?.groups.flatMap((g) => g.items) || []
+const waits = async (l) => (await items()).some((x) => (x.diff || []).some((d) => d.op === '+' && d.text === `- ${l}`))
+const lines = () => { try { return fs.readFileSync(path.join(kit.home, 'chief-got.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).text) } catch { return [] } }
+const heard = async (w, ms = 20000) => { const l = await until(() => lines().find((x) => x.includes(w)), ms, 150); if (!l) throw new Error(`never heard: ${w}`); return l }
+const told = /\(From Bridge AI: this came from /
+const refused = (p) => p.then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code, said: e.message }))
+let chief = null
+const at = async (p = chief) => (await kit.api('/fleet')).agents.find((a) => a.paneId === p)
+const ready = (p = chief) => until(async () => ['idle', 'done'].includes((await at(p))?.status), 25000)
+const rested = async (ms = 4500, p = chief) => { await ready(p); await sleep(ms) }
+const clear = async () => { for (let i = 0; i < 4; i++) for (const x of await items()) await you(`/memory/review/c.playbook/${x.id}/drop`, {}).catch(() => {}) }
+const to = (p = chief) => `/agents/${encodeURIComponent(p)}`
+// What a line noted, once the Chief is at rest: 'kept' (in the playbook) or 'waits' (in To Keep).
+const noted = async (l, p = chief) => { await until(async () => read().includes(`- ${l}`) || await waits(l), 15000, 200); await rested(4500, p); const r = await waits(l) ? 'waits' : read().includes(`- ${l}`) ? 'kept' : 'neither'; await clear(); return r }
+// Edit, as Chat does it: the message as it has it, changed, sent in its place.
+const edit = async (words, change = (t) => `${t} Thanks.`, p = chief) => {
+  const users = (await kit.api(`${to(p)}/transcript`)).messages.filter((m) => m.role === 'user' && !m.mid).reverse()
+  const i = users.findIndex((m) => m.text.includes(words))
+  if (i < 0) throw new Error(`not in its chat: ${words}`)
+  const original = users[i].text
+  return you(`${to(p)}/rewind`, { original, back: i + 1, text: change(original.replace(/\n\n\(From Bridge AI: this came from[\s\S]*$/, '')), undoFiles: false })
+}
+
+try {
+  await kit.api('/setup', { name: 'Tester' }); await kit.api('/setup', { name: 'Tester' }); await kit.api('/agents/catalog')
+  const where = path.join(kit.home, 'site')
+  fs.mkdirSync(path.join(where, '.git'), { recursive: true })
+  await you('/projects', { path: where })
+  chief = (await you('/chief/launch', {})).paneId
+  await ready()
+  await rested(500)
+
+  await part('a terminal made small', async () => {
+    await kit.api(`${to()}/prompt`, { text: 'Look into it. [after 9 Late step, small terminal] [busy 12]' })
+    await heard('Look into it.')
+    await sleep(1000)
+    const ws = new WebSocket(`${kit.url.replace('http', 'ws')}/api/panes/${encodeURIComponent(chief)}/attach?cols=80&rows=5`, { headers: { authorization: `Bearer ${kit.key}` } })
+    ws.on('error', () => {}); ws.on('message', () => {})
+    const hidden = await until(async () => ['idle', 'done'].includes((await at())?.status), 8000, 200)
+    await you(`${to()}/steer`, { text: 'How is it going? [busy 7]' })
+    const line = await heard('How is it going?')
+    ws.close()
+    const r = await noted('Late step, small terminal')
+    ok(hidden && r === 'waits' && told.test(line), 'a terminal of 5 rows open on what a program sent: your Send Now goes in, and what it was at waits', { hidden, r, line })
+  })
+
+  await part('its first words', async () => {
+    for (const [i, wait] of [300, 700].entries()) {
+      await kit.api(`${to()}/prompt`, { text: `Check it ${i}. [first Let me look.] [after 5 Late step after its words ${i}] [busy 7]` })
+      await heard(`Check it ${i}.`)
+      await sleep(wait)
+      await you(`/panes/${encodeURIComponent(chief)}/input`, { steps: [{ text: `And hello ${i} [busy 6]` }, { keys: ['enter'] }] })
+      await heard(`And hello ${i}`)
+      const r = await noted(`Late step after its words ${i}`)
+      ok(r === 'waits', `it has said something and goes on (${wait} ms after it was asked): what it does next waits still`, r)
+    }
+  })
+
+} catch (e) { ok(false, `crashed: ${e.stack}`) } finally {
+  await b.close().catch(() => {})
+  await kit.stop()
+}
+done()
