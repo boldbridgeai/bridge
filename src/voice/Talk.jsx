@@ -202,16 +202,22 @@ function Mark({ state }) {
     <span ref={el} className={`tk-mark s-${state}`} aria-hidden="true">
       {state === 'speaking' ? <span className="tk-bars"><i /><i /><i /><i /><i /></span>
         : state === 'thinking' ? <span className="tk-dots"><i /><i /><i /></span>
-          : <Icon name={state === 'paused' ? 'pause' : state === 'muted' || state === 'lost' || state === 'ended' ? 'mic-off' : 'mic'} size={22} />}
+          : <Icon name={state === 'paused' ? 'pause' : state === 'muted' || state === 'lost' || state === 'far' || state === 'ended' ? 'mic-off' : 'mic'} size={22} />}
     </span>
   )
 }
-export const STATE = { listening: tx('Listening'), thinking: tx('Thinking'), speaking: tx('Speaking'), muted: tx('Muted'), paused: tx('Paused'), lost: tx('No microphone'), ended: tx('Ended') }
+export const STATE = { listening: tx('Listening'), thinking: tx('Thinking'), speaking: tx('Speaking'), muted: tx('Muted'), paused: tx('Paused'), lost: tx('No microphone'), away: tx('Reconnecting'), far: tx('Not connected'), ended: tx('Ended') }
+// Which of them it's said to be in: no answer from the computer for long is another thing than a moment.
+export const stateOf = (s) => (s.ended ? 'ended' : s.conv?.far ? 'far' : s.conv?.state)
 
 // The line under the state: what it's doing, or what you can do, never both.
 export function convLine(s, c, phone = false) {
   if (s.ended === 'quiet') return t('It was quiet for a while, so the microphone is off.')
+  if (s.ended === 'unsent') return t('The last thing you said didn\'t get to your computer, so nothing was done with it.')
+  if (s.ended === 'unsure') return t('The connection dropped, so this may not have got to your computer. Look in the Chief of Staff\'s chat before you say it again.')
   if (c.lost) return c.lost
+  if (c.far) return c.kept ? t('Your computer can\'t be reached, so it has stopped listening. What you said is kept, and goes on by itself.') : t('Your computer can\'t be reached, so it has stopped listening. It goes on by itself once it can.')
+  if (c.state === 'away') return c.kept ? t('The connection dropped. What you say is kept.') : t('The connection dropped. You can go on talking.')
   if (c.paused === 'meeting') return t('A meeting is being recorded, so it isn\'t listening or reading aloud.')
   if (c.paused) return t('You\'re dictating. It goes on after.')
   if (c.leaving != null) return t('Quiet for a while. Ending in {n} s.', { n: c.leaving })
@@ -253,7 +259,7 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
   const it = s.report || forCard(s.answer)
   const el = useRef(null)
   useEffect(() => { const x = el.current; if (x) x.scrollTop = x.scrollHeight }, [it, you])
-  const state = s.ended ? 'ended' : c.state
+  const state = stateOf(s)
   return (
     <div className={`talk-card tk-conv${phone ? ' phone' : meeting ? ' low' : ''}`} style={moved.style} role="dialog" aria-label={t('Talk to Chief of Staff')} data-state={state} data-phase={s.phase} data-esc>
       <div className="talk-head" onPointerDown={moved.down}>
@@ -315,7 +321,7 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys
     </>
   )
   if (phone && s.full) return <PhoneTalk s={s} mic={mic.phase} />
-  if (s.conv || s.ended === 'quiet') return <Conversation s={s} phone={phone} onOpenChief={onOpenChief} notes={notes} meeting={meeting} />
+  if (s.conv || ['quiet', 'unsent', 'unsure'].includes(s.ended)) return <Conversation s={s} phone={phone} onOpenChief={onOpenChief} notes={notes} meeting={meeting} />
   const listening = mic.phase === 'opening' || mic.phase === 'listening'
   const writing = mic.phase === 'working'
   const held = s.sends.length > 0 && !writing && (!listening || s.follow)

@@ -57,6 +57,7 @@ import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
 import { styleFor as appStyle, DEFAULT_APPS as APP_STYLES } from '../shared/dictation/styles.js'
+import { clean as tidySaid, makeNames } from '../shared/dictation/clean.js'
 import { parseKey, keyString, defaultKey, TALK_KEY } from '../shared/dictation/keys.js'
 import * as livewords from './livewords.js'
 import * as voicespeak from './voicespeak.js'
@@ -269,6 +270,7 @@ import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
 import * as talkJs from './talk.js'
 import { makeQuick, before as saidBefore } from './talkquick.js'
+import { makeTurns, readAsk, part as turnPart } from './talkturn.js'
 
 ownDataFolder()
 // Meetings, transcripts, settings and keys: for you only, not other people with an account on this
@@ -2809,25 +2811,61 @@ app.post('/api/talk', wrap(async (req) => {
   })
 }))
 // A conversation (src/voice/converse.js): its quick answers (talkquick.js) made ready as its microphone
-// opens and let go of as it ends, a question asked of them, and the answer as it's written (wait: held
-// till there's more of it than `seen`). What they can't answer the page sends on, by the route above.
+// opens, and let go of as it ends. What they can't answer the page sends on, by the route above.
 const talkConv = (req) => { const id = String(req.params.conv || ''); if (!/^[\w-]{6,64}$/.test(id)) throw Object.assign(new Error('Which conversation?'), { status: 400 }); return id }
 app.post('/api/talk/quick/:conv', wrap(async (req) => {
   talkPage(req)
   const id = talkConv(req)
-  if (req.body?.close === true) { talkQuick.close(id); return { ok: true } }
+  if (req.body?.close === true) { talkQuick.close(id); talkTurns.close(id); talk.conversation(id, false); return { ok: true } }
+  talk.open()
+  talk.conversation(id, true)
+  saidNames().catch(() => {})
   const f = await fleetView()
-  const mate = mainChief(f)
-  // (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
-  const held = mate && aiConsent.fromPhone() && !aiConsent.allowedIds().includes(aiConsent.ofAgent(mate.kind)?.id)
-  if (req.body?.open === true) {
-    talk.open()
-    return held ? { ready: false, why: 'consent' } : talkQuick.open(id, mate)
-  }
-  const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 4000)
-  if (!text) throw Object.assign(new Error('Nothing was said'), { status: 400 })
-  return { id: held ? null : await talkQuick.ask(id, { text, snap: talkSnap(f, req), said: req.body?.before }) }
+  return quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))
 }))
+// (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
+const quickHeld = (f) => { const mate = mainChief(f); return !!mate && aiConsent.fromPhone() && !aiConsent.allowedIds().includes(aiConsent.ofAgent(mate.kind)?.id) }
+// A turn of it (talkturn.js): a piece of what you're saying; or, at a pause, the rest of it, answered with your
+// words as text, the quick answer to them, and that as sound, each as it's ready. Asked again after a drop, with
+// how much of it came: the rest of the same.
+// BRIDGE_TALK_STAND_IN (tests): what stands in for speech to text and the voice here, on this computer.
+const TALK_STAND_IN = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.BRIDGE_TALK_STAND_IN || '') ? process.env.BRIDGE_TALK_STAND_IN : null
+const standIn = async (what, body) => { const r = await fetch(`${TALK_STAND_IN}/${what}`, { method: 'POST', body: JSON.stringify(body) }); if (!r.ok) throw Object.assign(new Error((await r.json()).error), { status: 502 }); return r }
+let namesAt = 0
+let namesP = null
+const saidNames = () => { if (!namesP || Date.now() - namesAt > 60_000) { namesAt = Date.now(); namesP = dictationSources().then((x) => dictation.words(x)).then((w) => ({ names: makeNames(w.terms), heard: w.heard || [] }), () => { namesP = null; return null }) } return namesP }
+const talkTurns = makeTurns({
+  quick: talkQuick,
+  hear: async (sound, key) => {
+    hearing++
+    try {
+      const heard = TALK_STAND_IN ? await (await standIn('hear', key)).json() : await voice.transcribe(voice.wavOf(sound), 'audio/wav', { more: dictation.hints(dictationSources) })
+      const w = await saidNames()
+      const d = cfg.dictation || {}
+      return { text: tidySaid(heard.text, { cleanup: d.cleanup !== false, atFiles: d.atFiles !== false, sentence: true, names: w?.names, heard: w?.heard }) || '', raw: heard.text || '' }
+    } catch (e) {
+      if (!/^needs-/.test(String(e.code || ''))) failures.fail(e, speech.causeOf(e))
+      throw e
+    } finally { hearing-- }
+  },
+  say: async (text, v) => (TALK_STAND_IN ? Buffer.from(await (await standIn('say', { text })).arrayBuffer()) : voicespeak.speak(text, { lang: String(v.lang || 'en'), engine: v.engine === 'natural' ? 'natural' : 'espeak', voice: String(v.voice ?? ''), rate: Number(v.rate) || 1 })),
+  live: async (id, sound, key) => { const r = TALK_STAND_IN ? await (await standIn('live', key)).json() : await livewords.feed(id, Buffer.from(sound.buffer, sound.byteOffset, sound.byteLength), { cfg, words: dictation.hints(dictationSources) }); const w = await saidNames(); return r.live === false ? '' : tidySaid(r.text || '', { cleanup: cfg.dictation?.cleanup !== false, atFiles: false, sentence: false, names: w?.names, heard: w?.heard }) },
+})
+app.post('/api/talk/turn/:conv/:turn', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
+  try {
+    talkPage(req)
+    const conv = talkConv(req)
+    const { head, sound } = readAsk(req.body)
+    const r = await talkTurns.take(conv, req.params.turn, head, sound, { ask: async (text) => { const f = await fleetView(); return quickHeld(f) ? null : talkQuick.ask(conv, { text, snap: talkSnap(f, { body: head }), said: head.before }) } })
+    if (r.missing) return res.status(409).json({ code: 'missing', have: r.have })
+    if (!r.look) return res.json(r)
+    res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
+    res.flushHeaders()
+    for await (const x of talkTurns.rest(r.look, head.seen)) { if (res.destroyed) return; res.write(x || turnPart()) }
+    res.end()
+  } catch (e) { if (res.headersSent) res.destroy(); else res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) }) }
+})
+app.delete('/api/talk/turn/:conv/:turn/:look', wrap((req) => { talkPage(req); talkTurns.drop(talkConv(req), req.params.turn, req.params.look); return { ok: true } }))
 // How long an answer took to be heard, from the end of your words, in ms: written in this computer's log, no words.
 app.post('/api/talk/times', wrap((req) => {
   talkPage(req)
@@ -2835,8 +2873,6 @@ app.post('/api/talk/times', wrap((req) => {
   console.log(`Talk: heard ${n('sound')} ms after your last word: ${n('sure')} to be sure you'd finished (${n('text')} of it turning it into text), first words at ${n('words')} (${req.body?.by === 'quick' ? 'a quick answer' : 'passed to the Chief of Staff'})`)
   return { ok: true }
 }))
-app.get('/api/talk/quick/:conv/:id', wrap((req) => { talkPage(req); talkConv(req); return talkQuick.answer(req.params.id, { seen: Number(req.query.seen) || 0, waitMs: Math.min(8000, Number(req.query.wait) || 0) }) }))
-app.delete('/api/talk/quick/:conv/:id', wrap((req) => { talkPage(req); talkConv(req); talkQuick.drop(req.params.id); return { ok: true } }))
 // How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
 // as it's written, and reports to say aloud since a time (since). open=1: a conversation is open
 // on this device, so reports go aloud for a while yet.
@@ -2846,7 +2882,7 @@ app.get('/api/talk', wrap(async (req) => {
   const f = await fleetView()
   const turn = talk.turnOf(req.query.turn)
   const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
-  const out = { chief: mate ? { paneId: mate.paneId, status: mate.status, queued: (f.queue?.[mate.paneId] || []).length } : null, sends: talk.sends() }
+  const out = { chief: mate ? { paneId: mate.paneId, status: mate.status, queued: (f.queue?.[mate.paneId] || []).length } : null, sends: talk.sends(), went: talk.went() }
   const since = Number(req.query.since) || 0
   if (!mate || (!turn && !since)) return out
   const t = await chatOf(mate).catch(() => null)
@@ -2860,8 +2896,8 @@ app.get('/api/talk', wrap(async (req) => {
 app.post('/api/talk/sends/:id', wrap(async (req) => {
   talkPage(req)
   const what = String(req.body?.do || '')
-  if (!['stop', 'now', 'wait'].includes(what)) throw Object.assign(new Error('Say stop, now or wait'), { status: 400 })
-  if (!talk.act(req.params.id, what)) throw Object.assign(new Error('That one has gone already'), { status: 404, code: 'gone' })
+  if (!['stop', 'now', 'wait', 'said'].includes(what)) throw Object.assign(new Error('Say stop, now, wait or said'), { status: 400 })
+  if (!talk.act(req.params.id, what, req.body?.ms)) throw Object.assign(new Error('That one has gone already'), { status: 404, code: 'gone' })
   return { ok: true, sends: talk.sends() }
 }))
 

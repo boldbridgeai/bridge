@@ -22,7 +22,8 @@
 import { useSyncExternalStore } from 'react'
 import { api } from '../api.js'
 import { press as listen, release as letGo, cancel as dropMic, getState as micState, subscribe as onMic, registerTalk, screenNow, amend } from '../dictation/controller.js'
-import { speaker, unlock, ready, how, onVoices, choice, choiceTalking, plain, offer, download, usePlain } from './speak.js'
+import { speaker, unlock, ready, how, onVoices, choice, choiceTalking, plain, offer, download, usePlain, askWith } from './speak.js'
+import { untilThere, notThere, linkUp, linkDown } from './link.js'
 import { restSound } from './player.js'
 import { spoken, forEar, earWords } from '../../shared/talk/ear.js'
 import { t, currentLang } from '../i18n/index.js'
@@ -160,10 +161,11 @@ function startTalking(pcm) {
     add: aloud,
     overheard: () => talkingVoice()?.kind !== 'system',
     show: (s) => { if (conv === c) set({ conv: s }) },
-    ask, chief: () => st.chief, lang,
+    ask, chief: () => st.chief,
+    asking: () => (st.voice ? askWith(talkingVoice()) : null),
     working: () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0,
     sends: () => st.sends,
-    stopSends: () => { stopSends(); aloud(t('Stopped.'), { first: true }) },
+    stopSends: async () => { const r = await stopSends(); if (r.length) aloud(r.every(Boolean) ? t('Stopped.') : t('That one had already gone.'), { first: true }) },
     waitSends: () => waitFor(st.sends),
     stopVoice: hush,
     say: set,
@@ -237,6 +239,10 @@ function openCard() {
 // End: the voice and the listening stopped, the card closed, the next conversation a new one.
 // Reports go aloud a while yet.
 export function endTalk() {
+  // (Something said that may never have got to the computer: not let go of without a word.)
+  const lost = unsent ?? conv?.unheard() ?? null
+  const how = unsent != null ? 'unsure' : 'unsent'
+  unsent = null
   run++
   clearTimeout(closing)
   conv?.stop()
@@ -247,7 +253,7 @@ export function endTalk() {
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null
-  set({ open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, follow: false, report: null, error: null, note: null, lone: false, conv: null, ended: null, full: false, small: false })
+  set({ open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, follow: false, report: null, error: null, note: null, lone: false, conv: null, ended: null, full: false, small: false, ...(lost != null ? { open: true, ended: how, heard: lost, full: st.full } : {}) })
   clearTimeout(looking)
   restSound()
   if (cfg.reports !== false && since) { reportsUntil = Date.now() + REPORTS_MS; loop() }
@@ -276,8 +282,8 @@ async function heard(text, said) {
   // "Stop" while something waits to go: it doesn't.
   if (st.sends.length && saysStop(text)) {
     const ids = st.sends.map((s) => s.id)
-    await Promise.all(ids.map((id) => talkSend(id, 'stop')))
-    aloud(t('Stopped.'), { first: true })
+    const r = await Promise.all(ids.map((id) => talkSend(id, 'stop')))
+    aloud(r.every(Boolean) ? t('Stopped.') : t('That one had already gone.'), { first: true })
     return
   }
   if (saysEnd(text)) { endTalk(); return }
@@ -290,19 +296,24 @@ async function heard(text, said) {
 // started }): it's there; onText(answer): its answer so far. One still answering an earlier question answers
 // that first, and it's read out first (later).
 let asking = 0
+let unsent = null // what's on its way there, for as long as it isn't known to have arrived
 let later = []
 async function ask(text, { before = [], onGone = null, onText = null } = {}) {
   const me = run
   set({ phase: 'asking', answer: '', doing: null, queued: false })
   asking++
+  // (The same id each time it's asked again: with no connection it isn't known whether it got there, and it's done once.)
+  const body = { text, screen: screenNow(), cid: cid(), before }
   let r
   try {
-    r = await api('/talk', { method: 'POST', body: { text, screen: screenNow(), cid: cid(), before } })
+    unsent = text
+    r = await untilThere(() => api('/talk', { method: 'POST', body }), () => me === run)
+    if (me === run) unsent = null
   } catch (e) {
     if (me === run) set({ phase: 'error', error: e?.message || t('It didn\'t go to the Chief of Staff. Try again.') })
     return
   } finally { asking-- }
-  if (me !== run) return
+  if (me !== run || !r) return
   const x = { id: r.turn, words: text, said: 0, heard: 0, muted: false, idle: 0, done: false, at: Date.now(), started: !!r.started, onText }
   if (conv && turn && !turn.done && !turn.muted) later.push(x); else turn = x
   if (!since) since = Number(r.at) || 0
@@ -338,10 +349,12 @@ async function tick() {
   if (since && cfg.reports !== false && (st.open || Date.now() < reportsUntil)) q.set('since', String(since))
   if (st.open) q.set('open', '1')
   const qs = q.toString()
-  const r = await api(`/talk${qs ? `?${qs}` : ''}`).catch(() => null)
+  const r = await api(`/talk${qs ? `?${qs}` : ''}`).then((x) => { linkUp(); return x }, (e) => { if (notThere(e)) linkDown(); return null })
   if (!r) return
   if (r.chief?.paneId && r.chief.paneId !== st.chief) set({ chief: r.chief.paneId })
   sendsNow(r.sends || [])
+  // (Held as long as it can be, and never said: no connection then, or a meeting.)
+  for (const x of r.went || []) if (!wentKnown.has(x.id)) { wentKnown.add(x.id); if (conv) set({ note: t('Sent to {to}: {brief}', { to: x.to, brief: x.brief }) }) }
   if (r.answer && turn && !turn.done) answered(r.answer, r.chief)
   if (r.reports) reports(r.reports, r.chief)
 }
@@ -425,20 +438,21 @@ function listenForStop(wait) {
 // as your words may be "stop".
 const waited = new Map() // a send's id -> when it was last asked to wait
 const saying = new Set() // those on their way to being said
+const wentKnown = new Set()
 function waitFor(list) {
   for (const s of list) if (Date.now() - (waited.get(s.id) || 0) > 2000) { waited.set(s.id, Date.now()); talkSend(s.id, 'wait') }
 }
 function sendsNow(list) {
   for (const s of list) {
     if (announced.has(s.id)) continue
-    if (!st.open || !st.voice) { announced.add(s.id); continue }
+    if (!st.open || !st.voice) { announced.add(s.id); if (st.open) talkSend(s.id, 'said'); continue }
     waitFor([s])
     // (Not said in a meeting: held as long as it can be, 30 s, with Stop in the card, and said if the meeting ends first.)
     if (meeting) continue
     // (Cut off before it was said, or you were talking: said again, once it can be.)
     if (saying.has(s.id) && voice.busy()) continue
     saying.add(s.id)
-    aloud(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, { first: true, began: () => { announced.add(s.id); waited.delete(s.id); waitFor([s]) } })
+    aloud(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, { first: true, began: (secs) => { announced.add(s.id); waited.delete(s.id); if (conv) talkSend(s.id, 'said', { ms: Math.round(secs * 1000) }); else waitFor([s]) } })
   }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle' && !m.target.auto) waitFor(list)
@@ -447,10 +461,12 @@ function sendsNow(list) {
 // The fleet's, as every window is told them: at once, where asking (tick) can be most of a hold late.
 export const heldSends = (list) => { if (st.open) sendsNow(list || []) }
 // Stop, Send now, or wait (you're talking): a person's only, as the computer checks.
-export async function talkSend(id, what) {
-  const r = await api(`/talk/sends/${encodeURIComponent(id)}`, { method: 'POST', body: { do: what } }).catch(() => null)
+export async function talkSend(id, what, more = {}) {
+  const go = () => api(`/talk/sends/${encodeURIComponent(id)}`, { method: 'POST', body: { do: what, ...more } })
+  // (No connection: Stop is asked again till it's there, and only then said to have worked.)
+  const r = await (what === 'wait' ? go() : untilThere(go, () => st.sends.some((s) => s.id === id))).catch(() => null)
   if (r?.sends) set({ sends: r.sends })
-  else if (what !== 'wait') set({ sends: st.sends.filter((s) => s.id !== id) })
+  else if (what !== 'wait' && what !== 'said') set({ sends: st.sends.filter((s) => s.id !== id), ...(what === 'stop' ? { note: t('That one had already gone.') } : {}) })
   return !!r
 }
 

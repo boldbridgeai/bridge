@@ -201,10 +201,16 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
   const sends = new Map() // id -> { id, chief, to, brief, at, until, timer, done }
   const turns = new Map() // id -> { pane, words, at }
   let liveAt = 0
+  // Conversations open on a page (converse.js): what's to be sent is said there first, so it waits for that, and
+  // where the page can't be reached (a phone's connection), the most anything waits. id -> when it was last heard of.
+  const convs = new Map()
+  const talking = () => { for (const [k, at] of convs) if (now() - at > LIVE_MS) convs.delete(k); return convs.size > 0 }
+  let went = [] // sent without having been said: [{ id, to, brief, at }]
   const finish = (s, how) => {
     if (!sends.has(s.id)) return
     clearTimeout(s.timer)
     sends.delete(s.id)
+    if (how === 'sent' && !s.said) went = [...went, { id: s.id, to: s.to, brief: s.brief, at: now() }].slice(-5)
     s.done(how)
     changed()
   }
@@ -213,10 +219,12 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
     s.timer = setTimeout(() => finish(s, 'sent'), Math.max(0, s.until - now()))
   }
   return {
-    // Held for HOLD_MS, then sent: 'sent', or 'stopped' when a person stopped it.
+    // Held for HOLD_MS, then sent: 'sent', or 'stopped' when a person stopped it. In a conversation, for HOLD_MS
+    // from when it has been said there (act 'said'), or MAX_HOLD_MS when it hasn't.
     hold({ chief = null, to, brief }) {
       return new Promise((resolve) => {
-        const s = { id: crypto.randomBytes(6).toString('hex'), chief, to: clip(to, 80), brief: briefOf(brief), at: now(), until: now() + HOLD_MS, timer: null, done: resolve }
+        const first = talking()
+        const s = { said: !first, id: crypto.randomBytes(6).toString('hex'), chief, to: clip(to, 80), brief: briefOf(brief), at: now(), until: now() + (first ? MAX_HOLD_MS : HOLD_MS), timer: null, done: resolve }
         sends.set(s.id, s)
         arm(s)
         changed()
@@ -224,16 +232,20 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
     },
     // A person's Stop, Send now, or wait (they're talking: held until their words are in, a while at
     // most). Whether there was such a send.
-    act(id, what) {
+    // said: it's being said (ms: how long that takes).
+    act(id, what, ms = 0) {
       const s = sends.get(String(id))
       if (!s) return false
       if (what === 'stop') finish(s, 'stopped')
-      else if (what === 'now') finish(s, 'sent')
+      else if (what === 'now') { s.said = true; finish(s, 'sent') } else if (what === 'said') { if (!s.said) { s.said = true; s.until = now() + Math.max(0, Math.min(15_000, Number(ms) || 0)) + HOLD_MS; arm(s); changed() } }
       else if (what === 'wait') { s.until = Math.min(s.at + MAX_HOLD_MS, Math.max(s.until, now() + WAIT_MS)); arm(s); changed() } else return false
       return true
     },
     // What every window shows: [{ id, to, brief, left }] (left: ms till it goes).
     sends: () => [...sends.values()].map((s) => ({ id: s.id, to: s.to, brief: s.brief, left: Math.max(0, s.until - now()), chief: s.chief })),
+    // Those that went unsaid in the last few minutes.
+    went: () => went.filter((x) => now() - x.at < LIVE_MS).map(({ id, to, brief }) => ({ id, to, brief })),
+    conversation(id, on) { if (on) convs.set(id, now()); else convs.delete(id) },
     // What you said, kept a while to find its answer by: its id.
     turn(pane, words) {
       const id = crypto.randomBytes(6).toString('hex')

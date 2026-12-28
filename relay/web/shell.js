@@ -1146,6 +1146,7 @@ async function onData(buf) {
     try { done = await phoneFinish(state, paired.device, msg, { hostKey: paired.hostKey, pair }) } catch (e) { return refused(paired.hostKey ? 'not-checked' : e.message) }
     clearTimeout(helloTimer)
     session = done.session
+    linkChanged()
     // First, sealed: what this phone says about itself (the computer believes nothing in the clear).
     send(K.ABOUT, 0, { name: deviceName() }).catch(() => {})
     answers = msg.ping === 1
@@ -1412,8 +1413,12 @@ function movedAway(m) {
   $('pair-again').hidden = false
 }
 
+// Whether the computer can be reached, for what's going on in Bridge AI's page (a conversation: src/voice/link.js).
+const linkSubs = new Set()
+function linkChanged() { for (const f of [...linkSubs]) try { f() } catch { linkSubs.delete(f) /* its page is gone */ } }
 function dropSession(msg) {
   session = null
+  linkChanged()
   waiting = null
   clearTimeout(holding)
   holding = null
@@ -1769,6 +1774,8 @@ const computersApi = {
 }
 window.bridgeRelay = {
   WebSocket: RelaySocket,
+  // up(): connected to it now. ask(): it seems to have gone quiet, so it's asked now, not in a while.
+  link: { up: () => !!session, ask: () => askComputer(), subscribe: (f) => { linkSubs.add(f); return () => linkSubs.delete(f) } },
   activity,
   unpair: async () => { await pairing.del(); await offline.clear(); reloadPage() },
   // What this phone sent while the computer was offline, and how each is doing (offline.js).

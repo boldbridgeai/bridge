@@ -16,7 +16,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { startKit, checks, until, sleep, browser, page, shot, noServiceWorker, asPerson, TEST, ROOT, OUT } from '../lib/harness.mjs'
-import { talkSound } from '../lib/talksound.mjs'
+import { talkSound, talkStandIn } from '../lib/talksound.mjs'
+import { makeRoad } from '../lib/road.mjs'
 
 const { ok, done } = checks('talk-converse')
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
@@ -66,11 +67,98 @@ await part('hearing', async () => {
   ok(run(cough).started == null && run(noise(0.02, 0.8)).started == null && run(noise(3, 0.02)).started == null, 'a cough, a click and a fan: nobody talking', [run(cough), run(noise(0.02, 0.8)), run(noise(3, 0.02))])
 })
 
+// One turn, to the computer and answered in one exchange (server/talkturn.js), and picked up again after a drop.
+const X = await import('../../server/talkturn.js')
+await part('one exchange a turn', async () => {
+  const heard = []
+  const asked = []
+  const dropped = []
+  const made = []
+  const texts = new Map() // answer id -> { text, done }
+  const turns = X.makeTurns({
+    hear: async (sound) => { heard.push(sound.length); await sleep(20); return { text: "What's blocked?", raw: 'whats blocked' } },
+    say: async (text) => { made.push(text); await sleep(20); return Buffer.from(`sound of ${text}`) },
+    live: async (id, sound) => `${sound.length} more`,
+    quick: {
+      drop: (id) => dropped.push(id),
+      answer: async (id, { seen, waitMs }) => { const t0 = Date.now(); for (;;) { const x = texts.get(id) || { text: '', done: false }; if (x.done || x.text.length > seen || Date.now() - t0 > waitMs) return { text: x.text, done: x.done, pass: false }; await sleep(5) } },
+    },
+  })
+  const ask = async (text) => { asked.push(text); return `a${asked.length}` }
+  const tone = (from, n) => Int16Array.from({ length: n }, (_, i) => (from + i) % 30000)
+  const read = (b) => { const j = b.readUInt32LE(0); return { ...JSON.parse(b.toString('utf8', 8, 8 + j) || '{}'), sound: b.toString('utf8', 8 + j) } }
+  const all = async (l, seen = 0, most = 99) => { const out = []; for await (const x of turns.rest(l, seen)) { if (x) out.push(read(x)); if (out.length >= most) break } return out }
+  const take = (id, head, sound = new Int16Array(0)) => turns.take('conv-test', id, head, sound, { ask })
+
+  const p1 = await take('turn-1', { at: 0, base: 0, live: true }, tone(0, 8000))
+  ok(p1.have === 8000 && p1.live === '8000 more', 'a piece of what you\'re saying is kept, and answered with the words so far', p1)
+  const p2 = await take('turn-1', { at: 0, base: 0, live: true }, tone(0, 8000))
+  ok(p2.have === 8000 && p2.live == null, 'the same piece again (its answer got lost): it\'s there once', p2)
+  const gap = await take('turn-1', { at: 12000, base: 0 }, tone(12000, 100))
+  ok(gap.missing && gap.have === 8000, 'one with a gap before it: it says from where it\'s missing', gap)
+  const head = { look: 1, at: 8000, base: 0, from: 0, to: 16000, ask: true, voice: { engine: 'natural' } }
+  const l1 = await take('turn-1', head, tone(8000, 8000))
+  texts.set('a1', { text: 'Nothing is blocked. ', done: false })
+  setTimeout(() => texts.set('a1', { text: 'Nothing is blocked. Payments is at work.', done: true }), 200)
+  const first = await all(l1.look, 0, 3)
+  ok(first[0].text === "What's blocked?" && first[0].asking === "What's blocked?" && first.at(-1).say === 'Nothing is blocked.' && /^sound of Nothing/.test(first.at(-1).sound), 'at a pause: your words, the answer as it\'s written and its first sentence as sound, in one go, before the rest is written', first)
+  // The road dropped there: asked for again, with how much of it came.
+  const again = await take('turn-1', { ...head, seen: 3 }, tone(8000, 8000))
+  const rest = await all(again.look, 3)
+  ok(again.look === l1.look && rest.at(-1).end && rest.filter((x) => x.say).map((x) => x.say).join() === 'Payments is at work.', 'asked for again after a drop: the rest of the same answer', rest)
+  ok(heard.length === 1 && heard[0] === 16000 && asked.length === 1 && made.length === 2, 'with nothing turned into text, asked or made twice', { heard, asked, made })
+  // Going on talking: another look, and the one before is let go of.
+  const l2 = await take('turn-2', { look: 1, at: 0, base: 0, from: 0, to: 4000, ask: true, voice: { engine: 'natural' } }, tone(0, 4000))
+  await until(() => asked.length === 2, 2000, 5)
+  await sleep(10)
+  await take('turn-2', { look: 2, at: 4000, base: 0, from: 0, to: 9000, ask: true, with: 'Hello.', voice: null }, tone(4000, 5000))
+  ok(dropped.includes('a2') && (await all(l2.look)).at(-1).end, 'they went on talking: the answer to half of it is let go of', dropped)
+  await until(() => asked.length === 3, 2000, 5)
+  ok(asked[2] === "Hello. What's blocked?", 'and what it goes on from is asked with it', asked[2])
+  // Bridge AI started again meanwhile: it has none of it, and says so; sent from the start, it goes on.
+  const none = await take('turn-3', { look: 4, at: 5000, base: 0, from: 0, to: 9000 }, tone(5000, 4000))
+  ok(none.missing && none.have === null, 'a turn it has nothing of: it asks for all of it', none)
+  const full = await take('turn-3', { look: 4, at: 0, base: 0, from: 0, to: 9000 }, tone(0, 9000))
+  ok(full.look && (await all(full.look))[0].text === "What's blocked?", 'and has it', full)
+  turns.close('conv-test')
+  ok(turns.size() === 0, 'the conversation over: nothing of it is kept')
+  const broken = [Buffer.alloc(0), Buffer.from([255, 255, 255, 255, 1]), Buffer.concat([Buffer.from([3, 0, 0, 0]), Buffer.from('{x}')]), Buffer.concat([Buffer.from([4, 0, 0, 0]), Buffer.from('null')])]
+  ok(broken.every((x) => { try { X.readAsk(x); return false } catch (e) { return e.status === 400 } }), 'what isn\'t one is turned away')
+  let bad = 0
+  for (const id of ['', '../x', 'a'.repeat(99)]) await take(id, { at: 0, base: 0 }).catch((e) => { bad += e.status === 400 })
+  ok(bad === 3, 'and so is a turn by a name that isn\'t one')
+})
+// What's about to be sent, while a conversation is open: said there first, however long the road takes.
+await part('a send waits till it\'s said', async () => {
+  const { makeTalk } = await import('../../server/talk.js')
+  const talk = makeTalk({})
+  const how = {}
+  const hold = (k) => { talk.hold({ to: k, brief: 'Go on' }).then((x) => { how[k] = x }); return talk.sends().find((x) => x.to === k) }
+  const a = hold('one')
+  ok(a.left <= 3000, 'with no conversation open: three seconds, as ever', a)
+  talk.act(a.id, 'stop')
+  talk.conversation('conv-a', true)
+  const c = hold('two')
+  await sleep(3400)
+  ok(how.two === undefined && talk.sends().some((x) => x.id === c.id), 'in one: it doesn\'t go before it has been said', [how, c])
+  talk.act(c.id, 'said', 400)
+  const left = talk.sends().find((x) => x.id === c.id).left
+  ok(left > 3000 && left <= 3400, 'said: three seconds from the end of it', left)
+  talk.act(c.id, 'said', 9000)
+  ok(talk.sends().find((x) => x.id === c.id).left <= left, 'said twice (the first answer got lost): not held again')
+  ok(!!(await until(() => how.two === 'sent', 5000, 50)) && !talk.went().length, 'then it goes', how)
+  talk.conversation('conv-a', false)
+  const d = hold('three')
+  ok(d.left <= 3000, 'the conversation over: three seconds again', d)
+  talk.act(d.id, 'now')
+})
+
 // ---------- The computer's side ----------
 const HELPER = path.join(TEST, 'stand-ins', 'helper-claude.cjs')
 const QUICK = path.join(TEST, 'stand-ins', 'talk-claude.cjs')
+const standIn = await talkStandIn()
 const kit = await startKit('talk-converse', {
-  env: () => ({ BRIDGE_TALK_QUIET_MS: '12000' }),
+  env: () => ({ BRIDGE_TALK_QUIET_MS: '12000', BRIDGE_TALK_STAND_IN: standIn.url }),
   config: { aiConsent: { anthropic: { name: 'Anthropic', at: new Date().toISOString(), device: 'Phone', via: 'Claude Code' } } },
 })
 kit.program('claude', `require(process.argv.includes('--include-partial-messages') ? ${JSON.stringify(QUICK)} : ${JSON.stringify(HELPER)})`)
@@ -103,14 +191,14 @@ const bridge = (...args) => new Promise((resolve) => {
 // ---------- In the page ----------
 const open = async (o = {}) => {
   const voice = { ms: 120, ...o.voice }
-  const x = await page(b, kit.url, { ...o, before: async (ctx) => { await noServiceWorker(ctx); await talkSound(ctx, { ...o.sound, voice }); if (o.quickOff) await ctx.route(/\/api\/talk\/quick\/[^/]+$/, (r) => r.fulfill({ json: { ready: false, why: 'kind' } })); await o.also?.(ctx) } })
+  const x = await page(b, o.road?.url || kit.url, { ...o, before: async (ctx) => { await noServiceWorker(ctx); await talkSound(ctx, { ...o.sound, voice, standIn }); if (o.quickOff) await ctx.route(/\/api\/talk\/quick\/[^/]+$/, (r) => r.fulfill({ json: { ready: false, why: 'kind' } })); await o.also?.(ctx) } })
   await x.p.waitForSelector(o.phone ? '.tabbar [role="tab"]' : '.rail-nav-btn', { timeout: 20000 })
   const p = x.p
-  if (process.env.TRACE) for (const ev of ['request', 'requestfinished']) p.on(ev, async (r) => { if (/talk\/quick|voice\/speak|\/api\/talk(\?|$)/.test(r.url())) console.log(ev === 'request' ? '>' : '<', Math.round(await p.evaluate(() => performance.now()).catch(() => 0)), r.method(), r.url().replace(/.*\/api/, ''), ev === 'request' ? (r.postData() || '').slice(0, 90) : '') })
+  if (process.env.TRACE) for (const ev of ['request', 'requestfinished']) p.on(ev, async (r) => { if (/talk\/quick|talk\/turn|voice\/speak|\/api\/talk(\?|$)/.test(r.url())) console.log(ev === 'request' ? '>' : '<', Math.round(await p.evaluate(() => performance.now()).catch(() => 0)), r.method(), r.url().replace(/.*\/api/, ''), ev === 'request' ? (r.postData() || '').slice(0, 90) : '') })
   const T = {
     ...x, voice, p,
     talk: p.locator(o.phone ? '.topbar .pt-btn' : '.topbar .talk-btn'),
-    state: () => p.locator('.talk-card').getAttribute('data-state', { timeout: 500 }).catch(() => null),
+    state: () => p.locator('.talk-card, .pt, .pt-bar').first().getAttribute('data-state', { timeout: 500 }).catch(() => null),
     line: () => p.locator('.talk-card .tk-line').innerText({ timeout: 500 }).catch(() => ''),
     // Until the card says so.
     is: (s, ms = 8000) => until(async () => await T.state() === s, ms, 25),
@@ -484,6 +572,153 @@ try {
     await T.p.keyboard.press('Escape')
     ok(!!(await T.is('listening', 2000)), 'Esc: quiet, and listening', await T.state())
     await T.close()
+  })
+
+  // ---------- The road to the computer dropping (lib/road.mjs) ----------
+  const heardOf = (re) => standIn.heard.filter((x) => re.test(x.text || '')).length
+  await part('a short drop', async () => {
+    const road = await makeRoad(kit.url, { delay: 30 })
+    const T = await open({ name: 'a short drop', road, phone: true })
+    await T.tap(); await warm(); await sleep(400)
+    // In the middle of what you're saying.
+    const n0 = asks().length
+    const a = await T.say('how is the payments agent doing right now?')
+    await sleep(700)
+    road.cut()
+    await until(async () => await T.now() > a.to + 1300, 9000, 20)
+    ok(await T.state() === 'away' && /What you say is kept/.test(await T.p.locator('.pt-line').innerText()), 'dropped while you talk: it says so, and that what you said is kept', [await T.state(), await T.p.locator('.pt-line').innerText()])
+    const t0 = await T.now()
+    road.back()
+    const s1 = await T.sound(true, t0, 9000)
+    ok(s1 && s1 - t0 < 4000 && asks().length === n0 + 1 && /^How is the payments agent doing right now\?$/i.test(asks().at(-1).said), `back: it's answered by itself, ${Math.round(s1 - t0)} ms after, all of what you said, asked once`, asks().slice(n0).map((x) => x.said))
+    await T.hush(s1)
+    // While its answer is on its way.
+    quick({ first: 1500 })
+    const n1 = asks().length
+    const h1 = heardOf(/^What's blocked/i)
+    await T.say("what's blocked?")
+    await until(() => asks().length === n1 + 1, 8000, 10)
+    road.cut()
+    ok(!!(await T.is('away', 4000)), 'dropped while it thinks: it says so', await T.state())
+    await sleep(1800)
+    const t1 = await T.now()
+    road.back()
+    const s2 = await T.sound(true, t1, 9000)
+    ok(s2 && asks().length === n1 + 1 && heardOf(/^What's blocked/i) === h1 + 1, `the same answer, ${Math.round(s2 - t1)} ms after it's back: not asked twice, nor turned into text twice`, [asks().length - n1, heardOf(/^What's blocked/i) - h1])
+    await T.hush(s2)
+    // While it's reading: what it has is read on, and the rest follows, each sentence once.
+    quick()
+    const from = T.voice.asked.length
+    const c = await T.say('how is everything going?')
+    await T.sound(true, c.to)
+    road.cut()
+    await sleep(2500)
+    road.back()
+    ok(!!(await until(async () => /quiet since yesterday/.test(await T.p.locator('.pt-it').innerText()) && T.voice.asked.length >= from + 5, 9000, 50)), 'dropped while it reads: the rest of the answer comes', T.voice.asked.slice(from))
+    await T.hush(c.to, 25000)
+    const read = T.voice.asked.slice(from)
+    ok(read.length === 5 && new Set(read).size === 5, 'each sentence made once', read)
+    ok(await T.state() === 'listening', 'and then it listens', await T.state())
+    await T.close(); road.close()
+  })
+  await part('gone silent', async () => {
+    const road = await makeRoad(kit.url)
+    const T = await open({ name: 'gone silent', road, phone: true })
+    await T.tap(); await warm(); await sleep(400)
+    quick({ first: 1200 })
+    const n0 = asks().length
+    await T.say("what's blocked?")
+    await until(() => asks().length === n0 + 1, 8000, 10)
+    road.quiet()
+    const t0 = await T.now()
+    ok(!!(await T.is('away', 6500)), `nothing gets through, and nobody says so: it's noticed after ${Math.round(await T.now() - t0)} ms`)
+    await sleep(2000)
+    const t1 = await T.now()
+    road.back()
+    const s1 = await T.sound(true, t1, 12000)
+    ok(s1 && asks().length === n0 + 1, `and picked up ${Math.round((s1 - t1) / 100) / 10} s after it's back, asked once`, asks().length - n0)
+    quick()
+    await T.close(); road.close()
+  })
+  await part('dropped as it goes to the Chief of Staff', async () => {
+    const road = await makeRoad(kit.url, { delay: 60 })
+    const T = await open({ name: 'dropped as it goes', road, phone: true, quickOff: true })
+    await T.tap(); await sleep(500)
+    const c0 = chiefGot().length
+    const from = road.trips.length
+    await T.say('tell the payments agent to add a note')
+    // (There, but its answer lost on the way back.)
+    await until(() => road.trips.slice(from).some((x) => /^POST \/api\/talk /.test(x.what)), 9000, 5)
+    await until(() => chiefGot().length === c0 + 1, 8000, 5)
+    road.cut()
+    await sleep(2500)
+    road.back()
+    ok(!!(await until(() => T.voice.asked?.includes('Noted.'), 14000, 50)), 'dropped as your words went: its answer comes once it\'s back', T.voice.asked)
+    ok(chiefGot().length === c0 + 1 && road.trips.slice(from).filter((x) => /^POST \/api\/talk /.test(x.what)).length >= 1, 'and the Chief of Staff was told once', chiefGot().slice(c0).map((x) => x.text.slice(0, 80)))
+    // Not there at all: it goes once it's back.
+    await T.is('listening', 9000)
+    road.cut()
+    await T.say('tell the payments agent to run the tests')
+    await sleep(3500)
+    ok(chiefGot().length === c0 + 1 && await T.state() === 'away', 'said with no connection: nothing is lost, and it says why it waits', [await T.state(), await T.p.locator('.pt-line').innerText()])
+    road.back()
+    ok(!!(await until(() => chiefGot().length === c0 + 2, 12000, 50)), 'back: it goes by itself')
+    await sleep(2500)
+    ok(chiefGot().length === c0 + 2 && /run the tests/.test(chiefGot().at(-1).text), 'once', chiefGot().slice(c0).map((x) => x.text.slice(0, 80)))
+    // About to send, and the road drops: it isn't sent unsaid.
+    await T.is('listening', 9000)
+    const s0 = T.voice.asked.length
+    road.cut()
+    let sent = null
+    bridge('send', pay, 'Run the refund test').then((r) => { sent = r })
+    await sleep(5000)
+    ok(sent === null, 'a send meanwhile: held, as it can\'t be said', sent)
+    road.back()
+    ok(!!(await until(() => T.voice.asked.slice(s0).some((x) => /^Sending to payments/.test(x)), 9000, 25)), 'back: said first', T.voice.asked.slice(s0))
+    await T.p.locator('.talk-send').first().waitFor({ timeout: 4000 })
+    await T.p.getByRole('button', { name: 'Stop', exact: true }).first().click()
+    ok(!!(await until(() => sent, 5000, 25)) && /wasn't sent|not sent|stopped/i.test(sent.out), 'and there\'s time to stop it', sent)
+    await T.close(); road.close()
+  })
+  await part('a long drop', async () => {
+    const road = await makeRoad(kit.url)
+    const soon = async (ctx) => { await ctx.route(/\/api\/config$/, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const x = await r.fetch(); const j = await x.json(); return r.fulfill({ response: x, json: { ...j, talk: { ...j.talk, quietMs: 3500 } } }) }) }
+    const T = await open({ name: 'a long drop', road, phone: true, also: soon })
+    await T.tap(); await warm(); await sleep(400)
+    const n0 = asks().length
+    road.cut()
+    await T.say("what's blocked?")
+    ok(!!(await T.is('far', 9000)) && /has stopped listening. What you said is kept/.test(await T.p.locator('.pt-line').innerText()), 'for long: it says it has stopped listening, and what you said is kept', [await T.state(), await T.p.locator('.pt-line').innerText()])
+    await shot(T.p, `${tag}talk-phone-far`)
+    await T.say('how is the payments agent doing?')
+    await sleep(1500)
+    road.back()
+    const s1 = await T.sound(true, 0, 9000)
+    ok(s1 && asks().length === n0 + 1 && /blocked/i.test(asks().at(-1).said) && !/payments agent/i.test(asks().at(-1).said), 'back: what you said is answered by itself, and not what was said while it wasn\'t listening', asks().slice(n0).map((x) => x.said))
+    await T.hush(s1)
+    ok(!!(await T.is('listening', 4000)), 'and it listens again')
+    // Longer still: the microphone is let go of, and what was said goes all the same.
+    road.cut()
+    await T.say("what's blocked?")
+    ok(!!(await T.is('lost', 30000)) && await T.p.evaluate(() => window.__talk.micsOn()) === 0 && /microphone is off. What you said is kept/.test(await T.p.locator('.pt-line').innerText()), 'longer still: the microphone is off, and it says so', [await T.state(), await T.p.locator('.pt-line').innerText()])
+    const t1 = await T.now()
+    road.back()
+    ok(!!(await T.sound(true, t1, 9000)) && asks().length === n0 + 2, 'back: that\'s answered too', asks().slice(n0).map((x) => x.said))
+    await T.p.getByRole('button', { name: 'Try again' }).click()
+    ok(!!(await T.is('listening', 9000)), 'and a tap has it listening again')
+    // Ended with something that never got there: said, with the words.
+    road.cut()
+    await T.say('how is the payments agent doing?')
+    await T.is('away', 6000)
+    await T.p.getByRole('button', { name: 'End', exact: true }).click()
+    ok(/didn't get to your computer, so nothing was done/.test(await T.p.locator('.pt-line').innerText({ timeout: 3000 }).catch(() => '')), 'End with something that never got there: it says so', await T.p.locator('.pt-line').innerText({ timeout: 500 }).catch(() => 'gone'))
+    await shot(T.p, `${tag}talk-phone-unsent`)
+    await T.p.getByRole('button', { name: 'End', exact: true }).click()
+    ok(!!(await until(async () => !(await T.p.locator('.pt').count()), 3000, 50)), 'and End again closes it')
+    road.back()
+    await sleep(1500)
+    ok(asks().length === n0 + 2, 'with nothing asked after all', asks().slice(n0).map((x) => x.said))
+    await T.close(); road.close()
   })
 
   await part('the microphone', async () => {

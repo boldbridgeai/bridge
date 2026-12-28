@@ -112,7 +112,7 @@
 .tk-mark::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); opacity: 0; transform: scale(calc(1 + var(--loud) * .34)); transition: opacity .2s; }
 .tk-mark.s-listening::before { opacity: 1; }
 .tk-mark > * { position: relative; }
-.tk-mark.s-muted, .tk-mark.s-paused, .tk-mark.s-ended { color: var(--ink-3); }
+.tk-mark.s-muted, .tk-mark.s-paused, .tk-mark.s-away, .tk-mark.s-far, .tk-mark.s-ended { color: var(--ink-3); }
 .tk-mark.s-lost { color: var(--warning); }
 .tk-bars { display: flex; align-items: center; gap: 4px; height: 30px; }
 .tk-bars i { width: 4px; height: 30px; border-radius: 2px; background: currentColor; transform: scaleY(calc(.2 + var(--loud) * var(--of, .8))); }
@@ -166,10 +166,13 @@
 .pt-shape.s-thinking > b { transform: scale(.42); animation: pt-think 1.5s ease-in-out infinite; }
 .pt-shape.s-thinking > i { transform: scale(.52); }
 @keyframes pt-think { 50% { transform: scale(.6); } }
-.pt-shape.s-opening { --hole: .78; }
+.pt-shape.s-opening, .pt-shape.s-away { --hole: .78; }
 .pt-shape.s-opening > b { opacity: .4; }
-.pt-shape:is(.s-muted, .s-paused, .s-lost, .s-ended) > b { background: var(--pane-3); }
-.pt-shape:is(.s-muted, .s-paused, .s-lost, .s-ended) > i { background: none; }
+/* (The computer out of reach a moment: the ring, slowly fading in and out.) */
+.pt-shape.s-away > b { animation: pt-away 2.4s ease-in-out infinite; }
+@keyframes pt-away { 0%, 100% { opacity: .55; } 50% { opacity: .2; } }
+.pt-shape:is(.s-muted, .s-paused, .s-lost, .s-far, .s-ended) > b { background: var(--pane-3); }
+.pt-shape:is(.s-muted, .s-paused, .s-lost, .s-far, .s-ended) > i { background: none; }
 .pt-shape.s-lost { color: var(--warning); }
 .pt-state { margin-top: 18px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
 .pt-line { margin-top: 4px; font-size: 15px; line-height: 1.4; color: var(--ink-3); max-width: 34ch; min-height: 1.4em; overflow-wrap: anywhere; }

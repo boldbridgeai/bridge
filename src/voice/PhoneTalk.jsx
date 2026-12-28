@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import { endTalk, foldTalk, muteTalk, stayTalking, micAgain, startTalk, talkPress, talkRelease } from './talk.js'
-import { Sends, STATE, convLine, useLoud } from './Talk.jsx'
+import { Sends, STATE, convLine, stateOf, useLoud } from './Talk.jsx'
 import { forCard } from '../../shared/talk/ear.js'
 import { t, tx } from '../i18n/index.js'
 
@@ -23,7 +23,7 @@ export default function PhoneTalk({ s, mic }) {
   const off = !s.conv && !s.ended && mic === 'idle' // not started: by its address, in a browser, or the microphone couldn't be
   const wrong = off && (s.error || started.current)
   if (mic !== 'idle' || s.conv) started.current = true
-  const state = s.ended ? 'ended' : s.conv ? c.state : wrong ? 'lost' : off ? 'muted' : 'opening'
+  const state = s.ended || s.conv ? stateOf(s) : wrong ? 'lost' : off ? 'muted' : 'opening'
   const label = state === 'opening' ? t(OPENING) : wrong && s.error ? t('Not now') : off && !wrong ? t('Ready') : t(STATE[state])
   const line = state === 'opening' ? t('Turning on the microphone…') : wrong ? s.error || t('The microphone didn\'t start.') : off ? t('Tap Talk to start.') : convLine(s, c, true)
   const you = c.live || s.heard
@@ -98,6 +98,6 @@ function Act({ icon, label, on, disabled, onClick }) {
 }
 function Shape({ state }) {
   const el = useLoud(state)
-  const icon = state === 'muted' || state === 'lost' || state === 'ended' ? 'mic-off' : state === 'paused' ? 'pause' : null
+  const icon = state === 'muted' || state === 'lost' || state === 'far' || state === 'ended' ? 'mic-off' : state === 'paused' ? 'pause' : null
   return <span ref={el} className={`pt-shape s-${state}`} aria-hidden="true"><i /><b />{icon && <Icon name={icon} size={30} />}</span>
 }

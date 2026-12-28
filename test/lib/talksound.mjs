@@ -14,11 +14,43 @@
 //     end(), mute(on)     the microphone unplugged; taken by another program
 //     times               what the page said of each answer's time
 //   Speech to text (/api/transcribe, /api/dictation/live) answers the words said within the sound it was given.
+//   In a conversation the computer asks for both itself (server/talkturn.js): talkStandIn() is what it asks, started
+//   before it, its url given as BRIDGE_TALK_STAND_IN and itself to talkSound. The page tells it the words within
+//   each stretch of sound it sends; standIn.heard has every one asked for.
 //   The natural voice (/api/voice/speak): ten characters a second and a bit, made in voice.ms (say), or
 //   voice.fail; voice.none: not downloaded. The device's own voices (speechSynthesis): system, by name, none unless
 //   said; what they're asked to say is kept in window.__talk.device, and no sound is made.
-export async function talkSound(ctx, { voice = { ms: 120 }, sttMs = 150, liveMs = 120, aec = true, leak = 0, system = [] } = {}) {
+import http from 'node:http'
+
+export async function talkStandIn({ say } = {}) {
+  const words = new Map() // `${turn} ${from} ${to}` -> { text, ms, fail }
+  const it = { voice: { ms: 120 }, heard: [], tell: (k, x) => { words.set(k, x) } }
+  const server = http.createServer(async (req, res) => {
+    let body = ''
+    for await (const c of req) body += c
+    const b = JSON.parse(body)
+    const out = (x, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(x)) }
+    if (req.url === '/say') {
+      const { voice } = it
+      if (voice.fail) return out({ error: 'the voice stopped' }, 500)
+      voice.asked = [...(voice.asked || []), b.text]
+      if (say) return res.end(await say(b.text))
+      await new Promise((r) => { setTimeout(r, voice.ms) })
+      return res.end(wav(b.text))
+    }
+    const x = words.get(`${b.turn} ${b.from} ${b.to}`)
+    if (req.url === '/hear') it.heard.push({ ...b, text: x?.text })
+    if (!x) return out({ error: `no words for ${body}` }, 500)
+    await new Promise((r) => { setTimeout(r, req.url === '/hear' ? x.ms : x.liveMs || 0) })
+    if (req.url === '/hear' && x.fail) return out({ error: 'the speech model stopped' }, 500)
+    return out(x.liveMs == null && req.url === '/live' ? { live: false } : { live: true, text: x.text })
+  })
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r) })
+  return Object.assign(it, { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() })
+}
+export async function talkSound(ctx, { standIn = null, voice = { ms: 120 }, sttMs = 150, liveMs = 120, aec = true, leak = 0, system = [] } = {}) {
   await ctx.addInitScript(inPage, { sttMs, liveMs, aec, leak, system })
+  if (standIn) { standIn.voice = voice; await ctx.exposeFunction('__heard', standIn.tell) }
   await ctx.route('**/api/voice', (r) => r.fulfill({ json: { ready: true, model: true, missing: [] } }))
   await ctx.route('**/api/voice/speak', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { espeak: false, naturals: voice.none ? [] : [{ id: 'supertonic-3', label: 'Supertonic 3', by: 'Supertone', license: 'OpenRAIL-M', mb: 145, have: true, languages: ['en'], voices: [{ key: 6, name: 'Clara', about: 'calm' }] }] } })
@@ -207,6 +239,48 @@ function inPage(o) {
   const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'Content-Type': 'application/json' } })
   const wait = (ms) => new Promise((r) => { setTimeout(r, ms) })
   const live = {}
+  // A turn's sound, to the computer: when each part of it was said, by how much of it there was by then.
+  const turns = {}
+  const when = (t, at) => { const x = t.find((y) => y.to >= at) || t.at(-1); return x.at - (x.to - at) / 16 }
+  async function turnOf(id, body) {
+    const v = new DataView(body)
+    const n = v.getUint32(0, true)
+    const h = JSON.parse(new TextDecoder().decode(new Uint8Array(body, 4, n)))
+    if (h.words != null) return
+    const t = turns[id] ??= []
+    const to = h.look != null ? h.to : h.at + (body.byteLength - 4 - n) / 2
+    if (to > (t.at(-1)?.to ?? -1)) t.push({ to, at: now() })
+    const from = Math.floor(h.look != null ? h.from : 0)
+    const text = within(when(t, from), when(t, to))
+    if (h.look != null && !h.seen) T.asked.push({ at: now(), text })
+    await window.__heard(`${id} ${from} ${to}`, { text, ms: T.sttMs, liveMs: T.liveMs, fail: T.stt === 'fail' })
+  }
+  // (Which sound is which sentence, for what the page plays.)
+  const reads = (r) => {
+    if (!r.body) return r
+    const from = r.body.getReader()
+    let buf = new Uint8Array(0)
+    return new Response(new ReadableStream({
+      async pull(c) {
+        const { value, done } = await from.read().catch((e) => { c.error(e); return {} })
+        if (done) { c.close(); return }
+        if (!value) return
+        const all = new Uint8Array(buf.length + value.length)
+        all.set(buf); all.set(value, buf.length); buf = all
+        for (;;) {
+          if (buf.length < 8) break
+          const v = new DataView(buf.buffer, buf.byteOffset)
+          const a = v.getUint32(0, true)
+          const b = v.getUint32(4, true)
+          if (buf.length < 8 + a + b) break
+          if (b) texts.push({ text: JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + a))).say, secs: (b - 44) / 2 / 22050 })
+          buf = buf.subarray(8 + a + b)
+        }
+        c.enqueue(value)
+      },
+      cancel: (e) => from.cancel(e),
+    }), { status: r.status, headers: r.headers })
+  }
   const real = window.fetch
   window.fetch = async function (url, init = {}) {
     const u = String(url?.url || url)
@@ -225,6 +299,12 @@ function inPage(o) {
       live[l[1]] ??= at - init.body.byteLength / 32
       await wait(T.liveMs)
       return json({ live: true, text: within(live[l[1]], at) })
+    }
+    const turn = /\/api\/talk\/turn\/[^/]+\/([^/?]+)$/.exec(u)
+    if (turn && init.method === 'POST') {
+      await turnOf(turn[1], init.body)
+      const r = await real.apply(this, arguments)
+      return /octet-stream/.test(r.headers.get('content-type') || '') ? reads(r) : r
     }
     if (/\/api\/talk\/times/.test(u)) T.times.push(JSON.parse(init.body))
     if (/\/api\/voice\/speak/.test(u) && init.method === 'POST' && !/"warm"/.test(init.body)) {
