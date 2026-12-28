@@ -728,7 +728,7 @@ try {
     await press('Alt', 'Space')
     ok(!!(await until(async () => /⌥Space is your dictation key too, so it does dictation\. Pick another Talk key\./.test(await sec.innerText()), 5000, 100)) && !!(await until(() => !d.now(), 3000, 20)) && !(await top.locator('kbd').count()), 'your dictation key: said, and not taken for Talk', await sec.innerText())
     await shot(p, `${tag}talk-key-clash`)
-    await kit.api('/settings', { dictation: { background: true } }, 'PATCH')
+    await kit.you('/settings', { dictation: { background: true } }, 'PATCH')
     await settings('dictation')
     const dict = p.locator('.st-dictation')
     ok(!!(await until(async () => /⌥Space is your Talk key too, so Talk doesn't use it\. Pick another for one of them\./.test(await dict.innerText().catch(() => '')), 5000, 100)), 'and said beside the dictation key too', await dict.innerText().catch(() => ''))

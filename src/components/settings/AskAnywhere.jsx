@@ -5,7 +5,7 @@ import PermissionFix, { UpdateApp } from '../PermissionFix.jsx'
 import { useSettings, useSwitch, SaveNote } from './General.jsx'
 import { More } from './Advanced.jsx'
 import { BetaSwitch, useBeta } from './Beta.jsx'
-import { keyLabel, keyFromEvent, parseKey, keyString } from '../../../shared/dictation/keys.js'
+import { keyLabel, keyFromEvent, parseKey, keyString, isEditing } from '../../../shared/dictation/keys.js'
 import { defaultShortcut, appShortcut } from '../../../shared/ask/platform.js'
 import { whenSaid } from '../../ask/when.js'
 import { pause, keysPlatform, dictationKey } from '../../dictation/controller.js'
@@ -54,6 +54,7 @@ export default function AskAnywhere() {
       if (!k) return
       const c = canon(k, plat)
       setPicking(null)
+      if (isEditing(c, plat)) { setSaid(t('{key} can\'t be picked: every app uses it for editing or closing, so it would stop working there. Pick another key.', { key: keyLabel(c, plat) })); return }
       if (c === dictKey) { setSaid(t('{key} is the dictation key. Pick another.', { key: keyLabel(c, plat) })); return }
       if (c === canon(appShortcut(plat), plat)) { setSaid(t('{key} shows and hides Bridge AI. Pick another.', { key: keyLabel(c, plat) })); return }
       setSaid(null)

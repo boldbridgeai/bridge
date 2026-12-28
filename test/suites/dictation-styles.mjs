@@ -367,7 +367,7 @@ try {
   }
   // Dictation from other apps off: A Style for Each App greyed, with Turn On; dictation off: both.
   if (IS_MAC) {
-    await kit.api('/settings', { dictation: { background: false } }, 'PATCH')
+    await kit.you('/settings', { dictation: { background: false } }, 'PATCH')
     const { ctx, p } = await page(b, kit.url, { before: asApp })
     await openDictation(p)
     const greyed = p.locator('.st-app-styles .st-needs')

@@ -64,18 +64,18 @@ try {
 
   const main = IS_MAC ? 'Command' : 'Control'
   const byProg = []
-  for (const more of [{ talk: { key: 'Control+Alt+K' } }, { talk: { key: `${main}+C`, background: true } }, { talk: { background: !IS_MAC } }, { dictation: { key: 'Control+Alt+D' } }]) for (const by of [kit.api, asPerson(kit, { cookieOnly: true })]) byProg.push(await same(() => patch(more, by)), await same(() => raw(more, by)))
-  ok(byProg.every((r) => r.status === 403 && r.code === 'person' && r.same), 'the Talk key, whether other apps hear it, and dictation\'s key: not changed by a program, nor a browser tab beside the app', byProg)
+  for (const more of [{ talk: { key: 'Control+Alt+K' } }, { talk: { key: `${main}+C`, background: true } }, { talk: { background: !IS_MAC } }, { dictation: { key: 'Control+Alt+D' } }, { dictation: { background: true } }, { dictation: { background: false } }, { ask: { shortcut: 'Control+Alt+J' } }, { ask: { key: 'Control+Alt+H' } }]) for (const by of [kit.api, asPerson(kit, { cookieOnly: true })]) byProg.push(await same(() => patch(more, by)), await same(() => raw(more, by)))
+  ok(byProg.every((r) => r.status === 403 && r.code === 'person' && r.same), 'the Talk key, dictation\'s and Ask\'s, and whether other apps hear them: not changed by a program, nor a browser tab beside the app', byProg)
   const taken = []
-  for (const k of [...'CVXZASQW'].map((x) => `${main}+${x}`).concat(`${main}+Tab`, 'Tab', 'K', 'Space', 'Return', 'Escape')) for (const g of ['talk', 'dictation']) taken.push([k, await same(() => patch({ [g]: { key: k } }, asPerson(kit)))])
+  for (const k of [...'CVXZASQW'].map((x) => `${main}+${x}`).concat(`${main}+Tab`, 'Tab', 'K', 'Space', 'Return', 'Escape')) for (const [g, f] of [['talk', 'key'], ['dictation', 'key'], ['ask', 'shortcut'], ['ask', 'key']]) taken.push([k, await same(() => patch({ [g]: { [f]: k } }, asPerson(kit)))])
   ok(taken.every(([k, r]) => r.status === 400 && r.same && (/\+[A-Z]$/.test(k) ? /^(⌘|Ctrl\+)[A-Z] can't be picked: every app uses it for editing or closing/ : /^Bridge AI can't use .+ as a key\. Pick a letter/).test(r.said)), 'nor to one everybody edits or closes with, or one that\'s typed, by anyone, saying why', taken)
-  const picked = await patch({ talk: { key: 'Control+Alt+K', background: true }, dictation: { key: 'Control+Alt+D' } }, asPerson(kit))
-  const keysNow = async () => { const c = await kit.api('/config'); return [c.talk.key, c.dictation.key].join() }
-  ok(picked.status === 200 && await keysNow() === 'Control+Alt+K,Control+Alt+D', 'control: any other, by you', { picked, now: await keysNow() })
-  await kit.restart(() => fs.writeFileSync(path.join(kit.data, 'config.json'), JSON.stringify({ ...file(), talk: { key: `${main}+S` }, dictation: { key: `${main}+W` } })))
+  const picked = await patch({ talk: { key: 'Control+Alt+K', background: true }, dictation: { key: 'Control+Alt+D', background: true }, ask: { shortcut: 'Control+Alt+J', key: 'Control+Alt+H' } }, asPerson(kit))
+  const keysNow = async () => { const c = await kit.api('/config'); return [c.talk.key, c.dictation.key, c.ask.shortcut, c.ask.key].join() }
+  ok(picked.status === 200 && await keysNow() === 'Control+Alt+K,Control+Alt+D,Control+Alt+J,Control+Alt+H' && file().dictation.background === true, 'control: any other, by you', { picked, now: await keysNow() })
+  await kit.restart(() => fs.writeFileSync(path.join(kit.data, 'config.json'), JSON.stringify({ ...file(), talk: { key: `${main}+S` }, dictation: { key: `${main}+W` }, ask: { shortcut: `${main}+X`, key: `${main}+Z` } })))
   const kept = [await keysNow(), await patch({ talk: { follow: false } }), await raw({ units: 'metric' }), await keysNow()]
-  ok(kept[0] === `${main}+S,${main}+W` && kept[1].status === 200 && kept[2].status === 200 && kept[3] === kept[0], 'one you had before is still your key, and the rest still saves', kept)
-  await patch({ talk: null, dictation: null }, asPerson(kit))
+  ok(kept[0] === `${main}+S,${main}+W,${main}+X,${main}+Z` && kept[1].status === 200 && kept[2].status === 200 && kept[3] === kept[0], 'one you had before is still your key, and the rest still saves', kept)
+  await patch({ talk: null, dictation: null, ask: null }, asPerson(kit))
 
   // Named __proto__, constructor or prototype, at any depth: never saved, nor taken as the settings'.
   const wide = { computerUse: { here: true }, remoteScreen: { on: true }, mcpServer: { on: true } }

@@ -448,7 +448,7 @@ try {
     await shot(d.p, `${tag}settings-voice-desktop`)
     ok(real(d.errors).length === 0, 'no page errors', d.errors)
     await d.ctx.close()
-    await kit.api('/settings', { dictation: { background: null, to: null } }, 'PATCH')
+    await kit.you('/settings', { dictation: { background: null, to: null } }, 'PATCH')
   }
   {
     // Not now: kept too, and never asked again.
@@ -468,7 +468,7 @@ try {
     await offer.locator('button', { hasText: 'Not now' }).click()
     ok(!!(await until(async () => (await kit.api('/settings')).effective?.dictation?.background === false, 5000, 100)) && await offer.count() === 0 && !(await d.p.evaluate(() => window.__configured.some((x) => x.background === true))), 'Not now: kept as off, and the key stays inside Bridge AI')
     await d.ctx.close()
-    await kit.api('/settings', { dictation: { background: null } }, 'PATCH')
+    await kit.you('/settings', { dictation: { background: null } }, 'PATCH')
   }
   {
     const d = await desktop({ mode: 'toggle', via: 'shortcut', asks: true, key: 'Control+Alt+Space' })
@@ -513,7 +513,7 @@ try {
   } })
   const HELD = { mode: 'hold', via: 'bridgekeys', key: 'Alt+Space', active: true }
   const choices = (s) => s.locator('[role="radiogroup"] input').count()
-  await kit.api('/settings', { dictation: { background: true } }, 'PATCH')
+  await kit.you('/settings', { dictation: { background: true } }, 'PATCH')
   // Where it can't work: hidden, not shown broken.
   const hidden = []
   for (const [name, status] of [
@@ -564,7 +564,7 @@ try {
     ok(/can't work on this computer, so what you say goes to the agent you looked at last/.test(await s.innerText()) && await s.locator('[role="radiogroup"] input').first().isChecked(), 'picked where pasting can\'t work: it says so once, and the agent you looked at last is what\'s used', await s.innerText())
     await d.ctx.close()
   }
-  await kit.api('/settings', { dictation: { to: null, background: null } }, 'PATCH')
+  await kit.you('/settings', { dictation: { to: null, background: null } }, 'PATCH')
 
   // ---------- One key on its own: Fn or the right ⌥ ----------
   // The desktop app simulated: which lone keys this computer offers, and on a Mac whether it may
@@ -669,7 +669,7 @@ try {
       }
     }, st)
   } })
-  await kit.api('/settings', { dictation: { background: true, to: null, edit: null, editModel: null } }, 'PATCH')
+  await kit.you('/settings', { dictation: { background: true, to: null, edit: null, editModel: null } }, 'PATCH')
   {
     const d = await editApp({ ...HELD, platform: 'darwin', background: true, paste: { can: true, via: 'bridgekeys', asks: 'accessibility', allowed: false }, edit: { can: true, via: 'bridgekeys', asks: 'accessibility', on: false } })
     // Edit by voice is under the Dictation tab's Advanced.
@@ -712,7 +712,7 @@ try {
     await w.ctx.close()
     // On a Mac with the key from other apps off, Edit by voice (which needs it) is still there,
     // greyed, saying what it needs, with Turn On: not gone until then.
-    await kit.api('/settings', { dictation: { background: false } }, 'PATCH')
+    await kit.you('/settings', { dictation: { background: false } }, 'PATCH')
     const g = await editApp({ ...HELD, platform: 'darwin', background: false, paste: { can: true, via: 'bridgekeys', asks: 'accessibility', allowed: true }, edit: { can: true, via: 'bridgekeys', asks: 'accessibility', on: false } })
     await voice(g.p)
     const gs = await advanced(g.p)
@@ -722,7 +722,7 @@ try {
     ok(!!(await until(async () => (await kit.api('/settings')).effective?.dictation?.background === true && !(await needs.count()), 4000, 100)), 'and Turn On turns it on, Edit by voice usable')
     await g.ctx.close()
   }
-  await kit.api('/settings', { dictation: { edit: null, editModel: null, background: null } }, 'PATCH')
+  await kit.you('/settings', { dictation: { edit: null, editModel: null, background: null } }, 'PATCH')
 
   // ---------- The mic turned down in the desktop app on a Mac ----------
   // macOS is asked before the mic opens; when it still turns it down while listing Bridge AI as

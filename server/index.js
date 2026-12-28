@@ -8776,17 +8776,26 @@ const shareKept = (req, next) => {
 const chiefKept = (req, next) => {
   if ((next?.chief?.path || null) !== (settings.readUser()?.chief?.path || null) && !personHere(req)) throw Object.assign(new Error('Chief of Staff\'s folder is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
 }
-// The Talk key, whether it's heard from other apps, and the dictation key: each turns the microphone on from any
-// app, and what it hears goes in as yours. So they're changed only by you, and never to one everybody copies
-// or closes with, which would stop working in every app, nor to what can't be a key. (One set before stays.)
-const YOUR_KEYS = [['talk', 'key', 'The Talk key is'], ['talk', 'background', 'Whether the Talk key works in other apps is'], ['dictation', 'key', 'The dictation key is']]
+// What decides when a microphone, the screen or a key outside Bridge AI's window is on: the keys, and the
+// switches that turn one of those on (or, with 'off', keep it on longer). Changed only by you, as what it hears
+// goes in as yours. Turned the other way by anyone. [group, field, which change is yours, what it is].
+// (Beside these: the call's window and Screen recording, and rules that record by themselves, screenKept; the
+// Computer Use and Tools keys and Computer Use here, macKept.)
+const LISTENS = [
+  ['talk', 'key', 'any', 'The Talk key is changed'], ['talk', 'background', 'any', 'Whether the Talk key works in other apps is changed'],
+  ['dictation', 'key', 'any', 'The dictation key is changed'], ['dictation', 'background', 'any', 'Whether the dictation key works in other apps is changed'],
+  ['ask', 'shortcut', 'any', 'Ask From Any App\'s key is changed'], ['ask', 'key', 'any', 'Ask From Any App\'s key to hold is changed'],
+]
 const keysKept = (req, next) => {
-  const was = settings.readUser()
-  for (const [k, f, what] of YOUR_KEYS) {
-    const v = next?.[k]?.[f] ?? null
-    if (v === (was?.[k]?.[f] ?? null)) continue
-    if (!personHere(req)) throw Object.assign(new Error(`${what} changed in Bridge AI's own window on this computer, or from your phone: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
-    if (f !== 'key' || v === null || (k === 'talk' && v === 'off')) continue
+  const was = outOfBeta(settings.readUser())
+  for (const [k, f, way, what] of LISTENS) {
+    const [v, old] = [next?.[k]?.[f] ?? null, was?.[k]?.[f] ?? null]
+    if (v === old) continue
+    // (While an agent has the screen the app's own window waits too, saying so.)
+    if (!personHere(req)) { if (signWindow(req)) agentHold(req); throw Object.assign(new Error(`${what} in Bridge AI's own window on this computer, or from your phone: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' }) }
+    // Never a key everybody copies or closes with, which would stop working in every app, nor what can't be a
+    // key. (One set before stays.)
+    if (!['key', 'shortcut'].includes(f) || v === null || (k === 'talk' && v === 'off')) continue
     if (isEditing(v, process.platform)) throw Object.assign(new Error(`${keyLabel(v, process.platform)} can't be picked: every app uses it for editing or closing, so it would stop working there. Pick another key.`), { status: 400 })
     if (!parseKey(v, process.platform)) throw Object.assign(new Error(`Bridge AI can't use ${String(v).slice(0, 40)} as a key. Pick a letter, a digit, Space or an F key, with ${IS_MAC ? '⌃, ⌥ or ⌘' : 'Ctrl, Alt or the Windows key'}.`), { status: 400 })
   }
@@ -8862,7 +8871,7 @@ function settingsKept(req, next) {
 }
 // Many settings at once (a backup's): those that pass, one by one where they don't as a whole, and each
 // one left out, by its name in Settings, with why.
-const NAMED_SETTINGS = { 'talk.key': 'The Talk key', 'talk.background': 'The Talk key in other apps', 'dictation.key': 'The dictation key', 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
+const NAMED_SETTINGS = { 'talk.key': 'The Talk key', 'talk.background': 'The Talk key in other apps', 'dictation.key': 'The dictation key', 'dictation.background': 'The dictation key in other apps', 'ask.shortcut': 'Ask From Any App\'s key', 'ask.key': 'Ask From Any App\'s key to hold', 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
 function settingsThatMay(req, p) {
   const was = settings.readUser()
   const check = (x) => { settings.groupsOk(x); settingsKept(req, settings.merged(was, x)) }
