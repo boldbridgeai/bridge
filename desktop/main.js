@@ -2360,6 +2360,8 @@ function startMenuBar() {
   rootImport(path.join('shared', 'places.js')).then((m) => { placeNames = m }, () => {})
   card = cardDesk.create({
     BrowserWindow, screen, preload: path.join(__dirname, 'preload.js'), URL_BASE, title: APP_NAME,
+    // (Ready for a click all day, which costs its page's memory: not where there's 8 GB in all.)
+    keep: os.totalmem() >= 12 * 2 ** 30,
     ready: () => gate.proven, data: () => menuBar.snapshot(), fail: () => menuBar.fail(),
     // (Left out of a screen you're sharing, as the floating card is.)
     hidden: () => floatShare.hidden(),

@@ -5,18 +5,21 @@
 // (the server starting or not answering): never a click that does nothing.
 //
 // Quick, and nothing while it's closed:
-//   - made as the pointer comes over the icon (warm), so it's loaded by the click, and kept hidden
-//     after, so the next click shows it at once;
+//   - made a little after the app has started and settled, and kept hidden from then on (keep), so
+//     every click shows it at once; or, on a computer with little memory, as the pointer comes over the
+//     icon (warm), so it's loaded by the click;
 //   - closed, its page shows nothing, asks nothing and runs no timer (src/card/window.jsx);
-//   - its window, and the memory it holds, let go once it has been closed for KEEP_MS (tidy: looked at
-//     as /api/calls is read for the floating card anyway, so there's no timer here for it).
+//   - without keep, its window, and the memory it holds, let go once it has been closed for KEEP_MS;
+//     with it, only when the icon goes. Both looked at (tidy) as /api/calls is read for the floating card
+//     anyway, so there's no timer here for either.
 // Shown only once the page says the card is drawn and how big it is, so it never flashes empty, small
 // or with what it said the last time.
 //
 // It takes the keyboard without bringing Bridge AI's main window forward (a Mac: a panel, as
 // Spotlight's), and closes with Esc, a click anywhere else, a click on the icon, or what you picked.
 //
-// create({ BrowserWindow, screen, platform, preload, URL_BASE, title, ready, data, fail, hidden, now }):
+// create({ BrowserWindow, screen, platform, preload, URL_BASE, title, keep, ready, data, fail, hidden, now }):
+//   keep       whether its window stays ready while the app runs (main.js: by the computer's memory)
 //   ready()    whether the server at URL_BASE is the one the app started (servergate.js)
 //   data()     what the card shows first, as the app has it now (menubar.js snapshot)
 //   fail()     it couldn't come: the menu instead
@@ -29,6 +32,7 @@ const { zoomOf } = require('./floatfit.js')
 const SIDE = 18, TOP = 6, BOTTOM = 28, EDGE = 8
 const WIDTH = 348 + 2 * SIDE
 const KEEP_MS = 10 * 60_000
+const SETTLE_MS = 20_000 // the app's own start first, then this window's
 const LOAD_MS = 4000 // no card in this long: the menu
 const DRAWN_MS = 250 // shown anyway, if the page doesn't say it has been drawn
 
@@ -59,6 +63,7 @@ function create(o = {}) {
   let shown = false
   let closedAt = 0
   let madeAt = 0
+  const startedAt = now()
   let drawnTimer = null
   const alive = () => !!win && !win.isDestroyed()
   const send = (m) => { try { win.webContents.send('bridge:card', m) } catch { /* gone */ } }
@@ -189,11 +194,17 @@ function create(o = {}) {
     isOpen: () => shown,
     // Out of the way of a picture of the screen: hidden, and drawn away.
     aside: async (ms = 250) => { const was = shown; close(); if (was) await new Promise((r) => setTimeout(r, ms)) },
-    // Closed a while (or made for a click that never came): its window let go, with its memory.
-    tidy() { if (alive() && !shown && !opening && now() - Math.max(closedAt, madeAt) > KEEP_MS) letGo() },
+    // icon: whether it's up there now. Kept ready: made once the app has settled, and one whose page
+    // failed not again by itself for KEEP_MS (a pointer over the icon makes it at once). Else: closed a
+    // while, or made for a click that never came, its window is let go, with its memory.
+    tidy(icon = true) {
+      if (shown || opening) return
+      if (!icon) letGo()
+      else if (o.keep) { if (!alive() && now() - (madeAt || startedAt) > (madeAt ? KEEP_MS : SETTLE_MS)) warm() } else if (alive() && now() - Math.max(closedAt, madeAt) > KEEP_MS) letGo()
+    },
     stop: letGo,
     window: () => (alive() ? win : null),
   }
 }
 
-module.exports = { create, placeCard, roomFor, WIDTH, SIDE, TOP, BOTTOM, KEEP_MS }
+module.exports = { create, placeCard, roomFor, WIDTH, SIDE, TOP, BOTTOM, KEEP_MS, SETTLE_MS }

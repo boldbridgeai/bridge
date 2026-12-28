@@ -633,8 +633,8 @@ function create(o = {}) {
       // A call started: Take notes? is clicked soon after, so the card is made ready for it.
       if (hasCard && st.bar && c.prompt && prompted !== c.prompt.at) o.card.warm()
       prompted = c.prompt?.at || null
-      o.card?.tidy()
       ensure()
+      o.card?.tidy(hasCard && !!tray)
     },
     // Show the card: the meeting leaves the menu bar until /api/calls is asked again.
     unbar() { st.bar = false; ensure() },

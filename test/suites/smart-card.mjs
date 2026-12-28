@@ -286,7 +286,7 @@ await part('the window behind it', async () => {
   const log = { made: 0, shows: 0, hides: 0, fails: 0 }
   const ipc = { said: {}, handles: {}, on(k, f) { this.said[k] = f }, handle(k, f) { this.handles[k] = f } }
   const at = { x: 700, y: 0, width: 32, height: 24 }
-  let later = 0, server = true, hidden = false, shotNo = null
+  let later = 0, server = true, hidden = false, shotNo = null, keep = false
   const did = [], told = []
   class Tray extends EventEmitter { constructor(i) { super(); Tray.one = this; this.image = i; this.popped = []; this.set = 0 } setImage(i) { this.image = i } setTitle(t) { this.title = t } setToolTip(t) { this.tip = t } setIgnoreDoubleClickEvents() {} getBounds() { return at } setContextMenu() { this.set++ } popUpContextMenu(m) { this.popped.push(m) } destroy() {} }
   const img = (f) => ({ f: path.basename(f), setTemplateImage() {} })
@@ -294,7 +294,7 @@ await part('the window behind it', async () => {
   const card = cards.create({
     BrowserWindow: pageWindow(ctx, ipc, log), platform: 'darwin', preload: 'preload.js', URL_BASE: kit.url,
     screen: { getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }), getCursorScreenPoint: () => ({ x: 5, y: 500 }) },
-    ready: () => server, data: () => bar.snapshot(), fail: () => { log.fails++; bar.fail() }, hidden: () => hidden, now: () => Date.now() + later,
+    ready: () => server, data: () => bar.snapshot(), fail: () => { log.fails++; bar.fail() }, hidden: () => hidden, now: () => Date.now() + later, get keep() { return keep },
   })
   bar = bars.create({
     Tray, Menu: { buildFromTemplate: (items) => Object.assign(new EventEmitter(), { items }) }, nativeImage: { createFromPath: img, createEmpty: () => img('none') }, platform: 'darwin', card,
@@ -377,6 +377,31 @@ await part('the window behind it', async () => {
   later = 9 * 60_000; card.tidy(); const kept = !!card.window()
   later = 11 * 60_000; card.tidy()
   ok(kept && !card.window(), 'its window is let go once it has been closed ten minutes')
+
+  // Kept ready, where the computer has the memory: made by itself once the app has settled, there however
+  // long it's closed, and gone with the icon; one whose page failed isn't made again and again.
+  keep = true
+  const look = (o) => bar.calls({ ...S.calls, next: [ON, NEXT], ...o })
+  let t = 0
+  const fresh = cards.create({ BrowserWindow: pageWindow(ctx, { said: {}, handles: {} }, { made: 0 }), platform: 'darwin', ready: () => true, keep: true, now: () => t, screen: {}, URL_BASE: kit.url })
+  const madeBy = [1000, 15_000, 21_000].map((ms) => { t = ms; fresh.tidy(); return !!fresh.window() })
+  fresh.stop()
+  look()
+  await sleep(1500)
+  press()
+  const first = await until(isUp, 8000, 5)
+  log.win.emit('blur')
+  const made = log.made
+  later = 24 * 3600_000; look()
+  ok(madeBy.join() === 'false,false,true' && first?.clear < 150 && card.window() && log.made === made, 'kept ready: not made as the app starts, there by itself after, open at once on the first click, and still there a day later', { madeBy, first, made: [made, log.made] })
+  log.win.emit('render-process-gone')
+  later += 60_000; look(); const again = !!card.window()
+  later += 11 * 60_000; look()
+  ok(!again && !!card.window(), 'one whose page crashed is made again, but no sooner than ten minutes after', { again })
+  look({ menuBar: false }); const without = !!card.window()
+  look(); keep = false
+  ok(!without, 'and with no icon there is no window')
+  card.stop()
   later = 0
 
   // The glyph's dot while something's at work, and the time while a meeting records.
