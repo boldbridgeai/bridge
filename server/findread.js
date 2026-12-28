@@ -10,12 +10,14 @@
 // them (plain), and Delete This Record deletes them for good (only: insights.js words). They're in no
 // usage stats, no crash report and nothing shared; a model gets some of them only for a report you ask
 // for, and only the one you pick.
+import crypto from 'node:crypto'
 import os from 'node:os'
+import { INVISIBLE, unpaste } from '../shared/plaintext.js'
 import { resetAt } from '../shared/limitreset.js'
 import { detectLimitOrOffline } from '../shared/router.js'
 import { STEP_MS } from './usagesplit.js'
-import { redactText } from './mcp.js'
-import { secretInText } from './botattach.js'
+import { holds } from './secrets.js'
+import { ownWords, PASTED, personal } from './reportabout.js'
 
 const MOST = 60
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
@@ -23,19 +25,18 @@ const slot = (t) => Math.floor(t / STEP_MS)
 
 // ctx: five minutes -> [replies, tokens they read and wrote]; start: what the first reply read, less your
 // message; packed: [time, before, after]; asked: [time, question, answer, how long it waited];
-// walls: [time, the error]; clash: [time, file]; limits: [time, which, until]; said: [time, sentence];
-// talk: [time, what you said, what the agent had said before it].
+// walls: [time, the error]; clash: [time, file]; limits: [time, which, until]; said: [time, sentence, its message's mark (markOf)];
+// talk: [time, what you said, what the agent had said before it, its mark (markOf), 1 when it was all a paste].
 export const nothing = () => ({ ctx: {}, start: null, packed: [], asked: [], walls: [], clash: [], limits: [], said: [], talk: [] })
 const put = (list, x) => { if (list.length < MOST) list.push(x) }
 
 // ---------- Words that are kept ----------
-// Without its keys, tokens and passwords (mcp.js's, as everywhere here); null when what's left still looks
-// like it has one, or it says a password in words ("the password is …"): then none of it is kept.
-const TELLS = /\b(?:pass\s?(?:word|code|phrase)|passwd|pwd|pin|secret|credentials?|api[ _-]?key|token|login)s?\b/i
-const VALUE = /(?<![\w-])(?=[^\s"'“”]*\d)(?=[^\s"'“”]*[A-Za-z!@#$%^&*])[^\s"'“”]{6,}|\b\d{4,}\b/
+// Whole, or null when it looks like it has a key, a token or a password in it (secrets.js): then none of
+// it is kept, or given to a model.
+const LOOK = 20_000
 export function plain(text) {
-  const s = redactText(String(text || ''))
-  return secretInText(s) || (TELLS.test(s) && VALUE.test(s)) ? null : s
+  const s = String(text || '')
+  return holds(s.length > LOOK ? s.slice(0, LOOK) : s) ? null : s
 }
 const WORDS = ['said', 'asked', 'walls', 'clash', 'talk']
 // What's kept of one conversation's words. on: the record is on; from: only what was said since then (it was
@@ -63,29 +64,34 @@ const TASK = /\?$|^(?:ok|okay|thanks|yes|no)[.!,]?$/i
 export function said(f, t, text) {
   const words = String(text).split(/\s+/).length
   if (!Number.isFinite(t) || words > 120 || /```|^\s*[[{<]/.test(text)) return
-  for (const raw of String(text).split(/(?<=[.!?])\s+|\n+/)) {
+  const mark = markOf(text)
+  for (const raw of ownWords(text).split(/(?<=[.!?])\s+|\n+/)) {
     const s = raw.replace(/^[-*•\d.)\s]+/, '').trim()
     const n = s.split(/\s+/).length
     if (n < 3 || n > 24 || s.length > 160 || !RULE.test(s) || TASK.test(s)) continue
     const kept = plain(s)
-    if (kept && kept === s) put(f.said, [t, s]) // (with a key in it, it's no rule to keep)
+    if (kept && kept === s && !personal(s)) put(f.said, [t, s, mark]) // (with a key in it, it's no rule to keep)
   }
 }
 
 // ---------- What was said, cut short ----------
 // A few of your messages from each conversation: the first, those where you put the agent right (by their
 // words, or as you had just stopped it), and the last two; each with how the agent's words before it began.
-// A long one is cut short, and one that can't be made safe to keep (plain) isn't kept at all.
+// A long one is cut short, one with a key or a password in it (plain) isn't kept at all, and what was pasted
+// in one is only marked as that (reportabout.js ownWords): it's someone else's words, or a program's.
 const FIX = /\b(?:no|not|never|still|again|undo|revert|wrong|why did you|why are you|i (?:said|asked|meant|only|told)|only|instead|broken?|fail(?:s|ed|ing)?|doesn['’]?t|didn['’]?t|isn['’]?t|wasn['’]?t|don['’]?t|put .{1,40} back|stop|actually|rather|without)\b/i
 const FIXES = 6, LAST = 2, MINE = 260, THEIRS = 150
 const HOME = os.homedir()
 const short = (text, n) => {
-  let s = String(text || '')
-  if (s.length > 3000) s = s.slice(0, 3000).replace(/\S+$/, '') // (never half a key)
-  const kept = plain(s)
-  return kept && clip(kept.split(HOME).join('~'), n)
+  const kept = plain(text)
+  return kept && clip(kept.slice(0, 3000).split(HOME).join('~'), n)
 }
 export const listen = () => ({ first: null, fixes: [], last: [], stopped: false })
+// (Told apart from others by how it begins, as the log has it: insights.js noteSent's marks.)
+export const markOf = (text) => crypto.createHash('sha1').update(unpaste(text).replace(INVISIBLE, '').replace(/\s+/g, ' ').trim().slice(0, 80)).digest('hex').slice(0, 12)
+// (One that's a paste from end to end: Bridge AI's own long messages reach an agent so, and what someone
+// else wrote does too. It's read as yours, and no rule is made of it: reportcheck.js.)
+const ALL_PASTED = /^\s*<pasted_content\b[^>\n]*>[\s\S]*<\/pasted_content\b[^>\n]*>\s*$/
 export function heard(h, t, text, before) {
   if (!Number.isFinite(t)) return
   const x = [t, text, before]
@@ -95,7 +101,7 @@ export function heard(h, t, text, before) {
   h.stopped = false
 }
 export const talkOf = (h) => [h.first, ...h.fixes, ...h.last].filter(Boolean).sort((a, b) => a[0] - b[0])
-  .map(([t, text, before]) => { const s = short(text, MINE); return s && [t, s, (before && short(before, THEIRS)) || ''] }).filter(Boolean)
+  .map(([t, text, before]) => { const all = ALL_PASTED.test(text); const s = plain(text) && short(ownWords(all ? unpaste(text) : text), MINE); return s && s !== PASTED && [t, s, (before && short(before, THEIRS)) || '', markOf(text), ...(all ? [1] : [])] }).filter(Boolean)
 
 // ---------- What stopped it ----------
 // The error of a step that failed, when it's one the computer or the project has: the line as it was

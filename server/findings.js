@@ -17,12 +17,14 @@
 // turned off or deleted, this is too (forget).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { dataFile, writeFileAtomic } from './paths.js'
+import path from 'node:path'
+import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { day, placeName, folderOf, labelOf } from './insights.js'
 import { attributor, STEP_MS } from './usagesplit.js'
 import * as accounts from './accounts.js'
 import { plain } from './findread.js'
 import { says, answers } from './written.js'
+import { MAIN } from './sides.js'
 
 const H = 3600000
 const DAY = 24 * H
@@ -86,7 +88,9 @@ const keyOf = (x) => crypto.createHash('sha1').update(typeof x === 'string' ? x 
 
 // ---------- What they open ----------
 // A conversation as a row: what it began with, which agent, where and when.
-const row = (s, t) => ({ sid: s.sessionId, kind: s.kind, label: labelOf(s.kind), cwd: s.cwd, name: clip(plain(s.prompts[0]) || s.place, 90), place: s.place, at: new Date(t ?? s.end).toISOString() })
+// (file: its log, never given out: noFiles. Whether it's still there says whether this may be shown.)
+const row = (s, t) => ({ ...(s.file ? { file: s.file } : {}), sid: s.sessionId, kind: s.kind, label: labelOf(s.kind), cwd: s.cwd, name: clip(plain(s.prompts[0]) || s.place, 90), place: s.place, at: new Date(t ?? s.end).toISOString() })
+export const noFiles = (x) => (Array.isArray(x) ? x.map(noFiles) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => !(k === 'file' && x.sid)).map(([k, v]) => [k, noFiles(v)])) : x)
 const rows = (list) => once([...list].sort((a, b) => b[1] - a[1]), ([s]) => s.sessionId).slice(0, 30).map(([s, t]) => row(s, t))
 // Where it's about: the one folder most of them were in, or null.
 function mainly(sessions, least = 0.7) {
@@ -507,27 +511,34 @@ function helped({ sessions, now, acted, from, words, rule }) {
 
 // ---------- What you did, and what was found ----------
 const ACTED = () => dataFile('insights', 'acted.json')
-const FOUND = () => dataFile('insights', 'findings.json')
+const FOUND = (side) => (side === MAIN ? dataFile('insights', 'findings.json') : dataFile('insights', 'sides', side, 'findings.json'))
 const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return null } }
-export function actedOn() { const j = readJSON(ACTED()); return Array.isArray(j?.list) ? j.list.filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string') : [] }
-export const noteActed = (x, instead = null) => writeFileAtomic(ACTED(), JSON.stringify({ v: 1, list: [...actedOn().filter((a) => a.at !== instead), x].slice(-60) }), { mode: 0o600 })
+// (side: which account's side of your work it was found on, sides.js.)
+export const actedOn = (side = null) => allActed().filter((x) => side === null || (x.side || MAIN) === side)
+function allActed() { const j = readJSON(ACTED()); return Array.isArray(j?.list) ? j.list.filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string') : [] }
+export const noteActed = (x, instead = null) => writeFileAtomic(ACTED(), JSON.stringify({ v: 1, list: [...allActed().filter((a) => a.at !== instead), x].slice(-60) }), { mode: 0o600 })
 const done = (acted, id, w) => acted.some((a) => a.id === id && alike(wordsOf(a.text), w) >= 0.6)
 const V = 2
-let held // what was found last; undefined: not looked for yet
-export function kept() {
-  if (held === undefined) { const j = readJSON(FOUND()); held = j?.v === V && Array.isArray(j.list) && Number.isFinite(j.at) ? j : null }
-  return held
+const held = new Map() // side -> what was found last there, or null
+// (One from a conversation whose log is gone since isn't said any more.)
+const logGone = (f) => (f.from || []).some((r) => r.file && !fs.existsSync(r.file))
+export function kept(side = MAIN) {
+  if (!held.has(side)) { const j = readJSON(FOUND(side)); held.set(side, j?.v === V && Array.isArray(j.list) && Number.isFinite(j.at) ? j : null) }
+  const k = held.get(side)
+  if (k?.list.some(logGone)) keep({ ...k, list: k.list.filter((f) => !logGone(f)) }, side)
+  return held.get(side)
 }
-export function keep(x) {
-  held = { v: V, ...x }
-  try { writeFileAtomic(FOUND(), JSON.stringify(held), { mode: 0o600 }) } catch (e) { console.log(`Insights: what was found couldn't be kept on the disk (${e.code || 'failed'}), so it's worked out again next time.`) }
-  return held
+export function keep(x, side = MAIN) {
+  const k = { v: V, ...x }
+  held.set(side, k)
+  try { ensureDir(path.dirname(FOUND(side))); writeFileAtomic(FOUND(side), JSON.stringify(k), { mode: 0o600 }) } catch (e) { console.log(`Insights: what was found couldn't be kept on the disk (${e.code || 'failed'}), so it's worked out again next time.`) }
+  return k
 }
 // Gone for good, with the record of your time: what was found, and the rules saved from here as they were
-// said (the rules themselves are in your projects' memory, and stay).
+// said (the rules themselves are in your projects' memory, and stay). (The other sides': report.js forget.)
 export function forget() {
-  held = null
-  for (const f of [FOUND(), ACTED()]) {
+  held.clear()
+  for (const f of [FOUND(MAIN), ACTED()]) {
     try { fs.rmSync(f, { force: true }) } catch (e) { throw Object.assign(new Error(`What Insights found couldn't be deleted from the disk just now (${e.code || 'failed'}). Try again.`), { status: 500 }) }
   }
 }
@@ -537,17 +548,20 @@ const RULES = { told, asked, clash, wall, overnight, helped, long, room, start, 
 const TAB = { again: 'meetings', handed: 'meetings', promised: 'meetings', yours: 'meetings' }
 const turn = () => new Promise((go) => setImmediate(go))
 // sessions: insights.js scan's; meetings: meetinsights.js forFindings, or null; can: what works here;
-// away: put away until (myweeks.js); earlier: agents worked before these 30 days; wordsFrom: when what was
+// side: whose rules saved from here count (sides.js); away: put away until (myweeks.js); earlier: agents worked before these 30 days; wordsFrom: when what was
 // said was last deleted; the rest as the rules have them. -> { list: the best first, why: each
 // rule and what came of it, work: what was worked on, basis: what there was to go by }. A rule at a time, so the server answers
 // everything else between them.
-export async function find({ sessions, meetings = null, can = {}, away = {}, earlier = false, words = true, wordsFrom = 0, reads = async () => [], rule = (a) => a.rule || a.text, project = () => true, now = Date.now() }) {
+export async function find({ sessions, meetings = null, can = {}, away = {}, earlier = false, words = true, wordsFrom = 0, reads = async () => [], rule = (a) => a.rule || a.text, project = () => true, side = null, now = Date.now() }) {
   const from = now - DAYS * DAY
   // (As last read: read a while ago, it has conversations from before these days in it.)
-  const mine = sessions.filter((s) => s.end >= from).map((s) => ({ ...s, dir: folderOf(s.cwd), place: s.place || placeName(s.cwd) }))
+  const every = sessions.filter((s) => s.end >= from).map((s) => ({ ...s, dir: folderOf(s.cwd), place: s.place || placeName(s.cwd) }))
+  // What's said of you is from your own conversations: not a bot's, a helper's or a routine's, nor what the
+  // Chief of Staff said in one of yours (insights.js auto, theirs). Their hours count, as agents' work.
+  const mine = every.filter((s) => !s.auto).map((s) => (s.theirs?.length && s.found?.said?.length ? { ...s, found: { ...s.found, said: s.found.said.filter((x) => !s.theirs.includes(x[2])) } } : s))
   const who = Object.fromEntries(['claude', 'codex'].filter((k) => accounts.supports(k)).map((k) => [k, attributor(k)]))
-  const limited = mine.some((s) => (s.found?.limits || []).some(([t, which]) => t >= from && /week/.test(which || '')))
-  const x = { sessions: mine, meetings: (meetings || []).filter((m) => Date.parse(m.start) >= now - 60 * DAY), now, from, who, can, acted: actedOn(), limited, words, reads, rule, project }
+  const limited = every.some((s) => (s.found?.limits || []).some(([t, which]) => t >= from && /week/.test(which || '')))
+  const x = { sessions: mine, meetings: (meetings || []).filter((m) => Date.parse(m.start) >= now - 60 * DAY), now, from, who, can, acted: actedOn(side), limited, words, reads, rule, project }
   const today = day(now)
   const list = [], why = []
   seenWords = new Map()
@@ -556,7 +570,7 @@ export async function find({ sessions, meetings = null, can = {}, away = {}, ear
       await turn()
       const tab = TAB[id] || 'work'
       try {
-        const f = await look(x)
+        const f = await look(id === 'room' ? { ...x, sessions: every } : x)
         const put = !f.no && away[`${f.id}:${f.key}`] > today
         why.push({ id, tab, fired: !f.no && !put, why: f.no || (put ? 'found, and put away with Not Now' : null) })
         if (!f.no && !put) list.push(f)
@@ -569,7 +583,7 @@ export async function find({ sessions, meetings = null, can = {}, away = {}, ear
   } finally { seenWords = new Map() }
   // (An item that keeps coming back says what yours would, better.)
   if (list.some((f) => f.id === 'again' || f.id === 'handed')) { const i = list.findIndex((f) => f.id === 'yours'); if (i >= 0) { list.splice(i, 1); Object.assign(why.find((w) => w.id === 'yours'), { fired: false, why: 'found, and left out as another says it better' }) } }
-  const agents = sum(mine.map((s) => s.active || 0))
+  const agents = sum(every.map((s) => s.active || 0))
   const lately = x.meetings.filter((m) => Date.parse(m.start) >= from)
   const met = sum(lately.map((m) => (m.seconds || 0) * 1000))
   return {

@@ -903,20 +903,23 @@ export const SMALLEST = 8192
 // onPartial({ name, argsText, index }): a tool call's arguments as they're written (index: which call), where the provider's
 // answer can be streamed (Anthropic's and OpenAI's own APIs); elsewhere it's never called.
 // cli: for a sign-in's one-shot mode, one of its own models to answer with (Claude Code's 'haiku').
-export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null, cli = null } = {}) {
+// onlyLean: a sign-in's, with its tools off or not at all (consult.js). exact: that model or none, not the
+// one its provider has instead. stays: why no other account is used, at a limit.
+export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null, cli = null, onlyLean = false, exact = false, stays = null } = {}) {
   if (hiddenModel(id)) throw new Error(OFF)
   // Asked for from a phone: not to a provider elsewhere until you've allowed it there (aiconsent.js).
   aiConsent.needModel(id, feature)
   const started = Date.now()
-  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, feature, cli, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
+  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, feature, cli, onlyLean, stays, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
   let gone = retiredInfo(id)
+  if (gone && exact) throw Object.assign(new Error(`${gone.label} was retired by ${gone.provider}`), { code: 'missing' })
   let use = gone?.instead || id
   let got
   // One that failed is counted in the usage stats, by its cause (not one you stopped), and said in words.
   const failed = (e) => { if (!signal?.aborted) failures.fail(inWords(e, id), causeOf(e)); return e }
   try { got = await ask(use) } catch (e) {
     const [route, ...rest] = String(id || '').split(':')
-    const other = !gone && unknownModel(e) && !signal?.aborted ? successorFor(route, rest.join(':')) || insteadOf(route, rest.join(':')) : null
+    const other = !gone && !exact && unknownModel(e) && !signal?.aborted ? successorFor(route, rest.join(':')) || insteadOf(route, rest.join(':')) : null
     if (!other || other === id) throw failed(e)
     try { got = await ask(other) } catch { throw failed(e) }
     learnGone(route, rest.join(':'), e.detail || e.message)
@@ -1020,7 +1023,7 @@ async function answer(id, messages, o) {
   const model = rest.join(':')
   if (route === 'cli') {
     if (!CLI[model]) throw new Error(`Can't chat through ${model}`)
-    const r = await oneShot(model, asTranscript(messages), o.cli || null, {}, signal, { system, noTools: !!o.noTools, lean: isJob(o.feature), feature: o.feature })
+    const r = await oneShot(model, asTranscript(messages), o.cli || null, {}, signal, { system, noTools: !!o.noTools, lean: isJob(o.feature), onlyLean: !!o.onlyLean, stays: o.stays || null, feature: o.feature })
     const text = String(r.text).trim()
     if (!text) throw new Error(`${adapter(model).label} sent back an empty answer`)
     return { text, calls: [], usage: r.usage }

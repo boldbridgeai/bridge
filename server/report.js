@@ -3,269 +3,431 @@
 // find on this computer (findings.js; src/components/insights/report.js).
 //
 // How it's made (go), in the background, so the page can be closed meanwhile:
-//   1. A little of each conversation over a minute with two or more messages from you (findread.js talk:
-//      keys and passwords taken out as the logs were read) goes to a small model, several to a request,
+//   1. A little of each conversation of yours over a minute with two or more messages from you (findread.js
+//      talk: one with a key or a password in it left out as the logs were read; never what Bridge AI asked
+//      for a bot, a helper, a routine or the Chief of Staff) goes to a small model, several to a request,
 //      which notes what you wanted, how it went and where you put the agent right. A note is kept
-//      (insights/notes.json) and only taken again when that conversation has gone on.
+//      (notes.json) while that conversation is, and only taken again when it has gone on.
 //   2. The notes, what the rules found and your meetings' titles go to the model you picked, in one
 //      request, and it writes the report.
 //   3. What it wrote is held against what it was given (reportcheck.js): what can't be pointed to is left
 //      out, and what the rules counted keeps their own words.
-// Both models are the one you picked's provider's, or your own for short work when you've set one; on this
-// computer when that's where the one you picked is. The page says which, and for about how many tokens,
-// before (plan). Opening the page uses none. Bring It Up to Date reads what's new; by itself it does that
-// once a week only when you've said so (weekly), and never before you've asked for one.
 //
-// Kept in insights/story.json, with everything it cites (cites: what the page needs to open each) and the
-// findings it leans on as they were. The last good one stays while another is written, and when that fails.
-// It has words of yours in it, so it goes with the record of your time, the notes too (forget).
+// Which models (pick): the one you name, or the last report's, and the note taker you were shown with it
+// (kept with the report: who, takes). One that isn't there is said, and nothing is sent: no other is asked
+// in its place, ever. Only ones that can do nothing but answer (o.ai.can). The page says which, and for
+// about how many tokens, before (plan). Opening the page asks none. Bring It Up to Date reads what's new;
+// by itself it does that once a week only when you've said so (weekly), and never before you've asked for one.
+//
+// Whose (sides.js): each side of your work apart, on its own account alone, with its own report, notes and
+// each-week choice. A side's files are in insights/, or insights/sides/<id>/ for one a space stays on.
+//
+// Kept in story.json, with everything it cites (cites: what the page needs to open each) and the findings
+// it leans on as they were. The last good one stays while another is written, and when that fails. What
+// it's from can go: a meeting deleted, archived or switched off, a conversation whose log is deleted. What
+// cites one goes from it at the next look (prune), and it's saved so. It has words of yours in it, so it
+// all goes with the record of your time (forget).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
 import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import * as insights from './insights.js'
 import * as ask from './reportask.js'
 import { plain } from './findread.js'
 import { checked, note } from './reportcheck.js'
+import { namesIn, personal } from './reportabout.js'
+import { noFiles } from './findings.js'
+import * as sides from './sides.js'
 
 const V = 2
 const DAY = 864e5
-const file = (name) => dataFile('insights', name)
-const read = (name) => { try { return JSON.parse(fs.readFileSync(file(name), 'utf8')) } catch { return null } }
-const write = (name, v) => { ensureDir(dataFile('insights')); writeFileAtomic(file(name), JSON.stringify(v), { mode: 0o600 }) }
+// at: a side's id.
+const dirOf = (at) => (at === sides.MAIN ? dataFile('insights') : dataFile('insights', 'sides', at))
+const read = (at, name) => { try { return JSON.parse(fs.readFileSync(path.join(dirOf(at), name), 'utf8')) } catch { return null } }
+const write = (at, name, v) => { ensureDir(dirOf(at)); writeFileAtomic(path.join(dirOf(at), name), JSON.stringify(v), { mode: 0o600 }) }
 const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
 
 // ---------- What's kept ----------
-export function kept() { const r = read('story.json'); return r?.v === V && r.at ? r : null }
-const save = (r) => write('story.json', r)
-// { who: the model picked, weekly, asked: whether weekly was asked about, tried: when it last began by
-// itself, going: when one began that hasn't ended, error: { text, at } }
-const SET = () => { const j = read('writing.json'); return j && typeof j === 'object' && !Array.isArray(j) ? j : {} }
-const set = (x) => { const j = { ...SET(), ...x, v: 1 }; for (const k of Object.keys(j)) if (j[k] == null) delete j[k]; try { write('writing.json', j) } catch (e) { console.log(`Insights: how the report is set couldn't be kept (${e.code || 'failed'})`) } return j }
-const notes = () => { const j = read('notes.json'); return j?.v === 1 && j.notes && typeof j.notes === 'object' ? j.notes : {} }
+export function kept(at = sides.MAIN) { const r = read(at, 'story.json'); return r?.v === V && r.at ? r : null }
+const save = (at, r) => write(at, 'story.json', r)
+// { weekly, asked: whether weekly was asked about, tries: { n, at }: how often it began by itself with none
+// written since, and when last, going: when one began that hasn't ended, error: { text, at, code } }
+const SET = (at) => { const j = read(at, 'writing.json'); return j && typeof j === 'object' && !Array.isArray(j) ? j : {} }
+const set = (at, x) => { const j = { ...SET(at), ...x, v: 1 }; for (const k of Object.keys(j)) if (j[k] == null) delete j[k]; try { write(at, 'writing.json', j) } catch (e) { console.log(`Insights: how the report is set couldn't be kept (${e.code || 'failed'})`) } return j }
+const notes = (at) => { const j = read(at, 'notes.json'); return j?.v === 1 && j.notes && typeof j.notes === 'object' ? j.notes : {} }
 // The write-ups from before (until 3.31): still there to read, from the page's menu, until a report is
 // written, and then deleted.
 const OLD = ['report-you.json', 'report.json']
-export const old = () => OLD.map(read).filter((r) => r?.generatedAt).sort((a, b) => (a.generatedAt < b.generatedAt ? 1 : -1))[0] || null
-const drop = (names) => { let bad = null; for (const f of names) try { fs.rmSync(file(f), { force: true }) } catch (e) { bad ||= e } return bad }
+export const old = () => OLD.map((f) => read(sides.MAIN, f)).filter((r) => r?.generatedAt).sort((a, b) => (a.generatedAt < b.generatedAt ? 1 : -1))[0] || null
+const drop = (names, at = sides.MAIN) => { let bad = null; for (const f of names) try { fs.rmSync(path.join(dirOf(at), f), { force: true }) } catch (e) { bad ||= e } return bad }
+// Every side with something kept, one no space stays on any more too.
+const keptSides = () => { try { return fs.readdirSync(dataFile('insights', 'sides')).filter((x) => /^[\w.-]+$/.test(x) && !x.startsWith('.')) } catch { return [] } }
 
 // ---------- Set up ----------
-// ai (index.js): models() -> [{ id, label, via }]; first() -> the model a report is written with when none
-// was picked; small(id) -> { id, model } who takes the notes for it; reply(id, messages, opts) -> { text,
-// usage }; context(id) -> what a model here reads at a time, or null; name(id, model) -> what it's called.
-// found() -> what the rules found last; meetings() -> meetinsights.js forFindings, or null; there(dir) ->
-// what's written there already, as sentences; places(dir) -> whether it's a project of yours (null: can't
-// be); titles(dir) -> what's in its memory.
+// ai (index.js): models({ fresh }) -> [{ id, label, via }]; can(id): it can be asked with nothing it can
+// do but answer; first() -> the model a report is written with when none was picked; small(id, { own }) ->
+// { id, model } who takes the notes for it (own: never another provider's); provider(id) -> whose it is;
+// reply(id, messages, opts) -> { text, usage }; context(id) -> what a model here reads at a time, or null;
+// name(id, model) -> what it's called.
+// found(side) -> what the rules found last there; meetings() -> meetinsights.js forFindings, or null;
+// met(): Meeting Insights is on; people() -> names Bridge AI knows; there(dir) -> what's written there
+// already, as sentences; places(dir) -> whether it's a project of yours (null: can't be); titles(dir) ->
+// what's in its memory.
 let o = null
 export function setup(x) { o = x }
 
+// ---------- Which side ----------
+// Asked for by id: one of today's, else the one you use most (where your default account is).
+export const sideOf = (id) => { const all = sides.sides(); return all.find((x) => x.id === id) || all.find((x) => x.id === sides.usual(all)) || all[0] }
+const isUsual = (side) => sides.usual() === side.id
+
 // ---------- What it's written from ----------
-// The conversations worth reading: over a minute, and more than one message from you. (One known only by
-// what Bridge AI sent it has no times with its messages: from after the record was last deleted, or not
-// at all.)
-const talksOf = (sessions, { on, from } = insights.words()) => sessions.flatMap((s) => {
-  const talk = s.found?.talk?.length ? s.found.talk : on && s.fromBridge && s.start >= from ? (s.prompts || []).map((p) => [s.start, clip(plain(p), 260), '']).filter((x) => x[1]) : []
+// The conversations worth reading: yours, over a minute, and more than one message from you. (One known
+// only by what Bridge AI sent it has no times with its messages: from after the record was last deleted,
+// or not at all.)
+const readable = (sessions, { on, from } = insights.words()) => sessions.flatMap((s) => {
+  if (s.auto) return []
+  const notMine = new Set(s.theirs || [])
+  const talk = (s.found?.talk?.length ? s.found.talk : on && s.fromBridge && s.start >= from ? (s.prompts || []).map((p) => [s.start, clip(plain(p), 260), '']).filter((x) => x[1]) : []).filter((x) => !(x[3] && notMine.has(x[3])))
   if (!(s.active >= 60000) || !(s.you >= 2) || talk.length < 2) return []
-  return [{ key: `${s.kind}:${s.sessionId}`, sid: s.sessionId, kind: s.kind, label: insights.labelOf(s.kind), place: s.place || insights.placeName(s.cwd), dir: insights.folderOf(s.cwd), cwd: s.cwd, start: s.start, end: s.end, active: s.active, name: clip(plain(s.prompts?.[0]) || s.place, 90), talk, mergedIds: Object.keys(s.made?.m || {}), merged: Object.keys(s.made?.m || {}).length, prs: Object.keys(s.made?.o || {}).length, commits: Object.keys(s.made?.c || {}).length }]
-}).sort((a, b) => a.end - b.end).map((c, i) => ({ ...c, id: `c${i + 1}` }))
+  return [{ s, key: `${s.kind}:${s.sessionId}`, sid: s.sessionId, kind: s.kind, label: insights.labelOf(s.kind), place: s.place || insights.placeName(s.cwd), dir: insights.folderOf(s.cwd), cwd: s.cwd, file: s.file || null, start: s.start, end: s.end, active: s.active, name: clip(plain(s.prompts?.[0]) || s.place, 90), talk, mergedIds: Object.keys(s.made?.m || {}), merged: Object.keys(s.made?.m || {}).length, prs: Object.keys(s.made?.o || {}).length, commits: Object.keys(s.made?.c || {}).length }]
+})
+const talksOf = (sessions, side) => { const at = sides.sorter(); return readable(sessions).filter((c) => at(c.s) === side.id).sort((a, b) => a.end - b.end).map(({ s, ...c }, i) => ({ ...c, id: `c${i + 1}` })) }
+// (Your words are read with their times from 3.31 on: a list kept from before has none of them yet.)
 const sigOf = (c) => crypto.createHash('sha1').update(JSON.stringify(c.talk.map((x) => [x[1], x[2]]))).digest('hex').slice(0, 16)
 const unread = (talks, all) => talks.filter((c) => all[c.key]?.sig !== sigOf(c))
 
-// How the notes are asked for, by who takes them: an agent's own sign-in brings its instructions to every
-// request, so it's given more at once; a model here reads less at a time.
-async function pace(small) {
-  if (small.local) { const ctx = await o.ai.context(small.id).catch(() => null); return { most: 8, tokens: Math.max(1200, Math.min(6000, (ctx || 8192) - 3200)), at: 1, over: 0 } }
-  if (/^cli:/.test(small.id) && small.id !== 'cli:claude') return { most: 24, tokens: 12000, at: 2, over: 12000 }
-  return { most: 12, tokens: 6000, at: 3, over: small.id === 'cli:claude' ? 800 : 0 }
+// How the notes are asked for, by who takes them: a model here reads less at a time.
+async function pace(takes) {
+  if (takes.local) { const ctx = await o.ai.context(takes.id).catch(() => null); return { most: 8, tokens: Math.max(1200, Math.min(6000, (ctx || 8192) - 3200)), at: 1, over: 0 } }
+  return { most: 12, tokens: 6000, at: 3, over: takes.id === 'cli:claude' ? 800 : 0 }
 }
 const LEAST = 12000 // what a model has to read at a time to write it: the notes, and room for the answer
-// The models one written with this would use: whose words go to, for a phone to be asked about first.
-export const goesTo = async (id) => { const w = await who(id); return w ? [...new Set([w.small.id, w.id])] : [] }
-async function who(id) {
-  const models = await o.ai.models()
-  const pick = [id, SET().who, await o.ai.first().catch(() => null)].find((x) => x && models.some((m) => m.id === x)) || models[0]?.id
-  if (!pick) return null
-  const small = await o.ai.small(pick)
-  return { id: pick, label: o.ai.name(pick), local: o.ai.local(pick), small: { ...small, local: o.ai.local(small.id), label: o.ai.name(small.id, small.model) } }
+const MOST = 150_000 // what one may take in all, what's sent and what comes back
+const NOTED = 100, WRITTEN = 1500 // about what a note on a conversation, and a report, come back as
+// Which are read: all of them, or, with more than there's room for, the newest and the longest in turn.
+// (Brought up to date: what's new since the last one, and what has gone on.)
+function choose(talks, all, { p, most, since = null }) {
+  const old = talks.filter((c) => all[c.key]), known = new Set(old.map((c) => c.key))
+  const todo = unread(talks, all).filter((c) => since === null || known.has(c.key) || c.end > since)
+  let left = MOST - most - WRITTEN - 1000
+  const room = Math.floor((most - ask.WRITER_BASE - 2500) / ask.LEAST_LINE)
+  const cost = (c) => ask.tokensOf(ask.talkText(c)) + 2 + NOTED + Math.ceil((ask.READ_BASE + p.over + 40) / p.most) + 20
+  const newest = [...todo].sort((a, b) => b.end - a.end), longest = [...todo].sort((a, b) => b.active - a.active)
+  const read = new Set()
+  let n = old.filter((c) => !todo.includes(c)).length
+  for (let i = 0; i < todo.length; i++) for (const c of [newest[i], longest[i]]) {
+    if (read.has(c)) continue
+    const x = cost(c)
+    if (x > left || n >= room) continue
+    left -= x; n++; read.add(c)
+  }
+  const kept = new Set(old.filter((c) => !todo.includes(c)))
+  return { todo: talks.filter((c) => read.has(c)), used: talks.filter((c) => read.has(c) || kept.has(c)).map((c, i) => ({ ...c, id: `c${i + 1}` })), of: talks.length }
 }
+
+// ---------- Which models ----------
+const gone = (id, model, what) => {
+  const name = o.ai.name(id, model)
+  return Object.assign(fail(o.ai.local(id) ? `${name} isn't running on this computer, so nothing was sent.` : `${name} can't be used just now, so nothing was sent.`, 409, 'missing'), { data: { model: name, what } })
+}
+// can: the ones that may (a sign-in that can't be held to answering isn't one, nor Claude Code on a side
+// with no account of it); not: those left out, by provider, for the page to say why.
+async function modelsFor(side, fresh = false) {
+  const all = await o.ai.models({ fresh })
+  const may = (m) => o.ai.can(m.id) && (m.id !== 'cli:claude' || !!side.claude)
+  return { can: all.filter(may), not: [...new Set(all.filter((m) => !may(m)).map((m) => o.ai.provider(m.id)))] }
+}
+const named = (id, model) => ({ id, ...(model ? { model } : {}), local: o.ai.local(id), label: o.ai.name(id, model) })
+// ask: { who, takes } as you've just agreed to, or neither for the last report's own. -> { id, label,
+// local, takes: { id, model, label, local }, change: another provider than took them last }, or why not.
+async function pick(side, { who = null, takes = null } = {}, { fresh = false, propose = false } = {}) {
+  const r = kept(side.id)
+  const { can, not } = await modelsFor(side, fresh)
+  const has = (id) => can.some((m) => m.id === id)
+  let id = who || r?.who || null
+  if (!id && propose) { const first = await o.ai.first().catch(() => null); id = has(first) ? first : can[0]?.id || null }
+  if (!id) throw Object.assign(fail(can.length ? 'Choose which model writes it first.' : not.length ? `${ask.listed(not)} can't be held to reading and answering only, so they aren't used for this. Sign in to Claude Code, run a model on this computer, or add a provider's key in Model Providers.` : 'Nothing can write it yet: sign in to Claude Code, run a model on this computer, or add a provider\'s key in Model Providers.', 409, can.length ? 'who' : 'model'), { data: { not } })
+  if (!has(id)) throw gone(id, id === r?.who ? r.model : null, 'writes')
+  // The note taker: the last report's, while its writer is the same; else the one proposed, which is
+  // another provider's only once you've been shown it (takes).
+  const was = r?.takes?.id ? r.takes : null
+  const mine = !who || who === r?.who ? was : null
+  const small = mine || await o.ai.small(id)
+  const agreed = !!mine || o.ai.provider(small.id) === o.ai.provider(id) || takes === small.id
+  if (takes && takes !== small.id) throw fail('Which model takes the notes has changed since this was shown. Look at it again, then press Write It.', 409, 'changed')
+  const use = agreed || propose ? small : await o.ai.small(id, { own: true })
+  if (!has(use.id)) throw gone(use.id, use.model, 'takes')
+  const change = was && o.ai.provider(was.id) !== o.ai.provider(use.id) ? o.ai.provider(use.id) : null
+  return { ...named(id), provider: o.ai.provider(id), takes: { ...named(use.id, use.model), provider: o.ai.provider(use.id) }, change, not }
+}
+// The models one written with this would use: whose words go to, for a phone to be asked about first.
+export const goesTo = async (id, { side = null, takes = null } = {}) => { try { const w = await pick(sideOf(side), { who: id, takes }); return [...new Set([w.takes.id, w.id])] } catch { return [] } }
 // What writing one now would take, and with which models, for the page to say before: about how many
-// tokens go in, from the excerpts themselves. Nothing is sent to work it out.
-export async function plan(id = null) {
-  const [w, { sessions }] = await Promise.all([who(id), insights.scan({ last: true })])
-  const talks = talksOf(sessions)
-  if (!w) return { ok: false, why: 'model', reads: talks.length }
-  const todo = unread(talks, notes())
-  const p = await pace(w.small)
-  const fit = ask.fitOf(todo)
-  const sets = ask.batches(todo, p, fit)
-  const reads = sets.reduce((n, b) => n + ask.tokensOf(b.map((c) => ask.talkText(c, fit)).join('\n\n')) + ask.READ_BASE + p.over + 40, 0)
-  const most = await room(w)
-  const writes = Math.min(most, ask.WRITER_BASE + 1500 + talks.length * ask.NOTE) + (w.id === 'cli:claude' ? 800 : /^cli:/.test(w.id) ? 12000 : 0)
+// tokens go in and come back, from the excerpts themselves. Nothing is sent to work it out.
+export async function plan(id = null, { side: at = null } = {}) {
+  const side = sideOf(at)
+  const { sessions } = await insights.scan({ last: true })
+  const talks = talksOf(sessions, side)
+  let w
+  try { w = await pick(side, { who: id }, { propose: true }) } catch (e) { return { ok: false, why: e.code === 'missing' ? 'missing' : 'model', text: e.message, ...(e.data || {}), who: id, reads: talks.length, of: talks.length } }
+  const all = notes(side.id), most = await room(w), p = await pace(w.takes)
+  const { todo, used, of } = choose(talks, all, { p, most, since: kept(side.id) ? Date.parse(kept(side.id).at) : null })
+  const sets = ask.batches(todo, p)
+  const reads = sets.reduce((n, b) => n + ask.tokensOf(b.map((c) => ask.talkText(c)).join('\n\n')) + ask.READ_BASE + p.over + 40, 0) + todo.length * NOTED
+  const writes = Math.min(most, ask.WRITER_BASE + 1500 + used.length * ask.NOTE) + (w.id === 'cli:claude' ? 800 : 0) + WRITTEN
   const small = w.local && most < LEAST - 4000
-  return { ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: w.local, reader: w.small.label === w.label ? null : w.small.label, tokens: reads + writes, new: todo.length, reads: talks.length }
+  return {
+    ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: w.local, takes: w.takes.id, reader: w.takes.label === w.label ? null : w.takes.label,
+    ...(o.ai.provider(w.takes.id) !== o.ai.provider(w.id) || w.change ? { elsewhere: w.takes.provider } : {}), not: w.not,
+    ...(w.id === 'cli:claude' || w.takes.id === 'cli:claude' ? { account: side.name } : {}),
+    tokens: reads + writes, new: todo.length, reads: used.length, of,
+  }
 }
 const room = async (w) => { if (!w.local) return 20000; const ctx = await o.ai.context(w.id).catch(() => null); return Math.min(20000, (ctx || 8192) - 4000) }
 
 // ---------- Writing one ----------
-let job = null // { phase: 'reading' | 'writing', done, of, since, by, stop }
-let gone = 0 // (one more each time the record is deleted: what was being written then isn't kept)
+const jobs = new Map() // side -> { phase: 'reading' | 'writing', done, of, since, by, stop, gone }
+let forgot = 0 // (one more each time the record is deleted: what was being written then isn't kept)
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
 
-export async function begin(id, { alone = false } = {}) {
-  if (job) return state()
-  const w = await who(id)
-  if (!w) throw fail('Nothing can write it yet: sign in to an agent, or add a model in Model Providers.', 409, 'model')
-  if (job) return state()
+export async function begin({ who = null, takes = null, side: at = null } = {}, { alone = false } = {}) {
+  const side = sideOf(at)
+  if (jobs.has(side.id)) return state(side.id)
+  const upTo = forgot
+  const w = await pick(side, { who, takes }, { fresh: true })
+  if (jobs.has(side.id)) return state(side.id)
+  if (forgot !== upTo) throw fail('What it would be written from was deleted meanwhile.', 409)
   const now = new Date().toISOString()
-  job = { phase: 'reading', done: 0, of: 0, since: now, by: w.label, stop: new AbortController() }
-  set({ going: now, error: null, ...(alone ? { tried: Date.now() } : { who: w.id }) })
-  const mine = job
-  go(w, mine).then(() => null, (e) => (mine.stop.signal.aborted ? null : { text: clip(e.message, 400), at: new Date().toISOString() }))
-    .then((error) => { if (error) console.log('Insights: the report couldn\'t be written'); job = null; set({ going: null, error }) }).catch((e) => { job = null; console.log(`Insights: how the report went couldn't be kept: ${e.code || e.name}`) })
-  return state()
+  const mine = { phase: 'reading', done: 0, of: 0, since: now, by: w.label, stop: new AbortController(), forgot }
+  jobs.set(side.id, mine)
+  // (By itself, counted as it begins, so one that ends with Bridge AI counts too.)
+  set(side.id, { going: now, error: null, ...(alone ? { tries: { n: (SET(side.id).tries?.n || 0) + 1, at: Date.now() } } : {}) })
+  const ended = (error) => {
+    if (error) console.log('Insights: the report couldn\'t be written')
+    if (jobs.get(side.id) === mine) jobs.delete(side.id)
+    if (mine.forgot === forgot) set(side.id, { going: null, error })
+  }
+  sides.onIt(side, () => go(side, w, mine, alone)).then(() => null, (e) => (mine.stop.signal.aborted ? null : { text: clip(e.message, 400), at: new Date().toISOString(), ...(e.code ? { code: e.code } : {}), ...(e.data?.model ? { model: e.data.model } : {}), ...(alone ? { alone: true } : {}) }))
+    .then(ended).catch((e) => { if (jobs.get(side.id) === mine) jobs.delete(side.id); console.log(`Insights: how the report went couldn't be kept: ${e.code || e.name}`) })
+  return state(side.id)
 }
-export function stop() { job?.stop.abort(); return state() }
-const state = () => (job ? { phase: job.phase, done: job.done, of: job.of, since: job.since, by: job.by } : null)
+export function stop(at) { const id = sideOf(at).id; jobs.get(id)?.stop.abort(); return state(id) }
+const state = (id) => { const j = jobs.get(id); return j ? { phase: j.phase, done: j.done, of: j.of, since: j.since, by: j.by } : null }
 
-// Asked, and asked once more when what comes back can't be read.
-async function answer(id, small, { system, text }, signal, take) {
+// Asked, and asked once more when what comes back can't be read. (Not when it runs by itself: that would
+// be twice what you said yes to.)
+async function answer(m, { system, text }, { signal, once, side }, take) {
   for (let i = 0; ; i++) {
     if (signal.aborted) throw stopped()
-    const r = await o.ai.reply(id, [{ role: 'user', text }], { system, feature: 'insights', signal, small })
+    let r
+    try { r = await o.ai.reply(m.id, [{ role: 'user', text }], { system, feature: 'insights', signal, small: m.model || null, stays: `This report stays on ${side.name}` }) } catch (e) { if (signal.aborted) throw stopped(); throw e.code === 'missing' ? gone(m.id, m.model) : e }
     if (signal.aborted) throw stopped()
-    try { return { r, out: take(ask.jsonIn(r.text)) } } catch (e) { if (i) throw fail(`${o.ai.name(id, small)} didn't answer with something that can be read. Try again, or pick another model.`, 502, 'unreadable') }
+    try { return { r, out: take(ask.jsonIn(r.text)) } } catch (e) { if (i || once) throw fail(`${m.label} didn't answer with something that can be read. Try again, or pick another model.`, 502, 'unreadable') }
   }
 }
 
-async function go(w, mine) {
+async function go(side, w, mine, alone) {
   const signal = mine.stop.signal
-  const upTo = gone
-  const still = () => { if (gone !== upTo) throw fail('What it was written from was deleted meanwhile, so it wasn\'t kept.'); if (signal.aborted) throw stopped() }
+  // (Asked after every wait, and before anything is written down.)
+  const still = () => { if (mine.forgot !== forgot) throw fail('What it was written from was deleted meanwhile, so it wasn\'t kept.'); if (signal.aborted) throw stopped() }
   const { sessions, value } = await insights.scan({ force: true })
   still()
   if (!insights.words().on) throw fail('The record of your time is off, so what you asked agents isn\'t kept to write from. Turn it on under More.')
-  const talks = talksOf(sessions)
-  if (!talks.length) throw fail('There\'s no conversation with an agent long enough to write about yet.')
-  if (await room(w) < LEAST - 4000) throw fail(`${w.label} reads too little at a time to write this. Pick another model.`)
-  const used = { reader: { in: 0, out: 0, n: 0 }, writer: { in: 0, out: 0, n: 0 } }
-  const count = (k, r) => { used[k].in += r.usage?.in || 0; used[k].out += r.usage?.out || 0; used[k].n++ }
+  const every = talksOf(sessions, side)
+  if (!every.length) throw fail('There\'s no conversation with an agent long enough to write about yet.')
+  const most = await room(w), p = await pace(w.takes)
+  still()
+  if (most < LEAST - 4000) throw fail(`${w.label} reads too little at a time to write this. Pick another model.`)
+  const spent = { reader: { in: 0, out: 0, n: 0 }, writer: { in: 0, out: 0, n: 0 } }
+  const count = (k, r) => { spent[k].in += r.usage?.in || 0; spent[k].out += r.usage?.out || 0; spent[k].n++ }
+  const last = kept(side.id)
+  const people = namesIn([...o.people(), ...((await o.meetings()) || []).flatMap((m) => m.people)])
+  still()
+  const fine = wordsIn(every.flatMap((x) => [x.place, x.label]))
+  const asked = { signal, once: alone, side }
 
   // The notes on what's new, a few requests at a time, each kept as it comes.
-  const all = notes()
-  const todo = unread(talks, all)
-  const p = await pace(w.small)
-  const fit = ask.fitOf(todo)
-  const sets = ask.batches(todo, p, fit)
+  const all = tidyNotes(notes(side.id), every)
+  const { todo, used: talks, of } = choose(every, all, { p, most, since: last ? Date.parse(last.at) : null })
+  const sets = ask.batches(todo, p)
   mine.of = todo.length
   let bad = null, missed = 0
   const next = async () => {
     for (let b = sets.shift(); b; b = sets.shift()) {
       let got = []
       try {
-        const { r, out } = await answer(w.small.id, w.small.model, ask.readAsk(b, fit), signal, (j) => { if (!Array.isArray(j.notes)) throw new Error('no notes'); return j.notes })
+        const { r, out } = await answer(w.takes, ask.readAsk(b), asked, (j) => { if (!Array.isArray(j.notes)) throw new Error('no notes'); return j.notes })
         count('reader', r)
         got = out
       } catch (e) { if (e.code !== 'unreadable') { sets.length = 0; throw e } bad = e; missed += b.length }
       still()
-      for (const c of b) { const n = note(got.find((x) => x?.id === c.id), c); if (n) all[c.key] = { sig: sigOf(c), at: Date.now(), note: n } }
-      write('notes.json', { v: 1, notes: all })
+      for (const c of b) { const n = note(got.find((x) => x?.id === c.id), c, { people, fine }); if (n) all[c.key] = { sig: sigOf(c), at: Date.now(), note: n } }
+      write(side.id, 'notes.json', { v: 1, notes: all })
       mine.done += b.length
     }
   }
   await Promise.all(Array.from({ length: p.at }, next))
+  still()
   // (One answer that can't be read isn't the end of it; most of them is.)
   if (missed > todo.length / 3) throw bad
-  const here = new Set(talks.map((c) => c.key))
-  for (const [k, x] of Object.entries(all)) if (!here.has(k) && Date.now() - x.at > 45 * DAY) delete all[k]
-  write('notes.json', { v: 1, notes: all })
   for (const c of talks) c.note = all[c.key]?.note || null
 
   // The report, from those.
   mine.phase = 'writing'
-  const found = await o.found()
-  const meets = ((await o.meetings()) || []).filter((m) => Date.parse(m.start) >= Date.now() - 30 * DAY).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).map((m, i) => ({ id: `m${i + 1}`, mid: m.id, title: clip(plain(m.title) || '', 90), start: m.start, people: m.people.map((x) => String(x).replace(/<.*$/, '').trim()).filter(Boolean), items: m.items }))
+  const found = await o.found(side.id)
+  still()
+  const meets = ((isUsual(side) && await o.meetings()) || []).filter((m) => Date.parse(m.start) >= Date.now() - 30 * DAY).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).map((m, i) => ({ id: `m${i + 1}`, mid: m.id, title: clip(plain(m.title) || '', 90), start: m.start, people: m.people, items: m.items }))
   const finds = (found?.list || []).filter((f) => f.tab === 'work' && ask.FACT[f.id]).map((f, i) => [`f${i + 1}`, f])
   const places = [...new Map(talks.filter((c) => c.dir).map((c) => [c.dir, c.place]))].map(([dir, name]) => ({ dir, name, known: o.places(dir) })).filter((x) => x.known !== null)
   const written = [...new Set((await Promise.all(places.slice(0, 8).map((x) => o.titles(x.dir)))).flat())]
-  const sent = ask.writeAsk({ from: value.from + 'T12:00', to: value.to + 'T12:00', projects: [...new Set(talks.map((c) => c.place))].slice(0, 12), talks, finds, meets, written, most: await room(w) })
-  const { r, out } = await answer(w.id, w.model, sent, signal, (j) => { if (!['areas', 'wrong', 'rules', 'glance'].some((k) => j[k] && typeof j[k] === 'object')) throw new Error('no report'); return j })
+  still()
+  const sent = ask.writeAsk({ from: value.from + 'T12:00', to: value.to + 'T12:00', projects: [...new Set(talks.map((c) => c.place))].slice(0, 12), talks, finds, meets, written, most })
+  const { r, out } = await answer(w, sent, asked, (j) => { if (!['areas', 'wrong', 'rules', 'glance'].some((k) => j[k] && typeof j[k] === 'object')) throw new Error('no report'); return j })
   count('writer', r)
   still()
-  const of = (test) => new Set(finds.filter(([, f]) => test(f)).map(([id]) => id))
-  const words = (xs) => new Set(xs.flatMap((x) => String(x || '').toLowerCase().split(/[^\p{L}\p{N}'-]+/u)).filter((x) => x.length > 1))
+  const of_ = (test) => new Set(finds.filter(([, f]) => test(f)).map(([id]) => id))
   const c = await checked(out, {
     talks: new Map(talks.map((x) => [x.id, x])), meets: new Map(meets.map((x) => [x.id, x])), finds: new Map(finds),
-    good: of((f) => f.id === 'overnight' || (f.id === 'helped' && f.better)), ruled: of((f) => ['told', 'asked'].includes(f.id) || (f.id === 'helped' && !f.better)),
-    tried: of((f) => ['room', 'overnight', 'long'].includes(f.id)), prompted: of((f) => ['clash', 'wall', 'start'].includes(f.id)),
+    good: of_((f) => f.id === 'overnight' || (f.id === 'helped' && f.better)), ruled: of_((f) => ['told', 'asked'].includes(f.id) || (f.id === 'helped' && !f.better)),
+    tried: of_((f) => ['room', 'overnight', 'long'].includes(f.id)), prompted: of_((f) => ['clash', 'wall', 'start'].includes(f.id)),
     rules: finds.flatMap(([, f]) => (f.id === 'told' ? [f.text] : f.id === 'helped' ? [f.rule] : [])),
     // (An account is only what a finding says of it. One called Work can begin any sentence.)
-    names: new Set([...words(meets.flatMap((m) => m.people)), ...[...words(finds.flatMap(([, f]) => (f.id === 'room' ? [f.out.name, f.free.name] : [])))].filter((x) => !['work', 'home', 'team', 'new', 'the', 'my'].includes(x))]),
-    known: words(talks.flatMap((x) => [x.place, x.label])),
-    places, there: o.there,
+    names: new Set([...wordsIn(finds.flatMap(([, f]) => (f.id === 'room' ? [f.out.name, f.free.name] : [])))].filter((x) => !['work', 'home', 'team', 'new', 'the', 'my'].includes(x))),
+    known: fine, people, fine, places, there: o.there,
   })
+  still()
   if (!c.areas.length && !c.wrong.some((x) => !x.finding) && !c.rules.some((x) => !x.finding)) throw fail(`Nothing ${w.label} wrote could be checked against your conversations, so it isn't shown. Try again, or pick another model.`)
-  const at = new Date().toISOString()
   const byId = new Map(finds)
   const key = (id) => { const f = byId.get(id); return `${f.id}:${f.key}` }
-  const named = (x) => (x.finding ? { ...x, finding: key(x.finding) } : x)
+  const keyed = (x) => (x.finding ? { ...x, finding: key(x.finding) } : x)
   const examples = (x) => (x.examples ? { ...x, examples: x.examples.map((q) => ({ cite: q.id, quote: q.quote })) } : x)
-  const tidy = (xs) => xs.map((x) => examples(named(x)))
-  const row = (id) => { const t = talks.find((x) => x.id === id); if (t) return { sid: t.sid, kind: t.kind, label: t.label, name: t.name, place: t.place, cwd: t.cwd, at: new Date(t.end).toISOString() }; const m = meets.find((x) => x.id === id); return m && { meeting: m.mid, title: m.title, at: m.start } }
-  still()
-  save({
-    v: V, at, by: o.ai.name(w.id, r.usage?.model || w.model), reader: w.small.label, who: w.id, from: value.from, to: value.to,
-    n: { sessions: found?.basis?.sessions ?? sessions.length, meetings: found?.basis?.meetings || 0, read: talks.length - missed, left: sent.left },
+  const tidy = (xs) => xs.map((x) => examples(keyed(x)))
+  const row = (id) => { const t = talks.find((x) => x.id === id); if (t) return { sid: t.sid, kind: t.kind, label: t.label, name: personal(t.name) ? t.place : t.name, place: t.place, cwd: t.cwd, at: new Date(t.end).toISOString(), ...(t.file ? { file: t.file } : {}) }; const m = meets.find((x) => x.id === id); return m && { meeting: m.mid, title: m.title, at: m.start } }
+  save(side.id, {
+    v: V, at: new Date().toISOString(), by: o.ai.name(w.id, r.usage?.model), reader: w.takes.label, who: w.id, takes: { id: w.takes.id, ...(w.takes.model ? { model: w.takes.model } : {}) }, from: value.from, to: value.to,
+    n: { sessions: found?.basis?.sessions ?? every.length, meetings: isUsual(side) ? found?.basis?.meetings || 0 : 0, read: talks.length - missed - sent.left, of },
     findings: Object.fromEntries((found?.list || []).filter((f) => f.tab === 'work').map((f) => [`${f.id}:${f.key}`, f])),
-    glance: Object.fromEntries(Object.entries(c.glance).map(([k, xs]) => [k, xs.map(named)])),
+    glance: Object.fromEntries(Object.entries(c.glance).map(([k, xs]) => [k, xs.map(keyed)])),
     areas: c.areas, well: tidy(c.well), wrong: tidy(c.wrong), rules: tidy(c.rules), tries: tidy(c.tries), prompts: tidy(c.prompts),
     cites: Object.fromEntries(c.cites.map((id) => [id, row(id)]).filter(([, x]) => x)),
-    used, dropped: c.dropped,
+    used: spent, dropped: c.dropped,
   })
-  drop(OLD)
+  set(side.id, { tries: null })
+  if (side.id === sides.MAIN) drop(OLD)
+}
+const wordsIn = (xs) => new Set(xs.flatMap((x) => String(x || '').toLowerCase().split(/[^\p{L}\p{N}'-]+/u)).filter((x) => x.length > 1))
+
+// ---------- What it's from, gone ----------
+// A note goes with its conversation: deleted, or no longer one of this side's last 30 days.
+const tidyNotes = (all, talks) => { const here = new Set(talks.map((c) => c.key)); return Object.fromEntries(Object.entries(all).filter(([k]) => here.has(k))) }
+// The report without what cites something that's gone, or r itself when nothing is. A conversation is gone
+// when its log is. (One that ended over 30 days ago, whose agent tidied its log away as it does, isn't one
+// you deleted: its words go, and it can't be opened, but what was written of it stays.)
+export function without(r, { meetings, sids, now = Date.now(), there = (f) => fs.existsSync(f) }) {
+  const cites = {}, lost = new Set(), quiet = new Set()
+  for (const [id, x] of Object.entries(r.cites || {})) {
+    if (x.meeting) { if (meetings && !meetings.has(x.meeting)) lost.add(id); else cites[id] = x; continue }
+    if (sids.has(x.sid) || !x.file || there(x.file)) { cites[id] = x; continue }
+    if (now - Date.parse(x.at) > 30 * DAY) { quiet.add(id); cites[id] = x.gone ? x : { ...x, name: x.place, gone: true, file: null } } else lost.add(id)
+  }
+  // (A finding is a count of conversations: with one of them gone it's no longer what was found.)
+  const findings = {}, less = new Set()
+  for (const [k, f] of Object.entries(r.findings || {})) if ((f.from || []).some((x) => x.sid && x.file && !sids.has(x.sid) && !there(x.file))) less.add(k); else findings[k] = f
+  const words = [...quiet].some((id) => [...(r.wrong || []), ...(r.rules || [])].some((x) => (x.examples || []).some((q) => q.cite === id && q.quote)))
+  if (!lost.size && !less.size && !words) return r
+  const from = (x) => [...(x.cites || []), ...(x.examples || []).map((q) => q.cite)]
+  const hush = (x) => (x.examples ? { ...x, examples: x.examples.map((q) => (quiet.has(q.cite) ? { cite: q.cite } : q)) } : x)
+  const left = (xs) => (xs || []).filter((x) => !from(x).some((id) => lost.has(id)) && !(x.finding && less.has(x.finding))).map(hush)
+  const out = { ...r, cites, findings, ...Object.fromEntries(['areas', 'well', 'wrong', 'rules', 'tries', 'prompts'].map((k) => [k, left(r[k])])) }
+  // (At a glance says what the parts under it do: a line that leans on nothing by name goes too.)
+  out.glance = Object.fromEntries(Object.entries(r.glance || {}).map(([k, xs]) => [k, xs.filter((x) => (x.finding ? !less.has(x.finding) : x.cites?.length && !x.cites.some((id) => lost.has(id))))]))
+  return ['areas', 'well', 'wrong', 'rules', 'tries', 'prompts'].some((k) => out[k].length) ? out : null
+}
+// Looked at before it's shown and before it's brought up to date, and saved as it's left.
+async function prune(side, scan, talks) {
+  if (scan.moved || insights.words().unread) return kept(side.id)
+  const have = notes(side.id), fits = tidyNotes(have, talks)
+  if (!jobs.has(side.id) && Object.keys(fits).length !== Object.keys(have).length) write(side.id, 'notes.json', { v: 1, notes: fits })
+  const r = kept(side.id)
+  if (!r) return null
+  const list = o.met() ? await o.meetings() : []
+  const now = without(r, { meetings: list && new Set(list.map((m) => m.id)), sids: new Set() })
+  if (now === r) return r
+  if (now) save(side.id, now); else drop(['story.json'], side.id)
+  return now
 }
 
 // ---------- For the page ----------
 // acted: the rules saved from the findings since (findings.js actedOn), so one that's saved says so.
-export async function view({ acted = [] } = {}) {
-  const s = SET()
+export async function view({ side: at = null, acted = [] } = {}) {
+  const all = sides.sides()
+  const side = sideOf(at)
+  const s = SET(side.id)
   // (Bridge AI closed while it was being written.)
-  if (s.going && !job) set({ going: null, error: { code: 'closed', at: s.going } })
-  const r = kept()
-  const { sessions } = await insights.scan({ last: true })
-  const talks = talksOf(sessions)
+  if (s.going && !jobs.has(side.id)) set(side.id, { going: null, error: { code: 'closed', at: s.going } })
+  const scan = await insights.scan({ last: true })
+  const mine = talksOf(scan.sessions, side)
+  const kept_ = await prune(side, scan, mine)
+  const r = kept_ && noFiles(kept_)
   const before = old()
   for (const x of r?.rules || []) if (x.finding && !x.saved) { const a = acted.find((y) => `${y.id}:${y.key}` === x.finding); if (a) x.saved = { text: a.rule || a.text, at: a.at } }
+  const is = SET(side.id)
+  // Which sides there are to choose between: those with a conversation or a report on them.
+  const at_ = sides.sorter(all), readsAll = all.length > 1 ? readable(scan.sessions) : []
+  const n = new Map()
+  for (const c of readsAll) { const k = at_(c.s); n.set(k, (n.get(k) || 0) + 1) }
+  const list = all.length > 1 ? all.filter((x) => x.id === side.id || n.get(x.id) || kept(x.id)).map((x) => ({ id: x.id, name: x.name })) : []
   return {
-    report: r, job: state(), error: job ? null : SET().error || null, weekly: s.weekly === true, asked: s.asked === true, who: s.who || null,
-    words: insights.words().on, reads: talks.length, new: r ? talks.filter((c) => c.end > Date.parse(r.at)).length : null, old: before && { at: before.generatedAt },
+    report: r, job: state(side.id), error: jobs.has(side.id) ? null : is.error || null, weekly: is.weekly === true, asked: is.asked === true, who: r?.who || null,
+    ...(is.weekly && (is.tries?.n || 0) > WAITS.length && !jobs.has(side.id) ? { gaveUp: is.tries.at } : {}),
+    ...(r ? { with: { who: o.ai.name(r.who), takes: r.takes ? o.ai.name(r.takes.id, r.takes.model) : null } } : {}),
+    words: insights.words().on, reads: mine.length, new: r ? mine.filter((c) => c.end > Date.parse(r.at)).length : null, old: side.id === sides.MAIN && before ? { at: before.generatedAt } : null,
+    side: side.id, sides: list.length > 1 ? list : [], ...(all.length > 1 && n.get(null) ? { unknown: n.get(null) } : {}),
   }
 }
-export function choose({ weekly, asked } = {}) {
-  if (weekly === true && !kept()) throw fail('Write one first: it\'s brought up to date from then on.', 409)
-  set({ ...(typeof weekly === 'boolean' ? { weekly: weekly || null, asked: true } : {}), ...(asked === true ? { asked: true } : {}) })
+export function choice({ side = null, weekly, asked } = {}) {
+  const { id } = sideOf(side)
+  if (weekly === true && !kept(id)) throw fail('Write one first: it\'s brought up to date from then on.', 409)
+  set(id, { ...(typeof weekly === 'boolean' ? { weekly: weekly || null, asked: true, tries: null, ...(SET(id).error?.alone ? { error: null } : {}) } : {}), ...(asked === true ? { asked: true } : {}) })
 }
 // A rule of the report's, saved: said on it from then on.
-export const ruleAt = (i) => { const r = kept(); const x = r?.rules?.[Number(i)]; return x && !x.finding ? { at: r.at, x } : null }
-export function ruleSaved(i, at, saved) { const r = kept(); if (r?.at !== at || !r.rules?.[Number(i)]) return; r.rules[Number(i)].saved = saved; save(r) }
+export const ruleAt = (i, side) => { const r = kept(sideOf(side).id); const x = r?.rules?.[Number(i)]; return x && !x.finding ? { at: r.at, x } : null }
+export function ruleSaved(i, at, saved, side) { const { id } = sideOf(side); const r = kept(id); if (r?.at !== at || !r.rules?.[Number(i)]) return; r.rules[Number(i)].saved = saved; save(id, r) }
 
-// Every hour (index.js): brought up to date by itself, a week after the last, when you've said so and
-// there's something new. Tried once a day at most, so a limit isn't met again and again.
+// Every hour (index.js): each side's brought up to date by itself, a week after the last, when you've said
+// so and there's something new. One that fails is tried again after a day, three and a week, and then not
+// until you do it (view gaveUp). A model that isn't running costs no try: it's looked for again in an hour.
+const WAITS = [DAY, 3 * DAY, 7 * DAY]
 export async function weekly(now = Date.now()) {
-  const s = SET(), r = kept()
-  if (s.weekly !== true || !r || job || now - Date.parse(r.at) < 7 * DAY || (s.tried && now - s.tried < DAY) || !insights.words().on) return false
-  const { sessions } = await insights.scan({ quiet: true })
-  if (!talksOf(sessions).some((c) => c.end > Date.parse(r.at))) return false
-  await begin(r.who, { alone: true })
-  return true
+  let begun = false
+  const all = sides.sides()
+  // (A side no space is on any more, nor any account: what's left of it goes with what it's from.)
+  const scan = insights.words().on ? await insights.scan({ quiet: true }) : null
+  if (!scan) return false
+  for (const x of [...all, ...keptSides().filter((id) => !all.some((y) => y.id === id)).map((id) => ({ id }))]) {
+    const talks = talksOf(scan.sessions, x)
+    const r = await prune(x, scan, talks).catch(() => kept(x.id))
+    if (!x.name) { if (!talks.length && !r) forgetSide(x.id); continue }
+    const s = SET(x.id), tried = s.tries?.n || 0
+    if (s.weekly !== true || !r || jobs.has(x.id) || now - Date.parse(r.at) < 7 * DAY) continue
+    if (tried > WAITS.length || (tried && now - s.tries.at < WAITS[tried - 1])) continue
+    if (!talks.some((c) => c.end > Date.parse(r.at))) continue
+    try { await begin({ side: x.id }, { alone: true }); begun = true } catch (e) {
+      if (!['missing', 'who', 'model'].includes(e.code)) throw e
+      set(x.id, { error: { text: e.message, at: new Date(now).toISOString(), code: 'missing', alone: true, ...(e.data?.model ? { model: e.data.model } : {}) } })
+    }
+  }
+  return begun
 }
 
-// Gone with the record of your time: the report, the notes and the write-ups from before, and one being
-// written now.
+// Gone with the record of your time, on every side: the report, the notes and the write-ups from before,
+// what was chosen for it (each week too: that's asked about again), and one being written now.
+const forgetSide = (id) => { let bad = drop(['story.json', 'notes.json', 'writing.json', 'findings.json'], id); if (id !== sides.MAIN && !bad) try { fs.rmdirSync(dirOf(id)) } catch (e) { if (!['ENOENT', 'ENOTEMPTY'].includes(e.code)) bad = e } return bad }
 export function forget() {
-  gone++
-  job?.stop.abort()
-  const bad = drop(['story.json', 'notes.json', ...OLD])
-  const s = SET()
-  if (s.error) set({ error: null })
+  forgot++
+  for (const j of jobs.values()) j.stop.abort()
+  const bad = [drop([...OLD, 'story.json', 'notes.json', 'writing.json']), ...keptSides().map(forgetSide)].find(Boolean)
   if (bad) throw fail(`The report couldn't be deleted from the disk just now (${bad.code || 'failed'}). Try again.`, 500)
 }

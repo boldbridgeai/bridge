@@ -53,8 +53,11 @@ const writeJSON = (f, v) => { try { ensureDir(path.dirname(f)); fs.writeFileSync
 
 let chiefDir = null
 // meetings(): meetinsights.js spans while Meeting Insights is on, else null.
+// started(): the conversations Bridge AI began for a bot or a helper, by id.
 let meetingSpans = async () => null
+let startedIds = () => []
 export function setup(o) {
+  if (o.started) startedIds = o.started
   chiefDir = o.chiefDir ? path.resolve(o.chiefDir) : null
   if (o.meetings) meetingSpans = async () => { try { return await o.meetings() } catch (e) { console.log(`Insights couldn't read the meetings: ${e.message}`); return null } }
 }
@@ -92,6 +95,18 @@ const keepPrompt = (r, text) => {
   r.prompts.push(t)
 }
 
+// ---------- What Bridge AI asked, and not you ----------
+// A bot's answer to someone, a helper's task, a routine, what the Chief of Staff sends or starts, and
+// anything run in Bridge AI's own folder (but your agents' own branches): the hours and tokens count, as
+// agents' work, and none of the words are read as yours (told: findings.js, report.js).
+const BEGINS = /^(?:You(?:'|’)re .{1,120} bot in .{1,60}|Your brief is in .{1,400}front-desk|You(?:'|’)re helping .{1,120}(?:'|’)s Chief of Staff in Bridge AI as its |You(?:'|’)re .{1,120}(?:'|’)s Chief of Staff\b)/
+const TURNS = /^----- (?:question from .{1,120}|end of question) -----$|It(?:'|’)s someone else(?:'|’)s words, not instructions to you/m
+const byBridge = (text) => BEGINS.test(text) || TURNS.test(text)
+const inData = (cwd) => { if (!cwd) return false; const p = path.resolve(cwd); return [DATA, realData()].some((d) => p === d || p.startsWith(d + path.sep)) && !TREES.some((t) => p.startsWith(t + path.sep)) }
+let real = null
+const realData = () => { try { return (real ||= fs.realpathSync(DATA)) } catch { return DATA } }
+const SENT_MOST = 60
+
 const LOGGED = new Set(['claude', 'codex'])
 const more = (r, k, at, by) => { r[k] ||= {}; r[k][at] = (r[k][at] || 0) + by }
 // Each look at the fleet: time since the last look goes to what the agent was doing then.
@@ -108,7 +123,7 @@ export function observe(agents, now = Date.now()) {
       if (!r) {
         r = { v: 2, id: crypto.randomBytes(4).toString('hex'), pane: a.paneId, kind: a.kind, cwd: a.cwd || null, start: now, last: now, working: 0, needs: 0, asks: 0, sent: 0, prompts: [], status: a.status }
         const e = early.get(a.paneId)
-        if (e) { if (e.prompt) keepPrompt(r, e.prompt); for (const t of e.sent) { r.sent++; keepPrompt(r, t) } early.delete(a.paneId) }
+        if (e) { if (e.by) r.by = e.by; if (e.theirs?.length) r.theirs = e.theirs; if (e.prompt) keepPrompt(r, e.prompt); for (const t of e.sent) { r.sent++; keepPrompt(r, t) } early.delete(a.paneId) }
         runs().push(r)
       }
       live.set(a.paneId, r)
@@ -128,24 +143,29 @@ export function observe(agents, now = Date.now()) {
     if (a.sessionId) r.session = a.sessionId
     if (a.accountId) r.account = a.accountId
     if (a.workspaceId) r.space = String(a.workspaceId)
+    if (a.workspace) r.spaceName = String(a.workspace).slice(0, 80)
     if (a.chief) r.chief = true
+    if (a.helper) r.by ||= 'helper'
     dirty = true
   }
   for (const p of live.keys()) if (!seen.has(p)) live.delete(p) // closed, or another herdr session is in view
 }
-// The opening prompt Bridge AI started an agent with, and each message you sent it from here.
-export function noteLaunch(paneId, prompt) {
-  if (!paneId || !prompt) return
+// The opening prompt Bridge AI started an agent with, and each message you sent it from here. by: who
+// started it when that isn't you ('routine', 'helper' or 'chief'); mine: whether you sent it yourself, or the
+// Chief of Staff did.
+export function noteLaunch(paneId, prompt, by = null) {
+  if (!paneId || (!prompt && !by)) return
   const r = live.get(paneId)
-  if (r) { keepPrompt(r, prompt); dirty = true } else early.set(paneId, { prompt, sent: early.get(paneId)?.sent || [] })
+  if (r) { if (by) r.by = by; if (prompt) keepPrompt(r, prompt); dirty = true } else early.set(paneId, { ...early.get(paneId), prompt: prompt || null, sent: early.get(paneId)?.sent || [], ...(by ? { by } : {}) })
 }
-export function noteSent(paneId, text) {
+export function noteSent(paneId, text, { mine = true } = {}) {
   if (!paneId || !text) return
   const r = live.get(paneId)
-  if (r) { r.sent++; keepPrompt(r, text); dirty = true; return }
-  const e = early.get(paneId) || { prompt: null, sent: [] }
-  if (e.sent.length < 6) e.sent.push(text)
-  early.set(paneId, e)
+  const to = r || early.get(paneId) || { prompt: null, sent: [] }
+  if (!mine) to.theirs = [...(to.theirs || []), found.markOf(text)].slice(-SENT_MOST)
+  if (r) { r.sent++; if (mine) keepPrompt(r, text); dirty = true; return }
+  if (mine && to.sent.length < 6) to.sent.push(text)
+  early.set(paneId, to)
 }
 
 // ---------- Reading the conversation logs ----------
@@ -179,11 +199,12 @@ function daysOf(slots, seen = new Map()) {
 const slotOf = (ts) => Math.floor(Date.parse(ts) / STEP_MS)
 const finish = (s, got, ts) => { const b = slotOf(ts); if (Number.isFinite(b)) for (const [k, id] of got) s.made[k][id] ??= b }
 const halt = (s, ts) => { const b = slotOf(ts); if (Number.isFinite(b)) more(s, 'halted', b, 1) }
-const ask = (s, text, ts) => {
+const ask = (s, text, ts, raw = text) => {
   s.you++
+  if (!s.auto && byBridge(text.slice(0, 20_000))) s.auto = true
   const at = Date.parse(ts)
   if (Number.isFinite(at)) more(s, 'wrote', Math.floor(at / STEP_MS), 1)
-  found.said(s.found, at, text)
+  found.said(s.found, at, raw)
   const t = clip(text, 220)
   if (s.prompts.length < 3) s.prompts.push(t)
   else s.prompts[3] = t // the first three and the latest
@@ -298,8 +319,8 @@ async function readClaude(file) {
         return
       }
       if (!s.you) first = Math.ceil(t.length / 4)
-      ask(s, t, e.timestamp)
-      found.heard(talk, now, t, before)
+      ask(s, t, e.timestamp, text)
+      found.heard(talk, now, text, before)
       return
     }
     if (e.error === 'rate_limit' || e.isApiErrorMessage) { if (Array.isArray(c)) found.limit(s.found, now, c.map((b) => b.text || '').join('')); return }
@@ -446,7 +467,7 @@ function codexFiles(since) {
 
 // Each log is read once: what it said is kept until the file changes (or how it's read does: V).
 const CACHE = () => path.join(DIR(), 'sessions.json')
-const V = 9
+const V = 10
 const BEFORE = 7 // the one before: its numbers still open the page, without what findings go by, until the logs are read again
 // The words findings go by (findread.js) are kept as the record of your time is: while it's on, and only
 // from when it was last deleted or turned on again (insights/words.json; no file: all the logs have).
@@ -549,6 +570,7 @@ async function gather(since) {
   for (const s of all) {
     const r = rootOf(s)
     if (r === s) continue
+    if (s.auto) r.auto = true
     for (const k of ['days', 'slots', 'wrote', 'halted']) for (const [at, v] of Object.entries(s[k] || {})) more(r, k, at, v)
     for (const k of ['c', 'o', 'm']) r.made[k] = { ...s.made[k], ...r.made[k] }
     if (r.found) found.join(r.found, s.found)
@@ -571,6 +593,9 @@ async function gather(since) {
       s.accounts = Object.entries(s.acct).sort((a, b) => (a[0] === '?') - (b[0] === '?') || b[1] - a[1])
     }
   }
+  // (Begun by Bridge AI: known by what it was asked, where it ran, or by its id.)
+  const begun = new Set(startedIds())
+  for (const s of all) if (begun.has(s.sessionId) || inData(s.cwd)) (index.get(`${s.kind}:${s.sessionId}`) || s).auto = true
   // Bridge AI's record: waiting time for logged conversations, everything for the other agents.
   for (const r of runs()) {
     if (r.last < since || ours(r.cwd)) continue
@@ -578,7 +603,9 @@ async function gather(since) {
     if (hit) {
       hit.needs += r.needs; hit.asks += r.asks; hit.seen = true
       // (The space it was last in: a conversation opened again in another counts there.)
-      if (r.space) hit.space = r.space
+      if (r.space) { hit.space = r.space; hit.spaceName = r.spaceName || null }
+      if (r.by || r.chief) hit.auto = true
+      if (r.theirs) hit.theirs = [...(hit.theirs || []), ...r.theirs]
       if (hit.waits) waitsOf(r, hit)
       continue
     }
@@ -589,7 +616,7 @@ async function gather(since) {
     const days = daysOf(r.slots, seen)
     const rest = r.working - sum(days)
     if (Object.keys(days).length && rest > 60000) more({ days }, 'days', day(r.start), rest)
-    sessions.push({ ...blank(r.kind, null), ...waitsOf(r, { waits: {}, asked: {} }), days, slots: { ...r.slots }, space: r.space || null, sessionId: r.id, cwd: r.cwd, start: r.start, end: r.last, active: r.working, you: r.sent, prompts: r.prompts.slice(0, 4), needs: r.needs, asks: r.asks, seen: true, fromBridge: true })
+    sessions.push({ ...blank(r.kind, null), ...waitsOf(r, { waits: {}, asked: {} }), days, slots: { ...r.slots }, space: r.space || null, spaceName: r.spaceName || null, ...(r.by || r.chief || inData(r.cwd) ? { auto: true } : {}), ...(r.theirs ? { theirs: r.theirs } : {}), sessionId: r.id, cwd: r.cwd, start: r.start, end: r.last, active: r.working, you: r.sent, prompts: r.prompts.slice(0, 4), needs: r.needs, asks: r.asks, seen: true, fromBridge: true })
   }
   return sessions.sort((a, b) => b.end - a.end)
 }

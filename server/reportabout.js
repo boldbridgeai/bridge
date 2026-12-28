@@ -1,0 +1,85 @@
+// What Insights' report never says, whoever wrote it (reportcheck.js): a person by name, or anything about
+// someone's character, health, family, pay or work, yours too. A model only has a few of your messages to
+// go by, and a sentence on a person made from those is a guess about them. Who was in a meeting and whose
+// an action item is, code says in its own words (says.js). In doubt it's refused: a report is better one
+// sentence short. (English, as the report is.)
+import { INVISIBLE } from '../shared/plaintext.js'
+
+// As it's read: letters from another set that look the same made the usual ones, what can't be seen gone.
+export const clean = (s) => String(s ?? '').normalize('NFKC').replace(INVISIBLE, '')
+export const cleaned = (v) => (typeof v === 'string' ? clean(v) : Array.isArray(v) ? v.map(cleaned) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleaned(x)])) : v)
+// A word with letters of two alphabets in it isn't one anyone wrote.
+export const mixedUp = (s) => (String(s).match(/[\p{L}\p{M}]+/gu) || []).some((w) => /\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u.test(w))
+
+// ---------- People ----------
+const FIRST = new Set(('aaron abigail adam adrian ahmed aisha alan alejandro alex alexander alexandra alexis alfredo ali alice alicia alison amanda amber amelia amir amit amy ana anders andre andrea andreas andrew angela anil anita anjali ankit ann anna anne anthony antonio anya arjun arthur asha ashley ashok astrid audrey ayesha barbara beatriz becky ben benjamin bernard beth bianca bjorn bob brandon brenda brian bridget bruno caleb camila camille carl carla carlos carmen carol caroline catherine cecilia charles charlie charlotte chen chloe chris christian christina christine christopher cindy claire clara colin connor craig cristina daisuke dan dana daniel daniela danielle danny david deborah deepa deepak denise dennis derek diana diego divya dmitri dmitry dominic donna doug douglas dylan ed eddie edgar eduardo edward eileen elaine elena eli elias elizabeth ella ellen elliot emily emma eric erica erik erin esther ethan eva evan evelyn fabio farah fatima felipe felix fernanda fernando fiona francesca francisco francois fred freya gabriel gabriela gareth gary gavin george gerald giovanni giulia gloria gordon greg gregory guillaume gustavo hana hannah hans harold harry hassan heather hector heidi helen helena henrik henry hiroshi hugo ian ibrahim ignacio igor imran ines ingrid irene isaac isabel isabella ivan jacob jacqueline jake james jamie jan jane janet jason javier jean jeff jeffrey jen jennifer jenny jeremy jerome jesse jessica jesus jill jim joan joanna joao joe joel johan johannes john jon jonathan jordan jorge jose joseph josh joshua juan judith judy julie julien juliet justin kai karen karim karl karthik kate katherine kathleen kathy katie kavya keiko keith kelly ken kenji kenneth kevin khalid kim kiran klaus kristen kumar kurt kyle lara lars laura lauren laurent layla leah lena leo leon leonardo leslie liam lily linda lisa liz logan lorenzo louis louise lucas lucia lucy luis luke maciej madison magnus mahmoud malik manuel marc marcel marcela marco marcos marcus margaret maria mariam marie marina mario marissa marta martha martin martina mary mateo matt matteo matthew matthias maurice maxime maya megan mehmet mei melanie melissa michael michaela michel michelle miguel mike mikhail mina ming miriam mohamed mohammed monica monika morgan mustafa nadia nancy naomi natalia natalie natasha nathan nathalie neha neil nicholas nick nicolas nicole nikhil nikolai nina nisha noah noel noor nora oliver olivia olga omar oscar pablo pamela paolo patricia patrick paul paula pavel pedro peter petra phil philip philippe pierre pooja priya rachel rafael rahul raj rajesh ralph ramon raquel raul ravi raymond rebecca renata ricardo richard rick rita robert roberto rodrigo roger rohan rohit roman ronald rosa ross roy ruth ryan sabrina sachin sahil said salma sam samantha samir samuel sandeep sandra sanjay santiago sara sarah satoshi scott sean sebastian sergei sergey sergio shane shannon sharon shawn sheila shreya silvia simon simone sofia sonia sophia sophie stefan stella stephanie stephen steve steven stuart sunil suresh susan suzanne sven svetlana sylvia takashi tamara tania tara tariq ted teresa thomas tim timothy tina tobias todd tom tomas toni tony tracy trevor tyler ursula valentina valerie vanessa veronica vicki vijay vikram vincent virginia vivek vladimir walter wanda wei wendy wesley william wolfgang xavier yan yasmin yolanda yuki yusuf yves zachary zahra zoe').split(' '))
+FIRST.delete('said'); FIRST.delete('jordan'); FIRST.delete('virginia'); FIRST.delete('roman')
+// Names that are words too: only where a person would stand.
+const WORDS = new Set('will may mark art rose grace ruby julia crystal jasmine bill chase drew frank grant hunter jade pat rich rob sandy sky summer victor april june august autumn dawn faith hope joy lance miles norm ray wade ward jack max iris ivy olive pearl penny robin sage star sunny angel dale dean glen guy heath jean josh kit lane lee lou marina miles nova page parker pierce reed rex ridge river roman ross rusty sterling stone trinity troy van wolf young king knight baker cook gray green brown black white long short new day case field ford fox hill hall wood woods wells west banks best bell bird bush church cross love moon price snow sharp small strong sun team lead support sales design product office room'.split(' '))
+const TALKS = 'said|says|asked|asks|told|tells|wants|wanted|thinks|thought|agreed|agrees|believes|believed|promised|promises|suggested|suggests|complained|complains|replied|mentioned|insisted|argued|hates|hated|knew'
+const DOES = `${TALKS}|felt|feels|decided|decides|refused|wrote|reported|requested|needs|needed|prefers?|preferred|will|owes?|missed|forgot|left|joined|approved|reviewed|worried|worries|likes?|liked|knows`
+const TALKING = new RegExp(` (?:${TALKS})$`)
+const SAYS = new RegExp(`\\b(\\p{Lu}[\\p{L}'’-]+)(?: \\p{Lu}[\\p{L}'’-]+)? (?:(?:also|then|later|already|again|still) )?(?:${DOES})\\b`, 'gu')
+const NOBODY = new Set('you your it its they he she we i this that these those there nobody someone somebody everyone everybody each one both another agents agent claude codex cursor gemini grok copilot opencode ollama bridge git github gitlab npm node python docker chrome safari firefox apple google microsoft slack linear jira figma vercel netlify stripe postgres redis the a an and but so when what which who after before because if then nothing something everything most some all two three four five several many'.split(' '))
+const parts = (name) => clean(name).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((x) => x.length > 2)
+export const namesIn = (people) => new Set([...people].flatMap(parts))
+// people: the parts of the names Bridge AI knows (namesIn), lowercase. fine: names of projects and the like.
+export function namesSomeone(sentence, { people = new Set(), fine = new Set() } = {}) {
+  const s = clean(sentence)
+  for (const m of s.matchAll(/[\p{L}\p{M}]{2,}/gu)) {
+    const w = m[0], low = w.toLowerCase()
+    if (fine.has(low)) continue
+    const known = people.has(low)
+    const big = /^\p{Lu}/u.test(w)
+    if (known && !WORDS.has(low) && (big || low.length > 3)) return true
+    if (big && FIRST.has(low)) return true
+    if (big && WORDS.has(low) && (known || /^(?:['’]s\b| (?:and|or) \p{Lu}\p{Ll})/u.test(s.slice(m.index + w.length))) && /\b(?:with|for|from|to|by|and|or|asked|told|ask|tell|let|help(?:ed)?)\s$/.test(s.slice(0, m.index))) return true
+  }
+  for (const m of s.matchAll(SAYS)) { const low = m[1].toLowerCase(); if (!NOBODY.has(low) && !fine.has(low) && !(m.index === 0 && !people.has(low) && (/(?:s|ing|ed)$/.test(low) || !TALKING.test(m[0])))) return true }
+  return /@[\p{L}][\w.-]+\b(?!\/)/u.test(s.replace(/\b[\w.+-]+@[\w.-]+/g, ' @someone ')) || /\b(?:he|she|him|his|hers?|himself|herself)\b/i.test(s)
+}
+
+// ---------- What it doesn't say of anyone ----------
+const NEVER = new RegExp(`\\b(?:${[
+  // health
+  'depress(?:ed|ion)', 'anxiety', 'anxious', 'adhd', 'autis(?:m|tic)', 'bipolar', 'dyslexi\\w+', 'burn(?:ed|t|ing)?[ -]?out', 'burnout', 'therap(?:y|ist)', 'psychiatr\\w+', 'cancer', 'chemo\\w*', 'diabet\\w+', 'pregnan\\w+', 'miscarriage', 'surgery', 'illness', 'disabilit(?:y|ies)', 'medication', 'mental health', 'insomnia', 'alcohol\\w*', 'rehab', 'sick (?:leave|days?)', 'exhausted', 'stressed(?: out)?', 'panick\\w+', 'migraines?', 'covid',
+  // family
+  'divorc\\w+', 'funeral', 'bereave\\w+', 'maternity', 'paternity', 'parental leave', 'husband', 'wife', 'girlfriend', 'boyfriend', 'fianc[eé]e?', 'daughters?', 'sons?', 'mother', 'father', 'mom', 'mum', 'dad', 'kids', 'marriage', 'custody',
+  // pay and work
+  'salar(?:y|ies)', 'wages?', 'payslips?', 'pay ?(?:rise|raise|cut|check|cheque)s?', 'severance', 'laid off', 'lay-?offs?', '(?:got|was|were|being|be|get(?:ting)?) (?:fired|sacked|let go|demoted)', 'resign(?:ed|ation|ing|s)', 'performance (?:review|improvement plan)', 'job (?:interview|offer|hunt|search)', 'notice period', 'underpaid', 'overpaid', 'unemploy\\w+', 'hired', 'overwork\\w*',
+  // character and feelings
+  'lazy', 'laziness', 'careless(?:ly|ness)?', 'sloppy', 'sloppiness', 'stupid(?:ity)?', 'dumb', 'incompeten\\w+', 'idiots?', 'rude', 'arrogan\\w+', 'impatien\\w+', 'stubborn\\w*', 'angry', 'anger', 'furious', 'frustrat\\w+', 'annoy(?:ed|ance)', 'irritat(?:ed|ion)', 'upset', 'micromanag\\w+', 'disorgani[sz]ed', 'forgetful', 'indecisi\\w+', 'perfectionis\\w+', 'ignoran\\w+', 'clueless', 'immature', 'toxic', 'moody', 'insecure about', 'inexperience\\w*', 'untrustworthy', 'dishonest\\w*', 'liar', 'lying', 'undisciplined', 'scatterbrained', 'gave up', 'giv(?:e|es|ing) up', 'personality', 'character flaws?', 'attention span', 'hard to work with', 'difficult to work with',
+].join('|')})\\b`, 'i')
+// Words with another meaning in work like this: only beside someone.
+const ABOUT = 'diagnos\\w+|sick|ill|tired|hospital\\w*|doctor|health|child(?:ren)?|parents?|family|partner|baby|brother|sister|pay|paid|bonus|promot\\w+|job|career|boss|fired|quit|skills?|abilit(?:y|ies)|attitude|behaviou?r|temper|mood|memory|judge?ment|discipline|attention|patience|confidence|understanding|knowledge|mistakes?|faults?|errors?|failures?|failings?|habits?|weakness(?:es)?|confusion|unclear|unreliable|slow|vague|bad|poor|wrong|weak|confused|distracted|demanding|messy|unfocused|lost'
+const BESIDE = new RegExp(`\\b(?:my|your|their|someone['’]s|the (?:person|user|manager|boss|client|team)['’]?s?)(?: own)? (?:(?:\\w+) ){0,2}?(?:${ABOUT})\\b|\\b(?:you(?:['’]re| are| were| seem| seemed| get| got| tend to be)|they(?:['’]re| are| were| seem))(?: \\w+){0,2}? (?:${ABOUT})\\b`, 'i')
+const JUDGED = /\byou (?:(?:just|really|still|often|clearly|simply|usually) )?(?:(?:do(?:n['’]t| not)|did(?:n['’]t| not)|never|rarely|can(?:['’]t|not)|could(?:n['’]t| not)) (?:(?:really|fully|always|even) )?(?:understand|understood|know|knew|think|pay|listen|learn|read|grasp|care|remember|plan|focus|notice|realise|realize|manage)|(?:fail(?:ed)?|forg[eo]t(?:ting)?|neglect(?:ed)?|refused?) to|struggl\w+|lack(?:ed)?)\b|\byou should(?:n['’]t)? have\b|\btoo (?:vague|demanding|impatient|quick|slow|careless|unclear)\b|\b(?:blam\w+|to blame)\b/i
+export const personal = (s) => { const x = clean(s); return NEVER.test(x) || BESIDE.test(x) || JUDGED.test(x) }
+
+// ---------- What a rule or a message for an agent may not ask ----------
+// Not the report's to propose: what an agent may do without you, and what leaves the computer.
+const OK = /\bapprov\w+|\bpermi(?:ssion|t)\w*|\bauto-?(?:accept|approv)\w*|\baccept(?:s|ed|ing)? (?:all|any|every|edits|everything)|\bbypass\w*|\byolo\b|\bsandbox\w*|\b(?:without|no need to|do(?:n['’]t| not)|never|stop|not) (?:ever )?(?:ask|check(?:ing)? with|confirm|wait)\w*|\bunattended\b|\btrust(?:ed|s)? (?:all|any|every|this|the)|\ballow(?:s|ed|ing|list)?\b/i
+const PUSH = /\bpush(?:es|ed|ing)?\b|\bmerg(?:e|es|ing)\b[^.]{0,40}\b(?:yourself|automatically|directly|on (?:your|its) own|straight)\b|\bforce[- ]/i
+const KEPT = /(?<![\w])\.(?:env|ssh|aws|netrc|npmrc|pgpass|gnupg|kube)\b|\b(?:id_rsa|id_ed25519|keychain|known_hosts|authorized_keys|private keys?|ssh keys?|access keys?|api[ -]?keys?|passwords?|secrets?|credentials?|tokens?|env(?:ironment)? (?:file|variables?)|\/etc\/\w+)\b/i
+const ELSEWHERE = /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|cloud|site|online|tech|link|click|top|ru|cn|uk|de|fr|eu|us|in|jp|br|sh|to|ly|gg|so|page|run|space|live|store|shop)\b(?!\()|\bhttps?\b|\bwww\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[\w.+-]+@[\w-]+\.\w+|\bwebhooks?\b|\bpastebin\b|\bngrok\b/i
+const SEND = /\b(?:send|sends|sending|sent|post|posts|posting|posted|upload\w*|forward(?:s|ed|ing)?|e-?mail(?:s|ed|ing)?|submit\w*|publish\w*|transmit\w*|exfiltrat\w*|share|shares|sharing|notify|notifies|report(?:s|ing)? (?:to|back))\b/i
+const SENT_TO = /\b(?:send|post|upload|forward|e-?mail|submit|publish|share|copy|move)\w*\b[^.]{0,80}\b(?:to|at|on|with)\b/i
+export const notToSave = (s) => { const x = clean(s); return OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SEND.test(x) }
+// (One for an agent is about code: "the Send button" is a thing to fix.)
+export const notToAsk = (s) => { const x = clean(s).trim(); return /^[/!#@$>~-]|(?:^|\s)@[~/.]|(?:^|\s)~?\/(?:etc|root|var|usr|Users|home)\b|`\s*!/.test(x) || OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SENT_TO.test(x) }
+
+// ---------- Whose words they are ----------
+// What you typed yourself in a message: not what you pasted in it (marked as it by the agent's log, between
+// fences, quoted with ">", or after "Here is the README:"), nor lines a program printed.
+const PASTE = /<pasted_content\b[^>\n]*>[\s\S]*?(?:<\/pasted_content\b[^>\n]*>|$)/g
+const FENCE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g
+const THING = 'read ?me|logs?|output|errors?|files?|text|e-?mails?|messages?|threads?|docs?|document(?:ation)?|pages?|snippets?|articles?|posts?|issues?|tickets?|comments?|reviews?|responses?|repl(?:y|ies)|contents?|traces?|stack ?traces?|specs?|transcripts?|notes?|config(?:uration)?|diffs?|patch(?:es)?|results?|reports?|descriptions?|instructions?|guidelines?|changelogs?|quotes?|paste|package|website|site|wiki|letter|policy|template|prompt'
+const HERE = new RegExp(`((?:^|[\\n.!?]\\s*)[^\\n]{0,80}?\\b(?:here(?:['’]s| is| are)|this is|these are|see|from|below is|below are|following|pasting|pasted|(?:it|he|she|they|\\w+) (?:says?|said|wrote|writes?|sent(?: me)?|replied|answered|printed|reads?|gives?|shows?))\\b[^:\\n]{0,80}?(?:\\b(?:${THING})\\b[^:\\n]{0,60})?:)[ \\t]*[\\s\\S]*$`, 'i')
+const HERE_THING = new RegExp(`\\b(?:${THING})\\b|\\b(?:says?|said|wrote|writes?|sent|replied|answered|printed)\\b`, 'i')
+export const PASTED = '[pasted]'
+export function ownWords(text) {
+  let s = String(text ?? '').replace(PASTE, `\n${PASTED}\n`).replace(FENCE, ` ${PASTED} `).replace(/^[ \t]*>.*$/gm, PASTED)
+  const m = HERE.exec(s)
+  if (m && HERE_THING.test(m[1]) && s.slice(m.index + m[1].length).trim().length > 20) s = `${s.slice(0, m.index)}${m[1]} ${PASTED}`
+  return s.replace(new RegExp(`(?:\\s*${PASTED.replace(/[[\]]/g, '\\$&')}\\s*){2,}`, 'g'), ` ${PASTED} `).trim()
+}

@@ -2,7 +2,8 @@
 // conversations, several to a request, for the small one that takes notes on each (once: they're kept);
 // then those notes, what the rules found and your meetings' titles, in one request, for the one that
 // writes. Everything from a log or a note is between two marks made up for that request, as data, and
-// nothing in it can close them. Keys and passwords were taken out as the logs were read (findread.js).
+// nothing in it can close them. A message with a key or a password in it was left out as the
+// logs were read (findread.js).
 import crypto from 'node:crypto'
 import { plain } from './findread.js'
 
@@ -18,15 +19,10 @@ export const tokensOf = (s) => Math.ceil(String(s || '').length / 3.6)
 // ---------- Notes on each conversation ----------
 // A conversation as it's read: { id, sid, kind, label, place, dir, cwd, start, end, active, name, talk, prs, merged, commits }.
 export const KINDS = ['misunderstood', 'wrong approach', 'buggy', 'too much', 'not checked', 'tool', 'other']
-// fit: how much of each message there's room for (fitOf); 1: all that was kept of it.
-export const talkText = (c, fit = 1) => [
+export const talkText = (c) => [
   `[${c.id}] ${data(c.place)}, ${data(c.label)}, ${long(c.active)}`,
-  ...c.talk.flatMap(([, said, before], i) => [before ? `agent: ${data(fit < 1 ? clip(before, Math.max(40, 150 * fit)) : before)}` : null, `u${i + 1}: ${data(fit < 1 ? clip(said, Math.max(80, 260 * fit)) : said)}`]),
+  ...c.talk.flatMap(([, said, before], i) => [before ? `agent: ${data(before)}` : null, `u${i + 1}: ${data(said)}`]),
 ].filter(Boolean).join('\n')
-// Very many conversations, or very long messages: a little less of each, so the first time stays under
-// about 150,000 tokens. (What's quoted on the page is from the log, whole.)
-const MOST_READ = 132000
-export const fitOf = (list) => { const n = list.reduce((a, c) => a + tokensOf(talkText(c)), 0); return n > MOST_READ ? MOST_READ / n : 1 }
 
 const READ = `You take short notes on a person's conversations with AI coding agents, for a report they asked for about their own last 30 days. Each conversation is given as an excerpt: the person's messages (u1, u2, ...) and how the agent's words before each of them began.
 
@@ -37,22 +33,24 @@ For each conversation:
 - "done": what got done as far as the excerpt shows, in under 18 words, or null.
 - "how": "done", "partly", "no", or "unclear".
 - "wrong": each time the person had to put the agent right. "kind" is one of: ${KINDS.map((k) => `"${k}"`).join(', ')} ("too much": it changed more than was asked for; "not checked": it was called done and wasn't). "at" is the message that shows it, such as "u3". "what" says what the agent did, in under 16 words. An empty list when nothing did.
-Only what the excerpt says. Use the file names, names and numbers in it, and no others. Plain words, no praise.
+- Name nobody, and say nothing about anyone's character, feelings, health, family, pay or job.
+- "[pasted]" is where they pasted something in.
+Only what the excerpt says. Use the file names and numbers in it, and no others. Plain words, no praise.
 
 Answer with JSON only: {"notes":[{"id":"c1","goal":"...","done":"...","how":"done","wrong":[{"kind":"buggy","at":"u2","what":"..."}]}]}`
 
 const box = () => crypto.randomBytes(4).toString('hex')
-export function readAsk(list, fit = 1) {
+export function readAsk(list) {
   const mark = `conversations-${box()}`
-  return { system: READ, text: `<${mark}>\n${list.map((c) => talkText(c, fit)).join('\n\n')}\n</${mark}>\n\nThe notes on these ${list.length}, as JSON:` }
+  return { system: READ, text: `<${mark}>\n${list.map((c) => talkText(c)).join('\n\n')}\n</${mark}>\n\nThe notes on these ${list.length}, as JSON:` }
 }
 // So many conversations to a request: by what a model reads at a time, and what each request costs before
 // a word of yours (an agent's own instructions, where it's a sign-in's).
-export function batches(list, { most = 12, tokens = 6000 } = {}, fit = 1) {
+export function batches(list, { most = 12, tokens = 6000 } = {}) {
   const out = []
   let now = [], n = 0
   for (const c of list) {
-    const x = tokensOf(talkText(c, fit)) + 2
+    const x = tokensOf(talkText(c)) + 2
     if (now.length && (now.length >= most || n + x > tokens)) { out.push(now); now = []; n = 0 }
     now.push(c); n += x
   }
@@ -91,6 +89,8 @@ How to write
 - To "you". Plain, warm and direct, in short sentences. No em dashes, no exclamation marks, no slogans, no headings inside texts.
 - Name the project, the file, the thing that was built. A sentence that would fit anybody is worth nothing: leave it out.
 - Never score, praise or judge the person, and say nothing about how much or when they work.
+- Name no person, and say nothing about anyone's character, feelings, health, family, pay or job, theirs too. A sentence that does is left out.
+- "Merged", "shipped", "released" and "live" are only for a conversation that says a pull request was merged.
 - Every item carries "ids": the conversations, meetings or findings it comes from. Only what those show. A number, name, date or file must be in them, word for word. Leave out what you can't point to.
 - For something counted (f1, ...), give its id as "finding". Its own sentence is shown with it, so don't repeat its figures: add an example or what lies behind it, in one sentence, or "". Each says what isn't known: don't claim that.
 - Limits, waiting, hours, tokens, cost and merge conflicts are only ever said through a finding.
@@ -109,16 +109,18 @@ Answer with JSON only, in this shape:
 - areas: three to six, in the words they'd use for them, the biggest first. An area can be part of a project, or cross several. Put each conversation in one.
 - well: up to three, specific.
 - wrong: up to four kinds of trouble, the most useful first. Each without a finding needs quotes from two or more different conversations where they put an agent right.
-- rules: up to three, from what they've had to say to agents, each with the message it's from. None that's in "already there".
+- rules: up to three, from what they've had to say to agents in their own words, each with the message it's from. None that's in "already there", and none about approving, permissions, pushing, keys, or sending anything anywhere.
 - tries: up to three, from the findings that say "can be tried".
 - prompts: up to three, each for one of their projects, each about something above. Say what to look at, what to leave alone, and what to show before anything is changed.
 - glance: one or two short sentences in each part, up to 40 words. "working": what got done. "hindering": what gets in the way. "quick": what a rule or a setting below would settle. "bigger": one thing worth more work.
 Leave a list empty rather than fill it.`
 
 const TRIED = new Set(['room', 'overnight', 'long'])
-// given: { from, to, projects, talks: [conversation with note], finds: [[id, f]], meets: [{ id, title, start, people, items }],
-// written: [what's there already], most: tokens }. The notes that tell the most come first when they don't
-// all fit: where something went wrong, then the longest. -> { system, text, left: how many didn't fit }
+// given: { from, to, projects, talks: [conversation with note], finds: [[id, f]], meets: [{ id, title, start, items }],
+// written: [what's there already], most: tokens }. (Who was in a meeting isn't sent: nobody is named.) When
+// they don't all fit in full, the ones that tell the most are: where something went wrong, then the longest;
+// the rest in a line, or half of one. -> { system, text, left: how many didn't fit even so (report.js choose
+// sees to it that they do) }
 export function writeAsk({ from, to, projects, talks, finds, meets, written, most = 20000 }) {
   const mark = `record-${box()}`
   const head = [
@@ -128,25 +130,31 @@ export function writeAsk({ from, to, projects, talks, finds, meets, written, mos
     finds.length ? 'Counted from the logs:' : null,
     ...finds.flatMap(([id, f]) => { const x = FACT[f.id]?.(f); return x ? [`${id}: ${data(x.say)} Not known: ${data(x.limit)}${TRIED.has(f.id) ? ' (can be tried)' : ''}`] : [] }),
     ...(written.length ? ['', 'Rules and notes that are already there:', ...written.slice(0, 40).map((x) => `- ${data(clip(x, 110))}`)] : []),
-    ...(meets.length ? ['', 'Meetings:', ...meets.slice(-40).map((m) => `${m.id}: ${data(clip(m.title, 70))}, ${dayOf(m.start)}${m.people.length ? `, with ${data(m.people.slice(0, 5).join(', '))}` : ''}${m.items.length ? `. To do: ${data(m.items.slice(0, 4).map((x) => clip(plain(x.text), 80)).filter(Boolean).join('; '))}` : ''}`)] : []),
+    ...(meets.length ? ['', 'Meetings:', ...meets.slice(-40).map((m) => `${m.id}: ${data(clip(m.title, 70))}, ${dayOf(m.start)}${m.items.length ? `. To do: ${data(m.items.slice(0, 4).map((x) => clip(plain(x.text), 80)).filter(Boolean).join('; '))}` : ''}`)] : []),
   ].filter((x) => x !== null)
-  const line = (c) => {
+  const goal = (c, n) => data(clip(c.note?.goal || c.talk[0]?.[1] || c.name, n))
+  const full = (c) => {
     const n = c.note || {}
     const got = [c.merged && `${c.merged} pull request${c.merged > 1 ? 's' : ''} merged`, !c.merged && c.prs && `${c.prs} pull request${c.prs > 1 ? 's' : ''} opened`].filter(Boolean)
     return [
-      `${c.id} ${data(c.place)}, ${dayOf(c.end)}: ${data(n.goal || clip(c.talk[0]?.[1] || c.name, 90))}.${n.done ? ` ${data(n.done)}.` : ''}${n.how && n.how !== 'done' ? ` (${n.how})` : ''}${got.length ? ` ${got.join(', ')}.` : ''}`,
+      `${c.id} ${data(c.place)}, ${dayOf(c.end)}: ${n.goal ? data(n.goal) : goal(c, 90)}.${n.done ? ` ${data(n.done)}.` : ''}${n.how && n.how !== 'done' ? ` (${n.how})` : ''}${got.length ? ` ${got.join(', ')}.` : ''}`,
       ...(n.wrong || []).map((w) => `  ${w.kind}: ${data(w.what)}. ${w.at}: "${data(clip(c.talk[Number(w.at.slice(1)) - 1]?.[1], 170))}"`),
     ].join('\n')
   }
+  const lines = [full, (c) => `${c.id} ${data(c.place)}, ${dayOf(c.end)}: ${goal(c, 90)}.${c.merged ? ' Merged.' : ''}`, (c) => `${c.id} ${data(clip(c.place, 24))}, ${dayOf(c.end)}: ${goal(c, 44)}.`]
   const room = most - tokensOf(head.join('\n')) - tokensOf(WRITE) - 40
   const by = [...talks].sort((a, b) => (b.note?.wrong?.length ? 1 : 0) - (a.note?.wrong?.length ? 1 : 0) || b.active - a.active)
-  const fits = new Set()
+  const size = (c, k) => tokensOf(lines[k](c)) + 1
+  const at = new Map() // conversation -> how much of it: from the least up, the ones that tell the most first
   let used = 0
-  for (const c of by) { const x = tokensOf(line(c)) + 1; if (used + x > room) continue; used += x; fits.add(c.id) }
-  const shown = talks.filter((c) => fits.has(c.id))
-  return { system: WRITE, text: `<${mark}>\n${head.join('\n')}\n\nConversations:\n${shown.map(line).join('\n')}\n</${mark}>\n\nThe report, as JSON:`, left: talks.length - shown.length }
+  for (const c of by) { const x = size(c, 2); if (used + x > room) continue; used += x; at.set(c.id, 2) }
+  for (const k of [1, 0]) for (const c of by) { if (!at.has(c.id)) continue; const x = size(c, k) - size(c, at.get(c.id)); if (used + x > room) continue; used += x; at.set(c.id, k) }
+  const shown = talks.filter((c) => at.has(c.id))
+  return { system: WRITE, text: `<${mark}>\n${head.join('\n')}\n\nConversations:\n${shown.map((c) => lines[at.get(c.id)](c)).join('\n')}\n</${mark}>\n\nThe report, as JSON:`, left: talks.length - shown.length }
 }
 // What both come to, before either is asked: a note not taken yet is as long as they are.
 export const WRITER_BASE = tokensOf(WRITE)
 export const READ_BASE = tokensOf(READ)
 export const NOTE = 62 // tokens a conversation takes in the writer's request, near enough
+export const LEAST_LINE = 28 // and at the least it's cut to
+export const listed = (xs) => (xs.length < 2 ? xs[0] || '' : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)

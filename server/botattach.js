@@ -40,6 +40,7 @@ import zlib from 'node:zlib'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { entriesIn, packedOf } from './zip.js'
+import { told, certain } from './secrets.js'
 import { isLockFile } from '../shared/lockfile.js'
 
 export const MAX = 5 // files a run sends back, at most
@@ -144,8 +145,10 @@ function textOf(buf) {
 // Whether words (an answer, a file as text) look like they hold a key, a password or a token: why, or null.
 export function secretInText(s) {
   const t = String(s || '')
-  return LOOKS.some((re) => re.test(t)) || looksSet(t) ? 'it holds what looks like a key, a password or a token' : null
+  return inFile(t) || told(t) ? HOLDS : null
 }
+const HOLDS = 'it holds what looks like a key, a password or a token'
+const inFile = (t) => (LOOKS.some((re) => re.test(t)) || looksSet(t) || certain(t) ? HOLDS : null)
 // Inflating what's packed inside a file to look through it: as much as INFLATED all told; one that
 // would take more isn't looked through, so it doesn't go.
 const INFLATED = 64 * 1024 * 1024
@@ -196,14 +199,14 @@ export function secretIn(buf, name) {
   const ext = extOf(name)
   const text = textOf(TEXT.has(ext) || ext === 'pdf' ? buf : buf.subarray(0, SCAN))
   if (['csv', 'tsv'].includes(ext) && PASSWORD_COLUMN.test(text.slice(0, text.indexOf('\n') >= 0 ? text.indexOf('\n') + 1 : 4096))) return 'it\'s a table with a column of passwords'
-  const said = secretInText(text)
+  const said = inFile(text)
   if (said) return said
-  if (ext === 'pdf') for (const s of pdfStreams(buf)) { const w = secretInText(textOf(s)); if (w) return w }
+  if (ext === 'pdf') for (const s of pdfStreams(buf)) { const w = inFile(textOf(s)); if (w) return w }
   if (['docx', 'xlsx', 'pptx'].includes(ext)) {
     for (const part of officeParts(buf)) {
       if (ext === 'xlsx' && PASSWORD_CELL.test(part.text)) return 'it\'s a table with a column of passwords'
       const words = part.text.replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&')
-      const w = secretInText(part.text) || secretInText(words) || secretInText(words.replace(/\s+/g, ''))
+      const w = inFile(part.text) || inFile(words) || inFile(words.replace(/\s+/g, ''))
       if (w) return w
     }
   }

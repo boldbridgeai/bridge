@@ -28,6 +28,7 @@ import { loginPath, adapter } from './agents.js'
 import { writeFileAtomic, DATA, ROOT, NODE } from './paths.js'
 import { MCP_CATALOG } from '../src/components/settings/mcpCatalog.js'
 import { placeEn } from '../shared/places.js'
+import { KNOWN, HOOK } from './secrets.js'
 
 const TEST_HOME = process.env.BRIDGE_MCP_HOME ? path.resolve(process.env.BRIDGE_MCP_HOME) : null
 const HOME = TEST_HOME || os.homedir()
@@ -41,11 +42,16 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 // ---------- Redaction ----------
 
 const SECRET_FLAG = /^--?[A-Za-z0-9-]*(token|secret|password|passwd|api-?key|apikey|auth|credential)[A-Za-z0-9-]*$/i
+const KNOWNS = new RegExp(KNOWN.source, 'g'), HOOKS = new RegExp(HOOK.source, 'gi')
 export function redactText(s) {
   return String(s)
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^@\s/]+)@/gi, '$1$2:***@')
+    // (A password in an address, one with a slash in it too; a port and what's after it isn't one.)
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]*):(?!\d{2,5}(?:[/?#]|$))([^@\s"'<>]+)@/gi, '$1$2:***@')
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?=[^/\s:@.]*\d)([^/\s:@.]{12,})@/gi, '$1***@')
+    .replace(HOOKS, '***')
     .replace(/([?&#;][^=&\s#]*(?:key|token|secret|password|auth|sig|signature|code|session)[^=&\s#]*=)[^&\s#]+/gi, '$1***')
     .replace(/\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '$1 ***')
+    .replace(KNOWNS, '***')
     .replace(/\b(gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|sk-[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|glpat-[A-Za-z0-9_-]{10,}|sntrys_[A-Za-z0-9_]{10,}|lin_api_[A-Za-z0-9]{10,})/g, '***')
     .replace(/(\b[A-Za-z_][A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASS|KEY|AUTH|CREDENTIALS?)[A-Za-z0-9_]*\s*=\s*)("[^"]*"|'[^']*'|[^\s;&|]+)/gi, '$1***')
     .replace(/(--?[A-Za-z0-9-]*(?:token|secret|password|api-?key|apikey|auth)[A-Za-z0-9-]*=)\S+/gi, '$1***')

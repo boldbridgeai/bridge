@@ -130,6 +130,8 @@ export async function both(now = Date.now(), { open, soon = false } = {}) {
   const was = { last: numbers.before(all.sessions, plusDays(before, -7), 7), now: numbers.before(all.sessions, before, 7, sameTime(now)) }
   return { last: { ...last, before: was.last }, now: { ...numbers.week(all, mon, now), today: day(now), before: was.now }, all, past: first < 0 ? [] : past.slice(first), met: all.spans && byDay(all.spans, now) }
 }
+// Of what both() read, only some conversations (is), and the meetings or not: one side of your work (sides.js).
+export const only = (b, is, { met = true } = {}) => ({ ...b, all: { ...b.all, sessions: b.all.sessions.filter(is), ...(met ? {} : { spans: null }) } })
 // Whether a week that's kept and was over by then had agents at work: there was more before a quiet month.
 export const earlier = (t) => Object.values(kept().weeks).some((w) => w.to < day(t) && w.agents?.ms > 0)
 // The same day and time a week ago, by the clock.
@@ -158,7 +160,8 @@ function weeksOf(b, now) {
 }
 // The numbers under the findings, for the days asked for: the last 7 and 30 from the logs, a column a
 // day; 90 and a year from the weeks kept, a column a week (weekly), as far back as they go.
-export function over(b, now = Date.now()) {
+// (short: the first two alone, as the weeks kept are every account's.)
+export function over(b, now = Date.now(), { short = false } = {}) {
   const first = new Date(now)
   first.setHours(0, 0, 0, 0)
   const days = (n) => ({ ...numbers.week({ ...b.all, open: null }, plusDays(first, 1 - n), now, n), today: day(now) })
@@ -176,7 +179,7 @@ export function over(b, now = Date.now()) {
       done: { opened: done('opened'), merged: done('merged'), commits: done('commits'), stopped: done('stopped'), files: total((w) => w.done?.files), places: all((w) => w.done?.places) },
     }
   }
-  return { 7: days(7), 30: days(30), 90: long(90), 365: long(365) }
+  return { 7: days(7), 30: days(30), ...(short ? {} : { 90: long(90), 365: long(365) }) }
 }
 // Your year, a day at a time, from the weeks (both's): your agents' time and yours (ms), and meetings'
 // (met: each day's, or null with Meeting Insights off). Only the days with something in them.

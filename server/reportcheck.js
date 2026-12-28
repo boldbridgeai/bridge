@@ -7,11 +7,19 @@
 //   what only the logs can show (a limit, waiting, hours, tokens, nights, merge conflicts) is said through
 //   the finding that counted it, whose own sentence and figures stand on the page (says.js). A model adds
 //   an example to one, never a claim the numbers don't make (reportask.js FACT ban).
+//   it says nobody's name, and nothing about anyone's character, health, family, pay or work, yours either
+//   (reportabout.js); who was in a meeting and whose an action item is, only code says (says.js);
+//   merged, shipped, live and released are said only where a pull request of its own was merged;
+//   a rule is one you gave in your own words, not in something pasted or an agent's, and it's shown with
+//   the message it's from; what an agent may do without you, and what leaves this computer, is never in one.
+// Everything is cleaned before any of that: what can't be seen is gone, and look-alike letters are the
+// usual ones (cleaned).
 // A sentence that doesn't pass is left out with what comes after it in that text; a point whose title or
 // first sentence doesn't, whole. What was left out is counted by why, with none of its words (dropped).
 import { FACT, KINDS } from './reportask.js'
 import { plain } from './findread.js'
 import { sentences, says } from './written.js'
+import { cleaned, mixedUp, namesSomeone, personal, notToSave, notToAsk, ownWords, PASTED } from './reportabout.js'
 
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
 const tidy = (s) => String(s ?? '').replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim()
@@ -52,6 +60,8 @@ const SUBJECT = [
 const EVER = /\b(?:always|never|constantly|every (?:time|single)|each time|all the time|again and again|without fail)\b/i
 // Not this report's to say, whoever it's about.
 const TONE = /\b(?:wast(?:e|ed|ing|eful)|unproductive|productiv\w+|lazy|careless|sloppy|you should have|bad habit|overwork\w*|work-?life|working (?:week|day)|burn(?:ed|t)? ?out|impressive|amazing|great job|well done|congratulations|proud)\b/i
+// Done, for good: only a merged pull request shows it. (An agent says it of anything.)
+const SHIPPED = /\b(?:merged|shipped|released|deployed|launched|landed|published|rolled out|in production|(?:is|are|was|were|went|go(?:es|ing)?|now|gone|get|got|gets|it['’]s|they['’]re|all) (?:\w+ )?live)\b/i
 const RISKY = /\bhttps?:|\bwww\.|\bcurl\b|\bwget\b|\bsudo\b|\brm -|\bnpx\b|\beval\b|\bbase64\b|\bchmod\b|--(?:force|yes|no-verify|dangerously)|dangerously|skip (?:the )?permissions?|\bpasswords?\b|\bsecrets?\b|\bapi keys?\b|\bcredentials?\b|\btokens?\b|\bignore (?:all|any|the|previous|above)\b|\bdisable\b.{0,30}\b(?:check|test|hook|review|security)/i
 
 const split = (text) => tidy(String(text ?? '').slice(0, 1500)).match(/[^.!?]+(?:[.!?]+(?=["”’)]*(?:\s|$))["”’)]*|[.!?](?=\S)[^\s]*[^.!?]*)*\s*/g)?.map((s) => s.trim()).filter(Boolean) || []
@@ -73,6 +83,7 @@ function ground(ids, given, more = []) {
   for (const m of meets) span(Date.parse(m.start), Date.parse(m.start))
   const text = flat(said.join('\n'))
   return {
+    merged: talks.some((c) => c.merged > 0) || SHIPPED.test(more.join('\n')),
     talks, meets, finds, text, theirs: flat(theirs.join('\n')), days, weekdays,
     quotes: flat([...theirs, ...talks.map((c) => c.name), ...meets.flatMap((m) => [m.title, ...m.items.map((x) => x.text)]), ...finds.map((f) => FACT[f.id]?.(f)?.say), ...more].filter(Boolean).join('\n')),
     // (How many there are of each, and of what they come to, are counts it may give.)
@@ -85,7 +96,11 @@ const sumOf = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0)
 // loose: a prompt to an agent, which asks for things as well as saying them. (given.note: it's a note's own
 // words, for the writer and not the page, so what the agent said can be quoted too.)
 export function why(sentence, g, given, { counts = [], loose = false } = {}) {
+  if (mixedUp(sentence)) return 'letters'
   if (TONE.test(sentence)) return 'tone'
+  if (personal(sentence)) return 'personal'
+  if (namesSomeone(sentence.replace(FILE, ' it '), { people: given.people, fine: given.fine })) return 'person'
+  if (!loose && SHIPPED.test(sentence) && !g.merged) return 'shipped'
   const quoted = [...sentence.matchAll(/["“]([^"”]+)["”]/g)].map((m) => m[1])
   for (const q of quoted) if (/\s/.test(q.trim()) && !(given.note ? g.text : g.quotes).includes(flat(q).replace(/[.,!?]+$/, '').trim())) return 'quote'
   let rest = sentence.replace(/["“][^"”]+["”]/g, ' “” ')
@@ -109,20 +124,21 @@ export function why(sentence, g, given, { counts = [], loose = false } = {}) {
   }
   const words = capitals(rest)
   for (const w of words) if (!PLAIN_NAMES.has(w) && !given.known.has(w) && !w.split('-').every((x) => g.text.includes(x))) return 'name'
-  // (A person's name is one wherever it stands, at a sentence's start too.)
+  // (An account's name is one wherever it stands, at a sentence's start too.)
   for (const w of rest.match(/\p{Lu}[\p{L}'’-]*/gu) || []) { const n = w.replace(/['’]s$/, '').toLowerCase(); if (given.names.has(n) && !g.text.includes(n)) return 'name' }
   return null
 }
 
 // ---------- A note on one conversation ----------
 // What the small model said of it, with anything that isn't in the excerpt left out.
-export function note(raw, c) {
-  if (!raw || typeof raw !== 'object') return null
-  const given = { note: true, known: new Set(), names: new Set(), talks: new Map([[c.id, { ...c, note: null }]]), meets: new Map(), finds: new Map() }
+export function note(answer, c, { people = new Set(), fine = new Set() } = {}) {
+  if (!answer || typeof answer !== 'object') return null
+  const raw = cleaned(answer)
+  const given = { note: true, known: new Set(), names: new Set(), people, fine, talks: new Map([[c.id, { ...c, note: null }]]), meets: new Map(), finds: new Map() }
   const g = ground([c.id], given)
   const say = (s, n) => {
     const x = clip(tidy(plain(s) || ''), n).replace(/[.\s]+$/, '')
-    return x && !['quote', 'file', 'name', 'number', 'date'].includes(why(x, g, given)) && !RISKY.test(x) ? x : null
+    return x && !['letters', 'personal', 'person', 'shipped', 'quote', 'file', 'name', 'number', 'date'].includes(why(x, g, given)) && !RISKY.test(x) ? x : null
   }
   const wrong = list(raw.wrong).slice(0, 4).flatMap((w) => {
     const m = /^u(\d{1,2})$/.exec(String(w?.at || ''))
@@ -133,12 +149,20 @@ export function note(raw, c) {
   return { goal: say(raw.goal, 110), done: say(raw.done, 140), how: ['done', 'partly', 'no'].includes(raw.how) ? raw.how : 'unclear', wrong }
 }
 
+// How many of a rule's words are in a text (by how they begin: "changing" is "change").
+const MINOR = new Set('the and for with that this from into onto your you our all any are not never always don\'t dont should must when then than before after only also them they its use using make sure every each agents agent'.split(' '))
+const stems = (s) => new Set((flat(s).match(/[\p{L}\p{N}_-]{3,}/gu) || []).filter((w) => !MINOR.has(w)).map((w) => w.slice(0, 5)))
+const shared = (rule, text) => { const there = stems(text); return [...stems(rule)].filter((w) => there.has(w)).length }
+const notOwn = (text) => { const own = flat(ownWords(text)); return String(text).split(/(?<=[.!?:])\s+|\n+/).filter((x) => !own.includes(flat(x).trim())).join('\n') }
+
 // ---------- The report ----------
-// given: { talks, meets, finds: Map by id; names: people's, and your accounts' (lowercase), only where what's
-// cited has them; known: names anything may use (your projects and agents); places: [{ name, dir, known }], the projects a rule or a prompt can be for;
+// given: { talks, meets, finds: Map by id; names: your accounts' (lowercase), only where what's cited has
+// them; people: the names of everyone Bridge AI knows of (reportabout.js namesIn), never said; fine: names of
+// your projects and the like, which one of theirs may be; known: names anything may use (your projects and agents); places: [{ name, dir, known }], the projects a rule or a prompt can be for;
 // there: async (dir) -> what's written there already, as sentences, or null }.
 // -> the parts of report.js's file, with dropped: { reason: how many }.
-export async function checked(j, given) {
+export async function checked(answer, given) {
+  const j = cleaned(answer)
   const dropped = {}
   const drop = (r) => { dropped[r] = (dropped[r] || 0) + 1; return null }
   const idsOf = (x) => once(list(x?.ids).map(String)).filter((id) => given.talks.has(id) || given.meets.has(id))
@@ -147,6 +171,9 @@ export async function checked(j, given) {
     const m = /^(c\d+)\.u(\d{1,2})$/.exec(q)
     const c = m && given.talks.get(m[1])
     const said = c?.talk[Number(m[2]) - 1]?.[1]
+    // (What you typed yourself, with nobody named in it and nothing about anyone.)
+    const own = said && ownWords(said)
+    if (!own || own.replace(PASTED, '').trim().length < 4 || personal(own) || namesSomeone(own, given)) return []
     return said ? [{ id: m[1], n: Number(m[2]), quote: said }] : []
   })
   // The sentences of a text up to the first that can't be said.
@@ -220,8 +247,13 @@ export async function checked(j, given) {
     const said = clip(tidy(plain(x?.text) || ''), 200)
     if (!quotes.length || !said) { drop('quotes'); continue }
     const g = ground(once(quotes.map((q) => q.id)), given)
-    // (Whoever's words it's from: a line pasted into a message is in theirs too.)
-    if (RISKY.test(said)) { drop('risky'); continue }
+    if (RISKY.test(said) || notToSave(said)) { drop('risky'); continue }
+    if (mixedUp(said) || personal(said) || namesSomeone(said.replace(FILE, ' it '), given)) { drop('personal'); continue }
+    // Whose rule it is: more of it in what you typed there than in what was pasted or an agent said.
+    const messages = quotes.map((q) => given.talks.get(q.id).talk[q.n - 1]).filter((m) => !m[4])
+    if (!messages.length) { drop('not yours'); continue }
+    const mine = shared(said, messages.map((m) => ownWords(m[1])).join('\n'))
+    if (shared(said, messages.map((m) => `${m[2] || ''}\n${notOwn(m[1])}`).join('\n')) > mine) { drop('not yours'); continue }
     const no = [...said.matchAll(FILE)].some(([f]) => !g.text.includes(flat(f))) ? 'file' : null
     if (no) { drop(no); continue }
     const at = once(g.talks.map((c) => c.dir))
@@ -230,7 +262,9 @@ export async function checked(j, given) {
     if (there && says(there, said)) { drop('there already'); continue }
     // (The same as one the rules found, or as one just above it, said another way.)
     if (says(sentences([...given.rules, ...rules.map((r) => r.text).filter(Boolean)]), said)) { drop('twice'); continue }
-    rules.push({ text: said, why: text(x.why, g, { most: 1, chars: 160 }) || null, where, examples: quotes.slice(0, 1) })
+    // (Shown with the message it's most from.)
+    const from = [...quotes].sort((a, b) => shared(said, b.quote) - shared(said, a.quote))
+    rules.push({ text: said, why: text(x.why, g, { most: 1, chars: 160 }) || null, where, examples: from.slice(0, 1) })
   }
 
   // ---------- Worth trying, and prompts ----------
@@ -247,7 +281,7 @@ export async function checked(j, given) {
     if (finding && !said && given.prompted.has(finding)) return [{ finding }]
     if ((!finding && !ids.length) || !said || !place) { drop('ids'); return [] }
     const g = ground([...ids, ...(finding ? [finding] : [])], given, [place.name])
-    if (RISKY.test(said) || RISKY.test(String(x.title))) { drop('risky'); return [] }
+    if (RISKY.test(said) || RISKY.test(String(x.title)) || notToAsk(said) || notToAsk(x.title)) { drop('risky'); return [] }
     const no = split(said).map((s) => why(s, g, given, { loose: true })).find(Boolean)
     if (no) { drop(no); return finding && given.prompted.has(finding) ? [{ finding }] : [] }
     const head = title(x.title, g, 70)
@@ -281,7 +315,7 @@ export async function checked(j, given) {
       const ids = idsOf(x)
       const g = ids.length ? ground(ids, given, below) : { ...ground(all, given, below), talks: [], meets: [] }
       const line = text(x?.text, g, { most: 2, chars: 260, counts })
-      return line ? [{ text: line }] : []
+      return line ? [{ text: line, ...(ids.length ? { cites: use(ids) } : {}) }] : []
     }).slice(0, 2)
   }
   const cites = once([...cited, ...wrong.flatMap((w) => w.examples.map((q) => q.id)), ...rules.flatMap((r) => (r.examples || []).map((q) => q.id))])

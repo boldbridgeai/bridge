@@ -736,6 +736,7 @@ app.use('/api/agents/:pane', async (req, res, next) => {
 // naming its thread) while its last line is one said out loud is held a moment, shown everywhere
 // with Stop and Send now, then sent; stopped, the command is answered that it wasn't. Never a
 // person's own send, nor one that names no thread of a Chief of Staff's.
+const byChief = (req) => !req.viaPage && typeof req.body?.thread === 'string' && !!req.body.thread
 const TALK_HOLDS = /^\/api\/(agents\/[^/]+\/(prompt|queue)|agents\/launch|chief\/delegate)$/
 const talkTold = new Map() // a Chief of Staff's pane -> when Bridge AI last told it something (tellChief)
 app.use(async (req, res, next) => {
@@ -985,7 +986,7 @@ const launchAgent = async (o) => {
       // (Null too, whatever an earlier one with this pane's id had, as herdr gives them out again.)
       const now = asked && !(o.asBefore && !accounts.pickOf(kind, { paneId: o.asBefore })) && (asked !== 'auto' || (spaceHas && !spaceHas.problem)) ? account : byHand
       if (out?.paneId && !out.existing) accounts.notePick(out.paneId, kind, asked && spaceHas && !spaceHas.problem && account === spaceHas.id ? null : now || null)
-      insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt)
+      insights.noteLaunch(out?.paneId, o.noteAs ?? o.prompt, o.by || null)
       if (kind !== 'shell') { counts.started(kind); counts.agentModel(model); counts.first('agent') }
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
       // up. One held for Conductor's setup is noted as it goes in, after it.)
@@ -2718,7 +2719,7 @@ app.post('/api/agents/:pane/prompt', wrap(async (req) => {
       pushFleet()
       return { agent, r: { ok: true, queued: true, reason: why, id: item.id, position: queue.placeOf(pane, item.id) } }
     })
-    insights.noteSent(pane, text)
+    insights.noteSent(pane, text, { mine: !byChief(req) })
     if (isPhone(req)) counts.add('phone.messages')
     if (req.body?.typed) youDid(req, 'messages', text)
     noteTyped(req.body, agent)
@@ -2964,9 +2965,9 @@ async function launchHelper({ kind, cwd, own, label, space, prompt, access, dirs
   }
   // (A read-only one, a bot's answer, is started as it is: its folders were checked, and it isn't
   // work of yours to remember the folder for.)
-  if (!own && !fork && !botRun) return { ...(await launchFrom({ kind, cwd, label, ...where, prompt, effort: 'suggest', access }, { env })), session: f.session || '' }
+  if (!own && !fork && !botRun) return { ...(await launchFrom({ kind, cwd, label, ...where, prompt, effort: 'suggest', access }, { env, by: 'helper' })), session: f.session || '' }
   if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
-  const out = await launchAgent({ kind, cwd, label, workspaceId: ws?.id || null, newSpace: ws ? undefined : space, prompt, access, dirs: botRun ? dirs : undefined, fork, ...(resume && botRun ? { resume } : {}), effort: 'suggest', ...(model ? { model, pinModel: true } : {}), ...(env ? { env } : {}) })
+  const out = await launchAgent({ kind, cwd, label, by: 'helper', workspaceId: ws?.id || null, newSpace: ws ? undefined : space, prompt, access, dirs: botRun ? dirs : undefined, fork, ...(resume && botRun ? { resume } : {}), effort: 'suggest', ...(model ? { model, pinModel: true } : {}), ...(env ? { env } : {}) })
   pushFleet()
   return { ...out, session: f.session || '' }
 }
@@ -3010,6 +3011,7 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
     if ((await findAgent(req.params.pane).catch(() => null))?.cantReopen) throw new Error(rt.NOT_BACK)
     const item = queue.add(req.params.pane, text, { cid, asks: !!want })
     screenUse.hold(item.id, want)
+    if (byChief(req)) insights.noteSent(req.params.pane, text, { mine: false })
     pushFleet()
     if (req.body?.typed) { youDid(req, 'messages', text); findAgent(req.params.pane).then((a) => { noteTyped(req.body, a); touched(a.paneId, a) }, () => {}) }
     return { ...item, queued: true, position: queue.placeOf(req.params.pane, item.id) }
@@ -3260,7 +3262,7 @@ app.post('/api/agents/launch', wrap(async (req) => {
   if (b.access === 'full') agentHold(req)
   // (Subagents picked as it starts: a person's, as adding them later is.)
   if (multiSubagent.sanitizeWorkers(b.subagentModels).length) subagentPerson(req, 'Subagents are picked')
-  const out = await launchFrom(b)
+  const out = await launchFrom(b, { by: byChief(req) ? 'chief' : null })
   if (isPhone(req)) counts.add('phone.agentsStarted')
   youDid(req, 'started')
   if (b.typed && b.prompt) noteTyped({ typed: b.typed, text: b.prompt }, { kind: b.kind || cfg.defaultAgent || 'claude', title: b.label, cwd: await places.resolveDir(b.cwd).catch(() => String(b.cwd || '')), paneId: out?.paneId })
@@ -3272,7 +3274,8 @@ app.post('/api/agents/launch', wrap(async (req) => {
 // where in the sidebar, on its own branch or not, and its first message.
 // env: variables it starts with, from Bridge AI itself only (a chief's helper's memory key,
 // delegate.js), never from a request's body.
-async function launchFrom(body, { env = null } = {}) {
+// by: who starts it, when that isn't you (insights.js noteLaunch).
+async function launchFrom(body, { env = null, by = null } = {}) {
   const kind = await kindHere(body.kind || cfg.defaultAgent || 'claude')
   const { cwd, workspaceId, newSpace, label, prompt, account, alsoKind, ownBranch, branch, base, setup, remember, model, access, effort, subagentModels } = body
   // (One picked and since removed: said, rather than started on another. Your usual login taken off the
@@ -3299,7 +3302,7 @@ async function launchFrom(body, { env = null } = {}) {
   // access: how much it may do without asking (agents.js access()); its default, asking, otherwise.
   // read: only read (a bot's answers).
   const level = ['edits', 'full', 'read'].includes(access) ? access : undefined
-  const start = (o, tree) => launchAgent({ ...o, ...(env && kind !== 'chat' ? { env: { ...env, ...(o.env || {}) } } : {}), access: level, cwd: tree?.cwd || dir, setup: tree?.setup || undefined }).catch(async (e) => { if (tree) await worktrees.tidy(tree.folder); throw e })
+  const start = (o, tree) => launchAgent({ ...o, by, ...(env && kind !== 'chat' ? { env: { ...env, ...(o.env || {}) } } : {}), access: level, cwd: tree?.cwd || dir, setup: tree?.setup || undefined }).catch(async (e) => { if (tree) await worktrees.tidy(tree.folder); throw e })
   // New space: the workspace takes the space name and its first tab the agent's name.
   if (kind !== 'shell' && dir !== path.join(DATA, 'chats')) projects.used(dir).catch(() => {})
   // effort: the task's effort chip, or 'suggest' (launchAgent's effortFor). subagentModels: the
@@ -3734,7 +3737,7 @@ async function startRoutine(def) {
   if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   const f = await rt.fleet()
   const ws = def.workspace && f.workspaces.find((w) => w.label.toLowerCase() === def.workspace.toLowerCase())
-  return launchAgent({ kind, cwd, label: def.name, workspaceId: ws?.id, newSpace: ws ? undefined : def.workspace || def.name, prompt: def.command }).then((out) => { pushFleet(); return out })
+  return launchAgent({ kind, cwd, label: def.name, workspaceId: ws?.id, newSpace: ws ? undefined : def.workspace || def.name, prompt: def.command, by: 'routine' }).then((out) => { pushFleet(); return out })
 }
 // Each one whose time has come, started (or written down as missed, or why it couldn't start, with
 // a notification saying so). BRIDGE_ROUTINE_TICK_MS: how often it looks (a test's few seconds).
@@ -3766,7 +3769,7 @@ setInterval(() => cmdHistory.tidy().catch(() => {}), 6 * 60 * 60 * 1000).unref()
 // when you've run one, as a link. With Meeting Insights on, the meetings too, as numbers only
 // (meetinsights.js spans).
 insights.setup({
-  chiefDir: CHIEF_DIR,
+  chiefDir: CHIEF_DIR, started: () => [...desk.runSessions(), ...delegate.allSessions()],
   meetings: () => (featureOn('meeting-insights') ? meetInsights.spans() : null),
 })
 // Insights › Overview (insightsyou.js): your own time, kept on this computer, and what's counted beside it:
@@ -3817,22 +3820,28 @@ function youDid(req, what, text = null) {
 }
 // Who writes Insights' report, and who takes the notes for it (report.js): the model picked on its page,
 // and a small one, which is your own for short work when you've set one (or here), else the picked one's
-// provider's. Asked as they are, with no other in their place when one can't answer: what was said to go
-// to one goes to no other.
+// provider's (own: never another provider's). Asked as they are, with no other in their place when one
+// can't answer: what was said to go to one goes to no other.
+// can: only one that can be asked with nothing it can do but answer: a model here, a provider's by its key
+// (called with no tools), and Claude Code, which can be run with its own off (consult.js onlyLean). Not
+// the other agents' sign-ins, whose tools stay on, nor one that looks things up as it answers.
 const SMALL = /haiku|\bmini\b|nano|small|flash|lite|\b20b\b/i
 const reportAi = {
-  models: () => chatModels.models().catch(() => []),
+  models: (opts) => chatModels.models(opts).catch(() => []),
+  can: (id) => (/^cli:/.test(id) ? consult.leanable(String(id).slice(4)) : !/^perplexity:/.test(id) && !/^openrouter:(?:openrouter\/|perplexity\/|.*:online$)|^groq:.*compound/.test(id) && !chatModels.retiredInfo(id)),
   first: async () => (await pickFor('insights')).id,
-  small: async (id) => {
+  small: async (id, { own: within = false } = {}) => {
     if (chatModels.isLocal(id)) return { id }
-    const own = await pickFor('tidy', { short: true, tokens: 8000 }).catch(() => null)
-    if (own?.id && (own.own || own.shortLocal || own.fast || own.where === 'local')) return { id: own.id }
+    const own = within ? null : await pickFor('tidy', { short: true, tokens: 8000 }).catch(() => null)
+    if (own?.id && reportAi.can(own.id) && (own.own || own.shortLocal || own.fast || own.where === 'local')) return own.id === 'cli:claude' ? { id: own.id, model: 'haiku' } : { id: own.id }
     if (id === 'cli:claude') return { id, model: 'haiku' }
     const route = `${String(id).split(':')[0]}:`
-    const m = /^cli:/.test(id) || SMALL.test(id) ? null : (await reportAi.models()).find((x) => x.id.startsWith(route) && SMALL.test(x.id))
+    const m = SMALL.test(id) ? null : (await reportAi.models()).find((x) => x.id.startsWith(route) && SMALL.test(x.id) && reportAi.can(x.id))
     return { id: m?.id || id }
   },
-  reply: (id, msgs, { small, ...opts }) => chatModels.reply(id, msgs, { ...opts, ...(small ? { cli: small } : {}) }).catch((e) => { throw modelList.explain(id, e, providerName) }),
+  // Whose a model is, as Settings names it: said when it's another's than the one picked.
+  provider: (id) => (chatModels.isLocal(id) ? 'This Computer' : /^cli:/.test(id) ? adapter(String(id).slice(4)).label : providerName(String(id).split(':')[0])),
+  reply: (id, msgs, { small, ...opts }) => chatModels.reply(id, msgs, { ...opts, noTools: true, onlyLean: true, exact: true, ...(small ? { cli: small } : {}) }).catch((e) => { throw ['missing', 'tools', 'limit', 'spaceAccount', 'consent'].includes(e.code) ? e : modelList.explain(id, e, providerName) }),
   context: (id) => chatModels.contextOf(id), local: (id) => chatModels.isLocal(id),
   name: (id, model) => (model ? chatModels.nameOfId(`x:${/^[a-z]+$/.test(model) ? standsFor('claude')[model] || model : model}`) : /^cli:/.test(id) ? adapter(id.slice(4)).label : chatModels.nameOfId(id)),
 }
@@ -3846,6 +3855,8 @@ insightsYou.routes(app, wrap, {
   keepFirst: (req) => keepFirst(req),
   thisName: () => relay.thisName(),
   ai: reportAi, counted: () => counts.add('insights.run'),
+  // (Whose names a sentence of the report never has in it: meetings' memory, and your own.)
+  people: () => { try { return [cfg.name, ...meetMemory.list().filter((x) => x.kind === 'person').flatMap((x) => [x.term, ...(x.also || [])])].filter(Boolean) } catch { return [cfg.name].filter(Boolean) } },
   itself: (req) => computerItself(req),
   fromOlder: (req) => { const d = relay.deviceOf(provenDevice(req)); return d?.kind === 'computer' && !req.headers[ITSELF] ? plainName(d.name) : null },
   agentAt: (pane) => findAgent(pane),
@@ -7300,7 +7311,7 @@ const PHONE_GATES = [
     const r = normalizeModelRouter(cfg.modelRouter)
     return { provider: aiConsent.ofModel(r.localForShort ? r.fastModel : null), feature: 'files' }
   }],
-  [/^POST \/api\/insights\/story$/, async (req) => (await report.goesTo(req.body?.who ? String(req.body.who) : null)).map((id) => ({ provider: aiConsent.ofModel(id), feature: 'insights' }))],
+  [/^POST \/api\/insights\/story$/, async (req) => (await report.goesTo(req.body?.who ? String(req.body.who) : null, { side: req.query.side ? String(req.query.side) : null, takes: req.body?.takes ? String(req.body.takes) : null })).map((id) => ({ provider: aiConsent.ofModel(id), feature: 'insights' }))],
   // Routines: one run now, or one made or changed to run later (its command goes as it's set).
   [/^POST \/api\/routines\/([^/]+)\/run$/, (req, m) => {
     const def = routines.readDefs().find((d) => d.id === decodeURIComponent(m[1]))

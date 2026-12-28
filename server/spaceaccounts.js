@@ -181,6 +181,10 @@ const sayWhy = (kind, { why, label, name, was }) => (why === 'twin'
 // The agents any space here has an account of its own for.
 export const chosen = () => [...new Set(load().filter((e) => scopeOf(e.key) === paneKey('')).flatMap((e) => Object.keys(e.accounts).filter((k) => e.accounts[k])))]
 
+// Every space here with accounts of its own, one that's closed too: { id: null once it's closed, name,
+// accounts: { claude: { id, label } } }. (Insights keeps apart what's kept apart here: sides.js.)
+export const all = () => load().filter((e) => scopeOf(e.key) === paneKey('')).map((e) => ({ id: live().has(e.key) ? e.key.slice(paneKey('').length) : null, key: e.key, name: e.name, accounts: Object.fromEntries(Object.entries(e.accounts).filter(([, a]) => a?.id)) })).filter((e) => Object.keys(e.accounts).length)
+
 // The account a new agent of this kind starts on in that space: its id, or null when the space has
 // none of its own. One it can't be started on is an error that says what to do, never another account.
 export function pick(space, kind) {
