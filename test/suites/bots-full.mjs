@@ -123,7 +123,9 @@ try {
   await part('undo', async () => {
     const w = events().find((e) => e.type === 'write.proposed' && e.full)
     ok(!!w && (w.files || []).some((f) => /faq\.md$/.test(f.path)), 'its edits are kept as a change made', w)
-    const r = await kit.api(`/bots/b1/writes/${w.change}/undo`, {})
+    const prog = await kit.api(`/bots/b1/writes/${w.change}/undo`, {}).then(() => null, (e) => e)
+    ok(prog?.status === 403 && prog.j?.code === 'person' && /^Only you can undo a change a bot made: /.test(prog.message) && fs.readFileSync(path.join(PROJ, 'faq.md'), 'utf8') === 'New answers.\n', 'Undo from a program: refused, the files as they are', prog?.message)
+    const r = await kit.app(`/bots/b1/writes/${w.change}/undo`, {})
     ok(r?.change?.state === 'undone' || events().some((e) => e.type === 'write.undone' && e.change === w.change), 'Undo', r)
     ok(fs.readFileSync(path.join(PROJ, 'faq.md'), 'utf8') === 'Old answers.\n' && !fs.existsSync(path.join(PROJ, 'notes.md')), 'its edits are put back: the file as it was, the new one gone')
     ok(fs.existsSync(path.join(PROJ, 'made.txt')), '(what its command made stays: that can\'t be undone)')

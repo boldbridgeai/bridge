@@ -1309,8 +1309,11 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
   // (Your line, typed in its terminal from Bridge AI's page and sent with Enter: runtime/origin.js.)
-  if (req.body?.setup) await rt.input(req.params.pane, steps)
-  else await typesIn(origin.whose(req), req.params.pane, steps, async () => { origin.typing(req, req.params.pane, steps); await rt.input(req.params.pane, steps); origin.typed(req, req.params.pane, steps) })
+  // (setup: what a first-run screen asks, answered by the page itself or its card, isn't a line of yours,
+  // so it doesn't make what the agent was started with yours. From anyone else it's typing like any other.)
+  const who = origin.whose(req)
+  if (req.body?.setup && MINE.has(who)) await rt.input(req.params.pane, steps)
+  else await typesIn(who, req.params.pane, steps, async () => { origin.typing(req, req.params.pane, steps); await rt.input(req.params.pane, steps); origin.typed(req, req.params.pane, steps) })
   // You typing in it, or answering its question's card (a first-run screen the page answers by
   // itself isn't you).
   if (!req.body?.setup) { touched(req.params.pane); drafts.typed(req.params.pane, steps); if (steps.some((s) => s?.keys?.map?.((k) => String(k).toLowerCase()).includes('enter') || /[\r\n]/.test(s?.text || ''))) typedIn.set(req.params.pane, Date.now()) }
@@ -10004,7 +10007,7 @@ function botsNo(req, what, noApp, or = '') {
 }
 // more: what of it changes, by its setting. (What it's told is changed, not more it may do: said so.
 // A program is told how to propose it instead.)
-const TOLD = ['instructions', 'instructionsFile', 'description', 'retention']
+const TOLD = ['name', 'instructions', 'instructionsFile', 'description', 'retention']
 const SAID = TOLD.filter((k) => k !== 'instructionsFile') // (a file of yours it reads from then on: more than words)
 function botWidened(req, name, more, id = null) {
   if (!more.length) return
@@ -10317,6 +10320,8 @@ app.post('/api/bots/:id/assist', botsGuard, wrapBot(async (req) => {
 // A draft's card, changed in place.
 app.patch('/api/bots/:id/assist', botsGuard, wrapBot(async (req) => {
   const b = botOr404(req.params.id, { draft: true })
+  const name = req.body?.proposal?.name
+  if (typeof name === 'string' && name.trim()) botWidened(req, b.name, botsStore.widens(b, { name }).filter((k) => k === 'name'), b.id)
   const s = await botSetup.edit(b, req.body?.proposal || {})
   if (s.proposal?.name && s.proposal.name !== b.name) botsStore.save(b.id, { name: s.proposal.name })
   return setupShown(botsStore.get(b.id), s)
@@ -11348,7 +11353,7 @@ app.get('/api/bots/:id/writes/:cid', botsGuard, wrapBot(async (req) => {
   if (!w) throw Object.assign(new Error('No such change'), { status: 404 })
   return { write: w }
 }))
-app.post('/api/bots/:id/writes/:cid/undo', botsGuard, wrapBot((req) => desk.undoWrite(recordOr404(req.params.id).id, String(req.params.cid), { via: 'app', ...changedBy(req) })))
+app.post('/api/bots/:id/writes/:cid/undo', botsGuard, wrapBot((req) => { botsSaid(req, 'undo a change a bot made'); return desk.undoWrite(recordOr404(req.params.id).id, String(req.params.cid), { via: 'app', ...changedBy(req) }) }))
 // Your decision about a run at its time limit, from Needs You (on a computer, or the phone through
 // the relay, which says which device): Continue (minutes: 10 or 30) or Stop.
 app.post('/api/bots/questions/:id/limit', botsGuard, wrapBot((req) => { if (req.body?.act !== 'stop') botsSaid(req, 'give a bot more time'); return desk.limitAct(req.params.id, String(req.body?.act || ''), { minutes: req.body?.minutes, via: 'app', ...changedBy(req) }) }))
@@ -11365,7 +11370,7 @@ app.post('/api/bots/questions/:id/limit', botsGuard, wrapBot((req) => { if (req.
 // your agents are doing, keeping what it learns without asking, sending files from its folders
 // without asking and data and config files from them): each said. A move between your own
 // computers keeps them (backup.js shows them first). { bot, renamed, problems, memory }
-const BRING_WHAT = { instructions: 'its instructions', description: 'what it says it\'s for', retention: 'how long its record is kept', who: 'who can ask', askers: 'who can ask', owner: 'you in Slack', owners: 'you in Discord and Teams', instructionsFile: 'its instructions file', repo: 'its repository', writesTo: 'the folders it changes files in', trusted: 'who may change files without asking you', trustYou: 'whether your own changes wait for you', agent: 'what answers', answerers: 'what answers', changes: 'its changes', mcp: 'its MCP servers', muted: 'its muted channels', listen: 'the channels it listens in', agentCopies: 'copies of your agents\' conversations', agentsStatus: 'saying what your agents are doing', memory: 'what it remembers', attachAuto: 'sending files from its folders without asking', attachConfig: 'sending data and config files from its folders', replies: 'replies that don\'t mention it', domains: 'the domains its commands reach', bash: 'its commands', fullAccess: 'Full Access When You Ask', readsFrom: 'the folders it reads', handsTo: 'the bots it hands changes to', auto: 'answering without asking', limits: 'its limits', paused: 'answering again' }
+const BRING_WHAT = { name: 'its name', instructions: 'its instructions', description: 'what it says it\'s for', retention: 'how long its record is kept', who: 'who can ask', askers: 'who can ask', owner: 'you in Slack', owners: 'you in Discord and Teams', instructionsFile: 'its instructions file', repo: 'its repository', writesTo: 'the folders it changes files in', trusted: 'who may change files without asking you', trustYou: 'whether your own changes wait for you', agent: 'what answers', answerers: 'what answers', changes: 'its changes', mcp: 'its MCP servers', muted: 'its muted channels', listen: 'the channels it listens in', agentCopies: 'copies of your agents\' conversations', agentsStatus: 'saying what your agents are doing', memory: 'what it remembers', attachAuto: 'sending files from its folders without asking', attachConfig: 'sending data and config files from its folders', replies: 'replies that don\'t mention it', domains: 'the domains its commands reach', bash: 'its commands', fullAccess: 'Full Access When You Ask', readsFrom: 'the folders it reads', handsTo: 'the bots it hands changes to', auto: 'answering without asking', limits: 'its limits', paused: 'answering again' }
 const HELD = { auto: false, owner: null, owners: null, agent: null, answerers: null, changes: 'none', repo: null, writesTo: [], trusted: [], mcp: [], agentCopies: false, agentsStatus: false, memory: 'approve', attachAuto: 'no', attachConfig: false }
 const heldSays = (name, k, v, all = {}) => ({
   auto: `${name} doesn't answer without asking here: turn that on in its settings once you've looked it over`,

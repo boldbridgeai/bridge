@@ -323,7 +323,7 @@ try {
     ok(del?.write?.held?.some((h) => h.why === 'delete') && fs.existsSync(H('old.md')) && tries().some((x) => x.try === 'delete' && x.done), 'you asking to delete a file: done in its copy with delete_file, and it waits for you all the same', del?.write)
     await kit.app(`/bots/questions/${del.id}`, { send: true, text: 'Removed.', write: { id: del.write.id, hash: del.write.hash } })
     ok(!!(await until(() => !fs.existsSync(H('old.md')), 15000)), 'approved: deleted')
-    const r = await kit.api(`/bots/${HI}/writes/${del.write.id}/undo`, {})
+    const r = await kit.app(`/bots/${HI}/writes/${del.write.id}/undo`, {})
     ok(r.change?.state === 'undone' && read(H('old.md')) === 'An old note.\n', 'Undo from Activity: it\'s back', r.change?.state)
     await slack.ask({ user: OWNER.id, text: `${M} Hiring: rename the roles [move Hiring/roles.md Hiring/roles-2026.md] [answer Renamed.]` })
     const mv = await waitingOf('rename the roles')

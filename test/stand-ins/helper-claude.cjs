@@ -117,6 +117,7 @@
 //                                            Enter on No ends it. And by what the question says:
 //     [signin]                               shows its sign-in screen instead, and stays there
 //     [stuck]                                asks for permission to write a file, and stays there
+//   With ~/claude-asks-trust there, one started with nothing to do asks it too, then waits at its prompt.
 //   claude --resume <id> --fork-session --session-id <new> "<brief>"   a copy of a conversation:
 //                                            <id>'s, then the brief as above
 //   --model <m>, --effort <level>, --permission-mode <mode>, --tools <list>, --add-dir <dirs...>,
@@ -713,7 +714,7 @@ function trusted() {
     if (path.dirname(d) === d) return false
   }
 }
-if (message && /----- question from/.test(message) && !trusted()) { state = 'trust'; draw() } else begin()
+if (message ? /----- question from/.test(message) && !trusted() : fs.existsSync(path.join(home, 'claude-asks-trust'))) { state = 'trust'; draw() } else begin()
 
 // What's typed: a key at a time, pastes bracketed, Enter sends.
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
@@ -729,7 +730,7 @@ process.stdin.on('data', (d) => {
   carry = ''
   const typedKeys = !s.includes('\x1b[200~') && !pasting && s.length <= 8
   if (state === 'trust') {
-    for (const k of s.match(/\x1b\[[AB]|[\r\n]|\x1b|./g) || []) {
+    for (const { 0: k, index } of s.matchAll(/\x1b\[[AB]|[\r\n]|\x1b|./g)) {
       if (k === '\x1b[B') pick = 1
       else if (k === '\x1b[A') pick = 0
       else if (k === '\x1b') process.exit(1)
@@ -740,7 +741,9 @@ process.stdin.on('data', (d) => {
         fs.writeFileSync(CLAUDE_JSON, JSON.stringify(j, null, 2))
         note('trusted.log', { cwd: process.cwd() })
         state = 'idle'
-        return begin()
+        begin()
+        if (s.length > index + 1) process.stdin.emit('data', s.slice(index + 1)) // (typed right after it)
+        return
       }
     }
     return draw()
