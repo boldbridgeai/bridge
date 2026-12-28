@@ -1,0 +1,216 @@
+// Someone talking with Bridge AI, in a page, with no microphone, speaker, model or sound file: for a conversation
+// with the Chief of Staff (talk-converse.mjs). Everything is made in code.
+//
+//   talkSound(ctx, { voice, sttMs, liveMs }): before the page opens. In the page, window.__talk is
+//     say(text)           says it: a voice's sound (a pitch with higher tones, a word at a time) into the stand-in
+//                         microphone. "tell the [900] billing agent" leaves 900 ms of quiet there. → { from, to },
+//                         when its first word starts and its last one ends (performance.now()), at once.
+//     noise(kind)         'cough' | 'click' | 'mhm' (heard as "Mhm.") | 'fan' (goes on; fan(false) ends it)
+//     leak                how much of what the page plays gets back into the microphone (0 to 1), as with a speaker
+//                         and no headset; mishears: what speech to text makes of that when nobody's talking
+//     aec                 what the microphone says of its echo cancelling (true)
+//     sttMs, liveMs, stt  how long speech to text takes; stt: 'fail' and it can't
+//     out                 [{ at, on }]: the page's sound starting and stopping (performance.now(), within 10 ms)
+//     end(), mute(on)     the microphone unplugged; taken by another program
+//     times               what the page said of each answer's time
+//   Speech to text (/api/transcribe, /api/dictation/live) answers the words said within the sound it was given.
+//   The natural voice (/api/voice/speak): ten characters a second and a bit, made in voice.ms (say), or
+//   voice.fail; voice.none: not downloaded. The device's own voices (speechSynthesis): system, by name, none unless
+//   said; what they're asked to say is kept in window.__talk.device, and no sound is made.
+export async function talkSound(ctx, { voice = { ms: 120 }, sttMs = 150, liveMs = 120, aec = true, leak = 0, system = [] } = {}) {
+  await ctx.addInitScript(inPage, { sttMs, liveMs, aec, leak, system })
+  await ctx.route('**/api/voice', (r) => r.fulfill({ json: { ready: true, model: true, missing: [] } }))
+  await ctx.route('**/api/voice/speak', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { espeak: false, naturals: voice.none ? [] : [{ id: 'supertonic-3', label: 'Supertonic 3', by: 'Supertone', license: 'OpenRAIL-M', mb: 145, have: true, languages: ['en'], voices: [{ key: 6, name: 'Clara', about: 'calm' }] }] } })
+    const b = route.request().postDataJSON() || {}
+    if (b.warm) return route.fulfill({ json: { ok: true } })
+    if (voice.fail) return route.fulfill({ status: 500, json: { error: 'the voice stopped' } })
+    voice.asked = [...(voice.asked || []), b.text]
+    await new Promise((r) => { setTimeout(r, voice.ms) })
+    await route.fulfill({ contentType: 'audio/wav', body: wav(b.text) }).catch(() => {})
+  })
+  return voice
+}
+// A voice's sound, as long as reading it takes (about 15 characters a second).
+function wav(text) {
+  const rate = 22050
+  const n = Math.round(rate * Math.max(0.35, String(text).length / 15))
+  const out = Buffer.alloc(44 + n * 2)
+  out.write('RIFF', 0); out.writeUInt32LE(36 + n * 2, 4); out.write('WAVEfmt ', 8); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22)
+  out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34); out.write('data', 36); out.writeUInt32LE(n * 2, 40)
+  let ph = 0
+  for (let i = 0; i < n; i++) {
+    const s = i / rate
+    ph += (190 + 20 * Math.sin(s * 3)) / rate
+    let v = 0
+    for (let k = 1; k <= 14; k++) v += Math.sin(2 * Math.PI * k * ph) / k
+    out.writeInt16LE(Math.round(6000 * v * (0.65 + 0.35 * Math.sin(2 * Math.PI * 4 * s))), 44 + i * 2)
+  }
+  return out
+}
+
+function inPage(o) {
+  if (!window.MediaDevices) return // (the blank page a tab starts on)
+  const T = window.__talk = { ...o, stt: 'ok', mishears: '', out: [], times: [], asked: [], words: [] }
+  const now = () => performance.now()
+  const list = o.system.map((name) => ({ name, voiceURI: `com.apple.voice.compact.en-US.${name}`, lang: 'en-US', localService: true, default: true }))
+  T.device = []
+  let speaking = null
+  const synth = {
+    getVoices: () => list, addEventListener() {}, removeEventListener() {}, pause() { clearTimeout(speaking?.__t) }, resume() { if (speaking) synth.speak(speaking) },
+    speak: (u) => { speaking = u; if (u.text.trim()) T.device.push({ at: now(), text: u.text }); u.__t = setTimeout(() => { speaking = null; u.onend?.() }, u.text.trim() ? u.text.length * 55 : 0) },
+    cancel: () => { const u = speaking; speaking = null; if (u) { clearTimeout(u.__t); u.onend?.() } },
+  }
+  Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true })
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; this.voice = null; this.rate = 1 } }
+  const connect = AudioNode.prototype.connect
+  let ac = null
+  let bus = null
+  const dests = []
+  const tracks = []
+  const start = async () => {
+    if (!ac) { ac = new AudioContext(); bus = ac.createGain() }
+    if (ac.state !== 'running') await ac.resume().catch(() => {})
+    return ac
+  }
+  Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, writable: true, value: async () => {
+    if (T.refuse) throw new DOMException('Permission denied', 'NotAllowedError')
+    await start()
+    const d = ac.createMediaStreamDestination()
+    connect.call(bus, d)
+    dests.push(d)
+    const track = d.stream.getAudioTracks()[0]
+    tracks.push(track)
+    track.getSettings = () => ({ echoCancellation: T.aec })
+    return d.stream
+  } })
+  T.micsOn = () => tracks.filter((t) => t.readyState === 'live').length
+  T.end = () => { const t = tracks.at(-1); t.stop(); t.onended?.() }
+  T.mute = (on) => { const t = tracks.at(-1); Object.defineProperty(t, 'muted', { value: on, configurable: true }); if (on) t.onmute?.() }
+
+  // What the page plays: when, and some of it back into the microphone.
+  AudioNode.prototype.connect = function (to, ...rest) {
+    const r = connect.call(this, to, ...rest)
+    if (to === this.context.destination && this.context !== ac && !this.context.__heard) {
+      this.context.__heard = true
+      const an = this.context.createAnalyser()
+      an.fftSize = 256
+      connect.call(this, an)
+      const x = new Float32Array(256)
+      let on = false
+      let since = 0
+      setInterval(() => {
+        an.getFloatTimeDomainData(x)
+        const loud = x.some((v) => Math.abs(v) > 0.004)
+        if (loud) since = now()
+        if (loud !== on && (loud || now() - since > 30)) { on = loud; T.out.push({ at: loud ? now() : since, on }) }
+      }, 10)
+      try {
+        const d = this.context.createMediaStreamDestination()
+        connect.call(this, d)
+        start().then(() => { const s = ac.createMediaStreamSource(d.stream); T.back = ac.createGain(); T.back.gain.value = T.leak; connect.call(s, T.back); connect.call(T.back, bus) })
+      } catch { /* no echo here */ }
+    }
+    return r
+  }
+  T.setLeak = (x) => { T.leak = x; if (T.back) T.back.gain.value = x }
+  T.sounding = () => !!T.out.at(-1)?.on
+
+  const play = (samples, at, loud = 1) => {
+    const b = ac.createBuffer(1, samples.length, ac.sampleRate)
+    b.getChannelData(0).set(samples)
+    const s = ac.createBufferSource()
+    s.buffer = b
+    const g = ac.createGain()
+    g.gain.value = loud
+    connect.call(s, g)
+    connect.call(g, bus)
+    s.start(at)
+    return s
+  }
+  // One word: a soft start (breath), then a voice.
+  const word = (secs, f0, open = 1) => {
+    const R = ac.sampleRate
+    const x = new Float32Array(Math.round(secs * R))
+    let ph = 0
+    for (let i = 0; i < x.length; i++) {
+      const s = i / R
+      ph += (f0 + 12 * Math.sin(s * 9)) / R
+      let v = 0
+      for (let k = 1; k <= 20; k++) v += Math.sin(2 * Math.PI * k * ph) * (k < 6 ? 1 / k : open * 0.9 / k)
+      x[i] = 0.16 * v * Math.min(1, s / 0.03) * Math.min(1, (secs - s) / 0.04)
+    }
+    return x
+  }
+  T.say = (text, { loud = 1 } = {}) => {
+    const lag = 0.05
+    let at = ac.currentTime + lag
+    const zero = now() - ac.currentTime * 1000
+    let from = 0
+    let to = 0
+    let gap = 0
+    for (const w of String(text).match(/\[\d+\]|\S+/g)) {
+      const p = /^\[(\d+)\]$/.exec(w)
+      if (p) { at += Number(p[1]) / 1000 - gap; continue }
+      const secs = Math.min(0.5, 0.13 + 0.035 * w.replace(/\W/g, '').length)
+      play(word(secs, 125 + (w.length % 4) * 12), at, loud)
+      const a = zero + at * 1000
+      from ||= a
+      to = a + secs * 1000
+      T.words.push({ w, from: a, to })
+      gap = 0.05
+      at += secs + gap
+    }
+    return { from, to }
+  }
+  let fan = null
+  T.noise = (kind) => {
+    const R = ac.sampleRate
+    const at = ac.currentTime + 0.02
+    const from = now() + 20
+    if (kind === 'mhm') {
+      for (const [a, s] of [[0, 0.2], [0.26, 0.26]]) play(word(s, 130, 0.5), at + a)
+      T.words.push({ w: 'Mhm.', from, to: from + 520 })
+      return { from, to: from + 520 }
+    }
+    const secs = kind === 'click' ? 0.02 : kind === 'cough' ? 0.3 : 2
+    const x = new Float32Array(Math.round(secs * R))
+    for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * (kind === 'fan' ? 0.012 : 0.5 * Math.exp(-i / R / (secs / 3)))
+    const s = play(x, at)
+    if (kind === 'fan') { s.loop = true; fan = s }
+    return { from, to: from + secs * 1000 }
+  }
+  T.fan = (on) => { if (on) T.noise('fan'); else { fan?.stop(); fan = null } }
+
+  // The words said within a stretch of sound, as speech to text writes them.
+  const within = (from, to) => {
+    const said = T.words.filter((x) => { const m = (x.from + x.to) / 2; return m > from && m < to }).map((x) => x.w).join(' ')
+    if (!said) return T.sounding() || T.leak > 0.1 ? T.mishears : ''
+    return said[0].toUpperCase() + said.slice(1) + (/[.!?]$/.test(said) ? '' : '.')
+  }
+  const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'Content-Type': 'application/json' } })
+  const wait = (ms) => new Promise((r) => { setTimeout(r, ms) })
+  const live = {}
+  const real = window.fetch
+  window.fetch = async function (url, init = {}) {
+    const u = String(url?.url || url)
+    if (/\/api\/transcribe(\?|$)/.test(u)) {
+      const at = now()
+      const text = within(at - (init.body.size - 44) / 32, at)
+      T.asked.push({ at, text })
+      await wait(T.sttMs)
+      return T.stt === 'fail' ? json({ error: 'the speech model stopped' }, 500) : json({ text })
+    }
+    const l = /\/api\/dictation\/live(?:\/([^/?]+))?/.exec(u)
+    if (l) {
+      if (!l[1]) return json({ can: T.liveMs != null })
+      if (init.method === 'DELETE') return json({ ok: true })
+      const at = now()
+      live[l[1]] ??= at - init.body.byteLength / 32
+      await wait(T.liveMs)
+      return json({ live: true, text: within(live[l[1]], at) })
+    }
+    if (/\/api\/talk\/times/.test(u)) T.times.push(JSON.parse(init.body))
+    return real.apply(this, arguments)
+  }
+}

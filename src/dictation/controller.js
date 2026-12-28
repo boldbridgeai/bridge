@@ -469,6 +469,7 @@ export async function press(what, at = Date.now()) {
     const pcm = await startPcm(stream, { onLevel: (level) => { if (seq === id) { set({ level, levels: [...st.levels.slice(1 - LEVELS), level] }); vad?.(level) } }, onPcm: live?.push, every: live ? LIVE_MS : 0 })
     if (seq !== id) { pcm.cancel(); live?.end(); return }
     rec = { pcm, id, live }
+    if (handFree()) return
     // (Let go for good meanwhile: what was heard is the end of it.)
     if (ending) { ending = false; set({ phase: 'listening' }); finish(); return }
     // Listening once the sound comes, not before: till then nothing is recorded, so a let go meanwhile
@@ -489,6 +490,20 @@ export async function press(what, at = Date.now()) {
     if (fix) { set({ phase: 'idle', setup: fix }); return }
     set({ phase: 'idle', note: e.name === 'NotAllowedError' ? micBlocked() : plainError(e), noteCause: cause })
   }
+}
+
+// Tapped rather than held, for something with its own way to listen on (Talk's conversation, voice/converse.js:
+// target.onFree): the microphone that's on, with all it has heard, is its from here, and dictation is free again.
+function handFree() {
+  const { target } = st
+  if (!rec || st.mode !== 'free' || !target?.onFree) return false
+  const { pcm, live } = rec
+  rec = null
+  seq++
+  live?.end()
+  set({ phase: 'idle', mode: null, level: 0 })
+  target.onFree(pcm)
+  return true
 }
 
 // Listening with nobody pressing anything (Talk's follow-up, voice/talk.js: target.auto): it ends by
@@ -525,7 +540,7 @@ export function release(at = Date.now()) {
   const h = hosted()
   if (h) { h.release(at); return }
   if (st.mode !== 'hold' || (st.phase !== 'opening' && st.phase !== 'listening')) return
-  if (st.phase === 'opening' || at - pressAt < HOLD_MS) set({ mode: 'free' })
+  if (st.phase === 'opening' || at - pressAt < HOLD_MS) { set({ mode: 'free' }); handFree() }
   else finish()
 }
 
@@ -656,6 +671,25 @@ async function transcribe(id, via = null) {
   }
 }
 
+// A piece of what someone's saying as text, for Talk's conversation (voice/converse.js), which cuts it out
+// itself: put right as a dictation is, with nothing shown or kept here. { text, raw, blob }; what goes wrong is
+// thrown, setup: what speech to text needs first (set up in the usual panel: needSetup).
+export async function wordsOf(samples, signal) {
+  const blob = wav(samples)
+  const res = await fetch(apiUrl('/transcribe'), { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'x-bridge-talk': '1' }, body: blob, signal })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw Object.assign(new Error(plainError(data.error || '', { status: res.status, fallback: t('Transcription failed') })), { setup: res.status === 409 && /^needs-/.test(data.code || '') ? data.error || true : null })
+  const w = await words()
+  return { text: clean(data.text, { cleanup: cfg.cleanup !== false, atFiles: cfg.atFiles !== false, sentence: true, names: w?.names, heard: w?.heard }) || '', raw: data.text || '', blob }
+}
+// ...kept in Dictations as anything said to the Chief of Staff is, by its time.
+export const keepSaid = (at, id, { text, raw, blob }) => keep(at, { kind: 'talk', id }, true, { text, raw, ms: Math.round(((blob.size - 44) / 2 / RATE) * 1000) }, blob)
+export async function needSetup(ask = null) {
+  const v = await api('/voice').catch(() => ({}))
+  voiceOk = 0
+  set({ phase: 'idle', mode: null, target: { kind: 'talk' }, setup: { ...v, ...(typeof ask === 'string' ? { ask } : {}) } })
+}
+
 // ---------- Tidy What I Say (dictation.tidy) ----------
 // From another app (the dictation window; not for a window of Bridge AI's it listens for, which is
 // as if said in Bridge AI), with it on in Settings › Meetings & Voice › Dictation (on to start with
@@ -710,7 +744,10 @@ export async function liveOk() {
   return liveCan
 }
 let known = null // the names to spell right, once words() has them
-function liveSender(id) {
+const liveSender = (id) => liveWords({ on: () => seq === id, heard: (live) => { if (!live || st.phase === 'listening' || st.phase === 'opening') set({ live }) } })
+// on(): still wanted; heard(text): what's been said so far, each time there's more ('' when it can't keep up).
+// { push(samples), end() }.
+export function liveWords({ on, heard }) {
   const sid = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
   let queue = []
   let sending = false
@@ -727,15 +764,15 @@ function liveSender(id) {
     try {
       const r = await fetch(apiUrl(`/dictation/live/${sid}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: body.buffer })
       const j = await r.json().catch(() => ({}))
-      if (stopped || seq !== id) return
+      if (stopped || !on()) return
       // Can't keep up here (or can't any more): the words come when you let go, as before.
-      if (!r.ok || j.live === false) { stopped = true; if (j.why === 'slow') { liveCan = false; liveAt = Date.now() } set({ live: '' }); return }
-      if (j.text && (st.phase === 'listening' || st.phase === 'opening')) set({ live: clean(j.text, { cleanup: cfg.cleanup !== false, atFiles: false, sentence: false, names: known?.names, heard: known?.heard }) })
+      if (!r.ok || j.live === false) { stopped = true; if (j.why === 'slow') { liveCan = false; liveAt = Date.now() } heard(''); return }
+      if (j.text) heard(clean(j.text, { cleanup: cfg.cleanup !== false, atFiles: false, sentence: false, names: known?.names, heard: known?.heard }))
     } catch { stopped = true } finally { sending = false }
     if (queue.length) send()
   }
   return {
-    push: (c) => { if (!stopped && seq === id) { queue.push(c); send() } },
+    push: (c) => { if (!stopped && on()) { queue.push(c); send() } },
     end: () => { if (stopped && !sending) return; stopped = true; fetch(apiUrl(`/dictation/live/${sid}`), { method: 'DELETE' }).catch(() => {}) },
   }
 }

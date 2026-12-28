@@ -23,6 +23,83 @@ const STOP = {
 }
 // As it's compared: in small letters, without the marks a transcript adds.
 const plain = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[.!?…,;:¡¿。！？、，；।]+/g, ' ').replace(/\s+/g, ' ').trim()
+// What someone says to show they're listening, not to have a turn: it stops nothing (converse.js).
+const NOD = {
+  en: /^(m+|h+m+|m+[ -]?h+m+|mhm+|u+h+[ -]?h?u+h+|a+h+|o+h+|yeah?|yep|yup|yes|ok|okay|right|sure|good|great|nice|cool|got it|i see|alright|all right|perfect|makes sense)( (m+|yeah|yep|ok|okay|right|sure|good|great|cool|got it|i see))?$/,
+  de: /^(m+|h+m+|m+[ -]?h+m+|aha|ach so|ja|jo|jep|ok|okay|genau|gut|klar|alles klar|verstehe|verstanden|stimmt|super)( (ja|ok|okay|genau|gut|klar))?$/,
+  es: /^(m+|h+m+|m+[ -]?h+m+|aj[aá]|s[ií]|ok|okay|vale|claro|bien|ya|ya veo|entiendo|entendido|de acuerdo|perfecto)( (s[ií]|ok|vale|claro|bien))?$/,
+  fr: /^(m+|h+m+|m+[ -]?h+m+|ah|oui|ouais|ok|okay|d'accord|bien|très bien|je vois|compris|parfait|super)( (oui|ok|d'accord|bien))?$/,
+  hi: /^(हम्म+|हूँ+|हाँ|हां|जी|जी हाँ|जी हां|ठीक|ठीक है|अच्छा|सही|समझ गया|समझ गई|ओके)( (हाँ|ठीक है|अच्छा))?$/,
+  ja: /^(うん)+$|^(ええ|はい|はいはい|なるほど|そう|そうですか|そっか|へえ|ふーん|ふんふん|んー?|了解(です)?|オッケー|オーケー|わかりました|分かりました)$/,
+  'pt-BR': /^(m+|h+m+|m+[ -]?h+m+|aham|ah[aã]|uhum|sim|ok|okay|t[aá]|t[aá] bom|certo|beleza|claro|entendi|legal|isso|perfeito)( (sim|ok|certo|t[aá]))?$/,
+  'zh-CN': /^(嗯+|哦+|噢+|啊+|对+|对对对|好+的?|是+的?|行|明白(了)?|知道了|了解|没错|可以)$/,
+}
+// The words a sentence doesn't end on: said, then a pause to think, more is coming.
+const MORE = {
+  en: /(^|\s)(and|or|but|so|because|cause|cuz|if|when|while|that|which|who|whose|than|then|also|plus|the|a|an|my|our|your|his|her|its|their|this|these|those|some|any|every|each|to|of|for|with|without|from|in|on|at|by|about|into|onto|over|under|between|after|before|until|unless|as|like|is|are|was|were|be|been|am|will|would|could|should|can|do|does|did|has|have|had|not|i|we|they|he|she|i'm|i'll|i'd|i've|we're|we'll|let's|it's|that's|there's|um+|uh+|er+|hmm+|well|maybe|actually|basically|just|very|really|please|tell|ask|send|make|let|get|give|put|need|needs|want|wants|see if|wait for)$/,
+  de: /(^|\s)(und|oder|aber|weil|wenn|dass|ob|als|denn|also|dann|der|die|das|den|dem|des|ein|eine|einen|einem|einer|mein|meine|sein|ihr|zu|von|für|mit|ohne|aus|in|im|an|am|auf|bei|über|unter|zwischen|nach|vor|bis|wie|ist|sind|war|wird|soll|kann|ich|wir|äh+|ähm+|hm+|noch|mal|bitte|sag|frag)$/,
+  es: /(^|\s)(y|e|o|u|pero|porque|si|cuando|que|como|entonces|también|el|la|los|las|un|una|unos|unas|mi|mis|su|sus|este|esta|a|al|de|del|para|por|con|sin|en|sobre|entre|desde|hasta|es|son|está|están|fue|ser|yo|eh+|em+|este|pues|bueno|dile|pregunta|por favor)$/,
+  fr: /(^|\s)(et|ou|mais|parce que|car|si|quand|que|qui|donc|alors|aussi|puis|le|la|les|l'|un|une|des|du|de|d'|mon|ma|mes|son|sa|ses|ce|cette|à|au|aux|pour|par|avec|sans|dans|en|sur|sous|entre|après|avant|jusqu'à|comme|est|sont|était|sera|je|nous|euh+|ben|dis|demande)$/,
+  hi: /(^|\s)(और|या|लेकिन|मगर|क्योंकि|अगर|जब|तो|कि|जो|का|की|के|को|से|में|पर|तक|लिए|एक|यह|वह|मेरा|मेरी|मेरे|उम्म*|अं+|फिर)$/,
+  ja: /(と|が|を|に|へ|で|の|は|も|や|から|まで|けど|けれど|ので|のに|たら|なら|えっと|えーと|あの|その|それで|そして|あと)$/,
+  'pt-BR': /(^|\s)(e|ou|mas|porque|se|quando|que|como|então|também|o|a|os|as|um|uma|meu|minha|seu|sua|este|esta|para|pra|por|com|sem|em|no|na|nos|nas|de|do|da|dos|das|sobre|entre|depois|antes|até|é|são|está|foi|eu|ahn*|hã+|tipo|bom|fala|diz|pergunta)$/,
+  'zh-CN': /(和|或者|但是|可是|因为|所以|如果|的话|当|而且|然后|还有|把|被|让|叫|给|对|跟|在|从|到|的|是|有|要|嗯+|呃+|那个|这个|就是)$/,
+}
+// ...and starts too short to be the whole of it (English): "which agents", "could you", "ask payments",
+// "if the tests pass".
+const LEAD = '(?:(?:and|so|ok|okay|hey|now|also|right|well|yes|yeah|then|please|just|chief) )*'
+const START = new RegExp(`^${LEAD}(?:(?:which|whose|how many|how much|what about|how about)(?: \\S+){0,2}|(?:can|could|would|will) you(?: \\S+)?|(?:(?:can|could|would|will) you )?(?:tell|ask|give|read|remind|show|turn|send|put|let|have) \\S+|(?:(?:can|could|would|will) you )?(?:tell|ask|remind) (?:the|my) \\S+(?: agent)?|(?:if|when|once|after|before|while|unless)(?: \\S+){1,5}|first|(?:.* )?(?:whether|called|named|except))$`)
+// ...or a question that may go on: "did the deploy", "is the web agent".
+const OPEN = new RegExp(`^${LEAD}(?:is|are|was|were|do|does|did|has|have|can|could|will|would|should) (?:the|my|your|our|this|that|there|any|anyone|anything)(?: \\S+){0,2}$`)
+// ...and how a question starts, so a short pause after a whole one is the end of it.
+const ASKS = /^((and|so|ok|okay|hey|now|also|right|well) )*(what|what's|whats|who|who's|where|where's|when|why|how|how's|which|is|are|was|were|do|does|did|has|have|can|could|will|would|should|anything|any|was ist|was|wer|wo|wann|warum|wie|welche[rs]?|ist|sind|hat|kann|qué|quién|dónde|cuándo|por qué|cómo|cuál|hay|qu'est-ce|que|qui|où|quand|pourquoi|comment|quel(le)?s?|est-ce|o que|quem|onde|como|qual|tem)\b/
+// Something to do rather than something to know: for the Chief of Staff itself, with no look at a quick
+// answer first. ("Tell me", "show me" and "let me know" are asking.) In other languages the quick answer
+// says it isn't one for it.
+const DO = /^((and|so|ok|okay|hey|now|also|right|well|yes|yeah|then|please|just|chief) )*((can|could|would|will) you (please |just )?|please |go (ahead )?and |i (want|need|would like|'d like) you to |let's )?(tell (?!me|us)|ask |send|message|ping|start|stop|restart|run|rerun|re-run|kill|cancel|pause|resume|merge|push|deploy|ship|release|fix|make|create|write|draft|build|add|remove|delete|move|rename|update|change|set|schedule|book|remind|assign|delegate|hand|approve|accept|reject|open|close|review|investigate|look into|find out|figure out|work on|get (?!me up)|have (?!you)|let (?!me)|take|put|use|switch|try|keep|continue|retry|clean|test|check with|follow up|summari[sz]e|research)/
+// A few words that only answer something just asked: for whoever asked.
+const REPLY = /^(yes|yeah|yep|yup|no|nope|nah|sure|ok|okay|do it|go ahead|please( do)?|not (now|yet)|later|both|neither|all of them|none of them|(the )?(first|second|third|last|other|former|latter)( one)?|that one|this one|either|go for it|sounds good|ja|nein|sí|si|no|oui|non|sim|não|はい|いいえ|हाँ|नहीं|是|对|好|不)( (please|go ahead|do it|do that|thanks|thank you|bitte|por favor|s'il te plaît))*$/
+
+// How finished it sounds: 'more' (it stops on a word nothing ends on), 'done' (a whole question, or one of
+// the short things people say whole), or 'maybe'. A transcript ends everything with a full stop, so its marks
+// say little: a question mark on a whole question helps, a comma or "…" at the end says more is coming.
+export function howDone(s) {
+  const raw = String(s || '').trim()
+  const w = plain(raw)
+  if (!w) return 'maybe'
+  if (/(,|…|\.\.\.|、|，|-)$/.test(raw)) return 'more'
+  if (saysEnd(raw) || saysStop(raw) || REPLY.test(w) || says(NOD, raw)) return 'done'
+  const asked = /[?？]$/.test(raw)
+  if (Object.values(MORE).some((r) => r.test(w)) || (!asked && START.test(w))) return 'more'
+  if (!asked && OPEN.test(w)) return 'maybe'
+  const n = /[぀-ヿ一-鿿]/.test(w) ? w.length / 2 : w.split(' ').length
+  if ((n >= 3 && (ASKS.test(w) || asked)) || (n >= 2 && ASKS.test(w) && asked)) return 'done'
+  return 'maybe'
+}
+// How long a quiet after it is the end of it, in ms.
+export const quietAfter = (s) => ({ done: 550, maybe: 950, more: 2300 })[howDone(s)]
+export const saysNod = (s) => says(NOD, s)
+export const saysDo = (s) => DO.test(`${plain(s)} `)
+export const saysReply = (s) => REPLY.test(plain(s))
+
+// Whether words heard while it spoke are its own, come back through the microphone: most of them, in order, in
+// what it has just been reading. (A few words could be you asking about them, or taking them up: "approve the
+// migration" is yours; least: how many are enough to say.)
+export function sameWords(heard, said, least = 5) {
+  const cut = (x) => plain(x).split(' ').filter(Boolean)
+  const a = cut(heard)
+  const b = cut(said)
+  if (a.length < least || !b.length) return false
+  let best = 0
+  for (let i = 0; i < b.length; i++) {
+    let hit = 0
+    let j = i
+    for (const w of a) { const k = b.indexOf(w, j); if (k >= 0 && k - j <= 3) { hit++; j = k + 1 } }
+    if (hit > best) best = hit
+  }
+  return best / a.length >= 0.7
+}
+
 const says = (set, s) => { const w = plain(s); return !!w && Object.values(set).some((r) => r.test(w)) }
 export const saysEnd = (s) => says(END, s)
 export const saysStop = (s) => says(STOP, s)

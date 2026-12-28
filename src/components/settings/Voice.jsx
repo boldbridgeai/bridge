@@ -123,8 +123,8 @@ export default function Voice() {
   )
 }
 
-// Settings › Meetings & Voice › Spoken Answers (speaking): Talk to Chief of Staff (its key, listening
-// for a follow-up, reports said aloud: voice/talk.js), then the voice that reads its answers aloud,
+// Settings › Meetings & Voice › Spoken Answers (speaking): Talk to Chief of Staff (its key, conversations,
+// reports said aloud: voice/talk.js), then the voice that reads its answers aloud,
 // where a robotic one is swapped for a natural one.
 export function Spoken() {
   return <div className="st-sections st-spoken"><Talk /><div data-setting="spoken-answers"><SpokenAnswers /></div></div>
@@ -168,7 +168,7 @@ function Talk() {
         </div>
       )}
       <label className="st-check" data-setting="talk-follow"><input type="checkbox" checked={talk.follow !== false} onChange={(e) => set({ follow: e.target.checked })} />
-        <span><b>{t('Listen for a follow-up')}</b> <span className="muted small">{t('After an answer, it listens a few seconds more, so you can just keep talking. Say "that\'s all" or "thanks" to end.')}</span></span></label>
+        <span><b>{t('Conversations')}</b> <span className="muted small">{t('Tap Talk once and talk back and forth, breaking in whenever you like. The microphone stays on until you say "that\'s all" or "thanks", press End, or it\'s been quiet for a minute. Off, a tap asks one thing.')}</span></span></label>
       <label className="st-check" data-setting="talk-reports"><input type="checkbox" checked={talk.reports !== false} onChange={(e) => set({ reports: e.target.checked })} />
         <span><b>{t('Say reports aloud')}</b> <span className="muted small">{t('While you\'re talking, and for a few minutes after, it tells you out loud when work it handed out finishes or gets stuck. Otherwise you get a notification.')}</span></span></label>
     </section>

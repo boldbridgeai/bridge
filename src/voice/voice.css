@@ -28,6 +28,11 @@
 .voice-engine .link-btn { font-size: inherit; }
 .st-note.st-natural-ask { flex-direction: column; align-items: flex-start; gap: 5px; }
 .st-natural-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 3px; }
+.voice-try { display: flex; flex-wrap: wrap; gap: 6px; margin: 5px 0 3px; }
+.voice-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--pane); color: var(--ink); font: 500 12.5px var(--font); }
+.voice-chip:hover { background: var(--pane-2); }
+.voice-chip > svg { color: var(--accent); }
+.app.narrow .voice-chip { height: 40px; padding: 0 15px 0 12px; font-size: 14px; }
 .st-natural-dl { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .st-natural-dl .vs-bar { width: 160px; flex: none; }
 .app.narrow .voice-row { min-height: 48px; }
@@ -43,6 +48,14 @@
 .talk-btn.on > svg { color: var(--accent); }
 .talk-btn.round { width: 32px; padding: 0; justify-content: center; }
 .topbar .talk-btn { height: 28px; }
+/* In the top bar it's on the frame's own colour, which can be the accent's too (Forest): the bar's ink, as its
+   other icons are, and the frame's own amber. */
+.topbar .talk-btn > svg { color: var(--ink-2); }
+.topbar .talk-btn:hover > svg { color: var(--ink); }
+.topbar .talk-btn.on { border-color: var(--ink-3); background: var(--pane-3); color: var(--ink); }
+.topbar .talk-btn.on > svg { color: var(--ink); }
+:root[data-chrome='dark'] .topbar .talk-lost { background: #ffdd8a; }
+:root[data-chrome='light'] .topbar .talk-lost { background: #8d5d00; }
 /* Its key beside the name, quieter, as Search's is; gone where the bar is short of room. */
 .talk-btn kbd { margin: 0 -3px 0 1px; padding: 0; border: 0; background: none; box-shadow: none; font: 500 11.5px var(--font); color: var(--ink-3); white-space: nowrap; }
 @media (max-width: 1180px) { .talk-btn kbd { display: none; } }
@@ -85,6 +98,41 @@
 .app.narrow .talk-btn, .talk-card.phone .talk-btn { height: 40px; padding: 0 16px 0 14px; font-size: 14px; }
 .talk-card.phone .btn.small { height: 34px; padding: 0 12px; font-size: 13px; }
 .app.narrow .hm-acts .talk-btn.round { width: 40px; padding: 0; }
+
+/* A conversation (Talk.jsx Conversation): what's going on in the middle, big enough to tell at a glance; what's
+   been said under it; Mute and End always at the bottom. */
+.tk-conv { gap: 14px; padding-bottom: 16px; }
+.tk-now { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 0 4px; text-align: center; min-width: 0; }
+.tk-state { font-size: 17px; font-weight: 600; letter-spacing: -.01em; margin-top: 9px; }
+.tk-line { font-size: 12.5px; line-height: 1.45; color: var(--ink-3); max-width: 100%; overflow-wrap: anywhere; min-height: 1.45em; }
+.tk-mark { --loud: 0; position: relative; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--pane-2); color: var(--accent); }
+.tk-mark::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); opacity: 0; transform: scale(calc(1 + var(--loud) * .34)); transition: opacity .2s; }
+.tk-mark.listening::before { opacity: 1; }
+.tk-mark > * { position: relative; }
+.tk-mark.muted, .tk-mark.paused, .tk-mark.ended { color: var(--ink-3); }
+.tk-mark.lost { color: var(--warning); }
+.tk-bars { display: flex; align-items: center; gap: 4px; height: 30px; }
+.tk-bars i { width: 4px; height: 30px; border-radius: 2px; background: currentColor; transform: scaleY(calc(.2 + var(--loud) * var(--of, .8))); }
+.tk-bars i:nth-child(1), .tk-bars i:nth-child(5) { --of: .38; }
+.tk-bars i:nth-child(2), .tk-bars i:nth-child(4) { --of: .62; }
+.tk-dots { display: flex; gap: 6px; }
+.tk-dots i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: tk-think 1.3s ease-in-out infinite; }
+.tk-dots i:nth-child(2) { animation-delay: .16s; }
+.tk-dots i:nth-child(3) { animation-delay: .32s; }
+@keyframes tk-think { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tk-dots i { animation: none; } .tk-bars i { transform: scaleY(var(--of, .8)); } }
+.tk-said { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; font-size: 14px; line-height: 1.5; }
+.tk-said p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tk-you { align-self: flex-end; max-width: 88%; padding: 7px 12px; border-radius: 14px 14px 4px 14px; background: var(--pane-2); color: var(--ink-2); }
+.tk-you.now { color: var(--ink); }
+.tk-acts { flex: none; display: flex; justify-content: center; gap: 10px; }
+.tk-acts .btn { flex: 1 1 0; max-width: 160px; height: 38px; justify-content: center; border-radius: 999px; font-size: 13.5px; }
+.tk-acts .btn > svg { color: var(--accent); }
+.tk-acts .tk-mute.on { color: var(--ink); }
+.tk-acts .talk-end > svg { color: var(--ink-3); }
+.talk-card.phone.tk-conv .tk-acts .btn { height: 44px; font-size: 15px; max-width: none; }
+.talk-card.phone.tk-conv .tk-mark { width: 72px; height: 72px; }
+.talk-card.phone.tk-conv .tk-said { font-size: 15px; }
 
 /* In the Chief of Staff's chat: a message said with Talk, marked so (Console.jsx UserText). */
 /* On your message's own colour, so in its ink, a little quieter. */

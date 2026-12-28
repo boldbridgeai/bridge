@@ -63,8 +63,10 @@ export function soundOf(wav) {
 }
 
 // Plays one, starting no sooner than `from` (the mixer's time): { start, end (its times), done: a
-// promise (true once it has all been heard), heard(): how much of it has been, 0 to 1, stop() }. A browser that won't
-// let the page make sound (no tap yet) is said, not waited for.
+// promise (true once it has all been heard), heard(): how much of it has been, 0 to 1, stop(), pause(), resume() }.
+// Paused, it goes quiet at once and keeps its place; going on, it picks up a moment before that, as a
+// person does. A browser that won't let the page make sound (no tap yet) is said, not waited for.
+const BACK = 0.3 // seconds said again as it goes on
 export async function playSound(buffer, { from = 0 } = {}) {
   const c = context()
   clearTimeout(resting)
@@ -72,26 +74,97 @@ export async function playSound(buffer, { from = 0 } = {}) {
     await Promise.race([c.resume().catch(() => {}), new Promise((r) => { setTimeout(r, 1500) })])
     if (c.state !== 'running') throw new Error('This browser holds sound back until you click or tap the page')
   }
-  const s = c.createBufferSource()
-  const g = c.createGain()
-  s.buffer = buffer
-  s.connect(g)
-  g.connect(out)
-  const start = Math.max(from, c.currentTime + 0.005)
-  s.start(start)
-  const end = start + buffer.duration
+  let s, g, at // what's playing, and the mixer's time its first sample would have been at
   let stopped = null
-  const share = (t) => Math.max(0, Math.min(1, (t - start) / buffer.duration))
-  const done = new Promise((resolve) => { s.onended = () => { g.disconnect(); resolve(stopped == null) } })
+  let paused = null
+  let finish
+  const done = new Promise((resolve) => { finish = resolve })
+  const share = (t) => Math.max(0, Math.min(1, (t - at) / buffer.duration))
+  const begin = (when, offset) => {
+    const mine = c.createBufferSource()
+    const gain = c.createGain()
+    s = mine
+    g = gain
+    s.buffer = buffer
+    s.connect(g)
+    g.connect(out)
+    if (offset) { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(1, when + FADE) }
+    s.start(when, offset)
+    at = when - offset
+    played.push({ buffer, at, until: at + buffer.duration })
+    s.onended = () => { gain.disconnect(); if (s === mine && paused == null) finish(stopped == null) }
+  }
+  const quiet = (t) => {
+    g.gain.cancelScheduledValues(t)
+    g.gain.setValueAtTime(1, t)
+    g.gain.linearRampToValueAtTime(0, t + FADE)
+    const p = played.at(-1)
+    if (p) p.until = Math.min(p.until, t + FADE)
+    try { s.stop(Math.max(t + FADE, at)) } catch { /* it had ended */ }
+  }
+  while (played.length > 8) played.shift()
+  const start = Math.max(from, c.currentTime + 0.005)
+  begin(start, 0)
   return {
-    start, end, done,
-    heard: () => share(stopped ?? c.currentTime),
+    start, done,
+    get end() { return at + buffer.duration },
+    heard: () => share(stopped ?? paused ?? c.currentTime),
     stop() {
       if (stopped != null) return
-      stopped = c.currentTime
-      g.gain.setValueAtTime(1, stopped)
-      g.gain.linearRampToValueAtTime(0, stopped + FADE)
-      try { s.stop(Math.max(stopped + FADE, start)) } catch { /* it had ended */ }
+      stopped = paused ?? c.currentTime
+      if (paused == null) quiet(stopped); else finish(false)
+    },
+    pause() {
+      if (stopped != null || paused != null || c.currentTime >= at + buffer.duration) return
+      paused = c.currentTime
+      quiet(paused)
+    },
+    resume() {
+      if (stopped != null || paused == null) return
+      const place = Math.max(0, paused - at - BACK)
+      paused = null
+      begin(c.currentTime + 0.005, place)
     },
   }
 }
+
+// A short clip that comes with the app (a voice's sample), as the mixer has it.
+export async function clipOf(url) {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('The sample didn\'t load')
+  const c = context()
+  if (!c) throw new Error('This browser can\'t play sound')
+  const b = await res.arrayBuffer()
+  // (With both, for a WebKit whose own promise comes only with later versions.)
+  return new Promise((resolve, reject) => { c.decodeAudioData(b, resolve, () => reject(new Error('The sample couldn\'t be played here')))?.catch?.(() => {}) })
+}
+
+// How loud what was just played was (the loudest 20 ms of the last `back` seconds, as it reached the
+// speaker): what the microphone may still hear of it (ears.js).
+const played = [] // { buffer, at, until }, on the mixer's clock
+const loud = new WeakMap() // a sound -> its level, 20 ms at a time
+function levels(b) {
+  let l = loud.get(b)
+  if (l) return l
+  const x = b.getChannelData(0)
+  const n = Math.round(b.sampleRate * 0.02)
+  l = new Float32Array(Math.ceil(x.length / n))
+  for (let i = 0; i < l.length; i++) { let e = 0; const to = Math.min(x.length, (i + 1) * n); for (let j = i * n; j < to; j++) e += x[j] * x[j]; l[i] = Math.sqrt(e / n) }
+  loud.set(b, l)
+  return l
+}
+export function justPlayed(back = 0.4) {
+  if (!ctx || ctx.state !== 'running') return 0
+  const now = ctx.currentTime - (ctx.outputLatency || 0)
+  let most = 0
+  for (const p of played) {
+    const a = Math.max(p.at, now - back)
+    const b = Math.min(p.until, now)
+    if (b <= a) continue
+    const l = levels(p.buffer)
+    for (let i = Math.max(0, Math.floor((a - p.at) / 0.02)); i <= (b - p.at) / 0.02 && i < l.length; i++) if (l[i] > most) most = l[i]
+  }
+  return most
+}
+// How loud it is right now, for the card's moving bars.
+export const playingNow = () => justPlayed(0.06)

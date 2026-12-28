@@ -157,7 +157,7 @@ export const SETTINGS = [
   ...at('spoken', [
     ['talk', tx('Talk to Chief of Staff'), 'talk to it have a conversation talk voice push to talk chief of staff conversation speak ask out loud hands free'],
     ['talk-key', tx('Talk key'), 'push to talk key talk key shortcut hold control shift space', { when: 'wide', near: 'talk' }],
-    ['talk-follow', tx('Listen for a follow-up'), 'keep listening follow up listen conversation hands free keep talking', { near: 'talk' }],
+    ['talk-follow', tx('Conversations'), 'talk back and forth voice mode keep listening follow up listen conversation hands free keep talking interrupt', { near: 'talk' }],
     ['talk-reports', tx('Say reports aloud'), 'tell me out loud reports aloud spoken update helper finished stuck', { near: 'talk' }],
     ['spoken-answers', tx('Spoken Answers'), 'read answers aloud text to speech change voice natural voice robotic read aloud voice speed pace speak answers talk out loud speaking'],
   ]),

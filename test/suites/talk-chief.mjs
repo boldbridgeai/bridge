@@ -19,8 +19,8 @@
 //   aloud, and isn't with spoken reports off.
 //   In the browser: Talk in the top bar held: the card over what's on screen, your words, its answer
 //   read aloud (light and dark); in the Chief of Staff's chat, your words marked as said, without the
-//   snapshot; then it listens for a follow-up with no press, and with nothing said
-//   it ends; a follow-up said goes to the same Chief of Staff; "thanks" ends it. Sentences read as
+//   snapshot; then the microphone is off and the card goes in a while (tapped, it's a conversation:
+//   talk-converse.mjs); held again, to the same Chief of Staff; "thanks" ends it. Sentences read as
 //   they're written, never before they're finished, with what it's doing meanwhile. A send held
 //   while you talk: said, shown with Stop and Send now (and in another window), stopped by Stop or
 //   by saying "stop", sent by Send now or once its three seconds are up. A helper's report said
@@ -433,7 +433,7 @@ try {
   }
   const toChief = async (pg) => { await pg.waitForSelector('.rail-nav-btn', { timeout: 20000 }); await pg.locator('.rail-chief').click(); await pg.locator('.ask-bar').waitFor({ timeout: 15000 }) }
 
-  // The top bar's Talk: the card, its answer aloud, then a follow-up with no press.
+  // The top bar's Talk: the card, its answer aloud, then nothing listening.
   for (const mode of ['light', 'dark']) {
     await part(`${mode}: Talk in the top bar`, async () => {
       const { ctx, p, errors } = await page(b, kit.url, { mode, before })
@@ -458,10 +458,10 @@ try {
       ok(!!got, `${mode}: let go: said to the Chief of Staff`, chiefGot().slice(n0).map((x) => x.text.slice(0, 60)))
       ok(!!(await until(async () => (await spoken(p)).includes('Noted.'), 15000, 200)) && /How is the payments agent doing/.test(await card(p).locator('.talk-you').innerText()) && /Noted\./.test(await card(p).locator('.talk-answer').innerText()), `${mode}: your words and its answer in the card, its answer read aloud`, await spoken(p))
       await shot(p, `${tag}talk-chief-card-${mode}`)
-      // Listening for a follow-up, with no press; nothing said: it ends.
-      ok(!!(await until(async () => /Listening for a follow-up/.test(await lineOf(p)) && await p.locator('.talk-card[data-mic="listening"]').count(), 8000, 100)), `${mode}: then it listens for a follow-up by itself`, await lineOf(p))
-      await shot(p, `${tag}talk-chief-follow-${mode}`)
-      ok(!!(await until(async () => !(await card(p).count()), 14000, 200)), `${mode}: nothing said for a while: the conversation ends`)
+      // One question, so nothing listens after it; the card says how to go on, and goes in a while.
+      ok(!!(await until(async () => /Tap Talk for a conversation, or hold it to ask one more thing/.test(await lineOf(p)), 8000, 100)) && await p.locator('.talk-card[data-mic="idle"]').count() === 1, `${mode}: then the microphone is off, and the card says how to go on`, await lineOf(p))
+      await p.mouse.move(400, 500)
+      ok(!!(await until(async () => !(await card(p).count()), 26000, 200)), `${mode}: left alone, the card goes`)
       ok(real(errors).length === 0, `${mode}: no page errors`, errors)
       await ctx.close()
     })
@@ -493,21 +493,21 @@ try {
     // In its chat: your words, marked as said, never what was copied for it (its pane ids among it).
     const bubble = await until(async () => { const x = await p.locator('.msg.user').last().innerText().catch(() => ''); return /What is blocked/.test(x) ? x : null }, 15000, 200)
     ok(!!bubble && /Said out loud/.test(bubble) && !/copied-|Agents by space|\[w\d+:/.test(bubble), 'in the Chief of Staff\'s chat: your words, marked as said, not the snapshot', bubble)
-    await until(async () => /Listening for a follow-up/.test(await lineOf(p)), 10000, 100)
-    // Someone talks, then stops: what they said goes, with nothing pressed.
+    await until(async () => /Tap Talk for a conversation/.test(await lineOf(p)), 10000, 100)
+    // Held again: one more thing.
     said.push('and the billing one')
     await p.evaluate(() => window.__talking(true))
-    await sleep(1200)
+    await holdOn(p, p.locator('.ask-bar .talk-btn'))
     await p.evaluate(() => window.__talking(false))
     const f = await until(() => chiefGot().slice(n0).find((x) => x.text.startsWith('(Said out loud) And the billing one.')), 15000, 200)
     const first = chiefGot().slice(n0).find((x) => x.text.startsWith('(Said out loud) What is blocked.'))
-    ok(!!f && f.session === first?.session, 'a follow-up said with nothing pressed: to the same Chief of Staff, in the same conversation', f && { first: first?.session, then: f.session })
+    ok(!!f && f.session === first?.session, 'held again: to the same Chief of Staff, in the same conversation', f && { first: first?.session, then: f.session })
     // "Thanks": the end, nothing sent.
-    await until(async () => /Listening for a follow-up/.test(await lineOf(p)), 10000, 100)
+    await until(async () => /Tap Talk for a conversation/.test(await lineOf(p)), 10000, 100)
     const n1 = chiefGot().length
     said.push('thanks')
     await p.evaluate(() => window.__talking(true))
-    await sleep(900)
+    await holdOn(p, p.locator('.ask-bar .talk-btn'), 900)
     await p.evaluate(() => window.__talking(false))
     ok(!!(await until(async () => !(await card(p).count()), 8000, 100)) && chiefGot().length === n1, '"thanks": it ends, and nothing more is sent')
     ok(real(errors).length === 0, 'no page errors', errors)
@@ -687,7 +687,7 @@ try {
     const sec = p.locator('.st-talk')
     await sec.locator('.dict-key').waitFor({ timeout: 10000 })
     const words = await sec.innerText()
-    ok(/Talk to Chief of Staff/.test(words) && /⌃⇧Space/.test(words) && /Change/.test(words) && /Turn off/.test(words) && /Works while Bridge AI is in the background/.test(words) && /Or hold one key/.test(words) && /Listen for a follow-up/.test(words) && /Say reports aloud/.test(words) && !(await sec.locator('select').count()), 'Settings › Meetings & Voice › Spoken Answers: the Talk key as dictation\'s is (Change, Turn off, from other apps, one key on its own), no list to pick from', words)
+    ok(/Talk to Chief of Staff/.test(words) && /⌃⇧Space/.test(words) && /Change/.test(words) && /Turn off/.test(words) && /Works while Bridge AI is in the background/.test(words) && /Or hold one key/.test(words) && /Conversations/.test(words) && /Say reports aloud/.test(words) && !(await sec.locator('select').count()), 'Settings › Meetings & Voice › Spoken Answers: the Talk key as dictation\'s is (Change, Turn off, from other apps, one key on its own), no list to pick from', words)
     ok(/⌃⇧Space/.test(await top.innerText()), 'the top bar\'s Talk shows it', await top.innerText())
     await shot(p, `${tag}talk-key-settings`)
     // Any key: recorded, kept, heard from other apps, and on the button.

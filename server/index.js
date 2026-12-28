@@ -268,6 +268,7 @@ import * as cuAgent from './cuagent.js'
 import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
 import * as talkJs from './talk.js'
+import { makeQuick, before as saidBefore } from './talkquick.js'
 
 ownDataFolder()
 // Meetings, transcripts, settings and keys: for you only, not other people with an account on this
@@ -427,6 +428,8 @@ const threads = makeThreads()
 const mainChief = (f) => f?.agents.find((a) => a.chief && a.thread?.main) || f?.agents.find((a) => a.chief)
 // Talk to Chief of Staff (talk.js): the sends it holds a moment while it answers something said out
 // loud, shown in every window (the fleet's talkSends), and its reports said aloud while you talk.
+const talkQuick = makeQuick()
+process.once('exit', () => talkQuick.stop())
 const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
@@ -2769,19 +2772,23 @@ const talkWords = (a) => {
   if (ask || reply) return { ask: ask?.text || null, reply: reply?.text || null }
   try { const p = preview(a); return p?.text ? (p.role === 'user' ? { ask: p.text } : { reply: p.text }) : null } catch { return null }
 }
+const talkSnap = (f, req) => {
+  const screen = typeof req.body?.screen === 'string' ? req.body.screen.slice(0, 200) : null
+  let tasks = []
+  try { tasks = chiefTasks.list().items || [] } catch { tasks = [] }
+  return talkJs.snapshot({ agents: shownFleet(f).agents, queue: f.queue, tasks, screen, words: talkWords })
+}
 // What you said: to the main Chief of Staff (started for it when it isn't running), with the
-// snapshot, marked said out loud through to when it goes in. { paneId, turn, at, queued, started }.
+// snapshot, marked said out loud through to when it goes in. before: what was said in this conversation
+// that it didn't hear (talkquick.js). { paneId, turn, at, queued, started }.
 app.post('/api/talk', wrap(async (req) => {
   talkPage(req)
   const words = String(req.body?.text || '').trim().slice(0, 4000)
   if (!words) throw Object.assign(new Error('Nothing was said'), { status: 400 })
-  const screen = typeof req.body?.screen === 'string' ? req.body.screen.slice(0, 200) : null
   return onlyOnce(cidOf(req), async () => {
     const f = await fleetView()
     const mate = mainChief(f)
-    let tasks = []
-    try { tasks = chiefTasks.list().items || [] } catch { tasks = [] }
-    const text = talkJs.compose(words, talkJs.snapshot({ agents: shownFleet(f).agents, queue: f.queue, tasks, screen, words: talkWords }))
+    const text = talkJs.compose(words, talkSnap(f, req), saidBefore(req.body?.before))
     talk.open()
     const r = await origin.asSpoken(() => (mate ? promptPane(mate.paneId, text, words) : chiefFor({ prompt: text, said: words })))
     const paneId = mate?.paneId || r.paneId
@@ -2790,6 +2797,35 @@ app.post('/api/talk', wrap(async (req) => {
     return { ok: true, paneId, turn: talk.turn(paneId, words), at: Date.now(), queued: !!r.queued, started: !mate }
   })
 }))
+// A conversation (src/voice/converse.js): its quick answers (talkquick.js) made ready as its microphone
+// opens and let go of as it ends, a question asked of them, and the answer as it's written (wait: held
+// till there's more of it than `seen`). What they can't answer the page sends on, by the route above.
+const talkConv = (req) => { const id = String(req.params.conv || ''); if (!/^[\w-]{6,64}$/.test(id)) throw Object.assign(new Error('Which conversation?'), { status: 400 }); return id }
+app.post('/api/talk/quick/:conv', wrap(async (req) => {
+  talkPage(req)
+  const id = talkConv(req)
+  if (req.body?.close === true) { talkQuick.close(id); return { ok: true } }
+  const f = await fleetView()
+  const mate = mainChief(f)
+  // (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
+  const held = mate && aiConsent.fromPhone() && !aiConsent.allowedIds().includes(aiConsent.ofAgent(mate.kind)?.id)
+  if (req.body?.open === true) {
+    talk.open()
+    return held ? { ready: false, why: 'consent' } : talkQuick.open(id, mate)
+  }
+  const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 4000)
+  if (!text) throw Object.assign(new Error('Nothing was said'), { status: 400 })
+  return { id: held ? null : await talkQuick.ask(id, { text, snap: talkSnap(f, req), said: req.body?.before }) }
+}))
+// How long an answer took to be heard, from the end of your words, in ms: written in this computer's log, no words.
+app.post('/api/talk/times', wrap((req) => {
+  talkPage(req)
+  const n = (k) => Math.max(0, Math.min(600_000, Math.round(Number(req.body?.[k]) || 0)))
+  console.log(`Talk: heard ${n('sound')} ms after your last word: ${n('sure')} to be sure you'd finished (${n('text')} of it turning it into text), first words at ${n('words')} (${req.body?.by === 'quick' ? 'a quick answer' : 'passed to the Chief of Staff'})`)
+  return { ok: true }
+}))
+app.get('/api/talk/quick/:conv/:id', wrap((req) => { talkPage(req); talkConv(req); return talkQuick.answer(req.params.id, { seen: Number(req.query.seen) || 0, waitMs: Math.min(8000, Number(req.query.wait) || 0) }) }))
+app.delete('/api/talk/quick/:conv/:id', wrap((req) => { talkPage(req); talkConv(req); talkQuick.drop(req.params.id); return { ok: true } }))
 // How it's going: the Chief of Staff's state, the sends held now, the answer to what you said (turn)
 // as it's written, and reports to say aloud since a time (since). open=1: a conversation is open
 // on this device, so reports go aloud for a while yet.
@@ -4318,7 +4354,7 @@ app.post('/api/transcribe', express.raw({ type: () => true, limit: '30mb' }), as
   try {
     const heard = await voice.transcribe(req.body, req.headers['content-type'], { more: dictation.hints(dictationSources), via: typeof req.query.via === 'string' && req.query.via ? req.query.via.slice(0, 40) : null })
     if (res.destroyed && req.headers['x-bridge-dictation'] === '1' && heard?.text?.trim()) await dictations.add({ text: heard.text, how: null, place: 'field', ms: Math.round((Math.max(0, req.body.length - 44) / 2 / 16000) * 1000) }).then(toMemory).catch(() => {})
-    res.json(heard); counts.add('voice.transcribed')
+    res.json(heard); if (!req.headers['x-bridge-talk']) counts.add('voice.transcribed') // (a conversation asks at each pause)
   } catch (e) {
     // Counted by its cause (failures.js), but not one waiting on something to set up first: a model
     // to download, whisper, ffmpeg.
@@ -8573,7 +8609,7 @@ app.get('/api/config', (req, res) => res.json({
   ask: cfg.ask || {},
   // Settings › Meetings & Voice › Spoken Answers › Talk to Chief of Staff (talk.js): the Talk key
   // ('off', or the key), the other of your keys it is too (it isn't used then), whether it's heard from other apps, listening for a follow-up, and reports said aloud.
-  talk: { key: talkPicked() || 'off', clash: talkClash(), background: talkBackground(), follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false },
+  talk: { key: talkPicked() || 'off', clash: talkClash(), background: talkBackground(), follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false, ...(Number(process.env.BRIDGE_TALK_QUIET_MS) ? { quietMs: Number(process.env.BRIDGE_TALK_QUIET_MS) } : {}) },
   docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
   focus: focusOf(), // Focus (BR-215): on, and since when, the same in every window and on your phones
