@@ -59,9 +59,12 @@ function unquoted(line) {
   }
 }
 function ownWords(text) {
-  const at = text.startsWith('Attached: ') ? 0 : text.lastIndexOf('\n\nAttached: ')
+  const all = text.replace(/\r\n?/g, '\n')
+  const at = all.startsWith('Attached: ') ? 0 : all.lastIndexOf('\n\nAttached: ')
   let fence = null
-  return (at < 0 ? text : text.slice(0, at)).split('\n').filter((l) => {
+  // (An earlier message's own Attached: line, when it's changed and more is attached, too.)
+  return (at < 0 ? all : all.slice(0, at)).split('\n').filter((l, i, a) => {
+    if (!fence && l.startsWith('Attached: ') && (!i || !a[i - 1].trim())) return false
     const f = FENCE.exec(l)
     if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null; return false }
     if (f) { fence = f[1]; return false }
@@ -93,7 +96,7 @@ export function codeBlock(text) {
 export const endsInFence = (text) => /(?:^|\n)\s*(?:`{3,}|~{3,})$/.test(String(text || '').trimEnd().slice(-400))
 export function openFence(text) {
   let fence = null
-  for (const l of String(text || '').split('\n')) {
+  for (const l of String(text || '').split(/\r\n?|\n/)) {
     const f = FENCE.exec(l)
     if (!f) continue
     if (!fence) fence = f[1]
