@@ -160,7 +160,7 @@ await part('the model you named', async () => {
     if (!up) return req.socket.destroy()
     let b = ''; req.on('data', (c) => { b += c }); req.on('end', () => {
       const send = (o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)) }
-      if (req.url === '/api/tags') return send({ models: [{ name: 'harbor-local:8b', model: 'harbor-local:8b', details: { parameter_size: '8B' } }] })
+      if (req.url === '/api/tags') return send({ models: [{ name: 'harbor-local:8b', model: 'harbor-local:8b', details: { parameter_size: '8B' } }, { name: 'harbor-big:120b-cloud', model: 'harbor-big:120b-cloud', details: { parameter_size: '120B' } }] })
       if (req.url === '/api/show') return send({ model_info: { 'llama.context_length': 65536 }, capabilities: ['completion'], details: { parameter_size: '8B' } })
       if (req.url === '/api/ps') return send({ models: [{ name: 'harbor-local:8b', context_length: 65536 }] })
       const x = JSON.parse(b || '{}'), all = (x.messages || []).map((m) => m.content).join('\n')
@@ -176,6 +176,8 @@ await part('the model you named', async () => {
     await s.settled(4)
     const plan = await s.me(`/insights/story/plan?who=${encodeURIComponent(LOCAL)}`)
     ok(plan.ok && plan.local && !plan.reader, 'one on this computer, picked: it all stays here', plan)
+    const far = await s.me(`/insights/story/plan?who=${encodeURIComponent('ollama:harbor-big:120b-cloud')}`)
+    ok(far.local === false && far.at === 'Ollama\'s servers', 'one listed with those that runs on Ollama\'s servers isn\'t said to stay here', far)
     const r = await s.write({ who: LOCAL, takes: plan.takes })
     ok(r.report?.who === LOCAL && here.length >= 2 && !cloud.sent.length, 'and it does', [r.error, r.refused?.message, here.length, cloud.sent.length])
     // Not running: said, and nothing goes to another.

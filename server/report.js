@@ -68,6 +68,7 @@ const keptSides = () => { try { return fs.readdirSync(dataFile('insights', 'side
 // ai (index.js): models({ fresh }) -> [{ id, label, via }]; can(id): it can be asked with nothing it can
 // do but answer; first() -> the model a report is written with when none was picked; small(id, { own }) ->
 // { id, model } who takes the notes for it (own: never another provider's); provider(id) -> whose it is;
+// at(id) -> where one that's listed as local runs, when that isn't this computer, or null;
 // reply(id, messages, opts) -> { text, usage }; context(id) -> what a model here reads at a time, or null;
 // name(id, model) -> what it's called.
 // found(side) -> what the rules found last there; meetings() -> meetinsights.js forFindings, or null;
@@ -132,7 +133,7 @@ function choose(talks, all, { p, most, since = null, alone = false }) {
 // ---------- Which models ----------
 const gone = (id, model, what) => {
   const name = o.ai.name(id, model)
-  return Object.assign(fail(o.ai.local(id) ? `${name} isn't running on this computer, so nothing was sent.` : `${name} can't be used just now, so nothing was sent.`, 409, 'missing'), { data: { model: name, what } })
+  return Object.assign(fail(o.ai.local(id) && !o.ai.at(id) ? `${name} isn't running on this computer, so nothing was sent.` : `${name} can't be used just now, so nothing was sent.`, 409, 'missing'), { data: { model: name, what } })
 }
 // can: the ones that may (a sign-in that can't be held to answering isn't one, nor Claude Code on a side
 // with no account of it); not: those left out, by provider, for the page to say why.
@@ -141,7 +142,7 @@ async function modelsFor(side, fresh = false) {
   const may = (m) => o.ai.can(m.id) && (m.id !== 'cli:claude' || !!side.claude)
   return { can: all.filter(may), shut: new Set(all.filter((m) => !may(m)).map((m) => m.id)), not: [...new Set(all.filter((m) => !may(m)).map((m) => o.ai.provider(m.id)))] }
 }
-const named = (id, model) => ({ id, ...(model ? { model } : {}), local: o.ai.local(id), label: o.ai.name(id, model) })
+const named = (id, model) => ({ id, ...(model ? { model } : {}), local: o.ai.local(id), at: o.ai.at(id), label: o.ai.name(id, model) })
 // ask: { who, takes } as you've just agreed to, or neither for the last report's own. -> { id, label,
 // local, takes: { id, model, label, local }, before: who took them last, when that's another provider's }, or why not.
 async function pick(side, { who = null, takes = null } = {}, { fresh = false, propose = false } = {}) {
@@ -185,8 +186,8 @@ export async function plan(id = null, { side: at = null } = {}) {
   const writes = Math.min(most, ask.WRITER_BASE + 900 + used.reduce((n, c) => n + ask.noteSize(c), 0)) + (w.id === 'cli:claude' ? 800 : 0) + WRITTEN
   const small = w.local && most < LEAST - 4000
   return {
-    ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: w.local && w.takes.local, takes: w.takes.id, can: w.can, reader: w.takes.label === w.label ? null : w.takes.label,
-    ...(w.takes.provider !== w.provider || w.before ? { elsewhere: w.takes.provider, here: w.takes.local } : {}), ...(w.before ? { before: w.before } : {}), not: w.not,
+    ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: [w, w.takes].every((m) => m.local && !m.at), ...(w.at ? { at: w.at } : {}), takes: w.takes.id, can: w.can, reader: w.takes.label === w.label ? null : w.takes.label,
+    ...(w.takes.provider !== w.provider || w.before ? { elsewhere: w.takes.provider, here: w.takes.local && !w.takes.at } : {}), ...(w.before ? { before: w.before } : {}), not: w.not,
     ...(side.several && (w.id === 'cli:claude' || w.takes.id === 'cli:claude') ? { account: side.name } : {}), meetings: isUsual(side) && o.met(),
     tokens: reads + writes, new: todo.length, reads: used.length, of,
   }

@@ -611,6 +611,16 @@ async function converse(model, messages, { signal, tools, system }) {
 // before they answer (Qwen3.5 and others) are asked not to for Bridge AI's own jobs, which would
 // otherwise wait on minutes of reasoning nobody reads; a chat leaves that to the model.
 export const isLocal = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
+// Where one of those runs, when that isn't this computer: an Ollama or LM Studio at another address, or
+// one of Ollama's cloud models, which it lists beside your own. null: here.
+export function runsAt(id) {
+  const [, app, name = ''] = /^(ollama|lmstudio):(.*)$/.exec(String(id || '')) || []
+  if (!app) return null
+  if (app === 'ollama' && /[:-]cloud$/i.test(name)) return 'Ollama\'s servers'
+  let host = ''
+  try { host = new URL(app === 'ollama' ? OLLAMA() : LMSTUDIO()).hostname.replace(/^\[|\]$/g, '') } catch { return null }
+  return /^(localhost|127(\.\d+){3}|0\.0\.0\.0|::1|::)$/i.test(host) ? null : host
+}
 // Where a model's requests go when its address is one set in Settings or the keys file (OpenAI's,
 // Z.ai's, LM Studio's or Ollama's base URL, Azure's endpoint) rather than its provider's own: { route,
 // base, host } (Computer Use sends the screen only to one the person allowed at the computer:
