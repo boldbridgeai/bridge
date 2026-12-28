@@ -1,5 +1,7 @@
 // What the one card is shown for smart-card.mjs: made-up agents, meetings and names, in the shapes the
 // app has them (the card's rules: src/card/cardof.js), and its page with them for answers.
+import { fromNeeds } from '../../server/home.js'
+
 export const ago = (min) => new Date(Date.now() - min * 60_000).toISOString()
 const inMin = (min) => new Date(Date.now() + min * 60_000).toISOString()
 
@@ -66,6 +68,8 @@ export async function answersFor(ctx, state) {
     const to = { '/calls': S.calls, '/needs-you': S.needs, '/agent-map': S.map, '/tools/jobs': S.jobs, '/quota': S.quota, '/passit': S.passit, '/agent-kinds': S.kinds }[p]
     asked.push([m, u.pathname, sent(r.request())])
     if (m === 'GET' && to !== undefined) return r.fulfill({ json: to })
+    // (Home's list of the same: the count on the phone's icon is Home's while Home is on.)
+    if (m === 'GET' && p === '/home' && S.needs) return r.fetch().then(async (x) => r.fulfill({ json: { ...await x.json(), ...S.needs, items: S.needs.items.map(fromNeeds) } })).catch(() => {})
     if (m === 'POST' && /\/(needs-you\/answer|prompt|restart)$/.test(p)) return r.fulfill({ json: S.answer || { ok: true } })
     return r.fallback()
   })

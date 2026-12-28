@@ -417,6 +417,19 @@ await part('on a phone', async () => {
       }
     }
     // The bar: the icon says what the menu bar's does.
+    {
+      const f = await phone('busy')
+      const said = await until(async () => { const n = await f.btn.getAttribute('aria-label'); return /\b5 need you\b/.test(n) && n }, 10000)
+      await f.open()
+      const head = (await f.box.locator('.gc-head').first().innerText()).replace(/\s+/g, ' ').trim()
+      ok(!!said && head === 'Needs You 5', 'what bots and other apps ask counts too: the same number on the icon and in the card', { icon: await f.btn.getAttribute('aria-label'), head })
+      await f.ctx.close()
+      const g = await phone('needs', { theme: 'forest' })
+      await g.p.locator('.card-btn-n').waitFor({ timeout: 15000 }).catch(() => {})
+      const on = await g.p.evaluate(() => { const n = document.querySelector('.card-btn-n'); return n && { ink: getComputedStyle(n).color, fill: getComputedStyle(n).backgroundColor } })
+      ok(on?.ink === 'rgb(255, 255, 255)' && on.fill !== 'rgba(0, 0, 0, 0)', "on a theme's own colored bar the count is filled, white on it, so it reads there", on)
+      await g.ctx.close()
+    }
     const c = await phone('needs')
     ok(!!(await until(async () => (await c.btn.getAttribute('aria-label')) === 'Bridge AI: 3 need you', 10000)) && (await c.btn.innerText()).trim() === '3', 'its icon has how many need you, and says so', await c.btn.getAttribute('aria-label'))
     ok(await c.p.locator('.topbar').locator('.needs-chip, .rec-pill, .focus-btn, .sound-btn').count() === 0, 'and the bar has no other chip for it')
