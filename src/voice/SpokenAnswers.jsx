@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import { api } from '../api.js'
-import { how, onVoices, prefs, setPrefs, speaker, unlock, choice, keyOf, tier, basic, naturalKey, download } from './speak.js'
+import { how, onVoices, prefs, setPrefs, speaker, unlock, choice, keyOf, tier, basic, naturalKey, download, sampleOf } from './speak.js'
 import { restSound } from './player.js'
+import SampleButton from './SampleButton.jsx'
 import { t, tx } from '../i18n/index.js'
 import { More } from '../components/settings/Advanced.jsx'
 import './voice.css'
@@ -93,6 +94,7 @@ export default function SpokenAnswers() {
             <div key={x.id} className="st-note st-natural-ask" role="group" aria-label={t('Natural voices')}>
               {dl?.error && <span className="bad"><Icon name="alert" size={13} /> {t('The natural voices didn\'t download: {why}', { why: dl.error })}</span>}
               <span><b>{t('Natural voices')}</b> {t('{n} to choose from, made on your computer. One download of {size}, from Hugging Face.', { n: x.voices.length, size })}</span>
+              <span className="voice-try" role="group" aria-label={t('Hear the voices')}>{x.voices.filter((v) => sampleOf(v.name)).map((v) => <SampleButton key={v.key} name={v.name} className="voice-chip" onError={setErr}>{v.name}</SampleButton>)}</span>
               <span className="st-natural-acts">
                 <button type="button" className={`btn small${c?.kind === 'system' && !basic(c.voice) ? '' : ' primary'}`} disabled={busy} onClick={() => get(x)}><Icon name="download" size={12} /> {dl?.error ? t('Try again') : t('Download')}</button>
                 <span className="muted small">{t('{model} by {by}, {license}', { model: x.label, by: x.by, license: x.license })}</span>
