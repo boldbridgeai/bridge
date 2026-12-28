@@ -27,8 +27,9 @@ export function shareRoom({ width, railW, railOpen, railKept = false, todayW, to
   const kept = railOpen && railKept // the sidebar doesn't fold
   const both = CHAT_MIN + BESIDE_MIN + EDGE
   const todayFits = left(kept, true) >= WORK_MIN
-  let showToday = today && left(kept || (railOpen && !todayAsked), true) >= WORK_MIN
-  if (showToday && beside && besideLast && left(kept, true) < both && left(kept, false) >= both) showToday = false
+  const beforeIt = left(kept || (railOpen && !todayAsked), true) // what Today leaves, where it may
+  let showToday = today && beforeIt >= WORK_MIN
+  if (showToday && beside && (besideLast || !todayAsked) && beforeIt < both && left(kept, false) >= both) showToday = false
   const besideShown = beside && left(kept, showToday) >= both
   return { rail: railOpen && (kept || left(true, showToday) >= (besideShown ? EASY : WORK_MIN)), today: showToday, todayFits, beside: besideShown }
 }

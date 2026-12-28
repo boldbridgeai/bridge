@@ -37,6 +37,10 @@ const { ok, done } = checks('right-side')
   ok(!at(1076, { beside: true, today: true, todayAsked: true, besideLast: true }).today, 'Changes opened last: Today waits')
   ok(at(1076, { beside: true, today: true, todayAsked: true }).today, 'Today opened last: it shows')
   ok(!at(1156, { today: true }).today && at(1156, { today: true }).rail, 'a Today left open by an older version, with no room beside the sidebar, waits: the sidebar stays')
+  const left = at(1416, { today: true, beside: true })
+  ok(!left.today && left.rail && left.beside, 'left open by an older version beside an agent left on Files, at 1440: it waits, and the sidebar and the chat have their room', left)
+  ok(at(1416, { today: true, beside: true, todayAsked: true }).today, 'and shows there once it\'s asked for')
+  ok(at(1716, { today: true, beside: true }).today && at(1716, { today: true, beside: true }).rail, 'where all fit, all show')
   ok(at(1156, { today: true, todayAsked: true }).today && !at(1156, { today: true, todayAsked: true }).rail, 'opened with its button there, it shows and the sidebar folds')
 }
 

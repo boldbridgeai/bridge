@@ -254,6 +254,13 @@ export function NextMeetingRow({ onClick, recording = null }) {
 export function TodayButton({ open, onClick, recording = null, nowOnly = false }) {
   const { now, cur, next, title, soon } = useNextMeeting({ recording, nowOnly })
   const [moved, setMoved] = useState(todayMoved)
+  // (It's over a tab in a narrow window: away after half a minute in view, and there when Bridge AI is next opened.)
+  useEffect(() => {
+    if (!moved || open) return undefined
+    let left = 30
+    const id = setInterval(() => { if (!document.hidden && --left <= 0) setMoved(false) }, 1000)
+    return () => clearInterval(id)
+  }, [moved, open])
   const press = () => { if (moved) { todayMovedSeen(); setMoved(false) } onClick() }
   const what = t('Today: your schedule, mail, routines, usage and more')
   return (
@@ -265,7 +272,7 @@ export function TodayButton({ open, onClick, recording = null, nowOnly = false }
           : next ? <span><b>{fmt(next.start)}</b> <span className="meet-title">{shortTitle(next.title)}</span> <small>{t('in {time}', { time: dur(new Date(next.start) - now) })}</small></span>
             : <span><b>{t('Today')}</b></span>}
       </button>
-      {moved && <span className="today-moved" role="status"><button type="button" onClick={() => { todayMovedSeen(); setMoved(false) }}>{t('Today is here now')}</button></span>}
+      {moved && !open && <span className="today-moved" role="status"><button type="button" onClick={() => { todayMovedSeen(); setMoved(false) }}>{t('Today is here now')}</button></span>}
     </span>
   )
 }

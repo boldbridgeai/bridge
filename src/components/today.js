@@ -22,7 +22,8 @@ export const takeMailDo = () => { const w = pendingMail; pendingMail = null; ret
 
 // Through 3.30 a strip of icons at the right of the window opened Today and its cards; now its button
 // in the top bar does (Agenda.jsx TodayButton). Someone who had the strip is told where it went, once,
-// by a line at the button: gone when it's clicked, or after a day. Anyone new never sees it.
+// by a line at the button (not while Today is open), for half a minute each time Bridge AI opens: gone
+// when it's clicked, or after a day. Anyone new never sees it.
 const MOVED = 'cc-today-moved' // when it was first said (0: said, or nothing to say)
 const DAY = 864e5
 if (store.get(MOVED, null) == null) store.set(MOVED, keysOf('cc-layout').length || store.get('cc-ws', null) ? Date.now() : 0)
