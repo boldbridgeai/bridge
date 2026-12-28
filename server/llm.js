@@ -7,8 +7,8 @@
 //   A model is downloaded only when you click Download in Open Models (or where Tidy what I say
 //   needs it), never at setup or start: from Hugging Face, paused and carried on when you like,
 //   checked against its SHA-256 before it gets its name, with room for it checked first, as speech
-//   models are (speech.js). Hugging Face is asked (hfhub.js) only when you search, press Trending or
-//   look into one of its models.
+//   models are (speech.js). Hugging Face is asked (hfhub.js) only when you search it, look into one of
+//   its models or download one: the list itself is catalogue().
 //   llama-server starts the first time something asks the model: a process of its own, so loading
 //   the model and writing an answer never run on the server's thread, on 127.0.0.1 with a key made
 //   up for that run and handed over in its environment, not on its command line (by default it
@@ -44,7 +44,7 @@ import { placeEn } from '../shared/places.js'
 import * as letGo from './letgo.js'
 import * as hub from './hfhub.js'
 import { NOT_TALK, RUNS } from './gguf.js'
-import { PACE, allOnCard, bytesOf, fitOf, gpuKind, inWords, isSlow, largestGB, memoryFor, mostContext, pagesOf, roomToStart, spareMB, speedRange, tokensPerSecond, wordsOf } from './modelfit.js'
+import { PACE, allOnCard, bytesOf, cardFor, fitOf, gpuKind, inWords, isSlow, largestGB, memoryFor, mostContext, needsFor, pagesOf, roomToStart, sizeGB, spareMB, speedRange, tokensPerSecond, wordsOf } from './modelfit.js'
 
 // Curated US open-source models, for computers with 8 GB of memory to 96 and more, smallest first. Each is pinned to a verified Hugging Face commit revision, exact byte
 // size, and LFS SHA-256 checksum, and runs on llama.cpp b11960+.
@@ -68,25 +68,25 @@ import { PACE, allOnCard, bytesOf, fitOf, gpuKind, inWords, isSlow, largestGB, m
 export const MODELS = [
   // ---------- 8 GB tier (runs on CPU or GPU) ----------
   {
-    id: 'gemma-4-e2b', label: 'Gemma 4 E2B', by: 'Google', license: 'Apache-2.0', mb: 2841, billions: 5.1, active: 2.3, context: 131072, memGB: 8, gpu: false, pick: true,
+    id: 'gemma-4-e2b', label: 'Gemma 4 E2B', by: 'Google', license: 'Apache-2.0', out: '2026-03-02', mb: 2841, billions: 5.1, active: 2.3, context: 131072, memGB: 8, gpu: false, pick: true,
     good: ['quick', 'writing'], cache: { per: 6144, slide: 12288, window: 512 },
     repo: 'ggml-org/gemma-4-E2B-it-GGUF', rev: '6938c58e698502037401a5f19f6905f2fb2f7dee',
     files: [{ name: 'gemma-4-E2B-it-Q4_0.gguf', bytes: 2841481184, sha256: '8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52' }],
   },
   {
-    id: 'llama-3.2-3b', label: 'Llama 3.2 3B', by: 'Meta', license: 'Llama 3.2', mb: 2019, billions: 3.2, active: 3.2, context: 131072, memGB: 8, gpu: false,
+    id: 'llama-3.2-3b', label: 'Llama 3.2 3B', by: 'Meta', license: 'Llama 3.2', out: '2024-09-18', mb: 2019, billions: 3.2, active: 3.2, context: 131072, memGB: 8, gpu: false,
     good: ['quick', 'writing'], cache: { per: 114688, slide: 0, window: 0 },
     repo: 'bartowski/Llama-3.2-3B-Instruct-GGUF', rev: '5ab33fa94d1d04e903623ae72c95d1696f09f9e8',
     files: [{ name: 'Llama-3.2-3B-Instruct-Q4_K_M.gguf', bytes: 2019377696, sha256: '6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff' }],
   },
   {
-    id: 'granite-4.2-3b', label: 'Granite 4.2 3B', by: 'IBM', license: 'Apache-2.0', mb: 2244, billions: 3.7, active: 3.7, context: 131072, memGB: 8, gpu: false,
+    id: 'granite-4.2-3b', label: 'Granite 4.2 3B', by: 'IBM', license: 'Apache-2.0', out: '2026-08-07', mb: 2244, billions: 3.7, active: 3.7, context: 131072, memGB: 8, gpu: false,
     good: ['quick', 'summaries'], cache: { per: 81920, slide: 0, window: 0 },
     repo: 'ibm-granite/granite-4.2-3b-GGUF', rev: 'c40945d71cd90f249a56985e8155551a9188dc30',
     files: [{ name: 'granite-4.2-3b-Q4_K_M.gguf', bytes: 2244011552, sha256: 'e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5' }],
   },
   {
-    id: 'phi-4-mini', label: 'Phi-4 Mini', by: 'Microsoft', license: 'MIT', mb: 2492, billions: 3.8, active: 3.8, context: 131072, memGB: 8, gpu: false,
+    id: 'phi-4-mini', label: 'Phi-4 Mini', by: 'Microsoft', license: 'MIT', out: '2025-02-19', mb: 2492, billions: 3.8, active: 3.8, context: 131072, memGB: 8, gpu: false,
     good: ['quick', 'reasoning'], cache: { per: 131072, slide: 0, window: 0 },
     repo: 'unsloth/Phi-4-mini-instruct-GGUF', rev: '78eb92a46fc37e6b524df991ed9aca9bc6aa7b80',
     files: [{ name: 'Phi-4-mini-instruct-Q4_K_M.gguf', bytes: 2491874272, sha256: '88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a' }],
@@ -94,25 +94,25 @@ export const MODELS = [
 
   // ---------- 16 GB GPU tier ----------
   {
-    id: 'gemma-4-e4b', label: 'Gemma 4 E4B', by: 'Google', license: 'Apache-2.0', mb: 4591, billions: 8, active: 4.5, context: 131072, memGB: 16, gpu: true, pick: true,
+    id: 'gemma-4-e4b', label: 'Gemma 4 E4B', by: 'Google', license: 'Apache-2.0', out: '2026-03-02', mb: 4591, billions: 8, active: 4.5, context: 131072, memGB: 16, gpu: true, pick: true,
     good: ['writing', 'summaries'], cache: { per: 16384, slide: 40960, window: 512 },
     repo: 'ggml-org/gemma-4-E4B-it-GGUF', rev: 'a69f018d7678a2b9f5e705f8903d6fb29b9b25dc',
     files: [{ name: 'gemma-4-E4B-it-Q4_0.gguf', bytes: 4590807392, sha256: 'a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2' }],
   },
   {
-    id: 'llama-3.1-8b', label: 'Llama 3.1 8B', by: 'Meta', license: 'Llama 3.1', mb: 4921, billions: 8, active: 8, context: 131072, memGB: 16, gpu: true,
+    id: 'llama-3.1-8b', label: 'Llama 3.1 8B', by: 'Meta', license: 'Llama 3.1', out: '2024-07-18', mb: 4921, billions: 8, active: 8, context: 131072, memGB: 16, gpu: true,
     good: ['writing', 'summaries'], cache: { per: 131072, slide: 0, window: 0 }, hosted: 'meta-llama/Llama-3.1-8B-Instruct',
     repo: 'bartowski/Meta-Llama-3.1-8B-Instruct-GGUF', rev: 'bf5b95e96dac0462e2a09145ec66cae9a3f12067',
     files: [{ name: 'Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf', bytes: 4920739232, sha256: '7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c' }],
   },
   {
-    id: 'granite-4.2-8b', label: 'Granite 4.2 8B', by: 'IBM', license: 'Apache-2.0', mb: 5348, billions: 8.8, active: 8.8, context: 131072, memGB: 16, gpu: true,
+    id: 'granite-4.2-8b', label: 'Granite 4.2 8B', by: 'IBM', license: 'Apache-2.0', out: '2026-08-07', mb: 5348, billions: 8.8, active: 8.8, context: 131072, memGB: 16, gpu: true,
     good: ['reasoning', 'coding'], cache: { per: 163840, slide: 0, window: 0 },
     repo: 'ibm-granite/granite-4.2-8b-GGUF', rev: '40810e10af3567962da08f06a982d795f4238bd5',
     files: [{ name: 'granite-4.2-8b-Q4_K_M.gguf', bytes: 5347917952, sha256: '16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311' }],
   },
   {
-    id: 'gemma-4-12b', label: 'Gemma 4 12B', by: 'Google', license: 'Apache-2.0', mb: 7220, billions: 11.9, active: 11.9, context: 262144, memGB: 16, gpu: true,
+    id: 'gemma-4-12b', label: 'Gemma 4 12B', by: 'Google', license: 'Apache-2.0', out: '2026-05-23', mb: 7220, billions: 11.9, active: 11.9, context: 262144, memGB: 16, gpu: true,
     good: ['writing', 'long'], cache: { per: 16384, slide: 327680, window: 1024 },
     repo: 'ggml-org/gemma-4-12B-it-GGUF', rev: '501d13dba70e3c02b1b12c78fd9e6b08ad413960',
     files: [{ name: 'gemma-4-12B-it-Q4_0.gguf', bytes: 7219673216, sha256: '3712b9bd32cae83a22f67ee7a4466d8d7a4f21646ac8a07d19bf9418e8767a70' }],
@@ -120,13 +120,13 @@ export const MODELS = [
 
   // ---------- 24 GB GPU tier ----------
   {
-    id: 'phi-4', label: 'Phi-4 14B', by: 'Microsoft', license: 'MIT', mb: 8383, billions: 14.7, active: 14.7, context: 16384, memGB: 24, gpu: true,
+    id: 'phi-4', label: 'Phi-4 14B', by: 'Microsoft', license: 'MIT', out: '2024-12-11', mb: 8383, billions: 14.7, active: 14.7, context: 16384, memGB: 24, gpu: true,
     good: ['reasoning', 'writing'], cache: { per: 204800, slide: 0, window: 0 },
     repo: 'microsoft/phi-4-gguf', rev: '6edc2ef6664b739a8e11e62f2672ff6afe0c15ac',
     files: [{ name: 'phi-4-Q4_0.gguf', bytes: 8383418560, sha256: '367a3576b66530fac1cee6c3f47b52e7bbfb003de6cc18e2e2c9a2cc2ad89fe6' }],
   },
   {
-    id: 'gpt-oss-20b', label: 'GPT-OSS 20B', by: 'OpenAI', license: 'Apache-2.0', mb: 12110, billions: 20.9, active: 3.6, mix: true, context: 131072, memGB: 24, gpu: true, pick: true, reasoningEffort: true, agents: ['codex', 'claude'],
+    id: 'gpt-oss-20b', label: 'GPT-OSS 20B', by: 'OpenAI', license: 'Apache-2.0', out: '2025-08-04', mb: 12110, billions: 20.9, active: 3.6, mix: true, context: 131072, memGB: 24, gpu: true, pick: true, reasoningEffort: true, agents: ['codex', 'claude'],
     good: ['reasoning', 'coding'], cache: { per: 24576, slide: 24576, window: 128 }, hosted: 'openai/gpt-oss-20b',
     repo: 'ggml-org/gpt-oss-20b-GGUF', rev: '41e8a94d15d62070b36cf4553a0250717ecf46b8',
     files: [{ name: 'gpt-oss-20b-MXFP4.gguf', bytes: 12109566624, sha256: '27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901' }],
@@ -134,19 +134,19 @@ export const MODELS = [
 
   // ---------- 32 GB GPU tier ----------
   {
-    id: 'gemma-4-26b-a4b', label: 'Gemma 4 26B-A4B', by: 'Google', license: 'Apache-2.0', mb: 14618, billions: 25.2, active: 3.8, mix: true, context: 262144, memGB: 32, gpu: true, pick: true,
+    id: 'gemma-4-26b-a4b', label: 'Gemma 4 26B-A4B', by: 'Google', license: 'Apache-2.0', out: '2026-03-11', mb: 14618, billions: 25.2, active: 3.8, mix: true, context: 262144, memGB: 32, gpu: true, pick: true,
     good: ['writing', 'summaries', 'long'], cache: { per: 20480, slide: 204800, window: 1024 }, hosted: 'google/gemma-4-26B-A4B-it',
     repo: 'ggml-org/gemma-4-26B-A4B-it-GGUF', rev: '9cf8c8db0f83fb4582f15381f8fb1a7c1b0b9ca2',
     files: [{ name: 'gemma-4-26B-A4B-it-Q4_0.gguf', bytes: 14618145824, sha256: 'd208665ab1cd3a69f7a9a4bc59430e8448c8093d9b06334f566ac59d6d504a03' }],
   },
   {
-    id: 'nemotron-3.5-lightning-30b', label: 'Nemotron 3.5 Lightning 30B', by: 'NVIDIA', license: 'OpenMDW-1.1', mb: 18898, billions: 31.6, active: 3.5, mix: true, context: 262144, memGB: 32, gpu: true,
+    id: 'nemotron-3.5-lightning-30b', label: 'Nemotron 3.5 Lightning 30B', by: 'NVIDIA', license: 'OpenMDW-1.1', out: '2026-08-01', mb: 18898, billions: 31.6, active: 3.5, mix: true, context: 262144, memGB: 32, gpu: true,
     good: ['reasoning', 'long'], cache: { per: 6144, slide: 0, window: 0 }, hosted: 'nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16',
     repo: 'ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF', rev: '75d8aba6a80eb9481ae3802f39ed8abb06d6e2e0',
     files: [{ name: 'NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf', bytes: 18898091616, sha256: 'b09a3de2c7459c63590e23f4ddc52670d12dc7c28fd834e71cb6c917423b133b' }],
   },
   {
-    id: 'muse-glimmer-30b', label: 'Muse Glimmer 30B', by: 'Meta', license: 'Apache-2.0', mb: 19246, billions: 27.9, active: 27.9, context: 131072, memGB: 32, gpu: true,
+    id: 'muse-glimmer-30b', label: 'Muse Glimmer 30B', by: 'Meta', license: 'Apache-2.0', out: '2026-08-09', mb: 19246, billions: 27.9, active: 27.9, context: 131072, memGB: 32, gpu: true,
     good: ['reasoning', 'coding'], cache: { per: 13312, slide: 39936, window: 2048 }, hosted: 'meta-models/Muse-Glimmer-30B',
     repo: 'ggml-org/Muse-Glimmer-30B-GGUF', rev: '96ecc700c116fd2f173427a0518b0ad053666da0',
     files: [{ name: 'Muse-Glimmer-30B-Q4_K_M.gguf', bytes: 19246215104, sha256: '4d00a51abc32243c6a59253f727d9f6599936367e219f1c9dd5297d63a51b1b0' }],
@@ -154,19 +154,19 @@ export const MODELS = [
 
   // ---------- 48 GB and more ----------
   {
-    id: 'gemma-4-31b', label: 'Gemma 4 31B', by: 'Google', license: 'Apache-2.0', mb: 17992, billions: 30.7, active: 30.7, context: 262144, memGB: 48, gpu: true,
+    id: 'gemma-4-31b', label: 'Gemma 4 31B', by: 'Google', license: 'Apache-2.0', out: '2026-03-11', mb: 17992, billions: 30.7, active: 30.7, context: 262144, memGB: 48, gpu: true,
     good: ['writing', 'reasoning', 'long'], cache: { per: 81920, slide: 819200, window: 1024 }, hosted: 'google/gemma-4-31B-it',
     repo: 'ggml-org/gemma-4-31B-it-GGUF', rev: 'f39d380138390ea246513ff0f087352f3cfc3a1b',
     files: [{ name: 'gemma-4-31B-it-Q4_0.gguf', bytes: 17992313088, sha256: '031dc1c5fa9c5a0abbf3c39c5173fb2af65f5ac2dc2a090268561d3c72dcd834' }],
   },
   {
-    id: 'llama-3.3-70b', label: 'Llama 3.3 70B', by: 'Meta', license: 'Llama 3.3', mb: 42520, billions: 70.6, active: 70.6, context: 131072, memGB: 64, gpu: true, pick: true,
+    id: 'llama-3.3-70b', label: 'Llama 3.3 70B', by: 'Meta', license: 'Llama 3.3', out: '2024-11-26', mb: 42520, billions: 70.6, active: 70.6, context: 131072, memGB: 64, gpu: true, pick: true,
     good: ['writing', 'reasoning'], cache: { per: 327680, slide: 0, window: 0 }, hosted: 'meta-llama/Llama-3.3-70B-Instruct',
     repo: 'bartowski/Llama-3.3-70B-Instruct-GGUF', rev: 'b6c5c9f176f3279204034e1d16d393105e95cb88',
     files: [{ name: 'Llama-3.3-70B-Instruct-Q4_K_M.gguf', bytes: 42520398816, sha256: '32df3baccb556f9840059b2528b2dee4d3d516b24afdfb9d0c56ff5f63e3a664' }],
   },
   {
-    id: 'gpt-oss-120b', label: 'GPT-OSS 120B', by: 'OpenAI', license: 'Apache-2.0', mb: 63387, billions: 116.8, active: 5.1, mix: true, context: 131072, memGB: 96, gpu: true, pick: true, reasoningEffort: true,
+    id: 'gpt-oss-120b', label: 'GPT-OSS 120B', by: 'OpenAI', license: 'Apache-2.0', out: '2025-08-04', mb: 63387, billions: 116.8, active: 5.1, mix: true, context: 131072, memGB: 96, gpu: true, pick: true, reasoningEffort: true,
     good: ['reasoning', 'coding'], cache: { per: 36864, slide: 36864, window: 128 }, hosted: 'openai/gpt-oss-120b',
     repo: 'ggml-org/gpt-oss-120b-GGUF', rev: 'f59990363fbbb67f01bce03e5e7bf0929e3e320b',
     files: [{ name: 'gpt-oss-120b-MXFP4.gguf', bytes: 63387346208, sha256: '582bd40f6886200101f4c4ed9f25f3fe80cc14c86e9e2b37746cd8904a0c622d' }],
@@ -174,6 +174,7 @@ export const MODELS = [
 ]
 // The one that runs anywhere it's offered: what's offered at all depends on it.
 export const DEFAULT = 'gemma-4-e2b'
+const SMALLEST = MODELS.find((m) => m.id === DEFAULT)
 // How a model is named among the others (chatmodels.js): "bridge:<id>".
 export const idOf = (mid) => `bridge:${mid}`
 export const isOurs = (id) => /^bridge:/.test(String(id || ''))
@@ -207,6 +208,26 @@ export function allModels() {
   const seen = new Set(MODELS.map((m) => m.id))
   return [...MODELS, ...loadCustom().filter((m) => !seen.has(m.id))]
 }
+// The other open models people get most (shared/open-models.json, which sync-models.mjs --open-models
+// makes, every day): what Open Models lists beside those above, with what fits each to a computer, so
+// it's all there at once and offline. Bridge AI hasn't tried them. One is downloaded as one from a
+// search is (registerHfModel): its files are checked against Hugging Face first.
+// BRIDGE_OPEN_MODELS (tests): another file in its place.
+let listed = null
+export function catalogue() {
+  if (!listed) {
+    try {
+      const known = new Set(MODELS.flatMap((m) => [m.repo, m.label]))
+      listed = JSON.parse(fs.readFileSync(process.env.BRIDGE_OPEN_MODELS || path.join(ROOT, 'shared', 'open-models.json'), 'utf8')).models
+        .filter((m) => !known.has(m.repo) && !known.has(m.label))
+        .map((m) => { const bytes = sum(m.files); return { ...m, id: customId(m.repo, m.files[0].name), mb: Math.max(1, Math.round(bytes / 1e6)), gpu: needsGraphics(bytes) } })
+    } catch (e) { console.error(`Open Models' catalogue can't be read: ${e.message}`); listed = [] }
+  }
+  return listed
+}
+const inCatalogue = (id) => catalogue().find((m) => m.id === String(id || '').replace(/^bridge:/, '')) || null
+// From this size, an answer takes many minutes on a processor alone.
+const needsGraphics = (bytes) => bytes >= 3.5e9
 const model = (id = DEFAULT) => allModels().find((m) => m.id === String(id || '').replace(/^bridge:/, '')) || null
 export const findModel = (id) => model(id)
 // Its name, for a model id ("bridge:gemma-4-e4b" -> "Gemma 4 E4B").
@@ -268,12 +289,12 @@ export const gpuPath = (m, gpu) => !(m.platform === 'darwin' && m.arch === 'x64'
 // it can be run here, well (level 'good') or with little memory left (level 'tight'); ctx: how many
 // tokens it reads at a time here; need: the memory it takes then, in GB; code: what's missing
 // ('memory' or 'gpu'). o: { gpu, gpuMB }, the GPU found and its memory, or none.
+// (A computer without room for the smallest one Bridge AI suggests runs none.)
 export function fitNeeds(mod, m, o = {}) {
   const f = fitOf(mod, m, o)
-  if (f.level === 'no') {
-    const needs = needsGB(mod)
-    const has = sizeGB(m.memGB)
-    return { ok: false, code: 'memory', ...f, why: needs && needs <= has ? `${mod.label} takes about ${Math.ceil(f.need)} GB of memory, more than this computer's ${has} GB leaves for it` : `${mod.label} needs ${needs ? `${needs} GB` : 'more than 512 GB'} of memory; this computer has ${has} GB` }
+  if (f.level === 'no' || fitOf(SMALLEST, m, { gpu: o.gpu, gpuMB: o.gpuMB }).level === 'no') {
+    const { least } = needsFor(mod, m, o, SMALLEST)
+    return { ok: false, code: 'memory', ...f, level: 'no', why: `${mod.label} needs ${least ? `${least} GB` : 'more than 512 GB'} of memory; this computer has ${sizeGB(m.memGB)} GB` }
   }
   if (mod.gpu && !gpuPath(m, o.gpu)) return { ok: false, code: 'gpu', ...f, why: `${mod.label} needs a graphics chip Bridge AI can use. With this computer's processor alone, a meeting's notes would take many minutes`, detail: 'no GPU llama.cpp can use' }
   return { ok: true, why: null, ...f }
@@ -284,10 +305,7 @@ export function fitModel(mod, m, o = {}) {
   const rt = fitRuntime(m, o)
   return rt.ok ? need : rt
 }
-// Memory as people know it: 17.2 GB as the OS counts it is a "16 GB" computer, and so is one that
-// gives a little of it to its graphics; 14 is 14.
-const SIZES = [2, 4, 6, 8, 12, 16, 18, 24, 32, 36, 48, 64, 96, 128, 192, 256, 512]
-export const sizeGB = (memGB) => { const g = (memGB || 0) / 1.073741824; return SIZES.find((x) => Math.abs(g - x) / x <= 0.07) || Math.max(1, Math.round(g)) }
+export { sizeGB }
 // The model recommended for this computer (m: machine(); gpu, gpuMB: the GPU found), and why: the
 // largest pick (pick: true) that runs well here: a good fit, reading a fair amount at a time, and
 // writing at least as fast as people read, on a computer with the memory it asks for, or with a
@@ -361,7 +379,7 @@ export async function fit() {
   const { name: gpu = null, mb: gpuMB = null } = card || devices[0] || {}
   const each = Object.fromEntries(allModels().map((x) => [x.id, rt.ok ? fitModel(x, m, { build: use, gpu, gpuMB }) : rt]))
   const r = each[DEFAULT]
-  fitted = { at: Date.now(), ok: r.ok, why: r.why, detail: r.detail || null, runtime: { ok: rt.ok, why: rt.why, ...(rt.detail ? { detail: rt.detail } : {}) }, bin: use?.bin || null, gpu, gpuMB, machine: m, models: each, recommended: rt.ok ? recommend(m, { gpu, gpuMB }) : null }
+  fitted = { at: Date.now(), ok: r.ok, why: r.why, detail: r.detail || null, runtime: { ok: rt.ok, why: rt.why, ...(rt.detail ? { detail: rt.detail } : {}) }, bin: use?.bin || null, gpu, gpuMB, machine: m, system: { ...NEEDS[keysFor(m)[0]], ...found[0]?.needs }, models: each, recommended: rt.ok ? recommend(m, { gpu, gpuMB }) : null }
   return fitted
 }
 // Whether the local model fits this computer, from what's known without starting anything: a build
@@ -377,9 +395,9 @@ export async function fits() {
 function runsHere(f, mid) {
   if (f.models?.[mid]) return f.models[mid]
   const m = model(mid)
-  if (!m) return { ok: false, why: 'No such model' }
-  return f.runtime?.ok ? fitNeeds(m, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB }) : f.runtime
+  return m ? checkHere(f, m) : { ok: false, why: 'No such model' }
 }
+const checkHere = (f, m) => (f.runtime?.ok ? fitNeeds(m, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB }) : f.runtime)
 // The model you're offered first, and Bridge AI's jobs go to: the one you picked when it runs here, else the one
 // recommended for this computer.
 async function chosen() {
@@ -440,9 +458,29 @@ const headOf = (repo, rev, f, o) => once(`${repo}@${rev}/${f}`, () => hub.readHe
 // looked at (its SHA-256, at one commit), so it's never downloaded.
 const NO_SUM = (name) => `Hugging Face lists no checksum for ${name}, so there's no way to check that the file that comes is the right one. Bridge AI doesn't download it. Pick another file, or the same model from someone else.`
 const NO_REV = (name) => `Hugging Face doesn't say which version of ${name} this is, so there's no way to check that the file that comes is the right one. Bridge AI doesn't download it. Try the same model from someone else.`
+// A repository's model files, split ones as one: [{ quant, rough, files: [{ name, path, bytes, sha256 }] }].
+function groupsOf(tree) {
+  const groups = new Map()
+  for (const x of tree.filter((x) => /\.gguf$/i.test(x.path) && !HF_AUX_FILE.test(x.path))) {
+    const base = path.posix.basename(x.path)
+    const shard = /^(.+)-(\d{5})-of-(\d{5})\.gguf$/i.exec(base)
+    const key = shard ? `${path.posix.dirname(x.path)}/${shard[1]}` : x.path
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push({ name: base, path: x.path, bytes: x.bytes, sha256: x.sha256, part: shard ? Number(shard[2]) : 1, of: shard ? Number(shard[3]) : 1 })
+  }
+  // (One with a part missing wouldn't load.)
+  return [...groups.values()].filter((parts) => parts[0].of === 1 || parts.length === parts[0].of).map((parts) => {
+    parts.sort((a, b) => a.part - b.part)
+    const quant = quantOf(parts[0].name) || quantOf(parts[0].path) || ''
+    return { quant, rough: ROUGH.test(quant), files: parts.map(({ name, path: p, bytes, sha256 }) => ({ name, ...(p !== name ? { path: p } : {}), bytes, ...(sha256 ? { sha256 } : {}) })) }
+  })
+}
+const sum = (files) => files.reduce((n, f) => n + f.bytes, 0)
+// The one of them for most computers, which is the one the list names (scripts/openmodels.mjs).
+export const bestFile = (tree) => groupsOf(tree).filter((g) => qRank(g.quant) < 99).sort((a, b) => qRank(a.quant) - qRank(b.quant) || sum(a.files) - sum(b.files))[0] || null
 // A model's own numbers, from its file's size, how many it says it has (params) and what the file
 // says (gguf.js factsOf): billions, and how many are at work for each word.
-function sized(bytes, params, facts) {
+export function sized(bytes, params, facts) {
   const billions = Math.max(0.1, Math.round((params ? params / 1e9 : bytes / 0.6e9) * 10) / 10)
   const part = facts?.experts ? 0.1 + 0.9 * (facts.experts.used / facts.experts.all) : 1
   return { billions, active: Math.max(0.1, Math.round(billions * part * 10) / 10) }
@@ -456,34 +494,21 @@ function notHere(arch, talks, label) {
 // A repository's model files (split ones as one), each with how it fits this computer, the one
 // picked by itself first: recommended.
 function entriesOf(info, tree, f, facts) {
-  const rawFiles = tree.filter((x) => /\.gguf$/i.test(x.path) && !HF_AUX_FILE.test(x.path))
-  const groups = new Map()
-  for (const x of rawFiles) {
-    const base = path.posix.basename(x.path)
-    const shard = /^(.+)-(\d{5})-of-(\d{5})\.gguf$/i.exec(base)
-    const key = shard ? `${path.posix.dirname(x.path)}/${shard[1]}` : x.path
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push({ name: base, path: x.path, bytes: x.bytes, sha256: x.sha256, part: shard ? Number(shard[2]) : 1, of: shard ? Number(shard[3]) : 1 })
-  }
   const existing = new Set(allModels().filter((m) => have(m.id)).map((m) => `${m.repo}:${m.files?.[0]?.name}`))
   const entries = []
-  for (const parts of groups.values()) {
-    parts.sort((a, b) => a.part - b.part)
-    // One with a part missing wouldn't load.
-    if (parts[0].of > 1 && parts.length !== parts[0].of) continue
-    const bytes = parts.reduce((n, p) => n + p.bytes, 0)
-    const first = parts[0].name
-    const quant = quantOf(first) || quantOf(parts[0].path) || ''
+  for (const { quant, files } of groupsOf(tree)) {
+    const bytes = sum(files)
+    const first = files[0].name
     const mod = {
-      id: customId(info.repo, first), label: info.name, custom: true, bytes, gpu: bytes >= 3.5e9, context: facts?.context || info.context || null,
+      id: customId(info.repo, first), label: info.name, custom: true, bytes, gpu: needsGraphics(bytes), context: facts?.context || info.context || null,
       ...(facts?.cache ? { cache: facts.cache } : {}), ...sized(bytes, info.params, facts),
     }
-    const check = f.runtime.ok ? fitNeeds(mod, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB }) : f.runtime
-    const unsure = parts.find((p) => !p.sha256)
+    const check = checkHere(f, mod)
+    const unsure = files.find((p) => !p.sha256)
     entries.push({
-      id: mod.id, label: info.name, quant: quant || 'GGUF', file: first, parts: parts.length, bytes, mb: Math.round(bytes / 1e6), gpu: mod.gpu,
+      id: mod.id, label: info.name, quant: quant || 'GGUF', file: first, parts: files.length, bytes, mb: Math.round(bytes / 1e6), gpu: mod.gpu,
       fits: check.ok && !unsure, why: unsure ? NO_SUM(unsure.name) : check.why, ...(unsure ? { noSum: true } : {}), ...(ROUGH.test(quant) ? { rough: true } : {}), ...fitShape(mod, check, f), have: existing.has(`${info.repo}:${first}`),
-      files: parts.map(({ name, path: p, bytes: b, sha256 }) => ({ name, ...(p !== name ? { path: p } : {}), bytes: b, ...(sha256 ? { sha256 } : {}) })),
+      files,
     })
   }
   const place = (e) => (!e.fits ? 4 : (e.level === 'tight' ? 1 : 0) + (ROUGH.test(e.quant) ? 2 : 0))
@@ -494,18 +519,15 @@ function entriesOf(info, tree, f, facts) {
 // The file to show for one that's too big here: the one it would be if it weren't.
 const pickOf = (entries) => entries.find((e) => e.recommended) || [...entries].sort((a, b) => !!a.noSum - !!b.noSum || ROUGH.test(a.quant) - ROUGH.test(b.quant) || qRank(a.quant) - qRank(b.quant) || a.bytes - b.bytes)[0] || null
 
-// What a search finds, or what's trending (Trending): each model with who made it, whether it runs
-// here and how well, and the file picked for this computer by itself. Models that aren't for
-// chatting are left out (left: how many). Only called when you press Search or Trending.
+// What a search finds: each model with who made it, whether it runs here and how well, what it needs,
+// and the file picked for this computer by itself. Models that aren't for chatting are left out (left:
+// how many). Only called when you ask for a search of Hugging Face.
 const LOOK_INTO = 10
-export async function searchHub({ q = '', trending = false } = {}) {
-  const found = await hub.search({ q, trending })
+export async function searchHub({ q = '' } = {}) {
+  const found = await hub.search({ q })
   const f = await fit()
   const talk = found.filter((m) => m.talks !== false && !NOT_TALK.has(m.arch))
-  // (Trending: a model once, not each packager's copy of it.)
-  const known = new Set()
-  const each = trending ? talk.filter((m) => { const k = m.from || m.repo; return known.has(k) ? false : known.add(k) }) : talk
-  const results = await Promise.all(each.slice(0, LOOK_INTO).map(async (m) => {
+  const results = await Promise.all(talk.slice(0, LOOK_INTO).map(async (m) => {
     const out = { ...m, talks: undefined, params: undefined, url: hub.repoUrl(m.repo) }
     const no = notHere(m.arch, m.talks, m.name)
     if (no) return { ...out, ...no }
@@ -597,17 +619,20 @@ export async function registerHfModel(spec) {
   const no = notHere(facts.arch || info.arch, facts.chat ?? info.talks, info.name)
   if (no) throw Object.assign(new Error(no.why), { code: no.code })
   const quant = quantOf(files[0].name)
+  // (One of the catalogue's keeps the name and the numbers it had in the list.)
+  const c = inCatalogue(id)
+  const name = c?.label || info.name
   // (Its plain name; with how it's packed where another of the same name is here.)
-  const label = allModels().some((m) => m.label === info.name) && quant ? `${info.name.slice(0, 80 - quant.length - 3)} (${quant})` : info.name
+  const label = allModels().some((m) => m.label === name) && quant ? `${name.slice(0, 80 - quant.length - 3)} (${quant})` : name
   const entry = {
     id, label, by: info.by, ...(info.packager ? { packager: info.packager } : {}), ...(info.from ? { from: info.from } : {}), ...(info.basedOn ? { basedOn: info.basedOn } : {}), license: info.license, ...(info.gated ? { gated: true } : {}),
-    mb: Math.max(1, Math.round(bytes / 1e6)), ...sized(bytes, info.params, facts),
-    context: Math.min(1e7, Math.max(512, facts.context || info.context || 32768)), gpu: bytes >= 3.5e9,
+    mb: Math.max(1, Math.round(bytes / 1e6)), ...sized(bytes, info.params, facts), ...(c ? { active: c.active, ...(c.mix ? { mix: true } : {}), good: c.good, out: c.out } : {}),
+    context: Math.min(1e7, Math.max(512, facts.context || info.context || 32768)), gpu: needsGraphics(bytes),
     ...(facts.cache ? { cache: facts.cache } : {}), custom: true, repo, rev, files,
   }
   entry.memGB = needsGB(entry)
   const f = await fit()
-  const here = f.runtime.ok ? fitNeeds(entry, f.machine, { gpu: f.gpu, gpuMB: f.gpuMB }) : f.runtime
+  const here = checkHere(f, entry)
   if (!here.ok) throw new Error(here.why || 'This model can\'t run on this computer')
   saveCustom([...loadCustom().filter((x) => x.id !== id), entry])
   changed()
@@ -686,7 +711,8 @@ const roomSaid = (bytes) => (bytes >= 20e9 ? `${Math.round(bytes / 1e9)} GB` : b
 // Only ever from you (a Download button: Open Models', or where Tidy what I say needs it,
 // src/dictation/Tidy.jsx): nothing else in Bridge AI calls this. No id: the chosen one.
 export async function fetchModel(mid) {
-  const m = mid ? model(mid) : await chosen()
+  const c = mid && !model(mid) ? inCatalogue(mid) : null
+  const m = c ? await registerHfModel(c) : mid ? model(mid) : await chosen()
   if (!m) throw new Error('No such model')
   const id = m.id
   if (have(id) || (downloads.has(id) && !downloads.get(id).error)) return id
@@ -1092,19 +1118,21 @@ letGo.register('llm', {
 
 // ---------- What Open Models shows ----------
 // How a model fits here, for people: level (good, tight or no), slow (slower than people read), pages (how many it reads at a time),
-// takes (GB of memory), room (GB to have free as it starts), needs (GB of memory it runs well with), words (a second: { low, high,
-// measured }, or null when there's nothing to go by until it's answered once).
+// takes (GB of memory), room (GB to have free as it starts), words (a second: { low, high,
+// measured }, or null when there's nothing to go by until it's answered once). And what it needs, for a
+// computer of this one's kind (modelfit.js needsFor): least and well (GB of memory, null for more than
+// computers have), card (GB of a graphics card that holds all of it).
 function fitShape(mod, check, f) {
   const o = { gpu: f.gpu, gpuMB: f.gpuMB }
   const told = mod.id ? speedOf(mod.id)?.write : null
   const words = told ? { low: wordsOf(told), high: wordsOf(told), measured: true } : f.runtime.ok && check.ok ? inWords(speedRange(mod, f.machine, { ...o, need: check.need })) : null
-  return { level: check.ok ? check.level : 'no', slow: check.ok && isSlow(words), code: check.code || null, takes: check.need ? Math.round(check.need * 10) / 10 : null, room: check.need ? roomToStart(check.need) : null, pages: check.ctx ? pagesOf(check.ctx) : null, needs: needsGB(mod), words: words ? { measured: false, ...words } : null }
+  return { level: check.ok ? check.level : 'no', slow: check.ok && isSlow(words), code: check.code || null, takes: check.need ? Math.round(check.need * 10) / 10 : null, room: check.need ? roomToStart(check.need) : null, pages: check.ctx ? pagesOf(check.ctx) : null, ...needsFor(mod, f.machine, o, SMALLEST), card: cardFor(mod), words: words ? { measured: false, ...words } : null }
 }
 const shape = (m) => ({
-  id: m.id, label: m.label, by: m.by, license: m.license, mb: m.mb, context: m.context, memGB: needsGB(m),
+  id: m.id, label: m.label, by: m.by, license: m.license, out: m.out || null, mb: m.mb, billions: m.billions || null, context: m.context, memGB: needsGB(m), file: m.files?.[0]?.name || null,
   gpu: !!m.gpu, active: m.active, good: m.good || [], agents: m.agents || null, quant: quantOf(m.files?.[0]?.name || ''),
   ...(m.packager ? { packager: m.packager } : {}), ...(m.basedOn ? { basedOn: m.basedOn } : {}), ...(m.repo ? { repo: m.repo, url: hub.repoUrl(m.repo) } : {}), ...(m.gated ? { gated: true } : {}), ...(m.custom ? { custom: true } : {}),
-  hosted: m.hosted || (m.custom ? m.from || null : null),
+  hosted: m.hosted || m.from || null,
 })
 // How one is here, for the model picker, which says it in your language (src/components/models/says.js):
 // { tight } | { slow } | { words: { low, high, measured } }, or null.
@@ -1116,6 +1144,12 @@ export async function hereFor(id) {
   if (x.level === 'tight') return { tight: true }
   if (x.slow) return { slow: true }
   return x.words ? { words: x.words } : null
+}
+// The catalogue, each with how it fits here: [{ ...shape, ...fitShape, why }]. (Those of it that are
+// downloaded are among status's too.) By itself, as it's only asked for when Open Models opens.
+export async function others() {
+  const f = await fit()
+  return { models: catalogue().map((m) => { const check = checkHere(f, m); return { ...shape(m), ...fitShape(m, check, f), why: check.why || null, untried: true } }) }
 }
 // Hidden (offered: false) where none can run; why says why, for diagnostics. model: the one
 // Bridge AI acts on (the chosen one), have and downloading its; using: the one jobs run on now;
@@ -1160,7 +1194,7 @@ export async function status() {
     machine: { platform: f.machine.platform, arch: f.machine.arch, memGB: f.machine.memGB, glibc: f.machine.glibc, emulated: f.machine.emulated, docker: f.machine.docker },
     computer: {
       memGB: sizeGB(f.machine.memGB), chip: kind === 'apple' ? f.gpu : f.machine.cpu || null, card: kind === 'card' ? f.gpu : null, cardGB: kind === 'card' && f.gpuMB ? sizeGB((f.gpuMB * 1048576) / 1e9) : null, processorOnly: !kind,
-      upToGB: f.runtime.ok ? largestGB(f.machine, { gpu: f.gpu, gpuMB: f.gpuMB }) : 0, freeDisk: free, freeMemGB: freeMem,
+      system: f.system, upToGB: f.runtime.ok ? largestGB(f.machine, { gpu: f.gpu, gpuMB: f.gpuMB }) : 0, freeDisk: free, freeMemGB: freeMem,
     },
     hubKey: hub.hasKey(),
   }

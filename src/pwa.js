@@ -69,7 +69,7 @@ export function openLink(href = location.href) {
   // it>, there (insights/open.js: you, agents, meetings, usage, learned, better).
   const insights = url.searchParams.get('insights')
   if (insights != null) openInsights(insights)
-  // ?models=: Open Models; ?models=hub, at that section (models/open.js).
+  // ?models=: Open Models; ?models=hub at its search, =big with what's too large (models/open.js).
   const models = url.searchParams.get('models')
   if (models != null) openModels(/^(here|fit|hub|big)$/.test(models) ? models : null)
   // (What history keeps for this page stays: Back and Forward's step, src/backForward.js.)

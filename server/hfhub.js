@@ -1,6 +1,6 @@
-// Hugging Face, for Open Models (llm.js): search and what's trending among models llama.cpp runs,
+// Hugging Face, for Open Models (llm.js): a search among the models llama.cpp runs,
 // the files of one of them, the first bytes of a file (what the model says of itself, gguf.js), and
-// the download itself. Asked only when you press something: Search, Trending, a model, Download.
+// the download itself. Asked only when you press something: Search Hugging Face, a model's files, Download.
 // Its API: huggingface.co/docs/hub/api (models, their files), /docs/hub/rate-limits, /docs/hub/models-gated.
 //
 // Your key (Settings › Model Providers › Hugging Face), if you've added one, is used only for a
@@ -149,7 +149,7 @@ export function licenceOf(tags = [], card = null) {
 // A model's name for people: "Qwen3.5-4B-Instruct-GGUF" is "Qwen3.5 4B Instruct".
 export const nameOf = (repo) => text(repo.split('/')[1].replace(/[-_.](i1[-_.])?GGUF$/i, '').replace(/[-_]+/g, ' '), 80) || repo
 
-// ---------- Search and Trending ----------
+// ---------- Search ----------
 // What's something to talk to, by what its page says it does. (No kind at all is left to the file.)
 const TALKS = new Set(['text-generation', 'image-text-to-text', 'any-to-any', 'conversational', 'text2text-generation', 'question-answering', 'visual-question-answering'])
 const shape = (m) => {
@@ -169,17 +169,16 @@ const shape = (m) => {
   }
 }
 const EXPAND = ['gguf', 'downloads', 'likes', 'gated', 'tags', 'pipeline_tag', 'cardData', 'lastModified', 'sha'].map((x) => `expand[]=${x}`).join('&')
-// The models Hugging Face has for llama.cpp: what's trending, or those a search finds, most
-// downloaded first. q may be a model's address or its owner/name.
-export async function search({ q = '', trending = false, limit = 30 } = {}) {
+// The models Hugging Face has for llama.cpp that a search finds, most downloaded first. q may be a
+// model's address or its owner/name.
+export async function search({ q = '', limit = 30 } = {}) {
   const said = text(q, 400).replace(/^(https?:\/\/)?(www\.)?huggingface\.co\//i, '').replace(/^models\//, '')
   const exact = said.split(/[/?#]/).length > 2 ? said.split(/[/?#]/).slice(0, 2).join('/') : said
   const query = REPO.test(exact) ? exact : text(q, 400)
-  if (!trending && !query) return []
+  if (!query) return []
   if (query.length > 160) throw problem('That\'s too long to search for. Try a model\'s name.', 'query')
-  const list = await json(`${hub()}/api/models?${trending ? '' : `search=${encodeURIComponent(query)}&`}filter=gguf&apps=llama.cpp&sort=${trending ? 'trendingScore' : 'downloads'}&direction=-1&limit=${limit}&${EXPAND}`)
-  // (Trending is Hugging Face's own order. Ones its page marks as not for all audiences are left to a search.)
-  return (Array.isArray(list) ? list : []).filter((m) => typeof m?.id === 'string' && REPO.test(m.id) && !(trending && Array.isArray(m.tags) && m.tags.includes('not-for-all-audiences'))).slice(0, limit)
+  const list = await json(`${hub()}/api/models?search=${encodeURIComponent(query)}&filter=gguf&apps=llama.cpp&sort=downloads&direction=-1&limit=${limit}&${EXPAND}`)
+  return (Array.isArray(list) ? list : []).filter((m) => typeof m?.id === 'string' && REPO.test(m.id)).slice(0, limit)
     // (One that can't be read is left out; the rest of the search stands.)
     .flatMap((m) => { try { return [shape(m)] } catch { return [] } })
 }

@@ -196,7 +196,7 @@ try {
     await sleep(300)
     await shot(p, `${tag}one-picker-run-with`)
     await p.locator('.mpk-more button', { hasText: 'More open models' }).click()
-    ok(!!(await until(async () => await p.locator('.om, [data-view="models"], .models-page').count() > 0 || /Good for this computer/i.test(await p.locator('body').innerText()), 10000)) && !(await p.locator('.mpk').count()), 'More open models opens Open Models')
+    ok(!!(await until(async () => await p.locator('.om [data-om-model]').count() > 0, 10000)) && !(await p.locator('.mpk').count()), 'More open models opens Open Models')
     ok(errors.length === 0, 'signed out, on this computer: no page errors', errors)
     await ctx.close()
   }

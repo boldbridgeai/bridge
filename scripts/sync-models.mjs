@@ -7,13 +7,17 @@
 //   node scripts/sync-models.mjs --write         Apply verified updates to shared/model-catalog.json.
 //   node scripts/sync-models.mjs --live          Probe direct provider /models endpoints for any keys in env.
 //   node scripts/sync-models.mjs --verify-local  Verify curated local Hugging Face GGUFs (rev, ungated, bytes, SHA-256).
+//   node scripts/sync-models.mjs --open-models   What Open Models' catalogue should be now, from Hugging Face's public listing
+//                                                (scripts/openmodels.mjs); with --write, shared/open-models.json is made so.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { validateCatalog } from '../shared/model-catalog.js'
+import { checkOpen, sync as syncOpen } from './openmodels.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CATALOG_PATH = path.join(ROOT, 'shared', 'model-catalog.json')
+const OPEN_PATH = path.join(ROOT, 'shared', 'open-models.json')
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models'
 
 // Map OpenRouter vendor slug prefixes to Bridge AI route IDs.
@@ -34,6 +38,9 @@ const OR_VENDOR_TO_ROUTE = {
 function readCatalog() {
   return JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'))
 }
+const readOpen = () => { try { return JSON.parse(fs.readFileSync(OPEN_PATH, 'utf8')) } catch { return { models: [] } } }
+// (A model a line: a change to one is a line of the diff.)
+const openText = (o) => `{ "models": [\n${o.models.map((m) => `  ${JSON.stringify(m)}`).join(',\n')}\n] }\n`
 
 // A retired name covers itself and its dated snapshots (gpt-4o-2024-08-06), as the server's
 // livemodels.js fits has it: not another model that starts with it (gpt-4o-mini-transcribe).
@@ -272,10 +279,30 @@ if (isMain) {
   const modeWrite = args.has('--write')
   const modeLive = args.has('--live')
   const modeVerifyLocal = args.has('--verify-local')
+  const modeOpen = args.has('--open-models')
   const modeDry = args.has('--dry-run') || (!modeCheck && !modeWrite && !modeLive && !modeVerifyLocal)
 
+  // Open Models' catalogue, by itself (its first run has none to check).
+  if (modeOpen) {
+    const { next, changes, left } = await syncOpen(readOpen())
+    console.log(`Open Models: ${next.models.length} models, ${changes.length} change(s).`)
+    for (const c of changes) console.log(`  ${c}`)
+    for (const l of left) console.warn(`  left out: ${l}`)
+    const wrong = checkOpen(next)
+    if (wrong.length) {
+      console.error('Refusing to write an open model catalogue that isn\'t right:')
+      for (const e of wrong) console.error(`  - ${e}`)
+      process.exit(1)
+    }
+    if (modeWrite && changes.length) {
+      fs.writeFileSync(OPEN_PATH, openText(next), 'utf8')
+      console.log(`Wrote ${path.relative(ROOT, OPEN_PATH)}`)
+    }
+    process.exit(0)
+  }
+
   const cat = readCatalog()
-  const errors = checkCatalog(cat)
+  const errors = [...checkCatalog(cat), ...checkOpen(readOpen())]
   if (errors.length) {
     console.error('Model catalog contract errors:')
     for (const e of errors) console.error(`  - ${e}`)
@@ -284,7 +311,7 @@ if (isMain) {
 
   if (modeCheck) {
     const priceCount = Object.values(cat.prices || {}).reduce((n, m) => n + Object.keys(m || {}).length, 0)
-    console.log(`Catalog OK (asOf=${cat.asOf}, names=${Object.keys(cat.names).length}, prices=${priceCount})`)
+    console.log(`Catalog OK (asOf=${cat.asOf}, names=${Object.keys(cat.names).length}, prices=${priceCount}, open models=${readOpen().models.length})`)
   }
 
   if (modeDry || modeWrite) {

@@ -68,6 +68,14 @@ try {
   await p.waitForSelector('.ip [data-section="meetings"] .mi-tiles', { timeout: 8000 }).catch(() => {})
   const mi = await p.locator('.mi').innerText().catch(() => '')
   ok(/Worked out on this computer from \d{2,} recorded meetings/.test(mi) && /Team standup/.test(mi) && /Priya Shah/.test(mi) && !(await p.locator('.mi-soon, .mi-soon-bar').count()), 'Insights adds up the Studio Mac\'s meetings: series, people, nothing still to come', mi.slice(0, 300))
+  // Open Models: its list, with what each needs, filtered as on a computer.
+  await p.click('.rail-nav .rail-nav-btn[data-place="models"]')
+  await p.waitForSelector('.om .om-row', { timeout: 8000 }).catch(() => {})
+  const om = await p.locator('.om').innerText().catch(() => '')
+  const omRows = await p.locator('.om [data-om-model]').count()
+  await p.locator('.om-switch input').uncheck().catch(() => {})
+  ok(/\d+ of \d+ run here/.test(om) && /Runs well/.test(om) && /\d+ GB memory/.test(om) && omRows > 3 && (await p.locator('.om [data-om-model]').count()) > omRows && !/NaN|undefined/.test(om), 'Open Models lists its models with what each needs, those that run here first', om.slice(0, 300))
+  await shot(p, `${tag}demo-open-models`)
   // People, and a person's page with the meetings together.
   await p.click('.rail-nav-btn:has-text("Meetings")')
   await p.click('.mt-view [role=tab][data-view="people"]')

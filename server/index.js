@@ -9125,15 +9125,17 @@ app.get('/api/local-models', wrap(() => chatModels.localModels(cfg.localModel)))
 // button, never by itself; the first one is what Bridge AI's own jobs use (llmModel), and another
 // after it comes beside it, for you to choose (Use for Bridge AI's Jobs on its row). Remove
 // (and a download's Cancel) stops it first, and a model you'd picked that's removed goes back to the
-// one recommended. Hugging Face is asked only by its search, Trending and files.
+// one recommended. The other open models are listed from a file that comes with Bridge AI (catalog);
+// Hugging Face is asked only by its search, its files and a download.
 // runsHosted: with your Hugging Face key, whether Hugging Face runs that model itself now, from the
 // list it gave for the key (livemodels.js; nothing is asked for here).
 const hostedNow = (id) => !!(id && hfHub.hasKey() && !labs.hiddenModel(`huggingface:${id}`) && listedLive('huggingface', id))
 const withHosted = (list) => list.map((m) => ({ ...m, runsHosted: hostedNow(m.hosted) }))
 const llmView = async () => { const s = await llm.status(); return { ...s, models: withHosted(s.models), hidden: withHosted(s.hidden) } }
 app.get('/api/llm', wrap(() => llmView()))
+app.get('/api/llm/catalog', wrap(async () => ({ models: withHosted((await llm.others()).models) })))
 app.get('/api/llm/hf/search', wrap(async (req) => {
-  const r = await llm.searchHub({ q: String(req.query.q || ''), trending: req.query.trending === '1' })
+  const r = await llm.searchHub({ q: String(req.query.q || '') })
   return { ...r, results: r.results.map((m) => ({ ...m, runsHosted: hostedNow(m.from || m.repo) })) }
 }))
 app.get('/api/llm/hf/files', wrap((req) => llm.listHfFiles(req.query.repo)))

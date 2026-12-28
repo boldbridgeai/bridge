@@ -1,5 +1,6 @@
 # Nightly model catalog refresh & provider contract smoke check.
-# Refreshes shared/model-catalog.json from public metadata, verifies offline provider contracts,
+# Refreshes shared/model-catalog.json and Open Models' list (shared/open-models.json) from public
+# metadata, verifies offline provider contracts,
 # opens or updates a PR if anything changed, and optionally probes live provider /models endpoints
 # for any API keys configured as repository secrets. Also says what's new on Hugging Face that Open
 # Models can't run yet, or runs and doesn't suggest (scripts/newmodels.mjs).
@@ -31,20 +32,28 @@ jobs:
       - run: npm ci
       # model-lists checks Settings in a browser too (Chromium), and with none here it couldn't run.
       # As test.yml does: with Ubuntu's packages when they can be fetched, else the browser alone.
-      - name: Chromium, for model-lists
+      - name: Chromium, for model-lists and open-models
         run: |
           if getent hosts azure.archive.ubuntu.com >/dev/null && timeout 300 npx playwright-core install --with-deps chromium; then exit 0; fi
           echo "::warning::Ubuntu's packages couldn't be fetched, so Chromium runs without them"
           npx playwright-core install chromium
       - name: Sync model catalog
         run: node scripts/sync-models.mjs --write
-      - name: Run offline provider contract & model-list tests
-        run: node test/run.mjs provider-contracts model-lists
+      # Open Models' list: the most downloaded on Hugging Face that this llama.cpp runs. With Hugging
+      # Face busy or down it stays as it was, and the rest goes on.
+      - name: Sync the open models
+        run: |
+          if ! node scripts/sync-models.mjs --open-models --write; then
+            git checkout -- shared/open-models.json
+            echo "::warning::The open models couldn't be read from Hugging Face today, so their list stays as it was"
+          fi
+      - name: Run offline provider contract, model-list & open-models tests
+        run: node test/run.mjs provider-contracts model-lists open-models
       - name: Open or update PR if catalog changed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet shared/model-catalog.json; then
+          if git diff --quiet shared/model-catalog.json shared/open-models.json; then
             echo "Catalog is up to date."
             exit 0
           fi
@@ -52,7 +61,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           BRANCH="chore/sync-model-catalog"
           git checkout -B "$BRANCH"
-          git add shared/model-catalog.json
+          git add shared/model-catalog.json shared/open-models.json
           git commit -m "Refresh model catalog"
           git push --force origin "$BRANCH"
           if ! gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number' | grep -q .; then
@@ -60,7 +69,7 @@ jobs:
               --head "$BRANCH" \
               --base main \
               --title "Refresh model catalog" \
-              --body "Automated daily refresh of \`shared/model-catalog.json\` verified against \`provider-contracts\` and \`model-lists\`."
+              --body "Automated daily refresh of \`shared/model-catalog.json\` and \`shared/open-models.json\` verified against \`provider-contracts\`, \`model-lists\` and \`open-models\`."
           fi
 
   verify-local:

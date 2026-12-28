@@ -32,7 +32,10 @@ try {
   await openAgent(p, 'view:models')
   const row = (id) => p.locator('.om-row').filter({ hasText: id })
   await row('Gemma 4 E4B').first().waitFor({ timeout: 20000 })
-  const starts = await p.locator('[data-om-agent]').evaluateAll((els) => els.map((e) => [e.closest('.om-row').innerText.split('\n')[0], e.innerText.trim()]))
+  // (A row's Start an Agent is under it, once it's opened.)
+  const openRow = async (at) => { const b = at.locator('.om-open'); if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click(); return at }
+  const starts = []
+  for (const name of ['Gemma 4 E2B', 'Gemma 4 E4B', 'GPT-OSS 20B']) starts.push(...(await (await openRow(row(name).first())).locator('[data-om-agent]').allInnerTexts()).map((w) => [name, w.trim()]))
   ok(starts.length === 2 && starts.every(([, w]) => w === 'Start an Agent') && !starts.some(([n]) => /E2B/.test(n)), 'Open Models: a model good enough for an agent offers to start one; one that isn\'t doesn\'t', starts)
   await shot(p, `${which}-localagents-models`)
   await p.locator('[data-om-agent]').first().click()
@@ -215,7 +218,7 @@ try {
   await kit.api(`/agents/${encodeURIComponent(cx.paneId)}/prompt`, { text: 'write for 14 s' })
   await until(async () => (await kit.agent(cx.paneId))?.local?.phase === 'writing', 15000, 100)
   await openAgent(p, 'view:models')
-  await row('Gemma 4 E4B').first().locator('[data-om-agent]').click()
+  await (await openRow(row('Gemma 4 E4B').first())).locator('[data-om-agent]').click()
   ok(await until(async () => /One model runs at a time, so this one starts when that turn ends/.test(await note.innerText()), 8000), 'another model while one works: said before it starts', await note.innerText().catch(() => null))
   await shot(p, `${which}-localagents-waits`)
   await p.keyboard.press('Escape')
@@ -230,7 +233,10 @@ try {
   await kit.rested(cx.paneId)
   const { p: ph, ctx: c3, errors: e3 } = await page(b, kit.url, { phone: true, mode: 'dark' })
   await openAgent(ph, 'view:models')
-  await ph.locator('[data-om-agent]').first().waitFor({ timeout: 20000 })
+  const mine = ph.locator('.om-row').filter({ hasText: 'GPT-OSS 20B' }).first()
+  await mine.waitFor({ timeout: 20000 })
+  await openRow(mine)
+  await mine.locator('[data-om-agent]').waitFor({ timeout: 10000 })
   await sleep(600)
   await shot(ph, `${which}-localagents-phone-models`)
   const clean = async (scope) => { const f = [await phoneFaults(ph, scope), await spills(ph, scope)]; return { ok: !Object.keys(f[0]).length && !f[1].length, f } }
