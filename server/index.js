@@ -2099,7 +2099,7 @@ app.post('/api/studio/deck/comment', async (req, res) => {
 app.get('/api/studio/proposal', wrap(async (req) => { const q = sq(req); return studio.takeProposal(await rootOf(q.root), q.path) }))
 // Decks written by a model (the one picked in Studio, else AI Assist's): a whole deck from what it's
 // about or a document, a slide rewritten, a slide added. The page shows it before it's taken.
-app.get('/api/studio/models', wrap(async () => ({ models: (await chatModels.models().catch(() => [])).map(({ id, label, provider, via }) => ({ id, label, provider, via })), pick: await pickModelFor('assist').catch(() => null) })))
+app.get('/api/studio/models', wrap(async () => ({ models: (await chatModels.models().catch(() => [])).map(({ id, label, provider, via, unsure }) => ({ id, label, provider, via, unsure })), pick: await pickModelFor('assist').catch(() => null) })))
 app.post('/api/studio/deck/ai', wrap(async (req) => {
   const b = req.body || {}
   const mode = ['deck', 'slide', 'add'].includes(b.mode) ? b.mode : 'deck'
@@ -4646,8 +4646,7 @@ const pickModelFor = async (job, o) => (await pickFor(job, o)).id
 // What each kind of job runs on now, for Settings › Model Providers: its setting, what Auto does
 // with it on this computer, and whether it can stay here (live suggestions need a GPU here); its own
 // list, each with why it can't run now, and its last run (Mail's only where there's Mail: a Mac).
-// models: every model reached now, to pick from; unkeyed: the providers a key would reach, with none
-// yet (chatmodels.js unkeyed).
+// models: every model reached now, to pick from.
 app.get('/api/model-jobs', wrap(async () => {
   const list = await ranked()
   const local = await localFor(list)
@@ -4665,7 +4664,7 @@ app.get('/api/model-jobs', wrap(async () => {
     local: name(local), cloud: name(cloud), anyHere,
     limit: limit ? { tokens: limit.tokens, minutes: Math.floor(limit.tokens / modelJobs.PER_MINUTE), by: limit.by } : null,
     offered: !!st?.offered, missing: await llm.whyNot().catch(() => null),
-    models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via, route: m.id.split(':')[0] })), unkeyed: chatModels.unkeyed(), most: modelJobs.MOST,
+    models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via, route: m.id.split(':')[0], unsure: m.unsure })), most: modelJobs.MOST,
     retired: retiredPicks(),
   }
 }))

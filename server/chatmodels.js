@@ -67,7 +67,7 @@ export const MORE = {
 }
 const LMSTUDIO = () => trim(env().LM_STUDIO_BASE_URL || 'http://127.0.0.1:1234/v1')
 const OLLAMA = () => { const h = env().OLLAMA_HOST || 'http://127.0.0.1:11434'; return trim(/^https?:\/\//.test(h) ? h : `http://${h}`) }
-const PROVIDER = { anthropic: 'Anthropic', openai: 'OpenAI', xai: 'xAI', meta: 'Meta', gemini: 'Google', perplexity: 'Perplexity', openrouter: 'OpenRouter', deepseek: 'DeepSeek', mistral: 'Mistral', groq: 'Groq', azure: 'Azure OpenAI', bedrock: 'AWS Bedrock', vertex: 'Google Vertex AI', ollama: 'Ollama, on this computer', lmstudio: 'LM Studio, on this computer', bridge: 'Bridge AI, on this computer' }
+const PROVIDER = { anthropic: 'Anthropic', openai: 'OpenAI', xai: 'xAI', meta: 'Meta', gemini: 'Google', perplexity: 'Perplexity', openrouter: 'OpenRouter', deepseek: 'DeepSeek', mistral: 'Mistral', groq: 'Groq', azure: 'Azure OpenAI', bedrock: 'AWS Bedrock', vertex: 'Google Vertex AI', ollama: 'Ollama, on this computer', lmstudio: 'LM Studio, on this computer', bridge: 'Open Models, on this computer' }
 // What a CLI's one-shot answer comes from, said the way people know it.
 const VIA = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', agy: 'Antigravity', grok: 'Grok', 'grok-cli': 'Grok', cursor: 'Cursor', copilot: 'GitHub Copilot', opencode: 'OpenCode', qwen: 'Qwen' }
 
@@ -263,7 +263,8 @@ const called = (model) => { const n = nameOf(model); return n && n !== model ? c
 export const nameOfId = (id) => called(String(id || '').split(':').slice(1).join(':') || String(id || ''))
 const named = (m) => ({ ...m, label: chatModelName(m) || m.label })
 // Every model you can talk to right now: [{ id, label, provider, via, more? }], subscriptions first.
-// via: 'sign-in' (an agent's one-shot mode, no tools), 'key', 'cloud' or 'local'. more: a key's
+// via: 'sign-in' (an agent's one-shot mode, no tools), 'key', 'cloud' or 'local'. unsure: a tool that
+// doesn't say whether it's signed in (the pickers leave it out: src/models.js chatRows). more: a key's
 // model after the provider's usual one.
 // Kept a minute, or until a key is saved or removed (a provider's own list longer: livemodels.js).
 // The more models (labs.js) only when they're on, wherever they're served.
@@ -271,9 +272,9 @@ export async function models({ fresh = false } = {}) {
   if (!fresh && cache.list && cache.keys === keysStamp() && cache.more === moreOn() && cache.llm === llm.listStamp() && Date.now() - cache.at < 60 * 1000) return cache.list
   const out = []
   const have = new Set((await installed().catch(() => [])).map((a) => a.kind))
-  const signedOut = new Set((await subscriptions().catch(() => [])).filter((s) => s.signedIn === false).map((s) => s.kind))
+  const signedIn = new Map((await subscriptions().catch(() => [])).map((s) => [s.kind, s.signedIn]))
   for (const kind of Object.keys(CLI)) {
-    if (have.has(kind) && !signedOut.has(kind)) out.push({ id: `cli:${kind}`, label: VIA[kind] || adapter(kind).label, provider: `Your ${adapter(kind).label} sign-in`, via: 'sign-in' })
+    if (have.has(kind) && signedIn.get(kind) !== false) out.push({ id: `cli:${kind}`, label: VIA[kind] || adapter(kind).label, provider: `Your ${adapter(kind).label} sign-in`, via: 'sign-in', ...(signedIn.get(kind) === null ? { unsure: true } : {}) })
   }
   const e = env()
   const keyed = await Promise.all(Object.entries(API).filter(([, a]) => !a.local && keyFor(a)).map(([id, a]) => keyModels(id, keyFor(a), { label: PROVIDER[id] || a.label, first: a.model, short: a.also || [], keep: !!a.keep })))
@@ -329,27 +330,13 @@ export async function searchCached(query, { allowSignIn = true, limit = 60 } = {
   return matches.slice(0, limit)
 }
 
-// The providers a key would reach, with none saved yet, for a job's model to be picked from before
-// its key is there (Settings › Model Providers): [{ route, label, model }], model the one it uses
-// unless told ("groq:openai/gpt-oss-120b"), or null where only its key's list says. name: that model's name.
-export function unkeyed() {
-  const e = env()
-  const out = []
-  for (const [id, a] of Object.entries(API)) if (!a.local && !keyFor(a)) out.push({ route: id, label: PROVIDER[id] || a.label, model: `${id}:${a.model}`, name: called(a.model) })
-  for (const [id, m] of Object.entries(MORE)) {
-    const first = (m.fixed || m.fallback || [])[0]
-    if (!e[m.key]) out.push({ route: id, label: m.label, model: first ? `${id}:${first}` : null, ...(first ? { name: called(first) } : {}) })
-  }
-  return out.filter((x) => !hiddenModel(x.model || `${x.route}:`))
-}
-
 // A route by the name people know it, and how it's reached: { label, via } ('key', 'cloud', 'local').
 export const routeInfo = (route) => ({ label: (PROVIDER[route] || MORE[route]?.label || API[route]?.label || route).replace(/, on this computer$/, ''), via: /^(ollama|lmstudio|bridge)$/.test(route) ? 'local' : /^(azure|bedrock|vertex)$/.test(route) ? 'cloud' : 'key' })
 
 // How a model id reads in the chat: "GPT-5, OpenAI key"-ish, from the list when it's there.
 export function describe(id, list = cache.list || []) {
   const m = list.find((x) => x.id === id)
-  if (m) return m.via === 'sign-in' ? `${m.label} (${m.provider.replace(/^Your /, 'your ')})` : `${m.label} (${m.provider})`
+  if (m) return m.via === 'sign-in' ? `${m.label} (${m.provider.replace(/^Your /, 'your ')})` : `${m.label} (${m.builtin ? 'on this computer' : m.provider})`
   const [route, ...rest] = String(id).split(':')
   return rest.length ? `${rest.join(':')} (${PROVIDER[route] || MORE[route]?.label || route})` : String(id)
 }

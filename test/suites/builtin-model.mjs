@@ -291,7 +291,7 @@ try {
   ok(fs.existsSync(path.join(kit.data, 'models', 'llm', 'gemma-4-e2b', gemma.files[0].name)) && !fs.existsSync(partFile), 'checked against its SHA-256, and only then given its name')
   files.slow = 0
   const listed = await builtinListed(kit)
-  ok(listed?.via === 'local' && listed.provider === 'Bridge AI, on this computer' && listed.builtin, 'once it\'s here, it\'s in every model list, as on this computer', listed)
+  ok(listed?.via === 'local' && listed.provider === 'Open Models, on this computer' && listed.builtin, 'once it\'s here, it\'s in every model list, as on this computer', listed)
   ok(launches(kit).length === 0, 'and still not running: listing it starts nothing')
 
   // With nothing else, it writes the notes; edit by voice uses it with none picked.
@@ -303,7 +303,7 @@ try {
   ok(first?.ctx === 32768, 'reading 32K tokens at a time on a 16 GB computer', first?.ctx)
   ok(llamaLog(kit).filter((x) => x.chat).every((x) => x.chat_template_kwargs?.enable_thinking === false), 'thinking off for Bridge AI\'s own jobs', llamaLog(kit).filter((x) => x.chat).map((x) => x.chat_template_kwargs))
   let r = await consult(kit)
-  ok(r.text === 'built-in answer' && /^Gemma 4 E2B \(Bridge AI, on this computer\)$/.test(r.route || ''), 'the Chief of Staff\'s "local": it, saying so', r)
+  ok(r.text === 'built-in answer' && /^Gemma 4 E2B \(on this computer\)$/.test(r.route || ''), 'the Chief of Staff\'s "local": it, saying so', r)
   r = await edit(kit)
   ok(r.text === 'TEH PLAN IS FINE', 'edit by voice with no model picked: rewritten by it, on this computer', r)
   ok(new Set(launches(kit).map((x) => x.pid)).size === 1, 'kept loaded between requests: one llama-server', launches(kit).map((x) => x.pid))

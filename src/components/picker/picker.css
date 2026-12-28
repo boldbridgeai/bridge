@@ -61,6 +61,7 @@
 .mpk-more { padding: 4px 2px 2px; }
 .mpk-more .link-btn { margin: 4px 6px 4px 30px; font-size: 13px; }
 .mpk-adds { display: grid; gap: 1px; }
+.mpk-setup-one { display: grid; gap: 10px; }
 .mpk-add { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 5px 8px; border-radius: 8px; color: var(--ink); font: 13.5px var(--font); text-align: left; cursor: pointer; }
 .mpk-add > svg { flex: none; color: var(--ink-3); }
 .mpk-add:hover, .mpk-add:focus-visible { background: var(--pane-3); outline: none; }

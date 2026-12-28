@@ -23,6 +23,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it.
 - **Subagents at work** count as work before Bridge AI restarts itself.
 - **A message that asked for the screen** and goes in without it says so.
+- **Model lists** show only what you can use now: signed in, with a key saved, or downloaded. Agents and accounts to set up or sign in to are under **+**. Models you downloaded are under **Open Models**.
 
 ### Security
 
