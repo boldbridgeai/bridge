@@ -8,6 +8,11 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 
 ### Changes
 
+- **Insights says what's worth knowing** before its numbers, in all three tabs: a rule you keep telling agents, a question they keep stopping at, a file they keep having conflicts in, an error that keeps coming back, long conversations that use most of your tokens, a limit that stopped one account while another had room, an action item that comes back meeting after meeting. Each says why, shows what it's from and opens it.
+- **Each has a button that does it**: save the rule in the project's memory, start an agent with its message written, set up a routine for tonight, hand an action item to an agent, write to the person who has it. Not Now puts one away for four weeks. Two weeks after a rule was saved, Insights says whether it helped.
+- **Insights opens on Meetings** when meetings are most of what there is. With nothing to tell yet, or after a quiet month, it says so in a line.
+- **The Numbers** are under that, over the same days in every tab. Busiest day, A day on average and the count of meetings so far are gone. Your Year starts at the first month with anything in it.
+- **Codex's tokens in Insights › Usage** are under the folder each conversation ran in, with Claude Code's.
 - **Subagents on your other agents**: an agent on Claude Code, Codex or Antigravity CLI can hand parts of its job to your Claude Code or Codex, on a model you pick. It's off until you turn it on for an agent: in New Agent, at Home, or under Subagents in its model menu.
 - **Each subagent works in a copy** of the agent's folder. Its changes reach yours only when they're applied, to exactly the files they were made to. When one of those has changed since, nothing is applied: the card says which, and can ask your agent to redo that part.
 - **The Subagents card** has all of a change to read before it's applied, and names every settings or instructions file in it. A check a subagent wants to run waits for your OK. On a phone too, subagents can be followed, stopped, applied and discarded.

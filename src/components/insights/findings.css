@@ -3,6 +3,8 @@
 .fds { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .fds > .in-kept { padding-bottom: 14px; }
 .fd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 56px; align-items: start; padding: 36px 0; border-top: 1px solid var(--line); min-width: 0; }
+.fds > .fd:first-child { border-top: 0; padding-top: 10px; }
+.fd-acts a.btn, .fd-acts a.btn:hover { text-decoration: none; }
 .fd-says { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .fd h3 { margin: 0; font-size: 19px; line-height: 1.32; font-weight: 620; letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .fd-says > p { font-size: 14px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -13,7 +15,7 @@
 .fd.lead h3 { font-size: 30px; line-height: 1.2; font-weight: 640; letter-spacing: -.022em; max-width: 25em; text-wrap: balance; }
 .fd.lead .fd-says { gap: 14px; }
 .fd.lead .fd-says > p { font-size: 16px; line-height: 1.55; max-width: 44em; }
-.fd-none { font-size: 19px; line-height: 1.45; max-width: 34em; padding: 10px 0 36px; color: var(--ink-2); text-wrap: pretty; }
+.fd-none { display: grid; gap: 16px; justify-items: start; font-size: 19px; line-height: 1.45; max-width: 34em; padding: 10px 0 36px; color: var(--ink-2); text-wrap: pretty; }
 .fd-error { margin: 0 0 14px; font: 13px/1.5 var(--font-mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 14px; border-left: 2px solid var(--critical); }
 .fd-rule { display: grid; gap: 8px; margin-top: 6px; }
 .fd-rule label { display: grid; gap: 6px; color: var(--ink-2); }
@@ -147,6 +149,12 @@
 .ip.phone .fd h3 { font-size: 18px; }
 .ip.phone .fd-acts :is(.btn, .ghost-btn) { min-height: 40px; }
 .ip.phone .fd-rule textarea { font-size: 16px; }
+.ip.phone .fd :is(.mt-start select, .mt-start-dir) { height: 40px; font-size: 16px; }
+.ip.phone .fd .mt-start-told summary { padding: 11px 0; line-height: 18px; }
+.ip.phone .fd .mt-start-told textarea { font-size: 16px; }
+.ip.phone .fd .mt-start-acts > * { min-height: 40px; }
+.ip.phone .fd .mt-start-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.ip.phone .fd .mt-start-why { margin-left: 0; }
 .ip.phone .fd-from button { min-height: 44px; grid-template-columns: 16px minmax(0, 1fr) 52px; }
 .ip.phone .fd-from button > .muted:not(time) { display: none; }
 .ip.phone .fx-files, .ip.phone .fd:not(.lead) .fx-files { grid-template-columns: minmax(0, 1fr); gap: 2px; }

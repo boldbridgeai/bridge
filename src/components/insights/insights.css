@@ -18,14 +18,9 @@
 .ip-body p { margin: 0; }
 .in-page, .ip .mi, .ip .ustats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
 /* The period, and at the other end what else can be asked. */
-.in-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-height: 30px; }
 .in-range { font-variant-numeric: tabular-nums; }
 .in-bar-end { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .in-pick { height: 28px; padding: 0 8px; font-size: 12.5px; max-width: 220px; }
-/* The headline. */
-.in-top { display: grid; gap: 6px; margin-top: -4px; }
-.in-headline { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.in-under { font-size: 14px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .in-only { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: -18px !important; color: var(--ink-2); }
 /* Tiles. */
 .in-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
@@ -74,8 +69,8 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-plot { position: relative; display: flex; align-items: flex-end; padding-right: 48px; border-bottom: 1px solid var(--line-2); }
 .in-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .in-line i { position: absolute; right: 0; top: 3px; font: 11px var(--font); font-style: normal; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.in-line.avg { border-top: 1px dashed var(--ink-3); z-index: 1; }
-.in-line.avg i { right: auto; left: 0; top: auto; bottom: 2px; padding-right: 6px; background: var(--pane); border-radius: 0 4px 4px 0; }
+.in-line.avg { right: 48px; border-top: 1px dashed var(--ink-3); z-index: 1; }
+.in-chart .in-keys i.avg { width: 14px; height: 0; border-radius: 0; background: none; border-top: 1px dashed var(--ink-3); }
 .in-col { position: relative; flex: 1; min-width: 0; height: 100%; padding: 0 1px; display: flex; align-items: flex-end; justify-content: center; }
 .in-stack { width: 100%; max-width: 26px; display: flex; flex-direction: column-reverse; gap: 2px; min-height: 0; }
 .in-stack i { display: block; flex-basis: 0; min-height: 1px; }
@@ -113,9 +108,6 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-empty.quiet > svg { display: none; }
 .in-empty.quiet .in-empty-title { font-size: 14px; }
 .in-empty.quiet .btn { margin-top: 6px; }
-.in-coming { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 10px; text-align: left; font-size: 14px; color: var(--ink-2); }
-.in-coming li { display: flex; gap: 10px; }
-.in-coming svg { flex: none; margin-top: 3px; color: var(--ink-3); }
 /* ---------- Overview ---------- */
 .iy-trouble { display: grid; gap: 6px; }
 .iy-trouble p { display: flex; gap: 8px; font-size: 13px; line-height: 1.45; }
@@ -172,8 +164,7 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .ip.phone .in-bar-end { order: 2; }
 .ip.phone .in-bar:has(.in-pick) .in-bar-end { order: 4; }
 @media (max-width: 359px) { .ip.phone .in-range { order: 1; } .ip.phone .in-period { flex-basis: 100%; } }
-.ip.phone .in-headline { font-size: 20px; }
-.ip.phone .in-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ip.phone .ip.phone .in-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ip.phone .in-stat { padding: 10px 12px; }
 .ip.phone .in-stat-val { font-size: 20px; }
 .ip.phone .in-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; min-height: 44px; }

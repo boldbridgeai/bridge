@@ -3737,7 +3737,7 @@ async function coachCan() {
   const here = await installed().catch(() => [])
   let open = 0
   try { open = todos.notHanded() } catch { /* none read */ }
-  return { agents: here.length > 0, access: here.some((k) => adapter(k.kind).access), notify: cfg.notify?.needsYou === false || !push.channel.ready(), routines: featureOn('routines'), dictation: dictations.keeping(), moves: cfg.handoffFlow?.enabled === true && (cfg.handoffFlow.steps || []).length > 1, open, memoryOf: (dir) => { try { return agentNote.projectAt(dir)?.id || null } catch { return null } } }
+  return { agents: here.length > 0, access: here.some((k) => adapter(k.kind).access), notify: cfg.notify?.needsYou === false || !push.channel.ready(), routines: featureOn('routines'), dictation: dictations.keeping(), shares: outOfBeta(settings.readUser())?.memory?.shareAboutYou === true, moves: cfg.handoffFlow?.enabled === true && (cfg.handoffFlow.steps || []).length > 1, open, memoryOf: (dir) => { try { return agentNote.projectAt(dir)?.id || null } catch { return null } } }
 }
 // Where a request is from, for your own time: this computer, a phone (through a relay or Tailscale,
 // or through another of your computers) or another of your computers; null for anything that isn't
@@ -3789,7 +3789,9 @@ insightsYou.routes(app, wrap, {
     shared: () => outOfBeta(settings.readUser())?.memory?.shareAboutYou === true,
     sameAsShared: () => agentMemory.aboutShared() === meetMemory.persona(),
     canKeep: (req) => projMemory.canKeep(req),
+    text: () => meetMemory.persona(),
     add: async (line) => { await memoryView.addAboutYou(line); agentNote.writeFiles() },
+    change: async (from, to) => { await memoryView.setAboutYou({ text: meetMemory.persona().replace(from, () => to) }); agentNote.writeFiles() },
     approve: () => agentMemory.aboutApprove('you'),
   },
 })

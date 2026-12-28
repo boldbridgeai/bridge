@@ -130,6 +130,8 @@ export async function both(now = Date.now(), { open, soon = false } = {}) {
   const was = { last: numbers.before(all.sessions, plusDays(before, -7), 7), now: numbers.before(all.sessions, before, 7, sameTime(now)) }
   return { last: { ...last, before: was.last }, now: { ...numbers.week(all, mon, now), today: day(now), before: was.now }, all, past: first < 0 ? [] : past.slice(first), met: all.spans && byDay(all.spans, now) }
 }
+// Whether a week that's kept and was over by then had agents at work: there was more before a quiet month.
+export const earlier = (t) => Object.values(kept().weeks).some((w) => w.to < day(t) && w.agents?.ms > 0)
 // The same day and time a week ago, by the clock.
 const sameTime = (now) => { const d = new Date(now); d.setDate(d.getDate() - 7); return d.getTime() }
 // The last 30 days, today with them, from what both() read. (The days before them are further back than

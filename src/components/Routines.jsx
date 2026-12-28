@@ -122,7 +122,7 @@ function RoutineForm({ initial, onSave, onCancel, beta = false, computer = null 
       <label><span>{t('Name')}</span><input value={f.name} onChange={set('name')} placeholder={t('Weekly dependency check')} required autoFocus={!initial?.name} /></label>
       <label><span>{t('Command')}</span>
         {beta
-          ? <textarea className="mono" rows={3} value={f.command} onChange={set('command')} placeholder={t('/review or a task description')} required />
+          ? <textarea className="mono" rows={initial?.hint ? 5 : 3} value={f.command} onChange={set('command')} placeholder={initial?.hint || t('/review or a task description')} required autoFocus={!!initial?.hint} />
           : <input className="mono" value={f.command} onChange={set('command')} placeholder={t('/review or a task description')} required />}
       </label>
       {beta && (
@@ -145,7 +145,7 @@ function RoutineForm({ initial, onSave, onCancel, beta = false, computer = null 
         <label className="r-check"><input type="checkbox" checked={f.timed} onChange={(e) => setF({ ...f, timed: e.target.checked })} />
           <span><b>{computer ? t('Runs by itself on {computer}', { computer }) : t('Runs by itself')}</b> <span className="muted">{t('At the times below, while Bridge AI is open there. One missed while that computer was off or asleep runs when it\'s back, up to 12 hours late.')}</span></span></label>
       )}
-      {beta && f.timed && <div className="r-field"><span>{t('When it runs')}</span><SchedulePicker text={f.schedule} onText={(schedule) => { setErr(null); setF((x) => ({ ...x, schedule })) }} since={initial?.since} /></div>}
+      {beta && f.timed && <div className="r-field"><span>{t('When it runs')}</span><SchedulePicker text={f.schedule} onText={(schedule) => { setErr(null); setF((x) => ({ ...x, schedule })) }} since={initial?.since} />{initial?.note && f.schedule === initial.schedule && <p className="muted small">{initial.note}</p>}</div>}
       <div className="r-form-row">
         {!(beta && f.timed) && (
           <label><span>{t('Repeats')}</span>

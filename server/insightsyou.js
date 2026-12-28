@@ -26,7 +26,8 @@ import { figure, saved } from './mynumbers.js'
 import { totals } from './made.js'
 import * as projMemory from './projmemory.js'
 import * as projects from './projects.js'
-import { find, noteActed } from './findings.js'
+import * as findings from './findings.js'
+import { written, sentences } from './written.js'
 import { projectAt } from './agentnote.js'
 
 const fail = (message, status, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
@@ -63,7 +64,7 @@ function shown(w, how) {
 // not kept yet; thisName();
 // forget(): the write-up made with your weeks, deleted;
 // agentAt(pane); can(): what works here (mycoach.js); machines: { list(req),
-// ask(id, u) }; tokens(): each day's, { days, updating }; about: { shared(), sameAsShared(), approve(), canKeep(req), add(line) }.
+// ask(id, u) }; tokens(): each day's, { days, updating }; about: { shared(), sameAsShared(), approve(), canKeep(req), text(), add(line), change(from, to) }.
 export function routes(app, wrap, o) {
   const yours = (req) => {
     const from = o.whereFrom(req, { page: true })
@@ -167,15 +168,19 @@ export function routes(app, wrap, o) {
     if (on !== false) await person(req)
     else if (!offMay(req)) { yours(req); refuse(req, await o.noApp()) }
     if (typeof on !== 'boolean') throw fail('Say on or off', 400)
-    return mytime.setOn(on)
+    const was = mytime.status().on
+    const now = mytime.setOn(on)
+    // (What was said to agents is kept as this record is: none of it from before, off or on again.)
+    if (now.on !== was) forgetSaid()
+    return now
   }))
-  // The record, every week's totals, your focus and what you put away, and the write-up made with them:
-  // deleted for good. The write-up first, and each whatever happens to the others: one that can't be
+  // The record, every week's totals, your focus and what you put away, what was said to agents and what
+  // was found in it, and the write-up made with them: deleted for good. The write-up first, and each whatever happens to the others: one that can't be
   // deleted just now is said once the rest are gone.
   app.delete('/api/insights/you/record', wrap(async (req) => {
     await person(req)
     let failed = null
-    for (const gone of [o.forget, () => mytime.clear(), () => myweeks.clear(), () => shownLines.clear()]) { try { gone() } catch (e) { failed ||= e } }
+    for (const gone of [o.forget, forgetSaid, () => mytime.clear(), () => myweeks.clear(), () => shownLines.clear()]) { try { gone() } catch (e) { failed ||= e } }
     if (failed) throw failed
     return mytime.status()
   }))
@@ -185,39 +190,119 @@ export function routes(app, wrap, o) {
     const is = myweeks.yours().how
     return { how: myweeks.save({ how: { rate: b.rate ?? is.rate, wpm: b.wpm ?? is.wpm, note: b.note ?? is.note } }) && myweeks.yours().how }
   }))
-  // The findings (findings.js), for all three tabs. What a rule goes in and what it says is this page's to
-  // show first; where is worked out here.
-  const rulesNow = () => { try { return projMemory.projects().flatMap((p) => { try { return projMemory.notes(`p.${p.id}`, { type: 'rule' }).map((n) => n.title) } catch { return [] } }) } catch { return [] } }
-  const findings = async () => {
-    const [s, meetings, can] = await Promise.all([insights.scan({ last: true }), o.meetings(), o.can()])
-    return { ...find({ sessions: s.sessions, meetings, can, rules: rulesNow(), away: myweeks.yours().away }), updating: insights.updating() }
+  // ---------- The findings (findings.js), for all three tabs ----------
+  // What was found last is given at once, and looked for again behind it when it's a minute old or the
+  // logs have been read since: from the logs as they were last read (insights.js scan), which are read
+  // again at their own pace. The first time of all there's nothing to give yet: it says so, and the page
+  // asks again. What a rule goes in and what it says is this page's to show first; where is worked out here.
+  let round = 0 // (one more each time it's deleted: what was being worked out then isn't kept)
+  let going = null
+  function forgetSaid() { round++; insights.forgetWords(); findings.forget() }
+  const notesOf = (a) => a.notes.flatMap(({ memory, note }) => { try { const n = projMemory.notes(`p.${memory}`).find((x) => x.id === note); return n ? [{ scope: `p.${memory}`, id: note, title: n.title }] : [] } catch { return [] } })
+  const noteOf = (a) => {
+    try {
+      if (a.notes) return notesOf(a)[0]?.title || null
+      return a.rule && o.about.text().includes(a.rule) ? a.rule : null
+    } catch { return null }
   }
-  const at = (list, req) => { const f = list.find((x) => x.id === String(req.body?.id || '') && x.key === String(req.body?.key || '')); if (!f) throw fail('That isn\'t here any more', 404); return f }
-  app.get('/api/insights/findings', wrap(async (req) => { yours(req); return findings() }))
+  const look = async () => {
+    const r = round
+    // (Read over a day ago, as after a holiday, it says nothing of now: the logs are read first, and
+    // what was found last stays on the page meanwhile.)
+    const old = insights.readAt() !== null && Date.now() - insights.readAt() > 864e5
+    const [s, meetings, can] = await Promise.all([insights.scan({ last: !old }), o.meetings(), o.can()])
+    const seen = new Map()
+    const reads = (dir) => {
+      if (!seen.has(dir)) seen.set(dir, (async () => {
+        const texts = await written(dir)
+        if (!texts) return null
+        const p = dir && projectAt(dir)
+        const kept = p ? projMemory.notes(`p.${p.id}`).flatMap((n) => [n.title, n.body]) : []
+        return sentences([...texts, ...kept.filter(Boolean), o.about.text()])
+      })().catch(() => null))
+      return seen.get(dir)
+    }
+    const { on } = insights.words()
+    const out = await findings.find({ sessions: s.sessions, meetings, can, away: myweeks.yours().away, earlier: myweeks.earlier(Date.now() - 30 * 864e5), words: on, reads, rule: noteOf, project: (dir) => (projects.cantBe(dir) ? null : keepable(dir)) })
+    if (r !== round) return look()
+    return findings.keep({ at: Date.now(), scan: s.at, ...out })
+  }
+  const again = () => (going ||= look().catch((e) => { trouble = e.message; throw e }).then((x) => { trouble = null; return x }).finally(() => { going = null }))
+  let trouble = null
+  // (Pressed: what it changed is in the answer, so one already under way is waited for first.)
+  const afresh = async () => { if (going) await going.catch(() => {}); return given(await again()) }
+  const given = (k) => ({ list: k ? k.list : null, basis: k?.basis || null, updating: !!going || insights.updating(), ...(trouble && !k ? { trouble } : {}) })
+  const last = () => { const k = findings.kept(); return k && k.basis?.words === insights.words().on ? k : null }
+  const at = (req) => { const f = (last()?.list || []).find((x) => x.id === String(req.body?.id || '') && x.key === String(req.body?.key || '')); if (!f) throw fail('That isn\'t here any more', 404); return f }
+  app.get('/api/insights/findings', wrap(async (req) => {
+    yours(req)
+    const k = last()
+    if (!k || Date.now() - k.at > 60_000 || k.scan !== insights.readAt()) {
+      const g = again()
+      g.catch((e) => console.log(`Insights: what's worth telling couldn't be worked out: ${e.name}`))
+      if (!k) await Promise.race([g.catch(() => {}), new Promise((go) => setTimeout(go, 1500))])
+    }
+    return given(last())
+  }))
+  // Looked for again now: after something done about one here (an action item handed on).
+  app.post('/api/insights/findings/again', wrap(async (req) => { yours(req); return afresh() }))
   app.post('/api/insights/findings/not-now', wrap(async (req) => {
     yours(req)
-    const f = at((await findings()).list, req)
+    const f = at(req)
     const until = insights.day(insights.plusDays(new Date(), 28))
     myweeks.save({ away: { ...myweeks.yours().away, [`${f.id}:${f.key}`]: until } })
-    return findings()
+    return afresh()
   }))
-  // Saved as a rule: kept at once, as it's your own press and your own words.
+  // About You, changed by a press here. (Given to your agents too only when what they had was About You as
+  // it stood: a change of it you haven't looked at waits in To Keep, this one with it.)
+  const inAbout = async (req, change) => {
+    if (o.about.shared() && !o.about.canKeep(req)) throw fail(await o.noApp() ? `About You is shared with your agents, so it's changed only from a phone paired with ${o.thisName()}.` : 'About You is shared with your agents, so it\'s changed in Bridge AI\'s own window on this computer, or from your phone.', 403)
+    const same = o.about.sameAsShared()
+    await change()
+    if (same) o.about.approve()
+  }
+  // Saved as a rule, or one saved from here changed: kept at once, as it's your own press and your own words.
   app.post('/api/insights/findings/rule', wrap(async (req) => {
     await person(req)
-    const f = at((await findings()).list, req)
+    const f = at(req)
+    if (!['told', 'asked', 'helped'].includes(f.id)) throw fail('There\'s no rule in that one', 400)
     const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 200)
     if (!text) throw fail('Say what the rule is', 400)
+    const from = projMemory.canKeep(req)
+    const when = new Date().toISOString()
     let to
-    if (f.where) {
-      // (A folder agents ran in outside Bridge AI isn't a project yet: it's made one, as starting an agent there does.)
-      let p = projectAt(f.where.dir, { make: true })
-      if (!p) { await projects.used(f.where.dir).catch(() => {}); p = projectAt(f.where.dir, { make: true }) }
-      if (!p) throw fail('That folder can\'t be read just now, so nothing was kept.', 409)
-      projMemory.add(`p.${p.id}`, { type: 'rule', title: text, body: '', source: `insights:${insights.day(Date.now())}` }, { from: projMemory.canKeep(req) })
-      to = { project: p.name, memory: p.id }
-    } else { await o.about.add(text); to = { about: true } }
-    noteActed({ id: f.id, key: f.key, text: f.id === 'asked' ? f.q : f.id === 'wall' ? f.line : f.text, at: new Date().toISOString(), n: f.n, marks: f.marks || (f.waits || []).map((x) => x[0]), where: f.where ? { name: f.where.name } : null })
-    return { ...(await findings()), saved: { ...to, text } }
+    if (f.id === 'helped') {
+      const a = findings.actedOn().find((x) => x.at === f.at)
+      const is = a && noteOf(a)
+      if (!is) throw fail('That rule isn\'t there any more, so nothing was changed.', 409)
+      if (a.notes) {
+        const all = notesOf(a)
+        for (const n of all) projMemory.edit(n.scope, n.id, { title: text }, { from })
+        to = { projects: all.map((n) => projMemory.nameOf(n.scope)), memory: all[0].scope.slice(2) }
+      } else { await inAbout(req, () => o.about.change(is, text)); to = { about: true } }
+      findings.noteActed({ ...a, rule: text, at: when, marks: f.marks }, a.at)
+      return { ...(await afresh()), saved: { ...to, text, changed: true } }
+    }
+    const places = f.places || (f.where ? [f.where] : [])
+    const notes = []
+    if (places.length) {
+      // (A folder agents ran in outside Bridge AI isn't a project yet: it's made one, as starting an agent
+      // there does, which the page says before.)
+      const all = []
+      for (const x of places) {
+        let p = projectAt(x.dir, { make: true })
+        if (!p) { await projects.used(x.dir).catch(() => {}); p = projectAt(x.dir, { make: true }) }
+        if (p && !all.some((y) => y.id === p.id)) all.push(p)
+      }
+      if (!all.length) throw fail('That folder can\'t be read just now, so nothing was kept.', 409)
+      const not = []
+      for (const p of all) {
+        try { notes.push({ name: p.name, memory: p.id, note: projMemory.add(`p.${p.id}`, { type: 'rule', title: text, body: '', source: `insights:${insights.day(Date.now())}` }, { from }).note.id }) } catch (e) { not.push(`${p.name}: ${e.message}`); if (not.length === all.length) throw e }
+      }
+      to = { projects: notes.map((n) => n.name), memory: notes[0].memory, ...(not.length ? { not } : {}) }
+    } else { await inAbout(req, () => o.about.add(text)); to = { about: true } }
+    findings.noteActed({ id: f.id, key: f.key, text: f.id === 'asked' ? f.q : f.text, rule: text, at: when, n: f.n, marks: f.marks || f.waits.map((x) => x[0]), where: places.length === 1 ? { name: places[0].name } : null, ...(notes.length ? { notes: notes.map(({ memory, note }) => ({ memory, note })) } : {}) })
+    return { ...(await afresh()), saved: { ...to, text } }
   }))
   app.post('/api/insights/you/focus', wrap(async (req) => { await person(req); await coach.workOn(String(req.body?.id || ''), await o.can()); return view(req) }))
   app.post('/api/insights/you/focus/end', wrap(async (req) => { await person(req); await coach.endFocus({ done: req.body?.done === true }, await o.can()); return view(req) }))
@@ -247,12 +332,7 @@ export function routes(app, wrap, o) {
       if (r.refused) throw fail(r.refused, 422)
       to = { project: p.name }
     } else {
-      if (o.about.shared() && !o.about.canKeep(req)) throw fail(await o.noApp() ? `About You is shared with your agents, so it's changed only from a phone paired with ${o.thisName()}.` : 'About You is shared with your agents, so it\'s changed in Bridge AI\'s own window on this computer, or from your phone.', 403, 'window')
-      // (Given to your agents too only when what they had was About You as it stood: a change of it
-      // you haven't looked at waits in To Keep, this line with it.)
-      const same = o.about.sameAsShared()
-      await o.about.add(line.text)
-      if (same) o.about.approve()
+      await inAbout(req, () => o.about.add(line.text))
       to = { about: true }
     }
     try { coach.remembered(what) } catch (e) { console.log(`Insights: a line was remembered, and that it was couldn't be saved: ${e.message}`) }

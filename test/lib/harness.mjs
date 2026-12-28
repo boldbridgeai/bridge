@@ -938,7 +938,8 @@ export async function phoneSaw(p) {
   return { ...rest, asked, notes }
 }
 // The time a test runs at: now, or what BRIDGE_TEST_CLOCK names, a time today ("21:30") or a weekday
-// and a time ("Sat 00:30": that weekday nearest today), so a test can be tried at any hour on any day.
+// and a time ("Sat 00:30": that weekday nearest today), so a test can be tried at any hour on any day; or
+// a day itself ("2026-12-16 15:40"), for one whose month must be the same whenever it's run.
 // The clock flows on from there as the real one does.
 // - Date: the test's own (a module's `const Date = clock.Date`). Not this process's global one:
 //   Playwright drives the browser from this process and times its clock by the real one.
@@ -948,9 +949,9 @@ export async function phoneSaw(p) {
 //   the test without a server, and back before a browser opens.
 const RealDate = Date
 export function testClock(spec = process.env.BRIDGE_TEST_CLOCK || '') {
-  const m = /^(?:(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s+)?(\d\d?):(\d\d)$/i.exec(String(spec).trim())
+  const m = /^(?:(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s+|(?:\d{4}-\d\d-\d\d) )?(\d\d?):(\d\d)$/i.exec(String(spec).trim())
   if (!m) return { on: false, offset: 0, Date: RealDate, env: {}, install: async () => {}, here: () => {}, real: () => {} }
-  const at = new RealDate()
+  const at = /^\d{4}-/.test(String(spec).trim()) ? new RealDate(`${String(spec).trim().slice(0, 10)}T12:00`) : new RealDate()
   at.setHours(+m[2], +m[3], 0, 0)
   if (m[1]) {
     let d = (['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(m[1].toLowerCase()) - at.getDay() + 7) % 7

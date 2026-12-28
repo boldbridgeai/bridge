@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import AgentMark from './settings/agentMark.jsx'
 import { usePersisted } from './layout.jsx'
 import { Updated } from './Trackers.jsx'
@@ -7,9 +7,9 @@ import { fmtTokens } from './Usage.jsx'
 import { acctColor, NOT_KNOWN } from './AccountMenu.jsx'
 import UsageEverywhere from './UsageEverywhere.jsx'
 import { Unread, Behind } from './UsageUnread.jsx'
-import YearMap from './insights/YearMap.jsx'
-import { Numbers, Part, Pick, Rows, Columns, More, Empty, longDay } from './insights/parts.jsx'
-import Findings, { useFindings } from './insights/Findings.jsx'
+import YearMap, { enough } from './insights/YearMap.jsx'
+import { Numbers, Part, Pick, Rows, Columns, More, longDay } from './insights/parts.jsx'
+import Findings from './insights/Findings.jsx'
 import { range as between, useSpan } from './insights/week.js'
 import { useFeature } from '../trials.js'
 import { namesFor } from '../models.js'
@@ -94,12 +94,9 @@ function Days({ days, metric, names, models }) {
     cols={rows.map((r) => ({ key: r.date, tick: fmtDate(r.date), name: weekly ? t('Week of {date}', { date: fmtDate(r.date) }) : longDay(r.date), values: [r[metric]], r }))} />
 }
 
-export default function UsageStats() {
+export default function UsageStats({ found }) {
   const [provider, setProvider] = usePersisted('cc-stats-agent', 'all')
   const [range, setRange] = useSpan()
-  const found = useFindings()
-  const [newer, setNewer] = useState(null)
-  useEffect(() => { setNewer(null) }, [found.data])
   const [metric, setMetric] = usePersisted('cc-stats-metric', 'tokens')
   const [trendMetric, setTrendMetric] = usePersisted('cc-stats-trend', 'tokens')
   const [model, setModel] = useState('all')
@@ -118,7 +115,6 @@ export default function UsageStats() {
     const days = all.slice(-Number(range))
     const before = all.slice(-2 * Number(range), -Number(range))
     const sum = (arr, k) => arr.reduce((s, d) => s + (d[k] || 0), 0)
-    const busiest = days.reduce((b, d) => (d.tokens > (b?.tokens || 0) ? d : b), null)
     // Models and projects within the range (and the other filter).
     const from = days[0]?.date
     const inRange = data.cells.filter((c) => c[0] >= from && (model === 'all' || data.models[c[2]] === model) && (project === 'all' || data.projects[c[1]].id === project))
@@ -132,7 +128,7 @@ export default function UsageStats() {
     for (const d of days) { const i = (at(d.date).getDay() + 6) % 7; wd[i].v += d[trendMetric === 'cost' ? 'cost' : 'tokens']; wd[i].n++ }
     const tokens = sum(days, 'tokens')
     return {
-      all, days, busiest, tokens, cost: sum(days, 'cost'), sessions: sum(days, 'sessions'), messages: sum(days, 'messages'),
+      all, days, tokens, cost: sum(days, 'cost'), sessions: sum(days, 'sessions'), messages: sum(days, 'messages'),
       // (Compared only when all of the days before are in the logs: Claude Code clears old ones.)
       was: before.length === days.length && !(data.tokensFrom && before[0].date < data.tokensFrom) ? sum(before, 'tokens') : 0,
       byModel: agg(2), byProject: agg(1), weekdays: wd.map((w) => (w.n ? w.v / w.n : 0)),
@@ -140,18 +136,17 @@ export default function UsageStats() {
   }, [data, range, model, project, trendMetric])
 
   const filtered = model !== 'all' || project !== 'all'
-  const only = [model !== 'all' && names[model], project !== 'all' && data?.projects?.find((p) => p.id === project)?.name].filter(Boolean).join(' · ')
+  const only = [model !== 'all' && names[model], project !== 'all' && (data?.projects?.find((p) => p.id === project)?.name || t('No folder'))].filter(Boolean).join(' · ')
   const clear = () => { setModel('all'); setProject('all') }
   const any = view?.all.some((d) => d.tokens > 0 || d.messages > 0)
   const trend = METRICS[trendMetric] || METRICS.tokens
   const every = everywhere && <UsageEverywhere days={Math.min(90, Number(range))} capped={Number(range) > 90} />
   return (
     <div className="ustats in-page">
-      {!(view && !any) && <Findings data={newer || found.data} tab="usage" onData={setNewer} />}
+      <Findings found={found} tab="usage" />
       {error && <Unread error={error} code={errorCode} onRetry={() => refresh('?refresh=1')} />}
       {view && !error && <Behind data={data} onRetry={() => refresh('?refresh=1')} />}
       {!view && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
-      {view && !any && <Empty id="usage" icon="gauge" title={t('No tokens to add up yet')}><p className="muted small">{t('What Claude Code and Codex use shows here as they work: by day, model and project, with what it would cost at API prices.')}</p></Empty>}
       {view && any && (
         <>
           <Numbers range={range} onRange={setRange} dates={view.days.length ? between({ from: view.days[0].date, to: view.days.at(-1).date }) : null}
@@ -159,8 +154,6 @@ export default function UsageStats() {
             figures={view.tokens > 0 ? [
               { id: 'tokens', label: t('Tokens'), value: fmtTokens(view.tokens), sub: view.was ? t('{was} the {days} days before', { was: fmtTokens(view.was), days: range }) : null },
               { id: 'cost', label: t('Cost at API prices'), value: fmtCost(view.cost), sub: t('not your bill'), why: t('What these tokens would cost through an API key. A plan is paid by the month instead.') },
-              { id: 'day', label: t('A day, on average'), value: fmtTokens(view.tokens / view.days.length) },
-              view.busiest?.tokens > 0 && { id: 'busiest', label: t('Busiest day'), value: longDay(view.busiest.date), sub: fmtTokens(view.busiest.tokens) },
             ] : []}>
           {filtered && <p className="in-only small" role="status">{t('Showing {name} only', { name: only })} <button type="button" className="link-btn" onClick={clear}>{t('Show everything')}</button></p>}
           {!view.tokens && <p className="muted small">{t('No tokens in these days.')}</p>}
@@ -176,7 +169,7 @@ export default function UsageStats() {
               </Part>
               {data.projects.length > 1 && (
                 <Part id="projects" title={t('Projects')}>
-                  <Rows rows={view.byProject.map((r) => { const p = data.projects[r.k]; return { key: p.id, name: p.name, title: t('Show only {name}', { name: p.path }), value: fmtTokens(r.tokens), more: fmtCost(r.cost), share: r.tokens / view.byProject[0].tokens, on: project === p.id, onClick: () => setProject(project === p.id ? 'all' : p.id) } })} />
+                  <Rows rows={view.byProject.map((r) => { const p = data.projects[r.k]; return { key: p.id, name: p.name || t('No folder'), title: t('Show only {name}', { name: p.path }), value: fmtTokens(r.tokens), more: fmtCost(r.cost), share: r.tokens / view.byProject[0].tokens, on: project === p.id, onClick: () => setProject(project === p.id ? 'all' : p.id) } })} />
                 </Part>
               )}
             </div>
@@ -191,14 +184,14 @@ export default function UsageStats() {
               })} />
             </Part>
           )}
-          <Part id="year" title={t('Your Year')} end={
+          {enough(view.all.map((d) => [d.date, d.tokens || d.messages || 0])) && <Part id="year" title={t('Your Year')} end={
             <div className="seg small-seg" role="tablist" aria-label={t('Which figure')}>
               {Object.entries(METRICS).filter(([k]) => counts || METRICS[k].filtered).map(([k, m]) => <button key={k} type="button" role="tab" data-year={k} aria-selected={heat === k} className={heat === k ? 'on' : ''} onClick={() => setMetric(k)}>{t(m.label)}</button>)}
             </div>
           }>
             <Heatmap days={view.all} metric={heat} tokensFrom={data.tokensFrom} />
             {filtered && !METRICS[heat].filtered && <p className="muted small">{t("Messages and sessions aren't split by model or project, so they show everything.")}</p>}
-          </Part>
+          </Part>}
           </Numbers>
           <More what={everywhere ? t('Every provider, days of the week, where the numbers come from') : t('Days of the week, where the numbers come from')} open={more} setOpen={setMore}>
             {every}

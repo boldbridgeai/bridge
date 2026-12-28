@@ -41,7 +41,7 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
 // ---------- Redaction ----------
 
 const SECRET_FLAG = /^--?[A-Za-z0-9-]*(token|secret|password|passwd|api-?key|apikey|auth|credential)[A-Za-z0-9-]*$/i
-function redactText(s) {
+export function redactText(s) {
   return String(s)
     .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^@\s/]+)@/gi, '$1$2:***@')
     .replace(/([?&#;][^=&\s#]*(?:key|token|secret|password|auth|sig|signature|code|session)[^=&\s#]*=)[^&\s#]+/gi, '$1***')

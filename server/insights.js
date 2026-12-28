@@ -29,7 +29,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
-import { DATA, dataFile, ensureDir } from './paths.js'
+import { DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
 import { ownRun, ownLog } from './search.js'
 import { zone } from './kept.js'
 import { CLAUDE_EDITS, codexPatches, codexChanges, codexFailed } from './edits.js'
@@ -42,6 +42,7 @@ import * as consult from './consult.js'
 import { unpaste } from '../shared/plaintext.js'
 import * as aiConsent from './aiconsent.js'
 import { attributor, STEP_MS } from './usagesplit.js'
+import * as mytime from './mytime.js'
 import * as projMemory from './projmemory.js'
 import * as projects from './projects.js'
 import { projectAt } from './agentnote.js'
@@ -260,7 +261,6 @@ async function readClaude(file) {
   const ran = new Map() // and a command or tool that may finish something (made.js) -> { cmd } or { tool }
   const counted = new Set() // one reply is logged once per part, each with the same usage
   const asked = new Map() // a question's call id -> when, and what it asked
-  let last = '' // its last words, whole
   let first = 0 // your first message, in tokens, near enough
   let no = NaN // when you last turned something down
   let prev = null
@@ -308,7 +308,6 @@ async function readClaude(file) {
         return
       }
       if (!s.you) first = Math.ceil(t.length / 4)
-      last = ''
       ask(s, t, e.timestamp)
       return
     }
@@ -331,10 +330,9 @@ async function readClaude(file) {
         else if (b.id && b.name === 'Bash' && made.telling(b.input?.command)) ran.set(b.id, { cmd: b.input.command })
         else if (b.id && made.tool(b.name)) ran.set(b.id, { tool: b.name })
         else if (b.id && b.name === 'AskUserQuestion' && Array.isArray(b.input?.questions)) asked.set(b.id, { at: now, questions: b.input.questions.map((x) => String(x?.question || '')).filter(Boolean).slice(0, 4) })
-      } else if (b.type === 'text' && b.text?.trim()) { s.reply = clip(b.text, 200); last = b.text }
+      } else if (b.type === 'text' && b.text?.trim()) s.reply = clip(b.text, 200)
     }
   })
-  s.found.left = found.leftAt(last)
   for (const p of pending.values()) { edited.add(p); if (s.end) made.touch(s, p, Math.floor(s.end / STEP_MS)) } // no result logged yet: it's still running
   s.files = edited.size
   return s
@@ -455,6 +453,22 @@ function codexFiles(since) {
 const CACHE = () => path.join(DIR(), 'sessions.json')
 const V = 8
 const BEFORE = 7 // the one before: its numbers still open the page, without what findings go by, until the logs are read again
+// The words findings go by (findread.js) are kept as the record of your time is: while it's on, and only
+// from when it was last deleted or turned on again (insights/words.json; no file: all the logs have).
+// Checked again at each write, so a long read that began before a Delete puts nothing back. (While whether
+// the record is on can't be read, unread: what's kept is left, and nothing new is added.)
+const WORDS = () => path.join(DIR(), 'words.json')
+export const words = () => { const { on, why } = mytime.status(); return { on, unread: why === 'unread', from: Number(readJSON(WORDS(), null)?.from) || 0 } }
+const keptOnly = (files) => { const w = words(); if (!w.unread) for (const x of Object.values(files)) found.only(x?.s?.found, w); return files }
+// Let go of, for good: what's in both files and in hand. A file that can't be written says so.
+export function forgetWords(now = Date.now()) {
+  writeFileAtomic(WORDS(), JSON.stringify({ v: 1, from: now }), { mode: 0o600 })
+  const kept = readJSON(CACHE(), null)
+  if (kept?.files) writeFileAtomic(CACHE(), JSON.stringify({ ...kept, files: keptOnly(kept.files) }), { mode: 0o600 })
+  if (!keptStats()) return
+  keptOnly(stats.sessions.map((s) => ({ s })))
+  if (fs.existsSync(STATS())) writeFileAtomic(STATS(), JSON.stringify({ v: stats.moved ? BEFORE : V, zone: zone(), at: stats.at, value: stats.value, sessions: stats.sessions }), { mode: 0o600 })
+}
 async function readAll(since) {
   const kept = readJSON(CACHE(), {})
   const cache = kept.v === V && kept.files && typeof kept.files === 'object' ? kept.files : {}
@@ -464,12 +478,14 @@ async function readAll(since) {
   const read = async ({ f, size, mtime }, how) => {
     newest = Math.max(newest, mtime)
     const hit = cache[f]
-    const s = hit && hit.size === size && hit.mtime === mtime ? hit.s : await how().catch(() => null)
+    const old = hit && hit.size === size && hit.mtime === mtime
+    const s = old ? hit.s : await how().catch(() => null)
     if (!s) return null
+    if (!old && words().unread) found.only(s.found, { on: false })
     next[f] = { size, mtime, s }
     out.push(s)
     // (A long read is kept as it goes, so one that's stopped part way isn't begun again from nothing.)
-    if (Date.now() - saved > 60_000) { writeJSON(CACHE(), { v: V, files: { ...cache, ...next } }); saved = Date.now() }
+    if (Date.now() - saved > 60_000) { writeJSON(CACHE(), { v: V, files: keptOnly({ ...cache, ...next }) }); saved = Date.now() }
     return s
   }
   for (const x of claudeFiles(since)) await read(x, () => readClaude(x.f))
@@ -479,7 +495,7 @@ async function readAll(since) {
     const s = await read(x, () => readCodex(x.f, fork ? codexEnd.get(fork[1]) ?? null : null, fork?.[1] || null))
     if (s?.end) codexEnd.set(s.sessionId, s.end)
   }
-  writeJSON(CACHE(), { v: V, files: next })
+  writeJSON(CACHE(), { v: V, files: keptOnly(next) })
   return out
 }
 
@@ -604,6 +620,7 @@ function keptStats() {
   return stats
 }
 export const updating = () => !!scanning
+export const readAt = () => keptStats()?.at ?? null
 // When the newest of the logs last read was written: nothing newer, nothing to work out again.
 let newest = 0
 export const newestLog = () => newest
@@ -663,6 +680,7 @@ async function scanned(force) {
       projects: [...places.values()].sort((a, b) => b.ms - a.ms).slice(0, 8).map((p) => ({ name: p.name, sessions: p.sessions, hours: hours(p.ms), agents: [...p.agents] })),
       daily: days,
     }
+    keptOnly(sessions.map((s) => ({ s })))
     stats = { at: Date.now(), value, sessions }
     writeJSON(STATS(), { v: V, zone: zone(), ...stats })
     return stats

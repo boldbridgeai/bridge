@@ -14,28 +14,7 @@ import { SPANS } from './week.js'
 export const nice = (x) => { if (!(x > 0)) return 1; const p = 10 ** Math.floor(Math.log10(x)); return [1, 2, 3, 4, 5, 6, 8, 10].map((k) => k * p).find((v) => v >= x * 0.999) }
 export const longDay = (date, o = { weekday: 'short', month: 'short', day: 'numeric' }) => new Date(`${date}T12:00`).toLocaleDateString(locale(), o)
 
-// choices: [[id, label]]. children: what else the tab can be asked, at its other end. busy: another
-// period's numbers are on their way.
-export function Bar({ choices, value, onPick, range, busy = false, className = '', children }) {
-  return (
-    <div className={`in-bar ${className}`}>
-      <div className="seg small-seg in-period" role="tablist" aria-label={t('Period')}>
-        {choices.map(([id, label]) => <button key={id} type="button" role="tab" data-period={id} aria-selected={String(value) === String(id)} aria-busy={(busy && String(value) === String(id)) || undefined} className={String(value) === String(id) ? 'on' : ''} onClick={() => onPick(id)}>{t(label)}</button>)}
-      </div>
-      {range && <span className="muted small in-range">{range}</span>}
-      <span className="in-bar-end">{children}</span>
-    </div>
-  )
-}
 export const Menu = MoreMenu
-
-// The one thing worth knowing, and at most a line under it. id: which of the candidates it is.
-export const Headline = ({ id, children, more }) => (
-  <div className="in-top" data-headline={id}>
-    <h3 className="in-headline">{children}</h3>
-    {more && <p className="in-under">{more}</p>}
-  </div>
-)
 
 export const Tiles = ({ children, className = '' }) => <div className={`in-stats ${className}`}>{children}</div>
 export const Tile = ({ label, value, sub, why, stat }) => (
@@ -107,7 +86,7 @@ export function Numbers({ range, onRange, dates, busy, end, figures, className =
 // sub, value, more, share, color, title, on, onClick, data }]. most: how many before Show more.
 export function Rows({ rows, most = 5, tone = 'agents' }) {
   const [all, setAll] = useState(false)
-  const shown = all ? rows : rows.slice(0, most)
+  const shown = all ? rows : rows.slice(0, rows.length === most + 1 ? most + 1 : most)
   // The numbers' column is as wide as the longest of them, so every bar starts and ends together.
   const wide = Math.max(4, ...rows.map((r) => String(r.value).length))
   const two = rows.some((r) => r.more != null)
@@ -135,7 +114,7 @@ export function Rows({ rows, most = 5, tone = 'agents' }) {
           )
         })}
       </ul>
-      {rows.length > most && <button type="button" className="link-btn in-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('Show fewer') : t('Show {n} more', { n: rows.length - most })}</button>}
+      {rows.length > most + 1 && <button type="button" className="link-btn in-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('Show fewer') : t('Show {n} more', { n: rows.length - most })}</button>}
     </div>
   )
 }
@@ -157,11 +136,11 @@ export function Columns({ label, cols, parts, fmt, axis = fmt, rest = null, say 
     <figure className={`in-chart ${className}`} aria-label={label} ref={ref}>
       <figcaption>
         <span className="in-read" aria-live="polite">{at == null ? label : read(cols[at])}</span>
-        {parts.length > 1 && <span className="in-keys">{parts.map((p) => <span key={p.key}><i data-part={p.key} />{p.label}</span>)}</span>}
+        {(parts.length > 1 || average > 0) && <span className="in-keys">{parts.length > 1 && parts.map((p) => <span key={p.key}><i data-part={p.key} />{p.label}</span>)}{average > 0 && <span data-average><i className="avg" />{t('average {n}', { n: fmt(average) })}</span>}</span>}
       </figcaption>
       <div className="in-plot" style={{ height }} aria-hidden="true" onPointerLeave={() => setHover(null)}>
         {[1, 0.5].map((f) => <span key={f} className="in-line" style={{ bottom: `${f * 100}%` }}><i>{axis(max * f)}</i></span>)}
-        {average > 0 && <span className="in-line avg" style={{ bottom: `${(average / max) * 100}%` }}><i>{t('average {n}', { n: fmt(average) })}</i></span>}
+        {average > 0 && <span className="in-line avg" style={{ bottom: `${(average / max) * 100}%` }} />}
         {cols.map((c, i) => (
           <span key={c.key} className={`in-col${at === i ? ' at' : ''}${c.now ? ' now' : ''}`} onPointerEnter={() => setHover(i)} onClick={() => setHover(i)} title={read(c)}>
             <span className="in-stack" style={{ height: `${sum(c) ? Math.max(2.5, (sum(c) / max) * 100) : 0}%` }}>

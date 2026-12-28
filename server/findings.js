@@ -7,34 +7,59 @@
 // They go by the last 30 days, however long the numbers under them are asked for: what the agents' logs
 // hold (insights.js, findread.js), and your meetings' notes (meetinsights.js). What you did about one is
 // kept in insights/acted.json, so two weeks on it can say whether it made a difference (helped). Not Now
-// puts one away for four weeks (myweeks.js away). The words are the page's (insights/findings.jsx).
-import { dataFile } from './paths.js'
+// puts one away for four weeks (myweeks.js away). The words are the page's (insights/says.js).
+//
+// A rule with nothing to tell says why, in numbers alone (no): kept beside what was found, for
+// scripts/insights-why.mjs, so a page with little on it can be looked into without reading a word of yours.
+//
+// What was found last is in insights/findings.json, which the page opens on, and is worked out again
+// behind it (insightsyou.js). It has words of yours in it, so it goes with the record of your time:
+// turned off or deleted, this is too (forget).
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { dataFile, writeFileAtomic } from './paths.js'
 import { day, placeName, folderOf, labelOf } from './insights.js'
 import { attributor, STEP_MS } from './usagesplit.js'
 import * as accounts from './accounts.js'
-import { writeFileAtomic } from './paths.js'
+import { plain } from './findread.js'
+import { says, answers } from './written.js'
 
 const H = 3600000
 const DAY = 24 * H
 const DAYS = 30
 const sum = (xs) => xs.reduce((a, b) => a + b, 0)
+const most = (xs) => xs.reduce((a, b) => Math.max(a, b), 0)
 const mid = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : 0 }
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
+// Nothing to tell, and why: a sentence for whoever looks into it, with numbers and no word of yours.
+const no = (why) => ({ no: why })
 
 // ---------- Alike ----------
 const STOP = new Set('the a an and or of to in on at for with it is are be this that these those your you i we our us me my please just can could should so then also'.split(' '))
-const wordsOf = (s) => new Set(String(s).toLowerCase().replace(/[’]/g, '\'').match(/[\p{L}\p{N}][\p{L}\p{N}'_./-]*/gu)?.map((w) => w.replace(/[._/'-]+$/, '')).filter((w) => w && !STOP.has(w)) || [])
+let seenWords = new Map() // (each looked at once, for as long as one look takes: find)
+const wordsOf = (s) => {
+  let w = seenWords.get(s)
+  if (!w) seenWords.set(s, w = new Set(String(s).toLowerCase().replace(/[’]/g, '\'').match(/[\p{L}\p{N}][\p{L}\p{N}'_./-]*/gu)?.map((x) => x.replace(/[._/'-]+$/, '')).filter((x) => x && !STOP.has(x)) || []))
+  return w
+}
+const both = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n }
 // One said inside the other: "fix the invoice export", and "fix the invoice export before the audit".
-const within = (a, b) => { const small = Math.min(a.size, b.size); if (small < 3) return false; let n = 0; for (const w of a) if (b.has(w)) n++; return n / small >= 0.8 }
-const alike = (a, b) => { if (!a.size || !b.size) return 0; let n = 0; for (const w of a) if (b.has(w)) n++; return n / (a.size + b.size - n) }
-// Things said alike, each with everything in it. at(x): its words.
+const within = (a, b) => { const small = Math.min(a.size, b.size); return small >= 3 && both(a, b) / small >= 0.8 }
+const alike = (a, b) => { if (!a.size || !b.size) return 0; const n = both(a, b); return n / (a.size + b.size - n) }
+// Things said alike, each with everything in it.
 function groups(list, textOf, least = 0.6) {
   const out = []
+  const having = new Map() // word -> the groups with it: only one that shares a word can be alike
   for (const x of list) {
     const w = wordsOf(textOf(x))
-    const g = out.find((k) => alike(k.w, w) >= least)
-    if (g) g.items.push(x); else out.push({ w, items: [x] })
+    const n = new Map()
+    for (const k of w) for (const g of having.get(k) || []) n.set(g, (n.get(g) || 0) + 1)
+    let in_ = null
+    for (const [g, k] of n) if (k / (g.w.size + w.size - k) >= least && (!in_ || g.at < in_.at)) in_ = g
+    if (in_) { in_.items.push(x); continue }
+    const g = { w, items: [x], at: out.length }
+    out.push(g)
+    for (const k of w) { if (!having.has(k)) having.set(k, []); having.get(k).push(g) }
   }
   return out
 }
@@ -42,96 +67,164 @@ function groups(list, textOf, least = 0.6) {
 function commonest(texts) {
   const n = new Map()
   for (const s of texts) n.set(s, (n.get(s) || 0) + 1)
-  return [...n].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0]
+  return [...n].sort((a, b) => b[1] - a[1] || String(a[0]).length - String(b[0]).length)[0][0]
 }
 const once = (list, key) => { const seen = new Set(); return list.filter((x) => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true }) }
+// What it's known by, for Not Now and the page: a fingerprint, so none of its words are kept with that.
+const keyOf = (x) => crypto.createHash('sha1').update(typeof x === 'string' ? x : [...x].sort().join(' ')).digest('hex').slice(0, 12)
 
 // ---------- What they open ----------
 // A conversation as a row: what it began with, which agent, where and when.
-const row = (s, t) => ({ sid: s.sessionId, kind: s.kind, label: labelOf(s.kind), cwd: s.cwd, name: clip(s.prompts[0] || s.place, 90), place: s.place, at: new Date(t ?? s.end).toISOString() })
+const row = (s, t) => ({ sid: s.sessionId, kind: s.kind, label: labelOf(s.kind), cwd: s.cwd, name: clip(plain(s.prompts[0]) || s.place, 90), place: s.place, at: new Date(t ?? s.end).toISOString() })
 const rows = (list) => once([...list].sort((a, b) => b[1] - a[1]), ([s]) => s.sessionId).slice(0, 30).map(([s, t]) => row(s, t))
 // Where it's about: the one folder most of them were in, or null.
-function mainly(sessions) {
+function mainly(sessions, least = 0.7) {
   const n = new Map()
   for (const s of sessions) { const p = s.dir; if (p) n.set(p, (n.get(p) || 0) + 1) }
   const [[dir, k] = []] = [...n].sort((a, b) => b[1] - a[1])
-  return dir && k / sessions.length >= 0.7 ? { dir, name: placeName(dir) } : null
+  return dir && k / sessions.length >= least ? { dir, name: placeName(dir) } : null
 }
 const between = (s, a, b) => { let n = 0; for (const [k, ms] of Object.entries(s.slots || {})) { const t = Number(k); if (t >= a && t <= b) n += ms } return n }
 
 // ---------- The rules ----------
-// Each: (x) -> a finding, or null. x: { sessions (the last 30 days', each with found), now, from, who, can, acted, rules }.
+// Each: (x) -> a finding, or no(why). x: { sessions (the last 30 days', each with found), meetings, now,
+// from, who, can, acted, limited, words: whether what was said is kept; reads(dir): what an agent there
+// already reads, as sentences (written.js), or null when that can't be looked at; rule(acted): a rule saved
+// from here as it stands now, or null once it's gone; project(dir): whether it's one of your projects, or
+// null when it can't be one (your home folder, a chat) }.
+const OFF = 'the record of your time is off, so what was said isn\'t kept'
+// Where a rule would go: the memory of the project it's about; for one said all over, About You when your
+// agents are given that (can.shares), else the memory of each project it was said in, six at most. Only
+// where it isn't written already. there(sentences): whether they say it. -> { where } or { places }
+// (neither: About You), or { no: 'there' | 'unread' | 'nowhere' }.
+async function goes(sessions, there, { reads, project, can }) {
+  const one = mainly(sessions)
+  const at = one ? [one] : once(sessions.map((s) => ({ dir: s.dir, name: placeName(s.dir) })), (x) => x.dir)
+  const could = at.filter((x) => x.dir && project(x.dir) !== null)
+  if ((!one && can.shares) || !could.length) {
+    if (!can.shares) return { no: 'nowhere' }
+    const list = await reads(null)
+    return there(list || []) ? { no: 'there' } : {}
+  }
+  const open = []
+  let unread = 0
+  for (const x of could.slice(0, 6)) {
+    const list = await reads(x.dir)
+    if (!list) unread++
+    else if (!there(list)) open.push({ ...x, known: project(x.dir) === true })
+  }
+  if (!open.length) return { no: unread ? 'unread' : 'there' }
+  return open.length === 1 ? { where: open[0] } : { places: open }
+}
+const left = (n) => `${n.there} in the project's instructions or memory already, ${n.unread} where those can't be looked at, ${n.nowhere} with no project to keep it in`
 
 // What you've told agent after agent.
-function told({ sessions, now, acted, rules }) {
+async function told(x) {
+  const { sessions, now, acted, words } = x
+  if (!words) return no(OFF)
   const all = sessions.flatMap((s) => (s.found?.said || []).map(([t, text]) => ({ t, text, s })))
-  const best = groups(all, (x) => x.text).map((g) => {
+  if (!all.length) return no('0 sentences of yours read as a standing rule')
+  const each = groups(all, (x) => x.text).map((g) => {
     const by = once(g.items.sort((a, b) => a.t - b.t), (x) => x.s.sessionId)
-    return { ...g, by, days: new Set(by.map((x) => day(x.t))).size, text: commonest(g.items.map((x) => x.text)) }
-  }).filter((g) => g.by.length >= 5 && g.days >= 3 && now - g.by.at(-1).t < 10 * DAY && !known(acted, 'told', g.w) && !rules.some((r) => alike(wordsOf(r), g.w) >= 0.5))
-    .sort((a, b) => b.by.length - a.by.length)[0]
-  if (!best) return null
-  const where = mainly(best.by.map((x) => x.s))
-  return { id: 'told', key: keyOf(best.w), tab: 'work', weight: 60 + best.by.length, text: best.text, n: best.by.length, where, marks: best.by.map((x) => x.t), from: rows(best.by.map((x) => [x.s, x.t])) }
+    return { ...g, by, days: new Set(by.map((x) => day(x.t))).size }
+  })
+  const often = each.filter((g) => g.by.length >= 5 && g.days >= 3)
+  if (!often.length) return no(`${all.length} sentences read as a rule; the one said most was in ${most(each.map((g) => g.by.length))} conversations (5 on 3 days needed)`)
+  const late = often.filter((g) => now - g.by.at(-1).t < 10 * DAY)
+  if (!late.length) return no(`${often.length} said in 5 conversations or more, none in the last 10 days`)
+  const open = late.filter((g) => !done(acted, 'told', g.w)).sort((a, b) => b.by.length - a.by.length)
+  if (!open.length) return no(`${late.length} said often enough, all saved as a rule from here already`)
+  const n = { there: 0, unread: 0, nowhere: 0 }
+  for (const g of open.slice(0, 12)) {
+    const text = commonest(g.items.map((i) => i.text))
+    const to = await goes(g.by.map((i) => i.s), (list) => says(list, text), x)
+    if (to.no) { n[to.no]++; continue }
+    return { id: 'told', key: keyOf(g.w), tab: 'work', weight: 60 + g.by.length, text, n: g.by.length, ...to, marks: g.by.map((i) => i.t), from: rows(g.by.map((i) => [i.s, i.t])) }
+  }
+  return no(`${open.length} said often enough: ${left(n)}`)
 }
 
 // The same question, and the same answer.
-function asked({ sessions, acted }) {
+async function asked(x) {
+  const { sessions, acted, words } = x
+  if (!words) return no(OFF)
   const all = sessions.flatMap((s) => (s.found?.asked || []).map(([t, q, a, ms]) => ({ t, q, a, ms: Math.min(ms, 12 * H), s })))
-  const best = groups(all, (x) => x.q, 0.7).map((g) => {
+  if (!all.length) return no('0 questions asked and answered in the logs')
+  const each = groups(all, (x) => x.q, 0.7).map((g) => {
     const by = once(g.items.sort((a, b) => a.t - b.t), (x) => x.s.sessionId)
     const a = commonest(by.map((x) => x.a))
-    return { ...g, by, a, same: by.filter((x) => x.a === a).length, ms: sum(g.items.map((x) => x.ms)), q: commonest(g.items.map((x) => x.q)) }
-  }).filter((g) => g.by.length >= 4 && g.same / g.by.length >= 0.8 && !known(acted, 'asked', g.w)).sort((a, b) => b.ms - a.ms)[0]
-  if (!best) return null
-  return { id: 'asked', key: keyOf(best.w), tab: 'work', weight: 62 + best.by.length, q: best.q, a: best.a, n: best.by.length, same: best.same, ms: best.ms, where: mainly(best.by.map((x) => x.s)), waits: best.by.map((x) => [x.t, x.ms, x.a === best.a]), from: rows(best.by.map((x) => [x.s, x.t])) }
+    return { ...g, by, a, same: by.filter((x) => x.a === a).length, ms: sum(g.items.map((x) => x.ms)) }
+  })
+  const often = each.filter((g) => g.by.length >= 4)
+  if (!often.length) return no(`${all.length} questions; the one asked most was in ${most(each.map((g) => g.by.length))} conversations (4 needed)`)
+  const same = often.filter((g) => g.same / g.by.length >= 0.8)
+  if (!same.length) return no(`${often.length} asked 4 times or more, the same answer at most ${Math.round(100 * most(often.map((g) => g.same / g.by.length)))}% of the time (80% needed)`)
+  const open = same.filter((g) => !done(acted, 'asked', g.w)).sort((a, b) => b.ms - a.ms)
+  if (!open.length) return no(`${same.length} answered the same each time, all saved as a rule from here already`)
+  const n = { there: 0, unread: 0, nowhere: 0 }
+  for (const g of open.slice(0, 12)) {
+    const q = commonest(g.items.map((i) => i.q))
+    const to = await goes(g.by.map((i) => i.s), (list) => answers(list, q, g.a), x)
+    if (to.no) { n[to.no]++; continue }
+    return { id: 'asked', key: keyOf(g.w), tab: 'work', weight: 62 + g.by.length, q, a: g.a, n: g.by.length, same: g.same, ms: g.ms, ...to, waits: g.by.map((i) => [i.t, i.ms, i.a === g.a]), from: rows(g.by.map((i) => [i.s, i.t])) }
+  }
+  return no(`${open.length} answered the same each time: ${left(n)}`)
 }
 
 // The file agents keep running into each other in.
 function clash({ sessions }) {
   const all = sessions.flatMap((s) => (s.found?.clash || []).map(([t, file]) => ({ t, file, s })))
-  if (all.length < 6) return null
+  if (all.length < 6) return no(`${all.length} merge conflicts (6 needed)`)
   const by = new Map()
   for (const x of all) by.set(x.file, [...(by.get(x.file) || []), x])
   const files = [...by].map(([file, xs]) => ({ file, n: xs.length, marks: xs.map((x) => x.t).sort((a, b) => a - b), xs })).sort((a, b) => b.n - a.n)
   const top = files[0]
   const agents = new Set(top.xs.map((x) => x.s.sessionId)).size
-  if (agents < 3 || top.n / all.length < 0.4) return null
+  if (agents < 3 || top.n / all.length < 0.4) return no(`${all.length} merge conflicts in ${files.length} files; the most in one: ${top.n}, by ${agents} agents (40% and 3 agents needed)`)
   // How long from each until that agent's next commit, an hour at most: what sorting it out came to.
   const ms = sum(top.xs.map(({ t, s }) => {
     const at = Math.floor(t / STEP_MS)
     const next = Math.min(at + H / STEP_MS, ...Object.values(s.made?.c || {}).filter((b) => b >= at))
     return between(s, at, next)
   }))
-  return { id: 'clash', key: top.file, tab: 'work', weight: 70 + top.n, file: top.file, n: top.n, rest: all.length - top.n, agents, ms, where: mainly(top.xs.map((x) => x.s)), files: files.slice(0, 4).map(({ file, n, marks }) => ({ file, n, marks })), from: rows(top.xs.map((x) => [x.s, x.t])) }
+  return { id: 'clash', key: keyOf(top.file), tab: 'work', weight: 70 + top.n, file: top.file, n: top.n, rest: all.length - top.n, agents, ms, where: mainly(top.xs.map((x) => x.s)), files: files.slice(0, 4).map(({ file, n, marks }) => ({ file, n, marks })), from: rows(top.xs.map((x) => [x.s, x.t])) }
 }
 
 // The error that keeps stopping them.
-function wall({ sessions, now, acted }) {
-  const plain = (s) => s.toLowerCase().replace(/(?:\/[\w.@-]+)+/g, '/…').replace(/\d+/g, '#')
+function wall({ sessions, now, words }) {
+  if (!words) return no(OFF)
+  const same = (s) => s.toLowerCase().replace(/(?:\/[\w.@-]+)+/g, '/…').replace(/\d+/g, '#')
   const all = sessions.flatMap((s) => (s.found?.walls || []).map(([t, line]) => ({ t, line, s })))
+  if (!all.length) return no('0 errors of the computer\'s or the project\'s')
   const by = new Map()
-  for (const x of all) { const k = plain(x.line); by.set(k, [...(by.get(k) || []), x]) }
-  const best = [...by].map(([k, xs]) => { const one = once(xs.sort((a, b) => a.t - b.t), (x) => x.s.sessionId); return { k, xs, one, days: new Set(one.map((x) => day(x.t))).size } })
-    .filter((g) => g.one.length >= 5 && g.days >= 3 && now - g.one.at(-1).t < 7 * DAY && !known(acted, 'wall', wordsOf(g.k))).sort((a, b) => b.one.length - a.one.length)[0]
-  if (!best) return null
-  return { id: 'wall', key: best.k.slice(0, 80), tab: 'work', weight: 50 + best.one.length, line: best.one.at(-1).line, n: best.one.length, days: best.days, times: best.xs.length, where: mainly(best.one.map((x) => x.s)), marks: best.one.map((x) => x.t), from: rows(best.one.map((x) => [x.s, x.t])) }
+  for (const x of all) { const k = same(x.line); by.set(k, [...(by.get(k) || []), x]) }
+  const each = [...by].map(([k, xs]) => { const one = once(xs.sort((a, b) => a.t - b.t), (x) => x.s.sessionId); return { k, xs, one, days: new Set(one.map((x) => day(x.t))).size } })
+  const often = each.filter((g) => g.one.length >= 5 && g.days >= 3)
+  if (!often.length) return no(`${all.length} errors; the one met most was in ${most(each.map((g) => g.one.length))} conversations (5 on 3 days needed)`)
+  const best = often.filter((g) => now - g.one.at(-1).t < 7 * DAY).sort((a, b) => b.one.length - a.one.length)[0]
+  if (!best) return no(`${often.length} met in 5 conversations or more, none in the last 7 days`)
+  return { id: 'wall', key: keyOf(best.k), tab: 'work', weight: 50 + best.one.length, line: best.one.at(-1).line, n: best.one.length, days: best.days, times: best.xs.length, where: mainly(best.one.map((x) => x.s)), marks: best.one.map((x) => x.t), from: rows(best.one.map((x) => [x.s, x.t])) }
 }
 
-// The conversations that use the most because they're long: every reply reads all of it again.
+// The conversations that use the most because they're long: every reply reads all of it again. Compacted
+// twice or more, and each reply three times what one is elsewhere: one compacted often that stays small (a
+// model with little room, or compacted early by hand) costs no more than the rest, so it's one of those.
 function long({ sessions, now }) {
-  const all = sessions.filter((s) => s.tokens > 0 && s.found && Object.keys(s.found.ctx).length).map((s) => ({ s, replies: sum(Object.values(s.found.ctx).map((c) => c[0])), tokens: s.tokens }))
-  if (all.length < 20) return null
-  const big = all.filter((x) => x.s.found.packed.length >= 2)
-  const rest = all.filter((x) => x.s.found.packed.length < 2)
-  const total = sum(all.map((x) => x.tokens))
-  if (!big.length || !rest.length || big.length > all.length / 3) return null
-  const share = sum(big.map((x) => x.tokens)) / total
-  const each = sum(big.map((x) => x.tokens)) / sum(big.map((x) => x.replies))
-  const other = sum(rest.map((x) => x.tokens)) / sum(rest.map((x) => x.replies))
-  if (share < 0.4 || each < 3 * other) return null
+  const all = sessions.filter((s) => s.tokens > 0 && s.found && Object.keys(s.found.ctx).length).map((s) => { const replies = sum(Object.values(s.found.ctx).map((c) => c[0])); return { s, replies, tokens: s.tokens, each: s.tokens / replies } })
+  if (all.length < 20) return no(`${all.length} conversations with tokens (20 needed)`)
+  const often = all.filter((x) => x.s.found.packed.length >= 2)
+  const seldom = all.filter((x) => x.s.found.packed.length < 2)
+  const per = (l) => sum(l.map((x) => x.tokens)) / sum(l.map((x) => x.replies))
+  if (!often.length || !seldom.length) return no(`${often.length} of ${all.length} conversations compacted twice or more`)
+  const big = often.filter((x) => x.each >= 3 * per(seldom))
+  if (!big.length || big.length > all.length / 3) return no(`${often.length} of ${all.length} conversations compacted twice or more; in ${big.length} a reply read 3 times what one does in the rest (1 to a third of all needed)`)
+  const rest = all.filter((x) => !big.includes(x))
+  const share = sum(big.map((x) => x.tokens)) / sum(all.map((x) => x.tokens))
+  const each = per(big)
+  const other = per(rest)
+  if (share < 0.4 || each < 3 * other) return no(`${big.length} long conversations used ${Math.round(share * 100)}% of the tokens (40% needed), ${(each / other).toFixed(1)} times as much a reply (3 needed)`)
   const open = big.filter((x) => now - x.s.end < 2 * DAY).sort((a, b) => b.tokens - a.tokens)
-  const one = (open[0] || big.sort((a, b) => b.tokens - a.tokens)[0])
+  const one = open[0] || [...big].sort((a, b) => b.tokens - a.tokens)[0]
   // The one drawn: what each reply read, in the order they came.
   let n = 0
   const line = Object.entries(one.s.found.ctx).map(([b, c]) => [Number(b), c]).sort((a, b) => a[0] - b[0]).map(([, [r, tokens]]) => { n += r; return [n, Math.round(tokens / r)] })
@@ -139,11 +232,11 @@ function long({ sessions, now }) {
   return { id: 'long', key: 'long', tab: 'usage', weight: 60 + share * 40, n: big.length, rest: rest.length, share, each, other, packed: sum(big.map((x) => x.s.found.packed.length)), open: open.length, one: { ...row(one.s), replies: one.replies, packed: one.s.found.packed.length, dir: one.s.dir }, line: line.filter((_, i) => i % step === 0 || i === line.length - 1), from: rows(big.map((x) => [x.s, x.s.end])) }
 }
 
-// Stopped by a limit while another account or tool of yours had said nothing of one.
+// Stopped by a limit while another account or tool of yours, at work in the same 30 days, never hit one.
 function room({ sessions, now, from, who, can }) {
-  if (can.moves) return null // (it carries on by itself already)
+  if (can.moves) return no('the handoff is on, so work moves over by itself')
   const of = (s, t) => (who[s.kind] ? who[s.kind](s.sessionId, Math.floor(t / STEP_MS) * STEP_MS) : null)
-  const all = new Map() // account -> { stops, ms, days }
+  const all = new Map() // account -> { stops, ms, slots }
   const put = (id, kind) => { if (!all.has(id)) all.set(id, { id, kind, stops: [], ms: 0, slots: new Map() }); return all.get(id) }
   for (const s of sessions) {
     for (const [b, ms] of Object.entries(s.slots || {})) {
@@ -162,28 +255,30 @@ function room({ sessions, now, from, who, can }) {
     }
   }
   for (const a of all.values()) a.stops = a.stops.sort((x, y) => x[0] - y[0]).reduce((out, x) => { const l = out.at(-1); if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push([...x]); return out }, [])
-  const out = [...all.values()].filter((a) => a.stops.length >= 2).sort((a, b) => sum(b.stops.map((x) => x[1] - x[0])) - sum(a.stops.map((x) => x[1] - x[0])))[0]
-  if (!out) return null
-  const ms = sum(out.stops.map(([a, b]) => b - a))
-  if (ms < 4 * H) return null
-  const free = [...all.values()].filter((a) => a !== out && a.ms >= H && !a.stops.some(([x, y]) => out.stops.some(([p, q]) => x < q && y > p)))
-    .sort((a, b) => (b.kind === out.kind) - (a.kind === out.kind) || b.ms - a.ms)[0]
-  if (!free) return null
-  // What all your agents did while it was stopped, and what they do in the same hours of the day when
-  // it isn't: with as much done anyway, there's nothing to tell.
+  const long_ = (a) => sum(a.stops.map(([p, q]) => q - p))
+  const stopped = [...all.values()].filter((a) => a.stops.length >= 2).sort((a, b) => long_(b) - long_(a))
+  const out = stopped[0]
+  if (!out) return no(`${all.size} accounts and tools; the most times one hit a limit: ${most([...all.values()].map((a) => a.stops.length))} (2 needed)`)
+  const ms = long_(out)
+  if (ms < 4 * H) return no(`one was stopped ${out.stops.length} times, ${(ms / H).toFixed(1)} h in all (4 h needed)`)
+  const free = [...all.values()].filter((a) => a !== out && a.ms >= H && !a.stops.length).sort((a, b) => (b.kind === out.kind) - (a.kind === out.kind) || b.ms - a.ms)[0]
+  if (!free) return no(`one was stopped for ${Math.round(ms / H)} h; ${all.size - 1} others, none with an hour of work that never hit a limit`)
+  // What all your agents did while it was stopped, and what they do in the same hours when it isn't, a
+  // weekday's held against weekdays and a weekend's against weekends. With fewer than three such hours to
+  // go by for one of them it isn't said; with about as much done anyway, there's nothing to tell.
   const inStop = (t) => out.stops.some(([p, q]) => t >= p && t < q)
-  const hourOf = (t) => new Date(t).getHours()
-  const each = Array.from({ length: 24 }, () => ({ ms: 0, n: 0 }))
+  const hourOf = (t) => { const d = new Date(t); return d.getHours() + ([0, 6].includes(d.getDay()) ? 24 : 0) }
+  const each = Array.from({ length: 48 }, () => ({ ms: 0, n: 0 }))
+  const first = Math.min(...[...all.values()].flatMap((a) => [...a.slots.keys()])) * STEP_MS
   let during = 0, usual = 0
   for (const a of all.values()) for (const [b, v] of a.slots) { const t = b * STEP_MS; if (inStop(t)) during += v; else each[hourOf(t)].ms += v }
-  for (let t = from; t < now; t += H) if (!inStop(t)) each[hourOf(t)].n++
-  for (const [p, q] of out.stops) for (let t = p; t < q; t += H) { const e = each[hourOf(t)]; usual += e.n ? (e.ms / e.n) * Math.min(1, (q - t) / H) : 0 }
-  if (during > usual * 0.7) return null
+  for (let t = Math.max(from, first); t < now; t += H) if (!inStop(t)) each[hourOf(t)].n++
+  for (const [p, q] of out.stops) for (let t = p; t < q; t += H) { const e = each[hourOf(t)]; if (e.n < 3) usual = NaN; else usual += (e.ms / e.n) * Math.min(1, (q - t) / H) }
+  if (during > usual * 0.7) return no(`one was stopped for ${Math.round(ms / H)} h; ${Math.round(during / H)} h of work was done in them, ${Math.round(usual / H)} h in the same hours without (30% less needed)`)
   const name = (a) => (accounts.supports(a.kind) && a.id !== a.kind && [...all.values()].filter((x) => x.kind === a.kind).length > 1 ? accounts.nameOf(a.kind, a.id) : labelOf(a.kind))
   // Six hours at a time, over the days: how long its agents worked.
   const bins = (a) => { const n = Math.ceil((now - from) / (6 * H)); const o = Array(n).fill(0); for (const [b, v] of a.slots) { const i = Math.floor((b * STEP_MS - from) / (6 * H)); if (i >= 0 && i < n) o[i] += v } return o }
-  const which = commonest(out.stops.map((x) => x[2] || ''))
-  return { id: 'room', key: out.id, tab: 'usage', weight: 66 + Math.min(30, ms / H / 2), out: { name: name(out), bins: bins(out), stops: out.stops.map(([a, b]) => [a, b]) }, free: { name: name(free), bins: bins(free), never: !free.stops.length }, which: which || null, ms, times: out.stops.length, during, usual, span: [from, now] }
+  return { id: 'room', key: keyOf(out.id), tab: 'usage', weight: 66 + Math.min(30, ms / H / 2), out: { name: name(out), bins: bins(out), stops: out.stops.map(([a, b]) => [a, b]) }, free: { name: name(free), bins: bins(free) }, ms, times: out.stops.length, during, usual: Number.isFinite(usual) ? usual : null, span: [from, now] }
 }
 
 // What a project's agents carry from their first reply on.
@@ -199,15 +294,17 @@ function start({ sessions }) {
   const all = [...by.values()].filter((p) => p.starts.length >= 4 && p.replies).map((p) => ({ ...p, at: mid(p.starts), each: p.tokens / p.replies }))
   const top = all.filter((p) => p.starts.length >= 8).sort((a, b) => b.at - a.at)[0]
   const others = all.filter((p) => p !== top)
-  if (!top || sum(others.map((p) => p.starts.length)) < 8) return null
+  const n = sum(others.map((p) => p.starts.length))
+  if (!top || n < 8) return no(`${by.size} projects; ${top ? `the rest of them have ${n}` : 'none has 8'} conversations (8 needed)`)
   const other = mid(others.flatMap((p) => p.starts))
-  if (top.at < 35000 || top.at < 1.8 * other) return null
-  return { id: 'start', key: top.dir, tab: 'usage', weight: 72, where: { dir: top.dir, name: top.name }, n: top.starts.length, at: top.at, other, share: Math.min(1, top.at / top.each), projects: all.sort((a, b) => b.at - a.at).slice(0, 6).map((p) => ({ name: p.name, start: p.at, each: p.each, n: p.starts.length })), from: rows(top.list.map((s) => [s, s.end])) }
+  if (top.at < 35000 || top.at < 1.8 * other) return no(`the project that loads most begins at ${Math.round(top.at / 1000)}K tokens, the others at ${Math.round(other / 1000)}K (35K and 1.8 times needed)`)
+  return { id: 'start', key: keyOf(top.dir), tab: 'usage', weight: 72, where: { dir: top.dir, name: top.name }, n: top.starts.length, at: top.at, other, share: Math.min(1, top.at / top.each), projects: all.sort((a, b) => b.at - a.at).slice(0, 6).map((p) => ({ name: p.name, start: p.at, each: p.each, n: p.starts.length })), from: rows(top.list.map((s) => [s, s.end])) }
 }
 
 // The nights an agent worked on after you'd gone, and what was there by morning.
-function overnight({ sessions, now, from, limited }) {
-  if (limited) return null // (more of it would only bring a weekly limit sooner)
+function overnight({ sessions, now, from, limited, can }) {
+  if (limited) return no('a weekly limit was hit in the last 30 days, which more work at night would only bring sooner')
+  if (!can.routines) return no('Scheduled Routines is off')
   const wrote = [...new Set(sessions.flatMap((s) => Object.keys(s.wrote || {}).map(Number)))].sort((a, b) => a - b)
   const nights = []
   for (let d = new Date(from); d.getTime() < now - DAY; d.setDate(d.getDate() + 1)) {
@@ -226,94 +323,122 @@ function overnight({ sessions, now, from, limited }) {
       if (own > ms) ms = own
       if (to > end) end = to
     }
-    const pr = with_.some(([s]) => Object.values(s.made?.o || {}).some((b) => b > last && b < dawn / STEP_MS + 12))
-    nights.push({ day: day(d.getTime()), last: last * STEP_MS, end: end * STEP_MS, ms, pr, with: with_ })
+    const pr = with_.filter(([s]) => Object.values(s.made?.o || {}).some((b) => b > last && b < dawn / STEP_MS + 12)).map(([s]) => s)
+    nights.push({ day: day(d.getTime()), last: last * STEP_MS, end: end * STEP_MS, ms, pr: pr.length > 0, by: pr, with: with_ })
   }
   // Overnight: an hour and a half or more of it, and past 11 in the evening.
   const over = (x) => { const d = new Date(`${x.day}T23:00`); return x.ms >= 1.5 * H && x.end >= d.getTime() }
   for (const x of nights) x.over = over(x)
-  const longOnes = nights.filter((x) => x.over)
+  const nightly = nights.filter((x) => x.over)
   const rest = nights.filter((x) => !x.over)
-  const good = longOnes.filter((x) => x.pr)
-  if (longOnes.length < 2 || rest.length < 8 || good.length / longOnes.length < 2 / 3 || longOnes.length > nights.length / 2) return null
-  return { id: 'overnight', key: 'overnight', tab: 'work', weight: 64, n: longOnes.length, good: good.length, rest: rest.length, usual: mid(rest.map((x) => x.end - x.last)), nights: nights.map(({ with: _, ...x }) => x), from: rows(longOnes.flatMap((x) => x.with.filter(([, t]) => t - x.last > H))) }
+  const good = nightly.filter((x) => x.pr)
+  if (nightly.length < 2 || rest.length < 8 || good.length / nightly.length < 2 / 3 || nightly.length > nights.length / 2) return no(`${nights.length} evenings with a message from you, ${nightly.length} with an agent at work past 11, ${good.length} of those with a pull request by morning (2 nights and two thirds needed, and 8 other evenings)`)
+  const by = good.flatMap((x) => x.by)
+  const at = good.map((x) => { const d = new Date(x.last); return ((d.getHours() + 24 - 16) % 24) * 60 + d.getMinutes() }) // (minutes since 4 in the afternoon)
+  return { id: 'overnight', key: 'overnight', tab: 'work', weight: 64, n: nightly.length, good: good.length, rest: rest.length, usual: mid(rest.map((x) => x.end - x.last)), where: mainly(by, 0.5), begun: (mid(at) + 16 * 60) % (24 * 60), like: [...new Set(by.map((s) => clip(plain(s.prompts[0]), 80)).filter(Boolean))].slice(0, 2), nights: nights.map(({ with: _, by: __, ...x }) => x), from: rows(nightly.flatMap((x) => x.with.filter(([, t]) => t - x.last > H))) }
 }
 
 // ---------- Meetings ----------
 const DONE_VERB = /^(?:fix|send|write|draft|publish|book|update|add|remove|ship|set up|decide|finish|share|move|call|email|ask|check|review|prepare|schedule|test|merge|clean|build|make|create|get|find|follow|put|turn|reply|look into|sort)/i
+const NONE = 'Meeting Insights is off, or there are no meetings'
 // (In days on the calendar: yesterday evening is a day ago.)
 const midnight = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
 const age = (t, now) => Math.round((midnight(now) - midnight(Date.parse(t))) / DAY)
 const short = (m) => ({ id: m.id, title: m.title, at: m.start })
+const firstName = (p) => String(p).toLowerCase().split(/[\s<@.]+/)[0]
+// Where to write to someone, when an invite of these says.
+const addressOf = (list, who) => { for (const m of list) for (const p of m.people) { const at = /<([^<>\s]+@[^<>\s]+)>/.exec(p)?.[1] || (/^[^\s@]+@[^\s@]+$/.test(p) ? p : null); if (at && firstName(p) === firstName(who)) return at } return null }
+
 // The same thing to do, in one meeting of a series after another.
 function again({ meetings, now }) {
+  if (!meetings.length) return no(NONE)
   const by = new Map()
   for (const m of meetings) if (m.series) by.set(m.series, [...(by.get(m.series) || []), m])
-  let best = null
+  let best = null, longest = 0, lately = 0
   for (const list of by.values()) {
     const ms = list.sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     const last = ms.at(-1)
     if (now - Date.parse(last.start) > 14 * DAY) continue
+    lately++
     for (const it of last.items) {
       if (it.done || it.handed) continue
       const w = wordsOf(it.text)
       // Counted back from the latest, one after another.
       const run = []
       for (const m of [...ms].reverse()) { const hit = m.items.find((x) => { const y = wordsOf(x.text); return [w, ...run.map((k) => wordsOf(k.text))].some((k) => alike(y, k) >= 0.5 || within(y, k)) }); if (!hit) break; run.unshift({ ...short(m), text: hit.text, key: hit.key }) }
+      longest = Math.max(longest, run.length)
       if (run.length < 3 || !(it.who || DONE_VERB.test(it.text))) continue
       if (!best || run.length > best.run.length) best = { it, run, series: last.title }
     }
   }
-  return best && { id: 'again', key: `${best.series}:${best.it.key}`, tab: 'meetings', weight: 78 + best.run.length, text: best.it.text, who: best.it.who, yours: best.it.yours, series: best.series, n: best.run.length, run: best.run, days: age(best.run[0].at, now) }
+  if (!best) return no(`${by.size} series, ${lately} met in the last 14 days; the same open item in at most ${longest} of their meetings in a row (3 needed)`)
+  return { id: 'again', key: keyOf(`${best.series}:${best.it.key}`), tab: 'meetings', weight: 78 + best.run.length, text: best.it.text, who: best.it.yours ? null : best.it.who, to: best.it.yours || !best.it.who ? null : addressOf([...meetings].reverse(), best.it.who), yours: best.it.yours, series: best.series, n: best.run.length, run: best.run, item: { id: best.run.at(-1).id, key: best.it.key }, days: age(best.run[0].at, now) }
 }
 // What you handed to an agent, and what you kept.
 function handed({ meetings, now }) {
+  if (!meetings.length) return no(NONE)
   const mine = once(meetings.flatMap((m) => m.items.filter((x) => x.yours).map((x) => ({ ...x, m }))), (x) => [...wordsOf(x.text)].sort().join(' ')).filter((x) => age(x.m.start, now) >= 5)
   const took = (x) => (x.doneAt ? Math.max(0, (Date.parse(x.doneAt) - Date.parse(x.m.start)) / DAY) : null)
   const a = mine.filter((x) => x.handed), b = mine.filter((x) => !x.handed)
-  if (a.length < 5 || b.length < 5) return null
+  if (a.length < 5 || b.length < 5) return no(`${a.length} action items of yours handed on and ${b.length} kept, from 5 days ago or more (5 of each needed)`)
   const share = (l) => l.filter((x) => x.done).length / l.length
-  if (share(a) - share(b) < 0.3) return null
+  if (share(a) - share(b) < 0.3) return no(`${Math.round(share(a) * 100)}% of ${a.length} handed on were done, ${Math.round(share(b) * 100)}% of ${b.length} kept (30 points more needed)`)
   const dots = (l) => l.map((x) => ({ text: x.text, done: x.done, days: x.done ? took(x) : age(x.m.start, now), meeting: short(x.m) })).sort((p, q) => q.done - p.done || p.days - q.days)
   return { id: 'handed', key: 'handed', tab: 'meetings', weight: 74, a: { n: a.length, done: a.filter((x) => x.done).length, typical: mid(a.filter((x) => x.done).map(took)), dots: dots(a) }, b: { n: b.length, done: b.filter((x) => x.done).length, dots: dots(b) } }
 }
 // What someone said they'd do, that hasn't come up since.
 function promised({ meetings, now }) {
+  if (!meetings.length) return no(NONE)
   const all = []
+  let old = 0, met = 0
   for (const m of meetings) for (const it of m.items) {
     if (it.yours || !it.who || it.done || age(m.start, now) < 10) continue
-    const first = String(it.who).toLowerCase().split(/\s+/)[0]
+    old++
+    const first = firstName(it.who)
     const w = wordsOf(it.text)
-    const since = meetings.filter((x) => Date.parse(x.start) > Date.parse(m.start) && x.people.some((p) => p.toLowerCase().split(/[\s<@.]+/)[0] === first))
-    if (since.length < 2 || since.some((x) => x.items.some((y) => alike(wordsOf(y.text), w) >= 0.4) || [...w].filter((k) => k.length > 3).filter((k) => x.words?.includes(k)).length >= 2)) continue
+    const since = meetings.filter((x) => Date.parse(x.start) > Date.parse(m.start) && x.people.some((p) => firstName(p) === first))
+    if (since.length < 2) continue
+    met++
+    if (since.some((x) => x.items.some((y) => alike(wordsOf(y.text), w) >= 0.4) || [...w].filter((k) => k.length > 3).filter((k) => x.words?.includes(k)).length >= 2)) continue
     all.push({ who: it.who, text: it.text, key: it.key, meeting: short(m), days: age(m.start, now), since: since.map(short) })
   }
-  if (!all.length) return null
+  if (!all.length) return no(`${old} open items of other people from 10 days ago or more, ${met} with 2 meetings together since, all of them mentioned in one`)
   const n = new Map()
   for (const x of all) n.set(x.who, [...(n.get(x.who) || []), x])
   const [who, list] = [...n].sort((a, b) => b[1].length - a[1].length || b[1][0].days - a[1][0].days)[0]
-  return { id: 'promised', key: `${who}:${list[0].key}`, tab: 'meetings', weight: 60 + list.length, who, n: list.length, items: list.sort((a, b) => b.days - a.days).slice(0, 4) }
+  return { id: 'promised', key: keyOf(`${who}:${list[0].key}`), tab: 'meetings', weight: 60 + list.length, who, to: addressOf([...meetings].reverse(), who), n: list.length, items: list.sort((a, b) => b.days - a.days).slice(0, 4) }
 }
 // Yours, said in a meeting, and nobody has it. met: since then, with someone it names, and nothing of it
 // in the notes.
 function yours({ meetings, now }) {
-  const list = meetings.flatMap((m) => m.items.filter((x) => x.yours && !x.done && !x.handed && !x.reminder).map((x) => {
+  if (!meetings.length) return no(NONE)
+  const open = meetings.flatMap((m) => m.items.filter((x) => x.yours && !x.done && !x.handed && !x.reminder).map((x) => {
     const w = wordsOf(x.text)
-    const met = meetings.filter((y) => Date.parse(y.start) > Date.parse(m.start) && y.people.some((p) => w.has(p.toLowerCase().split(/[\s<@.]+/)[0])) && !y.items.some((z) => alike(wordsOf(z.text), w) >= 0.4))
+    const met = meetings.filter((y) => Date.parse(y.start) > Date.parse(m.start) && y.people.some((p) => w.has(firstName(p))) && !y.items.some((z) => alike(wordsOf(z.text), w) >= 0.4))
     return { text: x.text, key: x.key, meeting: short(m), days: age(m.start, now), met: met.length ? short(met.sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0]) : null }
-  })).filter((x) => x.days >= 10).sort((a, b) => !!b.met - !!a.met || b.days - a.days)
-  return list.length ? { id: 'yours', key: list[0].key, tab: 'meetings', weight: 30, n: list.length, items: list.slice(0, 3) } : null
+  }))
+  const list = open.filter((x) => x.days >= 10).sort((a, b) => !!b.met - !!a.met || b.days - a.days)
+  if (!list.length) return no(`${open.length} open action items of yours that nobody has, 0 of them 10 days old`)
+  return { id: 'yours', key: list[0].key, tab: 'meetings', weight: 30, n: list.length, item: { id: list[0].meeting.id, key: list[0].key }, items: list.slice(0, 3) }
 }
 
 // ---------- Whether it made a difference ----------
 const SEEN = {
-  told: (s) => (s.found?.said || []).map(([t, x]) => [t, x]), asked: (s) => (s.found?.asked || []).map(([t, q]) => [t, q]), wall: (s) => (s.found?.walls || []).map(([t, l]) => [t, l]),
+  told: (s) => (s.found?.said || []).map(([t, x]) => [t, x]), asked: (s) => (s.found?.asked || []).map(([t, q]) => [t, q]),
 }
-function helped({ sessions, now, acted, from }) {
+// Two weeks after you saved a rule: for two weeks when it worked, for six when it didn't. A rule you've
+// taken out since isn't one to talk about; one you changed counts from then.
+function helped({ sessions, now, acted, from, words, rule }) {
+  if (!words) return no(OFF)
+  let young = 0, gone = 0, few = 0
   for (const a of [...acted].reverse()) {
     const at = Date.parse(a.at)
     const since = now - at
-    if (!SEEN[a.id] || since < 14 * DAY || since > 28 * DAY) continue
+    if (!SEEN[a.id]) continue
+    if (since < 14 * DAY) { young++; continue }
+    if (since > 42 * DAY) continue
+    const is = rule(a)
+    if (is === null) { gone++; continue }
     const w = wordsOf(a.text)
     const hits = sessions.flatMap((s) => SEEN[a.id](s).filter(([, x]) => alike(wordsOf(x), w) >= 0.6).slice(0, 1).map(([t]) => [s, t])).sort((x, y) => x[1] - y[1])
     // The 30 days before you saved it: what was counted then (marks) and what the logs still have.
@@ -322,40 +447,86 @@ function helped({ sessions, now, acted, from }) {
     const after = hits.filter(([, t]) => t >= at)
     const back = Math.max(from, at - since)
     const talks = (x, y) => sessions.filter((s) => s.start < y && s.end >= x).length
-    if (before < 5 || talks(at, now) < talks(back, at) / 2) continue
-    return { id: 'helped', key: `${a.id}:${a.key}`, tab: 'work', weight: 68, what: a.id, text: a.text, at: a.at, days: Math.round(since / DAY), before, after: after.length, better: after.length <= before / 3, where: a.where || null, marks: marks.filter((t) => t >= at - 30 * DAY), from: rows(after) }
+    const better = after.length <= before / 3
+    if (before < 5 || (better && (since > 28 * DAY || talks(at, now) < talks(back, at) / 2)) || (!better && after.length < 3)) { few++; continue }
+    return { id: 'helped', key: keyOf(`${a.id}:${a.key}:${a.at}`), tab: 'work', weight: better ? 58 : 68, what: a.id, text: a.text, rule: is, at: a.at, days: Math.round(since / DAY), before, after: after.length, better, where: a.where || null, marks: marks.filter((t) => t >= at - 30 * DAY), from: rows(after) }
   }
-  return null
+  return no(`${acted.length} rules saved from here: ${young} in the last 14 days, ${gone} taken out since, ${few} with too little before or after to compare`)
+}
+
+// ---------- What you did, and what was found ----------
+const ACTED = () => dataFile('insights', 'acted.json')
+const FOUND = () => dataFile('insights', 'findings.json')
+const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return null } }
+export function actedOn() { const j = readJSON(ACTED()); return Array.isArray(j?.list) ? j.list.filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string') : [] }
+export const noteActed = (x, instead = null) => writeFileAtomic(ACTED(), JSON.stringify({ v: 1, list: [...actedOn().filter((a) => a.at !== instead), x].slice(-60) }), { mode: 0o600 })
+const done = (acted, id, w) => acted.some((a) => a.id === id && alike(wordsOf(a.text), w) >= 0.6)
+const V = 1
+let held // what was found last; undefined: not looked for yet
+export function kept() {
+  if (held === undefined) { const j = readJSON(FOUND()); held = j?.v === V && Array.isArray(j.list) && Number.isFinite(j.at) ? j : null }
+  return held
+}
+export function keep(x) {
+  held = { v: V, ...x }
+  try { writeFileAtomic(FOUND(), JSON.stringify(held), { mode: 0o600 }) } catch (e) { console.log(`Insights: what was found couldn't be kept on the disk (${e.code || 'failed'}), so it's worked out again next time.`) }
+  return held
+}
+// Gone for good, with the record of your time: what was found, and the rules saved from here as they were
+// said (the rules themselves are in your projects' memory, and stay).
+export function forget() {
+  held = null
+  for (const f of [FOUND(), ACTED()]) {
+    try { fs.rmSync(f, { force: true }) } catch (e) { throw Object.assign(new Error(`What Insights found couldn't be deleted from the disk just now (${e.code || 'failed'}). Try again.`), { status: 500 }) }
+  }
 }
 
 // ---------- All of them ----------
-const ACTED = () => dataFile('insights', 'acted.json')
-export function actedOn() { try { const j = JSON.parse(fs.readFileSync(ACTED(), 'utf8')); return Array.isArray(j?.list) ? j.list.filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string') : [] } catch { return [] } }
-export function noteActed(x) { writeFileAtomic(ACTED(), JSON.stringify({ v: 1, list: [...actedOn(), x].slice(-60) }), { mode: 0o600 }) }
-const known = (acted, id, w) => acted.some((a) => a.id === id && alike(wordsOf(a.text), w) >= 0.6)
-const keyOf = (w) => [...w].sort().join(' ').slice(0, 120)
-
-const RULES = [told, asked, clash, wall, overnight, helped, long, room, start, again, handed, promised, yours]
+const RULES = { told, asked, clash, wall, overnight, helped, long, room, start, again, handed, promised, yours }
+const TAB = { long: 'usage', room: 'usage', start: 'usage', again: 'meetings', handed: 'meetings', promised: 'meetings', yours: 'meetings' }
+const turn = () => new Promise((go) => setImmediate(go))
 // sessions: insights.js scan's; meetings: meetinsights.js forFindings, or null; can: what works here;
-// rules: what your projects' memory has as rules, in words; away: put away until (myweeks.js).
-export function find({ sessions, meetings = null, can = {}, rules = [], away = {}, now = Date.now() }) {
+// away: put away until (myweeks.js); earlier: agents worked before these 30 days; the rest as the rules
+// have them. -> { list: the best first, why: each
+// rule and what came of it, basis: what there was to go by }. A rule at a time, so the server answers
+// everything else between them.
+export async function find({ sessions, meetings = null, can = {}, away = {}, earlier = false, words = true, reads = async () => [], rule = (a) => a.rule || a.text, project = () => true, now = Date.now() }) {
   const from = now - DAYS * DAY
-  const mine = sessions.map((s) => ({ ...s, dir: folderOf(s.cwd), place: s.place || placeName(s.cwd) }))
+  // (As last read: read a while ago, it has conversations from before these days in it.)
+  const mine = sessions.filter((s) => s.end >= from).map((s) => ({ ...s, dir: folderOf(s.cwd), place: s.place || placeName(s.cwd) }))
   const who = Object.fromEntries(['claude', 'codex'].filter((k) => accounts.supports(k)).map((k) => [k, attributor(k)]))
   const limited = mine.some((s) => (s.found?.limits || []).some(([t, which]) => t >= from && /week/.test(which || '')))
-  const x = { sessions: mine, meetings: (meetings || []).filter((m) => Date.parse(m.start) >= now - 60 * DAY), now, from, who, can, rules, acted: actedOn(), limited }
+  const x = { sessions: mine, meetings: (meetings || []).filter((m) => Date.parse(m.start) >= now - 60 * DAY), now, from, who, can, acted: actedOn(), limited, words, reads, rule, project }
   const today = day(now)
-  const list = []
-  for (const rule of RULES) {
-    try {
-      const f = rule(x)
-      if (f && !(away[`${f.id}:${f.key}`] > today)) list.push(f)
-    } catch (e) { console.log(`Insights: a finding (${rule.name}) couldn't be worked out: ${e.message}`) }
-  }
+  const list = [], why = []
+  seenWords = new Map()
+  try {
+    for (const [id, look] of Object.entries(RULES)) {
+      await turn()
+      const tab = TAB[id] || 'work'
+      try {
+        const f = await look(x)
+        const put = !f.no && away[`${f.id}:${f.key}`] > today
+        why.push({ id, tab, fired: !f.no && !put, why: f.no || (put ? 'found, and put away with Not Now' : null) })
+        if (!f.no && !put) list.push(f)
+      } catch (e) {
+        // (Its kind of error only: a message can have words in it.)
+        console.log(`Insights: a finding (${id}) couldn't be worked out: ${e.name}`)
+        why.push({ id, tab, fired: false, why: `it couldn't be worked out: ${e.name}` })
+      }
+    }
+  } finally { seenWords = new Map() }
   // (An item that keeps coming back says what yours would, better.)
-  const some = list.some((f) => f.id === 'again' || f.id === 'handed')
+  if (list.some((f) => f.id === 'again' || f.id === 'handed')) { const i = list.findIndex((f) => f.id === 'yours'); if (i >= 0) { list.splice(i, 1); Object.assign(why.find((w) => w.id === 'yours'), { fired: false, why: 'found, and left out as another says it better' }) } }
+  const agents = sum(mine.map((s) => s.active || 0))
+  const lately = x.meetings.filter((m) => Date.parse(m.start) >= from)
+  const met = sum(lately.map((m) => (m.seconds || 0) * 1000))
   return {
-    list: list.filter((f) => !(f.id === 'yours' && some)).sort((a, b) => b.weight - a.weight),
-    basis: { sessions: mine.length, days: new Set(mine.flatMap((s) => Object.keys(s.days || {}))).size, meetings: meetings ? x.meetings.length : null, from: day(from), to: today },
+    list: list.sort((a, b) => b.weight - a.weight), why,
+    basis: {
+      sessions: mine.length, days: new Set(mine.flatMap((s) => Object.keys(s.days || {}))).size, hours: Math.round(agents / H), meetings: meetings ? lately.length : null, met: Math.round(met / H), words, earlier, from: day(from), to: today,
+      // Mostly meetings, and hardly an agent: Insights opens on them.
+      opens: lately.length >= 5 && agents < met / 3 ? 'meetings' : 'overview',
+    },
   }
 }

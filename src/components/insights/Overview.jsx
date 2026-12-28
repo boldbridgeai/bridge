@@ -6,21 +6,21 @@ import { openToKeep, memoryTab } from '../memory/open.js'
 import { openMeetings } from '../meetings/recording.jsx'
 import { usePersisted } from '../layout.jsx'
 import { fmtTokens } from '../Usage.jsx'
-import { fresh } from '../../../shared/headline.js'
+import { fresh } from '../../../shared/fresh.js'
 import { Days, time } from './charts.jsx'
 import { said, actOf, going, unit, FOCUS } from './coach.js'
 import { IN_MORE } from './open.js'
-import { Menu, Numbers, Part, Rows, More, Empty } from './parts.jsx'
-import Findings, { useFindings } from './Findings.jsx'
+import { Menu, Numbers, Part, Rows, More } from './parts.jsx'
+import Findings from './Findings.jsx'
 import { defaultWeek, range, num, useSpan } from './week.js'
 import OverviewMore from './OverviewMore.jsx'
-import YearMap, { ymd } from './YearMap.jsx'
+import YearMap, { ymd, enough } from './YearMap.jsx'
 
-// Insights › Overview (server/insightsyou.js): what your agents got done, in the order that's worth
-// reading. The headline, picked by rules (shared/headline.js); four numbers beside the period before's;
-// agents' hours by day, with you there or not; up to three things worth trying, each with one button; the
-// projects; your year. A part with nothing to say isn't there, and the rest is in More, closed. Nothing
-// here counts your hours against anything or says how you did.
+// Insights › Overview (server/insightsyou.js): what's worth knowing first (Findings.jsx), then the
+// numbers, smaller: a line of figures, agents' hours by day, with you there or not, the projects and
+// your year. A part with nothing to say isn't there, and the rest is in More, closed: things worth
+// trying, each week, the record of your time. Nothing here counts your hours against anything or says
+// how you did.
 
 // ---------- When a file of it can't be read ----------
 // A record that can't be read just now, or that was damaged, is said at the top: nothing of it is
@@ -41,14 +41,13 @@ export function Trouble({ list }) {
 // ---------- The numbers ----------
 const COUNTS = [['merged', tx('Pull requests merged')], ['opened', tx('Pull requests opened')], ['commits', tx('Commits')], ['files', tx('Files changed')]]
 // The ones there's something of: what was finished, how long agents worked, how much of it on their own,
-// what they waited for, and meetings.
+// and meetings.
 function numbers(w) {
   const d = w.done
   return [
     ...COUNTS.filter(([k]) => d?.[k] > 0).filter(([k], i, all) => !(k === 'opened' && all.some(([x]) => x === 'merged'))).slice(0, 2).map(([k, label]) => ({ id: k, label: t(label), value: num(d[k]) })),
     w.agents.ms > 0 && { id: 'worked', label: t('Agents worked'), value: time(w.agents.ms), sub: w.agents.sessions === 1 ? t('{n} session', { n: 1 }) : t('{n} sessions', { n: num(w.agents.sessions) }) },
     w.away.ms > 60000 && { id: 'away', label: t('While you were away'), value: time(w.away.ms) },
-    w.agents.waiting >= 60000 && { id: 'waited', label: t('Waited for answers'), value: time(w.agents.waiting), sub: t('agents run in Bridge AI') },
     w.meetings?.n > 0 && { id: 'met', label: t('Meetings'), value: num(w.meetings.n), sub: time(w.meetings.seconds * 1000) },
   ].filter(Boolean)
 }
@@ -79,11 +78,11 @@ function Projects({ w }) {
 
 // ---------- Your year ----------
 // A square a day, as far back as each is known: agents' time and yours from the weeks kept, meetings
-// from Meeting Insights, tokens from the agents' logs. Not until there's a week or so of it to see.
+// from Meeting Insights, tokens from the agents' logs. Not until it goes back four weeks (enough).
 const YEAR = [['agents', tx('Agents')], ['you', tx('You')], ['meetings', tx('Meetings')], ['tokens', tx('Tokens')]]
 function YourYear({ year }) {
   const [pick, setPick] = usePersisted('cc-insights-year', 'agents')
-  const has = YEAR.filter(([k]) => Object.keys(year?.[k] || {}).length >= 5)
+  const has = YEAR.filter(([k]) => Object.keys(year?.[k] || {}).length >= 5 && enough(Object.entries(year[k])))
   if (!has.length) return null
   const [key, label] = has.find(([k]) => k === pick) || has[0]
   const by = year[key]
@@ -193,28 +192,14 @@ function Worth({ data, onData }) {
 // ---------- The page ----------
 const start = () => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } }))
 const settings = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
-// Someone new: what will be here, and the one thing to do.
-function Welcome({ updating }) {
-  return (
-    <Empty id="new" icon="sparkle" title={t('See what your agents get done')} action={<button type="button" className="btn primary" onClick={start}><Icon name="agent-plus" size={13} /> {t('Start an Agent')}</button>}>
-      <ul className="in-coming">
-        <li><Icon name="check" size={14} /> {t('What they finished: pull requests, commits and files')}</li>
-        <li><Icon name="moon" size={14} /> {t('How long they ran while you were away')}</li>
-        <li><Icon name="bulb" size={14} /> {t('Where they waited for you, and what to try next')}</li>
-      </ul>
-      <p className="muted small">{updating ? t('Reading what Claude Code and Codex did here before…') : t('It fills in after the first one works. Claude Code\'s and Codex\'s earlier work on this computer counts too.')}</p>
-    </Empty>
-  )
-}
+// (Someone new has only the line of what will show here, and this.)
+const First = () => <button type="button" className="btn" data-start onClick={start}><Icon name="agent-plus" size={13} /> {t('Start an Agent')}</button>
 
 // you: /insights/you. data: /insights (the write-up, What was kept in memory, agents and accounts, Share
 // Your Week), null until it's in. at: a part asked for, once: { s }.
-export default function Overview({ you, data, at, onData, onChanged, refresh, setFast, onShare }) {
+export default function Overview({ you, data, found, at, onData, onChanged, refresh, setFast, onShare }) {
   const first = fresh(you)
   const [span, setSpan] = useSpan()
-  const found = useFindings()
-  const [newer, setNewer] = useState(null)
-  useEffect(() => { setNewer(null) }, [found.data])
   const [more, setMore] = useState(() => IN_MORE.has(at?.s))
   useEffect(() => { if (IN_MORE.has(at?.s)) setMore(true) }, [at])
   const w = you.spans?.[span] || you.month
@@ -224,14 +209,14 @@ export default function Overview({ you, data, at, onData, onChanged, refresh, se
   if (first === 'none') {
     return <>
       <Trouble list={you.trouble} />
-      <Welcome updating={you.updating} />
+      <Findings found={found} tab="work" elsewhere><First /></Findings>
       <More what={t('The record of your time')} open={more} setOpen={setMore}>{inMore}</More>
     </>
   }
   const dates = w.weekly || daysOf(w)
   return <>
     <Trouble list={you.trouble} />
-    {found.error && !found.data ? <p className="error-text small" role="alert">{found.error}</p> : <Findings data={newer || found.data} tab="work" most={4} elsewhere={[['usage', tx('Usage')], ['meetings', tx('Meetings')]]} onData={setNewer} />}
+    <Findings found={found} tab="work" elsewhere>{first && <First />}</Findings>
     <Numbers range={span} onRange={setSpan} dates={range(w)} figures={numbers(w)} end={<>
       {data?.week?.[share]?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(share)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}
       <Menu label={t('Insights options')} items={[
@@ -246,9 +231,7 @@ export default function Overview({ you, data, at, onData, onChanged, refresh, se
         </Part>
       )}
       {w.projects.filter((p) => p.name).length > 1 && <Projects w={w} />}
-      {first === 'few'
-        ? <Empty id="few" className="quiet" title={t('More shows here as the days add up')} action={<button type="button" className="btn small" onClick={start}><Icon name="agent-plus" size={12} /> {t('Start an Agent')}</button>} />
-        : <YourYear year={you.year} />}
+      <YourYear year={you.year} />
     </Numbers>
     <More what={t('Things to keep an eye on, time saved, each week, a write-up')} open={more} setOpen={setMore}><Worth data={you} onData={onData} />{inMore}</More>
   </>

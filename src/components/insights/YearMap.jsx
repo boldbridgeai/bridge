@@ -10,17 +10,24 @@ const at = (s) => new Date(`${s}T12:00`)
 const fmtDate = (s, o) => at(s).toLocaleDateString(locale(), o)
 const ROWS = [[0, tx('Mon')], [2, tx('Wed')], [4, tx('Fri')]]
 
+// Whether it goes back far enough to be worth a map: with a few days, it's a grid of empty squares, and
+// the chart above it shows the same.
+export const enough = (entries) => { for (const [k, v] of entries) if (v > 0 && Date.now() - at(k) >= 28 * DAY) return true; return false }
 // values: Map date -> number; label: what it's a map of; tip(date): what the pointed-at day says;
 // tone: 'agents' (the app's blue) or 'meet' (meetings').
 export default function YearMap({ values, label, tip, tone = 'agents' }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
-  // Fit as many whole weeks as the width allows, up to a year.
   const LEFT = 30, TOP = 16, GAP = 2
-  const cell = Math.max(9, Math.min(20, Math.floor(((width || 600) - LEFT) / 53) - GAP))
-  const weeks = Math.max(8, Math.min(53, Math.floor(((width || 600) - LEFT) / (cell + GAP))))
   const today = new Date()
   const end = new Date(today); end.setDate(end.getDate() + (6 - ((today.getDay() + 6) % 7)))
+  // From the first month with anything in it, twelve weeks at least and a year at most, as many of them
+  // as the width allows.
+  let first = null
+  for (const [k, v] of values) if (v > 0 && (!first || k < first)) first = k
+  const want = first ? Math.max(12, Math.min(53, Math.ceil((at(ymd(end)) - at(`${first.slice(0, 7)}-01`)) / DAY / 7 + 0.1))) : 12
+  const cell = Math.max(9, Math.min(20, Math.floor(((width || 600) - LEFT) / want) - GAP))
+  const weeks = Math.max(8, Math.min(want, Math.floor(((width || 600) - LEFT) / (cell + GAP))))
   const start = new Date(end.getTime() - (weeks * 7 - 1) * DAY)
   const cols = []
   for (let w = 0; w < weeks; w++) {
@@ -62,7 +69,7 @@ export default function YearMap({ values, label, tip, tone = 'agents' }) {
           {tip(hover.key) || <div>{t('No activity')}</div>}
         </div>
       )}
-      <div className="us-legend"><span>{legend[0].trim()}</span>{[0, 1, 2, 3, 4].map((l) => <i key={l} className={`hm-key l${l}`} />)}<span>{legend[1]?.trim()}</span></div>
+      <div className="us-legend" style={{ maxWidth: W }}><span>{legend[0].trim()}</span>{[0, 1, 2, 3, 4].map((l) => <i key={l} className={`hm-key l${l}`} />)}<span>{legend[1]?.trim()}</span></div>
     </div>
   )
 }

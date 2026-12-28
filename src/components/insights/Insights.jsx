@@ -13,16 +13,19 @@ import ShareCard from './ShareCard.jsx'
 import Overview from './Overview.jsx'
 import { Empty } from './parts.jsx'
 import { askedSection, takeSection, placeOf, IN_MORE } from './open.js'
+import { useFindings } from './Findings.jsx'
+import { spanOnce } from './week.js'
 import '../settings/settings.css'
 import '../meetings/meetings.css'
 import './insights.css'
 
 // Insights, a place of its own (the sidebar's row, More's on a phone, ⌘K, Home's tiles and Monday's
-// notification; a card in Today until 3.29), in three tabs made of the same parts (parts.jsx): the
-// period, a headline, four numbers, a chart, rows, a year, and More, closed, for the rest.
-//   Overview (Overview.jsx, server/insightsyou.js): what your agents got done, what to try next, your
-//     projects and your year. In its More (OverviewMore.jsx): time saved, where you worked from, by agent
-//     and computer, what was kept in memory, each week, a write-up, and the record of your time. Share
+// notification; a card in Today until 3.29), in three tabs made alike: what's worth knowing first, each
+// with what shows it and a button for it (Findings.jsx, server/findings.js), then the numbers (parts.jsx),
+// and More, closed, for the rest.
+//   Overview (Overview.jsx, server/insightsyou.js): your work with agents, your projects and your year. In
+//     its More (OverviewMore.jsx): what to try next, time saved, where you worked from, by agent and
+//     computer, what was kept in memory, each week, a write-up, and the record of your time. Share
 //     Your Week makes a picture to post (ShareCard.jsx: no project names, meeting hours or your own time
 //     unless you tick them). It was two tabs, You and Agents, until 3.31.
 //   Meetings: Meeting Insights (meetings/insights.jsx, a tab of Meetings until 3.31), with its own
@@ -39,13 +42,13 @@ const Fail = ({ children, onAgain }) => <div className="ip-fail"><p className="e
 // ---------- Meetings ----------
 // Meeting Insights (meetings/insights.jsx): a person opens in Meetings › People, a meeting in Meetings.
 // Off: what it is, when it turns on and where.
-function MeetingsSection() {
+function MeetingsSection({ found }) {
   const { data: conf } = usePoll('/config', 10 * 60 * 1000)
   const on = conf?.features?.['meeting-insights'] === true
   return (
     <section className="in-page ip-meet" id="ip-meetings" aria-label={t('Meeting Insights')} data-section="meetings">
       {!conf ? <Loading /> : on
-        ? <InsightsView onPerson={(pid) => openPerson(pid)} onOpen={(id) => openMeeting(id)} onPeople={() => { meetingsAt('people'); openMeetings() }} />
+        ? <InsightsView found={found} onPerson={(pid) => openPerson(pid)} onOpen={(id) => openMeeting(id)} onPeople={() => { meetingsAt('people'); openMeetings() }} />
         : (
           <Empty id="off" icon="meeting" title={t('See where your meetings go')} action={<button type="button" className="btn" onClick={() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'meeting-insights' } }))}>{t('Turn On')}</button>}>
             <p className="muted small" data-off>{t('Your recorded meetings added up: how much time, in which series and with whom. It turns on by itself after 5 meetings, or in {place}.', { place: where('meeting-insights') })}</p>
@@ -60,7 +63,13 @@ export const TABS = [['overview', 'sparkle', tx('Overview')], ['meetings', 'meet
 
 export default function InsightsPage({ phone = false }) {
   const [at, setAt] = useState(() => { const s = askedSection(); return s ? { s } : null }) // a part asked for, gone to once it's in
-  const [tab, setTab] = useState(() => placeOf(askedSection())[0])
+  const [picked, setTab] = useState(() => { const s = askedSection(); spanOnce(s === 'week' ? '7' : null); return s ? placeOf(s)[0] : null })
+  const [visit, setVisit] = useState(0)
+  // Opened at nothing in particular, it's at Overview, or at Meetings where that's mostly what there is.
+  const found = useFindings()
+  const opens = found.data ? found.data.basis?.opens || 'overview' : found.error ? 'overview' : null
+  useEffect(() => { if (!picked && opens) setTab(opens) }, [picked, opens])
+  const tab = picked || opens
   const [fast, setFast] = useState(false)
   const { data, error, refresh } = usePoll('/insights', fast ? 4000 : 10 * 60 * 1000)
   const mine = usePoll('/insights/you', 10 * 60 * 1000, { enabled: tab === 'overview' })
@@ -73,7 +82,14 @@ export default function InsightsPage({ phone = false }) {
   // Home's tile, ⌘K, a link): its tab at once, and to the part once what's above it is in.
   const body = useRef(null)
   useEffect(() => {
-    const on = (e) => { takeSection(); const s = e.detail?.section || null; setTab(placeOf(s)[0]); setAt({ s }) }
+    const on = (e) => {
+      takeSection()
+      const s = e.detail?.section || null
+      spanOnce(s === 'week' ? '7' : null)
+      if (s === 'week') setVisit((n) => n + 1)
+      setTab(s ? placeOf(s)[0] : null)
+      setAt({ s })
+    }
     window.addEventListener('bridge-insights-at', on)
     return () => window.removeEventListener('bridge-insights-at', on)
   }, [])
@@ -105,15 +121,16 @@ export default function InsightsPage({ phone = false }) {
           ))}
         </div>
       </PaneHeader>
-      <div className="ip-body" ref={body} data-tab={tab}>
+      <div className="ip-body" ref={body} data-tab={tab || undefined}>
+        {!tab && <div className="in-page"><Loading /></div>}
         {tab === 'overview' && <div className="in-page">
           {!you && !mine.error && <Loading />}
           {!you && mine.error && <Fail onAgain={mine.refresh}>{mine.error === 'Not found' ? t('Bridge AI on this computer is older and doesn\'t have this yet. Update it to see your week here.') : mine.error}</Fail>}
           {you && mine.error && <p className="muted small" role="status">{t('These numbers are from a little earlier. This computer isn\'t answering right now.')}</p>}
-          {you && <Overview you={you} data={data} at={asked} onData={setNewer} onChanged={changed} refresh={refresh} setFast={setFast} onShare={setSharing} />}
+          {you && <Overview key={visit} you={you} data={data} found={found} at={asked} onData={setNewer} onChanged={changed} refresh={refresh} setFast={setFast} onShare={setSharing} />}
         </div>}
-        {tab === 'meetings' && <MeetingsSection />}
-        {tab === 'usage' && <ErrorBoundary name="Usage"><UsageStats /></ErrorBoundary>}
+        {tab === 'meetings' && <MeetingsSection found={found} />}
+        {tab === 'usage' && <ErrorBoundary name="Usage"><UsageStats found={found} /></ErrorBoundary>}
       </div>
       {sharing && data?.week && <ShareCard week={data.week[sharing]} mine={you?.[sharing]} which={sharing} phone={phone} onClose={() => setSharing(null)} />}
     </div>

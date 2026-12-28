@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import Icon from '../Icon.jsx'
 import { usePoll } from '../../api.js'
 import { t, tx, locale } from '../../i18n/index.js'
 import { usePersisted, useWidth } from '../layout.jsx'
-import { Numbers, Part, Pick, Rows, Columns, More, Empty, nice } from '../insights/parts.jsx'
-import Findings, { useFindings } from '../insights/Findings.jsx'
+import { Numbers, Part, Pick, Rows, Columns, More, nice } from '../insights/parts.jsx'
+import Findings from '../insights/Findings.jsx'
 import { useSpan } from '../insights/week.js'
 import { time } from '../insights/charts.jsx'
 
@@ -146,7 +146,7 @@ const Series = ({ data, onOpen }) => (
   </Part>
 )
 const People = ({ data, onPerson, onPeople }) => (
-  <Part id="people" title={t('People')} end={<button type="button" className="link-btn mi-all" onClick={onPeople}>{data.met.n === 1 ? t('{n} person', { n: 1 }) : t('All {n} people', { n: num(data.met.n) })}</button>}>
+  <Part id="people" title={t('People')} end={data.met.n > Math.min(5, data.people.length) && <button type="button" className="link-btn mi-all" onClick={onPeople}>{t('All {n} people', { n: num(data.met.n) })}</button>}>
     <Rows tone="meet" rows={data.people.slice(0, 5).map((p) => ({ key: p.id, icon: <Avatar id={p.id} name={p.name} />, name: p.name, sub: meetingsN(p.n), value: time(p.s * 1000), share: p.s / (data.people[0].s || 1), title: t('Open {name}', { name: p.name }), onClick: () => onPerson?.(p.id) }))} />
   </Part>
 )
@@ -172,11 +172,8 @@ function talkBasis(d) {
   return out.join(' ')
 }
 
-export function InsightsView({ onPerson, onOpen, onPeople }) {
+export function InsightsView({ found, onPerson, onOpen, onPeople }) {
   const [days, setDays] = useSpan() // (its own, and All with it, until 3.32)
-  const found = useFindings()
-  const [newer, setNewer] = useState(null)
-  useEffect(() => { setNewer(null) }, [found.data])
   const [kind, setKind] = useState('all')
   const [metric, setMetric] = usePersisted('cc-mi-metric', 'hours')
   const [more, setMore] = useState(false)
@@ -188,12 +185,13 @@ export function InsightsView({ onPerson, onOpen, onPeople }) {
   if (!data) return <div className="skeleton-rows"><div /><div /><div /></div>
   if (!data.total && !data.failed) {
     return (
-      <Empty id="meetings" icon="meeting" className="mi-empty" title={t('No meetings to add up yet')}>
-        <p className="muted small">{t('Record a meeting and it\'s added up here: how much time, in which series and with whom. All of it is worked out on this computer.')}</p>
-        {data.recording > 0 && <p className="muted small">{t("The one recording now is counted once it ends.")}</p>}
-      </Empty>
+      <div className="mi" data-none>
+        <Findings found={found} tab="meetings">{data.recording > 0 && <p className="muted small">{t("The one recording now is counted once it ends.")}</p>}</Findings>
+      </div>
     )
   }
+  // (Under five, how many and how long is all there is to say.)
+  const enough = data.total >= ENOUGH
   const talk = data.talk.you + data.talk.others + data.talk.unknown
   const prev = data.prev?.meetings ? data.prev : null
   const known = data.byKind.filter((k) => k.talk > 0)
@@ -202,19 +200,19 @@ export function InsightsView({ onPerson, onOpen, onPeople }) {
   const peak = data.heat.length ? data.heat.reduce((b, x) => (x[2] > b[2] ? x : b)) : null
   return (
     <div className={`mi${stale ? ' mi-stale' : ''}`} aria-busy={stale || undefined}>
-      <Findings data={newer || found.data} tab="meetings" onData={setNewer} />
+      <Findings found={found} tab="meetings" />
       <Numbers className="mi-bar" range={days} onRange={setDays} busy={stale} dates={range(data, days)} end={<>
         {stale && (error ? <span className="error-text small" role="alert">{error}</span> : <span className="muted small mi-loading" role="status"><Icon name="refresh" size={12} className="spin" /> {t('Loading…')}</span>)}
         {data.kinds.length > 1 && <Pick className="mi-kinds" label={t('Kind of meeting')} value={kind} onPick={setKind} choices={[['all', t('All kinds')], ...data.kinds.map((k) => [k.id, `${t(KINDS[k.id])} (${k.n})`])]} />}
       </>} figures={data.meetings ? [
         { id: 'meetings', label: t('Meetings'), value: num(data.meetings), why: t('Recorded meetings; the calendar\'s other meetings aren\'t counted.'), sub: was((p) => num(p.meetings)) },
         { id: 'time', label: t('Time in meetings'), value: time(data.seconds * 1000), why: t('How long each was recorded.'), sub: was((p) => time(p.seconds * 1000)) },
-        data.met.n > 0 && { id: 'people', label: t('People you met'), value: num(data.met.n), why: t('Everyone invited or named on a transcript, you left out, and rooms, groups and mailboxes left out too.') },
-        data.talk.told > 0 && { id: 'talk', label: t('You spoke'), value: `${youPct}%`, why: talkBasis(data), sub: t('of the talk') },
+        enough && data.met.n > 0 && { id: 'people', label: t('People you met'), value: num(data.met.n), why: t('Everyone invited or named on a transcript, you left out, and rooms, groups and mailboxes left out too.') },
+        enough && data.talk.told > 0 && { id: 'talk', label: t('You spoke'), value: `${youPct}%`, why: talkBasis(data), sub: t('of the talk') },
       ] : []}>
       {data.failed > 0 && <p className="error-text small" data-failed>{data.failed === 1 ? t("{n} meeting couldn't be read, so it isn't counted.", { n: data.failed }) : t("{n} meetings couldn't be read, so they aren't counted.", { n: data.failed })}</p>}
       {kind !== 'all' && <p className="muted small mi-why">{t(KINDS[kind])}: {t(KIND_WHY[kind])}</p>}
-      {!data.meetings ? <Empty id="range" icon="meeting" className="quiet" title={kind === 'all' ? t('No recorded meetings in this range.') : t('No meetings of this kind in this range.')}>{kind === 'all' && days !== 'all' && <p className="muted small">{t('A longer range, or All, has the ones before it.')}</p>}</Empty> : (
+      {!data.meetings ? <p className="muted small" data-range>{kind === 'all' ? t('No recorded meetings in these days.') : t('No meetings of this kind in these days.')}{kind === 'all' && days !== '365' ? ` ${t('A longer range has the ones before them.')}` : ''}</p> : enough && (
         <>
           {data.weeks.length > 1 && (
             <Part id="weeks" title={t('Week by Week')} end={<Pick value={metric} onPick={setMetric} label={t('Which figure')} choices={METRICS.map(([k, l]) => [k, t(l)])} />}>
@@ -222,7 +220,6 @@ export function InsightsView({ onPerson, onOpen, onPeople }) {
               {(metric === 'share' || metric === 'words') && <p className="muted small">{t('Only meetings where who spoke is known.')}</p>}
             </Part>
           )}
-          {data.total < ENOUGH && <Empty id="few" icon="info" className="quiet" title={t('{n} of {of} meetings so far', { n: data.total, of: ENOUGH })}><p className="muted small">{t('After {of}: when in the week you meet, the series that take your time and who you spend it with.', { of: ENOUGH })}</p></Empty>}
           {(data.recurring.n > 0 || data.people.length > 0) && <div className="in-two">
             {data.recurring.n > 0 && <Series data={data} onOpen={onOpen} />}
             {data.people.length > 0 && <People data={data} onPerson={onPerson} onPeople={onPeople} />}

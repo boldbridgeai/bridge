@@ -733,15 +733,21 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
   agents' own logs) say in which five minutes each agent worked, and in which you wrote to it, stopped it
   or turned down what it asked to do. `insights/sessions.json`, and the sessions in
   `insights/stats.json`, also have what each one finished: a commit's short number, and a code in place
-  of each pull request's address and each changed file's name, so the same one isn't counted twice. No
-  name, address, title or message is kept with them. They're there whether this record is on or off:
+  of each pull request's address and each changed file's name, so the same one isn't counted twice. The
+  first three messages you sent each agent and the latest, shortened, are kept with them, for Write
+  Insights and to name a conversation by. They're there whether this record is on or off:
   Usage's split by account and the last 30 days use them.
 - `insights/stats.json` (the last 30 days' numbers and the sessions they're from, with their project
   folders) and `insights/usage-claude.json`, `usage-codex.json`, `usage-30-claude.json` and
   `usage-30-codex.json` (tokens and cost by day, project folder and model, for up to a year) are those
   numbers as they were last worked out, so Usage and Insights open at once. A day stays in the first two
   usage files for a year, also after Claude Code or Codex clears that day's logs. No words of yours or
-  theirs are in them, and they're there whether this record is on or off too.
+  theirs are in the usage files, and they're there whether this record is on or off too.
+- `insights/findings.json` and `insights/acted.json`: what Insights found last, and the rules you saved from
+  it. For these, Insights keeps some words from your agents' logs, in the two session files above too: what
+  you told an agent that reads as a standing rule, questions it stopped to ask with your answers, and lines
+  of errors, with keys and passwords left out. They're kept on your computer only while this record is on,
+  and are never in usage stats, crash reports, reports you send or a picture you share.
 
 Bridge AI's API gives the record, the weeks, what you keep an eye on and the write-up made with them to
 Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the API key. That
@@ -774,9 +780,9 @@ It stays on your own computers unless you press one of these:
 
 Keep a Record of My Time, under More at the foot of Insights › Overview, stops it: nothing more is kept from then on,
 nor a week that ends while it's off. Delete This Record, there too, deletes the minutes, the counts,
-every week's totals, what you keep an eye on and the write-up made with them, for good. Your agents' own
-conversations and logs, `activity.json`, `insights/sessions.json`, `insights/stats.json`, the
-`insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and Insights can still count the last weeks' agents and
+every week's totals, what you keep an eye on, the write-up made with them, what Insights found and the words
+kept for it, for good. Turning the record off deletes those words too. Your agents' own conversations and
+logs, `activity.json`, the numbers in `insights/sessions.json` and `insights/stats.json`, the `insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and Insights can still count the last weeks' agents and
 meetings from them.
 
 If one of these files can't be read, Bridge AI leaves it as it is, says so in Insights › Overview and tries

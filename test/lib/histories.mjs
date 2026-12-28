@@ -1,14 +1,18 @@
-// Two people's last month with their agents, made up, for Insights' findings (suites/insights-findings.mjs):
-// the logs Claude Code and Codex would have written, which account ran what, and the meetings' notes, in
-// a kit's own folders. The same every time but for the days, which count back from now.
+// Five people's last month with their agents, made up, for Insights' findings (suites/insights-findings.mjs
+// and insights-do.mjs): the logs Claude Code and Codex would have written, which account ran what, and the
+// meetings' notes, in a kit's own folders. The same every time, counted back from the day given (from).
 //   heavy: one folder, one agent, two accounts, long conversations, few meetings.
 //   many: six projects, three agents, a meeting a day.
+//   first: a first week, one small project.
+//   mostly: a day full of meetings, an agent now and then.
+//   quiet: hardly anything this month, after two busy ones.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
 const MIN = 60000, H = 3600000
-const NOW = Date.now()
+let NOW = Date.now()
+export const from = (t) => { NOW = t }
 const at = (ago, h, m = 0) => { const d = new Date(NOW); d.setDate(d.getDate() - ago); d.setHours(h, m, 0, 0); return +d }
 const json = (f, x) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(x)) }
 // The same numbers every run (mulberry32).
@@ -141,10 +145,16 @@ export function heavy({ home, data }) {
   stops.forEach(([a], i) => ran(claude(home, cwd, rand, { from: a - 12 * MIN, replies: 60, gap: 15000, first: 'Look at what is left on the list', ctx: (n) => 31000 + n * 400, does: [[44, hit(i)]] }), MAIN))
   json(path.join(data, 'accounts.json'), { accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(at(80, 9)).toISOString() }], active: { claude: MAIN }, names: { claude: 'Main' } })
   json(path.join(data, 'account-use.json'), { panes: {}, sessions: {}, runs })
-  // A rule saved three weeks ago, from an earlier finding: how often it had been said by then.
-  const marks = [48, 47, 44, 42, 40, 37, 35].map((d, i) => at(d, 11 + (i % 5)))
-  json(path.join(data, 'insights', 'acted.json'), { v: 1, list: [{ id: 'told', key: 'dashes em no people read', text: 'No em dashes in anything people read.', at: new Date(at(21, 18)).toISOString(), n: 12, marks, where: { name: 'harbor' } }] })
 }
+// A rule saved from an earlier finding, some days ago: kept in the project's memory through the app (ask:
+// asPerson's), and how often it had been said by then.
+export async function savedRule(ask, data, { folder, text, ago, marks }) {
+  await ask('/projects', { path: folder })
+  const { project } = await ask('/memory/projects/at', { paths: [folder] })
+  const { note } = await ask(`/memory/projects/${project.id}/notes`, { type: 'rule', title: text })
+  json(path.join(data, 'insights', 'acted.json'), { v: 1, list: [{ id: 'told', key: 'earlier', text, rule: text, at: new Date(at(ago, 18)).toISOString(), n: marks.length, marks: marks.map((d, i) => at(d, 11 + (i % 5))), where: { name: path.basename(folder) }, notes: [{ memory: project.id, note: note.id }] }] })
+}
+export const heavyRule = (ask, { home, data }) => savedRule(ask, data, { folder: path.join(home, 'code', 'harbor'), text: 'No em dashes in anything people read.', ago: 21, marks: [48, 47, 44, 42, 40, 37, 35] })
 export function heavyMeetings({ data }) {
   meeting(data, 'h1', { title: '1:1 with Priya', when: at(19, 15), minutes: 34, people: ['Tester', 'Priya Nair'], items: ['Tester: Send Priya the pricing draft', 'Priya Nair: Ask the two beta customers for a quote'] })
   meeting(data, 'h2', { title: 'Launch check-in', when: at(6, 10), minutes: 41, people: ['Tester', 'Priya Nair', 'Marek Zielinski'], items: ['Marek Zielinski: Book the photographer'] })
@@ -173,6 +183,7 @@ export function many({ home, data }) {
       else {
         const does = [[50, commit(sha(rand))]]
         if (rand() < 0.65) { pulls++; does.push([80, pr(p, pulls)], [110, merged(p, pulls)]) }
+        if (p === 'web-store' && ago < 28 && ago % 3) does.push([30, { say: 'Never push straight to main' }])
         claude(home, dir(p), rand, { ...spec, model: rand() < 0.5 ? BIG : MIDDLE, does, talks: 26 })
       }
       k++
@@ -207,4 +218,55 @@ export function manyMeetings({ data }) {
   ;[3, 2, 1, 0].map(thursday).forEach((ago, i) => meeting(data, `p${i}`, { title: 'Payments sync', when: at(ago, 14), minutes: 44 + 3 * i, people: ['Tester', 'Dan Okafor', 'Lea Brandt'], done: ['Refunds are back to normal.'], items: [`Lea Brandt: ${said[i]}`] }))
   meeting(data, 'c1', { title: 'Hosting costs', when: at([0, 6].includes(vendor) ? 24 : 26, 11), minutes: 28, people: ['Tester', 'Dan Okafor'], done: ['The bill went up by a third.'], items: ['Dan Okafor: Get a second quote from another hosting company'] })
   ;[20, 12, 4].forEach((ago, i) => meeting(data, `q${i}`, { title: ['Call with Fernhill', 'Brightwater onboarding', 'Call with Fernhill'][i], when: at(ago, 16), minutes: 38, people: ['Tester', 'Anna Fern'], items: [] }))
+}
+// (Saved two weeks and a bit ago, and still said since.)
+export const manyRule = (ask, { home, data }) => savedRule(ask, data, { folder: path.join(home, 'work', 'web-store'), text: 'Never push straight to main', ago: 16, marks: [41, 38, 36, 34, 32, 31] })
+
+// ---------- A first week ----------
+export function first({ home }) {
+  const rand = seeded(5)
+  const cwd = path.join(home, 'code', 'recipe-box')
+  fs.mkdirSync(cwd, { recursive: true })
+  const ASKS = ['Set up a small app to keep recipes in', 'Add a page for one recipe', 'Let me search by ingredient', 'The photo is squashed on my phone', 'Add a shopping list', 'Make the list printable']
+  ;[[5, 10, 0], [4, 19, 1], [3, 20, 2], [2, 9, 3], [1, 18, 4], [0, 10, 5]].forEach(([ago, h, k]) => claude(home, cwd, rand, { from: at(ago, h, 12), replies: 70 + 25 * (k % 3), gap: 21000, model: MIDDLE, first: ASKS[k], ctx: (n) => 16000 + n * 420, does: [[40, commit(sha(rand))], ...(k % 2 ? [[20, { say: 'Keep it simple, and always show me before you delete anything' }]] : [])], talks: 14 }))
+}
+export function firstMeetings({ data }) {
+  meeting(data, 'f1', { title: 'Catch-up with Ada', when: at(2, 14), minutes: 26, people: ['Tester', 'Ada Moreau'], items: ['Tester: Send Ada the link when it works'] })
+}
+
+// ---------- A day full of meetings ----------
+export function mostly({ home }) {
+  const rand = seeded(8)
+  const cwd = path.join(home, 'work', 'handbook')
+  fs.mkdirSync(cwd, { recursive: true })
+  ;[[26, 'Turn these notes into a page'], [19, 'Shorten the page on time off'], [11, 'Make a table of the open roles'], [4, 'Check the links in the handbook']].forEach(([ago, first]) => claude(home, cwd, rand, { from: at(ago, 17, 5), replies: 45, gap: 20000, model: MIDDLE, first, ctx: (n) => 15000 + n * 300 }))
+}
+export function mostlyMeetings({ data }) {
+  const days = []
+  for (let ago = 29; ago >= 1; ago--) { const dow = new Date(at(ago, 12)).getDay(); if (dow > 0 && dow < 6) days.push([ago, dow]) }
+  let n = 0
+  const put = (o) => meeting(data, `m${++n}`, o)
+  const LEAD = ['Jonas Weber: Bring the numbers for November', 'Tester: Write up the support hours', 'Tester: Write up the support hours for the new team', 'Tester: Write up the support hours', 'Tester: Write up the support hours']
+  let lead = 0, one = 0, call = 0
+  for (const [ago, dow] of days) {
+    if (dow === 1) put({ title: 'Leadership', when: at(ago, 10), minutes: 62, people: ['Tester', 'Jonas Weber', 'Mira Sandhu', 'Ola Berg'], done: ['Went through the week.'], items: [LEAD[lead++ % 5]] })
+    if (dow === 2 || dow === 4) put({ title: dow === 2 ? '1:1 with Jonas' : '1:1 with Mira', when: at(ago, 11), minutes: 31, people: ['Tester', dow === 2 ? 'Jonas Weber' : 'Mira Sandhu'], done: ['Talked about the hiring plan.'], items: one++ === 0 ? ['Jonas Weber: Share the churn numbers for the big accounts'] : [] })
+    if (dow === 3 || dow === 5) put({ title: ['Interview: Support lead', 'Call with Fernhill', 'Interview: Designer', 'Call with Brightwater'][call++ % 4], when: at(ago, 15), minutes: 47, people: ['Tester', ['Kim Aalto', 'Anna Fern', 'Theo Lund', 'Bea Water'][(call - 1) % 4]], items: [] })
+    if (dow !== 5) put({ title: 'Support standup', when: at(ago, 9, 15), minutes: 16, people: ['Tester', 'Mira Sandhu', 'Ola Berg'], items: [] })
+  }
+}
+
+// ---------- A quiet month after busy ones ----------
+// The two before are in weeks.json, as Bridge AI kept them then (keepWeeks: the test runs it at those
+// days); their logs are gone from Claude Code's folder by now but for the last of them.
+export function quiet({ home }) {
+  const rand = seeded(17)
+  const dir = (p) => { const d = path.join(home, 'work', p); fs.mkdirSync(d, { recursive: true }); return d }
+  const ASKS = ['Finish the booking form', 'Send the confirmation as an email', 'Fix the calendar on small screens', 'Add a page for groups']
+  let k = 0, pulls = 10
+  for (let ago = 88; ago > 33; ago--) {
+    if ([0, 6].includes(new Date(at(ago, 12)).getDay())) continue
+    for (const h of [9, 13, 16]) { if (rand() < 0.25) continue; const p = k % 3 ? 'booking' : 'site'; claude(home, dir(p), rand, { from: at(ago, h, Math.floor(rand() * 50)), replies: 160 + Math.floor(rand() * 140), gap: 21000, first: ASKS[k++ % 4], ctx: (n) => 17000 + n * 350, does: [[60, commit(sha(rand))], ...(rand() < 0.5 ? [[90, pr(p, ++pulls)], [120, merged(p, pulls)]] : [])], talks: 24 }) }
+  }
+  ;[[24, 11], [9, 15]].forEach(([ago, h], i) => claude(home, dir('site'), rand, { from: at(ago, h), replies: 60, gap: 20000, model: MIDDLE, first: ['Change the opening hours', 'Put the winter photo on the front page'][i], ctx: (n) => 16000 + n * 300, does: [[40, commit(sha(rand))]] }))
 }

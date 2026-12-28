@@ -110,7 +110,7 @@ export function Saw({ line, one, other }) {
         {Array.from({ length: Math.round(top / step) }, (_, i) => (i + 1) * step).map((v) => <g key={v}><line x1="0" x2={w} y1={y(v)} y2={y(v)} className="fx-grid" /><text x={w} y={y(v) + 13} textAnchor="end" className="fx-axis">{fmtTokens(v).replace(/\.0+(?=[KMB])/, '')}</text></g>)}
         <path d={`${d}L${x(n)} ${y(0)}L${x(line[0][0])} ${y(0)}Z`} className="fx-area" />
         <path d={d} className="fx-line" />
-        <line x1="0" x2={w} y1={y(other)} y2={y(other)} className="fx-level" />
+        <line x1="0" x2={w - RIGHT} y1={y(other)} y2={y(other)} className="fx-level" />
         <line x1="0" x2={w} y1={y(0)} y2={y(0)} className="fx-base" />
         {at && <g><line x1={x(at[0])} x2={x(at[0])} y1={TOP} y2={y(0)} className="fx-cross" /><circle cx={x(at[0])} cy={y(at[1])} r="4.5" className="fx-at" /></g>}
         <text x="0" y={H + 18} className="fx-axis">{t('first reply')}</text>
