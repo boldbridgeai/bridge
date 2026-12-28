@@ -21,6 +21,8 @@ const routes = new Map() // route -> { n, ms, max }
 // (transcripts.js), so a look that reads a long log again each time it's asked shows here.
 const tallies = new Map() // what -> n
 export const tally = (what, n = 1) => { tallies.set(what, (tallies.get(what) || 0) + n) }
+// The most of something at once (gits looking at your repositories, places.js).
+export const peak = (what, n) => { tallies.set(what, Math.max(tallies.get(what) || 0, n)) }
 
 // Times each request, by its route ("/api/agents/:pane/subagents", not each pane's). One asked
 // before the last reset isn't in the figures since: its time was mostly before them (a window's

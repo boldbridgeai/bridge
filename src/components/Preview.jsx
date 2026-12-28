@@ -141,7 +141,8 @@ export default function PreviewView({ agent, onSendToAgent }) {
 
   return (
     <div className="preview-view">
-      <div className="preview-bar">
+      {/* (Nothing running: no address to show, so no row for it.) */}
+      {current && <div className="preview-bar">
         <div className="preview-servers" role="tablist" aria-label={t('Running servers')}>
           {list.map((s) => (
             <button key={s.port} role="tab" aria-selected={current?.port === s.port} className={`preview-chip ${current?.port === s.port ? 'on' : ''}`} onClick={() => setPicked(s.port)}
@@ -150,22 +151,20 @@ export default function PreviewView({ agent, onSendToAgent }) {
             </button>
           ))}
         </div>
-        {current && <>
-          <form className="preview-address" onSubmit={go}>
-            <span className="muted mono small">:{current.port}</span>
-            <input className="mono" value={address} onChange={(e) => setAddress(e.target.value)} aria-label={t('Path')} spellCheck={false} />
-          </form>
-          {onSendToAgent && HOW !== 'frames' && current.framable !== false && !(HOW === 'here' && remote && current.localOnly) && (
-            <button className="btn small" onClick={sendPicture} disabled={busy === 'picture'} title={t('Take a picture of the app and attach it to a message for the agent')}>
-              <Icon name="image" size={12} /> {busy === 'picture' ? t('Taking…') : t('Send to agent')}
-            </button>
-          )}
-          <button className="win-btn" onClick={() => setReload((k) => k + 1)} title={t('Reload')} aria-label={t('Reload')}><Icon name="refresh" size={13} /></button>
-          {shareOn && <button className="win-btn pv-share" onClick={() => setSharing(true)} title={t('Share Link: the app, usable by whoever opens it, for people outside your devices')} aria-label={t('Share Link')}><Icon name="link" size={13} /></button>}
-          {hrefOf(shown) && <a className="win-btn" href={hrefOf(shown)} target="_blank" rel="noreferrer" title={HOW === 'port' ? t('Open in a browser on this computer') : t('Open in your browser')} aria-label={HOW === 'port' ? t('Open in a browser on this computer') : t('Open in your browser')}><Icon name="external" size={13} /></a>}
-          <button className="win-btn" onClick={() => stop(current)} title={t('Stop this server')} aria-label={t('Stop this server')}><Icon name="stop" size={13} /></button>
-        </>}
-      </div>
+        <form className="preview-address" onSubmit={go}>
+          <span className="muted mono small">:{current.port}</span>
+          <input className="mono" value={address} onChange={(e) => setAddress(e.target.value)} aria-label={t('Path')} spellCheck={false} />
+        </form>
+        {onSendToAgent && HOW !== 'frames' && current.framable !== false && !(HOW === 'here' && remote && current.localOnly) && (
+          <button className="btn small" onClick={sendPicture} disabled={busy === 'picture'} title={t('Take a picture of the app and attach it to a message for the agent')}>
+            <Icon name="image" size={12} /> {busy === 'picture' ? t('Taking…') : t('Send to agent')}
+          </button>
+        )}
+        <button className="win-btn" onClick={() => setReload((k) => k + 1)} title={t('Reload')} aria-label={t('Reload')}><Icon name="refresh" size={13} /></button>
+        {shareOn && <button className="win-btn pv-share" onClick={() => setSharing(true)} title={t('Share Link: the app, usable by whoever opens it, for people outside your devices')} aria-label={t('Share Link')}><Icon name="link" size={13} /></button>}
+        {hrefOf(shown) && <a className="win-btn" href={hrefOf(shown)} target="_blank" rel="noreferrer" title={HOW === 'port' ? t('Open in a browser on this computer') : t('Open in your browser')} aria-label={HOW === 'port' ? t('Open in a browser on this computer') : t('Open in your browser')}><Icon name="external" size={13} /></a>}
+        <button className="win-btn" onClick={() => stop(current)} title={t('Stop this server')} aria-label={t('Stop this server')}><Icon name="stop" size={13} /></button>
+      </div>}
       {data?.conductor && <ConductorBar c={data.conductor} pane={pane} onChanged={() => { setCdBusy(Date.now()); refresh() }} />}
       {sharing && current && <ShareDialog what={{ kind: 'app', port: current.port, pane, name: current.title || current.program || t('Port {port}', { port: current.port }) }} onClose={() => setSharing(false)} />}
       {msg && (

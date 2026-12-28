@@ -9,7 +9,7 @@ import SetupChip from './SetupChip.jsx'
 import SoundButton from './SoundButton.jsx'
 import FocusButton from './FocusButton.jsx'
 import { FreshChip } from './TopNotes.jsx'
-import { NextMeetingChip } from './Agenda.jsx'
+import { NextMeetingRow } from './Agenda.jsx'
 import { Quiet } from './ErrorBoundary.jsx'
 import { useShared } from './layout.jsx'
 import { usePoll } from '../api.js'
@@ -396,7 +396,7 @@ export default function StatusMenu({ quota, primary, onPrimary, update, upNote, 
             <Pinned id="setup"><Quiet name="Setting up"><SetupChip line /></Quiet></Pinned>
             {showUpdate && <Pinned id="update"><Quiet name="Update"><UpdateChip u={update} row onDetails={close(onUpdateDetails)} onDone={upNote?.hide} onRelaunchDismiss={onRelaunchDismiss} /></Quiet></Pinned>}
             <Pinned id="restart"><Quiet name="Restart"><RestartChip line startOpen={ask === 'restart'} fleet={fleet} runtime={conf?.runtime?.name} keep={!!conf?.runtime?.keep} /></Quiet></Pinned>
-            <Quiet name="Next meeting"><NextMeetingChip row onClick={close(onCalendar)} recording={recording} /></Quiet>
+            <Quiet name="Next meeting"><NextMeetingRow onClick={close(onCalendar)} recording={recording} /></Quiet>
             {u && <Pinned id="usage"><UsageRow u={u} menu={usageMenu} onClick={usageMenu ? () => setOpen('accounts') : close(onUsage)} /></Pinned>}
             {conf && <Pinned id="sounds"><SoundButton conf={conf} row /></Pinned>}
           </div>

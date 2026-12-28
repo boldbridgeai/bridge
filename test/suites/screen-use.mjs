@@ -1384,7 +1384,8 @@ try {
     await listening(p, 'bridge-open-agent')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), A.pane)
     const comment = async (words, file = 'plan.md', line = '@screen take the wheel') => {
-      await p.getByRole('tab', { name: 'Changes' }).click({ timeout: 20000 })
+      const changes = p.locator('[data-beside="changes"]:visible').first() // opens beside the chat, and closes when it's open
+      if (await changes.getAttribute('aria-expanded', { timeout: 20000 }) !== 'true') await changes.click()
       await p.locator('button, [role="button"], li', { hasText: file }).first().click({ timeout: 15000 })
       await p.locator('.dl', { hasText: line }).first().click({ timeout: 15000 })
       await p.locator('.rv-box textarea').fill(words)
