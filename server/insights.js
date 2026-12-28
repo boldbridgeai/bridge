@@ -175,7 +175,7 @@ export function noteSent(paneId, text, { mine = true } = {}) {
 // world's clock (UTC): its days are made from slots as they're asked for (daysOf), never kept, so in
 // another time zone they're that zone's. made, touched: what it finished and the files it changed
 // (made.js); halted: the five minutes you stopped it in, or turned down what it asked to do.
-const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, wrote: {}, made: made.nothing(), touched: {}, halted: {}, you: 0, prompts: [], reply: '', tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null, found: found.nothing() })
+const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, wrote: {}, made: made.nothing(), touched: {}, halted: {}, you: 0, prompts: [], tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null, found: found.nothing() })
 function tick(s, ts, prev) {
   const t = Date.parse(ts)
   if (!Number.isFinite(t)) return prev
@@ -205,7 +205,9 @@ const ask = (s, text, ts, raw = text) => {
   const at = Date.parse(ts)
   if (Number.isFinite(at)) more(s, 'wrote', Math.floor(at / STEP_MS), 1)
   found.said(s.found, at, raw)
-  const t = clip(text, 220)
+  // (One with a key or a password in it isn't kept, here on your computer either.)
+  const t = found.plain(text) === null ? '' : clip(text, 220)
+  if (!t) return
   if (s.prompts.length < 3) s.prompts.push(t)
   else s.prompts[3] = t // the first three and the latest
 }
@@ -342,7 +344,7 @@ async function readClaude(file) {
         else if (b.id && b.name === 'Bash' && made.telling(b.input?.command)) ran.set(b.id, { cmd: b.input.command })
         else if (b.id && made.tool(b.name)) ran.set(b.id, { tool: b.name })
         else if (b.id && b.name === 'AskUserQuestion' && Array.isArray(b.input?.questions)) asked.set(b.id, { at: now, questions: b.input.questions.map((x) => String(x?.question || '')).filter(Boolean).slice(0, 4) })
-      } else if (b.type === 'text' && b.text?.trim()) { s.reply = clip(b.text, 200); before = b.text }
+      } else if (b.type === 'text' && b.text?.trim()) before = b.text
     }
   })
   for (const p of pending.values()) { edited.add(p); if (s.end) made.touch(s, p, Math.floor(s.end / STEP_MS)) } // no result logged yet: it's still running
@@ -408,7 +410,7 @@ async function readCodex(file, after = null, parent = null) {
       const text = (p.content || []).map((x) => x.text || '').join('').trim()
       if (!text || /^<(environment_context|user_instructions|turn_aborted)>|^# AGENTS\.md instructions/.test(text)) return
       if (p.role === 'user') { ask(s, text, e.timestamp); found.heard(talk, Date.parse(e.timestamp), text, before) }
-      else { s.reply = clip(text, 200); before = text }
+      else before = text
     } else if (p.type === 'function_call' || p.type === 'custom_tool_call') {
       s.tools++
       const patch = codexPatches(p).flat()
@@ -579,7 +581,7 @@ async function gather(since) {
     for (const k of ['you', 'tools', 'files', 'failed', 'declined', 'stopped', 'tokens']) r[k] += s[k]
     if (r.acct) for (const [id, ms] of Object.entries(s.acct || {})) r.acct[id] = (r.acct[id] || 0) + ms
     if (r.ever) r.ever = [...new Set([...r.ever, ...(s.ever || [])])]
-    if (s.end > r.end) { r.end = s.end; r.reply = s.reply || r.reply; if (s.prompts.length) r.prompts[Math.min(3, r.prompts.length)] = s.prompts.at(-1) }
+    if (s.end > r.end) { r.end = s.end; if (s.prompts.length) r.prompts[Math.min(3, r.prompts.length)] = s.prompts.at(-1) }
     r.forks = [...(r.forks || []), s.sessionId]
     index.set(`${s.kind}:${s.sessionId}`, r)
     s.merged = true

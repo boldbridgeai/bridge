@@ -742,7 +742,7 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
   `insights/stats.json`, also have what each one finished: a commit's short number, and a code in place
   of each pull request's address and each changed file's name, so the same one isn't counted twice. The
   first three messages you sent each agent and the latest, shortened, are kept with them, to name a
-  conversation by. They're there whether this record is on or off:
+  conversation by; one with a key or a password Bridge AI recognizes isn't. They're there whether this record is on or off:
   Usage's split by account and the last 30 days use them.
 - `insights/stats.json` (the last 30 days' numbers and the sessions they're from, with their project
   folders) and `insights/usage-claude.json`, `usage-codex.json`, `usage-30-claude.json` and

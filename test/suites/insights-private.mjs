@@ -102,6 +102,7 @@ try {
   const inFound = JSON.stringify(Object.values(JSON.parse(read('sessions.json')).files).map((x) => x.s?.found))
   ok(KEYS.every((k) => !inFound.includes(k) && !read('findings.json').includes(k)), 'without the keys and passwords in them: a sentence, a question, an answer and an error that had one')
   ok(!/password|right token|sign in with|dingo/.test(inFound), 'and a sentence, question, answer or error that had one, or was about one, is not kept at all', /.{0,60}(password|right token|sign in with).{0,60}/.exec(inFound)?.[0])
+  ok(KEYS.every((k) => !kept.includes(k)), 'nor is it among the first messages a conversation is named by', KEYS.filter((k) => kept.includes(k)).length)
   if (!IS_WIN) ok(['sessions.json', 'stats.json', 'findings.json'].every((f) => !fs.existsSync(path.join(dir, f)) || (fs.statSync(path.join(dir, f)).mode & 0o077) === 0), 'in files only you can read', ['sessions.json', 'stats.json', 'findings.json'].map((f) => fs.existsSync(path.join(dir, f)) && (fs.statSync(path.join(dir, f)).mode & 0o777).toString(8)))
 
   // ---------- Who gets them ----------

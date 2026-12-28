@@ -291,6 +291,31 @@ await part('whose conversations', async () => {
 })
 
 // ---------- Meeting Insights off; tries; who may; the cap ----------
+// ---------- Work and personal, whichever model writes it (their accounts: insights-sides) ----------
+await part('two sides, with a provider\'s key', async () => {
+  const model = await reportModel({ write: plainly }), WORK = 'claude-aaaa0001'
+  const s = await begin('sides', model, ({ home, data }) => {
+    const ran = (dir, { sid }, ago) => { const d = path.join(dir, 'session-env', sid), at = new Date(Date.now() - ago * DAY - 3 * 36e5); fs.mkdirSync(d, { recursive: true }); fs.utimesSync(d, at, at) }
+    for (let i = 0; i < 3; i++) {
+      ran(path.join(home, '.claude'), talk(home, path.join(home, 'code', 'garden'), 5 + i, [[`Plan the tulip beds ${i + 1}`], ['No, only the first'], ['Good']]), 5 + i)
+      ran(path.join(data, 'accounts', WORK), talk(home, path.join(home, 'code', 'dock'), 5 + i, [[`Fix the crane schedule ${i + 1}`], ['No, only the last'], ['Good']]), 5 + i)
+    }
+    fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify({ accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(Date.now() - 90 * DAY).toISOString() }], active: { claude: 'claude-default' } }))
+    fs.writeFileSync(path.join(data, 'space-accounts.json'), JSON.stringify({ spaces: [{ key: 'w1', name: 'Office', accounts: { claude: { id: WORK, label: 'Work' } }, at: new Date().toISOString() }] }))
+  })
+  try {
+    await s.settled(3)
+    const on = `?side=${WORK}`, words = () => model.sent.map((x) => x.text || JSON.stringify(x)).join('\n')
+    const wrote = async (q) => { const n = model.sent.length; await s.me(`/insights/story${q}`, { who: OPUS }); const r = await until(async () => { const x = await s.me(`/insights/story${q}`); return x.job ? null : x }, 60000, 150); return { r, said: words(), n: model.sent.length - n } }
+    const work = await wrote(on)
+    ok(!!work.r.report?.by && work.n > 0 && /crane/.test(work.said) && !/tulip|garden/.test(work.said), 'Work\'s report, by a provider\'s key: only Work\'s conversations are given to it', work.said.slice(0, 300))
+    ok(!(await s.story()).report?.by && !/crane|dock/.test(JSON.stringify(await s.story())), 'and nothing of it is on the other side', (await s.story()).report?.by)
+    const before = words().length
+    const mine = await wrote('')
+    ok(!!mine.r.report?.by && /tulip/.test(mine.said.slice(before)) && !/crane|dock/.test(mine.said.slice(before)), 'nor in what the other\'s is made from', mine.said.slice(before, before + 300))
+  } finally { await s.kit.stop?.(); await model.close() }
+})
+
 await part('each week that fails', async () => {
   const model = await reportModel({ write: plainly })
   const s = await begin('weekly', model, ({ home }) => { for (let i = 0; i < 4; i++) talk(home, path.join(home, 'code', 'harbor'), 1 + i, [[`Fix the page ${i + 1}`], ['No, it is still broken'], ['Good, keep that']]) }, { env: { BRIDGE_MYTIME_WEEKS_MS: '1200' } })
