@@ -93,6 +93,9 @@ div.rp-by > span { display: block; } div.rp-by > .rp-new { display: flex; }
 .rp-row > div { display: grid; gap: 4px; min-width: 0; }
 .rp-row b { font-size: 15px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; }
 .rp-row p { max-width: 74ch; }
+.rp-source { display: grid; gap: 6px; margin-top: 8px; }
+.rp-by + .rp-by { margin-top: 2px !important; }
+.rp-side .ch-btn { max-width: 190px; } .rp-side .ch-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-row:has(.fd-rule) { grid-template-columns: minmax(0, 1fr); }
 .rp .btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; white-space: nowrap; }
 .rp-prompts { display: grid; gap: 28px; }

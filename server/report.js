@@ -105,15 +105,17 @@ async function pace(takes) {
 }
 const LEAST = 12000 // what a model has to read at a time to write it: the notes, and room for the answer
 const MOST = 150_000 // what one may take in all, what's sent and what comes back
-const NOTED = 100, WRITTEN = 1500 // about what a note on a conversation, and a report, come back as
+const ALONE = 45_000 // and one brought up to date by itself
+const NOTED = 90, WRITTEN = 1500 // about what a note on a conversation, and a report, come back as
+const AT_MOST = 130 // and a note that has a lot to say, for the most there's room for
 // Which are read: all of them, or, with more than there's room for, the newest and the longest in turn.
 // (Brought up to date: what's new since the last one, and what has gone on.)
-function choose(talks, all, { p, most, since = null }) {
+function choose(talks, all, { p, most, since = null, alone = false }) {
   const old = talks.filter((c) => all[c.key]), known = new Set(old.map((c) => c.key))
   const todo = unread(talks, all).filter((c) => since === null || known.has(c.key) || c.end > since)
-  let left = MOST - most - WRITTEN - 1000
+  let left = (alone ? ALONE : MOST) - most - WRITTEN - 1000
   const room = Math.floor((most - ask.WRITER_BASE - 2500) / ask.LEAST_LINE)
-  const cost = (c) => ask.tokensOf(ask.talkText(c)) + 2 + NOTED + Math.ceil((ask.READ_BASE + p.over + 40) / p.most) + 20
+  const cost = (c) => ask.tokensOf(ask.talkText(c)) + 2 + AT_MOST + Math.ceil((ask.READ_BASE + p.over + 40) / p.most) + 20
   const newest = [...todo].sort((a, b) => b.end - a.end), longest = [...todo].sort((a, b) => b.active - a.active)
   const read = new Set()
   let n = old.filter((c) => !todo.includes(c)).length
@@ -176,11 +178,11 @@ export async function plan(id = null, { side: at = null } = {}) {
   const { todo, used, of } = choose(talks, all, { p, most, since: kept(side.id) ? Date.parse(kept(side.id).at) : null })
   const sets = ask.batches(todo, p)
   const reads = sets.reduce((n, b) => n + ask.tokensOf(b.map((c) => ask.talkText(c)).join('\n\n')) + ask.READ_BASE + p.over + 40, 0) + todo.length * NOTED
-  const writes = Math.min(most, ask.WRITER_BASE + 1500 + used.length * ask.NOTE) + (w.id === 'cli:claude' ? 800 : 0) + WRITTEN
+  const writes = Math.min(most, ask.WRITER_BASE + 900 + used.reduce((n, c) => n + ask.noteSize(c), 0)) + (w.id === 'cli:claude' ? 800 : 0) + WRITTEN
   const small = w.local && most < LEAST - 4000
   return {
     ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: w.local && w.takes.local, takes: w.takes.id, can: w.can, reader: w.takes.label === w.label ? null : w.takes.label,
-    ...(w.takes.provider !== w.provider || w.before ? { elsewhere: w.takes.provider } : {}), ...(w.before ? { before: w.before } : {}), not: w.not,
+    ...(w.takes.provider !== w.provider || w.before ? { elsewhere: w.takes.provider, here: w.takes.local } : {}), ...(w.before ? { before: w.before } : {}), not: w.not,
     ...(side.several && (w.id === 'cli:claude' || w.takes.id === 'cli:claude') ? { account: side.name } : {}), meetings: isUsual(side) && o.met(),
     tokens: reads + writes, new: todo.length, reads: used.length, of,
   }
@@ -190,12 +192,14 @@ const room = async (w) => { if (!w.local) return 20000; const ctx = await o.ai.c
 // ---------- Writing one ----------
 const jobs = new Map() // side -> { phase: 'reading' | 'writing', done, of, since, by, stop, gone }
 let forgot = 0 // (one more each time the record is deleted: what was being written then isn't kept)
+const NOT_KEPT = 'The record of your time is off, so what you asked agents isn\'t kept to write from. Turn it on under More.'
 const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' })
 
 export async function begin({ who = null, takes = null, side: at = null } = {}, { alone = false } = {}) {
   const side = sideOf(at)
   if (jobs.has(side.id)) return state(side.id)
   const upTo = forgot
+  if (!insights.words().on) throw fail(NOT_KEPT, 409)
   const w = await pick(side, { who, takes }, { fresh: true })
   if (jobs.has(side.id)) return state(side.id)
   if (forgot !== upTo) throw fail('What it would be written from was deleted meanwhile.', 409)
@@ -234,7 +238,7 @@ async function go(side, w, mine, alone) {
   const still = () => { if (mine.forgot !== forgot) throw fail('What it was written from was deleted meanwhile, so it wasn\'t kept.'); if (signal.aborted) throw stopped() }
   const { sessions, value } = await insights.scan({ force: true })
   still()
-  if (!insights.words().on) throw fail('The record of your time is off, so what you asked agents isn\'t kept to write from. Turn it on under More.')
+  if (!insights.words().on) throw fail(NOT_KEPT)
   const every = talksOf(sessions, side)
   if (!every.length) throw fail('There\'s no conversation with an agent long enough to write about yet.')
   const most = await room(w), p = await pace(w.takes)
@@ -250,7 +254,7 @@ async function go(side, w, mine, alone) {
 
   // The notes on what's new, a few requests at a time, each kept as it comes.
   const all = tidyNotes(notes(side.id), every)
-  const { todo, used: talks, of } = choose(every, all, { p, most, since: last ? Date.parse(last.at) : null })
+  const { todo, used: talks, of } = choose(every, all, { p, most, since: last ? Date.parse(last.at) : null, alone })
   const sets = ask.batches(todo, p)
   mine.of = todo.length
   let bad = null, missed = 0

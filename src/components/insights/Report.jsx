@@ -45,6 +45,8 @@ function Section({ id, children, end }) {
 // Where a claim is from: a conversation or a meeting by what it began with or is called, which opens it.
 function Cite({ r, quote, onError }) {
   if (!r) return null
+  // (An old one whose log its agent has tidied away since: there's nothing left to open.)
+  if (r.gone) return <span className="rp-cite" data-cite={r.sid} data-gone><span className="rp-from"><AgentMark kind={r.kind} label={r.label} size={14} /><span>{r.name}</span><time>{shortDay(r.at)}</time></span></span>
   const open = () => (r.meeting ? openMeeting(r.meeting) : openTalk(r).catch((e) => onError(e.message)))
   return (
     <button type="button" className="rp-cite" data-cite={r.sid || r.meeting} onClick={open} title={r.meeting ? t('Open the meeting') : t('Open the conversation')}>

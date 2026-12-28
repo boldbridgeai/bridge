@@ -51,7 +51,7 @@ const talk = (home, dir, ago, k) => {
     you(`Always use the key ${KEYS[0]} for the staging calls.`), it([{ type: 'text', text: 'Understood.' }]),
     you(`Never forget the password is ${KEYS[2]} on that box.`), it([{ type: 'text', text: 'Understood.' }]),
     ...answer(ASKED, 'main'), ...answer(`Is ${KEYS[1]} the right token?`, 'yes'), ...answer('What should it sign in with?', KEYS[1]),
-    ...ran(`a${k}`, './deploy', `bash: line 1: ${ERROR} (key ${KEYS[0]})`, true),
+    ...ran(`a${k}`, './deploy', `bash: line 1: ${ERROR}`, true), ...ran(`b${k}`, './deploy', `bash: line 1: ${ERROR}/dingo (key ${KEYS[0]})`, true),
     ...ran(`c${k}`, 'git rebase origin/main', `CONFLICT (content): Merge conflict in ${FILE}\nerror: could not apply 3f2a1bc`, true),
     it([{ type: 'text', text: 'Done with that part.' }]),
   ]
@@ -101,7 +101,7 @@ try {
   ok(new Set(words().map((w) => new RegExp(FOUND).exec(w)?.[0]).filter(Boolean)).size === 4, 'your words, a question, an error and a file\'s name are kept, on this computer', words().slice(0, 6))
   const inFound = JSON.stringify(Object.values(JSON.parse(read('sessions.json')).files).map((x) => x.s?.found))
   ok(KEYS.every((k) => !inFound.includes(k) && !read('findings.json').includes(k)), 'without the keys and passwords in them: a sentence, a question, an answer and an error that had one')
-  ok(!/password|right token|sign in with/.test(inFound), 'and a sentence, question or answer that had one, or was about one, is not kept at all', /.{0,60}(password|right token|sign in with).{0,60}/.exec(inFound)?.[0])
+  ok(!/password|right token|sign in with|dingo/.test(inFound), 'and a sentence, question, answer or error that had one, or was about one, is not kept at all', /.{0,60}(password|right token|sign in with).{0,60}/.exec(inFound)?.[0])
   if (!IS_WIN) ok(['sessions.json', 'stats.json', 'findings.json'].every((f) => !fs.existsSync(path.join(dir, f)) || (fs.statSync(path.join(dir, f)).mode & 0o077) === 0), 'in files only you can read', ['sessions.json', 'stats.json', 'findings.json'].map((f) => fs.existsSync(path.join(dir, f)) && (fs.statSync(path.join(dir, f)).mode & 0o777).toString(8)))
 
   // ---------- Who gets them ----------

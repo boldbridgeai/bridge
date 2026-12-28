@@ -2,8 +2,8 @@
 // a line at a time and once: how much each reply read, when a conversation was compacted, the questions
 // it stopped at and what you answered, errors of the computer's or the project's (never a test that
 // failed), merge conflicts and the file each was in, usage limits, what you said that reads as a
-// standing rule, and a little of what was said (talk: for the report you ask for, report.js). Kept with the rest of a conversation's numbers in insights/sessions.json, on this
-// computer. At most so many of each, so one long log can't fill it.
+// standing rule, and a little of what was said (talk: for the report you ask for, report.js). Kept with the rest of a conversation's
+// numbers in insights/sessions.json, on this computer. At most so many of each, so one long log can't fill it.
 //
 // Words of yours and an agent's (what was said, asked and answered, an error's line, and the name of a
 // file in conflict) are kept only while the record of your time is on, without the keys and passwords in
@@ -65,7 +65,7 @@ export function said(f, t, text) {
   const words = String(text).split(/\s+/).length
   if (!Number.isFinite(t) || words > 120 || /```|^\s*[[{<]/.test(text)) return
   const mark = markOf(text)
-  for (const raw of ownWords(text).split(/(?<=[.!?])\s+|\n+/)) {
+  for (const raw of ownWords(text).replace(/\r?\n/g, '\n').replace(INVISIBLE, '').split(/(?<=[.!?])\s+|\n+/)) {
     const s = raw.replace(/^[-*•\d.)\s]+/, '').trim()
     const n = s.split(/\s+/).length
     if (n < 3 || n > 24 || s.length > 160 || !RULE.test(s) || TASK.test(s)) continue
@@ -79,12 +79,12 @@ export function said(f, t, text) {
 // words, or as you had just stopped it), and the last two; each with how the agent's words before it began.
 // A long one is cut short, one with a key or a password in it (plain) isn't kept at all, and what was pasted
 // in one is only marked as that (reportabout.js ownWords): it's someone else's words, or a program's.
-const FIX = /\b(?:no|not|never|still|again|undo|revert|wrong|why did you|why are you|i (?:said|asked|meant|only|told)|only|instead|broken?|fail(?:s|ed|ing)?|doesn['’]?t|didn['’]?t|isn['’]?t|wasn['’]?t|don['’]?t|put .{1,40} back|stop|actually|rather|without)\b/i
+export const FIX = /\b(?:no|not|never|still|again|undo|revert|wrong|why did you|why are you|i (?:said|asked|meant|only|told)|only|instead|broken?|fail(?:s|ed|ing)?|doesn['’]?t|didn['’]?t|isn['’]?t|wasn['’]?t|don['’]?t|put .{1,40} back|stop|actually|rather|without)\b/i
 const FIXES = 6, LAST = 2, MINE = 260, THEIRS = 150
 const HOME = os.homedir()
 const short = (text, n) => {
   const kept = plain(text)
-  return kept && clip(kept.slice(0, 3000).split(HOME).join('~'), n)
+  return kept && clip(kept.slice(0, 3000).replace(INVISIBLE, '').split(HOME).join('~'), n)
 }
 export const listen = () => ({ first: null, fixes: [], last: [], stopped: false })
 // (Told apart from others by how it begins, as the log has it: insights.js noteSent's marks.)

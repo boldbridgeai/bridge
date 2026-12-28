@@ -5,7 +5,7 @@
 // nothing in it can close them. A message with a key or a password in it was left out as the
 // logs were read (findread.js).
 import crypto from 'node:crypto'
-import { plain } from './findread.js'
+import { plain, FIX } from './findread.js'
 
 const H = 3600000
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
@@ -155,6 +155,7 @@ export function writeAsk({ from, to, projects, talks, finds, meets, written, mos
 // What both come to, before either is asked: a note not taken yet is as long as they are.
 export const WRITER_BASE = tokensOf(WRITE)
 export const READ_BASE = tokensOf(READ)
-export const NOTE = 62 // tokens a conversation takes in the writer's request, near enough
+// What a conversation takes in the writer's request, near enough: its line, and what you put right, quoted.
+export const noteSize = (c) => 38 + c.talk.slice(1).filter((x) => FIX.test(x[1])).slice(0, 3).reduce((n, x) => n + 24 + Math.ceil(Math.min(170, x[1].length) / 3.6), 0)
 export const LEAST_LINE = 28 // and at the least it's cut to
 export const listed = (xs) => (xs.length < 2 ? xs[0] || '' : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)

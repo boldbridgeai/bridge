@@ -21,7 +21,9 @@ const DOES = `${TALKS}|felt|feels|decided|decides|refused|wrote|reported|request
 const TALKING = new RegExp(` (?:${TALKS})$`)
 const SAYS = new RegExp(`\\b(\\p{Lu}[\\p{L}'’-]+)(?: \\p{Lu}[\\p{L}'’-]+)? (?:(?:also|then|later|already|again|still) )?(?:${DOES})\\b`, 'gu')
 const NOBODY = new Set('you your it its they he she we i this that these those there nobody someone somebody everyone everybody each one both another agents agent claude codex cursor gemini grok copilot opencode ollama bridge git github gitlab npm node python docker chrome safari firefox apple google microsoft slack linear jira figma vercel netlify stripe postgres redis the a an and but so when what which who after before because if then nothing something everything most some all two three four five several many'.split(' '))
-const parts = (name) => clean(name).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((x) => x.length > 2)
+// (Of an address, only who: its company is no person's name, nor is a shared one like support@.)
+const SHARED = /^(?:info|hello|hi|team|support|sales|admin|office|contact|help|billing|accounts?|jobs|careers|news|events|calendar|meetings?|rooms?|all|staff|everyone|no-?reply|do-?not-?reply)$/i
+const parts = (name) => clean(name).replace(/<[^>]*>/g, ' ').replace(/([\w.+-]+)@[\w.-]+/g, (_, who) => (SHARED.test(who) ? ' ' : who)).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((x) => x.length > 2)
 export const namesIn = (people) => new Set([...people].flatMap(parts))
 // people: the parts of the names Bridge AI knows (namesIn), lowercase. fine: names of projects and the like.
 export function namesSomeone(sentence, { people = new Set(), fine = new Set() } = {}) {
@@ -42,7 +44,7 @@ export function namesSomeone(sentence, { people = new Set(), fine = new Set() } 
 // ---------- What it doesn't say of anyone ----------
 const NEVER = new RegExp(`\\b(?:${[
   // health
-  'depress(?:ed|ion)', 'anxiety', 'anxious', 'adhd', 'autis(?:m|tic)', 'bipolar', 'dyslexi\\w+', 'burn(?:ed|t|ing)?[ -]?out', 'burnout', 'therap(?:y|ist)', 'psychiatr\\w+', 'cancer', 'chemo\\w*', 'diabet\\w+', 'pregnan\\w+', 'miscarriage', 'surgery', 'illness', 'disabilit(?:y|ies)', 'medication', 'mental health', 'insomnia', 'alcohol\\w*', 'rehab', 'sick (?:leave|days?)', 'exhausted', 'stressed(?: out)?', 'panick\\w+', 'migraines?', 'covid',
+  'depress(?:ed|ion)', 'anxiety', 'anxious', 'adhd', 'autis(?:m|tic)', 'bipolar', 'dyslexi\\w+', 'burn(?:ed|t|ing)?[ -]?out', 'burnout', 'therap(?:y|ist)', 'psychiatr\\w+', 'cancer', 'chemo\\w*', 'diabet\\w+', 'pregnan\\w+', 'miscarriage', 'surgery', 'illness', 'disabilit(?:y|ies)', 'medication', 'mental health', 'insomnia', 'alcohol\\w*', 'rehab', 'sick (?:leave|days?)', 'exhausted', 'stressed(?: out)?', 'panick\\w+', 'migraines?', 'covid', 'drinking', 'drunk(?:en)?', 'hung ?over', 'gambling', 'addict(?:ed|ion)?',
   // family
   'divorc\\w+', 'funeral', 'bereave\\w+', 'maternity', 'paternity', 'parental leave', 'husband', 'wife', 'girlfriend', 'boyfriend', 'fianc[eé]e?', 'daughters?', 'sons?', 'mother', 'father', 'mom', 'mum', 'dad', 'kids', 'marriage', 'custody',
   // pay and work

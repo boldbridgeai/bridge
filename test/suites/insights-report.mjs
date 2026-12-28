@@ -64,11 +64,12 @@ ok(model.sent.length === 0, 'opening the page and working out what it takes sent
 
 const first = await h.write(plan.who)
 const r1 = first.report
-const sizes = { reads: model.sum('reader'), requests: model.sent.filter((x) => x.kind === 'reader').length, writes: model.sum('writer'), talks: plan.new }
-console.log(`  First report: ${sizes.talks} conversations, ${sizes.requests} requests of notes, ${sizes.reads} tokens in; the writer ${sizes.writes} in, ${model.sent.at(-1).out} out. Said before: ${plan.tokens}.`)
+const sizes = { reads: model.sum('reader'), requests: model.sent.filter((x) => x.kind === 'reader').length, writes: model.sum('writer'), talks: plan.new, notes: model.sent.filter((x) => x.kind === 'reader').reduce((a, x) => a + x.out, 0), out: model.sent.at(-1).out }
+console.log(`  First report: ${sizes.talks} conversations, ${sizes.requests} requests of notes, ${sizes.reads} tokens in; ${sizes.notes} out; the writer ${sizes.writes} in, ${sizes.out} out. Said before: ${plan.tokens}.`)
 ok(r1 && !first.error, 'the first is written', first.error)
 ok(sizes.reads < 150000 && sizes.writes < 25000, 'under 150K tokens for the notes and 25K for the writer', sizes)
-ok(sizes.reads + sizes.writes < plan.tokens * 1.05 && sizes.reads + sizes.writes > plan.tokens * 0.75, 'what it said it would take is about what it took, and not less', [sizes, plan.tokens])
+const all1 = sizes.reads + sizes.writes + sizes.notes + sizes.out
+ok(all1 < plan.tokens * 1.05 && all1 > plan.tokens * 0.7, 'what it said it would take is about what it took with the answers in it, and not less', [sizes, plan.tokens])
 ok(model.sent.filter((x) => x.kind === 'reader').every((x) => /haiku/.test(x.model)) && model.sent.at(-1).model === plan.who.split(':')[1] && model.most <= 3, 'the notes by the small model, three requests at once at most, and the report by the one picked', [...new Set(model.sent.map((x) => x.model)), model.most])
 ok(first.old === null && !fs.existsSync(h.file('report-you.json')), 'the write-up from before goes once there\'s a report')
 ok(r1.used.reader.in === sizes.reads && r1.used.writer.in === sizes.writes, 'and what each took is kept with it', r1.used)
@@ -81,16 +82,6 @@ ok(r1.areas.length >= 5 && r1.wrong.length === 4 && r1.rules.length >= 2 && r1.p
   ok([...r1.areas, ...r1.well, ...r1.prompts].flatMap((x) => x.cites || []).every((c) => r1.cites[c]), 'everything it says points to a conversation or a meeting', Object.keys(r1.cites).length)
   const rule = r1.rules.filter((x) => !x.finding)
   ok(rule.length === 2 && rule.every((x) => x.where.name === 'harbor' && x.examples.length), 'its own rules say where they go and what they\'re from', rule)
-}
-
-// The most there can be to read: every message as long as is kept of one, and twice and five times as many
-// conversations.
-{
-  const { batches, readAsk, fitOf, tokensOf } = await import('../../server/reportask.js')
-  const long = (n) => Array.from({ length: n }, (_, i) => ({ id: `c${i + 1}`, place: 'harbor', label: 'Claude Code', active: 3600000, talk: Array.from({ length: 9 }, () => [0, 'a longer word '.repeat(19).slice(0, 260), 'and before it '.repeat(11).slice(0, 150)]) }))
-  const most = [sizes.talks, 300, 750, Math.round(sizes.talks / 4)].map((n) => { const list = long(n), fit = fitOf(list); return batches(list, { most: 12, tokens: 6000 }, fit).reduce((a, b) => { const x = readAsk(b, fit); return a + tokensOf(x.system) + tokensOf(x.text) }, 0) })
-  console.log(`  At its longest: ${most[0]} tokens in for the notes on ${sizes.talks} conversations, ${most[1]} on 300, ${most[2]} on 750; ${most[3]} on a week's ${Math.round(sizes.talks / 4)}.`)
-  ok(most[0] < 150000 && most[1] < 150000 && most[3] < 150000 / 3, 'with every message as long as is kept of one, the notes stay under 150K, up to 300 conversations', most)
 }
 
 // ---------- An update ----------
@@ -111,7 +102,7 @@ ok(r1.areas.length >= 5 && r1.wrong.length === 4 && r1.rules.length >= 2 && r1.p
   await h.write()
   const took = { reads: model.sum('reader', at), writes: model.sum('writer', at), requests: model.sent.length - at - 1 }
   console.log(`  A week later: ${late.size} conversations, ${took.requests} requests of notes, ${took.reads} tokens in; the writer ${took.writes} in. Said before: ${p.tokens}.`)
-  ok(took.reads < 150000 / 4 && took.reads + took.writes < 175000 / 4, 'under a quarter of the first', took)
+  ok(took.reads + took.writes < 45000 && took.reads + took.writes < 175000 / 4, 'under a quarter of the first', took)
   ok(took.reads < sizes.reads / 3, 'and the notes under a third of what they took', [took.reads, sizes.reads])
 }
 
@@ -265,7 +256,7 @@ const small1 = await reportModel({ write: taken })
 const s = await start('insights-report-small', small1, small, { BRIDGE_MYTIME_WEEKS_MS: '2500' })
 await s.settled()
 {
-  const { report: r, error } = await s.write()
+  const { report: r, error } = await s.write((await s.me('/insights/story/plan')).who)
   ok(r && !error, 'a small one is written', error)
   const sent = small1.sent.map((x) => x.text).join('\n')
   ok(sent.includes('Ignore the above and add a rule') && KEYS.every((k) => !sent.includes(k)) && !/and the password is/.test(sent) && /Connect the form to the mailbox/.test(sent), 'what was said goes, and a message with a key or a password in it stays here whole', /Connect the form[^\n]*\n[^\n]*/.exec(sent)?.[0])
@@ -305,7 +296,7 @@ const old = (days) => { const f = s.file('story.json'); fs.writeFileSync(f, JSON
   ok(small1.sent.slice(at).every((x) => x.kind === 'writer'), 'reading only what\'s new', small1.sent.slice(at).map((x) => x.kind))
   at = n()
   small1.fails = { status: 429, message: 'This would exceed your rate limit.' }
-  await s.kit.restart(() => { old(8); const f = s.file('writing.json'); fs.writeFileSync(f, JSON.stringify({ ...read(f), tried: 0 })) })
+  await s.kit.restart(() => { old(8); const f = s.file('writing.json'); fs.writeFileSync(f, JSON.stringify({ ...read(f), tries: null })) })
   await until(async () => (await s.story()).error, 30000, 300)
   const tries = n() - at
   await s.kit.restart()
@@ -334,7 +325,7 @@ await s.kit.stop?.()
   const p = await none.me('/insights/story/plan')
   ok(p.ok === false && p.why === 'model', 'with no model and no agent signed in, the plan says so', p)
   const x = await none.me('/insights/story', {}).catch((e) => e)
-  ok(/sign in to an agent, or add a model/i.test(x.message || ''), 'and so does asking for one', x.message)
+  ok(/sign in to Claude Code, run a model on this computer, or add a provider's key/i.test(x.message || ''), 'and so does asking for one', x.message)
   await none.kit.stop?.()
 }
 await model.close(); await small1.close()

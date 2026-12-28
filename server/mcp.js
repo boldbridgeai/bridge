@@ -46,8 +46,8 @@ const KNOWNS = new RegExp(KNOWN.source, 'g'), HOOKS = new RegExp(HOOK.source, 'g
 export function redactText(s) {
   return String(s)
     // (A password in an address, one with a slash in it too; a port and what's after it isn't one.)
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]*):(?!\d{2,5}(?:[/?#]|$))([^@\s"'<>]+)@/gi, '$1$2:***@')
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?=[^/\s:@.]*\d)([^/\s:@.]{12,})@/gi, '$1***@')
+    .replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)([^/\s:@]*):(?!\d{2,5}(?:[/?#]|$))([^@\s"'<>]+)@/gi, '$1$2:***@')
+    .replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)(?=[^/\s:@.]*\d)([^/\s:@.]{12,})@/gi, '$1***@')
     .replace(HOOKS, '***')
     .replace(/([?&#;][^=&\s#]*(?:key|token|secret|password|auth|sig|signature|code|session)[^=&\s#]*=)[^&\s#]+/gi, '$1***')
     .replace(/\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '$1 ***')

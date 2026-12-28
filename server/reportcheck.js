@@ -163,6 +163,9 @@ const notOwn = (text) => { const own = flat(ownWords(text)); return String(text)
 // -> the parts of report.js's file, with dropped: { reason: how many }.
 export async function checked(answer, given) {
   const j = cleaned(answer)
+  // (Words turned round by marks that can't be seen: what they'd say without them isn't what was written.)
+  const turned = (k) => new Set(list(answer?.[k]).flatMap((x, i) => (/[\u202A-\u202E\u2066-\u2069]/.test(`${x?.text || ''}${x?.title || ''}`) ? [i] : [])))
+  for (const k of ['rules', 'prompts']) { const bad = turned(k); if (bad.size) j[k] = list(j[k]).filter((x, i) => !bad.has(i)) }
   const dropped = {}
   const drop = (r) => { dropped[r] = (dropped[r] || 0) + 1; return null }
   const idsOf = (x) => once(list(x?.ids).map(String)).filter((id) => given.talks.has(id) || given.meets.has(id))

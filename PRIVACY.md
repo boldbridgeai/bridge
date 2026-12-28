@@ -729,8 +729,11 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
 - `insights/yours.json`: what you keep an eye on, the suggestions you put away and how Time Saved is
   worked out.
 - `insights/story.json`, `insights/notes.json` and `insights/writing.json`: the last report you had written,
-  with the lines of yours it quotes; a short note on each conversation of the last 30 days, made by the model
-  you picked, so it isn't read again; and which model that is, and whether it's brought up to date each week.
+  with the lines of yours it quotes and the models that wrote it; a short note on each conversation of the last
+  30 days it read, so it isn't read again; and whether it's brought up to date each week, with why the last try
+  failed. Where some of your spaces stay on an account of their own, that account's are in a folder of its own,
+  `insights/sides/`. A conversation or a meeting you delete is gone from the report and the notes when Insights
+  next looks.
   A write-up from before there was a report (`report-you.json`, `report.json`) is deleted when your first
   report is written.
 - `activity.json` (the agents Bridge AI ran) and `insights/sessions.json` (the numbers read from your
@@ -750,7 +753,7 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
 - `insights/findings.json` and `insights/acted.json`: what Insights found last, and the rules you saved from
   it. For these, Insights keeps some words from your agents' logs, in the two session files above too: what
   you told an agent that reads as a standing rule, questions it stopped to ask with your answers, lines of
-  errors, and the names of files it had conflicts in, with keys and passwords left out. They're kept on your
+  errors, and the names of files it had conflicts in. One with a key or a password Bridge AI recognizes isn't kept. They're kept on your
   computer only while this record is on, and are never in usage stats, crash reports, reports you send or a
   picture you share.
 
@@ -764,7 +767,8 @@ AI's page there.
 You can turn the record off from any page of Bridge AI on that computer, a browser tab too, or from your
 phone, at any time. Turning it on, deleting it, Keep an Eye on This and Remember This are taken only in the
 Bridge AI app on that computer or from a phone it keeps: not from a browser tab, another computer or a
-program, nor while an agent has the screen and nobody has been at it lately. Where Bridge AI runs with no
+program, nor while an agent has the screen and nobody has been at it lately. So are having the report written
+and turning each week on. Where Bridge AI runs with no
 app (`npm start`, the command line or Docker), its page in your browser does all of it.
 
 It isn't part of the usage stats or crash reports, and Back Up & Move doesn't take it. Your paired phone,
@@ -778,11 +782,28 @@ It stays on your own computers unless you press one of these:
 - **Write the Full Report** gives the model you pick a little of each conversation of the last 30 days (up to
   a few of your messages, with the agent's answer before each, cut short), then the notes on them, what
   Insights found, the names of your projects and files, the rules and notes those projects have already, and
-  the last 40 meetings' names, days, people and first action items. A message with a key or a password in it is left out whole. The small
-  model of the same provider takes the notes. They go to the company behind that model, or nowhere with one on
-  your computer, and an agent may keep what it was given in its own log, as with anything you ask it. The page
-  says this, and about how much it is, before you press Write It. Nothing is sent by itself, unless you turn on
-  Bring It Up to Date Each Week. Your minutes and weeks aren't in it.
+  the last 40 meetings' names, days and first action items, without who was in them. Keys and passwords Bridge
+  AI recognizes are taken out first: a message with one in it is left out whole. It can't recognize every one.
+  What Bridge AI itself asked for a bot, a routine, the Chief of Staff or one of its helpers isn't read, nor
+  your chats in Bridge AI.
+  - **Which model.** The one you pick writes it, and a small one takes the notes: the same provider's, or your
+    own for short work. The page says both, and which company or account they go through, before you press
+    Write It. A model on your computer sends nothing anywhere. One that isn't running is said, and nothing goes
+    to another in its place. Only models that can do nothing but answer are offered: ones on your computer, a
+    provider's by your key, and Claude Code with its tools off.
+  - **Which account.** Where some of your spaces stay on an account of their own, their conversations are in a
+    report of their own, made on that account and no other, also when it's at its limit. A conversation that ran
+    on two, or that nothing tells the account of, is in neither.
+  - **What's kept elsewhere.** The company behind the model has what it was given, under its own terms, and an
+    agent keeps its own log of it, as with anything you ask it (Claude Code's are in `~/.claude`). Delete This
+    Record doesn't delete those.
+  - **By itself**, nothing is sent, unless you turn on Bring It Up to Date Each Week. That uses the same models
+    as the last one. If it fails it's tried again after 1, 3 and 7 days, then not until you do it yourself.
+  - What comes back is checked on your computer. A sentence that names a person, or says anything about someone's
+    character, health, family, pay or work, isn't shown, nor a rule about approving, pushing, keys or sending
+    something somewhere.
+
+  Your minutes and weeks aren't in any of it.
 - **Share Your Week** (Share, in Overview) puts one of your own numbers on the picture only if you tick it.
 - **Remember This** keeps one line, the one shown beside it before you press: in that project's memory
   (To Keep first) or in About You, which your agents can read if you share it with them.
@@ -793,7 +814,7 @@ It stays on your own computers unless you press one of these:
 Keep a Record of My Time, under More at the foot of Insights › Overview, stops it: nothing more is kept from then on,
 nor a week that ends while it's off. Delete This Record, there too, deletes the minutes, the counts,
 every week's totals, what you keep an eye on, what Insights found, the words kept for it and the report with
-its notes, for good. Turning the record off deletes those words, the report and its notes too. Your agents' own conversations and
+its notes, for good, and turns each week off. Turning the record off deletes those words, the report and its notes too. Your agents' own conversations and
 logs, `activity.json`, the numbers in `insights/sessions.json` and `insights/stats.json`, the
 `insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and
 Insights can still count the last weeks' agents and meetings from them.

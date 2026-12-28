@@ -83,14 +83,15 @@ function inWords(s) {
     const after = s.slice(m.index + m[0].length, m.index + m[0].length + 60).replace(/^[\w./-]+/, '')
     for (const v of after.match(RUN) || []) if (looksIt(v) && (/[A-Z]/.test(v) || /[!@#$%^&*]/.test(bare(v)) || /\d.*\d/.test(v))) return true
   }
-  // (A key as hex, said to be one: by itself it's a commit.)
+  // (A key as hex, said to be one: by itself it's a commit. A short one, only where it says it is.)
+  if (/(?<![\p{L}\p{N}_])(?:token|secret|(?:api |secret |access )key|schl(?:ü|u)ssel|clave|chave|密钥|キー)["']?\s*(?:is|:|=|ist|es|est|é|は|是)\s*["']?(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{10,}(?![0-9a-z])/iu.test(s)) return true
   return /(?<![\p{L}\p{N}_])(?:key|token|secret|schl(?:ü|u)ssel|clave|cl(?:é|e)|chave|キー|密钥)["']?\s*(?:is|:|=|ist|es|est|é|は|是)?\s*["']?(?:(?:0x)?[0-9a-f]{24,}(?![0-9a-z])|(?:[0-9a-f]{2}[ :-]){5,}[0-9a-f]{2}\b)/iu.test(s)
 }
 
 // ---------- In an address, a command, a setting ----------
-const IN_ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/([^\s/@:?#"'<>]{0,100}):([^\s@"'<>]{1,200})@(?=[\w.[-])/gi
-const AS_USER = /\b[a-z][a-z0-9+.-]*:\/\/([^\s/@:?#"'<>]{8,200})@(?=[\w.[-])/gi
-const IN_QUERY = /[?&#;](?:[\w.-]*(?:key|token|secret|password|passwd|auth|sig|signature|credential)[\w.-]*)=([^&\s#"'<>]{8,})/gi
+const IN_ADDRESS = /\b[a-z][a-z0-9+.-]{0,20}:\/\/([^\s/@:?#"'<>]{0,100}):([^\s@"'<>]{1,200})@(?=[\w.[-])/gi
+const AS_USER = /\b[a-z][a-z0-9+.-]{0,20}:\/\/([^\s/@:?#"'<>]{8,200})@(?=[\w.[-])/gi
+const IN_QUERY = /[?&#;](?:[\w.-]{0,60}(?:key|token|secret|password|passwd|auth|sig|signature|credential)[\w.-]{0,60})=([^&\s#"'<>]{8,})/gi
 const HEADER = /\b(?:Bearer|Basic)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{12,}/i
 // Each: a command that takes one, and where in it.
 const COMMANDS = [
@@ -100,7 +101,7 @@ const COMMANDS = [
   /\b(?:redis-cli|mongo|mongosh|mongodump|ldapsearch|docker login|podman login|helm|sqlcmd|7z[a]?|zip|unzip|rar|htpasswd|smbclient|lftp|ftp|psql|cqlsh|kinit)\b[^\n|;]*?\s(?:-a|-p|-P|-w|--pass)[ =]?["']?([^\s"'-][^\s"']{3,})/g,
   /\bnet\s+use\b[^\n]*?\s([^\s/\\:]{4,})\s+\/user:/gi,
   /\bpass:([^\s"']{4,})/g,
-  /(?:^|\s)--?[a-z0-9-]*(?:password|passwd|passphrase|secret|token|api-?key|auth-?key|credential)[a-z0-9-]*(?:=|\s+)["']?([^\s"']{4,})/gi,
+  /(?:^|\s)--?[a-z0-9-]{0,40}(?:password|passwd|passphrase|secret|token|api-?key|auth-?key|credential)[a-z0-9-]{0,40}(?:=|\s+)["']?([^\s"']{4,})/gi,
 ]
 const given = (s) => {
   for (const m of s.matchAll(IN_ADDRESS)) if (!/^\d{2,5}(?:$|[/?#])/.test(m[2]) && !EMPTY.test(m[2]) && !NAMED.test(m[2])) return true
@@ -124,7 +125,7 @@ const set = (s) => {
   return false
 }
 // password: Hunter2Hunter2, "db_password": "…", aws_secret_access_key = …: in a file of settings, or in code.
-const SAID = /(?:^|[^A-Za-z0-9])([A-Za-z0-9_.-]*?(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|credentials?|passwort|kennwort|contraseña|senha))["']?[ \t]*[:=][ \t]*["']?([^\s"'`,;<>(){}]{4,})/giu
+const SAID = /(?:^|[^A-Za-z0-9])([A-Za-z0-9_.-]{0,60}?(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|credentials?|passwort|kennwort|contraseña|senha))["']?[ \t]*[:=][ \t]*["']?([^\s"'`,;<>(){}]{4,})/giu
 const named = (s) => { for (const m of s.matchAll(SAID)) { const code = /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+$/.test(bare(m[2])); if (!code && isOne(m[2], { letters: /pass|pwd|kennwort|senha/i.test(m[1]) }) && !(HEX.test(m[2]) && m[2].length < 20)) return true } return false }
 
 // Not a picture written as text, nor a file's hash in a lockfile.
