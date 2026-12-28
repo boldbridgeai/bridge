@@ -78,6 +78,13 @@ await part('in this process', async () => {
     ['Ctrl+W twice, then Ctrl+Y: Claude Code', 'one two three', typed('one two three', '\x17', '\x17', '\x19')], ['and Codex', 'one two ', typed('one two three', '\x17', '\x17', '\x19')], ['Ctrl+A and E on the second line', 'a\n(b)', typed('a', '\x1b\r', 'b', '\x01', '(', '\x05', ')')],
     ['Ctrl+B, F, H and D', 'abcd', typed('axbcd', '\x02', '\x02', '\x02', '\x08', '\x06', '\x02')], ['Esc twice', 'Right', typed('Wrong', '\x1b', '\x1b', 'Right')], ['a terminal that sends keys by number', 'one\nthree', typed('one two', '\x1b[119;5u', '\x1b[127;1u', '\x1b[13;2u', 'three')], ['no spaces between words', '我想预订机票', typed('我想预订酒店', '\x1b\x7f', '机票')],
   ]
+  // A long paste in front of a long line, and a fast hand there: the whole server waits for this.
+  const [front, long] = ['x'.repeat(30_000), 'w'.repeat(40_000)]
+  yourLines('own:long', [{ raw: `${long}\x01` }])
+  const t0 = performance.now()
+  yourLines('own:long', [{ raw: `\x1b[200~${front}\x1b[201~` }])
+  const took = Math.round(performance.now() - t0)
+  ok(took < 100 && yourLines('own:long', [{ raw: '\r' }]).includes(front + long), 'a long paste in front of a long line: known, and put in within 100 ms', took)
   const tab = yourLines('own:tab', [{ keys: [...'one', 'space', ...'two'] }, { keys: ['esc', 'backspace'] }, { keys: ['x', 'enter'] }])
   ok(keys.every(([, box, got]) => got.includes(box)) && tab.includes('one x'), 'a line put right with Ctrl+W, K, U, Y, A and E, Option+Delete, Option+arrows and the like: known as it went in, as each agent has them', { not: keys.filter(([, box, got]) => !got.includes(box)), tab })
   ok(!typed('one two', '\x17').includes('one two') && !typed('and more', '\x1b[A').some((x) => x !== 'and more') && typed(...Array(40).fill(['word ', '\x17', '\x17', '\x19']).flat()).length <= 9, 'and nothing you didn\'t type is')

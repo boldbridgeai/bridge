@@ -97,11 +97,14 @@ function keyOf(c) {
 // The other names some of them have.
 const SAME = { 'ctrl+a': 'home', 'ctrl+e': 'end', 'ctrl+b': 'left', 'ctrl+f': 'right', 'ctrl+h': 'backspace', 'ctrl+d': 'delete', 'ctrl+m': 'enter', 'ctrl+j': 'shift+enter', 'alt+enter': 'shift+enter', 'alt+b': 'alt+left', 'ctrl+left': 'alt+left', 'alt+f': 'alt+right', 'ctrl+right': 'alt+right', 'ctrl+backspace': 'alt+backspace', 'alt+d': 'alt+delete', 'ctrl+delete': 'alt+delete' }
 const chars = (s) => [...s].length
+// (In one go, wherever the caret is: a long paste, or a line typed fast, in front of a long one is as quick as at
+// its end.)
 function put(x, t) {
-  const after = x.s.splice(x.at)
-  for (const c of t) if (x.s.length < LONGEST) x.s.push(c)
-  x.at = x.s.length
-  for (const c of after) x.s.push(c)
+  const add = t.length === 1 ? [t] : [...t]
+  const room = LONGEST - x.s.length
+  if (add.length > room) add.length = Math.max(0, room)
+  for (let i = 0; i < add.length; i += 10_000) x.s.splice(x.at + i, 0, ...add.slice(i, i + 10_000))
+  x.at += add.length
 }
 // n characters cut, before the caret or after it, for Ctrl+Y.
 function cut(x, n, back) {
@@ -178,11 +181,15 @@ export function yourLines(pane, steps = []) {
     const keys = (Array.isArray(st?.keys) ? st.keys : []).map((k) => (String(k).length === 1 ? String(k) : String(k).toLowerCase()))
     // (Option+Delete, as the Terminal tab sends it: Esc and Backspace at once.)
     for (let i = 0; i < keys.length; i++) if (keys[i] === 'esc' && keys[i + 1] === 'backspace') { key('alt+backspace'); i++ } else key(keys[i])
+    // (What's inside a paste gathered, and put in once.)
+    let pasted = ''
+    const paste = () => { if (pasted) text(pasted); pasted = '' }
     for (const c of typeof st?.raw === 'string' ? st.raw.match(RAW) || [] : []) {
-      if (c === '\x1b[200~' || c === '\x1b[201~') b.paste = c === '\x1b[200~'
-      else if (b.paste) text(c)
+      if (c === '\x1b[200~' || c === '\x1b[201~') { paste(); b.paste = c === '\x1b[200~' }
+      else if (b.paste) pasted += c
       else key(keyOf(c))
     }
+    paste()
   }
   yours.set(pane, b)
   return [...out]
