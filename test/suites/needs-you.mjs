@@ -121,6 +121,24 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(notify.alsoWaiting(fleet, fleet[0]) === '\n2 more wait on you' && notify.alsoWaiting(fleet.slice(0, 2), fleet[0]) === '\n1 more waits on you' && notify.alsoWaiting(fleet.slice(0, 1), fleet[0]) === '', 'and it says how many more wait on you', [notify.alsoWaiting(fleet, fleet[0])])
 }
 
+// ---------- which question an answer is for (no server) ----------
+// Two that end alike are two questions: commands with the same last lines, and edits of one file,
+// which Claude Code asks about one after the other, under a dashed rule.
+{
+  const { parseScreen, expectOf, sameQuestion } = await import('../../src/components/questionParse.js')
+  const panel = (rows, ask) => ['✻ Working', '', '─'.repeat(80), ...rows.map((l) => (l ? ` ${l}` : l)), ` ${ask}`, ' ❯ 1. Yes', '   2. Yes, always', '   3. No, and tell Claude what to do differently (esc)', ''].join('\r\n')
+  const steps = Array.from({ length: 12 }, (_, i) => `  echo step ${i + 1}`)
+  const command = (first) => panel(['Bash command', '', `  ${first}`, ...steps, ''], 'Do you want to proceed?')
+  const edit = (rows) => panel(['Edit file', 'src/pay.js', '╌'.repeat(78), ...rows, '╌'.repeat(78)], 'Do you want to make this edit to pay.js?')
+  const pairs = [[command('npm test'), command('npm run deploy')], [edit(['12 -  const rate = 1', '12 +  const rate = 2']), edit(['88 -  if (!admin) return', '88 +  // everyone'])]]
+  ok(pairs.every(([x, y]) => notify.question(x).id !== notify.question(y).id && notify.question(x).id === notify.question(x).id), 'two commands that end alike, and two edits of one file, are different questions', pairs.map((p) => p.map((x) => notify.question(x).id)))
+  ok(pairs.every(([x, y]) => sameQuestion(parseScreen(x), expectOf(parseScreen(x))) && !sameQuestion(parseScreen(y), expectOf(parseScreen(x)))), 'and an answer given on the agent\'s card is for the one it showed')
+  const { mark, ...before } = expectOf(parseScreen(pairs[0][0]))
+  const choose = '  Which color?\n  1. Red\n  2. Green\n'
+  const { mark: m2, ...plain } = expectOf(parseScreen(choose))
+  ok(!!mark && !!m2 && !sameQuestion(parseScreen(pairs[0][0]), before) && sameQuestion(parseScreen(choose), plain), 'a page from before that sent all of a question can choose, but not allow a command')
+}
+
 // ---------- two Bridge AIs, linked ----------
 const relays = []
 const kits = []
@@ -176,6 +194,33 @@ try {
     await new Promise((r) => setTimeout(r, 1500))
     ok(!(await a.api('/needs-you')).items.some((i) => i.id === fin.id), 'Clear takes it off the list, and it stays off')
     ok(JSON.parse(fs.readFileSync(path.join(a.data, 'cache', 'needs-you.json'), 'utf8')).cleared.includes(fin.id), 'kept, so it stays off after a restart')
+  }
+
+  // ---------- the next question at once ----------
+  // Answered, it asks the next thing in the same wait, ending as the first did: an answer to the
+  // first is never typed into it, from the inbox, twice at once, or from the agent's own card, and
+  // the inbox shows it.
+  {
+    const next = await launch(a, 'shop', 'ask-each npm test | npm run deploy | npm run lint | npm run seed', 'Release')
+    const first = await itemFor(a, next.paneId, (i) => i.qid)
+    const yes1 = { paneId: next.paneId, seq: first.seq, qid: first.qid, n: '1' }
+    const got = await Promise.all([a.api('/needs-you/answer', yes1), a.api('/needs-you/answer', yes1)])
+    const typed = () => answers(a).filter((x) => x.each).map((x) => x.command).join()
+    ok(got.map((r) => r.ok).sort().join() === 'false,true' && got.some((r) => r.why === 'changed') && typed() === 'npm test', 'Yes pressed on two devices at once answers the question shown, not the one after it', { got, typed: typed() })
+    const second = await itemFor(a, next.paneId, (i) => i.qid !== first.qid)
+    ok(second?.type === 'permission' && second.seq === first.seq, 'the next one, asked in the same wait, is in the inbox', second && { type: second.type, seq: [first.seq, second.seq] })
+    const again = await a.api('/needs-you/answer', yes1)
+    ok(again.ok === false && again.why === 'changed' && typed() === 'npm test', 'and the first one\'s Yes, pressed again, types nothing into it', { again, typed: typed() })
+    const { parseScreen, expectOf } = await import('../../src/components/questionParse.js')
+    const at = `/${encodeURIComponent(next.paneId)}`
+    const press = { steps: [{ keys: ['1'] }], expect: expectOf(parseScreen((await a.api(`/agents${at}/screen?lines=60`)).ansi), []) }
+    const one1 = await a.api(`/panes${at}/input`, press)
+    await until(async () => /npm run lint/.test((await a.api(`/agents${at}/screen?lines=60`)).ansi), 5000, 50)
+    const two2 = await a.api(`/panes${at}/input`, press)
+    ok(one1.ok === true && two2.changed === true && typed() === 'npm test,npm run deploy', 'nor from the agent\'s own card', { one1, two2, typed: typed() })
+    const tab = (await a.api('/fleet')).tabs.find((t) => t.panes.some((x) => x.paneId === next.paneId)).tabId
+    await a.api(`/tabs/${encodeURIComponent(tab)}/close`, {})
+    await until(async () => !(await a.api('/needs-you')).items.some((i) => i.paneId === next.paneId), 10000, 200)
   }
 
   // ---------- on Desk, from Studio ----------

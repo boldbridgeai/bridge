@@ -65,6 +65,15 @@ function wholeOf(lines, start) {
   return own.map((l) => l.slice(pad)).join('\n') || null
 }
 
+// Every line drawn above a menu's answers, as it is: from its panel's own rule, or all that was read
+// where there's none (Codex's, a long one, and Antigravity CLI's, whose lines aren't indented: own).
+// It tells one question from another (markOf): two that end alike are never taken for each other.
+function aboveOf(lines, start, own = false) {
+  let top = -1
+  if (!own) for (let i = start - 1; i >= 0; i--) if (PANEL.test(lines[i])) { top = i; break }
+  return lines.slice(top + 1, start).map((l) => l.replace(/\s+$/, ''))
+}
+
 function arrowMenu(lines) {
   let c = -1
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) if (POINTER.test(lines[i])) { c = i; break }
@@ -90,7 +99,7 @@ function arrowMenu(lines) {
   if (options.length < 2 || !below || !HINT.test(below)) return null
   const ask = []
   for (let i = start - 1; i >= Math.max(0, start - 12) && !EDGE.test(lines[i]); i--) { const l = lines[i].replace(/[│┃]/g, '').trim(); if (l) ask.unshift(l) }
-  return { start, q: { kind: 'menu', arrows: true, at: options.findIndex((o) => o.selected), tabs: [], title: '', ask, context: contextOf(lines, start), multi: false, options, other: null, chat: null } }
+  return { start, q: { kind: 'menu', arrows: true, at: options.findIndex((o) => o.selected), tabs: [], title: '', ask, above: aboveOf(lines, start), context: contextOf(lines, start), multi: false, options, other: null, chat: null } }
 }
 
 // A keyboard-shortcut approval banner (e.g. Antigravity's subagent "ctrl+k approve · alt+j next"
@@ -139,7 +148,8 @@ function shortcutPrompt(lines) {
   const rawCtx = contextOf(lines, hit)
   const titleLine = ask.at(-1) || ''
   const context = rawCtx && rawCtx.trim() !== titleLine ? rawCtx : null
-  return { kind: 'menu', shortcuts: true, tabs: [], title: '', ask, context, multi: false, options, other: null, chat: null }
+  // (Its agent may still be at work over it, a clock ticking: what's right above it, no more.)
+  return { kind: 'menu', shortcuts: true, tabs: [], title: '', ask, above: ask, context, multi: false, options, other: null, chat: null }
 }
 
 // Antigravity CLI's permission prompts ("Run this command?", "Do you want to proceed?", "Accept this
@@ -222,15 +232,23 @@ export function idleFoot(ansi) {
   return !/\b(?:approve|reject|proceed|confirm|allow|deny)\b|\?\s*$/im.test(foot.replace(/\?\s*for shortcuts/gi, '').replace(/\/artifact to review/gi, ''))
 }
 
+// All of a question, in one line: what it's about, what it asks and its answers. The same only for
+// the same question (server/notify.js makes its id from it).
+export const markOf = (q) => JSON.stringify([q.kind, q.title || '', q.ask || [], q.above || [], (q.tabs || []).map((t) => t.label), (q.options || []).map((o) => [o.n ?? null, o.label, o.desc || '']), !!q.other, !!q.chat])
+// Whether an answer lets something happen (a permission, a plan), rather than chooses.
+export const lets = (q) => q?.kind === 'menu' && (!!q.shortcuts || q.options.some((o) => /^(?:yes|approve|allow|accept|run|proceed|trust|continue)\b/i.test(o.label)))
+
 // What a card's answer was given for, sent with it: the input route (server/index.js) and the
-// phone's inbox (server/inbox.js) type it only while the same question is up, and, for keys that
-// move its pointer, with its pointer where it was.
+// phone's inbox (server/inbox.js) type it only while the same question is up, all of it, and, for
+// keys that move its pointer, with its pointer where it was. A page from before that sent all of it
+// (no mark) can choose, but not let something happen.
 export function expectOf(q, steps = []) {
   if (!q) return null
   const moves = steps.some((st) => (st.keys || []).some((k) => k === 'up' || k === 'down'))
-  return { title: q.title || '', ask: q.ask || [], options: q.options.map((o) => o.label), ...(q.arrows ? { at: q.at } : {}), ...(moves && !q.arrows ? { sel: q.options.findIndex((o) => o.selected) } : {}) }
+  return { title: q.title || '', ask: q.ask || [], options: q.options.map((o) => o.label), mark: markOf(q), ...(q.arrows ? { at: q.at } : {}), ...(moves && !q.arrows ? { sel: q.options.findIndex((o) => o.selected) } : {}) }
 }
 export const sameQuestion = (q, want) => !!q && !!want && JSON.stringify([q.title || '', q.ask || [], q.options.map((o) => o.label)]) === JSON.stringify([want.title || '', want.ask || [], want.options || []])
+  && (want.mark === undefined ? !lets(q) : markOf(q) === want.mark)
   && (want.at === undefined || q.at === want.at) // a menu without numbers: its pointer where it was
   && (want.sel === undefined || q.options.findIndex((o) => o.selected) === want.sel)
 
@@ -289,7 +307,7 @@ export function parseScreen(ansi) {
     const review = []
     body.forEach((l, i) => { const q = /^\s*●\s+(.*)$/.exec(l); if (q) review.push({ q: q[1].trim(), a: (/^\s*→\s+(.*)$/.exec(body[i + 1] || '') || [])[1] || '' }) })
     const opts = body.map((l) => OPTION.exec(l)).filter(Boolean).map((m) => ({ n: m[1], label: m[2].trim() }))
-    return { kind: 'review', tabs, review, options: opts }
+    return { kind: 'review', tabs, review, above: review.map((r) => `${r.q}\n${r.a}`), options: opts }
   }
 
   const title = []
@@ -334,6 +352,7 @@ export function parseScreen(ansi) {
     tabs,
     title: title.slice(-3).join(' '),
     ask,
+    above: tabRow >= 0 ? title : aboveOf(lines, start, agy),
     context: tabRow >= 0 ? null : agy ? about.text || null : contextOf(lines, start),
     whole: tabRow >= 0 || agy ? null : wholeOf(lines, start),
     multi,
