@@ -143,6 +143,8 @@ try {
   const laptopAtStudio = await other(a, 'Laptop')
   const spareAtStudio = await other(a, 'Spare')
   const kept = async (name) => { const p = await phoneWith(ra, (await a.api('/relay/pair', {})).pairing.code, name); if (!p.deviceId) throw new Error(`${name} didn't pair with Studio: ${JSON.stringify(p.refused || p.unanswered || p.error || p.offline)}`); await a.you(`/relay/devices/${p.deviceId}/keep`, {}); return p }
+  // One paired with a computer directly, by a code Studio handed it: kept there, by its person.
+  const keepOn = (k, p) => k.you(`/relay/devices/${p.deviceId}/keep`, {})
   // A phone of Studio's handed to a computer (at: its kit, rel: its relay, viaId: its id on Studio) and
   // paired there directly: { p: on Studio, d: its pairing there, h: the code's answer, k: its key }.
   const handed = async (name, at, rel, viaId, allow = null) => {
@@ -164,6 +166,9 @@ try {
   const c1 = await handoff(pocket, rb, k1.d)
   const d1 = await pairWith(rb, k1, codeOf(c1.json?.link), 'Pocket')
   ok(c1.status === 200 && d1.answered, 'control: Studio\'s phone, let in on Desk, gets a code and pairs with Desk directly', [c1.json, d1.a])
+  const asNew = await guess(d1.p, 0)
+  ok(asNew.join() === 'error:device', 'New on Desk, whatever Studio says of it: no screen, nor a password to try, until Desk keeps it', asNew)
+  await keepOn(b, d1.p)
   const first = await guess(d1.p, 3)
   ok(first.join() === 'pw(left=5),pw(left=4),pw(left=3),pw(left=2)', 'control: three wrong passwords from that pairing leave it two tries on Desk', first)
   d1.p.close?.()
@@ -172,6 +177,7 @@ try {
   const c2 = await handoff(pocket, rb, k2.d)
   const d2 = await pairWith(rb, k2, codeOf(c2.json?.link), 'Pocket')
   ok(c2.status === 200 && d2.answered, 'control: it gets a new code and pairs again', [c2.json, d2.a])
+  await keepOn(b, d2.p)
   const second = await guess(d2.p, 2)
   ok(second[0] === 'pw(left=2)' && second.at(-1) === 'error:locked', 'paired again through Studio, it doesn\'t start with five tries of its own: two more wrong and it\'s locked out', second)
   d2.p.close?.()
@@ -195,6 +201,7 @@ try {
   ok(allLocked, 'control: four phones of Studio\'s, five wrong passwords each, lock out everything through Studio on Desk', many)
   const bys = await handed('Bystander', b, rb, deskAtStudio.id, studioOnDesk.id)
   ok(bys.h.status === 200 && bys.d.answered, 'a phone let in on Desk on its own still gets a code meanwhile, and pairs', [bys.h.json, bys.d.a])
+  await keepOn(b, bys.d.p)
   const bysDirect = await guess(bys.d.p, 0)
   ok(bysDirect[0] === 'pw(left=5)', '...and paired directly, it isn\'t locked out by everything through Studio being', bysDirect)
   const bysVia = await guess(bys.p, 0, `/m/${deskAtStudio.id}/api/remote/view?source=screen:`)
@@ -420,6 +427,7 @@ try {
     if (r < 3) await sleep(6500) // its own lockout over (15 minutes, really)
   }
   ok(rounds.every((x) => x.includes('error:locked')), 'control: the attacker locks itself out each round', rounds)
+  await keepOn(s, vic.d.p)
   const vicDirect = await guess(vic.d.p, 0)
   const vicVia = await guess(vic.p, 0, `/m/${spareAtStudio.id}/api/remote/view?source=screen:`)
   const vicCode = await handoff(vic.p, rd, (await keyFor()).d)
