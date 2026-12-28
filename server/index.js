@@ -574,8 +574,10 @@ const screenNonce = (req) => (typeof req.body?.screenNonce === 'string' ? req.bo
 // phone or computer paired, a Beta Feature or Bridge AI's MCP server turned on, an agent or Node.js
 // installed, an account signed in to, a model downloaded or removed) waits for someone at it
 // (remote.js widen: their own mouse or keyboard lately, since the agent last pressed anything).
-// Stopping any of it doesn't. A device's own requests (a phone, another computer) aren't the agent's clicks.
-const agentHold = (req) => { if (atThisComputer(req)) remote.widen() }
+// Stopping any of it doesn't. A device's own requests (a phone, another computer) aren't the agent's clicks,
+// when the relay proves it's that device (provenDevice): never by what a request says of itself (a device's
+// name, Tailscale's headers), which a program here can say too, so a phone over Tailscale waits as well.
+const agentHold = (req) => { if (!provenDevice(req)) remote.widen() }
 // What's typed into an agent's terminal that does more than a message: answers what it waits on (a
 // permission, a question), or cycles its modes toward asking for nothing (shift+tab, as keys or as
 // the terminal sends it). The same, with someone at this computer (the keys route, live typing, the
@@ -586,7 +588,7 @@ const CYCLE = '\x1b[Z'
 // agent whose box can't be read there's never a time Bridge AI is sure there's none.
 const drafting = (pane) => rt.name === 'herdr' ? null : drafts.drafting(pane)
 async function inputHold(req, pane, { keys = [], text = '' } = {}) {
-  if (!atThisComputer(req) || !remote.heldForAgent()) return
+  if (provenDevice(req) || !remote.heldForAgent()) return
   if (keys.includes('shift+tab') || String(text).includes(CYCLE)) return remote.widen()
   const a = await findAgent(pane).catch(() => null)
   if ((a?.asking?.status || a?.status) === 'blocked') remote.widen()

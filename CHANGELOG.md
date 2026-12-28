@@ -43,6 +43,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **To Keep**: Keep all keeps the ones you were shown, and Keep or Send on what another app asked is yours alone. An idea changed after you were shown it isn't sent until you've seen it.
 - **Settings changed as a whole file, or from a backup**, pass the same checks as in Settings. A backup leaves out only the settings that are yours to turn on, and names them. Restoring Chief of Staff's files, starting restored bots and undoing a move take you.
 - **Bridge AI's key** goes from the app only to a server that has just proved it's the app's own, even when another program takes its port as the server ends.
+- **While an agent has the screen**, what's done only with someone at the computer (Full Access, setting up an agent) isn't done from a phone over Tailscale either, nor for a program that says it's one of your devices. A phone paired through your relay goes on as before.
 - **In a browser tab**, what only you can do offers Open in Bridge AI.
 
 ## 3.31.0-beta.2

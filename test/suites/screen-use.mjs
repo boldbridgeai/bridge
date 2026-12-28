@@ -704,6 +704,15 @@ try {
     const held = await until(() => sock.said.find((m) => m.type === 'held'), 5000, 100)
     sock.close()
     ok(/An agent is using Studio's screen/.test(held?.message || ''), 'and typed into its terminal (shift+tab): not sent, and the terminal says why', held)
+    // A program that says it's a device (a made-up one, or the phone's own number), or that it came
+    // through Tailscale: only the relay's proof says so, so it waits as any program here does.
+    const as = async (headers, [p, body, method = 'POST']) => { const r = await rawFetch(`${studio.url}/api${p}`, { method, headers: { authorization: `Bearer ${studio.key}`, 'content-type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) }); return [p, r.status, (await r.json().catch(() => null))?.code] }
+    const waits = [[`/panes/${enc(A.pane)}/input`, { steps: [{ keys: ['shift+tab'] }] }], ['/needs-you/answer', { paneId: A.pane, choice: 1 }], ['/signins/w9:p9/code', { code: 'a-code' }], ['/llm?model=none-such', null, 'DELETE'], ['/settings', { trials: { 'meeting-board': true } }, 'PATCH'], ['/agents/launch', { kind: 'none-such', cwd: studio.home, access: 'full' }]]
+    const said = {}
+    for (const [who, h] of [['a made-up device', { 'x-bridge-relay': 'made-up' }], ['the phone', { 'x-bridge-relay': PHONE }], ['Tailscale', { 'tailscale-user-login': 'tester@example.com' }]]) { said[who] = []; for (const w of waits) said[who].push(await as(h, w)) }
+    ok(Object.values(said).flat().every(([, status, code]) => status === 403 && code === 'agentScreen'), 'nor for a program that says it\'s a device, yours or made up, or came through Tailscale: each waits for someone at Studio', said)
+    const own1 = await ph.request('POST', `/api/panes/${enc(A.pane)}/input`, { steps: [{ keys: ['shift+tab'] }] })
+    ok(own1.status === 200, 'control: the phone itself, through its relay, doesn\'t wait', own1)
     const allowProg = await studio.api('/remote/notify', { on: false }).catch((e) => e)
     ok(allowProg.status === 403 && allowProg.j?.code === 'window', 'Screen Sharing Notifications turned off by a program here with Bridge AI\'s key: refused (the app\'s window only)', allowProg.j)
     const pw = await appCall('/remote/password', { password: PW }).catch((e) => e)
