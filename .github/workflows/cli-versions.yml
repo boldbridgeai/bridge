@@ -1,7 +1,7 @@
 # Checks Chat against one version of Claude Code, Codex, Antigravity CLI (agy) or Grok Build (grok). Chat
 # reads the logs they keep, whose format changes without notice (Claude Code 2.1.354 moved a conversation
 # to a new file, and people's last messages were missing from Chat before we knew). This takes that
-# version through a short made-up conversation (a question, a shell command, a file edit, another model,
+# version through a short made-up conversation (a question, a shell command, a file edit, a long message, another model,
 # resuming, /compact, /clear; Grok Build's question about a folder too) and says what's new in its logs
 # and what Chat would miss. The report is in the run's summary: kinds of entry, names of fields and
 # counts, never contents. Red when Chat would miss something, or when not everything could be tried.
