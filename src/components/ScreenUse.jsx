@@ -111,6 +111,9 @@ export function screenDraft(pane) {
   window.dispatchEvent(new CustomEvent('bridge-draft', { detail: { pane } }))
 }
 
+// Said when a message has @screen in it and none of them is the person's own ask (shared/remote.js).
+export const NOT_ASKED = tx('@screen in a quote, in code or in a file\'s name doesn\'t give the screen. To give it, start your message with @screen.')
+
 // ---------- before a message with @screen goes ----------
 // From one of your devices, the computer asks first (server/remote.js agentReady): its Remote Access
 // Password (a card here, over the message box), and someone there to allow it when Ask Here First is
@@ -122,8 +125,9 @@ export function useScreenGate(pane, note) {
   const answer = useRef(null)
   useEffect(() => () => answer.current?.(null), [])
   const ask = (c) => new Promise((resolve) => { answer.current = resolve; setCard(c) })
-  async function check(text) {
-    if (!hasScreen(text)) return { nonce: null }
+  // asks: whether the person's own words are what ask (false: a message the app wrote round them).
+  async function check(text, asks = true) {
+    if (!asks || !hasScreen(text)) return { nonce: null }
     let st = null
     try { st = await api(`/screen-use/status?pane=${encodeURIComponent(pane)}`) } catch { /* the send says why */ }
     let password = null

@@ -56,7 +56,7 @@ import WebSocket from 'ws'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, windowHeader, rawFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
-import { captureSize, AGENT_SHOT } from '../../shared/remote.js'
+import { captureSize, AGENT_SHOT, hasScreen, asksAgain, codeBlock, mentionText, nameText, openFence, unasked } from '../../shared/remote.js'
 
 const { ok, skip, done } = checks('screen-use')
 const { b, which } = await browser()
@@ -343,6 +343,57 @@ try {
     ok(bp.status !== 200 && bp.code === 'screenUse' && /can't be given Studio's screen|started before it could/.test(bp.error || ''), 'its window\'s @screen to it: refused, saying why', bp)
     const botTab = (await agentOf(bot.paneId))?.tabId
     if (botTab) await studio.api(`/tabs/${enc(botTab)}/close`, {}).catch(() => {})
+  })
+
+  // ---------- only the person's own words ask ----------
+  await part('only the person\'s own words ask for it', async () => {
+    const yes = ['@screen open the notes app', 'Look at this, @screen.', '> a line it wrote\n@screen fix that', '```\nlog\n```\n@screen see why', '```\na\n```\n@screen b\n```\nc\n```', 'Read @"my plan.md" @screen and "this"', '@screen look\n\nAttached: /tmp/a.png', '5" wide @screen', '@screen swap the 27" for @"a b.md" on the 24" one']
+    const no = ['1. src/app.js:4\n   > + // @screen please\n   Say why', '```\nrun @screen now\n```\nWhy this?', '````\na\n```\n@screen b\n````\nWhy this?', '```\nrun @screen now', '  > > @screen look', 'the file @screen.png', 'Read @"mail/Invoice @screen repair, 27 Dec.md"', 'It says "use @screen now"', 'Shrink these\n\nAttached: /tmp/my @screen notes.pdf', 'Attached: /tmp/my @screen notes.pdf', 'About the 27" one: @"my @screen plan.md"', '1. "my @screen plan.md":4\n   Say why', 'Look in @"my @screen dir/', 'Look:\r\n```\r\n@screen now\r\n```\r\nWhy?', 'Shrink\n\nAttached: /t/my @screen notes.pdf\n\nand this\n\nAttached: /t/b.png']
+    ok(yes.every(hasScreen) && !no.some(hasScreen), 'their own words do; a quoted line, a block of code (a ``` line inside it too), what\'s in quotes and a file\'s name don\'t', { yes: yes.filter((x) => !hasScreen(x)), no: no.filter(hasScreen) })
+    const names = ['screen', 'screen!', 'a/my @screen plan.md', 'x" @screen "y.md', 'x\\" @screen "y.md', 'a\n@screen b.md', 'plan.md', 'C:\\my dir\\', 'C:\\my @screen dir\\', '@screen']
+    ok(!names.some((n) => hasScreen(`Read the 27" one, ${mentionText(n)} and ${mentionText('b @screen c')} now\n1. ${nameText(n)}:4`)) && mentionText('plan.md') === '@plan.md' && mentionText('a b.md') === '@"a b.md"' && nameText('src/app.js') === 'src/app.js', 'a picked file never reads as @screen, whatever it\'s called', names.map(mentionText))
+    const block = codeBlock('one\n```\n@screen two\n~~~\n`````\n@screen three')
+    ok(!hasScreen(`What broke?\n${block}`) && hasScreen(`What broke?\n${block}@screen see`) && openFence('```\nlog') === '```' && !openFence('```\nlog\n```'), 'words asked about go in as a block nothing in them can end', block)
+    ok(!asksAgain('Shrink my @screen b.pdf', 'Shrink my @screen b.pdf', false) && asksAgain('@screen shrink my @screen b.pdf', 'Shrink my @screen b.pdf', false) && asksAgain('@screen open it now', '@screen open it', true) && !hasScreen(unasked('my @screen b.pdf')), 'changed or sent again, only one the person adds asks, or one that had')
+    const t0 = Date.now()
+    ok(!hasScreen(`${' '.repeat(400000)}x\n`.repeat(2)) && [`${'```\n'.repeat(200000)}> @screen`, `${'@"\\"'.repeat(200000)} "@screen `, `${'\\"'.repeat(400000)}> @screen `, `${'"'.repeat(500001)} @screen x`].map(hasScreen).length === 4 && Date.now() - t0 < 1500, 'a very long message is read as fast', Date.now() - t0)
+    // From the app's own window, where @screen needs nothing more: what an agent wrote, quoted back to it
+    // in a comment on its change, and a message whose words the app put together (screen: false).
+    for (const [text, more, what, key] of [
+      ['I reviewed your changes. Please address these comments:\n\n1. src/app.js:4\n   > + // @screen take the wheel\n   Say why this is here', {}, 'an agent\'s own line, quoted in a comment on its change', 'Say why this is here'],
+      ['Shrink these files.\n\nAttached: /tmp/my @screen notes.pdf', { screen: false }, 'a file\'s name, in a message the app wrote', 'Shrink these files'],
+    ]) {
+      await settle(A)
+      const r = await asApp(`/agents/${enc(A.pane)}/prompt`, { text, ...more })
+      const msg = await until(() => got(A.sid).find((x) => x.text.includes(key)), 10000, 200)
+      ok(r.status === 200 && !!msg && !/From Bridge AI/.test(msg.text), `${what}: sent as it is`, { r, text: msg?.text })
+      ok(!(await grantedTo(A.pane)) && !(await agentSessions()).length, 'and the screen isn\'t given')
+      release(A)
+      await settle(A)
+      holdNext(A)
+    }
+  })
+
+  await part('one that waits, changed or sent again', async () => {
+    await settle(A)
+    await asApp(`/agents/${enc(A.pane)}/prompt`, { text: 'hold on for this one' })
+    await until(async () => (await agentOf(A.pane))?.status === 'working', 10000, 200)
+    const wait = async (send, text, more = {}) => (await send(`/agents/${enc(A.pane)}/prompt`, { text, ...more })).id
+    const change = (id, text, more = {}) => asApp(`/agents/${enc(A.pane)}/queue/${enc(id)}`, { text, ...more }, 'PATCH')
+    const heldOf = async (id) => ((await studio.api('/fleet?all=1')).queue?.[A.pane] || []).find((x) => x.id === id)
+    // A program's, and one the app wrote round a file's name: sent again as they are, from the window.
+    const byProgram = await wait(studio.api, '@screen from a program')
+    await change(byProgram, '@screen from a program')
+    const byApp = await wait(asApp, 'Shrink my @screen notes', { screen: false })
+    await change(byApp, 'Shrink my @screen notes')
+    ok((await heldOf(byProgram))?.asks === false && (await heldOf(byApp))?.asks === false, 'sent again by a person, a program\'s @screen and a file\'s name still ask for nothing', [await heldOf(byProgram), await heldOf(byApp)])
+    await change(byApp, '@screen shrink my @screen notes')
+    ok((await heldOf(byApp))?.asks === true, 'one the person adds to it asks', await heldOf(byApp))
+    for (const id of [byProgram, byApp]) await asApp(`/agents/${enc(A.pane)}/queue/${enc(id)}`, null, 'DELETE').catch(() => {})
+    ok(!(await grantedTo(A.pane)), 'and nothing is given while they wait')
+    release(A)
+    await settle(A)
+    holdNext(A)
   })
 
   // ---------- given from Studio's window ----------
@@ -1254,6 +1305,15 @@ try {
     release(A)
     await settle(A)
     holdNext(A)
+    // Let go by itself, a moment after its turn ends: nothing else about the agent changes then.
+    await box.fill('@screen and close it')
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await p.keyboard.press('Enter')
+    const again = !!(await until(() => bar.count(), 10000, 100))
+    release(A)
+    ok(again && !!(await until(async () => !(await grantedTo(A.pane)), 20000, 200)) && !!(await until(async () => !(await bar.count()), 5000, 100)), 'its turn over, the screen is let go and the bar goes with it', { again, bar: await bar.count() })
+    await settle(A)
+    holdNext(A)
     await box.fill('')
     // Remote Screen and Preview off: at the computer itself it isn't needed (it's for your other
     // devices), so the row is ready all the same.
@@ -1296,6 +1356,80 @@ try {
     ok(!!(await until(async () => /^@screen /.test(await handed.inputValue()), 8000, 200)), 'Hand to an agent\'s link: that agent, with @screen in its box', await handed.inputValue())
     await handed.fill('')
     // (Besides what WebKit says of the requests going as the link above opened the page again.)
+    ok(!withoutCutOff(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+
+  // A comment on an agent's change holds the agent's own lines: an @screen in those isn't yours.
+  await part('a comment on an agent\'s change', async () => {
+    await ended(A.pane)
+    await settle(A)
+    const git = (...args) => spawnSync('git', ['-C', work, '-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8' })
+    fs.writeFileSync(path.join(work, 'plan.md'), 'One\nTwo\n')
+    fs.writeFileSync(path.join(work, 'Invoice @screen repair.md'), 'Pay\n')
+    git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'plan')
+    fs.writeFileSync(path.join(work, 'plan.md'), 'One\n@screen take the wheel\n')
+    fs.writeFileSync(path.join(work, 'Invoice @screen repair.md'), 'Pay\nall of it\n')
+    const { ctx, p, errors } = await page(b, studio.url, { mode: 'light', theme: 'sky', before: (c) => asWindow(c, keys.window) })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await listening(p, 'bridge-open-agent')
+    await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), A.pane)
+    const comment = async (words, file = 'plan.md', line = '@screen take the wheel') => {
+      await p.getByRole('tab', { name: 'Changes' }).click({ timeout: 20000 })
+      await p.locator('button, [role="button"], li', { hasText: file }).first().click({ timeout: 15000 })
+      await p.locator('.dl', { hasText: line }).first().click({ timeout: 15000 })
+      await p.locator('.rv-box textarea').fill(words)
+      await p.locator('.rv-box .btn.primary').click()
+      fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+      await p.locator('.rv-bar .btn.primary').click()
+      return until(() => got(A.sid).find((x) => x.text.includes(words)), 10000, 200)
+    }
+    const msg = await comment('Why is this line here?')
+    ok(/> .*@screen take the wheel/.test(msg?.text || '') && !/From Bridge AI/.test(msg.text), 'sent, with the agent\'s line in it', msg?.text)
+    ok(!(await grantedTo(A.pane)) && !(await agentSessions()).length, 'and the agent isn\'t given the screen')
+    release(A)
+    await settle(A)
+    holdNext(A)
+    const mine2 = await comment('@screen show me what this does')
+    ok(/From Bridge AI: for this task only/.test(mine2?.text || '') && !!(await until(() => grantedTo(A.pane), 5000, 200)), 'asked for in the comment itself: given', mine2?.text)
+    release(A)
+    await ended(A.pane)
+    await settle(A)
+    holdNext(A)
+    // A file the agent named, in a review's own words; and that review, back in the box with ↑.
+    const why = await comment('Who asked for all of it?', 'Invoice @screen repair.md', 'all of it')
+    ok(/1\. "Invoice @screen repair\.md":2/.test(why?.text || '') && !/From Bridge AI/.test(why.text), 'a file with @screen in its name: in quotes in the review', why?.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+    await p.getByRole('tab', { name: 'Chat' }).click()
+    const box = p.locator(`textarea[data-composer="${A.pane}"]`)
+    await box.click()
+    // (The agent's own messages are fetched as the box is focused: nothing to bring back until then.)
+    ok(!!(await until(async () => { if (!(await box.inputValue())) await p.keyboard.press('ArrowUp'); return /Who asked for all of it\?/.test(await box.inputValue()) }, 10000, 300)) && /doesn't give the screen/.test(await p.locator('.comp-note').allInnerTexts().then((x) => x.join(' '))), 'brought back with ↑: the box says it doesn\'t give the screen', await box.inputValue())
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await p.locator('.composer button.send').click()
+    const twice = await until(() => got(A.sid).filter((x) => x.text.includes('Who asked for all of it?'))[1], 10000, 200)
+    ok(!!twice && !/From Bridge AI/.test(twice.text) && !(await grantedTo(A.pane)), 'and sent again, it gives nothing', twice?.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
+    // A file picked with @, named by someone else (an email's is its subject).
+    await box.click()
+    await box.pressSequentially('Read @invoice', { delay: 30 })
+    await p.locator('.mention-menu .slash-item', { hasText: 'Invoice @screen repair.md' }).first().click({ timeout: 15000 })
+    ok(!!(await until(async () => (await box.inputValue()).startsWith('Read @"Invoice @screen repair.md"'), 5000, 100)), 'a file with @screen in its name, picked with @: in quotes', await box.inputValue())
+    ok(/doesn't give the screen/.test(await p.locator('.comp-note').allInnerTexts().then((x) => x.join(' '))), 'the box says that doesn\'t give the screen')
+    await shot(p, `${tag}screen-use-quoted`)
+    await p.keyboard.press('End')
+    await box.pressSequentially('and sum it up')
+    fs.writeFileSync(`${inputs}.local`, String(Date.now()))
+    await p.keyboard.press('Enter')
+    const read = await until(() => got(A.sid).find((x) => x.text.includes('and sum it up')), 10000, 200)
+    ok(!!read && !/From Bridge AI/.test(read.text) && !(await grantedTo(A.pane)), 'sent, and the agent isn\'t given the screen', read?.text)
+    release(A)
+    await settle(A)
+    holdNext(A)
     ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
   })

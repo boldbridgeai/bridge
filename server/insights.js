@@ -36,6 +36,7 @@ import { isCode, itemStep } from './codexcode.js'
 import { adapter } from './agents.js'
 import * as accounts from './accounts.js'
 import * as consult from './consult.js'
+import { unpaste } from '../shared/plaintext.js'
 import * as aiConsent from './aiconsent.js'
 import { attributor, STEP_MS } from './usagesplit.js'
 import * as projMemory from './projmemory.js'
@@ -278,7 +279,7 @@ async function readClaude(file) {
         if (/doesn't want to proceed|tool use was rejected/i.test(out)) s.declined++
         else s.failed++
       }
-      const t = text.trim()
+      const t = unpaste(text).trim()
       if (!t || NOISE.test(t)) return
       if (/^\[Request interrupted by user/.test(t)) { s.stopped++; return }
       ask(s, t, e.timestamp)

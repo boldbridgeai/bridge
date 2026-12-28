@@ -106,10 +106,15 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Fixed**: Chat's diff of a file Antigravity CLI changed left out the quotes of a line that is wholly in quotes.
 - Antigravity CLI and Grok Build are checked against Chat every day, on their newest versions, as Claude Code and Codex are.
 - **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
+- **Fixed**: Talk's card could go on saying the Chief of Staff was working on it after the answer was in its chat, and a chat could show the list of agents sent with what you said. Talk now says when no answer is coming, or when the Chief of Staff needs one from you, with **Open its chat**.
+- **Fixed**: Computer Use's microphone button stopped listening as soon as the microphone was on. It listens until you press it again.
+- **Fixed**: a long message you sent to Claude Code could be left out of ↑ in the message box, and show Claude Code's own tags in lists and search.
 - **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
 
 ### Security
 
+- **Computer Use**: `@screen` gives an agent the screen only from your own words. In the name of a file, an email or a meeting you add with @, in a comment that quotes an agent's change, in quotation marks, in a block of code, or in a program's message that you send again, it gives nothing. The message box says so.
+- **Computer Use**: "Using this screen for this task" goes from an agent's view as soon as the agent lets go of the screen.
 - **On a Mac**, another program can't have Bridge AI's own executable run its code, so it can't use Bridge AI's Accessibility or Input Monitoring that way. Each Mac build is checked for this, its fuses and its signature before it's released.
 - Bridge AI refuses a switch given with whitespace before it as it starts, like any other switch. On a Mac it ignores `SSLKEYLOGFILE`.
 - postcss-selector-parser 7.1.8. For building and tests: cross-spawn 7.1.2, tar 8.0.2, unzipper 0.12.5 and minimatch 11.0.10.

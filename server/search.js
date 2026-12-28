@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import { loginPath } from './agents.js'
 import { IS_WIN, dataFile } from './paths.js'
 import { CLAUDE_LOGS, CODEX_LOGS } from './localhome.js'
+import { unpaste } from '../shared/plaintext.js'
 
 const HOME = os.homedir()
 const CLAUDE = path.join(HOME, '.claude', 'projects')
@@ -35,7 +36,7 @@ export function sayOf(kind, e) {
     const c = e.message?.content
     const text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : ''
     if (!text.trim() || /^<(system-reminder|command-|local-command|task-notification)/.test(text.trim())) return null
-    return { role: e.type, text, ts: e.timestamp, cwd: e.cwd }
+    return { role: e.type, text: e.type === 'user' ? unpaste(text) : text, ts: e.timestamp, cwd: e.cwd }
   }
   const p = e.payload || {}
   if (e.type === 'session_meta') return { meta: true, cwd: p.cwd, id: p.id }

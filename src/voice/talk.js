@@ -30,6 +30,8 @@ const FOLLOW_MS = 8000 // listening for a follow-up, nothing said yet
 const SAY_MAX = 700 // characters of one answer said aloud; the rest is in the card and the chat
 const REPORTS_MS = 5 * 60_000 // reports said aloud this long after a conversation ends
 const WAIT_MS = 10 * 60_000 // the most an answer is waited for
+const LOST_MS = 20_000 // the Chief of Staff not working, with nothing of its answer here: not waited for on
+const START_MS = 90_000 // the same, for one started by what you said: it takes a while to be ready
 
 // open: the card is up. phase: ready | asking (on its way) | answering | answered | error. heard:
 // what you said last. answer: its answer so far, as it's written. doing: what it's doing now ({ kind,
@@ -150,7 +152,7 @@ async function heard(text, said) {
   }
   if (me !== run) return
   if (r?.queued && said) amend(said, { how: 'queued' })
-  turn = { id: r.turn, words: text, said: 0, heard: 0, muted: false, idle: 0, done: false, at: Date.now() }
+  turn = { id: r.turn, words: text, said: 0, heard: 0, muted: false, idle: 0, done: false, at: Date.now(), started: !!r.started }
   if (!since) since = Number(r.at) || 0
   set({ phase: 'answering', queued: !!r.queued, chief: r.paneId || st.chief })
   loop(true)
@@ -192,6 +194,18 @@ async function tick() {
 }
 function answered(a, chief) {
   const working = chief?.status === 'working'
+  // Nothing of it here, and nothing on its way: said, with its chat a click away, never waited for on
+  // and on. (Asking you something: at once.)
+  if (!a.found || !a.texts.length) {
+    const asks = a.found && chief?.status === 'blocked'
+    turn.quiet = working || chief?.queued ? 0 : turn.quiet || Date.now()
+    if (asks || (turn.quiet && Date.now() - turn.quiet > (turn.started ? START_MS : LOST_MS))) {
+      turn.done = true
+      set({ phase: 'error', doing: null, queued: false, error: asks ? t('The Chief of Staff needs an answer from you in its chat.')
+        : a.found ? t('The Chief of Staff stopped before it answered. Its chat says why.') : t('Its answer couldn\'t be read here. It\'s in its chat.') })
+      return
+    }
+  }
   if (!a.found) return
   const full = a.texts.join('\n\n')
   set({ answer: full, doing: working ? a.doing : null, queued: false })
@@ -206,7 +220,7 @@ function answered(a, chief) {
   turn.idle = working ? 0 : turn.idle + 1
   if (turn.idle >= 2 && a.texts.length) {
     turn.done = true
-    set({ phase: 'answered', doing: null })
+    set({ phase: 'answered', doing: null, ...(chief?.status === 'blocked' ? { note: t('The Chief of Staff needs an answer from you in its chat.') } : {}) })
     if (!voice.busy()) afterSpeaking()
   }
 }

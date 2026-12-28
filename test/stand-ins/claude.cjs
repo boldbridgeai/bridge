@@ -549,7 +549,8 @@ function busy() {
   const begin = (text, how) => {
     mine = text.split('\n')[0]
     got(text, how)
-    w({ type: 'user', message: { role: 'user', content: text } })
+    // (A long one between tags of its own, as Claude Code 2.1.354 logs what comes in as a paste.)
+    w({ type: 'user', message: { role: 'user', content: text.length > 800 ? `<pasted_content id="43ee">\n${text}\n</pasted_content id="43ee">` : text } })
     working = true
     began = Date.now()
     n++

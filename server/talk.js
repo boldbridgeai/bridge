@@ -22,7 +22,7 @@
 // Otherwise it's a notification, as always. Nothing new leaves the computer: speech to text and the
 // voice are on this computer or the device, as dictation's and Spoken Answers' are.
 import crypto from 'node:crypto'
-import { plainText } from '../shared/plaintext.js'
+import { plainText, unpaste } from '../shared/plaintext.js'
 import { neutral } from './askapp.js'
 import { isLocal } from './localhome.js'
 
@@ -139,8 +139,10 @@ export function compose(words, snap) {
 // doing }. found: what you said is in its chat; texts: its replies since, in order; doing: what it's
 // doing now, when the last thing in its chat is a command ({ kind, name }: kind one of look, read,
 // send, start, delegate, wait, tasks, work; name the agent's, when it names one).
-const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
-export function answerOf(msgs = [], words = '', { mark = MARK, names = () => null } = {}) {
+// since (ms): when it was said. An agent's log that writes the message its own way, so it doesn't start
+// with the mark: yours since then that has your words in it.
+const norm = (s) => unpaste(s).replace(/\s+/g, ' ').trim()
+export function answerOf(msgs = [], words = '', { mark = MARK, names = () => null, since = 0 } = {}) {
   const key = norm(clean(words, 4000)).slice(0, 80)
   let q = -1
   for (let i = msgs.length - 1; i >= 0; i--) {
@@ -148,6 +150,7 @@ export function answerOf(msgs = [], words = '', { mark = MARK, names = () => nul
     const t = norm(m.text)
     if (m.role === 'user' && t.startsWith(mark) && t.includes(key)) { q = i; break }
   }
+  if (q < 0 && since && key) q = msgs.findLastIndex((m) => m.role === 'user' && Date.parse(m.ts || '') >= since - 2000 && norm(m.text).includes(key))
   if (q < 0) return { found: false, texts: [], doing: null }
   const texts = []
   let doing = null

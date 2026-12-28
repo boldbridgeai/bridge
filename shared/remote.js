@@ -35,7 +35,87 @@ export const SCREEN_USE_MINUTES = 30
 export const AGENT_SHOT = { w: 1280, h: 800 }
 // @screen in a message, as a word of its own (not a file's @screen.png, nor an address's).
 export const SCREEN_MENTION = /(^|\s)@screen(?=$|\s|[,;:!?)](?:\s|$)|\.(?:\s|$))/
-export const hasScreen = (text) => SCREEN_MENTION.test(String(text || ''))
+// Asked in the message's own words only. What's quoted in it is someone else's: a line quoted with >
+// (a comment on a change holds the agent's own lines), a block of code between ``` lines (to the end,
+// unclosed), anything in "quotes" (a file picked with @ is @"its name", and an email's is its
+// subject), and the files attached at its end.
+const QUOTED = /^\s*>/
+const FENCE = /^\s*(`{3,}(?=[^`]*$)|~{3,})(.*)$/
+// A line without the names picked in it (@"…", to the line's end if left open; \" is a quote inside),
+// whatever's before them, then without what's in its other "quotes". One of those left open: as it is.
+const NAMED = /@"(?:[^"\\]|\\.|\\$)*(?:"|$)/g
+function unquoted(line) {
+  const l = line.replace(NAMED, '@_')
+  let out = ''
+  let i = 0
+  for (;;) {
+    const a = l.indexOf('"', i)
+    if (a < 0) return out + l.slice(i)
+    let z = a + 1
+    while (z < l.length && l[z] !== '"') z += l[z] === '\\' ? 2 : 1
+    if (z >= l.length) return out + l.slice(i)
+    out += `${l.slice(i, a)}"`
+    i = z + 1
+  }
+}
+function ownWords(text) {
+  const all = text.replace(/\r\n?/g, '\n')
+  const at = all.startsWith('Attached: ') ? 0 : all.lastIndexOf('\n\nAttached: ')
+  let fence = null
+  // (An earlier message's own Attached: line, when it's changed and more is attached, too.)
+  return (at < 0 ? all : all.slice(0, at)).split('\n').filter((l, i, a) => {
+    if (!fence && l.startsWith('Attached: ') && (!i || !a[i - 1].trim())) return false
+    const f = FENCE.exec(l)
+    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null; return false }
+    if (f) { fence = f[1]; return false }
+    return !QUOTED.test(l)
+  }).map(unquoted).join('\n')
+}
+const EACH = new RegExp(SCREEN_MENTION.source, 'g')
+// How many times a message asks, and whether it does.
+const asksIn = (text) => (SCREEN_MENTION.test(text) ? (ownWords(text).match(EACH) || []).length : 0)
+export const hasScreen = (text) => asksIn(String(text || '')) > 0
+// @screen is in it, but only where it doesn't ask (the message box says so).
+export const screenQuoted = (text) => SCREEN_MENTION.test(String(text || '')) && !hasScreen(text)
+// A message changed, or sent again: it asks when it had asked before (had), or when an @screen was
+// added to it. One that was there and didn't ask (a file's name, in words the app wrote) still doesn't.
+export const asksAgain = (text, was, had) => (had ? hasScreen(text) : asksIn(String(text || '')) > asksIn(String(was || '')))
+// In what an agent was sent, that its message asked for the screen: given, or not and why (screenuse.js).
+export const GIVEN = /\(From Bridge AI: (?:for this task only, you may see and use |you weren't given [^\n]*'s screen for this: )/
+// The app's own words put in someone's message box, with nothing in them that asks.
+export const unasked = (text) => (hasScreen(text) ? String(text).replace(EACH, '$1@ screen') : text)
+// What of someone else's goes in a message as a block of code: between marks longer than any in it.
+// openFence: the marks of a block the text leaves open, to close before another goes after it.
+export function codeBlock(text) {
+  let n = 2
+  for (const m of String(text).matchAll(/`{3,}/g)) n = Math.max(n, m[0].length)
+  const marks = '`'.repeat(n + 1)
+  return `${marks}\n${String(text).trimEnd()}\n${marks}\n`
+}
+// endsInFence: it ends with a block's marks, so what's next goes on its own line.
+export const endsInFence = (text) => /(?:^|\n)\s*(?:`{3,}|~{3,})$/.test(String(text || '').trimEnd().slice(-400))
+export function openFence(text) {
+  let fence = null
+  for (const l of String(text || '').split(/\r\n?|\n/)) {
+    const f = FENCE.exec(l)
+    if (!f) continue
+    if (!fence) fence = f[1]
+    else if (f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = null
+  }
+  return fence
+}
+// A name in quotes, as those are read above: with a quote or a line break in it, or a \ at its end.
+// eslint-disable-next-line no-control-regex
+const ODD = /["\u0000-\u001f\u2028\u2029]/
+const inQuotes = (p) => (ODD.test(p) ? `"${p.replace(/["\\]/g, '\\$&').replace(/[\u0000-\u001f\u2028\u2029]/g, '_')}"` : `"${p.replace(/\\+$/, '$&$&')}"`)
+// A file as a message names it: @path, in quotes with a space in it (Claude Code reads both), and
+// never read as @screen, whatever it's called.
+export function mentionText(p) {
+  if (ODD.test(p) || /\s/.test(p)) return `@${inQuotes(p)}`
+  return SCREEN_MENTION.test(`@${p}`) ? `@./${p}` : `@${p}`
+}
+// The same without the @, where the app writes a file's name in a message (a review's comments).
+export const nameText = (p) => (ODD.test(p) || /[\s@]/.test(p) ? inQuotes(p) : p)
 
 // ---------- the guardrails (server/remote.js) ----------
 // The Remote Access Password: this many wrong tries lock a device out for lockMinutes; Ask Here

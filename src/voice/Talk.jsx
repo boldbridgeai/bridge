@@ -180,6 +180,7 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null }) {
         {/* (With a send held, its own Stop is the only one: it stops the send and the voice.) */}
         {s.speaking && !s.sends.length && <button type="button" className="btn small talk-stop" onClick={stopVoice}><Icon name="stop" size={11} /> {t('Stop')}</button>}
         {!s.speaking && s.voice && shown && (s.phase === 'answered' || s.lone) && <button type="button" className="btn small talk-again" onClick={sayAgain}><Icon name="repeat" size={11} /> {t('Again')}</button>}
+        {s.phase === 'error' && onOpenChief && <button type="button" className="btn small talk-chat" onClick={onOpenChief}>{t('Open its chat')}</button>}
         <span className="talk-gap" />
         <button type="button" className="btn small talk-end" onClick={endTalk}>{t('End')}</button>
       </div>

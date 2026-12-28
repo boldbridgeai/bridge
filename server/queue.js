@@ -9,6 +9,7 @@ import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { current as sentBy, spokenNow } from './runtime/origin.js'
 import { boxUp } from './promptsafe.js'
+import { hasScreen } from '../shared/remote.js'
 
 const FILE = cacheFile('queue.json')
 let q = {}
@@ -58,7 +59,9 @@ let added = null
 export const onAdd = (fn) => { added = fn }
 // { now: true } puts it first and sends it as soon as the agent is back at its prompt: "send now",
 // after the agent was interrupted. cid: the app's own id for it (see once), so it's held only once.
-export function add(paneId, text, { now = false, cid = null, pick = false } = {}) {
+// asks: whether an @screen in it is the person's own ask (screenuse.js claim), kept for when it's
+// changed or sent again: a program's, or a file's name, doesn't become one by that.
+export function add(paneId, text, { now = false, cid = null, pick = false, asks = false } = {}) {
   ours()
   const k = paneKey(paneId)
   if (cid) {
@@ -67,7 +70,7 @@ export function add(paneId, text, { now = false, cid = null, pick = false } = {}
   }
   // (origin: a person's, when a person's request held it, runtime/origin.js; else Bridge AI's.
   // spoken: said out loud, Talk to Chief of Staff's.)
-  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() === 'person' ? { origin: 'person' } : {}), ...(spokenNow() ? { spoken: true } : {}) }
+  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() === 'person' ? { origin: 'person' } : {}), ...(spokenNow() ? { spoken: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   save()
   try { added?.() } catch { /* the listener's problem */ }
@@ -100,7 +103,7 @@ export function remove(paneId, id) {
 // two minutes at most), { editing: false } lets them go. { now: true }: this one goes next, as soon as
 // its agent is at its prompt, signed out or not.
 const EDIT_MS = 2 * 60 * 1000
-export function edit(paneId, id, { text, editing, now } = {}) {
+export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
   ours()
   const k = paneKey(paneId)
   const it = (q[k] || []).find((x) => x.id === id)
@@ -109,6 +112,8 @@ export function edit(paneId, id, { text, editing, now } = {}) {
   if (typeof text === 'string') {
     if (!text.trim()) throw new Error('Empty message')
     it.text = text.trim()
+    if (hasScreen(it.text)) it.asks = !!asks
+    else delete it.asks
     delete it.editing
     delete it.failed
   } else if (now) {

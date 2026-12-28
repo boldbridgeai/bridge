@@ -123,8 +123,10 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // { from }: it does, once it goes in (begin). Throws why for a person's message that can't
   // (the box keeps what they wrote, and says so).
   // nonce: the one ready gave that device for this agent, which its message carries.
+  // (screen false: the page says the person's own words in it don't ask. It holds an agent's lines, a
+  // file's name or what another app shared, and an @screen in those gives nothing.)
   async function claim(req, pane, text, nonce = null) {
-    if (!hasScreen(text)) return null
+    if (req.body?.screen === false || !hasScreen(text)) return null
     const who = asker(req)
     const here = !who && fromWindow(req)
     if (!who && !here) { if (page(req)) throw refuseErr('window', windowWhy()); return null }

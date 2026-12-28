@@ -290,13 +290,17 @@ const log = fs.openSync(path.join(project, `${id}.jsonl`), 'a')
 // (Gone on with: its conversation carries on from its last message, as Claude Code's does.)
 let prev = (() => { try { const l = fs.readFileSync(path.join(project, `${id}.jsonl`), 'utf8').trim().split('\n').pop(); return JSON.parse(l).uuid || null } catch { return null } })()
 // (Its brief, as its conversation began: what a later turn goes on with, as the agent remembers it.)
-const opening = (() => { try { const l = fs.readFileSync(path.join(project, `${id}.jsonl`), 'utf8').split('\n').find((x) => x.includes('"type":"user"')); const c = JSON.parse(l).message?.content; return typeof c === 'string' ? c : '' } catch { return '' } })() || message
+const opening = (() => { try { const l = fs.readFileSync(path.join(project, `${id}.jsonl`), 'utf8').split('\n').find((x) => x.includes('"type":"user"')); const c = JSON.parse(l).message?.content; return typeof c === 'string' ? c.replace(/<\/?pasted_content\b[^>]*>\n?/g, '') : '' } catch { return '' } })() || message
 const w = (o) => {
   const e = { sessionId: id, cwd: process.cwd(), uuid: `h-${Math.random().toString(36).slice(2)}`, parentUuid: prev, timestamp: new Date().toISOString(), ...o }
   prev = e.uuid
   fs.writeSync(log, JSON.stringify(e) + '\n')
 }
-const user = (text) => w({ type: 'user', message: { role: 'user', content: text } })
+// (A long one between tags of its own, as Claude Code 2.1.354 logs what comes in as a paste: from 800
+// characters, or as many as ~/claude-paste-from says.)
+const pasteFrom = () => { try { return Number(fs.readFileSync(path.join(home, 'claude-paste-from'), 'utf8')) } catch { return 800 } }
+const asLogged = (text) => (text.length > pasteFrom() ? `<pasted_content id="43ee">\n${text}\n</pasted_content id="43ee">` : text)
+const user = (text) => w({ type: 'user', message: { role: 'user', content: asLogged(text) } })
 // (Its conversation's size, as its last answer's tokens in and out say it.)
 const CONTEXT = path.join(home, 'claude-context.json')
 const sizeNow = () => { try { return Number(JSON.parse(fs.readFileSync(CONTEXT, 'utf8')).tokens) || 8000 } catch { return 8000 } }
@@ -765,6 +769,8 @@ process.stdin.on('data', (d) => {
         const next = /^Your next message is in (.+?\.md)\. Read it first/.exec(text)
         if (next) { try { if ([process.cwd(), ...added].some((d) => path.resolve(next[1]).startsWith(path.resolve(d) + path.sep))) text = fs.readFileSync(next[1], 'utf8') } catch { /* not there */ } }
         if (/----- question from/.test(text)) { note('turns.log', { session: id, cwd: process.cwd(), text }); answerTurn(text); continue }
+        // [no answer]: its turn ends with nothing said, as one that failed does.
+        if (/\[no answer\]|no answer please/i.test(text)) { user(text); state = 'working'; began = Date.now(); draw(); setTimeout(() => { state = 'idle'; draw() }, 1000); return }
         turn(text, message ? `Followed up: ${text.split('\n')[0]}` : 'Noted.', 1000, null)
       } else if (c === '\x7f' || c === '\b') { box = Array.from(box).slice(0, -1).join(''); if (shownBox) { shownBox = box; draw() } }
       else if (c >= ' ') { box += c; if (typedKeys && state === 'idle') { shownBox = box; draw() } }

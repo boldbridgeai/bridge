@@ -101,6 +101,11 @@ await part('the answer as it\'s written', async () => {
   const b = T.answerOf([...msgs, { role: 'tool', hint: 'node bin/bridge send w1:2 "go"' }, { role: 'assistant', text: 'Sent it.' }], 'how is payments', { names })
   ok(JSON.stringify(b.texts) === '["Let me check payments.","Sent it."]' && b.doing === null, 'each reply in order; done with a command, nothing said to be doing', b)
   ok(!T.answerOf(msgs, 'something else').found, 'what it hasn\'t got yet: not found')
+  const wrapped = [{ role: 'user', text: `<pasted_content id="43ee">\n${T.compose('how is payments', 'x')}\n</pasted_content id="43ee">` }, { role: 'assistant', text: 'Fine.' }]
+  ok(T.answerOf(wrapped, 'how is payments').texts[0] === 'Fine.' && T.reportsOf([{ role: 'user', text: `<pasted_content id="43ee">\n${T.REPORT_MARK} Report\n</pasted_content id="43ee">`, ts: new Date(9000).toISOString() }, { role: 'assistant', text: 'Done.' }], 1)[0]?.texts[0] === 'Done.', 'a long message between Claude Code\'s paste tags: found all the same, a report too')
+  const at = Date.parse('2026-12-27T10:00:00Z')
+  const other = [{ role: 'user', text: 'how is payments', ts: '2026-12-27T09:00:00Z' }, { role: 'assistant', text: 'Old.' }, { role: 'user', text: 'Note: how is payments', ts: '2026-12-27T10:00:01Z' }, { role: 'assistant', text: 'New.' }]
+  ok(T.answerOf(other, 'how is payments', { since: at }).texts[0] === 'New.' && !T.answerOf(other.slice(0, 2), 'how is payments', { since: at }).found, 'and logged some other way: by its words, since it was said')
   ok(T.doingOf({ hint: 'node bin/bridge delegate --role research "x"' }).kind === 'delegate' && T.doingOf({ hint: 'node bin/bridge new --cwd ~/x "y"' }).kind === 'start' && T.doingOf({ hint: 'ls -la' }).kind === 'work', 'commands named for what they do')
   const r = T.reportsOf([{ role: 'user', text: 'Report from your x helper', ts: new Date(5000).toISOString() }, { role: 'user', text: `${T.REPORT_MARK} Report from your research helper`, ts: new Date(9000).toISOString() }, { role: 'assistant', text: 'The research helper finished; the notes are in.' }], 8000)
   ok(r.length === 1 && r[0].texts[0] === 'The research helper finished; the notes are in.', 'reports marked to be said aloud since a time, with the answer to each', r)
@@ -180,6 +185,8 @@ const kit = await startKit('talk-chief', {
   config: { aiConsent: { anthropic: { name: 'Anthropic', at: new Date().toISOString(), device: 'Phone', via: 'Claude Code' } } },
 })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'helper-claude.cjs'), 'utf8'))
+// (Everything said between Claude Code's paste tags in its log, as a real snapshot's length is.)
+fs.writeFileSync(path.join(kit.home, 'claude-paste-from'), '1')
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const real = (errors) => errors.filter((e) => !/\/api\/\S+ due to access control checks|WebSocket|_relay/.test(e))
@@ -365,6 +372,21 @@ try {
     })
   }
 
+  await part('no answer coming', async () => {
+    const { ctx, p, errors } = await page(b, kit.url, { mode: 'light', before })
+    await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await until(() => p.locator('.topbar .talk-btn').isVisible(), 15000)
+    said.push('no answer please')
+    await holdOn(p, p.locator('.topbar .talk-btn'))
+    ok(!!(await until(async () => (await card(p).getAttribute('data-phase').catch(() => '')) === 'answering', 15000, 100)), 'said, and waited for')
+    const t0 = Date.now()
+    ok(!!(await until(async () => /stopped before it answered\. Its chat says why\./.test(await lineOf(p)), 40000, 200)) && !(await card(p).locator('.spin').count()), 'its turn over with nothing said: the card says so, and doesn\'t go on spinning', { line: await lineOf(p), after: Date.now() - t0 })
+    await shot(p, `${tag}talk-chief-no-answer`)
+    await card(p).getByRole('button', { name: 'Open its chat' }).click()
+    ok(!!(await until(() => p.locator('.ask-bar').isVisible().catch(() => false), 10000, 100)), 'Open its chat: the Chief of Staff\'s')
+    ok(real(errors).length === 0, 'no page errors', errors)
+    await ctx.close()
+  })
   await part('a follow-up, and "thanks"', async () => {
     const { ctx, p, errors } = await page(b, kit.url, { before })
     await toChief(p)
