@@ -58,6 +58,8 @@ try {
   const titles = await p.$$eval('.mt-row b', (l) => l.map((x) => x.innerText))
   ok(titles[0] === 'Checkout launch sync' && titles.includes('1:1 with Dana') && titles.length > 50, 'Meetings lists the made-up meetings, the launch sync newest, and the weeks of them before', titles.slice(0, 4))
   // Insights' Meetings: the Studio Mac's meetings added up, the weeks, the series and who you meet most.
+  // (The demo has its agents, so the places are under More.)
+  if (!(await p.locator('.rail-nav .rail-nav-btn[data-place="insights"]').count())) await p.click('.rail-nav .rail-more')
   await p.click('.rail-nav .rail-nav-btn[data-place="insights"]')
   const yours = await until(async () => { const x = await p.locator('.ip .ip-body').innerText().catch(() => ''); return /Your agents merged \d+ pull requests/.test(x) && /Your Year/.test(x) && x }, 8000)
   ok(!!yours && /Agents at Work/.test(yours) && /Worth Trying/.test(yours) && await p.locator('.ip [data-section="days"] .in-col').count() === 7 && !/NaN|undefined|hour week/.test(yours), 'Insights opens at Overview: what a made-up week got done, its days and what\'s worth trying', (yours || '').slice(0, 400))
