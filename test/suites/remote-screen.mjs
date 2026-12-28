@@ -2188,7 +2188,7 @@ try {
     await p.context().close()
     // At a phone's width, dark: the card fits, and Block This Device.
     for (const mode of ['light', 'dark']) {
-      const d = await page(b, laptop.url, { phone: true, mode })
+      const d = await page(b, laptop.url, { phone: true, mode, before: (c) => asWindow(c, laptop.windowSecret) })
       errors.push(...d.errors)
       await ready(d.p)
       const v2 = ph.socket('/api/remote/view?source=screen:')

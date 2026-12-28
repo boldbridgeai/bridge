@@ -3210,11 +3210,12 @@ async function deviceYours(req, { look = false } = {}) {
 // page gives the code from its terminal too (pageCode, which bridge-ai asks for as well). Before that there's
 // nothing to cut off, and nothing is asked.
 // app: whether it's yours with an app here (else anybody's, as the relay is while it keeps no device).
+// hold: false for what only stops something, which never waits while an agent has the screen.
 // always: yours whatever this computer keeps. phone: whether a phone may, to say so. because: why it's yours.
 const keepsAny = () => relay.status().devices.some((d) => !d.fresh)
 async function onlyYou(req, what, o) { await windowkey.none(); onlyYouNow(req, what, o) }
-function onlyYouNow(req, what, { app = true, always = false, phone = true, because = null, of = null } = {}) {
-  if (personOf(req)) return
+function onlyYouNow(req, what, { app = true, always = false, phone = true, because = null, of = null, hold = true } = {}) {
+  if (personOf(req, { look: !hold })) return
   const none = windowkey.noneNow() === true
   if (!always && (none ? !keepsAny() && !account.status().signedIn : !app)) return
   if (pageCode(req, what, of, { phone })) return
@@ -7415,7 +7416,7 @@ app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); if (req
 app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); if (req.body?.allow === true) remoteWindow(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
 // (Which Devices May Connect, both ways: yours, by the one rule for all that cuts a device off. With no app here
 // its page lets one back in with the code too, as nothing else there could.)
-app.post('/api/remote/devices', async (req, res) => { try { remoteHere(req); const d = relay.deviceOf(String(req.body?.id || '')); await onlyYou(req, `${req.body?.allowed !== false ? 'let' : 'stop'} ${d?.name || 'a device'} ${req.body?.allowed !== false ? 'connect' : 'connecting'}`, { always: true, phone: false, of: d }); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/devices', async (req, res) => { try { remoteHere(req); const d = relay.deviceOf(String(req.body?.id || '')); await onlyYou(req, `${req.body?.allowed !== false ? 'let' : 'stop'} ${d?.name || 'a device'} ${req.body?.allowed !== false ? 'connect' : 'connecting'}`, { always: true, phone: false, of: d, hold: req.body?.allowed !== false }); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/locks/:id/clear', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.unlock(req.params.id)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); if (req.body?.on === false) remoteWindow(req); res.json(remote.setNotify(req.body?.on !== false)) } catch (e) { sayErr(res, e) } })
 // Someone at this computer, in its own app window, and not an agent that has its screen with nobody
@@ -7444,7 +7445,7 @@ app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res
 // here only. From another computer, it says which of its devices it came from, for the record.
 // (Stop is anybody's. Block is yours, as unticking it is, or comes from a device kept here, which its own computer
 // asks for.)
-const mayBlock = async (req) => { if (req.body?.block === true && !keptDevice(req)) await onlyYou(req, 'stop a device connecting', { always: true }) }
+const mayBlock = async (req) => { if (req.body?.block === true && !keptDevice(req)) await onlyYou(req, 'stop a device connecting', { always: true, hold: false }) }
 app.post('/api/remote/sessions/:id/end', async (req, res) => { try { await mayBlock(req); res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
 // A device that came through this computer to another of yours, blocked from there (Block This
 // Device on that one's session): unticked here, so it reaches none of them through this one. Asked
