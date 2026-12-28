@@ -29,7 +29,7 @@ import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 // None takes git's locks (GIT_OPTIONAL_LOCKS=0, gitsafe.js), so an agent's own git never waits for it.
 const AT_ONCE = 2
 const PACE = 14_000 // (a window asks every 15 s)
-const SHARE = 40
+const SHARE = 80
 const ALL = 10
 const RARELY = 2 * 60_000
 const LONGEST = 10 * 60_000
