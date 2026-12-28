@@ -3986,12 +3986,16 @@ app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
   // (To an agent, with the meeting's words: not a line of yours.)
   const placed = origin.asBridge(() => meetItems.answerTask(it.id, text, { allowed: aiConsent.allowedNow() }))
   if (placed) { const r = await placed; engaged.task(it.id); homeList.forget(); return { ok: true, sent: true, ...r } }
-  // The task's title and what it waits on you for go in with your answer, and are mostly not yours: Chief
-  // of Staff's, a meeting's or a program's. Then the line isn't yours alone, and it's told so: what it
-  // notes on it waits for you (origin.js withOthers).
-  const mine = (it.from === 'meeting' || agentMemory.isYours(`task ${it.id} title`, it.title)) && (!it.needs || agentMemory.isYours(`task ${it.id} needs`, it.needs))
-  const tell = () => tellChief(`About task ${it.id}${it.from === 'meeting' ? ' (an action item from a meeting)' : `, "${it.title}"`}${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}\n\n(Keep the task current with \`node bin/bridge task\`.)`)
-  const r = await (mine ? tell() : origin.withOthers(tell))
+  // (shown: what it waits on you for, as the page had it. Changed since, by a program, say, it isn't what
+  // you answered.)
+  if (typeof req.body?.shown === 'string' && req.body.shown !== (it.needs || '')) throw Object.assign(new Error('What that task waits on you for changed after it was shown to you. Look it over, then send your answer again.'), { status: 409, code: 'changed' })
+  // Its title and what it waits on you for are mostly not your words: Chief of Staff's, a meeting's or a
+  // program's. Those stay out of your line, which is yours alone then: it has the task's number, and Chief
+  // of Staff reads the task on its own list.
+  const yours = it.from !== 'meeting' && agentMemory.isYours(`task ${it.id} title`, it.title) && (!it.needs || agentMemory.isYours(`task ${it.id} needs`, it.needs))
+  const r = await tellChief(yours
+    ? `About task ${it.id}, "${it.title}"${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}\n\n(Keep the task current with \`node bin/bridge task\`.)`
+    : `About task ${it.id} on your task list${it.from === 'meeting' ? ' (an action item from a meeting)' : ''}${it.needs ? ', which waits on me' : ''}:\n\n${text}\n\n(\`node bin/bridge task list\` says what it is. Keep it current with \`node bin/bridge task\`.)`)
   if (!r.sent) throw Object.assign(new Error(r.error || 'The chief of staff isn\'t running. Start it, then send this again.'), { code: 'chief_off' })
   engaged.task(it.id)
   homeList.forget()

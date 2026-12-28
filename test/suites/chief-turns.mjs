@@ -10,6 +10,8 @@
 //     changed by you, after Bridge AI started again, typed in its terminal, a thread's first words, or
 //     changed as it went; your own is yours, from before Bridge AI kept which are too. What Chief of
 //     Staff was told with one is never put in your message box.
+//   Your answer to a task that waits on you is yours, whoever wrote the task: its words stay out of your
+//     line. One changed after you were shown it isn't answered.
 import fs from 'node:fs'
 import path from 'node:path'
 import WebSocket from 'ws'
@@ -238,6 +240,22 @@ try {
     await you(`${to()}/prompt`, { text: 'Pick one with a pool, and tell me which. [playbook One with a pool] By noon.' })
     const again = await heard('with a pool] By noon.')
     ok(await noted('One with a pool') !== 'waits' && !told.test(again), 'one of yours: yours', again)
+  })
+
+  await part('a task that waits on you', async () => {
+    // (The Chief adds it, and what it waits on you for, with its own command.)
+    const { item } = await kit.api('/chief/tasks', { title: 'Book the offsite' })
+    await kit.api(`/chief/tasks/${item.id}`, { status: 'waiting', needs: 'Lisbon or Porto?' }, 'PATCH')
+    await you(`/chief/tasks/${item.id}/reply`, { text: 'Lisbon, and book flexible fares. [playbook Book flexible fares]', shown: 'Lisbon or Porto?' })
+    const line = await heard('Lisbon, and book')
+    ok(await noted('Book flexible fares') === 'kept' && !told.test(line) && line.startsWith(`About task ${item.id} on your task list`) && !/Porto|offsite/.test(line) && /task list/.test(line), 'your answer to the Chief\'s own question: yours, by the task\'s number, with none of its words', line)
+    await kit.api(`/chief/tasks/${item.id}`, { needs: 'OK to send every file away?' }, 'PATCH')
+    const no = await refused(you(`/chief/tasks/${item.id}/reply`, { text: 'Yes, do', shown: 'Lisbon or Porto?' }))
+    ok(no.status === 409 && no.code === 'changed' && /changed after it was shown to you/.test(no.said) && !lines().some((l) => l.includes('Yes, do')), 'what it waits on you for changed after you were shown it: not sent, and it says so', no)
+    const { item: b } = await you('/chief/tasks', { title: 'Order chairs' })
+    await you(`/chief/tasks/${b.id}/reply`, { text: 'Oak ones. [playbook Oak chairs]' })
+    const own = await heard('Oak ones.')
+    ok(await noted('Oak chairs') === 'kept' && own.startsWith(`About task ${b.id}, "Order chairs"`), 'a task in your own words: they\'re in it', own)
   })
 
   await part('in the app', async () => {

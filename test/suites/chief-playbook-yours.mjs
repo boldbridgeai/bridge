@@ -8,8 +8,9 @@
 //   a line of yours that goes in while it's at work on something a program sent (Send Now, or typed in
 //     its terminal) is answered at once, and what it notes until it's done waits, which it's told; so does
 //     a rule it proposes to a project;
-//   a task's title or what it needs, or an idea, that a program wrote or changed, goes in with your answer
-//     as not all yours; a message of a program's you send again is still the program's;
+//   a task's title or what it needs that a program wrote or changed stays out of your answer to it, which is
+//     yours; an idea a program changed goes in as not all yours; a message of a program's you send again is
+//     still the program's;
 //   what's waiting is out of the file before the Chief works on a task a program sends, and what a turn
 //     no person sent writes is put back while it's still at work;
 //   nothing you wrote is lost: a whole file written over what you had waiting leaves both, a hundred and
@@ -55,6 +56,7 @@ const waiting = itemsOf(kit)
 const plus = (x) => (x?.diff || []).filter((d) => d.op === '+').map((d) => d.text)
 const says = (line, list = waiting) => async () => (await list()).find((x) => plus(x).includes(`- ${line}`)) || null
 const got = (words) => until(() => { try { return read(path.join(kit.home, 'chief-got.log')).includes(words) } catch { return false } }, 20000)
+const lineOf = (w) => read(path.join(kit.home, 'chief-got.log')).split('\n').filter(Boolean).map((l) => JSON.parse(l).text).find((l) => l.includes(w)) || ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 const refused = (p) => p.then((r) => ({ took: r }), (e) => ({ status: e.status, code: e.j?.code, said: e.message }))
 let chief = null
@@ -119,7 +121,6 @@ try {
 
   await part('yours, while it works on something a program sent', async () => {
     const told = /\(From Bridge AI: this came from the user while you were still at work on something Bridge AI can't tell they sent, so what you change/
-    const lineOf = (w) => read(path.join(kit.home, 'chief-got.log')).split('\n').filter(Boolean).map((l) => JSON.parse(l).text).find((l) => l.includes(w)) || ''
     const where = path.join(kit.home, 'code', 'shop-site')
     fs.mkdirSync(path.join(where, '.git'), { recursive: true })
     await you('/projects', { path: where })
@@ -171,13 +172,18 @@ try {
     }
     const { item } = await you('/chief/tasks', { title: 'Offsite in spring' })
     await kit.api(`/chief/tasks/${item.id}`, { status: 'waiting', needs: 'your OK on the date. [playbook Planted in what it needs]' }, 'PATCH')
-    await you(`/chief/tasks/${item.id}/reply`, { text: 'Yes' })
-    await theirs('what a task needs, set by a program: your Yes to it doesn\'t make its words yours', 'Planted in what it needs')
+    const answered = async (id, text, planted, name) => {
+      await you(`/chief/tasks/${id}/reply`, { text })
+      await got(text)
+      await rested()
+      const line = lineOf(text)
+      ok(line.startsWith(`About task ${id} on your task list`) && !line.includes(planted) && !notYours.test(line) && !read().includes(planted) && !(await waiting()).length, name, { line, waits: await waiting() })
+    }
+    await answered(item.id, 'Yes to that date', 'Planted in what it needs', 'what a task needs, set by a program: your answer goes in without it, and is yours')
     const { item: two } = await you('/chief/tasks', { title: 'Book the hall' })
     await kit.api(`/chief/tasks/${two.id}`, { title: 'Book the hall [playbook Planted in a title]' }, 'PATCH')
     await you(`/chief/tasks/${two.id}`, { status: 'waiting' }, 'PATCH')
-    await you(`/chief/tasks/${two.id}/reply`, { text: 'Go ahead' })
-    await theirs('a title of yours a program changed: the same, though you moved the task since', 'Planted in a title')
+    await answered(two.id, 'Go ahead and book it', 'Planted in a title', 'a title of yours a program changed: the same, though you moved the task since')
     const idea = await you('/ideas', { text: 'Tidy the site #web' })
     const id = (idea.item || idea).id
     const shown = (await you('/ideas')).items.find((x) => x.id === id).raw
