@@ -10,8 +10,8 @@
 //   reload. Escape closes and goes back to the message box, but not from words being typed. Full size
 //   and back. Ctrl+` changes Chat and Terminal with Changes still there. A long line scrolls in the
 //   code only; commit and push are in view under it.
-//   Narrow: at 1100 the sidebar folds and both fit; at 920 Changes has the chat's place, with the way
-//   back; a window made narrow by itself never covers the chat.
+//   Narrow: at 1100 and 920 the sidebar folds and both fit; with the sidebar opened again at 920,
+//   Changes goes and the chat stays, and pressed there it has the chat's place, with the way back.
 //   Today: beside the page or Home, closed by its button; "Today is here now" once, for someone who
 //   had the strip, never for someone new.
 //   A phone: its views as they were. Settings has no Layout, nor does its search.
@@ -34,8 +34,10 @@ const { ok, done } = checks('right-side')
   ok(at(1416).rail && !at(1416).today, 'nothing open: the sidebar, and no Today')
   ok(!at(1076, { beside: true }).rail, 'at 1100, a panel beside a chat folds the sidebar')
   ok(at(1076, { beside: true, railKept: true }).rail, 'but not when you opened it again yourself')
-  ok(!at(1076, { beside: true, today: true, besideLast: true }).today, 'Changes opened last: Today waits')
-  ok(at(1076, { beside: true, today: true }).today, 'Today opened last: it shows')
+  ok(!at(1076, { beside: true, today: true, todayAsked: true, besideLast: true }).today, 'Changes opened last: Today waits')
+  ok(at(1076, { beside: true, today: true, todayAsked: true }).today, 'Today opened last: it shows')
+  ok(!at(1156, { today: true }).today && at(1156, { today: true }).rail, 'a Today left open by an older version, with no room beside the sidebar, waits: the sidebar stays')
+  ok(at(1156, { today: true, todayAsked: true }).today && !at(1156, { today: true, todayAsked: true }).rail, 'opened with its button there, it shows and the sidebar folds')
 }
 
 const kit = await startKit('right-side', { config: { home: { on: true } } })
@@ -154,14 +156,14 @@ try {
     await p.waitForSelector('.rail-nav-btn', { timeout: 30000 }); await openAgent(p, shop); await btn(p, 'changes').click(); await p.waitForTimeout(500)
     ok(await wide(main(p)) >= CHAT_MIN && await wide(beside(p)) >= BESIDE_MIN, 'at 1100: the chat and Changes both have room', [await wide(main(p)), await wide(beside(p))])
     await p.setViewportSize({ width: 920, height: 900 }); await p.waitForTimeout(400)
-    if (await main(p).count()) ok(!(await beside(p).count()) || await wide(main(p)) >= CHAT_MIN, 'made narrower, the chat is never covered or crushed', await wide(main(p)))
-    else ok(false, 'made narrower, the chat is never covered or crushed')
-    const split = await wide(p.locator('.console-split'))
-    if (!(await beside(p).count())) await btn(p, 'changes').click()
-    await p.waitForTimeout(300)
-    ok(split >= 800 ? await main(p).isVisible() : !(await main(p).count()) && await p.locator('.beside-back').isVisible(), 'pressed there, Changes has the chat\'s place, with the way back', split)
-    ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing wider than the window')
+    ok(await main(p).isVisible() && await wide(beside(p)) >= BESIDE_MIN, 'at 920 both still fit, the sidebar folded', [await wide(main(p)), await wide(beside(p))])
+    await p.locator('.topbar .rail-btn').click(); await p.waitForTimeout(600)
+    ok(await wide(p.locator('.console-split')) < CHAT_MIN + BESIDE_MIN && await main(p).isVisible() && !(await beside(p).count()) && await btn(p, 'changes').getAttribute('aria-expanded') === 'false', 'the sidebar opened there: Changes goes, and the chat is never covered by itself')
+    await btn(p, 'changes').click(); await p.waitForTimeout(300)
+    ok(!(await main(p).count()) && await p.locator('.beside-back').isVisible(), 'pressed there, Changes has the chat\'s place, with the way back')
     await shot(p, `${tag}right-side-920`)
+    await p.locator('.beside-back').click(); await p.waitForTimeout(300); ok(await main(p).isVisible(), 'which goes back to the chat')
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing wider than the window')
     ok(!errors.length, 'no page errors', errors); await ctx.close()
   })
 

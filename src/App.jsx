@@ -609,7 +609,7 @@ function App() {
   const inFront = wide && !(W.split && W.side) && !byId[W.active]?.view ? W.active : null
   const besideNow = useBesideOf(inFront) // what the agent in front has open beside its chat
   const share = {
-    width: cmdW, railW: L.railW, railOpen: L.railOpen, railKept: !!L.railKept, todayW: dockW, today: !!todayWas && (onHome ? todayHere : !L.max),
+    width: cmdW, railW: L.railW, railOpen: L.railOpen, railKept: !!L.railKept, todayW: dockW, today: !!todayWas && (onHome ? todayHere : !L.max), todayAsked: !!L.todayT,
     beside: !!besideNow.at && besideNow.over !== 'full' && (!L.max || L.max === 'main'), besideLast: (besideNow.t || 0) > (L.todayT || 0),
   }
   const room = shareRoom(share)
