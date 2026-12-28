@@ -111,6 +111,33 @@ export function fitInView(X, ex, elements, inset = {}) {
   ex.updateScene({ appState: { zoom: { value: zoom }, scrollX: (left + w / 2) / zoom - (x1 + x2) / 2, scrollY: (top + h / 2) / zoom - (y1 + y2) / 2 } })
 }
 
+// A meeting's board as it opens: all of it when that can be read, else its four columns across from
+// the top, to scroll down (a long meeting's columns, fitted whole, were too small to read or to
+// click). A phone, too narrow for four, has the first of them full size and the next beside it.
+const READABLE = 0.7
+export function openAtTop(X, ex, elements) {
+  const live = elements.filter((e) => !e.isDeleted)
+  if (!live.length) return
+  const [x1, y1, x2, y2] = X.getCommonBounds(live)
+  const { width, height } = ex.getAppState()
+  // top: under the board's tools and the hint below them.
+  const top = 108, left = 16, across = Math.max(80, width - left * 2) / Math.max(1, x2 - x1)
+  if (Math.min(across, Math.max(80, height - top - 64) / Math.max(1, y2 - y1)) >= READABLE) { fitInView(X, ex, live); return }
+  const zoom = across >= READABLE ? Math.min(1, across) : 1
+  const spare = Math.max(0, width - left * 2 - (x2 - x1) * zoom) / 2
+  ex.updateScene({ appState: { zoom: { value: zoom }, scrollX: (left + spare) / zoom - x1, scrollY: top / zoom - y1 } })
+}
+// One suggestion in the middle of the board, large enough to read.
+export function showOne(X, ex, elements) {
+  const live = elements.filter((e) => !e.isDeleted)
+  if (!live.length) return
+  const [x1, y1, x2, y2] = X.getCommonBounds(live)
+  const { width, height, zoom: z } = ex.getAppState()
+  const fits = Math.min((width - 48) / Math.max(1, x2 - x1), (height - 220) / Math.max(1, y2 - y1))
+  const zoom = Math.max(0.1, Math.min(Math.max(z?.value || 1, READABLE), fits > 0 ? fits : 1, 2))
+  ex.updateScene({ appState: { zoom: { value: zoom }, scrollX: width / 2 / zoom - (x1 + x2) / 2, scrollY: height / 2 / zoom - (y1 + y2) / 2 } })
+}
+
 // Auto-layout: the board's shapes (or the selected ones, with what's in them) laid out again.
 // Shapes keep their sizes; containers fit round what they hold; arrows follow. Returns the ids
 // moved, or null when there was nothing to lay out.
