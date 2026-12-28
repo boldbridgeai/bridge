@@ -367,6 +367,13 @@ try {
     if (!s.local.models.some((m) => m.id === 'parakeet-v3')) throw new Error('Parakeet isn\'t offered')
     return `${s.machine.platform} ${s.machine.arch}${s.machine.os ? ` ${s.machine.os}` : ''}${s.machine.glibc ? `, glibc ${s.machine.glibc}` : ''}`
   })
+  // The program that reads your agents' logs for Usage and Insights (ccusage) is in the app and runs in it:
+  // with no logs it answers that there's nothing yet, and without it this fails.
+  await step('usage is read from the agents\' logs', async () => {
+    const u = await (await get('/api/usage/codex?refresh=1')).json()
+    if (!Array.isArray(u.daily) || u.behind) throw new Error(`no days of usage: ${u.behind || JSON.stringify(u).slice(0, 200)}`)
+    return `${u.daily.length} days`
+  })
   // The local model's runtime (llama.cpp's llama-server, scripts/llama.js) is in the app for this
   // computer, signed with it on a Mac, and loads: its device list, as the app asks it (no model).
   await built('the local model\'s runtime loads', async () => {

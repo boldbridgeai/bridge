@@ -74,15 +74,7 @@ if (check.status) process.exit(check.status)
 // Only what the server uses. The UI's libraries (React, the markdown and code highlighters, the
 // icon set) are already compiled into dist/, so they stay out: a smaller app opens faster,
 // especially the first time, when macOS checks every file in it.
-const used = new Set()
-const scan = (p) => {
-  if (fs.statSync(p).isDirectory()) return fs.readdirSync(p).forEach((f) => scan(path.join(p, f)))
-  if (!/\.(m?js|cjs)$|[\\/]bridge$/.test(p)) return
-  const src = fs.readFileSync(p, 'utf8')
-  for (const m of src.matchAll(/(?:from\s+|import\(\s*|require\(\s*)['"]((?:@[^/'"]+\/)?[^./'"][^/'"]*)/g)) used.add(m[1])
-  for (const m of src.matchAll(/localBin\(\s*['"]([^'"]+)/g)) used.add(m[1])
-}
-for (const d of ['server', 'shared', 'scripts', 'chief']) scan(path.join(OUT, d))
+const used = require('./usedpackages.js').usedPackages(['server', 'shared', 'scripts', 'chief'].map((d) => path.join(OUT, d)))
 const pkgFile = path.join(OUT, 'package.json')
 const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'))
 const all = Object.keys(pkg.dependencies || {})
