@@ -71,13 +71,14 @@ function commonest(texts) {
 }
 const once = (list, key) => { const seen = new Set(); return list.filter((x) => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true }) }
 // What the conversations were about, a project at a time, the busiest first: how many, how long the agents
-// worked, the pull requests and the six that took the longest (named by what they began with).
-function workOf(mine) {
+// worked, the pull requests and the six that took the longest (named by what they began with, for those
+// begun since the record of your time was last deleted: from).
+function workOf(mine, from = 0) {
   const by = new Map()
   for (const s of mine) { const k = s.dir || s.place; if (!by.has(k)) by.set(k, []); by.get(k).push(s) }
   return [...by.values()].map((list) => {
     const long = [...list].sort((a, b) => (b.active || 0) - (a.active || 0))
-    return { name: list[0].place, dir: list[0].dir || null, n: list.length, ms: sum(list.map((s) => s.active || 0)), asked: once(long.filter((s) => s.prompts?.[0]), (s) => clip(plain(s.prompts[0]), 90).toLowerCase()).slice(0, 6).map((s) => row(s)) }
+    return { name: list[0].place, dir: list[0].dir || null, n: list.length, ms: sum(list.map((s) => s.active || 0)), asked: once(long.filter((s) => s.prompts?.[0] && (s.start || s.end) >= from), (s) => clip(plain(s.prompts[0]), 90).toLowerCase()).slice(0, 6).map((s) => row(s)) }
   }).filter((p) => p.name).sort((a, b) => b.ms - a.ms).slice(0, 6)
 }
 // What it's known by, for Not Now and the page: a fingerprint, so none of its words are kept with that.
@@ -572,7 +573,7 @@ export async function find({ sessions, meetings = null, can = {}, away = {}, ear
   const lately = x.meetings.filter((m) => Date.parse(m.start) >= from)
   const met = sum(lately.map((m) => (m.seconds || 0) * 1000))
   return {
-    list: list.sort((a, b) => b.weight - a.weight), why, work: words ? workOf(mine) : [],
+    list: list.sort((a, b) => b.weight - a.weight), why, work: words ? workOf(mine, x.wordsFrom) : [],
     basis: {
       sessions: mine.length, days: new Set(mine.flatMap((s) => Object.keys(s.days || {}))).size, hours: Math.round(agents / H), meetings: meetings ? lately.length : null, met: Math.round(met / H), words, earlier, since: mine.length ? Math.floor((now - Math.min(...mine.map((s) => s.start || s.end))) / DAY) : 0, from: day(from), to: today,
       // Mostly meetings, and hardly an agent: Insights opens on them.

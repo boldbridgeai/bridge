@@ -505,7 +505,7 @@ await part('how often things are read', async () => {
   let opens = 0, cans = 0, left = 5
   const about = []
   myweeks.setup({ open: () => { opens++; return left } })
-  const o = { tokens: () => ({ days: {}, updating: false }), whereFrom: () => 'computer', itself: () => null, agentAtIt: () => false, person: () => 'window', noApp: async () => false, through: () => false, keepFirst: () => false, thisName: () => 'Studio', forget: () => {}, spaces: async () => new Map(), can: async () => { cans++; return { agents: true, open: left } }, about: { shared: () => false, sameAsShared: () => false, add: async (t) => { about.push(t) } } }
+  const o = { tokens: () => ({ days: {}, updating: false }), whereFrom: () => 'computer', itself: () => null, agentAtIt: () => false, person: () => 'window', noApp: async () => false, through: () => false, keepFirst: () => false, thisName: () => 'Studio', spaces: async () => new Map(), can: async () => { cans++; return { agents: true, open: left } }, about: { shared: () => false, sameAsShared: () => false, add: async (t) => { about.push(t) } } }
   you.routes(app, (f) => f, o)
   const v = await app.all['GET /api/insights/you']({ query: {}, headers: {} })
   ok(cans === 1 && opens === 0 && v.better[0]?.id === 'open' && v.better[0].value === 5, `the page's look counts what's open once (${cans}, ${opens})`)
@@ -532,14 +532,16 @@ await part('how often things are read', async () => {
     fs.chmodSync(path.join(data, 'insights'), 0o500)
     const no = await app.all['POST /api/insights/you/remember']({ query: {}, headers: {}, body: { id: 'open', text: line } }).catch((e) => e)
     ok(no?.status === 503 && /couldn't be saved to the disk just now \(EACCES\), so nothing was changed/.test(no.message) && about.length === 2, `nothing is remembered when that can't be written, as it says (${no?.message}, ${about.length})`)
-    // Delete: the report goes first, whatever can't be deleted after it.
     fs.chmodSync(path.join(data, 'insights'), 0o700)
-    let forgot = 0
-    o.forget = () => { forgot++ }
-    fs.chmodSync(path.join(data, 'insights'), 0o500)
+    // Delete: whatever can't be, the rest goes all the same (the weeks can't here: a folder's in their place).
+    const at = (f) => path.join(data, 'insights', f)
+    const theirs = ['story.json', 'notes.json', 'findings.json', 'acted.json']
+    for (const f of theirs) fs.writeFileSync(at(f), '{}')
+    fs.rmSync(at('weeks.json'), { force: true })
+    fs.mkdirSync(path.join(at('weeks.json'), 'x'), { recursive: true })
     const stuck = await app.all['DELETE /api/insights/you/record']({ query: {}, headers: {} }).catch((e) => e)
-    fs.chmodSync(path.join(data, 'insights'), 0o700)
-    ok(stuck?.status === 500 && forgot === 1 && /couldn't be deleted from the disk just now \(EACCES\)/.test(stuck.message) && !stuck.message.includes(data), `deleted while the weeks can't be: the report goes all the same, and it says so (${stuck?.message}, ${forgot})`)
+    ok(stuck?.status === 500 && /^The weeks kept couldn't be deleted from the disk just now \([A-Z]+\)\. Try again\.$/.test(stuck.message) && !theirs.some((f) => fs.existsSync(at(f))), `deleted while the weeks can't be: the report and the rest go all the same, and it says so (${stuck?.message}, ${theirs.filter((f) => fs.existsSync(at(f)))})`)
+    fs.rmSync(at('weeks.json'), { recursive: true, force: true })
     const now = await app.all['DELETE /api/insights/you/record']({ query: {}, headers: {} })
     ok(typeof now.on === 'boolean' && now.failed === null, 'and pressed again, all of it')
   }

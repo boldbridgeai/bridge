@@ -228,8 +228,8 @@ export function routes(app, wrap, o) {
     // what was found last stays on the page meanwhile.)
     const old = insights.readAt() !== null && Date.now() - insights.readAt() > 864e5
     const [s, meetings, can] = await Promise.all([insights.scan({ last: !old }), o.meetings(), o.can()])
-    const { on } = insights.words()
-    const out = await findings.find({ sessions: s.sessions, meetings, can, away: myweeks.yours().away, earlier: myweeks.earlier(Date.now() - 30 * 864e5), words: on, reads: readsNow(), rule: noteOf, project: isProject })
+    const { on, from } = insights.words()
+    const out = await findings.find({ wordsFrom: from, sessions: s.sessions, meetings, can, away: myweeks.yours().away, earlier: myweeks.earlier(Date.now() - 30 * 864e5), words: on, reads: readsNow(), rule: noteOf, project: isProject })
     if (r !== round) return look()
     return findings.keep({ at: Date.now(), scan: s.at, ...out })
   }

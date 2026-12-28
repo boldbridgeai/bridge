@@ -60,9 +60,11 @@ let o = null
 export function setup(x) { o = x }
 
 // ---------- What it's written from ----------
-// The conversations worth reading: over a minute, and more than one message from you.
-const talksOf = (sessions) => sessions.flatMap((s) => {
-  const talk = s.found?.talk?.length ? s.found.talk : s.fromBridge ? (s.prompts || []).map((p) => [s.start, clip(plain(p), 260), '']).filter((x) => x[1]) : []
+// The conversations worth reading: over a minute, and more than one message from you. (One known only by
+// what Bridge AI sent it has no times with its messages: from after the record was last deleted, or not
+// at all.)
+const talksOf = (sessions, { on, from } = insights.words()) => sessions.flatMap((s) => {
+  const talk = s.found?.talk?.length ? s.found.talk : on && s.fromBridge && s.start >= from ? (s.prompts || []).map((p) => [s.start, clip(plain(p), 260), '']).filter((x) => x[1]) : []
   if (!(s.active >= 60000) || !(s.you >= 2) || talk.length < 2) return []
   return [{ key: `${s.kind}:${s.sessionId}`, sid: s.sessionId, kind: s.kind, label: insights.labelOf(s.kind), place: s.place || insights.placeName(s.cwd), dir: insights.folderOf(s.cwd), cwd: s.cwd, start: s.start, end: s.end, active: s.active, name: clip(plain(s.prompts?.[0]) || s.place, 90), talk, mergedIds: Object.keys(s.made?.m || {}), merged: Object.keys(s.made?.m || {}).length, prs: Object.keys(s.made?.o || {}).length, commits: Object.keys(s.made?.c || {}).length }]
 }).sort((a, b) => a.end - b.end).map((c, i) => ({ ...c, id: `c${i + 1}` }))
