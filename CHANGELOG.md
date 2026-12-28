@@ -24,6 +24,8 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Subagents at work** count as work before Bridge AI restarts itself.
 - **A message that asked for the screen** and goes in without it says so.
 - **Model lists** show only what you can use now: signed in, with a key saved, or downloaded. Agents and accounts to set up or sign in to are under **+**. Models you downloaded are under **Open Models**.
+- **Switching to a model on this computer** in Bridge AI's own chat works again, from any model and back, in the same conversation. It starts to load as you pick it. One that isn't downloaded says so.
+- **The model button** stops turning as soon as the chat has switched, also back to a model it was on before.
 
 ### Security
 

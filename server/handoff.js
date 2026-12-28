@@ -38,6 +38,9 @@ import { isLocal, KINDS as LOCAL_KINDS } from './localhome.js'
 import * as llm from './llm.js'
 import * as localAgents from './localagents.js'
 
+// What an agent is called in a hand-off. (The chat's name in lists, "Any model", reads as nobody's.)
+const called = (kind) => (kind === 'chat' ? 'Bridge AI\'s chat' : adapter(kind).label)
+
 const HOME = os.homedir()
 const MAX = 9000 // the whole handover, in characters (about 2,000 tokens)
 const ASK = '[Bridge AI: handover request]'
@@ -102,8 +105,8 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
   // to: the kind taking over; note: your next message for it; own: the old agent's own summary;
   // closing: the old agent closes (so messages queued for it carry over).
   async function build(a, { to, note, own, closing = true } = {}) {
-    const from = adapter(a.kind).label
-    const toLabel = adapter(to).label
+    const from = called(a.kind)
+    const toLabel = called(to)
     const cwd = a.cwd
     const parts = { goal: false, messages: 0, files: 0, branch: null, todo: 0, queued: 0, screen: false, own: !!own, compacted: false }
     let msgs = []
@@ -119,7 +122,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     // Who's who, and the ground rules.
     out.head = a.chief
       ? `[Bridge AI handover from ${from}]\nYou're taking over as ${you()}'s chief of staff from ${from}, which ran in this folder until now. ${you() === 'the user' ? 'The user' : you()} switched it to you with Bridge AI. Your instructions, playbook, ledger and task list are in this folder as usual: read them first and carry on as they say. You can't see the earlier conversation; this sums up its recent part.`
-      : `[Bridge AI handover from ${from}]\nYou're taking over from ${from}, another coding agent, which was working in this folder until now. The user moved the work to you with Bridge AI. You can't see that conversation; this sums it up, from its transcript and the folder's git state. Pick up where it stopped rather than starting over, and where this and the files disagree, trust the files.`
+      : `[Bridge AI handover from ${from}]\nYou're taking over from ${from}, ${a.kind === 'chat' ? 'where the user was talking with a model' : 'another coding agent, which was working in this folder'} until now. The user moved the work to you with Bridge AI. You can't see that conversation; this sums it up, from its transcript and the folder's git state. Pick up where it stopped rather than starting over, and where this and the files disagree, trust the files.`
     if (!a.chief) {
       const at = [`Folder: ${tilde(cwd)}`]
       if (g?.tree) at.push(`Git: on its own branch ${g.tree.branch} (from ${g.tree.base}), in a worktree of ${tilde(g.tree.repo)}. Stay on this branch.`)
@@ -324,7 +327,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
     if (lite) return { handedFrom: h }
     const s = asks.get(paneId)
     return {
-      from: { kind: a.kind, ...(isLocal(a.accountId) ? { local: true } : {}), label: adapter(a.kind).label, chief: !!a.chief, resumable: !!(a.sessionId && adapter(a.kind).resume), chat: !!caps(a.kind).chat },
+      from: { kind: a.kind, ...(isLocal(a.accountId) ? { local: true } : {}), label: called(a.kind), chief: !!a.chief, resumable: !!(a.sessionId && adapter(a.kind).resume), chat: !!caps(a.kind).chat },
       busy: busyOf(a), tabMates: await tabMates(a),
       canAsk: !!(caps(a.kind).chat && a.sessionId && !busyOf(a)),
       asked: s ? { to: s.to, state: s.state, at: new Date(s.at).toISOString(), error: s.error || null } : null,
@@ -344,7 +347,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
   // ---------- Ask the agent to write it ----------
   async function ask(paneId, to) {
     const a = await findAgent(paneId)
-    const from = adapter(a.kind).label
+    const from = called(a.kind)
     if (!AGENTS.some((x) => x.kind === to)) throw new Error('Pick another agent to hand off to')
     if (!caps(a.kind).chat || !a.sessionId) throw new Error(`Bridge AI can't read ${from}'s replies, so it can't write the handover itself. The usual one is built from its screen.`)
     if (busyOf(a)) throw new Error(a.status === 'working' ? `${from} is working. Ask once it's done.` : `${from} is waiting on you. Answer it first.`)
@@ -387,7 +390,7 @@ export function makeHandoff({ spaceOf = async () => null, rt, cfg, chiefDir, fin
 
   async function go(paneId, body = {}) {
     const a = await findAgent(paneId)
-    const from = adapter(a.kind).label
+    const from = called(a.kind)
     const to = String(body.to || '')
     const model = String(body.model || '').trim()
     const sameChatModel = to === 'chat' && a.kind === 'chat' && model && model !== a.model
