@@ -102,6 +102,7 @@ export function PersonPicker({ people, onPick, exclude = null, placeholder, labe
   )
 }
 
+const shortFirst = (name) => { const n = name.split(' ')[0]; return n.length > 12 ? `${n.slice(0, 11)}…` : n }
 // You at the middle and the people you meet most around you, bigger for more meetings together, and
 // a line between two of them who were in two or more meetings together: who works with whom. Put
 // round the ring so the ones who meet each other sit side by side. Pointing at one shows their lines.
@@ -169,7 +170,7 @@ function PeopleMap({ people, onPerson }) {
             <g key={p.id} className={`mi-map-node${near && !near.has(i) ? ' dim' : ''}`} onClick={() => onPerson(p.id)} onPointerEnter={() => setHover(i)} role="link" aria-label={p.name} data-person={p.id}>
               <title>{`${p.meetings === 1 ? t('{name}: {n} meeting together', { name: p.name, n: p.meetings }) : t('{name}: {n} meetings together', { name: p.name, n: p.meetings })}${who.length ? `. ${t('Often with {names}', { names: who.join(', ') })}` : ''}`}</title>
               <circle cx={x} cy={y} r={r} style={{ fill: colorOf(p.id) }} />
-              <text x={x + (right ? r + 5 : -(r + 5))} y={y + 4} textAnchor={right ? 'start' : 'end'}>{`${p.name.split(' ')[0].slice(0, 12)} · ${p.meetings}`}</text>
+              <text x={x + (right ? r + 5 : -(r + 5))} y={y + 4} textAnchor={right ? 'start' : 'end'}>{`${shortFirst(p.name)} · ${p.meetings}`}</text>
             </g>
           )
         })}
