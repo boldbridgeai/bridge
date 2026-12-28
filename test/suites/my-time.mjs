@@ -565,7 +565,7 @@ await part('how often things are read', async () => {
     fs.chmodSync(path.join(data, 'insights'), 0o500)
     const stuck = await app.all['DELETE /api/insights/you/record']({ query: {}, headers: {} }).catch((e) => e)
     fs.chmodSync(path.join(data, 'insights'), 0o700)
-    ok(stuck?.status === 500 && forgot === 1, `deleted while the weeks can't be: the write-up goes all the same, and it says so (${stuck?.message}, ${forgot})`)
+    ok(stuck?.status === 500 && forgot === 1 && /couldn't be deleted from the disk just now \(EACCES\)/.test(stuck.message) && !stuck.message.includes(data), `deleted while the weeks can't be: the write-up goes all the same, and it says so (${stuck?.message}, ${forgot})`)
     const now = await app.all['DELETE /api/insights/you/record']({ query: {}, headers: {} })
     ok(typeof now.on === 'boolean' && now.failed === null, 'and pressed again, all of it')
   }

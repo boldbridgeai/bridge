@@ -600,6 +600,11 @@ try {
   // With Home on and its page opened first, Usage's heatmap: square, in its levels' colors.
   {
     await kit.api('/settings', { home: { on: true } }, 'PATCH')
+    // (A map only once the logs go back four weeks: one conversation of five weeks ago.)
+    const old = sid()
+    fs.writeFileSync(path.join(kit.home, '.claude', 'projects', '-work-app', `${old}.jsonl`), JSON.stringify(reply(old, ago(35 * 24 * 60), SONNET)) + '\n')
+    const back = await kit.api('/usage/all/stats?refresh=1')
+    ok(back.days[0].date <= ymd(ago(35 * 24 * 60)), 'the logs go back five weeks now', back.days[0])
     const w = await page(b, kit.url, { mode: 'light', theme: 'sky', before: fake })
     pages.push(w)
     const p = w.p

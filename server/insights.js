@@ -460,8 +460,12 @@ const BEFORE = 7 // the one before: its numbers still open the page, without wha
 const WORDS = () => path.join(DIR(), 'words.json')
 export const words = () => { const { on, why } = mytime.status(); return { on, unread: why === 'unread', from: Number(readJSON(WORDS(), null)?.from) || 0 } }
 const keptOnly = (files) => { const w = words(); if (!w.unread) for (const x of Object.values(files)) found.only(x?.s?.found, w); return files }
-// Let go of, for good: what's in both files and in hand. A file that can't be written says so.
+// Let go of, for good: what's in both files and in hand. A file that can't be written is said in words,
+// with its code.
 export function forgetWords(now = Date.now()) {
+  try { forgetNow(now) } catch (e) { throw Object.assign(new Error(`What you told your agents couldn't be deleted from the disk just now (${e.code || 'failed'}). Try again.`), { status: 500 }) }
+}
+function forgetNow(now) {
   writeFileAtomic(WORDS(), JSON.stringify({ v: 1, from: now }), { mode: 0o600 })
   const kept = readJSON(CACHE(), null)
   if (kept?.files) writeFileAtomic(CACHE(), JSON.stringify({ ...kept, files: keptOnly(kept.files) }), { mode: 0o600 })

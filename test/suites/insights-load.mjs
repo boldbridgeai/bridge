@@ -46,6 +46,7 @@ try {
   }
   await kit.restart()
   const w0 = await open()
+  console.log(`  what was found last, on the page: ${w0.ms} ms just after starting`)
   ok(w0.ms < 2500, `just after Bridge AI starts, with a year of logs: what was found last in ${w0.ms} ms (limit 2,500)`)
   await w0.ctx.close()
 
@@ -73,6 +74,7 @@ try {
   await sleep(4000)
   const without = await measure('20 at work, no window')
   const w = await open()
+  console.log(`  and ${w.ms} ms with twenty at work`)
   ok(w.ms < 2500, `with twenty agents at work: what was found last in ${w.ms} ms (limit 2,500)`)
   await sleep(4000)
   for (const tab of ['overview', 'usage', 'meetings']) {

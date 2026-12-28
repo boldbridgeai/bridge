@@ -197,7 +197,7 @@ export function routes(app, wrap, o) {
   // asks again. What a rule goes in and what it says is this page's to show first; where is worked out here.
   let round = 0 // (one more each time it's deleted: what was being worked out then isn't kept)
   let going = null
-  function forgetSaid() { round++; insights.forgetWords(); findings.forget() }
+  function forgetSaid() { round++; try { insights.forgetWords() } finally { findings.forget() } }
   const notesOf = (a) => a.notes.flatMap(({ memory, note }) => { try { const n = projMemory.notes(`p.${memory}`).find((x) => x.id === note); return n ? [{ scope: `p.${memory}`, id: note, title: n.title }] : [] } catch { return [] } })
   const noteOf = (a) => {
     try {

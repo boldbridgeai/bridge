@@ -232,14 +232,23 @@ try {
     // Today has no Insights card of its own now.
     ok(!(await p.locator('#card-sparkle').count()), `${mode}: Today has no Insights card any more`)
     // Share Your Week: no project names until one is ticked; the meetings' hours once ticked.
+    // (On a Wednesday it's the week so far; on a Monday, the one before, with everything in it.)
     await ip.locator('.in-share-btn').click()
-    const dlg = p.locator('.ip-modal.ip-share')
+    const soFar = await p.locator('.ip-modal.ip-share .ip-card-pic img').getAttribute('alt', { timeout: 10000 })
+    ok(/My week so far with AI coding agents\. Dec 14 – 20\. 1 session\. 0\.3 h working\. 1 project\. Claude Code 0\.3 h\./.test(soFar.replace(/\s/g, ' ')) && !SECRET.test(soFar), `${mode}: on a Wednesday, the share card says the week so far`, soFar)
+    await p.keyboard.press('Escape')
+    await p.locator('.ip-modal.ip-share').waitFor({ state: 'detached', timeout: 3000 })
+    const mon = await openPage(b, kit.url, { mode, before: (c) => testClock('2026-12-14 09:30').install(c) })
+    await mon.p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
+    await mon.p.locator('.rail-nav .rail-nav-btn[data-place="insights"]').click()
+    await mon.p.locator('.ip .in-share-btn').click()
+    const dlg = mon.p.locator('.ip-modal.ip-share')
     const img = dlg.locator('.ip-card-pic img')
     await img.waitFor({ timeout: 10000 })
     const alt0 = await img.getAttribute('alt')
     ok(/2 sessions/.test(alt0) && /3 h working/.test(alt0) && /2 projects/.test(alt0) && /Claude Code 2 h/.test(alt0) && !SECRET.test(alt0) && !/Main|Not known/.test(alt0) && !/meetings/.test(alt0), `${mode}: the share card says the week and the tools, and no project names or meetings by default`, alt0)
     ok(await dlg.locator('.ip-pick input[type="checkbox"]:checked').count() === 0, `${mode}: nothing ticked to start with`)
-    await shot(p, `${tag}insights-share-${mode}`)
+    await shot(mon.p, `${tag}insights-share-${mode}`)
     if (mode === 'light') {
       await dlg.locator('.ip-pick-meet input').check()
       const altM = await until(async () => { const a = await img.getAttribute('alt'); return /1\.5 h in meetings/.test(a) && a }, 8000)
@@ -248,19 +257,21 @@ try {
       await dlg.locator('.ip-pick-row', { hasText: 'acme-billing' }).locator('input').check()
       const alt1 = await until(async () => { const a = await img.getAttribute('alt'); return /acme-billing/.test(a) && a }, 8000)
       ok(alt1 && !/secret-launch/.test(alt1) && !/meetings/.test(alt1), 'a project ticked: that one is on the picture, and only that one', alt1)
-      const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 10000 }), dlg.locator('button', { hasText: 'Save Picture' }).click()])
+      const [dl] = await Promise.all([mon.p.waitForEvent('download', { timeout: 10000 }), dlg.locator('button', { hasText: 'Save Picture' }).click()])
       const file = await dl.path().catch(() => null)
       const head = file ? fs.readFileSync(file).subarray(0, 8).toString('hex') : ''
       ok(/^my-week-\d{4}-\d\d-\d\d\.png$/.test(dl.suggestedFilename()) && head === '89504e470d0a1a0a', 'Save Picture saves it as a PNG', { name: dl.suggestedFilename(), head })
     }
     // Closed by Esc, or by its ×.
-    if (mode === 'dark') await p.keyboard.press('Escape')
+    if (mode === 'dark') await mon.p.keyboard.press('Escape')
     else await dlg.locator('.ip-modal-head button[aria-label="Close"]').click()
     ok(!!(await dlg.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false)), `${mode}: the share card closes (${mode === 'dark' ? 'Esc' : 'its ×'})`)
+    ok(!withoutCutOff(mon.errors).length, `${mode}: no page errors on the Monday`, mon.errors)
+    await mon.ctx.close()
     // Meetings: Meeting Insights.
     await ip.locator('[data-view="meetings"]').click()
     const meet = ip.locator('[data-section="meetings"]')
-ok(!!(await until(() => meet.locator('.mi .nm-figs').isVisible(), 15000)) && /Meetings\s*2/.test(await meet.locator('.nm-figs').innerText()) && /Time in meetings\s*1\.5 h/.test(await meet.locator('.nm-figs').innerText()) && !(await meet.locator('[data-section="people"], [data-section="weeks"]').count()) && /^After about 5 meetings with notes/.test(await meet.locator('.fd-none').innerText()), `${mode}: Meetings: with two, how many and how long, and when it can say more`, (await meet.innerText().catch(() => '')).slice(0, 300))
+    ok(!!(await until(() => meet.locator('.mi .nm-figs').isVisible(), 15000)) && /Meetings\s*2/.test(await meet.locator('.nm-figs').innerText()) && /Time in meetings\s*1\.5 h/.test(await meet.locator('.nm-figs').innerText()) && !(await meet.locator('[data-section="people"], [data-section="weeks"]').count()) && /^After about 5 meetings with notes/.test(await meet.locator('.fd-none').innerText()), `${mode}: Meetings: with two, how many and how long, and when it can say more`, (await meet.innerText().catch(() => '')).slice(0, 300))
     // The whole page, for a look at it all.
     const tall = await ip.locator('.ip-body').evaluate((e) => e.scrollHeight)
     await p.setViewportSize({ width: 1440, height: Math.min(6000, tall + 120) })
