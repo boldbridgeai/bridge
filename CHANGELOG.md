@@ -31,6 +31,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **The model button** stops turning as soon as the chat has switched, also back to a model it was on before.
 - **The floating meeting card** has a button each for Watch a screen, Record screen and Capture again, in place of the switch between Notes and sound and Screen.
 - **A screen that doesn't start** during a meeting says so in plain words, with the button to click. When macOS's picker fails as it opens, it's opened once more by itself.
+- **A long meeting's live board** opens large enough to read, from the top. Point at a suggestion, or tap it, for its Keep and Discard; the arrows at the foot of the board go from one to the next. They used to lie on top of each other, and the bar over undo.
 - **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do.
 - **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.
 - **Talk's voice** is a natural one. When it isn't downloaded yet, the card asks first, with its size, and shows the answer as text meanwhile. Settings › Meetings & Voice › Spoken Answers lists the voices by name, with a button to hear each, and the pace.
