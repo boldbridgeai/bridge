@@ -462,8 +462,8 @@ try {
     T.voice.fail = true
     await T.say("what's blocked?")
     ok(!!(await until(async () => /Couldn't read it aloud/.test(await T.p.locator('.talk-card').innerText()), 8000, 50)) && /Nothing is blocked/.test(await T.it()), 'said, with the answer in the card', await T.p.locator('.talk-card').innerText())
-    await shot(T.p, `${tag}talk-converse-novoice`)
     ok(!!(await T.is('listening')), 'and it listens on')
+    await shot(T.p, `${tag}talk-converse-novoice`)
     T.voice.fail = false
     const c = await T.say('how is the payments agent doing?')
     ok(!!(await T.sound(true, c.to)), 'and reads again once it can')

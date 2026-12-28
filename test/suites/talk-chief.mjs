@@ -690,6 +690,7 @@ try {
     await sec.locator('.dict-key').waitFor({ timeout: 10000 })
     const words = await sec.innerText()
     ok(/Talk to Chief of Staff/.test(words) && /⌃⇧Space/.test(words) && /Change/.test(words) && /Turn off/.test(words) && /Works while Bridge AI is in the background/.test(words) && /Or hold one key/.test(words) && /Conversations/.test(words) && /Say reports aloud/.test(words) && !(await sec.locator('select').count()), 'Settings › Meetings & Voice › Spoken Answers: the Talk key as dictation\'s is (Change, Turn off, from other apps, one key on its own), no list to pick from', words)
+    ok(/Tap Talk in the top bar, or the Talk key anywhere/.test(words) && /in any app and just talk, or hold it to ask one thing/.test(words), 'and says a tap is a conversation, held is one question', words)
     ok(/⌃⇧Space/.test(await top.innerText()), 'the top bar\'s Talk shows it', await top.innerText())
     await shot(p, `${tag}talk-key-settings`)
     // Any key: recorded, kept, heard from other apps, and on the button.
