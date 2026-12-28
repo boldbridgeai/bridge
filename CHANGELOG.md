@@ -47,6 +47,8 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **The recording bar** keeps its buttons in one row, with Stop last.
 - **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do.
 - **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.
+- **Before Talk sends** something to an agent, you hear all of it first. Then you have three seconds to stop it: say no, stop, wait or cancel, in any sentence. "Stopped" is said only once it was.
+- **Talk doesn't listen on by itself** after an answer while a meeting is recorded or a dictation goes, in any window or on a linked phone.
 - **Talk's voice** is a natural one. When it isn't downloaded yet, the card asks first, with its size, and shows the answer as text meanwhile. Settings › Meetings & Voice › Spoken Answers lists the voices by name, with a button to hear each, and the pace.
 - **Spoken answers** say versions, times, amounts and names as a person does, with even pauses and loudness.
 

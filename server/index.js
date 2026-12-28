@@ -269,6 +269,7 @@ import * as cuAgent from './cuagent.js'
 import * as appLimits from './applimits.js'
 import { makeTidy } from './compact.js'
 import * as talkJs from './talk.js'
+import { makeListening } from './listening.js'
 
 ownDataFolder()
 // Meetings, transcripts, settings and keys: for you only, not other people with an account on this
@@ -429,6 +430,9 @@ const mainChief = (f) => f?.agents.find((a) => a.chief && a.thread?.main) || f?.
 // Talk to Chief of Staff (talk.js): the sends it holds a moment while it answers something said out
 // loud, shown in every window (the fleet's talkSends), and its reports said aloud while you talk.
 const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
+// What else listens now (listening.js): Talk doesn't, meanwhile.
+const listening = makeListening({ meeting: () => meetings.recording(), changed: () => pushFleet() })
+setInterval(() => listening.look(), 1000).unref?.()
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
 const delegate = makeDelegate({
@@ -1210,6 +1214,7 @@ async function fleetView() {
   f.queue = queue.all()
   // Sends held a moment while Chief of Staff answers something said out loud (talk.js), in every window.
   f.talkSends = talk.sends()
+  f.listening = listening.now()
   // (A model menu's held change, once it's gone in, isn't a message in the chat: its chip says how it went.)
   f.delivered = Object.fromEntries(Object.entries(queue.delivered()).map(([k, list]) => [k, list.filter((x) => !x.pick)]).filter(([, list]) => list.length))
   pruneReplaced()
@@ -2812,7 +2817,7 @@ app.post('/api/talk', wrap(async (req) => {
 // on this device, so reports go aloud for a while yet.
 app.get('/api/talk', wrap(async (req) => {
   talkPage(req)
-  if (req.query.open === '1') talk.open()
+  if (req.query.open === '1') talk.open(); else if (req.query.open === '0') talk.shut()
   const f = await fleetView()
   const turn = talk.turnOf(req.query.turn)
   const mate = (turn && f.agents.find((a) => a.paneId === turn.pane)) || mainChief(f)
@@ -2826,11 +2831,11 @@ app.get('/api/talk', wrap(async (req) => {
   if (since) out.reports = talkJs.reportsOf(msgs, since)
   return out
 }))
-// A held send: stopped, sent now, or waited for while you're talking.
+// A held send: stopped, sent now, waited for while you're talking, or heard to the end of what it is.
 app.post('/api/talk/sends/:id', wrap(async (req) => {
   talkPage(req)
   const what = String(req.body?.do || '')
-  if (!['stop', 'now', 'wait'].includes(what)) throw Object.assign(new Error('Say stop, now or wait'), { status: 400 })
+  if (!['stop', 'now', 'wait', 'said'].includes(what)) throw Object.assign(new Error('Say stop, now, wait or said'), { status: 400 })
   if (!talk.act(req.params.id, what)) throw Object.assign(new Error('That one has gone already'), { status: 404, code: 'gone' })
   return { ok: true, sends: talk.sends() }
 }))
@@ -4362,6 +4367,8 @@ app.post('/api/dictation/remember', wrap((req) => dictation.remember({ term: req
 app.post('/api/dictation/remember/undo', wrap((req) => dictation.forget({ id: req.body?.id, created: req.body?.created === true, was: req.body?.was })))
 // Live words while you talk (livewords.js): whether they can work here, the sound as it comes (half
 // a second at a time, 16-bit PCM) with what's been heard so far back, and the dictation done.
+// A page's microphone on for a dictation, or done (said again while it goes): Talk waits meanwhile.
+app.post('/api/dictation/listening', wrap((req) => { talkPage(req); return { listening: listening.dictating(req.body?.id, req.body?.on === true) } }))
 app.get('/api/dictation/live', wrap(() => livewords.status(cfg)))
 app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
   try { res.json(await livewords.feed(req.params.sid, req.body, { cfg, words: dictation.hints(dictationSources) })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }

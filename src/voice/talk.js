@@ -26,8 +26,9 @@ import { speaker, unlock, how, onVoices, choice, offer, download, usePlain } fro
 import { restSound } from './player.js'
 import { spoken, forEar, earWords } from './ear.js'
 import { t, currentLang } from '../i18n/index.js'
-import { saysEnd, saysStop } from './talkwords.js'
+import { saysEnd, saysNo, onlyNo } from './talkwords.js'
 
+const HELD_MS = 3000 // what's about to be sent, once it's been said (server/talk.js HOLD_MS)
 const FOLLOW_MS = 8000 // listening for a follow-up, nothing said yet
 const SAY_MAX = 700 // characters of one answer said aloud; the rest is in the card and the chat
 const REPORTS_MS = 5 * 60_000 // reports said aloud this long after a conversation ends
@@ -143,6 +144,8 @@ function openCard() {
 export function endTalk() {
   run++
   voice.stop()
+  // (What's about to go is in every window, with Stop, and isn't said any more.)
+  if (st.open) { for (const s of st.sends) talkSend(s.id, 'said'); api('/talk?open=0').catch(() => {}) }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null
@@ -154,11 +157,13 @@ export function endTalk() {
 // Stop: the voice, at once (Esc, the card's Stop, talking again).
 export function stopVoice() { voice.stop(); if (turn) turn.muted = true }
 // Stop (or Esc) while sends are held a moment: they don't go, and the voice stops too. One, or all.
-export function stopSends(id = null) {
-  const ids = id ? [id] : st.sends.map((s) => s.id)
+export async function stopSends(id = null) {
+  const list = st.sends.filter((s) => !id || s.id === id)
+  for (const s of list) announced.add(s.id) // (not said again)
   dropFollow()
   stopVoice()
-  return Promise.all(ids.map((x) => talkSend(x, 'stop')))
+  const r = await Promise.all(list.map((x) => talkSend(x.id, 'stop')))
+  if (r.some((x) => x !== 'ok')) set({ note: stopSaid(r, list) })
 }
 // Again: the answer (or the report) once more, the listening for a follow-up stopped first.
 export function sayAgain() {
@@ -172,16 +177,12 @@ export function sayAgain() {
 registerTalk((text, said) => { heard(text, said) })
 async function heard(text, said) {
   set({ heard: text, follow: false, error: null, note: null, report: null })
-  // "Stop" while something waits to go: it doesn't.
-  if (st.sends.length && saysStop(text)) {
-    const ids = st.sends.map((s) => s.id)
-    await Promise.all(ids.map((id) => talkSend(id, 'stop')))
-    voice.add(t('Stopped.'), { first: true })
-    return
-  }
+  // Anything that sounds like a no while something waits to go: it doesn't. With more to it ("no, tell billing
+  // instead"), the rest is for the Chief of Staff.
+  voice.stop()
+  if (await noTo(text)) return
   if (saysEnd(text)) { endTalk(); return }
   const me = ++run
-  voice.stop()
   turn = null
   set({ phase: 'asking', answer: '', doing: null, queued: false })
   let r
@@ -281,50 +282,98 @@ function sayPart(list) {
 function afterSpeaking() {
   // (A report said with the conversation over: the card goes after a moment, nothing listened for.)
   if (st.lone) { setTimeout(() => { if (st.lone && !voice.busy()) set({ open: false, lone: false, report: null }) }, 8000); return }
-  if (!st.open || cfg.follow === false || micState().phase !== 'idle' || st.follow) return
-  if (st.sends.length) {
-    const left = Math.max(...st.sends.map((s) => s.left || 0))
-    followUp({ wait: left + 400, sends: true })
-    return
-  }
+  if (!st.open || cfg.follow === false || micState().phase !== 'idle' || st.follow) { if (!st.follow) saidNow(); return }
+  if (st.sends.length) { followUp({ wait: HELD_MS + 600, sends: true }); return }
   if (turn?.done && st.phase === 'answered') followUp()
 }
+let spoke = false // someone's talking, while it listens by itself
+// Something else has a microphone open, in any window or on a phone ('meeting', 'dictation'; server/listening.js):
+// it never listens by itself then, and what it had begun to hear goes nowhere. Pressing Talk is still yours to do.
+let elsewhere = null
+export function setListening(what = null) {
+  if (what === elsewhere) return
+  elsewhere = what
+  if (what) { dropFollow(); saidNow() }
+}
 function followUp({ wait = FOLLOW_MS, sends = false } = {}) {
+  if (elsewhere) { saidNow(); return }
   set({ follow: true })
+  spoke = false
   listen({
     kind: 'talk', id: st.chief, auto: true, wait,
     // (Someone talking: what waits to go waits for their words.)
-    onSpeech: () => { for (const s of st.sends) talkSend(s.id, 'wait') },
+    onSpeech: () => { spoke = true; for (const s of st.sends) { waited.set(s.id, Date.now()); talkSend(s.id, 'wait') } },
     // Nothing said: the conversation's over, or, listening while a send waited, it goes on.
     onQuiet: () => { set({ follow: false }); if (sends) afterSpeaking(); else endTalk() },
   }, Date.now())
 }
 
 // ---------- Sends held a moment ----------
-// Each one new is said first, on the device you're talking on. While you're talking (or what you
-// said is being turned into text), each waits for your words: they may be "stop".
+// Each one new is said first, on the device you're talking on, and goes no sooner than three seconds after it has
+// been heard to its end and it's listening for "stop" (the computer holds it till it's told: server/talk.js). Cut
+// short, by you talking say, it's said again. While you're talking (or what you said is being turned into text),
+// each waits for your words: they may be "stop".
 const waited = new Map() // a send's id -> when it was last asked to wait
-function sendsNow(list) {
-  for (const s of list) {
-    if (announced.has(s.id)) continue
-    announced.add(s.id)
-    // (Said over any listening for a follow-up, which starts again once it's been heard: afterSpeaking.)
-    if (st.open && st.voice) { dropFollow(); voice.add(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, { first: true }) }
+const saying = new Set() // those being said, or about to be
+const heardOut = new Set() // those heard to their end, not told to the computer yet
+let went = null // the last gone from the card, but not from here: { id, to, at }
+let mine = new Set() // those stopped, or sent, here
+function announce(s) {
+  if (!st.voice) { announced.add(s.id); talkSend(s.id, 'said'); return } // (it's in the card)
+  saying.add(s.id)
+  dropFollow()
+  voice.add(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, {
+    first: true,
+    ended: (how) => { saying.delete(s.id); if (how !== 'stopped') { announced.add(s.id); heardOut.add(s.id) } },
+  })
+}
+// They've been heard, and it's listening, or won't be.
+function saidNow() { for (const id of heardOut) talkSend(id, 'said'); heardOut.clear() }
+// What sounds like a no, with something about to go, or only just gone. Whether that's all there was to it.
+async function noTo(text) {
+  if (!saysNo(text)) return false
+  if (st.sends.length) {
+    const list = st.sends
+    const only = onlyNo(text, list.map((s) => s.to).join(' '))
+    const r = await Promise.all(list.map((s) => talkSend(s.id, 'stop')))
+    voice.add(stopSaid(r, list), { first: true })
+    return only
   }
+  // (Not when it has just asked something: that's what "no" answers.)
+  if (!went || Date.now() - went.at > 8000 || /[?？]\s*$/.test(st.answer) || !onlyNo(text, went.to)) return false
+  const s = went
+  went = null
+  voice.add(stopSaid([await talkSend(s.id, 'stop')], [s]), { first: true })
+  return true
+}
+const goneSaid = (to) => t('That had already gone to {to}. You can ask me to tell it to stop.', { to })
+// What became of stopping them, once the computer has said.
+function stopSaid(r, list) {
+  const at = (how) => list[r.indexOf(how)]?.to
+  return at('gone') ? goneSaid(at('gone')) : at('failed') ? t('I couldn\'t reach your computer to stop it, so it may have gone to {to}.', { to: at('failed') }) : t('Stopped.')
+}
+function sendsNow(list) {
+  const left = st.sends.find((s) => !list.some((x) => x.id === s.id) && !mine.has(s.id))
+  if (left) went = { id: left.id, to: left.to, at: Date.now() }
   const m = micState()
-  if (m.target?.kind === 'talk' && m.phase !== 'idle' && !m.target.auto) {
+  const yours = m.target?.kind === 'talk' && m.phase !== 'idle' && (!m.target.auto || spoke)
+  if (st.open && !yours && st.phase !== 'asking') for (const s of list) if (!announced.has(s.id) && !saying.has(s.id)) announce(s)
+  if (yours) {
     for (const s of list) if (Date.now() - (waited.get(s.id) || 0) > 2000) { waited.set(s.id, Date.now()); talkSend(s.id, 'wait') }
   }
   if (JSON.stringify(list.map((s) => s.id)) !== JSON.stringify(st.sends.map((s) => s.id)) || list.length) set({ sends: list })
 }
 // The fleet's, as every window is told them: at once, where asking (tick) can be most of a hold late.
 export const heldSends = (list) => { if (st.open) sendsNow(list || []) }
-// Stop, Send now, or wait (you're talking): a person's only, as the computer checks.
+// Stop, Send now, wait (you're talking) or said: a person's only, as the computer checks. 'ok', 'gone' (it had
+// gone already) or 'failed' (the computer couldn't be asked; it stays in the card).
 export async function talkSend(id, what) {
-  const r = await api(`/talk/sends/${encodeURIComponent(id)}`, { method: 'POST', body: { do: what } }).catch(() => null)
+  if (what === 'stop' || what === 'now') mine.add(id)
+  const r = await api(`/talk/sends/${encodeURIComponent(id)}`, { method: 'POST', body: { do: what } }).catch((e) => (e?.status === 404 ? 'gone' : 'failed'))
   if (r?.sends) set({ sends: r.sends })
-  else if (what !== 'wait') set({ sends: st.sends.filter((s) => s.id !== id) })
-  return !!r
+  else if (r === 'gone') set({ sends: st.sends.filter((s) => s.id !== id) })
+  else mine.delete(id)
+  return r === 'gone' || r === 'failed' ? r : 'ok'
 }
 
 // ---------- Reports said aloud ----------
@@ -348,5 +397,7 @@ onMic(() => {
   const m = micState()
   const on = m.phase === 'opening' || m.phase === 'listening'
   if (on && voice.busy() && !m.target?.auto) stopVoice()
+  // (It listens now, or can't: the seconds they have to stop what it said it's sending start.)
+  if (heardOut.size && (m.phase === 'listening' || m.phase === 'idle')) saidNow()
   if (st.follow && m.phase !== 'idle' && !(on && m.target?.auto)) set({ follow: false })
 })
