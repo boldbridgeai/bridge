@@ -39,7 +39,7 @@ import { asidesOf } from './chief.js'
 const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
 let o = {
   cfg: {}, chiefDir: null, you: () => 'the user', fleet: async () => ({ agents: [] }), agentOf: async () => null, computer: () => true,
-  bots: () => [], botMemory: null, botsOn: () => false, skillHomes: () => [], vault: () => null, changed: () => {},
+  bots: () => [], botMemory: null, botsOn: () => false, skillHomes: () => [], vault: () => null, changed: () => {}, wasRunning: () => false,
 }
 export function configure(opts = {}) { o = { ...o, ...opts }; loadKept() }
 
@@ -592,8 +592,19 @@ const inChiefs = (cwd) => !!o.chiefDir && !!cwd && path.resolve(cwd) === path.re
 export const isChief = (pane, agent) => !!agent?.chief || chiefPanes.has(pane) || inChiefs(agent?.cwd)
 // (Known from then on: what's typed there next says only which pane, and no look at the fleet may have
 // come between.)
-export function seen(pane, agent) { const is = isChief(pane, agent); if (is) chiefPanes.add(String(pane)); return is }
-const turnOf = (from, at, agent) => ({ from, at, agent, base: { ...kept }, seen: false, asking: false, over: null })
+// (started: just started, by index.js.)
+export function seen(pane, agent, { started = false } = {}) { const is = isChief(pane, agent); if (is) started ? chiefPanes.add(String(pane)) : know(String(pane)); return is }
+// One that was running before this server started (Bridge AI updated, say, its agents carrying on): what's
+// in its box isn't known, and may be a program's, noted by the server before (origin.js stray), so it's
+// as if it were until the box is seen empty.
+function know(pane) {
+  if (chiefPanes.has(pane)) return
+  chiefPanes.add(pane)
+  if (o.wasRunning?.(pane) && !origin.of(pane)) origin.stray(pane)
+}
+// (page: your line came from Bridge AI's own page where there's no app, which project memory doesn't
+// take as you: origin.js.)
+const turnOf = (from, at, agent, page = false) => ({ from, page, at, agent, base: { ...kept }, seen: false, over: null })
 const atWork = (from) => [...turns.values()].some((t) => t.from === from)
 const yourTurn = (pane) => { const t = turns.get(String(pane)); return t?.from === 'person' && !t.page }
 // Whether a Chief of Staff is still at work on something no person sent, as a line of yours is about to
@@ -644,15 +655,17 @@ origin.onSubmit((pane, rec, agent) => {
   turns.set(pane, turnOf(from, at, who, rec.from === 'page'))
 })
 // Whether there's something to look for: index.js looks at the fleet meanwhile, a page open or not.
-export const watching = () => telling.size > 0 || empty.size > 0 || turns.size > 0 || doubt.size > 0 || going.size > 0 || quiet.size > 0
+let looked = false // (once as it starts too, for what was in a box before: know)
+export const watching = () => !looked || telling.size > 0 || empty.size > 0 || turns.size > 0 || doubt.size > 0 || going.size > 0 || quiet.size > 0
 // Each look at the fleet (index.js): a turn is over once its thread is no longer at work; a thread
 // at work on nothing that went in to it is on a turn no person sent.
 export function observe(f) {
+  looked = true
   if (!loadKept()) return
   if (keptSig !== sigOf(KEPT_FILE())) saveKept() // (changed or deleted while it runs: written again)
   const chiefs = (f?.agents || []).filter((a) => a.chief)
   for (const a of chiefs) {
-    chiefPanes.add(a.paneId)
+    know(a.paneId)
     if (a.restarting) continue
     const busy = isBusy(a)
     let t = turns.get(a.paneId)

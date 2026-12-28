@@ -377,6 +377,8 @@ agentMemory.configure({
   // (Who's a person here, whether there's an app to be one in, and the files as Bridge AI makes them.)
   person: (req) => personHere(req), noApp: () => windowkey.noneNow(), appKnown: () => windowkey.knownSoon(), thisName: () => relay.thisName(),
   template: (name) => chiefTemplates(name, cfg),
+  // (Whether a pane's agent was running before this server was. One it's reopening starts anew.)
+  wasRunning: (pane) => { const w = rt.whence?.(pane); return !w?.unknown && !(w?.startedAt >= performance.timeOrigin) },
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
   changed: memoryTold,
@@ -2587,6 +2589,7 @@ async function typesIn(who, pane, steps, type) {
 // with it. What showed there comes back, for the app to give back. One that can't be told to be empty
 // keeps its note: your line is 'typed' then, and Chief of Staff is told so with it (told).
 async function clearStray(paneId, agent, from = origin.current()) {
+  agentMemory.seen(paneId, agent)
   const note = origin.strayed(paneId)
   if (!note || !MINE.has(from)) return null
   const r = await emptied(rt, paneId, agent?.kind, note.n).catch(() => null)
@@ -2846,7 +2849,7 @@ async function startChief({ prompt, said } = {}) {
   // Next to its threads, if any are open.
   const home = f.agents.find((a) => a.chief)?.workspaceId
   const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', ...(prompt ? { prompt: told({ chief: true }, prompt), noteAs: said ?? prompt } : {}), env: { BRIDGE_THREAD: 'main' } })
-  agentMemory.seen(out.paneId, { chief: true })
+  agentMemory.seen(out.paneId, { chief: true }, { started: true })
   counts.add('chief.started')
   counts.first('chief')
   pushFleet()
@@ -2869,7 +2872,7 @@ app.post('/api/chief/threads', wrap(async (req) => {
   const id = threads.reserve()
   try {
     const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: name, workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', prompt: told({ chief: true }, String(req.body?.prompt || '').trim()) || undefined, env: { BRIDGE_THREAD: id } })
-    agentMemory.seen(out.paneId, { chief: true })
+    agentMemory.seen(out.paneId, { chief: true }, { started: true })
     threads.started(id, { paneId: out.paneId, session: f.session })
     counts.add('chief.threads')
     counts.first('chief')
