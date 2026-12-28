@@ -619,24 +619,26 @@ export function youWrote(req, what, text, was = null) {
 export const isYours = (what, text) => loadYours().wrote.get(what) === sha(text)
 // A line as its agent's log has it and as it went in, alike: without what Chief of Staff is told with it,
 // the tags of a paste, its spaces, or its files, which each agent writes its own way. files: what's
-// said to be one, which may be any words at all, so it's yours only as one you attached or named.
+// said to be one, which may be any words at all, so it's yours only as one you attached or named. (Characters
+// nobody sees are part of it, as an agent reads them.)
 const hash = (s) => sha(s).slice(0, 32)
 const PICTURE = /\[Image: source: ([^\]\n]+)\]|(?<=\s|^)((?:~|\.{0,2})\/\S+\.(?:png|jpe?g|gif|webp))(?=\s|$)/gi
 function lineOfYours(text) {
   const files = []
-  const words = withoutTold(unpaste(plainText(text))).replace(/<image name=\[Image #\d+\]>|<\/image>|\[Image #\d+\]/g, ' ')
+  const words = withoutTold(unpaste(text)).replace(/<image name=\[Image #\d+\]>|<\/image>|\[Image #\d+\]/g, ' ')
     .replace(/(^|\n)[ \t]*Attached:([^\n]*)/g, (_, pre, list) => { files.push(...list.split(/\s+/)); return pre })
     .replace(PICTURE, (_, source, file) => { files.push(...(source || file).split(/\s+/)); return '' })
   return [hash(words.replace(/\s+/g, '')), ...files.filter(Boolean).map((f) => hash(`file ${f}`))]
 }
 export const sameLine = (a, b) => lineOfYours(a).join() === lineOfYours(b).join()
-// A line that went in to a Chief of Staff, by who it's from, in the ways its log may have it.
+// A line that went in to a Chief of Staff, by who it's from, in the ways its log may have it: with the
+// characters nobody sees taken out too, as from the start of an agent (shared/plaintext.js).
 export function wentIn(pane, from, ...texts) {
   const m = loadYours()
   const n = m.back.length
   if (from === 'quoted') m.back = m.back.filter((x) => x.pane !== String(pane) || !texts.some((t) => origin.keeps(x.text, t)))
   let more = m.back.length !== n
-  if (origin.mine(from)) for (const h of texts.filter(Boolean).flatMap(lineOfYours)) { more ||= !m.said.has(h); m.said.delete(h); m.said.add(h) }
+  if (origin.mine(from)) for (const h of texts.filter(Boolean).flatMap((t) => [...new Set([t, plainText(t)])]).flatMap(lineOfYours)) { more ||= !m.said.has(h); m.said.delete(h); m.said.add(h) }
   if (more) saveYours()
 }
 // at: when it went in, by its log (ms; asked for only when its words don't say).
