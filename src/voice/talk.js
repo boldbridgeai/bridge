@@ -287,7 +287,16 @@ function afterSpeaking() {
   if (turn?.done && st.phase === 'answered') followUp()
 }
 let spoke = false // someone's talking, while it listens by itself
+// Something else has a microphone open, in any window or on a phone ('meeting', 'dictation'; server/listening.js):
+// it never listens by itself then, and what it had begun to hear goes nowhere. Pressing Talk is still yours to do.
+let elsewhere = null
+export function setListening(what = null) {
+  if (what === elsewhere) return
+  elsewhere = what
+  if (what) { dropFollow(); saidNow() }
+}
 function followUp({ wait = FOLLOW_MS, sends = false } = {}) {
+  if (elsewhere) { saidNow(); return }
   set({ follow: true })
   spoke = false
   listen({

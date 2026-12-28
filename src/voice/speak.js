@@ -214,7 +214,7 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
           queue.shift()
           ahead(v)
           const s = await playSound(sound, { from: end ? end + (x.para ? PAUSE_PARA : PAUSE) : 0 })
-          if (me !== run) { s.stop(); return }
+          if (me !== run) { s.stop(); over([x], 'stopped'); return }
           now = { text: x.text, heard: s.heard, stop: s.stop, of: [x] }
           await s.done
           if (me !== run) return

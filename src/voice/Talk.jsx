@@ -3,7 +3,7 @@ import Icon from '../components/Icon.jsx'
 import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
 import { parseKey, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
 import { useKeyStatus, talkKeyNow, talkKeyLabel, keyLost, keyStatus } from './key.js'
-import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, sayAgain, talkSend, configureTalk, talkState, getVoice, plainVoice } from './talk.js'
+import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, setListening, sayAgain, talkSend, configureTalk, talkState, getVoice, plainVoice } from './talk.js'
 import { forCard } from './ear.js'
 import { usePoll, cloudOnly } from '../api.js'
 import { t } from '../i18n/index.js'
@@ -156,12 +156,13 @@ function VoiceOffer({ offer: o }) {
 
 // The card: over whatever you're on, never taking you from it. With it closed, the sends held a
 // moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
-export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys = null }) {
+export function TalkCard({ phone = false, sends = NONE, elsewhere = null, onOpenChief = null, keys = null }) {
   const s = useTalk()
   const status = useKeyStatus()
   const mic = useDictation(ofTalk)
   const answerEl = useRef(null)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
+  useEffect(() => { setListening(elsewhere) }, [elsewhere])
   useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
   if (!s.open) {
     if (!sends.length) return null
