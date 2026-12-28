@@ -31,7 +31,7 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import { t, tx } from '../i18n/index.js'
 import { KillSwitch } from '../../shared/screenpilot.js'
-import { press, release, releaseEnd, finish, cancel as cancelDictation, targetFromFocus, useDictation, getState } from '../dictation/controller.js'
+import { press, tap, releaseEnd, finish, cancel as cancelDictation, targetFromFocus, useDictation, getState } from '../dictation/controller.js'
 import { micBlocked } from '../audio/pcm.js'
 import { fixScreen } from './ScreenUse.jsx'
 import { where } from './settings/search.js'
@@ -130,8 +130,7 @@ function Mic({ field, label, onWords, onListening }) {
     if (!el) return
     el.focus()
     mine.current = true
-    await press(targetFromFocus())
-    release()
+    await tap(targetFromFocus())
   }
   return (
     <button type="button" className={`win-btn sp-mic-icon${on ? ' on' : ''}`} onClick={click} aria-pressed={on} aria-label={on ? t('Done Speaking') : label} title={on ? t('Done Speaking') : label}>
@@ -445,8 +444,7 @@ export default function ScreenPilot({ base = '', name = '', screenId = null, han
     el.value = ''
     setPrompt('')
     el.focus()
-    await press(targetFromFocus())
-    release()
+    await tap(targetFromFocus())
   }
   // Started as soon as nothing's missing; else the box says the first thing it waits on, once, and the
   // app brings it forward. Looked at on every render, so whatever's fixed meanwhile carries it on, for

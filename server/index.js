@@ -2520,7 +2520,7 @@ app.get('/api/talk', wrap(async (req) => {
   const t = await chatOf(mate).catch(() => null)
   const msgs = t?.messages || []
   const names = (p) => { const a = f.agents.find((x) => x.paneId === p); return a ? talkJs.nameOf(a) : null }
-  if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names })
+  if (turn) out.answer = talkJs.answerOf(msgs, turn.words, { names, since: turn.at })
   if (since) out.reports = talkJs.reportsOf(msgs, since)
   return out
 }))

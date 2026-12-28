@@ -106,6 +106,9 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Fixed**: Chat's diff of a file Antigravity CLI changed left out the quotes of a line that is wholly in quotes.
 - Antigravity CLI and Grok Build are checked against Chat every day, on their newest versions, as Claude Code and Codex are.
 - **The @ list stays still**: files, meetings and mail that answer late are added under the rows already there, and ticking one doesn't move the others. A tap could land on another row. Enter right after a word picks from that word's rows.
+- **Fixed**: Talk's card could go on saying the Chief of Staff was working on it after the answer was in its chat, and a chat could show the list of agents sent with what you said. Talk now says when no answer is coming, or when the Chief of Staff needs one from you, with **Open its chat**.
+- **Fixed**: Computer Use's microphone button stopped listening as soon as the microphone was on. It listens until you press it again.
+- **Fixed**: a long message you sent to Claude Code could be left out of ↑ in the message box, and show Claude Code's own tags in lists and search.
 - **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
 
 ### Security

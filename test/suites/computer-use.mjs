@@ -341,6 +341,33 @@ try {
     await ctx.close()
   })
 
+  // Its mic button, with a mic that takes a while to open, as a real one does.
+  await part('Say the task', async () => {
+    const { ctx, p, errors } = await desk('light', { before: async (c) => {
+      await voiced(c)
+      await c.addInitScript(() => {
+        const open = MediaDevices.prototype.getUserMedia
+        Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { value: async function (x) { await new Promise((r) => setTimeout(r, 1200)); return open.call(this, x) }, configurable: true, writable: true })
+      })
+    } })
+    await p.locator('.rail-nav-btn[data-place="computer-use"]').click()
+    await opened(p)
+    const mic = p.locator('.sp-goal .sp-mic-icon')
+    said.length = 0
+    said.push('open the notes app')
+    await mic.click()
+    ok(!!(await until(async () => (await mic.getAttribute('aria-pressed')) === 'true', 3000, 50)), 'clicked: it listens')
+    await p.waitForTimeout(4000)
+    ok((await mic.getAttribute('aria-pressed')) === 'true' && (await mic.getAttribute('aria-label')) === 'Done Speaking' && !(await p.locator('.sp-input').inputValue()), 'and goes on listening until it\'s clicked again, however long the mic took to open', { pressed: await mic.getAttribute('aria-pressed'), box: await p.locator('.sp-input').inputValue(), said: await p.evaluate(() => document.querySelector('.dict-dock')?.innerText || '') })
+    await shot(p, `${tag}computer-use-say-the-task`)
+    await mic.click()
+    ok(!!(await until(async () => /^open the notes app\.?$/i.test(await p.locator('.sp-input').inputValue()), 8000, 100)) && (await mic.getAttribute('aria-pressed')) === 'false', 'clicked again: the words are in the box', await p.locator('.sp-input').inputValue())
+    await p.locator('.sp-input').fill('')
+    await closeBox(p)
+    ok(!real(errors).length, 'no page errors', errors)
+    await ctx.close()
+  })
+
   // ---------- Remote Screen and Preview: for your other devices only ----------
   await part('Remote Screen and Preview, at the computer and from a phone', async () => {
     ok((await kit.api('/config')).features?.['remote-screen'] !== true, 'Remote Screen and Preview is off here')

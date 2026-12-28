@@ -46,6 +46,7 @@ import { STUDIO_FIRST, toStudio } from './files/fsapi.js'
 import { chatBlocks } from '../chatmd.js'
 import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
+import { unpaste } from '../../shared/plaintext.js'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -397,8 +398,10 @@ const REPORTED = /^\(Spoken report\) /
 // files as chips that open them.
 function UserText({ text, images = [], paneId }) {
   const [view, setView] = useState(null) // index into pics
-  const said = SAID.exec(String(text))
-  const split = splitAttached((said ? said[1] : String(text).replace(REPORTED, '')).replace(IMAGE_MARK, '').replace(PASTE_TAG, ''))
+  // (Its paste tags off first: they'd come before its mark, from another computer on an earlier version.)
+  const own = unpaste(text)
+  const said = SAID.exec(own)
+  const split = splitAttached((said ? said[1] : own.replace(REPORTED, '')).replace(IMAGE_MARK, ''))
   const body = split.body.trim()
   const pics = [
     ...images.map((im) => ({ src: `${BASE}/api/agents/${encodeURIComponent(paneId)}/image?uuid=${encodeURIComponent(im.uuid)}&i=${im.i}`, name: t('Pasted image') })),

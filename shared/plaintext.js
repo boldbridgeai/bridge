@@ -11,3 +11,7 @@
 // eslint-disable-next-line no-control-regex
 export const INVISIBLE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu
 export const plainText = (s) => String(s ?? '').replace(/\r\n?/g, '\n').replace(INVISIBLE, '')
+// Claude Code puts a long message (about 800 characters or more, typed in by Bridge AI as a paste is)
+// between <pasted_content id="…"> tags in its log. They aren't anyone's words: taken off as its log is
+// read, so a message is known by how it starts (Talk's, a handover's) and shows as it was written.
+export const unpaste = (s) => (String(s ?? '').includes('pasted_content') ? String(s).replace(/<pasted_content\b[^>\n]*>\n?/g, '').replace(/\n?<\/pasted_content\b[^>\n]*>/g, '') : String(s ?? ''))
