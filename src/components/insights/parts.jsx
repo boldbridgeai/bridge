@@ -65,13 +65,14 @@ export function Pick({ value, onPick, choices, label, className = '' }) {
 
 // The numbers, under what's worth telling: the days they're of (the same for the three tabs), a line of
 // figures, and the tab's charts and rows. children after figures.
-export function Numbers({ range, onRange, dates, busy, end, figures, className = '', children }) {
+// (spans: only these days can be picked.)
+export function Numbers({ range, spans = null, onRange, dates, busy, end, figures, className = '', children }) {
   return (
     <section className={`nm ${className}`} data-section="numbers" aria-label={t('The Numbers')}>
       <header className="nm-head">
         <h3>{t('The Numbers')}</h3>
         <div className="seg small-seg in-period" role="tablist" aria-label={t('Period')}>
-          {SPANS.map(([id, label]) => <button key={id} type="button" role="tab" data-period={id} aria-selected={range === id} aria-busy={(busy && range === id) || undefined} className={range === id ? 'on' : ''} onClick={() => onRange(id)}>{t(label)}</button>)}
+          {SPANS.filter(([id]) => !spans || spans.includes(id)).map(([id, label]) => <button key={id} type="button" role="tab" data-period={id} aria-selected={range === id} aria-busy={(busy && range === id) || undefined} className={range === id ? 'on' : ''} onClick={() => onRange(id)}>{t(label)}</button>)}
         </div>
         {dates && <span className="muted small in-range">{dates}</span>}
         <span className="in-bar-end">{end}</span>

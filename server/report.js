@@ -141,7 +141,7 @@ async function modelsFor(side, fresh = false) {
 }
 const named = (id, model) => ({ id, ...(model ? { model } : {}), local: o.ai.local(id), label: o.ai.name(id, model) })
 // ask: { who, takes } as you've just agreed to, or neither for the last report's own. -> { id, label,
-// local, takes: { id, model, label, local }, change: another provider than took them last }, or why not.
+// local, takes: { id, model, label, local }, before: who took them last, when that's another provider's }, or why not.
 async function pick(side, { who = null, takes = null } = {}, { fresh = false, propose = false } = {}) {
   const r = kept(side.id)
   const { can, not } = await modelsFor(side, fresh)
@@ -149,7 +149,7 @@ async function pick(side, { who = null, takes = null } = {}, { fresh = false, pr
   let id = who || r?.who || null
   if (!id && propose) { const first = await o.ai.first().catch(() => null); id = has(first) ? first : can[0]?.id || null }
   if (!id) throw Object.assign(fail(can.length ? 'Choose which model writes it first.' : not.length ? `${ask.listed(not)} can't be held to reading and answering only, so they aren't used for this. Sign in to Claude Code, run a model on this computer, or add a provider's key in Model Providers.` : 'Nothing can write it yet: sign in to Claude Code, run a model on this computer, or add a provider\'s key in Model Providers.', 409, can.length ? 'who' : 'model'), { data: { not } })
-  if (!has(id)) throw gone(id, id === r?.who ? r.model : null, 'writes')
+  if (!has(id)) throw Object.assign(gone(id, null, 'writes'), { can: can.map((m) => m.id) })
   // The note taker: the last report's, while its writer is the same; else the one proposed, which is
   // another provider's only once you've been shown it (takes).
   const was = r?.takes?.id ? r.takes : null
@@ -158,9 +158,9 @@ async function pick(side, { who = null, takes = null } = {}, { fresh = false, pr
   const agreed = !!mine || o.ai.provider(small.id) === o.ai.provider(id) || takes === small.id
   if (takes && takes !== small.id) throw fail('Which model takes the notes has changed since this was shown. Look at it again, then press Write It.', 409, 'changed')
   const use = agreed || propose ? small : await o.ai.small(id, { own: true })
-  if (!has(use.id)) throw gone(use.id, use.model, 'takes')
-  const change = was && o.ai.provider(was.id) !== o.ai.provider(use.id) ? o.ai.provider(use.id) : null
-  return { ...named(id), provider: o.ai.provider(id), takes: { ...named(use.id, use.model), provider: o.ai.provider(use.id) }, change, not }
+  if (!has(use.id)) throw Object.assign(gone(use.id, use.model, 'takes'), { can: can.map((m) => m.id) })
+  const before = was && o.ai.provider(was.id) !== o.ai.provider(use.id) ? o.ai.name(was.id, was.model) : null
+  return { ...named(id), provider: o.ai.provider(id), takes: { ...named(use.id, use.model), provider: o.ai.provider(use.id) }, before, not, can: can.map((m) => m.id) }
 }
 // The models one written with this would use: whose words go to, for a phone to be asked about first.
 export const goesTo = async (id, { side = null, takes = null } = {}) => { try { const w = await pick(sideOf(side), { who: id, takes }); return [...new Set([w.takes.id, w.id])] } catch { return [] } }
@@ -171,7 +171,7 @@ export async function plan(id = null, { side: at = null } = {}) {
   const { sessions } = await insights.scan({ last: true })
   const talks = talksOf(sessions, side)
   let w
-  try { w = await pick(side, { who: id }, { propose: true }) } catch (e) { return { ok: false, why: e.code === 'missing' ? 'missing' : 'model', text: e.message, ...(e.data || {}), who: id, reads: talks.length, of: talks.length } }
+  try { w = await pick(side, { who: id }, { propose: true }) } catch (e) { return { ok: false, why: e.code === 'missing' ? 'missing' : 'model', text: e.message, ...(e.data || {}), ...(e.can ? { can: e.can } : {}), who: id || kept(side.id)?.who || null, reads: talks.length, of: talks.length } }
   const all = notes(side.id), most = await room(w), p = await pace(w.takes)
   const { todo, used, of } = choose(talks, all, { p, most, since: kept(side.id) ? Date.parse(kept(side.id).at) : null })
   const sets = ask.batches(todo, p)
@@ -179,9 +179,9 @@ export async function plan(id = null, { side: at = null } = {}) {
   const writes = Math.min(most, ask.WRITER_BASE + 1500 + used.length * ask.NOTE) + (w.id === 'cli:claude' ? 800 : 0) + WRITTEN
   const small = w.local && most < LEAST - 4000
   return {
-    ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: w.local, takes: w.takes.id, reader: w.takes.label === w.label ? null : w.takes.label,
-    ...(o.ai.provider(w.takes.id) !== o.ai.provider(w.id) || w.change ? { elsewhere: w.takes.provider } : {}), not: w.not,
-    ...(w.id === 'cli:claude' || w.takes.id === 'cli:claude' ? { account: side.name } : {}),
+    ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: w.local && w.takes.local, takes: w.takes.id, can: w.can, reader: w.takes.label === w.label ? null : w.takes.label,
+    ...(w.takes.provider !== w.provider || w.before ? { elsewhere: w.takes.provider } : {}), ...(w.before ? { before: w.before } : {}), not: w.not,
+    ...(side.several && (w.id === 'cli:claude' || w.takes.id === 'cli:claude') ? { account: side.name } : {}), meetings: isUsual(side) && o.met(),
     tokens: reads + writes, new: todo.length, reads: used.length, of,
   }
 }

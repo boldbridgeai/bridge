@@ -143,8 +143,10 @@ export function fromModel(s, { data, you }) {
   return { ...r, at: s.at, by: s.by, from: s.from, to: s.to, n: s.n, glance: glanceOf(r, didIn(s.areas.length ? [] : areas), given), later: null }
 }
 
+// (A model's: how many conversations it read, and of how many when there wasn't room for them all.)
+const talked = (n) => (n === 1 ? t('1 conversation') : t('{n} conversations', { n: num(n) }))
 export const counted = (n) => [
-  n.sessions > 0 && (n.sessions === 1 ? t('1 conversation') : t('{n} conversations', { n: num(n.sessions) })),
+  n.of > 0 ? n.read > 0 && (n.read < n.of ? t('{read} of {n} conversations', { read: num(n.read), n: num(n.of) }) : talked(n.read)) : n.sessions > 0 && talked(n.sessions),
   n.meetings > 0 && (n.meetings === 1 ? t('1 meeting') : t('{n} meetings', { n: num(n.meetings) })),
 ].filter(Boolean).join(t(' and '))
 export const when = (at) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? t('today') : d === 1 ? t('yesterday') : d < 7 ? new Date(at).toLocaleDateString(locale(), { weekday: 'long' }) : shortDay(at) }

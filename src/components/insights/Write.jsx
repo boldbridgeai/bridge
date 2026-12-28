@@ -6,56 +6,80 @@ import { ask, known } from '../../known.js'
 import { t } from '../../i18n/index.js'
 import { Dialog } from '../meetings/tools.jsx'
 import { fmtTokens } from '../Usage.jsx'
-import { num, shortDay } from './week.js'
+import { num, shortDay, notHere } from './week.js'
+import { listed } from './says.js'
+import { on } from './side.js'
 import { counted, when } from './report.js'
 
 // Having Overview's report written (server/report.js), over the report itself: the offer, on a row of its
-// own, with what it adds, who would write it and about how many tokens they'd be given; what goes to them,
-// said before the first is asked for (Ask); how far it's got, with Stop; and why it couldn't be, with the
-// last good one still on the page. Opening the page asks no model anything.
+// own, with what it adds, who would write it and about how many tokens it takes; what goes to them, said
+// before the first is asked for (Ask); how far it's got, with Stop; and why it couldn't be, with the last
+// good one still on the page. Opening the page asks no model anything, and only the ones named are ever
+// asked: one that isn't there is said (Missing), and another is yours to choose.
 const PATH = '/insights/story'
 const tokens = (n) => fmtTokens(Math.round(n / 1000) * 1000).replace(/\.0+(?=[KMB])/, '').replace(/\.\d(?=K)/, '')
+const list = (xs) => listed(xs || [])
 
 // What's kept, looked at again every few seconds while one is being written. set: the answer to something
-// pressed here, until the next look. plan: what one now would take; asking: whether what goes is shown.
-export function useWriting() {
+// pressed here, until the next look. plan: what one now would take, look: worked out again; asking: whether
+// what goes is shown; side: whose side of your work (side.js).
+export function useWriting(side = '') {
   const [busy, setBusy] = useState(false)
-  const { data, error, refresh } = usePoll(PATH, busy ? 1500 : 5 * 60 * 1000)
+  const { data, error, refresh } = usePoll(on(PATH, side), busy ? 1500 : 5 * 60 * 1000)
   const [newer, setNewer] = useState(null)
   const [plan, setPlan] = useState(null)
   const [asking, setAsking] = useState(false)
-  const [err, setErr] = useState(null)
+  const [err, setErr] = useState(null) // { text, code, model }
   useEffect(() => { setNewer(null) }, [data])
   const now = newer || data
   useEffect(() => { setBusy(!!now?.job) }, [now])
   // (Only when there's something for one to read: the first, or what's new since.)
   const wanted = !!now && !now.job && now.words && (now.report ? now.new > 0 : now.reads >= LEAST)
-  const stamp = `${now?.report?.at || ''}:${now?.new ?? ''}:${now?.reads ?? ''}`
-  useEffect(() => { let on = true; if (wanted) api(`${PATH}/plan`).then((p) => on && setPlan(p), () => {}); return () => { on = false } }, [wanted, stamp])
-  const press = useCallback(async (path, body) => { setErr(null); try { setNewer(await api(`${PATH}${path}`, { method: 'POST', body })); return true } catch (e) { setErr(e.message); return false } }, [])
-  return { data: now, error, refresh, set: setNewer, plan, asking, setAsking, err, press }
+  const stamp = `${side}:${now?.report?.at || ''}:${now?.new ?? ''}:${now?.reads ?? ''}`
+  const look = useCallback(() => api(on(`${PATH}/plan`, side)).then((p) => { setPlan(p); return p }, () => null), [side])
+  useEffect(() => { let here = true; if (wanted) api(on(`${PATH}/plan`, side)).then((p) => here && setPlan(p), () => {}); return () => { here = false } }, [wanted, stamp])
+  const press = useCallback(async (path, body) => { setErr(null); try { setNewer(await api(on(`${PATH}${path}`, side), { method: 'POST', body })); return true } catch (e) { setErr({ text: e.message, code: e.code || null, model: e.data?.model || null }); return false } }, [side])
+  return { data: now, error, refresh, set: setNewer, plan, look, asking, setAsking, err, setErr, press, side }
 }
 const LEAST = 3 // conversations worth reading, for a report to say more than the page does
 
 // Who wrote it, when and from what; or what the page goes by without one.
 export function By({ r, writing: { data, plan, press } }) {
-  if (!r.by) return counted(r.n) && <p className="rp-by">{t('From {what}, counted on this computer.', { what: counted(r.n) })}</p>
-  return (
+  const lost = data.unknown > 0 && data.sides?.length > 1 && <p className="rp-by" data-unknown>{data.unknown === 1 ? t('1 conversation isn\'t in any report: Bridge AI can\'t tell which account it was on.') : t('{n} conversations aren\'t in any report: Bridge AI can\'t tell which account they were on.', { n: num(data.unknown) })}</p>
+  if (!r.by) return <>{counted(r.n) && <p className="rp-by">{t('From {what}, counted on this computer.', { what: counted(r.n) })}</p>}{lost}</>
+  const again = !data.job && data.words && data.new > 0 && plan?.ok
+  return <>
     <div className="rp-by">
       <span>{t('Written {when} by {who}, from {what}.', { when: when(r.at), who: r.by, what: counted(r.n) })}</span>
-      {!data.job && data.words && data.new > 0 && plan?.ok && <span className="rp-new"><button type="button" className="btn small" data-write="again" onClick={() => press('', { who: plan.who })}><Icon name="refresh" size={12} /> {t('Bring It Up to Date')}</button> <span>{data.new === 1 ? t('1 conversation since, about {n} tokens', { n: tokens(plan.tokens) }) : t('{k} conversations since, about {n} tokens', { k: num(data.new), n: tokens(plan.tokens) })}</span></span>}
+      {again && <span className="rp-new">{data.may?.change && <button type="button" className="btn small" data-write="again" onClick={() => press('')}><Icon name="refresh" size={12} /> {t('Bring It Up to Date')}</button>} <span data-with>{data.new === 1 ? t('1 conversation since, about {n} tokens with {who}.', { n: tokens(plan.tokens), who: list([plan.by, plan.reader].filter(Boolean)) }) : t('{k} conversations since, about {n} tokens with {who}.', { k: num(data.new), n: tokens(plan.tokens), who: list([plan.by, plan.reader].filter(Boolean)) })}{!data.may?.change && data.may && ` ${notHere(data.may, t('It\'s brought up to date'))}`}</span></span>}
     </div>
-  )
+    {lost}
+  </>
 }
 
 const settings = (section) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section } }))
 const WITHOUT = {
   closed: () => t('Bridge AI closed while the report was being written. What was read so far is kept, so it carries on from there.'),
 }
+// The model it was to be written with, or that takes the notes, isn't there: nothing went anywhere. Tried
+// again as it was, or another chosen, by you.
+function Missing({ text, alone, onAgain, onOther }) {
+  return (
+    <div className="rp-write" role="alert" data-missing>
+      <div><b>{text}</b><p>{alone ? t('No other model was asked in its place. It\'s looked for again every hour.') : t('No other model was asked in its place.')}</p></div>
+      <span className="rp-acts"><button type="button" className="btn" data-write="try" onClick={onAgain}>{t('Try Again')}</button><button type="button" className="ghost-btn" data-write="other" onClick={onOther}>{t('Choose Another…')}</button></span>
+    </div>
+  )
+}
 // The row over the report: one at a time of how far it's got, why it couldn't be written, and the offer.
 export function Writing({ writing }) {
-  const { data, plan, asking, setAsking, err, press } = writing
+  const { data, plan, look, asking, setAsking, err, setErr, press } = writing
   const { job, error } = data
+  const [last, setLast] = useState(null) // what was asked for last, for Try Again
+  const may = data.may?.change !== false
+  const send = async (body) => { setLast(body); return press('', body) }
+  const gone = err?.code === 'missing' ? err.text : !data.job && error?.code === 'missing' ? error.text : !data.job && data.report && data.new > 0 && plan?.why === 'missing' ? plan.text : null
+  const again = async () => { if (err || !plan || plan.why !== 'missing') return send(err ? last : undefined); setErr(null); const p = await look(); if (p?.ok && error) press('') }
   const row = job ? (
     <div className="rp-write" role="status" data-writing={job.phase}>
       <div>
@@ -65,13 +89,16 @@ export function Writing({ writing }) {
       </div>
       <button type="button" className="btn" data-stop onClick={() => press('/stop')}>{t('Stop')}</button>
     </div>
-  ) : error ? (
-    <div className="rp-write" role="alert" data-failed={error.code || ''}>
+  ) : gone && may ? <Missing text={gone} alone={!err && !!error?.alone} onAgain={again} onOther={() => { setErr(null); setAsking(true) }} />
+  : error || data.gaveUp ? (
+    <div className="rp-write" role="alert" data-failed={error?.code || ''} data-gave-up={data.gaveUp ? '' : undefined}>
       <div>
-        <b>{data.report ? t('The report couldn\'t be brought up to date') : t('The report couldn\'t be written')}</b>
-        <p>{WITHOUT[error.code]?.() || error.text}</p>
+        <b>{data.gaveUp ? t('It isn\'t brought up to date each week any more') : data.report ? t('The report couldn\'t be brought up to date') : t('The report couldn\'t be written')}</b>
+        {data.gaveUp && <p>{t('It was tried 4 times, the last on {date}. Bring it up to date yourself and it goes on each week from then.', { date: shortDay(data.gaveUp) })}</p>}
+        {error && <p>{WITHOUT[error.code]?.() || error.text}{error.alone && !data.gaveUp ? ` ${t('It\'s tried again by itself in a few days.')}` : ''}</p>}
+        {!may && <p>{notHere(data.may, t('It\'s tried again'))}</p>}
       </div>
-      <button type="button" className="btn" data-write="try" onClick={() => setAsking(true)}>{t('Try Again…')}</button>
+      {may && <button type="button" className="btn" data-write="try" onClick={() => setAsking(true)}>{t('Try Again…')}</button>}
     </div>
   ) : data.report || data.reads < LEAST ? null : !data.words ? (
     <div className="rp-write" data-offer="off">
@@ -80,45 +107,53 @@ export function Writing({ writing }) {
     </div>
   ) : plan?.why === 'model' ? (
     <div className="rp-write" data-offer="model">
-      <div><b>{t('Have the full report written')}</b><p>{ADDS()} {t('Sign in to an agent or add a model first.')}</p></div>
+      <div><b>{t('Have the full report written')}</b><p>{ADDS()} {plan.text}</p></div>
       <button type="button" className="btn" onClick={() => settings('providers')}><Icon name="layers" size={13} /> {t('Model Providers')}</button>
     </div>
   ) : plan ? (
     <div className="rp-write" data-offer>
-      <div><b>{ADDS()}</b><p>{plan.reader ? t('{who} writes it and {reader} takes the notes: about {n} tokens.', { who: plan.by, reader: plan.reader, n: tokens(plan.tokens) }) : t('{who} writes it, from about {n} tokens.', { who: plan.by, n: tokens(plan.tokens) })}</p></div>
-      <button type="button" className="btn primary" data-write="first" onClick={() => setAsking(true)}><Icon name="wand" size={13} /> {t('Write the Full Report…')}</button>
+      <div><b>{ADDS()}</b><p>{plan.reader ? t('{who} writes it and {reader} takes the notes: about {n} tokens.', { who: plan.by, reader: plan.reader, n: tokens(plan.tokens) }) : t('{who} writes it: about {n} tokens.', { who: plan.by, n: tokens(plan.tokens) })}{may ? '' : ` ${notHere(data.may, t('It\'s written'))}`}</p></div>
+      {may && <button type="button" className="btn primary" data-write="first" onClick={() => setAsking(true)}><Icon name="wand" size={13} /> {t('Write the Full Report…')}</button>}
     </div>
   ) : null
   return <>
     {row}
-    {err && <p className="error-text small" role="alert">{err}</p>}
-    {asking && <Ask writing={writing} onClose={() => setAsking(false)} />}
+    {err && err.code !== 'missing' && <p className="error-text small" role="alert">{err.text}</p>}
+    {asking && may && <Ask writing={{ ...writing, send }} onClose={() => setAsking(false)} />}
   </>
 }
 const ADDS = () => t('What got done, where agents went wrong in your own words, and rules and prompts made from it.')
 
-// What goes to whom, and for how much, before it goes.
+// What goes to whom, and for how much, before it goes. Only models that can be held to reading and
+// answering are listed (plan.can), and the others said in a line.
 function Ask({ writing, onClose }) {
-  const { data, press } = writing
+  const { data, send, side } = writing
   const [items, setItems] = useState(() => known('/chat/models')?.models || null)
   const [who, setWho] = useState(null)
   const [plan, setPlan] = useState(writing.plan)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [n, setN] = useState(0)
   useEffect(() => { ask('/chat/models').then((r) => setItems(r.models || []), () => setItems((x) => x || [])) }, [])
-  useEffect(() => { let on = true; setErr(null); api(`${PATH}/plan${who ? `?who=${encodeURIComponent(who)}` : ''}`).then((p) => on && setPlan(p), (e) => on && setErr(e.message)); return () => { on = false } }, [who])
-  const write = async () => { setBusy(true); if (await press('', { who: plan.who })) onClose(); else { setBusy(false); onClose() } }
+  useEffect(() => { let here = true; setErr(null); api(on(`${PATH}/plan${who ? `?who=${encodeURIComponent(who)}` : ''}`, side)).then((p) => here && setPlan(p), (e) => here && setErr(e.message)); return () => { here = false } }, [who, n, side])
+  const write = async () => { setBusy(true); await send({ who: plan.who, takes: plan.takes }); onClose() }
   const stale = !!who && plan?.who !== who
+  const shown = items && plan?.can ? items.filter((m) => plan.can.includes(m.id)) : items
   return (
     <Dialog title={data.report ? t('Write the Report Again') : t('Write the Full Report')} onClose={onClose}>
       <div className="mt-fix rp-ask">
-        <label className="rp-who"><span>{t('Written by')}</span><ModelSelect label={t('Written by')} value={who || plan?.who || ''} onChange={setWho} items={items} /></label>
-        {plan?.why === 'small' ? <p className="error-text small" role="alert">{t('{who} reads too little at a time to write this. Pick another model.', { who: plan.by })}</p>
+        <label className="rp-who"><span>{t('Written by')}</span><ModelSelect label={t('Written by')} value={who || plan?.who || ''} onChange={setWho} items={shown} /></label>
+        {plan?.not?.length > 0 && <p className="muted small" data-left-out>{t('{names} can\'t be held to reading and answering only, so what you said isn\'t given to them.', { names: list(plan.not) })}</p>}
+        {plan?.why === 'missing' ? <div role="alert" data-missing><p className="error-text small">{plan.text}</p><button type="button" className="btn small" data-write="look" onClick={() => setN(n + 1)}>{t('Try Again')}</button></div>
+          : plan?.why === 'model' ? <p className="error-text small" role="alert">{plan.text}</p>
+          : plan?.why === 'small' ? <p className="error-text small" role="alert">{t('{who} reads too little at a time to write this. Pick another model.', { who: plan.by })}</p>
           : plan?.ok && <div className="rp-goes" data-goes aria-busy={stale || undefined}>
-            <p>{plan.reader ? t('{reader} is given a little of each conversation: what you asked and how the agent answered, cut short. {who} writes the report from its notes, what was counted here, the names of your projects and files with the rules they have, and your meetings: what they\'re called, who was in them and their action items.', { reader: plan.reader, who: plan.by })
-              : t('{who} is given a little of each conversation: what you asked and how the agent answered, cut short. It writes the report from that, what was counted here, the names of your projects and files with the rules they have, and your meetings: what they\'re called, who was in them and their action items.', { who: plan.by })}</p>
-            <p>{plan.local ? t('It all stays on this computer.') : t('Keys and passwords are taken out first, and nothing goes to anyone else.')}</p>
-            <p><b>{t('About {n} tokens', { n: tokens(plan.tokens) })}</b>{plan.new < plan.reads ? ` ${plan.new === 0 ? t('with no conversation to read again.') : plan.new === 1 ? t('with 1 conversation to read. The rest are read already.') : t('with {k} conversations to read. The rest are read already.', { k: num(plan.new) })}` : ` ${t('for {k} conversations. The next one reads only what\'s new.', { k: num(plan.reads) })}`}</p>
+            <p>{plan.reader ? t('{reader} is given a little of each conversation: what you asked and how the agent answered, cut short. {who} writes the report from its notes, with some of your own words, what was counted here, and the names of your projects and files with the rules they have.', { reader: plan.reader, who: plan.by })
+              : t('{who} is given a little of each conversation: what you asked and how the agent answered, cut short. It writes the report from that, what was counted here, and the names of your projects and files with the rules they have.', { who: plan.by })}{plan.meetings ? ` ${t('Your meetings\' names and action items go to it too.')}` : ''}</p>
+            {plan.elsewhere && <p data-elsewhere><b>{plan.before ? t('{reader} takes the notes, through {provider}. Last time that was {before}.', { reader: plan.reader || plan.by, provider: plan.elsewhere, before: plan.before }) : t('{reader} takes the notes, through {provider}: another provider than {who}\'s.', { reader: plan.reader || plan.by, provider: plan.elsewhere, who: plan.by })}</b></p>}
+            {plan.account && <p data-account>{t('Claude Code is asked on your account {name}, and on no other.', { name: plan.account })}</p>}
+            <p>{plan.local ? t('It all stays on this computer.') : t('Keys and passwords Bridge AI recognizes are taken out first, and nothing goes to anyone else.')}</p>
+            <p><b>{t('About {n} tokens', { n: tokens(plan.tokens) })}</b>{plan.new < plan.reads ? ` ${plan.new === 0 ? t('with no conversation to read again.') : plan.new === 1 ? t('with 1 conversation to read. The rest are read already.') : t('with {k} conversations to read. The rest are read already.', { k: num(plan.new) })}` : ` ${plan.reads < plan.of ? t('for {k} of {n} conversations, the newest and the longest.', { k: num(plan.reads), n: num(plan.of) }) : t('for {k} conversations.', { k: num(plan.reads) })} ${t('The next one reads only what\'s new.')}`}</p>
           </div>}
         {err && <p className="error-text small" role="alert">{err}</p>}
         <div className="mt-dialog-acts">
@@ -132,10 +167,10 @@ function Ask({ writing, onClose }) {
 
 // Asked once, under the first one.
 export function Each({ writing: { data, press } }) {
-  if (!data.report || data.asked || data.weekly || data.job) return null
+  if (!data.report || data.asked || data.weekly || data.job || data.may?.change === false) return null
   return (
     <div className="rp-write" data-each>
-      <div><b>{t('Bring it up to date each week?')}</b><p>{t('It reads only the conversations that are new. You can turn it off in the menu at the top.')}</p></div>
+      <div><b>{t('Bring it up to date each week?')}</b><p>{t('It reads only the conversations that are new, with {who}. You can turn it off in the menu at the top.', { who: list([...new Set([data.with?.who, data.with?.takes].filter(Boolean))]) || t('the same model') })}</p></div>
       <span className="rp-acts"><button type="button" className="btn" data-weekly onClick={() => press('/weekly', { on: true })}>{t('Each Week')}</button><button type="button" className="ghost-btn" onClick={() => press('/weekly', { asked: true })}>{t('Not Now')}</button></span>
     </div>
   )
@@ -145,8 +180,8 @@ export function Each({ writing: { data, press } }) {
 export function writingMenu({ data, press, setAsking }, onOld) {
   if (!data) return []
   return [
-    data.report && !data.job && data.words && { label: t('Write It Again…'), icon: 'wand', run: () => setAsking(true) },
-    data.report && { label: data.weekly ? t('Stop Bringing It Up to Date Each Week') : t('Bring It Up to Date Each Week'), icon: 'refresh', run: () => press('/weekly', { on: !data.weekly }) },
+    data.report && !data.job && data.words && data.may?.change !== false && { label: t('Write It Again…'), icon: 'wand', run: () => setAsking(true) },
+    data.report && (data.weekly || data.may?.change !== false) && { label: data.weekly ? t('Stop Bringing It Up to Date Each Week') : t('Bring It Up to Date Each Week'), icon: 'refresh', run: () => press('/weekly', { on: !data.weekly }) },
     data.old && { label: t('The Write-Up From {date}', { date: shortDay(data.old.at) }), icon: 'file', run: onOld },
   ]
 }

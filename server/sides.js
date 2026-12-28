@@ -18,7 +18,7 @@ export const MAIN = 'main'
 const real = (id) => !!id && id !== '?'
 
 // The sides as they're set now: [{ id, ids: the accounts on it, claude: the one it's read on, or null,
-// name }], MAIN first. at: what each space's name and id lead to.
+// name, several }], MAIN first.
 export function sides() {
   const spaces = spaceAccounts.all()
   const groups = []
@@ -43,7 +43,8 @@ export function sides() {
   const free = all.filter((id) => !taken.has(id))
   const dflt = accounts.defaultAccount('claude') || accounts.activeId('claude') || 'claude-default'
   const claude = !taken.has(dflt) ? dflt : free[0] || null
-  return [{ id: MAIN, ids: null, claude, name: claude ? accounts.nameOf('claude', claude) : 'Everything Else', spaces: [] }, ...own]
+  // (several: there's more than one Claude Code account, so which one is asked is worth saying.)
+  return [{ id: MAIN, ids: null, claude, name: claude ? accounts.nameOf('claude', claude) : 'Everything Else', spaces: [] }, ...own].map((x) => ({ ...x, several: all.length > 1 }))
 }
 // The side your default account is on: where what no space is known for goes, and your meetings.
 export const usual = (all = sides()) => { const d = accounts.defaultAccount('claude') || 'claude-default'; return all.find((x) => x.ids?.has(d))?.id || MAIN }

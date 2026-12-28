@@ -56,7 +56,7 @@ export function createFindings({ all, code, meetings }) {
     const found = every().filter((f) => f.tab !== 'meetings')
     return {
       report: all ? {
-        v: 2, at: wrote, by: 'Opus 5.5', reader: 'Haiku 5.5', who: 'cli:claude', from: new Date(on(31, 12)).toLocaleDateString('en-CA'), to: new Date(on(2, 12)).toLocaleDateString('en-CA'), n: { sessions: 98, meetings: 33, read: 91, left: 0 },
+        v: 2, at: wrote, by: 'Opus 5.5', reader: 'Haiku 5.5', who: 'cli:claude', from: new Date(on(31, 12)).toLocaleDateString('en-CA'), to: new Date(on(2, 12)).toLocaleDateString('en-CA'), n: { sessions: 98, meetings: 33, read: 91, of: 91 },
         findings: Object.fromEntries(found.map((f) => [`${f.id}:${f.key}`, f])),
         glance: {
           working: [{ text: 'Apple Pay is in the checkout, failed payments are tried again, and refunds have tests.' }],
@@ -80,13 +80,14 @@ export function createFindings({ all, code, meetings }) {
         prompts: [{ finding: 'clash:demo-clash' }, { title: 'Find what else is slow', text: 'The product page is faster now. Measure the five other pages people open most, with nothing cached, and list them slowest first with what takes the time on each. Don\'t change anything yet.', project: 'acme-shop', dir: shop.dir, cites: has('c6') }, { finding: 'start:demo-start' }],
         cites, used: { reader: { in: 0, out: 0, n: 0 }, writer: { in: 0, out: 0, n: 0 } }, dropped: {},
       } : null,
-      job: null, error: null, weekly: false, asked: true, who: null, words: true, reads: all ? 95 : 0, new: all ? 4 : null, old: null,
+      job: null, error: null, weekly: false, asked: true, who: null, words: true, reads: all ? 95 : 0, new: all ? 4 : null, old: null, with: { who: 'Claude Code', takes: 'Haiku 5.5' },
+      side: 'main', sides: [], may: { change: true, off: true, keepFirst: false, app: true, computer: 'this computer' },
     }
   }
   const is = (b) => view().list.find((f) => f.id === b?.id && f.key === b?.key) || fail('That isn\'t here any more', 404)
   return {
     view, story,
-    plan: () => ({ ok: true, who: 'cli:claude', by: 'Opus 5.5', local: false, reader: 'Haiku 5.5', tokens: 9000, new: 4, reads: 95 }),
+    plan: () => ({ ok: true, who: 'cli:claude', by: 'Opus 5.5', local: false, takes: 'cli:claude', reader: 'Haiku 5.5', can: null, not: [], meetings: true, tokens: 11000, new: 4, reads: 95, of: 95 }),
     storyRule: (b) => { const x = rules[Number(b?.i)]; if (!x || x.finding) fail('That isn\'t in the report any more', 404); const text = String(b?.text || '').trim() || fail('Say what the rule is'); x.saved = { projects: [x.where.name], text, at: iso(Date.now()) }; return { ...story(), saved: x.saved } },
     notNow: (b) => { away.add(is(b).id); return view() },
     rule: (b) => { const f = is(b); const text = String(b?.text || '').trim() || fail('Say what the rule is'); const own = rules.find((x) => x.finding === `${f.id}:${f.key}`); if (own) own.saved = { projects: [f.where.name], text, at: iso(Date.now()) }; else away.add(f.id); return { ...view(), saved: { projects: [f.where.name], text } } },

@@ -8,7 +8,7 @@ import { openProjectMemory } from '../memory/open.js'
 import { usePersisted } from '../layout.jsx'
 import { Weeks, time } from './charts.jsx'
 import { Part, Pick, Rows } from './parts.jsx'
-import { shortDay, num } from './week.js'
+import { shortDay, num, notHere } from './week.js'
 
 // Overview's More (Overview.jsx), closed until it's asked for: time saved, an estimate that says how it's
 // worked out; where you worked from; which agents and accounts, here and on your other computers; what the
@@ -191,9 +191,6 @@ function OverTime({ weeks }) {
 }
 
 // ---------- The record ----------
-// What's done at the computer itself, or on a phone it keeps (server/insightsyou.js person): said
-// where, in place of a button that would be refused. (The app only where there is one.)
-const notHere = (may, what) => (!may.keepFirst && !may.app ? t('{what} in Bridge AI on {computer} itself, or on a phone paired with it.', { what, computer: may.computer }) : may.keepFirst ? t('Keep this phone in Bridge AI on {computer} first. {what} here after that.', { computer: may.computer, what }) : t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what, computer: may.computer }))
 const ASIDE = { weeks: tx('The weeks kept before were damaged, so they began again. The damaged file is kept beside the new one until you delete this record.'), yours: tx('What you kept an eye on was damaged, so it began again. The damaged file is kept beside the new one until you delete this record.') }
 function Record({ record, may, trouble = [], onChanged }) {
   const [asking, setAsking] = useState(false)
@@ -218,7 +215,7 @@ function Record({ record, may, trouble = [], onChanged }) {
         <Dialog title={t('Delete this record?')} onClose={() => setAsking(false)}>
           <div className="mt-fix mt-confirm iy-del">
             <p>{t('Your minutes, what you did, every week kept so far, what you keep an eye on, what Insights found, the words it kept for that, and the report made from them are deleted.')} {t("This can't be undone.")}</p>
-            <p className="muted small">{t('Your agents\' own conversations, your meetings and your dictations stay, and so do the hours they show. Lines you had remembered stay in Memory.')}</p>
+            <p className="muted small">{t('Your agents\' own conversations, your meetings and your dictations stay, and so do the hours they show. Lines you had remembered stay in Memory. An agent that wrote a report or took notes for one keeps its own log of that, with what it was given, as it does of any conversation (Claude Code\'s are in ~/.claude): this doesn\'t delete those.')}</p>
             {err && <p className="error-text small" role="alert">{err}</p>}
             <div className="mt-dialog-acts">
               <button type="button" className="btn" onClick={() => setAsking(false)}>{t('Cancel')}</button>

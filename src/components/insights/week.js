@@ -36,3 +36,6 @@ export function range(w) {
 export const num = (n) => n.toLocaleString(locale())
 export const hrs = (h) => num(h >= 10 ? Math.round(h) : h)
 export const hours = (h) => t('{n} h', { n: hrs(h) })
+// What's done at the computer itself, or on a phone it keeps (server/insightsyou.js person): said where, in
+// place of a button that would be refused. (The app only where there is one.)
+export const notHere = (may, what) => (!may.keepFirst && !may.app ? t('{what} in Bridge AI on {computer} itself, or on a phone paired with it.', { what, computer: may.computer }) : may.keepFirst ? t('Keep this phone in Bridge AI on {computer} first. {what} here after that.', { computer: may.computer, what }) : t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what, computer: may.computer }))

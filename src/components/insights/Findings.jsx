@@ -11,6 +11,7 @@ import { makeRoutine, forTonight } from '../routineDraft.js'
 import { Menu } from './parts.jsx'
 import { shortDay } from './week.js'
 import { says, ruleOf, goesIn, letter, quiet, listed } from './says.js'
+import { on } from './side.js'
 import { Strip, Asks, Files, Saw, Lanes, Carried, Nights, Chain, Dots, Since } from './evidence.jsx'
 import './findings.css'
 
@@ -22,12 +23,12 @@ export const send = (name, detail) => window.dispatchEvent(new CustomEvent(name,
 // What was found last, at once, and again once it's been looked for behind it. set: the answer to something
 // pressed here, until the next look.
 export const PATH = '/insights/findings'
-export function useFindings() {
+export function useFindings(side = '') {
   const [soon, setSoon] = useState(false)
-  const { data, error, refresh } = usePoll(PATH, soon ? 2500 : 5 * 60 * 1000)
+  const { data, error, refresh } = usePoll(on(PATH, side), soon ? 2500 : 5 * 60 * 1000)
   const [newer, setNewer] = useState(null)
   useEffect(() => { setNewer(null); setSoon(!!data && (data.updating || !data.list)) }, [data])
-  return { data: newer || data, error, refresh, set: setNewer }
+  return { data: newer || data, error, refresh, set: setNewer, side }
 }
 
 // Its conversation, opened where it was left.
@@ -70,14 +71,14 @@ function Button({ f, b, main, lead, onHere }) {
 
 // f: the finding it's from; or, for a rule of the report's own, where it's saved (path, body) and what to
 // say of where it goes (goes).
-export function RuleForm({ f, text: at, path = `${PATH}/rule`, body = f && { id: f.id, key: f.key }, goes = f && goesIn(f), onData, onClose }) {
+export function RuleForm({ f, text: at, side = '', path = `${PATH}/rule`, body = f && { id: f.id, key: f.key }, goes = f && goesIn(f), onData, onClose }) {
   const [text, setText] = useState(() => at || ruleOf(f))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const save = async (e) => {
     e.preventDefault()
     setBusy(true); setErr(null)
-    try { const d = await api(path, { method: 'POST', body: { ...body, text } }); refetch('/memory'); onData(d) } catch (x) { setErr(x.message); setBusy(false) }
+    try { const d = await api(on(path, side), { method: 'POST', body: { ...body, text } }); refetch('/memory'); onData(d) } catch (x) { setErr(x.message); setBusy(false) }
   }
   return (
     <form className="fd-rule" onSubmit={save}>

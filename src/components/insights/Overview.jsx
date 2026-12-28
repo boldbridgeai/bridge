@@ -12,6 +12,7 @@ import { said, actOf, going, unit, FOCUS } from './coach.js'
 import { IN_MORE } from './open.js'
 import { Menu, Numbers, Part, Rows, More } from './parts.jsx'
 import Report, { useWriting } from './Report.jsx'
+import { on } from './side.js'
 import { writingMenu, Old } from './Write.jsx'
 import { defaultWeek, range, num, useSpan, shortDay } from './week.js'
 import OverviewMore from './OverviewMore.jsx'
@@ -81,7 +82,7 @@ function Projects({ w }) {
 // A square a day, as far back as each is known: agents' time and yours from the weeks kept, meetings
 // from Meeting Insights, tokens from the agents' logs. Not until it goes back four weeks (enough).
 const YEAR = [['agents', tx('Agents')], ['you', tx('You')], ['meetings', tx('Meetings')], ['tokens', tx('Tokens')]]
-function YourYear({ year }) {
+function YourYear({ year, all }) {
   const [pick, setPick] = usePersisted('cc-insights-year', 'agents')
   const has = YEAR.filter(([k]) => Object.keys(year?.[k] || {}).length >= 5 && enough(Object.entries(year[k])))
   if (!has.length) return null
@@ -89,7 +90,7 @@ function YourYear({ year }) {
   const by = year[key]
   const fmt = key === 'tokens' ? fmtTokens : time
   return (
-    <Part id="year" title={t('Your Year')} end={has.length > 1 && (
+    <Part id="year" title={all ? t('Your Year, All Accounts') : t('Your Year')} end={has.length > 1 && (
       <div className="seg small-seg" role="tablist" aria-label={t('Which figure')}>
         {has.map(([k, l]) => <button key={k} type="button" role="tab" data-year={k} aria-selected={k === key} className={k === key ? 'on' : ''} onClick={() => setPick(k)}>{t(l)}</button>)}
       </div>
@@ -101,12 +102,12 @@ function YourYear({ year }) {
 
 // ---------- Worth trying ----------
 // One thing at a time: busy and what went wrong are the row's own.
-function useDo(onData) {
+function useDo(onData, side) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const run = async (path, body) => {
     setBusy(true); setErr(null)
-    try { onData(await api(`/insights/you/${path}`, { method: 'POST', body })); return true } catch (e) { setErr(e.message); return false } finally { setBusy(false) }
+    try { onData(await api(on(`/insights/you/${path}`, side), { method: 'POST', body })); return true } catch (e) { setErr(e.message); return false } finally { setBusy(false) }
   }
   return { busy, err, run }
 }
@@ -119,8 +120,8 @@ function Keep({ line, busy, onKeep, onCancel }) {
     </div>
   )
 }
-function Try({ s, may, onData }) {
-  const { busy, err, run } = useDo(onData)
+function Try({ s, may, side, onData }) {
+  const { busy, err, run } = useDo(onData, side)
   const [keeping, setKeeping] = useState(false)
   const x = said(s)
   const [label, icon, act] = actOf(s.act)
@@ -140,8 +141,8 @@ function Try({ s, may, onData }) {
     </li>
   )
 }
-function Eye({ f, may, onData }) {
-  const { busy, err, run } = useDo(onData)
+function Eye({ f, may, side, onData }) {
+  const { busy, err, run } = useDo(onData, side)
   const act = actOf(f.act)
   return (
     <li className="in-try" data-focus={f.id}>
@@ -157,8 +158,8 @@ function Eye({ f, may, onData }) {
     </li>
   )
 }
-function Done({ d, may, onData }) {
-  const { busy, err, run } = useDo(onData)
+function Done({ d, may, side, onData }) {
+  const { busy, err, run } = useDo(onData, side)
   const [keeping, setKeeping] = useState(false)
   return (
     <li className="in-try" data-done={d.id}>
@@ -169,7 +170,7 @@ function Done({ d, may, onData }) {
     </li>
   )
 }
-function Worth({ data, onData }) {
+function Worth({ data, side, onData }) {
   const [kept, setKept] = useState(null) // what Remember This just kept, and where
   const took = (d) => { if (d.remembered) { setKept(d.remembered); refetch('/memory') } onData(d) }
   const list = data.better
@@ -182,9 +183,9 @@ function Worth({ data, onData }) {
         </p>
       )}
       <ul className="in-tries">
-        {data.focus && <Eye f={data.focus} may={data.may} onData={took} />}
-        {data.done.map((d) => <Done key={d.at} d={d} may={data.may} onData={took} />)}
-        {list.slice(0, data.focus ? 2 : 3).map((s) => <Try key={s.id} s={s} may={data.may} onData={took} />)}
+        {data.focus && <Eye f={data.focus} may={data.may} side={side} onData={took} />}
+        {data.done.map((d) => <Done key={d.at} d={d} may={data.may} side={side} onData={took} />)}
+        {list.slice(0, data.focus ? 2 : 3).map((s) => <Try key={s.id} s={s} may={data.may} side={side} onData={took} />)}
       </ul>
     </Part>
   )
@@ -198,14 +199,18 @@ const First = () => <button type="button" className="btn" data-start onClick={st
 
 // you: /insights/you. data: /insights (what was kept in memory, agents and accounts, Share Your Week, Claude
 // Code's own /insights report), null until it's in. at: a part asked for, once: { s }.
-export default function Overview({ you, data, found, at, phone, onData, onChanged, onShare }) {
+// side, onSide: whose side of your work it's on (side.js), and another picked.
+export default function Overview({ side, onSide, you, data, found, at, phone, onData, onChanged, onShare }) {
   const first = fresh(you)
-  const writing = useWriting()
+  const writing = useWriting(side)
   const [old, setOld] = useState(false)
   const [span, setSpan] = useSpan()
   const [more, setMore] = useState(() => IN_MORE.has(at?.s))
   useEffect(() => { if (IN_MORE.has(at?.s)) setMore(true) }, [at])
-  const w = you.spans?.[span] || you.month
+  // (One account's of several: the days its logs have. The weeks kept are every account's together.)
+  const over = you.side ? Object.keys(you.spans) : null
+  const range_ = over && !over.includes(span) ? '30' : span
+  const w = you.spans?.[range_] || you.month
   const go = (s) => { setMore(true); setTimeout(() => document.querySelector(`.ip [data-section="${s}"]`)?.scrollIntoView({ block: 'start' }), 60) }
   const share = defaultWeek({ now: { sessions: you.now.agents.sessions } })
   const inMore = <OverviewMore you={you} w={you.month} which={share} data={data} onChanged={async () => { await onChanged(); writing.refresh(); found.refresh() }} bare={!!first} />
@@ -218,7 +223,7 @@ export default function Overview({ you, data, found, at, phone, onData, onChange
   if (first === 'none') {
     return <>
       <Trouble list={you.trouble} />
-      <Report found={found} you={you} writing={writing} menu={menu} phone={phone}><First /></Report>
+      <Report found={found} you={you} writing={writing} menu={menu} phone={phone} onSide={onSide}><First /></Report>
       {old && <Old onClose={() => setOld(false)} />}
       <More what={t('The record of your time')} open={more} setOpen={setMore}>{inMore}</More>
     </>
@@ -226,9 +231,9 @@ export default function Overview({ you, data, found, at, phone, onData, onChange
   const dates = w.weekly || daysOf(w)
   return <>
     <Trouble list={you.trouble} />
-    <Report found={found} you={you} writing={writing} menu={menu} phone={phone} end={data?.week?.[share]?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(share)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}>{first && <First />}</Report>
-    <Numbers range={span} onRange={setSpan} dates={range(w)} figures={numbers(w)}>
-      {!numbers(w).length && <p className="muted small" data-range>{t('Nothing in these days.')}{span !== '365' ? ` ${t('A longer range has the ones before them.')}` : ''}</p>}
+    <Report found={found} you={you} writing={writing} menu={menu} phone={phone} onSide={onSide} end={data?.week?.[share]?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(share)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}>{first && <First />}</Report>
+    <Numbers range={range_} spans={over} onRange={setSpan} dates={range(w)} figures={numbers(w)}>
+      {!numbers(w).length && <p className="muted small" data-range>{t('Nothing in these days.')}{range_ !== '365' && !over ? ` ${t('A longer range has the ones before them.')}` : ''}</p>}
       {w.agents.ms > 0 && (
         <Part id="days" title={t('Agents at Work')}>
           <Days dates={dates} weekly={!!w.weekly} today={w.today} label={w.weekly ? t('Hours a week') : t('Hours a day')} parts={[{ key: 'away', label: t('While you were away'), values: w.away.daily }, { key: 'there', label: t('With you there'), values: w.agents.daily.map((v, i) => Math.max(0, v - w.away.daily[i])) }]} />
@@ -236,9 +241,9 @@ export default function Overview({ you, data, found, at, phone, onData, onChange
       )}
       {/* (With nothing written, What You Worked On is these projects already.) */}
       {writing.data?.report && w.projects.filter((p) => p.name).length > 1 && <Projects w={w} />}
-      <YourYear year={you.year} />
+      <YourYear year={you.year} all={!!you.side} />
     </Numbers>
-    <More what={t('Things to keep an eye on, time saved, each week')} open={more} setOpen={setMore}><Worth data={you} onData={onData} />{inMore}</More>
+    <More what={t('Things to keep an eye on, time saved, each week')} open={more} setOpen={setMore}>{you.side && <p className="muted small" data-all-accounts>{t('These count all of your accounts together.')}</p>}<Worth data={you} side={side} onData={onData} />{inMore}</More>
     {old && <Old onClose={() => setOld(false)} />}
   </>
 }

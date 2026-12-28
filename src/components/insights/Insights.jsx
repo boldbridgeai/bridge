@@ -14,6 +14,7 @@ import Overview from './Overview.jsx'
 import { Empty } from './parts.jsx'
 import { askedSection, takeSection, placeOf, IN_MORE } from './open.js'
 import { useFindings } from './Findings.jsx'
+import { useSide, on } from './side.js'
 import { spanOnce } from './week.js'
 import '../settings/settings.css'
 import '../meetings/meetings.css'
@@ -65,21 +66,23 @@ export default function InsightsPage({ phone = false }) {
   const [picked, setTab] = useState(() => { const s = askedSection(); spanOnce(s === 'week' ? '7' : null); return s ? placeOf(s)[0] : null })
   const [visit, setVisit] = useState(0)
   // Opened at nothing in particular, it's at Overview, or at Meetings where that's mostly what there is.
-  const found = useFindings()
+  // (Overview is on one side of your work, where there are several: side.js. Meetings are all in one place.)
+  const [side, setSide] = useSide()
+  const found = useFindings(!picked || picked === 'overview' ? side : '')
   const opens = found.data ? found.data.basis?.opens || 'overview' : found.error ? 'overview' : null
   useEffect(() => { if (!picked && opens) setTab(opens) }, [picked, opens])
   const tab = picked || opens
   const { data, error } = usePoll('/insights', 10 * 60 * 1000)
-  const mine = usePoll('/insights/you', 10 * 60 * 1000, { enabled: tab === 'overview' })
+  const mine = usePoll(on('/insights/you', side), 10 * 60 * 1000, { enabled: tab === 'overview' })
   const [newer, setNewer] = useState(null) // the answer to something pressed here, until the next look
-  useEffect(() => { setNewer(null) }, [mine.data])
+  useEffect(() => { setNewer(null) }, [mine.data, side])
   const you = newer || mine.data
   const [sharing, setSharing] = useState(null) // the week whose picture is being made
   // A tab or a part of one asked for (open.js openInsights: Usage from Today's Usage, Meetings from
   // Home's tile, ⌘K, a link): its tab at once, and to the part once what's above it is in.
   const body = useRef(null)
   useEffect(() => {
-    const on = (e) => {
+    const go = (e) => {
       takeSection()
       const s = e.detail?.section || null
       spanOnce(s === 'week' ? '7' : null)
@@ -87,8 +90,8 @@ export default function InsightsPage({ phone = false }) {
       setTab(s ? placeOf(s)[0] : null)
       setAt({ s })
     }
-    window.addEventListener('bridge-insights-at', on)
-    return () => window.removeEventListener('bridge-insights-at', on)
+    window.addEventListener('bridge-insights-at', go)
+    return () => window.removeEventListener('bridge-insights-at', go)
   }, [])
   const ready = tab === 'overview' ? !!(you || mine.error) && !!(data || error) : true
   // (More opens for a part inside it first: Overview.jsx.)
@@ -124,7 +127,7 @@ export default function InsightsPage({ phone = false }) {
           {!you && !mine.error && <Loading />}
           {!you && mine.error && <Fail onAgain={mine.refresh}>{mine.error === 'Not found' ? t('Bridge AI on this computer is older and doesn\'t have this yet. Update it to see your week here.') : mine.error}</Fail>}
           {you && mine.error && <p className="muted small" role="status">{t('These numbers are from a little earlier. This computer isn\'t answering right now.')}</p>}
-          {you && <Overview key={visit} you={you} data={data} found={found} at={asked} phone={phone} onData={setNewer} onChanged={changed} onShare={setSharing} />}
+          {you && <Overview key={`${visit}:${side}`} side={side} onSide={setSide} you={you} data={data} found={found} at={asked} phone={phone} onData={setNewer} onChanged={changed} onShare={setSharing} />}
         </div>}
         {tab === 'meetings' && <MeetingsSection found={found} />}
         {tab === 'usage' && <ErrorBoundary name="Usage"><UsageStats found={found} /></ErrorBoundary>}
