@@ -44,9 +44,10 @@ export const against = (x, which) => {
   return x.n === x.was ? t('As many as the week before.') : x.n > x.was ? t('Up from {was} the week before.', { was }) : t('It was {was} the week before.', { was })
 }
 
-// w: a period (server/insightsyou.js shown). -> { id, text, under } or null, with nothing to say.
-export function say(w, which) {
-  const { top, more } = headline(w)
+// w: a period (server/insightsyou.js shown). shown: the numbers under it. -> { id, text, under } or null,
+// with nothing to say.
+export function say(w, which, shown) {
+  const { top, more } = headline(w, shown)
   if (!top) return null
   const vs = against(top, which)
   const start = top.id === 'alone' ? t('From {when}.', { when: at(top.at) }) : null

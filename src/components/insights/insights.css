@@ -14,7 +14,7 @@
 .ip-fail { display: grid; justify-items: start; gap: 10px; }
 .ip-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px max(24px, calc((100% - 940px) / 2)) 40px; }
 .ip-body p { margin: 0; }
-.in-tab, .ip .mi, .ip .ustats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
+.in-page, .ip .mi, .ip .ustats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
 /* The period, and at the other end what else can be asked. */
 .in-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-height: 30px; }
 .in-range { font-variant-numeric: tabular-nums; }
@@ -26,11 +26,11 @@
 .in-under { font-size: 14px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .in-only { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: -18px !important; color: var(--ink-2); }
 /* Tiles. */
-.in-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-.in-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 12px; background: var(--pane-2); }
-.in-tile-label { font-size: 12px; color: var(--ink-2); }
-.in-tile-val { font-size: 22px; line-height: 1.25; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
-.in-tile-sub { font-size: 12px; line-height: 1.35; color: var(--ink-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.in-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.in-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 12px; background: var(--pane-2); }
+.in-stat-label { font-size: 12px; color: var(--ink-2); }
+.in-stat-val { font-size: 22px; line-height: 1.25; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+.in-stat-sub { font-size: 12px; line-height: 1.35; color: var(--ink-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* A part, and its heading. */
 .in-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; align-content: start; scroll-margin-top: 12px; }
 .in-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; min-height: 28px; }
@@ -162,7 +162,7 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .app.narrow .ip .pane-head .seg button span { display: block; max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; }
 .app.narrow .ip .small-seg button { font-size: 12.5px; }
 .ip.phone .ip-body { padding: 12px 16px 32px; }
-.ip.phone :is(.in-tab, .mi, .ustats) { gap: 24px; }
+.ip.phone :is(.in-page, .mi, .ustats) { gap: 24px; }
 .ip.phone .in-bar { gap: 8px; }
 .ip.phone .in-period { flex: 1 1 auto; display: flex; }
 .ip.phone .in-period button { flex: 1 1 0; justify-content: center; padding: 0 6px; white-space: nowrap; }
@@ -171,9 +171,9 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .ip.phone .in-bar:has(.in-pick) .in-bar-end { order: 4; }
 @media (max-width: 359px) { .ip.phone .in-range { order: 1; } .ip.phone .in-period { flex-basis: 100%; } }
 .ip.phone .in-headline { font-size: 20px; }
-.ip.phone .in-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.ip.phone .in-tile { padding: 10px 12px; }
-.ip.phone .in-tile-val { font-size: 20px; }
+.ip.phone .in-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ip.phone .in-stat { padding: 10px 12px; }
+.ip.phone .in-stat-val { font-size: 20px; }
 .ip.phone .in-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; min-height: 44px; }
 .ip.phone .in-share { grid-row: 2; grid-column: 1 / -1; height: 4px; }
 .ip.phone [data-nobar] .in-share { display: none; }

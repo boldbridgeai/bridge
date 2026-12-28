@@ -210,7 +210,7 @@ export const SETTINGS = [
   ...at('notifications', [
     ['this-device', tx('Notifications on this device'), 'stop notifications turn off notifications alerts pop ups popups do not disturb mute push notifications notifications push turn on test'],
     ['notify', tx('What to notify about'), 'which notifications too many notifications alerts when an agent finishes notify needs you finished usage low files arrive bridge ai inbox phone'],
-    ['notify-week', tx('Your week, on Monday: last week\'s sessions and hours from Insights'), 'weekly summary week weekly monday insights recap sessions hours', { near: 'notify' }],
+    ['notify-week', tx('Your week, on Monday: what your agents got done last week, from Insights'), 'weekly summary week weekly monday insights recap sessions hours', { near: 'notify' }],
     ['notify-sounds', tx('Notification sounds'), 'sound mute turn off sound quiet beep chime volume noise sounds silent mute speaker'],
     ['remote-notify', tx('Screen Sharing Notifications'), 'tell me when my screen is shared screen sharing notifications notify phone told stop block remote'],
     ['notify-more', tx('Answer buttons for simple questions (yes or no, or two short choices)'), 'reply from a notification answer buttons phone at computer muted unmute', { near: 'notify' }],

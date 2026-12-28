@@ -196,6 +196,7 @@ await part('the headline', async () => {
   ok(top({ done: null, agents: { ms: 9 * H } }) === 'worked', 'what got finished isn\'t known yet: how long they worked, and no zero')
   const h = headline(w(every))
   ok(h.more.length === 2 && h.more.map((x) => x.id).join() === 'commits,alone', 'two facts under it, each of another kind', h.more)
+  ok(headline(w(every), ['commits', 'files']).more.map((x) => x.id).join() === 'alone,waited', 'and none the numbers beside it say already', headline(w(every), ['commits', 'files']).more)
   const P = (name, merged) => ({ name, done: { ...none, merged }, waiting: 0, agents: H })
   ok(mostly([P('a', 3), P('b', 2)], (p) => p.done.merged) === 'a' && mostly([P('a', 5), P('b', 5)], (p) => p.done.merged) === null && mostly([P('a', 5)], (p) => p.done.merged) === null, '"mostly in" a project only with three fifths of it, and others beside it')
   const c = candidates(w({ ...every, before: { ms: 0, waiting: 0, done: { ...none, merged: 1 } } })).find((x) => x.id === 'merged')

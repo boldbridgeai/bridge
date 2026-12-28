@@ -124,11 +124,11 @@ try {
       ok(tabs.map((x) => x.trim()).join() === 'Overview,Meetings,Usage' && await ip.locator('[data-view="overview"]').getAttribute('aria-selected') === 'true', `${mode}: three tabs, Overview first`, tabs)
       await lastWeek(ip)
       await until(() => ip.locator('[data-section="year"] [data-year="tokens"]').isVisible(), 20000)
-      const order = await ip.locator('.in-tab > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
+      const order = await ip.locator('.in-page > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
       ok(order.join() === 'days,better,projects,year,more', `${mode}: the days, what's worth trying, projects, the year, and More`, order)
-      ok(await text(ip.locator('.in-headline')) === 'Your agents merged 3 pull requests last week.' && await text(ip.locator('.in-under')) === 'Up from 2 the week before. They made 7 commits.', `${mode}: what got finished, in a sentence, and what changed`, [await text(ip.locator('.in-headline')), await text(ip.locator('.in-under'))])
-      const tiles = await ip.locator('.in-tile').allInnerTexts().then((xs) => xs.map((x) => x.replace(/\s+/g, ' ')))
-      ok(tiles.join('|') === 'Commits 7 3 the week before|Files changed 16 in 2 projects|Agents worked 13 h 2 h the week before|While you were away 11.2 h 4.9 h at a stretch', `${mode}: four numbers beside the week before's, the headline's own not said twice`, tiles)
+      ok(await text(ip.locator('.in-headline')) === 'Your agents merged 3 pull requests last week.' && (await text(ip.locator('.in-under'))).replace(/\w+day \d.*$/, '') === 'Up from 2 the week before. Their longest stretch on their own was 4.9 h, from ', `${mode}: what got finished, in a sentence, and what changed`, [await text(ip.locator('.in-headline')), await text(ip.locator('.in-under'))])
+      const tiles = await ip.locator('.in-stat').allInnerTexts().then((xs) => xs.map((x) => x.replace(/\s+/g, ' ')))
+      ok(tiles.join('|') === 'Commits 7 3 the week before|Files changed 16 in 2 projects|Agents worked 13 h 2 h the week before|While you were away 11.2 h 86% of their time', `${mode}: four numbers beside the week before's, the headline's own not said twice`, tiles)
       const chart = ip.locator('[data-section="days"] .in-chart')
       ok(await chart.locator('.in-col').count() === 7 && /While you were away.*With you there/.test(await text(chart.locator('.in-keys'))), `${mode}: agents' hours by day, with you there or not`, await text(chart))
       await chart.locator('.in-col').nth(1).hover()
@@ -171,7 +171,7 @@ try {
       await whole(p, `insights-overview-${mode}-page`)
       // Thirty days, and this week so far.
       await ip.locator('[data-period="month"]').click()
-      ok(!!(await until(async () => /in the last 30 days\./.test(await text(ip.locator('.in-headline'))) && (await chart.locator('.in-col').count()) === 30, 8000)) && !/week before|by this point/.test(await text(ip.locator('.in-tiles'))), `${mode}: thirty days: a column each, compared with nothing`, await text(ip.locator('.in-top')))
+      ok(!!(await until(async () => /in the last 30 days\./.test(await text(ip.locator('.in-headline'))) && (await chart.locator('.in-col').count()) === 30, 8000)) && !/week before|by this point/.test(await text(ip.locator('.in-stats'))), `${mode}: thirty days: a column each, compared with nothing`, await text(ip.locator('.in-top')))
       await ip.locator('[data-period="now"]').click()
       ok(!!(await until(async () => /so far/.test(await text(ip.locator('.in-range'))), 8000)) && !BOSS.test(await text(ip)), `${mode}: this week so far`, await text(ip.locator('.in-top')))
       ok(!withoutCutOff(errors).length, `${mode}: no page errors`, errors)
@@ -186,7 +186,7 @@ try {
       const seen = {}
       for (const tab of ['overview', 'meetings', 'usage']) {
         await ip.locator(`[data-view="${tab}"]`).click()
-        await ip.locator('.in-tiles').first().waitFor({ timeout: 25000 })
+        await ip.locator('.in-stats').first().waitFor({ timeout: 25000 })
         if (tab === 'overview') await lastWeek(ip)
         await p.waitForTimeout(250)
         await p.mouse.move(5, 5)
@@ -196,9 +196,9 @@ try {
           const css = (sel, ...ks) => { const e = q(sel); const c = e && getComputedStyle(e); return c && ks.map((k) => c[k]).join(' ') }
           return {
             place: box('.in-period'), width: q('.in-bar').getBoundingClientRect().width, headline: css('.in-headline', 'fontSize', 'fontWeight'), head: [...el.querySelectorAll('.in-top')].length,
-            tile: css('.in-tile', 'backgroundColor', 'padding', 'borderRadius'), value: css('.in-tile-val', 'fontSize', 'fontWeight'), label: css('.in-tile-label', 'fontSize', 'textTransform', 'color'),
+            tile: css('.in-stat', 'backgroundColor', 'padding', 'borderRadius'), value: css('.in-stat-val', 'fontSize', 'fontWeight'), label: css('.in-stat-label', 'fontSize', 'textTransform', 'color'),
             heading: css('.in-head h3', 'fontSize', 'fontWeight'), upper: [...el.querySelectorAll('.ip-body *')].filter((x) => x.childElementCount === 0 && x.textContent.trim() && getComputedStyle(x).textTransform === 'uppercase').length,
-            more: q('.in-more-btn')?.getAttribute('aria-expanded'), old: el.querySelectorAll('.us-card, .us-tile, .ins-stats, .ins-split, .ip-sec').length, tiles: el.querySelectorAll('.in-tiles')[0].childElementCount,
+            more: q('.in-more-btn')?.getAttribute('aria-expanded'), old: el.querySelectorAll('.us-card, .us-tile, .ins-stats, .ins-split, .ip-sec').length, tiles: el.querySelectorAll('.in-stats')[0].childElementCount,
           }
         })
         ok(!BOSS.test(await text(ip)), `${mode}, ${tab}: nothing said as a boss would`, (await text(ip)).match(BOSS))
@@ -228,7 +228,7 @@ try {
     ok(await ip.locator('[data-view="overview"] span').isVisible(), 'beside the Today panel the tabs keep their names')
     await until(async () => !(await card.locator('.skeleton-rows').count()), 15000)
     await card.locator('button', { hasText: 'Stats, patterns and history' }).click()
-    ok(!!(await until(() => ip.locator('.ustats .in-tiles').isVisible(), 15000)) && !(await ip.locator('.us-plan').count()), 'Today\'s Usage card opens Insights at Usage: its history, and not what\'s left of your plans')
+    ok(!!(await until(() => ip.locator('.ustats .in-stats').isVisible(), 15000)) && !(await ip.locator('.us-plan').count()), 'Today\'s Usage card opens Insights at Usage: its history, and not what\'s left of your plans')
     await ip.locator('[data-view="overview"]').click()
     await p.keyboard.press('ControlOrMeta+k')
     await p.locator('.palette input').fill('usage stats')
@@ -243,7 +243,7 @@ try {
     await old.ctx.close()
     // Links from before: you and agents were tabs, week is Monday's notification, the rest were parts of them.
     const OVER = '[data-view="overview"][aria-selected="true"]'
-    for (const [q, sel, what] of [['usage', '.ustats .in-tiles', 'Usage'], ['meetings', '.mi .mi-tiles', 'Meetings'], ['you', `${OVER}`, 'Overview'], ['agents', `${OVER}`, 'Overview'], ['week', '[data-period="last"][aria-selected="true"]', 'Overview, at last week'],
+    for (const [q, sel, what] of [['usage', '.ustats .in-stats', 'Usage'], ['meetings', '.mi .mi-tiles', 'Meetings'], ['you', `${OVER}`, 'Overview'], ['agents', `${OVER}`, 'Overview'], ['week', '[data-period="last"][aria-selected="true"]', 'Overview, at last week'],
       ['better', '[data-section="better"]', 'Worth Trying'], ['learned', '.in-more-btn[aria-expanded="true"]', 'Overview\'s More'], ['writeup', '.in-more-body [data-section="writeup"]', 'the write-up, More opened for it'], ['record', '.in-more-body [data-section="record"]', 'the record, More opened for it'], ['constructor', `${OVER}`, 'Overview (a name that means nothing)']]) {
       const x = await page(b, `${kit.url}/?insights=${q}`)
       const el = x.p.locator(`.ip ${sel}`).first()
@@ -357,7 +357,7 @@ try {
     await dlg.locator('.ip-pick-own label', { hasText: 'an estimate' }).locator('input').check()
     ok(!!(await until(async () => /saved \(estimate\)/.test(await img.getAttribute('alt')), 8000)) && !SECRET.test(await img.getAttribute('alt')), 'the estimate once ticked, and said to be one', await img.getAttribute('alt'))
     await dlg.locator('.ip-pick-own label', { hasText: 'Pull requests merged' }).locator('input').check()
-    ok(!!(await until(async () => /3 pull requests merged/.test(await img.getAttribute('alt')), 8000)), 'and what got finished', await img.getAttribute('alt'))
+    ok(!!(await until(async () => /3 PRs merged/.test(await img.getAttribute('alt')), 8000)), 'and what got finished', await img.getAttribute('alt'))
     ok(!!(await until(() => dlg.locator('.ip-pick-own label', { hasText: 'while you were away' }).locator('input').isDisabled(), 5000)), 'and no more than the picture has room for')
     await p.waitForTimeout(400)
     await shot(p, `${tag}insights-share-own`)
@@ -376,8 +376,8 @@ try {
           const ip = x.p.locator('.ip')
           await ip.locator(`[data-empty="${name === 'none' ? 'new' : 'few'}"]`).waitFor({ timeout: 25000 })
           const says = await text(ip.locator('.ip-body'))
-          if (name === 'none') ok(/See what your agents get done/.test(says) && await ip.locator('.ip-body .btn').count() === 1 && !/\b0\b/.test(says) && !(await ip.locator('.in-tile, .in-chart, .us-heat, .in-bar').count()), `${phone ? 'phone' : 'computer'}, nothing yet: what will be here and one thing to do, not a zero in sight`, says)
-          else ok(/Your agents (?:worked|made 1 commit|changed)/.test(says) && await ip.locator('.in-tile').count() >= 2 && /More shows here as the days add up/.test(says) && !(await ip.locator('.us-heat').count()), `${phone ? 'phone' : 'computer'}, a first day: what there is, and what comes`, says)
+          if (name === 'none') ok(/See what your agents get done/.test(says) && await ip.locator('.ip-body .btn').count() === 1 && !/\b0\b/.test(says) && !(await ip.locator('.in-stat, .in-chart, .us-heat, .in-bar').count()), `${phone ? 'phone' : 'computer'}, nothing yet: what will be here and one thing to do, not a zero in sight`, says)
+          else ok(/Your agents (?:worked|made 1 commit|changed)/.test(says) && await ip.locator('.in-stat').count() >= 2 && /More shows here as the days add up/.test(says) && !(await ip.locator('.us-heat').count()), `${phone ? 'phone' : 'computer'}, a first day: what there is, and what comes`, says)
           ok(!BOSS.test(says), 'and nothing said as a boss would', says.match(BOSS))
           await shot(x.p, `${tag}insights-new-${name}${phone ? '-phone' : ''}`)
           if (phone) { const f = await phoneFaults(x.p, '.ip.phone'); ok(!Object.keys(f).length, 'phone: nothing too small, cut short or off the screen', f) }
@@ -536,7 +536,7 @@ try {
       await lastWeek(ip)
       for (const tab of ['overview', 'meetings', 'usage']) {
         await ip.locator(`[data-view="${tab}"]`).tap()
-        await ip.locator('.in-tiles').first().waitFor({ timeout: 15000 })
+        await ip.locator('.in-stats').first().waitFor({ timeout: 15000 })
         if (tab === 'overview') await lastWeek(ip)
         await p.waitForTimeout(300)
         await shot(p, `${tag}insights-phone-${width}-${tab}`)
@@ -560,7 +560,7 @@ try {
     await tapPlace(p, 'usage')
     const link = p.locator('.ustats button', { hasText: 'Stats, patterns and history' })
     await link.waitFor({ timeout: 20000 })
-    ok(!(await p.locator('.in-tiles, .us-tiles, .us-heat').count()), 'the phone\'s Usage has what\'s left now, and no history')
+    ok(!(await p.locator('.in-stats, .us-tiles, .us-heat').count()), 'the phone\'s Usage has what\'s left now, and no history')
     const faults = await phoneFaults(p, '.ustats')
     ok(!Object.keys(faults).length, 'nothing too small, cut short or off the screen', faults)
     await shot(p, `${tag}usage-phone-now`)

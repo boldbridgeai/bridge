@@ -43,7 +43,7 @@ function MeetingsSection() {
   const { data: conf } = usePoll('/config', 10 * 60 * 1000)
   const on = conf?.features?.['meeting-insights'] === true
   return (
-    <section className="in-tab ip-meet" id="ip-meetings" aria-label={t('Meeting Insights')} data-section="meetings">
+    <section className="in-page ip-meet" id="ip-meetings" aria-label={t('Meeting Insights')} data-section="meetings">
       {!conf ? <Loading /> : on
         ? <InsightsView onPerson={(pid) => openPerson(pid)} onOpen={(id) => openMeeting(id)} onPeople={() => { meetingsAt('people'); openMeetings() }} />
         : (
@@ -106,7 +106,7 @@ export default function InsightsPage({ phone = false }) {
         </div>
       </PaneHeader>
       <div className="ip-body" ref={body} data-tab={tab}>
-        {tab === 'overview' && <div className="in-tab">
+        {tab === 'overview' && <div className="in-page">
           {!you && !mine.error && <Loading />}
           {!you && mine.error && <Fail onAgain={mine.refresh}>{mine.error === 'Not found' ? t('Bridge AI on this computer is older and doesn\'t have this yet. Update it to see your week here.') : mine.error}</Fail>}
           {you && mine.error && <p className="muted small" role="status">{t('These numbers are from a little earlier. This computer isn\'t answering right now.')}</p>}

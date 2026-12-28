@@ -153,7 +153,7 @@ try {
     ['Usage', async (p) => {
       await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-card', { detail: { id: 'gauge' } })))
       await p.locator('.usage-card button', { hasText: 'Stats, patterns and history' }).first().click({ timeout: 15000 })
-    }, '.ustats'],
+    }, '.ip .ip-body:has(.ustats)'],
     ...['You', 'Agents & Models', 'Meetings & Voice', 'Devices & Access', 'About & Updates'].map((s) => [`Settings › ${s}`, async (p) => {
       if (!(await p.locator('.modal.settings').count())) await p.locator('button[aria-label="Settings"]').first().click()
       await p.locator('.st-nav-item', { has: p.locator('span', { hasText: new RegExp(`^${s}$`) }) }).first().click({ timeout: 8000 })

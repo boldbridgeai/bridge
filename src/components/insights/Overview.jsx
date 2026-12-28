@@ -6,7 +6,7 @@ import { openToKeep, memoryTab } from '../memory/open.js'
 import { openMeetings } from '../meetings/recording.jsx'
 import { usePersisted } from '../layout.jsx'
 import { fmtTokens } from '../Usage.jsx'
-import { fresh } from '../../../shared/headline.js'
+import { headline, fresh } from '../../../shared/headline.js'
 import { Days, time } from './charts.jsx'
 import { said, actOf, going, unit, FOCUS } from './coach.js'
 import { say } from './headline.js'
@@ -44,14 +44,14 @@ const sessions = (n) => (n === 1 ? t('{n} session', { n }) : t('{n} sessions', {
 // Four at most, the ones that say something: what was finished, how long agents worked, how much of it on
 // their own, and what they waited for. The headline's own number isn't said twice when there are others.
 function numbers(w, which, top) {
-  const was = (now, before, show) => (!before || which === 'month' ? null : which === 'now' ? t('{was} by this point last week', { was: show(before) }) : t('{was} the week before', { was: show(before) }))
+  const was = (now, before, show) => (!before || which === 'month' ? null : which === 'now' ? t('{was} by now last week', { was: show(before) }) : t('{was} the week before', { was: show(before) }))
   const d = w.done
   const made = d ? COUNTS.filter(([k]) => d[k] > 0).filter(([k], i, all) => !(k === 'opened' && all.some(([x]) => x === 'merged'))) : []
   const places = (k) => w.projects.filter((p) => p.name && p.done[k] > 0).length
   const list = [
     ...made.map(([k, label]) => ({ id: k, label: t(label), value: num(d[k]), sub: was(d[k], w.before?.done?.[k], num) || (places(k) > 1 ? t('in {n} projects', { n: places(k) }) : null) })),
     w.agents.ms > 0 && { id: 'worked', label: t('Agents worked'), value: time(w.agents.ms), sub: was(w.agents.ms, w.before?.ms, time) || sessions(w.agents.sessions) },
-    w.away.ms > 60000 && { id: 'away', label: t('While you were away'), value: time(w.away.ms), sub: w.away.longest?.ms >= 30 * 60000 && w.away.longest.ms < w.away.ms * 0.9 ? t('{time} at a stretch', { time: time(w.away.longest.ms) }) : null },
+    w.away.ms > 60000 && { id: 'away', label: t('While you were away'), value: time(w.away.ms), sub: w.agents.ms > 0 ? t('{pct}% of their time', { pct: Math.min(100, Math.round((w.away.ms / w.agents.ms) * 100)) }) : null },
     w.agents.waiting >= 60000 && { id: 'waited', label: t('Waited for answers'), value: time(w.agents.waiting), sub: w.agents.asks === 1 ? t('asked once') : t('asked {n} times', { n: num(w.agents.asks) }) },
     w.meetings?.n > 0 && { id: 'met', label: t('Meetings'), value: num(w.meetings.n), sub: time(w.meetings.seconds * 1000) },
   ].filter(Boolean)
@@ -225,7 +225,6 @@ export default function Overview({ you, data, at, onData, onChanged, refresh, se
   useEffect(() => { if (IN_MORE.has(at?.s)) setMore(true); if (at?.s === 'week') setWhich('last') }, [at])
   const period = which || (first === 'few' ? 'now' : defaultWeek({ now: { sessions: you.now.agents.sessions } }))
   const w = you[period] || you.last
-  const head = say(w, period)
   const week = period === 'month' ? null : data?.week?.[period]
   const go = (s) => { setMore(true); setTimeout(() => document.querySelector(`.ip [data-section="${s}"]`)?.scrollIntoView({ block: 'start' }), 60) }
   const inMore = <OverviewMore you={you} w={w} which={period} data={data} refresh={refresh} setFast={setFast} onChanged={onChanged} bare={!!first} />
@@ -237,7 +236,8 @@ export default function Overview({ you, data, at, onData, onChanged, refresh, se
     </>
   }
   const dates = daysOf(w)
-  const tiles = numbers(w, period, head?.id)
+  const tiles = numbers(w, period, headline(w).top?.id)
+  const head = say(w, period, tiles.map((x) => x.id))
   return <>
     <Bar choices={PERIODS} value={period} onPick={setWhich} range={`${range(w)}${period === 'now' ? ` · ${t('so far')}` : ''}`}>
       {week?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(period)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}

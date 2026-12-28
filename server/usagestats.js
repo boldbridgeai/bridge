@@ -143,7 +143,7 @@ const boxes = Object.fromEntries(['claude', 'codex'].map((p) => [p, kept(`usage-
 // Worked out again ahead of time, when a log has been written since (index.js): changed, when.
 export const renew = async (changed) => { for (const b of Object.values(boxes)) if (changed > b.at()) await b.renew().catch(() => {}) }
 
-// Every agent's tokens by day, as last worked out, for Insights › You's year: never waited for.
+// Every agent's tokens by day, as last worked out, for Insights › Overview's year: never waited for.
 export function tokensByDay() {
   const days = {}
   let updating = false

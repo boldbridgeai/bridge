@@ -56,7 +56,9 @@ export function Tile({ label, value, sub, why }) {
 
 // The weeks as columns, Monday to Sunday, the last one this week so far. Hours and meetings split into
 // the part in a series (at the foot) and one-off meetings; words, yours under what you heard.
-function WeekBars({ weeks, metric }) {
+function WeekBars({ weeks: all, metric }) {
+  // (A year of weeks begins with the first that has a meeting, thirteen at least.)
+  const weeks = all.length > 14 ? all.slice(Math.min(Math.max(0, all.findIndex((w) => w.n > 0)), all.length - 13)) : all
   const split = metric === 'hours' || metric === 'meetings'
   const val = (w) => (metric === 'hours' ? [w.rec * 1000, (w.seconds - w.rec) * 1000] : metric === 'meetings' ? [w.recN, w.n - w.recN] : metric === 'share' ? [w.talk ? pct(w.you, w.talk) : null] : [w.words, w.heard])
   const axis = (v) => (metric === 'hours' ? time(v) : metric === 'share' ? `${Math.round(v)}%` : metric === 'words' ? compact(v) : (Math.round(v * 10) / 10).toLocaleString(locale()))
@@ -74,6 +76,7 @@ function WeekBars({ weeks, metric }) {
   const most = Math.max(...weeks.map(sum), 0)
   const step = most > 3600000 ? 3600000 : 600000
   const over = weeks.slice(0, -1)
+  over.splice(0, over.findIndex((w) => w.n > 0)) // (not the weeks before the first meeting)
   return (
     <Columns className="mi-weeks" label={t('{metric} by week', { metric: t(METRICS.find((m) => m[0] === metric)[1]) })} parts={parts} fmt={axis} say={say} rest={last}
       top={metric === 'share' ? 100 : metric === 'hours' ? nice(most / step) * step : null} average={split && over.length >= 2 ? over.reduce((a, w) => a + sum(w), 0) / over.length : null}
@@ -93,7 +96,7 @@ function HourMap({ cells }) {
   const h0 = Math.min(8, ...hs), h1 = Math.max(18, ...hs.map((h) => h + 1))
   const n = h1 - h0
   const LEFT = 34, TOP = 16, GAP = 3
-  const cw = Math.max(9, Math.min(34, Math.floor((width - LEFT) / n) - GAP))
+  const cw = Math.max(9, Math.floor((width - LEFT) / n) - GAP)
   const ch = Math.max(14, Math.min(22, cw))
   const vals = cells.map((c) => c[2]).filter((v) => v > 0).sort((a, b) => a - b)
   const q = [0.25, 0.5, 0.75].map((p) => vals[Math.floor(p * (vals.length - 1))] || 0)
@@ -124,7 +127,7 @@ function HourMap({ cells }) {
           <div>{hv ? (hv[3] === 1 ? t('{time} in {n} meeting', { time: time(hv[2] * 1000), n: hv[3] }) : t('{time} in {n} meetings', { time: time(hv[2] * 1000), n: hv[3] })) : t('No meetings')}</div>
         </div>
       )}
-      <div className="us-legend"><span>{legend[0].trim()}</span>{[0, 1, 2, 3, 4].map((l) => <i key={l} className={`hm-key l${l}`} />)}<span>{legend[1]?.trim()}</span></div>
+      <div className="us-legend" style={{ maxWidth: W }}><span>{legend[0].trim()}</span>{[0, 1, 2, 3, 4].map((l) => <i key={l} className={`hm-key l${l}`} />)}<span>{legend[1]?.trim()}</span></div>
     </div>
   )
 }
@@ -170,21 +173,21 @@ function talkBasis(d) {
 
 // The headline, by rules, the first that's true: a series that took a fifth of the time or more; half as
 // many again as the days before, or half as many; someone in a third of the time or more; else how
-// many there were. Under it, who you met most and when you mostly meet.
+// many there were. Under it, who took the most of it and when you mostly meet. (People come most time first.)
 function headline(d, days) {
   const when = days === 'all' ? t('so far') : days === '365' ? t('in the last year') : t('in the last {n} days', { n: days })
   const s = d.series[0]
   const p = d.people[0]
   const was = d.prev?.meetings
   const c = d.heat.length && d.meetings >= ENOUGH ? d.heat.reduce((b, x) => (x[2] > b[2] ? x : b)) : null
-  const who = p?.n >= 2 ? t('You met {name} the most, {n} times.', { name: p.name, n: p.n }) : null
-  const mostly = c ? t('{day} around {hour} is your busiest time for them.', { day: weekday(c[0], 'long'), hour: hourName(c[1]) }) : null
+  const who = p?.n >= 2 ? t('Most of it was with {name}: {time} in {n} meetings.', { name: p.name, n: num(p.n), time: time(p.s * 1000) }) : null
+  const mostly = c ? t('{day} around {hour} is when you meet most.', { day: weekday(c[0], 'long'), hour: hourName(c[1]) }) : null
   const all = d.meetings === 1 ? t('You had 1 meeting {when}.', { when }) : t('You had {n} meetings {when}.', { n: num(d.meetings), when })
   const vs = was ? (d.meetings > was ? t('Up from {was} in the {days} days before.', { was: num(was), days }) : d.meetings < was ? t('It was {was} in the {days} days before.', { was: num(was), days }) : t('As many as in the {days} days before.', { days })) : null
   const under = (...x) => x.filter(Boolean).slice(0, 2).join(' ')
   if (d.meetings >= ENOUGH && s?.n >= 3 && s.seconds >= d.seconds * 0.2) return { id: 'series', text: t('{series} took {pct}% of your meeting time {when}.', { series: s.title, pct: pct(s.seconds, d.seconds), when }), under: under(who, mostly) }
   if (d.meetings >= ENOUGH && was >= 3 && Math.abs(d.meetings - was) >= was / 2) return { id: 'change', text: all, under: under(vs, who, mostly) }
-  if (d.meetings >= ENOUGH && p?.n >= 3 && p.s >= d.seconds / 3) return { id: 'person', text: t('You met {name} more than anyone {when}: {n} times, {time}.', { name: p.name, when, n: p.n, time: time(p.s * 1000) }), under: under(vs, mostly) }
+  if (d.meetings >= ENOUGH && p?.n >= 3 && p.s >= d.seconds / 3) return { id: 'person', text: t('You spent more time with {name} than anyone {when}: {time} in {n} meetings.', { name: p.name, when, n: num(p.n), time: time(p.s * 1000) }), under: under(vs, mostly) }
   return { id: 'count', text: all, under: under(vs, who, mostly) }
 }
 
@@ -222,14 +225,15 @@ export function InsightsView({ onPerson, onOpen, onPeople }) {
         {stale && (error ? <span className="error-text small" role="alert">{error}</span> : <span className="muted small mi-loading" role="status"><Icon name="refresh" size={12} className="spin" /> {t('Loading…')}</span>)}
         {data.kinds.length > 1 && <Pick className="mi-kinds" label={t('Kind of meeting')} value={kind} onPick={setKind} choices={[['all', t('All kinds')], ...data.kinds.map((k) => [k.id, `${t(KINDS[k.id])} (${k.n})`])]} />}
       </Bar>
+      {data.failed > 0 && <p className="error-text small" data-failed>{data.failed === 1 ? t("{n} meeting couldn't be read, so it isn't counted.", { n: data.failed }) : t("{n} meetings couldn't be read, so they aren't counted.", { n: data.failed })}</p>}
       {kind !== 'all' && <p className="muted small mi-why">{t(KINDS[kind])}: {t(KIND_WHY[kind])}</p>}
       {!data.meetings ? <Empty id="range" icon="meeting" className="quiet" title={kind === 'all' ? t('No recorded meetings in this range.') : t('No meetings of this kind in this range.')}>{kind === 'all' && days !== 'all' && <p className="muted small">{t('A longer range, or All, has the ones before it.')}</p>}</Empty> : (
         <>
           <Headline id={head.id} more={head.under}>{head.text}</Headline>
           <Tiles className="mi-tiles">
-            <Stat stat="meetings" label={t('Meetings')} value={num(data.meetings)} why={t('Recorded meetings; the calendar\'s other meetings aren\'t counted.')} sub={was((p) => num(p.meetings)) || none || t('since {date}', { date: day(data.from, { month: 'short', day: 'numeric', year: 'numeric' }) })} />
+            <Stat stat="meetings" label={t('Meetings')} value={num(data.meetings)} why={t('Recorded meetings; the calendar\'s other meetings aren\'t counted.')} sub={was((p) => num(p.meetings)) || (days === '365' ? null : none) || t('since {date}', { date: day(data.from, { month: 'short', day: 'numeric', year: 'numeric' }) })} />
             <Stat stat="time" label={t('Time in meetings')} value={time(data.seconds * 1000)} why={t('How long each was recorded.')} sub={was((p) => time(p.seconds * 1000)) || t('{time} each, on average', { time: time((data.seconds / data.meetings) * 1000) })} />
-            {data.met.n > 0 && <Stat stat="people" label={t('People you met')} value={num(data.met.n)} why={t('Everyone invited or named on a transcript, you left out, and rooms, groups and mailboxes left out too.')} sub={data.met.fresh != null ? t('{n} for the first time', { n: data.met.fresh }) : null} />}
+            {data.met.n > 0 && <Stat stat="people" label={t('People you met')} value={num(data.met.n)} why={t('Everyone invited or named on a transcript, you left out, and rooms, groups and mailboxes left out too.')} sub={data.met.fresh != null && data.met.fresh < data.met.n ? t('{n} for the first time', { n: data.met.fresh }) : null} />}
             {data.talk.told > 0 && <Stat stat="talk" label={t('You spoke')} value={`${youPct}%`} why={talkBasis(data)} sub={prev?.talk.told ? was((p) => `${pct(p.talk.you, p.talk.all)}%`) : t('of the talk')} />}
           </Tiles>
           {data.weeks.length > 1 && (
@@ -257,7 +261,7 @@ export function InsightsView({ onPerson, onOpen, onPeople }) {
             )}
             <Signals s={data.signals} />
             <Part id="counted" title={t('How It\'s Counted')}>
-              <p className="muted small mi-lede">{data.total === 1 ? t('Worked out on this computer from {n} recorded meeting, its transcript and invite. The calendar\'s other meetings aren\'t counted. Nothing here is sent anywhere, and none of it scores anyone.', { n: data.total }) : t('Worked out on this computer from {n} recorded meetings, their transcripts and invites. The calendar\'s other meetings aren\'t counted. Nothing here is sent anywhere, and none of it scores anyone.', { n: num(data.total) })}</p>
+              <p className="muted small mi-lede">{data.total === 1 ? t('Worked out on this computer from {n} recorded meeting, its transcript and invite. The calendar\'s other meetings aren\'t counted. Nothing here is sent anywhere, and none of it scores anyone.', { n: data.total }) : t('Worked out on this computer from {n} recorded meetings, their transcripts and invites. The calendar\'s other meetings aren\'t counted. Nothing here is sent anywhere, and none of it scores anyone.', { n: num(data.total) })}{data.archived ? ` ${t('Archived meetings are left out, as they are from search.')}` : ''}</p>
               {data.talk.told > 0 && <p className="muted small mi-basis" data-basis="talk">{talkBasis(data)}</p>}
             </Part>
           </More>

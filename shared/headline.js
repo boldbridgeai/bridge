@@ -35,15 +35,16 @@ export function candidates(w) {
 
 // The headline and at most two facts to stand under it: each of another kind (a merged pull request is
 // also an opened one, and its commits are the same work), and none of how long unless little else is known.
+// shown: what the page's numbers say already, so it isn't said twice.
 const KIND = { held: 'wait', waited: 'wait', merged: 'pr', opened: 'pr', commits: 'work', files: 'files', alone: 'alone', worked: 'time', met: 'met' }
-export function headline(w) {
+export function headline(w, shown = []) {
   const all = candidates(w)
   const top = all.find((x) => x.big) || all[0] || null
   if (!top) return { top: null, more: [] }
   const seen = new Set([KIND[top.id]])
   const more = []
   for (const x of all) {
-    if (more.length === 2 || seen.has(KIND[x.id]) || (x.id === 'met' && top.id !== 'worked') || (x.id === 'worked' && more.length)) continue
+    if (more.length === 2 || shown.includes(x.id) || seen.has(KIND[x.id]) || (x.id === 'met' && top.id !== 'worked') || (x.id === 'worked' && more.length)) continue
     seen.add(KIND[x.id])
     more.push(x)
   }

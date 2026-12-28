@@ -164,7 +164,7 @@ export default function UsageStats() {
   const trend = METRICS[trendMetric] || METRICS.tokens
   const every = everywhere && <UsageEverywhere days={Math.min(90, Number(range))} capped={Number(range) > 90} />
   return (
-    <div className="ustats in-tab">
+    <div className="ustats in-page">
       <Bar choices={RANGES} value={range} onPick={setRange} range={view?.days.length ? between({ from: view.days[0].date, to: view.days.at(-1).date }) : null}>
         <Pick value={provider} onPick={(p) => { setProvider(p); clear() }} label={t('Agent')} choices={AGENTS.map(([p, label]) => [p, t(label)])} />
         <Updated data={data} onRefresh={() => refresh('?refresh=1')} />

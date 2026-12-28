@@ -1,4 +1,4 @@
-// Your own time in Bridge AI, kept on this computer for you (Insights › You): which five minutes you
+// Your own time in Bridge AI, kept on this computer for you (Insights › Overview): which five minutes you
 // were at it, from where (this computer, a phone, another of your computers), and what you were on
 // (the part of Bridge AI, and for an agent its project folder and space); and how many messages you
 // sent, questions you answered and agents you started, by where from; and how many times Computer Use

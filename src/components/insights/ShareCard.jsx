@@ -145,8 +145,8 @@ export async function draw(w) {
 
 // What got finished and your own numbers for the week (server/insightsyou.js), each only once ticked.
 const ownOf = (w) => (w ? [
-  w.done?.merged > 0 && { id: 'merged', name: t('Pull requests merged'), value: num(w.done.merged), label: w.done.merged === 1 ? t('pull request merged') : t('pull requests merged') },
-  !w.done?.merged && w.done?.opened > 0 && { id: 'opened', name: t('Pull requests opened'), value: num(w.done.opened), label: w.done.opened === 1 ? t('pull request opened') : t('pull requests opened') },
+  w.done?.merged > 0 && { id: 'merged', name: t('Pull requests merged'), value: num(w.done.merged), label: w.done.merged === 1 ? t('PR merged') : t('PRs merged') },
+  !w.done?.merged && w.done?.opened > 0 && { id: 'opened', name: t('Pull requests opened'), value: num(w.done.opened), label: w.done.opened === 1 ? t('PR opened') : t('PRs opened') },
   w.done?.commits > 0 && { id: 'commits', name: t('Commits'), value: num(w.done.commits), label: w.done.commits === 1 ? t('commit') : t('commits') },
   w.you.min > 0 && { id: 'you', name: t('Your time in Bridge AI'), value: time(w.you.min * 60000), label: t('of my own time') },
   w.away.ms > 0 && { id: 'away', name: t('Agents\' time while you were away'), value: time(w.away.ms), label: t('while I was away') },

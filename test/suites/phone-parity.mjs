@@ -323,7 +323,7 @@ try {
 
     // ⌘K's usage on a phone, from another tab: what's left in Usage, its history in Insights.
     const notThere = []
-    for (const [label, place, shows] of [['Show usage', 'usage', '.m-place > .ustats'], ['Usage stats and history', 'insights', '.m-place .ip > .ustats']]) {
+    for (const [label, place, shows] of [['Show usage', 'usage', '.m-place > .ustats'], ['Usage stats and history', 'insights', '.m-place .ip .ustats']]) {
       await ph.p.goto(kit.url)
       await ph.p.waitForSelector('.tabbar [role="tab"]', { timeout: 20000 })
       await tab(ph.p, 'Chief').click()

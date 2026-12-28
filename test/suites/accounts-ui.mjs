@@ -213,7 +213,7 @@ try {
     ok(!!(await until(async () => !(await sheet.count()), 5000)) && await plan.isVisible(), `${t}: Esc closes the sheet, not what's under it`)
     // Stats, patterns and history: Insights at Usage, the history alone (what's left is this card's).
     await plan.locator('button', { hasText: 'Stats, patterns and history' }).click()
-    ok(!!(await until(() => p.locator('.ip > .ustats').isVisible(), 10000)) && !(await p.locator('.ip .us-plan, .ip .acct-u-head').count()), `${t}: its Stats, patterns and history opens Insights at Usage, with no plan usage in it`)
+    ok(!!(await until(() => p.locator('.ip .ustats').isVisible(), 10000)) && !(await p.locator('.ip .us-plan, .ip .acct-u-head').count()), `${t}: its Stats, patterns and history opens Insights at Usage, with no plan usage in it`)
     await shot(p, `${tag}accounts-usage-tab-${t}`)
     ok(errors.length === 0, `${t}: no page errors`, errors)
     await ctx.close()

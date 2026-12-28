@@ -10,7 +10,7 @@ import { MoreMenu } from '../memory/notes.jsx'
 // lighter with you there), and meetings'.
 
 // A round number at or above x (1, 2, 2.5 or 5 times a power of ten), for the top of a chart.
-export const nice = (x) => { if (!(x > 0)) return 1; const p = 10 ** Math.floor(Math.log10(x)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((v) => v >= x * 0.999) }
+export const nice = (x) => { if (!(x > 0)) return 1; const p = 10 ** Math.floor(Math.log10(x)); return [1, 2, 3, 4, 5, 6, 8, 10].map((k) => k * p).find((v) => v >= x * 0.999) }
 export const longDay = (date, o = { weekday: 'short', month: 'short', day: 'numeric' }) => new Date(`${date}T12:00`).toLocaleDateString(locale(), o)
 
 // choices: [[id, label]]. children: what else the tab can be asked, at its other end. busy: another
@@ -36,12 +36,12 @@ export const Headline = ({ id, children, more }) => (
   </div>
 )
 
-export const Tiles = ({ children, className = '' }) => <div className={`in-tiles ${className}`}>{children}</div>
+export const Tiles = ({ children, className = '' }) => <div className={`in-stats ${className}`}>{children}</div>
 export const Tile = ({ label, value, sub, why, stat }) => (
-  <div className="in-tile" data-stat={stat} title={why || undefined}>
-    <span className="in-tile-label">{label}</span>
-    <span className="in-tile-val num">{value}</span>
-    {sub && <span className="in-tile-sub">{sub}</span>}
+  <div className="in-stat" data-stat={stat} title={why || undefined}>
+    <span className="in-stat-label">{label}</span>
+    <span className="in-stat-val num">{value}</span>
+    {sub && <span className="in-stat-sub">{sub}</span>}
   </div>
 )
 
@@ -128,7 +128,7 @@ export function Columns({ label, cols, parts, fmt, axis = fmt, rest = null, say 
           </span>
         ))}
       </div>
-      <div className="in-ticks" aria-hidden="true">{cols.map((c, i) => <span key={c.key} className={c.ahead ? 'ahead' : ''}>{cols.length <= 7 || (cols.length - 1 - i) % every === 0 ? c.tick : ''}</span>)}</div>
+      <div className="in-ticks" aria-hidden="true">{cols.map((c, i) => <span key={c.key} className={c.ahead ? 'ahead' : ''}>{cols.length <= 7 || ((cols.length - 1 - i) % every === 0 && (i > 0 || every < 3)) ? c.tick : ''}</span>)}</div>
       <div className="in-table"><table>
         <caption>{label}</caption>
         <thead><tr><td />{parts.map((p) => <th key={p.key}>{p.label}</th>)}</tr></thead>

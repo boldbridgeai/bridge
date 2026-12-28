@@ -15,7 +15,7 @@
 //     (made.js).
 //   Meetings (while Meeting Insights is on): meetinsights.js spans, each meeting's start, length
 //     and whether it's in a series, and nothing that names anyone.
-//   What You Learned: project memory's kept notes of the week (projmemory.js learned).
+//   Kept in Memory: project memory's kept notes of the week (projmemory.js learned).
 //   Overview: your own time, what your agents did while you were away and what that saved (mynumbers.js),
 //     from the same sessions (sessionsFrom) and the record of your time (mytime.js).
 // The write-up: a digest of those sessions, and of the meetings' numbers, sent to whichever agent

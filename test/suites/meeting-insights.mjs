@@ -226,7 +226,7 @@ try {
   }
   const meetSec = (pg = p) => pg.locator('.ip [data-section="meetings"]')
   await openInsightsIn(p)
-  ok(!!(await until(async () => /Meeting Insights adds up your recorded meetings/.test(await meetSec().locator('[data-off]').innerText().catch(() => '')), 10000)) && !(await meetSec().locator('.mi').count()),
+  ok(!!(await until(async () => /Your recorded meetings added up/.test(await meetSec().locator('[data-off]').innerText().catch(() => '')), 10000)) && !(await meetSec().locator('.mi').count()),
     'off: Insights\' Meetings says what Meeting Insights is and where to turn it on, nothing of it shown')
 
   // ---------- On, with no meetings ----------
@@ -239,7 +239,7 @@ try {
   const tabBtn = (v) => p.locator(`.mt-view .seg button[data-view="${v}"]`)
   ok(!!(await until(() => tabBtn('people').isVisible(), 15000)) && !(await tabBtn('insights').count()), 'on: People a tab of Meetings, and no Insights tab (it\'s in Insights)')
   await openInsightsIn(p)
-  ok(!!(await until(async () => /No meetings to add up yet\..*Record a meeting and Meeting Insights adds it up here.*After 5 meetings: when in the week you meet/s.test(await meetSec().locator('.mi-empty').innerText().catch(() => '')), 8000)), 'Insights\' Meetings with no meetings says what it needs, and what comes after 5')
+  ok(!!(await until(async () => /No meetings to add up yet.*Record a meeting and it's added up here: how much time, in which series and with whom/s.test(await meetSec().locator('.mi-empty').innerText().catch(() => '')), 8000)), 'Insights\' Meetings with no meetings says what it needs, and what it will show')
   await openMeetings()
   await tabBtn('people').click()
   ok(!!(await until(async () => /Nobody here yet\..*Record a meeting and the people in it show up here.*After 3 meetings with invites/s.test(await p.locator('.mi-people').innerText().catch(() => '')), 8000)), 'and so does People')
@@ -368,32 +368,36 @@ try {
   // ---------- In the app ----------
   await p.reload()
   await openInsightsIn(p)
-  const tiles = async () => (await p.locator('.mi-tiles .us-tile-val').allInnerTexts().catch(() => [])).map((x) => x.trim())
+  const tiles = async () => (await p.locator('.mi-tiles .in-stat-val').allInnerTexts().catch(() => [])).map((x) => x.trim())
   await p.locator('.mi-bar button', { hasText: '90 days' }).click()
-  ok(!!(await until(async () => (await tiles()).join('|') === '8|4 h 50 min|23 min|5|57%|31%', 10000)), 'Insights: 8 meetings, 4 h 50 min, 23 min a week, 5 people (M Chen is Mia Chen now), 57% of the time in a series, you spoke 31% of the talk', await tiles())
-  const subs = async () => (await p.locator('.mi-tiles .us-tile-sub').allInnerTexts().catch(() => [])).map((x) => x.trim())
+  ok(!!(await until(async () => (await tiles()).join('|') === '8|4.8 h|5|31%', 10000)), 'Insights: 8 meetings, 4.8 h, 5 people (M Chen is Mia Chen now), you spoke 31% of the talk', await tiles())
+  const subs = async () => (await p.locator('.mi-tiles .in-stat-sub').allInnerTexts().catch(() => [])).map((x) => x.trim())
   const sb = await subs()
-  ok(sb[0] === '▲ 7 more than the 90 days before' && sb[1] === '▲ 383% vs prior 90d' && /^the most: 1 h 15 min, week of \w+ \d+$|^the most: \d+ h \d+ min, week of \w+ \d+$/.test(sb[2]) && sb[3] === '4 for the first time' && sb[4] === 'of the time, in 1 series' && sb[5] === 'of the talk · 2 min',
-    'each tile says what its number is against: the days before (up, by how many or how much), the busiest week, the people met for the first time, the series; your share with none known before, its time', sb)
-  ok((await p.locator('.mi-tiles .mi-spark').count()) === 3, 'the meetings, time and your share tiles have the last weeks along their top')
+  ok(sb[0] === '1 the 90 days before' && sb[1] === '1 h the 90 days before' && sb[2] === '4 for the first time' && sb[3] === 'of the talk',
+    'each tile says what its number is against: the days before, the people met for the first time; your share with none known before', sb)
+  const head = p.locator('.mi .in-top')
+  ok((await head.getAttribute('data-headline')) === 'series' && /^Weekly payments sync took 57% of your meeting time in the last 90 days\./.test(await head.innerText()) && (await head.innerText()).includes(`Most of it was with ${ins.people[0].name}: `), 'the most useful of it first, in a line: the series that takes most of the time', await head.innerText())
   // The weeks: what this week came to, a scale, the average week, the part in a series.
   const chart = p.locator('.mi-weeks')
-  ok(/^This week so far: \d+ (min|h)/.test(await chart.locator('.mi-wread').innerText()) && (await chart.locator('.mi-gl i').allInnerTexts()).every((x) => /^\d+(\.\d+)? h$/.test(x)) && (await chart.locator('.mi-gl').count()) === 2,
-    'by week: what this week came to so far, and a line at the top and the middle saying how many hours', [await chart.locator('.mi-wread').innerText(), await chart.locator('.mi-gl i').allInnerTexts()])
-  ok(/^average \d+ min$/.test(await chart.locator('.mi-avg i').innerText().catch(() => '')) && (await chart.locator('.mi-wbar.split b').count()) === 3 && /In a series\s+One-off/.test(await p.locator('.mi-grid .us-card').first().locator('.mi-note').innerText()),
-    'the average week as a dashed line, and each week\'s time in a series apart from its one-off meetings, with a legend', await chart.locator('.mi-avg').innerText().catch(() => ''))
-  await chart.locator('.mi-wcol').nth(ins.weeks.length - 2).hover()
-  ok(/^Week of \w+ \d+: /.test(await chart.locator('.mi-wread').innerText()), 'and a week pointed at, what it came to', await chart.locator('.mi-wread').innerText())
-  const series = p.locator('[data-part="series"]')
-  ok(/In a series\s+57%\s+2 h 45 min[\s\S]*One-off\s+43%\s+2 h 5 min[\s\S]*Weekly payments sync\s*2 h 45 min\s*×3/.test(await series.innerText()), 'where the time goes: 57% in a series and 43% one-off, and the series with its time and how many', await series.innerText())
-  ok((await p.locator('[data-part="days"] .us-col').count()) === 7 && /Busiest: \w+, \w+ \d+, 1 h 15 min in 3 meetings/.test(await p.locator('[data-part="days"]').innerText()), 'by day of the week, and the busiest day', await p.locator('[data-part="days"]').innerText())
-  ok((await p.locator('[data-part="people"] .ue-row').count()) === 5 && /All 5 people in this range/.test(await p.locator('[data-part="people"]').innerText()), 'and who you meet most, the way to all of them under it')
+  ok(/^This week so far: ([\d.]+ (min|h)|none)/.test(await chart.locator('.in-read').innerText()) && (await chart.locator('.in-line:not(.avg) i').allInnerTexts()).every((x) => /^\d+(\.5)? h$|^\d+ min$/.test(x)) && (await chart.locator('.in-line:not(.avg)').count()) === 2,
+    'by week: what this week came to so far, and a line at the top and the middle saying how long', [await chart.locator('.in-read').innerText(), await chart.locator('.in-line i').allInnerTexts()])
+  ok(/^average [\d.]+ (min|h)$/.test(await chart.locator('.in-line.avg i').innerText().catch(() => '')) && (await chart.locator('.in-stack i[data-part="meet"]').count()) === ins.weeks.filter((w) => w.rec > 0).length && (await chart.locator('.in-stack i[data-part="once"]').count()) === ins.weeks.filter((w) => w.seconds > w.rec).length && /In a series\s+One-off/.test(await chart.innerText()),
+    'the average week as a dashed line, and each week\'s time in a series apart from its one-off meetings, with a legend', await chart.innerText().catch(() => ''))
+  await chart.locator('.in-col').nth(ins.weeks.length - 2).hover()
+  ok(/^Week of \w+ \d+: /.test(await chart.locator('.in-read').innerText()), 'and a week pointed at, what it came to', await chart.locator('.in-read').innerText())
+  const series = p.locator('.mi [data-section="series"]')
+  ok(/57% of the time[\s\S]*Weekly payments sync\s*3 meetings\s*2\.8 h/.test(await series.innerText()), 'where the time goes: 57% in a series, and the series with its time and how many', await series.innerText())
+  ok((await p.locator('.mi [data-section="people"] .in-row').count()) === 5 && /All 5 people/.test(await p.locator('.mi [data-section="people"]').innerText()), 'and who you meet most, the way to all of them beside it')
   const heat = p.locator('.mi-heat')
   ok((await heat.locator('rect.mi-cell').count()) === 7 * 10 && (await heat.locator('rect.mi-cell:not(.l0)').count()) === ins.heat.length, 'when you meet: a square for each weekday and hour from 8 to 6, the hours with meetings shaded', [await heat.locator('rect.mi-cell').count(), ins.heat.length])
   await heat.locator('rect.mi-cell:not(.l0)').first().hover()
   ok(/^\w+ · \d+ (AM|PM)–\d+ (AM|PM)\s+\d+ (min|h).* in \d+ meetings?$/.test((await heat.locator('.tooltip').innerText().catch(() => '')).trim()), 'and pointing at one, the hour, the time and how many meetings', await heat.locator('.tooltip').innerText().catch(() => ''))
-  const heads = await p.locator('.mi-grid .mi-colhead').allInnerTexts()
-  ok(heads.length === 1 && /You spoke\s+Meetings/.test(heads[0]), 'the share by kind has its columns named, not explained in a footnote', heads)
+  // More, closed to start with.
+  ok(!(await p.locator('.mi [data-section="weekdays"], .mi [data-section="signals"], .mi .mi-lede').count()), 'the rest is in More, closed to start with')
+  await p.locator('.mi .in-more-btn').click()
+  const wd = p.locator('.mi [data-section="weekdays"]')
+  ok((await wd.locator('.in-col').count()) === 7 && /Busiest: \w+, \w+ \d+, 1\.3 h/.test(await wd.innerText()), 'More: by day of the week, and the busiest day', await wd.innerText())
+  ok((await p.locator('.mi [data-section="talk"] .in-row').count()) >= 1 && /You|%/.test(await p.locator('.mi [data-section="talk"]').innerText()), 'and your share of the talk by kind of meeting', await p.locator('.mi [data-section="talk"]').innerText())
   // Another range picked, its numbers slow to come: the last range's stay, dimmed and said to be
   // loading, not passed off as the new one's; back on 90 days before they come, they never show.
   const answer = Promise.withResolvers()
@@ -403,35 +407,35 @@ try {
   const mi = p.locator('.mi')
   const faded = () => p.locator('.mi-tiles').evaluate((e) => Number(getComputedStyle(e).opacity))
   const dimmed = await until(async () => (await mi.getAttribute('aria-busy')) === 'true' && /Loading…/.test(await p.locator('.mi-bar').innerText()) && (await p.locator('.mi-bar button[aria-selected="true"]').getAttribute('aria-busy')) === 'true' && await faded() < 0.6, 5000)
-  ok(!!dimmed && (await subs())[0] === '▲ 7 more than the 90 days before', 'another range picked, its numbers slow to come: the last range\'s stay, dimmed, the range said to be loading', { faded: await faded(), bar: await p.locator('.mi-bar').innerText(), sub: (await subs())[0] })
+  ok(!!dimmed && (await subs())[0] === '1 the 90 days before', 'another range picked, its numbers slow to come: the last range\'s stay, dimmed, the range said to be loading', { faded: await faded(), bar: await p.locator('.mi-bar').innerText(), sub: (await subs())[0] })
   await p.locator('.mi-bar button', { hasText: '90 days' }).click()
   await until(async () => (await mi.getAttribute('aria-busy')) !== 'true', 8000)
   answer.resolve()
   await held.got.response().catch(() => null)
   await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   held = null
-  ok((await subs())[0] === '▲ 7 more than the 90 days before' && (await mi.getAttribute('aria-busy')) !== 'true' && !/Loading…/.test(await p.locator('.mi-bar').innerText()), 'back on 90 days before the 30 came: the 90 days, and the 30 days\' late answer never shows', { sub: (await subs())[0], bar: await p.locator('.mi-bar').innerText() })
+  ok((await subs())[0] === '1 the 90 days before' && (await mi.getAttribute('aria-busy')) !== 'true' && !/Loading…/.test(await p.locator('.mi-bar').innerText()), 'back on 90 days before the 30 came: the 90 days, and the 30 days\' late answer never shows', { sub: (await subs())[0], bar: await p.locator('.mi-bar').innerText() })
   await p.locator('.mi-bar button', { hasText: '30 days' }).click()
-  ok(!!(await until(async () => (await subs())[0] === 'none in the 30 days before', 8000)), 'with no meetings in the days before: none, not "8 more"', await subs())
+  ok(!!(await until(async () => (await subs())[0] === 'none the 30 days before', 8000)), 'with no meetings in the days before: none', await subs())
   await p.locator('.mi-bar button', { hasText: '90 days' }).click()
   // (The 30 days have the same 8 meetings: the 90 days are in once the tile says what's before them.)
-  await until(async () => (await tiles())[0] === '8' && (await subs())[0] === '▲ 7 more than the 90 days before', 8000)
+  await until(async () => (await tiles())[0] === '8' && (await subs())[0] === '1 the 90 days before', 8000)
   const basis = await p.locator('[data-basis="talk"]').innerText().catch(() => '')
   ok(/From 5 meetings where who spoke is known: on a call, your mic and the call's sound; in a room, voices told apart and one of them you\. 2 in a room without the voices told apart aren't counted\. 1 with nothing transcribed isn't counted\./.test(basis), 'what your share of the talk is based on, and what isn\'t counted', basis)
   ok(/Worked out on this computer from 9 recorded meetings/.test(await p.locator('.mi-lede').innerText()) && /Archived meetings are left out/.test(await p.locator('.mi-lede').innerText()), 'and where it all comes from')
-  const sig = (id) => p.locator(`.mi-signal[data-signal="${id}"]`).innerText()
-  ok(/Questions you asked\s+1 a meeting\s+Your lines with a question mark/.test(await sig('questions')) && /Your longest stretch\s+20 s\s/.test(await sig('longest')) && /Meetings that ran over\s+1 of 2/.test(await sig('ranOver'))
-    && /Back to back\s+1 day\s/.test(await sig('backToBack')) && /Followed through\s+1 of 2/.test(await sig('followed')) && /Attention, productivity\s+not shown\s+Nothing in a recording shows them/.test(await sig('attention'))
-    && /A mirror for you; nothing here scores anyone/.test(await p.locator('.mi-signals').locator('xpath=..').innerText()) && (await p.locator('.mi-signal .mi-sig-bar').count()) === 2,
-  'the signals, each a tile with what it\'s worked out from (a stretch in seconds, not a clock), the ones out of many with a bar, no score of attention, and the mirror line', await p.locator('.mi-signals').innerText())
-  ok((await p.locator('.mi-weeks .mi-wcol').count()) === ins.weeks.length, 'a column for each week')
-  await p.locator('.mi-kinds button[data-kind="customer"]').click()
+  const sig = (id) => p.locator(`.mi [data-signal="${id}"]`).innerText().then((x) => x.trim())
+  ok(/Questions you asked\s+Your lines with a question mark[\s\S]*1 a meeting/.test(await sig('questions')) && /Your longest stretch[\s\S]*20 s$/.test(await sig('longest')) && /Meetings that ran over[\s\S]*1 of 2$/.test(await sig('ranOver'))
+    && /Back to back[\s\S]*1 day$/.test(await sig('backToBack')) && /Action items done[\s\S]*1 of 2$/.test(await sig('followed')) && !(await p.locator('[data-signal="attention"]').count())
+    && /none of it scores anyone/.test(await p.locator('.mi-lede').innerText()),
+  'in your meetings: each with what it\'s worked out from (a stretch in seconds, not a clock), nothing of attention, and that none of it scores anyone', await p.locator('.mi [data-section="signals"]').innerText())
+  ok((await p.locator('.mi-weeks .in-col').count()) === ins.weeks.length, 'a column for each week')
+  await p.locator('.mi-kinds').selectOption('customer')
   ok(!!(await until(async () => (await tiles())[0] === '1', 8000)) && /Customer calls: Someone invited from another company/.test(await p.locator('.mi-why').innerText().catch(() => '')), 'a kind picked: its numbers, and what makes a meeting that kind', await tiles())
-  await p.locator('.mi-kinds button', { hasText: 'All kinds' }).click()
+  await p.locator('.mi-kinds').selectOption('all')
   await until(async () => (await tiles())[0] === '8', 8000)
   await whole(p, `${tag}insights`)
   // From Insights' people to a person's page (in Meetings › People), and on to a meeting.
-  await p.locator('[data-part="people"] .ue-row', { hasText: 'Priya Shah' }).click()
+  await p.locator('[data-section="people"] .in-row', { hasText: 'Priya Shah' }).click()
   await p.locator('.mi-person h3').waitFor({ timeout: 8000 })
   ok((await p.locator('.mi-person h3').innerText()) === 'Priya Shah' && (await p.locator('.mi-mrow').count()) === 6 && (await p.locator('.mi-items li').count()) === 2, 'a person\'s page: their meetings and open action items')
   ok(/send the pricing sheet\s+Pricing review · \w+ \d+\s+and 1 earlier/.test(await p.locator('[data-items="Priya\'s"] .mi-items li').first().innerText().catch(() => '')) && /None of yours names them/.test(await p.locator('.mi-items-grid').innerText()) && /Others that name Priya\s+1\s+Dan: check refunds with Priya Shah/.test(await p.locator('.mi-items-grid').innerText()),
@@ -498,8 +502,8 @@ try {
     'half a year: over 120 meetings and 120 people, the series among them, and still nothing that isn\'t a person', { made, meetings: insAll.meetings, people: pplAll.people.length, series: insAll.series.map((x) => x.title) })
   const look = async (pg, name) => {
     await openInsightsIn(pg)
-    await pg.locator('.mi-bar button', { hasText: '6 months' }).click({ timeout: 15000 })
-    await until(async () => Number((await pg.locator('.mi-tiles .us-tile-val').first().innerText().catch(() => '0')).replace(/\D/g, '')) >= 120, 15000)
+    await pg.locator('.mi-bar button', { hasText: 'Year' }).click({ timeout: 15000 })
+    await until(async () => Number((await pg.locator('.mi-tiles .in-stat-val').first().innerText().catch(() => '0')).replace(/\D/g, '')) >= 120, 15000)
     await whole(pg, `${tag}${name}-insights`)
     await openMeetingsIn(pg)
     await pg.locator('.mt-view .seg button[data-view="people"]').click()
@@ -540,14 +544,14 @@ try {
   await mem.locator('.mm-item .mt-mem-meeting').first().click()
   ok(!!(await until(async () => (await p.locator('.mt-title').count()) > 0, 8000)), 'one opens its meeting')
   // The same in a dark theme.
-  const dark = await page(b, kit.url, { mode: 'dark', store: { 'cc-rail-meetings': true, 'cc-mi-range': '180' } })
+  const dark = await page(b, kit.url, { mode: 'dark', store: { 'cc-rail-meetings': true, 'cc-mi-range': '365' } })
   pages.push(dark)
   await look(dark.p, 'scale-dark')
   ok(!real(dark.errors).length && !real(desk.errors).length, 'no page errors, light or dark', [...desk.errors, ...dark.errors])
 
   // ---------- On a phone ----------
   for (const [width, mode] of [[375, 'light'], [390, 'light'], [390, 'dark'], [430, 'dark']]) {
-    const ph = await page(b, kit.url, { phone: true, mode, store: { 'cc-mi-range': '180' } })
+    const ph = await page(b, kit.url, { phone: true, mode, store: { 'cc-mi-range': '365' } })
     pages.push(ph)
     await ph.p.setViewportSize({ width, height: 860 })
     await tapPlace(ph.p, 'insights')
@@ -556,10 +560,10 @@ try {
     await ph.p.locator('.mi-heat rect').first().waitFor({ timeout: 10000 })
     let f = await phoneFaults(ph.p, '.ip.phone')
     ok(!Object.keys(f).length, `${width} ${mode}: Insights at Meetings fits the phone`, f)
-    const dates = await ph.p.locator('.mi-wdates span').evaluateAll((xs) => xs.filter((x) => x.textContent).map((x) => { const r = document.createRange(); r.selectNodeContents(x); const b = r.getBoundingClientRect(); return [b.left, b.right] }))
+    const dates = await ph.p.locator('.mi-weeks .in-ticks span').evaluateAll((xs) => xs.filter((x) => x.textContent).map((x) => { const r = document.createRange(); r.selectNodeContents(x); const b = r.getBoundingClientRect(); return [b.left, b.right] }))
     ok(dates.length >= 2 && dates.every((d, i) => !i || d[0] >= dates[i - 1][1] + 2), `${width}: the weeks' dates don't run into each other`, dates)
-    const hm = await ph.p.locator('.mi-heat svg').evaluate((e) => [e.getBoundingClientRect().right, e.closest('.us-card').getBoundingClientRect().right])
-    ok(hm[0] <= hm[1], `${width}: the heatmap fits its card`, hm)
+    const hm = await ph.p.locator('.mi-heat svg').evaluate((e) => [e.getBoundingClientRect().right, e.closest('.in-part').getBoundingClientRect().right])
+    ok(hm[0] <= hm[1], `${width}: the heatmap fits its part`, hm)
     await whole(ph.p, `${tag}insights-phone-${width}-${mode}`)
     await ph.p.locator('nav.tabbar button', { hasText: 'Meetings' }).click({ timeout: 20000 })
     ok(!(await ph.p.locator('.m-meetings .seg button[data-view="insights"]').count()), `${width}: Meetings has no Insights tab`)
