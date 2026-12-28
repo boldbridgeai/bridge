@@ -112,6 +112,8 @@ export function converse(o) {
   let there = Date.now() // when that last was
   let began = there // since when it has gone on
   let still = null // when it asked "Still talking?"
+  let pausedAt = 0
+  const askStill = () => { still = Date.now(); o.say({ note: null }); o.add(t('Still talking?')) }
   const here = () => { there = Date.now(); if (still) { still = null; began = there; last = there; show() } }
   let quick = false // quick answers to be had
   let reading = null // the quick answer being read: its exchange
@@ -160,7 +162,9 @@ export function converse(o) {
   function heard(c) {
     if (over) return
     soundAt = Date.now()
-    if (muted || paused || linkGone() > farMs) { level = 0; return }
+    const far = linkGone() > farMs
+    // (What came before that isn't the start of what's said after it.)
+    if (muted || paused || far) { level = 0; if (far && !turn) hearing.reset(); return }
     const speaking = voice.busy() && !voice.held()
     const h = deafTo()
     if (h && speaking) { deaf = soundAt + 350; level = 0; if (!turn) hearing.reset(); return }
@@ -480,14 +484,15 @@ export function converse(o) {
     const gone = linkGone()
     if (gone > goneMs && pcm) letGo(t('Your computer couldn\'t be reached for five minutes, so the microphone is off. What you said is kept.'))
     if (still && now - still > ASK_MS + (turn ? 8000 : 0)) { o.end('still'); return }
+    // (Nothing for longer than that: the computer was asleep, or the page.)
+    if (!paused && !still && !turn && !voice.busy() && !reading && !o.working() && now - last > (muted ? AWAY_MS : quietMs * 2) + leaveMs) { o.end('quiet'); return }
     // (In a pause, but not for ever: a television leaves few.)
     const long = Math.max(now - there - stillMs, now - began - mostMs)
     if (!still && !muted && !paused && !held && long > (turn || voice.busy() ? 30_000 : 0)) {
-      still = now
-      o.say({ note: null })
-      o.add(t('Still talking?'))
+      askStill()
     }
-    const busy = still || turn || held || voice.busy() || o.sends().length || gone
+    // (Paused for something else, it waits for that to end.)
+    const busy = (paused && paused !== 'unseen') || still || turn || held || voice.busy() || o.sends().length || gone
     if (busy) last = now
     const most = muted || paused ? AWAY_MS : o.working() || reading ? quietMs * 2 : quietMs
     const left = most + leaveMs - (now - last)
@@ -516,7 +521,13 @@ export function converse(o) {
     unheard: () => (linkGone() && turn?.real ? turn.shown || '' : null),
     changed() { last = Date.now(); if (!voice.busy()) ended = hearing.at(); show() }, // (the voice began or ended, an answer came)
     mute(on) { muted = on; here(); if (on) { dropTurn(); voice.go(); hearing.reset() } last = Date.now(); show() },
-    pause(why) { if (paused === why) return; paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); rest() } else if (!lost) again(); last = Date.now(); show() },
+    pause(why) {
+      if (paused === why) return
+      // (Long after, a meeting's over say: whoever's there says they want to go on before anything counts.)
+      const long = paused && !why && Date.now() - pausedAt > stillMs
+      if (!paused) pausedAt = Date.now()
+      paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); rest() } else if (!lost) again(); if (long) askStill(); last = Date.now(); show()
+    },
     paused: () => paused,
     stay() { here(); last = Date.now(); leaving = null; show() },
     // Talk pressed meanwhile: quiet, and it's yours until it's let go. A tap: it stops talking; or that was

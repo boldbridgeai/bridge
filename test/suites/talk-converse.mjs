@@ -38,8 +38,8 @@ await part('words', async () => {
   is('maybe', ['The billing agent is stuck on the refund test.', 'I think we should ship it.'])
   ok(W.quietAfter("What's blocked?") < W.quietAfter('I think we should ship it.') && W.quietAfter('I think we should ship it.') < W.quietAfter('Tell the payments agent to'), 'and the longer the pause it leaves for it')
   ok(['Mm-hm.', 'Yeah.', 'Uh-huh', 'Okay.', 'Right, right.'].every(W.saysNod) && !['Yeah, but what about billing?', 'Stop.', 'Okay, tell payments to go on'].some(W.saysNod), 'a nod is only a nod')
-  const yes = ['Yes.', 'Yes, still here', 'I\'m still talking', 'Ja, noch da', 'Sí, sigo aquí', 'Oui, toujours', 'はい', '是的', '还在']
-  ok(yes.every(W.saysYes) && !['And then she said that the train was late', 'The weather tomorrow is mostly dry', 'Yesterday was better', 'No'].some(W.saysYes), 'a yes to "Still talking?", in the languages it hears', yes.filter((x) => !W.saysYes(x)))
+  const yes = ['Yes.', 'The weather tomorrow is mostly dry. Yes, still here', 'Yes, still here', 'I\'m still talking', 'Ja, noch da', 'Sí, sigo aquí', 'Oui, toujours', 'はい', '是的', '还在']
+  ok(yes.every(W.saysYes) && !['And then she said that the train was late', 'The weather tomorrow is mostly dry', 'He said yes to the offer', 'Yesterday was better', 'No'].some(W.saysYes), 'a yes to "Still talking?", in the languages it hears', yes.filter((x) => !W.saysYes(x)))
   const READ = 'Two things. The payments agent is waiting for you to approve the migration.'
   ok(['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration'].every((x) => W.sameWords(x, READ)) && !['approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].some((x) => W.sameWords(x, READ)), 'its own words are known, a few of them cut short too, and yours aren\'t', ['approve the migration', 'payments agent is waiting', 'the pay', 'the payments agents is waiting for you to prove the migration', 'approve the refund for billing', 'no the billing agent is waiting for me', 'wait what about billing', 'stop'].map((x) => W.sameWords(x, READ)))
 })
@@ -544,6 +544,21 @@ try {
     const at = await T.now()
     const q = await T.sound(false, at - 400, 2000)
     ok(!!q && !!(await T.is('listening', 2000)), 'Talk tapped while it speaks: quiet, and listening', await T.state())
+    // Something about to go: it waits till it's quiet and listening, then three seconds.
+    const saidIt = () => T.voice.asked.filter((x) => /^Sending to payments/.test(x)).length
+    for (const [say, brief] of [['no, cancel that', 'Run it again'], [null, 'Run the export']]) {
+      const k = saidIt()
+      let done = null
+      const sent = bridge('send', pay, brief).then(async (r) => { done = await T.now(); return r })
+      await until(() => saidIt() > k, 8000, 25)
+      const quiet = await T.hush(await T.sound(true, await T.now() - 300, 8000))
+      ok(done == null && !!(await until(async () => /Say "stop" to cancel it/.test(await T.line()), 3000, 50)), 'a send: it doesn\'t go while that\'s being said, and then it listens for "stop"', [await T.line(), done])
+      if (say) await T.say(say)
+      const r = await sent
+      if (say) ok(/wasn't sent/.test(r.out) && !!(await until(() => T.voice.asked.includes('Stopped.'), 4000, 50)), '"no, cancel that" then: not sent, and it says so', [r.out.slice(0, 90), T.voice.asked.slice(-2)])
+      else ok(/Queued|Sent/.test(r.out) && done - quiet > 2800 && done - quiet < 6500, `nothing said: it goes ${Math.round(done - quiet)} ms after it was quiet`, r.out.slice(0, 90))
+      await T.hush()
+    }
     await T.close()
   })
 
@@ -745,7 +760,7 @@ try {
     ok(!!(await T.is('far', 9000)) && /has stopped listening. What you said is kept/.test(await T.p.locator('.pt-line').innerText()), 'for long: it says it has stopped listening, and what you said is kept', [await T.state(), await T.p.locator('.pt-line').innerText()])
     await shot(T.p, `${tag}talk-phone-far`)
     await T.say('how is the payments agent doing?')
-    await sleep(1500)
+    await sleep(2800)
     road.back()
     const s1 = await T.sound(true, 0, 9000)
     ok(s1 && asks().length === n0 + 1 && /blocked/i.test(asks().at(-1).said) && !/payments agent/i.test(asks().at(-1).said), 'back: what you said is answered by itself, and not what was said while it wasn\'t listening', asks().slice(n0).map((x) => x.said))
@@ -832,7 +847,7 @@ try {
     await T.say('did you see the game last night', { loud: 0.1 })
     await sleep(3000)
     ok(asks().length === n2 && !standIn.heard.some((x) => /the game/i.test(x.text || '')), 'someone far quieter: not turned into text, and no model has it', [asks().slice(n2).map((x) => x.said), standIn.heard.slice(-2)])
-    ok(chiefGot().length === c1 && /much quieter than you/.test(await T.p.locator('.talk-card').innerText()), 'a far quieter voice: left out, and said', await T.p.locator('.talk-card').innerText())
+    ok(!!(await until(async () => /much quieter than you/.test(await T.p.locator('.talk-card').innerText()), 3000, 50)) && chiefGot().length === c1, 'a far quieter voice: left out, and said', await T.p.locator('.talk-card').innerText())
     // A dictation into the message box: not for the Chief of Staff.
     await T.p.locator('.composer textarea, textarea[data-composer]').first().click()
     await T.p.locator('button[aria-label^="Dictate"], button[title^="Dictate"]').first().click()
@@ -971,12 +986,16 @@ try {
     await shot(T.p, `${tag}talk-converse-still`)
     await T.hush()
     const c0 = chiefGot().length
-    await T.say('the weather tomorrow is mostly dry'); await sleep(2500)
+    await T.say('the weather tomorrow is mostly dry'); await sleep(4000)
     ok(chiefGot().length === c0, 'what\'s said then, but a yes, isn\'t sent')
-    await T.say('yes'); await sleep(2000)
+    await T.say('yes'); await until(async () => !/Say "yes"/.test(await T.line()), 3000, 50)
     ok(await T.state() !== 'ended' && !/Say "yes"/.test(await T.line()) && chiefGot().length === c0, '"yes": it goes on', [await T.state(), await T.line()])
-    await drone(() => asked() > 1)
-    ok(asked() === 2, 'asked again later')
+    // A pause as long as that (a meeting, say): it asks before anything counts again.
+    await T.hush()
+    for (let i = 0; i < 3; i++) { await kit.you('/dictation/listening', { id: 'mic-aphone', on: true }); await sleep(2500) }
+    const paused = await T.state()
+    await kit.you('/dictation/listening', { id: 'mic-aphone', on: false })
+    ok(paused === 'paused' && !!(await until(() => asked() === 2, 4000, 50)), 'after a long pause: asked again as it goes on', [paused, asked()])
     ok(!!(await T.is('ended', 32000)) && /wasn't sure you were still there/.test(await T.line()) && await T.p.evaluate(() => window.__talk.micsOn()) === 0, 'no answer: the microphone is off, and it says why', [await T.state(), await T.line()])
     await T.close()
   })

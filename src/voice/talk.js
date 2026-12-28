@@ -71,7 +71,7 @@ const talkingVoice = () => choiceTalking() || (st.full ? plain() : null)
 let quietAt = 0 // when it last finished speaking
 const voice = speaker({
   choose: () => (conv ? talkingVoice() : choice()),
-  onState: (on, stopped) => { if (!on) quietAt = Date.now(); set({ speaking: on }); if (conv) conv.changed(); else if (!on && !stopped) afterSpeaking() },
+  onState: (on, stopped) => { if (!on) quietAt = Date.now(); set({ speaking: on }); if (conv) { conv.changed(); if (!on) setTimeout(quietNow, 400) } else if (!on && !stopped) afterSpeaking() },
   onSound: () => conv?.sounded(),
   onNote: (why) => set({ note: t('The natural voice stopped working ({why}), so this device\'s own voice is reading.', { why }) }),
   onError: (why) => set({ note: why ? t('Couldn\'t read it aloud ({why}). It\'s in the card.', { why }) : t('Couldn\'t read it aloud. It\'s in the card.') }),
@@ -360,6 +360,7 @@ async function heard(text, said) {
 // To the Chief of Staff. before: what was said in this conversation that it hasn't heard; onGone({ queued,
 // started }): it's there; onText(answer): its answer so far. One still answering an earlier question answers
 // that first, and it's read out first (later).
+const ASK_MS = 20_000 // no answer at all by then: asked again (it's done once, whichever got there)
 let asking = 0
 let unsent = null // what's on its way there, for as long as it isn't known to have arrived
 let later = []
@@ -372,7 +373,7 @@ async function ask(text, { before = [], onGone = null, onText = null } = {}) {
   let r
   try {
     unsent = text
-    r = await untilThere(() => api('/talk', { method: 'POST', body }), () => me === run)
+    r = await untilThere(() => api('/talk', { method: 'POST', body, signal: AbortSignal.timeout(ASK_MS) }), () => me === run)
     if (me === run) unsent = null
   } catch (e) {
     if (me !== run) return
@@ -490,7 +491,7 @@ function afterSpeaking() {
   // (A report said with the conversation over: the card goes after a moment, nothing listened for.)
   if (st.lone) { setTimeout(() => { if (st.lone && !voice.busy()) set({ open: false, lone: false, report: null }) }, 8000); return }
   // (In a conversation it listens all along, or once it's quiet: what's been said to be going has its seconds from then.)
-  if (conv) { setTimeout(saidNow, 400); return }
+  if (conv) { setTimeout(quietNow, 400); return }
   if (!st.open || st.follow) return
   if (micState().phase !== 'idle') { saidNow(); return }
   if (st.sends.length) { if (cfg.follow === false) saidNow(); else listenForStop(HELD_MS + 600); return }
@@ -544,6 +545,8 @@ function announce(s) {
 }
 // They've been heard, and it's listening, or won't be.
 function saidNow() { for (const id of heardOut) talkSend(id, 'said'); heardOut.clear() }
+// (In a conversation that can't hear over its own voice: only once it's quiet for good.)
+function quietNow() { if (!(conv?.half() && voice.busy())) saidNow() }
 // What sounds like a no, with something about to go, or only just gone: 'only' (that's all there was to it),
 // 'more' (the rest is for the Chief of Staff), or null.
 function noTo(text) {

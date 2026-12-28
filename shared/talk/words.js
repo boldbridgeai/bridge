@@ -81,7 +81,9 @@ export const quietAfter = (s) => ({ done: 550, maybe: 950, more: 2300 })[howDone
 export const saysNod = (s) => says(NOD, s)
 // A yes to "Still talking?", whatever follows it.
 const YES = /^(yes|yeah|yep|yup|sure|ok|okay|(yes )?i'?m (still )?(here|talking|there)|still (here|talking)|i am|keep going|go on|ja|jo|bin (noch )?da|noch da|weiter|s[ií]|sigo aqu[ií]|aqu[ií] estoy|claro|oui|ouais|toujours|je suis (encore |toujours )?l[àa]|continue|sim|estou aqui|ainda|हाँ|हां|जी|मैं यहाँ|はい|うん|います|いるよ|是|对|在|嗯|还在)( |$)/
-export const saysYes = (s) => { const w = plain(s); return YES.test(w) || /^(はい|うん|います|还在|我在|是的|对)/.test(w) }
+// (At its end too: with a television on, what's heard may be both.)
+const YES_LAST = new RegExp(`(^| )${YES.source.slice(1).replace('( |$)', '$')}`)
+export const saysYes = (s) => { const w = plain(s); return YES.test(w) || YES_LAST.test(w) || /^(はい|うん|います|还在|我在|是的|对)/.test(w) }
 export const saysDo = (s) => DO.test(`${plain(s)} `)
 export const saysReply = (s) => REPLY.test(plain(s))
 
