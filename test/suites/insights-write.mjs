@@ -144,7 +144,8 @@ const once = async (w, name) => {
   await until(async () => /with \d+ conversations to read/.test(JSON.stringify(await me('/insights/story/plan'))) || (await me('/insights/story/plan')).new < 148, 5000)
   await w.press(w.offer.locator('[data-write="first"]'))
   await visible(w.dlg.locator('[data-goes]'))
-  ok(/The rest are read already\./.test(await w.says(w.dlg.locator('[data-goes]'))), 'and what was read before that isn\'t read again', await w.says(w.dlg.locator('[data-goes]')))
+  // (All of them by then, where the last answers came just before Stop.)
+  ok(/The rest are read already\.|with no conversation to read again\./.test(await w.says(w.dlg.locator('[data-goes]'))), 'and what was read before that isn\'t read again', await w.says(w.dlg.locator('[data-goes]')))
   await w.press(w.dlg.locator('[data-write="go"]'))
   ok(!!(await until(async () => await p.locator('.rp[data-by="model"]').count() === 1 && !(await w.offer.locator('[data-stop]').count()), 30000)), 'it\'s written, and it\'s on the page')
   ok(model.sent.filter((x) => x.kind === 'reader').length < 13 + read + 2, 'having read each once')
@@ -279,8 +280,12 @@ const once = async (w, name) => {
 // ---------- Long names ----------
 {
   const LONG = { harbor: 'northwind-warehouse-migration-and-reporting-service', 'server/index.js': 'packages/warehouse-reporting/src/server/routes/monthly-stock-movements.controller.ts', Priya: 'Priyadarshini Venkataraghavan-Montgomery' }
-  // (What was put away above is back, for the file's name.)
-  const longer = (j) => { const x = JSON.parse(Object.entries(LONG).reduce((y, [k, v]) => y.replaceAll(k, v), JSON.stringify(j))); return x.away ? { ...x, away: [] } : x }
+  // (The point about that file was put away above: it's named in two others.)
+  const longer = (j) => {
+    const x = structuredClone(j)
+    if (x.report) { x.report.wrong[0].title = 'Agents add more than you ask for to server/index.js'; x.report.areas[0].text = 'Most of it was in server/index.js.' }
+    return JSON.parse(Object.entries(LONG).reduce((y, [k, v]) => y.replaceAll(k, v), JSON.stringify(x)))
+  }
   const change = async (c) => { for (const u of [/\/api\/insights\/story$/, /\/api\/insights\/findings$/, /\/api\/insights\/you$/]) await changeAnswer(c, u, longer) }
   for (const phone of [false, true]) {
     const w = await open(kit, { phone, change })
@@ -323,6 +328,7 @@ await kit.stop?.()
   await w.ctx.close()
   // Another computer of theirs with an older Bridge AI, shown here: it has no report to give.
   const old = await open(small, { change: (c) => c.route(/\/api\/insights\/story$/, (r) => r.fulfill({ status: 404, json: { error: 'Not found' } })) })
+  await old.go()
   await visible(old.p.locator('.ip [data-older]'))
   ok(/^Bridge AI on this computer is older and doesn't have the report yet\. Update it to see it here\.$/.test(await old.says(old.p.locator('.ip [data-older]'))) && await old.p.locator('.ip .nm').count() === 1 && !(await old.p.locator('.ip .error-text').count()), 'an older computer shown here: it says so, with its numbers under it', await old.says(old.p.locator('.ip-body')))
   await old.ctx.close()
