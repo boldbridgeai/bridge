@@ -800,6 +800,7 @@ function settle(id) {
   if (!clean && !sum && !room && !learn) { resave(id); return }
   // Recorded again meanwhile (reopen): the rest waits for it to end again.
   const still = () => readJSON(path.join(DIR, id, 'meeting.json'))?.status === 'done'
+  if (sum) sumNext.add(id)
   ;(async () => {
     if (room) await voices.tell(id, ls).then(() => voices.wait(id)).catch(() => {})
     if (learn && still()) await voices.learnMe(id, transcript(id, { raw: true })).catch(() => {})
@@ -807,11 +808,16 @@ function settle(id) {
     // A summary still being written is of what there was before it was recorded again: this one waits.
     await summarizing.get(id)?.catch(() => {})
     if (sum && still() && transcriptText(id)) await summarize(id).catch(() => {})
+    sumNext.delete(id)
     // Saved by itself (Settings › Voice & Meetings) with its summary, or without one when it couldn't be
     // written: the transcript and your notes, and the summary once it is.
     resave(id)
-  })()
+  })().finally(() => sumNext.delete(id))
 }
+// The meetings just ended whose summary comes by itself, once what's before it is done (the voices
+// told apart, the transcript cleaned up): their page waits on the Summary, and says so.
+const sumNext = new Set()
+const summaryNext = (id, m) => cfg.meetings?.autoSummary !== false && (sumNext.has(id) || (m.status === 'transcribing' && !m.again && !m.file)) && lines(id).some((l) => l.text)
 
 // ---------- The meeting's life ----------
 // The last thing said in a meeting (while it records: Home's Now tile), or null: its words and who.
@@ -1704,7 +1710,7 @@ export function get(id, { tx, cx } = {}) {
   const hot = isLive(m) ? strained(id, m) : null
   const { captures: _all, ...rest } = m
   // While it records: whether the desktop app keeps the computer awake for it (power).
-  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, missing: missingOf(m), waits: m.waits ? { ...m.waits, ...(speech.modelNamed(m.waits.model) || {}) } : null, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
+  return { ...rest, ...whole, strain: hot, keptAwake: isLive(m) ? awake() : null, mergeHint, merged, combined: inOne ? { id: inOne.id, title: inOne.title } : null, voices: room ? { src: room.src || 'you', speakers: room.speakers, names: room.names || {}, side: room.side || null, at: room.at } : null, voicesWork: voices.working(id), links, ...lists, canRead: !!doctext.ocrBin(), me: String(cfg.name || '').trim() || null, levels, callQuiet: quiet, callAccess: callAccess(id), partial: soFar(id), notes: readText(path.join(d, 'notes.md')), summary: readText(path.join(d, 'summary.md')), waiting: waiting(id), pending: pending.length, missing: missingOf(m), waits: m.waits ? { ...m.waits, ...(speech.modelNamed(m.waits.model) || {}) } : null, saved: m.saved || null, notesSynced: helpers.notesSynced?.(folder()) || null, progress, assistItems: help.items.filter((x) => x.state !== 'dismissed').slice(-20).map(stale), assistTip: tipOf(help), summaryNext: summaryNext(id, m), assistError: help.error || null, assistAt: help.at || null, assisting: assisting.has(id), assistLevel: assistLevel() }
 }
 
 export function setKind(id, kind) { return patchMeta(id, { kind: KINDS[kind] ? kind : 'general', kindPicked: true }) }
@@ -4169,7 +4175,8 @@ export function assist(id, { now = false, model, allowed } = {}) {
     // An answer it can't read (not the JSON asked for, twice): said, so it never looks as if it
     // read along and found nothing. It looks again with the next lines.
     const error = r.value ? null : `${nameOfId(r.model)} answered, but not in a form Assist can read. It tries again in a minute.`
-    const out = assistSave(id, (x) => ({ ...x, items: [...x.items, ...add, ...answers].slice(-60), at: new Date().toISOString(), upTo: said.length ? said[said.length - 1].t1 : 0, error, looks: (x.looks || 0) + 1 }))
+    const look = { look: (a.looks || 0) + 1, at: new Date().toISOString() }
+    const out = assistSave(id, (x) => ({ ...x, items: [...x.items, ...[...add, ...answers].map((y) => ({ ...y, ...look }))].slice(-60), at: look.at, upTo: said.length ? said[said.length - 1].t1 : 0, error, looks: (x.looks || 0) + 1 }))
     for (const x of answers) if (x.web?.state === 'looking') lookUp(id, x)
     return out
   })().finally(() => assisting.delete(id))
@@ -4196,6 +4203,15 @@ function answerNote(x) {
     : s.kind === 'web' ? `the web, via ${s.via}${s.links?.length ? `: ${s.links.slice(0, 3).map((l) => l.url).join(', ')}` : ''}`
       : s.kind === 'general' ? `${x.model ? `${String(x.model).replace(/^\w+:/, '')}'s` : 'the model\'s'} own knowledge, which may be out of date` : FROM_NOTE[s.kind])).filter(Boolean)
   return `Answer: ${x.q} ${x.text}${from.length ? ` (From ${from.join('; ')}.)` : ''}`
+}
+// The one suggestion the floating card shows: the latest still open from its last look that found
+// something, for five minutes. Dismissing one never brings up what an earlier look said about a
+// moment that has passed: those wait in the meeting's Suggestions.
+const TIP_MS = 5 * 60_000
+export function tipOf(help, now = Date.now()) {
+  const last = Math.max(0, ...help.items.map((x) => x.look || 0))
+  const x = help.items.filter((y) => (y.look || 0) === last && y.state === 'new').pop()
+  return x && now - Date.parse(x.at || help.at || now) < TIP_MS ? x.id : null
 }
 // A suggestion kept (it goes in your notes, "- [12:04] Ask: ...") or waved away. A kept answer goes
 // in at the time it was asked: "- [12:04] Answer: the question, the answer (From …)".
