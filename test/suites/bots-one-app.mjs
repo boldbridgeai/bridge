@@ -47,7 +47,7 @@ let S, H, M
 try {
   await kit.api('/setup', { name: 'Maya' })
   S = (await kit.api('/bots', { name: 'maya_bot', description: 'Takes every question first' })).id
-  H = (await kit.api('/bots', { name: 'hiring_bot', description: 'Answers hiring questions', readsFrom: ['~/Hiring'] })).id
+  H = (await kit.app('/bots', { name: 'hiring_bot', description: 'Answers hiring questions', readsFrom: ['~/Hiring'] })).id
   M = (await kit.api('/bots', { name: 'marketing_bot', description: 'Answers marketing questions' })).id
   // maya_bot on an app of its own, as bots were before shared connections.
   await kit.app(`/bots/${S}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
@@ -172,7 +172,7 @@ try {
   // (A bot named with no Latin letters: its own command, unique on the app, said on its page.)
   await part('its own command', async () => {
     const shared = (await botOf(S)).connections.slack.id
-    await kit.api(`/connections/${shared}`, { perBot: true }, 'PATCH')
+    await kit.app(`/connections/${shared}`, { perBot: true }, 'PATCH')
     const JB = (await kit.api('/bots', { name: '採用ボット', description: 'Answers hiring questions' })).id
     const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', store: { [`cc-bot-assist-${JB}`]: 'shut' } })
     await p.locator('.rail').waitFor({ timeout: 20000 })

@@ -294,6 +294,28 @@ export async function typeIn(rt, paneId, text, agent) {
 // Whether Bridge AI can read this kind of agent's input box (agents.js submit.box), and whether it
 // shows now (looked at again a moment later before it's taken as covered).
 export const readsBox = (kind) => !!BOX[adapter(kind).submit?.box]
+// What's in this kind's box, of a screen already read: '' when it's empty, null when it isn't showing
+// or can't be read.
+export const inBox = (kind, ansi) => { try { return readsBox(kind) ? BOX[adapter(kind).submit.box](ansi) : null } catch { return null } }
+// Its box emptied of what a program typed there (index.js clearStray): what shows, and what isn't drawn
+// yet, n characters of it, since what's typed is taken in order. empty: whether it's known to be. had:
+// what showed, for the app to give back.
+export async function emptied(rt, paneId, kind, n = 0) {
+  const look = async () => inBox(kind, await rt.read(paneId, 40))
+  let left = await look()
+  const had = left || ''
+  for (let took = 0; left !== null && took < 80000;) {
+    const keys = Math.min(Math.max(n - took, left.length) + 4, 20000)
+    await rt.input(paneId, [{ keys: Array(keys).fill('backspace') }])
+    took += keys
+    for (let waited = 0; waited < 2500 && (left || waited < 700); waited += 100) {
+      await sleep(100)
+      if ((left = await look()) === null) break
+    }
+    if (left === '' && took > n) return { empty: true, had }
+  }
+  return { empty: false, had }
+}
 // The same, of a screen already read (with its colours): its box is up, so what's above it is what
 // the agent said, not something waiting on you. A dialog or a menu is drawn in the box's place.
 export const boxUp = (kind, ansi) => { try { return readsBox(kind) && BOX[adapter(kind).submit.box](ansi) !== null } catch { return false } }

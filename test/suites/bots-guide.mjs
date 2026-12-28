@@ -31,7 +31,7 @@ const { draftOf, botOf } = lookers(kit, slack)
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
-const send = async (words) => { const d = await draftOf(words); if (d) await kit.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true }); return d }
+const send = async (words) => { const d = await draftOf(words); if (d) await kit.app(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true }); return d }
 
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -131,7 +131,7 @@ try {
     await kit.app('/bots/b1/teams', tm.app)
     ok(!!(await ticked('teams', 3)), 'its IDs and secret pasted: ticked')
     const port = (await botOf()).where.teams.port
-    await kit.api('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}` })
+    await kit.app('/bots/b1/teams/endpoint', { publicUrl: `http://127.0.0.1:${port}` })
     await kit.api('/bots/b1/teams/check', {})
     ok(!!(await ticked('teams', 4)), 'its tunnel checked: reachable, ticked')
     ok(await guide('teams').locator('a', { hasText: 'Download the Teams app' }).count() === 1, 'its Teams app to download, in the step that needs it')

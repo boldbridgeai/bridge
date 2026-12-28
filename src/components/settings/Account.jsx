@@ -15,6 +15,7 @@ import { WindowRow } from '../Usage.jsx'
 import { openSettings } from '../SignIn.jsx'
 import { HostedFull, PairCode, limitSaid, pickWay } from './Relay.jsx'
 import { api, apiOn, viaRelay } from '../../api.js'
+import { relayApi } from '../../relayapi.js'
 import { where } from './search.js'
 import { t, locale } from '../../i18n/index.js'
 import { Advanced, More } from './Advanced.jsx'
@@ -273,7 +274,7 @@ function RelayRow({ st, act, busy, stopped, load, relay: [rs, setRs, loadRelay] 
 // by itself (not from a phone, where each look goes through the relay).
 function useRelayStatus(given) {
   const [rs, setRs] = useState(null)
-  const load = () => api('/relay').then(setRs).catch(() => {})
+  const load = () => relayApi().then(setRs).catch(() => {})
   useEffect(() => { load() }, [given])
   const quick = !!(rs?.busy || rs?.pairing || (rs?.hosted && !rs.online) || (rs?.auto && rs.auto.ok == null))
   const every = quick ? 1500 : given && !viaRelay ? 5000 : 0
@@ -298,7 +299,7 @@ function ThisComputer({ rs, setRs, load }) {
   const pairNext = useRef(false)
   const pair = async (stop = false) => {
     setProblem(null)
-    try { setRs(await api('/relay/pair', { method: 'POST', body: stop ? { stop: true } : {} })) } catch (e) { setProblem(e.message) }
+    try { setRs(await relayApi('/relay/pair', { method: 'POST', body: stop ? { stop: true } : {} })) } catch (e) { setProblem(e.message) }
   }
   // Set up from here: the pairing code once it's connected, as the next thing to do.
   useEffect(() => {
@@ -316,7 +317,7 @@ function ThisComputer({ rs, setRs, load }) {
     if (rs.configured && !rs.hosted && !window.confirm(t('Move to Bridge AI\'s relay? Phones and computers paired here come along: they find this computer there by themselves.'))) return
     setWorking(true); setProblem(null)
     try {
-      setRs(await api('/relay/deploy', { method: 'POST', body: { method: 'hosted' } }))
+      setRs(await relayApi('/relay/deploy', { method: 'POST', body: { method: 'hosted' } }))
       pairNext.current = true
     } catch (e) {
       // (Full for now is said by its own box, from rs.hostedFull.)

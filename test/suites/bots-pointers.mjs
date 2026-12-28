@@ -22,7 +22,7 @@ const brief = (x) => String(x?.message || '').replace(/ · /g, '\n')
 const block = (b) => (/----- pointers -----\n([\s\S]*?)\n----- end of pointers -----/.exec(b) || [])[1] || ''
 const pointers = async () => (await kit.api('/pointers')).items
 const agentsFile = () => { try { return fs.readFileSync(path.join(kit.data, 'for-agents', 'pointers.md'), 'utf8') } catch { return '' } }
-const send = async (d) => { if (d) await kit.api(`/bots/questions/${d.id}`, { send: true, text: d.draft }).catch(() => {}) }
+const send = async (d) => { if (d) await kit.app(`/bots/questions/${d.id}`, { send: true, text: d.draft }).catch(() => {}) }
 try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
@@ -102,7 +102,7 @@ try {
   })
 
   await part('never a copy of a conversation that read them', async () => {
-    await kit.api('/bots/b1/settings', { agentCopies: true })
+    await kit.app('/bots/b1/settings', { agentCopies: true })
     // An agent of yours in its folder, whose conversation read your pointers.
     await kit.api('/agents/launch', { kind: 'claude', cwd: home('notes'), label: 'Pricing research', newSpace: 'Pricing', prompt: `[work 1] Read ${path.join(kit.data, 'for-agents', 'pointers.md')} and find the price list.` })
     await until(async () => (await kit.api('/fleet')).agents.find((a) => a.tab === 'Pricing research' && a.status === 'done' && a.sessionId), 30000)

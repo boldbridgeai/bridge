@@ -120,7 +120,7 @@ try {
     ok(errors.length === 0, 'no page errors', errors)
     await ctx.close()
   })
-  await kit.api('/settings', { bots: { on: true } }, 'PATCH')
+  await kit.app('/settings', { bots: { on: true } }, 'PATCH')
 
   // ---------- The Slack Bot, carried over ----------
   const list = (await kit.api('/bots')).bots
@@ -213,7 +213,7 @@ try {
   })
   ok(!!(await connected('b1')) && !!(await connected('b2')), 'both bots connected at once, each its own app', (await slack.state()).connections)
   // The first bot's instructions: they steer each answer.
-  await kit.api('/bots/b1/settings', { instructions: `${(await botOf()).instructions.text}\nEnd every answer with: [sign — the Pricing Desk]\n` })
+  await kit.app('/bots/b1/settings', { instructions: `${(await botOf()).instructions.text}\nEnd every answer with: [sign — the Pricing Desk]\n` })
 
   // ---------- A mention at the top of a channel ----------
   const sam0 = await slack.ask({ user: 'U0SAM', text: 'Reminder: the enterprise plan is billed yearly.' })
@@ -282,7 +282,7 @@ try {
   await sleep(2500)
   ok(!(await convs('b1', 'check the deck')).length && !(await convs('b1', 'pricing call moved')).length && !startsOf('check the deck').length, 'Every Reply: a reply in its thread that mentions someone else, or @here, isn\'t for it, and nothing of it is kept')
   ok((await botOf()).settings.replies === 'thread', 'its Replies in Threads, as the tests start a bot')
-  await kit.api('/bots/b1/settings', { replies: 'mention' })
+  await kit.app('/bots/b1/settings', { replies: 'mention' })
   ok((await botOf()).settings.replies === 'mention', 'set to Only When Mentioned')
   await slack.ask({ user: 'U0DANA', thread: q1.ts, text: 'What about nonprofits? [answer Nonprofits pay $20 a seat.]' })
   await sleep(2500)
@@ -291,7 +291,7 @@ try {
   const dn = await draftOf('nonprofits, then')
   ok(/^Nonprofits pay \$20 a seat\./.test(dn?.draft || '') && dn.conv === `C0LAUNCH:${q1.ts}`, 'one that mentions it is, in the same conversation', dn && { draft: dn.draft, conv: dn.conv })
   await kit.api(`/bots/questions/${dn.id}`, { send: false })
-  await kit.api('/bots/b1/settings', { replies: 'thread' })
+  await kit.app('/bots/b1/settings', { replies: 'thread' })
 
   // ---------- More while it's answering ----------
   const launched = await kit.api('/agents/launch', { kind: 'claude', cwd: LAUNCH, label: 'Launch checklist', newSpace: 'Launch', prompt: '[work 1] [file notes.md] Go through the launch checklist.' })
@@ -307,7 +307,7 @@ try {
   ok(!!session3 && s3b?.session === session3 && /While you were answering, more came in this Slack thread[\s\S]*----- question from Sam -----\nAlso, is the press kit done\?/.test(s3b.text), 'once it has answered, the reply is that answer\'s session\'s next turn', s3b && { session: s3b.session, text: s3b.text.slice(-600) })
   const d3 = await draftOf('Summarize the launch checklist')
   ok(d3?.draft === 'The press kit is done, and two items are left. — the Pricing Desk' && d3.more?.[0]?.text.includes('press kit') && (await needs()).filter((x) => x.conv === d3.conv).length === 1, 'one answer to both, waiting as one', d3)
-  await kit.api(`/bots/questions/${d3.id}`, { send: true, text: d3.draft })
+  await kit.app(`/bots/questions/${d3.id}`, { send: true, text: d3.draft })
   await postedLike(/press kit is done/)
   ok(!!(await until(async () => (await reacted(q3.ts, 'white_check_mark')) && (await reacted(f3.ts, 'white_check_mark')), 8000)), '✅ on both once sent')
 
@@ -361,9 +361,9 @@ try {
   ok(d6?.needsOwner && d6.draft === '' && /Nothing it could read answers it: Nothing in this folder says/.test(d6.why || ''), 'nothing can answer: to you, with an empty reply and why', d6)
   const hold = await postedLike(/passed this on/)
   ok(hold?.text === 'I\'ve passed this on to Tester, who\'ll answer here.' && hold.thread_ts === q6.ts, 'and the asker is told it\'s been passed on, in the thread', hold)
-  const empty = await kit.api(`/bots/questions/${d6.id}`, { send: true, text: '  ' }).then(() => null, (e) => e.message)
+  const empty = await kit.app(`/bots/questions/${d6.id}`, { send: true, text: '  ' }).then(() => null, (e) => e.message)
   ok(/Write the reply first/.test(empty || ''), 'an empty reply isn\'t sent', empty)
-  await kit.api(`/bots/questions/${d6.id}`, { send: true, text: 'We don\'t sell on Mars yet.' })
+  await kit.app(`/bots/questions/${d6.id}`, { send: true, text: 'We don\'t sell on Mars yet.' })
   ok((await postedLike(/sell on Mars/))?.thread_ts === q6.ts, 'your reply goes in the thread')
 
   // ---------- Who may ask ----------
@@ -378,7 +378,7 @@ try {
   const d7 = await draftOf('good name for a cat')
   ok(d7?.draft === 'Try Miso. — Atlas' && d7.bot?.id === 'b2', 'its own instructions steer its answer', d7)
   ok(!(await convs('b1', 'cat')).length, 'the first bot, in the same channel, kept nothing of it')
-  await kit.api(`/bots/questions/${d7.id}`, { send: true, text: d7.draft })
+  await kit.app(`/bots/questions/${d7.id}`, { send: true, text: d7.draft })
   ok((await postedLike(/Try Miso/))?.app === 'A2' && !!(await until(() => reacted(cat.ts, 'white_check_mark', 'A2'), 8000)), 'posted by the second bot, with its ✅')
   await slack.ask({ user: 'U0GUS', text: `${M2} Can you share the pricing sheet?` })
   const guest = await postedLike(/don't answer guests or people from other organizations/)
@@ -390,15 +390,15 @@ try {
   ok(logOf('helpers-started.log').length === n0 + 1, 'and no agent started for anyone refused', logOf('helpers-started.log').length - n0)
   // Instructions too long for the agent's opening message (a helper's brief holds 20,000 characters,
   // and cmd on Windows a line of 8,191): their end is cut, and that's said.
-  await kit.api('/bots/b2/settings', { instructions: `# Atlas\n\n[sign — Atlas]\n\n${'Be kind and brief. '.repeat(1000)}` })
+  await kit.app('/bots/b2/settings', { instructions: `# Atlas\n\n[sign — Atlas]\n\n${'Be kind and brief. '.repeat(1000)}` })
   await slack.ask({ user: 'U0EVE', text: `${M2} What's the capital of France? [answer Paris.]` })
   const d11 = await draftOf('capital of France')
   const s11 = await startOf('capital of France')
   const run11 = (await timelineOf('b2', 'capital of France')).find((e) => e.type === 'run.started')
   ok(d11?.draft === 'Paris. — Atlas' && run11?.cut?.instructions > 0 && run11.briefChars <= (IS_WIN ? 7000 : 19000) && /its last \d+ characters were cut/.test(run11.instructions.problem) && /----- question from Eve -----\nWhat's the capital of France\?/.test(briefOf(s11)) && /The rest of the instructions was cut, to fit in this message/.test(briefOf(s11)), 'instructions too long for the agent\'s opening message: their end cut, said in the brief and the record, the question whole', run11 && { cut: run11.cut, chars: run11.briefChars, problem: run11.instructions.problem })
   await kit.api(`/bots/questions/${d11.id}`, { send: false })
-  await kit.api('/bots/b2/settings', { instructions: '# Atlas\n\nAnswer general questions, briefly. [sign — Atlas]\n' })
-  await kit.api('/bots/b1/settings', { others: 'silent' })
+  await kit.app('/bots/b2/settings', { instructions: '# Atlas\n\nAnswer general questions, briefly. [sign — Atlas]\n' })
+  await kit.app('/bots/b1/settings', { others: 'silent' })
   const n8 = (await posted()).length
   await slack.ask({ user: 'U0EVE', dm: true, text: 'Hello? Anyone?' })
   await until(async () => (await convs('b1', 'Anyone?'))[0]?.outcome === 'refused', 8000)
@@ -406,7 +406,7 @@ try {
   ok((await posted()).length === n8 && (await convs('b1', 'Anyone?'))[0]?.refused === 'not-allowed', 'with No reply: nothing at all, though its record has it', (await convs('b1', 'Anyone?'))[0])
 
   // ---------- Answer without asking, and copies of agents' conversations ----------
-  await kit.api('/bots/b1/settings', { auto: true })
+  await kit.app('/bots/b1/settings', { auto: true })
   // (Sent without asking, it's streamed into its thread.)
   await slack.limit({ method: 'chat.startStream', n: 1, wait: 1 })
   const q9 = await slack.ask({ user: 'U0DANA', text: `${M} Enterprise pricing per seat? [answer Forty dollars a seat.]` })
@@ -415,7 +415,7 @@ try {
   await until(async () => (await convs('b1', 'Enterprise pricing per seat'))[0]?.outcome === 'auto', 10000)
   ok(p9?.thread_ts === q9.ts && !(await needs()).some((x) => x.text.includes('Enterprise pricing per seat')) && (await convs('b1', 'Enterprise pricing per seat'))[0]?.outcome === 'auto', 'answer without asking: its answer goes straight to Slack, after the wait Slack asked for', p9)
   ok((await slack.calls()).filter((c) => c.method === 'chat.startStream' && /Forty/.test(c.params.markdown_text)).length === 2 && (await slack.state()).streams.some((x) => /Forty dollars a seat/.test(x.text) && x.stopped), 'streamed: the first start turned down (429), the second taken, and the stream ended whole')
-  await kit.api('/bots/b1/settings', { agentCopies: true })
+  await kit.app('/bots/b1/settings', { agentCopies: true })
   const before = fs.readFileSync(path.join(kit.home, '.claude', 'projects', real(LAUNCH).replace(/[^a-zA-Z0-9]/g, '-'), `${agent.sessionId}.jsonl`), 'utf8')
   await slack.ask({ user: 'U0SAM', text: `${M} What's left on the launch checklist? [answer The pricing page.]` })
   const s10 = await startOf('What\'s left on the launch checklist?')
@@ -425,7 +425,7 @@ try {
   const after = fs.readFileSync(path.join(kit.home, '.claude', 'projects', real(LAUNCH).replace(/[^a-zA-Z0-9]/g, '-'), `${agent.sessionId}.jsonl`), 'utf8')
   ok(after === before, 'the agent itself got nothing: its conversation is as it was')
   await kit.api(`/bots/questions/${d10.id}`, { send: false })
-  await kit.api('/bots/b1/settings', { auto: false, agentCopies: false })
+  await kit.app('/bots/b1/settings', { auto: false, agentCopies: false })
 
   // ---------- Slack's limits, and what's looked up ----------
   await part('lookups only for what it answers', async () => {
@@ -443,7 +443,7 @@ try {
     ok(slack.calls().some((c) => c.method === 'users.info' && c.params.user === 'U0XENA') && slack.calls().filter((c) => c.method === 'users.list').length === lists, 'looked up on their own (users.info), not by listing the whole workspace')
   })
   await part('a 429 in one channel holds no other', async () => {
-    await kit.api('/bots/b1/settings', { auto: true })
+    await kit.app('/bots/b1/settings', { auto: true })
     await slack.limit({ method: 'chat.postMessage', n: 1, wait: 15, channel: 'D0DANA' })
     await slack.ask({ user: 'U0DANA', dm: true, text: 'Secret project price? [answer Not public yet.]' })
     await until(() => slack.calls().some((c) => c.method === 'chat.postMessage' && c.params.channel === 'D0DANA'), 30000)
@@ -453,7 +453,7 @@ try {
     ok(p?.channel === 'C0LAUNCH' && p.thread_ts === free.ts && Date.now() - at < 14000 && !(await posted()).some((x) => /Not public yet/.test(x.text)), 'held up in Dana\'s direct messages (Slack asked it to wait there), its answer in #launch goes at once', { took: Date.now() - at, p })
     const q = await postedLike(/Not public yet/, 60000)
     ok(q?.channel === 'D0DANA', 'and the held one goes once Slack lets it', q)
-    await kit.api('/bots/b1/settings', { auto: false })
+    await kit.app('/bots/b1/settings', { auto: false })
   })
   await part('you there, by a code', async () => {
     const cid = (await botOf('b2')).connections?.slack?.id

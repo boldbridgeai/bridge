@@ -6,12 +6,13 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { ROOT, dataFile, ensureDir, DATA, IS_MAC, writeFileAtomic, outOfBeta } from './paths.js'
 import { gitReady } from './gitready.js'
+import { reservedIn, parseWithout } from './reserved.js'
 
 export const FILE = dataFile('config.json')
 // Changes to these only take effect when the server starts again. (herdr.session applies at once.)
 export const RESTART_KEYS = ['port', 'host', 'runtime', 'allowedHosts']
 
-const readJSON = (f, d = {}) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return d } }
+const readJSON = (f, d = {}) => { try { return parseWithout(fs.readFileSync(f, 'utf8')) } catch { return d } }
 export const readUser = () => readJSON(FILE)
 export const readRaw = () => { try { return fs.readFileSync(FILE, 'utf8') } catch { return '{\n}\n' } }
 export const defaults = () => readJSON(path.join(ROOT, 'config.example.json'))
@@ -36,11 +37,18 @@ export function merged(before, p) {
   }
   return outOfBeta(next)
 }
+// Watching the call's window, once it's settled which (index.js, as Bridge AI starts), isn't left out
+// again: the next start would settle it by another switch, turned on for something else.
+function staysSettled(before, next) {
+  if (typeof before.meetings?.screenWatch !== 'boolean' || typeof next.meetings?.screenWatch === 'boolean') return next
+  return { ...next, meetings: { ...next.meetings, screenWatch: false } }
+}
 // ...saved.
 export function patch(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('Settings must be an object')
+  namesOk(p)
   const before = readUser()
-  const next = merged(before, p)
+  const next = staysSettled(before, merged(before, p))
   writeUser(next)
   return changedKeys(before, next)
 }
@@ -56,13 +64,44 @@ export function setKey(key, value) {
   return changedKeys(before, next)
 }
 
-// Replace the whole file with text you edited. It must be a JSON object.
-export function replaceRaw(text) {
+// A name every object has already (reserved.js), as a setting's at any depth: refused, saying which.
+function namesOk(obj) {
+  const bad = reservedIn(obj)
+  if (bad) throw Object.assign(new Error(`"${bad}" can't be the name of a setting, so nothing was saved.`), { status: 400 })
+}
+// The groups what may not be changed from just anywhere is looked for in (index.js settingsKept). One
+// that isn't a group ("meetings": "x") is refused, never read as one with nothing in it.
+const GROUPS = ['trials', 'chief', 'updates', 'remoteScreen', 'mcpServer', 'obsidianSync', 'meetings', 'memory', 'mac', 'desktop', 'computerUse', 'usage', 'shareLinks', 'bots']
+export function groupsOk(obj) {
+  namesOk(obj)
+  const bad = GROUPS.find((k) => obj?.[k] != null && (typeof obj[k] !== 'object' || Array.isArray(obj[k])))
+  if (bad) throw Object.assign(new Error(`"${bad}" in the settings holds a group ({ ... }), so nothing was saved.`), { status: 400 })
+  switchesOk(obj)
+}
+// The switches looked at there, and those that are on until turned off: on, off, or not said (null, or
+// left out). Anything else could be read as off by one look and as on by the next, so it's never saved.
+const SWITCHES = {
+  meetings: ['screenWatch', 'callVideo', 'answers'], mcpServer: ['on'], obsidianSync: ['on', 'memory'], usage: ['everywhere'], remoteScreen: ['on'],
+  shareLinks: ['on'], memory: ['shareAboutYou'], mac: ['quickActions'], desktop: ['dockHidden'], bots: ['on'], computerUse: ['here'],
+}
+const oddSwitches = (obj) => [...Object.entries(SWITCHES), ['trials', Object.keys(obj?.trials && typeof obj.trials === 'object' ? obj.trials : {})]]
+  .flatMap(([k, fields]) => fields.filter((f) => obj?.[k]?.[f] != null && typeof obj[k][f] !== 'boolean').map((f) => [k, f]))
+function switchesOk(obj) {
+  const [bad] = oddSwitches(obj)
+  if (bad) throw Object.assign(new Error(`"${bad[1]}" in "${bad[0]}" in the settings is true or false, so nothing was saved.`), { status: 400 })
+}
+// The text you edited, as what the file would hold: a JSON object, its groups groups.
+export function parseRaw(text) {
   let obj
   try { obj = JSON.parse(text) } catch (e) { throw Object.assign(new Error(`Not valid JSON: ${e.message}`), { status: 400 }) }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw Object.assign(new Error('The file must hold a JSON object ({ ... })'), { status: 400 })
-  obj = outOfBeta(obj)
+  groupsOk(obj)
+  return outOfBeta(obj)
+}
+// Replace the whole file with text you edited.
+export function replaceRaw(text) {
   const before = readUser()
+  const obj = staysSettled(before, parseRaw(text))
   writeUser(obj)
   return changedKeys(before, obj)
 }
@@ -108,6 +147,18 @@ export function settle() {
   if (next === before) return []
   writeUser(next)
   return changedKeys(before, next)
+}
+
+// And one of those switches in the file that's neither on nor off (typed there, or saved by a version
+// that took it): off, and its name comes back, to be said.
+export function settleSwitches() {
+  const before = readUser()
+  const odd = oddSwitches(before)
+  if (!odd.length) return []
+  const next = { ...before }
+  for (const [k, f] of odd) next[k] = { ...next[k], [f]: false }
+  writeUser(next)
+  return odd.map((x) => x.join('.'))
 }
 
 // ---------- Location ----------

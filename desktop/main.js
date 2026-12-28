@@ -1797,7 +1797,8 @@ async function watchFleet() {
           const inboxSaid = /^event: inbox$/m.test(block)
           const finderSaid = /^event: finder$/m.test(block)
           const weekSaid = /^event: week$/m.test(block)
-          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !inboxSaid && !finderSaid && !weekSaid && !/^event: fix-ask$/m.test(block)) continue
+          const showSaid = /^event: show$/m.test(block)
+          if (!fleet && !rem && !sign && !over && !foot && !callsSaid && !toolsSaid && !passed && !inboxSaid && !finderSaid && !weekSaid && !showSaid && !/^event: fix-ask$/m.test(block)) continue
           const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')
           // (Only from the server the app proved it started: servergate.js.)
           if (!gate.feed()) continue
@@ -1813,6 +1814,8 @@ async function watchFleet() {
           if (finderSaid) { try { onFinder(JSON.parse(data)) } catch { /* partial frame */ } continue }
           // Monday: last week in a line (server/insights.js weekNote).
           if (weekSaid) { try { notifyWeek(JSON.parse(data)) } catch { /* partial frame */ } continue }
+          // Open in Bridge AI, pressed in a browser tab: that place, in the main window (shared/appplaces.js).
+          if (showSaid) { try { const { place } = JSON.parse(data); rootImport(path.join('shared', 'appplaces.js')).then((m) => { const js = m.openJs(place); return js && tellMain(js, true) }).catch(() => {}) } catch { /* partial frame */ } continue }
           // What Bridge AI Uses: the page is looking (the app says its processes now), or Close that window.
           if (foot) { try { const f = JSON.parse(data); if (f.close) footprint?.close(f.close); else footprint?.ask() } catch { /* partial frame */ } continue }
           if (over) { if (BUNDLED && appKeys().startOver()) startOverServer().catch(() => {}); continue }

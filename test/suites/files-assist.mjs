@@ -358,7 +358,7 @@ try {
     const spl = (await studio.api('/places', { path: shared })).place
     ok(!!(await until(async () => (await studio.api('/relay')).online && (await api('/relay')).online, 20000)), 'each is connected to its own relay')
     const p = (await studio.api('/relay/pair', {})).pairing
-    await api('/machines', { link: `${ra.url} ${p.code}` })
+    await kit.you('/machines', { link: `${ra.url} ${p.code}` })
     const m = await until(async () => (await api('/machines')).machines.find((x) => x.name === 'Studio' && x.online), 30000, 300)
     ok(!!m, 'Laptop is linked to Studio')
     const M = (p2, body, method) => fetch(`${kit.url}/m/${m.id}/api${p2}`, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }))

@@ -18,7 +18,7 @@
 //     there is the project's Add a note (projmemory.js add), citing the file and line.
 //   - Told: the project's view says which agents are told of its memory when they start.
 //   - To Keep's other parts: each bot's proposed memory items (botmemory.js reviewAdapter), and the
-//     Chief of Staff's playbook changes made on turns no person sent (the playbook guard, below).
+//     changes to the Chief of Staff's playbook and ledger that you didn't make (the guard, below).
 //   - Let your agents use Obsidian (BR-305): Obsidian's own agent skills, from Bridge AI's bundle
 //     (server/skills/obsidian, pinned to a commit), copied into Claude Code's and Codex's skills
 //     folders only when you press it, shown before they're written, removable from the same place.
@@ -29,17 +29,19 @@ import { fileURLToPath } from 'node:url'
 import { DATA, dataFile, writeFileAtomic, IS_WIN } from './paths.js'
 import * as projMemory from './projmemory.js'
 import * as origin from './runtime/origin.js'
-import { usedPaths } from './transcripts.js'
+import { usedPaths, callsSince } from './transcripts.js'
+import { madeAgain, commandOf } from './madeagain.js'
 import { clean } from './meetitems.js'
 import { reviewAdapter } from './botmemory.js'
 import { projectAt } from './agentnote.js'
+import { asidesOf } from './chief.js'
 
 const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
 let o = {
   cfg: {}, chiefDir: null, you: () => 'the user', fleet: async () => ({ agents: [] }), agentOf: async () => null, computer: () => true,
   bots: () => [], botMemory: null, botsOn: () => false, skillHomes: () => [], vault: () => null, changed: () => {},
 }
-export function configure(opts = {}) { o = { ...o, ...opts } }
+export function configure(opts = {}) { o = { ...o, ...opts }; loadKept() }
 
 // ---------- Who's proposing ----------
 // The Chief of Staff's turn, from the runtime: the pane of the thread it says it's in (BRIDGE_THREAD,
@@ -120,7 +122,6 @@ export function routes(app, wrap) {
     here(req)
     return harness(String(req.params.pid))
   }))
-  app.get('/api/memory/playbook/:id', wrap((req) => playbookProposal(String(req.params.id))))
   // Let your agents use Obsidian (BR-305): what would be written, then written, or taken away.
   app.get('/api/memory/obsidian-skills', wrap(() => skillsView()))
   app.post('/api/memory/obsidian-skills', wrap((req) => {
@@ -212,129 +213,876 @@ export function harness(pid) {
   return { folder: root, files: files.slice(0, H_FILES) }
 }
 
-// ---------- The Chief of Staff's playbook, on turns no person sent ----------
-// When a Chief of Staff thread starts a turn no person sent (a helper's report, a meeting's item, a
-// routine, a bot), Bridge AI keeps a copy of state/playbook.md. When no such turn is at work any
-// more, a playbook that changed meanwhile is put back, and the change becomes a proposal in To Keep
-// (c.playbook), shown as a diff. Keep applies it if the playbook hasn't changed since (otherwise it
-// says so and shows both); Drop lets it go. A person's line in a thread whose turn is guarded makes
-// that turn attended: it stops being watched. (Turns at the same time are watched as one: whatever
-// changed while any unattended one was at work comes back as one proposal.)
+// ---------- The Chief of Staff's playbook and ledger ----------
+// What a Chief of Staff reads as its own rules (state/playbook.md) and as the work it handed out
+// (state/ledger.md) changes only by you, or by it on a turn you sent. Anything else that writes there
+// (a turn no person sent, a command it left running, a helper, another agent, a program) becomes a
+// proposal in To Keep, shown as a diff, and the Chief doesn't get it until you keep it.
+//
+// Bridge AI keeps a copy of each file as you last had it (kept.json; in memory while it runs, so a
+// change to that file then does nothing) and holds the file against it: at each look at the fleet
+// while a Chief is at work or a page is open, whenever To Keep is read, just before any line goes in
+// to a Chief, and just before one is started (Claude Code reads the playbook as it starts). A
+// difference is:
+//   - kept, when it's in the Chief's own calls on a turn a person sent, as its log has them
+//     (written: transcripts.js callsSince): its edits made again come to the same text, or every line
+//     that's new is one it wrote. Being on such a turn isn't enough, since a helper may write at the
+//     same time.
+//   - kept, when it's what you did in Bridge AI (yours: saved, restored, renamed or put in the Trash
+//     from its own window or a kept phone; a reply undone, back to a text you'd had: undoing).
+//   - anything else, which may be yours from an editor: proposed. The text stays in the file while no
+//     Chief is at work (so an editor isn't fought over it), and is put back when one is, or is about
+//     to be.
+// Nothing written there is lost: it's in the proposal first, then the file is put back, moved aside and
+// read again as it goes (swap). One that waits is replaced by a later one only when that has all of it,
+// each line it added and each it took out; else both wait.
+//
+// The Chief ticks off a line of the ledger it wrote itself, or adds how it went in one short line, whoever's
+// turn it is (ticked): that's kept too. A line of yours it doesn't change, and the playbook is as above.
+//
+// With no app on this computer (a server started from a terminal, or in Docker) there's no window to
+// tell you from a program by. There nothing is put back: what isn't known to be the Chief's or yours
+// from Bridge AI's page is listed, and stays in the file until you say.
+//
+// A turn no person sent is one whose line wasn't a person's, and one with no line at all (a command
+// it left running finished, Bridge AI started again meanwhile). A person's line in a thread at work on
+// one makes the rest of it theirs: what changed until then is proposed first.
+//
+// Keep makes the change you were shown (a proposal is named by what it says, so another text is
+// another proposal) onto what the file is now, where that's elsewhere in it; otherwise it says so and
+// shows both. Drop lets it go.
+const GUARDED = { playbook: 'playbook.md', ledger: 'ledger.md' }
+const NAMES = Object.keys(GUARDED)
 const PB_DIR = () => dataFile('agents', 'chief', 'proposed')
-const playbookFile = () => (o.chiefDir ? path.join(o.chiefDir, 'state', 'playbook.md') : null)
-const PB_MAX = 256 * 1024
-const readPb = () => { const f = playbookFile(); if (!f) return null; try { const st = fs.statSync(f); if (st.size > PB_MAX) return null; return fs.readFileSync(f, 'utf8') } catch { return '' } }
-let watch = null // { before, panes: Map(pane -> { at, n, seen }), why }
-const SETTLE_MS = Number(process.env.BRIDGE_PLAYBOOK_SETTLE_MS) || 30_000
+const KEPT_FILE = () => dataFile('agents', 'chief', 'kept.json')
+const WAS_FILE = () => path.join(PB_DIR(), 'kept-before.txt')
+const GUARD_MAX = 1024 * 1024
+const PB_SHOWN = 100 // of a file's proposals, the oldest this many are listed; the others wait their turn
+const SETTLE_MS = Number(process.env.BRIDGE_PLAYBOOK_SETTLE_MS) || 30_000 // a turn never seen at work
+const OVER_MS = 4000 // after a turn of yours, for its log to have all of it
+const DOUBT_MS = 3000 // on a turn of yours, for its log to show a change
+const QUIET_MS = 5000 // a file still being saved, with no Chief at work
+const ASIDE_MS = 10_000 // one moved aside, for what had it open to be done saving to it
+const EMPTY_MS = 1500 // a file with nothing in it: as one is while it's being saved
+const guardFile = (name) => (o.chiefDir ? path.join(o.chiefDir, 'state', GUARDED[name]) : null)
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex')
+const lineSha = (l) => sha(String(l).trim())
+let kept = null // { playbook, ledger }: each as you last had it
+const lost = new Set() // files whose copy is gone (kept.json deleted while Bridge AI was closed)
+const own = new Set() // the ledger's lines the Chief wrote itself, by their hashes
+const past = Object.fromEntries(NAMES.map((n) => [n, []])) // each text you had, by its hash, the last 50
+const turns = new Map() // a Chief of Staff's pane -> its turn: { from: 'person' | 'bridge', at, base, seen, asking, over, agent }
+const going = new Map() // a pane a line is going in to -> when that began
+const doubt = new Map() // a file changed on a turn of yours, not in its log yet -> since when
+const empty = new Map() // a file with nothing in it all at once -> since when
+const telling = new Map() // a change put back while a Chief works -> when: said once it's clear it's not the Chief's
+const quiet = new Map() // a file changed with no Chief at work -> { text, at }: listed once it stays so
+const seenAs = new Map() // a file -> { sig, text }, so it's read again only when it changed
 const chiefPanes = new Set()
-// (A Chief of Staff's pane: the fleet says so, or it runs in Chief of Staff's own folder.)
-const isChief = (pane, agent) => !!agent?.chief || chiefPanes.has(pane) || (!!o.chiefDir && !!agent?.cwd && path.resolve(agent.cwd) === path.resolve(o.chiefDir))
-// (Each line says which pane it went to, with that agent, or at a start with its folder: a pane that
-// isn't a Chief of Staff's is none of this, and nothing is kept for it.)
-origin.onSubmit((pane, rec, agent) => {
-  if (!isChief(pane, agent)) return
-  if (rec.from === 'person') { if (watch?.panes.has(pane)) { watch.panes.delete(pane); if (!watch.panes.size) settle() } return }
-  begin(pane, rec)
-})
-// The playbook as it was just before a line no person sent went in to a Chief of Staff pane (the
-// Chief may change it the moment it reads the line, before that line is seen to have gone in).
-const pre = new Map() // pane -> { text, at }
-origin.onBefore((pane, from, agent) => {
-  if (from === 'person' || !isChief(pane, agent)) return
-  const text = readPb()
-  if (text != null) pre.set(pane, { text, at: Date.now() })
-})
-function begin(pane, rec) {
-  const p = pre.get(pane)
-  pre.delete(pane)
-  const now = p && Date.now() - p.at < 60_000 ? p.text : readPb()
-  if (now == null) return
-  if (!watch) watch = { before: now, panes: new Map() }
-  watch.panes.set(pane, { at: Date.now(), n: rec.n, seen: false })
-}
-// Each look at the fleet (index.js): a watched turn is over once its thread is no longer at work.
-export const watching = () => !!watch
-export function observe(f) {
-  const agents = f?.agents || []
-  for (const a of agents) if (a.chief) chiefPanes.add(a.paneId)
-  if (!watch) return
-  for (const [pane, s] of watch.panes) {
-    const a = agents.find((x) => x.paneId === pane)
-    const r = origin.of(pane)
-    if (r && r.n > s.n && r.from === 'person') { watch.panes.delete(pane); continue }
-    if (!a) { if (Date.now() - s.at > 120_000) watch.panes.delete(pane); continue }
-    if (a.status === 'working') { s.seen = true; continue }
-    if (s.seen || Date.now() - s.at > SETTLE_MS) watch.panes.delete(pane)
-  }
-  if (!watch.panes.size) settle()
-}
-function settle() {
-  const w = watch
-  watch = null
-  if (!w) return
-  const after = readPb()
-  if (after == null || after === w.before) return
-  const f = playbookFile()
-  try { writeFileAtomic(f, w.before) } catch (e) { console.log(`Couldn't put Chief of Staff's playbook back: ${e.message}`); return }
-  const id = `pb_${crypto.randomBytes(6).toString('hex')}`
+let undoes = 0 // replies being undone, by you
+// No app here to tell you from a program by: only once that's known.
+const noApp = () => { try { return o.noApp?.() === true } catch { return false } }
+const personHere = (req) => { try { return !!(o.person ? o.person(req) : projMemory.canKeep(req)) } catch { return false } }
+
+// A guarded file's text now: '' when it isn't there, null when it can't be told (not a file, no
+// access). One too big to look over is { big: its size }.
+function textOf(name, fresh = false) {
+  const f = guardFile(name)
+  if (!f) return null
   try {
-    fs.mkdirSync(PB_DIR(), { recursive: true, mode: 0o700 })
-    writeFileAtomic(path.join(PB_DIR(), `${id}.json`), JSON.stringify({ id, at: new Date().toISOString(), before: w.before, after }), { mode: 0o600 })
-    o.changed('c.playbook')
-  } catch (e) { console.log(`Couldn't keep Chief of Staff's playbook change to look over: ${e.message}`) }
+    const st = fs.statSync(f, { bigint: true })
+    if (!st.isFile()) return null
+    const sig = `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`
+    const had = seenAs.get(name)
+    if (!fresh && had?.sig === sig) return had.text
+    if (st.size > GUARD_MAX) return { big: Number(st.size) }
+    const text = fs.readFileSync(f, 'utf8')
+    seenAs.set(name, { sig, text })
+    if (text === kept?.[name]) places[name] = realOf(f)
+    return text
+  } catch (e) { return e.code === 'ENOENT' ? '' : null }
 }
-const pbList = () => { try { return fs.readdirSync(PB_DIR()).filter((f) => /^pb_[a-f0-9]{12}\.json$/.test(f)).map((f) => { try { return JSON.parse(fs.readFileSync(path.join(PB_DIR(), f), 'utf8')) } catch { return null } }).filter(Boolean).sort((a, b) => String(a.at).localeCompare(String(b.at))) } catch { return [] } }
-// A line diff: [{ op: ' ' | '-' | '+', text }].
-export function diffLines(a, b) {
-  const x = String(a).split('\n').slice(0, 2000), y = String(b).split('\n').slice(0, 2000)
-  const m = x.length, n = y.length
-  const L = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1))
-  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1])
+// Where each file really was as you last had it: one you keep somewhere else, linked here, is written
+// there. A link made since, by whatever changed it, isn't followed: it goes, and what it leads to is
+// left alone.
+const places = {}
+function placeFor(name) {
+  const f = guardFile(name)
+  if (places[name] && realOf(f) !== places[name]) for (const p of [path.dirname(f), f]) { try { if (fs.lstatSync(p).isSymbolicLink()) fs.unlinkSync(p) } catch { /* not there */ } }
+  fs.mkdirSync(path.dirname(f), { recursive: true })
+  return realOf(f)
+}
+// A file made where there's none: false when there's one by now, saved by somebody else.
+let puts = 0
+function makeFile(at, text, mode = 0o644) {
+  const tmp = path.join(path.dirname(at), `.${path.basename(at)}.${process.pid}-${++puts}.tmp`)
+  try {
+    fs.writeFileSync(tmp, text, { mode, flag: 'wx' })
+    try { fs.linkSync(tmp, at); return true } catch (e) {
+      if (e.code === 'EEXIST') return false
+      try { fs.writeFileSync(at, text, { mode, flag: 'wx' }); return true } catch (e2) { if (e2.code === 'EEXIST') return false; throw e2 } // (a disk with no links)
+    }
+  } finally { fs.rmSync(tmp, { force: true }) }
+}
+// A guarded file from what it says (expected) to text, and nothing saved meanwhile lost: it's moved
+// aside, what was moved is read, and text goes in its place only if nobody has saved there since. false:
+// it said something else, and does again, to be looked at first. What was moved aside is looked at a
+// while longer (asides), since what had it open may still be saving to it.
+const asides = []
+function swap(name, expected, text) {
+  const at = placeFor(name)
+  const aside = path.join(path.dirname(at), `.${GUARDED[name]}.${process.pid}-${++puts}-${sha(expected).slice(0, 16)}.aside`)
+  let st = null
+  try { fs.renameSync(at, aside); st = fs.statSync(aside) } catch (e) {
+    if (e.code !== 'ENOENT') { // (one that can't be moved, as a file that's open on Windows)
+      if (textOf(name, true) !== expected) return false
+      writeFileAtomic(at, text)
+      return true
+    }
+  }
+  const had = !st ? '' : st.size > GUARD_MAX ? null : fs.readFileSync(aside, 'utf8')
+  if (had !== expected) {
+    if (!st) return false
+    let back = true
+    try { fs.linkSync(aside, at) } catch (e) { if (e.code === 'EEXIST') back = false; else if (fs.existsSync(at)) back = false; else { fs.renameSync(aside, at); return false } }
+    // (Another saved there since: that's in the file, and this one is offered beside it.)
+    if (!back) offer(name, had, aside)
+    fs.rmSync(aside, { force: true })
+    return false
+  }
+  const done = makeFile(at, text, st ? st.mode & 0o777 : undefined)
+  if (st) {
+    asides.push({ name, at: aside, text: had, until: Date.now() + ASIDE_MS })
+    for (const ms of [300, 1500, ASIDE_MS + 50]) setTimeout(checkAsides, ms).unref?.()
+  }
+  return done
+}
+// What was saved to one that was moved aside, by what still had it open: it waits for you.
+function checkAsides() {
+  for (const a of [...asides]) {
+    const text = bySize(a.at)
+    const over = Date.now() >= a.until
+    if (typeof text === 'string' ? text.trim() && text !== a.text : text && over) { a.text = text; offer(a.name, text, a.at) }
+    if (!over) continue
+    asides.splice(asides.indexOf(a), 1)
+    try { fs.rmSync(a.at, { force: true }) } catch { /* the next start's */ }
+  }
+}
+// What a file says, null when it's too big to look over ('' when there's none).
+const bySize = (at) => { try { return fs.statSync(at).size > GUARD_MAX ? null : fs.readFileSync(at, 'utf8') } catch { return '' } }
+// Text saved to a file that isn't the guarded one any more: it waits for you, beside what's in the file.
+// text null: too big, so all of it is put aside whole (from).
+function offer(name, text, from) {
+  if (text === null) {
+    const aside = path.join(PB_DIR(), `${name}-${Date.now()}.md`)
+    let size = 0
+    try { fs.mkdirSync(PB_DIR(), { recursive: true, mode: 0o700 }); fs.copyFileSync(from, aside); size = fs.statSync(aside).size } catch (e) { console.log(`Couldn't put aside a copy of Chief of Staff's ${name}: ${e.message}`); return }
+    return tooBigOne(name, size, aside)
+  }
+  if (text === kept[name] || text === textOf(name, true) || inOrder(name).some((p) => !p.big && p.after === text)) return
+  const made = { file: name, before: kept[name], after: text, ...(lost.has(name) ? { gone: true } : {}) }
+  const p = { id: idOf(made), at: new Date().toISOString(), ...made, why: 'unknown', live: false, was: [] }
+  const had = inOrder(name).filter((q) => !q.live && !q.big && hasAll(q, text))
+  p.was = [...new Set(had.flatMap((q) => [...q.was, q.id]))].slice(-200)
+  try { pbSave(p) } catch { /* it's held here */ }
+  all().set(p.id, p)
+  for (const q of had) forgetOne(q)
+  if (!noApp()) telling.set(p.id, Date.now())
+  o.changed('c.playbook')
+}
+// One left there as Bridge AI stopped: put back where the file's gone, else what's only in it is offered.
+// (Its name says what it said when it was moved, which was looked at then.)
+function leftAside() {
+  for (const name of NAMES) {
+    const at = places[name] || guardFile(name)
+    for (const aside of asidesOf(at, GUARDED[name])) {
+      if (asides.some((a) => a.at === aside)) continue
+      try {
+        if (!fs.existsSync(at)) { fs.renameSync(aside, at); continue }
+        const text = bySize(aside)
+        if (text === null || (text.trim() && !path.basename(aside).includes(sha(text).slice(0, 16)))) offer(name, text, aside)
+        fs.rmSync(aside, { force: true })
+      } catch (e) { console.log(`Couldn't put away a copy of Chief of Staff's ${name}: ${e.message}`) }
+    }
+  }
+}
+const asMade = (name, text) => (o.template?.(name) || []).includes(text) // just as Bridge AI makes it (chief.js)
+let keptSig = null // kept.json as it was written here
+const sigOf = (f) => { try { const st = fs.statSync(f, { bigint: true }); return `${st.ino}:${st.size}:${st.mtimeNs}` } catch { return null } }
+function saveKept() {
+  try {
+    // (Beside what waits, that there was a copy, should it go: loadKept.)
+    fs.mkdirSync(PB_DIR(), { recursive: true, mode: 0o700 })
+    writeFileAtomic(KEPT_FILE(), JSON.stringify({ dir: path.resolve(o.chiefDir), at: new Date().toISOString(), ...kept, ...(lost.size ? { lost: [...lost] } : {}), past, places, own: [...own] }), { mode: 0o600 })
+    if (!fs.existsSync(WAS_FILE())) fs.writeFileSync(WAS_FILE(), 'Bridge AI has a copy of these files in kept.json, in the folder above.\n', { mode: 0o600 })
+    keptSig = sigOf(KEPT_FILE())
+  } catch (e) { console.log(`Couldn't keep a copy of Chief of Staff's playbook and ledger: ${e.message}`) }
+}
+// The copies from last time, for this folder. The first time there are none, and the files are taken as
+// they are, as yours: the first start after an update from before there were copies too (3.29 and 3.30's
+// betas left the folder of what waits, and no copy). Gone or unreadable since (WAS_FILE says there were
+// some): each file is listed whole, to keep, unless it's just as Bridge AI makes it.
+function loadKept() {
+  if (kept || !o.chiefDir) return !!kept
+  let j = null
+  let had = fs.existsSync(WAS_FILE())
+  try { j = JSON.parse(fs.readFileSync(KEPT_FILE(), 'utf8')); had = true } catch (e) { if (e.code !== 'ENOENT') had = true }
+  if (j && typeof j.dir === 'string' && j.dir !== path.resolve(o.chiefDir)) { j = null; had = false } // (another folder, picked by you)
+  kept = {}
+  for (const name of NAMES) {
+    places[name] = typeof j?.places?.[name] === 'string' ? j.places[name] : path.join(realOf(o.chiefDir), 'state', GUARDED[name])
+    if (typeof j?.[name] === 'string') {
+      kept[name] = j[name]
+      if (Array.isArray(j.lost) && j.lost.includes(name)) lost.add(name)
+    } else if (had) {
+      const now = textOf(name, true)
+      if (typeof now === 'string' && (!now.trim() || asMade(name, now))) kept[name] = now
+      else { kept[name] = ''; lost.add(name) }
+    }
+    if (Array.isArray(j?.past?.[name])) past[name] = j.past[name].filter((h) => /^[a-f0-9]{64}$/.test(h)).slice(-50)
+  }
+  if (Array.isArray(j?.own)) for (const h of j.own.filter((x) => /^[a-f0-9]{64}$/.test(x)).slice(-1000)) own.add(h)
+  // (From before that was noted: a hand-off, which names the agent it's with, is the Chief's to write.)
+  else for (const l of String(kept.ledger ?? textOf('ledger') ?? '').split('\n')) if (/^\s*[-*+] .*\bw[\w-]*:p\w+/.test(l)) own.add(lineSha(l))
+  firstCopies()
+  saveKept()
+  leftAside()
+  return true
+}
+const firstCopies = () => { for (const name of NAMES) if (kept[name] == null) { const t = textOf(name); if (typeof t === 'string') { kept[name] = t; remember(name) } } }
+const remember = (name) => { const h = sha(kept[name]); past[name] = [...past[name].filter((x) => x !== h), h].slice(-50) }
+// by: 'chief', what it wrote itself, so which of the ledger's lines are its own; 'tick', what it did to
+// those on a turn no person sent (ticked): one of them changed still is, a line set under it isn't.
+function accept(name, text, by = null) {
+  if (name === 'ledger') {
+    if (by) {
+      const d = diffLines(kept[name], text).filter((x) => x.text.trim())
+      const gone = d.filter((x) => x.op === '-' && own.has(lineSha(x.text))).map((x) => x.text.trim())
+      for (const x of d) if (x.op === '+' && (by === 'chief' || gone.some((l) => grows(l, x.text.trim())))) own.add(lineSha(x.text))
+    }
+    const there = new Set(text.split('\n').map(lineSha))
+    for (const h of own) if (!there.has(h)) own.delete(h)
+  }
+  kept[name] = text
+  lost.delete(name)
+  doubt.delete(name)
+  quiet.delete(name)
+  remember(name)
+  saveKept()
+  // (What waited and is in it now, word for word, isn't a question any more.)
+  for (const p of [...all().values()]) if (p.file === name && !p.live && !p.big && inIt(p, text)) forgetOne(p)
+}
+// A change you made yourself in Bridge AI (personHere): yours, so there's nothing to ask. files: what was
+// written, full paths (a folder moved or put in the Trash with one in it, too); was: each file just
+// before (asIs), so what was in it already, waiting for you, isn't yours because you saved something
+// else there: only what you changed is. text: what you saved, when that's known, so nothing else
+// written there in the same moment is taken for yours.
+export const asIs = () => (loadKept() ? Object.fromEntries(NAMES.map((name) => [name, textOf(name, true)])) : {})
+const realOf = (f) => { try { return fs.realpathSync(f) } catch { const up = path.dirname(path.resolve(f)); return up === path.resolve(f) ? up : path.join(realOf(up), path.basename(f)) } }
+const holds = (at, f) => at === f || f.startsWith(at.endsWith(path.sep) ? at : at + path.sep)
+const within = (files) => { const at = [].concat(files).filter(Boolean).map(realOf); return NAMES.filter((name) => at.some((a) => holds(a, realOf(guardFile(name))) || holds(a, guardFile(name)))) }
+export function yours(req, files, was = {}, { text = null } = {}) {
+  if (!personHere(req) || !loadKept()) return
+  for (const name of within(files)) {
+    const now = textOf(name, true)
+    const saved = (typeof text === 'function' ? text() : text) ?? now
+    if (typeof saved !== 'string') continue
+    const before = typeof was[name] === 'string' ? was[name] : kept[name]
+    if (saved === before) continue
+    const mine = lost.has(name) ? saved : saidBy(kept[name], before, saved)
+    accept(name, mine)
+    settle(name, { all: true })
+  }
+}
+// Something done to your files for you, in Bridge AI: fn does it; paths, what it's done to, full paths
+// (or what tells them from its answer).
+export async function doing(req, paths, fn) {
+  const mine = personHere(req) && loadKept()
+  const was = mine ? asIs() : {}
+  const at = typeof paths === 'function' ? [] : [].concat(paths)
+  const names = mine ? within(at) : []
+  const r = await fn()
+  if (mine) { const after = typeof paths === 'function' ? paths(r) : at; if (names.length || within(after).length) yours(req, [...after, ...names.map(guardFile)], was) }
+  return r
+}
+// A reply undone, or a message sent again in its place, by you: its agent puts its files back as they
+// were, which is a text you'd had.
+export async function undoing(req, agent, fn) {
+  if (!personHere(req) || !isChief(agent?.paneId, agent) || !loadKept()) return fn()
+  undoes++
+  try { return await fn() } finally { look({ all: true }); undoes-- }
+}
+// Saved from somewhere Bridge AI can't tell you from a program (a browser tab beside the app): the
+// file has it, and it waits. What to say with it, or null.
+export function saysWaits(req, files) {
+  if (personHere(req) || !req.viaPage || !loadKept()) return null
+  const names = within(files)
+  if (!names.length) return null
+  look({ all: true })
+  const w = names.filter((name) => liveOf(name) || [...all().values()].some((p) => p.file === name && Date.now() - Date.parse(p.at) < 5000))
+  return w.length ? `Saved, and waiting for you in To Keep: Chief of Staff gets this change to its ${w.join(' and ')} once you keep it, in Bridge AI's own window on ${o.thisName?.() || 'this computer'} or on your phone. From a browser tab, Bridge AI can't tell it was you.` : null
+}
+// before -> after, made to a file that said at when you had it, line by line: what was in before
+// already and not in it (waiting for you) stays out, what you took out goes, what you added is in.
+export function saidBy(at, before, after) {
+  if (before === at) return after
+  const inBefore = [] // each line of before: whether it was in it, and what had been taken out before it
+  let gone = []
+  for (const d of diffLines(at, before)) { if (d.op === '-') gone.push(d.text); else { inBefore.push({ yours: d.op === ' ', gone }); gone = [] } }
   const out = []
+  let i = 0
+  for (const d of diffLines(before, after)) {
+    if (d.op === '+') { out.push(d.text); continue }
+    const b = inBefore[i++]
+    out.push(...b.gone)
+    if (d.op === ' ' && b.yours) out.push(d.text)
+  }
+  out.push(...gone)
+  return out.join('\n')
+}
+
+// What a file says as you last had it: what a backup takes (backup.js), never what still waits for you.
+export function asKept(file) {
+  const name = NAMES.find((k) => GUARDED[k] === file)
+  if (!name || !loadKept()) return null
+  look({ all: true })
+  return lost.has(name) ? null : kept[name] ?? null
+}
+// The ones with a change that waits for you, which isn't in what a backup takes: Back Up & Move says so.
+export function waiting() {
+  if (loadKept()) look({ all: true })
+  const files = new Set([...all().values()].map((p) => p.file))
+  return NAMES.filter((k) => files.has(k))
+}
+
+// ---------- Its turns ----------
+// (A Chief of Staff's pane: the fleet says so, or it runs in Chief of Staff's own folder.)
+const inChiefs = (cwd) => !!o.chiefDir && !!cwd && path.resolve(cwd) === path.resolve(o.chiefDir)
+export const isChief = (pane, agent) => !!agent?.chief || chiefPanes.has(pane) || inChiefs(agent?.cwd)
+// (Known from then on: what's typed there next says only which pane, and no look at the fleet may have
+// come between.)
+export function seen(pane, agent) { const is = isChief(pane, agent); if (is) chiefPanes.add(String(pane)); return is }
+const turnOf = (from, at, agent) => ({ from, at, agent, base: { ...kept }, seen: false, asking: false, over: null })
+const atWork = (from) => [...turns.values()].some((t) => t.from === from)
+// (Each line says which pane it went to, with that agent, or at a start with its folder: a pane that
+// isn't a Chief of Staff's is none of this.)
+origin.onBefore((pane, from, agent) => {
+  if (!seen(pane, agent) || !loadKept()) return
+  look({ hold: true })
+  going.set(pane, Date.now())
+})
+// (Before it's known whether there's an app here, a moment after a server starts, that's waited for.)
+origin.onStarting(async (cwd) => {
+  if (!inChiefs(cwd)) return
+  await o.appKnown?.()
+  if (loadKept()) look({ hold: true })
+})
+origin.onSubmit((pane, rec, agent) => {
+  if (!seen(pane, agent) || !loadKept()) return
+  const was = turns.get(pane)
+  const began = going.get(pane)
+  going.delete(pane)
+  // ('page': yours, as near as can be told where there's no app: origin.js.)
+  const from = rec.from === 'person' || rec.from === 'page' ? 'person' : 'bridge'
+  // (Your answer in its terminal to what a turn no person sent asks doesn't make that turn yours.)
+  if (from === 'person' && !agent && was?.from === 'bridge' && was.asking) return
+  const who = agent?.sessionId ? agent : was?.agent || agent
+  // (Another line of yours, or your answer to what it asks, on a turn of yours at work: the same turn.)
+  if (from === 'person' && was?.from === 'person' && !was.over) { was.agent = who; return }
+  // (From just before it was typed, since what it starts may be in the log by now; but not what a turn
+  // no person sent was still doing then, if that one wasn't over.)
+  const at = began && (was?.from !== 'bridge' || was.over) && Date.now() - began < 60_000 ? began : rec.at
+  turns.set(pane, turnOf(from, at, who))
+})
+// Whether there's something to look for: index.js looks at the fleet meanwhile, a page open or not.
+export const watching = () => telling.size > 0 || empty.size > 0 || turns.size > 0 || doubt.size > 0 || going.size > 0 || quiet.size > 0
+// Each look at the fleet (index.js): a turn is over once its thread is no longer at work; a thread
+// at work on nothing that went in to it is on a turn no person sent.
+export function observe(f) {
+  if (!loadKept()) return
+  if (keptSig !== sigOf(KEPT_FILE())) saveKept() // (changed or deleted while it runs: written again)
+  const chiefs = (f?.agents || []).filter((a) => a.chief)
+  for (const a of chiefs) {
+    chiefPanes.add(a.paneId)
+    if (a.restarting) continue
+    const busy = a.status === 'working' || a.status === 'blocked'
+    let t = turns.get(a.paneId)
+    if (!t) {
+      if (!busy || going.has(a.paneId)) continue
+      t = turnOf('bridge', Date.now(), a)
+      turns.set(a.paneId, t)
+    }
+    t.agent = a
+    t.asking = a.status === 'blocked'
+    if (busy) { t.seen = true; t.over = null } else if (t.seen || Date.now() - t.at > SETTLE_MS) t.over ||= Date.now()
+  }
+  for (const [pane, at] of going) if (Date.now() - at > 10_000) going.delete(pane) // (it didn't go in: it's queued)
+  // (Before a turn that's over is let go, so what it was still writing is told by it.)
+  look()
+  tell()
+  for (const [pane, t] of turns) {
+    if (!chiefs.some((a) => a.paneId === pane) && Date.now() - t.at > 120_000) t.over ||= Date.now()
+    if (t.over && Date.now() - t.over >= OVER_MS) turns.delete(pane)
+  }
+}
+
+// ---------- A change, and whose it is ----------
+// hold: a Chief is about to read them (a line, a start): what isn't kept is put back now, and nothing
+// is waited for. all: nothing is waited for (To Keep is being read, a backup made).
+// ('list': To Keep; a change that may be the Chief's own still gets its moment.)
+export function look({ hold = false, all: now = false } = {}) {
+  if (!loadKept()) return
+  for (const name of NAMES) settle(name, { hold, all: now })
+}
+function settle(name, { hold = false, all: atOnce = false } = {}, again = 0) {
+  const now = textOf(name, hold || atOnce)
+  if (now == null) return
+  if (kept[name] == null) { if (typeof now === 'string') accept(name, now); return }
+  if (typeof now !== 'string') { tooBig(name, now.big, hold); return }
+  const live = liveOf(name)
+  const from = live ? live.after : kept[name]
+  // (Nothing in it at all is how a file is for a moment while it's being saved.)
+  if (now.trim() || now === from || !kept[name].trim()) empty.delete(name)
+  else {
+    if (!empty.has(name)) empty.set(name, Date.now())
+    if (!hold && Date.now() - empty.get(name) < EMPTY_MS) return
+  }
+  const working = hold || going.size > 0 || turns.size > 0
+  const back = working && !noApp() && !lost.has(name)
+  const tick = name === 'ledger' && !lost.has(name) && atWork('bridge') && now !== from && ticked(from, now)
+  let by = null
+  if (now === from) {
+    doubt.delete(name); quiet.delete(name)
+    if (!live || !back) return
+  } else if (undoes && past[name].includes(sha(now)) && !lost.has(name)) {
+    accept(name, now); letGo(live); return
+  } else if (now === kept[name]) {
+    // (The change isn't in it any more: whoever took it out, words it added are still yours to say about.)
+    doubt.delete(name); quiet.delete(name)
+    if (live && hasAll(live, now)) forgetOne(live)
+    else letGo(live)
+    return
+  } else if (!kept[name].trim() && asMade(name, now)) {
+    accept(name, now); return // (made again as Bridge AI makes it: chief.js)
+  } else if (!lost.has(name) && (by = written(name, from, now) ? 'chief' : tick && written(name, from, now, 'bridge') ? 'tick' : null)) {
+    const mine = saidBy(kept[name], from, now)
+    accept(name, mine, by)
+    if (mine === now) { letGo(live); return }
+  } else if (!hold && (!atOnce || atOnce === 'list')) {
+    // On a turn of yours (or for a line it ticks off), its log is given a moment to show it; with no
+    // Chief at work, whoever is saving it is given one to finish.
+    if (working && !going.size && (tick || !atWork('bridge'))) {
+      if (!doubt.has(name)) doubt.set(name, Date.now())
+      if (Date.now() - doubt.get(name) < DOUBT_MS) return
+    } else if (!working && !atOnce) {
+      if (quiet.get(name)?.text !== now) quiet.set(name, { text: now, at: Date.now() })
+      if (Date.now() - quiet.get(name).at < QUIET_MS) return
+    }
+  }
+  doubt.delete(name); quiet.delete(name)
+  const p = propose(name, now, live, { back })
+  if (!p || !back) return
+  // (Changed as this was written: that's looked at first, so nothing is written over unseen.)
+  try {
+    if (!swap(name, p.after, kept[name])) { if (again < 5) settle(name, { hold, all: atOnce }, again + 1); return }
+  } catch (e) {
+    console.log(`Couldn't put Chief of Staff's ${name} back: ${e.message}`)
+    return
+  }
+  p.live = false
+  if (p.why === 'unknown' && !p.told) telling.set(p.id, Date.now())
+  pbSave(p)
+}
+// An edit put back while a Chief works, said once (index.js tells you, and opens it in To Keep): not one
+// the Chief made itself, which its log may show only a moment later, nor another for a file you've been
+// told of and haven't looked at yet.
+function tell() {
+  for (const [id, at] of telling) {
+    if (Date.now() - at < DOUBT_MS) continue
+    telling.delete(id)
+    const p = all().get(id) || [...all().values()].find((x) => x.was.includes(id))
+    if (!p || p.told || p.live || p.why !== 'unknown') continue
+    if (written(p.file, p.before, p.after, 'bridge')) p.why = 'chief'
+    else {
+      if (!inOrder(p.file).some((x) => x.told)) try { o.waits?.(p.file) } catch { /* it's in To Keep all the same */ }
+      p.told = true
+    }
+    try { pbSave(p) } catch { /* it's held here */ }
+    o.changed('c.playbook')
+  }
+}
+// The Chief's own ledger lines, ticked off or with how it went: each line that's gone is one it wrote
+// itself, and is there again with its status (the few words it ends with) changed, or its box ticked, or
+// a few words more after it; and under each, one short line of how it went, if it has none yet. (No
+// more than that: it's read again as what the Chief handed out. What can't be seen in it is none of this.)
+const TICK_MAX = 160 // what's added to a line, or one under it
+const LINE_MAX = 400 // a line of the ledger, with all that was added to it
+const depth = (s) => /^[ \t]*/.exec(s)[0].replace(/\t/g, '    ').length
+function ticked(from, now) {
+  const d = diffLines(from, now).filter((x) => x.text.trim())
+  const gone = d.filter((x) => x.op === '-').map((x) => x.text.trim())
+  const came = d.filter((x) => x.op === '+')
+  if (!came.length || came.length > 12 || came.some((x) => seenLine(x.text) !== x.text) || !gone.every((l) => own.has(lineSha(l)))) return false
+  const grown = new Set()
+  for (const l of gone) {
+    const x = came.find((c) => !grown.has(c) && grows(l, c.text.trim()))
+    if (!x) return false
+    grown.add(x)
+  }
+  const is = d.filter((x) => x.op !== '-')
+  const itsOwn = (x) => grown.has(x) || (x.op === ' ' && own.has(lineSha(x.text)))
+  return is.every((x, i) => {
+    if (x.op === ' ' || grown.has(x)) return true
+    if (x.text.length > TICK_MAX || /^\s*(#|```|~~~)/.test(x.text)) return false
+    // (The line it's set in under, the Chief's own, and what else is under that one: nothing but its own.)
+    let up = i - 1
+    while (up >= 0 && depth(is[up].text) >= depth(x.text)) up--
+    if (up < 0 || !itsOwn(is[up])) return false
+    for (let k = up + 1; k < is.length && depth(is[k].text) > depth(is[up].text); k++) if (k !== i && !itsOwn(is[k])) return false
+    return true
+  })
+}
+function grows(was, is) {
+  if (is.length > was.length + TICK_MAX || is.length > Math.max(LINE_MAX, was.length)) return false
+  const box = was.replace(/^([-*+] )\[ \]/, '$1[x]')
+  if ([was, box].some((w) => is.replace(/^([-*+] )\[X\]/, '$1[x]').startsWith(w))) return true
+  const status = /^(.*(?: · |, | \| | [-–—] |: | \())[^·|]{1,40}$/.exec(was)
+  return !!status && is.startsWith(status[1])
+}
+// Whether a Chief wrote this itself, on a turn of yours (or, from: 'bridge', on one no person sent):
+// from its own calls that name the file.
+function written(name, from, now, whose = 'person') {
+  for (const t of turns.values()) {
+    if (t.from !== whose || !t.agent?.sessionId) continue
+    let calls = null
+    try { calls = callsSince(t.agent, t.at) } catch { /* its log can't be read: it can't be told */ }
+    calls = (calls || []).filter((c) => c.text.includes(GUARDED[name]))
+    if (!calls.length) continue
+    // Its changes made again, on the file as it was when your line went in, or as it was last seen. Then
+    // what's still different, if anything: each line that's new, one it wrote; each that went, one it
+    // said to take out.
+    for (const start of new Set([from, t.base[name], kept[name]])) {
+      if (start == null) continue
+      const made = madeAgain(start, calls, GUARDED[name])
+      if (made === now) return true
+      if (made != null && saysAll(calls, made, now)) return true
+    }
+    if (saysAll(calls, from, now)) return true
+  }
+  return false
+}
+const saysAll = (calls, from, now) => diffLines(from, now).every((d) => d.op === ' ' || !d.text.trim() || calls.some((c) => hasLine(c, d.op, d.text.trim())))
+// Whether a call adds (+) or takes out (-) this line, all of it (part of a longer one isn't it: that
+// would let someone else add a rule cut out of one the Chief wrote): a line of what it wrote or
+// replaced, or of a patch; in a command, what's between its quotes, up to a \n there, is added.
+const OLD_TEXT = new Set(['old_string', 'old_str', 'Target'])
+function linesOf(c, op) {
+  if (/^\*\*\* (?:Begin Patch|Update File|Add File)/m.test(c.text)) return c.text.split(/\r?\n/).filter((l) => l[0] === op).map((l) => l.slice(1).trim())
+  // (What it took out is only what an edit says it replaces: a line it wrote, or one a command names,
+  // isn't one it took out.)
+  const all = (v, k, old = false) => (typeof v === 'string' ? ((op === '-' ? old : !old) ? v.split(/\r?\n/).map((l) => l.trim()) : []) : v && typeof v === 'object' ? Object.entries(v).flatMap(([n, x]) => all(x, n, old || OLD_TEXT.has(n))) : [])
+  return all(c.input, '')
+}
+function hasLine(c, op, line) {
+  if ((c[op] ||= new Set(linesOf(c, op))).has(line)) return true
+  const text = op === '+' ? commandOf(c) : null
+  if (!text) return false
+  for (let i = text.indexOf(line); i >= 0; i = text.indexOf(line, i + 1)) {
+    if (/(?:^|[\n'"`]|\\n)[ \t]*$/.test(text.slice(Math.max(0, i - 20), i)) && /^[ \t]*(?:$|[\n'"`]|\\n)/.test(text.slice(i + line.length, i + line.length + 20))) return true
+  }
+  return false
+}
+
+// ---------- What waits for you ----------
+// A proposal: { id, file, at, before, after, why, live, was, gone }. Its id is made of what it says
+// (idOf), and it's held here while Bridge AI runs, so what you keep is what you were shown whatever
+// happens to its file (proposed/<id>.json) meanwhile. live: its text is in the file now. was: the ones
+// it took the place of. gone: Bridge AI's copy was gone, so all of the file is asked about.
+const PB_ID = /^pb_[a-f0-9]{12,32}$/
+const idOf = (p) => `pb_${sha(JSON.stringify([p.file, p.before, p.after, p.big || null, !!p.gone])).slice(0, 32)}`
+const pbFile = (id) => path.join(PB_DIR(), `${id}.json`)
+const pbSave = (p) => { fs.mkdirSync(PB_DIR(), { recursive: true, mode: 0o700 }); writeFileAtomic(pbFile(p.id), JSON.stringify(p), { mode: 0o600 }) }
+function readOne(f) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(PB_DIR(), f), 'utf8'))
+    if (!j || typeof j.before !== 'string' || typeof j.after !== 'string') return null
+    const p = { file: GUARDED[j.file] ? j.file : 'playbook', at: Number.isNaN(Date.parse(j.at)) ? new Date().toISOString() : j.at, before: j.before, after: j.after, why: j.why === 'chief' || j.why === 'turn' ? 'chief' : 'unknown', live: j.live === true, ...(j.told === true ? { told: true } : {}), was: (Array.isArray(j.was) ? j.was : []).filter((x) => PB_ID.test(x)).slice(-200), ...(j.gone === true ? { gone: true } : {}), ...(j.big > 0 ? { big: Number(j.big), aside: typeof j.aside === 'string' ? j.aside : null } : {}) }
+    return { id: idOf(p), ...p }
+  } catch { return null }
+}
+let waits = null // id -> proposal
+function all() {
+  if (waits) return waits
+  waits = new Map()
+  let files = []
+  try { files = fs.readdirSync(PB_DIR()).filter((f) => f.endsWith('.json') && PB_ID.test(f.slice(0, -5))) } catch { /* none yet */ }
+  for (const f of files) {
+    const p = readOne(f)
+    if (!p) continue
+    waits.set(p.id, p)
+    // (One from before ids said what's in them, or whose file says something else now: that's what it is.)
+    if (`${p.id}.json` !== f) { try { pbSave({ ...p, was: [...p.was, f.slice(0, -5)] }); fs.rmSync(path.join(PB_DIR(), f), { force: true }) } catch { /* as it is */ } }
+  }
+  return waits
+}
+const liveOf = (name) => [...all().values()].find((p) => p.file === name && p.live) || null
+const inOrder = (name) => [...all().values()].filter((p) => p.file === name).sort((a, b) => String(a.at).localeCompare(String(b.at)))
+function forgetOne(p) {
+  all().delete(p.id)
+  try { fs.rmSync(pbFile(p.id), { force: true }) } catch (e) { console.log(`Couldn't put away a change to Chief of Staff's ${p.file}: ${e.message}`) }
+  o.changed('c.playbook')
+}
+// Its text isn't in the file any more. What it changed still waits for you; with nothing, there's nothing to ask.
+function letGo(p) {
+  if (!p) return
+  if (!diffLines(p.before, p.after).some((d) => d.op !== ' ' && d.text.trim())) return forgetOne(p)
+  p.live = false
+  try { pbSave(p) } catch { /* it's held here */ }
+  o.changed('c.playbook')
+}
+const inIt = (p, text) => (p.gone ? hasAll(p, text) : changeOnto(p.before, p.after, text) === text)
+// Whether a later text has all of this change: each line it added there, whole and as often, each it took
+// out gone as far; one that puts the same lines in another order, only when that's the order they're in.
+const tally = (text) => { const m = new Map(); for (const l of String(text).split('\n')) if (l.trim()) m.set(l, (m.get(l) || 0) + 1); return m }
+function hasAll(p, now) {
+  const before = tally(p.before), after = tally(p.after), n = tally(now)
+  let same = true
+  for (const l of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(l) || 0, b = after.get(l) || 0, c = n.get(l) || 0
+    if (a !== b) same = false
+    if (b > a ? c < b : b < a && c > b) return false
+  }
+  const d = diffLines(p.before, p.after).filter((x) => x.op !== ' ' && x.text.trim())
+  const moved = d.some((x) => x.op === '-' && d.some((y) => y.op === '+' && y.text === x.text))
+  return !same && !moved ? true : inOne(p, now)
+}
+const inOne = (p, now) => p.before === p.after || changeOnto(p.before, p.after, now) === now
+function propose(name, now, live, { back }) {
+  const before = kept[name]
+  const made = { file: name, before, after: now, ...(lost.has(name) ? { gone: true } : {}) }
+  const id = idOf(made)
+  const had = all().get(id)
+  if (had?.live && !back) return had
+  // (Its text changed again since: this one in its place, never the one you were shown. Unless some of
+  // what that one added isn't in this: then both wait.)
+  const old = live && live.id !== id && hasAll(live, now) ? live : null
+  const p = had || { id, at: old?.at || new Date().toISOString(), ...made, why: 'unknown', was: [] }
+  if (p.why === 'unknown' && atWork('bridge') && written(name, live?.after ?? before, now, 'bridge')) p.why = 'chief'
+  if (old) p.was = [...new Set([...p.was, ...old.was, old.id])].slice(-200)
+  if (old?.told) p.told = true
+  const waslive = p.live
+  p.live = true
+  try { pbSave(p) } catch (e) {
+    if (waslive == null) delete p.live; else p.live = waslive
+    console.log(`Couldn't keep a change to Chief of Staff's ${name} to look over, so it was left in the file: ${e.message}`)
+    return null
+  }
+  all().set(p.id, p)
+  if (old) forgetOne(old)
+  else if (live && live.id !== p.id) { live.live = false; try { pbSave(live) } catch { /* it's held here */ } }
+  o.changed('c.playbook')
+  return p
+}
+// One too big to show: with a Chief about to read it, put aside whole beside the proposals, and the file
+// put back; else left where it is. Never kept from here, since it can't be looked over.
+function tooBig(name, size, hold) {
+  const back = (hold || going.size > 0 || turns.size > 0) && !noApp() && !lost.has(name)
+  if (!back && [...all().values()].some((p) => p.file === name && p.big === size && !p.aside)) return
+  let aside = null
+  if (back) {
+    aside = path.join(PB_DIR(), `${name}-${Date.now()}.md`)
+    try {
+      fs.mkdirSync(PB_DIR(), { recursive: true, mode: 0o700 })
+      try { fs.renameSync(guardFile(name), aside) } catch { fs.copyFileSync(guardFile(name), aside) } // (its folder on another disk)
+      makeFile(placeFor(name), kept[name])
+    } catch (e) { console.log(`Couldn't put Chief of Staff's ${name} back: ${e.message}`); return }
+    for (const p of inOrder(name)) if (p.big && !p.aside) forgetOne(p)
+  }
+  tooBigOne(name, size, aside)
+}
+function tooBigOne(name, size, aside) {
+  const made = { file: name, before: kept[name], after: `${size} ${aside || ''}`, big: size, aside }
+  const p = { id: idOf(made), at: new Date().toISOString(), ...made, why: 'unknown', live: false, was: [] }
+  try { pbSave(p) } catch { /* it's held here */ }
+  all().set(p.id, p)
+  o.changed('c.playbook')
+}
+// A line diff: [{ op: ' ' | '-' | '+', text }], all of it. (What's the same at each end is set aside
+// first; a middle too long to compare line by line is all of the old, then all of the new.)
+export function diffLines(a, b) {
+  const x = String(a).split('\n'), y = String(b).split('\n')
+  let s = 0
+  while (s < x.length && s < y.length && x[s] === y[s]) s++
+  let e = 0
+  while (e < x.length - s && e < y.length - s && x[x.length - 1 - e] === y[y.length - 1 - e]) e++
+  const out = x.slice(0, s).map((text) => ({ op: ' ', text }))
+  const p = x.slice(s, x.length - e), q = y.slice(s, y.length - e)
+  const m = p.length, n = q.length
   let i = 0, j = 0
-  while (i < m && j < n) { if (x[i] === y[j]) { out.push({ op: ' ', text: x[i] }); i++; j++ } else if (L[i + 1][j] >= L[i][j + 1]) out.push({ op: '-', text: x[i++] }); else out.push({ op: '+', text: y[j++] }) }
-  while (i < m) out.push({ op: '-', text: x[i++] })
-  while (j < n) out.push({ op: '+', text: y[j++] })
+  if (m && n && m <= 5000 && n <= 5000 && m * n <= 4_000_000) {
+    const L = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1))
+    for (let k = m - 1; k >= 0; k--) for (let l = n - 1; l >= 0; l--) L[k][l] = p[k] === q[l] ? L[k + 1][l + 1] + 1 : Math.max(L[k + 1][l], L[k][l + 1])
+    while (i < m && j < n) { if (p[i] === q[j]) { out.push({ op: ' ', text: p[i] }); i++; j++ } else if (L[i + 1][j] >= L[i][j + 1]) out.push({ op: '-', text: p[i++] }); else out.push({ op: '+', text: q[j++] }) }
+  }
+  while (i < m) out.push({ op: '-', text: p[i++] })
+  while (j < n) out.push({ op: '+', text: q[j++] })
+  for (let k = x.length - e; k < x.length; k++) out.push({ op: ' ', text: x[k] })
   return out
 }
-const pbItem = (p) => {
-  const d = diffLines(p.before, p.after)
+// The change from before to after, made to now: null when now has the same lines changed another way.
+export function changeOnto(before, after, now) {
+  if (now === before) return after
+  if (now === after) return now
+  const hunks = (to) => {
+    const out = []
+    let at = 0, h = null
+    for (const d of diffLines(before, to)) {
+      if (d.op === ' ') { at++; h = null; continue }
+      if (!h) out.push(h = { at, del: 0, add: [] })
+      if (d.op === '-') { h.del++; at++ } else h.add.push(d.text)
+    }
+    return out
+  }
+  const theirs = hunks(now)
+  const mine = hunks(after).filter((m) => !theirs.some((t) => t.at === m.at && t.del === m.del && t.add.join('\n') === m.add.join('\n')))
+  // (Two additions at the same place are both kept; anything else that meets is a clash.)
+  const meets = (a, b) => (a.del && b.del ? a.at < b.at + b.del && b.at < a.at + a.del : a.del ? b.at > a.at && b.at < a.at + a.del : b.del ? a.at > b.at && a.at < b.at + b.del : false)
+  if (mine.some((m) => theirs.some((t) => meets(m, t)))) return null
+  const lines = before.split('\n')
+  const out = []
+  const both = [...theirs, ...mine].sort((a, b) => a.at - b.at || a.del - b.del)
+  let i = 0
+  for (const h of both) {
+    while (i < h.at) out.push(lines[i++])
+    out.push(...h.add)
+    i += h.del
+  }
+  while (i < lines.length) out.push(lines[i++])
+  return out.join('\n')
+}
+// A line as it's shown: what can't be seen in it, or turns the words around it about, written out.
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufffb\u{e0000}-\u{e0fff}]/gu
+export const seenLine = (s) => String(s).replace(/\r$/, '').replace(HIDDEN, (c, at, whole) => (c === '\u200d' && /\p{Extended_Pictographic}\ufe0f?$/u.test(whole.slice(0, at)) ? c : `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`))
+const mb = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`
+const pbItem = (p, earlier = []) => {
+  const base = {
+    scope: 'c.playbook', id: p.id, state: 'proposed', type: p.file === 'ledger' ? null : 'rule', created: p.at, flags: [],
+    by: p.why === 'chief' ? 'chief' : 'computer', by_name: p.why === 'chief' ? 'Chief of Staff' : 'this computer',
+    scopeName: 'Chief of Staff\'s playbook and ledger', sourceLabel: p.file === 'ledger' ? 'Ledger' : 'Playbook', group: 'playbook',
+  }
+  if (p.big) return { ...base, big: true, title: `Chief of Staff's ${p.file} was replaced with one too big to show`, body: '', why: `It's ${mb(p.big)}, so it can't be looked over or kept here.${p.aside ? ` Chief of Staff has its ${p.file} as you last had it, and all of this one is in ${p.aside}.` : ''} Put what you want of it in the ${p.file} yourself, then drop this.`, diff: null }
+  const d = diffLines(p.before, p.after).map((x) => ({ op: x.op, text: seenLine(x.text) }))
   const changed = d.filter((x) => x.op !== ' ')
+  const stays = p.live && noApp()
   return {
-    scope: 'c.playbook', id: p.id, state: 'proposed', type: 'rule', title: 'A change to Chief of Staff\'s playbook', body: changed.slice(0, 40).map((x) => `${x.op} ${x.text}`).join('\n'),
-    by: 'chief', by_name: 'Chief of Staff', created: p.at, flags: [], why: 'made on a turn no person sent, so it waits for you', diff: d, scopeName: 'Chief of Staff\'s playbook', sourceLabel: 'Playbook', group: 'playbook',
+    ...base, title: p.gone ? `Chief of Staff's ${p.file}, to look over` : `A change to Chief of Staff's ${p.file}`, body: changed.slice(0, 40).map((x) => `${x.op} ${x.text}`).join('\n'),
+    why: p.gone ? `Bridge AI's own copy of the ${p.file} was deleted or damaged while Bridge AI was closed, so it can't tell what changed in it: this is all of it. Chief of Staff works by it as it is. Keep it if it's as you want it, or change it in Bridge AI.`
+      : p.why === 'chief' ? 'Chief of Staff wrote it on a turn Bridge AI can\'t tell you sent: a routine, a helper\'s report, a command that finished, a program or a browser tab. ' + (stays ? 'It\'s in the file until you drop it.' : 'It gets it once you keep it.')
+        : stays ? 'Bridge AI can\'t tell who made this change: you, in an editor, or an agent or a command on this computer. It\'s in the file, so Chief of Staff works by it unless you drop it.'
+          : 'Bridge AI can\'t tell who made this change: you, in an editor, or an agent or a command on this computer. Chief of Staff gets it once you keep it.',
+    diff: d,
+    // (Each line as it was: one that's another earlier save's too, written on, only once.)
+    ...(earlier.length ? { earlier: earlierLines(p, earlier) } : {}),
   }
 }
-function playbookProposal(id) { const p = pbList().find((x) => x.id === id); if (!p) throw fail('That isn\'t waiting any more', 404); return { ...pbItem(p), now: readPb() } }
+const earlierLines = (p, earlier) => {
+  const now = new Set(p.after.split('\n'))
+  const all = [...new Set(earlier.flatMap((q) => diffLines(q.before, q.after).filter((x) => x.op === '+' && x.text.trim() && !now.has(x.text)).map((x) => x.text)))]
+  return all.filter((l) => !all.some((x) => x !== l && x.startsWith(l))).map(seenLine)
+}
+// The one you're deciding, as you were shown it.
+function deciding(id) {
+  look({ all: 'list' })
+  const p = all().get(id)
+  if (p) return p
+  if ([...all().values()].some((x) => x.was.includes(id))) throw fail('It changed again since: look at the newest change', 409, 'changed')
+  throw fail('That isn\'t waiting any more', 404)
+}
+// The file, once you've said: text is what it's to say as you have it; what else is in it and still
+// waits stays in it. p: the one decided.
+function put(p, text) {
+  const name = p.file
+  const other = p.live ? null : liveOf(name)
+  const file = other ? changeOnto(kept[name], other.after, text) ?? text : text
+  const now = textOf(name, true)
+  const expected = p.live ? p.after : other ? other.after : kept[name]
+  if (now !== expected) throw fail(`The ${name} changed as you pressed that: look at it again`, 409, 'changed')
+  if (file !== now && !swap(name, now, file)) throw fail(`The ${name} changed as you pressed that: look at it again`, 409, 'changed')
+  forgetOne(p)
+  accept(name, text, text !== kept[name] && p.why === 'chief' ? 'chief' : null)
+  settle(name, { all: true })
+}
+// An earlier save of a change that waits, as an editor makes while you type: the later one has all of it,
+// or that with a line written on. Both are shown on the later one's card and kept there; dropped there,
+// an earlier one that's all whole lines of it is a card of its own again, so a line of yours isn't let
+// go with one somebody else added after it (forgetEarlier).
+function earlierOf(q) {
+  if (q.big || q.gone) return []
+  const has = tally(q.after)
+  const lines = [...has.keys()]
+  return inOrder(q.file).filter((p) => {
+    if (p === q || p.big || p.gone || p.live || p.why !== q.why || p.at > q.at) return false
+    const d = diffLines(p.before, p.after).filter((x) => x.op !== ' ' && x.text.trim())
+    return d.length > 0 && d.every((x) => (x.op === '-' ? !has.has(x.text) : lines.some((l) => l.startsWith(x.text)))) && !(p.after === q.after)
+  })
+}
+const shown = new Map() // a change's id -> the earlier saves that were on its card
+// A file's cards, oldest first: [{ p, earlier }].
+function cards(name) {
+  const ps = inOrder(name)
+  const on = new Map() // an earlier save -> the newest that has it
+  for (const q of ps) for (const p of earlierOf(q)) on.set(p.id, q.id)
+  const top = (id) => { for (let i = 0; i < ps.length && on.has(id); i++) id = on.get(id); return id }
+  return ps.filter((p) => !on.has(p.id)).map((p) => ({ p, earlier: ps.filter((x) => x !== p && top(x.id) === p.id) }))
+}
+function listed() {
+  shown.clear()
+  return NAMES.flatMap((name) => cards(name).slice(0, PB_SHOWN)).map(({ p, earlier }) => {
+    if (earlier.length) shown.set(p.id, earlier.map((x) => x.id))
+    return pbItem(p, earlier)
+  })
+}
+function forgetEarlier(q, dropped = false) {
+  const now = tally(q.after)
+  for (const id of shown.get(q.id) || []) {
+    const p = all().get(id)
+    if (p && !(dropped && diffLines(p.before, p.after).every((x) => x.op !== '+' || !x.text.trim() || now.has(x.text)))) forgetOne(p)
+  }
+  shown.delete(q.id)
+}
+// Who may say yes or no to one (projmemory.js's own rule for memory, or with no app here, its page).
+export const mayDecide = (req) => personHere(req)
 projMemory.addReviewSource('playbook', {
-  list: () => pbList().map(pbItem),
-  keep(scope, id, { edits = null } = {}) {
-    const p = pbList().find((x) => x.id === id)
-    if (!p) throw fail('That isn\'t waiting any more', 404)
-    const now = readPb()
-    if (now !== p.before) throw Object.assign(fail('The playbook has changed since this was made: look at both, and change the playbook yourself if you still want this', 409, 'changed'), { data: { now, proposed: p.after } })
-    const text = edits && typeof edits.body === 'string' && edits.whole === true ? edits.body : p.after
-    writeFileAtomic(playbookFile(), text)
-    fs.rmSync(path.join(PB_DIR(), `${p.id}.json`), { force: true })
-    o.changed('c.playbook')
-    return { note: { ...pbItem(p), state: 'kept' } }
+  may: mayDecide,
+  list: () => { look({ all: 'list' }); return listed() },
+  more: () => NAMES.reduce((n, name) => n + Math.max(0, cards(name).length - PB_SHOWN), 0),
+  keep(scope, id) {
+    const p = deciding(id)
+    if (p.big) throw fail(`It's too big to look over here, so it can't be kept from here. Put what you want of it in the ${p.file} yourself, then drop this.`, 409, 'big')
+    const text = p.gone ? p.after : changeOnto(p.before, p.after, kept[p.file])
+    if (text == null) throw Object.assign(fail(`The ${p.file} has changed since this was made: look at both, and change the ${p.file} yourself if you still want this`, 409, 'changed'), { data: { now: kept[p.file], proposed: p.after } })
+    const said = pbItem(p)
+    put(p, text)
+    forgetEarlier(p)
+    return { note: { ...said, state: 'kept' } }
   },
-  edit() { throw fail('Change the playbook itself in Chief of Staff\'s folder') },
+  edit() { throw fail('Change the file itself in Chief of Staff\'s folder') },
   drop(scope, id) {
-    const p = pbList().find((x) => x.id === id)
-    if (!p) throw fail('That isn\'t waiting any more', 404)
-    fs.rmSync(path.join(PB_DIR(), `${p.id}.json`), { force: true })
-    o.changed('c.playbook')
+    const p = deciding(id)
+    if (p.gone) throw fail(`There's no earlier copy of the ${p.file} to go back to. Keep it as it is, or change it in Bridge AI: Files, in Chief of Staff's folder.`, 409, 'gone')
+    if (p.live) put(p, kept[p.file])
+    else forgetOne(p)
+    forgetEarlier(p, true)
     return { dropped: true }
   },
 })
 
 // ---------- Bots' memory in To Keep ----------
 let botsAdded = false
-export function useBots({ bots, memory, on, you }) {
+export function useBots({ bots, memory, on, you, may }) {
   if (botsAdded) return
   botsAdded = true
-  projMemory.addReviewSource('bot', reviewAdapter({ bots, memory, on, you }))
+  projMemory.addReviewSource('bot', { ...reviewAdapter({ bots, memory, on, you }), ...(may ? { may } : {}) })
 }
 
 // ---------- Let your agents use Obsidian (BR-305) ----------

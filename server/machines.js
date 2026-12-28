@@ -15,8 +15,10 @@
 // The other device sees this one as a paired device ("Studio Mac, machine" in its Settings) and
 // treats its requests like a phone's: nothing that's only for someone at that computer.
 //
-// Kept in ~/.bridge-ai/machines.json (only you can read it): each device's relay, name, its key,
-// and this device's key for it.
+// Kept in ~/.bridge-ai/machines.json (only you can read it): each device's relay, name, its key, and
+// the public half of this device's key for it. The key itself is what this device is known by there, its
+// word that you asked included, so it's sealed with the app's window secret (signstore.js), where a
+// program that reads your files can't take it.
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -29,6 +31,7 @@ import * as failures from './failures.js'
 import { provenDevice, ITSELF } from './relayproof.js'
 import { hostedBase } from './hosted.js'
 import { pageFor, PAGE_HEADERS } from './openfile.js'
+import * as sealed from './signstore.js'
 import { phoneHello, phoneFinish, splitCode, normCode, plainFrame, readPlain, b64u, K, pack, unpack, json, utf8, CHUNK, WINDOW, more, granter } from '../relay/web/link.js'
 
 const FILE = dataFile('machines.json')
@@ -56,7 +59,7 @@ const AGAIN_MS = 10000
 const RECHECK_MS = Number(process.env.BRIDGE_LINK_RECHECK_MS) || 5 * 60000
 // The reasons a link isn't connected that go in the log as well, each time it comes to be the reason
 // (no silent failures: the log says next time why another computer couldn't be reached).
-const LOGGED = new Set(['gone', 'unchecked', 'update', 'noAnswer', 'broken'])
+const LOGGED = new Set(['gone', 'unchecked', 'update', 'noAnswer', 'broken', 'locked'])
 const byId = (id) => conf.machines.find((m) => m.id === id) || null
 const byRelay = (r) => conf.machines.find((m) => m.relay === r) || null
 // What this device says about itself to each of the others, sealed, as its first record (ABOUT):
@@ -65,6 +68,33 @@ const byRelay = (r) => conf.machines.find((m) => m.relay === r) || null
 // forDevices: what it passes on for its devices says which (forHeaders).
 const aboutMe = () => ({ name: relay.thisName(), kind: 'computer', relay: relay.relayUrl(), host: relay.publicKey(), os: OS, version: VERSION, forDevices: true })
 
+// This device's keys for the others (machine id -> jwk), sealed. One at a time: each writes them all.
+const KEYS = 'linkKeys'
+let turn = Promise.resolve()
+const inTurn = (fn) => { const p = turn.then(fn, fn); turn = p.catch(() => {}); return p }
+const pubOf = (jwk) => { try { return b64u(new Uint8Array(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]))) } catch { return null } }
+const keyOf = (m) => inTurn(async () => {
+  const plain = m.device.jwk || null // (as every version before this kept it, or one that couldn't be sealed yet)
+  let all = null
+  try { all = (await sealed.noteOf(KEYS)) || {} } catch (e) {
+    if (plain) return plain
+    throw Object.assign(new Error(`This computer's key for ${m.name} is sealed with the Bridge AI app's own key, which this server hasn't got. Open the Bridge AI app here, or unlink ${m.name} and link it again.`), { why: 'locked', cause: e })
+  }
+  const had = pubOf(all[m.id]) === m.device.pub ? all[m.id] : null
+  if (!plain) {
+    if (had) return had
+    throw Object.assign(new Error(`This computer's key for ${m.name} isn't here any more. Unlink ${m.name} and link it again.`), { why: 'locked' })
+  }
+  // (Taken out of the open file only once it's been read back.)
+  try {
+    if (!had) await sealed.setNote(KEYS, { ...Object.fromEntries(Object.entries(all).filter(([id]) => byId(id))), [m.id]: plain })
+    if (pubOf((await sealed.noteOf(KEYS))?.[m.id]) !== m.device.pub) return plain
+    m.device = { pub: m.device.pub }
+    save()
+  } catch (e) { console.log(`machines: this computer's key for ${m.name} couldn't be sealed: ${e.message}`) }
+  return plain
+})
+const dropKey = (id) => inTurn(async () => { const { [id]: gone, ...rest } = (await sealed.noteOf(KEYS)) || {}; if (gone) await sealed.setNote(KEYS, rest) }).catch(() => { /* it goes with the next one kept */ })
 // This device's key for one of yours (made when they link, kept here).
 async function deviceKey(m) {
   if (!m.device) {
@@ -73,7 +103,7 @@ async function deviceKey(m) {
     save()
   }
   return {
-    privateKey: await subtle.importKey('jwk', m.device.jwk, ECDH, false, ['deriveBits']),
+    privateKey: await subtle.importKey('jwk', await keyOf(m), ECDH, false, ['deriveBits']),
     publicKey: await subtle.importKey('raw', Buffer.from(m.device.pub, 'base64url'), ECDH, true, []),
   }
 }
@@ -176,7 +206,7 @@ class Link {
     })
     ws.on('message', (data, isBinary) => {
       this.heard = Date.now()
-      this.q = this.q.then(() => (isBinary ? this.onData(data) : this.onText(String(data)))).catch((e) => { this.fail('broken', e.message); try { ws.close() } catch { /* closed */ } })
+      this.q = this.q.then(() => (isBinary ? this.onData(data) : this.onText(String(data)))).catch((e) => { this.fail(e.why || 'broken', e.message); try { ws.close() } catch { /* closed */ } })
     })
     // Its address isn't there any more (Bridge AI's relay removed it, or the Worker went): it moved,
     // or stopped using that relay. It says where it is now the next time it connects to this one.
@@ -670,14 +700,18 @@ export function parseLink(text) {
 // Link with a one-time code. via: 'you' (pasted here), 'back' (the other linking back), 'intro'
 // (introduced by a device both are linked to). by: linking back, the device paired here that handed
 // this one the code (its id): linked with it, that device is the computer at this address (vouch).
-export async function add({ link, name, via = 'you', by = null }) {
+// yours: you asked for it (index.js deviceYours). Not (a program here, a browser tab), it's linked all
+// the same, and New here as it links back: you Keep it before it's one of your computers (onLinked).
+export async function add({ link, name, via = 'you', by = null, yours = false }) {
   const { relay: r, code } = parseLink(link)
   if (r === relay.relayUrl()) throw new Error('That\'s this device\'s own link')
-  if (!code) return ask({ relay: r, name })
+  if (!code) return ask({ relay: r, name, yours })
   let m = byRelay(r)
+  if (m && yours) letMeet(m)
   if (m?.state === 'linked' && links.get(m.id)?.session) return { machine: list().find((x) => x.id === m.id), already: true }
   if (!m) { m = { id: randomBytes(5).toString('base64url'), relay: r, name: String(name || 'Another device').slice(0, 60), addedAt: new Date().toISOString(), state: 'pairing' }; conf.machines.push(m); save() }
   else if (m.state !== 'linked') { m.state = 'pairing'; delete m.hostKey; delete m.ask; save() }
+  if (via === 'you' && !yours && !relay.kept(m.relay)) { m.unkept = true; save() }
   const l = linkOf(m)
   l.code = code
   l.via = via
@@ -695,14 +729,16 @@ export async function add({ link, name, via = 'you', by = null }) {
 
 // Ask to link, with no code: it waits until you allow it on that device. Comes back with the six
 // digits to check there.
-export async function ask({ relay: at, name }) {
+export async function ask({ relay: at, name, yours = false }) {
   const r = relay.cleanRelay(at)
   if (!r) throw new Error('That isn\'t a Bridge AI relay address')
   if (r === relay.relayUrl()) throw new Error('That\'s this device')
   let m = byRelay(r)
+  if (m && yours) letMeet(m)
   if (m?.state === 'linked') return { machine: list().find((x) => x.id === m.id), already: true }
   if (!m) { m = { id: randomBytes(5).toString('base64url'), relay: r, name: String(name || 'Another device').slice(0, 60), addedAt: new Date().toISOString() }; conf.machines.push(m) }
   m.state = 'asking'
+  if (!yours && !relay.kept(m.relay)) m.unkept = true
   // Asking again (it unlinked this one, or its key changed): its key is the one you check now.
   delete m.ask
   delete m.hostKey
@@ -776,6 +812,7 @@ function forget(m) {
   relay.removeMachine(m.relay)
   conf.machines = conf.machines.filter((x) => x !== m)
   save()
+  dropKey(m.id)
 }
 // The other device unlinked this one.
 export function unlinked(fromRelay) {
@@ -876,20 +913,25 @@ function onLinked(m, via = links.get(m.id)?.via || 'you') {
   ;(async () => {
     const later = (what) => (e) => { if (e.said === 'notLetIn') { m.waitIn = via; save() } else console.error(`machines: ${what} ${m.name}:`, e.message) }
     if (via !== 'back') await linkBack(m).catch(later('linking back from'))
-    if (via !== 'intro' && !m.waitIn) await introduce(m).catch(later('introducing'))
+    // (Nobody said it's theirs, a program here linked it: it meets the others once it's kept.)
+    if (via !== 'intro' && m.unkept && !m.waitIn && !relay.kept(m.relay)) { m.held = true; save() }
+    else if (via !== 'intro' && !m.waitIn) await introduce(m).catch(later('introducing'))
     await refresh(m).catch(() => {})
   })()
 }
-// Kept here (relay.js keepDevice): the computer held back meets the others now.
-relay.whenKept((d) => {
-  for (const m of conf.machines) {
-    if (!m.held || m.relay !== d.relay) continue
-    delete m.held
-    save()
-    if (links.get(m.id)?.session) introduce(m).catch((e) => console.error(`machines: introducing ${m.name}:`, e.message))
-    else m.introduce = true // when it's next online
-  }
-})
+// Kept here (relay.js keepDevice), or you linked it again yourself: the computer held back meets the
+// others now.
+function letMeet(m) {
+  if (!m.held && !m.unkept) return
+  const held = m.held
+  delete m.held
+  delete m.unkept
+  save()
+  if (!held) return
+  if (links.get(m.id)?.session) introduce(m).catch((e) => console.error(`machines: introducing ${m.name}:`, e.message))
+  else m.introduce = true // when it's next online
+}
+relay.whenKept((d) => { for (const m of conf.machines) if (m.relay === d.relay) letMeet(m) })
 
 async function linkBack(m) {
   const mine = relay.relayUrl()
@@ -898,7 +940,7 @@ async function linkBack(m) {
   const theirs = await l.call('GET', '/api/machines')
   if ((theirs?.machines || []).some((x) => x.relay === mine && x.state === 'linked')) return
   // Made for that computer, at its address: what pairs with it is that computer (relay.js where).
-  const inv = await relay.invite({ to: m.relay })
+  const inv = await relay.invite({ to: m.relay, fresh: !!m.unkept })
   await l.call('POST', '/api/machines', { link: inv.link, name: inv.name, via: 'back' }, 45000)
 }
 
@@ -1207,6 +1249,8 @@ export function viaHosted(id) {
 
 // ---------- start ----------
 export function start() {
+  // (A key kept in the open by a version before this: sealed now, whether that computer's on or not.)
+  for (const m of conf.machines) if (m.device?.jwk) keyOf(m).catch(() => { /* said when it's needed */ })
   for (const m of conf.machines) if ((m.state === 'linked' || m.state === 'asking') && !m.norelay) linkOf(m).start()
 }
 // The wake-up ping (relay.js wake, POST /api/system/wake: the desktop app on waking, unlocking or a
@@ -1285,6 +1329,11 @@ const heldWhy = (req) => { try { hold(req); return null } catch (e) { return e.m
 // (Stopping something there is never held.)
 const NOT_HELD = /^\/api\/(screen-use\/stop|remote\/live\/end)$/
 const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|remote\/countdown-approve|screen-pilot\/(models|start|sessions(\/[^/]+(\/(steer|listening|confirm|resume|cancel|stop|approve-step))?)?)|agents\/[^/]+\/(prompt|queue|steer|rewind|queue\/[^/]+))$/
+// ...and what only you may do on that computer, or say to its Chief of Staff as yours (index.js
+// linkedPerson: a bot's drafts and questions, what it remembers, a post of its, a message or a task for
+// Chief of Staff): marked the same way, or as from nobody it can tell ('none': a browser tab, a program),
+// so a computer older than this, which marks none of them, is told apart and asked to update.
+const SAID_ROUTES = /^\/api\/(bots|routines|memory|connections)(\/|$)|^\/api\/(agents\/launch|agents\/[^/]+\/(asks|continue)|panes\/[^/]+\/attach-pass|chief\/(launch|tasks|tasks\/[^/]+\/reply|threads)|ideas\/[^/]+\/send|studio\/ask|talk)$/
 // Your own time and what Insights makes of it (index.js /api/insights/you), and the write-up made with
 // it (/api/insights, /run): a computer says and answers it only for a Bridge AI page, so one of this
 // computer's going there is marked as that (x-bridge-person: page, for a window, a browser tab let in
@@ -1292,10 +1341,10 @@ const PERSON_ROUTES = /^\/api\/(screen-use\/(ready|status)|remote\/countdown-app
 const PAGE_ROUTES = /^\/api\/insights(\/(you|here|run)(\/|$)|$)/
 const MAX_BODY = 1024 * 1024 // (as that computer takes them: index.js jsonSmall)
 // The body, whole, for the proof over it: null when it's bigger than that computer takes.
-const bodyOf = async (req) => {
+const bodyOf = async (req, max = MAX_BODY) => {
   const parts = []
   let n = 0
-  for await (const c of req) { n += c.length; if (n > MAX_BODY) return null; parts.push(c) }
+  for await (const c of req) { n += c.length; if (n > max) return null; parts.push(c) }
   return Buffer.concat(parts, n)
 }
 
@@ -1324,16 +1373,20 @@ export async function proxy(req, res, { frames = null, ui = null } = {}) {
   const h = Object.entries(req.headers).filter(([k]) => PASS.has(k)).map(([k, v]) => [k, String(v)])
   // (A person here, for @screen on that computer: marked, its body read first for the window's proof.)
   let body = null
-  if (PERSON_ROUTES.test(u.split('?')[0])) {
-    if (!['GET', 'HEAD'].includes(req.method)) {
-      try { body = await bodyOf(req) } catch { return res.status(400).json({ error: 'The request didn\'t come whole' }) }
+  const at = u.split('?')[0]
+  const said = SAID_ROUTES.test(at)
+  if (said || PERSON_ROUTES.test(at)) {
+    const reads = ['GET', 'HEAD'].includes(req.method)
+    if (!reads) {
+      try { body = await bodyOf(req, said ? 30 * MAX_BODY : MAX_BODY) } catch { return res.status(400).json({ error: 'The request didn\'t come whole' }) }
       if (!body) return res.status(413).json({ error: 'That\'s more than one message takes.' })
       if (req.headers['x-bridge-window']) req.bodySha256 = createHash('sha256').update(body).digest('hex')
     }
     const who = personOf(req)
     if (who === 'window' || who === 'phone') h.push(['x-bridge-person', who])
+    else if (!reads) h.push(['x-bridge-person', 'none'])
   }
-  if (PAGE_ROUTES.test(u.split('?')[0]) && req.viaPage) h.push(['x-bridge-person', 'page'])
+  if (PAGE_ROUTES.test(at) && req.viaPage) h.push(['x-bridge-person', 'page'])
   h.push(['x-bridge-machine', relay.thisName()])
   // (Which of this computer's devices it's for, as the relay proved it ran it for that device: a
   // program here holding this computer's key can say x-bridge-relay, but can't prove it.)

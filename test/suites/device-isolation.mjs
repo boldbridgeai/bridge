@@ -200,7 +200,7 @@ try {
   const desk = await kitWith('Desk', rd)
   ok(!!(await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)), 'each is connected to its own relay')
   const pairing = (await desk.api('/relay/pair', {})).pairing
-  await studio.api('/machines', { link: `${rd.url} ${pairing.code}` })
+  await studio.you('/machines', { link: `${rd.url} ${pairing.code}` })
   const deskM = await until(async () => (await studio.api('/machines')).machines.find((x) => x.name === 'Desk' && x.online), 30000, 300)
   ok(!!deskM, 'Studio is linked with Desk')
   // Linked with Desk's code, Studio reaches Desk and no other computer through it until it's kept on
@@ -212,7 +212,7 @@ try {
     const notYet = await invite()
     const intro = await ask(studio, `/m/${deskM.id}/api/machines`, { method: 'POST', body: { link: 'http://127.0.0.1:9/#pair=AAAA-BBBB-CCCC-DDDD-EEEE', via: 'intro' } })
     ok(studioOnDesk?.fresh && notYet.status >= 400 && /^Keep Studio in Bridge AI on Desk first/.test(notYet.body?.error || '') && intro.status >= 400 && /^Keep Studio/.test(intro.body?.error || ''), 'Studio, linked with Desk\'s code and not kept there yet: Desk gives it no code to hand on, and takes no introduction from it', [notYet.body, intro.body])
-    await desk.api(`/relay/devices/${studioOnDesk.id}/keep`, {})
+    await desk.you(`/relay/devices/${studioOnDesk.id}/keep`, {})
     const kept = await invite()
     ok(kept.status >= 400 && !kept.body?.link && /^Do this in Bridge AI on Desk itself/.test(kept.body?.error || ''), 'kept on Desk: a page through Studio still gets none (only Studio itself asks, introducing a computer)', kept.body)
   }

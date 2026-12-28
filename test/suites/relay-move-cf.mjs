@@ -67,7 +67,7 @@ try {
   await acc.admin('POST', `/admin/accounts/${(await a.api('/account')).account.id}`, { relay: 'approved' })
   const hostedAt = (await a.api('/relay/deploy', { method: 'hosted' })).url
   ok(new RegExp(`^http://[a-z2-7]{12}\\.localhost:${hr.port}$`).test(hostedAt || '') && !!(await until(async () => (await a.api('/relay')).online && (await l.api('/relay')).online, 20000)), 'Studio is on Bridge AI\'s relay, and Laptop on a relay of its own', hostedAt)
-  await l.api('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
+  await l.you('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await other(l, 'Studio'))?.online && (await other(a, 'Laptop'))?.online, 30000)), 'Laptop is linked with Studio, each reaching the other', await other(l, 'Studio'))
 
   // Two phones: Pocket stays connected, Spare is put away. A phone is paired once Studio has its first
@@ -86,7 +86,7 @@ try {
   const keyBefore = relayJson(a).key.public
 
   // ---------- Your own Cloudflare, with an API token ----------
-  const moved = await a.api('/relay/deploy', { method: 'token', token: TOKEN })
+  const moved = await a.you('/relay/deploy', { method: 'token', token: TOKEN })
   const at = moved.url
   ok(moved.method === 'token' && !moved.hosted && new RegExp(`^http://bridge-[0-9a-f]{10}\\.bridge-[0-9a-f]{8}\\.localhost:${cf.port}$`).test(at || '') && moved.moved?.from === hostedAt && moved.moved.hosted === true, 'Studio moves to a Worker of its own on Cloudflare, saying where from', { url: at, method: moved.method, moved: moved.moved })
   const ids = (list) => list.map((d) => d.id).sort().join()

@@ -83,9 +83,9 @@ export function makeScreenUse({ remote, tools, thisName, findAgent, fromWindow, 
   // tools, a computer whose desktop can't be controlled).
   // A device's request through another of your computers that computer didn't mark as a person's
   // (its app's window, or a phone of its: machines.js personOf), a program there holding its key, or
-  // one too old to say: told so, never given it.
+  // one too old to say: told so, never given it. (why: a device not kept here yet, in its own words.)
   const unmarked = (who) => !!who && !who.person
-  const unmarkedWhy = (who) => `${plain(who.dev?.name, 60) || 'That computer'} didn't say a person asked this (from its Bridge AI app's own window, or a phone paired with it). Use one of those, or update Bridge AI there.`
+  const unmarkedWhy = (who) => who.why || `${plain(who.dev?.name, 60) || 'That computer'} didn't say a person asked this (from its Bridge AI app's own window, or a phone paired with it). Use one of those, or update Bridge AI there.`
   // Not offered (show: false) still says why (code, why): with @ alone the menu leaves the row out,
   // but @screen typed out shows it with that, rather than only files whose names match.
   async function status(req, pane) {

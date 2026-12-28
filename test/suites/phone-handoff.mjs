@@ -64,7 +64,7 @@ try {
   await b.api('/agents/catalog')
   ok(!!(await until(async () => (await a.api('/relay')).online && (await b.api('/relay')).online && (await c.api('/relay')).online, 20000)), 'each is connected to its own relay')
   // Studio links Desk and Laptop with their codes (each links back by itself).
-  for (const [k, name] of [[b, 'Desk'], [c, 'Laptop']]) await a.api('/machines', { link: (await k.api('/relay/pair', {})).pairing.link })
+  for (const [k, name] of [[b, 'Desk'], [c, 'Laptop']]) await a.you('/machines', { link: (await k.api('/relay/pair', {})).pairing.link })
   ok(!!(await online(a, 'Desk')) && !!(await online(a, 'Laptop')) && !!(await online(b, 'Studio')) && !!(await online(c, 'Studio')), 'Studio is linked with Desk and Laptop, both ways')
 
   // ---------- Studio says which computers are linked, to its own phone alone ----------
@@ -78,15 +78,15 @@ try {
   const { device: deskKey, d: deskD } = await keyFor()
   const notKept = await handoff(pocket, rb, deskD)
   ok(notKept.json?.code === 'keep' && /Keep this phone in Bridge AI on Studio/.test(notKept.json.error) && !notKept.json.link, 'not kept on Studio yet: no code for Desk, and it says to keep it there first (a code that got out reaches Studio at most)', notKept.json)
-  await a.api(`/relay/devices/${pocket.deviceId}/keep`, {})
+  await a.you(`/relay/devices/${pocket.deviceId}/keep`, {})
 
   // ---------- the computer it's for: only from a computer it kept ----------
   const studioOnDesk = await computerOn(b, ra)
   ok(!!studioOnDesk?.fresh, 'Studio linked with Desk\'s code: new on Desk, not kept yet', studioOnDesk)
   const unkept = await handoff(pocket, rb, deskD)
   ok(unkept.json?.code === 'keepThere' && /Keep Studio in Bridge AI on Desk first/.test(unkept.json.error), 'Desk hasn\'t kept Studio: it makes no code for Studio\'s phone, and says so', unkept.json)
-  await b.api(`/relay/devices/${studioOnDesk.id}/keep`, {})
-  await c.api(`/relay/devices/${(await computerOn(c, ra)).id}/keep`, {})
+  await b.you(`/relay/devices/${studioOnDesk.id}/keep`, {})
+  await c.you(`/relay/devices/${(await computerOn(c, ra)).id}/keep`, {})
   const notAKey = await handoff(pocket, rb, 'not-a-key')
   ok(/isn't a phone's key/.test(notAKey.json?.error || '') && !notAKey.json.link, 'a key that isn\'t one: no code', notAKey.json)
 
@@ -152,7 +152,7 @@ try {
   ok(!!(await until(async () => !(await devices(c)).some((d) => d.id === pocketLap.deviceId), 20000, 300)), 'the phone removed on Studio: Laptop forgets the one that came through Studio for it, at once')
   // ...and one that's off then, once it's back.
   const pocket2 = await phoneWith(ra, (await a.api('/relay/pair', {})).pairing.code, 'Pocket 2')
-  await a.api(`/relay/devices/${pocket2.deviceId}/keep`, {})
+  await a.you(`/relay/devices/${pocket2.deviceId}/keep`, {})
   await c.app('/remote/ask-first', { on: false })
   await c.app('/remote/devices', { id: `${studioOnLaptop.id}/${pocket2.deviceId}`, allowed: true }).catch(() => {})
   const { device: k2, d: d2 } = await keyFor()
@@ -169,7 +169,7 @@ try {
 
   // ---------- unlinked: the phones that came through it go ----------
   const pocket3 = await phoneWith(ra, (await a.api('/relay/pair', {})).pairing.code, 'Pocket 3')
-  await a.api(`/relay/devices/${pocket3.deviceId}/keep`, {})
+  await a.you(`/relay/devices/${pocket3.deviceId}/keep`, {})
   await online(a, 'Laptop')
   const { device: k3, d: d3 } = await keyFor()
   const h3 = await handoff(pocket3, rc, d3)

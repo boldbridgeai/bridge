@@ -85,7 +85,7 @@ try {
 
   // ---------- linked, both ways ----------
   const p = (await a.api('/relay/pair', {})).pairing
-  await lap.api('/machines', { link: `${ra.url} ${p.code}` })
+  await lap.you('/machines', { link: `${ra.url} ${p.code}` })
   const studio = await until(async () => (await lap.api('/machines')).machines.find((m) => m.name === 'Studio' && m.online), 30000, 300)
   const laptop = await until(async () => (await a.api('/machines')).machines.find((m) => m.name === 'Laptop' && m.online), 30000, 300)
   ok(!!studio && !!laptop, 'Laptop and Studio are linked, each way', { studio: !!studio, laptop: !!laptop })

@@ -15,5 +15,6 @@ export function whyNot(m) {
     norelay: t('No relay to reach it by'),
     noAnswer: t('Not answering'),
     update: t('Needs a Bridge AI update'),
+    locked: t("Its key can't be opened here"),
   })[m.why] || null
 }

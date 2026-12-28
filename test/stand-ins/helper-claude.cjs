@@ -14,7 +14,13 @@
 //                                            Bridge AI's agent command, its output in ~/proposals.log
 //     [read-note <path>]                     a Read of that file in its conversation
 //   (The Chief of Staff, sent a message with [playbook <line>] in it: that line added to its
-//   state/playbook.md as it starts on it.)
+//   state/playbook.md as it starts on it, and the command in its log, as Claude Code logs one.
+//   [ledger <line>]: the same, in state/ledger.md. [quietly <line>]: in the playbook, with no such
+//   command in its log. [later <seconds> <line>]: by a command left running, that long after.
+//   [reword <words> => <words>]: words changed inside a line of the playbook, as its Edit does.
+//   [tick <words> => <words>]: the same, in state/ledger.md.
+//   [run <command>]: that command run in its folder, and in its log.
+//   [busy <seconds>]: at work that long.)
 //     [exit]                                 ends at once, as an agent that crashed or was closed
 //                                            would, having said nothing
 //                                            Each start (the Chief's too) goes in ~/claude-starts.log ({ args, cwd }).
@@ -323,8 +329,10 @@ const signinRows = () => [' Claude Code can be used with your Claude subscriptio
 let said = 'Ready.'
 let began = 0
 let doing = 'Pondering' // what its working line says
-// (What shows in its box: keys typed a few at a time, as someone typing in its terminal leaves them.)
+// (What shows in its box: keys typed a few at a time, as someone typing in its terminal leaves them; and
+// words typed all in one piece, a moment later, as a busy computer draws them.)
 let shownBox = ''
+let drawSoon = null
 const draw = () => {
   const head = state === 'trust' ? trustRows() : state === 'signin' ? signinRows() : state === 'asking'
     ? ['✻ Brewed for 2s', '', rule, ' Create file', '', `   ${file}`, '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, allow all edits during this session (shift+tab)', '   3. No, and tell Claude what to do differently (esc)']
@@ -757,24 +765,39 @@ process.stdin.on('data', (d) => {
       if (c === '\r' || c === '\n') {
         let text = box.trim()
         box = ''
+        clearTimeout(drawSoon)
         if (shownBox) { shownBox = ''; draw() }
         if (!text) continue
         if (/^\/compact(\s|$)/.test(text) && state === 'idle') { compact(text); continue }
         if (!message) note('chief-got.log', { session: id, text })
         // (The Chief of Staff told to note something in its playbook: [playbook <line>], written in
         // state/playbook.md as it starts on it, as the Chief edits its playbook in the moment.)
-        const pb = !message && /\[playbook ([^\]]+)\]/.exec(text)
-        if (pb) { try { fs.appendFileSync(path.join(process.cwd(), 'state', 'playbook.md'), `- ${pb[1]}\n`) } catch { /* no playbook here */ } }
+        for (const [, how, what] of message ? [] : text.matchAll(/\[(playbook|ledger|quietly|later) ([^\]]+)\]/g)) {
+          const to = path.join(process.cwd(), 'state', how === 'ledger' ? 'ledger.md' : 'playbook.md')
+          const [, wait, line] = how === 'later' ? /^(\d+) (.+)$/.exec(what) : [null, 0, what]
+          if (how !== 'quietly') tool('Bash', { command: `${wait ? `(sleep ${wait}; ` : ''}echo '- ${line}' >> state/${path.basename(to)}${wait ? ') &' : ''}` })
+          setTimeout(() => { try { fs.appendFileSync(to, `- ${line}\n`) } catch { /* no playbook here */ } }, wait * 1000)
+        }
+        for (const [, how, was, now] of message ? [] : text.matchAll(/\[(reword|tick) ([^\]]+?) => ([^\]]+)\]/g)) {
+          const to = path.join(process.cwd(), 'state', how === 'tick' ? 'ledger.md' : 'playbook.md')
+          tool('Edit', { file_path: to, old_string: was, new_string: now })
+          fs.writeFileSync(to, fs.readFileSync(to, 'utf8').replace(was, () => now))
+        }
+        for (const [, command] of message ? [] : text.matchAll(/\[run ([^\]]+)\]/g)) {
+          tool('Bash', { command })
+          try { require('node:child_process').execFileSync('/bin/sh', ['-c', command], { stdio: 'ignore', timeout: 10000 }) } catch { /* as it went */ }
+        }
         // (A bot's session's next turn, or one pointed to in a file: answered as its brief was.)
         const next = /^Your next message is in (.+?\.md)\. Read it first/.exec(text)
         if (next) { try { if ([process.cwd(), ...added].some((d) => path.resolve(next[1]).startsWith(path.resolve(d) + path.sep))) text = fs.readFileSync(next[1], 'utf8') } catch { /* not there */ } }
         if (/----- question from/.test(text)) { note('turns.log', { session: id, cwd: process.cwd(), text }); answerTurn(text); continue }
         // [no answer]: its turn ends with nothing said, as one that failed does.
         if (/\[no answer\]|no answer please/i.test(text)) { user(text); state = 'working'; began = Date.now(); draw(); setTimeout(() => { state = 'idle'; draw() }, 1000); return }
-        turn(text, message ? `Followed up: ${text.split('\n')[0]}` : 'Noted.', 1000, null)
+        turn(text, message ? `Followed up: ${text.split('\n')[0]}` : 'Noted.', 1000 * Number((!message && /\[busy (\d+)\]/.exec(text)?.[1]) || 1), null)
       } else if (c === '\x7f' || c === '\b') { box = Array.from(box).slice(0, -1).join(''); if (shownBox) { shownBox = box; draw() } }
       else if (c >= ' ') { box += c; if (typedKeys && state === 'idle') { shownBox = box; draw() } }
     }
   }
+  if (box && !pasting && !typedKeys && !d.includes('\x1b[200~')) { clearTimeout(drawSoon); drawSoon = setTimeout(() => { shownBox = box; draw() }, 400) }
 })
 setInterval(() => {}, 1 << 30)

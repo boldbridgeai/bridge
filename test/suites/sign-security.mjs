@@ -273,7 +273,7 @@ try {
   const pairAs = async (name, { keep = true, hello = {} } = {}) => {
     const c = await linkAs(relay.url, { code: (await prog('POST', '/relay/pair', {})).j.pairing.code, name, about: { name, ...hello }, hello })
     links.push(c)
-    if (keep) await until(() => prog('POST', `/relay/devices/${c.deviceId}/keep`, {}).then((r) => r.status < 300), 10000, 100)
+    if (keep) await until(() => win('POST', `/relay/devices/${c.deviceId}/keep`, {}).then((r) => r.status < 300), 10000, 100)
     return c
   }
   const A = await pairAs('Phone A')

@@ -32,6 +32,7 @@ import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox,
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
 import { asksAgain, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
+import { withoutTold } from '../../shared/chieftold.js'
 import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
 import { LocalTrouble, localDoing } from './models/LocalAgent.jsx'
@@ -374,8 +375,8 @@ const splitAttached = (text) => {
 // Claude turns an attached image path into "[Image #3]" and "[Image: source: /path]"; the image itself is shown separately.
 const IMAGE_MARK = /\[Image (?:#\d+|: source: [^\]\n]+)\]\s*/g
 // Claude Code wraps text you pasted in <pasted_content> tags; show the text alone.
-const PASTE_TAG = /<\/?pasted_content\b[^>]*>\n?/g
-const normMsg = (t) => splitAttached(String(t || '').replace(IMAGE_MARK, '').replace(PASTE_TAG, '').replace(/<\/?image\b[^>]*>/g, '')).body.replace(/\s+/g, ' ').trim()
+// (What Chief of Staff was told with it, shared/chieftold.js, isn't yours to read.)
+const normMsg = (t) => splitAttached(withoutTold(unpaste(t)).replace(IMAGE_MARK, '').replace(/<\/?image\b[^>]*>/g, '')).body.replace(/\s+/g, ' ').trim()
 // The agent's copy can differ from what was sent: Claude rewrites attachments, and text already
 // in its input box could get merged in. Containment covers both.
 const sameMsg = (a, b) => {
@@ -398,8 +399,9 @@ const REPORTED = /^\(Spoken report\) /
 // files as chips that open them.
 function UserText({ text, images = [], paneId }) {
   const [view, setView] = useState(null) // index into pics
-  // (Its paste tags off first: they'd come before its mark, from another computer on an earlier version.)
-  const own = unpaste(text)
+  // (Its paste tags off first: they'd come before its mark, and after what Chief of Staff was told, from
+  // another computer on an earlier version.)
+  const own = withoutTold(unpaste(text))
   const said = SAID.exec(own)
   const split = splitAttached((said ? said[1] : own.replace(REPORTED, '')).replace(IMAGE_MARK, ''))
   const body = split.body.trim()

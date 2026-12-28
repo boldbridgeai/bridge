@@ -189,7 +189,7 @@ try {
 
   // Through Laptop, linked to Desk, and through the phone's link.
   const p = (await desk.api('/relay/pair', {})).pairing
-  await lap.api('/machines', { link: `${ra.url} ${p.code}` })
+  await lap.you('/machines', { link: `${ra.url} ${p.code}` })
   const deskOnLap = await until(async () => (await lap.api('/machines')).machines.find((m) => m.name === 'Desk' && m.online), 30000, 300)
   ok(!!deskOnLap, 'Laptop is linked to Desk')
   const M = `${lap.url}/m/${deskOnLap?.id}`

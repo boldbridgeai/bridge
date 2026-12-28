@@ -33,10 +33,13 @@ let current = null // the secret this server checks the windows' MACs with
 export function fromStart() {
   const a = appKeys()
   if (a.window) current = a.window
-  ready = reconcile().catch(() => { unread = true })
+  ready = reconcile().catch(() => { unread = true }).then(() => { looked = true; settle() })
   return !!current
 }
 let ready = Promise.resolve()
+let looked = false // the sealed one has been looked at (or there was no way to)
+let settle = () => {}
+const known = new Promise((r) => { settle = r })
 let unread = false // the sealed one couldn't be looked at: the app's key opens it, and this start hasn't it
 async function reconcile() {
   const given = appKeys().window
@@ -89,9 +92,13 @@ export const have = () => !!current
 // read its own this time), or the app started this server and is yet to give one, there's an app.
 export async function none() {
   await ready
-  const a = appKeys()
-  return !current && !unread && !a.launch && !a.unreadable && process.env.BRIDGE_WINDOW_TOFU !== '1'
+  return noApp()
 }
+const noApp = () => { const a = appKeys(); return !current && !unread && !a.launch && !a.unreadable && process.env.BRIDGE_WINDOW_TOFU !== '1' }
+// The same, at once: null while it isn't known yet (the first moments of a server the app didn't
+// start). knownSoon: waits for that, a few seconds at most.
+export const noneNow = () => (!noApp() ? false : looked ? true : null)
+export const knownSoon = () => Promise.race([known, new Promise((r) => { setTimeout(r, 3000).unref?.() })])
 
 // ---------- The app checking this server, and this server the app ----------
 // proof: that this server is the one the app started (it has this start's secret), answered to the

@@ -302,7 +302,7 @@ try {
   const c = await kitWith('Desk', rc, { home: { on: false } })
   await until(async () => (await a.api('/relay')).online && (await c.api('/relay')).online, 20000)
   const pair = (await a.api('/relay/pair', {})).pairing
-  await c.api('/machines', { link: `${ra.url} ${pair.code}` })
+  await c.you('/machines', { link: `${ra.url} ${pair.code}` })
   ok(!!(await until(async () => (await a.api('/machines')).machines.find((m) => m.name === 'Desk' && m.online), 30000)), 'Studio and Desk are linked')
 
   // On as it starts, out of Beta Features; turned off (Desk), its route says where to turn it on.

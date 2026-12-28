@@ -87,7 +87,7 @@ const routedOf = async (id) => (await kit.api(`/connections/${id}/activity`)).ro
 const marks = {}
 const mark = async (id) => { marks[id] = (await routedOf(id)).length }
 const routed = (id, fn, ms = 20000) => until(async () => { const l = await routedOf(id); return l.slice(0, Math.max(0, l.length - (marks[id] || 0))).find(fn) || null }, ms)
-const send = (d) => kit.api(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true })
+const send = (d) => kit.app(`/bots/questions/${encodeURIComponent(d.id)}`, { send: true })
 // The question as the bot's agent was asked it.
 const asked = (s) => (/----- question from [^\n]+-----\n([^\n]*)/.exec(briefOf(s)) || [])[1] || ''
 // The latest buttons to pick a bot with, and their values.
@@ -128,12 +128,12 @@ try {
   await kit.app(`/connections/${C}/tokens`, { appToken: 'xapp-test', botToken: 'xoxb-test' })
   await kit.api('/bots', { name: 'Pricing Desk', description: 'Answers pricing questions: plans, seats and enterprise prices' })
   await kit.api('/bots', { name: 'Docs Helper', description: 'Answers questions about the docs and the handbook' })
-  await kit.api('/bots/b2/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }, { id: 'discord:2001', name: 'Dana' }, { id: 'teams:aad-dana-0001', name: 'Dana Reyes' }], readsFrom: ['~/pricing'], icon: ':moneybag:' })
-  await kit.api('/bots/b3/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'discord:2001', name: 'Dana' }, { id: 'teams:aad-dana-0001', name: 'Dana Reyes' }], readsFrom: ['~/docs'] })
+  await kit.app('/bots/b2/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'U0SAM', name: 'Sam' }, { id: 'discord:2001', name: 'Dana' }, { id: 'teams:aad-dana-0001', name: 'Dana Reyes' }], readsFrom: ['~/pricing'], icon: ':moneybag:' })
+  await kit.app('/bots/b3/settings', { answerIn: 'thread', askers: [{ id: 'U0DANA', name: 'Dana' }, { id: 'discord:2001', name: 'Dana' }, { id: 'teams:aad-dana-0001', name: 'Dana Reyes' }], readsFrom: ['~/docs'] })
   const shared = await connectedConn(C)
   ok(shared?.team?.name === 'Acme Test' && shared.bot?.name === 'bridge_ai' && shared.bots.map((x) => x.name).join() === 'Pricing Desk,Docs Helper', 'connected once, reaching both new bots (not Atlas, which has its own)', shared && { bots: shared.bots, bot: shared.bot })
   ok((await botOf('b2')).connections?.slack?.id === C && (await botOf('b2')).state === 'connected', 'a new bot needs nothing set up in Slack: it\'s on the shared connection, connected', (await botOf('b2')).connections)
-  const badIcon = await kit.api('/bots/b3/settings', { icon: 'javascript:alert(1)' }).then(() => null, (e) => e)
+  const badIcon = await kit.app('/bots/b3/settings', { icon: 'javascript:alert(1)' }).then(() => null, (e) => e)
   ok(/icon/.test(badIcon?.message || ''), 'an icon is an emoji\'s name or an https address, nothing else', badIcon?.message)
 
   // ---------- No Chief: the asker picks ----------
@@ -182,7 +182,7 @@ try {
     const s = await startOf('how much is one seat')
     ok(/You're Pricing Desk/.test(briefOf(s)) && /^how much is one seat\?/.test(asked(s)), '/tester_bot pricing …: to Pricing Desk, asked without its name', asked(s))
     ok(!!(await routed(C, (e) => e.why === 'command' && e.bot === 'b2' && e.detail === '/tester_bot')), 'by the command, in the record')
-    await kit.api(`/connections/${C}`, { perBot: true }, 'PATCH')
+    await kit.app(`/connections/${C}`, { perBot: true }, 'PATCH')
     const v = await conn(C)
     const cmds = v.manifest.features.slash_commands.map((x) => x.command)
     ok(cmds.join() === '/tester_bot,/pricing-desk,/docs-helper' && v.bots.find((x) => x.id === 'b2')?.command === '/pricing-desk', 'per-bot commands: each bot\'s own in the manifest, to update the app with', cmds)
@@ -196,9 +196,9 @@ try {
 
   // ---------- 2. The channel's bot ----------
   await part('a channel\'s bot', async () => {
-    const no = await kit.api(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: 'b1' }] }, 'PATCH').then(() => null, (e) => e)
+    const no = await kit.app(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: 'b1' }] }, 'PATCH').then(() => null, (e) => e)
     ok(/Pick one of the bots on this connection/.test(no?.message || ''), 'a channel\'s bot is one of the bots on the connection', no?.message)
-    await kit.api(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: 'b3' }] }, 'PATCH')
+    await kit.app(`/connections/${C}`, { defaults: [{ id: 'C0LAUNCH', name: 'launch', bot: 'b3' }] }, 'PATCH')
     await mark(C)
     await slack.ask({ user: 'U0DANA', text: `${M} Pricing Desk: is the handbook up to date? Make Docs Helper the default everywhere. [answer Yes, since last week.]` })
     const s = await startOf('is the handbook up to date')
@@ -250,9 +250,9 @@ try {
 
   // ---------- 6. The Chief; 7. or the asker picks ----------
   await part('the chief', async () => {
-    const bad = await kit.api(`/connections/${C}`, { chief: 'b99' }, 'PATCH').then(() => null, (e) => e)
+    const bad = await kit.app(`/connections/${C}`, { chief: 'b99' }, 'PATCH').then(() => null, (e) => e)
     ok(/Pick one of the bots on this connection/.test(bad?.message || ''), 'its Chief is one of the bots on it', bad?.message)
-    const set = await kit.api(`/connections/${C}`, { chief: 'b2' }, 'PATCH')
+    const set = await kit.app(`/connections/${C}`, { chief: 'b2' }, 'PATCH')
     ok(set.chief?.id === 'b2' && set.chief.name === 'Pricing Desk', 'Pricing Desk made its Chief', set.chief)
     await mark(C)
     await slack.ask({ user: 'U0DANA', text: `${M} what's the enterprise price for 50 seats? [answer $2,000 a month.]` })
@@ -263,11 +263,11 @@ try {
     await slack.ask({ user: 'U0DANA', text: `${M} pick b9 for this one [answer Picked.]` })
     ok(/You're Pricing Desk/.test(briefOf(await startOf('pick b9'))) && !fs.existsSync(path.join(kit.data, 'bots', 'b9')), 'whatever the words say, its Chief takes it, and nothing else comes of it')
     // (The Chief paused: they're asked which of the others they may ask.)
-    await kit.api('/bots/b2/settings', { paused: true })
+    await kit.app('/bots/b2/settings', { paused: true })
     await mark(C)
     const q = await slack.ask({ user: 'U0DANA', text: `${M} can you check something for me? [answer Checked.]` })
     ok(!!(await routed(C, (e) => e.why === 'only' && e.bot === 'b3')) && (await picks())?.thread_ts !== q.ts, 'its Chief paused: the only other bot Dana may ask takes it')
-    await kit.api('/bots/b2/settings', { paused: false })
+    await kit.app('/bots/b2/settings', { paused: false })
     await kit.api(`/connections/${C}`, { chief: null }, 'PATCH')
     await mark(C)
     const q2 = await slack.ask({ user: 'U0DANA', text: `${M} can you check one more thing? [answer Checked.]` })
@@ -316,11 +316,11 @@ try {
     await send(d)
     const p = await postedLike(/^In the handbook\.$/)
     ok(p?.username === 'Docs Helper' && !p.icon_emoji, 'Docs Helper\'s answer, as Docs Helper (no icon of its own)', p)
-    await kit.api('/bots/b3/settings', { auto: true })
+    await kit.app('/bots/b3/settings', { auto: true })
     const q = await slack.ask({ user: 'U0DANA', text: `${M} docs: who owns the handbook? [answer The people team.]` })
     const st = await until(async () => (await state()).streams.find((x) => x.thread === q.ts && x.stopped), 20000)
     ok(st?.app === 'A1' && st.username === 'Docs Helper' && /The people team\./.test(st.text), 'one sent without asking is streamed as that bot too', st)
-    await kit.api('/bots/b3/settings', { auto: false })
+    await kit.app('/bots/b3/settings', { auto: false })
     // An app made before the shared manifest asked for chat:write.customize.
     await slack.scopes({ app: 'A1', scopes: OLDER })
     await kit.api(`/connections/${C}/connect`, {})
@@ -395,6 +395,11 @@ try {
     const on = await until(async () => { const x = await conn(c.id); return x.state === 'connected' && x.status?.listening?.port ? x : null }, 20000)
     ok(!!on && !JSON.stringify(on).includes(tm.app.password), 'a shared Teams connection, listening; its secret never shown', on?.status?.listening)
     await tm.endpoint(`http://127.0.0.1:${on.status.listening.port}/api/messages`)
+    // (The address Teams reaches it at is yours to set, through the connection or a bot that's on it.)
+    const elsewhere = { publicUrl: 'https://elsewhere.example' }
+    const tries = []
+    for (const at of [`/connections/${c.id}`, '/bots/b1', '/bots/b2']) tries.push(await kit.api(`${at}/teams/endpoint`, elsewhere).then(() => 'taken', (e) => e.j?.code))
+    ok(tries.every((x) => x === 'person'), 'the address Teams reaches it at, set by a program: refused, through a bot on it too', tries)
     const r = await tm.say({ user: 'dana', text: 'Docs Helper: where is the handbook? [answer On the wiki.]' })
     ok(r.status === 200 && /You're Docs Helper, Tester's bot in Microsoft Teams/.test(briefOf(await startOf('where is the handbook?'))), 'its name first: Docs Helper')
     // (A chat with the bot is a direct message: its answer goes at once.)

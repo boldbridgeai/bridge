@@ -75,7 +75,7 @@ try {
   await a.api('/setup', { name: 'Tester' })
   await l.api('/setup', { name: 'Tester' })
   ok(!!(await until(async () => (await a.api('/relay')).online && (await l.api('/relay')).online, 20000)), 'Studio and Laptop are each on a relay of their own')
-  await l.api('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
+  await l.you('/machines', { link: (await a.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await other(l, 'Studio'))?.online && (await other(a, 'Laptop'))?.online, 30000)), 'Laptop is linked with Studio, each reaching the other')
 
   // Two phones: Pocket stays connected, Spare is put away. A phone is paired once Studio has its first
@@ -124,7 +124,12 @@ try {
   await a.api('/account/verify', { email: 'pat@example.com', code: await acc.code('pat@example.com') })
   await a.api('/account/request', { kind: 'relay' })
   await acc.admin('POST', `/admin/accounts/${(await a.api('/account')).account.id}`, { relay: 'approved' })
-  const moved = await a.api('/relay/deploy', { method: 'hosted' })
+  // (Not by a program, once Studio keeps a device: it would cut each of them off.)
+  if (paired.every((d) => d.fresh)) for (const d of paired.slice(0, 1)) await a.you(`/relay/devices/${d.id}/keep`, {})
+  const prog = []
+  for (const [at, body] of [['deploy', { method: 'hosted' }], ['forget', {}]]) prog.push(await a.api(`/relay/${at}`, body).then(() => ({ status: 200 }), (e) => ({ status: e.status, code: e.j?.code, said: e.message })))
+  ok(prog.every((r) => r.status === 403 && r.code === 'person' && /^Studio keeps devices that reach it by its relay, so only you can /.test(r.said)) && relayJson(a).key.public === keyBefore && relayJson(a).url === ra.url, 'a program with the key can\'t move Studio to another relay, or have it stop using this one', prog)
+  const moved = await a.you('/relay/deploy', { method: 'hosted' })
   const at = moved.url
   ok(moved.hosted && new RegExp(`^http://[a-z2-7]{12}\\.localhost:${hr.port}$`).test(at || '') && moved.moved?.from === ra.url, 'Studio moves to Bridge AI\'s relay, saying where from', { url: at, moved: moved.moved })
   const ids = (list) => list.map((d) => d.id).sort().join()
@@ -227,7 +232,7 @@ try {
   await sp.locator('button', { hasText: 'Stop using the relay' }).click()
   ok(/Every paired phone is forgotten/.test(asksFirst) && /this computer gets a new key/.test(asksFirst) && /address on the relay is removed/.test(asksFirst) && /other computers stay linked/.test(asksFirst) && /To move to another relay instead, use Change how your phone connects: your phones come along/.test(asksFirst), 'Stop asks first, saying exactly what it does, and that moving needs none of it', asksFirst)
   const laptopId = (await a.api('/relay')).devices.find((d) => d.kind === 'computer').id
-  await a.api('/relay/forget', {})
+  await a.you('/relay/forget', {})
   const forgot = await word(pocketThere, K.MOVE)
   ok(forgot?.forgot === true && forgot.name === 'Studio', 'the phone connected is told, sealed, that Studio forgot it', forgot)
   const conf = relayJson(a)
@@ -238,7 +243,7 @@ try {
   const said = await until(async () => { const m = await other(l, 'Studio'); return m && /stopped using its relay/.test(m.error || '') && m.safety === newSafety ? m : null }, 30000, 300)
   ok(!!said && said.state === 'linked', 'Laptop says Studio stopped using its relay (not just offline), and has Studio\'s new key from Studio itself, still linked', await other(l, 'Studio'))
   // A relay again: Laptop is back with Studio, nothing done there.
-  const back = await a.api('/relay/deploy', { method: 'hosted' })
+  const back = await a.you('/relay/deploy', { method: 'hosted' })
   ok(!!(await until(async () => { const m = await other(l, 'Studio'); return m?.relay === back.url && m.online && !m.error }, 40000, 300)), 'Studio on a relay again: Laptop finds it there with its new key, by itself', await other(l, 'Studio'))
 
   // ---------- A phone page as its computer stops using the relay ----------
