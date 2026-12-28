@@ -48,6 +48,14 @@ export async function onDevice(machine, path, body, asked = []) {
   return data
 }
 
+// An answer, a reply in words and Try Again, each to the device its agent is on: the inbox's and the
+// one card's (src/card/live.js), so there's one way to say yes. What it answers: { ok, why }.
+export const answerIt = (it, o) => (o.n === 'approve'
+  ? onDevice(it.machine, `/cloud/agents/${encodeURIComponent(it.paneId)}/approve`, {}).then(() => ({ ok: true }))
+  : onDevice(it.machine, '/needs-you/answer', { paneId: it.paneId, seq: it.seq, qid: it.qid, n: o.n }))
+export const replyIt = (it, text) => onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/prompt`, { text, typed: 'reply' })
+export const againIt = (it) => onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/restart`, {})
+
 const isAsk = (i) => i.type === 'permission' || i.type === 'question'
 
 // The list, from the device this page comes from: every few seconds while it's open, less often
@@ -108,7 +116,7 @@ const TYPE = {
 const GROUPS = [['ask', tx('Waiting on you')], ['review', tx('To review')]]
 const groupOf = (i) => (i.type === 'review' ? 'review' : 'ask')
 const since = (i) => Date.parse(i.since || 0) || 0
-const why = (r, device) => (r?.why === 'not-taken' ? t("That didn't take. Open it to answer.")
+export const answerWhy = (r, device) => (r?.why === 'not-taken' ? t("That didn't take. Open it to answer.")
   : r?.why === 'changed' ? t("It isn't asking that any more.")
     : r?.status === 404 ? t('Update Bridge AI on {name} to answer from here.', { name: device })
       : r?.message || t("That didn't work. Open it to answer."))
@@ -242,14 +250,12 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   useEffect(() => { if (focused) ref.current?.scrollIntoView({ block: 'nearest' }) }, [focused])
   const off = !it.online
   const ty = TYPE[it.type] || TYPE.question
-  const say = (r) => setNote({ id: it.id, text: why(r, it.device) })
+  const say = (r) => setNote({ id: it.id, text: answerWhy(r, it.device) })
   const answer = async (o) => {
     setBusy(true)
     setSending(o.title)
     try {
-      const r = o.n === 'approve'
-        ? await onDevice(it.machine, `/cloud/agents/${encodeURIComponent(it.paneId)}/approve`, {}).then(() => ({ ok: true }))
-        : await onDevice(it.machine, '/needs-you/answer', { paneId: it.paneId, seq: it.seq, qid: it.qid, n: o.n })
+      const r = await answerIt(it, o)
       if (r.ok) onGone(it, t('Answered {answer}', { answer: o.title }))
       else { setSending(null); say(r) }
     } catch (e) { setSending(null); say(e) } finally { setBusy(false) }
@@ -260,7 +266,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
     if (!v) return
     setBusy(true)
     try {
-      const r = await onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/prompt`, { text: v, typed: 'reply' })
+      const r = await replyIt(it, v)
       setText('')
       setMode(null)
       // In now, or held until it's free: as your computer answered.
@@ -274,7 +280,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   // One Bridge AI couldn't reopen after it restarted: opened again from here, as in its chat.
   const again = async () => {
     setBusy(true)
-    try { await onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/restart`, {}); onGone(it, null) } catch (x) { say(x) } finally { setBusy(false) }
+    try { await againIt(it); onGone(it, null) } catch (x) { say(x) } finally { setBusy(false) }
   }
   // A reply for what a message answers: a question in words (Codex's, a cloud agent's), a failed
   // run, finished work. A menu on the screen is answered with its own choices.
@@ -302,7 +308,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
       </div>
       {top && <Why it={it} />}
       {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen ? 'all' : ''}`}>{what}</p>}
-      {it.about && <code className="ny-about">{it.about}</code>}
+      {it.about && <code className="ny-about">{it.whole || it.about}</code>}
       <div className="ny-meta">
         <b className="ny-agent">{a.chief && <Icon name="helm" size={11} />}{a.title}</b>
         {project && <span>{project}</span>}

@@ -79,6 +79,10 @@ const tidy = (s) => String(s || '').replace(/^[☐☒✔●❯›>\s]+/, '').rep
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 const yesNo = (label) => tidy(label).split(/[,(]/)[0].trim() // "No, and tell Claude what to do differently (esc)": No
 const arrowSteps = (q, o) => { const d = o.i - Math.max(0, q.at); return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['enter'] }] }
+// The command's first line, where all of it is known (else a long one was said from its middle, and
+// Codex's by the line of its chat above the question).
+const firstOf = (all) => { const ls = String(all || '').split('\n').map(tidy).filter(Boolean); return ls.find((l) => /^\$ /.test(l)) || ls.find((l, i) => !(i === 0 && ls.length > 1 && /^[\w ]{1,30}$/.test(l) && !/^[a-z]/.test(l))) || null }
+const WHOLE = 2000 // longer than this is read in the agent's own view
 export function question(ansi) {
   const q = parseScreen(ansi)
   if (!q) {
@@ -96,7 +100,7 @@ export function question(ansi) {
   const cmd = agy ? String(q.context || '').split('\n').map((l) => l.trim()).filter(Boolean) : null
   const whole = agy && !q.terminal && cmd.length > 0 && cmd.length <= 4 && cmd.join('\n').length <= 240
   const about = agy ? (q.terminal ? 'Open in Terminal to answer' : whole ? cmd.join('\n') : `…${cmd.join('\n').slice(-200)}\nOpen to see all of it`)
-    : lines.filter((l, i) => l !== ask && !(i === 0 && lines.length > 1 && /^[\w ]{1,30}$/.test(l)))[0]
+    : (firstOf(q.whole) || lines.filter((l, i) => l !== ask && !(i === 0 && lines.length > 1 && /^[\w ]{1,30}$/.test(l)))[0])
   const text = [clip(ask, 140), about && (agy ? about : clip(about, 100))].filter(Boolean).join('\n')
   let simple = null
   if (q.kind !== 'review' && !q.multi && !q.tabs.length) {
@@ -116,7 +120,10 @@ export function question(ansi) {
     }
   }
   const id = crypto.createHash('sha256').update(JSON.stringify([q.kind, q.title, q.ask, q.tabs.map((t) => t.label), q.options.map((o) => [o.n, o.label, o.desc]), !!q.other, !!q.chat])).digest('base64url').slice(0, 22)
-  return { text, id, simple }
+  // All of what it's about, where the screen is certain to show it all (questionParse.js wholeOf;
+  // Antigravity CLI's as above): a small view takes a Yes only under it.
+  const all = agy ? (whole ? cmd.join('\n') : null) : q.whole
+  return { text, id, simple, whole: all && all.length <= WHOLE ? all : null }
 }
 // A cloud agent (cloud.js) has no screen: it says what it's waiting for itself. Nor does a
 // question Codex asked while working (asks.js): it's in its log, and it's answered in the app.

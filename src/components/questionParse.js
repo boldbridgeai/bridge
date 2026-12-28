@@ -32,6 +32,39 @@ function contextOf(lines, start) {
   return out.map((l) => l.slice(pad)).join('\n')
 }
 
+// All of what a numbered menu asks about, where it's certain the screen shows all of it: for a small
+// view, which takes a Yes only under the whole of it (server/notify.js question). null otherwise, and
+// the question is answered where it shows (the agent's own view). Certain:
+//   a panel's (Claude Code's): from its own rule, at the line's start and across it, down to the
+//     question. What's in the panel is indented, so a rule a command prints or holds isn't one;
+//   Codex's: under its own words ("Would you like to run the following command?"), said once.
+// Never one the agent itself cut ("… +12 lines").
+const PANEL = /^[─━]{20,}\s*$/
+const CODEX_ASK = /^\s{0,2}Would you like to [^?]{3,80}\?\s*$/
+const LEFT_OUT = /^\s*(?:…|\.{3})\s*(?:\+\s*)?\(?\d+\s+(?:more\s+)?lines?\b/im
+function wholeOf(lines, start) {
+  const words = (from) => {
+    const out = blankEnds(lines.slice(from, start).map((l) => (DASH.test(l) ? '' : l.replace(/\s+$/, ''))))
+    if (!out.length || out.some((l) => LEFT_OUT.test(l))) return null
+    const pad = Math.min(...out.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length))
+    return out.map((l) => l.slice(pad)).join('\n')
+  }
+  const asked = []
+  for (let i = 0; i < start; i++) if (CODEX_ASK.test(lines[i])) asked.push(i)
+  if (asked.length) return asked.length === 1 ? words(asked[0] + 1) : null
+  let top = -1
+  for (let i = start - 1; i >= 0; i--) if (PANEL.test(lines[i])) { top = i; break }
+  if (top < 0) return null
+  const c = words(top + 1)
+  if (!c) return null
+  // The question itself, and "Bash command" at its head, are said over it.
+  const ls = c.split('\n')
+  for (let i = ls.length - 1; i >= 0 && i >= ls.length - 4; i--) if (/\?\s*$/.test(ls[i])) { ls.splice(i, 1); break }
+  const own = blankEnds(/^Bash command$/.test(ls[0]) ? ls.slice(1) : ls)
+  const pad = Math.min(...own.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length))
+  return own.map((l) => l.slice(pad)).join('\n') || null
+}
+
 function arrowMenu(lines) {
   let c = -1
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) if (POINTER.test(lines[i])) { c = i; break }
@@ -302,6 +335,7 @@ export function parseScreen(ansi) {
     title: title.slice(-3).join(' '),
     ask,
     context: tabRow >= 0 ? null : agy ? about.text || null : contextOf(lines, start),
+    whole: tabRow >= 0 || agy ? null : wholeOf(lines, start),
     multi,
     // (Its "always" answers, and every answer where what it asks about isn't certain, in its terminal.)
     options: options.filter((o) => o !== other && o !== chat).map((o) => (agy && (!about.certain || (/^yes\b/i.test(o.label) && ALWAYS.test(`${o.label} ${o.desc || ''}`))) ? { ...o, terminal: true } : o)),
