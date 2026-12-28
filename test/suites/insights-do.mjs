@@ -13,6 +13,7 @@
 //   Not Now, the conversations behind one, and what's drawn: each opens what it stands for.
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { startKit, checks, until, browser, page, shot, phoneFaults, tapPlace, withoutCutOff, noServiceWorker, testClock, asPerson, TEST } from '../lib/harness.mjs'
 import * as people from '../lib/histories.mjs'
 
@@ -24,13 +25,23 @@ const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const before = async (ctx) => { await clock.install(ctx); await noServiceWorker(ctx) }
 
+// Each project a Git repository of its own: an agent's own copy is made from the one around its folder.
+const repos = (all) => {
+  for (const d of fs.readdirSync(all)) {
+    for (const a of [['init', '-q', '-b', 'main'], ['-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', 'commit', '-q', '--allow-empty', '-m', 'Start']]) {
+      const g = spawnSync('git', a, { cwd: path.join(all, d), encoding: 'utf8' })
+      if (g.status) throw new Error(`git ${a[0]} in ${d}: ${g.stderr}`)
+    }
+  }
+}
+
 for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
   const where = phone ? 'phone' : 'computer'
   if (PART && !PART.split(',').some((x) => x === who || x === where)) continue
   let kept
   const kit = await startKit(`insights-do-${who}-${where}`, {
     window: true, config: { meetings: { insights: true } },
-    env: ({ home, data }) => { kept = { home, data }; people[who](kept); return clock.env },
+    env: ({ home, data }) => { kept = { home, data }; people[who](kept); repos(path.join(home, who === 'heavy' ? 'code' : 'work')); return clock.env },
   })
   const S = (what) => `${who}, ${where}: ${what}`
   try {
@@ -43,12 +54,17 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
     const { p, ctx, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'light', phone, before })
     const press = async (l) => { await l.scrollIntoViewIfNeeded(); await (phone ? l.tap({ timeout: 10000 }) : l.click({ timeout: 10000 })) }
     const go = async (tab) => {
-      if (phone) await tapPlace(p, 'insights')
-      // (An agent just started is brought to the front once it's there: asked again until this is.)
-      else await until(async () => { await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:insights' } }))); await p.waitForTimeout(700); return p.locator('.ip').first().isVisible() }, 30000)
-      await p.locator('.ip .fds').waitFor({ timeout: 60000 })
-      await press(p.locator(`.ip [data-view="${tab}"]`))
-      await until(async () => !(await p.locator('.ip :is(.skeleton-rows, [data-looking])').count()), 60000)
+      const there = async () => {
+        if (phone) await tapPlace(p, 'insights')
+        else await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:insights' } })))
+        await p.locator('.ip .fds').waitFor({ timeout: 8000 })
+        await press(p.locator(`.ip [data-view="${tab}"]`))
+        await until(async () => !(await p.locator('.ip :is(.skeleton-rows, [data-looking])').count()), 20000)
+        // (An agent just started is brought to the front once it's there: asked again until this stays.)
+        await p.waitForTimeout(1200)
+        return await p.locator(`.ip-body[data-tab="${tab}"]`).isVisible()
+      }
+      await until(() => there().catch(() => false), 90000)
     }
     const f = (id) => p.locator(`[data-finding="${id}"]`)
     const does = (id, what) => f(id).locator(`.fd-acts [data-does="${what}"]`)
