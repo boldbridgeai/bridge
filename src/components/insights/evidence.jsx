@@ -60,7 +60,7 @@ export function Asks({ waits, a }) {
     <table className="fx fx-asks">
       <thead className="fx-axis"><tr><th scope="col">{t('Asked')}</th><th scope="col">{t('Waited for you')}</th><th scope="col">{t('You said')}</th></tr></thead>
       <tbody>{shown.map(([at, ms, same]) => (
-        <tr key={at}><th scope="row">{shortDay(new Date(at).toISOString())}</th><td><i style={{ width: `${Math.max(2, (ms / top) * 72)}%` }} /><span>{time(ms)}</span></td><td>{same ? a : t('something else')}</td></tr>
+        <tr key={at}><th scope="row">{shortDay(new Date(at).toISOString())}</th><td><div><i style={{ '--w': Math.max(0.03, ms / top) }} /><span>{time(ms)}</span></div></td><td>{same ? a : t('something else')}</td></tr>
       ))}</tbody>
       {list.length > shown.length && <tfoot><tr><td colSpan={3}>{t('and {n} before those', { n: list.length - shown.length })}</td></tr></tfoot>}
     </table>
@@ -136,17 +136,19 @@ export function Lanes({ out, free, span }) {
     </g>
   )
   const wide = [...out.stops].sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0]
+  // The word goes in the widest of them; on a phone, where none has room for it, in the line under the chart.
+  const fits = x(wide[1]) - x(wide[0]) >= 62
   return (
     <figure className="fx fx-lanes" ref={ref}>
       {w > 0 && <svg width={w} height={2 * H + 86} role="img" aria-label={t('{out} and {free} over the last 30 days, and when {out} was stopped', { out: out.name, free: free.name })}>
         <text x="0" y="12" className="fx-label strong">{out.name}</text>
         <g>{lane(out, 20, out.stops)}</g>
-        <text x={Math.min(w - 4, x(wide[0]) + 5)} y="33" className="fx-label stop">{t('stopped')}</text>
+        {fits && <text x={x(wide[0]) + 5} y="33" className="fx-label stop">{t('stopped')}</text>}
         <text x="0" y={H + 42} className="fx-label strong">{free.name}</text>
         <g>{out.stops.map(([p, q], i) => <rect key={i} x={x(p)} y={H + 50} width={Math.max(2, x(q) - x(p))} height={H} className="fx-room" />)}{lane(free, H + 50)}</g>
         <Axis x={(t0) => x(t0 < a + DAY ? a : t0 + DAY > b ? b : t0 + DAY / 2)} y={2 * H + 68} now={b} />
       </svg>}
-      <figcaption className="fx-note">{t('Hours of work, over the last 30 days')}</figcaption>
+      <figcaption className="fx-note">{t('Hours of work, over the last 30 days')}{w > 0 && !fits && <span className="fx-key"><i className="stop" />{t('stopped')}</span>}</figcaption>
     </figure>
   )
 }
