@@ -32,7 +32,7 @@ import { agentName } from '../agentTitle.js'
 import { api, usePoll, useLive, fmtTime, openInTerminal, useOutbox, relayOutbox, BASE } from '../api.js'
 import { send as sendMessage, useSending, landed, arrived } from '../sendbox.js'
 import { startsNew } from '../../shared/newchat.js'
-import { asksAgain, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
+import { asksAgain, askedIn, codeBlock, hasScreen, mentionText, GIVEN } from '../../shared/remote.js'
 import { withoutTold } from '../../shared/chieftold.js'
 import { TalkBar } from '../voice/Talk.jsx'
 import FindBar from './FindBar.jsx'
@@ -1306,7 +1306,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
       // (@screen in it now: asked for as a new message's is. One that wasn't your ask, in a file's
       // name or a program's message, still isn't: only one you add.)
       const q = queued.find((x) => x.id === qid)
-      const asks = asksAgain(text, q?.text, q?.asks !== false)
+      const asks = asksAgain(text, q?.text, askedIn(q))
       if (!asks && hasScreen(text)) setFlash(t(NOT_ASKED))
       const screen = await screenGate.check(text, asks)
       if (!screen) return false

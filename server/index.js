@@ -262,7 +262,7 @@ import * as agentMemory from './agentmemory.js'
 import * as screenTools from './screentools.js'
 import * as multiSubagent from './multisubagent.js'
 import { makeScreenUse } from './screenuse.js'
-import { asksAgain } from '../shared/remote.js'
+import { asksAgain, askedIn } from '../shared/remote.js'
 import { makeScreenPilot } from './screenpilot.js'
 import * as cuAgent from './cuagent.js'
 import * as appLimits from './applimits.js'
@@ -3057,9 +3057,10 @@ app.post('/api/agents/:pane/steer', wrap(async (req) => {
 app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const text = typeof req.body?.text === 'string' ? req.body.text : null
   const was = text != null ? (queue.all()[req.params.pane] || []).find((x) => x.id === req.params.id) : null
-  const want = text != null && asksAgain(text, was?.text, was?.asks !== false) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
+  const same = text != null && text.trim() === was?.text // (before edit changes it in place)
+  const want = text != null && asksAgain(text, was?.text, askedIn(was)) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
   const it = queue.edit(req.params.pane, req.params.id, text != null ? { text, asks: !!want } : req.body?.now === true ? { now: true } : { editing: !!req.body?.editing })
-  if (text != null) screenUse.forget(req.params.id)
+  if (text != null && !same) screenUse.forget(req.params.id)
   screenUse.hold(req.params.id, want)
   pushFleet()
   return it
