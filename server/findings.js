@@ -537,11 +537,11 @@ const RULES = { told, asked, clash, wall, overnight, helped, long, room, start, 
 const TAB = { again: 'meetings', handed: 'meetings', promised: 'meetings', yours: 'meetings' }
 const turn = () => new Promise((go) => setImmediate(go))
 // sessions: insights.js scan's; meetings: meetinsights.js forFindings, or null; can: what works here;
-// away: put away until (myweeks.js); earlier: agents worked before these 30 days; the rest as the rules
-// have them. -> { list: the best first, why: each
+// away: put away until (myweeks.js); earlier: agents worked before these 30 days; wordsFrom: when what was
+// said was last deleted; the rest as the rules have them. -> { list: the best first, why: each
 // rule and what came of it, work: what was worked on, basis: what there was to go by }. A rule at a time, so the server answers
 // everything else between them.
-export async function find({ sessions, meetings = null, can = {}, away = {}, earlier = false, words = true, reads = async () => [], rule = (a) => a.rule || a.text, project = () => true, now = Date.now() }) {
+export async function find({ sessions, meetings = null, can = {}, away = {}, earlier = false, words = true, wordsFrom = 0, reads = async () => [], rule = (a) => a.rule || a.text, project = () => true, now = Date.now() }) {
   const from = now - DAYS * DAY
   // (As last read: read a while ago, it has conversations from before these days in it.)
   const mine = sessions.filter((s) => s.end >= from).map((s) => ({ ...s, dir: folderOf(s.cwd), place: s.place || placeName(s.cwd) }))
@@ -573,7 +573,7 @@ export async function find({ sessions, meetings = null, can = {}, away = {}, ear
   const lately = x.meetings.filter((m) => Date.parse(m.start) >= from)
   const met = sum(lately.map((m) => (m.seconds || 0) * 1000))
   return {
-    list: list.sort((a, b) => b.weight - a.weight), why, work: words ? workOf(mine, x.wordsFrom) : [],
+    list: list.sort((a, b) => b.weight - a.weight), why, work: words ? workOf(mine, wordsFrom) : [],
     basis: {
       sessions: mine.length, days: new Set(mine.flatMap((s) => Object.keys(s.days || {}))).size, hours: Math.round(agents / H), meetings: meetings ? lately.length : null, met: Math.round(met / H), words, earlier, since: mine.length ? Math.floor((now - Math.min(...mine.map((s) => s.start || s.end))) / DAY) : 0, from: day(from), to: today,
       // Mostly meetings, and hardly an agent: Insights opens on them.

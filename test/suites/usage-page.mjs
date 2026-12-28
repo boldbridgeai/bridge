@@ -135,7 +135,7 @@ try {
       // Accounts by the colours they have in the rest of the app.
       // (Each agent's are told apart among themselves, beside the agent's own mark: usage-accounts.mjs.)
       const acct = await card(us, 'accounts').locator('[data-acct]').evaluateAll((els) => els.map((e) => [e.dataset.acct, e.querySelector('.us-sw') && getComputedStyle(e.querySelector('.us-sw')).backgroundColor, !!e.querySelector('.pv-tile, .agent-mark, svg, img')]))
-      const { accounts } = await kit.api('/accounts')
+      const accounts = (await kit.api('/accounts')).flatMap((k) => k.accounts) // (by agent)
       const slot = (id) => accounts.find((a) => a.id === id)?.color || 1
       const want = await us.evaluate((e, ns) => ns.map((n) => { const i = document.createElement('i'); i.style.background = `var(--series-${n})`; e.append(i); const c = getComputedStyle(i).backgroundColor; i.remove(); return c }), acct.map(([id]) => slot(id)))
       ok(acct.length >= 2 && acct.every(([, c, mark], i) => c === want[i] && mark), 'each account by its agent\'s mark and the colour it has everywhere in the app', [acct, want])

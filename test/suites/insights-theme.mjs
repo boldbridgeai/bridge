@@ -149,7 +149,7 @@ try {
       const c = Object.assign(document.createElement('canvas'), { width: e.naturalWidth, height: e.naturalHeight }), g = c.getContext('2d')
       g.drawImage(e, 0, 0)
       const d = g.getImageData(0, 0, c.width, c.height).data, by = {}
-      for (let i = 0; i < d.length; i += 4) { const x = [d[i], d[i + 1], d[i + 2]]; if (window.__hue(x)[1] > 0.2) { const k = x.join(); by[k] = (by[k] || 0) + 1 } }
+      for (let i = 0; i < d.length; i += 4) { const x = [d[i], d[i + 1], d[i + 2]]; if (window.__hue(x)[1] > 0.13) { const k = x.join(); by[k] = (by[k] || 0) + 1 } }
       const top = Object.entries(by).sort((a, z) => z[1] - a[1])[0]?.[0].split(',').map(Number)
       return top && { top, hue: window.__hue(top)[0], accent: window.__hue(window.__var('var(--accent)'))[0], on: window.__contrast(top, [0x25, 0x2b, 0x36]) }
     })
