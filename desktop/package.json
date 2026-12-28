@@ -60,6 +60,8 @@
       "footprint.js",
       "menubar.js",
       "macmode.js",
+      "keyhear.js",
+      "talkkey.js",
       "cukey.js",
       "toolprogress.js",
       "inboxnote.js",

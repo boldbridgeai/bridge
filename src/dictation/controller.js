@@ -643,7 +643,7 @@ async function transcribe(id, via = null) {
       // The model picked couldn't run, so another wrote it: one line saying so, with Fix and Download
       // again (FellBack, Composer.jsx).
       if (data.note) set({ note: data.note, fellBack: data.fellBack || null })
-      if (target?.kind !== 'hud' && !st.left) offerAnyApp()
+      if (target?.kind !== 'hud' && target?.kind !== 'talk' && !st.left) offerAnyApp() // (said to Talk: nothing to do with dictation's key)
     }
   } catch (e) {
     if (seq !== id) return

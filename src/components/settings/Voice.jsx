@@ -4,8 +4,11 @@ import { api, usePoll } from '../../api.js'
 import { useSettings, SaveNote } from './General.jsx'
 import SpokenAnswers from '../../voice/SpokenAnswers.jsx'
 import { More } from './Advanced.jsx'
-import { keyLabel } from '../../../shared/dictation/keys.js'
+import KeyPicker from './KeyPicker.jsx'
+import { keyLabel, TALK_KEY } from '../../../shared/dictation/keys.js'
 import { keysPlatform } from '../../dictation/controller.js'
+import { useKeyStatus, keyStatus } from '../../voice/key.js'
+import { desktopApp } from '../../permissions.js'
 import { t, tx } from '../../i18n/index.js'
 import '../meetings/meetings.css'
 
@@ -127,35 +130,43 @@ export function Spoken() {
   return <div className="st-sections st-spoken"><Talk /><div data-setting="spoken-answers"><SpokenAnswers /></div></div>
 }
 
-// Talk to Chief of Staff: the key (one of a few that neither macOS nor dictation's and Computer Use's
-// keys use, or Off), and two switches. A key that's another of yours too is said, to pick another.
+// Talk to Chief of Staff: its key, picked as dictation's is (KeyPicker.jsx) or off, and two switches.
+// A key that's another of yours too does what that one does (server/index.js clashOf), said here and
+// beside dictation's, to pick another.
+const CLASH = {
+  dictation: tx('{key} is your dictation key too, so it does dictation. Pick another Talk key.'),
+  ask: tx('{key} is Ask From Any App\'s key too, so it asks. Pick another Talk key.'),
+  computerUse: tx('{key} is your Computer Use Key too, so it does Computer Use. Pick another Talk key.'),
+  tools: tx('{key} is your Tools Key too, so it opens Tools. Pick another Talk key.'),
+  stop: tx('{key} stops Computer Use, so Talk doesn\'t use it. Pick another Talk key.'),
+  app: tx('{key} shows and hides Bridge AI, so Talk doesn\'t use it. Pick another Talk key.'),
+}
 function Talk() {
   const { s, save, note } = useSettings()
   const conf = usePoll('/config', 60_000)
+  const status = useKeyStatus()
   if (!s) return null
   const talk = s.talk || {}
   const c = conf.data?.talk
-  const keys = c?.keys || []
-  const plat = keysPlatform()
   const touch = !window.bridgeApp && (navigator.maxTouchPoints > 0 && !window.matchMedia?.('(pointer: fine)').matches)
-  const key = talk.key === 'off' ? 'off' : keys.includes(talk.key) ? talk.key : keys[0] || ''
-  const set = async (patch) => { await save({ talk: patch }); conf.refresh() }
+  const value = !c ? talk.key || TALK_KEY : c.key === 'off' ? null : c.key
+  const label = keyLabel(value || TALK_KEY, keysPlatform())
+  const set = async (patch) => { await save({ talk: patch }); await conf.refresh(); await keyStatus('look') }
   return (
     <section className="st-sec st-talk" data-setting="talk">
       <SaveNote note={note} />
       <h4>{t('Talk to Chief of Staff')}</h4>
       <p className="muted small">{touch ? t('Hold the Chief tab, or Talk on Home or in the Chief of Staff\'s chat, and say what you need. Your Chief of Staff answers out loud.') : t('Hold Talk in the top bar, or the Talk key anywhere in Bridge AI, and say what you need. Your Chief of Staff answers out loud.')} <More>{t('It hears what you say on this computer, as dictation does, and is told what your agents are doing, so it answers at once. Work it gives an agent while you talk is said first and waits a moment, with Stop and Send now. Nothing new leaves this computer: the voice is this device\'s own or the natural voice your computer makes. On a phone, hold the Chief tab.')}</More></p>
-      {!touch && keys.length > 0 && (
-        <div className="st-row" data-setting="talk-key"><span>{t('Talk key')}</span>
-          <select className="st-input" value={key} onChange={(e) => set({ key: e.target.value })} aria-label={t('Talk key')}>
-            {keys.map((k) => <option key={k} value={k}>{keyLabel(k, plat)}</option>)}
-            <option value="off">{t('Off')}</option>
-          </select>
+      {!touch && c && (
+        <div className="st-dict-opts" data-setting="talk-key">
+          <KeyPicker value={value} usual={TALK_KEY} canOff status={status} clash={value && CLASH[c.clash] ? t(CLASH[c.clash], { key: label }) : null} background={typeof talk.background === 'boolean' ? talk.background : c.background === true} feature="talk" appKeys={!!desktopApp()?.talkKey}
+            onChange={set} refresh={() => keyStatus()} retry={() => keyStatus('retry')} words={{
+              hold: t('Hold {key} in any app and talk: your Chief of Staff answers out loud, and you stay where you are.', { key: label }),
+              tap: t('Tap {key} in any app to start talking, and again when you\'re done. Your Chief of Staff answers out loud, and you stay where you are.', { key: label }),
+              altgr: t('Right Alt is AltGr on many keyboards: a character typed with it isn\'t taken for talking.'),
+            }} />
         </div>
       )}
-      {!touch && key !== 'off' && c?.clash && <p className="st-note warn"><Icon name="alert" size={13} /> {c.clash === 'dictation' ? t('{key} is your dictation key too, so it does dictation. Pick another Talk key.', { key: keyLabel(key, plat) }) : t('{key} is your Computer Use Key too, so it does Computer Use. Pick another Talk key.', { key: keyLabel(key, plat) })}</p>}
-      {!touch && key !== 'off' && !c?.clash && c?.anyApp === true && <p className="muted small">{t('It works from any app too: hold it anywhere on this computer and talk.')}</p>}
-      {!touch && key !== 'off' && !c?.clash && c?.anyApp === false && <p className="st-note warn"><Icon name="alert" size={13} /> {t('Another app has {key}, so it works only in Bridge AI\'s window. Pick another Talk key to use it from any app.', { key: keyLabel(key, plat) })}</p>}
       <label className="st-check" data-setting="talk-follow"><input type="checkbox" checked={talk.follow !== false} onChange={(e) => set({ follow: e.target.checked })} />
         <span><b>{t('Listen for a follow-up')}</b> <span className="muted small">{t('After an answer, it listens a few seconds more, so you can just keep talking. Say "that\'s all" or "thanks" to end.')}</span></span></label>
       <label className="st-check" data-setting="talk-reports"><input type="checkbox" checked={talk.reports !== false} onChange={(e) => set({ reports: e.target.checked })} />

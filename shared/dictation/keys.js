@@ -9,6 +9,10 @@
 // it's Ctrl+Alt+Space.
 export const defaultKey = (platform) => (platform === 'darwin' ? 'Alt+Space' : 'Control+Alt+Space')
 
+// The Talk key (Talk to Chief of Staff) unless another is picked: beside dictation's ⌥Space and Computer
+// Use's ⌥⇧Space; none of them is macOS's or its own apps'.
+export const TALK_KEY = 'Control+Shift+Space'
+
 const MODS = { alt: 'alt', option: 'alt', altgr: 'alt', control: 'ctrl', ctrl: 'ctrl', command: 'meta', cmd: 'meta', super: 'meta', meta: 'meta', shift: 'shift', commandorcontrol: 'cmdOrCtrl', cmdorctrl: 'cmdOrCtrl' }
 // Keys by their accelerator name, with the browser's KeyboardEvent.code for each.
 const PUNCT = { ',': 'Comma', '.': 'Period', '/': 'Slash', ';': 'Semicolon', "'": 'Quote', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash', '-': 'Minus', '=': 'Equal', '`': 'Backquote' }
@@ -81,6 +85,25 @@ export function keyFromEvent(e, platform) {
   const k = { key, ctrl: !!e.ctrlKey, alt: !!e.altKey, meta: !!e.metaKey, shift: !!e.shiftKey }
   const s = keyString(k, platform)
   return parseKey(s, platform) ? s : null
+}
+
+// A key macOS or Windows has for itself ('system'), or nearly every app does something with (⌘C,
+// ⌘T; 'apps'), so one of Bridge AI's put on it would be missed there: said in Settings beside it. Only
+// what's the same on every computer: what this one's macOS has turned on is said by the desktop app,
+// which tries the key (bridgekeys).
+const SYSTEM = {
+  darwin: ['Command+Space', 'Alt+Command+Space', 'Control+Space', 'Control+Command+Space', 'Control+Command+Q', 'Control+Command+F', 'Alt+Command+D', 'Command+`', 'Shift+Command+3', 'Shift+Command+4', 'Shift+Command+5'],
+  win32: ['Alt+Space', 'Alt+F4'],
+  linux: ['Alt+Space', 'Alt+F4', 'Alt+F2'],
+}
+export function keyUse(accel, platform) {
+  const k = parseKey(accel, platform)
+  if (!k || k.lone) return null
+  const has = (list) => list.some((a) => keyString(parseKey(a, platform), platform) === keyString(k, platform))
+  if (has(SYSTEM[platform] || []) || (platform === 'win32' && k.meta)) return 'system'
+  // One modifier (⌘ on a Mac, Ctrl elsewhere) and a letter or digit; with Shift, the few every app has.
+  const main = platform === 'darwin' ? k.meta && !k.ctrl && !k.alt : k.ctrl && !k.meta && !k.alt
+  return main && !/^(Space|F\d+)$/.test(k.key) && (!k.shift || /^[ZTNSPVC]$/.test(k.key)) ? 'apps' : null
 }
 
 // For native/bridgekeys: macOS's virtual key code and Carbon's modifier bits.

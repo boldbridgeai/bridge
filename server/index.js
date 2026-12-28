@@ -57,7 +57,7 @@ import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
 import { styleFor as appStyle, DEFAULT_APPS as APP_STYLES } from '../shared/dictation/styles.js'
-import { parseKey, keyString } from '../shared/dictation/keys.js'
+import { parseKey, keyString, defaultKey, TALK_KEY } from '../shared/dictation/keys.js'
 import * as livewords from './livewords.js'
 import * as voicespeak from './voicespeak.js'
 import * as fixes from './fixes.js'
@@ -4356,14 +4356,16 @@ app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb
 })
 app.delete('/api/dictation/live/:sid', wrap((req) => livewords.end(req.params.sid)))
 // Answers read aloud by this computer (voicespeak.js): the natural voice once it's downloaded, or
-// eSpeak NG where the device has no voice of its own. Its download is asked for in Settings › Voice & Meetings.
+// eSpeak NG where the device has no voice of its own. Its download is asked for in Settings › Meetings &
+// Voice, or in Talk's card. { warm: true }: loaded, while you're still talking, with nothing said.
 app.get('/api/voice/speak', wrap(() => voicespeak.status()))
 app.post('/api/voice/speak', async (req, res) => {
   const b = req.body || {}
-  try { res.type('audio/wav').send(await voicespeak.speak(b.text, { lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: Number(b.voice) || 0, rate: Number(b.rate) || 1 })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
+  if (b.warm === true) { res.json(await voicespeak.warm(String(b.voice ?? '')).catch(() => ({ ready: false }))); return }
+  try { res.type('audio/wav').send(await voicespeak.speak(b.text, { lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: String(b.voice ?? ''), rate: Number(b.rate) || 1 })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
-app.post('/api/voice/natural', wrap(() => voicespeak.download()))
-app.delete('/api/voice/natural', wrap(() => voicespeak.remove()))
+app.post('/api/voice/natural', wrap((req) => voicespeak.download(String(req.body?.id || ''))))
+app.delete('/api/voice/natural', wrap((req) => voicespeak.remove(String(req.body?.id || ''))))
 // Edit by voice: the selected text rewritten as you said, by the model picked for it. Only from the
 // computer itself (the dictation window), never through the relay.
 // None picked: the local model built in, once it's downloaded (the text stays on this computer).
@@ -5403,10 +5405,11 @@ app.get('/api/calls', wrap(() => {
     // On This Mac, in the app itself (desktop/macmode.js): the Tools key and the menu bar only, as
     // set; heard: whether the app has said what came of them since this server started. pilotPicked:
     // the Computer Use Key picked in Settings, rather than the first as it comes (which the app moves
-    // on from to the next when macOS or another app won't give it); pilotAvoid: your dictation and Ask
-    // keys, which it never moves to; talkKey: the Talk key, heard from any app (null: off, or one of
-    // your other keys).
-    mac: IS_MAC ? { toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), pilotAvoid: pilotAvoid(), talkKey: talkKeyNow(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
+    // on from to the next when macOS or another app won't give it); pilotAvoid: your dictation, Ask and
+    // Talk keys, which it never moves to.
+    mac: IS_MAC ? { toolsKey: toolsKey(), pilotKey: pilotKey(), pilotPicked: PILOT_KEYS.includes(cfg.desktop?.pilotKey), pilotAvoid: pilotAvoid(), dockHidden: cfg.desktop?.dockHidden === true, heard: !!macSaid } : null,
+    // The Talk key (desktop/talkkey.js, on every system): null when it's off or another of your keys.
+    talk: { key: talkKeyNow(), background: talkBackground() },
     calendar: IS_MAC ? calendar.state() : null,
     next: IS_MAC ? meetPrep.upcoming() : [],
     recording: rec && { id: rec.id, title: rec.title, status: rec.status, startedAt: rec.startedAt, resumedAt: rec.resumedAt || null, resumedFrom: rec.resumedFrom || 0, seconds: Math.round(meetings.elapsed(rec.id) || 0), talking: meetings.talking(rec.id), callApps: rec.callApps || [], callWindow: (() => { const w = calls.pickedWindow(); return w && (rec.callApps || []).includes(w.app) ? w : null })(), callEnded: rec.callEnded || null, callEndedApp: rec.callEndedApp || null, endWhy: rec.endWhy || (rec.callEnded ? 'call' : null), stopsAt: rec.stopsAt || null, callQuiet: meetings.callQuiet(rec.id), callAccess: meetings.callAccess(rec.id), strain: meetings.strainOf(rec.id), slept: rec.slept || null, disk: rec.disk || null, keptAwake: meetings.awake() },
@@ -6305,15 +6308,16 @@ const TOOLS_KEYS = ['Control+Alt+T', 'Control+Alt+Command+T', 'Shift+Alt+Command
 // Stop key ⌃⌥⌘.). One that's your dictation key or Ask From Any App's too isn't taken (pilotClash):
 // Settings says so, to pick another.
 const PILOT_KEYS = ['Alt+Shift+Space', 'Control+Alt+Command+Space', 'Control+Alt+Command+P']
-// (A key however it's spelled, Ctrl+Option+Cmd+Space as Control+Alt+Command+Space: as a Mac reads it.)
-const macKeyName = (k) => keyString(parseKey(String(k || ''), 'darwin'), 'darwin') || String(k || '')
+// (A key however it's spelled, Ctrl+Option+Cmd+Space as Control+Alt+Command+Space: as this computer reads it.)
+const macKeyName = (k) => keyString(parseKey(String(k || ''), process.platform), process.platform) || String(k || '')
 const keyParts = (k) => macKeyName(k).split('+').map((x) => x.trim().toLowerCase()).sort().join('+')
 const pilotPicked = () => (cfg.desktop?.pilotKey === 'off' ? null : PILOT_KEYS.includes(cfg.desktop?.pilotKey) ? cfg.desktop.pilotKey : PILOT_KEYS[0])
-// Your dictation key and Ask From Any App's, as set: never the Computer Use Key's, picked or moved to
+// Your dictation key, Ask From Any App's and Talk's, as set: never the Computer Use Key's, picked or moved to
 // (desktop/macmode.js skips them when it moves on from one it can't have: pilotAvoid in /api/calls).
 const pilotAvoid = () => [
   ...(cfg.dictation?.on !== false ? [cfg.dictation?.key || 'Alt+Space'] : []),
   ...(cfg.trials?.['ask-anywhere'] === true ? [cfg.ask?.shortcut || 'Command+Shift+J', cfg.ask?.key] : []),
+  talkPicked(),
 ].filter((x) => typeof x === 'string' && x).map(macKeyName)
 function pilotClash() {
   const k = keyParts(pilotPicked())
@@ -6323,28 +6327,35 @@ function pilotClash() {
   return null
 }
 const pilotKey = () => (pilotClash() ? null : pilotPicked())
-// The Talk key (Talk to Chief of Staff, talk.js): held anywhere in Bridge AI's window, and from any
-// app in the desktop app on a Mac (desktop/macmode.js, as the Computer Use Key is heard), you talk to
-// your Chief of Staff; tapped, it listens until it's pressed again. The first of TALK_KEYS unless
-// another is picked, or 'off'. ⌃⇧Space, beside dictation's ⌥Space and Computer Use's ⌥⇧Space: none of
-// them is macOS's or its own apps' (see PILOT_KEYS above). One that's your dictation or Computer Use
-// key too isn't used (talkClash): Settings says so, to pick another.
-const TALK_KEYS = ['Control+Shift+Space', 'Control+Alt+Shift+Space', 'Control+Alt+Command+K']
-const talkPicked = () => (cfg.talk?.key === 'off' ? null : TALK_KEYS.includes(cfg.talk?.key) ? cfg.talk.key : TALK_KEYS[0])
-function talkClash() {
-  const k = keyParts(talkPicked())
-  if (!k) return null
-  if (cfg.dictation?.on !== false && keyParts(cfg.dictation?.key || (IS_MAC ? 'Alt+Space' : 'Control+Alt+Space')) === k) return 'dictation'
-  if (IS_MAC && pilotKey() && keyParts(pilotKey()) === k) return 'computerUse'
-  return null
-}
-function talkKeyOf() { return talkPicked() || 'off' }
+// The Talk key (Talk to Chief of Staff, talk.js): held anywhere in Bridge AI's window, and from any app
+// in the desktop app (desktop/talkkey.js, as dictation's key is heard), you talk to your Chief of
+// Staff; tapped, it listens until it's pressed again. ⌃⇧Space unless another is picked, as dictation's
+// is, or 'off'. From other apps on a Mac unless that's turned off; elsewhere only once it's turned on
+// (Ctrl+Shift+Space does something in other apps there: talkBackground).
+const talkPicked = () => (cfg.talk?.key === 'off' ? null : parseKey(cfg.talk?.key, process.platform) ? cfg.talk.key : TALK_KEY)
+const talkBackground = () => (typeof cfg.talk?.background === 'boolean' ? cfg.talk.background : IS_MAC)
+// Which other of your keys a key is too (dictation, talk, ask, computerUse, tools, the Stop key's, the
+// one that shows and hides Bridge AI: desktop/main.js), or null: said in Settings beside it, in both
+// places, with what to do. One press never does two things: Talk gives way to all of them, and Ask,
+// Computer Use and the Tools key to dictation.
+const keysSet = () => [
+  ['dictation', cfg.dictation?.on !== false && (cfg.dictation?.key || defaultKey(process.platform))],
+  ...(cfg.trials?.['ask-anywhere'] === true ? [['ask', cfg.ask?.shortcut || (IS_MAC ? 'Command+Shift+J' : 'Control+Shift+J')], ['ask', cfg.ask?.key]] : []),
+  ...(IS_MAC ? [['computerUse', pilotPicked()], ['tools', TOOLS_KEYS.includes(cfg.desktop?.toolsKey) && cfg.desktop.toolsKey], ['stop', 'Control+Alt+Command+.']] : []),
+  ['app', IS_MAC ? 'Alt+Command+A' : 'Control+Alt+A'],
+  ['talk', talkPicked()],
+]
+const clashOf = (me, key) => (key && keysSet().find(([who, k]) => who !== me && k && keyParts(k) === keyParts(key))?.[0]) || null
+const talkClash = () => clashOf('talk', talkPicked())
+const dictationClash = () => (cfg.dictation?.on === false ? null : clashOf('dictation', cfg.dictation?.key || defaultKey(process.platform)))
 const talkKeyNow = () => (talkClash() ? null : talkPicked())
+const toolsClash = () => (cfg.dictation?.on !== false && keyParts(cfg.desktop?.toolsKey) === keyParts(cfg.dictation?.key || 'Alt+Space') ? 'dictation' : null)
+const toolsKey = () => (TOOLS_KEYS.includes(cfg.desktop?.toolsKey) && !toolsClash() ? cfg.desktop.toolsKey : null)
 let macSaid = null
 // ...and the one the app has on now: another of PILOT_KEYS when macOS or another app wouldn't give it
 // that one (desktop/macmode.js), as the box says to hold.
 const pilotKeyNow = () => { const k = pilotKey(); return k && macSaid?.pilotKey === k && macSaid.pilotKeyUsed ? macSaid.pilotKeyUsed : k }
-const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotPicked(), pilotKeys: PILOT_KEYS, pilotClash: pilotClash(), stopKeyOk: remote.stopKey(), dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
+const appStatus = () => ({ toolsKey: TOOLS_KEYS.includes(cfg.desktop?.toolsKey) ? cfg.desktop.toolsKey : null, keys: TOOLS_KEYS, pilotKey: pilotPicked(), pilotKeys: PILOT_KEYS, pilotClash: pilotClash(), toolsClash: toolsClash(), stopKeyOk: remote.stopKey(), dockHidden: cfg.desktop?.dockHidden === true, menuBar: cfg.desktop?.menuBar !== false, said: macSaid })
 // (Every answer here is the whole of On This Mac, so Settings shows each part as it is now.)
 const macStatus = async () => ({ ...(await macApp.status()), quick: IS_MAC ? { ...(await quick.status()), error: quickError } : null, app: IS_MAC ? appStatus() : null })
 app.get('/api/mac', wrap(() => macStatus()))
@@ -6415,7 +6426,7 @@ app.post('/api/mac/dock', wrap(async (req) => {
 app.post('/api/mac/app', wrap((req) => {
   if (!signWindow(req)) throw Object.assign(new Error('Only the Bridge AI app says what came of its Tools key and Dock icon.'), { status: 403 })
   const b = req.body || {}
-  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, talkKey: TALK_KEYS.includes(b.talkKey) ? b.talkKey : null, talkKeyOk: typeof b.talkKeyOk === 'boolean' ? b.talkKeyOk : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
+  macSaid = { toolsKey: TOOLS_KEYS.includes(b.toolsKey) ? b.toolsKey : null, toolsKeyOk: typeof b.toolsKeyOk === 'boolean' ? b.toolsKeyOk : null, pilotKey: PILOT_KEYS.includes(b.pilotKey) ? b.pilotKey : null, pilotKeyOk: typeof b.pilotKeyOk === 'boolean' ? b.pilotKeyOk : null, pilotKeyUsed: PILOT_KEYS.includes(b.pilotKeyUsed) ? b.pilotKeyUsed : null, dockHidden: b.dockHidden === true, at: new Date().toISOString() }
   return { ok: true }
 }))
 app.post('/api/mac/pdf', wrap(async (req) => {
@@ -8569,13 +8580,13 @@ app.get('/api/config', (req, res) => res.json({
   // when it was set up before it asked: the top bar starts without its extras when it was asked.
   use: USES.includes(cfg.use) ? cfg.use : null,
   // Settings › Meetings & Voice › Dictation, Tidy What I Say as it is here (its default where unset).
-  dictation: { ...(cfg.dictation || {}), tidy: featureOn('dictation-cleanup') },
+  // clash: another of your keys its key is too (clashOf).
+  dictation: { ...(cfg.dictation || {}), tidy: featureOn('dictation-cleanup'), ...(dictationClash() ? { clash: dictationClash() } : {}) },
   // Settings › Meetings & Voice › Ask From Any App (askapp.js): its keys, and Mail's switch.
   ask: cfg.ask || {},
   // Settings › Meetings & Voice › Spoken Answers › Talk to Chief of Staff (talk.js): the Talk key
-  // ('off', or one of TALK_KEYS), listening for a follow-up, and reports said aloud.
-  // anyApp: whether the desktop app hears it from any app (null: not said, or not that app).
-  talk: { key: talkKeyOf(), keys: TALK_KEYS, clash: talkClash(), anyApp: macSaid && macSaid.talkKey && macSaid.talkKey === talkKeyNow() ? macSaid.talkKeyOk : null, follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false },
+  // ('off', or the key), the other of your keys it is too (it isn't used then), whether it's heard from other apps, listening for a follow-up, and reports said aloud.
+  talk: { key: talkPicked() || 'off', clash: talkClash(), background: talkBackground(), follow: cfg.talk?.follow !== false, reports: cfg.talk?.reports !== false },
   docker: !!process.env.BRIDGE_DOCKER, // (no other app to ask from: Ask From Any App isn't offered)
   alertSounds: cfg.alertSounds !== false, // the speaker in the top bar
   focus: focusOf(), // Focus (BR-215): on, and since when, the same in every window and on your phones

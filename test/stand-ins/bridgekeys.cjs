@@ -4,7 +4,8 @@
 //   hotkey <code> <mods>   the key set at once; with $BRIDGEKEYS_PRESS, pressed in TextEdit (pid 4242)
 //                          a moment later and let go after ($BRIDGEKEYS_HOLD ms later, else 550);
 //                          "press" and "release" on stdin too. $BRIDGEKEYS_TAKEN: the key codes
-//                          (comma-separated) another app has: {"error":"taken"}
+//                          (comma-separated) another app has: {"error":"taken"}; $BRIDGEKEYS_PIDS: a
+//                          file its process id is noted in, for a test to end it
 //   modifier fn|ralt       one key on its own: set at once, unless $BRIDGEKEYS_LISTEN is "no" (macOS
 //                          not letting it listen: {"error":"input-monitoring"}); "press", "release"
 //                          and "other" (another key while it's held) on stdin
@@ -37,6 +38,7 @@ if (cmd === 'listen-access' || cmd === 'listen-ask') {
   process.exit(1)
 } else if (cmd === 'hotkey' || cmd === 'modifier') {
   say({ ready: true })
+  if (process.env.BRIDGEKEYS_PIDS) fs.appendFileSync(process.env.BRIDGEKEYS_PIDS, `${process.pid}\n`)
   if (process.env.BRIDGEKEYS_PRESS) { setTimeout(down, 150); setTimeout(up, 150 + (Number(process.env.BRIDGEKEYS_HOLD) || 550)) }
   let buf = ''
   process.stdin.on('data', (d) => {

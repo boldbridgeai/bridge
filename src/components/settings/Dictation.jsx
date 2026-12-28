@@ -3,10 +3,11 @@ import { api, refetch, usePoll } from '../../api.js'
 import { ANY } from '../dictations/shared.jsx'
 import Icon from '../Icon.jsx'
 import { useSettings, SaveNote } from './General.jsx'
-import { UpdateApp, OpenSettings, useRecheck } from '../PermissionFix.jsx'
+import { useRecheck } from '../PermissionFix.jsx'
+import KeyPicker from './KeyPicker.jsx'
 import { askPermissions } from '../../permissions.js'
-import { keyLabel, keyFromEvent } from '../../../shared/dictation/keys.js'
-import { pause, keysPlatform, dictationKey } from '../../dictation/controller.js'
+import { keyLabel } from '../../../shared/dictation/keys.js'
+import { keysPlatform, dictationKey } from '../../dictation/controller.js'
 import { TidyNeeds } from '../../dictation/Tidy.jsx'
 import { WordsAndSnippets, AppStyles } from './DictationWords.jsx'
 import { Advanced, More, Needs } from './Advanced.jsx'
@@ -53,14 +54,20 @@ const TO = [['last', tx('The agent I looked at last')], ['chief', tx('The chief 
 // How long dictations are kept (server/dictations.js): always unless you pick less.
 const KEEP = [['30d', tx('30 days')], ['1y', tx('1 year')], ['always', tx('Always')]]
 const PASTE = ['paste', tx('Where I\'m typing (paste it)')]
-// What macOS does when 🌐 is pressed, unless it's set to Do Nothing (desktop/dictation.js readFnUsage).
-const FN_DOES = { input: tx('changes the input source'), emoji: tx('shows emoji'), dictation: tx('starts its own dictation') }
+// The dictation key is another of your keys too (server/index.js clashOf): which, and what comes of it.
+const CLASH = {
+  talk: tx('{key} is your Talk key too, so Talk doesn\'t use it. Pick another for one of them.'),
+  ask: tx('{key} is Ask From Any App\'s key too, so asking doesn\'t use it. Pick another for one of them.'),
+  computerUse: tx('{key} is your Computer Use Key too, so Computer Use doesn\'t use it. Pick another for one of them.'),
+  tools: tx('{key} is your Tools Key too, so it doesn\'t open Tools. Pick another for one of them.'),
+  stop: tx('{key} stops Computer Use too. Pick another key.'),
+  app: tx('{key} shows and hides Bridge AI too. Pick another key.'),
+}
 
 export default function Dictation() {
   const { s, save, note } = useSettings()
   const app = window.bridgeApp
   const [status, setStatus] = useState(null) // the desktop app's: { mode, key, label, background, taken, fallback, error, asks, why, paste }
-  const [picking, setPicking] = useState(false)
   // Accessibility turned on: the desktop app's status again, so pasting is on.
   const refresh = useCallback(async () => {
     const st = await app?.dictateStatus?.().catch(() => null)
@@ -82,24 +89,14 @@ export default function Dictation() {
   const key = dictationKey(d)
   const label = keyLabel(key, plat)
   const touch = matchMedia('(pointer: coarse)').matches
+  const conf = usePoll('/config', 60_000)
+  const clash = d.on !== false && CLASH[conf.data?.dictation?.clash] ? conf.data.dictation.clash : null
   const set = async (patch) => {
     const next = { ...d, ...patch }
     await save({ dictation: patch })
+    conf.refresh()
     if (app?.dictateConfigure) setStatus(await app.dictateConfigure(next).catch(() => status))
   }
-  // A new key: the next combination pressed (Esc keeps the one there is).
-  useEffect(() => {
-    if (!picking) return
-    pause(true)
-    const down = (e) => {
-      e.preventDefault(); e.stopPropagation()
-      if (e.key === 'Escape') { setPicking(false); return }
-      const k = keyFromEvent(e, plat)
-      if (k) { setPicking(false); set({ key: k }) }
-    }
-    window.addEventListener('keydown', down, true)
-    return () => { window.removeEventListener('keydown', down, true); pause(false) }
-  }, [picking]) // eslint-disable-line react-hooks/exhaustive-deps
   const on = d.on !== false
   const mode = status?.mode || null
   const background = d.background === true
@@ -108,8 +105,8 @@ export default function Dictation() {
   // Picked, on a Mac without Accessibility yet: the card asks, and notices by itself when it's on.
   const needsAccess = pasting && paste?.asks === 'accessibility' && !paste.allowed
   const [cleared, setCleared] = useState(null)
-  // (Waiting for Accessibility or Input Monitoring: looked at again now and then, so the note goes by itself.)
-  useRecheck(refresh, 4000, needsAccess || status?.needs === 'input-monitoring' || (d.edit === true && !!status?.edit?.can && !status?.paste?.allowed))
+  // (Waiting for Accessibility: looked at again now and then, so the note goes by itself.)
+  useRecheck(refresh, 4000, needsAccess || (d.edit === true && !!status?.edit?.can && !status?.paste?.allowed))
   if (!s) return <div className="skeleton-rows"><div /><div /></div>
 
   const pickTo = async (v) => {
@@ -125,43 +122,13 @@ export default function Dictation() {
       <Needs on={on}>
         <div className="st-dict-opts">
           {!touch && (
-            <div className="st-row"><span>{t('Key')}</span>
-              <kbd className="dict-key">{picking ? t('Press the keys…') : label}</kbd>
-              <button type="button" className="btn small" onClick={() => setPicking((v) => !v)}>{picking ? t('Cancel') : t('Change')}</button>
-              {d.key && !picking && <button type="button" className="link-btn" onClick={() => set({ key: null })}>{t('Back to {key}', { key: keyLabel(dictationKey({}), plat) })}</button>}
-            </div>
+            <KeyPicker value={d.key || dictationKey({})} usual={dictationKey({})} status={status} clash={clash && t(CLASH[clash], { key: keyLabel(d.key || dictationKey({}), plat) })} background={background} feature="dictation" appKeys={!!app?.dictateStatus}
+              onChange={set} refresh={refresh} retry={reconfigure} words={{
+                hold: t('Hold {key} in any app: a small window shows what you said, to send to an agent or copy.', { key: label }),
+                tap: t('Tap {key} in any app to start listening, and again when you\'re done: a small window shows what you said, to send to an agent or copy.', { key: label }),
+                altgr: t('Right Alt is AltGr on many keyboards: a character typed with it cancels dictation.'),
+              }} />
           )}
-          {status?.taken && <p className="st-note warn"><Icon name="alert" size={13} /> {status.taken === 'macOS' ? t('{key} is one of macOS\'s own shortcuts. Pick another key, or turn that one off in System Settings › Keyboard › Keyboard Shortcuts.', { key: label }) : t('{key} is taken by another app. Pick another key.', { key: label })}</p>}
-          {status?.fallback && !status.needs && <p className="st-note"><Icon name="info" size={13} /> {t('This Mac didn\'t take {key} from other apps, so {other} works there instead.', { key: label, other: keyLabel(status.fallback, plat) })}</p>}
-          {mode && (
-            <label className="st-check"><input type="checkbox" checked={background} onChange={(e) => set({ background: e.target.checked })} />
-              <span><b>{t('Works while Bridge AI is in the background')}</b> <span className="muted small">{mode === 'hold'
-                ? t('Hold {key} in any app: a small window shows what you said, to send to an agent or copy.', { key: label })
-                : t('Tap {key} in any app to start listening, and again when you\'re done: a small window shows what you said, to send to an agent or copy.', { key: label })}
-              {status?.asks ? ` ${t('Your desktop asks once to allow the key.')}` : ''}</span></span></label>
-          )}
-          {/* One key on its own, from other apps (shared/dictation/platform.js loneKeys): Fn or the
-              right ⌥ on a Mac (Input Monitoring, asked when picked), Right Alt on Windows and X11. */}
-          {mode && background && !touch && status?.lone?.keys?.length > 0 && (
-            <div className="st-row dict-lone"><span>{t('Or hold one key')}</span>
-              {status.lone.keys.map((k) => (
-                <button key={k} type="button" className={`btn small${d.key === k ? ' primary' : ''}`} aria-pressed={d.key === k} onClick={async () => { await set({ key: k }); if (status.lone.asks) setUp('input-monitoring', true) }}>{keyLabel(k, plat)}</button>
-              ))}
-            </div>
-          )}
-          {status?.needs === 'input-monitoring' && (
-            <div className="perm-needs dict-listen-access" data-pane="input-monitoring">
-              <p className="small">{t('Holding {key} in other apps needs Input Monitoring for Bridge AI, so it can hear it. Until it\'s on, {other} works there.', { key: keyLabel(d.key, plat), other: keyLabel(status.fallback || dictationKey({}), plat) })}</p>
-              <button type="button" className="btn small" onClick={() => setUp('input-monitoring')}>{t('Set Up')}</button>
-            </div>
-          )}
-          {d.key === 'Fn' && FN_DOES[status?.fnUsage] && (
-            <p className="st-note"><Icon name="info" size={13} /> {t('macOS also {does} when 🌐 is pressed. In System Settings › Keyboard, set "Press 🌐 key to" to Do Nothing.', { does: t(FN_DOES[status.fnUsage]) })} <OpenSettings pane="keyboard" className="link-btn">{t('Open Keyboard settings')}</OpenSettings></p>
-          )}
-          {d.key === 'RightAlt' && plat !== 'darwin' && status?.lone && <p className="muted small">{t('Right Alt is AltGr on many keyboards: a character typed with it cancels dictation.')}</p>}
-          {status?.loneFallback && <p className="st-note"><Icon name="info" size={13} /> {t('{key} can\'t be heard from other apps on this computer, so {other} works there instead.', { key: keyLabel(status.loneFallback, plat), other: keyLabel(dictationKey({}), plat) })}</p>}
-          {/* A setting from another computer that can't work on this one: said once here. */}
-          {status && !mode && d.background === true && <p className="st-note"><Icon name="info" size={13} /> {t('From other apps, the key can\'t be heard on this computer, so it works inside Bridge AI only.')}</p>}
           {mode && background && (
             <div className="st-row st-radios" role="radiogroup" aria-label={t('Send what I say to')}><span>{t('Send what I say to')}</span>
               <span className="st-choices">{(paste ? [...TO, PASTE] : TO).map(([v, l]) => (
@@ -183,8 +150,6 @@ export default function Dictation() {
             : t('What you had copied is put back after.')}</p>}
           {/* Picked on another computer, and pasting can't work on this one: said once here. */}
           {pasting && status && !paste && <p className="st-note"><Icon name="info" size={13} /> {t('Pasting where you\'re typing can\'t work on this computer, so what you say goes to the agent you looked at last.')}</p>}
-          {!app?.desktop && !touch && <p className="muted small">{t('In the desktop app, the key works from other apps too.')}</p>}
-          {app?.desktop && !app.dictateStatus && !touch && <UpdateApp why={t('The key from other apps needs a newer Bridge AI desktop app.')} />}
         </div>
       </Needs>
     </section>
