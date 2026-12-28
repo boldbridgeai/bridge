@@ -459,6 +459,10 @@ const ARRIVING_MS = 600
 export const keepWhere = (computer) => t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what: t('Keep it'), computer })
 // A new one that says a name one of yours has already.
 export const sameNameSays = (name) => t('Another device here is already called {name}. If you didn\'t just pair this one, remove it.', { name })
+// One that paired with a code asked for somewhere else (a terminal, a browser tab, any program): it may
+// be a program's own, by your phone's name, so Keep comes after Remove.
+export const codeElsewhere = (d) => d?.askedBy === 'program'
+export const codeSays = () => t('It paired with a code that wasn\'t asked for here. Keep it only if you did this.')
 export function AskBanner() {
   const [asks, setAsks] = useState([])
   const [fresh, setFresh] = useState([])
@@ -499,16 +503,20 @@ export function AskBanner() {
   }
   return (
     <div className={`ask-banner ${rows !== seen ? 'arriving' : ''}`} role="alert">
-      {fresh.map((d) => (
-        <div key={d.id} className="ask-row new-device">
+      {fresh.map((d) => {
+        const odd = may.keep && codeElsewhere(d)
+        const buttons = [
+          may.keep && <button key="keep" type="button" className={`btn small ${odd ? '' : 'primary'}`} onClick={() => settle(d, true)}>{t('Keep')}</button>,
+          <button key="remove" type="button" className="btn small" onClick={() => settle(d, false)}>{t('Remove')}</button>,
+        ]
+        return <div key={d.id} className="ask-row new-device">
           <Icon name={d.kind === 'computer' ? 'laptop' : 'phone'} size={14} />
-          <span>{d.kind === 'computer' ? t('{name} linked with this computer. Keep it if it\'s yours: it then meets your other computers too.', { name: d.name }) : d.through ? t('{name} paired with this computer through {computer}, which it\'s paired with. Keep it if it\'s yours.', { name: d.name, computer: d.through }) : t('{name} paired with this computer. Keep it if it\'s yours.', { name: d.name })}{d.same && ` ${sameNameSays(d.same)}`}{!may.keep && <> {keepWhere(may.name)} <OpenInAppButton place="machines" /></>}</span>
+          <span>{odd ? `${d.kind === 'computer' ? t('{name} linked with this computer.', { name: d.name }) : t('{name} paired with this computer.', { name: d.name })} ${codeSays()}` : d.kind === 'computer' ? t('{name} linked with this computer. Keep it if it\'s yours: it then meets your other computers too.', { name: d.name }) : d.through ? t('{name} paired with this computer through {computer}, which it\'s paired with. Keep it if it\'s yours.', { name: d.name, computer: d.through }) : t('{name} paired with this computer. Keep it if it\'s yours.', { name: d.name })}{d.same && ` ${sameNameSays(d.same)}`}{!may.keep && <> {keepWhere(may.name)} <OpenInAppButton place="machines" /></>}</span>
           <span className="ask-btns">
-            {may.keep && <button type="button" className="btn small primary" onClick={() => settle(d, true)}>{t('Keep')}</button>}
-            <button type="button" className="btn small" onClick={() => settle(d, false)}>{t('Remove')}</button>
+            {odd ? buttons.reverse() : buttons}
           </span>
         </div>
-      ))}
+      })}
       {asks.map((a) => (
         <div key={a.id} className="ask-row">
           <Icon name="link" size={14} />

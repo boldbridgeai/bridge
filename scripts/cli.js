@@ -431,8 +431,8 @@ async function reviewPairCmd(args) {
 async function pairCmd(args) {
   if (flag(args, 'review')) return reviewPairCmd(args)
   if (flag(args, 'stop')) {
-    await api('/relay/pair', { method: 'POST', body: { stop: true } })
-    return console.log('Stopped pairing. The code no longer works.')
+    const s = await api('/relay/pair', { method: 'POST', body: { stop: true } })
+    return console.log(s.noApp ? 'Stopped pairing. The code no longer works.' : 'Stopped pairing. A code from a terminal no longer works; one showing in the Bridge AI app is stopped there.')
   }
   const r0 = await api('/relay')
   if (!r0.configured) throw new Error('Set up the relay first: bridge-ai relay setup')
@@ -453,7 +453,9 @@ async function pairCmd(args) {
     const s = await api(`/relay?asked=${encodeURIComponent(p.asked)}`)
     const added = s.devices.filter((d) => !known.has(d.id))
     if (added.length) {
-      for (const d of added) { console.log(`Paired: ${d.name}.`); await keepAsk(s, d) }
+      for (const d of added) { known.add(d.id); console.log(`Paired: ${d.name}.`); await keepAsk(s, d, { waiting: true }) }
+      // (Another code, asked for elsewhere, paired it: this one still waits for yours.)
+      if (s.pairing && !added.some((d) => d.askedBy === 'here')) continue
       console.log(`\nOn the phone, add it to the Home Screen (iPhone: Share › Add to Home Screen; Android: ⋮ › Install app),
 open it from there and type the code again if it asks. Then turn on notifications in its
 ${placeEn('notifications')}.`)
@@ -465,8 +467,11 @@ ${placeEn('notifications')}.`)
 
 // A phone that just paired is New until you keep it (server/index.js deviceYours): in the app's window,
 // or with no app on this computer, on its own signed-in page, or here, asked in the terminal.
-async function keepAsk(r, d) {
+// waiting: by the pair that waits for its own code to be used.
+async function keepAsk(r, d, { waiting = false } = {}) {
   if (!d.fresh) return
+  if (waiting && d.askedBy !== 'here') console.log('It paired with a code that wasn\'t asked for here. Keep it only if you did this.')
+  else if (d.askedBy === 'program') console.log('It paired with a code a terminal or a program asked for. Keep it only if you did this.')
   const what = `${d.name} is New: until you keep it, it can't see the screen or answer for you.`
   if (d.same) console.log(`Another device here is already called ${d.same}. If you didn't just pair this one, remove it: bridge-ai phones remove ${d.id}`)
   if (!r.noApp) return console.log(`${what} Keep it in the Bridge AI app on ${r.computer}, or on a phone it already keeps.`)

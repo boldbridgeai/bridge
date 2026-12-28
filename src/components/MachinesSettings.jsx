@@ -9,7 +9,7 @@ import { canScan, scan } from '../scan.js'
 import { whyNot } from './machineWhy.js'
 import { useNeeds } from '../needs.js'
 import { OpenInAppButton } from './OpenInApp.jsx'
-import { OS_LABEL, ago, counts, goMachine, keepWhere, machinesChanged, onFor, useMachines } from './Machines.jsx'
+import { OS_LABEL, ago, codeElsewhere, codeSays, counts, goMachine, keepWhere, machinesChanged, onFor, useMachines } from './Machines.jsx'
 
 // Your devices in Settings (the rest of them, shown from the first screen on, is Machines.jsx).
 // ---------- a device's details ----------
@@ -142,6 +142,7 @@ export function MachinesSettings({ embedded = false, focus = false }) {
   const strays = data.strays || []
   // One that linked with this device's code and isn't kept yet (the app's notice says so too).
   const newOf = (m) => (data.newDevices || []).find((d) => d.machine === m.id) || null
+  const keep = (m, first) => newOf(m) && data.mayKeep && <button type="button" className={`btn small ${first ? 'primary' : ''}`} disabled={!!busy} onClick={() => run('keep', () => hostApi(`/relay/devices/${encodeURIComponent(newOf(m).id)}/keep`, { method: 'POST' }))}>{t('Keep')}</button>
   // A window showing another device at its port: these are the links of the computer it runs on, to read.
   const readOnly = !!data.machinePage
   return (
@@ -189,7 +190,7 @@ export function MachinesSettings({ embedded = false, focus = false }) {
                 {m.untold?.more > 0 && m.state === 'linked' && <small className="muted mch-reach"><Icon name="alert" size={11} /> {t("{name} won't hear of {n} more phones you removed or kept out here while it was away. Remove them on {name} too.", { name: m.name, n: m.untold.more })}</small>}
                 {m.state === 'changed' && <small className="muted">{t('{name} doesn\'t have the key it was linked with: it was set up again, or something is in between. On {name}, choose Pair a device and paste its link in Link a device below, to check it\'s really {name}.', { name: m.name })}</small>}
                 {m.state === 'removed' && <small className="muted">{t('{name} forgot this device. Link again asks it; allow it there after checking both show the same six digits.', { name: m.name })}</small>}
-                {newOf(m) && <small className="muted">{t('Linked with this device\'s code. Keep it if it\'s yours, and it meets your other computers too.')}{!data.mayKeep && <> {keepWhere(data.here.name)} <OpenInAppButton place="machines" /></>}</small>}
+                {newOf(m) && <small className="muted">{data.mayKeep && codeElsewhere(newOf(m)) ? codeSays() : t('Linked with this device\'s code. Keep it if it\'s yours, and it meets your other computers too.')}{!data.mayKeep && <> {keepWhere(data.here.name)} <OpenInAppButton place="machines" /></>}</small>}
                 {fixes[m.id] === 'checking' && <small className="muted"><Icon name="refresh" size={11} className="spin" /> {t('Checking each step to {name}…', { name: m.name })}</small>}
                 {fixes[m.id] && fixes[m.id] !== 'checking' && (
                   <ul className="mch-fix" aria-label={t('What Fix found')}>
@@ -205,11 +206,12 @@ export function MachinesSettings({ embedded = false, focus = false }) {
                 {m.state === 'linked' && <button type="button" className="ghost-btn small" aria-expanded={shown === m.id} onClick={() => setShown(shown === m.id ? null : m.id)}>{t('Details')}</button>}
                 {m.state === 'asking' && pc?.list?.().some((c) => c.relay === m.relay) && <button type="button" className="btn small" onClick={() => pc.open(m.relay)}>{t('Go to {name}', { name: m.name })}</button>}
                 {!readOnly && <>
-                  {newOf(m) && data.mayKeep && <button type="button" className="btn small primary" disabled={!!busy} onClick={() => run('keep', () => hostApi(`/relay/devices/${encodeURIComponent(newOf(m).id)}/keep`, { method: 'POST' }))}>{t('Keep')}</button>}
+                  {!codeElsewhere(newOf(m)) && keep(m, true)}
                   {m.state === 'linked' && !m.online && <button type="button" className="btn small" disabled={fixes[m.id] === 'checking'} onClick={() => fix(m)}>{t('Fix')}</button>}
                   {['denied', 'expired'].includes(m.state) && <button type="button" className="btn small" disabled={!!busy} onClick={() => askAgain(m)}>{t('Ask again')}</button>}
                   {m.state === 'removed' && <button type="button" className="btn small primary" disabled={!!busy} onClick={() => askAgain(m)}>{t('Link again')}</button>}
                   <button type="button" className="ghost-btn small" disabled={!!busy} onClick={() => run('remove', () => hostApi(`/machines/${encodeURIComponent(m.id)}`, { method: 'DELETE' }))}>{m.state === 'linked' ? t('Unlink') : t('Remove')}</button>
+                  {codeElsewhere(newOf(m)) && keep(m, false)}
                 </>}
               </span>
               {shown === m.id && <DeviceDetails m={m} readOnly={readOnly} onChanged={() => { refresh(); machinesChanged() }} />}

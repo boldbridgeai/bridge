@@ -5,7 +5,7 @@ import { InstallNode, openSettings } from '../SignIn.jsx'
 import { SignIn } from './Account.jsx'
 import { where } from './search.js'
 import { api, viaRelay, phoneComputers } from '../../api.js'
-import { usePhoneComputers, phoneSays, keepWhere, sameNameSays } from '../Machines.jsx'
+import { usePhoneComputers, phoneSays, keepWhere, sameNameSays, codeElsewhere, codeSays } from '../Machines.jsx'
 import { relayApi } from '../../relayapi.js'
 import { canScan, scan } from '../../scan.js'
 import { t, tn, tx, locale } from '../../i18n/index.js'
@@ -300,6 +300,8 @@ export default function Relay({ way, setWay, onOffer }) {
 // may keep one (st.mayKeep); elsewhere, where to do it.
 function Phones({ list, st, setSt, setErr }) {
   if (!list.length) return null
+  const odd = (d) => d.fresh && st.mayKeep && codeElsewhere(d)
+  const keep = (d) => d.fresh && st.mayKeep && <button type="button" className="ghost-btn" onClick={async () => { setErr(null); try { setSt(await relayApi(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })); window.dispatchEvent(new Event('bridge-machines')) } catch (e) { setErr(e) } }}>{t('Keep')}</button>
   return (
     <ul className="ph-devices">
       {list.map((d) => (
@@ -309,9 +311,10 @@ function Phones({ list, st, setSt, setErr }) {
           {d.moving && <span className="st-chip">{t('Not moved yet')} <More>{t('It follows this computer here the next time it opens Bridge AI.')}</More></span>}
           <span className="muted small">{[d.through && t('paired through {name}', { name: d.through.name || t('another of your computers') }), d.connected ? t('connected now') : d.lastSeen ? t('last used {when}', { when: new Date(d.lastSeen).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }) : ''].filter(Boolean).join(' · ')}</span>
           {/* Just paired: Keep it (yours), as the app's notice offers too. */}
-          {d.fresh && st.mayKeep && <button type="button" className="ghost-btn" onClick={async () => { setErr(null); try { setSt(await relayApi(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })); window.dispatchEvent(new Event('bridge-machines')) } catch (e) { setErr(e) } }}>{t('Keep')}</button>}
+          {!odd(d) && keep(d)}
           <button type="button" className="ghost-btn" onClick={async () => { if (window.confirm((d.through ? t('Remove {name}? It won\'t be able to reach this computer until you pair it again here, and {computer} doesn\'t pair it here again.', { name: d.name, computer: d.through.name || t('the computer it came through') }) : t('Remove {name}? It won\'t be able to reach this computer until you pair it again.', { name: d.name })))) { setErr(null); try { setSt(await relayApi(`/relay/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE' })) } catch (e) { setErr(e) } } }}>{t('Remove')}</button>
-          {d.fresh && (d.same || !st.mayKeep) && <small className="muted ph-dev-says">{[d.same && sameNameSays(d.same), !st.mayKeep && keepWhere(st.computer)].filter(Boolean).join(' ')}{!st.mayKeep && <> <OpenInAppButton place="machines" /></>}</small>}
+          {odd(d) && keep(d)}
+          {d.fresh && (d.same || odd(d) || !st.mayKeep) && <small className="muted ph-dev-says">{[odd(d) && codeSays(), d.same && sameNameSays(d.same), !st.mayKeep && keepWhere(st.computer)].filter(Boolean).join(' ')}{!st.mayKeep && <> <OpenInAppButton place="machines" /></>}</small>}
         </li>
       ))}
     </ul>

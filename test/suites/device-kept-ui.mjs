@@ -39,8 +39,9 @@ try {
   const [studio, desk] = [await kitWith('Studio'), await kitWith('Desk')]
   ok(!!(await until(async () => (await Promise.all(kits.map((k) => k.api('/relay')))).every((x) => x.online), 20000)), 'each is connected to its relay')
   const list = async () => (await studio.api('/relay')).devices
-  const pair = async (name) => {
-    const c = await linkAs(studio.rel.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name, about: { name } })
+  // (by: who asks for the code it pairs with: a program, or the app's window.)
+  const pair = async (name, by = studio.api) => {
+    const c = await linkAs(studio.rel.url, { code: (await by('/relay/pair', {})).pairing.code, name, about: { name } })
     links.push(c)
     await until(async () => (await list()).some((d) => d.id === c.deviceId), 10000, 100)
     return c
@@ -79,7 +80,11 @@ try {
   const fits = (l) => l.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth + 1)
 
   // ---------- one that just paired, called as one you have ----------
+  // (With a code a program asked for; and one beside it with a code the window asked for.)
   const other = await pair('Pocket')
+  const asked = await pair('Kitchen', studio.you)
+  const ODD = 'It paired with a code that wasn\'t asked for here. Keep it only if you did this.'
+  const buttons = async (l) => (await l.locator('button').allInnerTexts()).map((x) => x.trim())
   await desk.you('/machines/ask', { relay: studio.rel.url, name: 'Studio' })
   await until(async () => (await studio.api('/machines')).asks.some((a) => a.name === 'Desk'), 20000, 200)
 
@@ -90,7 +95,15 @@ try {
     const ask = w.p.locator('.ask-row', { hasText: 'Desk asks to link' })
     await ask.waitFor({ timeout: 15000 })
     ok((await words(r)).includes(NAMED) && !(await words(r)).includes(WHERE) && await r.getByRole('button', { name: 'Keep' }).count() === 1 && await ask.getByRole('button', { name: 'Allow' }).count() === 1, `${mode}: the app's window offers Keep and Allow, and says one of yours has that name`, [await words(r), await words(ask)])
+    const k = row(w.p, 'Kitchen')
+    ok((await words(r)).includes(ODD) && (await buttons(r)).join() === 'Remove,Keep' && await r.locator('.btn.primary').count() === 0 && !(await words(k)).includes(ODD) && (await buttons(k)).join() === 'Keep,Remove' && await k.locator('.btn.primary').count() === 1, `${mode}: the one whose code wasn't asked for in the window says so, and Keep isn't its first button; the other as before`, { odd: await words(r), its: await buttons(r), yours: await words(k), order: await buttons(k) })
     await shot(w.p, `${tag}kept-window-${mode}`)
+    await settings(w.p, 'phone')
+    const [lo, lk] = ['Pocket', 'Kitchen'].map((n) => w.p.locator('.ph-devices li', { hasText: n }).filter({ hasText: 'New' }))
+    await lo.waitFor({ timeout: 10000 })
+    ok((await words(lo)).includes(ODD) && (await buttons(lo)).join() === 'Remove,Keep' && !(await words(lk)).includes(ODD) && (await buttons(lk)).join() === 'Keep,Remove', `${mode}: the same in Settings › Devices & Access › Phone, in the window`, { odd: await words(lo), its: await buttons(lo), yours: await words(lk), order: await buttons(lk) })
+    await lo.scrollIntoViewIfNeeded()
+    await shot(w.p, `${tag}kept-window-settings-${mode}`)
     await w.ctx.close()
 
     const t = await page(b, studio.url, { mode, width: 1280 })
@@ -101,7 +114,7 @@ try {
     ok((await words(ta)).includes('Allow it in the Bridge AI app on Studio, or on a phone paired with it.') && await ta.getByRole('button', { name: 'Allow' }).count() === 0 && await ta.getByRole('button', { name: 'Turn down' }).count() === 1, `${mode}: nor Allow, for a computer that asks to link`, await words(ta))
     await shot(t.p, `${tag}kept-tab-${mode}`)
     await settings(t.p, 'phone')
-    const li = t.p.locator('.ph-devices li', { hasText: 'New' })
+    const li = t.p.locator('.ph-devices li', { hasText: 'New' }).filter({ hasText: 'Pocket' })
     await li.waitFor({ timeout: 10000 })
     ok((await words(li)).includes(WHERE) && (await words(li)).includes(NAMED) && await li.getByRole('button', { name: 'Keep' }).count() === 0, `${mode}: the same in Settings › Devices & Access › Phone`, await words(li))
     await li.scrollIntoViewIfNeeded()
@@ -110,11 +123,12 @@ try {
   }
 
   // ---------- on a phone ----------
+  await studio.you(`/relay/devices/${asked.deviceId}`, undefined, 'DELETE')
   for (const [width, mode] of [[390, 'light'], [320, 'dark']]) {
     const x = await onPhone(mine, { width, mode })
     const r = row(x.app, 'Pocket')
     await r.waitFor({ timeout: 20000 })
-    ok(await r.getByRole('button', { name: 'Keep' }).count() === 1 && await r.getByRole('button', { name: 'Remove' }).count() === 1 && (await words(r)).includes(NAMED) && !(await words(r)).includes(WHERE) && await fits(x.app.locator('.ask-banner').first()), `a phone this computer keeps, ${width} px: Keep and Remove for the new one`, await words(r))
+    ok(await r.getByRole('button', { name: 'Keep' }).count() === 1 && await r.getByRole('button', { name: 'Remove' }).count() === 1 && (await words(r)).includes(NAMED) && (await words(r)).includes(ODD) && !(await words(r)).includes(WHERE) && await fits(x.app.locator('.ask-banner').first()), `a phone this computer keeps, ${width} px: Keep and Remove for the new one`, await words(r))
     await shot(x.p, `${tag}kept-phone-${width}-${mode}`)
     await settings(x.inApp(), 'phone')
     const li = x.app.locator('.modal.settings .ph-devices li', { hasText: 'New' })
@@ -159,7 +173,12 @@ try {
   await button(t.p).click()
   const theirs = await until(() => shown(t.p), 10000, 100)
   await t.p.waitForTimeout(4000)
-  ok(!!theirs && theirs !== code && await shown(t.p) === theirs && !(await shown(w.p)), 'one asked for in a tab goes on showing there, and not in the window')
+  ok(!!theirs && theirs !== code && await shown(t.p) === theirs && await shown(w.p) === code, 'one asked for in a tab goes on showing there, and the window\'s own in the window: both stand')
+  const late = await linkAs(studio.rel.url, { code, name: 'Late', about: { name: 'Late' } })
+  links.push(late)
+  const lr = row(w.p, 'Late')
+  await lr.waitFor({ timeout: 15000 })
+  ok(!!late.deviceId && !(await words(lr)).includes(ODD) && (await buttons(lr))[0] === 'Keep', 'and the window\'s pairs yours, with nothing odd said of it', await words(lr))
   const errors = [...w.errors, ...t.errors]
   ok(!errors.length, 'no page errors', errors)
   await w.ctx.close()

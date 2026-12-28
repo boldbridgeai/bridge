@@ -177,11 +177,22 @@ try {
     // A program asks for one of its own, and pairs with it: the window shows neither.
     const q = (await studio.api('/relay/pair', {})).pairing
     const w = await studio.you('/relay')
-    ok(!!q.code && q.code !== p.code && w.pairing === null, 'one a program asked for isn\'t shown in the window as yours', { pairing: w.pairing })
+    ok(!!q.code && q.code !== p.code && w.pairing?.code === p.code, 'one a program asked for isn\'t shown in the window as yours, nor ends the window\'s own', { same: w.pairing?.code === p.code, its: w.pairing?.code === q.code })
     ok((await studio.api(`/relay?asked=${q.asked}`)).pairing?.code === q.code && (await tab('/relay')).pairing === null, 'control: whoever asked for it is told, by the word that came with it')
     const c = await pair(studio, 'Quick', { code: q.code })
     const after = await studio.you('/relay')
     ok(after.paired === null && !!(await until(async () => (await studio.api(`/relay?asked=${q.asked}`)).paired?.name === 'Quick', 5000, 100)) && (await device(studio, c.deviceId))?.fresh, 'nor what that paired, as if yours had: it\'s New, as any', { paired: after.paired, theirs: (await studio.api(`/relay?asked=${q.asked}`)).paired, refused: c.refused || c.unanswered, device: await device(studio, c.deviceId) })
+    // The window's still pairs yours, and each says who asked for its code.
+    for (let i = 0; i < 8; i++) await studio.api('/relay/pair', {})
+    await studio.api('/relay/pair', { stop: true })
+    const yours = await pair(studio, 'Quick', { code: p.code })
+    const by = async (from) => Object.fromEntries((await from).filter((d) => [c.deviceId, yours.deviceId].includes(d.id)).map((d) => [d.id === c.deviceId ? 'its' : 'yours', d.askedBy ?? null]))
+    const said = { window: await by(studio.you('/relay').then((r) => r.devices)), notice: await by(studio.you('/machines').then((r) => r.newDevices)), it: await by(studio.api(`/relay?asked=${q.asked}`).then((r) => r.devices)) }
+    ok(!!yours.deviceId && (await studio.you('/relay')).paired?.id === yours.deviceId && ['window', 'notice'].every((k) => said[k].its === 'program' && said[k].yours === 'window') && said.it.its === 'here', 'a program that asked for its own, nine times, and stopped them: the window\'s still pairs yours, and each new device says who asked for its code', { said, refused: yours.refused || yours.unanswered })
+    await studio.restart()
+    const kept = await by(studio.you('/machines').then((r) => r.newDevices))
+    ok(kept.its === 'program' && kept.yours === 'window', 'after a restart too', kept)
+    await until(async () => (await studio.api('/relay')).online, 20000)
     const t1 = (await tab('/relay/pair', {})).pairing
     ok((await tab(`/relay?asked=${t1.asked}`)).pairing?.code === t1.code && (await studio.api('/relay')).pairing === null, 'control: a tab shows the one it asked for')
     await tab('/relay/pair', { stop: true })
@@ -210,7 +221,7 @@ try {
   // bridge-ai pair, in a terminal (node-pty) and not in one.
   const cliEnv = (k) => ({ ...process.env, HOME: k.home, BRIDGE_HOME: k.data, BRIDGE_PORT: String(k.port), BRIDGE_URL: k.url })
   const CLI = path.join(ROOT, 'scripts', 'cli.js')
-  const inTerminal = async (k, name, answer) => {
+  const inTerminal = async (k, name, answer, { first = null } = {}) => {
     const pty = (await import('node-pty')).default
     const t = pty.spawn(process.execPath, [CLI, 'pair'], { cwd: k.dir, env: cliEnv(k), cols: 200, rows: 60 })
     let out = ''
@@ -219,8 +230,9 @@ try {
     t.onExit((e) => { ended = e.exitCode })
     try {
       const code = await until(() => /type the code: ([A-Z2-9-]{24})/.exec(out)?.[1], 20000, 100)
+      if (first) { await pair(k, first); await until(() => new RegExp(`Is ${first} yours\\? Keep it\\? \\(y/N\\)`).test(out), 15000, 100); t.write('n\r') }
       const c = await pair(k, name, { code })
-      if (answer) { await until(() => /Keep it\? \(y\/N\)/.test(out), 15000, 100); t.write(`${answer}\r`) }
+      if (answer) { await until(() => new RegExp(`Is ${name} yours\\? Keep it\\? \\(y/N\\)`).test(out), 15000, 100); t.write(`${answer}\r`) }
       await until(() => ended !== null, 15000, 100)
       return { c, out: out.slice(out.indexOf('Paired:')), ended }
     } finally { if (ended === null) t.kill() }
@@ -230,6 +242,9 @@ try {
     ok(/Not Mine is New: until you keep it/.test(no.out) && /Not kept\. To keep it later: bridge-ai phones keep/.test(no.out) && no.ended === 0 && (await device(home, no.c.deviceId))?.fresh === true, 'bridge-ai pair says the phone is New and asks: No leaves it so, saying how to later', no.out.slice(0, 600))
     const yes = await inTerminal(home, 'Handy', 'y')
     ok(/Kept: Handy\./.test(yes.out) && yes.ended === 0 && !(await device(home, yes.c.deviceId)).fresh, 'Yes keeps it, there in the terminal', yes.out.slice(0, 600))
+    // A program pairs one of its own, called as your phone might be, while the terminal waits for yours.
+    const both = await inTerminal(home, 'My Phone', 'y', { first: 'iPhone' })
+    ok(/Paired: iPhone\.\r?\nIt paired with a code that wasn't asked for here\. Keep it only if you did this\./.test(both.out) && !/Paired: My Phone\.\r?\nIt paired with a code/.test(both.out) && /Kept: My Phone\./.test(both.out) && (await devices(home)).find((d) => d.name === 'iPhone')?.fresh === true, 'one that pairs with another code while it waits: it says so, and goes on waiting for yours', both.out.slice(0, 900))
     const piped = spawnSync(process.execPath, [CLI, 'phones', 'keep', 'Not Mine'], { cwd: home.dir, env: cliEnv(home), encoding: 'utf8', timeout: 30000, input: 'y\n' })
     ok(/Keep it in a terminal, with bridge-ai phones keep/.test(piped.stdout) && (await device(home, no.c.deviceId))?.fresh === true, 'not in a terminal: nothing is kept, and it says where', piped.stdout + piped.stderr)
     const list = spawnSync(process.execPath, [CLI, 'phones'], { cwd: home.dir, env: cliEnv(home), encoding: 'utf8', timeout: 30000 }).stdout
