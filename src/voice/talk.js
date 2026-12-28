@@ -28,7 +28,6 @@ import { restSound } from './player.js'
 import { spoken, forEar, earWords } from '../../shared/talk/ear.js'
 import { t, currentLang } from '../i18n/index.js'
 import { saysEnd, saysStop } from '../../shared/talk/words.js'
-import { iosApp, androidApp } from '../download.js'
 import { converse, shortWords } from './converse.js'
 
 const TAP_MS = 300 // Talk let go sooner than this is a tap
@@ -178,8 +177,8 @@ function startTalking(pcm) {
   ready(shortWords(), v)
   c.attach(pcm)
 }
-// One tap and you're talking, on a phone (its Talk button on every tab, and the address that opens Talk: ?talk, and
-// the app's bridgeai://talk): a conversation, on a screen of its own, with nothing asked on the way in but the
+// One tap and you're talking, on a phone (its Talk button on every tab):
+// a conversation, on a screen of its own, with nothing asked on the way in but the
 // phone's own microphone question.
 export function startTalk() {
   if (conv) { set({ small: false }); return }
@@ -190,10 +189,9 @@ export function startTalk() {
   talkPress()
   letGo(Date.now())
 }
-// By its address (?talk). In the phone app it listens at once: the app asked. In a browser any web page can open an
-// address, and then play words at an open microphone, so there it takes a tap.
+// By its address (?talk, and the app's bridgeai://talk): ready, and one tap starts it. Any web page or app can open
+// an address, and then play words at an open microphone, so the microphone never opens by one.
 export function openTalk() {
-  if (iosApp || androidApp) { startTalk(); return }
   if (conv) return
   set({ full: true, small: false, ended: null, phase: 'ready' })
   openCard()

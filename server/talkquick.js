@@ -83,7 +83,7 @@ export function sayable(raw, done = false) {
 // of the two didn't hear it. heard: what of an answer had been read out when the person cut it off
 // ('' none of it), or null when all of it was.
 const line = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
-export function before(list, { to = 'chief' } = {}) {
+export function before(list, { to = 'chief', most = Infinity } = {}) {
   const out = []
   for (const x of (Array.isArray(list) ? list : []).slice(-8)) {
     const you = line(x?.you, 400)
@@ -93,6 +93,8 @@ export function before(list, { to = 'chief' } = {}) {
     if (it && x.by === 'chief' && to === 'quick') out.push(`The Chief of Staff answered: "${it}"`)
     if (typeof x?.heard === 'string') out.push(x.heard.trim() ? `They cut that answer off. All they heard of it was: "${line(x.heard, 600)}"` : 'They cut that answer off before hearing any of it.')
   }
+  // (most: only the newest of it, so there's room for what Bridge AI shows.)
+  while (out.length > 1 && out.join('\n').length > most) out.shift()
   return out.join('\n')
 }
 
@@ -156,12 +158,14 @@ export function makeQuick({ log = console.log, find = async () => (await install
       const said = String(j.result ?? '')
       usagelog.record({ id: `cli:claude:${MODEL}`, feature: 'talk', usage: usagelog.usageOf(j), ms: now() - a.at })
       if (!a.dropped) {
-        const bad = j.is_error || isLimit(said) || /^error/.test(String(j.subtype || ''))
+        // (A limit only where it failed: an answer may well be about an agent that has hit one.)
+        const bad = j.is_error || /^error/.test(String(j.subtype || ''))
+        const limit = !!bad && isLimit(said)
         c.fails = bad ? c.fails + 1 : 0
-        if (bad) log(`Talk: a quick answer failed (${isLimit(said) ? 'usage limit' : line(said || j.subtype, 160)}); the Chief of Staff has it`)
+        if (bad) log(`Talk: a quick answer failed (${limit ? 'usage limit' : line(said || j.subtype, 160)}); the Chief of Staff has it`)
         if (!bad && !a.raw) a.raw = said
-        settle(a, bad ? { error: isLimit(said) ? 'limit' : 'failed' } : {})
-        if (isLimit(said) || c.fails >= FAILS) { end(c, isLimit(said) ? 'limit' : 'failed'); return }
+        settle(a, bad ? { error: limit ? 'limit' : 'failed' } : {})
+        if (limit || c.fails >= FAILS) { end(c, limit ? 'limit' : 'failed'); return }
       }
       if (c.next) { const n = c.next; c.next = null; tell(c, n) }
     }
@@ -180,18 +184,25 @@ export function makeQuick({ log = console.log, find = async () => (await install
     if (c.now === a) put(c, { type: 'control_request', request_id: crypto.randomUUID(), request: { subtype: 'interrupt' } })
   }
 
+  // What the Chief of Staff runs on, for quick answers: they go where its own words go, and nowhere else. null: not
+  // on Claude Code and an account of yours, so everything is its own to answer.
+  const onOf = (chief) => (!chief || chief.kind !== 'claude' || chief.local || isLocal(chief.accountId || null) ? null : `claude ${chief.accountId || ''}`)
+
   return {
     // The microphone opened: its process started, so the first question doesn't wait for that.
-    // chief: the Chief of Staff's agent now. { ready, why }.
+    // chief: the Chief of Staff's agent now. { ready, why }. (Asked again every minute, and as it changes: one that
+    // runs on something else now ends here, and what it had been told goes with it.)
     open(id, chief) {
-      const old = convs.get(id)
+      const on = onOf(chief)
+      let old = convs.get(id)
+      if (old && old.on !== on) { end(old, 'moved'); convs.delete(id); old = null }
       if (old && !old.over) { touch(old); return { ready: true } }
       if (old?.why === 'limit' || old?.why === 'failed') return { ready: false, why: old.why }
       if (!chief) return { ready: false, why: 'chief' }
       const account = chief.accountId || null
-      if (chief.kind !== 'claude' || chief.local || isLocal(account)) return { ready: false, why: 'kind' }
+      if (!on) return { ready: false, why: 'kind' }
       while ([...convs.values()].filter((c) => !c.over).length >= MOST) { const c = [...convs.values()].find((x) => !x.over); end(c, 'many'); convs.delete(c.id) }
-      const c = { id, account, child: null, now: null, next: null, fails: 0, over: false, why: null, snap: null, idle: null, free: null }
+      const c = { id, on, account, child: null, now: null, next: null, fails: 0, over: false, why: null, snap: null, idle: null, free: null }
       convs.set(id, c)
       touch(c)
       c.started = start(c).catch((e) => { end(c, e.message === 'missing' ? 'missing' : 'failed') })
@@ -199,9 +210,11 @@ export function makeQuick({ log = console.log, find = async () => (await install
     },
     // A question: its answer's id, or null when there's no quick answer to be had (the Chief of Staff's,
     // then). A new one takes the place of any still being answered.
-    async ask(id, { text, snap, said = [] }) {
+    // chief: the Chief of Staff's agent now, which it's checked against again.
+    async ask(id, { text, snap, said = [], chief }) {
       const c = convs.get(id)
       if (!c || c.over) return null
+      if (c.on !== onOf(chief)) { end(c, 'moved'); convs.delete(id); return null }
       touch(c)
       await c.started
       if (c.over || !c.child) return null
@@ -212,7 +225,7 @@ export function makeQuick({ log = console.log, find = async () => (await install
       // (The same as last time isn't sent again: it's in the conversation already.)
       const same = snap === c.snap
       c.snap = snap
-      const talked = before(said, { to: 'quick' })
+      const talked = before(said, { to: 'quick', most: 4000 })
       const body = [talked && `Said since your last answer:\n${talked}`, !same && `What Bridge AI shows now:\n${snap}`].filter(Boolean).join('\n\n')
       const f = body ? fenced(body, CAP + 4500) : null
       const wentOn = c.now && !c.now.done ? 'They went on talking, so leave what you were answering. ' : ''

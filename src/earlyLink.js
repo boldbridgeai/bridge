@@ -8,7 +8,7 @@ export function takeEarlyLink() {
   off(q, 'early')
   return true
 }
-// ?talk: opens Talk, listening (voice/Talk.jsx), once: a reload doesn't start it again.
+// ?talk: opens Talk, ready for one tap (voice/Talk.jsx), once: a reload doesn't start it again.
 export function takeTalkLink() {
   const q = new URLSearchParams(location.search)
   if (!q.has('talk')) return false

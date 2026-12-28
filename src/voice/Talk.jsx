@@ -110,13 +110,13 @@ export function TalkKeys({ conf }) {
     window.addEventListener('keyup', up, true)
     window.addEventListener('blur', blur)
     window.addEventListener('bridge-talk-key', fromApp)
-    window.addEventListener('bridge-open-talk', startTalk)
+    window.addEventListener('bridge-open-talk', openTalk)
     return () => {
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)
       window.removeEventListener('blur', blur)
       window.removeEventListener('bridge-talk-key', fromApp)
-      window.removeEventListener('bridge-open-talk', startTalk)
+      window.removeEventListener('bridge-open-talk', openTalk)
     }
   }, [accel])
   return null

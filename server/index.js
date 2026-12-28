@@ -2856,7 +2856,7 @@ app.post('/api/talk/turn/:conv/:turn', express.raw({ type: () => true, limit: '4
     talkPage(req)
     const conv = talkConv(req)
     const { head, sound } = readAsk(req.body)
-    const r = await talkTurns.take(conv, req.params.turn, head, sound, { ask: async (text) => { const f = await fleetView(); return quickHeld(f) ? null : talkQuick.ask(conv, { text, snap: talkSnap(f, { body: head }), said: head.before }) } })
+    const r = await talkTurns.take(conv, req.params.turn, head, sound, { ask: async (text) => { const f = await fleetView(); return quickHeld(f) ? null : talkQuick.ask(conv, { text, snap: talkSnap(f, { body: head }), said: head.before, chief: mainChief(f) }) } })
     if (r.missing) return res.status(409).json({ code: 'missing', have: r.have })
     if (!r.look) return res.json(r)
     res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })

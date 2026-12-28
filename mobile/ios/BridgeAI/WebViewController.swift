@@ -296,7 +296,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKUIDel
             if let link, usePairingLink(link) { return }
             return alert("That isn't a Bridge AI pairing code. On your computer, open Settings › Devices & Access › Phone and click Pair a device.")
         }
-        // Talk to Chief of Staff, listening at once (a widget, the lock screen, a shortcut).
+        // Talk to Chief of Staff, ready for one tap: any page or app can open this address, so it doesn't
+        // start listening by itself (src/voice/talk.js openTalk).
         if url.scheme == "bridgeai", url.host == "talk" { return openTalk() }
         guard url.scheme == "bridgeai", url.host == "agent",
               let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value else { return }
