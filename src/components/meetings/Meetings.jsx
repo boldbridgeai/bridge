@@ -253,7 +253,7 @@ function againAt(at) {
 // The computer under strain is said here too (from a phone, say): what it's doing less of. The
 // screen being recorded there as a video (videos): how big it is so far, and Stop recording the
 // screen, which the window recording it does with its next piece; the meeting's sound records on.
-function Elsewhere({ id, paused, strain, disk, slept, awake, videos = [], onDone, onMsg }) {
+function Elsewhere({ id, phone, paused, strain, disk, slept, awake, videos = [], onDone, onMsg }) {
   const [busy, setBusy] = useState(null)
   const go = (op) => async () => {
     setBusy(op)
@@ -262,7 +262,7 @@ function Elsewhere({ id, paused, strain, disk, slept, awake, videos = [], onDone
   const film = videos.find((v) => v.state === 'recording')
   return (
     <div className="mt-elsewhere" role="group" aria-label={t('Recording')}>
-      <span className="muted small">{t('This meeting is recording in another window.')}{awake && !paused ? ` ${t('Its computer stays awake while it records.')}` : ''}</span>
+      <span className="muted small">{phone ? t('This meeting is recording on another device.') : t('This meeting is recording in another window.')}{awake && !paused ? ` ${t('Its computer stays awake while it records.')}` : ''}</span>
       {paused
         ? <button type="button" className="btn small" disabled={!!busy} onClick={go('resume')}><Icon name="record" size={13} /> {t('Resume')}</button>
         : <button type="button" className="btn small" disabled={!!busy} onClick={go('pause')}><Icon name="pause" size={13} /> {t('Pause')}</button>}
@@ -921,6 +921,9 @@ function NoModelYet({ saved, onAgain }) {
   )
 }
 
+// The view a meeting was on as its board was opened, for coming back to it from there.
+const viewBefore = new Map()
+
 export function MeetingPage({ id, onBack }) {
   const m = useMeetings()
   const live = m?.rec?.id === id
@@ -966,8 +969,8 @@ export function MeetingPage({ id, onBack }) {
   const [when, setWhen] = useState(null) // the date and time, while it's changed
   const [people, setPeople] = useState(null) // who was there, while it's changed
   const [tagging, setTagging] = useState(false) // ⋯'s Add a tag…, the box open
-  // A finished meeting on a phone opens on its summary: its details and the summary's controls are
-  // under one row over it, opened by a tap (and by ⋯'s Add a tag…, whose box is in there).
+  // On a phone a meeting opens on what it's for (Pause and Stop, or its summary): its details and the
+  // summary's controls are under one row over it, opened by a tap (and by ⋯'s Add a tag…, whose box is in there).
   const [topOpen, setTopOpen] = useState(false)
   useEffect(() => setTopOpen(false), [id])
   useEffect(() => { if (tagging) setTopOpen(true) }, [tagging])
@@ -1030,7 +1033,7 @@ export function MeetingPage({ id, onBack }) {
   // at again as the phone turns, or the views change (a recording ending, its video coming in).
   const [tight, setTight] = useState(false)
   const [aiUp, setAiUp] = useState(false)
-  // Narrower still, Resume recording goes by its icon too.
+  // Resume recording in a word, and with tight by its icon alone.
   const [tighter, setTighter] = useState(false)
   const tighterAt = useRef(0) // how wide the header has to be for its words again
   const tightAt = useRef(0) // how wide the header has to be for both (a phone: { w, n }, as it was)
@@ -1058,10 +1061,11 @@ export function MeetingPage({ id, onBack }) {
     const look = phone ? phoneViews : () => {
       const w = head.clientWidth
       if (!w) return
-      if (!tightAt.current && title.clientWidth < TITLE_ROOM) { tightAt.current = w + TITLE_ROOM - title.clientWidth; setTight(true) } else if (tightAt.current && w >= tightAt.current) { tightAt.current = 0; setTight(false) }
-      // (The name itself, once the views go by their icons: here, or in every pane this narrow.)
+      if (!tightAt.current && title.clientWidth < TITLE_ROOM) { tightAt.current = w + TITLE_ROOM - title.clientWidth; setTight(true); return }
+      if (tightAt.current && w >= tightAt.current) { tightAt.current = 0; setTight(false) }
+      // The name itself, without its icon: Resume recording's words give way to it before the views' do.
       const name = title.querySelector('.pane-titles')?.clientWidth ?? TITLE_ROOM
-      if (!tighterAt.current && name < TITLE_ROOM && !head.querySelector('.seg span')?.offsetWidth) { tighterAt.current = w + TITLE_ROOM - name; setTighter(true) } else if (tighterAt.current && w >= tighterAt.current) { tighterAt.current = 0; setTighter(false) }
+      if (!tighterAt.current && name < TITLE_ROOM) { tighterAt.current = w + TITLE_ROOM - name; setTighter(true) } else if (tighterAt.current && w >= tighterAt.current) { tighterAt.current = 0; setTighter(false) }
     }
     const ro = new ResizeObserver(look)
     ro.observe(head)
@@ -1081,7 +1085,10 @@ export function MeetingPage({ id, onBack }) {
 
   useEffect(() => { setCiteAt(takeAt(id)) }, [id])
   useEffect(() => { const on = (e) => { if (e.detail?.id === id && e.detail.at != null) { const at = takeAt(id); if (at != null) setCiteAt(at) } }; window.addEventListener('bridge-open-meeting', on); return () => window.removeEventListener('bridge-open-meeting', on) }, [id])
-  useEffect(() => { setTitle(null); setWhen(null); setPeople(null); setView(null); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setReduceAsk(null); setEditMine(false); setHistory(false); setFollow(false); sent.current = {} }, [id])
+  useEffect(() => { setTitle(null); setWhen(null); setPeople(null); setView(viewBefore.get(id) || null); viewBefore.delete(id); setOpts(null); setSel(null); setMenu(false); setWhoAt(null); setNaming(null); setPlayFrom(null); setPlayAt(null); setReduceAsk(null); setEditMine(false); setHistory(false); setFollow(false); sent.current = {} }, [id])
+  const viewRef = useRef(null)
+  viewRef.current = view
+  useEffect(() => { const on = () => { if (viewRef.current) viewBefore.set(id, viewRef.current) }; window.addEventListener('bridge-open-board', on); return () => window.removeEventListener('bridge-open-board', on) }, [id])
   // While it records, your notes are in view whatever else is (pinned); after, it leads with the
   // summary again, whatever was picked while it recorded (unless you're still writing your notes).
   const isRecording = data?.status === 'recording' || data?.status === 'paused'
@@ -1147,7 +1154,14 @@ export function MeetingPage({ id, onBack }) {
   // as far down as the last one was.
   useEffect(() => {
     const page = pageRef.current, cols = colsRef.current
-    if (page && cols && page.scrollTop > cols.offsetTop) page.scrollTop = cols.offsetTop
+    if (!page || !cols) return
+    if (page.scrollTop > cols.offsetTop) page.scrollTop = cols.offsetTop
+    // While it records your notes are over it there: the one you picked comes up, if it's further down.
+    const it = view && cols.querySelector(':scope > .mt-mynotes.pinned') && cols.querySelector(':scope > section:not(.pinned):not(.off)')
+    if (!it) return
+    const p = page.getBoundingClientRect(), r = it.getBoundingClientRect()
+    if (r.top - p.top > p.height / 2) page.scrollTop += r.top - p.top - 8
+    else if (r.bottom > p.bottom && r.bottom - p.bottom < r.top - p.top) page.scrollTop += r.bottom - p.bottom + 8
   }, [view])
 
   const editNotes = (v) => typeNotes(id, v, data?.notes || '')
@@ -1393,9 +1407,11 @@ export function MeetingPage({ id, onBack }) {
   const halves = !combined && !recording
   const lit = halves && showing === 'smart' ? 'summary' : showing
   // With no summary, or one that couldn't be written, its controls are what the page is for: shown.
-  const topRow = phone && done
+  const topRow = phone
   const topShown = !topRow || topOpen
-  const sumTools = topShown || !data.summary || !!data.summaryError
+  // (Not while one is on its way: then the page says that.)
+  const coming = !data.summary && (!!data.summaryNext || !!data.summarizing)
+  const sumTools = topShown || (!data.summary && !coming) || !!data.summaryError
   const views = VIEWS.filter(([v]) => (combined ? ['summary', 'mine', 'parts'].includes(v) : v !== 'parts') && (v !== 'assist' || recording || data.assist || data.assistItems?.length) && (v !== 'board' || (!!lb && (recording || lb.on || !!lb.id))) && (v !== 'mine' || !recording) && (v !== 'video' || (!recording && videos.length > 0)))
   // The lines the cleanup left out are kept, and shown on request (Put back on one keeps it).
   const all = data.transcript || []
@@ -1569,7 +1585,7 @@ export function MeetingPage({ id, onBack }) {
   // file's.
   const canResume = done && !combined && !fromFile && !!m?.recordAgain
   const recent = Date.now() - Date.parse(data.endedAt || data.startedAt) < RESUME_MS
-  const resumeBtn = <button type="button" className="btn small mt-resume" onClick={resumeRec} disabled={busy === 'resume'} aria-label={busy === 'resume' ? t('Starting…') : t('Resume recording')} title={t('Carry on recording this meeting from where it stopped. Nothing recorded is lost, and the summary is written again when it ends.')}><Icon name="record" size={12} /> <span className="mt-resume-lbl">{busy === 'resume' ? t('Starting…') : t('Resume recording')}</span></button>
+  const resumeBtn = <button type="button" className="btn small mt-resume" onClick={resumeRec} disabled={busy === 'resume'} aria-label={busy === 'resume' ? t('Starting…') : t('Resume recording')} title={t('Carry on recording this meeting from where it stopped. Nothing recorded is lost, and the summary is written again when it ends.')}><Icon name="record" size={12} /> <span className="mt-resume-lbl">{busy === 'resume' ? t('Starting…') : t('Resume recording')}</span><span className="mt-resume-short">{t('Resume')}</span></button>
   // The meetings that can join a combined one: not recording, archived, combined or in one already.
   const every = list?.meetings || []
   const addable = combined ? every.filter((x) => x.id !== id && !x.parts && !x.archived && x.status !== 'recording' && x.status !== 'paused' && !every.some((y) => y.id === x.partOf && y.parts?.includes(x.id))) : []
@@ -1697,8 +1713,8 @@ export function MeetingPage({ id, onBack }) {
     <section key="mine" className={`mt-notes mt-mynotes${recording ? ' pinned' : ''}`} aria-label={t('Your notes')}>
       <div className="mt-phead mt-thead">
         {recording
-          ? <label htmlFor={`mt-mine-${id}`} className="mt-mynotes-name"><Icon name="edit" size={14} /> <b>{t('My notes')}</b>{marks.length > 0 && <small className="muted"> · {t('{n} at a time in the meeting', { n: marks.length })}</small>}</label>
-          : <span className="muted small">{showFilled ? t('Your notes, filled in') : marks.length ? t('Your notes, {n} at a time in the meeting', { n: marks.length }) : t('Your notes')}</span>}
+          ? <label htmlFor={`mt-mine-${id}`} className="mt-mynotes-name"><Icon name="edit" size={14} /> <b>{t('My notes')}</b>{marks.length > 0 && <small className="muted"> · {t('{n} with their time', { n: marks.length })}</small>}</label>
+          : <span className="muted small">{showFilled ? t('Your notes, filled in') : marks.length ? t('Your notes, {n} with their time', { n: marks.length }) : t('Your notes')}</span>}
         <span className="mt-grow" />
         {!combined && !fromFile && <TemplatePick value={data.template} onPick={pickTemplate} disabled={busy === 'template'} />}
         {filledNow && <button type="button" className="ghost-btn mn-edit" onClick={() => setEditMine(!editMine)} aria-pressed={editMine} title={editMine ? t('Your notes filled in from the transcript') : t('Your notes as you typed them, to change')}><Icon name={editMine ? 'wand' : 'edit'} size={12} /><span className="lbl"> {editMine ? t('Filled in') : t('Edit')}</span></button>}
@@ -1826,11 +1842,11 @@ export function MeetingPage({ id, onBack }) {
         {phone && topShown && <div className="mt-meta">{meta}</div>}
         {!phone && !combined && ((data.tags || []).length > 0 || tagging) && <div className="mt-tagrow">{tagChips}</div>}
         <RecordingBar id={id} data={data} />
+        {ending && (data.status === 'recording' || data.status === 'paused') && <div className="mt-elsewhere" role="status"><span className="muted small">{t('Stopping…')}</span></div>}
+        {!live && !ending && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} phone={phone} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} videos={data.videos} onDone={refresh} onMsg={setMsg} />}
         {!combined && (recording || Date.now() - Date.parse(data.startedAt) < 36 * 3600e3) && <SinceLastTime path={`/meetings/${encodeURIComponent(id)}/since`} onOpen={(mid) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: mid } }))} />}
         {(data.status === 'recording' || data.status === 'paused') && <SpeechSetup recording />}
-        {ending && (data.status === 'recording' || data.status === 'paused') && <div className="mt-elsewhere" role="status"><span className="muted small">{t('Stopping…')}</span></div>}
-        {!live && !ending && (data.status === 'recording' || data.status === 'paused') && <Elsewhere id={id} paused={data.status === 'paused'} strain={data.strain} disk={data.disk} slept={sleptNow(data.slept)} awake={!!data.keptAwake} videos={data.videos} onDone={refresh} onMsg={setMsg} />}
-        {canResume && recent && phone && sumTools && <div className="mt-resume-row">{resumeBtn}</div>}
+        {canResume && recent && phone && (sumTools || coming) && <div className="mt-resume-row">{resumeBtn}</div>}
         {/* Bridge AI closed while it recorded (server meetings.js recover): said here, with Recover (what was
             recorded after its last line transcribed, then its notes) and Resume recording. */}
         {data.interrupted && (done || data.interrupted.recovering) && <Interrupted data={data} canResume={canResume} busy={busy} onResume={resumeRec} onRecover={() => act('recover', () => api(`/meetings/${encodeURIComponent(id)}/recover`, { method: 'POST' }))} />}

@@ -127,6 +127,9 @@ export function AssistPane({ id, data, onChange, onMsg }) {
   useEffect(() => { if (level && data.assistLevel === level) setLevel(null) }, [data.assistLevel, level])
   const now = () => run('now', () => api(`${meeting(id)}/assist`, { method: 'POST', body: {} }))
   const mark = (x, state) => run(x.id, async () => { await markAssist(id, x.id, state); if (state === 'kept') onMsg({ text: t('Added to your notes.') }) })
+  // Over the suggestions when there are files to add; only asking whether to look, it goes after them.
+  const recent = live && <RecentFiles id={id} sug={sug} compact onLook={() => api(`${meeting(id)}/suggest?ask=1`).then(setSug).catch((e) => onMsg({ error: true, text: t("Couldn't look again: {error}", { error: e.message }) }))} onAdded={(f) => { onChange(); onMsg({ text: t('Added {name}. AI Assist and the notes read it now.', { name: f.name }) }); api(`${meeting(id)}/suggest`).then(setSug).catch(() => {}) }} />
+  const filesFirst = !items.length || sug?.recent?.length > 0
   return (
     <div className="mt-assist">
       <div className="mt-phead">
@@ -159,7 +162,7 @@ export function AssistPane({ id, data, onChange, onMsg }) {
         </div>
       )}
       {!on && !items.length && <p className="muted small mt-hint">{t('Turn it on and, while the meeting records, it suggests questions to ask and things to check: from what\'s said, the invite, the files that go with the meeting (a resume, a deck) and your notes. Each one says what it\'s based on. It uses the model that writes your notes.')}{answers && ` ${t('It answers questions raised that have a general or factual answer too: from your past meetings, notes and files first, else from what the model knows.')}`}</p>}
-      {live && <RecentFiles id={id} sug={sug} compact onLook={() => api(`${meeting(id)}/suggest?ask=1`).then(setSug).catch((e) => onMsg({ error: true, text: t("Couldn't look again: {error}", { error: e.message }) }))} onAdded={(f) => { onChange(); onMsg({ text: t('Added {name}. AI Assist and the notes read it now.', { name: f.name }) }); api(`${meeting(id)}/suggest`).then(setSug).catch(() => {}) }} />}
+      {filesFirst && recent}
       {data.assistError && <p className="error-text small">{t("Couldn't suggest anything: {error}", { error: data.assistError })}</p>}
       {on && !items.length && !data.assistError && <p className="muted small mt-hint">{live ? (data.assistAt ? t('Nothing stood out yet. Suggest now asks straight away.') : t('Suggestions appear here once there\'s something to go on. Suggest now asks straight away.')) : t('Nothing was suggested.')}</p>}
       <div className="mt-assist-list">
@@ -177,6 +180,7 @@ export function AssistPane({ id, data, onChange, onMsg }) {
           </div>
         )))}
       </div>
+      {!filesFirst && recent}
     </div>
   )
 }

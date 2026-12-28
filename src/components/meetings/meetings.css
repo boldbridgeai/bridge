@@ -109,6 +109,7 @@ span.rec-dot { animation: none; }
 /* The recording bar's buttons, together at its right end. */
 .mt-recacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .mt-recacts > .mt-screen-why, .mt-recacts > .mt-picking { flex-basis: 100%; order: 1; text-align: right; }
+@container (max-width: 820px) { .app:not(.narrow) .mt-recacts { gap: 6px; } .app:not(.narrow) .mt-recacts .btn.small { padding-inline: 7px; } }
 .mt-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
 .mt-meter i { width: 3px; border-radius: 2px; background: var(--line-2); }
 .mt-meter i:nth-child(1) { height: 5px; } .mt-meter i:nth-child(2) { height: 8px; } .mt-meter i:nth-child(3) { height: 11px; } .mt-meter i:nth-child(4) { height: 14px; } .mt-meter i:nth-child(5) { height: 16px; }
@@ -671,13 +672,19 @@ button.mt-when:hover { background: var(--pane-3); color: var(--ink); }
 span.mt-when { cursor: default; }
 .pane-sub .sub-where.mt-when { display: inline; max-width: none; }
 .mt-inline { height: 20px; padding: 0 6px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line-2)); background: var(--pane); color: var(--ink); font: 11.5px var(--font); outline: none; }
-.mt-people-in { width: 260px; }
-.mt-people, .mt-saved { max-width: 280px; font-family: var(--font); }
-/* Who stays readable; where it's saved gives way first. */
-.mt-view .pane-sub .mt-when, .mt-view .pane-sub .mt-people { flex: none; }
-.mt-view .pane-sub .mt-people { max-width: 170px; }
-.mt-view .pane-sub .mt-people > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-view .pane-sub .mt-saved { flex: 0 1 auto; min-width: 26px; }
+.mt-people-in { flex: 1 1 60px; min-width: 0; max-width: 260px; }
+.path-chip.mt-people, .path-chip.mt-saved { max-width: 280px; font-family: var(--font); }
+/* What there's no room for goes, whole: a chip with no room for its words is its icon alone (they
+   wrap out of sight), and one with no room for that isn't there, rather than cut by the edge. Who
+   was there has the room first, after what went wrong. */
+.mt-view .pane-sub { flex-wrap: wrap; align-content: flex-start; max-height: 20px; }
+.mt-view .pane-sub .mt-when { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-view .pane-sub > .path-chip { flex: 1 1 22px; flex-wrap: wrap; align-content: flex-start; max-width: max-content; overflow: hidden; }
+.mt-view .pane-sub > .path-chip > svg { flex: none; margin-block: 4px; }
+.mt-view .pane-sub > .path-chip > span { flex: 1 1 48px; line-height: 18px; }
+.mt-view .pane-sub > .path-chip.mt-people { flex-grow: 20; }
+.mt-view .pane-sub > .path-chip.warn { flex-grow: 400; }
+.mt-view .pane-sub > .path-chip.mt-people > span { max-width: 150px; }
 /* The combined meeting it's part of, and how many are in one: never squeezed to nothing (WebKit
    gave the name no width at all beside the chips that don't shrink). */
 .mt-view .pane-sub .mt-partof-chip, .mt-view .pane-sub .mt-nparts { flex: none; max-width: 170px; }
@@ -722,16 +729,13 @@ span.mt-when { cursor: default; }
 .mt-file-where { font: 11px var(--font-mono); color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mt-file.gone .mt-file-name { text-decoration: line-through; color: var(--ink-3); }
 .mt-file.gone .mt-file-where { color: var(--critical); font-family: var(--font); }
-@container (max-width: 560px) {
-  .mt-view .pane-sub .mt-people { flex: 0 1 auto; min-width: 0; }
-  .mt-people-in { width: 160px; }
-}
 /* The views by their icons once the meeting's name would be squeezed out (Meetings.jsx tight), as
    styles.css does for every pane below 880 px. */
 .mt-view.tight > .pane-head .seg span { display: none; }
 .mt-view.tight > .pane-head .seg button { padding: 0 8px; }
 /* Narrower still: Resume recording by its icon, so the meeting's name can be read. */
-.mt-view.tighter > .pane-head .mt-resume-lbl { display: none; }
+.mt-resume-short, .mt-view.tighter > .pane-head .mt-resume-lbl { display: none; }
+.mt-view.tighter:not(.tight) > .pane-head .mt-resume-short { display: inline; }
 
 /* Transcribe a file or a folder (TranscribeFiles.jsx): the lines of the files going and done, the
    dialog's list of names, and the sign while audio or video is dragged over the window. */
@@ -907,7 +911,7 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 /* AI Assist: its switch, Suggest now, and the suggestions, newest first. */
 .mt-assist { display: grid; gap: 10px; align-content: start; }
 .mt-assist-on { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-.mt-assist-list { display: grid; gap: 6px; }
+.mt-assist-list { display: grid; gap: 6px; container-type: inline-size; }
 /* How often (Low, Medium, High) and the sort, on a row under Assist's header. */
 .mt-assist-opts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .mt-assist-level, .mt-assist-sort { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
@@ -923,6 +927,14 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-tip-text small { font-size: 11.5px; line-height: 1.35; }
 .mt-tip .mt-t { padding-top: 2px; }
 .mt-tip-acts { display: inline-flex; gap: 2px; }
+/* A narrow column (your notes beside it): what it is and its buttons over the words, not beside them. */
+@container (max-width: 460px) {
+  .mt-assist-list > .mt-tip { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "kind time acts" "text text text"; align-items: center; row-gap: 2px; }
+  .mt-assist-list > .mt-tip > .mt-tip-kind { grid-area: kind; padding-top: 0; }
+  .mt-assist-list > .mt-tip > .mt-t { grid-area: time; padding-top: 0; }
+  .mt-assist-list > .mt-tip > .mt-tip-text { grid-area: text; }
+  .mt-assist-list > .mt-tip > :last-child { grid-area: acts; }
+}
 /* An answer to a question raised (Answers in AI Assist): the question as asked, the answer, and
    where it's from, the model's own knowledge set apart from yours. */
 .mt-tip.k-answer .mt-tip-kind { color: var(--ai); }
@@ -958,6 +970,7 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 @media (max-width: 760px) {
   /* As tall as your notes and at least 300px of what's under them; the page scrolls for the rest. */
   .mt-cols.pinned { grid-template-rows: auto minmax(300px, 1fr); gap: 14px; min-height: auto; }
+  .mt-cols.pinned > .mt-transcript { max-height: max(300px, 64dvh); } /* its lines scroll in it, the last ones in view as they come */
   .mt-mynotes.pinned { grid-template-rows: none; min-height: auto; overflow: visible; }
   .mt-mynotes.pinned .mt-mine { min-height: 132px; height: 132px; resize: vertical; }
   .mt-mynotes-name { font-size: 15px; }
@@ -989,7 +1002,7 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-board-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .app.narrow .mt-board-foot > .muted { flex-basis: 100%; }
 .mt-board-link { margin-top: 8px; }
-.mt-board-link > .small { flex: 1 1 160px; min-width: 0; }
+.mt-board-link > span.small { flex: 1 1 160px; min-width: 0; }
 .app.narrow .mt-bitem .ghost-btn { height: 40px; min-width: 40px; }
 
 /* Under the summary's action items: sending them to the Chief of Staff, and what it does with them. */
@@ -1298,9 +1311,11 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-cols, .app.narrow .mt-cols.sized { grid-template-columns: minmax(0, 1fr); }
 .app.narrow .mt-transcript { border-left: 0; padding-left: 0; }
 .app.narrow .mt-cols.pinned { grid-template-rows: auto minmax(300px, 1fr); gap: 14px; min-height: auto; }
+.app.narrow .mt-cols.pinned > .mt-transcript { max-height: max(300px, 64dvh); }
 .app.narrow .mt-mynotes.pinned { grid-template-rows: none; min-height: auto; overflow: visible; }
 .app.narrow .mt-mynotes.pinned .mt-mine { min-height: 132px; height: 132px; resize: vertical; }
 .app.narrow .mt-mynotes-name { font-size: 15px; }
+.app.narrow .mt-mynotes-name small { display: none; } /* so its template and Copy stay beside it */
 .app.narrow .mt-start-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .app.narrow .mt-start-why { margin-left: 0; }
 
