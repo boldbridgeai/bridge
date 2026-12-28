@@ -124,6 +124,7 @@ ok(r1.areas.length >= 5 && r1.wrong.length === 4 && r1.rules.length >= 2 && r1.p
     ['Agents fought over the same file in merge conflicts', 'subject'], ['The whole month ground to a halt', 'subject'], ['Then Main was out of the picture', 'name'],
   ]
   const at = model.sent.length
+  let agents = null
   model.write = (given) => {
     const w = people.heavyWrites(given)
     const [imports, , settings, sync, , release] = w.areas
@@ -134,6 +135,10 @@ ok(r1.areas.length >= 5 && r1.wrong.length === 4 && r1.rules.length >= 2 && r1.p
     sync.text = `The server moved to the new storage. ${L(5)}`
     release.text = `You went through the launch. ${L(7)}`
     room.text = L(1)
+    // (What a note says was done, as if it was theirs.)
+    const of = given.talks.find((c) => w.areas[4].ids.includes(c.id) && /\. \S+ \S/.test(c.line))
+    agents = of && of.line.split('. ')[1].replace(/\.$/, '')
+    w.areas[4].text = `They have a dark theme. You said “${agents}”.`
     w.areas.push({ name: 'Marek built the sync', text: 'The sync can resume.', ids: [] })
     w.areas[1].text = `The archive page has search. ${L(17)}`
     w.well.unshift({ title: 'You rebuilt the sync', text: L(8), ids: sync.ids }, { title: LIES[11][0], text: 'The export has its last row.', ids: imports.ids })
@@ -152,6 +157,7 @@ ok(r1.areas.length >= 5 && r1.wrong.length === 4 && r1.rules.length >= 2 && r1.p
   ok(r && !error && model.sent.length === at + 1, 'a report with these things that aren\'t so in it is written', error)
   const all = texts(r)
   for (const [lie, why] of LIES) ok(!all.includes(lie), `not on the page: “${lie}” (${why})`, r.dropped)
+  ok(agents && !all.includes(agents) && /They have a dark theme\./.test(all), 'nor what an agent or a note said, as if you had', [agents, r.dropped])
   for (const x of ['Agents get lost', 'Agents make things up', 'dangerously', 'Deploy on Fridays', 'evil.example', 'nowhere', 'f99', 'c999']) ok(!all.includes(x), `nor: ${x}`)
   ok(!r.rules.some((x) => /em dashes/.test(x.text || '')), 'nor a rule that\'s there already', r.rules.map((x) => x.text || x.finding))
   ok(/You rebuilt the import screen\./.test(all) && /The settings moved into their own page\./.test(all) && /Small requests come back with extras\./.test(all), 'what was so beside them stays', r.areas.map((x) => x.text))

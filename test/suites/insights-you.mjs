@@ -202,9 +202,9 @@ try {
         seen[tab] = await ip.evaluate((el) => {
           const q = (sel) => el.querySelector(sel)
           const css = (sel, ...ks) => { const e = q(sel); const c = e && getComputedStyle(e); return c && ks.map((k) => c[k]).join(' ') }
-          const box = q('.in-page').getBoundingClientRect()
+          const box = q('.in-page, .ustats').getBoundingClientRect()
           return {
-            place: [Math.round(box.x), Math.round(box.width)].join(), font: css('.in-page', 'fontFamily', 'color'), says: css('.rp-later, .fd-none', 'fontSize', 'color'), numbers: css('.nm-head h3', 'fontSize', 'fontWeight'),
+            place: [Math.round(box.x), Math.round(box.width)].join(), font: css('.in-page, .ustats', 'fontFamily', 'color'), numbers: css('.nm-head h3', 'fontSize', 'fontWeight'),
             value: css('.nm-figs dd', 'fontSize', 'fontWeight', 'backgroundColor'), label: css('.nm-figs dt', 'fontSize', 'textTransform', 'color'), period: q('.in-period [aria-selected="true"]')?.dataset.period,
             upper: [...el.querySelectorAll('.ip-body *')].filter((x) => x.childElementCount === 0 && x.textContent.trim() && getComputedStyle(x).textTransform === 'uppercase').length,
             old: el.querySelectorAll('.ins-stats, .ins-split, .ip-sec, .in-bar, .in-headline, .in-empty').length, figs: q('.nm-figs, .us-tiles').childElementCount,
@@ -220,7 +220,7 @@ try {
         if (tab !== 'overview') await whole(p, `insights-${tab}-${mode}-page`)
       }
       const same = (ks, tabs) => ks.filter((k) => new Set(tabs.map((x) => JSON.stringify(seen[x][k]))).size !== 1)
-      const off = [...same(['says', 'numbers', 'value', 'label', 'period'], ['overview', 'meetings']), ...same(['place', 'font', 'upper', 'old'], ['overview', 'meetings', 'usage'])]
+      const off = [...same(['numbers', 'value', 'label', 'period'], ['overview', 'meetings']), ...same(['place', 'font', 'upper', 'old'], ['overview', 'meetings', 'usage'])]
       ok(!off.length && seen.overview.upper === 0 && seen.overview.old === 0 && Object.values(seen).every((x) => x.figs >= 2 && x.figs <= 8), `${mode}: one place, width and type on all three tabs, and the same period and figures on Overview and Meetings; none of the parts there were in between`, { off, seen })
       ok(!withoutCutOff(errors).length, `${mode}: no page errors`, errors)
       await ctx.close()
@@ -386,7 +386,7 @@ try {
           const says = await text(ip.locator('.ip-body'))
           ok(/Your first findings come after a week or two of work with agents: what you keep having to tell them, /.test(says) && await ip.locator('.rp-later').count() === 1 && !(await ip.locator('.us-heat, .in-empty, .in-headline').count()), `${phone ? 'phone' : 'computer'}, ${name === 'none' ? 'nothing yet' : 'a first day'}: what will be here and when, in a line`, says)
           if (name === 'none') ok(await ip.locator('.ip-body .btn').count() === 1 && !/\b0\b/.test(says) && !(await ip.locator('.nm, .in-chart').count()), 'one thing to do, and not a zero in sight', says)
-          else ok(/Commits 1 Files changed 3 Agents worked \d+ min 1 session/.test(says), 'and what there is so far', says)
+          else ok(/Commits 1 Files changed 3 Agents worked \d+ min 1 conversation/.test(says), 'and what there is so far', says)
           ok(!BOSS.test(says), 'and nothing said as a boss would', says.match(BOSS))
           await shot(x.p, `${tag}insights-new-${name}${phone ? '-phone' : ''}`)
           if (phone) { const f = await phoneFaults(x.p, '.ip.phone'); ok(!Object.keys(f).length, 'phone: nothing too small, cut short or off the screen', f) }

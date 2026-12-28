@@ -1,7 +1,8 @@
 // What a model wrote for Insights' report (report.js), held against what it was given: nothing it says
 // reaches the page unless code here finds where it's from. For every sentence:
 //   the conversations, meetings and findings it names are there, and it names some;
-//   what it quotes is there, word for word; a quote it asks for by number (c3.u2) is put in from the log;
+//   what it quotes is there, word for word, in what you said (or is a meeting's, or a finding's), never in
+//   what an agent answered or a note says; a quote it asks for by number (c3.u2) is put in from the log;
 //   its numbers, dates, names and files are in those, or count them;
 //   what only the logs can show (a limit, waiting, hours, tokens, nights, merge conflicts) is said through
 //   the finding that counted it, whose own sentence and figures stand on the page (says.js). A model adds
@@ -73,6 +74,7 @@ function ground(ids, given, more = []) {
   const text = flat(said.join('\n'))
   return {
     talks, meets, finds, text, theirs: flat(theirs.join('\n')), days, weekdays,
+    quotes: flat([...theirs, ...talks.map((c) => c.name), ...meets.flatMap((m) => [m.title, ...m.items.map((x) => x.text)]), ...finds.map((f) => FACT[f.id]?.(f)?.say), ...more].filter(Boolean).join('\n')),
     // (How many there are of each, and of what they come to, are counts it may give.)
     numbers: new Set([...numbersIn(text), talks.length, meets.length, talks.length + meets.length, sumOf(talks, 'merged'), sumOf(talks, 'prs'), sumOf(talks, 'commits'), new Set(talks.map((c) => c.place)).size].filter((n) => n > 0)),
   }
@@ -80,11 +82,12 @@ function ground(ids, given, more = []) {
 const sumOf = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0)
 
 // Why a sentence can't be said on that ground, or null when it can. counts: other numbers it may give;
-// loose: a prompt to an agent, which asks for things as well as saying them.
+// loose: a prompt to an agent, which asks for things as well as saying them. (given.note: it's a note's own
+// words, for the writer and not the page, so what the agent said can be quoted too.)
 export function why(sentence, g, given, { counts = [], loose = false } = {}) {
   if (TONE.test(sentence)) return 'tone'
   const quoted = [...sentence.matchAll(/["“]([^"”]+)["”]/g)].map((m) => m[1])
-  for (const q of quoted) if (/\s/.test(q.trim()) && !g.text.includes(flat(q).replace(/[.,!?]+$/, '').trim())) return 'quote'
+  for (const q of quoted) if (/\s/.test(q.trim()) && !(given.note ? g.text : g.quotes).includes(flat(q).replace(/[.,!?]+$/, '').trim())) return 'quote'
   let rest = sentence.replace(/["“][^"”]+["”]/g, ' “” ')
   for (const [f] of rest.matchAll(FILE)) if (!g.text.includes(flat(f).replace(/\.$/, ''))) return 'file'
   rest = rest.replace(FILE, ' it ')
@@ -115,7 +118,7 @@ export function why(sentence, g, given, { counts = [], loose = false } = {}) {
 // What the small model said of it, with anything that isn't in the excerpt left out.
 export function note(raw, c) {
   if (!raw || typeof raw !== 'object') return null
-  const given = { known: new Set(), names: new Set(), talks: new Map([[c.id, { ...c, note: null }]]), meets: new Map(), finds: new Map() }
+  const given = { note: true, known: new Set(), names: new Set(), talks: new Map([[c.id, { ...c, note: null }]]), meets: new Map(), finds: new Map() }
   const g = ground([c.id], given)
   const say = (s, n) => {
     const x = clip(tidy(plain(s) || ''), n).replace(/[.\s]+$/, '')
