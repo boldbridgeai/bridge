@@ -199,6 +199,15 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   const [spacesOpen, setSpacesOpen] = usePersisted('cc-rail-spaces', true)
   // Meetings, listed under their row like a space's tabs: open once you go to Meetings.
   const [meetingsOpen, setMeetingsOpen] = usePersisted('cc-rail-meetings', false)
+  // Studio, Tools, Computer Use, Insights and Open Models are under More, as they are on a phone.
+  // More is open while you're finding your way; from your fourth agent on, it starts folded, so your
+  // agents are in sight as the app opens. Never folded while you're looking (settled as the page
+  // loads), and as you left it once you've opened or folded it yourself.
+  const [placesOpen, setPlacesOpen] = usePersisted('cc-rail-places', null)
+  const crowd = useRef(null)
+  if (crowd.current === null && fleet?.agents) crowd.current = fleet.agents.filter((a) => !a.chief && !a.shellTab).length >= 4
+  const moreOpen = placesOpen ?? !crowd.current
+  const underMore = [whiteboards && sideHas('studio'), tools && sideHas('tools'), computerUse, insights, openModels].filter(Boolean).length
   const [menu, setMenu] = useState(null) // row id or `ws:<id>`
   const [renaming, setRenaming] = useState(null) // { kind: 'tab'|'ws', id }
   const [hover, setHover] = useState(null) // { row, rect }
@@ -494,27 +503,36 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
             </Dialog>
           )}
           {meetingsOpen && <Quiet name="Meetings list"><RailMeetings selected={selected} onOpen={openMeeting} /></Quiet>}
-          {whiteboards && sideHas('studio') && (
+          {/* The rest of the places, folded away once there are agents to show (placesOpen); the one you're
+              on keeps its row. */}
+          {underMore > 1 && (
+            <div className="rail-nav-row">
+              <button type="button" className="rail-nav-btn rail-more" onClick={() => setPlacesOpen(!moreOpen)} aria-expanded={moreOpen} title={moreOpen ? t('Show fewer') : t('Studio, Tools, Computer Use, Insights and Open Models')}>
+                <NavIcon icon="more" /> {t('More')}<Icon name="chevron" size={10} className={`caret ${moreOpen ? 'rot90' : ''}`} />
+              </button>
+            </div>
+          )}
+          {whiteboards && sideHas('studio') && (moreOpen || inStudio) && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${inStudio ? 'on' : ''}`} onClick={() => onOpen('view:studio')}><NavIcon icon="layers" /> {t('Studio')}</button>
             </div>
           )}
-          {tools && sideHas('tools') && (
+          {tools && sideHas('tools') && (moreOpen || selected === 'view:tools') && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${selected === 'view:tools' ? 'on' : ''}`} onClick={() => onOpen('view:tools')}><NavIcon icon="toolbox" /> {t('Tools')}</button>
             </div>
           )}
-          {computerUse && (
+          {computerUse && moreOpen && (
             <div className="rail-nav-row">
               <button className="rail-nav-btn" data-place="computer-use" onClick={() => openComputerUse(fleet?.computer)} title={t('A model of yours uses the screen for a task')}><NavIcon icon="pointer" /> {t('Computer Use')}</button>
             </div>
           )}
-          {insights && (
+          {insights && (moreOpen || selected === 'view:insights') && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${selected === 'view:insights' ? 'on' : ''}`} data-place="insights" onClick={() => onOpen('view:insights')} title={t('Your sessions with every coding agent, and your week')}><NavIcon icon="sparkle" color="purple" /> {t('Insights')}</button>
             </div>
           )}
-          {openModels && (
+          {openModels && (moreOpen || selected === 'view:models') && (
             <div className="rail-nav-row">
               <button className={`rail-nav-btn ${selected === 'view:models' ? 'on' : ''}`} data-place="models" onClick={() => onOpen('view:models')} title={t('Models that run on this computer, free and offline')}><NavIcon icon="cube" /> {t('Open Models')}</button>
             </div>

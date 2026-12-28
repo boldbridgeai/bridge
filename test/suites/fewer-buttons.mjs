@@ -11,7 +11,7 @@
 //   (which copies it); ⌘K has them too.
 //   Home: Add and ⋯ (Edit Home, See Everything), each doing what it says.
 //   The Agents board: its filters and ⋯ (Issues, Agent Map); on a phone, New and ⋯. It's under an
-//   agent only, not Home, Meetings or Chief of Staff; in a short window (1280x800, a small laptop) it
+//   agent only, not Home, Meetings or Chief of Staff; in any window it
 //   starts as one line, and opened there, or closed in a tall one, it stays as you left it.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -131,11 +131,13 @@ try {
     // The Agents board, under an agent: its filters and ⋯ with Issues and the Agent Map.
     ok((await p.locator('.board').count()) === 0, 'no Agents board under a meeting')
     await send(p, 'bridge-open-agent', { paneId: ag.paneId })
+    // (It starts as one line, in any window, until it's opened; its ⋯ is there all the same.)
     const board = p.locator('.board .pane-head').first()
     await board.locator('.board-more').waitFor({ timeout: 10000 })
     ok((await board.locator('.board-issues, .board-map').count()) === 0, 'the Agents board: no Issues or Map buttons in its head')
     await board.locator('.board-more').click()
     ok((await menuOf(p, '.board .pane-head')).join('|') === 'Issues|Agent Map', "its ⋯: Issues and Agent Map", await menuOf(p, '.board .pane-head'))
+    ok((await p.locator('.board.is-min').count()) === 1 && await p.locator('.board .pane-head .menu').evaluate((m) => { const r = m.getBoundingClientRect(); return r.top > 0 && r.bottom <= window.innerHeight && [0.2, 0.8].every((y) => m.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height * y))) }), 'on the one line too, opening up, all of it in sight')
     await p.locator('.board .pane-head .menu-item', { hasText: 'Agent Map' }).click()
     ok(!!(await p.locator('.am').waitFor({ timeout: 8000 }).then(() => true, () => false)), "⋯'s Agent Map opens it")
     ok(!errors.length, 'no page errors on the computer', errors)
@@ -165,11 +167,13 @@ try {
     ok((await v.p.locator('.board.is-min').count()) === 0, 'and it stays open the next time: that was your choice', await room(v.p))
     ok(v.errors.length === 0, 'small laptop: no page errors', v.errors)
     await v.ctx.close()
-    // A taller window has it open, as before; closed there, it stays closed.
+    // A taller window the same; opened there and closed again, it stays closed.
     const w = await page(b, kit.url, { width: 1440, height: 950 })
     await w.p.waitForSelector('.rail-nav-btn', { timeout: 30000 })
     await at(w.p)
-    ok((await w.p.locator('.board.is-min').count()) === 0 && (await room(w.p)).board > 200, 'a taller window: open, as before', await room(w.p))
+    ok((await w.p.locator('.board.is-min').count()) === 1 && (await room(w.p)).chat > 700, 'a taller window: one line too', await room(w.p))
+    await w.p.locator('.board button[aria-label="Restore pane"]').click()
+    ok(!!(await until(async () => (await room(w.p)).board > 200, 5000)), 'opened there', await room(w.p))
     await w.p.locator('.board button[aria-label="Minimize pane"]').click()
     await w.p.reload()
     await at(w.p)

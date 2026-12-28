@@ -42,6 +42,16 @@ export function delivered() {
   return out
 }
 
+// A new agent's first message, which it was started with: shown as sent in its chat from the moment
+// that opens, until its own log has it (a few seconds, for most), rather than "No messages yet"
+// right after you wrote one. A very long one waits for the log, as everything here goes to each window.
+export function opened(paneId, text) {
+  const said = String(text || '').trim()
+  if (!paneId || !said || said.length > 20000) return
+  const k = paneKey(paneId)
+  sent.set(k, [...(sent.get(k) || []), { id: crypto.randomBytes(4).toString('hex'), text: said, at: new Date().toISOString() }])
+}
+
 // What the app sent under its own id (cid) and what came of it, for a while: a phone whose
 // connection dropped before the answer came sends it again, and gets the same answer rather than
 // the message going twice.

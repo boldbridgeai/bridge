@@ -286,7 +286,7 @@ function Reader({ id, summary, onBack, onOpenAgent, onRule, rules, onOpen, onDon
       const out = await api(`/mail/${id}/agent`, { method: 'POST', body: { action, note: ask } })
       setMsg({ ok: true, text: t('Agent started in the Mail space. Opening it…') })
       setAsk('')
-      if (out.paneId && onOpenAgent) setTimeout(() => onOpenAgent(out.paneId), 1200)
+      if (out.paneId) onOpenAgent?.(out.paneId)
     } catch (x) { setMsg({ ok: false, text: x.message }) } finally { setBusy(null) }
   }
   if (!m) return <div className="mreader empty"><Icon name="mail" size={22} /><p>{t('Pick a message to read it here.')}</p><p className="muted small">{t('J and K move through the list; ? shows every key.')}</p></div>
@@ -478,7 +478,7 @@ export default function MailView({ onOpenAgent, openId }) {
   const setRule = async (address, rule) => { await api('/mail/rules', { method: 'POST', body: { address, rule } }); refresh('?refresh=1') }
   const runTriage = async () => {
     setTriage('busy')
-    try { const out = await api('/mail/triage', { method: 'POST' }); setTriage('started'); if (out.paneId && onOpenAgent) setTimeout(() => onOpenAgent(out.paneId), 1200) } catch (x) { setTriage(x.message) }
+    try { const out = await api('/mail/triage', { method: 'POST' }); setTriage('started'); if (out.paneId) onOpenAgent?.(out.paneId) } catch (x) { setTriage(x.message) }
   }
   const next = () => { const n = order[at + 1] || order[at - 1]; return n ? n.id : null }
   // Whether a thread moved to this list leaves the one you're looking at.

@@ -61,6 +61,11 @@ Talk to the Chief of Staff out loud from anywhere, run open models on your own c
 - **Go to file** finds the files of an agent's folder that another repository around it ignores. It said No matching files.
 - **Meetings keeps one header and one row of tabs** on every tab. At Dictations, To-dos and People went away and the name, icon and buttons changed. Dictations' Settings is on its page, beside the search.
 - **Memory** has From meetings, From dictations and All memory in one place, and starts at From dictations when opened from Dictations.
+- **A new agent opens as soon as it has started**, wherever it's started from. Bridge AI waited more than a second first.
+- **Your first message is in the chat from the moment it opens**, marked Sent. It said No messages yet until the agent's log had it.
+- **Your agents are in sight when Bridge AI opens**: with four or more, Studio, Tools, Computer Use, Insights and Open Models start under More in the sidebar, as on a phone. Open or fold More yourself and it stays that way.
+- **The Agents board starts as one line** under a chat, at any window size, with Issues and the Agent Map in its ⋯. One you've opened, closed or resized stays as you left it.
+- **⌘1 to ⌘9 and Ctrl+Tab** go between tabs in the desktop app (Ctrl+1 to Ctrl+9 on Windows and Linux). ⌘9 is the last tab.
 - **Fixed**: Sonnet 5.5's cache reads cost $0.10 a million tokens in Usage, as Anthropic lists them. They were counted at twice that.
 - **A meeting that's recording is safe from updates**: updating, restarting, reloading, closing or quitting while a meeting records asks first. An update can wait until the meeting ends.
 - **On a phone, a finished meeting opens on its summary**, with its details and controls under one row.

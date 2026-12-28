@@ -910,6 +910,8 @@ const launchAgent = async (o) => {
       // (Its first message, for Chat made from its terminal: on its command line, or typed in once it's
       // up. One held for Conductor's setup is noted as it goes in, after it.)
       if (kind !== 'shell' && kind !== 'chat' && o.prompt && !hold && out?.paneId && !out.existing) termChat.noteSent(out.paneId, o.prompt, { opening: true, entered: begun })
+      // (Not one with more in it than you said, noteAs: its chat shows your words once its log has them.)
+      if (kind !== 'shell' && o.prompt && !hold && out?.paneId && !out.existing && (o.noteAs ?? o.prompt) === o.prompt) queue.opened(out.paneId, o.prompt)
       if (cd?.found && out) {
         out.conductor = { files: cd.config.files, port: Number(cd.vars.CONDUCTOR_PORT), needsOk: !!cd.needsOk, problems: cd.config.problems.length, setup: hold ? 'running' : null }
         if (hold) conductorSetup(out.paneId, cd.folder, { prompt: o.prompt })

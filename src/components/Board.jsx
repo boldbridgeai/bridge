@@ -318,7 +318,7 @@ export default function Board({ fleet, selected, onOpen, onOpenInHerdr, onMap, o
           </div>
         )}
         {/* Issues and the Agent Map under ⋯ (in ⌘K too): the filters are what's needed here. */}
-        {!minimized && !compact && (onIssues || onMap) && (
+        {!compact && (onIssues || onMap) && (
           <span className="menu-anchor">
             <button type="button" className="win-btn board-more" onClick={() => setMore(!more)} aria-label={t('More')} aria-haspopup="menu" aria-expanded={more} title={t('Issues and the Agent Map')}><Icon name="more" size={14} /></button>
             {more && <Menu onClose={() => setMore(false)} items={[

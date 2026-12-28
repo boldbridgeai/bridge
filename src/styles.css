@@ -386,6 +386,7 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .rail-nav-btn:hover { background: var(--pane); color: var(--ink); }
 .rail-nav-btn.on { background: var(--pane); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .rail-home .mc-needs { margin-left: auto; }
+.rail-more .caret { margin-left: auto; color: var(--ink-3); }
 .rail-nav-btn .rec-dot { margin-left: auto; width: 7px; height: 7px; }
 .mini-nav { position: relative; display: grid; place-items: center; width: 34px; height: 32px; border-radius: 9px; color: var(--ink-3); }
 .mini-nav:hover, .mini-nav.on { background: var(--pane); color: var(--ink); }
@@ -4209,6 +4210,8 @@ button.cb-main:focus-visible { outline: 2px solid var(--accent); outline-offset:
 @container (max-width: 560px) { .comp-wide { display: none; } }
 .menu.left { left: 0; right: auto; }
 .menu.up { top: auto; bottom: calc(100% + 6px); }
+/* (The Agents board as one line, at the foot of the window: its menu opens up, out of it.) */
+.board.is-min, .board-slot.min { overflow: visible; }
 /* On a phone every control in and around it is a whole 40px target. The row under what you write
    is +, the mic, the model and send; Working, with Stop (and Send now once there's something to
    send), and Uploading or Transcribing are the line over the box. The + and model menus are lists of

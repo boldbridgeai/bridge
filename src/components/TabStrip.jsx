@@ -8,6 +8,9 @@ import { t, tx } from '../i18n/index.js'
 import MoveFolder from './MoveFolder.jsx'
 import './tabstrip.css'
 
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+const inApp = () => !!window.bridgeApp || !!window.matchMedia?.('(display-mode: standalone)').matches
+
 // The tabs above the agents, as Chrome's are. Every tab stays on screen: they share the strip's
 // width, each as wide as the others (224px at most), and narrow evenly as more open, down to where a
 // few letters of each name still show; past that the tab on screen keeps its name and its × while the
@@ -195,6 +198,26 @@ export default function TabStrip({ ids, byId, active, side, focus, folded: folde
     return { ...g, head, folded: isFolded, shown: isFolded ? g.ids.filter((id) => id === active || id === side) : g.ids }
   })
   const order = shown.flatMap((g) => g.shown) // the tabs as the strip shows them
+  // ⌘1 to ⌘8 (Ctrl on Windows and Linux) show that tab, ⌘9 the last, and Ctrl+Tab the next (with
+  // Shift, the one before), as a browser's do. In the app only: in a browser they're the browser's
+  // own. A list open over the page keeps its numbers (the model picker's), and so does a dialog.
+  const keys = useRef(null)
+  keys.current = (e) => {
+    if (e.altKey || document.querySelector('.mpk, .modal-backdrop')) return
+    const tab = e.key === 'Tab' && e.ctrlKey && !e.metaKey
+    const n = !e.shiftKey && /^Digit[1-9]$/.test(e.code) && (MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) ? Number(e.code.slice(5)) : 0
+    if (!order.length || (!tab && !n)) return
+    const at = order.indexOf(focus === 'side' ? side : active)
+    const id = tab ? order[(at + (e.shiftKey ? -1 : 1) + order.length) % order.length] : n === 9 ? order.at(-1) : order[n - 1]
+    e.preventDefault(); e.stopPropagation()
+    if (id) onOpen(id)
+  }
+  useEffect(() => {
+    if (!inApp()) return undefined
+    const k = (e) => keys.current(e)
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [])
   const chipName = (g) => g.label || (g.own ? t('Unnamed group') : '')
 
   // ---------- how wide ----------

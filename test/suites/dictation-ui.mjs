@@ -252,6 +252,7 @@ try {
   ok(/Added to your message to payments/.test(said1 || ''), 'then where they went: the message to the agent they were said to', said1)
   await p.keyboard.type(', still typing')
   ok((await value()) === 'A note of my own, still typing', 'nothing of it in the chat on screen, and the cursor stays where you\'re typing', await value())
+  await p.locator('.board.is-min button[aria-label="Restore pane"]').click({ timeout: 5000 }).catch(() => {}) // (One line until it's opened.)
   ok((await p.locator('.rail .draft-mark').count()) === 1 && (await p.locator('.aline .draft-mark, .tile .draft-mark').count()) === 1, 'and payments has a pencil by its name in the lists: a message not sent')
   await sleep(500)
   await shot(p, `${tag}dictation-left`)

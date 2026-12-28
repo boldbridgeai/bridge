@@ -141,7 +141,7 @@ export function HandoffPanel({ agent, view: first, target, initialModel = '', in
       onClose()
       onNote?.(t('Handing over to {name}…', { name: toName }))
       carryDraft(agent.paneId, r.paneId)
-      setTimeout(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId } })), 1200)
+      window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: r.paneId } }))
     } catch (x) { setErr(x.message); setSending(false) }
   }
 

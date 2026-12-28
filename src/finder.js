@@ -165,8 +165,8 @@ export async function openThread(r, { openOn, carry }) {
   const out = await ask(r.machine, '/sessions/resume', { method: 'POST', body: { kind: r.kind, sessionId: r.sessionId, cwd: r.fullCwd || r.cwd, label: r.name, workspace: r.workspace } })
   if (!PANE_ID.test(out?.paneId || '')) throw new Error(t('{name} didn\'t say where it was opened.', { name: r.device || t('This computer') }))
   if ((r.machine || null) === (machineId || null)) carry?.(r.oldPaneId, out.paneId)
-  // (A moment for it to be listed; one already open is there.)
-  if (!out.already) await new Promise((ok) => setTimeout(ok, 1200))
+  // (On another computer, a moment for it to be listed; here it opens as soon as it is, App.jsx openAgent.)
+  if (!out.already && (r.machine || null) !== (machineId || null)) await new Promise((ok) => setTimeout(ok, 1200))
   return openOn(r.machine, out.paneId, say)
 }
 export const cantResume = (r) => (r.cant === 'folder' ? t('Its log doesn\'t say which folder it ran in, so it can\'t be resumed from here.') : t('{agent} can\'t resume a conversation, so it can only be read about here.', { agent: r.kindLabel || t('Agent') }))

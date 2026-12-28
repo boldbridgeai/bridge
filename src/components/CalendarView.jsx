@@ -227,7 +227,7 @@ function EventDetail({ e, color, now, onClose, onOpenAgent }) {
     try {
       const out = await api('/calendar/prep', { method: 'POST', body: e })
       setMsg(t('Prep agent started in the Meetings space'))
-      if (out.paneId && onOpenAgent) setTimeout(() => onOpenAgent(out.paneId), 1200)
+      if (out.paneId) onOpenAgent?.(out.paneId)
     } catch (x) { setMsg(x.message) } finally { setBusy(false) }
   }
   const start = new Date(e.start)

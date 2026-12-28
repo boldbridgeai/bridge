@@ -218,6 +218,7 @@ const SUITES = [
   // one made whole, one from before tiles carried over, tiles adding themselves once, the grid's
   // columns); then drag, resize, the keyboard, hide and add in the app, packed densely, at five widths,
   // kept per computer and per phone; and the sidebar's pins.
+  { name: 'quick-open', build: 'dist', browser: true, covers: [/^src\/components\/(Rail|TabStrip|Board|Home|NewAgent|Console)\.jsx$/, /^src\/(App\.jsx|finder\.js|styles\.css)$/, /^server\/queue\.js$/] },
   { name: 'fewer-buttons', build: 'dist', browser: true, covers: [/^src\/screenActions\.js$/, /^src\/components\/(Console|Composer|Board|Palette|NeedsHome|Rail)\.jsx$/, /^src\/components\/meetings\/(Meetings|TranscribeFiles)\.jsx$/, /^src\/components\/(needshome|meetings\/meetings)\.css$/, /^src\/App\.jsx$/, /^src\/styles\.css$/] },
   { name: 'home-tiles', build: 'dist', browser: true, minutes: 6, covers: [/^shared\/homelayout\.js$/, /^server\/(home|index)\.js$/, /^src\/components\/tiles\/(Grid|tiles|parts)\.jsx?$/, /^src\/components\/tiles\/home\.css$/, /^src\/components\/(NeedsHome|Rail|Home)\.jsx$/, /^src\/App\.jsx$/] },
   // Widgets you make (shared/widgets.js, server/widgets.js, tiles/Widgets.jsx): the schema fuzzed, made

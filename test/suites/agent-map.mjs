@@ -237,6 +237,7 @@ try {
   // Its header and its card on the Agents board say Ledger too, not the shell's path (Windows CI:
   // "Administrator: C:\Windows\System32\…\powershell.exe" on every card).
   const head = await until(async () => { const x = await s.p.locator('.console .console-title').first().innerText().catch(() => ''); return x && x }, 8000)
+  await s.p.locator('.board.is-min button[aria-label="Restore pane"]').click({ timeout: 5000 }).catch(() => {}) // (One line until it's opened.)
   const tile = await until(async () => { const x = await s.p.locator('.board .tile-title', { hasText: /Ledger|Administrator/ }).first().innerText().catch(() => ''); return x && x }, 8000)
   ok(head === 'Ledger' && tile === 'Ledger', "Ledger's header and its card say Ledger, not the shell's path", { head, tile })
   await s.p.reload()
