@@ -97,6 +97,8 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **Only you can keep a phone or a computer that pairs**: in the Bridge AI app's own window, or on a phone you already keep. On a server with no app, its own page can. Phones and computers you've kept already stay kept.
 - **Keep is offered where it works**: a phone you've kept can keep or turn away a new device, a browser tab says where to do it, and on a computer with no app `bridge-ai pair` asks, or `bridge-ai phones keep <name>` does it later.
 - **A new device that uses the name of one you have** is pointed out, and a pairing code shows only where it was asked for.
+- **A device that paired with a code you didn't ask for in Bridge AI** says so before you keep it, and your own code goes on working.
+- **Settings that turn on the screen, sharing or bots** take only on or off.
 - **A backup's settings** go through the same checks as Settings.
 - **Computer Use**: `@screen` gives an agent the screen only from your own words. In the name of a file, an email or a meeting you add with @, in a comment that quotes an agent's change, in quotation marks, in a block of code, or in a program's message that you send again, it gives nothing. The message box says so.
 - **Computer Use**: "Using this screen for this task" goes from an agent's view as soon as the agent lets go of the screen.
