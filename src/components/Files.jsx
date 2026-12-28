@@ -1033,6 +1033,8 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
   const stack = !!beside && (!boxW || boxW < 760)
   const narrow = !stack && boxW > 0 && boxW < 640
   useEffect(() => { setSel(null) }, [pane])
+  // One that's no longer changed (committed or undone, here or by the agent) isn't left showing as new.
+  useEffect(() => { if (sel && data?.repo && !data.files.some((f) => f.path === sel)) setSel(null) }, [data, sel])
   useEffect(() => { if (!sel && !narrow && boxW && data?.files?.length) setSel(data.files[0].path) }, [data, sel, narrow, boxW])
   if (error) return <div className="viewer-empty"><p>{error}</p></div>
   if (!data) return <div className="pad"><div className="skeleton-rows"><div /><div /></div></div>

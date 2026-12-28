@@ -177,7 +177,8 @@ await part('the folder summary (places.js)', async () => {
   const r = hostile(repo(path.join(U, 'places')), M)
   work(r)
   const s = (await summary([r]))[r]
-  ok(s?.branch === 'main' && s.dirty === 4 && s.root === fs.realpathSync(r), 'its branch and its four changes, with every program its settings name there', s)
+  const listed = (await files.gitStatus(r)).files.length
+  ok(s?.branch === 'main' && listed > 4 && s.dirty === listed && s.root === fs.realpathSync(r), 'its branch and as many changes as Changes lists, with every program its settings name there', { s, listed })
   ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
 })
 

@@ -1,6 +1,6 @@
 // What reading each agent's folder costs (BR-456): its branch and how many files changed, in the
 // sidebar and on its Changes button (server/places.js, src/folders.js), with a stand-in Claude Code
-// in fifteen folders, in the browser named by BRIDGE_TEST_BROWSER.
+// in fourteen folders, in the browser named by BRIDGE_TEST_BROWSER.
 //   Sums: how long until a repository's next look: longer the longer the last one took, and while
 //   nothing changes; soon after an agent there stopped working.
 //   The server: one look for a repository however many agents are in it, and windows ask; two at
@@ -15,7 +15,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { startKit, checks, until, sleep, browser, page, TEST } from '../lib/harness.mjs'
-import { waitOf } from '../../server/places.js'
+import { folders, waitOf } from '../../server/places.js'
+import { snapshot } from '../../server/perf.js'
 
 const { ok, done } = checks('git-cost')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
@@ -51,11 +52,15 @@ for (const f of ['new/one.js', 'new/two.js', 'src/three.js']) write(shop, f)
 git(shop, 'mv', 'docs/plan.md', 'src/plan é.md')
 const fresh = repo('fresh', [])
 write(fresh, 'first.txt')
-// (Not in the kit's home, which is inside this repository.)
+// In no repository. (The kit's home is inside this one.)
 const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-git-cost-')))
+{
+  const r = await folders([{ id: 'a', cwd: plain }, { id: 'b', cwd: path.join(plain, 'gone') }])
+  ok(r.folders.a === null && r.folders.b === null && !r.later && !snapshot().tallies.gitLooks, 'a folder in no repository, or not there: said so, with no git run', r)
+}
 const elsewhere = repo('elsewhere')
 git(elsewhere, 'config', 'core.worktree', plain)
-const places = [shop, path.join(shop, 'src'), path.join(shop, 'docs'), shop, fresh, plain, elsewhere, ...Array.from({ length: 8 }, (_, i) => repo(`project-${i + 1}`))]
+const places = [shop, path.join(shop, 'src'), path.join(shop, 'docs'), shop, fresh, elsewhere, ...Array.from({ length: 8 }, (_, i) => repo(`project-${i + 1}`))]
 fs.mkdirSync(path.join(shop, 'docs'), { recursive: true })
 const REPOS = 11 // of them, in a repository: shop, fresh, elsewhere and the eight
 
@@ -75,14 +80,13 @@ try {
     // Six windows at once, until each folder's in.
     await until(async () => { r = (await Promise.all(Array.from({ length: 6 }, () => ask())))[0]; return !r.later }, 60000, 200)
     const n = await tallies()
-    ok(n.gitLooks === REPOS, `fifteen agents in eleven repositories, six windows asking: one look for each repository`, n)
+    ok(n.gitLooks === REPOS, `fourteen agents in eleven repositories, six windows asking: one look for each repository`, n)
     ok(n.gitAtOnce >= 1 && n.gitAtOnce <= 2, 'two at a time at most', n)
     const lists = await Promise.all(agents.map((x) => kit.api(`/agents/${x}/git`)))
     const wrong = agents.map((x, i) => ({ folder: path.relative(code, places[i]), said: r.folders[x]?.dirty ?? null, listed: lists[i].repo ? lists[i].files.length : null })).filter((x) => x.said !== x.listed)
     ok(!wrong.length && r.folders[agents[0]].dirty === 5 && r.folders[agents[1]].dirty === 3, 'each count is what that agent\'s Changes lists', { wrong, shop: r.folders[agents[0]], src: r.folders[agents[1]] })
     ok(r.folders[agents[4]].branch === 'main' && r.folders[agents[4]].dirty === 1, 'no commits yet: its branch, and its one new file', r.folders[agents[4]])
-    ok(r.folders[agents[5]] === null, 'a folder in no repository: said so')
-    ok(r.folders[agents[6]].skipped === 'elsewhere' && r.folders[agents[6]].dirty == null, 'changes that weren\'t read: why, and no count', r.folders[agents[6]])
+    ok(r.folders[agents[5]].skipped === 'elsewhere' && r.folders[agents[5]].dirty == null, 'changes that weren\'t read: why, and no count', r.folders[agents[5]])
     const none = await ask(['nobody', '../..'])
     ok(!Object.keys(none.folders).length, 'only agents and terminals open here are looked at', none)
     await tallies(true)
@@ -99,14 +103,15 @@ try {
     await sleep(14_500)
     await tallies(true)
     let r
-    await until(async () => { r = await ask([agents[7]]); return (await tallies()).gitLooks > 0 && !r.later }, 60000, 1000)
-    ok(r.folders[agents[7]]?.dirty === 0, 'its folder is read while another git holds the lock', r.folders[agents[7]])
+    await until(async () => { r = await ask([agents[6]]); return (await tallies()).gitLooks > 0 && !r.later }, 60000, 1000)
+    ok(r.folders[agents[6]]?.dirty === 0, 'its folder is read while another git holds the lock', r.folders[agents[6]])
     ok([fs.readFileSync(index).toString('base64'), fs.statSync(index).mtimeMs].join() === was && fs.existsSync(`${index}.lock`), 'and neither its index nor the lock is touched')
     fs.rmSync(`${index}.lock`)
   })
 
   await part('the page', async () => {
-    const asks = []
+    const asks = [], began = Date.now()
+    const when = () => asks.map((a) => `${((a.at - began) / 1000).toFixed(1)} s: ${a.of.length}${a.back ? ', back' : ''}`)
     const w = await page(b, kit.url, { width: 1280, height: 620, before: (ctx) => ctx.route(/\/api\/folders/, (r) => { asks.push({ at: Date.now(), of: decodeURIComponent(new URL(r.request().url()).searchParams.get('of') || '').split(','), back: /back=1/.test(r.request().url()) }); return r.continue() }) })
     const { p } = w
     const hide = (on) => p.evaluate((on) => { Object.defineProperty(document, 'hidden', { value: on, configurable: true }); Object.defineProperty(document, 'visibilityState', { value: on ? 'hidden' : 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, on)
@@ -119,7 +124,7 @@ try {
     ok(before > 0 && before <= shown && before < places.length - 2, `a short window: only the agents in sight are asked for (${before} of ${places.length})`, { shown, before })
     ok(asks.every((a) => a.of.length === new Set(a.of).size) && asks.length <= 5, 'each once, all in one request', asks.map((a) => a.of.length))
     await p.locator('.tab-row').last().scrollIntoViewIfNeeded()
-    ok(await until(async () => of().size > before, 5000, 100), 'scrolled to the others: they\'re asked for then', { before, now: of().size })
+    ok(await until(async () => of().size > before, 5000, 100), 'scrolled to the others: they\'re asked for then', { before, now: of().size, asked: when(), now_s: (Date.now() - began) / 1000 })
     ok(await until(async () => (await p.locator('.tab-row').last().locator('.git-bit').count()) === 1, 10000, 200), 'and show their branch')
     ok(await until(async () => /5/.test(await p.locator('[data-beside="changes"]:visible').first().innerText()), 10000, 200), 'the Changes button has its count')
 
@@ -129,7 +134,7 @@ try {
     await sleep(17_000)
     ok(asks.length === at, 'the window hidden: nothing asked for in 17 seconds', asks.slice(at))
     await hide(false)
-    ok(await until(async () => asks.length > at, 2000, 50) && asks[at]?.back, 'back in view: asked for at once')
+    ok(await until(async () => asks.length > at, 2000, 50) && asks[at]?.back, 'back in view: asked for at once', { asked: when(), at, now_s: (Date.now() - began) / 1000 })
 
     await p.locator('[data-beside="changes"]:visible').first().click()
     const panel = p.locator('aside.beside:visible')

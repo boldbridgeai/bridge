@@ -31,7 +31,11 @@ async function ask(back) {
   asking = true
   asked = Date.now()
   let r = null
-  try { r = await api(`/folders?of=${[...by.values()].map(encodeURIComponent).join(',')}${back === true ? '&back=1' : ''}`) } catch { /* asked again below */ }
+  // (One whose answer's lost on the way is given up, or nothing would be asked for again.)
+  const c = new AbortController()
+  const late = setTimeout(() => c.abort(), 30_000)
+  try { r = await api(`/folders?of=${[...by.values()].map(encodeURIComponent).join(',')}${back === true ? '&back=1' : ''}`, { signal: c.signal }) } catch { /* asked again below */ }
+  clearTimeout(late)
   asking = false
   let changed = false
   if (r?.folders) {
