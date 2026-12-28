@@ -7,7 +7,7 @@
 //                         when its first word starts and its last one ends (performance.now()), at once.
 //     noise(kind)         'cough' | 'click' | 'mhm' (heard as "Mhm.") | 'fan' (goes on; fan(false) ends it)
 //     leak                how much of what the page plays gets back into the microphone (0 to 1), as with a speaker
-//                         and no headset; mishears: what speech to text makes of that when nobody's talking
+//                         and no headset: over 0.1, speech to text hears its words too
 //     aec                 what the microphone says of its echo cancelling (true)
 //     sttMs, liveMs, stt  how long speech to text takes; stt: 'fail' and it can't
 //     out                 [{ at, on }]: the page's sound starting and stopping (performance.now(), within 10 ms)
@@ -51,7 +51,7 @@ function wav(text) {
 
 function inPage(o) {
   if (!window.MediaDevices) return // (the blank page a tab starts on)
-  const T = window.__talk = { ...o, stt: 'ok', mishears: '', out: [], times: [], asked: [], words: [] }
+  const T = window.__talk = { ...o, stt: 'ok', out: [], times: [], asked: [], words: [] }
   const now = () => performance.now()
   const list = o.system.map((name) => ({ name, voiceURI: `com.apple.voice.compact.en-US.${name}`, lang: 'en-US', localService: true, default: true }))
   T.device = []
@@ -183,9 +183,25 @@ function inPage(o) {
   T.fan = (on) => { if (on) T.noise('fan'); else { fan?.stop(); fan = null } }
 
   // The words said within a stretch of sound, as speech to text writes them.
+  // (The page's own, by how far into each piece it was; yours are the louder.)
+  const texts = []
+  const played = []
+  const begin = AudioBufferSourceNode.prototype.start
+  const finish = AudioBufferSourceNode.prototype.stop
+  AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, ...rest) {
+    const x = this.context !== ac && texts.find((y) => Math.abs(y.secs - this.buffer?.duration) < 0.0005)
+    if (x) { this.__p = { ...x, zero: now() + (Math.max(0, when - this.context.currentTime) - offset) * 1000, from: now() + Math.max(0, when - this.context.currentTime) * 1000, to: Infinity }; played.push(this.__p) }
+    return begin.call(this, when, offset, ...rest)
+  }
+  AudioBufferSourceNode.prototype.stop = function (when = 0) { if (this.__p) this.__p.to = now() + Math.max(0, when - this.context.currentTime) * 1000; return finish.call(this, when) }
+  const its = (from, to) => played.flatMap((p) => {
+    let at = 0
+    return p.text.split(' ').flatMap((w) => { const m = p.zero + (at + w.length / 2) / p.text.length * p.secs * 1000; at += w.length + 1; return m > Math.max(from, p.from) && m < Math.min(to, p.to) ? [w] : [] })
+  }).join(' ')
+  T.reading = () => played.find((p) => now() >= p.from && now() < Math.min(p.to, p.zero + p.secs * 1000))?.text || ''
   const within = (from, to) => {
-    const said = T.words.filter((x) => { const m = (x.from + x.to) / 2; return m > from && m < to }).map((x) => x.w).join(' ')
-    if (!said) return T.sounding() || T.leak > 0.1 ? T.mishears : ''
+    const said = T.words.filter((x) => { const m = (x.from + x.to) / 2; return m > from && m < to }).map((x) => x.w).join(' ') || (T.leak > 0.1 ? its(from, to) : '')
+    if (!said) return ''
     return said[0].toUpperCase() + said.slice(1) + (/[.!?]$/.test(said) ? '' : '.')
   }
   const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'Content-Type': 'application/json' } })
@@ -211,6 +227,11 @@ function inPage(o) {
       return json({ live: true, text: within(live[l[1]], at) })
     }
     if (/\/api\/talk\/times/.test(u)) T.times.push(JSON.parse(init.body))
+    if (/\/api\/voice\/speak/.test(u) && init.method === 'POST' && !/"warm"/.test(init.body)) {
+      const r = await real.apply(this, arguments)
+      if (r.ok) texts.push({ text: JSON.parse(init.body).text, secs: ((await r.clone().arrayBuffer()).byteLength - 44) / 2 / 22050 })
+      return r
+    }
     return real.apply(this, arguments)
   }
 }

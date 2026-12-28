@@ -106,7 +106,7 @@ export async function playSound(buffer, { from = 0 } = {}) {
   const start = Math.max(from, c.currentTime + 0.005)
   begin(start, 0)
   return {
-    start, done,
+    start, done, seconds: buffer.duration,
     get end() { return at + buffer.duration },
     heard: () => share(stopped ?? paused ?? c.currentTime),
     stop() {
@@ -166,5 +166,7 @@ export function justPlayed(back = 0.4) {
   }
   return most
 }
+// How long after it's played the sound is heard, seconds (a wireless speaker's can be a quarter of one).
+export const lag = () => ctx?.outputLatency || 0
 // How loud it is right now, for the card's moving bars.
 export const playingNow = () => justPlayed(0.06)

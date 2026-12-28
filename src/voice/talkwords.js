@@ -82,22 +82,23 @@ export const saysNod = (s) => says(NOD, s)
 export const saysDo = (s) => DO.test(`${plain(s)} `)
 export const saysReply = (s) => REPLY.test(plain(s))
 
-// Whether words heard while it spoke are its own, come back through the microphone: most of them, in order, in
-// what it has just been reading. (A few words could be you asking about them, or taking them up: "approve the
-// migration" is yours; least: how many are enough to say.)
-export function sameWords(heard, said, least = 5) {
+// Whether words are among those just read aloud, in order: all of one or two, all but one of three or four, most
+// of more (speech to text gets some wrong, and the last may have been cut off in the middle: its start is enough).
+// What that says of who said them is for converse.js.
+export function sameWords(heard, said) {
   const cut = (x) => plain(x).split(' ').filter(Boolean)
   const a = cut(heard)
   const b = cut(said)
-  if (a.length < least || !b.length) return false
+  if (!a.length || !b.length) return false
+  const same = (w, x, last) => w === x || (last && w.slice(0, 2) === x.slice(0, 2) && w.length > 1 && w.length <= x.length)
   let best = 0
   for (let i = 0; i < b.length; i++) {
     let hit = 0
     let j = i
-    for (const w of a) { const k = b.indexOf(w, j); if (k >= 0 && k - j <= 3) { hit++; j = k + 1 } }
+    a.forEach((w, n) => { const k = b.findIndex((x, m) => m >= j && m - j <= 3 && same(w, x, n === a.length - 1)); if (k >= 0) { hit++; j = k + 1 } })
     if (hit > best) best = hit
   }
-  return best / a.length >= 0.7
+  return best >= (a.length < 3 ? a.length : a.length < 5 ? a.length - 1 : a.length * 0.7)
 }
 
 const says = (set, s) => { const w = plain(s); return !!w && Object.values(set).some((r) => r.test(w)) }

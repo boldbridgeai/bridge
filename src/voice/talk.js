@@ -116,6 +116,22 @@ const cid = () => `talk-${Date.now().toString(36)}${Math.random().toString(36).s
 // Talk going down (a button, the key, a tab held): the card, the voice stopped, listening. In a conversation, it
 // breaks in. Let go again, it's one question; only tapped, a conversation.
 let pressed = 0 // when, while it's down in a conversation
+// Everything read aloud goes through here, as a microphone that's on may hear it, and what's said through Talk
+// counts as yours. In a conversation the microphone expects it (converse.js: its own words are told from yours, and
+// it's quiet while you talk). Listening by itself for "stop": that ends first, and begins again after. You talking
+// (Talk held, or a dictation anywhere), or a meeting being recorded: nothing's read. Whether it was.
+function aloud(what, opts) {
+  if (!st.voice || !canSay()) return false
+  dropFollow()
+  voice.add(what, opts)
+  return true
+}
+function canSay() {
+  if (meeting) return false
+  const m = micState()
+  return !!conv || m.target?.auto || (m.phase !== 'opening' && m.phase !== 'listening')
+}
+
 let closing = null
 export function talkPress(at = Date.now()) {
   clearTimeout(closing)
@@ -132,7 +148,7 @@ export function talkPress(at = Date.now()) {
 // others say there isn't said to the Chief of Staff). Then it listens until it's pressed again, for one question.
 let meeting = false
 const talksOn = () => cfg.follow !== false && !meeting
-export function setTalkMeeting(on) { meeting = !!on; conv?.pause(on ? 'meeting' : null) }
+export function setTalkMeeting(on) { meeting = !!on; if (on) stopVoice(); conv?.pause(on ? 'meeting' : null) }
 function startTalking(pcm) {
   if (!st.open) openCard()
   const c = converse({
@@ -143,7 +159,7 @@ function startTalking(pcm) {
     ask, chief: () => st.chief, lang,
     working: () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0,
     sends: () => st.sends,
-    stopSends: () => { stopSends(); voice.add(t('Stopped.'), { first: true }) },
+    stopSends: () => { stopSends(); aloud(t('Stopped.'), { first: true }) },
     waitSends: () => waitFor(st.sends),
     stopVoice: hush,
     say: set,
@@ -223,10 +239,9 @@ export function stopSends(id = null) {
 }
 // Again: the answer (or the report) once more, the listening for a follow-up stopped first.
 export function sayAgain() {
-  dropFollow()
   voice.stop()
   const ear = forEar(st.report || st.answer, t('There\'s more in the chat.'), { lang: lang(), max: SAY_MAX }).trim()
-  if (ear) voice.add(ear)
+  if (ear) aloud(ear)
 }
 
 // The words, once they're in (dictation/controller.js deliver).
@@ -237,7 +252,7 @@ async function heard(text, said) {
   if (st.sends.length && saysStop(text)) {
     const ids = st.sends.map((s) => s.id)
     await Promise.all(ids.map((id) => talkSend(id, 'stop')))
-    voice.add(t('Stopped.'), { first: true })
+    aloud(t('Stopped.'), { first: true })
     return
   }
   if (saysEnd(text)) { endTalk(); return }
@@ -333,7 +348,7 @@ function answered(a, chief) {
   if (turn.idle >= 2 && a.texts.length) {
     turn.done = true
     // (Some of it isn't for the ear, code or a table or the end of a list: said where it is, once.)
-    if (left && !turn.muted && st.voice) voice.add(turn.heard ? t('There\'s more in the chat.') : t('The answer is in the chat.'))
+    if (left && !turn.muted) aloud(turn.heard ? t('There\'s more in the chat.') : t('The answer is in the chat.'))
     set({ phase: 'answered', doing: null, ...(chief?.status === 'blocked' ? { note: t('The Chief of Staff needs an answer from you in its chat.') } : {}) })
     if (later.length) { turn = later.shift(); turn.at = Date.now(); set({ phase: 'answering' }) }
     if (conv) conv.changed()
@@ -348,7 +363,8 @@ function sayPart(list) {
     turn.heard += x.text.length
     out.push(x)
   }
-  if (out.length) voice.add(out)
+  // (You're talking: it's in the card, as an answer you talk over is.)
+  if (out.length && !aloud(out)) { turn.muted = true; if (meeting) set({ note: t('A meeting is being recorded, so the answer is shown here, not read aloud.') }) }
 }
 
 // Once all of it has been heard, after one question: a send waiting, listened for "stop" till it goes; else
@@ -392,11 +408,12 @@ function sendsNow(list) {
     if (announced.has(s.id)) continue
     if (!st.open || !st.voice) { announced.add(s.id); continue }
     waitFor([s])
-    // (Cut off before it was said: said again.)
+    // (Not said in a meeting: held as long as it can be, 30 s, with Stop in the card, and said if the meeting ends first.)
+    if (meeting) continue
+    // (Cut off before it was said, or you were talking: said again, once it can be.)
     if (saying.has(s.id) && voice.busy()) continue
     saying.add(s.id)
-    dropFollow()
-    voice.add(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, { first: true, began: () => { announced.add(s.id); waited.delete(s.id); waitFor([s]) } })
+    aloud(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, { first: true, began: () => { announced.add(s.id); waited.delete(s.id); waitFor([s]) } })
   }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle' && !m.target.auto) waitFor(list)
@@ -423,8 +440,7 @@ function reports(list, chief) {
     if (!short) continue
     if (!st.open) { set({ open: true, lone: true, heard: '', answer: '', phase: 'answered' }); loop() }
     set({ report: short })
-    if (st.voice) voice.add(short)
-    else afterSpeaking()
+    if (!aloud(short)) afterSpeaking()
   }
 }
 
@@ -437,3 +453,6 @@ onMic(() => {
   if (on && voice.busy() && !m.target?.auto) stopVoice()
   if (st.follow && m.phase !== 'idle' && !(on && m.target?.auto)) set({ follow: false })
 })
+    // (You're talking, or it's being turned into text, or its answer is still to come: at the next look.)
+    const m = micState()
+    if (!meeting && (!canSay() || (m.target?.kind === 'talk' && m.phase === 'working') || conv?.talking() || st.phase === 'asking')) return

@@ -14,9 +14,10 @@
 //
 // Never itself. The voice is this page's own sound, which the browser takes out of the microphone
 // (echoCancellation); what's left of it is measured as it speaks (leak), and a voice has to be well over that to
-// count. Words that are its own, come back, are dropped. Where the browser can't take it out (it says so; or the
-// device's own voices are reading, which aren't the page's sound; or it has heard itself twice), it listens only
-// once it has finished speaking, and the card says that Talk or Esc breaks in.
+// count. What gets past that is told by its words and its end: the ones just read aloud, over as soon as the voice
+// went quiet, are its own and dropped; yours go on after it (take up its words if you like). Where the browser
+// can't take it out (it says so; or the device's own voices are reading, which aren't the page's sound; or it has
+// heard itself twice), it listens only once it has finished speaking, and the card says that Talk or Esc breaks in.
 //
 // Who answers. A question goes first to the quick answers (server/talkquick.js), asked as soon as the words
 // sound finished, a little before the turn is sure to be over; nothing of theirs is said until it is. What they
@@ -33,7 +34,7 @@ import { wordsOf, keepSaid, needSetup, liveOk, liveWords, screenNow } from '../d
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
 import { howDone, quietAfter, saysNod, saysDo, saysReply, saysEnd, saysStop, sameWords } from './talkwords.js'
 import { spoken } from './ear.js'
-import { justPlayed } from './player.js'
+import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms
 const PAUSE = 150 // ms of quiet before what's been said so far is turned into text
@@ -43,6 +44,8 @@ const QUIET_MS = 50_000 // nothing said by anyone: the card says it's about to e
 const LEAVE_MS = 10_000 // ...for this long, then it does
 const AWAY_MS = 5 * 60_000 // muted, or waiting for a meeting to end
 const QUICK_MS = 2600 // the most a quick answer's first words are waited for
+const PLAYED_MS = 2500 // how far back what it read may still be coming in
+const TAIL = 0.45 * RATE // ...and how long after it went quiet: the room, the microphone and the sound card
 const OVER = 2.5 // a voice over its own has to be this many times what's left of it in the microphone
 const LEARN = 400 // ms of its voice heard before what's left of it is known
 const LOST_MS = 4000 // no sound from the microphone at all
@@ -91,6 +94,7 @@ export function converse(o) {
   let quick = false // quick answers to be had
   let reading = null // the quick answer being read: its exchange
   let leaks = 0
+  let ended = -Infinity // the sound's time as it last went quiet
   const talked = [] // [{ you, it, by, heard, at, sounded }]
   let toQuick = 0 // how many of those each has been told of
   let toChief = 0
@@ -188,7 +192,8 @@ export function converse(o) {
   // ---------- Your turn ----------
   function begin() {
     // (over: it was speaking, so what this is decides whether it goes on.)
-    turn = { over: voice.busy(), at: performance.now(), prefix: '', words: '', shown: '', asked: -1, known: -1, need: Infinity, real: !voice.busy() && !reading && !o.working(), quick: null, ms: 0, blob: null, failed: 0, pcm: [] }
+    const was = voice.busy() && !voice.held()
+    turn = { over: voice.busy(), played: voice.lately(PLAYED_MS), silent: (was ? hearing.at() : ended) + lag() * RATE, at: performance.now(), prefix: '', words: '', shown: '', asked: -1, known: -1, need: Infinity, real: !voice.busy() && !reading && !o.working(), quick: null, ms: 0, blob: null, failed: 0, pcm: [] }
     voice.hold()
     o.waitSends()
     leaving = null
@@ -248,7 +253,7 @@ export function converse(o) {
     me.need = !whole ? PAUSE : nod ? 350 : quietAfter(whole)
     if (whole && !nod) me.real = true
     // (Sounds finished: asked now, so its answer is on its way while the pause runs.)
-    if (whole && !nod && howDone(whole) === 'done' && forQuick(whole)) me.quick = { words: whole, id: askQuick(whole) }
+    if (whole && !nod && howDone(whole) === 'done' && forQuick(whole) && !its(me, whole)) me.quick = { words: whole, id: askQuick(whole) }
     show()
   }
   function dropTurn() {
@@ -262,17 +267,17 @@ export function converse(o) {
   }
   // It wasn't a turn: it goes on where it was.
   function carryOn() { const e = talked.at(-1); if (e && voice.busy()) e.heard = null; dropTurn(); voice.go(); last = Date.now(); show() }
-  // What it has said lately, as far as it may still be in the microphone.
-  const itsWords = () => [talked.at(-2)?.it, talked.at(-1)?.it, voice.current()].filter(Boolean).join(' ')
+  // Whether it's its own voice, come back: the words it had just read, and none after it went quiet.
+  const its = (me, words) => !held && !!me.played && hearing.last() - me.silent <= TAIL && !saysStop(words) && sameWords(words, me.played)
   function finish(me, quiet) {
     const words = me.words
     if (!words) { carryOn(); return }
+    if (its(me, words)) {
+      if (++leaks >= 2) half = 'heard'
+      carryOn()
+      return
+    }
     if (me.over) {
-      if (sameWords(words, itsWords(), leaks ? 3 : 5)) {
-        if (++leaks >= 2) half = 'heard'
-        carryOn()
-        return
-      }
       // (It had just asked something: "yes" is the answer, not a nod.)
       if (saysNod(words) && !/[?？]\s*$/.test(talked.at(-1)?.it || '')) { carryOn(); return }
     } else if ((reading || o.working()) && saysNod(words)) { carryOn(); return }
@@ -442,7 +447,8 @@ export function converse(o) {
 
   return {
     id, attach, again, sounded, show,
-    changed() { last = Date.now(); show() }, // (the voice began or ended, an answer came)
+    talking: () => !!turn || held,
+    changed() { last = Date.now(); if (!voice.busy()) ended = hearing.at(); show() }, // (the voice began or ended, an answer came)
     mute(on) { muted = on; if (on) { dropTurn(); voice.go(); hearing.reset() } last = Date.now(); show() },
     pause(why) { if (paused === why) return; paused = why; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation') { cutOff(); o.stopVoice() } else voice.go() } last = Date.now(); show() },
     stay() { last = Date.now(); leaving = null; show() },

@@ -194,10 +194,10 @@ const STATE = { listening: tx('Listening'), thinking: tx('Thinking'), speaking: 
 function convLine(s, c) {
   if (s.ended === 'quiet') return t('It was quiet for a while, so the microphone is off.')
   if (c.lost) return c.lost
-  if (c.paused === 'meeting') return t('A meeting is being recorded, so it isn\'t listening. It goes on when the meeting ends.')
+  if (c.paused === 'meeting') return t('A meeting is being recorded, so it isn\'t listening or reading aloud.')
   if (c.paused) return t('You\'re dictating. It goes on after.')
   if (c.leaving != null) return t('Quiet for a while. Ending in {n} s.', { n: c.leaving })
-  if (s.sends.length) return t('About to send. Say "stop" to cancel it.')
+  if (s.sends.length) return c.muted || (c.half && c.state === 'speaking') ? t('About to send. Press Stop to cancel it.') : t('About to send. Say "stop" to cancel it.')
   if (s.phase === 'error') return s.error
   if (c.state === 'thinking') return s.queued ? t('It\'s finishing something first; yours is next.') : doingLine(s.doing) || t('You can go on talking.')
   if (c.state === 'speaking') return c.half ? t('Press Talk or Esc to break in.') : t('Talk any time to break in.')

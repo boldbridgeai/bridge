@@ -1431,7 +1431,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} agentAt={(id) => agentIn(fleetRef.current, id)} list />}
       {/* Talk to Chief of Staff (voice/Talk.jsx): its key anywhere here, and its card over whatever's on screen. */}
       {!cloudOnly && <TalkKeys conf={conf?.talk} />}
-      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} keys={conf?.talk} sends={fleet?.talkSends} meeting={!!meetings?.rec} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
+      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} keys={conf?.talk} sends={fleet?.talkSends} meeting={!!meetings?.rec && !meetings.rec.paused} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}

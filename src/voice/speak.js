@@ -139,6 +139,7 @@ export function usePlain(h = here()) { const v = plain(h); if (v) setPrefs({ voi
 const PAUSE = 0.28
 const PAUSE_PARA = 0.5
 const AHEAD = 2 // sentences made while one is heard
+const NEAR = 12 // characters
 const FAILED_MS = 60_000 // the natural voice not tried again this long after it stopped working
 
 let failedAt = 0
@@ -180,7 +181,8 @@ export function unlock(c = choice()) {
 // what's about to be sent. add(what, { first }): text, or sentences ([{ text, para }], ear.js); first: next, before the rest.
 // stop() at once, the rest dropped; busy(). heard(): what's been heard since it last began, word for word as
 // it was said (a sentence cut short: the part that was). voice: read with this one rather than the one picked (Settings' samples).
-// choose(): which voice, when none is given. add's began(): as the first of it is heard. current(): what's heard now; device():
+// choose(): which voice, when none is given. add's began(): as the first of it is heard. lately(ms): the words
+// read aloud in the last that many ms, about; device():
 // whether the device's own voice reads, which isn't the page's sound (the microphone's echo cancelling can't tell it).
 // hold(): quiet at once, its place kept, and nothing new begun, till go() (a conversation's, as someone starts
 // to talk: converse.js); held().
@@ -196,6 +198,8 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
   let said = []
   let making = null
   let own = false // the device's own voice reads: not the page's sound
+  const log = [] // the last few things read: { text, heard(), secs, end (performance.now(), once over) }
+  const noted = (text, s) => { const x = { text, heard: s.heard, secs: s.seconds || text.length / 15, end: null }; log.push(x); if (log.length > 6) log.shift(); s.done.then(() => { x.end ??= performance.now() }) }
   const state = (x, stopped = false) => { if (x !== on) { on = x; onState(x, stopped) } }
   // (Each asked for once the one before is in: asked for together, the second could be made first, and
   // the first heard later for it.)
@@ -253,6 +257,7 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
           const s = await playSound(sound, { from: end ? end + (x.para ? PAUSE_PARA : PAUSE) : 0 })
           if (me !== run) { s.stop(); return }
           now = { text: x.text, heard: s.heard, stop: s.stop, pause: s.pause, resume: s.resume, begun: x.began ? [x.began] : [] }
+          noted(x.text, s)
           if (wait) s.pause(); else begun()
           await s.done
           if (me !== run) return
@@ -268,6 +273,7 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
           const s = v.kind === 'espeak' ? await playSound(await make(text, v, making.signal)) : await system(text, v.voice)
           if (me !== run) { s.stop(); return }
           now = { text, heard: s.heard, stop: s.stop, pause: s.pause, resume: s.resume, begun: starts }
+          noted(text, s)
           if (wait) s.pause?.(); else begun()
           await s.done
           if (me !== run) return
@@ -323,7 +329,20 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
       w.go()
     },
     held: () => !!wait,
-    current: () => now?.text || '',
+    lately(ms) {
+      const t = performance.now()
+      const out = []
+      for (const x of log) {
+        const left = ms - (x.end == null ? 0 : t - x.end)
+        if (left <= 0) continue
+        const at = Math.min(1, x.heard()) * x.text.length
+        // (Give or take a word: how far it's got is by the length of its sound, not word for word.)
+        const from = x.text.lastIndexOf(' ', Math.max(0, at - left * x.text.length / (x.secs * 1000) - NEAR)) + 1
+        const to = x.text.indexOf(' ', at + NEAR)
+        out.push(x.text.slice(from, to < 0 ? undefined : to))
+      }
+      return out.join(' ')
+    },
     device: () => own,
     busy: () => on,
     heard: () => [...said, now ? cutAt(now.text, now.heard()) : ''].filter(Boolean).join(' '),
