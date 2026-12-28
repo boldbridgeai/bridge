@@ -162,7 +162,16 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
   let said = []
   let making = null
   const state = (x, stopped = false) => { if (x !== on) { on = x; onState(x, stopped) } }
-  const ahead = (v) => { for (const q of queue.slice(0, AHEAD)) if (!q.sound) { q.sound = make(q.text, v, making.signal); q.sound.catch(() => {}) } }
+  // (Each asked for once the one before is in: asked for together, the second could be made first, and
+  // the first heard later for it.)
+  const ahead = (v) => {
+    let before = null
+    for (const q of queue.slice(0, AHEAD)) {
+      const { signal } = making
+      if (!q.sound) { q.sound = before ? before.catch(() => {}).then(() => make(q.text, v, signal)) : make(q.text, v, signal); q.sound.catch(() => {}) }
+      before = q.sound
+    }
+  }
 
   async function go() {
     const me = ++run
