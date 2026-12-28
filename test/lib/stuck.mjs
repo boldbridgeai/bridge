@@ -49,6 +49,10 @@ export async function keep(p, { out, what, waited }) {
   const page = await within(() => p.evaluate(() => ({ state: document.readyState, shown: document.visibilityState, text: (document.body?.innerText || '').slice(0, 6000),
     // A page with nothing on it: whether the app's own files came, and whether it drew anything.
     drawn: document.getElementById('root')?.childElementCount ?? null,
+    // What its boxes hold, by how many letters (never the words): one that should have something and
+    // is empty is told from one that has it while the page doesn't know.
+    boxes: [...document.querySelectorAll('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])')].filter((e) => e.getClientRects().length).slice(0, 12)
+      .map((e) => `${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.placeholder || e.name || '').slice(0, 40)}": ${e.value.length} letters${e.disabled ? ', off' : ''}${e === document.activeElement ? ', has the focus' : ''}${window.__heardInput?.(e) ? `, last typed in ${Math.round((performance.timeOrigin + performance.now() - window.__heardInput(e)) / 100) / 10} s ago` : ', nothing typed in it'}`),
     worker: !!navigator.serviceWorker?.controller,
     files: performance.getEntriesByType('resource').filter((e) => /\.(m?js|css)$/.test(e.name.split(/[?#]/)[0])).map((e) => `${Math.round(e.startTime)}-${Math.round(e.responseEnd)} ms ${e.responseStatus ?? ''} ${e.name.split(/[?#]/)[0]}`).slice(-40) })), ANSWER)
   // Bridge AI inside another page (the phone's relay page): its text is in the frame.
@@ -67,6 +71,7 @@ export async function keep(p, { out, what, waited }) {
     '', 'Last errors and warnings:', ...seen.said,
     '', `Drawn by the app: ${page.value?.drawn ?? 'no #root'}; a service worker controls it: ${page.value?.worker ?? '?'}`,
     '', 'Its scripts and styles:', ...(page.value?.files || []),
+    '', 'Its boxes:', ...(page.value?.boxes || []),
     '', 'Text on the page:', page.value?.text ?? '(none)', '', 'Text in its frames:', ...frames, '',
   ].join('\n'))
   const line = `a wait ran out after ${Math.round(waited / 1000)} s: ${answered}; ${open.length} request${open.length === 1 ? '' : 's'} open; kept in test/.out/stuck/${name}.txt`
@@ -74,6 +79,7 @@ export async function keep(p, { out, what, waited }) {
   // Said in the log too, so it can be read there without fetching the run's files.
   for (const r of open.slice(0, 12)) console.log(`  no answer yet: ${r}`)
   for (const x of seen.said.slice(-8)) console.log(`  ${x}`)
+  for (const x of page.value?.boxes || []) console.log(`  a box: ${x}`)
   if (page.value) console.log(`  on the page: ${page.value.text.replace(/\s+/g, ' ').trim().slice(0, 1500)}`)
   if (page.value && !page.value.text.trim()) {
     console.log(`  nothing on it: drawn by the app ${page.value.drawn ?? 'no #root'}, service worker ${page.value.worker}, ${page.value.files.length} scripts and styles`)
@@ -97,7 +103,7 @@ async function reached(what, fill, args, page, from) {
   const loc = typeof what.fill === 'function' && typeof what.evaluate === 'function' && what !== page ? what : page.locator(args[0])
   const text = what === page ? args[1] : args[0]
   if (!text || page.context().browser()?.browserType().name() !== 'webkit') return
-  const lost = await loc.evaluate((el, x) => 'value' in el && el.value !== x.text && !!window.__heardInput && window.__heardInput(el) < x.from - 20, { text: String(text), from }, { timeout: 1000 }).catch(() => false)
+  const lost = await loc.evaluate((el, x) => 'value' in el && el.value !== x.text && !!window.__heardInput && window.__heardInput(el) < x.from - 20, { text: String(text), from }, { timeout: 5000 }).catch((e) => { console.log(`(couldn't tell whether what was typed into ${String(loc).slice(0, 160)} got there: ${String(e.message).split('\n')[0].slice(0, 120)})`); return false })
   if (!lost) return
   console.log(`(the test browser dropped what was typed into ${String(loc).slice(0, 160)}: typed again)`)
   await fill.apply(what, args)
