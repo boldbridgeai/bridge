@@ -377,10 +377,12 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, helper = null, tool = 
     return s.ok ? { ok: true, s } : { error: 'taken', s }
   }
   let applying = 0
+  let resting = false // while a new key is being recorded in Settings (main.js restKeys): none is heard
   async function apply() {
     const gen = ++applying
     for (const s of sources) s.stop()
     sources = []
+    if (resting) return status
     const plat = process.platform
     const shortcut = canon(settings.shortcut) || canon(lib.defaultShortcut(plat))
     const key = settings.key ? (lib.isLone(settings.key) ? settings.key : canon(settings.key)) : null
@@ -615,7 +617,7 @@ function start({ electron, ROOT, DATA, URL_BASE, preload, helper = null, tool = 
     await lookAllowed()
     onStatus?.(view())
     try { watching = fs.watch(DATA, (_ev, name) => { if (name === 'config.json') reread() }) } catch { /* looked at when Settings says */ }
-    return { view, isPanel, stop: () => { for (const s of sources) s.stop(); stopPolling(); watching?.close() } }
+    return { view, isPanel, rest: (on) => { if (!!on === resting) return null; resting = !!on; return apply() }, stop: () => { for (const s of sources) s.stop(); stopPolling(); watching?.close() } }
   })()
 }
 

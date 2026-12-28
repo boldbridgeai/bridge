@@ -29,6 +29,7 @@ const meetHoldDesk = require('./meethold.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
 const macModeDesk = require('./macmode.js')
+const talkKeyDesk = require('./talkkey.js')
 const cuKeyDesk = require('./cukey.js')
 const toolProgressDesk = require('./toolprogress.js')
 const inboxNoteDesk = require('./inboxnote.js')
@@ -1287,13 +1288,14 @@ const perms = permissions.create({
   // or for what's selected in the app you ask from (Ask From Any App, askapp.js).
   control: () => !!remote?.controlOn(),
   anywhere: () => askOn,
-  lone: () => loneKey,
+  lone: () => loneKey || talkLone,
   onChange: () => reportPerms(),
 })
 let canPaste = false // pasting where you're typing can work here (dictation.js says, each time the key is set)
 let askOn = false // Ask From Any App is on here, with what's selected read through Accessibility (askapp.js)
 let askPanel = null // ...and its window, once it's started (askapp.js)
 let loneKey = false // a lone key (Fn, the right ⌥) is the dictation key, so Input Monitoring is asked about
+let talkLone = false // ...or the Talk key (talkkey.js)
 ipc.handle('bridge:perm', async (e, { op, kind } = {}) => {
   if (!fromApp(e)) return null
   if (op === 'kinds') return perms.kinds()
@@ -1892,7 +1894,7 @@ const oursInFront = () => { const w = BrowserWindow.getFocusedWindow(); return !
 // On This Mac in the app (macmode.js): the Tools key (Bridge AI forward at Tools, from any app) and
 // the menu bar only, as /api/calls says (placeFloat), and what came of them told back for Settings.
 const macMode = macModeDesk.create({
-  app, globalShortcut, log: desktopLog,
+  app, globalShortcut, log: desktopLog, leaving: appEnding,
   openTools: () => { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:tools' } }))`, true).catch(() => {}) },
   // The Computer Use Key (macmode.js), as dictation's key: down, the tile by the pointer at once
   // (Listening…) and the box listening for the task (src/components/ScreenPilot.jsx takeKey) in the
@@ -1914,15 +1916,66 @@ const macMode = macModeDesk.create({
     tellMain(`window.dispatchEvent(new CustomEvent('bridge-computer-use-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''}${gone ? ', gone: true' : ''} } }))`, false).catch(() => {})
     if (tap) { forward(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-open-screen-pilot', { detail: { key: 'tap' } }))`, true).catch(() => {}) }
   },
-  // The Talk key (macmode.js), as the Computer Use Key: down and let go, told to the main window's page
-  // (src/voice/Talk.jsx TalkKeys), which talks to Chief of Staff without coming forward, so the app
-  // you're in stays in front; heard only as a press, a tap each time (it listens till the next).
-  talkDown: (at) => { desktopLog(`Talk key: down${oursInFront() ? ' in Bridge AI' : ''}.`); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${Number(at) || 0} } }))`, false, true).then((r) => { if (r === null) desktopLog('Talk key: Bridge AI\'s window wasn\'t up to hear it.') }, () => {}) },
-  talkUp: (at, { tap = false, gone = false } = {}) => { if (gone) desktopLog('Talk key: it stopped being heard while it was held.'); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'up', at: ${Number(at) || 0}${tap ? ', tap: true' : ''} } }))`, false).catch(() => {}) },
-  talkPress: () => { const at = Date.now(); tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${at} } })); window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'up', at: ${at + 1}, tap: true } }))`, false, true).catch(() => {}) },
   listen: IS_MAC ? (o) => (rootOk ? dictation.helperSource({ bin: process.env.BRIDGE_KEYS || screenTool('bridgekeys'), ...o }) : null) : null,
   report: (said) => { ownApi('/mac/app', { method: 'POST', body: said }).catch(() => {}) },
 })
+// The Talk key from any app (talkkey.js, started with dictation's once the app is ready): down and let
+// go, told to the main window's page (src/voice/Talk.jsx TalkKeys), which talks to Chief of Staff
+// without coming forward, so the app you're in stays in front. Its status goes to that page each time
+// it changes, for the Talk button and Settings.
+let talkKey = null
+const toTalk = (detail, gesture) => tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: ${JSON.stringify(detail)} }))`, false, gesture)
+function startTalkKey() {
+  // (The right Alt in the main window: its page hears it itself, dictation's too.)
+  const pages = (key) => key === 'RightAlt' && !!win && !win.isDestroyed() && win.isFocused()
+  let here = false
+  talkKey = talkKeyDesk.start({
+    ROOT, importShared: BUNDLED ? rootImport : null, globalShortcut, tool: screenTool, screen: IS_MAC ? bridgeScreen : null, log: desktopLog, leaving: appEnding,
+    down: (at, key) => {
+      here = pages(key)
+      if (here) return
+      desktopLog(`Talk key: down${oursInFront() ? ' in Bridge AI' : ''}.`)
+      toTalk({ type: 'down', at }, true).then((r) => { if (r === null) desktopLog('Talk key: Bridge AI\'s window wasn\'t up to hear it.') }, () => {})
+    },
+    up: (at, { gone = false }) => { if (gone) desktopLog('Talk key: put away while it was held.'); if (!here) toTalk({ type: 'up', at }).catch(() => {}) },
+    cancel: () => { if (!here) toTalk({ type: 'cancel' }).catch(() => {}) },
+    onStatus: (v) => {
+      talkLone = !v.off && !!v.lone && /^(Fn|RightAlt)$/.test(v.key || '')
+      reportPerms()
+      toTalk({ type: 'status', status: v }).catch(() => {})
+    },
+  })
+  talkKey.ready.catch((e) => console.error('talk key:', e.message))
+  floatLook?.()
+}
+// From Settings and the Talk button, in the app's own pages: how the key stands; look: it was just
+// changed, so what the server says now is taken first; retry: Try Again, or Input Monitoring allowed.
+ipc.handle('bridge:talk-key', async (e, { op } = {}) => {
+  if (!fromApp(e) || !talkKey) return null
+  if (op === 'look') { const c = await fetch(`${URL_BASE}/api/calls`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null), () => null); if (c) await talkKey.apply(c) }
+  if (op === 'retry') return talkKey.retry()
+  return talkKey.status()
+})
+// A new key being recorded in Settings (src/components/settings/KeyPicker.jsx): none of Bridge AI's
+// own keys is heard meanwhile, so the keys pressed reach the page, whichever they are, instead of
+// starting what they do. Until it says it's done, its window loses the focus or goes, or half a minute.
+let keysResting = null
+function restKeys(on, wc = null) {
+  if (!!keysResting === on) return
+  clearTimeout(keysResting?.timer)
+  keysResting?.done()
+  keysResting = null
+  if (on) {
+    const w = BrowserWindow.fromWebContents(wc)
+    const end = () => restKeys(false)
+    w?.once('blur', end)
+    w?.once('closed', end)
+    keysResting = { timer: setTimeout(end, 30_000), done: () => { if (w && !w.isDestroyed()) { w.off('blur', end); w.off('closed', end) } } }
+  }
+  for (const k of [macMode, dictKey, talkKey, askPanel]) Promise.resolve(k?.rest?.(on)).catch(() => {})
+}
+let dictKey = null
+ipc.handle('bridge:keys-rest', (e, on) => { if (!fromApp(e)) return false; restKeys(on === true, e.sender); return true })
 // What the box made of a press of the key (src/components/ScreenPilot.jsx): written in the log with
 // it, and the box brought forward when it needs you. From the main window's own page only.
 ipc.handle('bridge:cu-key', (e, r) => {
@@ -2255,6 +2308,7 @@ function placeFloat(c) {
   menuBar?.calls(c, { bar: p.bar, instead: p.instead, forShare: p.moved })
   tray = menuBar?.live() ? menuBar.tray() : null
   macMode.apply(c)
+  talkKey?.apply(c).catch(() => {})
 }
 let floatLook = null // looks again now, rather than in two seconds
 let footprint = null // footprint.js, once the app is ready
@@ -2795,7 +2849,7 @@ function transcribeOpened() {
 // (With no Dock icon, opening Bridge AI again brings it forward with its window: forward.)
 app.on('activate', () => { forward(); if (!mainMade) showOpening(); else if (!win || win.isDestroyed()) createWindow(); else { onscreen.keep(win, screen); win.show() } })
 app.on('window-all-closed', () => { win = null })
-app.on('will-quit', () => { clearTimeout(quitWatch); globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
+app.on('will-quit', () => { clearTimeout(quitWatch); talkKey?.stop(); globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
 
 // The computer is shutting down or restarting: the server keeps the open agents, and which were in
 // the middle of something, to reopen afterwards, before their terminals end (Windows warns Bridge
@@ -2964,8 +3018,10 @@ app.whenReady().then(async () => {
   const parts = { app, BrowserWindow, globalShortcut, screen, ipcMain: ipc, clipboard: electron.clipboard, systemPreferences, shell, nativeImage }
   // (Its helper is the copy's: only once the copy is as built, checkRoot.)
   if (rootOk) {
-    dictation.start({ electron: parts, ROOT, importShared: BUNDLED ? rootImport : null, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), isOurs: ours, askAccess: showTile, trusted: fromApp, pageOf: pages.of, sentFrom: pages.from, perms, onStatus, screen: IS_MAC ? bridgeScreen : null, tool: screenTool })
+    dictation.start({ electron: parts, ROOT, importShared: BUNDLED ? rootImport : null, DATA, URL_BASE, preload: path.join(__dirname, 'preload.js'), isOurs: ours, askAccess: showTile, trusted: fromApp, pageOf: pages.of, sentFrom: pages.from, perms, onStatus, screen: IS_MAC ? bridgeScreen : null, tool: screenTool, log: desktopLog, leaving: appEnding })
+      .then((k) => { dictKey = k })
       .catch((e) => console.error('dictation:', e.message))
+    startTalkKey()
     // Ask From Any App (askapp.js, a Beta Feature): its keys and window. Its answer's Open shows the
     // agent that answered in the main window.
     askApp.start({

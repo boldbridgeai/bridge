@@ -224,6 +224,11 @@ if (!own) {
   pasteAccess: () => ipcRenderer.invoke('bridge:paste-access'),
   pasteAsk: () => ipcRenderer.invoke('bridge:paste-ask'),
   dictateConfigure: (s) => ipcRenderer.invoke('bridge:dictate-configure', s),
+  // The Talk key from other apps (desktop/talkkey.js): how it stands; look: just changed in Settings;
+  // retry: Try Again. restKeys: a new key is being recorded in Settings, so none of the app's own keys
+  // is heard till it's done.
+  talkKey: (op) => ipcRenderer.invoke('bridge:talk-key', { op: op === 'look' || op === 'retry' ? op : 'status' }),
+  restKeys: (on) => ipcRenderer.invoke('bridge:keys-rest', on === true),
   hudReady: () => ipcRenderer.invoke('bridge:hud-ready'),
   hudSize: (w, h) => ipcRenderer.send('bridge:hud-size', w, h),
   hudPhase: (phase) => ipcRenderer.send('bridge:hud-phase', String(phase)),

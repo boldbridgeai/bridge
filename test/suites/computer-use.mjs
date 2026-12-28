@@ -1101,7 +1101,8 @@ try {
     let answer = () => ({ ready: true })
     const listen = (o) => { const me = { ...o, stopped: false, stop() { me.stopped = true; did.push(['stopped', o.code, o.mods]) } }; srcs.push(me); setTimeout(() => { const a = answer(o); if (a) o.onState(a) }, 5); return me }
     const gs = { register: (k) => { did.push(['register', k]); return true }, unregister: () => {} }
-    const m = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, again: 20, wait: 400, log: (l) => lines.push(l), openPilot: () => did.push('box'), pilotDown: (at, info, key) => did.push(['down', at, info?.app || null, key]), pilotUp: (at, o) => did.push(['up', at, o.tap]), report: (x) => told.push(x) })
+    let leaving = false
+    const m = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, leaving: () => leaving, again: 20, wait: 400, log: (l) => lines.push(l), openPilot: () => did.push('box'), pilotDown: (at, info, key) => did.push(['down', at, info?.app || null, key]), pilotUp: (at, o) => did.push(['up', at, o.tap]), report: (x) => told.push(x) })
     m.apply({ menuBar: true, mac: { toolsKey: null, pilotKey: 'Alt+Shift+Space', dockHidden: false, heard: true } })
     await wait(30)
     const src = () => srcs.at(-1)
@@ -1120,9 +1121,20 @@ try {
     // Its listener ending after it was on: said, and heard again by itself.
     const n0 = srcs.length
     src().onExit(1)
+    await wait(12)
     ok(told.at(-1)?.pilotKeyOk === false && lines.some((l) => /⌥⇧Space stopped being heard \(its listener ended, 1\): heard again in a moment\./.test(l)), 'its listener ended: said, never silent', lines.at(-1))
     await wait(80)
     ok(srcs.length === n0 + 1 && told.at(-1)?.pilotKeyOk === true, 'and heard again by itself', told.at(-1))
+    // The app ending (an update's installer stops all its programs at once): its listener going a moment
+    // before the app hears of it isn't a fault, so it isn't logged, and nothing is started.
+    const quiet0 = [lines.length, srcs.length, told.length]
+    src().onExit(null)
+    leaving = true
+    await wait(100)
+    ok(JSON.stringify([lines.length, srcs.length, told.length]) === JSON.stringify(quiet0), 'the app ending: its listener going first is part of it, not logged', lines.slice(quiet0[0]))
+    leaving = false
+    await wait(1100)
+    ok(srcs.length === quiet0[1] + 1 && told.at(-1)?.pilotKeyOk === true && /stopped being heard \(its listener ended\): heard again in a moment\.$/.test(lines[quiet0[0]] || ''), 'the quit called off: said, and heard again', lines.slice(quiet0[0]))
     // macOS won't give it ⌥⇧Space (as macOS 15 did for keys with only ⌥ for a while): the next one, said.
     answer = (o) => (o.code === 49 && o.mods === (2048 | 512) ? { error: 'failed', status: -9868 } : { ready: true })
     const m2 = create({ app: {}, globalShortcut: gs, platform: 'darwin', listen, wait: 400, log: (l) => lines.push(l), pilotDown: () => {}, pilotUp: () => {}, report: (x) => told.push(x) })
@@ -1131,7 +1143,7 @@ try {
     ok(src().code === 49 && src().mods === (4096 | 2048 | 256) && told.at(-1)?.pilotKey === 'Alt+Shift+Space' && told.at(-1)?.pilotKeyUsed === 'Control+Alt+Command+Space' && told.at(-1)?.pilotKeyOk === true, 'refused by macOS: the next free key, heard held, and told which', told.at(-1))
     ok(lines.some((l) => l === 'Computer Use Key: ⌥⇧Space couldn\'t be taken (macOS said failed (-9868)), so it\'s ⌃⌥⌘Space on this Mac.') && lines.at(-1).includes('⌃⌥⌘Space is on'), 'and written why', lines.slice(-2))
     m2.stop()
-    // Never moved onto your dictation or Ask key (macOS would let both have it: one press would be both).
+    // Never moved onto your dictation, Ask or Talk key (macOS would let both have it: one press would be both).
     // (#551's review, MEDIUM 3.)
     answer = (o) => (o.code === 49 && o.mods === (2048 | 512) ? { error: 'taken', by: 'SomeApp' } : { ready: true })
     const lines5 = []
@@ -1141,13 +1153,13 @@ try {
     m5.apply({ menuBar: true, mac: { pilotKey: 'Alt+Shift+Space', pilotPicked: false, pilotAvoid: ['Control+Command+Alt+Space'], heard: true } })
     await wait(80)
     ok(told5.at(-1)?.pilotKeyUsed === 'Control+Alt+Command+P' && src().code === 35, 'your dictation key ⌃⌥⌘Space (in any order): skipped, the next one taken', told5.at(-1))
-    ok(lines5.some((l) => l === 'Computer Use Key: ⌃⌥⌘Space is your dictation or Ask key, so it\'s never moved to if ⌥⇧Space can\'t be had.') && lines5.some((l) => /⌥⇧Space couldn't be taken \(SomeApp uses it\), so it's ⌃⌥⌘P on this Mac\./.test(l)), 'and written why', lines5)
+    ok(lines5.some((l) => l === 'Computer Use Key: ⌃⌥⌘Space is your dictation, Ask or Talk key, so it\'s never moved to if ⌥⇧Space can\'t be had.') && lines5.some((l) => /⌥⇧Space couldn't be taken \(SomeApp uses it\), so it's ⌃⌥⌘P on this Mac\./.test(l)), 'and written why', lines5)
     src().onDown(5000, { app: 'Mail' })
     ok(did5.at(-1)?.[1] === 'Control+Alt+Command+P', 'what\'s heard is the Computer Use Key, never the dictation key', did5)
     // Both left are yours: none taken, said, to pick another.
     m5.apply({ menuBar: true, mac: { pilotKey: 'Alt+Shift+Space', pilotPicked: false, pilotAvoid: ['Control+Alt+Command+Space', 'Control+Alt+Command+P'], heard: true } })
     await wait(80)
-    ok(told5.at(-1)?.pilotKeyOk === false && told5.at(-1)?.pilotKeyUsed === null && /⌥⇧Space couldn't be taken \(SomeApp uses it\), and ⌃⌥⌘Space and ⌃⌥⌘P are your dictation or Ask key: pick another in Settings › You › On This Mac\./.test(lines5.at(-1)), 'none left that isn\'t yours: said, nothing taken', { told: told5.at(-1), line: lines5.at(-1) })
+    ok(told5.at(-1)?.pilotKeyOk === false && told5.at(-1)?.pilotKeyUsed === null && /⌥⇧Space couldn't be taken \(SomeApp uses it\), and ⌃⌥⌘Space and ⌃⌥⌘P are your dictation, Ask or Talk key: pick another in Settings › You › On This Mac\./.test(lines5.at(-1)), 'none left that isn\'t yours: said, nothing taken', { told: told5.at(-1), line: lines5.at(-1) })
     m5.stop()
     answer = () => ({ error: 'taken' })
     // Picked in Settings and another app has it: said, not moved to another.
