@@ -681,7 +681,7 @@ span.mt-when { cursor: default; }
 .mt-view .pane-sub .mt-when { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-view .pane-sub > .path-chip { flex: 1 1 22px; flex-wrap: wrap; align-content: flex-start; max-width: max-content; overflow: hidden; }
 .mt-view .pane-sub > .path-chip > svg { flex: none; margin-block: 4px; }
-.mt-view .pane-sub > .path-chip > span { flex: 1 1 48px; line-height: 18px; }
+.mt-view .pane-sub > .path-chip > span { flex: 1 1 40px; line-height: 18px; }
 .mt-view .pane-sub > .path-chip.mt-people { flex-grow: 20; }
 .mt-view .pane-sub > .path-chip.warn { flex-grow: 400; }
 .mt-view .pane-sub > .path-chip.mt-people > span { max-width: 150px; }

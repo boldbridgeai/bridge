@@ -1160,8 +1160,8 @@ export function MeetingPage({ id, onBack }) {
     const it = view && cols.querySelector(':scope > .mt-mynotes.pinned') && cols.querySelector(':scope > section:not(.pinned):not(.off)')
     if (!it) return
     const p = page.getBoundingClientRect(), r = it.getBoundingClientRect()
-    if (r.top - p.top > p.height / 2) page.scrollTop += r.top - p.top - 8
-    else if (r.bottom > p.bottom && r.bottom - p.bottom < r.top - p.top) page.scrollTop += r.bottom - p.bottom + 8
+    const more = Math.min(r.bottom - p.bottom + 8, r.top - p.top - 8)
+    if (more > 0 && (r.height < p.height || r.top - p.top > p.height / 2)) page.scrollTop += more
   }, [view])
 
   const editNotes = (v) => typeNotes(id, v, data?.notes || '')
@@ -1490,6 +1490,7 @@ export function MeetingPage({ id, onBack }) {
   const missedAgain = missing?.again === 'parts' ? () => act('retry', () => api(`/meetings/${encodeURIComponent(id)}/retry`, { method: 'POST' })) : missing?.again ? () => setDialog('again') : null
   const state = data.status === 'recording' ? ['rec', t('Recording')] : data.status === 'paused' ? ['paused', t('Paused')]
     : again ? ['working', data.progress != null ? t('Transcribing {n}%', { n: data.progress }) : t('Transcribing')] : data.status === 'transcribing' || data.waiting ? ['working', t('Finishing')] : data.cleaning ? ['working', t('Cleaning up')] : data.summarizing ? ['working', t('Writing notes')]
+      : data.summaryNext && !data.summary && !data.summaryError ? ['working', t('Finishing')]
       : data.waits ? ['working', t('Transcript later')] : missing ? ['blocked', lines.length ? t('Part missing') : t('Not transcribed')]
       : data.summaryError ? (noModel ? ['done', t('Transcribed')] : ['blocked', t('Notes later')]) : ['done', t('Done')]
   const who = data.event?.attendees || []
@@ -1809,7 +1810,7 @@ export function MeetingPage({ id, onBack }) {
       {data.summaryError && !data.summarizing && data.summaryCode === 'no_model' && <NoModelYet saved={!!data.saved} onAgain={summarize} />}
       {data.summaryError && !data.summarizing && data.summaryCode !== 'no_model' && (
         <div className="mt-sumerr" role="status">
-          <p className="small"><b>{!data.summaryTried?.length ? t("The summary couldn't be written:") : data.summaryTried.length === 1 ? t("The summary couldn't be written with {model}:", { model: modelName(models, data.summaryTried[0]) }) : data.summaryTried.length === 2 ? t("The summary couldn't be written with {model} or the {n} other model you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 }) : t("The summary couldn't be written with {model} or the {n} other models you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 })}</b> {data.summaryError}</p>
+          <p className="small"><b>{!data.summaryTried?.length ? t("The summary couldn't be written:") : data.summaryTried.length === 1 ? t("The summary couldn't be written with {model}:", { model: modelName(models, data.summaryTried[0]) }) : data.summaryTried.length === 2 ? t("The summary couldn't be written with {model} or {other}:", { model: modelName(models, data.summaryTried[0]), other: modelName(models, data.summaryTried[1]) }) : t("The summary couldn't be written with {model} or the {n} other models you have:", { model: modelName(models, data.summaryTried[0]), n: data.summaryTried.length - 1 })}</b> {data.summaryError}</p>
           <p className="muted small">{data.saved ? t('Your notes and the transcript are kept and saved.') : t('Your notes and the transcript are kept.')} {data.summaryRetryAt
             ? tn('It tries again by itself at {time}, or {now}, or pick another model above.', { time: againAt(data.summaryRetryAt), now: <button type="button" className="link-btn" onClick={summarize}>{t('try now')}</button> })
             : tn('{again}, or pick another model above.', { again: <button type="button" className="link-btn" onClick={summarize}>{t('Try again')}</button> })} <ReportThis cause={data.summaryCause} /></p>

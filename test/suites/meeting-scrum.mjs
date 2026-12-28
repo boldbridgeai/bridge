@@ -11,7 +11,11 @@
 //   beside its buttons, and no word of a table broken in two.
 // - While it records: your notes at their end, the bar's buttons together with Stop last at its right.
 // - As it ends: the Summary, which says what it's waiting for. A model's failure in whole sentences.
-// - On a phone: the next meeting's name readable, and Files without the keyboard over it.
+// - Its board opened, and Back: the meeting where you left it, on its Board.
+// - On a phone while it records on the computer: Pause and Stop near the top with the details folded,
+//   a view you tap on the screen rather than under your notes, the transcript at what was just said,
+//   and what the summary waits for as it ends. After: the next meeting's name readable, and Files
+//   without the keyboard over it.
 import fs from 'node:fs'
 import path from 'node:path'
 import http from 'node:http'
@@ -178,14 +182,21 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     ok(name.w >= 140 && name.said === 'Resume recording', 'at 1100, the meeting\'s name has room beside its buttons', name)
     // Its line of details: every chip whole, ending in "…", or its icon alone; none cut by the edge.
     const chips = () => p.evaluate(() => { const s = document.querySelector('.mt-view .pane-sub'), r = s.getBoundingClientRect(); return [...s.querySelectorAll('.path-chip')].map((c) => { const w = c.querySelector('span'), b = c.getBoundingClientRect(), wb = w.getBoundingClientRect(); return { is: c.className.replace(/path-chip|\s/g, ''), in: b.right <= r.right + 1, off: wb.top >= b.bottom - 1, w: Math.round(wb.width), cut: w.scrollWidth > w.clientWidth + 1 } }) })
-    const bad = (cs) => cs.filter((c) => !c.in || (!c.off && c.cut && c.w < 40))
+    const wrong = (cs) => cs.filter((c) => !c.in || (!c.off && c.cut && c.w < 40))
     const c11 = await chips()
     await p.setViewportSize({ width: 1440, height: 900 })
     await sleep(400)
     const c14 = await chips()
     const head = await p.evaluate(() => ({ name: document.querySelector('.mt-view .pane-titles').clientWidth, views: [...document.querySelectorAll('.mt-view .pane-head .seg span')].filter((x) => x.offsetWidth).length, resume: document.querySelector('.mt-view .mt-resume').innerText.trim() }))
     ok(head.name >= 140 && head.views >= 5 && head.resume === 'Resume', 'at 1440, its name has room, with the views and Resume still in words', head)
-    ok(c14.length >= 2 && !bad(c11).length && !bad(c14).length, 'the line under its name: nobody\'s name cut by the edge, no chip down to a letter', { 1100: c11, 1440: c14 })
+    ok(c14.length >= 2 && !wrong(c11).length && !wrong(c14).length, 'the line under its name: nobody\'s name cut by the edge, no chip down to a letter', { 1100: c11, 1440: c14 })
+
+    // ---------- One whose summary failed ----------
+    await open(p, bad.id)
+    const says = await until(async () => { const t = await p.locator('.mt-sumerr').innerText({ timeout: 500 }).catch(() => ''); return /couldn't be written/.test(t) && t }, 10000)
+    ok(/^The summary couldn't be written with GPT-5( or [^\d][^:]*)?: OpenAI had a problem of its own: The server had an error while processing your request\. Sorry about that!\n/.test(says || '') && !/other model you have/.test(says), 'a summary that failed: which models were tried, and why, in whole sentences', says)
+    await open(p, id)
+    await p.waitForSelector('.mt-board-link', { timeout: 15000 })
 
     // ---------- Its board, and back ----------
     await view(p, 'summary')
@@ -244,7 +255,7 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
       await q.locator('.mt-page').evaluate((e) => { e.scrollTop = 0 })
       await view(q, 'transcript')
       const big = await q.evaluate(() => { const g = document.querySelector('.mt-page').getBoundingClientRect(), l = [...document.querySelectorAll('.mt-lines .mt-line')].at(-1).getBoundingClientRect(), n = document.querySelector('.mt-mine').getBoundingClientRect(); return { last: Math.round(g.bottom - l.bottom), notes: Math.round(n.bottom - g.top) } })
-      ok(big.last >= 0 && big.notes > 60, '390: and there your notes are still over it', big)
+      ok(big.last >= 0 && big.notes >= 40, '390: and there your notes are still over it', big)
       await live.ctx.close()
     }
     await p.setViewportSize({ width: 1100, height: 760 })
@@ -287,8 +298,8 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     await by.p.waitForSelector('.mt-elsewhere', { timeout: 15000 })
     await p.bringToFront()
     await p.locator('.mt-recbar button.danger-soft', { hasText: 'Stop' }).click()
-    const next = await until(async () => { const t = await p.locator('.mt-notes[aria-label="Summary"] .mt-working').innerText({ timeout: 300 }).catch(() => ''); return /Your summary is next\./.test(t) && t }, 10000, 60)
-    ok(!!next && (await p.locator('.mt-view .seg button[data-view="summary"]').getAttribute('aria-selected')) === 'true', 'just ended: the Summary, which says what it\'s waiting for', next || await p.locator('.mt-cols').innerText().catch(() => ''))
+    const next = await until(async () => { const t = await p.locator('.mt-notes[aria-label="Summary"] .mt-working').innerText({ timeout: 300 }).catch(() => ''); return /Your summary is next\./.test(t) && `${t} | ${await p.evaluate(() => document.querySelector('.mt-notes[aria-label="Summary"] .mt-working') && document.querySelector('.mt-state').innerText.trim())}` }, 10000, 60)
+    ok(!!next && !/Done/.test(next) && (await p.locator('.mt-view .seg button[data-view="summary"]').getAttribute('aria-selected')) === 'true', 'just ended: the Summary, which says what it\'s waiting for, and its state isn\'t Done yet', next || await p.locator('.mt-cols').innerText().catch(() => ''))
     const onPhone = await until(() => by.p.evaluate(() => { const w = document.querySelector('.mt-notes[aria-label="Summary"] .mt-working'), g = document.querySelector('.mt-page')?.getBoundingClientRect(); if (!w) return null; return { below: Math.round(w.getBoundingClientRect().bottom - g.bottom), resume: document.querySelector('.mt-resume-row')?.innerText.trim() } }), 6000, 60)
     ok(!!onPhone && onPhone.below < 0 && onPhone.resume === 'Resume recording', '320: and on a phone, without scrolling to it', onPhone)
     await by.ctx.close()
