@@ -714,13 +714,18 @@ const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|que
 const PERSON_EDITS = /^\/api\/agents\/[^/]+\/queue\/[^/]+$/
 app.use((req, res, next) => ((req.method === 'POST' && PERSON_SENDS.test(req.path)) || (req.method === 'PATCH' && PERSON_EDITS.test(req.path)) ? origin.asPerson(req, next) : next()))
 // (With words in it that came back to the message box, or that are in Chief of Staff's log, and aren't
-// known to be yours, it isn't yours alone: agentmemory.js givenBack, fromLog.)
+// known to be yours, it isn't yours alone: agentmemory.js givenBack, fromLog. Nor is Continue, pressed or
+// typed, on what somebody else had sent.)
+const NUDGE = 'Continue from where you stopped.'
+const CARRIES_ON = /^\s*continue(?: from where you stopped)?[.!]?\s*$/i
+const lastSaid = (a) => { try { const m = transcript(a).messages.findLast((x) => x.role === 'user'); return m ? { text: m.text, at: Date.parse(m.ts) || 0 } : null } catch { return null } }
+const wasOthers = (pane, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => agentMemory.isChief(pane, a) && agentMemory.wasOthers(pane, () => lastSaid(a))
 const takenUp = (pane, text, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => { try { return agentMemory.isChief(pane, a) && agentMemory.fromLog(transcript(a).messages, text) } catch { return false } }
 app.use('/api/agents/:pane', (req, res, next) => {
   const text = origin.mine(origin.current()) && typeof req.body?.text === 'string' ? req.body.text : null
   if (text == null) return next()
   if (agentMemory.cameBack(req.params.pane, text) || takenUp(req.params.pane, text)) return origin.withOthers(next)
-  next()
+  return CARRIES_ON.test(text) && wasOthers(req.params.pane) ? origin.withOthers(next, 'mid') : next()
 })
 // Say it, then send (talk.js): work a Chief of Staff hands out (bridge send, new or delegate, each
 // naming its thread) while its last line is one said out loud is held a moment, shown everywhere
@@ -3583,11 +3588,13 @@ app.post('/api/agents/:pane/continue', wrap(async (req) => {
   // (On another model there too, picked with the account in the message box's picker.)
   const model = typeof req.body?.model === 'string' && req.body.model ? req.body.model.slice(0, 100) : null
   if (model && !validModel(model)) throw new Error('That isn\'t a model name')
+  const theirs = wasOthers(a.paneId, a) // (as it is before it's started again)
   const out = await restartAgent(a, { account: id, ...(model ? { model } : {}) })
   if (model && out?.paneId) rememberModel({ kind: a.kind, sessionId: a.sessionId, paneId: out.paneId }, model)
   counts.add('accounts.switched.manual')
-  // Stopped by a usage limit: tell it to carry on, once it's ready on the new account.
-  if (req.body?.nudge && out?.paneId) queue.add(out.paneId, 'Continue from where you stopped.')
+  // Stopped by a usage limit: tell it to carry on, once it's ready on the new account. What it was at
+  // stays whose it was.
+  if (req.body?.nudge && out?.paneId) { const nudge = () => queue.add(out.paneId, NUDGE); if (theirs) origin.withOthers(nudge, 'mid'); else nudge() }
   pushFleet()
   return out
 }))

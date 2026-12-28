@@ -280,6 +280,7 @@ const lost = new Set() // files whose copy is gone (kept.json deleted while Brid
 const own = new Set() // the ledger's lines the Chief wrote itself, by their hashes
 const past = Object.fromEntries(NAMES.map((n) => [n, []])) // each text you had, by its hash, the last 50
 const turns = new Map() // a Chief of Staff's pane -> its turn: { from: 'person' | 'bridge', page, at, base, seen, over, agent }
+const ended = new Map() // the same -> whether its last turn, over now, was yours to its end
 const going = new Map() // a pane a line is going in to -> when that began
 const doubt = new Map() // a file changed on a turn of yours, not in its log yet -> since when
 const empty = new Map() // a file with nothing in it all at once -> since when
@@ -695,7 +696,16 @@ function stillOn(t, a) {
   if (state === 'work' || state === 'end') return state === 'work'
   return (t.from === 'bridge' && !!a?.short) || (!t.seen && Date.now() - t.at <= SETTLE_MS)
 }
-// Whether it's at work on something that nothing went in for, so far as it's known.
+// Whether what a Chief of Staff was last at isn't known to be yours, which "Continue" goes on with. With
+// nothing seen of that since Bridge AI started, by the last line in its log: last() is { text, at }.
+export function wasOthers(pane, last = () => null) {
+  const t = turns.get(String(pane))
+  const was = t ? isYour(t) : ended.get(String(pane))
+  if (was != null) return !was
+  const l = last()
+  return !!l && (withoutTold(l.text) !== l.text || !isSaid(l.text, () => l.at))
+}
+// ...and on one that nothing went in for, so far as it's known.
 const onItsOwn = (a) => isBusy(a) || (!a?.gone && inLog(a, Infinity).state === 'work')
 // Whether a Chief of Staff is still at work on something no person sent, as a line of yours is about to
 // go in: on such a turn, or on nothing that went in to it.
@@ -767,7 +777,7 @@ export function observe(f) {
   tell()
   for (const [pane, t] of turns) {
     if (!chiefs.some((a) => a.paneId === pane) && Date.now() - t.at > 120_000) t.over ||= Date.now()
-    if (t.over && Date.now() - t.over >= OVER_MS) turns.delete(pane)
+    if (t.over && Date.now() - t.over >= OVER_MS) { ended.set(pane, isYour(t)); turns.delete(pane) }
   }
 }
 

@@ -12,6 +12,7 @@
 //     Staff was told with one is never put in your message box.
 //   Your answer to a task that waits on you is yours, whoever wrote the task: its words stay out of your
 //     line. One changed after you were shown it isn't answered.
+//   Continue goes on with what it was at, whoever that was from.
 import fs from 'node:fs'
 import path from 'node:path'
 import WebSocket from 'ws'
@@ -256,6 +257,27 @@ try {
     await you(`/chief/tasks/${b.id}/reply`, { text: 'Oak ones. [playbook Oak chairs]' })
     const own = await heard('Oak ones.')
     ok(await noted('Oak chairs') === 'kept' && own.startsWith(`About task ${b.id}, "Order chairs"`), 'a task in your own words: they\'re in it', own)
+  })
+
+  await part('Continue', async () => {
+    const stopped = async (as, text) => { await as(`${to()}/prompt`, { text }); await heard(text); await sleep(1500); await you(`${to()}/stop`, {}); await rested() }
+    await stopped(kit.api, 'A program\'s long one. [busy 9]')
+    await you(`${to()}/prompt`, { text: 'Continue' })
+    const line = await until(() => lines().filter((l) => /^Continue\b/.test(l))[0], 15000)
+    ok(told.test(line || ''), 'on what a program sent, stopped: still not yours, and it\'s told so', line)
+    await rested()
+    await stopped(you, 'A long one of mine. [busy 9]')
+    await you(`${to()}/prompt`, { text: 'Continue' })
+    const mine = await until(() => lines().filter((l) => /^Continue\b/.test(l))[1], 15000)
+    ok(mine === 'Continue', 'on what you sent: yours', mine)
+    await rested()
+    // (On another account, once this one's limit is reached: told to go on, as the button does.)
+    await stopped(kit.api, 'Another long one of a program\'s. [busy 9]')
+    const other = await kit.api('/accounts', { kind: 'claude', label: 'Side' })
+    chief = (await you(`${to()}/continue`, { account: (other.account || other).id, nudge: true })).paneId || chief
+    const nudged = await until(() => lines().find((l) => l.startsWith('Continue from where you stopped.')), 40000)
+    ok(told.test(nudged || ''), 'and on another account: the same', nudged)
+    await rested()
   })
 
   await part('in the app', async () => {
