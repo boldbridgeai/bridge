@@ -2,6 +2,39 @@
 
 Each version's section here becomes its GitHub release notes (`npm run release`).
 
+## 3.31.0-beta.3
+
+An agent can hand parts of its job to subagents on your other agents, what your bots and the Chief of Staff may change is yours to say, and the app comes back by itself when its server stops.
+
+### Changes
+
+- **Subagents on your other agents**: an agent on Claude Code, Codex or Antigravity CLI can hand parts of its job to your Claude Code or Codex, on a model you pick. It's off until you turn it on for an agent: in New Agent, at Home, or with Subagents beside its model.
+- **Each subagent works in a copy** of the agent's folder. Its changes reach yours only when they're applied, to exactly the files they were made to. When one of those has changed since, nothing is applied: the card says which, and can ask your agent to redo that part.
+- **The Subagents card** has all of a change to read before it's applied, and names every settings or instructions file in it. A check a subagent wants to run waits for your OK. On a phone too, subagents can be followed, stopped, applied and discarded.
+- **What a subagent is held to**: your own deny and ask rules, your organization's Claude Code settings, and its space's account. It shows its account and tokens. Where an organization has requirements for Codex, or its settings can't be read in full, subagents don't start and say why.
+- **Applying a subagent's changes** is on Macs for now. On Windows and Linux they can be read and copied. Subagents that change files don't start in a SHA-256 repository.
+- **The app's window comes back by itself** after its server stops, crashes or restarts, with one server running. Meanwhile it says what's happening, with Restart or Try Again.
+- **A slow server isn't ended**: Bridge AI no longer takes one that's slow to answer for an older one, and an older one is replaced only once a meeting or other work is done. One that never answers is tried three times, then the window says so.
+- **Behind a company's proxy**: the desktop app, and the agents it starts, use your network's own certificates (`NODE_EXTRA_CA_CERTS`). Settings › Devices & Access › Phone says which file is used, or why it isn't.
+- **Share Links**: uploads of 2 MB and more to a shared app keep the link open and arrive whole. One over 10 MB is turned down in words, and the link stays open.
+- **Setting up a bot in a browser** says which steps are done in Bridge AI. On a computer with no app, a code in the terminal does them.
+- **A bot's Activity** says when a program or a browser tab made a change.
+- **`bridge-ai pair`** asks to keep the phone on a computer with no app, and `bridge-ai phones keep <name>` does it later.
+- **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it.
+- **Subagents at work** count as work before Bridge AI restarts itself.
+- **A message that asked for the screen** and goes in without it says so.
+
+### Security
+
+- **Your bots**: only you can let one do more, rename it, change what it's told, undo a change it made, or say yes to what it waits on: in Bridge AI's window, or on a phone you keep. Programs can propose. File changes, pushes and Share Links a bot asks for are approved on its own computer, or on a phone paired with it.
+- **Chief of Staff's playbook and ledger**: changes you didn't make wait in Memory › To Keep, and nothing you wrote there is lost. So does what it notes when you send it something while it's still at work on something you didn't send, or when your line has somebody else's words in it (a task's title, an idea a program changed, words a program left in its box).
+- **Your devices**: only you can keep a phone or computer that pairs, in Bridge AI's window or on a phone you already keep. A pairing code shows only where you asked for it. Once a device is kept, changing or stopping the relay is yours alone.
+- **Your Bold Bridge account**: deleting it, or taking another device off it, is yours alone. So is signing out, once this computer keeps a device.
+- **To Keep**: Keep all keeps the ones you were shown, and Keep or Send on what another app asked is yours alone. An idea changed after you were shown it isn't sent until you've seen it.
+- **Settings changed as a whole file, or from a backup**, pass the same checks as in Settings. A backup leaves out only the settings that are yours to turn on, and names them. Restoring Chief of Staff's files, starting restored bots and undoing a move take you.
+- **Bridge AI's key** goes from the app only to a server that has just proved it's the app's own, even when another program takes its port as the server ends.
+- **In a browser tab**, what only you can do offers Open in Bridge AI.
+
 ## 3.31.0-beta.2
 
 Talk to the Chief of Staff out loud from anywhere, run open models on your own computer, pick any agent and model in one place, and set up an agent with one button.
