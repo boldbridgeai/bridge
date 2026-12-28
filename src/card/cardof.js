@@ -7,7 +7,7 @@
 //   jobs    /api/tools/jobs: the tools' long jobs
 //   quota   /api/quota: a plan about to run out is said, one that isn't never is
 //   kinds   /api/agent-kinds: the agents there are to start, asked only when none is there
-import { needsOf, isQuiet } from '../../shared/focus.js'
+import { needsOf, isQuiet, ASKS } from '../../shared/focus.js'
 import { plainOf } from '../../shared/excerpt.js'
 import { agentName } from '../../shared/agentname.js'
 
@@ -67,6 +67,8 @@ export function meetingOf(events, { rec = null, focus = false, now = Date.now() 
 // usage: the plan new agents start on, as Status has it (StatusMenu.jsx usageOf): { name, tight }.
 const limitOf = (usage, time) => (usage?.tight && usage.tight.pct < CLOSE ? { name: usage.name, pct: usage.tight.pct, model: usage.tight.model ? usage.tight.label : null, resets: usage.tight.resetsAt ? time(usage.tight.resetsAt) : null } : null)
 
+// With no agent waiting: the first thing that something else asks, to name it (Card.jsx askWords).
+const askOf = (needs) => { const kind = ASKS.find((k) => needs?.[k]?.length); return kind ? { kind, it: needs[kind][0] } : null }
 const NO_JOBS = []
 // gone: what was just answered here, off the card at once (nowOf). rec: this page's own recording (a
 // phone's), before the computer's. phone: a call's question is over the phone's page already (CallPrompt).
@@ -86,7 +88,7 @@ export function cardOf({ calls = null, needs = null, map = null, jobs = null, us
   const none = !!map && !(map.devices || []).some((d) => d.agents?.length)
   const first = none && Array.isArray(kinds) && kinds.length === 0 && !items.length && !others && !r && !p && !meeting && !running.length
   return {
-    needs: { items: items.map((i) => ({ ...i, uid: uidOf(i), device: i.machine ? i.device : null })), more: others, total: items.length + others, review },
+    needs: { items: items.map((i) => ({ ...i, uid: uidOf(i), device: i.machine ? i.device : null })), more: others, ask: items.length ? null : askOf(needs), total: items.length + others, review },
     recording: r, call: r ? null : p, meeting, working,
     // (null: it can't say how far it's got.)
     jobs: running.map((j) => ({ id: j.id, name: j.files?.length ? `${j.name} · ${j.files.length > 1 ? j.files.length : j.files[0]}` : j.name, fraction: j.fraction != null ? j.fraction : j.total > 1 ? j.done / j.total : null })),

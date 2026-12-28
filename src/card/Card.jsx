@@ -180,12 +180,32 @@ const Head = ({ n, run, children }) => <h3><button type="button" className="gc-h
 // Finished work to look over, in Needs You too: said, never counted as something that needs you.
 const Review = ({ n, act }) => n > 0 && <button type="button" className="gc-more" onClick={() => act.need(null)}>{t('{n} to review', { n })}<Icon name="chevron" size={12} /></button>
 
+// What a bot, another app or a device asks, in the inbox's own words for it (NeedsYou.jsx), where it's
+// answered: what it is, and whose.
+const askWords = ({ kind, it }) => (kind === 'letIn' ? [t('New device'), t('{name} waits to be let in', { name: it.name })]
+  : kind === 'folders' ? [t('Folder not read'), t('{bot} stopped reading {folder}', { bot: it.bot?.name || t('Your bot'), folder: it.folder })]
+    : kind === 'security' ? [t('Post-Quantum Check'), null]
+      : kind === 'outside' ? [it.kind === 'send' ? t('Send to an agent') : t('Suggested change'), it.client?.name || t('Another app')]
+        : [botWords(it), it.bot?.name || t('Your bot')])
+const botWords = (it) => (it.kind === 'push' ? t('A push to approve') : it.kind === 'share' ? t('A link to approve') : it.state === 'screened' ? t('Held before it started') : it.limit?.phase === 'asking' ? t('At its time limit')
+  : it.needsOwner ? t('Needs your reply') : it.write?.state === 'waiting' ? t('A change to approve') : t('Answer to check'))
+function OtherAsk({ ask, act }) {
+  const [what, whose] = askWords(ask)
+  return (
+    <button type="button" className="gc-need" onClick={() => act.need(null)}>
+      <NeedDot it={ask.it} />
+      <span className="gc-two"><b>{what}</b>{whose && <span>{whose}</span>}</span>
+      <Icon name="chevron" size={13} />
+    </button>
+  )
+}
+
 function Needs({ needs, act }) {
   const { items, total: all } = needs
   const [at, setAt] = useState(items[0]?.uid)
   const on = items.some((i) => i.uid === at) ? at : items[0]?.uid
   const show = all > ROWS ? ROWS - 1 : ROWS
-  const rest = all - Math.min(show, items.length)
+  const rest = all - Math.min(show, items.length) - (needs.ask ? 1 : 0)
   return (
     <section className="gc-sec gc-needs" aria-label={needWords(all)}>
       <Head n={all} run={() => act.need(null)}>{t('Needs You')}</Head>
@@ -196,9 +216,10 @@ function Needs({ needs, act }) {
           <Icon name="down" size={13} />
         </button>
       )))}
+      {needs.ask && <OtherAsk ask={needs.ask} act={act} />}
       {(rest > 0 || needs.review > 0) && (
         <div className="gc-mores">
-          {rest > 0 && <button type="button" className="gc-more" onClick={() => act.need(null)}>{items.length ? t('{n} more', { n: rest }) : t('Open Needs You')}<Icon name="chevron" size={12} /></button>}
+          {rest > 0 && <button type="button" className="gc-more" onClick={() => act.need(null)}>{items.length || needs.ask ? t('{n} more', { n: rest }) : t('Open Needs You')}<Icon name="chevron" size={12} /></button>}
           <Review n={needs.review} act={act} />
         </div>
       )}

@@ -50,6 +50,7 @@ export const STATES = {
   away: base({ needs: needsOf(NEEDS.away) }),
   signin: base({ needs: needsOf(NEEDS.signin) }),
   other: base({ map: mapOf([WORK.build], [WORK.import]) }),
+  asks: base({ needs: { ...needsOf(), slack: [{ id: 's1', at: ago(3), text: 'Which plan has it?', from: { name: 'Priya' }, bot: { id: 'b1', name: 'Scout' } }], folders: [{ folder: '/work/Customer handbook/Team', bot: { id: 'b1', name: 'Scout' } }] } }),
   call: base({ calls: calls({ prompt: { app: 'Zoom', at: 5, browser: false, title: 'Design review' } }), map: mapOf([WORK.build]) }),
   first: base({ calls: calls({ calendar: 'access', next: [] }), map: { devices: [{ id: null, name: 'Studio Mac', here: true, online: true, agents: [] }] }, kinds: [], passit: { targets: [], items: [] } }),
   calendar: base({ calls: calls({ calendar: 'error', next: [] }) }),

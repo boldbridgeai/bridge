@@ -21,7 +21,7 @@
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { checks, startKit, electronBin, browser, page, until, sleep, shot, spills, phoneFaults, noServiceWorker, ROOT, TEST } from '../lib/harness.mjs'
-import { STATES, NEEDS, WORK, ON, NEXT, LONG, mapOf, answersFor, asDesktop, pageWindow } from '../lib/smartcard.mjs'
+import { STATES, NEEDS, WORK, ON, NEXT, LONG, mapOf, needsOf, answersFor, asDesktop, pageWindow } from '../lib/smartcard.mjs'
 import { cardOf, howTo, meetingOf } from '../../src/card/cardof.js'
 
 const { ok, skip, done } = checks('smart-card')
@@ -34,6 +34,10 @@ await part('the rules', async () => {
   ok(how('push').how === 'pick' && how('push').all === 'git push origin release-notes' && how('long').all === LONG, 'a permission is answered here with all of what it would run, however long', how('push'))
   const cut = how('cut')
   ok(cut.how === 'open' && cut.cut && cut.no?.title === 'No', "one it can't show whole: read where the agent is, and only No is taken here", cut)
+  {
+    const only = cardOf({ needs: { ...needsOf(), letIn: [{ id: 'd1', name: 'Kitchen iPad', kind: 'phone' }], folders: [{ folder: '/work/team', bot: { id: 'b', name: 'Scout' } }] } }).needs
+    ok(only.total === 2 && only.ask?.kind === 'letIn' && only.ask.it.name === 'Kitchen iPad' && cardOf({ needs: { ...needsOf(NEEDS.push), letIn: [{ id: 'd1' }] } }).needs.ask === null, 'with no agent waiting, what a device, a bot or another app asks is named; behind an agent it is counted', only)
+  }
   ok(how('push', { whole: undefined }).how === 'open', 'and so is one from a computer with an older Bridge AI, which can\'t say')
   ok(how('which').how === 'pick' && how('which').all === null, 'a question with a few answers: those')
   ok(how('away').how === 'off' && how('signin').how === 'open' && how('push', { old: true }).how === 'open' && how('push', { answers: null }).how === 'open' && how('fail').how === 'reply' && how('fail', { reopen: true }).how === 'again', "an offline computer's, a sign-in, an older computer's, one with no simple answers: not answered from here; a failed run takes a reply, one that couldn't reopen Try Again")

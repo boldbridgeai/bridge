@@ -441,7 +441,7 @@ try {
     {
       const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', theme: 'midnight', phone: true })
       await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
-      await p.locator('.needs-chip').click({ timeout: 15000 })
+      await openNeeds(p)
       const card = p.locator(`.ny-item.t-folder[data-folder="${CT('team')}"]`).first()
       await card.waitFor({ timeout: 15000 })
       ok(new RegExp(`stopped reading ${RT('team')}`).test(await card.innerText()) && new RegExp(RT('elsewhere')).test(await card.innerText()), 'on a phone: in Needs You, saying where it leads', await card.innerText())
