@@ -107,14 +107,14 @@ function over(c) {
       by.get(r.id)?.(r)
     }
   })()
-  const request = (m, u, body, headers = []) => new Promise((resolve) => {
+  // feed: told of what has come so far, for an answer that doesn't end (an event feed).
+  const request = (m, u, body, headers = [], feed = null) => new Promise((resolve) => {
     const id = ids++
     let head = null
     const parts = []
     by.set(id, (r) => {
       if (r.kind === K.HEAD) head = json(r.body)
-      else if (r.kind === K.BODY) parts.push(Buffer.from(r.body))
-      else if (r.kind === K.ERR) { by.delete(id); resolve({ error: text(r.body) }) } else if (r.kind === K.END) {
+      else if (r.kind === K.BODY) { parts.push(Buffer.from(r.body)); feed?.(Buffer.concat(parts).toString('utf8')) } else if (r.kind === K.ERR) { by.delete(id); resolve({ error: text(r.body) }) } else if (r.kind === K.END) {
         by.delete(id)
         const b = Buffer.concat(parts)
         let j = null
@@ -708,13 +708,14 @@ try {
     ok(pageOf.status === 200 && /<div id="root">/.test(pageOf.text), 'the app\'s own page still loads, to show why', pageOf.status)
     const told = await ph2.request('GET', '/api/relay')
     ok(shut(told) && told.json.here === PHONE2 && Object.keys(told.json).sort().join() === 'code,computer,error,here', 'GET /api/relay: told it isn\'t let in, with its own id (to forget Studio), nothing of the relay', told.json && Object.keys(told.json))
-    // This computer itself never is; a browser through Tailscale isn't a paired device, but one
-    // that says it's an unticked device is that device.
+    // This computer itself never is; a browser through Tailscale isn't a paired device, and saying it's
+    // one, without the relay's proof, makes it none (relayproof.js onlyProven).
     ok(!!(await studio.api('/fleet')), 'Studio itself: never refused')
     const ts = { host: TS, 'tailscale-user-login': OWNER, authorization: `Bearer ${studio.key}` }
     const tsOwn = await raw(studio, 'GET', '/api/fleet', { headers: ts })
     const tsAs = await raw(studio, 'GET', '/api/fleet', { headers: { ...ts, 'x-bridge-relay': PHONE2 } })
-    ok(tsOwn.status === 200 && shut(tsAs), 'through Tailscale: not this computer, and as an unticked device, refused', [tsOwn.status, tsAs.status])
+    const tsTold = await raw(studio, 'GET', '/api/relay', { headers: { ...ts, 'x-bridge-relay': PHONE2 } })
+    ok(tsOwn.status === 200 && tsAs.status === 200 && tsTold.json?.here !== PHONE2, 'through Tailscale: its own way in, and saying it\'s one of your devices doesn\'t make it that one', [tsOwn.status, tsAs.status, tsTold.json?.here])
     // Remote Screen and Preview's switch is a guardrail too: switched at Studio itself only, by either
     // way of changing the settings, from a device, another computer's window or Tailscale; its Beta
     // Features switch from before 3.23.1, sent the old way, is that switch, and held the same.
@@ -917,10 +918,11 @@ try {
     await laptop.api('/alerts/sound', { on: true })
     // A session on Studio's screen meanwhile: Laptop's event feed and its notifications leave it out
     // for Pocket, and keep it for Laptop itself.
-    const feedOf = async (headers) => {
+    const feedOf = async (from = null) => {
       const ac = new AbortController()
       let got = ''
-      fetch(`${laptop.url}/api/events`, { headers: { accept: 'text/event-stream', authorization: `Bearer ${laptop.key}`, ...headers }, signal: ac.signal })
+      if (from) from.request('GET', '/api/events', null, [['accept', 'text/event-stream']], (all) => { got = all })
+      else fetch(`${laptop.url}/api/events`, { headers: { accept: 'text/event-stream', authorization: `Bearer ${laptop.key}` }, signal: ac.signal })
         .then(async (r) => { for await (const c of r.body) got += Buffer.from(c).toString('utf8') }).catch(() => {})
       await until(() => /event: screen\ndata: /.test(got), 5000, 50)
       ac.abort()
@@ -932,8 +934,8 @@ try {
     const v = ph.socket(V)
     await through(v)
     await until(async () => (await laptop.api('/remote/live')).list.some((x) => x.machine === S.id), 8000, 200)
-    const asPocket = await feedOf({ 'x-bridge-relay': POCKET })
-    const asLaptop = await feedOf({})
+    const asPocket = await feedOf(pk)
+    const asLaptop = await feedOf()
     const live = (await pk.request('GET', '/api/remote/live')).json?.list || []
     await sleep(1500)
     const toPocket = lines(pushedL).slice(n0).filter((x) => x.device === POCKET)

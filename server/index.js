@@ -165,7 +165,7 @@ import * as signing from './signing.js'
 import * as signPhone from './signphone.js'
 import * as signStore from './signstore.js'
 import * as windowkey from './windowkey.js'
-import { provenDevice, ITSELF } from './relayproof.js'
+import { provenDevice, onlyProven, ITSELF } from './relayproof.js'
 import { LEFT } from './inbox.js'
 import * as doctext from './doctext.js'
 import * as tools from './tools/index.js'
@@ -637,6 +637,8 @@ const app = express()
 // by its cause (failures.js), from the first thing that can answer.
 app.use(errorPages)
 failures.plainAnswers(app, { areaOf: (p) => AREAS.find(([re]) => re.test(p))?.[1] || null })
+// (Which device a request is from: only as the relay proves it, for everything that reads it after.)
+app.use((req, res, next) => { onlyProven(req); next() })
 app.use(guard.http)
 app.use(auth.http)
 // Which Devices May Connect, for everything after this (letin.js).
@@ -11633,6 +11635,7 @@ const upgrades = [
   })]] : []),
 ]
 const onUpgrade = async (req, socket, head) => {
+  onlyProven(req)
   if (!(await guard.upgrade(req)) || !pages.upgrade(req)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy() }
   if (!auth.upgrade(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy() }
   // A device not let in here (letin.js). Anything that goes wrong deciding: the socket goes, never the server.
