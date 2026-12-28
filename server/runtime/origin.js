@@ -66,6 +66,12 @@ export function asPerson(req, fn) {
 }
 // Bridge AI's own doing, whatever set it going: no one's line, and nothing said out loud.
 export const asBridge = (fn) => store.run(null, () => spokenStore.run(null, fn))
+// A line of yours that Bridge AI writes with words in it that aren't: not yours alone. (Another's stays
+// whose it was.)
+export function withOthers(fn) {
+  const s = store.getStore()
+  return s && mine(current()) ? store.run(Object.create(s, { from: { value: 'quoted' } }), fn) : fn()
+}
 // What's being sent now, said out loud (asSpoken, until what it runs is done): true, else false.
 export const spokenNow = () => { const s = spokenStore.getStore(); return !!s && !s.over }
 export function asSpoken(fn) {

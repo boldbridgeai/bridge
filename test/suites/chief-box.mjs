@@ -126,7 +126,7 @@ try {
     origin.submitted('x1:p1', 'person')
     off()
     ok(r.empty === false && !sent && got.join() === 'typed,person', 'a box that can\'t be read: nothing is pressed in it, your line is one that may not be all yours, and the next is yours', { r, sent, got })
-    const said = ['tab', 'newphone', 'left', 'typed'].map((k) => [isUnsure(k), withoutTold(`Hi.\n\n${chiefTold(k)}`)])
+    const said = ['tab', 'newphone', 'left', 'typed', 'mid', 'quoted'].map((k) => [isUnsure(k), withoutTold(`Hi.\n\n${chiefTold(k)}`)])
     ok(said.every(([u, t]) => u && t === 'Hi.') && /a message box a program had typed in, so what you change/.test(chiefTold('typed')), 'and the Chief is told where it came from, which its chat doesn\'t show', said)
   })
 

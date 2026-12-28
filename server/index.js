@@ -2596,6 +2596,7 @@ async function clearStray(paneId, agent, from = origin.current()) {
 // It went in, pasted whole and sent: what was in a box Bridge AI can't read went with it.
 function lineWent(paneId, agent, from, how) {
   origin.submitted(paneId, from, agent, how)
+  if (how?.text && agentMemory.isChief(paneId, agent)) origin.wentIn(paneId, how.text, from)
   if (!readsBox(agent?.kind)) origin.unstray(paneId, origin.strayed(paneId))
 }
 // Each look at the fleet: a box seen empty a while after a program last typed there has nothing of its in
@@ -2622,7 +2623,7 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
     origin.before(paneId, origin.current(), agent)
     const r = await promptSafe(rt, paneId, screenUse.before(paneId, want, told(agent || { paneId }, text)), agent)
     if (left) r.cleared ||= left
-    lineWent(paneId, agent, origin.current())
+    lineWent(paneId, agent, origin.current(), { text })
     screenUse.begin(paneId, agent, want, text)
     wentIn.set(paneId, Date.now())
     drafts.sent(paneId)
@@ -2985,16 +2986,18 @@ app.post('/api/agents/:pane/rewind', wrap(async (req) => {
   if (!text || !original) throw new Error('Nothing to send')
   // (Sent again in its place: @screen in it gives the screen as a new message's does.)
   const want = await screenUse.claim(req, agent.paneId, text, screenNonce(req))
-  const r = await onPane(agent.paneId, async () => {
+  // (One of a program's, changed by you and sent: its words are in it still, so it isn't yours alone.)
+  const as = origin.wasTheirs(agent.paneId, original) && origin.keeps(original, text) ? origin.withOthers : (fn) => fn()
+  const r = await onPane(agent.paneId, () => as(async () => {
     await clearStray(agent.paneId, agent)
     origin.before(agent.paneId, origin.current(), agent)
     const typed = screenUse.before(agent.paneId, want, told(agent, text))
     const r = await agentMemory.undoing(req, agent, () => (agent.kind === 'codex'
       ? codexRewindAndSend(rt, agent, { original, back, text: typed })
       : rewindAndSend(rt, agent, { original, back, text: typed, undoFiles: !!req.body?.undoFiles })))
-    lineWent(agent.paneId, agent, origin.current())
+    lineWent(agent.paneId, agent, origin.current(), { text })
     return r
-  })
+  }))
   screenUse.begin(agent.paneId, agent, want, text)
   // Codex continues in a new session after an edit: follow it, so Chat and resume use it.
   if (r.sessionId && r.sessionId !== agent.sessionId) await rt.setSession?.(agent.paneId, r.sessionId)
@@ -3855,11 +3858,18 @@ app.get('/api/chief/tasks', wrap(async () => {
   // (A meeting's action item, named by where it's from on the list, with its words here: for you.)
   return { ...delegate.board(meetItems.shown(list), { agents: f?.agents || [], map }), meetingItems: await meetItems.status().catch(() => null) }
 }))
+// (Its title, and what it waits on you for, as you last wrote them: agentmemory.js youWrote.)
+const taskAt = (id) => chiefTasks.list().items.find((x) => x.id === String(id))
+function noteTask(req, it, was = null) {
+  for (const k of ['title', 'needs']) if (it[k]) agentMemory.youWrote(req, `task ${it.id} ${k}`, it[k], was?.[k])
+  return it
+}
 // send: added in the Tasks panel, so the chief hears about it now (held if it's busy). Without a
 // running chief it waits on the list, which the chief reads before each request.
 app.post('/api/chief/tasks', wrap(async (req) => {
   const send = !!req.body?.send
   const item = chiefTasks.add(req.body?.title, { status: req.body?.status, link: req.body?.link, from: send ? 'you' : null })
+  noteTask(req, item)
   counts.add('chief.tasks')
   counts.first('chief')
   if (req.body?.typed) noteTyped({ typed: 'tasks', text: req.body.title }, { chief: true, kind: cfg.chief?.kind || 'claude' })
@@ -3886,7 +3896,7 @@ async function tellChief(text, { thread = null } = {}) {
       await clearStray(mate.paneId, mate)
       origin.before(mate.paneId, origin.current(), mate)
       await promptSafe(rt, mate.paneId, told(mate, text), mate)
-      lineWent(mate.paneId, mate, origin.current())
+      lineWent(mate.paneId, mate, origin.current(), { text })
       wentIn.set(mate.paneId, Date.now())
       // (What it hands out answering this isn't answering something said out loud: talk.js.)
       talkTold.set(mate.paneId, Date.now())
@@ -3912,19 +3922,24 @@ async function handTo(paneId, text) {
     return r.queued ? { queued: true, id: r.id } : { queued: false }
   })
 }
-app.patch('/api/chief/tasks/:id', wrap((req) => ({ item: chiefTasks.update(req.params.id, req.body || {}) })))
+app.patch('/api/chief/tasks/:id', wrap((req) => { const was = taskAt(req.params.id); return { item: noteTask(req, chiefTasks.update(req.params.id, req.body || {}), was) } }))
 // Your answer to a task that waits on you (Home): to the chief of staff, now or after what it's doing.
 // Not running, it says so rather than leave the answer nowhere.
 app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
   const text = String(req.body?.text || '').trim().slice(0, 4000)
   if (!text) throw new Error('Say what to tell the chief of staff')
-  const it = chiefTasks.list().items.find((x) => x.id === String(req.params.id))
+  const it = taskAt(req.params.id)
   if (!it) throw Object.assign(new Error(`No task ${req.params.id} on the list`), { status: 404 })
   // A meeting's action item it asked about: placed with your answer, as on the meeting (meetitems.js).
   // (To an agent, with the meeting's words: not a line of yours.)
   const placed = origin.asBridge(() => meetItems.answerTask(it.id, text, { allowed: aiConsent.allowedNow() }))
   if (placed) { const r = await placed; engaged.task(it.id); homeList.forget(); return { ok: true, sent: true, ...r } }
-  const r = await tellChief(`About task ${it.id}${it.from === 'meeting' ? ' (an action item from a meeting)' : `, "${it.title}"`}${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}\n\n(Keep the task current with \`node bin/bridge task\`.)`)
+  // The task's title and what it waits on you for go in with your answer, and are mostly not yours: Chief
+  // of Staff's, a meeting's or a program's. Then the line isn't yours alone, and it's told so: what it
+  // notes on it waits for you (origin.js withOthers).
+  const mine = (it.from === 'meeting' || agentMemory.isYours(`task ${it.id} title`, it.title)) && (!it.needs || agentMemory.isYours(`task ${it.id} needs`, it.needs))
+  const tell = () => tellChief(`About task ${it.id}${it.from === 'meeting' ? ' (an action item from a meeting)' : `, "${it.title}"`}${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}\n\n(Keep the task current with \`node bin/bridge task\`.)`)
+  const r = await (mine ? tell() : origin.withOthers(tell))
   if (!r.sent) throw Object.assign(new Error(r.error || 'The chief of staff isn\'t running. Start it, then send this again.'), { code: 'chief_off' })
   engaged.task(it.id)
   homeList.forget()
@@ -4041,7 +4056,7 @@ async function lookAtFleet() {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } return promptSafe(rt, id, item?.pick ? t : told(a, t, item?.origin), a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } return promptSafe(rt, id, item?.pick ? t : told(a, t, item?.origin), a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f

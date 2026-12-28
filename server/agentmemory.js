@@ -558,6 +558,34 @@ export function waiting() {
   return NAMES.filter((k) => files.has(k))
 }
 
+// ---------- Words of yours that Bridge AI sends later ----------
+// A task's title and what it waits on you for, and an idea: put in a line of yours to Chief of Staff when
+// you answer the task or press Send. Each may be a program's by then, or somebody's that Chief of Staff
+// copied there, so what you last wrote yourself is kept (its hash, by what it is), and the line is yours
+// alone only while they still say that (index.js, origin.js withOthers). Held in memory while Bridge AI
+// runs, as the copies above are.
+const WROTE_FILE = () => dataFile('agents', 'chief', 'yours.json')
+const WROTE_MAX = 2000
+let wrote = null // 'task 4 title' -> the hash of it as you wrote it
+function loadWrote() {
+  if (wrote) return wrote
+  wrote = new Map()
+  try { for (const [k, h] of JSON.parse(fs.readFileSync(WROTE_FILE(), 'utf8')).wrote) if (typeof k === 'string' && /^[a-f0-9]{64}$/.test(h)) wrote.set(k, h) } catch { /* none yet */ }
+  return wrote
+}
+// was: what it said before, when it was there: left as it was, it's still whoever's it was, and with any
+// of another's words left in it, it isn't yours alone (as a waiting message changed: queue.js edit).
+export function youWrote(req, what, text, was = null) {
+  if (!origin.mine(origin.whose(req)) || typeof text !== 'string' || text === was) return
+  if (was && !isYours(what, was) && origin.keeps(was, text)) return
+  const m = loadWrote()
+  if (m.get(what) === sha(text)) return
+  m.delete(what); m.set(what, sha(text))
+  while (m.size > WROTE_MAX) m.delete(m.keys().next().value)
+  try { fs.mkdirSync(path.dirname(WROTE_FILE()), { recursive: true, mode: 0o700 }); writeFileAtomic(WROTE_FILE(), JSON.stringify({ wrote: [...m] }), { mode: 0o600 }) } catch (e) { console.log(`Couldn't note that you wrote ${what}: ${e.message}`) }
+}
+export const isYours = (what, text) => loadWrote().get(what) === sha(text)
+
 // ---------- Its turns ----------
 // (A Chief of Staff's pane: the fleet says so, or it runs in Chief of Staff's own folder.)
 const inChiefs = (cwd) => !!o.chiefDir && !!cwd && path.resolve(cwd) === path.resolve(o.chiefDir)
