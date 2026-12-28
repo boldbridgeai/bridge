@@ -71,7 +71,7 @@ const withCode = async (k, u, body, method) => {
   const cookie = await cookieOf(k)
   const asked = await withCookie(k, cookie, u, body, method)
   if (asked.json?.code !== 'terminalCode') return { asked, yes: asked }
-  const { json } = await withCookie(k, cookie, '/terminal-code', { code: await until(() => codes(k).at(-1), 5000, 50), ask: asked.json.ask })
+  const { json } = await withCookie(k, cookie, '/terminal-code', { code: await until(() => codes(k, /^Only you can (.*?)\. Type the code/.exec(asked.json.error)?.[1]).at(-1), 5000, 50), ask: asked.json.ask })
   return { asked, yes: await withCookie(k, cookie, u, body, method, json?.pass) }
 }
 // The screen asked for by a phone: the first thing it's told.

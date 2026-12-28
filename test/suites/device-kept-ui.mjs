@@ -243,6 +243,24 @@ try {
     ok(!!(await until(async () => !(await list(cove)).some((d) => d.name === name) && !(await its1.count()) && !(await line.count()), 10000, 100)), 'the code typed: removed, by itself')
     await n.ctx.close()
   }
+  // (Which Devices May Connect, in Settings › Devices & Access › Remote Access: one shut out, and let back in.)
+  const w5 = await page(b, cove.url, { width: 1280, height: 860, before: noServiceWorker })
+  await w5.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await settings(w5.p, 'remote')
+  const tick = w5.p.locator('[data-setting="remote-devices"] li', { hasText: 'Harbour' }).locator('input')
+  await tick.waitFor({ timeout: 15000 })
+  const l5 = w5.p.locator('[data-terminal-code]')
+  const said5 = []
+  for (const [what, to] of [['stop Harbour connecting', false], ['let Harbour connect', true]]) {
+    await tick.click()
+    said5.push(await l5.waitFor({ timeout: 10000 }).then(() => words(l5), () => null))
+    await l5.locator('input').fill(code4(what) || '')
+    if (!to) await shot(w5.p, `${tag}kept-noapp-shut-out`)
+    await l5.getByRole('button', { name: 'Go on' }).click()
+    said5.push(!!(await until(async () => (await cove.api('/remote')).access.devices.find((d) => d.name === 'Harbour')?.allowed === to && await tick.isChecked() === to && !(await l5.count()), 10000, 100)))
+  }
+  ok(/^Only you can stop Harbour connecting\. Type the code/.test(said5[0] || '') && said5[1] && /^Only you can let Harbour connect\. Type the code/.test(said5[2] || '') && said5[3], 'Which Devices May Connect there: a phone unticked, and ticked again, each with the code', said5)
+  await w5.ctx.close()
   // (A computer, in Settings › Devices & Access › Computers.)
   await its('/machines', { link: (await desk.you('/relay/pair', {})).pairing.link })
   await until(async () => (await cove.api('/machines')).machines.some((x) => x.name === 'Desk' && x.online), 20000, 200)

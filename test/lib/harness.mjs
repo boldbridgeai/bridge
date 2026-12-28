@@ -404,7 +404,9 @@ export async function startKit(name, { env = {}, config = {}, node = process.exe
     const as = (code) => asPerson({ url, cookie: kitCookie(port), windowSecret: secret }, { cookieOnly: !secret, code })
     try { return await as()(p, body, method) } catch (e) {
       if (e.code !== 'terminalCode') throw e
-      const code = await until(() => [...fs.readFileSync(path.join(dir, 'server.log'), 'utf8').matchAll(/type this code there: (\w{4} \w{4})/g)].at(-1)?.[1], 5000, 50)
+      // (The one shown for this: a code still good is shown to whoever asks again.)
+      const what = /^Only you can (.*?)\. Type the code/.exec(e.message)?.[1] || ''
+      const code = await until(() => [...fs.readFileSync(path.join(dir, 'server.log'), 'utf8').matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\w{4} \w{4})/g)].filter((m) => m[1].startsWith(what)).at(-1)?.[2], 5000, 50)
       return as((await as()('/terminal-code', { code, ask: e.j.ask })).pass)(p, body, method)
     }
   }

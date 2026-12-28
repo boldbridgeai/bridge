@@ -7372,7 +7372,7 @@ const remoteHere = (req) => { if (!atThisComputer(req)) throw Object.assign(new 
 // First off, a device let in, a lockout lifted): in the Bridge AI app's own window here (windowkey.js),
 // never a program that only holds the key, nor a browser tab, which can't be told from one.
 const remoteWindow = (req) => { if (!signWindow(req)) throw Object.assign(new Error(`Do this in the Bridge AI app on ${relay.thisName()} itself.`), { status: 403, code: 'window' }) }
-const sayErr = (res, e) => res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}) })
+const sayErr = (res, e) => res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message, ...(typeof e.code === 'string' ? { code: e.code } : {}), ...(e.data || {}) })
 // window: asked from this computer's own app window, where what was seen can be marked so (/seen).
 app.get('/api/remote', async (req, res) => { try { res.json({ ...(await remote.status({ sources: req.query.sources === '1', device: atThisComputer(req) ? null : String(req.headers['x-bridge-relay'] || '') || 'page' })), here: atThisComputer(req), window: !!signWindow(req), controlQuestion: !!controlQuestion }) } catch (e) { sayErr(res, e) } })
 // Control from your devices, as the desktop app keeps it (desktop/main.js askControl): when it was on
@@ -10098,11 +10098,12 @@ function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /*
 // (With no app here, its own page may with the code it shows in its terminal, for this one thing:
 // terminalcode.js.)
 // phone: a paired phone may too, so it's said.
-// of: the one thing it's about ({ id, name }), found here: never an id as a request says it, nor its address as
-// it was typed (the route is), so a program has only what there is to ask for, and each has its own code.
+// A code is for what the terminal says it's for: what, and the one thing it's about (of: { id, name }), found here,
+// never an id or an address as a request spells it. So a program has only what there is to ask for, each with one
+// code, and yours is never beside another that says the same.
 function pageCode(req, what, of = null, { phone = true, say = what } = {}) {
   if (pageHere(req)) {
-    const action = `${req.method} ${req.route?.path || ''}\n${what}\n${of?.id || ''}`
+    const action = `${what}\n${of?.id || ''}`
     if (terminalCode.granted(req.headers['x-bridge-code'], action)) return true
     const ask = terminalCode.show(action, say, relay.thisName())
     if (ask) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}${phone ? ', or do it on a phone paired with it' : ''}.`), { status: 403, code: 'terminalCode', ask: ask.id, data: { ask: ask.id } })
