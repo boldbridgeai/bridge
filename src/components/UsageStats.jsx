@@ -55,6 +55,16 @@ function filteredDays(data, model, project) {
   }
   return [...by.values()]
 }
+// 7 and 30 days are that many, as in the two other tabs, also where the logs begin later.
+function whole(days, n) {
+  if (n > 30 || !days.length || days.length >= n) return days
+  const before = Array.from({ length: n - days.length }, (_, i) => {
+    const d = at(days[0].date)
+    d.setDate(d.getDate() - (n - days.length) + i)
+    return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, tokens: 0, cost: 0, byModel: {} }
+  })
+  return [...before, ...days]
+}
 
 function Heatmap({ days, metric, tokensFrom }) {
   const byDate = new Map(days.map((d) => [d.date, d]))
@@ -112,7 +122,7 @@ export default function UsageStats({ found }) {
   const view = useMemo(() => {
     if (!data?.days) return null
     const all = filteredDays(data, model, project)
-    const days = all.slice(-Number(range))
+    const days = whole(all.slice(-Number(range)), Number(range))
     const before = all.slice(-2 * Number(range), -Number(range))
     const sum = (arr, k) => arr.reduce((s, d) => s + (d[k] || 0), 0)
     // Models and projects within the range (and the other filter).
@@ -125,7 +135,7 @@ export default function UsageStats({ found }) {
     }
     // Weekday: average per weekday in range.
     const wd = WEEKDAYS.map((label) => ({ label, v: 0, n: 0 }))
-    for (const d of days) { const i = (at(d.date).getDay() + 6) % 7; wd[i].v += d[trendMetric === 'cost' ? 'cost' : 'tokens']; wd[i].n++ }
+    for (const d of all.slice(-Number(range))) { const i = (at(d.date).getDay() + 6) % 7; wd[i].v += d[trendMetric === 'cost' ? 'cost' : 'tokens']; wd[i].n++ }
     const tokens = sum(days, 'tokens')
     return {
       all, days, tokens, cost: sum(days, 'cost'), sessions: sum(days, 'sessions'), messages: sum(days, 'messages'),

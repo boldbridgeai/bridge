@@ -93,6 +93,8 @@ for (const [who, x] of Object.entries(PEOPLE)) {
           for (const width of [1440, 1280]) { await p.setViewportSize({ width, height: 900 }); await p.waitForTimeout(250); const out = await spills(p, '.ip'); ok(!out.length, `${name}, ${width} wide: nothing cut short or over the edge`, out) }
           await whole(p, `findings-${who}-${tab}-light-1280`, 1280)
           await numbersAre(p, who, tab, name)
+          const dates = (await p.locator('.ip .in-range').allInnerTexts()).map((d) => d.replace(/\s/g, ' '))
+          ok(dates.every((d) => d === 'Nov 17 – Dec 16') && (dates.length === 1 || !['heavy', 'many'].includes(who)), `${name}: the same 30 days as the other tabs`, dates)
         }
         await whole(p, `findings-${who}-${tab}-${mode}`, 1440)
       }
