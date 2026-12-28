@@ -33,6 +33,11 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **A meeting recording on the phone** has Pause and Stop at the top. A view you tap scrolls into place, and the transcript follows what's being said.
 - **When a meeting ends**, it opens on Summary and says what it's waiting for. A meeting nobody was heard in, or that wasn't transcribed, says so.
 - **After a meeting**, Keep all and Discard all are above its suggestions and its board, My notes shows all of your notes, and Back from the whiteboard returns to the Board view.
+- **A meeting's live board** keeps to decisions, blockers and who does what, three new things at a time. What it left off is kept under a count, and goes on with a click.
+- **Suggest what to ask** gives one suggestion at a time, about every three minutes at Medium.
+- **Action items**: Send all to Chief of Staff is one button above the list, and takes up to 100. Each item's own buttons show on the one you're on.
+- **Meetings** opens with your meetings on the first screen: search, Ask and Since last time share a row.
+- **On a phone**, the meeting view you're on always shows its name.
 - **The recording bar** keeps its buttons in one row, with Stop last.
 - **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do.
 - **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.
