@@ -243,7 +243,7 @@ try {
     const tries = []
     for (const as of [studio.api, asPerson(studio, { cookieOnly: true })]) for (const [at, body] of [['deploy', { method: 'hosted' }], ['deploy', { method: 'token', token: 'cf-test-token-0000000000000000' }], ['forget', {}]]) tries.push(await tried(as(`/relay/${at}`, body)))
     ok(tries.every((r) => r.status === 403 && r.code === 'person' && /in the Bridge AI app on Studio\. Not from a browser tab, a program or an agent\.$/.test(r.said || '')) && (await studio.api('/relay')).url === was, 'a program or a browser tab can\'t change which relay Studio is on, or have it stop using it', tries)
-    if (!IS_WIN) for (const args of [['relay', 'setup', '--hosted', '--yes'], ['relay', 'forget', '--yes']]) {
+    if (!IS_WIN) for (const args of [['relay', 'setup', '--token', 'cf-test-token-0000000000000000', '--yes'], ['relay', 'forget', '--yes']]) {
       const r = spawnSync(process.execPath, [CLI, ...args], { cwd: studio.dir, env: cliEnv(studio), encoding: 'utf8', timeout: 30000 })
       ok(r.status === 1 && /in the Bridge AI app on Studio: Settings/.test(r.stdout + r.stderr) && (await studio.api('/relay')).url === was, `bridge-ai ${args.slice(0, 2).join(' ')}: says where to do it`, r.stdout + r.stderr)
     }
