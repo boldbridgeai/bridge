@@ -7466,15 +7466,18 @@ const accountView = async (p) => {
   return s?.available ? { ...s, earlyLeft: !!cfg.earlyAccess?.left, earlyHere: updates.canPick(), relayHere: !!relay.status().hosted } : s
 }
 const yours = (fn) => wrap((req) => { notByMachine(req); return accountView(fn(req)) })
+// What reaches further than this computer is a person's alone: the account deleted, another device taken
+// off it (deviceYours: this app's own window, a phone it keeps, or its own page where there's no app).
+const accountYours = async (req, what) => { if (!(await deviceYours(req))) throw Object.assign(new Error(`Only you can ${what}: in the Bridge AI app on ${relay.thisName()}, or on a phone it keeps. Not from a browser tab, a program or an agent.`), { status: 403, code: 'person' }) }
 app.get('/api/account', yours((req) => (req.query.fresh === '1' && account.available() ? account.refresh() : account.status())))
 app.post('/api/account/code', yours((req) => { accountOn(); return account.sendCode(req.body?.email) }))
 app.post('/api/account/cancel', yours(() => account.cancelCode()))
 // Signed in by hand: from then on, linked computers may sign this one in again.
-app.post('/api/account/verify', yours((req) => { accountOn(); account.follow(); return account.verify({ email: req.body?.email, code: req.body?.code, replace: req.body?.replace }) }))
+app.post('/api/account/verify', yours(async (req) => { accountOn(); if (req.body?.replace) await accountYours(req, 'remove a device from your account to sign in here'); account.follow(); return account.verify({ email: req.body?.email, code: req.body?.code, replace: req.body?.replace }) }))
 app.post('/api/account/request', yours((req) => { accountOn(); return account.request(req.body?.kind, req.body?.note) }))
-app.delete('/api/account/devices/:id', yours((req) => { accountOn(); return account.removeDevice(req.params.id) }))
+app.delete('/api/account/devices/:id', yours(async (req) => { accountOn(); if (account.status().device?.id !== req.params.id) await accountYours(req, 'remove a device from your account'); return account.removeDevice(req.params.id) }))
 app.post('/api/account/signout', yours(() => account.signOut()))
-app.delete('/api/account', yours((req) => { accountOn(); return account.deleteAccount(req.body?.email) }))
+app.delete('/api/account', yours(async (req) => { accountOn(); await accountYours(req, 'delete your Bold Bridge account'); return account.deleteAccount(req.body?.email) }))
 // Signed in by another of your computers: kept, or signed out and not again that way.
 app.post('/api/account/followed', yours((req) => account.followed(req.body?.keep === true)))
 app.post('/api/account/follow', yours(() => account.follow()))

@@ -64,6 +64,10 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **Full screen in Studio** has a bar at the top with the file's name and Exit Full Screen, and a file never opens in full screen or Focus by itself.
 - **Language**: every new 3.30.0 screen is in all of Bridge AI's languages.
 
+### Security
+
+- **Your Bold Bridge account**: deleting it, or taking another device off it, is yours alone: in the app's window, or on a phone you keep.
+
 ### Fixes
 
 - **Open in your browser shows the file**, also from a linked computer, in a browser that isn't signed in to Bridge AI: it showed an error in code. The browser gets a link to that one file, to read only, which works for 12 hours after it was last used and until Bridge AI restarts. It lets the browser into nothing else. This covers Files, pictures and attachments in Chat, Studio's Open on its own and Claude Code's /insights report.

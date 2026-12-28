@@ -10,10 +10,12 @@
 // that pairs a device is told only to whoever asked for it.
 //   Before: the refusal sent you to a phone that had no Keep; the terminal said nothing; two phones could
 //   both be "Pocket"; and a program read the code asked for in the window, and paired first.
+// And your Bold Bridge account: deleting it, or taking another device off it, is yours in the same way.
+//   Before: a program with the key could do both.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { startKit, startRelay, checks, until, sleep, asPerson, ROOT, IS_WIN } from '../lib/harness.mjs'
+import { startKit, startRelay, startAccounts, checks, until, sleep, asPerson, ROOT, IS_WIN } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text } from '../../relay/web/link.js'
 
@@ -22,12 +24,12 @@ const relays = []
 const kits = []
 const links = []
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.stack || e.message).split('\n').slice(0, 3).join(' | ')}`) } }
-const kitWith = async (name, { window = true } = {}) => {
+const kitWith = async (name, { window = true, config = {} } = {}) => {
   const rel = await startRelay(`kept-${name.toLowerCase()}`)
   relays.push(rel)
   const k = await startKit(`kept-${name.toLowerCase()}`, {
     window,
-    config: { remoteScreen: { on: true } },
+    config: { remoteScreen: { on: true }, ...config },
     env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, BRIDGE_REMOTE_ICE: 'none', BRIDGE_TEST_SCREEN: 'fake' } },
   })
   kits.push(k)
@@ -259,6 +261,39 @@ try {
     ok(no.status === 403 && no.code === 'person', 'a program with the key can\'t keep a phone there', no)
     const page = await tried(asPerson(home, { cookieOnly: true })(keep(c.deviceId), {}))
     ok(page.status === 200 && !(await device(home, c.deviceId)).fresh, 'its own signed-in page can: there\'s no app to do it in', page)
+  })
+
+  await part('your account', async () => {
+    const acc = await startAccounts('device-kept')
+    try {
+      const account = acc.accountConfig
+      const [pier, dock] = [await kitWith('Pier', { config: { account } }), await kitWith('Dock', { window: false, config: { account } })]
+      const signIn = async (as, email) => { await as('/account/code', { email }); await as('/account/verify', { email, code: await acc.code(email) }) }
+      const other = async (k, email) => { // another device signed in to the same account
+        await acc.call('POST', '/v1/code', { email })
+        const x = await acc.call('POST', '/v1/verify', { email, code: await acc.code(email), device: { name: 'Old laptop', kind: 'computer', os: 'mac' } })
+        await k.api('/account?fresh=1')
+        return (typeof x.json === 'function' ? await x.json() : x).device?.id
+      }
+      const count = async (k) => (await k.api('/account?fresh=1')).devices?.length
+      for (const [k, email, me, not] of [[pier, 'sam@example.com', pier.you, [pier.api, asPerson(pier, { cookieOnly: true })]], [dock, 'dana@example.com', asPerson(dock, { cookieOnly: true }), [dock.api]]]) {
+        const where = k === pier ? 'with the app' : 'where there\'s no app'
+        await signIn(k.api, email)
+        const old = await other(k, email)
+        const no = []
+        for (const as of not) {
+          no.push(await tried(as(`/account/devices/${old}`, undefined, 'DELETE')), await tried(as('/account/verify', { email, code: '000000', replace: old })), await tried(as('/account', { email }, 'DELETE')))
+        }
+        ok(!!old && no.every((x) => x.status === 403 && x.code === 'person' && /^Only you can .+account/.test(x.said)) && (await k.api('/account')).signedIn && await count(k) === 2, `${where}: a program${k === pier ? ' or a browser tab' : ''} can't take a device off your account or delete it, and it says where you can`, no)
+        const off = await tried(me(`/account/devices/${old}`, undefined, 'DELETE'))
+        ok(off.status === 200 && await count(k) === 1, `${where}: you can take it off`, off)
+        const out = await tried(k.api('/account/signout', {}))
+        ok(out.status === 200 && !(await k.api('/account')).signedIn, 'signing this computer out is as it was', out)
+        await signIn(k.api, email)
+        const gone = await tried(me('/account', { email }, 'DELETE'))
+        ok(gone.status === 200 && !(await k.api('/account')).signedIn && (await acc.admin('GET', `/admin/accounts?q=${email.split('@')[0]}@`)).total === 0, `${where}: and you can delete it`, gone)
+      }
+    } finally { acc.stop() }
   })
 } catch (e) { ok(false, `the suite stopped: ${e.stack}`) } finally {
   for (const c of links) try { c.close() } catch { /* closed */ }
