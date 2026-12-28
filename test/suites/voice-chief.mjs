@@ -12,7 +12,7 @@
 //   Chief of Staff. Tapped: it listens on, saying to press it again. On a phone, held with a finger.
 //   (Listening for a follow-up is turned off here: talk-chief.mjs has it.)
 //   Interrupting: Esc stops it at once, and so does pressing Talk again (before it listens).
-//   What's said of an answer (src/voice/ear.js): whole sentences, versions, times, amounts, names, paths
+//   What's said of an answer (shared/talk/ear.js): whole sentences, versions, times, amounts, names, paths
 //   and links as a person says them, code, tables, hashes and the end of a list left to the card, the
 //   same sentences however much of it has come. The sound of each (server/voicesound.js): no quiet of
 //   the engine's own at its ends, as loud as the next, no click.
@@ -54,7 +54,7 @@ for (const [what, m, shown, why] of [
 ok(!vs.fitNatural({ platform: 'darwin', arch: 'x64', os: '14.7', memGB: 8 }, { probe: { ok: false, error: 'Symbol not found' } }).ok, 'nor where sherpa-onnx doesn\'t load')
 
 // ---------- What's said of an answer, and its sound ----------
-const { spoken: said1, forEar, forCard, pieces } = await import('../../src/voice/ear.js')
+const { spoken: said1, forEar, forCard, pieces } = await import('../../shared/talk/ear.js')
 const { ready: levelled, LOUD } = await import('../../server/voicesound.js')
 {
   const year = new Date().getFullYear()

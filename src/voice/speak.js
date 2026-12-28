@@ -8,7 +8,7 @@
 import { api, apiUrl } from '../api.js'
 import { currentLang, tx } from '../i18n/index.js'
 import { plainError } from '../../shared/failures.js'
-import { pieces } from './ear.js'
+import { pieces } from '../../shared/talk/ear.js'
 import { unlockSound, playSound, soundOf, clipOf } from './player.js'
 
 // { voice: the one picked on this device (its voiceURI, which in Chrome is its name; 'natural', one the

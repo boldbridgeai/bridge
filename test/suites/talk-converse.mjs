@@ -3,7 +3,7 @@
 // microphone, never a real one, and what the page plays let back into it), speech to text and the natural voice
 // are stood in for, the Chief of Staff is stand-ins/helper-claude.cjs ("Noted." a second after each message) and
 // its quick answers stand-ins/talk-claude.cjs.
-//   On their own: whether words sound finished (talkwords.js howDone), nods, its own words come back; the
+//   On their own: whether words sound finished (words.js howDone), nods, its own words come back; the
 //   detector (hearing.js) on made-up sound: a voice, a cough, a click, a fan; what a quick answer may say
 //   (talkquick.js: PASS, a sentence that claims to have done something), and how it's started (no tools).
 //   In the browser: three turns in a row with one tap, the last handed to the Chief of Staff; the times from the
@@ -23,7 +23,7 @@ const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
 const part = async (name, fn) => { if (only && !only.test(name)) return; try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 
 // ---------- On their own ----------
-const W = await import('../../src/voice/talkwords.js')
+const W = await import('../../shared/talk/words.js')
 const H = await import('../../src/voice/hearing.js')
 process.env.BRIDGE_HOME = path.join(OUT, 'kits', 'talk-converse-unit')
 const Q = await import('../../server/talkquick.js')

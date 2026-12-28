@@ -4,7 +4,7 @@
 //
 // Whose turn it is. Your words are cut out of the sound here (hearing.js) and turned into text on your computer
 // at each pause, so what you've said so far is known by the time the pause could be the end of it. How long a
-// pause has to be depends on the words (talkwords.js howDone): short after a whole question, longer after a
+// pause has to be depends on the words (words.js howDone): short after a whole question, longer after a
 // statement, much longer after "and" or "tell the". Go on after it has taken its turn, before it has said
 // anything, and the two halves are put together.
 //
@@ -32,8 +32,8 @@ import { startPcm, microphone, micRefused, micBlocked } from '../audio/pcm.js'
 import { plainError } from '../../shared/failures.js'
 import { wordsOf, keepSaid, needSetup, liveOk, liveWords, screenNow } from '../dictation/controller.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
-import { howDone, quietAfter, saysNod, saysDo, saysReply, saysEnd, saysStop, sameWords } from './talkwords.js'
-import { spoken } from './ear.js'
+import { howDone, quietAfter, saysNod, saysDo, saysReply, saysEnd, saysStop, sameWords } from '../../shared/talk/words.js'
+import { spoken } from '../../shared/talk/ear.js'
 import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms

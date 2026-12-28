@@ -40,8 +40,8 @@ import { startKit, startRelay, checks, until, sleep, browser, page, shot, noServ
 const { ok, done } = checks('talk-chief')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 
-// ---------- src/voice/talkwords.js on its own ----------
-const { saysEnd, saysStop } = await import('../../src/voice/talkwords.js')
+// ---------- shared/talk/words.js on its own ----------
+const { saysEnd, saysStop } = await import('../../shared/talk/words.js')
 await part('the words that stop and end it', async () => {
   const stop = ['Stop.', 'No, stop!', 'Don’t send it', 'hold on', 'Stopp!', 'Nein, stopp', 'Nicht senden', 'Para', '¡Espera!', 'No lo envíes', 'Arrêtez', 'Annule.', 'रुको', 'रद्द करो।', 'ストップ', '待ってください。', 'Pare', 'Não envie', '停', '取消。', '不，停']
   const end = ['That’s all, thanks'.split(',')[0], 'Thanks!', 'No, thank you', 'OK, danke', 'Das war\'s', 'Eso es todo.', 'Muchas gracias', 'C’est tout', 'Merci beaucoup', 'बस इतना ही', 'धन्यवाद।', '以上です。', 'はい、ありがとうございます', 'É só isso', 'Obrigada!', '就这些', '好的，谢谢']

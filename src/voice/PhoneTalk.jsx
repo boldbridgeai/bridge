@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import { endTalk, foldTalk, muteTalk, stayTalking, micAgain, startTalk, talkPress, talkRelease } from './talk.js'
 import { Sends, STATE, convLine, useLoud } from './Talk.jsx'
-import { forCard } from './ear.js'
+import { forCard } from '../../shared/talk/ear.js'
 import { t, tx } from '../i18n/index.js'
 
 // Talking to your Chief of Staff on a phone (talk.js startTalk): a screen of its own, over any tab. One shape says
