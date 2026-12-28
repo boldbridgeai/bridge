@@ -576,8 +576,10 @@ const screenNonce = (req) => (typeof req.body?.screenNonce === 'string' ? req.bo
 // (remote.js widen: their own mouse or keyboard lately, since the agent last pressed anything).
 // Stopping any of it doesn't. A device's own requests (a phone, another computer) aren't the agent's clicks,
 // when the relay proves it's that device (provenDevice): never by what a request says of itself (a device's
-// name, Tailscale's headers), which a program here can say too, so a phone over Tailscale waits as well.
-const agentHold = (req) => { if (!provenDevice(req)) remote.widen() }
+// name, Tailscale's headers), which a program here can say too, so a phone over Tailscale waits as well. Nor one
+// that's New: any program here can pair one of its own, so until you keep it, it's no more than that program.
+const keptDevice = (req) => { const d = relay.deviceOf(provenDevice(req)); return d && !relay.unkept(d) ? d : null }
+const agentHold = (req) => { if (!keptDevice(req)) remote.widen() }
 // What's typed into an agent's terminal that does more than a message: answers what it waits on (a
 // permission, a question), or cycles its modes toward asking for nothing (shift+tab, as keys or as
 // the terminal sends it). The same, with someone at this computer (the keys route, live typing, the
@@ -588,7 +590,7 @@ const CYCLE = '\x1b[Z'
 // agent whose box can't be read there's never a time Bridge AI is sure there's none.
 const drafting = (pane) => rt.name === 'herdr' ? null : drafts.drafting(pane)
 async function inputHold(req, pane, { keys = [], text = '' } = {}) {
-  if (provenDevice(req) || !remote.heldForAgent()) return
+  if (keptDevice(req) || !remote.heldForAgent()) return
   if (keys.includes('shift+tab') || String(text).includes(CYCLE)) return remote.widen()
   const a = await findAgent(pane).catch(() => null)
   if ((a?.asking?.status || a?.status) === 'blocked') remote.widen()
@@ -7443,7 +7445,7 @@ app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res
 // here only. From another computer, it says which of its devices it came from, for the record.
 // (Stop is anybody's. Block is yours, as unticking it is, or comes from a device kept here, which its own computer
 // asks for.)
-const mayBlock = async (req) => { const d = relay.deviceOf(provenDevice(req)); if (req.body?.block === true && (!d || relay.unkept(d))) await onlyYou(req, DEVICE_OUT, { always: true }) }
+const mayBlock = async (req) => { if (req.body?.block === true && !keptDevice(req)) await onlyYou(req, DEVICE_OUT, { always: true }) }
 app.post('/api/remote/sessions/:id/end', async (req, res) => { try { await mayBlock(req); res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
 // A device that came through this computer to another of yours, blocked from there (Block This
 // Device on that one's session): unticked here, so it reaches none of them through this one. Asked

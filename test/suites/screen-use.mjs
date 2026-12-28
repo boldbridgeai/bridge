@@ -54,7 +54,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import WebSocket from 'ws'
 import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, appKeysFor, asWindow, windowFetch, windowHeader, rawFetch, withoutCutOff, TEST, ROOT, IS_MAC, IS_WIN, listening } from '../lib/harness.mjs'
-import { linkKept, keepNew } from '../lib/linkclient.mjs'
+import { linkAs, linkKept, keepNew } from '../lib/linkclient.mjs'
 import { K, json, text as textOf } from '../../relay/web/link.js'
 import { captureSize, AGENT_SHOT, hasScreen, asksAgain, codeBlock, mentionText, nameText, openFence, unasked } from '../../shared/remote.js'
 
@@ -282,6 +282,8 @@ try {
 
   // A phone, paired before any guardrail is set (one paired after starts New, not let in).
   const ph = phoneOf(await linkKept(studio, rs.url, { name: 'Phone', about: { name: 'Phone' } }))
+  // One a program paired by itself, never kept.
+  const theirs = await linkAs(rs.url, { code: (await studio.api('/relay/pair', {})).pairing.code, name: 'Theirs', about: { name: 'Theirs' } })
   const PHONE = (await until(async () => (await studio.api('/remote')).access.devices.find((d) => d.name === 'Phone'), 8000, 200))?.id
   ok(!!PHONE, 'a phone is paired with Studio')
   // Another of your computers, linked before any guardrail too, its app's window stood in for.
@@ -713,6 +715,10 @@ try {
     ok(Object.values(said).flat().every(([, status, code]) => status === 403 && code === 'agentScreen'), 'nor for a program that says it\'s a device, yours or made up, or came through Tailscale: each waits for someone at Studio', said)
     const own1 = await ph.request('POST', `/api/panes/${enc(A.pane)}/input`, { steps: [{ keys: ['shift+tab'] }] })
     ok(own1.status === 200, 'control: the phone itself, through its relay, doesn\'t wait', own1)
+    const byNew = []
+    for (const [p, body, method = 'POST'] of waits) { const r = await theirs.request(method, `/api${p}`, body || undefined); byNew.push([p, r.status, r.json?.code]) }
+    ok(byNew.every(([, status, code]) => status === 403 && code === 'agentScreen'), 'one a program paired by itself, still New: waits, as that program does', byNew)
+    await studio.api(`/relay/devices/${theirs.deviceId}`, undefined, 'DELETE')
     const allowProg = await studio.api('/remote/notify', { on: false }).catch((e) => e)
     ok(allowProg.status === 403 && allowProg.j?.code === 'window', 'Screen Sharing Notifications turned off by a program here with Bridge AI\'s key: refused (the app\'s window only)', allowProg.j)
     const pw = await appCall('/remote/password', { password: PW }).catch((e) => e)
