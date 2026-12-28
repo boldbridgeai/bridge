@@ -97,6 +97,22 @@ function keyOf(c) {
 // The other names some of them have.
 const SAME = { 'ctrl+a': 'home', 'ctrl+e': 'end', 'ctrl+b': 'left', 'ctrl+f': 'right', 'ctrl+h': 'backspace', 'ctrl+d': 'delete', 'ctrl+m': 'enter', 'ctrl+j': 'shift+enter', 'alt+enter': 'shift+enter', 'alt+b': 'alt+left', 'ctrl+left': 'alt+left', 'alt+f': 'alt+right', 'ctrl+right': 'alt+right', 'ctrl+backspace': 'alt+backspace', 'alt+d': 'alt+delete', 'ctrl+delete': 'alt+delete' }
 const chars = (s) => [...s].length
+// One sign back or on, as the box has it, whatever it's made of: an emoji with a skin tone, a family, a flag, a
+// letter with its marks. How many of the box's characters that is, from the caret. (A plain letter with a plain
+// one beside it is one; else the run of those that may belong together, looked at whole.)
+const SIGN = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const PLAIN = /^[\n -~]$/
+const RUN = 64
+function sign(x, back) {
+  const { s, at } = x
+  if (back ? !at : at >= s.length) return 0
+  if (back ? PLAIN.test(s[at - 1]) : at + 1 >= s.length || PLAIN.test(s[at + 1])) return 1
+  let from = at
+  let to = at
+  if (back) { while (from > 0 && at - from < RUN && !PLAIN.test(s[from - 1])) from--; if (from > 0) from-- } else { to++; while (to < s.length && to - at < RUN && !PLAIN.test(s[to])) to++ }
+  const signs = [...SIGN.segment(s.slice(from, to).join(''))]
+  return chars(signs.at(back ? -1 : 0).segment)
+}
 // (In one go, wherever the caret is: a long paste, or a line typed fast, in front of a long one is as quick as at
 // its end.)
 function put(x, t) {
@@ -124,9 +140,9 @@ function press(x, k, twice) {
   const end = () => { const i = x.s.indexOf('\n', x.at); return (i < 0 ? x.s.length : i) - x.at }
   const way = WAYS[x.way]
   let other = null
-  if (k === 'backspace') { if (x.at) x.s.splice(--x.at, 1) } else if (k === 'delete') x.s.splice(x.at, 1)
-  else if (k === 'left') x.at = Math.max(0, x.at - 1)
-  else if (k === 'right') x.at = Math.min(x.s.length, x.at + 1)
+  if (k === 'backspace') { const n = sign(x, true); x.at -= n; x.s.splice(x.at, n) } else if (k === 'delete') x.s.splice(x.at, sign(x, false))
+  else if (k === 'left') x.at -= sign(x, true)
+  else if (k === 'right') x.at += sign(x, false)
   else if (k === 'home') x.at -= x.at ? start() : 0
   else if (k === 'end') x.at += end()
   else if (k === 'alt+left') x.at -= chars(way.back(before()))

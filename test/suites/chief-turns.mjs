@@ -78,6 +78,10 @@ await part('in this process', async () => {
     ['Ctrl+W twice, then Ctrl+Y: Claude Code', 'one two three', typed('one two three', '\x17', '\x17', '\x19')], ['and Codex', 'one two ', typed('one two three', '\x17', '\x17', '\x19')], ['Ctrl+A and E on the second line', 'a\n(b)', typed('a', '\x1b\r', 'b', '\x01', '(', '\x05', ')')],
     ['Ctrl+B, F, H and D', 'abcd', typed('axbcd', '\x02', '\x02', '\x02', '\x08', '\x06', '\x02')], ['Esc twice', 'Right', typed('Wrong', '\x1b', '\x1b', 'Right')], ['a terminal that sends keys by number', 'one\nthree', typed('one two', '\x1b[119;5u', '\x1b[127;1u', '\x1b[13;2u', 'three')], ['no spaces between words', '我想预订机票', typed('我想预订酒店', '\x1b\x7f', '机票')],
   ]
+  // One sign is one Backspace, one ← and one Delete, whatever it's made of.
+  const signs = ['👍🏽', '👨‍👩‍👧', '🇫🇷', 'é', 'ने', '❤️', '日', 'x']
+  const put = signs.map((s) => [s, typed(`a${s}`, '\x7f', 'b'), typed(`a${s}c`, '\x1b[D', '\x1b[D', '-'), typed(`a${s}c`, '\x01', '\x1b[C', '\x1b[3~'), typed(`🇩🇪🇫🇷${s}`, '\x7f', '\x7f', '!')])
+  ok(put.every(([s, back, left, del, flags]) => back.includes('ab') && left.includes(`a-${s}c`) && del.includes('ac') && flags.includes('🇩🇪!')), 'one sign is one key to take back, step over or delete, whatever it\'s made of', put)
   // A long paste in front of a long line, and a fast hand there: the whole server waits for this.
   const [front, long] = ['x'.repeat(30_000), 'w'.repeat(40_000)]
   yourLines('own:long', [{ raw: `${long}\x01` }])
