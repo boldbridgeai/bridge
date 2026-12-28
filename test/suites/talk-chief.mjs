@@ -677,8 +677,8 @@ try {
       })
     } })
     pg = p
-    // (From other apps is on by itself only on a Mac.)
-    await kit.you('/settings', { talk: { background: true } }, 'PATCH')
+    // (From other apps is on by itself only on a Mac, and the usual dictation key is another elsewhere.)
+    await kit.you('/settings', { talk: { background: true }, dictation: { key: 'Alt+Space' } }, 'PATCH')
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await d.k.apply({ talk: (await kit.api('/calls')).talk ?? { key: 'Control+Shift+Space', background: true } })
     const settings = async (section) => { await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: x } })), section) }
