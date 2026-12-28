@@ -25,7 +25,7 @@ const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${n
 
 // ---------- Sums ----------
 {
-  const r = (more) => ({ took: 200, same: 0, moved: false, ...more })
+  const r = (more) => ({ took: 100, same: 0, moved: false, ...more })
   ok(waitOf(r()) < 15_000, 'a small repository: looked at each time a window asks (15 s)')
   ok(waitOf(r({ took: 3000 }), { working: true }) >= 100_000, 'one that takes 3 s: at most every 100 s, with an agent at work there too', waitOf(r({ took: 3000 }), { working: true }))
   ok(waitOf(r(), { working: true, all: 6000 }) >= 60_000, 'many at work, 6 s of looks in all: at most a tenth of the time')

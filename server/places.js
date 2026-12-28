@@ -23,8 +23,9 @@ import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
 //   - AT_ONCE looks at a time in all, and never two at one repository;
 //   - the next one waits SHARE times as long as the last took, so a repository of 100,000 files is
 //     looked at every minute or so, not every PACE, and ALL times as long as all those asked for
-//     take together, so twenty at work cost no more than five; and twice as long each time nothing had changed,
-//     up to RARELY, while no agent is at work there. An agent that stopped working is looked at soon.
+//     take together, so twenty at work cost no more than five; and twice as long each time nothing
+//     had changed, up to RARELY, while no agent is at work there. An agent that stopped working is
+//     looked at soon.
 //   - only what a window has on screen is asked for (src/folders.js), and nothing while it's hidden.
 // None takes git's locks (GIT_OPTIONAL_LOCKS=0, gitsafe.js), so an agent's own git never waits for it.
 const AT_ONCE = 2
