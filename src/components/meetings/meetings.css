@@ -1455,7 +1455,7 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
    under it. Recurring is the first series color, one-off the second, as the legend says. */
 .mt-home:has(> .mi) { max-width: 1120px; }
 .mi { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.mi-lede, .mi-why, .mi-basis, .mi-none { margin: 0; }
+.mi-lede, .mi-why, .mi-basis { margin: 0; }
 .mi-basis { display: flex; gap: 6px; align-items: baseline; }
 .mi-basis svg { flex: none; position: relative; top: 1px; }
 .mi-bar { justify-content: flex-start; }
@@ -1467,88 +1467,28 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mi-tile { cursor: default; position: relative; }
 .mi-tile .us-tile-val { font-size: 21px; }
 .mi-tile .us-tile-sub { white-space: normal; line-height: 1.35; }
-.mi-tile .us-tile-sub .up, .mi-tile .us-tile-sub .down, .mi-sig-trend .up, .mi-sig-trend .down { color: var(--ink-2); }
+.mi-tile .us-tile-sub .up, .mi-tile .us-tile-sub .down { color: var(--ink-2); }
 /* A tile's weeks, small columns in its top right corner, this week's in the series color. */
 .mi-tile.has-spark .us-tile-label { padding-right: 52px; }
-.mi-spark { position: absolute; top: 11px; right: 12px; width: 44px; height: 16px; display: flex; align-items: flex-end; gap: 1px; }
-.mi-spark i { flex: 1; min-width: 0; background: var(--hm-1); border-radius: 1px; }
-.mi-spark i:last-child { background: var(--series-1); }
 /* Something that shows after more meetings: what it will be, in place of it. */
-.mi-soon-bar { margin: 0; display: flex; gap: 8px; align-items: baseline; padding: 8px 12px; border-radius: 10px; background: var(--pane-2); color: var(--ink-2); }
-.mi-soon-bar svg { flex: none; position: relative; top: 2px; }
-.mi-soon { margin: 2px 0; padding: 16px 14px; border: 1px dashed var(--line-2); border-radius: 10px; text-align: center; }
 /* By week: what the week under the pointer came to (this week's, until then) over the columns; a
    line at the top and the middle with what it's worth at the right, the average week dashed; the
    dates under them. This week, not over yet, is fainter. */
 .mi-weeks { display: grid; gap: 4px; min-width: 0; }
-.mi-wread { margin: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; min-height: 1.4em; }
-.mi-plot { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 150px; padding-right: 40px; }
-.mi-gl { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line-2); pointer-events: none; }
-.mi-gl i { position: absolute; right: 0; top: -7px; font: 10px var(--font); font-style: normal; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.mi-avg { position: absolute; left: 0; right: 40px; z-index: 1; border-top: 1.5px dashed color-mix(in srgb, var(--ink) 45%, transparent); pointer-events: none; }
-.mi-avg i { position: absolute; left: 0; top: -17px; padding: 0 5px; border-radius: 4px; background: var(--pane); font: 10.5px var(--font); font-style: normal; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mi-wcol { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
-.mi-wbar { display: block; width: 100%; background: var(--hm-2); border-radius: 3px 3px 0 0; }
-.mi-wcol.now .mi-wbar { background: var(--series-1); }
-.mi-wcol.hl .mi-wbar { background: var(--hm-4); }
-.mi-wbar.split, .mi-wcol.now .mi-wbar.split, .mi-wcol.hl .mi-wbar.split { display: flex; flex-direction: column-reverse; gap: 1px; background: none; }
-.mi-wbar.split > * { flex-basis: 0; min-height: 0; }
-.mi-wbar.split b { background: var(--series-1); }
-.mi-wbar.split i { background: var(--series-2); }
-.mi-wbar.split > :last-child { border-radius: 3px 3px 0 0; }
-.mi-wcol.now .mi-wbar.split, .mi-wcol.now .mi-stack { opacity: .55; }
-.mi-wcol.hl .mi-wbar.split, .mi-wcol.hl .mi-stack { opacity: .75; }
-.mi-wdates { display: flex; gap: 3px; padding-right: 40px; }
-.mi-wdates span { flex: 1; min-width: 0; font-size: 10px; color: var(--ink-3); white-space: nowrap; overflow: visible; text-align: center; height: 13px; }
-.mi-wdates span:empty { visibility: hidden; }
-.mi-stack { display: flex; flex-direction: column; width: 100%; border-radius: 3px 3px 0 0; overflow: hidden; }
-.mi-stack i { background: var(--hm-1); min-height: 0; }
-.mi-stack b { background: var(--series-1); min-height: 0; }
 .mi-note { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
-.mi-key { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); }
-.mi-key i { width: 9px; height: 9px; border-radius: 2px; background: var(--hm-1); }
-.mi-key i.mine { background: var(--series-1); }
-.mi-key i.one { background: var(--series-2); }
 /* When you meet: Usage's heatmap colors, a weekday a row and an hour a column. */
 .mi-heat svg { max-width: 100%; }
 .mi-cell { fill: var(--hm-0); }
 .mi-cell.l1 { fill: var(--hm-1); } .mi-cell.l2 { fill: var(--hm-2); } .mi-cell.l3 { fill: var(--hm-3); } .mi-cell.l4 { fill: var(--hm-4); }
 .mi-cell.hl { stroke: var(--ink); stroke-width: 1.5; }
 /* Where the time goes: three parts side by side, one under another when there's no room. */
-.mi .mi-where-grid { margin-top: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px 22px; }
-.mi-where-grid .ue-part h5 { margin-bottom: 8px; }
 .mi-cols { height: 130px; }
-.mi-split { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; margin: 2px 0 6px; }
-.mi-split > * { flex-basis: 0; min-width: 4px; }
-.mi-split b { background: var(--series-1); }
-.mi-split i { background: var(--series-2); }
-.mi-split-keys { display: flex; flex-wrap: wrap; gap: 3px 14px; color: var(--ink-2); }
-.mi-split-keys > span { display: inline-flex; align-items: center; gap: 5px; }
-.mi-split-keys i { width: 8px; height: 8px; border-radius: 2px; background: var(--series-2); }
-.mi-split-keys i.rec { background: var(--series-1); }
-.mi-split-keys b { color: var(--ink); font-weight: 650; }
-.mi-series { margin-top: 8px; }
-.mi-series .ue-name svg { position: relative; top: 1px; }
 .mi-who .ue-name { align-items: center; }
-.mi-who .ue-nm, .mi-series .ue-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.mi-who .ue-name, .mi-series .ue-name { flex-wrap: nowrap; }
+.mi-who .ue-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mi-who .ue-name { flex-wrap: nowrap; }
 /* The kinds' rows, with what each number is under a line of its own. */
-.mi .us-row, .mi-colhead { grid-template-columns: minmax(90px, 1.6fr) minmax(40px, 1fr) 72px 72px; }
-.mi-colhead { display: grid; gap: 10px; padding: 0 6px 2px; font-size: 10.5px; color: var(--ink-3); }
-.mi-colhead span { text-align: right; white-space: nowrap; }
 /* Signals: a tile each, what it's worked out from under it. Attention isn't shown, so its tile is
    only an outline. */
-.mi-signals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 8px; }
-.mi-signal { display: grid; gap: 4px; align-content: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pane-2); min-width: 0; }
-.mi-signal.off { background: none; border-style: dashed; }
-.mi-sig-name { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-2); }
-.mi-sig-name svg { flex: none; color: var(--ink-3); }
-.mi-sig-val { font-size: 19px; font-weight: 650; color: var(--ink); }
-.mi-sig-val i { font-size: 15px; font-weight: 500; color: var(--ink-2); }
-.mi-sig-bar { height: 5px; border-radius: 3px; overflow: hidden; background: var(--pane-3); }
-.mi-sig-bar span { display: block; height: 100%; border-radius: 3px; background: var(--series-1); }
-.mi-sig-trend { color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.mi-sig-how { line-height: 1.4; }
 .mi-cal { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane-2); }
 .mi-cal > p { margin: 0; display: flex; gap: 6px; align-items: baseline; }
 /* A person in their own color: a tint of it behind their initial, in plain ink. */
@@ -1672,7 +1612,6 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mi .seg.small-seg button { flex: 1 1 0; min-width: 0; justify-content: center; height: 40px; padding: 0 4px; }
 .app.narrow .mi :is(.mi-prow, .mi-mrow, .us-row, .ue-row, .mt-fold-head, .mi-picker-opt) { min-height: 44px; }
 .app.narrow .mi :is(.mi-from, .mi-all) { min-height: 40px; }
-.app.narrow .mi .us-row, .app.narrow .mi-colhead { grid-template-columns: minmax(80px, 1.2fr) minmax(30px, 1fr) 64px 64px; }
 .app.narrow .mi :is(.mi-back, .mi-merge .btn, .mi-merge .ghost-btn) { min-height: 40px; font-size: 16px; }
 .app.narrow .mi-picker { flex-basis: 100%; max-width: none; }
 .app.narrow .mi-person-bar .mi-picker { max-width: none; }

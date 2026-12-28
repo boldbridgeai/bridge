@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import Icon from './Icon.jsx'
-import { usePersisted, useWidth } from './layout.jsx'
+import { Part, Tiles, Tile, Rows, Columns, longDay } from './insights/parts.jsx'
 import { usePoll } from '../api.js'
 import { fmtTokens } from './Usage.jsx'
 import { modelLabel } from '../models.js'
@@ -17,15 +17,11 @@ const FEATURES = {
 }
 const VIA = { agent: tx('agent'), key: tx('API key'), cloud: tx('cloud'), local: tx('on this computer') }
 const VIA_ICON = { agent: 'bot', key: 'unlock', cloud: 'cloud', local: 'laptop' }
-const RANGES = [[7, '7D'], [30, '30D'], [90, '90D']]
 const SERIES = Array.from({ length: 8 }, (_, i) => `var(--series-${i + 1})`)
 const fmtCost = (n) => (n > 0 && n < 0.01 ? '<$0.01' : `$${n >= 1000 ? Math.round(n).toLocaleString(locale()) : n.toFixed(2)}`)
 const fmtTime = (s) => { if (s < 59.5) return t('{n} s', { n: Math.round(s) }); const m = Math.round(s / 60); return m < 60 ? t('{n} min', { n: m }) : t('{h} h {m} min', { h: Math.floor(m / 60), m: m % 60 }) }
 const fmtDay = (d) => new Date(`${d}T12:00`).toLocaleDateString(locale(), { month: 'short', day: 'numeric' })
-// The chart's scale: a round number at or above the busiest day, said short (800K).
-const nice = (x) => { if (!(x > 0)) return 1; const p = 10 ** Math.floor(Math.log10(x)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((v) => v >= x * 0.999) }
 const axisTok = (n) => new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(n)
-const MODELS_SHOWN = 8
 
 // rows: [date, source, model, feature, tokens, in, out, cost, seconds, answers]
 function summarize(data, pick) {
@@ -75,169 +71,78 @@ function notesFor(s) {
   return out
 }
 
-// Tokens a day, a column each, the providers stacked in their colors; a line at the top and the
-// middle with what it's worth. On hover: the day, its total and the providers in it.
-function DayBars({ days, colorOf, nameOf }) {
-  const [ref, width] = useWidth()
-  const [hover, setHover] = useState(null)
-  const sum = (d) => Object.values(d.by).reduce((a, b) => a + b, 0)
-  const max = nice(Math.max(...days.map(sum), 0))
-  const W = Math.max(240, width || 400), H = 110, B = 16, R = 40
-  const bw = (W - R) / days.length
-  const h = hover != null ? days[hover] : null
-  const ticks = [0, Math.floor(days.length / 2), days.length - 1].filter((v, i, a) => a.indexOf(v) === i)
-  const y = (f) => 4 + (1 - f) * (H - B - 4)
-  return (
-    <div className="us-trend" ref={ref}>
-      <svg width={W} height={H} role="img" aria-label={t('Tokens per day, by provider')} onPointerLeave={() => setHover(null)}>
-        {[0, 0.5, 1].map((f) => <g key={f}><line x1={0} x2={W - R} y1={y(f)} y2={y(f)} className="grid" /><text x={W - R + 4} y={y(f) + 3} className="axis-label">{f ? axisTok(max * f) : '0'}</text></g>)}
-        {days.map((d, i) => {
-          let top = H - B
-          return (
-            <g key={d.date} onPointerEnter={() => setHover(i)}>
-              <rect x={i * bw} y={0} width={bw} height={H - B} className="hit" />
-              {Object.entries(d.by).filter(([, v]) => v > 0).map(([id, v]) => {
-                const hgt = (v / max) * (H - B - 4)
-                top -= hgt
-                return <rect key={id} x={i * bw + Math.min(1, bw * 0.15)} y={top} width={Math.max(1, bw - Math.min(2, bw * 0.3))} height={Math.max(0.5, hgt)} fill={colorOf(id)} className={hover === i ? 'hl' : ''} />
-              })}
-            </g>
-          )
-        })}
-        {ticks.map((i) => <text key={i} x={i * bw + (i === 0 ? 0 : bw / 2)} y={H - 3} className="axis-label" textAnchor={i === 0 ? 'start' : i === days.length - 1 ? 'end' : 'middle'}>{fmtDay(days[i].date)}</text>)}
-      </svg>
-      {h && (
-        <div className="tooltip us-tip ue-tip" style={{ left: `${((hover * bw + bw / 2) / W) * 100}%`, transform: `translateX(${hover < days.length * 0.3 ? '-10%' : hover > days.length * 0.6 ? '-92%' : '-50%'})` }}>
-          <div className="muted small">{fmtDay(h.date)}</div>
-          <div><b>{fmtTokens(sum(h))}</b> {t('tokens')}</div>
-          {Object.entries(h.by).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, v]) => (
-            <div key={id} className="us-tip-row"><i style={{ background: colorOf(id) }} /><span>{nameOf(id)}</span><span className="num muted">{fmtTokens(v)}</span></div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// A row of a list: what it is on the first line with its numbers at the right (never cut off: a
-// long model name goes onto another line), its share as a bar under it. onClick makes it a button.
-function Row({ color, name, sub, via, tokens, more, share, on, onClick, title }) {
-  const inner = (
-    <>
-      <span className="ue-top">
-        <span className="ue-name" title={title}>
-          {color && <i className="us-sw" style={{ background: color }} />}
-          <span className="ue-nm">{name}</span>
-          {via}
-          {sub && <small className="muted">{sub}</small>}
-        </span>
-        <span className="ue-nums"><span className="num">{tokens}</span>{more && <span className="num muted">{more}</span>}</span>
-      </span>
-      <span className="us-row-bar"><span style={{ width: `${share * 100}%`, ...(color ? { background: color } : {}) }} /></span>
-    </>
-  )
-  return onClick
-    ? <button type="button" className={`ue-row${on ? ' on' : ''}`} onClick={onClick} aria-pressed={!!on}>{inner}</button>
-    : <div className="ue-row static">{inner}</div>
-}
-
 const label = (data, id) => data.sources.find((s) => s.id === id)?.label || id
 
-// Insights › Usage: every provider, its models, the days and what used them. A provider picked shows
-// only its own numbers, and says so, with the way back to all of them.
-export default function UsageEverywhere() {
-  const [days, setDays] = usePersisted('cc-ue-days', 30)
+// Insights › Usage's More: every provider, its models, the days and what used them. A provider picked
+// shows only its own numbers, and says so, with the way back to all of them. days: the tab's period, 90
+// at most (capped: it's longer).
+export default function UsageEverywhere({ days = 30, capped = false }) {
   const [pick, setPick] = useState(null)
-  const [allModels, setAllModels] = useState(false)
   const { data, error } = usePoll(`/usage-everywhere?days=${days}`, 5 * 60 * 1000)
   const view = useMemo(() => summarize(data, pick), [data, pick])
   const top = (list) => Math.max(1, ...list.map((x) => x.tokens))
   const asOf = data?.pricesAsOf ? new Date(`${data.pricesAsOf}-15T12:00`).toLocaleDateString(locale(), { month: 'long', year: 'numeric' }) : ''
-  const models = view ? (allModels ? view.models : view.models.slice(0, MODELS_SHOWN)) : []
+  // (One provider alone: its total and its days are the tab's own, above.)
+  const many = new Set((data?.rows || []).filter((r) => r[4] > 0).map((r) => r[1])).size > 1
+  const sum = (d) => Object.values(d.by).reduce((a, b) => a + b, 0)
+  const answers = (n) => (n === 1 ? t('1 answer') : t('{n} answers', { n: n.toLocaleString(locale()) }))
   return (
-    <section className="us-card ue" aria-label={t('Every Provider')}>
-      <div className="us-card-head">
-        <h4>{t('Every Provider')}</h4>
-        <div className="seg small-seg" role="tablist" aria-label={t('Range')}>
-          {RANGES.map(([v, l]) => <button key={v} role="tab" aria-selected={days === v} className={days === v ? 'on' : ''} onClick={() => setDays(v)} title={t('Last {n} days', { n: v })}>{l}</button>)}
-        </div>
-      </div>
+    <Part id="providers" className="ue" title={t('Every Provider')} end={capped && <span className="muted small">{t('last 90 days')}</span>}>
       {error && <p className="error-text small" role="alert">{t("Couldn't add up what every provider used: {error}", { error })}</p>}
       {!view && !error && <div className="skeleton-rows"><div /><div /></div>}
       {view && (
         <>
           {pick && (
             <p className="ue-picked small" role="status">
-              <i className="us-sw" style={{ background: view.colorOf(pick) }} /> <span>{t('Showing {name} only', { name: label(data, pick) })}</span>
-              <button type="button" className="ghost-btn" onClick={() => setPick(null)}>{t('Show every provider')}</button>
+              <span>{t('Showing {name} only', { name: label(data, pick) })}</span>
+              <button type="button" className="link-btn" onClick={() => setPick(null)}>{t('Show every provider')}</button>
             </p>
           )}
           {data.rows.length > 0 ? (
             <>
-              <div className="us-tiles">
-                <div className="us-tile"><span className="us-tile-label">{t('Tokens')}</span><span className="us-tile-val num">{fmtTokens(view.total.tokens)}</span><span className="us-tile-sub">{pick ? label(data, pick) : t('every provider')}</span></div>
-                <div className="us-tile" title={t('What the answers through an API key cost, at its list price. A plan or a model on this computer has no cost here.')}><span className="us-tile-label">{t('Cost on API keys')}</span><span className="us-tile-val num">{view.total.priced ? fmtCost(view.total.cost) : '—'}</span><span className="us-tile-sub">{t('at list prices')}</span></div>
-                <div className="us-tile" title={t('How long the models on this computer took to answer.')}><span className="us-tile-label">{t('Time on this computer')}</span><span className="us-tile-val num">{view.total.timed ? fmtTime(view.total.seconds) : '—'}</span><span className="us-tile-sub">{t('local models')}</span></div>
-                <div className="us-tile" title={t('Answers Bridge AI asked a model for itself: chat, meeting notes, AI Assist, whiteboards, dictation, pull requests.')}><span className="us-tile-label">{t("Bridge AI's own answers")}</span><span className="us-tile-val num">{view.total.answers.toLocaleString(locale())}</span><span className="us-tile-sub">{t('notes, chat, AI Assist and more')}</span></div>
-              </div>
-              {view.days.some((d) => Object.keys(d.by).length) && (
-                <div className="ue-days">
-                  <h5>{t('Tokens a day')}</h5>
-                  <DayBars days={view.days} colorOf={view.colorOf} nameOf={(id) => label(data, id)} />
-                </div>
+              {(many || view.total.answers > 0) && <Tiles>
+                <Tile stat="tokens" label={t('Tokens')} value={fmtTokens(view.total.tokens)} sub={pick ? label(data, pick) : t('every provider')} />
+                {view.total.priced && <Tile stat="cost" label={t('Cost on API keys')} value={fmtCost(view.total.cost)} sub={t('at list prices')} why={t('What the answers through an API key cost, at its list price. A plan or a model on this computer has no cost here.')} />}
+                {view.total.timed && <Tile stat="local" label={t('Time on this computer')} value={fmtTime(view.total.seconds)} sub={t('local models')} why={t('How long the models on this computer took to answer.')} />}
+                {view.total.answers > 0 && <Tile stat="answers" label={t("Bridge AI's own answers")} value={view.total.answers.toLocaleString(locale())} sub={t('notes, chat, AI Assist and more')} why={t('Answers Bridge AI asked a model for itself: chat, meeting notes, AI Assist, whiteboards, dictation, pull requests.')} />}
+              </Tiles>}
+              {many && view.days.some((d) => sum(d)) && (
+                <Columns className="ue-days" label={t('Tokens a day')} parts={[{ key: 'agents', label: t('Tokens') }]} fmt={fmtTokens} axis={axisTok}
+                  say={({ d }) => [t('{n} tokens', { n: fmtTokens(sum(d)) }), ...Object.entries(d.by).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => `${label(data, id)} ${fmtTokens(v)}`)].join(' · ')}
+                  cols={view.days.map((d) => ({ key: d.date, tick: fmtDay(d.date), name: longDay(d.date), values: [sum(d)], d }))} />
               )}
             </>
           ) : <p className="muted small ue-none" role="status">{t('Nothing used in these days yet. Tokens show here as your agents and the models Bridge AI calls are used.')}</p>}
-          <div className="us-grid ue-grid">
-            <div className="ue-part">
-              <h5>{t('By provider')}</h5>
-              <ul className="us-list">
-                {view.listed.map((s) => {
-                  const x = view.sources.find((v) => v.k === s.id) || { tokens: 0, cost: 0, seconds: 0, answers: 0 }
-                  const notes = notesFor(s)
-                  return (
-                    <li key={s.id} className="ue-src" data-source={s.id}>
-                      <Row color={view.colorOf(s.id)} name={s.label} title={`${s.label} · ${t(VIA[s.via] || s.via)}`} via={<Icon name={VIA_ICON[s.via] || 'bot'} size={11} className="ue-via" />}
-                        tokens={s.counts === 'none' && !x.tokens ? '—' : fmtTokens(x.tokens)} more={x.priced ? fmtCost(x.cost) : x.timed ? fmtTime(x.seconds) : null}
-                        share={x.tokens / top(view.sources)} on={pick === s.id} onClick={() => setPick(pick === s.id ? null : s.id)} />
-                      {notes.map((n) => <p key={n} className="ue-why small"><Icon name="alert" size={11} /> {n}</p>)}
-                    </li>
-                  )
-                })}
-                {!data.sources.length && <li className="muted small">{t('No provider used in these days.')}</li>}
-              </ul>
-            </div>
-            <div className="ue-part">
-              <h5>{t('By model')}</h5>
-              <ul className="us-list">
-                {models.map((m) => (
-                  <li key={m.k}>
-                    <Row color={view.colorOf(m.source)} name={m.model ? modelLabel(m.model) : t('Model not said')} title={m.model || undefined} sub={!pick ? label(data, m.source) : null}
-                      tokens={fmtTokens(m.tokens)} more={m.priced ? fmtCost(m.cost) : m.timed ? fmtTime(m.seconds) : null} share={m.tokens / top(view.models)} />
-                  </li>
-                ))}
-                {!view.models.length && <li className="muted small">{t('No model used in these days.')}</li>}
-              </ul>
-              {view.models.length > MODELS_SHOWN && <button type="button" className="ghost-btn ue-more" onClick={() => setAllModels((v) => !v)}>{allModels ? t('Show fewer') : t('Show all {n}', { n: view.models.length })} <Icon name={allModels ? 'up' : 'down'} size={10} /></button>}
-            </div>
-            <div className="ue-part">
-              <h5>{t('By feature')}</h5>
-              <ul className="us-list">
-                {view.features.map((f) => (
-                  <li key={f.k} data-feature={f.k}>
-                    <Row name={t(FEATURES[f.k] || FEATURES.other)} tokens={fmtTokens(f.tokens)} more={f.answers ? (f.answers === 1 ? t('1 answer') : t('{n} answers', { n: f.answers.toLocaleString(locale()) })) : null} share={f.tokens / top(view.features)} />
-                  </li>
-                ))}
-                {!view.features.length && <li className="muted small">{t('No model used in these days.')}</li>}
-              </ul>
-            </div>
+          <div className="ue-part" data-part="providers">
+            <h4 className="in-sub">{t('By provider')}</h4>
+            {data.sources.length ? <Rows most={12} rows={view.listed.map((s) => {
+              const x = view.sources.find((v) => v.k === s.id) || { tokens: 0, cost: 0, seconds: 0, answers: 0 }
+              return {
+                key: s.id, icon: <Icon name={VIA_ICON[s.via] || 'bot'} size={15} />, name: s.label, title: `${s.label} · ${t(VIA[s.via] || s.via)}`,
+                value: s.counts === 'none' && !x.tokens ? '–' : fmtTokens(x.tokens), more: x.priced ? fmtCost(x.cost) : x.timed ? fmtTime(x.seconds) : null,
+                share: x.tokens / top(view.sources), on: pick === s.id, onClick: () => setPick(pick === s.id ? null : s.id), data: { 'data-source': s.id },
+                under: notesFor(s).map((n) => <p key={n} className="ue-why small"><Icon name="alert" size={11} /> {n}</p>),
+              }
+            })} /> : <p className="muted small">{t('No provider used in these days.')}</p>}
           </div>
+          {view.models.length > 0 && (
+            <div className="ue-part" data-part="models">
+              <h4 className="in-sub">{t('By model')}</h4>
+              <Rows rows={view.models.map((m) => ({ key: m.k, name: m.model ? modelLabel(m.model) : t('Model not said'), title: m.model || undefined, sub: !pick ? label(data, m.source) : null, value: fmtTokens(m.tokens), more: m.priced ? fmtCost(m.cost) : m.timed ? fmtTime(m.seconds) : null, share: m.tokens / top(view.models) }))} />
+            </div>
+          )}
+          {view.features.length > 0 && (
+            <div className="ue-part" data-part="features">
+              <h4 className="in-sub">{t('By feature')}</h4>
+              <Rows most={12} rows={view.features.map((f) => ({ key: f.k, name: t(FEATURES[f.k] || FEATURES.other), value: fmtTokens(f.tokens), more: f.answers ? answers(f.answers) : null, share: f.tokens / top(view.features), data: { 'data-feature': f.k } }))} />
+            </div>
+          )}
           {data.log?.error && <p className="error-text small" role="alert">{t("Bridge AI couldn't write down what its models used: {error}", { error: data.log.error })}</p>}
           {data.log?.full && <p className="error-text small" role="alert">{t("This month's record of what its models used is full, so answers since {date} aren't in it.", { date: fmtDay(data.log.full.since.slice(0, 10)) })}</p>}
-          <p className="muted small us-src">{t('Kept on this computer and never part of the usage counts sent. Cost is for API keys, at list prices as of {date}; Claude Code and Codex at API prices are in their stats below.', { date: asOf })}</p>
+          <p className="muted small us-src">{t('Kept on this computer and never part of the usage counts sent. Cost here is for API keys, at list prices as of {date}; Claude Code and Codex at API prices are at the top of this tab.', { date: asOf })}</p>
         </>
       )}
-    </section>
+    </Part>
   )
 }
 

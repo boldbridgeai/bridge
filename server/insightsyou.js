@@ -1,5 +1,5 @@
-// Insights › You, over the API: your own time and what's made of it (mytime.js the record, mynumbers.js
-// the counting, myweeks.js the weeks kept, mycoach.js the suggestions and your focus).
+// Insights › Overview, over the API: what your agents finished, your own time and what's made of them
+// (mytime.js the record, made.js what was finished, mynumbers.js the counting, myweeks.js the weeks kept, mycoach.js the suggestions and your focus).
 //
 // Who may see it: Bridge AI's own page only. A window or browser tab here, a phone paired here (the
 // relay proving it), and another of your computers for a page of its own (it marks one: machines.js
@@ -23,31 +23,33 @@ import * as mytime from './mytime.js'
 import * as myweeks from './myweeks.js'
 import * as coach from './mycoach.js'
 import { figure, saved } from './mynumbers.js'
+import { totals } from './made.js'
 import * as projMemory from './projmemory.js'
 import * as projects from './projects.js'
 import { projectAt } from './agentnote.js'
 
 const fail = (message, status, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
-const TREND = ['agents', 'away', 'waiting', 'you', 'remote', 'meetings', 'dictated']
+const TREND = ['merged', 'opened', 'commits', 'agents', 'away', 'waiting', 'you', 'remote', 'meetings', 'dictated']
 
-// A week as the page takes it: projects and spaces by name (two folders of one name are one, as in
-// Your Week), yours beside your agents', the most first; no folder leaves this computer.
-function shown(w, spaces, how) {
-  const by = (yours, theirs, nameOf) => {
+// A week as the page takes it: projects by name (two folders of one name are one), each with your agents'
+// time and yours, what was finished in it and how long agents waited there, the most first; no folder
+// leaves this computer.
+function shown(w, how) {
+  const by = () => {
     const all = new Map()
-    const put = (o, k, to) => { for (const [id, v] of Object.entries(o || {})) { const name = id ? nameOf(id) : null; const x = all.get(name) || { name, you: 0, agents: 0 }; x[k] += to(v); all.set(name, x) } }
-    put(yours, 'you', (m) => m * 60000)
-    put(theirs, 'agents', (ms) => ms)
+    const put = (o, to) => { for (const [id, v] of Object.entries(o || {})) { const name = id ? insights.placeName(id) : null; if (!all.has(name)) all.set(name, { name, you: 0, agents: 0, waiting: 0, done: { opened: 0, merged: 0, commits: 0, files: 0 } }); to(all.get(name), v) } }
+    put(w.you.places, (x, m) => { x.you += m * 60000 })
+    put(w.agents.places, (x, ms) => { x.agents += ms })
+    put(w.agents.waitPlaces, (x, ms) => { x.waiting += ms })
+    put(w.done?.places, (x, v) => { ['opened', 'merged', 'commits', 'files'].forEach((k, i) => { x.done[k] += v[i] }) })
     return [...all.values()].sort((a, b) => (a.name === null) - (b.name === null) || b.you + b.agents - a.you - a.agents)
   }
   const { places, spaces: ys, ...you } = w.you
   const { places: ap, spaces: as, waitPlaces, tools, ...agents } = w.agents
   return {
-    ...w, you,
+    ...w, you, done: totals(w.done),
     agents: { ...agents, tools: Object.entries(tools).map(([kind, ms]) => ({ kind, label: insights.labelOf(kind), ms })) },
-    projects: by(places, ap, insights.placeName),
-    // (A space closed since has no name to show: together, last.)
-    spaces: by(ys, as, (id) => spaces.get(id) || null),
+    projects: by(),
     saved: saved(w, how),
   }
 }
@@ -59,7 +61,7 @@ function shown(w, spaces, how) {
 // window's its; through(req): it comes through another of your computers; keepFirst(req): a phone here
 // not kept yet; thisName();
 // forget(): the write-up made with your weeks, deleted;
-// agentAt(pane); spaces(): Map id -> name; can(): what works here (mycoach.js); machines: { list(req),
+// agentAt(pane); can(): what works here (mycoach.js); machines: { list(req),
 // ask(id, u) }; tokens(): each day's, { days, updating }; about: { shared(), sameAsShared(), approve(), canKeep(req), add(line) }.
 export function routes(app, wrap, o) {
   const yours = (req) => {
@@ -99,19 +101,21 @@ export function routes(app, wrap, o) {
   const week = (req) => (req.query.week === 'now' ? 'now' : 'last')
   async function view(req) {
     // (What's open is counted once for all of it.)
-    const [can, spaces, noApp] = await Promise.all([o.can(), o.spaces(), o.noApp()])
+    const [can, noApp] = await Promise.all([o.can(), o.noApp()])
     const b = await myweeks.both(Date.now(), { open: can.open, soon: true })
     const y = coach.settle(b, can, myweeks.yours())
     const record = mytime.status()
     const tokens = o.tokens()
+    // (With Meeting Insights off, none of a week kept while it was on either.)
+    const show = (w) => ({ ...shown(w, y.how), ...(b.met ? {} : { meetings: null }) })
     return {
       // change: all of it, off: turning the record off; app: there's one here, to say it's done in.
       may: { change: !!o.person(req, { look: true }) || pageMay(req, noApp), off: offMay(req), keepFirst: o.keepFirst(req), app: !noApp, computer: o.thisName() },
       trouble: [...(record.why ? [{ what: 'record', why: record.why, ...(record.code ? { code: record.code } : {}) }] : []), ...myweeks.trouble()],
-      updating: myweeks.updating() || tokens.updating, year: { ...myweeks.year(b), tokens: tokens.days }, record, last: shown(b.last, spaces, y.how), now: shown(b.now, spaces, y.how), how: y.how,
+      updating: myweeks.updating() || tokens.updating, year: { ...myweeks.year(b), tokens: tokens.days }, record, last: show(b.last), now: show(b.now), month: show(myweeks.month(b)), how: y.how,
       // (Each week that's over, from the first with anything in it: Over time.)
-      weeks: b.past.slice(-12).map((w) => ({ from: w.from, ...Object.fromEntries([...TREND, 'saved'].map((k) => [k, figure(w, k, y.how)])) })),
-      better: coach.suggest(b, can, y).map((s) => ({ ...s, project: s.project?.name || null, kept: !!y.kept[s.id], line: offer(s.id, null, coach.lineOf(s, keepable)) })),
+      weeks: b.past.slice(-12).map((w) => ({ from: w.from, ...Object.fromEntries([...TREND, 'saved'].map((k) => [k, k === 'meetings' && !b.met ? null : figure(w, k, y.how)])) })),
+      better: coach.suggest(b, can, y).map((s) => ({ ...s, project: s.project?.name || null, ...(s.act === 'rule' ? { memory: can.memoryOf(s.project.dir) } : {}), n: s.project?.value ?? null, kept: !!y.kept[s.id], line: offer(s.id, null, coach.lineOf(s, keepable)) })),
       focus: coach.progress(b, can, y),
       done: y.done.filter((d) => !d.kept && d.last != null && Date.now() - Date.parse(d.ended) < 28 * 864e5).slice(-1).map(({ id, at, base, last }) => ({ id, at, base, last, line: offer(id, at, coach.doneLine({ id, base, last })) })),
     }
@@ -135,7 +139,7 @@ export function routes(app, wrap, o) {
   // of the projects they were most in. Not when you were away: that would say when you were here.
   app.get('/api/insights/you/agents', wrap(async (req) => {
     if (!o.itself(req)) yours(req)
-    const w = shown(await myweeks.agentsWeek(week(req)), new Map(), null)
+    const w = shown(await myweeks.agentsWeek(week(req)), null)
     return { from: w.from, to: w.to, ms: w.agents.ms, sessions: w.agents.sessions, tools: w.agents.tools, projects: w.projects.filter((p) => p.name && p.agents > 0).slice(0, 5).map((p) => ({ name: p.name, ms: p.agents })) }
   }))
   // Your other computers' agents in the same week, each asked now: one that's off, or older than this,

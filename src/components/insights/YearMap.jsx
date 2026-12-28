@@ -3,15 +3,16 @@ import { useWidth } from '../layout.jsx'
 import { t, tx, locale } from '../../i18n/index.js'
 
 // A year in squares, a column a week, darker for more: Insights › Usage's tokens and cost, and
-// Insights › You's own year (your agents' time, yours, meetings, tokens).
+// Overview's year (your agents' time, yours, meetings, tokens).
 const DAY = 864e5
 export const ymd = (d) => d.toLocaleDateString('en-CA')
 const at = (s) => new Date(`${s}T12:00`)
 const fmtDate = (s, o) => at(s).toLocaleDateString(locale(), o)
 const ROWS = [[0, tx('Mon')], [2, tx('Wed')], [4, tx('Fri')]]
 
-// values: Map date -> number; label: what it's a map of; tip(date): what the pointed-at day says.
-export default function YearMap({ values, label, tip }) {
+// values: Map date -> number; label: what it's a map of; tip(date): what the pointed-at day says;
+// tone: 'agents' (the app's blue) or 'meet' (meetings').
+export default function YearMap({ values, label, tip, tone = 'agents' }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
   // Fit as many whole weeks as the width allows, up to a year.
@@ -41,7 +42,7 @@ export default function YearMap({ values, label, tip }) {
   // One phrase, so each language words both ends of the scale together ("More" alone is also the menu button).
   const legend = t('Less {scale} More').split('{scale}')
   return (
-    <div className="us-heat" ref={ref}>
+    <div className="us-heat" data-tone={tone} ref={ref}>
       <svg width={W} height={H} role="img" aria-label={t('{metric} per day, last {n} weeks', { metric: label, n: weeks })} onPointerLeave={() => setHover(null)}>
         {months.map((m) => <text key={m.w} x={LEFT + m.w * (cell + GAP)} y={10} className="axis-label">{m.label}</text>)}
         {ROWS.map(([i, name]) => <text key={i} x={0} y={TOP + i * (cell + GAP) + cell - 1} className="axis-label">{t(name)}</text>)}
@@ -62,29 +63,6 @@ export default function YearMap({ values, label, tip }) {
         </div>
       )}
       <div className="us-legend"><span>{legend[0].trim()}</span>{[0, 1, 2, 3, 4].map((l) => <i key={l} className={`hm-key l${l}`} />)}<span>{legend[1]?.trim()}</span></div>
-    </div>
-  )
-}
-
-// The days in a row with something in them: now, and the most. days: oldest first, each { active }.
-export function streaks(days) {
-  let cur = 0, best = 0, run = 0
-  for (const d of days) { run = d.active ? run + 1 : 0; best = Math.max(best, run) }
-  // Today with no activity yet doesn't break the streak.
-  for (let i = days.length - 1; i >= 0; i--) {
-    if (days[i].active) cur++
-    else if (i === days.length - 1) continue
-    else break
-  }
-  return { cur, best }
-}
-
-export function Tile({ label, value, sub, stat }) {
-  return (
-    <div className="us-tile" data-stat={stat}>
-      <span className="us-tile-label">{label}</span>
-      <span className="us-tile-val num">{value}</span>
-      {sub && <span className="us-tile-sub">{sub}</span>}
     </div>
   )
 }

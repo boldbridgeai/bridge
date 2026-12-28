@@ -13,13 +13,15 @@ import { TYPES, TYPE, whoBesides, ownerLine, shortPath, flagWords, dayOf, Source
 // Keep. A project with no folder (one your meetings talk about) can be linked to one, on this
 // computer. Its MEMORY.md changed by hand is said once; notes that couldn't be read are said.
 // keep: 'computer' (all of it), 'phone' (to read), or null (a browser tab: to read, saying where to
-// change it). note: a note's id to go to and mark once it's shown (Insights' What You Learned).
-export default function ProjectMemory({ id, note = null, keep, onToKeep }) {
+// change it). note: a note's id to go to and mark once it's shown (Insights' Kept in
+// Memory). add: a kind of note to begin at once (Insights' Give It a Rule).
+export default function ProjectMemory({ id, note = null, add = null, keep, onToKeep }) {
   const path = `/memory/projects/${encodeURIComponent(id)}`
   const { data, error, refresh } = usePoll(path, 60_000)
   const [err, setErr] = useState(null)
   const [bar, setDone] = useDone()
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(!!add)
+  useEffect(() => { if (add) setAdding(true) }, [add])
   const [linking, setLinking] = useState(false)
   const [tidy, setTidy] = useState(null) // the last Tidy now, said
   const edit = keep === 'computer'
@@ -101,7 +103,7 @@ export default function ProjectMemory({ id, note = null, keep, onToKeep }) {
       )}
       {(data?.problems || []).map((x) => <p key={`${x.at}${x.what}`} className="mm-note muted small" role="alert"><Icon name="alert" size={13} /> {x.what}</p>)}
       {linking && edit && <LinkFolder id={id} onDone={() => { setLinking(false); after() }} onCancel={() => setLinking(false)} />}
-      {adding && edit && <AddNote id={id} onDone={(n) => { setAdding(false); after(); if (n) setDone({ text: t('Kept: {title}', { title: n.title }) }) }} onCancel={() => setAdding(false)} />}
+      {adding && edit && <AddNote id={id} type={add || 'decision'} onDone={(n) => { setAdding(false); after(); if (n) setDone({ text: t('Kept: {title}', { title: n.title }) }) }} onCancel={() => setAdding(false)} />}
       {error && !data && <p className="mm-note muted small" role="alert"><Icon name="alert" size={13} /> {t('This project\'s memory can\'t be shown right now ({error}).', { error })}</p>}
       {!data && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
       {data && !all.length && !data.notepad && <p className="muted mp-none">{edit ? t('Nothing kept here yet. Keep what\'s proposed to it in To Keep, or add a note.') : t('Nothing kept here yet.')}</p>}
@@ -191,16 +193,16 @@ function Notepad({ id, note, edit, onSaved }) {
 }
 
 // A note of yours, kept at once.
-function AddNote({ id, onDone, onCancel }) {
+function AddNote({ id, type, onDone, onCancel }) {
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   return (
     <div className="mm-card mp-add">
       <b className="small">{t('Add a note')}</b>
       {err && <p className="error-text small" role="alert">{err}</p>}
-      <NoteFields n={{ type: 'decision' }} saveLabel={t('Add')} busy={busy} onCancel={onCancel} onSave={async (f) => {
+      <NoteFields n={{ type }} saveLabel={t('Add')} busy={busy} onCancel={onCancel} onSave={async (f) => {
         setBusy(true); setErr(null)
-        try { const r = await api(`/memory/projects/${encodeURIComponent(id)}/notes`, { method: 'POST', body: { type: 'decision', ...f } }); onDone(r?.note) } catch (e) { setErr(e.message) } finally { setBusy(false) }
+        try { const r = await api(`/memory/projects/${encodeURIComponent(id)}/notes`, { method: 'POST', body: { type, ...f } }); onDone(r?.note) } catch (e) { setErr(e.message) } finally { setBusy(false) }
       }} />
     </div>
   )

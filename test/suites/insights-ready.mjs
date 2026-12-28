@@ -6,11 +6,16 @@
 //   version, cut short or from tomorrow, not shown as it is.
 //   The logs: a year of tokens keeps the days whose logs were cleared; numbers from another day have
 //   today in them, with nothing yet; Insights' own given before a log is read, and right soon after.
+//   What got finished, read from the logs (server/made.js): commits, pull requests and files, each once,
+//   and only what a step's own result shows; kept with no name, address or title in it.
+//   Overview's headline (shared/headline.js): each of its choices, in their order, and someone new.
 //   Your year, over the API: each day your agents worked, yours, meetings and tokens; no folder in it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
+import { finished, tooled, touch, doneIn, totals } from '../../server/made.js'
+import { candidates, headline, mostly, fresh } from '../../shared/headline.js'
 import { startKit, checks, until, rawFetch, OUT, ROOT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('insights-ready')
@@ -148,6 +153,64 @@ console.log(JSON.stringify({ a, soon: !!b.last && u, then: (await i.scan({ last:
   ok(process.platform === 'win32' || (fs.statSync(f).mode & 0o777) === 0o600, 'readable by you only')
 })
 
+await part('what got finished', async () => {
+  const kinds = (cmd, out) => finished(cmd, out, 't1').map((x) => x[0]).join('')
+  const PR = 'https://github.com/acme/billing/pull/12'
+  const said = '[main 1a2b3c4] Fix the totals\n 2 files changed, 5 insertions(+)'
+  const yes = [
+    ['git add -A && git commit -m "Fix the totals"', said, 'c'], ['git -C "/work/a b" commit -m x', said, 'c'], ['git commit -qm x', '', 'c'],
+    ['git commit -m "$(cat <<\'EOF\'\nRun gh pr merge 4 later\nEOF\n)"', said, 'c'],
+    ['git push -u origin fix && gh pr create --title "Fix" --body "x"', `Creating pull request\n${PR}`, 'o'],
+    ['gh pr merge 12 --squash', '', 'm'], ['gh pr merge 12 --squash; git pull', '✓ Squashed and merged pull request #12', 'm'],
+  ]
+  for (const [cmd, out, want] of yes) ok(kinds(cmd, out) === want, `counted: ${cmd.split('\n')[0].slice(0, 60)}`, kinds(cmd, out))
+  const no = [
+    ['git commit --amend --no-edit', said], ['git commit -m x', 'nothing to commit, working tree clean'], ['git commit -m x', 'husky - pre-commit hook exited with code 1 (error)'],
+    ['echo "git commit -m x"', 'git commit -m x'], ['cat > a.sh <<\'EOF\'\ngit commit -m x\nEOF', said], ['git log --grep commit', said],
+    ['gh pr create --title x', `a pull request for branch "fix" already exists:\n${PR}`], ['gh pr create --title x', ''], ['gh pr view 12', PR],
+    ['gh pr merge 12 --auto --squash', ''], ['gh pr merge 12', 'Pull request is not mergeable'], ['gh pr merge 12 --squash; git pull', 'Already up to date.'],
+  ]
+  for (const [cmd, out] of no) ok(kinds(cmd, out) === '', `not counted: ${cmd.split('\n')[0].slice(0, 60)} (${out.split('\n')[0].slice(0, 44) || 'said nothing'})`, kinds(cmd, out))
+  ok(tooled('mcp__github__create_pull_request', `{"html_url":"${PR}"}`, 't')[0]?.[0] === 'o' && tooled('mcp__github__merge_pull_request', '{"merged": true}', 't')[0]?.[0] === 'm' && !tooled('mcp__github__merge_pull_request', '{"merged": false}', 't').length, 'and through GitHub\'s own tools')
+  // The same work in two logs, two copies of a project, two days.
+  const S = (cwd, made, files, halted = {}) => { const x = { cwd, made: { c: {}, o: {}, m: {}, ...made }, touched: {}, halted }; for (const [f, at] of files) touch(x, f, at); return x }
+  const all = [S('/w/billing', { c: { aaa: 10, bbb: 300 }, m: { '#12': 11 } }, [['/w/billing/a.js', 10], ['b.js', 11], ['/w/billing/a.js', 300]], { 10: 2 }), S('/w/billing-2', { c: { aaa: 12 }, m: { '#12': 12 } }, [['/w/billing-2/a.js', 12]]), S('/w/site', { m: { '#12': 13 } }, [['/elsewhere/x.md', 13]])]
+  const of = (c) => (c === '/w/site' ? 'site' : 'billing')
+  const d = doneIn(all, [0, 288, 576], of)
+  ok(JSON.stringify(totals(d)) === JSON.stringify({ opened: 0, merged: 2, commits: 2, files: 3, stopped: 2 }), 'each once, however many logs, copies or days it\'s in', totals(d))
+  ok(d.commits.join() === '1,1' && d.places.billing.join() === '0,1,2,2,2' && d.places.site.join() === '0,1,0,1,0', 'each on its day and in its project', d)
+  ok(doneIn([...all, { cwd: '/w/site' }], [0, 288, 576], of) === null, 'with some read by an older Bridge AI: not known yet, rather than too few')
+  ok(!/a\.js|b\.js|x\.md|elsewhere/.test(JSON.stringify(all.map((x) => x.touched))), 'and no file\'s name kept')
+})
+
+await part('the headline', async () => {
+  const none = { opened: 0, merged: 0, commits: 0, files: 0, stopped: 0 }
+  const w = (x = {}) => ({ agents: { ms: 0, waiting: 0, asks: 0, ...x.agents }, away: { longest: x.alone ? { ms: x.alone, at: '2026-12-15T02:00:00Z' } : null }, done: x.done === null ? null : { ...none, ...x.done }, before: x.before || null, projects: x.projects || [], meetings: x.met ? { n: x.met } : null })
+  const top = (x) => headline(w(x)).top?.id ?? null
+  const every = { agents: { ms: 9 * H, waiting: 3 * H, asks: 9 }, alone: 4 * H, done: { merged: 2, opened: 3, commits: 9, files: 20 }, met: 3 }
+  // Taken away one at a time, the next is said.
+  const steps = [['merged', {}], ['opened', { done: { opened: 3, commits: 9, files: 20 } }], ['commits', { done: { commits: 9, files: 20 } }], ['alone', { done: { commits: 2, files: 20 } }], ['files', { done: { commits: 2, files: 20 }, alone: 2 * H }],
+    ['waited', { done: { commits: 2, files: 4 }, alone: 0 }], ['worked', { done: {}, alone: 0, agents: { ms: 9 * H, waiting: 40 * MIN, asks: 2 } }], ['met', { done: {}, alone: 0, agents: {} }], [null, { done: {}, alone: 0, agents: {}, met: 0 }]]
+  for (const [want, x] of steps) ok(top({ ...every, ...x }) === want, `said when it's the most useful that's true: ${want || 'nothing at all'}`, top({ ...every, ...x }))
+  ok(top({ ...every, agents: { ms: 2 * H, waiting: 3 * H, asks: 9 } }) === 'held' && top({ ...every, agents: { ms: 2 * H, waiting: 3 * H, asks: 4 } }) === 'merged', 'held up longer than they worked, and asked often: before anything finished')
+  ok(top({ done: null, agents: { ms: 9 * H } }) === 'worked', 'what got finished isn\'t known yet: how long they worked, and no zero')
+  const h = headline(w(every))
+  ok(h.more.length === 2 && h.more.map((x) => x.id).join() === 'commits,alone', 'two facts under it, each of another kind', h.more)
+  const P = (name, merged) => ({ name, done: { ...none, merged }, waiting: 0, agents: H })
+  ok(mostly([P('a', 3), P('b', 2)], (p) => p.done.merged) === 'a' && mostly([P('a', 5), P('b', 5)], (p) => p.done.merged) === null && mostly([P('a', 5)], (p) => p.done.merged) === null, '"mostly in" a project only with three fifths of it, and others beside it')
+  const c = candidates(w({ ...every, before: { ms: 0, waiting: 0, done: { ...none, merged: 1 } } })).find((x) => x.id === 'merged')
+  ok(c.was === 1 && candidates(w(every)).find((x) => x.id === 'merged').was === null, 'the period before only when it\'s known')
+  const you = (x) => ({ year: { agents: x.days || {} }, last: w({ agents: { ms: x.last || 0 } }), now: w({ agents: { ms: x.now || 0 } }), weeks: x.weeks || [] })
+  ok(fresh(you({})) === 'none' && fresh(you({ days: { a: 1 }, now: H })) === 'few' && fresh(you({ days: { a: 1, b: 1, c: 1 }, now: H })) === null && fresh(you({ days: { a: 1 }, last: H })) === null, 'someone new: nothing yet, a day or two, and no longer new')
+})
+
+await part('no work week', async () => {
+  const at = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  const files = ['server', 'shared', 'src/components/insights', 'src/components/meetings', 'src/demo'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => /^(?:insights|insightsyou|my\w+|made|headline|you|Overview\w*|Insights|WriteUp|ShareCard|week|coach|charts|parts)\.jsx?$/.test(f)).map((f) => `${d}/${f}`))
+  const bad = files.filter((f) => /workWeek|work week|working week|week left|hours left|of your week|\b\d\d-hour/i.test(at(f).replace(/Never judge or score[^.]*\./, ''))) // (what the write-up is told not to do)
+  ok(files.length > 14 && !bad.length, 'nothing in Insights measures your hours against a week of work', { bad, files: files.length })
+})
+
 await part('your year', async () => {
   const noon = new Date(); noon.setHours(12, 0, 0, 0)
   const d = [noon - 9 * DAY, noon - 8 * DAY, noon - 60 * DAY]
@@ -168,6 +231,7 @@ await part('your year', async () => {
     ok(y.tokens[day(d[2])] === 18000 && y.tokens[day(d[0])] === 18000, 'tokens as far back as the logs go', y.tokens)
     ok(y.meetings?.[day(d[0])] === 30 * MIN, 'and meetings', y.meetings)
     ok(!/acme|Pricing|work/.test(JSON.stringify(y)), 'no project, folder or title in it')
+    ok(!/workWeek|"left"/.test(JSON.stringify(await page('/insights/you'))) && !/workWeek|"left"/.test(JSON.stringify(await page('/insights'))), 'and no work week, or what\'s left of one, in any answer')
     const t = performance.now(); await page('/insights/you'); await kit.api('/usage/all/stats'); await kit.api('/insights')
     const ms = Math.round(performance.now() - t)
     ok(ms < 1500, `asked again, all three pages' numbers are there at once (${ms} ms)`)

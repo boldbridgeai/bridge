@@ -1,35 +1,37 @@
 import { useMemo, useState } from 'react'
-import Icon from './Icon.jsx'
-import { usePersisted, useWidth } from './layout.jsx'
+import AgentMark from './settings/agentMark.jsx'
+import { usePersisted } from './layout.jsx'
 import { Updated } from './Trackers.jsx'
 import { usePoll } from '../api.js'
 import { fmtTokens } from './Usage.jsx'
 import { acctColor, NOT_KNOWN } from './AccountMenu.jsx'
 import UsageEverywhere from './UsageEverywhere.jsx'
 import { Unread, Behind } from './UsageUnread.jsx'
-import YearMap, { Tile, streaks } from './insights/YearMap.jsx'
+import YearMap from './insights/YearMap.jsx'
+import { Bar, Headline, Tiles, Tile, Part, Pick, Rows, Columns, More, Empty, longDay } from './insights/parts.jsx'
+import { range as between } from './insights/week.js'
 import { useFeature } from '../trials.js'
 import { namesFor } from '../models.js'
-import { t, tx, locale, midSentence } from '../i18n/index.js'
+import { t, tx, locale } from '../i18n/index.js'
 
-// Usage stats: a year of activity as a heatmap, plus totals, streaks, models, projects and
-// the hours and weekdays you work, filtered by range, model and project. Every account of an
-// agent is in it; All is Claude Code and Codex together, and By account splits it up.
+// Insights › Usage: tokens and their cost over time (a tab of Today until 3.30), made of the same parts
+// as Overview and Meetings: a headline, four numbers, the days, the models and projects (one picked
+// shows its numbers alone), your accounts, and a year. In its More: every provider (UsageEverywhere.jsx),
+// weekdays, hours and where the numbers come from. Every account of an agent is in it; Claude Code and
+// Codex together until one is picked. What's left of your plans now, when each resets and the account
+// new agents start on are Today's Usage card, and a phone's own Usage (UsageNow.jsx).
 const fmtCost = (n) => `$${n >= 1000 ? Math.round(n).toLocaleString() : n >= 100 ? n.toFixed(0) : n.toFixed(2)}`
 const fmtNum = (n) => (n >= 1e4 ? fmtTokens(n) : Math.round(n).toLocaleString())
-const DAY = 864e5
-const ymd = (d) => d.toLocaleDateString('en-CA')
+const compact = (n) => new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 const at = (s) => new Date(`${s}T12:00`)
 const fmtDate = (s, o = { month: 'short', day: 'numeric' }) => at(s).toLocaleDateString(locale(), o)
-const RANGES = [['7', '7D'], ['30', '30D'], ['90', '90D'], ['180', '6M'], ['all', tx('All')]]
+const RANGES = [['7', tx('7 days')], ['30', tx('30 days')], ['90', tx('90 days')], ['365', tx('Year')]]
 const WEEKDAYS = [tx('Mon'), tx('Tue'), tx('Wed'), tx('Thu'), tx('Fri'), tx('Sat'), tx('Sun')]
-const WEEKDAYS_SHORT = [tx('Mo'), tx('Tu'), tx('We'), tx('Th'), tx('Fr'), tx('Sa'), tx('Su')] // under the weekday bars
-const SLOTS = 8 // named model colors; the rest share "Other"
-const AGENTS = [['all', tx('All')], ['claude', 'Claude'], ['codex', 'Codex']]
+const AGENTS = [['all', tx('Claude and Codex')], ['claude', 'Claude'], ['codex', 'Codex']]
 
 const METRICS = {
-  tokens: { label: tx('Tokens'), fmt: fmtTokens, filtered: true },
-  cost: { label: tx('Cost'), fmt: fmtCost, filtered: true },
+  tokens: { label: tx('Tokens'), fmt: fmtTokens, axis: compact, filtered: true },
+  cost: { label: tx('Cost'), fmt: fmtCost, axis: (v) => (v >= 10 ? `$${compact(v)}` : fmtCost(v)), filtered: true },
   messages: { label: tx('Messages'), fmt: fmtNum },
   sessions: { label: tx('Sessions'), fmt: fmtNum },
 }
@@ -54,7 +56,6 @@ function filteredDays(data, model, project) {
   return [...by.values()]
 }
 
-// ---------- heatmap ----------
 function Heatmap({ days, metric, tokensFrom }) {
   const byDate = new Map(days.map((d) => [d.date, d]))
   const tip = (key) => {
@@ -70,100 +71,56 @@ function Heatmap({ days, metric, tokensFrom }) {
   return <YearMap values={new Map(days.map((d) => [d.date, d[metric] || 0]))} label={t(METRICS[metric].label)} tip={tip} />
 }
 
-// ---------- daily bars, stacked by model ----------
-function Trend({ days, models, names, colorOf, metric }) {
-  const [ref, width] = useWidth()
-  const [hover, setHover] = useState(null)
-  // Long ranges read better by week.
+// The days as columns, a week each over a long range: what one came to, its cost, and the models in it.
+function Days({ days, metric, names, models }) {
   const weekly = days.length > 120
   const rows = useMemo(() => {
-    if (!weekly) return days.map((d) => ({ label: d.date, ...d }))
+    if (!weekly) return days
     const out = []
     days.forEach((d, i) => {
-      if (i % 7 === 0) out.push({ label: d.date, tokens: 0, cost: 0, byModel: {} })
+      if (i % 7 === 0) out.push({ date: d.date, tokens: 0, cost: 0, byModel: {} })
       const r = out.at(-1)
       r.tokens += d.tokens; r.cost += d.cost
-      for (const [m, t] of Object.entries(d.byModel)) r.byModel[m] = (r.byModel[m] || 0) + t
+      for (const [m, n] of Object.entries(d.byModel)) r.byModel[m] = (r.byModel[m] || 0) + n
     })
     return out
   }, [days, weekly])
-  const get = (r) => r[metric]
-  const max = Math.max(...rows.map(get), 0) || 1
-  const W = Math.max(260, width || 500), H = 150, B = 18, R = 44
-  const bw = (W - R) / rows.length
-  const y = (v) => 4 + (1 - v / max) * (H - B - 4)
-  const h = hover != null ? rows[hover] : null
-  const ticks = [0, Math.floor(rows.length / 2), rows.length - 1].filter((v, i, a) => a.indexOf(v) === i)
-  return (
-    <div className="us-trend" ref={ref}>
-      <svg width={W} height={H} onPointerLeave={() => setHover(null)} role="img" aria-label={weekly ? t('{metric} per week, by model', { metric: t(METRICS[metric].label) }) : t('{metric} per day, by model', { metric: t(METRICS[metric].label) })}>
-        {[0, 0.5, 1].map((f) => (
-          <g key={f}>
-            <line x1={0} x2={W - R} y1={y(max * f)} y2={y(max * f)} className="grid" />
-            <text x={W - R + 4} y={y(max * f) + 3} className="axis-label">{METRICS[metric].fmt(max * f)}</text>
-          </g>
-        ))}
-        {rows.map((r, i) => {
-          const x = i * bw
-          const total = get(r)
-          // Split the bar by each model's share of tokens (cost split the same way).
-          const parts = Object.entries(r.byModel).sort((a, b) => a[0] - b[0])
-          const sum = parts.reduce((s, [, t]) => s + t, 0) || 1
-          let top = H - B
-          return (
-            <g key={r.label} onPointerEnter={() => setHover(i)}>
-              <rect x={x} y={0} width={bw} height={H - B} className="hit" />
-              {total > 0 && parts.map(([m, t]) => {
-                const hgt = ((total * t) / sum / max) * (H - B - 4)
-                top -= hgt
-                return <rect key={m} x={x + Math.min(1, bw * 0.15)} y={top} width={Math.max(1, bw - Math.min(2, bw * 0.3))} height={Math.max(0.5, hgt - (hgt > 3 ? 1 : 0))} fill={colorOf(+m)} className={hover === i ? 'hl' : ''} />
-              })}
-            </g>
-          )
-        })}
-        {ticks.map((i) => <text key={i} x={i * bw + (i === 0 ? 0 : bw / 2)} y={H - 4} className="axis-label" textAnchor={i === 0 ? 'start' : i === rows.length - 1 ? 'end' : 'middle'}>{fmtDate(rows[i].label)}</text>)}
-      </svg>
-      {h && (
-        <div className="tooltip" style={{ left: `${((hover * bw + bw / 2) / W) * 100}%`, transform: `translateX(${hover < rows.length * 0.2 ? '-10%' : hover > rows.length * 0.7 ? '-92%' : '-50%'})` }}>
-          <div className="muted small">{weekly ? t('Week of {date}', { date: fmtDate(h.label) }) : fmtDate(h.label, { weekday: 'short', month: 'short', day: 'numeric' })}</div>
-          <div><b>{fmtTokens(h.tokens)}</b> {t('tokens')} · {fmtCost(h.cost)}</div>
-          {Object.entries(h.byModel).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m, t]) => (
-            <div key={m} className="small us-tip-row"><i style={{ background: colorOf(+m) }} />{names[models[m]]} {fmtTokens(t)}</div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
+  const M = METRICS[metric]
+  const say = ({ r }) => {
+    const top = Object.entries(r.byModel).sort((a, b) => b[1] - a[1])[0]
+    return [t('{n} tokens', { n: fmtTokens(r.tokens) }), fmtCost(r.cost), top && t('mostly {model}', { model: names[models[top[0]]] })].filter(Boolean).join(' · ')
+  }
+  return <Columns label={weekly ? t('{metric} a week', { metric: t(M.label) }) : t('{metric} a day', { metric: t(M.label) })} parts={[{ key: 'agents', label: t(M.label) }]} fmt={M.fmt} axis={M.axis} say={say}
+    cols={rows.map((r) => ({ key: r.date, tick: fmtDate(r.date), name: weekly ? t('Week of {date}', { date: fmtDate(r.date) }) : longDay(r.date), values: [r[metric]], r }))} />
 }
 
-function Bars({ rows, fmt, peak }) {
-  const max = Math.max(...rows.map((r) => r.v), 0) || 1
-  const [hover, setHover] = useState(null)
-  return (
-    <div className="us-cols" onPointerLeave={() => setHover(null)}>
-      {rows.map((r, i) => (
-        <div key={r.label} className={`us-col ${hover === i ? 'hl' : ''} ${peak === i ? 'peak' : ''}`} onPointerEnter={() => setHover(i)} title={`${r.full || r.label}: ${fmt(r.v)}`}>
-          <span className="us-col-bar"><span style={{ height: `${Math.max(r.v ? 3 : 0, (r.v / max) * 100)}%` }} /></span>
-          <span className="us-col-label">{r.label}</span>
-        </div>
-      ))}
-      <span className="us-cols-read">{hover != null ? `${rows[hover].full || rows[hover].label} · ${fmt(rows[hover].v)}` : ''}</span>
-    </div>
-  )
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
+// The headline, by rules, the first that's true: a quarter more tokens than the days before, or a quarter
+// fewer; one model with 60% or more; one project with half or more; else how many there were. Under it,
+// the next two of them. only: what a model or project picked is called, whose numbers these are then.
+function headline({ tokens, was, days, model, project, only }) {
+  const when = days === '365' ? t('in the last year') : t('in the last {n} days', { n: days })
+  const n = fmtTokens(tokens)
+  if (only) return { id: 'only', text: t('{name} used {n} tokens {when}.', { name: only, n, when }), under: null }
+  const all = t('Your agents used {n} tokens {when}.', { n, when })
+  const facts = [
+    was > 0 && Math.abs(tokens - was) >= was * 0.25 && { id: 'change', text: all, small: tokens > was ? t('Up from {was} in the {days} days before.', { was: fmtTokens(was), days }) : t('It was {was} in the {days} days before.', { was: fmtTokens(was), days }) },
+    model?.of > 1 && model.pct >= 60 && { id: 'model', text: t('{model} used {pct}% of your tokens {when}.', { model: model.name, pct: model.pct, when }), small: t('{pct}% went to {model}.', model) },
+    project?.of > 1 && project.pct >= 50 && { id: 'project', text: t('{project} used {pct}% of your tokens {when}.', { project: project.name, pct: project.pct, when }), small: t('{pct}% went to {project}.', { pct: project.pct, project: project.name }) },
+  ].filter(Boolean)
+  const top = facts[0] || { id: 'count', text: all }
+  return { id: top.id, text: top.text, under: [...(top.id === 'change' ? [top.small] : []), ...facts.filter((x) => x !== top).map((x) => x.small)].slice(0, 2).join(' ') || null }
 }
 
-const SERIES = Array.from({ length: SLOTS }, (_, i) => `var(--series-${i + 1})`)
-
-// Insights › Usage: the history (a tab of Today until 3.30). What's left of your plans now, when each
-// resets and the account new agents start on are Today's Usage card, and a phone's own Usage
-// (UsageNow.jsx).
 export default function UsageStats() {
   const [provider, setProvider] = usePersisted('cc-stats-agent', 'all')
-  const [range, setRange] = usePersisted('cc-stats-range', '30')
+  const [saved, setRange] = usePersisted('cc-stats-range', '30')
+  const range = RANGES.some(([v]) => v === String(saved)) ? String(saved) : '365' // (6M and All until 3.31)
   const [metric, setMetric] = usePersisted('cc-stats-metric', 'tokens')
   const [trendMetric, setTrendMetric] = usePersisted('cc-stats-trend', 'tokens')
   const [model, setModel] = useState('all')
   const [project, setProject] = useState('all')
+  const [more, setMore] = useState(false)
   const { data, error, errorCode, refresh } = useStats(provider)
   const everywhere = useFeature('usage-everywhere') // Usage Across Every Provider, on unless turned off
   // Messages and sessions come from Claude Code's own counts, so they show on Claude only.
@@ -173,197 +130,122 @@ export default function UsageStats() {
   const names = useMemo(() => namesFor(data?.models || []), [data]) // (each by the name it has everywhere)
   const view = useMemo(() => {
     if (!data?.days) return null
-    // Colors follow the model, ranked once by all-time tokens, so filters never repaint them.
-    const allTok = data.models.map((_, i) => data.cells.reduce((s, c) => s + (c[2] === i ? c[3] : 0), 0))
-    const order = data.models.map((_, i) => i).sort((a, b) => allTok[b] - allTok[a])
-    const colorOf = (m) => { const r = order.indexOf(m); return r < SLOTS ? SERIES[r] : 'var(--series-other)' }
-    const all = filteredDays(data, model, project).map((d) => ({ ...d, active: d.tokens > 0 || (model === 'all' && project === 'all' && d.messages > 0) }))
-    const days = range === 'all' ? all : all.slice(-Number(range))
-    const prev = range === 'all' ? [] : all.slice(-2 * Number(range), -Number(range))
+    const all = filteredDays(data, model, project)
+    const days = all.slice(-Number(range))
+    const before = all.slice(-2 * Number(range), -Number(range))
     const sum = (arr, k) => arr.reduce((s, d) => s + (d[k] || 0), 0)
-    const active = days.filter((d) => d.active)
     const busiest = days.reduce((b, d) => (d.tokens > (b?.tokens || 0) ? d : b), null)
-    const st = streaks(all)
     // Models and projects within the range (and the other filter).
     const from = days[0]?.date
     const inRange = data.cells.filter((c) => c[0] >= from && (model === 'all' || data.models[c[2]] === model) && (project === 'all' || data.projects[c[1]].id === project))
     const agg = (idx) => {
       const m = new Map()
       for (const c of inRange) { const k = c[idx]; const r = m.get(k) || { k, tokens: 0, cost: 0, days: new Set() }; r.tokens += c[3]; r.cost += c[4]; r.days.add(c[0]); m.set(k, r) }
-      return [...m.values()].sort((a, b) => b.tokens - a.tokens)
+      return [...m.values()].filter((r) => r.tokens > 0).sort((a, b) => b.tokens - a.tokens)
     }
-    const byModel = agg(2)
-    const byProject = agg(1)
     // Weekday: average per weekday in range.
     const wd = WEEKDAYS.map((label) => ({ label, v: 0, n: 0 }))
     for (const d of days) { const i = (at(d.date).getDay() + 6) % 7; wd[i].v += d[trendMetric === 'cost' ? 'cost' : 'tokens']; wd[i].n++ }
-    const weekdays = wd.map((w, i) => ({ label: t(WEEKDAYS_SHORT[i]), full: t('{day}, average', { day: t(w.label) }), v: w.n ? w.v / w.n : 0 }))
-    const hours = data.hours ? Array.from({ length: 24 }, (_, h) => ({ label: h % 6 === 0 ? (h === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? `${h}a` : `${h - 12}p`) : '', full: new Date(2000, 0, 1, h).toLocaleTimeString(locale(), { hour: 'numeric' }), v: data.hours[h] || 0 })) : null
-    const peakHour = hours ? hours.reduce((b, h, i) => (h.v > hours[b].v ? i : b), 0) : null
-    return { colorOf, all, days, prev, sum, active, busiest, st, byModel, byProject, weekdays, hours, peakHour }
+    const tokens = sum(days, 'tokens')
+    return {
+      all, days, busiest, tokens, cost: sum(days, 'cost'), sessions: sum(days, 'sessions'), messages: sum(days, 'messages'),
+      // (Compared only when all of the days before are in the logs: Claude Code clears old ones.)
+      was: before.length === days.length && !(data.tokensFrom && before[0].date < data.tokensFrom) ? sum(before, 'tokens') : 0,
+      byModel: agg(2), byProject: agg(1), weekdays: wd.map((w) => (w.n ? w.v / w.n : 0)),
+    }
   }, [data, range, model, project, trendMetric])
 
   const filtered = model !== 'all' || project !== 'all'
-  const pct = (cur, before) => (before ? Math.round(((cur - before) / before) * 100) : null)
-  const change = (k) => {
-    if (!view?.prev.length) return null
-    const p = pct(view.sum(view.days, k), view.sum(view.prev, k))
-    return p == null ? null : <span className={p >= 0 ? 'up' : 'down'}>{p >= 0 ? '▲' : '▼'} {t('{pct}% vs prior {n}d', { pct: Math.abs(p), n: view.days.length })}</span>
-  }
-  const rangeLabel = range === 'all' ? t('all time') : t('last {range}', { range: RANGES.find((r) => r[0] === range)[1] })
-
+  const only = [model !== 'all' && names[model], project !== 'all' && data?.projects?.find((p) => p.id === project)?.name].filter(Boolean).join(' · ')
+  const clear = () => { setModel('all'); setProject('all') }
+  const top = (list, name) => (list[0] ? { name: name(list[0].k), pct: pct(list[0].tokens, view.tokens), of: list.length } : null)
+  const head = view?.tokens > 0 ? headline({ tokens: view.tokens, was: view.was, days: range, only, model: top(view.byModel, (k) => names[data.models[k]]), project: top(view.byProject, (k) => data.projects[k].name) }) : null
+  const any = view?.all.some((d) => d.tokens > 0 || d.messages > 0)
+  const trend = METRICS[trendMetric] || METRICS.tokens
+  const every = everywhere && <UsageEverywhere days={Math.min(90, Number(range))} capped={Number(range) > 90} />
   return (
-    <div className="ustats">
-      {everywhere && <UsageEverywhere />}
-      <div className="us-bar">
-        <div className="seg small-seg" role="tablist" aria-label={t('Agent')}>
-          {AGENTS.map(([p, label]) => <button key={p} role="tab" aria-selected={provider === p} className={provider === p ? 'on' : ''} onClick={() => { setProvider(p); setModel('all'); setProject('all') }}>{t(label)}</button>)}
-        </div>
-        <div className="seg small-seg" role="tablist" aria-label={t('Range')}>
-          {RANGES.map(([v, l]) => <button key={v} role="tab" aria-selected={range === v} className={range === v ? 'on' : ''} onClick={() => setRange(v)}>{t(l)}</button>)}
-        </div>
-        {data?.models?.length > 1 && (
-          <select className="us-select" value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('Model')}>
-            <option value="all">{t('All models')}</option>
-            {view?.byModel && [...data.models].sort((a, b) => names[a].localeCompare(names[b])).map((m) => <option key={m} value={m}>{names[m]}</option>)}
-          </select>
-        )}
-        {data?.projects?.length > 1 && (
-          <select className="us-select" value={project} onChange={(e) => setProject(e.target.value)} aria-label={t('Project')}>
-            <option value="all">{t('All projects')}</option>
-            {[...data.projects].sort((a, b) => a.path.localeCompare(b.path)).map((p) => <option key={p.id} value={p.id}>{p.path}</option>)}
-          </select>
-        )}
-        {filtered && <button className="link" onClick={() => { setModel('all'); setProject('all') }}>{t('Clear filters')}</button>}
-        <span className="us-bar-end"><Updated data={data} onRefresh={() => refresh('?refresh=1')} /></span>
-      </div>
-
+    <div className="ustats in-tab">
+      <Bar choices={RANGES} value={range} onPick={setRange} range={view?.days.length ? between({ from: view.days[0].date, to: view.days.at(-1).date }) : null}>
+        <Pick value={provider} onPick={(p) => { setProvider(p); clear() }} label={t('Agent')} choices={AGENTS.map(([p, label]) => [p, t(label)])} />
+        <Updated data={data} onRefresh={() => refresh('?refresh=1')} />
+      </Bar>
       {error && <Unread error={error} code={errorCode} onRetry={() => refresh('?refresh=1')} />}
       {view && !error && <Behind data={data} onRetry={() => refresh('?refresh=1')} />}
       {!view && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
-      {view && (
+      {view && !any && <Empty id="usage" icon="gauge" title={t('No tokens to add up yet')}><p className="muted small">{t('What Claude Code and Codex use shows here as they work: by day, model and project, with what it would cost at API prices.')}</p></Empty>}
+      {view && any && (
         <>
-          <div className="us-tiles">
-            <Tile label={t('Tokens')} value={fmtTokens(view.sum(view.days, 'tokens'))} sub={change('tokens') || rangeLabel} />
-            <Tile label={t('Cost at API prices')} value={fmtCost(view.sum(view.days, 'cost'))} sub={change('cost') || t('not your bill')} />
-            <Tile label={t('Active days')} value={`${view.active.length}/${view.days.length}`} sub={t('{pct}% of days', { pct: Math.round((view.active.length / Math.max(1, view.days.length)) * 100) })} />
-            {counts && !filtered && view.sum(view.days, 'sessions') > 0 && <Tile label={t('Sessions')} value={fmtNum(view.sum(view.days, 'sessions'))} sub={t('{n} messages', { n: fmtNum(view.sum(view.days, 'messages')) })} />}
-            <Tile label={t('Streak')} value={view.st.cur === 1 ? t('{n} day', { n: view.st.cur }) : t('{n} days', { n: view.st.cur })} sub={t('longest {n}', { n: view.st.best })} />
-            {view.busiest?.tokens > 0 && <Tile label={t('Busiest day')} value={fmtTokens(view.busiest.tokens)} sub={fmtDate(view.busiest.date, { weekday: 'short', month: 'short', day: 'numeric' })} />}
-            {view.byModel[0] && model === 'all' && <Tile label={t('Top model')} value={names[data.models[view.byModel[0].k]]} sub={t('{pct}% of tokens', { pct: Math.round((view.byModel[0].tokens / Math.max(1, view.sum(view.days, 'tokens'))) * 100) })} />}
-          </div>
-
-          <section className="us-card">
-            <div className="us-card-head">
-              <h4>{t('Activity · past year')}</h4>
-              <div className="seg small-seg" role="tablist" aria-label={t('Heatmap metric')}>
-                {Object.entries(METRICS).filter(([k]) => counts || METRICS[k].filtered).map(([k, m]) => <button key={k} role="tab" aria-selected={heat === k} className={heat === k ? 'on' : ''} onClick={() => setMetric(k)}>{t(m.label)}</button>)}
-              </div>
+          <Headline id={head?.id || 'quiet'} more={head?.under}>{head ? head.text : t('No tokens in these days.')}</Headline>
+          {filtered && <p className="in-only small" role="status">{t('Showing {name} only', { name: only })} <button type="button" className="link-btn" onClick={clear}>{t('Show everything')}</button></p>}
+          {view.tokens > 0 && (
+            <Tiles className="us-tiles-top">
+              <Tile stat="tokens" label={t('Tokens')} value={fmtTokens(view.tokens)} sub={view.was ? t('{was} the {days} days before', { was: fmtTokens(view.was), days: range }) : null} />
+              <Tile stat="cost" label={t('Cost at API prices')} value={fmtCost(view.cost)} sub={t('not your bill')} why={t('What these tokens would cost through an API key. A plan is paid by the month instead.')} />
+              {counts && !filtered && view.sessions > 0
+                ? <Tile stat="sessions" label={t('Sessions')} value={fmtNum(view.sessions)} sub={t('{n} messages', { n: fmtNum(view.messages) })} />
+                : <Tile stat="day" label={t('A day, on average')} value={fmtTokens(view.tokens / view.days.length)} sub={fmtCost(view.cost / view.days.length)} />}
+              {view.busiest?.tokens > 0 && <Tile stat="busiest" label={t('Busiest day')} value={fmtTokens(view.busiest.tokens)} sub={longDay(view.busiest.date)} />}
+            </Tiles>
+          )}
+          {view.tokens > 0 && (
+            <Part id="days" title={view.days.length > 120 ? t('Week by Week') : t('Day by Day')} end={<Pick value={trendMetric} onPick={setTrendMetric} label={t('Which figure')} choices={['tokens', 'cost'].map((k) => [k, t(METRICS[k].label)])} />}>
+              <Days days={view.days} metric={trendMetric === 'cost' ? 'cost' : 'tokens'} names={names} models={data.models} />
+            </Part>
+          )}
+          {view.tokens > 0 && (
+            <div className="in-two">
+              <Part id="models" title={t('Models')}>
+                <Rows rows={view.byModel.map((r) => { const name = data.models[r.k]; return { key: r.k, name: names[name], title: t('Show only {name}', { name }), value: fmtTokens(r.tokens), more: fmtCost(r.cost), share: r.tokens / view.byModel[0].tokens, on: model === name, onClick: () => setModel(model === name ? 'all' : name) } })} />
+              </Part>
+              {data.projects.length > 1 && (
+                <Part id="projects" title={t('Projects')}>
+                  <Rows rows={view.byProject.map((r) => { const p = data.projects[r.k]; return { key: p.id, name: p.name, title: t('Show only {name}', { name: p.path }), value: fmtTokens(r.tokens), more: fmtCost(r.cost), share: r.tokens / view.byProject[0].tokens, on: project === p.id, onClick: () => setProject(project === p.id ? 'all' : p.id) } })} />
+                </Part>
+              )}
             </div>
+          )}
+          {data.accounts?.length > 1 && !filtered && (
+            <Part id="accounts" title={t('By Account')} end={<span className="muted small">{t('last 30 days')}</span>}>
+              <Rows rows={data.accounts.map((a) => {
+                const name = a.id === '?' ? t('Not known') : a.account
+                const color = a.id === '?' ? NOT_KNOWN : a.color ? acctColor(a) : null
+                return { key: `${a.kind}:${a.id || a.account}`, icon: <>{color && <i className="us-sw" style={{ background: color }} />}<AgentMark kind={a.kind} label={a.agent} size={16} /></>, name, color, value: fmtTokens(a.tokens), more: a.sessions ? t('{n} h', { n: a.hours }) : a.tokens ? null : t('unused'),
+                  share: a.tokens / Math.max(...data.accounts.map((x) => x.tokens), 1), data: { 'data-acct': a.id }, title: a.sessions === 1 ? t('{agent}, {account} · {n} conversation · {hours} h', { agent: a.agent, account: name, n: a.sessions, hours: a.hours }) : t('{agent}, {account} · {n} conversations · {hours} h', { agent: a.agent, account: name, n: a.sessions, hours: a.hours }) }
+              })} />
+            </Part>
+          )}
+          <Part id="year" title={t('Your Year')} end={
+            <div className="seg small-seg" role="tablist" aria-label={t('Which figure')}>
+              {Object.entries(METRICS).filter(([k]) => counts || METRICS[k].filtered).map(([k, m]) => <button key={k} type="button" role="tab" data-year={k} aria-selected={heat === k} className={heat === k ? 'on' : ''} onClick={() => setMetric(k)}>{t(m.label)}</button>)}
+            </div>
+          }>
             <Heatmap days={view.all} metric={heat} tokensFrom={data.tokensFrom} />
             {filtered && !METRICS[heat].filtered && <p className="muted small">{t("Messages and sessions aren't split by model or project, so they show everything.")}</p>}
-          </section>
-
-          <div className="us-grid">
-            <section className="us-card us-wide">
-              <div className="us-card-head">
-                <h4>{view.days.length > 120 ? t('Weekly by model · {range}', { range: rangeLabel }) : t('Daily by model · {range}', { range: rangeLabel })}</h4>
-                <div className="seg small-seg" role="tablist">
-                  {['tokens', 'cost'].map((k) => <button key={k} role="tab" aria-selected={trendMetric === k} className={trendMetric === k ? 'on' : ''} onClick={() => setTrendMetric(k)}>{t(METRICS[k].label)}</button>)}
-                </div>
-              </div>
-              <Trend days={view.days} models={data.models} names={names} colorOf={view.colorOf} metric={trendMetric} />
-            </section>
-
-            <section className="us-card">
-              <div className="us-card-head"><h4>{t('Models')}</h4><span className="muted small">{t('click to filter')}</span></div>
-              <ul className="us-list">
-                {view.byModel.map((r) => {
-                  const total = view.sum(view.days, 'tokens') || 1
-                  const name = data.models[r.k]
-                  return (
-                    <li key={r.k}>
-                      <button title={name} className={`us-row ${model === name ? 'on' : ''}`} onClick={() => setModel(model === name ? 'all' : name)}>
-                        <span className="us-row-name"><i className="us-sw" style={{ background: view.colorOf(r.k) }} />{names[name]}</span>
-                        <span className="us-row-bar"><span style={{ width: `${(r.tokens / total) * 100}%`, background: view.colorOf(r.k) }} /></span>
-                        <span className="us-row-num num">{fmtTokens(r.tokens)}</span>
-                        <span className="us-row-num num muted">{fmtCost(r.cost)}</span>
-                      </button>
-                    </li>
-                  )
-                })}
-                {!view.byModel.length && <li className="muted small">{t('No token logs in this range.')}</li>}
-              </ul>
-            </section>
-
-            {data.accounts?.length > 1 && (
-              <section className="us-card">
-                <div className="us-card-head"><h4>{t('By account')}</h4><span className="muted small">{t('last 30 days')}</span></div>
-                <ul className="us-list">
-                  {data.accounts.map((a) => {
-                    const max = Math.max(...data.accounts.map((x) => x.tokens), 1)
-                    // The agent's name only when accounts of more than one agent are listed.
-                    const bothAgents = provider === 'all' && new Set(data.accounts.map((x) => x.kind)).size > 1
-                    const name = a.id === '?' ? t('Not known') : a.account
-                    const color = a.id === '?' ? NOT_KNOWN : a.color ? acctColor(a) : null
-                    return (
-                      <li key={`${a.kind}:${a.id || a.account}`} data-acct={a.id}>
-                        <div className="us-row static" title={a.sessions === 1 ? t('{agent}, {account} · {n} conversation · {hours} h', { agent: a.agent, account: name, n: a.sessions, hours: a.hours }) : t('{agent}, {account} · {n} conversations · {hours} h', { agent: a.agent, account: name, n: a.sessions, hours: a.hours })}>
-                          <span className="us-row-name">{color && <i className="us-sw" style={{ background: color }} />}<span className="us-ell">{bothAgents ? `${a.agent} · ` : ''}{name}</span></span>
-                          <span className="us-row-bar"><span style={{ width: `${(a.tokens / max) * 100}%`, ...(color ? { background: color } : {}) }} /></span>
-                          <span className="us-row-num num">{fmtTokens(a.tokens)}</span>
-                          <span className="us-row-num num muted">{a.sessions ? `${a.hours} h` : a.tokens ? '—' : t('unused')}</span>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-                <p className="muted small us-note">{t('Every account is in the totals above. Tokens are as in Usage\'s daily bars by account; Not known is what nothing ties to one account.')}</p>
-              </section>
+          </Part>
+          <More what={everywhere ? t('Every provider, days of the week, where the numbers come from') : t('Days of the week, where the numbers come from')} open={more} setOpen={setMore}>
+            {every}
+            {view.tokens > 0 && view.days.length >= 14 && (
+              <Part id="weekdays" title={t('By Day of the Week')}>
+                <Columns label={trendMetric === 'cost' ? t('Cost, on average') : t('Tokens, on average')} parts={[{ key: 'agents', label: t('On average') }]} fmt={trend.fmt} axis={trend.axis} cols={view.weekdays.map((v, i) => ({ key: i, tick: t(WEEKDAYS[i]), name: new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: 'long' }), values: [v] }))} />
+              </Part>
             )}
-
-            {data.projects.length > 1 && (
-              <section className="us-card">
-                <div className="us-card-head"><h4>{t('Projects')}</h4><span className="muted small">{t('click to filter')}</span></div>
-                <ul className="us-list">
-                  {view.byProject.slice(0, 10).map((r) => {
-                    const p = data.projects[r.k]
-                    const max = view.byProject[0].tokens || 1
-                    return (
-                      <li key={p.id}>
-                        <button className={`us-row ${project === p.id ? 'on' : ''}`} onClick={() => setProject(project === p.id ? 'all' : p.id)} title={r.days.size === 1 ? t('{path} · active {n} day', { path: p.path, n: r.days.size }) : t('{path} · active {n} days', { path: p.path, n: r.days.size })}>
-                          <span className="us-row-name"><Icon name="folder" size={11} /><span className="us-ell">{p.name}</span></span>
-                          <span className="us-row-bar"><span style={{ width: `${(r.tokens / max) * 100}%` }} /></span>
-                          <span className="us-row-num num">{fmtTokens(r.tokens)}</span>
-                          <span className="us-row-num num muted">{fmtCost(r.cost)}</span>
-                        </button>
-                      </li>
-                    )
-                  })}
-                  {view.byProject.length > 10 && <li className="muted small us-more">{t('and {n} smaller', { n: view.byProject.length - 10 })}</li>}
-                </ul>
-              </section>
+            {data.hours && (
+              <Part id="hours" title={t('By Hour')} end={<span className="muted small">{t('Claude Code, all time')}</span>}>
+                <Columns label={t('Sessions started')} parts={[{ key: 'agents', label: t('Sessions') }]} fmt={(v) => (v === 1 ? t('{n} session', { n: v }) : t('{n} sessions', { n: fmtNum(v) }))} axis={fmtNum}
+                  cols={Array.from({ length: 24 }, (_, h) => { const name = new Date(2000, 0, 1, h).toLocaleTimeString(locale(), { hour: 'numeric' }); return { key: h, tick: name, name, values: [data.hours[h] || 0] } })} />
+              </Part>
             )}
-
-            <section className="us-card">
-              <div className="us-card-head"><h4>{t('By weekday')}</h4><span className="muted small">{t('average {metric} · {range}', { metric: midSentence(t(METRICS[trendMetric === 'cost' ? 'cost' : 'tokens'].label)), range: rangeLabel })}</span></div>
-              <Bars rows={view.weekdays} fmt={METRICS[trendMetric === 'cost' ? 'cost' : 'tokens'].fmt} peak={view.weekdays.reduce((b, w, i, a) => (w.v > a[b].v ? i : b), 0)} />
-            </section>
-
-            {view.hours && (
-              <section className="us-card">
-                <div className="us-card-head"><h4>{t('By hour')}</h4><span className="muted small">{provider === 'all' ? t('Claude Code sessions started, all time · peak {hour}', { hour: view.hours[view.peakHour].full }) : t('sessions started, all time · peak {hour}', { hour: view.hours[view.peakHour].full })}</span></div>
-                <Bars rows={view.hours} fmt={(v) => (v === 1 ? t('{n} session', { n: v }) : t('{n} sessions', { n: v }))} peak={view.peakHour} />
-              </section>
-            )}
-          </div>
-
-          <p className="muted small us-src">
-            {data.source}. {data.tokensFrom ? t('Token and cost history starts {date}, since Claude Code clears old logs.', { date: fmtDate(data.tokensFrom, { month: 'short', day: 'numeric', year: 'numeric' }) }) : t('Token and cost history starts when logs start, since Claude Code clears old logs.')}
-            {data.totals ? ` ${t('Message and session counts go back to {from} and run through {to}.', { from: fmtDate(data.totals.firstSessionDate.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' }), to: fmtDate(data.totals.countsThrough) })}` : ''}
-          </p>
+            <Part id="counted" title={t('Where the Numbers Come From')}>
+              <p className="muted small us-src">
+                {data.source}. {data.tokensFrom ? t('Token and cost history starts {date}, since Claude Code clears old logs.', { date: fmtDate(data.tokensFrom, { month: 'short', day: 'numeric', year: 'numeric' }) }) : t('Token and cost history starts when logs start, since Claude Code clears old logs.')}
+                {data.totals ? ` ${t('Message and session counts go back to {from} and run through {to}.', { from: fmtDate(data.totals.firstSessionDate.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' }), to: fmtDate(data.totals.countsThrough) })}` : ''}
+                {data.accounts?.length > 1 ? ` ${t('Every account is in the totals. Not known is what nothing ties to one account.')}` : ''}
+              </p>
+            </Part>
+          </More>
         </>
       )}
+      {(!view && error) || (view && !any) ? every : null}
     </div>
   )
 }

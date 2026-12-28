@@ -1,10 +1,11 @@
-// Insights › You: a week of yours in numbers. Your own time in Bridge AI (mytime.js), your agents' time
-// and what of it ran while you were away (insights.js sessionsFrom), what you did from your phone or
+// Insights › Overview: a week of yours in numbers, or the last 30 days. What your agents finished
+// (made.js) and their time, what of it ran while you were away (insights.js sessionsFrom), your own time
+// in Bridge AI (mytime.js), what you did from your phone or
 // another computer, Computer Use's runs (remote.js's Screen Activity), meetings and their notes, and what
 // you dictated. week() is all counting, nothing read or kept here; myweeks.js keeps each week that's
 // over for good, and saved() works out the estimate from any of them.
 //
-// Raw numbers: milliseconds (ms), minutes (min) and counts, by day (seven, Monday first), project folder,
+// Raw numbers: milliseconds (ms), minutes (min) and counts, by day (a week's seven, Monday first), project folder,
 // space id, tool and part. Never a title, a name or a word.
 //
 // While you were away: an agent's time in a five minutes with none of you in it. Where your time was
@@ -14,7 +15,8 @@
 //
 // Your time with them (Time Saved takes it off): what's recorded on agents and Chief of Staff, and the
 // same ten minutes wherever the record has nothing of yours to say so.
-import { day, folderOf, plusDays } from './insights.js'
+import { day, folderOf, plusDays, startsOf } from './insights.js'
+import { doneIn, totals } from './made.js'
 import { DID, FROM, STEP } from './mytime.js'
 
 const H = 3600000
@@ -44,20 +46,21 @@ export function wordsIn(text) {
 // with Meeting Insights off; notes: when each meeting with written notes started (ms); dictated: each
 // { at, ms, words }, or null with their history off; screens: Computer Use's runs { at, seconds } as
 // Screen Activity has them, for the days before the record counted them itself (mine.runs);
-// open: your open action items no agent has, now. monday: the week's first moment here.
-export function week({ sessions = [], mine, spans = null, notes = [], dictated = null, screens = [], open = null }, monday, now = Date.now()) {
+// open: your open action items no agent has, now. monday: the week's first moment here. n: how many days
+// (30 for the last 30 days, from the first of them).
+export function week({ sessions = [], mine, spans = null, notes = [], dictated = null, screens = [], open = null }, monday, now = Date.now(), n = 7) {
   const t0 = monday.getTime()
-  const end = plusDays(monday, 7).getTime()
+  const end = plusDays(monday, n).getTime()
   const t1 = Math.min(end, now)
-  const dates = Array.from({ length: 7 }, (_, i) => day(plusDays(monday, i)))
+  const dates = Array.from({ length: n }, (_, i) => day(plusDays(monday, i)))
+  const none = () => Array(n).fill(0)
   const at = new Map(dates.map((d, i) => [d, i]))
-  const b0 = Math.ceil(t0 / STEP)
-  const b1 = Math.ceil(end / STEP) // (not included)
-  const inWeek = (b) => b >= b0 && b < b1
-  const dayAt = (b) => at.get(day(b * STEP))
+  const starts = startsOf(monday, n)
+  const inWeek = (b) => b >= starts[0] && b < starts[n]
+  const dayAt = (b) => { let i = n - 1; while (i > 0 && b < starts[i]) i--; return i }
 
   // ---- You ----
-  const you = { min: 0, daily: Array(7).fill(0), parts: {}, places: {}, spaces: {}, from: {} }
+  const you = { min: 0, daily: none(), parts: {}, places: {}, spaces: {}, from: {} }
   let withAgents = 0
   for (const [b, all] of mine.slots) {
     if (!inWeek(b)) continue
@@ -83,7 +86,7 @@ export function week({ sessions = [], mine, spans = null, notes = [], dictated =
   for (const d of dates) for (const [f, x] of Object.entries(mine.did[d] || {})) if (FROM.includes(f)) for (const [k, v] of Object.entries(x)) { did[f] ||= {}; add(did[f], k, v) }
 
   // ---- Your agents ----
-  const a = { ms: 0, daily: Array(7).fill(0), tools: {}, places: {}, spaces: {}, sessions: 0, messages: 0, waiting: 0, asks: 0, waitDaily: Array(7).fill(0), waitPlaces: {} }
+  const a = { ms: 0, daily: none(), tools: {}, places: {}, spaces: {}, sessions: 0, messages: 0, waiting: 0, asks: 0, waitDaily: none(), waitPlaces: {} }
   const wrote = new Set() // the five minutes around a message to any agent
   const outside = new Set() // and around one to a conversation run outside Bridge AI
   for (const s of sessions) for (const k of Object.keys(s.wrote || {})) for (const b of [Number(k), Number(k) + 1]) { wrote.add(b); if (!s.seen) outside.add(b) }
@@ -121,7 +124,7 @@ export function week({ sessions = [], mine, spans = null, notes = [], dictated =
   a.tools = top(a.tools)
 
   // ---- While you were away ----
-  const away = { ms: 0, daily: Array(7).fill(0), longest: null, most: 0, typical: 0, busy: 0, together: 0 }
+  const away = { ms: 0, daily: none(), longest: null, most: 0, typical: 0, busy: 0, together: 0 }
   const counts = []
   let run = null
   for (const b of [...slot.keys()].sort((x, y) => x - y)) {
@@ -158,10 +161,11 @@ export function week({ sessions = [], mine, spans = null, notes = [], dictated =
   const seen = screens.filter((x) => within(x.at) && !mine.covers(x.at))
   const runs = Object.entries(mine.runs || {}).filter(([d]) => at.has(d)).map(([, r]) => r)
   return {
-    v: 1, from: dates[0], to: dates[6],
+    v: 1, from: dates[0], to: dates[n - 1],
     you: you.kept === 'none' ? { min: null, kept: 'none' } : you,
     did: you.kept === 'none' ? null : did,
-    agents: { ...a, ms: Math.round(a.ms), daily: a.daily.map(Math.round), with: Math.min(withMs, 7 * 24 * H) },
+    agents: { ...a, ms: Math.round(a.ms), daily: a.daily.map(Math.round), with: Math.min(withMs, n * 24 * H) },
+    done: doneIn(sessions, starts, folderOf),
     away: { ...away, ms: Math.round(away.ms), daily: away.daily.map(Math.round), by: you.kept === 'all' ? 'record' : you.kept === 'some' ? 'both' : 'messages' },
     meetings: met && { n: met.length, seconds: Math.round(met.reduce((x, m) => x + (m.seconds || 0), 0)) },
     notes: notes.filter(within).length,
@@ -169,6 +173,23 @@ export function week({ sessions = [], mine, spans = null, notes = [], dictated =
     screens: { n: seen.length + runs.reduce((x, r) => x + r[0], 0), seconds: Math.round(seen.reduce((x, r) => x + (r.seconds || 0), 0) + runs.reduce((x, r) => x + r[1], 0)) },
     open,
   }
+}
+// The period before, to compare with: what was finished in it, and how long agents worked. until: only as
+// far into it as this one has got (this week against last week by the same day and time); then no
+// waiting, which is known by day only.
+export function before(sessions, first, n, until = null) {
+  const starts = startsOf(first, n)
+  const dates = new Set(starts.slice(0, n).map((_, i) => day(plusDays(first, i))))
+  const cut = until == null ? starts[n] : Math.min(starts[n], Math.ceil(until / STEP))
+  let ms = 0, waiting = 0
+  for (const s of sessions) {
+    if (until != null) { for (const [b, v] of Object.entries(s.slots || {})) if (b >= starts[0] && b < cut) ms += v; continue }
+    if (s.fromBridge && !Object.keys(s.days || {}).length && dates.has(day(s.end))) ms += s.active
+    for (const [d, v] of Object.entries(s.days || {})) if (dates.has(d)) ms += v
+    for (const [d, v] of Object.entries(s.waits || {})) if (dates.has(d)) waiting += v
+  }
+  const upTo = until == null ? starts : [starts[0], Math.max(starts[0], cut)]
+  return { ms: Math.round(ms), waiting: until == null ? waiting : null, done: totals(doneIn(sessions, upTo, folderOf)) }
 }
 // A kept week as it's read back, whole: each part there and of its kind, what's missing none or not
 // known, so a file changed by hand or by another version never breaks the page. null: not a week.
@@ -185,11 +206,14 @@ export function asWeek(j, from = j?.from) {
   const known = ['all', 'some'].includes(y.kept) && Number.isFinite(y.min)
   const a = j.agents, w = j.away
   const longest = both(w.longest, 'ms')
+  const d = plain(j.done) ? j.done : null
   return {
     v: 1, from, to: day(plusDays(new Date(`${from}T00:00`), 6)),
     you: known ? { min: n(y.min), daily: seven(y.daily), parts: each(y.parts), places: each(y.places), spaces: each(y.spaces), from: each(y.from), kept: y.kept, since: time(y.since) } : { min: null, kept: 'none' },
     did: known && plain(j.did) ? Object.fromEntries(FROM.filter((f) => plain(j.did[f])).map((f) => [f, Object.fromEntries(DID.map((k) => [k, n(j.did[f][k])]).filter(([, v]) => v))])) : null,
     agents: { ms: n(a.ms), daily: seven(a.daily), tools: each(a.tools), places: each(a.places), spaces: each(a.spaces), sessions: n(a.sessions), messages: n(a.messages), waiting: n(a.waiting), asks: n(a.asks), waitDaily: seven(a.waitDaily), waitPlaces: each(a.waitPlaces), with: n(a.with) },
+    // (A week kept before these were read has none.)
+    done: d && { opened: seven(d.opened), merged: seven(d.merged), commits: seven(d.commits), stopped: seven(d.stopped), files: n(d.files), places: Object.fromEntries(Object.entries(plain(d.places) ? d.places : {}).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, Array.from({ length: 5 }, (_, i) => n(v[i]))])) },
     away: { ms: n(w.ms), daily: seven(w.daily), longest: longest && time(w.longest.at) ? { ...longest, at: w.longest.at } : null, most: n(w.most), typical: n(w.typical), busy: n(w.busy), together: n(w.together), by: ['record', 'both', 'messages'].includes(w.by) ? w.by : 'messages' },
     meetings: both(j.meetings, 'n', 'seconds'), notes: n(j.notes), dictated: both(j.dictated, 'n', 'words', 'ms'), screens: both(j.screens, 'n', 'seconds') || { n: 0, seconds: 0 },
     open: Number.isFinite(j.open) ? n(j.open) : null,
@@ -223,6 +247,10 @@ export function saved(w, how = HOW) {
 }
 // One number of a week, for Over time and a focus: hours (ms and minutes), counts; null: not known.
 export const FIGURES = {
+  opened: (w) => (w.done ? w.done.opened.reduce((x, y) => x + y, 0) : null),
+  merged: (w) => (w.done ? w.done.merged.reduce((x, y) => x + y, 0) : null),
+  commits: (w) => (w.done ? w.done.commits.reduce((x, y) => x + y, 0) : null),
+  stopped: (w) => (w.done ? w.done.stopped.reduce((x, y) => x + y, 0) : null),
   agents: (w) => w.agents.ms / H,
   you: (w) => (w.you.min == null || w.you.kept !== 'all' ? null : w.you.min / 60),
   away: (w) => w.away.ms / H,
