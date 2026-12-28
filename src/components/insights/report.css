@@ -132,7 +132,9 @@ div.rp-by > span { display: block; } div.rp-by > .rp-new { display: flex; }
 .ip.phone .rp-row { grid-template-columns: minmax(0, 1fr); }
 .ip.phone .rp-row > .btn { justify-self: start; }
 .ip.phone .rp-prompts { gap: 0; } .ip.phone .rp-prompt { padding: 6px 0; border-top: 1px solid var(--line); } .ip.phone .rp-prompt:first-child { border-top: 0; padding-top: 0; } .ip.phone .rp-prompt[data-open] { padding-bottom: 16px; }
-.ip.phone .rp-prompt h3 { flex: 1 0 100%; } .ip.phone .rp-write { padding: 14px 16px; margin-bottom: -14px; } .ip.phone .rp-write + .rp-sec { margin-top: 4px; } .app.narrow .rp-ask :is(.btn, .ms-btn) { min-height: 40px; }
+.ip.phone .rp-prompt h3 { flex: 1 0 100%; } .ip.phone .rp-write { padding: 14px 16px; margin-bottom: -14px; } .ip.phone .rp-write + .rp-sec { margin-top: 4px; }
+/* (A dialog is on the body, outside the phone's page.) */
+@media (max-width: 760px) { .rp-ask :is(.btn, .ms-btn) { min-height: 44px; } }
 .ip.phone .rp-write > .btn { flex: 1 1 100%; justify-content: center; }
 .ip.phone .rp-cite, .ip.phone .rp-open { min-height: 40px; }
 .ip.phone .rp .btn { height: 40px; }

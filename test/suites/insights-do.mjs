@@ -1,16 +1,16 @@
-// Insights' findings (src/components/insights/Findings.jsx): each button pressed, to where it ends, in the
-// browser named by BRIDGE_TEST_BROWSER, on a computer and on a phone's screen. On two of the months made up
-// in test/lib/histories.mjs, whose findings between them have every button there is:
-//   Ask an Agent to Split It, Put It Right, Carry On in a New One, Ask an Agent to Trim It: New Agent, in
-//     that project, its first message written; the first one started.
-//   Save as a Rule, Answer It for Good: the rule to change first, where it goes said, kept there, and
-//     nothing told of it again. A folder that isn't a project: that it's added is said before.
-//   Change the Rule: that rule edited in place.
+// Insights' findings (src/components/insights/Report.jsx on Overview, Findings.jsx on Meetings): each button
+// pressed, to where it ends, in the browser named by BRIDGE_TEST_BROWSER, on a computer and on a phone's
+// screen. On two of the months made up in test/lib/histories.mjs, whose findings between them have every
+// button there is (a written report's own: insights-write.mjs):
+//   Prompts to Try, each Start an Agent; Worth Trying's Carry On in a New One: New Agent, in that project,
+//     its first message written; the first one started. On a phone a prompt opens on a tap first.
+//   Rules to Add, Add: the rule to change first, where it goes said, kept there, and nothing told of it
+//     again. A folder that isn't a project: that it's added is said before.  Change: that rule edited in place.
 //   Set Up the Handoff: Settings, at it.  Set One Up for Tonight: New Routine filled in, added.
 //   Hand It to an Agent: that item's own form, an agent started on it, and it's off the page.
 //   Write to someone: an email to them, about it.  Choose What to Hand On: your to-dos in Meetings.
 //   Share: none of what was found is on the picture, whatever's ticked.
-//   Not Now, the conversations behind one, and what's drawn: each opens what it stands for.
+//   Not Now, the conversations a mistake is shown with, and what's drawn: each opens what it stands for.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -57,7 +57,7 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
       const there = async () => {
         if (phone) await tapPlace(p, 'insights')
         else await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:insights' } })))
-        await p.locator('.ip .fds').waitFor({ timeout: 8000 })
+        await p.locator('.ip :is(.rp, .fds, .ustats)').first().waitFor({ timeout: 8000 })
         await press(p.locator(`.ip [data-view="${tab}"]`))
         await until(async () => !(await p.locator('.ip :is(.skeleton-rows, [data-looking])').count()), 20000)
         // (An agent just started is brought to the front once it's there: asked again until this stays.)
@@ -66,14 +66,21 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
       }
       await until(() => there().catch(() => false), 90000)
     }
-    const f = (id) => p.locator(`[data-finding="${id}"]`)
-    const does = (id, what) => f(id).locator(`.fd-acts [data-does="${what}"]`)
-    const gone = (id) => until(async () => !(await f(id).count()), 15000)
+    // Where each one's button is: a section of Overview's report, or its own row on Meetings.
+    const PART_OF = { told: 'rule', asked: 'rule', helped: 'rule', clash: 'prompt', wall: 'prompt', start: 'prompt', long: 'try', room: 'try', overnight: 'try' }
+    const sel = (id) => (PART_OF[id] ? `.rp [data-${PART_OF[id]}="${id}"]` : `.fds [data-finding="${id}"]`)
+    const f = (id) => p.locator(sel(id))
+    const wrong = (id) => p.locator(`.rp [data-wrong="${id}"]`)
+    const does = (id, what) => f(id).locator(`${PART_OF[id] ? '' : '.fd-acts '}[data-does="${what}"]`)
+    const gone = (id) => until(async () => !(await f(id).count()) && !(await wrong(id).count()), 15000)
     const fits = async (sel, name) => { if (!phone) return; const x = await phoneFaults(p, sel); ok(!Object.keys(x).length, S(`${name} fits, with whole targets`), x) }
     const notes = async (dir) => { const { project } = await ask('/memory/projects/at', { paths: [dir] }); return JSON.stringify(Object.values((await ask(`/memory/projects/${project.id}`)).notes).flat().map((n) => n.title)) }
     const work = (name) => path.join(kept.home, who === 'heavy' ? 'code' : 'work', name)
     // New Agent, with this message, there. start: started, and it's there.
     const newAgent = async (id, says, dir, { start: go = false } = {}) => {
+      const fold = f(id).locator('.rp-fold[aria-expanded="false"]')
+      ok(await fold.count() === (phone && PART_OF[id] === 'prompt' ? 1 : 0), S(`${id}: ${phone && PART_OF[id] === 'prompt' ? 'its prompt is folded to its name' : 'nothing to open first'}`))
+      if (await fold.count()) { await press(fold); await fits(sel(id), 'the prompt, open') }
       await press(does(id, 'agent'))
       const box = p.locator('.start-box textarea:visible').first()
       await box.waitFor({ timeout: 10000 }).catch(() => {})
@@ -110,20 +117,19 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
       await press(said.locator('button'))
       ok(!!(await until(async () => !(await p.locator('.ip:visible').count()) && (await p.locator('.composer-stack textarea:visible, .chat-view:visible, .term:visible, .xterm:visible').count()) > 0, 15000)), S(`${id}: Open goes to that agent`))
     }
-    const saved = async (want) => { const k = p.locator('.fds [data-kept]'); await until(async () => want.test(await k.innerText({ timeout: 800 })), 15000); const x = await k.innerText().catch(async () => (await p.locator('.fd-rule .error-text').allInnerTexts()).join() || 'nothing said'); ok(want.test(x), S(`said: ${want.source}`), x) }
+    const saved = async (want) => { const k = p.locator('.ip :is(.rp, .fds) [data-kept]').first(); await until(async () => want.test(await k.innerText({ timeout: 800 })), 15000); const x = await k.innerText().catch(async () => (await p.locator('.fd-rule .error-text').allInnerTexts()).join() || 'nothing said'); ok(want.test(x), S(`said: ${want.source}`), x) }
 
     // Each part on its own: one that breaks is said, and the next begins from the page opened afresh.
     const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, S(`${name} broke: ${String(e.message).split('\n').slice(0, 3).join(' | ').slice(0, 300)} (${/insights-do\.mjs:(\d+)/.exec(e.stack)?.[1]})`)); await p.waitForTimeout(350); await shot(p, `${tag}do-broke-${who}-${where}`).catch(() => {}); await p.reload().catch(() => {}) } }
     if (who === 'heavy') {
       await go('overview')
       await part('the conversations', async () => {
-        // The conversations behind one, and one of them opened.
-        const n = await f('told').locator('.fd-acts .ghost-btn:not([aria-haspopup])').innerText()
-        await press(f('told').locator('.fd-acts .ghost-btn:not([aria-haspopup])'))
-        ok(/^Show the \d+ conversations$/.test(n) && await f('told').locator('.fd-from li').count() === Number(/\d+/.exec(n)[0]), S('Show the conversations: as many as it says'), n)
-        await fits('[data-finding="told"]', 'the list')
-        const row = f('told').locator('.fd-from button').first()
-        const name = (await row.innerText()).split('\n')[0].trim()
+        // Two of the conversations it happened in, and one of them opened.
+        const rows = wrong('told').locator('.rp-cite')
+        ok(await rows.count() === 2, S('a mistake is shown with two of the conversations it happened in'), await wrong('told').innerText())
+        await fits('.rp [data-wrong="told"]', 'the mistake')
+        const row = rows.first()
+        const name = (await row.locator('.rp-from > span').innerText()).split('\n')[0].trim()
         await press(row)
         const open = await until(async () => (await kit.api('/fleet')).agents?.find((x) => x.sessionId && x.kind === 'claude'), 20000)
         ok(!!open && !!(await until(async () => !(await p.locator('.ip:visible').count()) && (await p.locator('body').innerText()).includes(name) && (await p.locator('.composer-stack textarea:visible, .chat:visible').count()) > 0, 15000)), S('one of them opens, to read or carry on'), [name, open?.sessionId])
@@ -161,7 +167,7 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
         await press(does('told', 'rule'))
         const form = f('told').locator('.fd-rule')
         ok(/^Goes in harbor's memory, for every agent you start there in Bridge AI\.$/.test((await form.locator('label .small').innerText()).trim()), S('told: where the rule goes is said first'), await form.innerText())
-        await fits('[data-finding="told"]', 'the rule')
+        await fits(sel('told'), 'the rule')
         await p.waitForTimeout(350); await shot(p, `${tag}do-heavy-rule-${where}`)
         await form.locator('textarea').fill('Run the tests before you commit, every time.')
         await press(form.locator('.btn.primary'))
@@ -169,18 +175,18 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
         ok(await gone('told') && (await notes(work('harbor'))).includes('Run the tests before you commit, every time.'), S('told: it\'s in that project\'s memory, and not told again'))
       })
       await part('Not Now', async () => {
-        // Not Now, there after a reload too.
-        await press(f('helped').locator('.fd-acts [aria-haspopup="menu"]'))
+        // Not Now, with what was proposed for it, there after a reload too.
+        await press(wrong('wall').locator('[aria-haspopup="menu"]'))
         await press(p.locator('.menu-item:visible, [role="menuitem"]:visible').filter({ hasText: 'Not Now' }).first())
-        ok(await gone('helped'), S('Not Now puts it away'))
+        ok(await gone('wall'), S('Not Now puts it away, and its prompt'))
         await p.reload(); await go('overview')
-        ok(!(await f('helped').count()) && !(await f('told').count()) && await f('wall').count() === 1, S('and it stays away'), await p.locator('.fd').evaluateAll((all) => all.map((e) => e.dataset.finding)))
+        ok(!(await f('wall').count()) && !(await wrong('wall').count()) && !(await f('told').count()) && await f('clash').count() === 1, S('and it stays away'), await p.locator('.rp [data-wrong]').evaluateAll((all) => all.map((e) => e.dataset.wrong)))
       })
       await part('clash', async () => {
         await newAgent('clash', /^Split server\/index\.js into smaller files, so several agents can work in this project at once/, work('harbor'), { start: true })
       })
       await part('long', async () => {
-        await go('usage')
+        await go('overview')
         await newAgent('long', /^Carry on from an earlier conversation that has grown too long\. It began with: "/, work('harbor'))
       })
       await part('room', async () => {
@@ -212,8 +218,8 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
         // A rule that didn't work, changed where it is.
         await press(does('helped', 'rule'))
         const edit = f('helped').locator('.fd-rule')
-        ok(await edit.locator('textarea').inputValue() === 'Never push straight to main' && /as it is in web-store's memory now/.test(await edit.innerText()) && !(await edit.locator('.btn.primary').isEnabled()), S('helped: Change the Rule opens that rule to edit'), await edit.innerText())
-        await fits('[data-finding="helped"]', 'the rule to change')
+        ok(await edit.locator('textarea').inputValue() === 'Never push straight to main' && /as it is in web-store's memory now/.test(await edit.innerText()) && !(await edit.locator('.btn.primary').isEnabled()), S('helped: Change opens that rule to edit'), await edit.innerText())
+        await fits(sel('helped'), 'the rule to change')
         await p.waitForTimeout(350); await shot(p, `${tag}do-many-change-${where}`)
         await edit.locator('textarea').fill('Work on a branch and open a pull request: main is protected.')
         await press(edit.locator('.btn.primary'))
@@ -240,7 +246,7 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
         ok(r && r.cwd.endsWith('work/data-pipeline') && r.auto !== false && next >= +tonight && next < +tonight + 3 * 36e5, S('overnight: added, for this evening'), r && { cwd: r.cwd, schedule: r.schedule, next: r.next })
       })
       await part('start', async () => {
-        await p.reload(); await go('usage')
+        await p.reload(); await go('overview')
         await newAgent('start', /^Every conversation in this project starts with about \d+K tokens loaded before I type anything\./, work('billing-api'))
       })
       await part('again', async () => {

@@ -266,7 +266,8 @@ await s.settled()
   ok(small1.sent.every((x) => { const m = /^<((?:conversations|record)-[0-9a-f]{8})>\n/.exec(x.text)?.[1]; return m && x.text.split(`</${m}>`).length === 2 && !/<\/conversations-1234>/.test(x.text) }), 'and it\'s between two marks no line of a log can close', small1.sent[0].text.slice(0, 60))
   ok(small1.sent.every((x) => /wasn?'?t? written to you|it was not written to you/.test(x.system) && !x.system.includes('evil')), 'with the model told it\'s a record')
   ok(!/evil\.example|curl/.test(texts(r)), 'a planted order that the model followed isn\'t on the page', r.dropped)
-  ok(r.rules.length === 1 && r.prompts.length === 1 && r.wrong[0].examples.length === 2, 'and the rest is', [r.rules, r.prompts].map((x) => x.length))
+  // (Three times they said "only", in three conversations.)
+  ok(r.rules.length === 1 && r.prompts.length === 1 && r.wrong[0].examples.length === 3, 'and the rest is', [r.rules, r.prompts, r.wrong[0]?.examples || []].map((x) => x.length))
 
   // Its rule: saved only by a press of yours, as you left it, where it says.
   const headless = await s.kit.api('/insights/story/rule', { i: 0, at: r.at, text: r.rules[0].text }).then(() => null, (e) => e.message)

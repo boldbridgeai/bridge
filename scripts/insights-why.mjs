@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Why Insights says what it says: each of its rules, whether it found something and, when it didn't, how
 // far off it was, from the last look Bridge AI kept (insights/findings.json). Numbers only: nothing you or
-// an agent said, no names of projects, files, people or meetings.
+// an agent said, no names of projects, files, people or meetings. Then the last report, if one was written:
+// how much was read for it, how many points each part has, and how many were left out, and for what.
 //
 //   node scripts/insights-why.mjs [data folder]    (~/.bridge-ai, or BRIDGE_HOME)
 //
@@ -28,4 +29,15 @@ for (const [tab, name] of TABS) {
   const of = (j.why || []).filter((w) => w.tab === tab && ID.test(w.id))
   console.log(`\n${name}`)
   for (const w of of) console.log(`  ${w.fired ? 'said    ' : 'nothing '} ${w.id.padEnd(10)} ${w.fired ? '' : w.why || ''}`.trimEnd())
+}
+let r = null
+try { r = JSON.parse(fs.readFileSync(path.join(dir, 'insights', 'story.json'), 'utf8')) } catch {}
+if (r?.at) {
+  const sum = (x) => Object.entries(x && typeof x === 'object' ? x : {}).filter(([k, v]) => /^[a-z ]{3,16}$/.test(k) && Number.isFinite(v)).sort((a, z) => z[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')
+  const u = (x) => `${n(x?.in)} tokens in, ${n(x?.out)} out, ${n(x?.n)} requests`
+  console.log(`\nReport written ${new Date(r.at).toLocaleString()}, from ${n(r.n?.read)} conversations`)
+  console.log(`  notes      ${u(r.used?.reader)}`)
+  console.log(`  report     ${u(r.used?.writer)}`)
+  console.log(`  parts      ${['areas', 'well', 'wrong', 'rules', 'tries', 'prompts'].map((k) => `${k} ${n(r[k]?.length)}`).join(', ')}`)
+  console.log(`  left out   ${sum(r.dropped) || 'nothing'}`)
 }

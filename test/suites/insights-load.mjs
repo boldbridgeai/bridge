@@ -41,7 +41,7 @@ try {
     await w.p.locator('.rail, .phone').first().waitFor({ timeout: 30000 })
     const t0 = performance.now()
     await w.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:insights' } })))
-    await w.p.locator('.ip .fd').first().waitFor({ timeout: 30000 })
+    await w.p.locator('.ip .rp-wrong').first().waitFor({ timeout: 30000 })
     return { ...w, ms: Math.round(performance.now() - t0) }
   }
   await kit.restart()
@@ -87,7 +87,7 @@ try {
   const again = await measure('20 at work, the logs read again', () => kit.api('/insights?refresh=1'))
   ok(again.server < 30, `and with the logs read again: under 30% of a core (${again.server}%)`, again)
   ok(again.loop < 400, `and nothing else waits long for it (${again.loop} ms at most; limit 400)`, again)
-  ok((await w.p.locator('.ip .fds').count()) > 0 && !w.errors.length, 'with nothing wrong on the page', w.errors)
+  ok((await w.p.locator('.ip :is(.rp, .fds)').count()) > 0 && !w.errors.length, 'with nothing wrong on the page', w.errors)
   loadIs({ stream: 0 })
   await w.ctx.close()
 } catch (e) {

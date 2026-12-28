@@ -4,7 +4,7 @@
 // in secret-launch; this week, a Claude Code one in acme-billing. With Meeting Insights on, two
 // meetings last week (1 h and 30 min); acme-billing's project memory with a decision and a rule kept
 // and an open item closed last week, and what mustn't count (a proposal, a note kept weeks ago, an
-// open item edited but still open); and a write-up with two Try next items. The checks:
+// open item edited but still open); and a write-up made before Insights had a report. The checks:
 //   The week: last week whole and this week so far, each with its sessions, hours, projects, each
 //     day, the tools by name and the top projects; a session counts in the week it was active in;
 //     its meetings (how many and their hours), none with Meeting Insights off; no work week.
@@ -12,12 +12,12 @@
 //     link (?insights=week) open it too; Today has no Insights card any more.
 //   The page (its Overview in full: insights-you.mjs): with too little to say anything of, a line that
 //     says when there will be; the numbers, agents and meetings; Kept in Memory, under More, the week's kept decisions, closed open items and new rules
-//     by project (never a proposal), each opening its note in Memory; the write-up, under More too;
+//     by project (never a proposal), each opening its note in Memory;
 //     the Meetings tab, Meeting Insights, opened at by ⌘K's Meeting Insights, Home's Meeting Insights
 //     tile and ?insights=meetings, and saying where to turn it on while it's off.
-//   The write-up: its digest has the meetings as numbers only (no title or name of anyone), and
-//     Propose to memory on a Try next item puts it in To Keep as Insights' (an open item, never a
-//     rule), to the project it's about or the one picked, from the page only.
+//   Meetings reach Insights' numbers as a start, a length and whether in a series: no title or name.
+//   The write-up from before: in the page's "…" menu, read there word for word, until the first report
+//     (insights-write.mjs) takes its place.
 //   Share Your Week: the picture names no project until one is ticked, then that one only, never an
 //     account; the hours in meetings only once ticked, never a meeting's name; Save Picture saves a
 //     PNG.
@@ -112,7 +112,7 @@ const memory = (data) => {
   const p = base(NOTES.proposed, 'decision', 'A proposal never kept', at(monday, -5, 10))
   noteFile(data, 'proposed', { ...p, state: 'proposed', by: 'agent', kept: undefined })
 }
-// The last write-up, as insights.js keeps it: two Try next items, one about acme-billing.
+// A write-up as insights.js kept it before there was a report: two Try next items.
 const report = (data) => {
   fs.mkdirSync(path.join(data, 'insights'), { recursive: true })
   fs.writeFileSync(path.join(data, 'insights', 'report.json'), JSON.stringify({
@@ -156,7 +156,7 @@ const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const SECRET = /acme-billing|secret-launch/
 // The page once its numbers are in, and what's worth knowing has been looked for.
-const ready = async (ip) => { await ip.locator('.nm').waitFor({ timeout: 20000 }); await until(async () => !(await ip.locator('[data-looking]').count()) && (await ip.locator('.fd, .fd-none').count()) > 0, 30000) }
+const ready = async (ip) => { await ip.locator('.nm').waitFor({ timeout: 20000 }); await until(async () => !(await ip.locator('[data-looking]').count()) && (await ip.locator('.rp').count()) > 0, 30000) }
 const FIRST = /^Your first findings come after a week or two of work with agents: /
 const err = (p, body, method) => kit.api(p, body, method).then(() => null, (e) => e)
 try {
@@ -186,20 +186,14 @@ try {
     && JSON.stringify(titles(ln, 'closed')) === '["Send the pricing sheet"]' && JSON.stringify(titles(ln, 'rules')) === '["Every release has a changelog entry"]',
   'What You Learned, last week: acme-billing\'s decision kept, open item closed and rule added; not a proposal, a note kept weeks ago or an open item that was only edited', ln)
   ok(Array.isArray(ins.learned?.now) && !ins.learned.now.length, 'and nothing this week yet', ins.learned?.now)
-  ok(ins.meetingsOn === true && JSON.stringify(ins.targets) === JSON.stringify([{ name: 'acme-billing' }, { name: 'secret-launch' }]), 'Try next items can go to your projects among the last 30 days\', most time first', ins.targets)
+  ok(ins.meetingsOn === true && !('report' in ins), 'and it knows Meeting Insights is on; the report isn\'t in it (it has a route of its own, for your pages alone)', Object.keys(ins))
 
-  // ---------- The write-up's digest: the meetings as numbers only ----------
+  // ---------- The meetings, as Insights' numbers have them ----------
   {
-    const code = `const ins = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'insights.js')).href)}); const mi = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'meetinsights.js')).href)}); const sp = await mi.spans(); const s = await ins.scan(); console.log('@@' + JSON.stringify({ keys: [...new Set(sp.flatMap((x) => Object.keys(x)))], digest: ins.digest(s, sp), without: ins.digest(s) })); process.exit(0)`
+    const code = `const mi = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'meetinsights.js')).href)}); const sp = await mi.spans(); console.log('@@' + JSON.stringify([...new Set(sp.flatMap((x) => Object.keys(x)))])); process.exit(0)`
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { PATH: process.env.PATH, HOME: kit.home, BRIDGE_HOME: kit.data }, encoding: 'utf8', timeout: 60000 })
-    let got = null
-    try { got = JSON.parse(r.stdout.slice(r.stdout.indexOf('@@') + 2)) } catch { got = { error: (r.stdout + r.stderr).slice(-800) } }
-    ok(JSON.stringify(got.keys) === '["start","seconds","series"]', 'the meetings reach Insights as a start, a length and whether in a series, nothing else', got.keys || got)
-    ok(/Meetings recorded on this computer in the same days \(numbers only, no titles, names or transcripts\): 2 meetings, 1\.5 hours/.test(got.digest || '') && /Meeting hours by week/.test(got.digest || '') && !MEETING_WORDS.test(got.digest || ''),
-      'the write-up\'s digest has the meetings beside the sessions, as numbers, with no meeting\'s title or anyone\'s name', (got.digest || JSON.stringify(got)).slice(0, 1200))
-    ok(got.without && !/Meetings recorded/.test(got.without), 'and none of it with Meeting Insights off')
+    ok(/@@\["start","seconds","series"\]/.test(r.stdout), 'the meetings reach the numbers as a start, a length and whether in a series, nothing else', (r.stdout + r.stderr).slice(-400))
   }
-  ok((await err('/insights/propose', { item: 0, to: 'acme-billing' }))?.status === 403, 'Propose to memory: refused to a program with the key, from Bridge AI\'s page only')
 
   // ---------- The computer: one click from the sidebar ----------
   for (const mode of ['light', 'dark']) {
@@ -213,10 +207,10 @@ try {
     ok(await row.evaluate((e) => e.classList.contains('on')), `${mode}: one click opens Insights, its row marked`)
     const over = ip.locator('.ip-body')
     const said = await over.innerText()
-    ok(FIRST.test(await ip.locator('.fd-none').innerText()) && !(await ip.locator('.fd').count()), `${mode}: three conversations are too few to say anything of: it says so, and when there will be`, await ip.locator('.fds').innerText())
+    ok(FIRST.test(await ip.locator('.rp-later').innerText()) && !(await ip.locator('.rp-wrong, .rp-glance, .rp-row, .rp-prompt').count()), `${mode}: three conversations are too few to say anything of: it says so, and when there will be`, await ip.locator('.rp').innerText())
     ok(/Agents worked\s*3\.3 h\s*3 sessions/.test(await ip.locator('[data-stat="worked"]').innerText()) && /While you were away/.test(said) && /Meetings\s*2\s*1\.5 h/.test(await ip.locator('[data-stat="met"]').innerText()) && !MEETING_WORDS.test(said), `${mode}: and its numbers, the last 30 days', the meetings among them; no meeting named`, said.slice(0, 400))
     ok(!/hour week|work week|working week|\bleft\b|leaves/i.test(said), `${mode}: and no word of a work week, or what's left of one`, said.slice(0, 400))
-    ok(/acme-billing\s+2\.3 h\s+secret-launch\s+1 h/.test(await ip.locator('[data-section="projects"]').innerText()), `${mode}: the projects, most time first`, await ip.locator('[data-section="projects"]').innerText())
+    ok((await ip.locator('[data-section="areas"] h3').allInnerTexts()).join() === 'acme-billing,secret-launch', `${mode}: what you worked on: the projects, most in them first`, await ip.locator('[data-section="areas"]').innerText())
     ok(await ip.locator('[data-section="days"] .in-col').count() === 30, `${mode}: a bar for each day`)
     await ip.locator('[data-period="7"]').click()
     ok(!!(await until(async () => (await ip.locator('[data-section="days"] .in-col').count()) === 7 && /1\.3 h\s*2 sessions/.test(await ip.locator('[data-stat="worked"]').innerText()), 8000)) && !(await ip.locator('[data-stat="met"]').count()), `${mode}: 7 days: theirs alone`, await ip.locator('.nm-figs').innerText())
@@ -282,37 +276,22 @@ try {
     await ctx.close()
   }
 
-  // ---------- Propose to memory, and Kept in Memory's notes in Memory ----------
+  // ---------- The write-up from before, and Kept in Memory's notes in Memory ----------
   {
     const { p, ctx, errors } = await page(b, kit.url)
     await p.waitForSelector('.rail-nav-btn', { timeout: 20000 })
     await p.locator('.rail-nav .rail-nav-btn[data-place="insights"]').click()
     const ip = p.locator('.ip')
+    await ready(ip)
+    ok(!/A steady week|Split big billing tasks/.test(await ip.innerText()), 'a write-up made before isn\'t on the page')
+    await ip.locator('.rp-head .mn-more-btn').click()
+    await ip.locator('.rp-head .menu button', { hasText: /^The Write-Up From / }).click()
+    const old = p.locator('[role="dialog"]')
+    const read = await until(async () => { const x = await old.innerText().catch(() => ''); return /A steady week\./.test(x) && x }, 8000)
+    ok(!!read && /Short sessions\s+Most sessions were under an hour\./.test(read) && /Split big billing tasks\s+Give acme-billing's agent one part of a task at a time\./.test(read) && /Keep Thursday afternoons clear/.test(read), 'it\'s in the page\'s menu, to read as it was written', read || await old.innerText().catch(() => 'no dialog'))
+    await p.keyboard.press('Escape')
+    await old.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {})
     await ip.locator('.in-more-btn').click()
-    await ip.locator('[data-section="writeup"] .ins-report').waitFor({ timeout: 20000 })
-    const first = ip.locator('[data-section="writeup"] li[data-item="tryNext0"]')
-    const second = ip.locator('[data-section="writeup"] li[data-item="tryNext1"]')
-    ok(await first.locator('select.ip-propose-to').inputValue() === 'acme-billing' && await second.locator('select.ip-propose-to').inputValue() === 'acme-billing' && !(await ip.locator('li[data-item^="working"] .ip-propose').count()),
-      'Try next items each have Propose to memory, to the project the item is about (else the most worked on); nothing else in the write-up does')
-    await first.locator('.ip-propose button', { hasText: 'Propose to memory' }).click()
-    ok(!!(await until(async () => /Proposed to acme-billing\. It waits in To Keep\./.test(await first.locator('.ip-propose.done').innerText().catch(() => '')), 8000)), 'one click: proposed, and it says where it waits')
-    await second.locator('select.ip-propose-to').selectOption('secret-launch')
-    await second.locator('.ip-propose button', { hasText: 'Propose to memory' }).click()
-    ok(!!(await until(async () => /Proposed to secret-launch/.test(await second.locator('.ip-propose.done').innerText().catch(() => '')), 8000)), 'another project picked for the next: proposed there')
-    const review = await kit.api('/memory/review')
-    const scopeOf = (name) => review.scopes.find((s) => s.name === name)
-    const a = scopeOf('acme-billing'), s = scopeOf('secret-launch')
-    const item = a?.groups.flatMap((g) => g.items).find((x) => x.title === 'Split big billing tasks')
-    ok(a?.scope === `p.${PID}` && item && item.type === 'open' && item.by === 'insights' && /^insights:\d{4}-\d\d-\d\d$/.test(item.source) && item.state === 'proposed' && a.groups.some((g) => /^Insights, /.test(g.label)),
-      'in To Keep: acme-billing\'s, an open item from Insights\' write-up, waiting (never kept, never a rule)', a)
-    const pid2 = JSON.parse(fs.readFileSync(path.join(kit.data, 'projects.json'), 'utf8')).projects.find((x) => x.path === '/work/secret-launch')?.id
-    ok(/^prj_/.test(pid2 || '') && s?.scope === `p.${pid2}` && s.groups[0].items[0].title === 'Keep Thursday afternoons clear', 'and secret-launch\'s, its project given an id for it', { pid2, s })
-    ok(!(await kit.api(`/memory/projects/${PID}`)).notes.open.some((n) => n.title === 'Split big billing tasks'), 'nothing kept by itself: acme-billing\'s notes are as they were')
-    // Proposed again after a reload: said as proposed, not offered again.
-    await p.reload()
-    if (await p.locator('.ip .in-more-btn').getAttribute('aria-expanded', { timeout: 20000 }) === 'false') await p.locator('.ip .in-more-btn').click()
-    await p.locator('.ip [data-section="writeup"] li[data-item="tryNext0"] .ip-propose.done').waitFor({ timeout: 20000 })
-    ok(!(await p.locator('.ip [data-section="writeup"] li[data-item^="tryNext"] .ip-propose button', { hasText: 'Propose to memory' }).count()), 'after a reload: each said as proposed, not offered again')
     // A note in Kept in Memory opens in Memory, at that note.
     await p.locator('[data-section="learned"] .ip-learn-row', { hasText: 'Every release has a changelog entry' }).click()
     const note = p.locator(`.mp-view[data-project="${PID}"] .mp-note[data-id="${NOTES.rule}"]`)
@@ -408,7 +387,7 @@ try {
     ok(await p.locator('.tabbar [role="tab"][data-tab="more"]').getAttribute('aria-selected') === 'true', 'phone: Insights is in More, which is lit')
     await ip.locator('.in-more-btn').tap()
     await ip.locator('.ip-learn-row').first().waitFor({ timeout: 15000 })
-    ok(FIRST.test(await ip.locator('.fd-none').innerText()) && /3\.3 h/.test(await ip.locator('[data-stat="worked"]').innerText()) && /1\.5 h/.test(await ip.locator('[data-stat="met"]').innerText()) && (await ip.locator('.ip-learn-row').count()) === 3,
+    ok(FIRST.test(await ip.locator('.rp-later').innerText()) && /3\.3 h/.test(await ip.locator('[data-stat="worked"]').innerText()) && /1\.5 h/.test(await ip.locator('[data-stat="met"]').innerText()) && (await ip.locator('.ip-learn-row').count()) === 3,
       'phone: the same, with its meetings and Kept in Memory', await ip.locator('.ip-body').innerText())
     const faults = await phoneFaults(p, '.ip.phone')
     ok(!Object.keys(faults).length, 'phone: nothing too small to tap, cut short or off the screen', faults)
@@ -440,7 +419,7 @@ try {
       && !(await meet.locator('.mi').count()), 'and Insights\' Meetings says what it is and where to turn it on', await meet.innerText().catch(() => ''))
     await p.locator('.ip [data-view="overview"]').click()
     await p.locator('.ip .nm').waitFor({ timeout: 15000 })
-    ok(!(await p.locator('.ip [data-stat="met"]').count()) && !/meeting/i.test(await p.locator('.ip .ip-body').innerText()), 'and Overview is without meetings')
+    ok(!(await p.locator('.ip [data-stat="met"]').count()) && !(await p.locator('.ip [data-section="meets"]').count()) && !/meeting/i.test(await p.locator('.ip .ip-body').innerText()), 'and Overview is without meetings')
     await p.locator('.ip [data-view="meetings"]').click()
     await meet.locator('[data-empty] button', { hasText: 'Turn On' }).click()
     ok(!!(await until(() => p.locator('[data-setting="meeting-insights"]').isVisible(), 10000)), 'Turn On opens its switch in Settings')

@@ -3,14 +3,15 @@
 // BRIDGE_TEST_BROWSER, on a computer (light and dark) and on phones of 390 and 320 px. A made-up record
 // of last week and this one, agents' logs of the last five weeks with commits and pull requests in them,
 // meetings, and a project with memory. BRIDGE_TEST_PART=computer or phone runs one half.
-//   Overview: what's worth knowing first (here a line, as there's too little to say anything of; five
-//     whole months of findings are insights-findings.mjs's, and their buttons insights-do.mjs's), the
+//   Overview: the report first, from the rules alone (here what you worked on and a line, as there's too little to say more of; five
+//     whole months of findings are insights-findings.mjs's, their buttons insights-do.mjs's, and one written insights-write.mjs's), the
 //     numbers of the last 30 days or 7, 90 or a year, agents' hours by day, projects and the year; and
 //     the rest in More, closed. No work week, hours left or score anywhere.
-//   The tabs: Overview, Meetings, Usage, each with the same period, figures, headings, rows and More;
+//   The tabs: Overview, Meetings, Usage; the first two of the same period, figures, headings and rows, and
+//     Usage as it was before 3.30 (usage-page.mjs);
 //     links to the old ones (you, agents, week, learned, writeup), \u2318K, Today's Usage card and a phone's
 //     Usage land where those are now.
-//   Worth Trying: three at most, one button each that opens what it says; Keep an Eye on This and what it
+//   Things to Keep an Eye On: three at most, one button each that opens what it says; Keep an Eye on This and what it
 //     shows since; Not Now; Remember This to To Keep and to About You.
 //   More: time saved and its lines, where you worked from, by agent and computer (off, older and not
 //     answering said in a line), what was kept in memory, each week, the record: off, on, deleted.
@@ -100,7 +101,7 @@ const part = async (name, fn) => { if (PART && !name.startsWith(PART)) return; t
 const text = (l) => l.innerText().then((s) => s.replace(/\s+/g, ' ').trim(), () => '')
 const open = async (o = {}, at = '/?insights=overview') => { const x = await page(b, `${kit.url}${at}`, { window: kit.windowSecret, ...o, before: async (c) => { await noServiceWorker(c); await o.before?.(c) } }); await x.p.locator('.ip').waitFor({ timeout: 25000 }); return { ...x, ip: x.p.locator('.ip') } }
 // The page once its numbers are in, and what's worth knowing has been looked for; the last 7 days of it.
-const ready = async (ip) => { await ip.locator('.nm').waitFor({ timeout: 25000 }); await until(async () => !(await ip.locator('[data-looking]').count()) && (await ip.locator('.fd, .fd-none').count()) > 0, 30000) }
+const ready = async (ip) => { await ip.locator('.nm').waitFor({ timeout: 25000 }); await until(async () => !(await ip.locator('[data-looking]').count()) && (await ip.locator('.rp').count()) > 0, 30000) }
 const span = async (ip, id) => { await ip.locator(`[data-period="${id}"]`).click(); await until(async () => (await ip.locator(`[data-period="${id}"]`).getAttribute('aria-selected')) === 'true', 8000) }
 const figures = (ip) => ip.locator('.nm-figs > div').allInnerTexts().then((xs) => xs.map((x) => x.replace(/\s+/g, ' ').trim()))
 const openMore = async (ip) => { const m = ip.locator('.in-more-btn'); await m.waitFor({ timeout: 25000 }); if (await m.getAttribute('aria-expanded') !== 'true') await m.click(); await ip.locator('.in-more-body').waitFor({ timeout: 8000 }) }
@@ -127,16 +128,16 @@ try {
       const tabs = await ip.locator('.pane-head [role="tab"]').allInnerTexts()
       ok(tabs.map((x) => x.trim()).join() === 'Overview,Meetings,Usage' && await ip.locator('[data-view="overview"]').getAttribute('aria-selected') === 'true', `${mode}: three tabs, Overview first`, tabs)
       await until(() => ip.locator('[data-section="year"] [data-year="tokens"]').isVisible(), 20000)
-      const order = await ip.locator('.in-page > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
+      const order = await ip.locator('.in-page > .rp > section, .in-page > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
       const inside0 = await ip.locator('.nm > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
-      ok(order.join() === 'findings,numbers,more' && inside0.join() === 'days,projects,year', `${mode}: what's worth knowing, the numbers (the days, projects, the year), and More`, [order, inside0])
-      ok(await text(ip.locator('.fd-none')) === "7 conversations with agents in the last 30 days: too few to find a pattern in. With more, this is where you'll see what they keep getting stuck on.", `${mode}: seven conversations in five weeks: too few to say anything of, and it says that`, await text(ip.locator('.fds')))
+      ok(order.join() === 'areas,numbers,more' && inside0.join() === 'days,year', `${mode}: what you worked on, the numbers (the days, the year), and More`, [order, inside0])
+      ok(await text(ip.locator('.rp-later')) === "7 conversations with agents in the last 30 days: too few to find a pattern in. With more, this is where you'll see what they keep getting stuck on.", `${mode}: seven conversations in five weeks: too few to say anything of, and it says that`, await text(ip.locator('.rp')))
       const all30 = await figures(ip)
       ok(all30.join('|').replace(/away [\d.]+ h/, 'away') === 'Pull requests merged 5|Commits 10|Agents worked 22 h 7 sessions|While you were away|Meetings 2 1.7 h', `${mode}: the figures, of the last 30 days, with nothing beside them to beat`, all30)
       const chart = ip.locator('[data-section="days"] .in-chart')
       ok(await chart.locator('.in-col').count() === 30 && /While you were away.*With you there/.test(await text(chart.locator('.in-keys'))), `${mode}: agents' hours by day, with you there or not`, await text(chart))
-      // The first screen, 1440 by 900 with nothing scrolled: down to the end of the chart.
-      const foot = await ip.locator('[data-section="days"]').boundingBox()
+      // The first screen, 1440 by 900 with nothing scrolled: down to the figures.
+      const foot = await ip.locator('.nm-figs').boundingBox()
       ok(foot.y + foot.height <= 900 && await ip.locator('.ip-body').evaluate((e) => e.scrollTop) === 0, `${mode}: all of that on the first screen`, foot)
       await shot(p, `${tag}insights-overview-${mode}`)
       await span(ip, '7')
@@ -144,8 +145,8 @@ try {
       await chart.locator('.in-col').first().hover()
       ok(/^Tue.*While you were away [\d.]+ h · With you there/.test(await text(chart.locator('.in-read'))), `${mode}: a day pointed at says its two parts`, await text(chart.locator('.in-read')))
       await p.mouse.move(5, 5)
-      const proj = await text(ip.locator('[data-section="projects"]'))
-      ok(/acme-billing 3 pull requests merged · 5 commits 9 h/.test(proj) && new RegExp(`${LONG} 1 pull request opened · 2 commits 4 h`).test(proj), `${mode}: each project: what was finished in it, and your agents' hours`, proj)
+      const areas = await ip.locator('[data-section="areas"] li').evaluateAll((xs) => xs.map((x) => x.innerText.replace(/\s+/g, ' ')))
+      ok(areas.length === 2 && /^acme-billing .*5 conversations · 5 pull requests merged$/.test(areas.find((x) => x.startsWith('acme')) || '') && new RegExp(`^${LONG} .*2 conversations · 2 commits$`).test(areas.find((x) => x.startsWith('north')) || ''), `${mode}: each project: what you asked for in it, and what was finished`, areas)
       const year = ip.locator('[data-section="year"]')
       const picks = await year.locator('[data-year]').evaluateAll((xs) => xs.map((x) => x.dataset.year))
       ok(picks.join() === 'agents,tokens' && await year.locator('[data-year="agents"]').getAttribute('aria-selected') === 'true', `${mode}: your year, a square a day, once it goes back four weeks: what there's five days or more of`, picks)
@@ -159,10 +160,10 @@ try {
       await openMore(ip)
       await ip.locator('[data-computers]').waitFor({ timeout: 10000 })
       const inside = await ip.locator('.in-more-body > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
-      ok(inside.join() === 'better,saved,from,computers,over,writeup,record', `${mode}: More: only what there's something to say of`, inside)
+      ok(inside.join() === 'better,saved,from,computers,over,record', `${mode}: More: only what there's something to say of`, inside)
       const tries = ip.locator('[data-section="better"] [data-suggestion]')
       const one = await tries.evaluateAll((xs) => xs.map((x) => [x.querySelectorAll('.btn').length, x.querySelectorAll('.mn-more-btn').length].join()))
-      ok(one.length >= 2 && one.length <= 3 && one.every((x) => x === '1,1'), `${mode}: worth trying: three at most, one button each`, one)
+      ok(one.length >= 2 && one.length <= 3 && one.every((x) => x === '1,1'), `${mode}: things to keep an eye on: three at most, one button each`, one)
       const comps = await text(ip.locator('[data-computers]'))
       ok(/On Your Computers last week/.test(await text(ip.locator('[data-section="computers"]'))), `${mode}: your other computers' are last week's, and say so`, await text(ip.locator('[data-section="computers"]')))
       ok(/This computer 13 h/.test(comps) && /Second Floor Claude Code, Codex · harbor-site 6\.5 h/.test(comps) && /Offline, so not counted: Laptop/.test(comps) && /Update Bridge AI on these to count them: Old Mac/.test(comps) && /Shed couldn't be read: It didn't answer in time/.test(comps), `${mode}: your other computers: hours, and in a line each why one isn't counted`, comps)
@@ -184,7 +185,8 @@ try {
     }
   })
 
-  // The three tabs are one page: the same parts, at the same width and place.
+  // Overview and Meetings are made of the same parts, at the same place and size; Usage has its own from
+  // before (usage-page.mjs), at the same place and in the same type.
   await part('computer: one design', async () => {
     for (const mode of ['light', 'dark']) {
       const { p, ctx, errors, ip } = await open({ mode })
@@ -193,32 +195,33 @@ try {
       const seen = {}
       for (const tab of ['overview', 'meetings', 'usage']) {
         await ip.locator(`[data-view="${tab}"]`).click()
-        await ip.locator('.nm-figs').first().waitFor({ timeout: 25000 })
+        await ip.locator(tab === 'usage' ? '.us-tiles' : '.nm-figs').first().waitFor({ timeout: 25000 })
         await until(async () => !(await ip.locator('[data-looking]').count()), 20000)
         await p.waitForTimeout(250)
         await p.mouse.move(5, 5)
         seen[tab] = await ip.evaluate((el) => {
           const q = (sel) => el.querySelector(sel)
-          const box = (sel) => { const b = q(sel)?.getBoundingClientRect(); return b && [Math.round(b.x), Math.round(b.y)].join() }
           const css = (sel, ...ks) => { const e = q(sel); const c = e && getComputedStyle(e); return c && ks.map((k) => c[k]).join(' ') }
+          const box = q('.in-page').getBoundingClientRect()
           return {
-            place: box('.in-period')?.split(',')[0], width: q('.nm').getBoundingClientRect().width, says: css('.fd-none', 'fontSize', 'color', 'maxWidth'), numbers: css('.nm-head h3', 'fontSize', 'fontWeight'), one: [el.querySelectorAll('.fds').length, el.querySelectorAll('.nm').length].join(),
-            value: css('.nm-figs dd', 'fontSize', 'fontWeight', 'backgroundColor'), label: css('.nm-figs dt', 'fontSize', 'textTransform', 'color'), period: q('.in-period [aria-selected="true"]').dataset.period,
-            heading: css('.in-head h3', 'fontSize', 'fontWeight'), upper: [...el.querySelectorAll('.ip-body *')].filter((x) => x.childElementCount === 0 && x.textContent.trim() && getComputedStyle(x).textTransform === 'uppercase').length,
-            more: q('.in-more-btn')?.getAttribute('aria-expanded'), old: el.querySelectorAll('.us-card, .us-tile, .ins-stats, .ins-split, .ip-sec, .in-bar, .in-headline, .in-empty').length, figs: el.querySelectorAll('.nm-figs')[0].childElementCount,
+            place: [Math.round(box.x), Math.round(box.width)].join(), font: css('.in-page', 'fontFamily', 'color'), says: css('.rp-later, .fd-none', 'fontSize', 'color'), numbers: css('.nm-head h3', 'fontSize', 'fontWeight'),
+            value: css('.nm-figs dd', 'fontSize', 'fontWeight', 'backgroundColor'), label: css('.nm-figs dt', 'fontSize', 'textTransform', 'color'), period: q('.in-period [aria-selected="true"]')?.dataset.period,
+            upper: [...el.querySelectorAll('.ip-body *')].filter((x) => x.childElementCount === 0 && x.textContent.trim() && getComputedStyle(x).textTransform === 'uppercase').length,
+            old: el.querySelectorAll('.ins-stats, .ins-split, .ip-sec, .in-bar, .in-headline, .in-empty').length, figs: q('.nm-figs, .us-tiles').childElementCount,
           }
         })
-        ok(!BOSS.test(await text(ip)), `${mode}, ${tab}: nothing said as a boss would`, (await text(ip)).match(BOSS))
+        // (Usage had its streaks and active days, and the owner asked for all it had.)
+        const boss = tab === 'usage' ? new RegExp(BOSS.source.replace('|streak|active days', ''), 'i') : BOSS
+        ok(!boss.test(await text(ip)), `${mode}, ${tab}: nothing said as a boss would`, (await text(ip)).match(boss))
         if (tab !== 'overview') await shot(p, `${tag}insights-${tab}-${mode}`)
-        if (tab !== 'meetings') await openMore(ip)
+        if (tab === 'overview') await openMore(ip)
         await p.waitForTimeout(400)
-        ok(!(await spills(p, '.ip')).length, `${mode}, ${tab}: nothing runs out of its box, More open`, await spills(p, '.ip'))
+        ok(!(await spills(p, '.ip')).length, `${mode}, ${tab}: nothing runs out of its box${tab === 'overview' ? ', More open' : ''}`, await spills(p, '.ip'))
         if (tab !== 'overview') await whole(p, `insights-${tab}-${mode}-page`)
       }
-      // (With two meetings, Meetings has how many and how long and no headings or More under them.)
-      const but = { heading: 'meetings', more: 'meetings' }
-      const off = ['place', 'width', 'says', 'numbers', 'one', 'value', 'label', 'period', 'heading', 'upper', 'more', 'old'].filter((k) => new Set(Object.entries(seen).filter(([tab]) => tab !== but[k]).map(([, x]) => JSON.stringify(x[k]))).size !== 1)
-      ok(!off.length && seen.overview.one === '1,1' && seen.overview.upper === 0 && seen.overview.old === 0 && seen.overview.more === 'false' && seen.meetings.more === undefined && Object.values(seen).every((x) => x.figs >= 2 && x.figs <= 6), `${mode}: what's worth knowing, one period, figures, headings and More, the same on all three, at the same place and width, none of the old ones`, { off, seen })
+      const same = (ks, tabs) => ks.filter((k) => new Set(tabs.map((x) => JSON.stringify(seen[x][k]))).size !== 1)
+      const off = [...same(['says', 'numbers', 'value', 'label', 'period'], ['overview', 'meetings']), ...same(['place', 'font', 'upper', 'old'], ['overview', 'meetings', 'usage'])]
+      ok(!off.length && seen.overview.upper === 0 && seen.overview.old === 0 && Object.values(seen).every((x) => x.figs >= 2 && x.figs <= 8), `${mode}: one place, width and type on all three tabs, and the same period and figures on Overview and Meetings; none of the parts there were in between`, { off, seen })
       ok(!withoutCutOff(errors).length, `${mode}: no page errors`, errors)
       await ctx.close()
     }
@@ -236,7 +239,7 @@ try {
     ok(await ip.locator('[data-view="overview"] span').isVisible(), 'beside the Today panel the tabs keep their names')
     await until(async () => !(await card.locator('.skeleton-rows').count()), 15000)
     await card.locator('button', { hasText: 'Stats, patterns and history' }).click()
-    ok(!!(await until(() => ip.locator('.ustats .nm-figs').isVisible(), 15000)) && !(await ip.locator('.us-plan').count()), 'Today\'s Usage card opens Insights at Usage: its history, and not what\'s left of your plans')
+    ok(!!(await until(() => ip.locator('.ustats .us-heat').isVisible(), 15000)) && !(await ip.locator('.us-plan').count()), 'Today\'s Usage card opens Insights at Usage: its history, and not what\'s left of your plans')
     await ip.locator('[data-view="overview"]').click()
     await p.keyboard.press('ControlOrMeta+k')
     await p.locator('.palette input').fill('usage stats')
@@ -251,8 +254,8 @@ try {
     await old.ctx.close()
     // Links from before: you and agents were tabs, week is Monday's notification, the rest were parts of them.
     const OVER = '[data-view="overview"][aria-selected="true"]'
-    for (const [q, sel, what] of [['usage', '.ustats .nm-figs', 'Usage'], ['meetings', '.mi .nm-figs', 'Meetings'], ['you', `${OVER}`, 'Overview'], ['agents', `${OVER}`, 'Overview'], ['week', '[data-period="7"][aria-selected="true"]', 'Overview, at the last 7 days'],
-      ['better', '.in-more-body [data-section="better"]', 'Worth Trying, More opened for it'], ['learned', '.in-more-btn[aria-expanded="true"]', 'Overview\'s More'], ['writeup', '.in-more-body [data-section="writeup"]', 'the write-up, More opened for it'], ['record', '.in-more-body [data-section="record"]', 'the record, More opened for it'], ['constructor', `${OVER}`, 'Overview (a name that means nothing)']]) {
+    for (const [q, sel, what] of [['usage', '.ustats .us-heat', 'Usage'], ['meetings', '.mi .nm-figs', 'Meetings'], ['you', `${OVER}`, 'Overview'], ['agents', `${OVER}`, 'Overview'], ['week', '[data-period="7"][aria-selected="true"]', 'Overview, at the last 7 days'],
+      ['better', '.in-more-body [data-section="better"]', 'Things to Keep an Eye On, More opened for it'], ['learned', '.in-more-btn[aria-expanded="true"]', 'Overview\'s More'], ['writeup', `${OVER}`, 'Overview, where the report is'], ['record', '.in-more-body [data-section="record"]', 'the record, More opened for it'], ['constructor', `${OVER}`, 'Overview (a name that means nothing)']]) {
       const x = await page(b, `${kit.url}/?insights=${q}`)
       const el = x.p.locator(`.ip ${sel}`).first()
       const there = await until(async () => { const bx = await el.boundingBox().catch(() => null); return bx && bx.y >= 0 && bx.y < 880 }, 25000)
@@ -378,10 +381,10 @@ try {
         for (const phone of [false, true]) {
           const x = await page(b, `${fresh.url}/?insights=overview`, { window: fresh.windowSecret, phone, before: noServiceWorker })
           const ip = x.p.locator('.ip')
-          await ip.locator('.fd-none[data-quiet] [data-start]').waitFor({ timeout: 30000 })
+          await ip.locator('.rp [data-start]').waitFor({ timeout: 30000 })
           if (name === 'few') await ready(ip)
           const says = await text(ip.locator('.ip-body'))
-          ok(/^Your first findings come after a week or two of work with agents: what you keep having to tell them, /.test(says) && !(await ip.locator('.us-heat, .in-empty, .in-headline').count()), `${phone ? 'phone' : 'computer'}, ${name === 'none' ? 'nothing yet' : 'a first day'}: what will be here and when, in a line`, says)
+          ok(/Your first findings come after a week or two of work with agents: what you keep having to tell them, /.test(says) && await ip.locator('.rp-later').count() === 1 && !(await ip.locator('.us-heat, .in-empty, .in-headline').count()), `${phone ? 'phone' : 'computer'}, ${name === 'none' ? 'nothing yet' : 'a first day'}: what will be here and when, in a line`, says)
           if (name === 'none') ok(await ip.locator('.ip-body .btn').count() === 1 && !/\b0\b/.test(says) && !(await ip.locator('.nm, .in-chart').count()), 'one thing to do, and not a zero in sight', says)
           else ok(/Commits 1 Files changed 3 Agents worked \d+ min 1 session/.test(says), 'and what there is so far', says)
           ok(!BOSS.test(says), 'and nothing said as a boss would', says.match(BOSS))
@@ -409,7 +412,7 @@ try {
     await openMore(tab.ip)
     const tr = tab.ip.locator('[data-section="record"]')
     ok(!(await tr.locator('input[role="switch"]').isDisabled()) && !(await tr.locator('button', { hasText: 'Delete This Record' }).count()) && /You can turn it off here\. It's turned on again, and deleted, in the Bridge AI app on .+, or on a phone paired with it\./.test(await text(tr)), 'the record can be turned off there, not deleted, and it says where the rest is done', await text(tr))
-    ok(/it stays on this computer unless you press Write Insights, which gives your weeks as numbers to the agent or key you pick/.test(await text(tr)), 'and when any of it leaves', await text(tr))
+    ok(/It stays on this computer, unless you ask for a report: then the model you pick is given parts of your conversations with agents\./i.test(await text(tr)), 'and when any of it leaves', await text(tr))
     await tr.scrollIntoViewIfNeeded()
     await shot(tab.p, `${tag}insights-tab-browser`)
     const RECORD = path.join(kit.data, 'insights', 'mytime.json')
@@ -423,7 +426,7 @@ try {
     const un = await bad([{ what: 'record', why: 'unread', code: 'EACCES' }, { what: 'weeks', why: 'unsaved', code: 'ENOSPC' }, { what: 'yours', why: 'unread', code: 'EIO' }], { on: false, why: 'unread', code: 'EACCES' })
     const us = await text(un.ip.locator('.iy-trouble'))
     ok(/The record of your time can't be read just now \(EACCES\).*The file is left as it is/.test(us) && /Last week couldn't be kept on this computer's disk \(ENOSPC\)/.test(us) && /What you keep an eye on can't be read just now \(EIO\)/.test(us) && await un.ip.locator('[data-section="record"] input').isDisabled(), 'files that can\'t be read or written: said at the top, with why, and the switch waits', us)
-    await un.ip.locator('.fds').scrollIntoViewIfNeeded()
+    await un.ip.locator('.rp').scrollIntoViewIfNeeded()
     await shot(un.p, `${tag}insights-trouble`)
     await un.ctx.close()
     const dm = await bad([{ what: 'record', why: 'damaged' }, { what: 'weeks', why: 'aside' }], { on: false, why: 'damaged' })
@@ -435,12 +438,6 @@ try {
     await pf.waitFor({ timeout: 25000 })
     ok(/2 h so far this week\. Your first whole week shows here on the Monday after it\./.test(await text(pf)) && !/null|NaN|undefined/.test(await text(pf)), 'a focus begun in part of a week: its number so far, compared with nothing yet', await text(pf))
     await part1.ctx.close()
-    // Write insights says beside it what it gives.
-    const gives = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights$/, (j) => ({ ...j, writers: [{ id: 'claude', label: 'Claude Code', via: 'cli' }] })) }, '/?insights=writeup')
-    ok(!!(await until(async () => /Claude Code is given these sessions, with what you asked and the last reply, cut short\. It also gets your meetings and your weeks as numbers, and what you keep an eye on\./.test(await text(gives.ip.locator('[data-gives]'))), 15000)), 'beside Write Insights: who gets what')
-    await gives.ip.locator('[data-gives]').scrollIntoViewIfNeeded()
-    await shot(gives.p, `${tag}insights-gives`)
-    await gives.ctx.close()
     // The record off, and too little for the estimate.
     const empty = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => {
       const w = (x) => ({ ...x, you: { min: null, kept: 'none' }, did: null, agents: { ...x.agents, waiting: 0, asks: 0 }, away: { ...x.away, longest: null, by: 'messages' }, projects: [], meetings: null, saved: { ...x.saved, enough: false, ms: 0 } })
@@ -450,7 +447,7 @@ try {
     await openMore(empty.ip)
     const said = await text(empty.ip.locator('.ip-body'))
     const parts = await empty.ip.locator('.ip-body [data-section]').evaluateAll((xs) => xs.map((x) => x.dataset.section))
-    ok(parts.join() === 'findings,numbers,days,year,more,writeup,record' && /While it's off, whether you were there is worked out from when you wrote to an agent, and Insights keeps nothing you or your agents said\./.test(said) && !/NaN|undefined|null|Nothing stands out|didn't run/.test(said), 'parts with nothing to say aren\'t there, and the switch says what its being off means', { parts, said: said.slice(0, 900) })
+    ok(parts.join() === 'areas,numbers,days,year,more,record' && /While it's off, whether you were there is worked out from when you wrote to an agent, and Insights keeps nothing you or your agents said\./.test(said) && !/NaN|undefined|null|Nothing stands out|didn't run/.test(said), 'parts with nothing to say aren\'t there, and the switch says what its being off means', { parts, said: said.slice(0, 900) })
     await whole(empty.p, 'insights-overview-off')
     ok(!withoutCutOff(empty.errors).length, 'no page errors', empty.errors)
     await empty.ctx.close()
@@ -538,12 +535,12 @@ try {
       await ready(ip)
       for (const tab of ['overview', 'meetings', 'usage']) {
         await ip.locator(`[data-view="${tab}"]`).tap()
-        await ip.locator('.nm-figs').first().waitFor({ timeout: 15000 })
+        await ip.locator(tab === 'usage' ? '.us-tiles' : '.nm-figs').first().waitFor({ timeout: 15000 })
         await p.waitForTimeout(300)
         await shot(p, `${tag}insights-phone-${width}-${tab}`)
         const closed = await phoneFaults(p, '.ip.phone')
         ok(!Object.keys(closed).length, `${width} px, ${tab}: nothing too small to tap, cut short or off the screen`, closed)
-        if (tab !== 'meetings') await openMore(ip)
+        if (tab === 'overview') await openMore(ip)
         if (tab === 'overview') { await ip.locator('[data-computers]').waitFor({ timeout: 10000 }); await ip.locator('.iy-how').tap() }
         await p.waitForTimeout(400)
         const faults = await phoneFaults(p, '.ip.phone')
@@ -578,7 +575,7 @@ try {
     ok(!!(await until(() => rec.locator('input').isChecked(), 10000)), 'and on again')
     await rec.locator('button', { hasText: 'Delete This Record' }).tap()
     const dlg = p.locator('.mt-dialog')
-    ok(/can't be undone/.test(await text(dlg)) && /what Insights found and the words it kept for that, and a write-up made with them are deleted/.test(await text(dlg)) && /Your agents' own conversations, your meetings and your dictations stay/.test(await text(dlg)), 'Delete This Record asks first, and says what goes and what stays', await text(dlg))
+    ok(/can't be undone/.test(await text(dlg)) && /what Insights found, the words it kept for that, and the report made from them are deleted/.test(await text(dlg)) && /Your agents' own conversations, your meetings and your dictations stay/.test(await text(dlg)), 'Delete This Record asks first, and says what goes and what stays', await text(dlg))
     const df = await phoneFaults(p, '.mt-dialog')
     ok(!Object.keys(df).length, 'nothing in it too small or cut short', df)
     await shot(p, `${tag}insights-phone-delete`)
@@ -600,7 +597,7 @@ try {
     await p.waitForTimeout(1200)
     ok(!said.length, 'nothing is said until you touch the page', said)
     await p.bringToFront()
-    await ip.locator('.fd-none').click()
+    await ip.locator('.rp-later').click()
     ok(!!(await until(() => said.some((x) => x.area === 'insights'), 8000, 100)), 'then that you\'re in Insights, and no more', said.slice(0, 3))
     ok(said.every((x) => Object.keys(x).sort().join() === 'area,pane'), 'only the part and the agent', said.slice(0, 3))
     ok(!!(await until(() => { const j = JSON.parse(fs.readFileSync(path.join(kit.data, 'insights', 'mytime.json'), 'utf8')); return Object.values(j.slots).flat().some((e) => e[0] === 0 && e[1] === 'insights') }, 15000)), 'and the computer keeps it')

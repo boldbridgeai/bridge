@@ -214,9 +214,9 @@ console.log(JSON.stringify({ codex: of(await u.usageStats('codex', { force: true
 
 await part('no work week', async () => {
   const at = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')
-  const files = ['server', 'shared', 'src/components/insights', 'src/components/meetings', 'src/demo'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => /^(?:insights|insightsyou|my\w+|made|fresh|findings|findread|written|says|evidence|Findings|you|Overview\w*|Insights|WriteUp|ShareCard|week|coach|charts|parts)\.jsx?$/.test(f)).map((f) => `${d}/${f}`))
-  const bad = files.filter((f) => /workWeek|work week|working week|week left|hours left|of your week|\b\d\d-hour/i.test(at(f).replace(/Never judge or score[^.]*\./, ''))) // (what the write-up is told not to do)
-  ok(files.length > 19 && !bad.length, 'nothing in Insights measures your hours against a week of work', { bad, files: files.length })
+  const files = ['server', 'shared', 'src/components/insights', 'src/components/meetings', 'src/demo'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => /^(?:insights|insightsyou|my\w+|made|fresh|findings|findread|written|says|evidence|Findings|report\w*|Report|Write|you|Overview\w*|Insights|ShareCard|YearMap|week|coach|charts|parts)\.jsx?$/.test(f)).map((f) => `${d}/${f}`))
+  const bad = files.filter((f) => /workWeek|work week|working week|week left|hours left|of your week|\b\d\d-hour/i.test(at(f).replace(/Never [^.\n]*(?:working week|score)[^.\n]*\./gi, ''))) // (what the report is told not to do, and a comment that says so)
+  ok(files.length > 23 && !bad.length, 'nothing in Insights measures your hours against a week of work', { bad, files: files.length })
 })
 
 await part('your year', async () => {

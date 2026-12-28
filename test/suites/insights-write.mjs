@@ -112,7 +112,7 @@ const once = async (w, name) => {
   await w.press(w.offer.locator('button.btn.primary'))
   await visible(w.dlg.locator('[data-goes]'))
   const goes = await w.says(w.dlg)
-  ok(/Haiku 4\.5 is given a little of each conversation: what you asked and how the agent answered, cut short\. From its notes, what was counted here, and the names of your projects, files and meetings, Opus 4\.5 writes the report\./.test(goes) && /Keys and passwords are taken out first, and nothing goes to anyone else\./.test(goes) && /About [\d.]+K tokens for \d+ conversations\. The next one reads only what's new\./.test(goes), 'before it goes: what, to whom, and for how much', goes)
+  ok(/Haiku 4\.5 is given a little of each conversation: what you asked and how the agent answered, cut short\. Opus 4\.5 writes the report from its notes, what was counted here, the names of your projects and files with the rules they have, and your meetings: what they're called, who was in them and their action items\./.test(goes) && /Keys and passwords are taken out first, and nothing goes to anyone else\./.test(goes) && /About [\d.]+K tokens for \d+ conversations\. The next one reads only what's new\./.test(goes), 'before it goes: what, to whom, and for how much', goes)
   await p.waitForTimeout(300); await shot(p, `${tag}write-ask`)
   // Another model: what it says is of that one.
   await w.press(w.dlg.locator('.ms-btn'))

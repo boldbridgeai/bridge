@@ -1,8 +1,9 @@
-// Insights' findings (server/findings.js, src/components/insights/Findings.jsx) on whole histories made
-// up in test/lib/histories.mjs, in the browser named by BRIDGE_TEST_BROWSER: what each of five people is
-// told, and the three tabs as they'd see them, light and dark, on a computer (1440 and 1280 wide) and a
-// phone (390 and 320).
-//   heavy, many: their findings, each tab's own; the numbers under them, and what isn't there.
+// Insights' findings (server/findings.js, src/components/insights/report.js, Findings.jsx) on whole
+// histories made up in test/lib/histories.mjs, in the browser named by BRIDGE_TEST_BROWSER: what each of
+// five people is told before any report is written, and the three tabs as they'd see them, light and dark,
+// on a computer (1440 and 1280 wide) and a phone (390 and 320).
+//   heavy, many: their findings, each in the parts of Overview's report it belongs to, and on Meetings; the
+//     numbers under them, and what isn't there. Usage has none: it's the page of usage-page.mjs.
 //   first, quiet: nothing to tell yet, or this month: a line that says what will show and when, no box,
 //     and no praise.
 //   mostly: opens on Meetings.
@@ -39,11 +40,11 @@ const keepWeeks = ({ home, data }) => {
   }
 }
 const PEOPLE = {
-  heavy: { seed: people.heavy, meet: people.heavyMeetings, rule: people.heavyRule, overview: 'clash,helped,told,wall', usage: 'long,room', meetings: 'yours' },
-  many: { seed: people.many, meet: people.manyMeetings, rule: people.manyRule, overview: 'asked,helped,overnight', usage: 'start', meetings: 'again,handed,promised' },
-  first: { seed: people.first, meet: people.firstMeetings, overview: /^Your first findings come after a week or two of work with agents: what you keep having to tell them/, usage: /^After about 20 conversations, this is where you'll see/, meetings: /^After about 5 meetings with notes, this is where you'll see/ },
-  mostly: { seed: people.mostly, meet: people.mostlyMeetings, opens: 'meetings', elsewhere: true, overview: 'again,promised', usage: /^After about 20 conversations/, meetings: 'again,promised' },
-  quiet: { seed: (o) => { people.quiet(o); keepWeeks(o) }, overview: /^A quiet month, with nothing you need to look at\. Once your agents are busy again/, usage: /^A quiet month: too little to say anything about your tokens\.$/, meetings: /^After about 5 meetings with notes/ },
+  heavy: { seed: people.heavy, meet: people.heavyMeetings, rule: people.heavyRule, overview: { wrong: 'room,clash,long,told', rules: 'told', tries: 'room,long', prompts: 'clash,wall', well: 1, meets: 'yours' }, meetings: 'yours' },
+  many: { seed: people.many, meet: people.manyMeetings, rule: people.manyRule, overview: { wrong: 'start,asked,helped', rules: 'asked,helped', tries: 'overnight', prompts: 'start', well: 1, meets: 'again,handed,promised' }, meetings: 'again,handed,promised' },
+  first: { seed: people.first, meet: people.firstMeetings, overview: /^Your first findings come after a week or two of work with agents: what you keep having to tell them/, meetings: /^After about 5 meetings with notes, this is where you'll see/ },
+  mostly: { seed: people.mostly, meet: people.mostlyMeetings, opens: 'meetings', overview: { wrong: '', rules: '', tries: '', prompts: '', well: 0, meets: 'again,promised' }, meetings: 'again,promised' },
+  quiet: { seed: (o) => { people.quiet(o); keepWeeks(o) }, overview: /^A quiet month, with nothing you need to look at\. Once your agents are busy again/, meetings: /^After about 5 meetings with notes/ },
 }
 const TABS = ['overview', 'usage', 'meetings']
 for (const [who, x] of Object.entries(PEOPLE)) {
@@ -62,25 +63,33 @@ for (const [who, x] of Object.entries(PEOPLE)) {
     // (Your year fills in from the logs, a while after the rest.)
     await until(async () => (await me('/insights/you')).updating === false, 90000)
     const settled = async (p, tab) => {
-      await p.locator('.ip .fds').waitFor({ timeout: 60000 })
-      await until(async () => !(await p.locator('.ip :is(.skeleton-rows, [data-looking])').count()) && (await p.locator('.ip .nm').count()) + (await p.locator('.ip .mi[data-none]').count()) > 0, 60000)
-      if (tab === 'usage') await until(async () => (await p.locator('.ip .nm-figs').count()) > 0, 20000)
+      await p.locator(`.ip ${{ overview: '.rp', meetings: '.fds', usage: '.ustats' }[tab]}`).waitFor({ timeout: 60000 })
+      await until(async () => !(await p.locator('.ip :is(.skeleton-rows, [data-looking])').count()) && (await p.locator('.ip :is(.nm, .mi[data-none], .us-heat)').count()) > 0, 60000)
       await p.waitForTimeout(250)
     }
     const told = async (p, tab, name) => {
       const want = x[tab]
-      const got = await p.locator('.fd').evaluateAll((all) => all.map((e) => e.dataset.finding))
-      if (typeof want === 'string') ok(got.slice().sort().join() === want, `${name}: ${want}`, got)
-      else {
-        const line = await p.locator('.fd-none[data-quiet] > p').first().innerText().catch(() => null)
-        ok(!got.length && want.test(line || ''), `${name}: nothing to tell, and it says what will show`, [got, line])
+      const ids = (sel, k) => p.locator(sel).evaluateAll((all, a) => all.map((e) => e.dataset[a]), k)
+      if (tab === 'usage') ok(!(await p.locator('.ip :is(.fds, .fd, .rp)').count()), `${name}: no findings here: it's the numbers`)
+      else if (want instanceof RegExp) {
+        const line = await p.locator(tab === 'overview' ? '.rp-later' : '.fd-none[data-quiet] > p').first().innerText().catch(() => null)
+        ok(!(await p.locator('.ip :is(.fd, [data-wrong], [data-rule], [data-try], [data-prompt], .rp-glance)').count()) && want.test(line || ''), `${name}: nothing to tell, and it says what will show`, line)
+      } else if (tab === 'overview') {
+        const got = { wrong: (await ids('.rp [data-wrong]', 'wrong')).join(), rules: (await ids('.rp [data-rule]', 'rule')).join(), tries: (await ids('.rp [data-try]', 'try')).join(), prompts: (await ids('.rp [data-prompt]', 'prompt')).join(), well: await p.locator('.rp-well > li').count(), meets: (await ids('.rp [data-section="meets"] .fd', 'finding')).sort().join() }
+        ok(JSON.stringify(got) === JSON.stringify(want), `${name}: each finding in the parts it belongs to`, got)
+        // Said in full once: no title or sentence of a part is on the page a second time.
+        const twice = await p.evaluate(() => { const seen = {}; for (const e of document.querySelectorAll('.rp :is(h3, article p, li p)')) { const x = e.innerText.trim(); if (x.length > 30) seen[x] = (seen[x] || 0) + 1 } return Object.entries(seen).filter(([, n]) => n > 1).map(([x]) => x) })
+        ok(!twice.length, `${name}: nothing is said in full twice`, twice)
+      } else {
+        const got = await ids('.fd', 'finding')
+        ok(got.slice().sort().join() === want, `${name}: ${want}`, got)
       }
       ok(!(await p.locator('.ip .in-empty').count()), `${name}: no box in place of what isn't there`)
     }
     for (const mode of ['light', 'dark']) {
       const { p, ctx, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, before })
       await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:insights' } })))
-      await p.locator('.ip .fds').waitFor({ timeout: 60000 })
+      await p.locator('.ip :is(.rp, .fds)').first().waitFor({ timeout: 60000 })
       const at = await p.locator('.ip-body').getAttribute('data-tab')
       ok(at === (x.opens || 'overview'), `${who}, ${mode}: Insights opens on ${x.opens || 'overview'}`, at)
       if (mode === 'light' && process.env.BRIDGE_TEST_SHOW) console.log(JSON.stringify(await p.evaluate(() => fetch('/api/insights/findings').then((r) => r.json()).catch((e) => String(e))), (k, v) => (['bins', 'line', 'nights', 'from', 'marks', 'dots', 'waits'].includes(k) && Array.isArray(v) ? `[${v.length}]` : v), 1))
@@ -94,7 +103,7 @@ for (const [who, x] of Object.entries(PEOPLE)) {
           await whole(p, `findings-${who}-${tab}-light-1280`, 1280)
           await numbersAre(p, who, tab, name)
           const dates = (await p.locator('.ip .in-range').allInnerTexts()).map((d) => d.replace(/\s/g, ' '))
-          ok(dates.every((d) => d === 'Nov 17 – Dec 16') && (dates.length === 1 || !['heavy', 'many'].includes(who)), `${name}: the same 30 days as the other tabs`, dates)
+          if (tab !== 'usage') ok(dates.every((d) => d === 'Nov 17 – Dec 16') && (dates.length === 1 || !['heavy', 'many'].includes(who)), `${name}: the last 30 days, the same as the other tab's`, dates)
         }
         await whole(p, `findings-${who}-${tab}-${mode}`, 1440)
       }
@@ -104,7 +113,7 @@ for (const [who, x] of Object.entries(PEOPLE)) {
     // On a phone, the same.
     const { p, ctx, errors } = await page(b, kit.url, { phone: true, window: kit.windowSecret, mode: 'light', before })
     await tapPlace(p, 'insights')
-    await p.locator('.ip.phone .fds').waitFor({ timeout: 60000 })
+    await p.locator('.ip.phone :is(.rp, .fds)').first().waitFor({ timeout: 60000 })
     ok(await p.locator('.ip-body').getAttribute('data-tab') === (x.opens || 'overview'), `${who}, phone: opens on ${x.opens || 'overview'}`)
     for (const tab of TABS) {
       await p.locator(`.ip.phone [data-view="${tab}"]`).tap()
@@ -126,7 +135,7 @@ for (const [who, x] of Object.entries(PEOPLE)) {
     }
     await p.emulateMedia({ colorScheme: 'dark' })
     await p.locator(`.ip.phone [data-view="${x.opens || 'overview'}"]`).tap()
-    await settled(p, 'overview')
+    await settled(p, x.opens || 'overview')
     ok(!withoutCutOff(errors).length, `${who}, phone: no page errors`, errors)
     await ctx.close()
   } finally { await kit.stop?.() }
@@ -136,16 +145,13 @@ for (const [who, x] of Object.entries(PEOPLE)) {
 async function numbersAre(p, who, tab, name) {
   const figs = await p.locator('.nm-figs > div').evaluateAll((all) => all.map((e) => e.dataset.stat))
   const parts = await p.locator('.ip [data-section]').evaluateAll((all) => all.map((e) => e.dataset.section))
-  if (tab === 'usage') {
-    ok(!figs.includes('busiest') && !figs.includes('day') && figs.includes('tokens') && figs.includes('cost'), `${name}: tokens and cost, not the busiest day or a day on average`, figs)
-    if (who === 'many') {
-      const names = await p.locator('[data-section="projects"] .in-name-text b').allInnerTexts()
-      ok(names.length >= 5 && !names.includes('Codex') && names.includes('web-store'), `${name}: each project by its folder, Codex's work with it`, names)
-    }
+  if (tab === 'usage' && who === 'many') {
+    const names = await p.locator('[data-section="projects"] .us-row-name').allInnerTexts()
+    ok(names.length >= 5 && !names.includes('Codex') && names.includes('web-store'), `${name}: each project by its folder, Codex's work with it`, names)
   }
-  if (tab !== 'meetings') {
-    const map = await p.locator('[data-section="year"] .us-hm').evaluateAll((all) => ({ from: all[0]?.dataset.day, cols: new Set(all.map((e) => e.getAttribute('x'))).size, first: all.find((e) => !e.classList.contains('l0'))?.dataset.day }))
-    if (parts.includes('year')) ok(map.cols >= 12 && map.cols <= 53 && (map.cols === 12 || map.from?.slice(0, 7) >= new Date(Date.parse(`${map.first?.slice(0, 7)}-01T12:00`) - 7 * DAY).toLocaleDateString('en-CA').slice(0, 7)), `${name}: Your Year begins with the first month there's anything in, twelve weeks at least`, map)
+  if (tab !== 'meetings' && parts.includes('year')) {
+    const map = await p.locator('[data-section="year"] svg').first().evaluate((e) => { const all = [...e.querySelectorAll('.us-hm')], r = e.getBoundingClientRect(), box = e.closest('[data-section]').getBoundingClientRect(); return { days: all.length, cols: new Set(all.map((x) => x.getAttribute('x'))).size, wide: r.width / box.width } })
+    ok(map.days >= 364 && map.cols >= 52 && map.wide > 0.9, `${name}: a whole year of squares across the page, however little there is`, map)
   }
   if (tab === 'meetings' && who === 'heavy') {
     ok(figs.join() === 'meetings,time' && !parts.some((x) => ['weeks', 'people', 'series', 'when', 'more'].includes(x)), `${name}: under five meetings, how many and how long`, [figs, parts])

@@ -1,6 +1,8 @@
 // The words Insights' findings go by (server/findread.js, findings.js, insightsyou.js): what you said to
-// agents, what they asked and you answered, an error's line, a conflicting file's name. No browser.
+// agents, what they asked and you answered, an error's line, a conflicting file's name; and the report made
+// from your conversations when you ask for one (server/report.js), with its notes. No browser.
 //   Kept on this computer only, in files of yours alone, without the keys and passwords in them.
+//   Given to the model you pick, and nobody else, when you ask for a report.
 //   Given to Bridge AI's own pages, never to a program with only the key.
 //   Never in usage statistics, a crash report, a problem report, what Bridge AI prints, or anything it
 //     sends: a stand-in for the server they go to keeps all that arrives.
@@ -15,6 +17,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { startKit, checks, until, sleep, rawFetch, testClock, asPerson, freePort, IS_WIN, ROOT } from '../lib/harness.mjs'
 import * as people from '../lib/histories.mjs'
+import { reportModel, plainNote } from '../lib/reportmodel.mjs'
 
 const { ok, done } = checks('insights-private')
 const clock = testClock(process.env.BRIDGE_TEST_CLOCK || '2026-12-16 15:40')
@@ -32,6 +35,7 @@ const ASKED = 'Which wombat branch should I start from?'
 const FILE = 'src/numbat/index.js'
 const ERROR = 'permission denied: /srv/bilby/queue'
 const WORDS = [/quokka/, /wombat/, /numbat/, /bilby/]
+const model = await reportModel({ notes: (c) => ({ ...plainNote(c), goal: 'Never touch the quokka ledger', done: 'The list was looked at' }), write: (g) => ({ areas: [{ name: 'The quokka ledger', text: 'The list was looked at, and the ledger left alone.', ids: g.talks.map((x) => x.id) }], well: [], wrong: [], rules: [], tries: [], prompts: [], glance: {} }) })
 // Conversations with all of them, one each of these days ago.
 const talk = (home, dir, ago, k) => {
   const sid = `0b0b0b0b-0000-4000-a000-${String(k).padStart(12, '0')}`
@@ -64,7 +68,7 @@ const kit = await startKit('insights-private', {
     const dir = path.join(home, 'code', 'harbor')
     fs.mkdirSync(dir, { recursive: true })
     for (let i = 0; i < 8; i++) talk(home, dir, 1 + i * 2, i)
-    return { ...clock.env, BRIDGE_COUNTS_URL: `http://127.0.0.1:${port}/v1/week`, BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/crash`, BRIDGE_COUNTS_FIRST_MS: '300' }
+    return { ...clock.env, ...model.env, BRIDGE_COUNTS_URL: `http://127.0.0.1:${port}/v1/week`, BRIDGE_CRASHES_URL: `http://127.0.0.1:${port}/v1/crash`, BRIDGE_COUNTS_FIRST_MS: '300' }
   },
 })
 try {
@@ -103,7 +107,7 @@ try {
   // ---------- Who gets them ----------
   const key = fs.readFileSync(path.join(kit.data, 'api-token'), 'utf8').trim()
   const answers = []
-  for (const [p, b] of [['/api/insights/findings'], ['/api/insights/findings/again', {}], ['/api/insights/findings/not-now', { id: told?.id, key: told?.key }], ['/api/insights/findings/rule', { id: told?.id, key: told?.key, text: 'x' }]]) {
+  for (const [p, b] of [['/api/insights/findings'], ['/api/insights/findings/again', {}], ['/api/insights/findings/not-now', { id: told?.id, key: told?.key }], ['/api/insights/findings/rule', { id: told?.id, key: told?.key, text: 'x' }], ['/api/insights/story'], ['/api/insights/story', {}], ['/api/insights/story/plan'], ['/api/insights/story/stop', {}], ['/api/insights/story/weekly', { on: true }], ['/api/insights/story/old'], ['/api/insights/story/rule', { i: 0, text: 'x' }]]) {
     const r = await rawFetch(`${kit.url}${p}`, { method: b ? 'POST' : 'GET', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: b && JSON.stringify(b) })
     const said = await r.text()
     answers.push([r.status, WORDS.some((w) => w.test(said))])
@@ -111,6 +115,14 @@ try {
   ok(answers.every(([s, w]) => s === 403 && !w), 'a program with only the key is refused them, and may put none away or save one', answers)
   const rule = await win('/insights/findings/rule', { id: told.id, key: told.key, text: `${SAID}.` })
   ok(rule.saved && /quokka/.test(read('acted.json')), 'saved as a rule by a person: that it was is kept too', rule.saved)
+
+  // ---------- A report ----------
+  const written = async () => { await win('/insights/story', { who: 'anthropic:claude-opus-4-5-20251101' }); return until(async () => { const v = await win('/insights/story'); return v.job ? null : v }, 60000, 200) }
+  ok(!model.sent.length, 'your words go to no model until you ask for a report')
+  const story = await written()
+  ok(story?.report?.areas[0]?.name === 'The quokka ledger' && model.sent.length === 2, 'asked for: it\'s made from them', story?.error || story?.report?.areas)
+  ok(!KEYS.some((k) => model.sent.some((x) => x.text.includes(k))) && /quokka/.test(model.sent[0].text), 'by the model picked, without the keys and passwords', model.sent.map((x) => x.kind))
+  ok(/quokka/.test(read('story.json')) && /quokka/.test(read('notes.json')) && (IS_WIN || ['story.json', 'notes.json'].every((f) => (fs.statSync(path.join(dir, f)).mode & 0o077) === 0)), 'it and the notes for it are kept in files only you can read')
 
   // ---------- What leaves ----------
   await kit.api('/counts/shown', {})
@@ -133,12 +145,13 @@ try {
   // Why a tab says little (scripts/insights-why.mjs): each rule and how far off it was, numbers only.
   const why = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'insights-why.mjs'), kit.data], { encoding: 'utf8' })
   ok(why.status === 0 && ['told', 'asked', 'clash', 'wall', 'overnight', 'helped', 'long', 'room', 'start', 'again', 'handed', 'promised', 'yours'].every((id) => new RegExp(`^ {2}(said|nothing) +${id}\\b`, 'm').test(why.stdout)) && /^ {2}said +clash/m.test(why.stdout) && /^ {2}nothing +start +\S/m.test(why.stdout), 'which rules said something, and why each other one didn\'t, can be listed', why.stdout + why.stderr)
+  ok(/^Report written .+, from \d+ conversations$/m.test(why.stdout) && /^ {2}notes +\d+ tokens in, \d+ out, 1 requests$/m.test(why.stdout) && /^ {2}parts +areas 1, well 0/m.test(why.stdout) && /^ {2}left out +\S/m.test(why.stdout), 'and what the last report read, has and left out', why.stdout.slice(-500))
   ok(!WORDS.some((w) => w.test(why.stdout)) && !/harbor|Tester/.test(why.stdout), 'with none of your words, projects or files in the list')
 
   // ---------- Off, on again, deleted ----------
   const cleared = async (what) => {
     const a = words()
-    ok(!a.length && !read('acted.json'), `${what}: your words, what was found and what you did about it are gone from the disk`, a.slice(0, 5))
+    ok(!a.length && !['acted.json', 'story.json', 'notes.json'].some(read), `${what}: your words, what was found, what you did about it and the report with its notes are gone from the disk`, a.slice(0, 5))
     const x = await find()
     ok(!x.list.some((f) => ['told', 'asked', 'clash', 'wall', 'helped'].includes(f.id)) && !words().length, `${what}: and not read back from the agents' logs`, [x.list.map((f) => f.id), words().slice(0, 3)])
     return x
@@ -148,6 +161,7 @@ try {
   ok(off.basis.words === false, 'and the page is told they are not kept')
   await win('/insights/you/record', { on: true })
   await cleared('turned on again')
+  ok((await win('/insights/story')).report === null, 'and there is no report on the page')
   // (A conversation from after that: its words are kept, and only its.)
   await sleep(1100)
   const nowOnKit = clock.Date.now()
@@ -173,5 +187,6 @@ try {
 } finally {
   kit.stop()
   away.close()
+  await model.close()
 }
 process.exit(done().fail ? 1 : 0)

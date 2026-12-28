@@ -264,11 +264,11 @@ export function routes(app, wrap, o) {
   app.get('/api/insights/story', wrap(async (req) => { yours(req); return story() }))
   // Which models would write one, and about how many tokens they'd be given (?who=: with that one).
   app.get('/api/insights/story/plan', wrap(async (req) => { yours(req); return report.plan(req.query.who ? String(req.query.who) : null) }))
-  // (A press of yours: it gives a model your words, and spends its tokens.)
-  app.post('/api/insights/story', wrap(async (req) => { await person(req); await report.begin(req.body?.who ? String(req.body.who) : null); o.counted?.(); return story() }))
+  // (Never for a program with only the key: it gives a model your words, and spends its tokens.)
+  app.post('/api/insights/story', wrap(async (req) => { yours(req); await report.begin(req.body?.who ? String(req.body.who) : null); o.counted?.(); return story() }))
   app.post('/api/insights/story/stop', wrap(async (req) => { yours(req); report.stop(); return story() }))
   // Kept up to date each week by itself, or not; asked: it was asked about, so it isn't again.
-  app.post('/api/insights/story/weekly', wrap(async (req) => { if (req.body?.on) await person(req); else yours(req); report.choose({ weekly: req.body?.on, asked: req.body?.asked }); return story() }))
+  app.post('/api/insights/story/weekly', wrap(async (req) => { yours(req); report.choose({ weekly: req.body?.on, asked: req.body?.asked }); return story() }))
   // A write-up from before the report was one, as it was written.
   app.get('/api/insights/story/old', wrap((req) => { yours(req); const r = report.old(); if (!r) throw fail('That write-up isn\'t here any more', 404); return r }))
   // Looked for again now: after something done about one here (an action item handed on).

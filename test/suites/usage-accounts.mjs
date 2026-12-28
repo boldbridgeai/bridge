@@ -12,8 +12,8 @@
 //     Not known. The parts add up to the day's cost and tokens, which stay ccusage's.
 //   Insights (server/insights.js), by the same rule: each account's conversations and Not known
 //     for the ones nothing records (never your usual login's), a conversation that moved counted
-//     on each account it ran on; the write-up's digest says the same; the Usage tab's By account
-//     tokens are the bars' to the token; Overview's By Account has Not known too.
+//     on each account it ran on; the Usage tab's By account tokens are the bars' to the token;
+//     Overview's By Account has Not known too.
 //   Live: an agent Bridge AI starts on Work and sees running goes to Work; a one-off answer
 //     (a question asked through Claude Code) is noted on the account it ran on.
 //   Colors: each account has its own by default (in the order added), the same in every list; one
@@ -35,7 +35,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { startKit, startLocalModel, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, TEST } from '../lib/harness.mjs'
 import { openPicker, pickerSide } from '../lib/picker.mjs'
 
 const { ok, done } = checks('usage-accounts')
@@ -146,8 +146,6 @@ const seed = ({ data, home }) => {
   }))
   return CLOCK ? { NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'clock.mjs')).href}`, BRIDGE_TEST_CLOCK_OFFSET: String(OFFSET) } : {}
 }
-// A model on this computer to write the insights with, so the digest it's given can be read.
-const ollama = await startLocalModel('usage-accounts', 'ollama', [{ name: 'llama3.2:3b', context: 131072, loaded: 131072, params: '3.2B' }])
 const kit = await startKit('usage-accounts', { env: seed })
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const usage = () => kit.api('/usage/claude?refresh=1')
@@ -188,12 +186,6 @@ try {
   const count = (id) => insRow(id)?.sessions || 0
   ok([MAIN, WORK, SIDE, '?'].every((id) => count(id) === convs[id].size), "Insights by account: each account's conversations, one that moved on each it ran on, and Not known for those nothing records", { got: ins.accounts.map((a) => [a.id, a.sessions]), want: Object.fromEntries(Object.entries(convs).map(([k, v]) => [k, v.size])) })
   ok(insRow('?')?.account === 'Not known' && ins.accounts.at(-1)?.id === '?' && !convs[MAIN].has(S.none), 'the conversation nothing records is Not known (listed last), not your usual login\'s', ins.accounts)
-  await kit.api('/providers/ollama', { values: { OLLAMA_HOST: ollama.url } }, 'PUT')
-  await kit.api('/insights/run', { who: 'local' }).catch((e) => ({ error: e.message }))
-  const digestSent = await until(() => ollama.sent().map((x) => x.user || '').find((u) => /Bridge AI insights digest/.test(u)), 20000)
-  const byLine = (digestSent || '').split('\n').find((l) => l.startsWith('By account:')) || ''
-  ok(/Claude Code on Main: \d+ session/.test(byLine) && /Claude Code on no account known \(nothing records which\): \d+ session/.test(byLine), "the write-up's digest by account says the same: Main's, and those nothing records as such", byLine || digestSent)
-  ok(/Claude Code \(account not known\)/.test(digestSent || '') && /Claude Code \(Side, Work and an account not known\)/.test(digestSent || ''), "and each conversation in it says its accounts: one nothing records as not known, one that moved by each it ran on", (digestSent || '').slice(0, 1500))
   const stats = await kit.api('/usage/all/stats?refresh=1')
   const now = totals(await usage())
   const statRow = (id) => stats.accounts?.find((a) => a.kind === 'claude' && a.id === id)
@@ -793,6 +785,6 @@ try {
 } finally {
   for (const x of pages) await x.ctx.close().catch(() => {})
   await b.close()
-  kit.stop(); ollama.stop()
+  kit.stop()
 }
 process.exit(done().fail ? 1 : 0)

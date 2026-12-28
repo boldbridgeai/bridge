@@ -728,14 +728,18 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
   asked to do, by day and by project folder; how many action items were open; and your meetings', dictations' and Computer Use's counts and time.
 - `insights/yours.json`: what you keep an eye on, the suggestions you put away and how Time Saved is
   worked out.
-- `insights/report-you.json`: the last write-up made with your weeks.
+- `insights/story.json`, `insights/notes.json` and `insights/writing.json`: the last report you had written,
+  with the lines of yours it quotes; a short note on each conversation of the last 30 days, made by the model
+  you picked, so it isn't read again; and which model that is, and whether it's brought up to date each week.
+  A write-up from before there was a report (`report-you.json`, `report.json`) is deleted when your first
+  report is written.
 - `activity.json` (the agents Bridge AI ran) and `insights/sessions.json` (the numbers read from your
   agents' own logs) say in which five minutes each agent worked, and in which you wrote to it, stopped it
   or turned down what it asked to do. `insights/sessions.json`, and the sessions in
   `insights/stats.json`, also have what each one finished: a commit's short number, and a code in place
   of each pull request's address and each changed file's name, so the same one isn't counted twice. The
-  first three messages you sent each agent and the latest, shortened, are kept with them, for Write
-  Insights and to name a conversation by. They're there whether this record is on or off:
+  first three messages you sent each agent and the latest, shortened, are kept with them, to name a
+  conversation by. They're there whether this record is on or off:
   Usage's split by account and the last 30 days use them.
 - `insights/stats.json` (the last 30 days' numbers and the sessions they're from, with their project
   folders) and `insights/usage-claude.json`, `usage-codex.json`, `usage-30-claude.json` and
@@ -750,8 +754,8 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
   computer only while this record is on, and are never in usage stats, crash reports, reports you send or a
   picture you share.
 
-Bridge AI's API gives the record, the weeks, what you keep an eye on, what Insights found and the write-up
-made with them to Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the
+Bridge AI's API gives the record, the weeks, what you keep an eye on, what Insights found and the report to
+Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the
 API key. That is what Bridge AI gives out. The files themselves are ordinary files of yours, so a program running as
 you on that computer, an agent among them, can open them as it can your other files. And a program
 running as you on a computer you've linked to it could read what the page shows, by posing as Bridge
@@ -771,21 +775,25 @@ they were most in, with their hours.
 
 It stays on your own computers unless you press one of these:
 
-- **Write Insights** gives the agent or API key you pick your weeks in numbers and what you keep an eye
-  on, with no project or space named by them, beside the sessions it reads. They go to the company
-  behind that agent or key, and an agent may keep what it was given in its own log, as with anything you
-  ask it. The write-up is kept apart from one a program asks for, which is made without them.
+- **Write the Full Report** gives the model you pick a little of each conversation of the last 30 days (up to
+  a few of your messages, with the agent's answer before each, cut short), then the notes on them, what
+  Insights found, the names of your projects and files, the rules and notes those projects have already, and
+  the last 40 meetings' names, days, people and first action items. A message with a key or a password in it is left out whole. The small
+  model of the same provider takes the notes. They go to the company behind that model, or nowhere with one on
+  your computer, and an agent may keep what it was given in its own log, as with anything you ask it. The page
+  says this, and about how much it is, before you press Write It. Nothing is sent by itself, unless you turn on
+  Bring It Up to Date Each Week. Your minutes and weeks aren't in it.
 - **Share Your Week** (Share, in Overview) puts one of your own numbers on the picture only if you tick it.
 - **Remember This** keeps one line, the one shown beside it before you press: in that project's memory
   (To Keep first) or in About You, which your agents can read if you share it with them.
-- **A finding's button** does what it says with the lines shown: Save as a Rule keeps the one in the box, as
+- **A button in the report** does what it says with the lines shown: Add keeps the rule in the box, as
   you leave it, in that project's memory or in About You, and one that starts an agent writes its first
   message for you to read before you send it.
 
 Keep a Record of My Time, under More at the foot of Insights › Overview, stops it: nothing more is kept from then on,
 nor a week that ends while it's off. Delete This Record, there too, deletes the minutes, the counts,
-every week's totals, what you keep an eye on, the write-up made with them, what Insights found and the words
-kept for it, for good. Turning the record off deletes those words too. Your agents' own conversations and
+every week's totals, what you keep an eye on, what Insights found, the words kept for it and the report with
+its notes, for good. Turning the record off deletes those words, the report and its notes too. Your agents' own conversations and
 logs, `activity.json`, the numbers in `insights/sessions.json` and `insights/stats.json`, the
 `insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and
 Insights can still count the last weeks' agents and meetings from them.
@@ -1271,7 +1279,7 @@ it:
 - For AI Assist, the text it works on and what you ask of it: a meeting's transcript and your notes
   (its notes, your questions, who said what, live suggestions and the live board), an email you're
   answering, a document or the part of it you picked in Studio, the names and text of the files it
-  looks at, a dictation it tidies, and Insights' summary of what your agents worked on lately: to
+  looks at, a dictation it tidies, and a little of each recent conversation with your agents, for Insights' report: to
   the model you picked for that task (Settings › Agents & Models › Which Model Does What), or for a
   question about something current, the question alone to Perplexity, when you've added a key for it.
 - A meeting you record on your phone: its sound, to the speech service you picked for meetings, if

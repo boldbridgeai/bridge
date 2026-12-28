@@ -26,13 +26,6 @@
 .fd-from time { text-align: right; }
 .fd-talk { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The best of the other tabs. */
-.fd-else { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.fd-else li + li { border-top: 1px solid var(--line); }
-.fd-else button { display: grid; grid-template-columns: 84px minmax(0, 1fr) 14px; gap: 12px; align-items: baseline; width: 100%; padding: 14px 0; text-align: left; font-size: 14px; line-height: 1.45; color: var(--ink); }
-.fd-else b { font-size: 13px; font-weight: 500; color: var(--ink-3); }
-.fd-else span { overflow-wrap: anywhere; }
-.fd-else svg { color: var(--ink-3); align-self: center; }
-.fd-else button:hover span { color: var(--accent); }
 
 /* ---------- What shows it ---------- */
 .fx { margin: 0; min-width: 0; font-variant-numeric: tabular-nums; }
@@ -166,10 +159,6 @@
 .ip.phone :is(.fx-chain, .fx-since) button { min-height: 44px; align-content: start; width: 100%; }
 .ip.phone .fx-chain li::before { top: 6px; bottom: -6px; left: 5px; right: auto; width: 2px; height: auto; }
 .ip.phone .fx-chain li:last-child::before { display: none; }
-.ip.phone .fd-else button { grid-template-columns: minmax(0, 1fr) 14px; gap: 2px 12px; }
-.ip.phone .fd-else b { grid-column: 1; }
-.ip.phone .fd-else span { grid-column: 1; }
-.ip.phone .fd-else svg { grid-column: 2; grid-row: 1 / 3; }
 .ip.phone .nm-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ip.phone .ch-btn { height: 40px; font-size: 14px; }
 .ip.phone .ch .menu-item { height: 44px; font-size: 14px; }
