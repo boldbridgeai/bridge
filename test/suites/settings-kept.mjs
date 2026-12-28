@@ -38,6 +38,19 @@ try {
   const { screenWatch, ...meetings } = file().meetings
   const unsaid = [await same(() => raw({ meetings: { ...meetings, callVideo: true } })), await same(() => patch({ meetings: { screenWatch: null, callVideo: true } }))]
   ok(screenWatch === false && unsaid.every((r) => r.status === 403 && r.code === 'person' && r.same), 'watching the call\'s window isn\'t turned on by leaving its switch out for the next start to settle', unsaid)
+  // In two saves, then a start: one that's neither on nor off, or left out where that says nothing yet.
+  const odd = { patched: await same(() => patch({ meetings: { screenWatch: 'x', callVideo: false } })), 'the file': await same(() => raw({ meetings: { ...meetings, screenWatch: 1 } })), 'by you': await same(() => patch({ meetings: { screenWatch: 'x' } }, asPerson(kit))) }
+  for (const [k, f] of [['meetings', 'callVideo'], ['mcpServer', 'on'], ['obsidianSync', 'memory'], ['usage', 'everywhere'], ['remoteScreen', 'on'], ['shareLinks', 'on'], ['memory', 'shareAboutYou'], ['mac', 'quickActions'], ['desktop', 'dockHidden'], ['bots', 'on'], ['computerUse', 'here'], ['trials', 'meeting-board']]) odd[`${k}.${f}`] = await same(() => patch({ [k]: { [f]: 'yes' } }))
+  ok(Object.values(odd).every((r) => r.status === 400 && r.same) && odd.patched.said === '"screenWatch" in "meetings" in the settings is true or false, so nothing was saved.', 'a switch saved as neither on nor off: refused, by anyone, saying which', odd)
+  const steps = [await patch({ meetings: { screenWatch: null, callVideo: false } }), await raw({ meetings: { ...meetings, callVideo: false } })]
+  const between = file().meetings
+  steps.push(await patch({ meetings: { callVideo: true } }))
+  await kit.restart()
+  ok(steps.every((r) => r.status === 200) && between.screenWatch === false && file().meetings.screenWatch === false && file().meetings.callVideo === true, 'left out, then Speakers From the Call\'s Video turned on, then a start: still off', { steps, between, now: file().meetings })
+  await kit.restart(() => fs.writeFileSync(path.join(kit.data, 'config.json'), JSON.stringify({ ...file(), meetings: { ...file().meetings, screenWatch: 'x', callVideo: true }, shareLinks: { on: 'no' }, bots: { on: 0 } })))
+  const found = file()
+  ok(found.meetings.screenWatch === false && found.meetings.callVideo === true && found.shareLinks.on === false && found.bots.on === false && (await kit.api('/config')).features?.['share-links'] === false && /settings: meetings\.screenWatch, shareLinks\.on, bots\.on was neither on nor off/.test(kit.log()), 'one in the file already, as it starts: off, and it\'s said', { meetings: found.meetings, share: found.shareLinks, bots: found.bots })
+  await asPerson(kit)('/settings', { shareLinks: null, bots: null, meetings: { callVideo: false } }, 'PATCH')
   const far = (body, m, u) => rawFetch(`${kit.url}/api${u}`, { method: m, headers: { 'content-type': 'application/json', authorization: `Bearer ${kit.key}`, 'x-bridge-relay': 'phone-test' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, code: (await r.json().catch(() => ({}))).code }))
   const vault = [await same(() => far({ obsidianSync: { memory: null } }, 'PATCH', '/settings')), await same(() => far({ text: JSON.stringify({ ...file(), obsidianSync: { on: true } }) }, 'PUT', '/settings/raw'))]
   ok(vault.every((r) => r.status === 403 && r.code === 'here' && r.same), 'nor Memory in Your Vault turned back on from elsewhere by leaving it out', vault)
