@@ -8,7 +8,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 
 ### Changes
 
-- **Subagents on your other agents**: an agent on Claude Code, Codex or Antigravity CLI can hand parts of its job to your Claude Code or Codex, on a model you pick. It's off until you turn it on for an agent: in New Agent, at Home, or with Subagents beside its model.
+- **Subagents on your other agents**: an agent on Claude Code, Codex or Antigravity CLI can hand parts of its job to your Claude Code or Codex, on a model you pick. It's off until you turn it on for an agent: in New Agent, at Home, or under Subagents in its model menu.
 - **Each subagent works in a copy** of the agent's folder. Its changes reach yours only when they're applied, to exactly the files they were made to. When one of those has changed since, nothing is applied: the card says which, and can ask your agent to redo that part.
 - **The Subagents card** has all of a change to read before it's applied, and names every settings or instructions file in it. A check a subagent wants to run waits for your OK. On a phone too, subagents can be followed, stopped, applied and discarded.
 - **What a subagent is held to**: your own deny and ask rules, your organization's Claude Code settings, and its space's account. It shows its account and tokens. Where an organization has requirements for Codex, or its settings can't be read in full, subagents don't start and say why.

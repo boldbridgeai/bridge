@@ -186,6 +186,40 @@ try {
     })
   }
 
+  // An agent with none picked, on a computer: no button of its own for them, a row in the model menu.
+  let plain = null
+  await part('none picked yet', async () => {
+    plain = (await kit.app('/agents/launch', { kind: 'claude', cwd: SHOP, label: 'Plain', newSpace: 'Plain', prompt: 'Hello' })).paneId
+    for (const [mode, theme] of [['light', 'sky'], ['dark', 'midnight']]) {
+      const { ctx, p, errors } = await page(b, kit.url, { mode, theme, before: win })
+      await openAgent(p, plain)
+      ok(await p.locator('.sm-chip').count() === 0, `none picked, ${mode}: no Subagents button in the message box`)
+      await p.locator('.model-chip').first().click()
+      const row = p.locator('.mpk .mc-subagents')
+      await row.waitFor({ timeout: 10000 })
+      ok(/^Subagents\s+Hand parts of the job to your other agents$/.test((await row.innerText()).trim()), `none picked, ${mode}: the model menu has Subagents`, await row.innerText())
+      await solid(p, '.mpk')
+      await snap(p, `subagents-none-menu-${mode}-1440`)
+      await row.click()
+      const panel = p.locator('.sm-panel')
+      await panel.waitFor({ timeout: 10000 })
+      await until(async () => /Codex/.test(await panel.innerText()), 10000, 200)
+      const at = await panel.boundingBox()
+      ok(at.x >= 0 && at.y >= 0 && at.x + at.width <= 1440 && at.width >= 280, `none picked, ${mode}: it opens the picker, whole on the screen`, at)
+      await solid(p, '.sm-panel')
+      await snap(p, `subagents-none-picker-${mode}-1440`)
+      if (mode === 'dark') {
+        await panel.locator('.sm-row', { hasText: 'Claude Code' }).locator('input').check()
+        ok(!!(await until(async () => (await kit.api('/fleet')).agents.find((x) => x.paneId === plain)?.subagentModels?.length === 1, 10000, 200)), 'picked there: the agent has them')
+        await p.keyboard.press('Escape')
+        await p.keyboard.press('Escape')
+        ok(await p.locator('.sm-chip.active').first().waitFor({ timeout: 10000 }).then(() => true, () => false), 'and then its own button says which', await p.locator('.comp-tools').first().innerText().catch(() => ''))
+      }
+      ok(errors.length === 0, `none picked, ${mode}: no page errors`, errors)
+      await ctx.close()
+    }
+  })
+
   await part('a browser tab', async () => {
     const id = await run('Tab check')
     const { ctx, p, errors } = await page(b, kit.url)
@@ -437,7 +471,7 @@ try {
     await p.keyboard.press('Escape')
     await p.locator('.home-box textarea').first().fill('Tidy the greeting')
     await p.locator('.home-send').first().click()
-    const made = await until(async () => (await kit.api('/fleet')).agents.find((a) => a.paneId !== paneId && a.kind === 'claude'), 20000, 300)
+    const made = await until(async () => (await kit.api('/fleet')).agents.find((a) => a.paneId !== paneId && a.paneId !== plain && a.kind === 'claude'), 20000, 300)
     ok(made?.subagentModels?.[0]?.kind === 'claude' && /sonnet/.test(made.subagentModels[0].model || ''), 'Home: the agent starts with them', made?.subagentModels)
     await p.locator('[data-tour="new-agent"]').first().click()
     await chip.waitFor({ timeout: 10000 })

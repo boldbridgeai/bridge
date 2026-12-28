@@ -37,8 +37,9 @@ const drift = driftOf(seen, KNOWN)
 ok(!drift.length, 'known.js says what Chat\'s readers look at in a log, no more and no less', drift.slice(0, 12).join('\n'))
 const readers = ['transcripts.js', 'codexcode.js', 'otherlogs.js', 'whosechat.js', 'agychat.js', 'edits.js'].map((f) => path.join(ROOT, 'server', f))
 // (What a changed file and a picture say of themselves; and of the other CLIs otherlogs.js reads, Gemini
-// CLI's, Copilot CLI's and Cursor Agent's.)
-const OTHERS = ['add', 'delete', 'base64', 'gemini']
+// CLI's, Copilot CLI's and Cursor Agent's. And a command of Codex's own shell tool, which Chat passes
+// over and what an agent did on a turn doesn't: transcripts.js callsSince.)
+const OTHERS = ['add', 'delete', 'base64', 'gemini', 'local_shell_call']
 ok(!kindsNamed(readers, KNOWN, OTHERS).length, 'and has every kind of entry the readers name', kindsNamed(readers, KNOWN, OTHERS).join(', '))
 const without = (kind, change) => { const k = structuredClone(KNOWN); change(k[kind]); return k }
 {

@@ -61,7 +61,7 @@ const told = new Set() // restarts already reported on this page: `${paneId} ${a
 // onPicker(picker): open the agent's own model list, { command } (Copilot CLI's /model, sent) or
 // { keys } (Amp's Ctrl+S, pressed), and show its Terminal tab, for one Bridge AI can't switch itself
 // (server/models.js pickerOf).
-// phone: its subagents are picked here too (a computer has their own chip beside it).
+// Its subagents are picked here too; on a computer, one with some picked has their own chip beside it.
 export default function ModelChip({ agent, onNote, onSent, account = null, onPicker = null, phone = false }) {
   const pid = encodeURIComponent(agent.paneId)
   const [fast, setFast] = useState(false)
@@ -186,7 +186,7 @@ export default function ModelChip({ agent, onNote, onSent, account = null, onPic
         ? <HandoffPanel agent={agent} view={ho.view} target={panel.target} initialModel={panel.model || ''} initialAccount={panel.account || null} anchor={wrap} onBack={() => setPanel(null)} onClose={close} onNote={onNote} />
         : <ChatOpen data={data} agent={agent} anchor={wrap} onPick={pick} onClose={close} onPicker={data.picker && onPicker ? () => { close(); onPicker(data.picker) } : null}
           account={account} onAccount={(a, o) => { close(); account.onContinue(a, o) }} ho={ho} onHandoff={setPanel}
-          subagents={phone && subagentsRow(agent) ? { ...subagentsRow(agent), onOpen: () => setPanel({ subagents: true }) } : null} />)}
+          subagents={subagentsRow(agent) ? { ...subagentsRow(agent), onOpen: () => setPanel({ subagents: true }) } : null} />)}
     </span>
   )
 }

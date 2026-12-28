@@ -175,7 +175,8 @@ function useSubagentSession(agent, onNote, open, { onRestarted } = {}) {
 // run), and it isn't the Chief of Staff or a cloud agent.
 export const canPickSubagents = (agent) => !!agent && !agent.chief && !!agent.canSubagentModels && !agent.cloud
 
-// In-session chip beside the model on a computer (a phone has it in the model menu: below).
+// In-session chip beside the model on a computer, once some are picked (until then, and on a phone,
+// they're in the model menu alone: below).
 export function SubagentModelsChip({ agent, onNote, phone = false }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef(null)
@@ -190,7 +191,7 @@ export function SubagentModelsChip({ agent, onNote, phone = false }) {
     return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
   }, [open])
 
-  if (phone || !canPickSubagents(agent)) return null
+  if (phone || !canPickSubagents(agent) || (!open && !s.workers.length)) return null
   return (
     <span className="sm-chip-wrap" ref={wrap}>
       <button
@@ -214,7 +215,8 @@ export function SubagentModelsChip({ agent, onNote, phone = false }) {
   )
 }
 
-// A phone's way to them: a row in the model menu, and this panel in its place, as Hand off has.
+// The way to them for any agent that can have them: a row in the model menu, and this panel in its
+// place, as Hand off has.
 const WORKER_LABELS = { claude: 'Claude Code', codex: 'Codex' }
 export function subagentsRow(agent) {
   if (!canPickSubagents(agent)) return null

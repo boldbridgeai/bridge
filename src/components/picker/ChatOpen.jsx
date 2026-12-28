@@ -13,7 +13,7 @@ import { t, tx } from '../../i18n/index.js'
 // other accounts, to continue the conversation on; and the other agents, to hand the work to
 // (Handoff.jsx). The same column as where an agent is started, with what a running one can do.
 // data: /agents/:pane/model. account: { label, current, list, atLimit } or null. ho: useHandoff()'s.
-// subagents: on a phone, the way to them ({ label, on, onOpen }: SubagentModelsPicker.jsx), under its own
+// subagents: the way to them ({ label, on, onOpen }: SubagentModelsPicker.jsx), under its own
 // models (a computer has a button beside this one).
 export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicker, account, onAccount, ho, onHandoff, subagents = null }) {
   const more = usePickerData({ open: true })
