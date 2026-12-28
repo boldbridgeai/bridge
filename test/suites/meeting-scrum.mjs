@@ -200,6 +200,15 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     ok(head.name >= 140 && head.who >= 100 && head.said && head.resume === 'Resume', 'at 1440, its name and who was there have room, before the views\' words, which have icons', head)
     ok(c14.length >= 2 && !wrong(c11).length && !wrong(c14).length, 'the line under its name: nobody\'s name cut by the edge, no chip down to a letter', { 1100: c11, 1440: c14 })
 
+    // Opened in a window that size, not made that size with it open.
+    {
+      const small = await page(b, kit.url, { width: 1100, height: 760, window: kit.windowSecret })
+      await open(small.p, id)
+      const wide = async () => small.p.locator('.mt-view .pane-titles').evaluate((e) => e.clientWidth)
+      ok(!!(await until(async () => (await wide()) >= 140, 6000)), 'opened at 1100, its name has room straight away', await wide())
+      await small.ctx.close()
+    }
+
     // ---------- One whose summary failed ----------
     await open(p, bad.id)
     const says = await until(async () => { const t = await p.locator('.mt-sumerr').innerText({ timeout: 500 }).catch(() => ''); return /couldn't be written/.test(t) && t }, 10000)

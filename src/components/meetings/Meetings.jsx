@@ -1083,13 +1083,16 @@ export function MeetingPage({ id, onBack }) {
     setTighter(false)
     setAiUp(false)
     if (!title || typeof ResizeObserver === 'undefined') return
+    // (Looked at again once the views are icons: a name still at its narrowest hasn't changed its
+    // width, so nothing else says so.)
+    let again = 0
     const look = phone ? phoneViews : () => {
       const w = head.clientWidth
       if (!w) return
       // Who was there, readable under the name, comes before the views' words too: they have icons.
       const who = title.querySelector('.mt-people > span')
       const room = Math.max(TITLE_ROOM, who ? who.getBoundingClientRect().left - title.getBoundingClientRect().left + Math.min(WHO_ROOM, who.scrollWidth) + 8 : 0)
-      if (!tightAt.current && title.clientWidth < room) { tightAt.current = w + room - title.clientWidth; setTight(true); return }
+      if (!tightAt.current && title.clientWidth < room) { tightAt.current = w + room - title.clientWidth; setTight(true); again = requestAnimationFrame(look); return }
       if (tightAt.current && w >= tightAt.current) { tightAt.current = 0; setTight(false) }
       // The name itself, without its icon: Resume recording's words give way to it before the views' do.
       const name = title.querySelector('.pane-titles')?.clientWidth ?? TITLE_ROOM
@@ -1098,7 +1101,7 @@ export function MeetingPage({ id, onBack }) {
     const ro = new ResizeObserver(look)
     ro.observe(head)
     ro.observe(title)
-    return () => ro.disconnect()
+    return () => { ro.disconnect(); cancelAnimationFrame(again) }
   }, [loaded, phone, phoneViews])
   // Voices in a room: whether they can be told apart here, and Who spoke's answer once it's done.
   const { data: vst } = usePoll(data ? '/meetings/voices' : null, 60_000)
