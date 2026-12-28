@@ -35,6 +35,7 @@ import { zone } from './kept.js'
 import { CLAUDE_EDITS, codexPatches, codexChanges, codexFailed } from './edits.js'
 import { isCode, itemStep, shellLine } from './codexcode.js'
 import * as made from './made.js'
+import * as found from './findread.js'
 import { adapter } from './agents.js'
 import * as accounts from './accounts.js'
 import * as consult from './consult.js'
@@ -166,7 +167,7 @@ export function noteSent(paneId, text) {
 // world's clock (UTC): its days are made from slots as they're asked for (daysOf), never kept, so in
 // another time zone they're that zone's. made, touched: what it finished and the files it changed
 // (made.js); halted: the five minutes you stopped it in, or turned down what it asked to do.
-const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, wrote: {}, made: made.nothing(), touched: {}, halted: {}, you: 0, prompts: [], reply: '', tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null })
+const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, wrote: {}, made: made.nothing(), touched: {}, halted: {}, you: 0, prompts: [], reply: '', tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null, found: found.nothing() })
 function tick(s, ts, prev) {
   const t = Date.parse(ts)
   if (!Number.isFinite(t)) return prev
@@ -194,6 +195,7 @@ const ask = (s, text, ts) => {
   s.you++
   const at = Date.parse(ts)
   if (Number.isFinite(at)) more(s, 'wrote', Math.floor(at / STEP_MS), 1)
+  found.said(s.found, at, text)
   const t = clip(text, 220)
   if (s.prompts.length < 3) s.prompts.push(t)
   else s.prompts[3] = t // the first three and the latest
@@ -257,6 +259,9 @@ async function readClaude(file) {
   const pending = new Map() // edit call id -> its file, until the result says it ran
   const ran = new Map() // and a command or tool that may finish something (made.js) -> { cmd } or { tool }
   const counted = new Set() // one reply is logged once per part, each with the same usage
+  const asked = new Map() // a question's call id -> when, and what it asked
+  let last = '' // its last words, whole
+  let first = 0 // your first message, in tokens, near enough
   let no = NaN // when you last turned something down
   let prev = null
   await lines(file, (line) => {
@@ -269,7 +274,9 @@ async function readClaude(file) {
     }
     let e
     try { e = JSON.parse(line) } catch { return }
+    if (e.type === 'system' && e.subtype === 'compact_boundary' && !e.isSidechain) { found.packed(s.found, Date.parse(e.timestamp), e.compactMetadata?.preTokens, e.compactMetadata?.postTokens); return }
     if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain) return
+    const now = Date.parse(e.timestamp)
     if (e.timestamp) prev = tick(s, e.timestamp, prev)
     if (!s.cwd && e.cwd) s.cwd = e.cwd
     if (e.isMeta || e.isCompactSummary) return
@@ -280,12 +287,17 @@ async function readClaude(file) {
         if (b.type !== 'tool_result') continue
         if (pending.has(b.tool_use_id)) { if (!b.is_error) { const f = pending.get(b.tool_use_id); edited.add(f); made.touch(s, f, slotOf(e.timestamp)) } pending.delete(b.tool_use_id) }
         const did = ran.get(b.tool_use_id)
-        if (!b.is_error && !did) continue
+        const q = asked.get(b.tool_use_id)
+        const clash = line.includes('CONFLICT (')
+        if (!b.is_error && !did && !q && !clash) continue
         const out = typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x) => x.text || '').join(' ') : ''
         ran.delete(b.tool_use_id)
+        if (q) { asked.delete(b.tool_use_id); if (!b.is_error) found.answered(s.found, q, now, e.toolUseResult?.answers, out) }
+        if (clash) found.conflicts(s.found, now, out)
+        if (!b.is_error && !did) continue
         if (!b.is_error) finish(s, did.tool ? made.tooled(did.tool, out, b.tool_use_id) : made.finished(did.cmd, out, b.tool_use_id), e.timestamp)
         else if (/doesn't want to proceed|tool use was rejected/i.test(out)) { s.declined++; halt(s, e.timestamp); no = Date.parse(e.timestamp) }
-        else s.failed++
+        else { s.failed++; found.wall(s.found, now, out) }
       }
       const t = unpaste(text).trim()
       if (!t || NOISE.test(t)) return
@@ -295,15 +307,20 @@ async function readClaude(file) {
         s.stopped++
         return
       }
+      if (!s.you) first = Math.ceil(t.length / 4)
+      last = ''
       ask(s, t, e.timestamp)
       return
     }
+    if (e.error === 'rate_limit' || e.isApiErrorMessage) { if (Array.isArray(c)) found.limit(s.found, now, c.map((b) => b.text || '').join('')); return }
     if (e.message?.model && e.message.model !== '<synthetic>') s.model = e.message.model
     const u = e.message?.usage
     const id = e.message?.id && `${e.message.id}:${e.requestId || ''}`
     if (u && !(id && counted.has(id))) {
       if (id) counted.add(id)
-      s.tokens += (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0)
+      const all = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0)
+      s.tokens += all
+      found.reply(s.found, now, all, first)
     }
     if (!Array.isArray(c)) return
     for (const b of c) {
@@ -313,9 +330,11 @@ async function readClaude(file) {
         if (p) { if (b.id) pending.set(b.id, p); else { edited.add(p); made.touch(s, p, slotOf(e.timestamp)) } }
         else if (b.id && b.name === 'Bash' && made.telling(b.input?.command)) ran.set(b.id, { cmd: b.input.command })
         else if (b.id && made.tool(b.name)) ran.set(b.id, { tool: b.name })
-      } else if (b.type === 'text' && b.text?.trim()) s.reply = clip(b.text, 200)
+        else if (b.id && b.name === 'AskUserQuestion' && Array.isArray(b.input?.questions)) asked.set(b.id, { at: now, questions: b.input.questions.map((x) => String(x?.question || '')).filter(Boolean).slice(0, 4) })
+      } else if (b.type === 'text' && b.text?.trim()) { s.reply = clip(b.text, 200); last = b.text }
     }
   })
+  s.found.left = found.leftAt(last)
   for (const p of pending.values()) { edited.add(p); if (s.end) made.touch(s, p, Math.floor(s.end / STEP_MS)) } // no result logged yet: it's still running
   s.files = edited.size
   return s
@@ -355,7 +374,9 @@ async function readCodex(file, after = null, parent = null) {
     if (after != null && Date.parse(e.timestamp) <= after) return
     if (e.timestamp) prev = tick(s, e.timestamp, prev)
     if (e.type === 'event_msg' && p.type === 'turn_aborted') { s.stopped++; if (p.reason !== 'replaced') halt(s, e.timestamp); return }
-    if (e.type === 'event_msg' && p.type === 'token_count') { s.tokens += p.info?.last_token_usage?.total_tokens || 0; return }
+    if (e.type === 'event_msg' && p.type === 'token_count') { const all = p.info?.last_token_usage?.total_tokens || 0; s.tokens += all; found.reply(s.found, Date.parse(e.timestamp), all); return }
+    if (e.type === 'compacted' || (e.type === 'event_msg' && p.type === 'context_compacted')) { const t = Date.parse(e.timestamp); if (!(t - (s.found.packed.at(-1)?.[0] || 0) < 60_000)) found.packed(s.found, t); return }
+    if (e.type === 'event_msg' && p.type === 'error') { found.limit(s.found, Date.parse(e.timestamp), String(p.message || '')); return }
     if (e.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'FileChange') {
       if (patches.has(p.item.id)) return // (one with a call of its own)
       steps = true
@@ -432,8 +453,8 @@ function codexFiles(since) {
 
 // Each log is read once: what it said is kept until the file changes (or how it's read does: V).
 const CACHE = () => path.join(DIR(), 'sessions.json')
-const V = 7
-const BEFORE = 6 // the one before: its numbers still open the page, without what was finished, until the logs are read again
+const V = 8
+const BEFORE = 7 // the one before: its numbers still open the page, without what findings go by, until the logs are read again
 async function readAll(since) {
   const kept = readJSON(CACHE(), {})
   const cache = kept.v === V && kept.files && typeof kept.files === 'object' ? kept.files : {}
@@ -493,7 +514,7 @@ const dayless = (s) => s.fromBridge && !Object.keys(s.days || {}).length
 async function gather(since) {
   const from = day(since)
   const seen = new Map()
-  const all = (await readAll(since)).map((s) => ({ ...s, days: daysOf(s.slots, seen), slots: { ...s.slots }, wrote: { ...s.wrote }, halted: { ...s.halted }, touched: { ...s.touched }, made: { c: { ...s.made?.c }, o: { ...s.made?.o }, m: { ...s.made?.m } }, prompts: [...s.prompts] }))
+  const all = (await readAll(since)).map((s) => ({ ...s, days: daysOf(s.slots, seen), slots: { ...s.slots }, wrote: { ...s.wrote }, halted: { ...s.halted }, touched: { ...s.touched }, made: { c: { ...s.made?.c }, o: { ...s.made?.o }, m: { ...s.made?.m } }, prompts: [...s.prompts], found: found.copy(s.found) }))
   // Each log's active time by account ('?': not known), from its own conversation's record.
   const who = Object.fromEntries(['claude', 'codex'].filter((k) => accounts.supports(k)).map((k) => [k, attributor(k)]))
   const fromMs = new Date(`${from}T00:00`).getTime()
@@ -515,6 +536,7 @@ async function gather(since) {
     if (r === s) continue
     for (const k of ['days', 'slots', 'wrote', 'halted']) for (const [at, v] of Object.entries(s[k] || {})) more(r, k, at, v)
     for (const k of ['c', 'o', 'm']) r.made[k] = { ...s.made[k], ...r.made[k] }
+    if (r.found) found.join(r.found, s.found)
     for (const [f, at] of Object.entries(s.touched)) r.touched[f] = [...(r.touched[f] || []), ...at]
     for (const k of ['you', 'tools', 'files', 'failed', 'declined', 'stopped', 'tokens']) r[k] += s[k]
     if (r.acct) for (const [id, ms] of Object.entries(s.acct || {})) r.acct[id] = (r.acct[id] || 0) + ms

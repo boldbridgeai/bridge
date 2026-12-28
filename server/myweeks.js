@@ -140,6 +140,42 @@ export function month(b, now = Date.now()) {
   first.setHours(0, 0, 0, 0)
   return { ...numbers.week({ ...b.all, open: null }, plusDays(first, 1 - DAYS), now, DAYS), today: day(now), before: null }
 }
+// Every week there's anything to say of, oldest first: the ones kept, the last four from the logs where
+// they weren't (the record is off, or they're not kept yet), last week and this one.
+function weeksOf(b, now) {
+  const by = new Map(b.past.map((w) => [w.from, w]))
+  const mon = mondayOf(now)
+  for (let i = 4; i > 1; i--) {
+    const m = plusDays(mon, -7 * i)
+    if (by.has(day(m)) || now - m.getTime() > DAYS * 864e5) continue
+    const w = numbers.week({ ...b.all, open: null }, m, now)
+    if (!numbers.empty(w)) by.set(w.from, w)
+  }
+  for (const w of [b.last, b.now]) by.set(w.from, w)
+  return [...by.values()].sort((x, y) => (x.from < y.from ? -1 : 1))
+}
+// The numbers under the findings, for the days asked for: the last 7 and 30 from the logs, a column a
+// day; 90 and a year from the weeks kept, a column a week (weekly), as far back as they go.
+export function over(b, now = Date.now()) {
+  const first = new Date(now)
+  first.setHours(0, 0, 0, 0)
+  const days = (n) => ({ ...numbers.week({ ...b.all, open: null }, plusDays(first, 1 - n), now, n), today: day(now) })
+  const long = (n) => {
+    const from = day(plusDays(first, 1 - n))
+    const weeks = weeksOf(b, now).filter((w) => w.to >= from)
+    const total = (f) => weeks.reduce((a, w) => a + (f(w) || 0), 0)
+    const each = (f) => weeks.map((w) => f(w) || 0)
+    const all = (f) => { const o = {}; for (const w of weeks) for (const [k, v] of Object.entries(f(w) || {})) o[k] = Array.isArray(v) ? v.map((x, i) => x + (o[k]?.[i] || 0)) : (o[k] || 0) + v; return o }
+    const done = (k) => each((w) => (w.done?.[k] || []).reduce((x, y) => x + y, 0))
+    return {
+      v: 1, from: weeks[0]?.from || from, to: day(now), weekly: weeks.map((w) => w.from), today: day(now), you: { min: null, kept: 'none' }, did: null,
+      agents: { ms: total((w) => w.agents.ms), daily: each((w) => w.agents.ms), tools: all((w) => w.agents.tools), places: all((w) => w.agents.places), waitPlaces: all((w) => w.agents.waitPlaces), sessions: total((w) => w.agents.sessions), waiting: total((w) => w.agents.waiting), asks: total((w) => w.agents.asks) },
+      away: { ms: total((w) => w.away.ms), daily: each((w) => w.away.ms) }, meetings: b.met ? { n: total((w) => w.meetings?.n), seconds: total((w) => w.meetings?.seconds) } : null,
+      done: { opened: done('opened'), merged: done('merged'), commits: done('commits'), stopped: done('stopped'), files: total((w) => w.done?.files), places: all((w) => w.done?.places) },
+    }
+  }
+  return { 7: days(7), 30: days(30), 90: long(90), 365: long(365) }
+}
 // Your year, a day at a time, from the weeks (both's): your agents' time and yours (ms), and meetings'
 // (met: each day's, or null with Meeting Insights off). Only the days with something in them.
 const YEAR = 372 * 864e5
@@ -151,7 +187,7 @@ function byDay(spans, now) {
 export function year(b, now = Date.now()) {
   const agents = {}, you = {}
   const from = day(now - YEAR)
-  for (const w of new Map([...b.past, b.last, b.now].map((x) => [x.from, x])).values()) {
+  for (const w of weeksOf(b, now)) {
     const mon = new Date(`${w.from}T00:00`)
     for (let i = 0; i < 7; i++) {
       const d = day(plusDays(mon, i))

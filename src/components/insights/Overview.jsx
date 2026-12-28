@@ -6,13 +6,13 @@ import { openToKeep, memoryTab } from '../memory/open.js'
 import { openMeetings } from '../meetings/recording.jsx'
 import { usePersisted } from '../layout.jsx'
 import { fmtTokens } from '../Usage.jsx'
-import { headline, fresh } from '../../../shared/headline.js'
+import { fresh } from '../../../shared/headline.js'
 import { Days, time } from './charts.jsx'
 import { said, actOf, going, unit, FOCUS } from './coach.js'
-import { say } from './headline.js'
 import { IN_MORE } from './open.js'
-import { Bar, Menu, Headline, Tiles, Tile, Part, Rows, More, Empty } from './parts.jsx'
-import { PERIODS, defaultWeek, range, num } from './week.js'
+import { Menu, Numbers, Part, Rows, More, Empty } from './parts.jsx'
+import Findings, { useFindings } from './Findings.jsx'
+import { defaultWeek, range, num, useSpan } from './week.js'
 import OverviewMore from './OverviewMore.jsx'
 import YearMap, { ymd } from './YearMap.jsx'
 
@@ -40,26 +40,17 @@ export function Trouble({ list }) {
 
 // ---------- The numbers ----------
 const COUNTS = [['merged', tx('Pull requests merged')], ['opened', tx('Pull requests opened')], ['commits', tx('Commits')], ['files', tx('Files changed')]]
-const sessions = (n) => (n === 1 ? t('{n} session', { n }) : t('{n} sessions', { n: num(n) }))
-// Four at most, the ones that say something: what was finished, how long agents worked, how much of it on
-// their own, and what they waited for. The headline's own number isn't said twice when there are others.
-function numbers(w, which, top) {
-  const was = (now, before, show) => (!before || which === 'month' ? null : which === 'now' ? t('{was} by now last week', { was: show(before) }) : t('{was} the week before', { was: show(before) }))
+// The ones there's something of: what was finished, how long agents worked, how much of it on their own,
+// what they waited for, and meetings.
+function numbers(w) {
   const d = w.done
-  const made = d ? COUNTS.filter(([k]) => d[k] > 0).filter(([k], i, all) => !(k === 'opened' && all.some(([x]) => x === 'merged'))) : []
-  const places = (k) => w.projects.filter((p) => p.name && p.done[k] > 0).length
-  const list = [
-    ...made.map(([k, label]) => ({ id: k, label: t(label), value: num(d[k]), sub: was(d[k], w.before?.done?.[k], num) || (places(k) > 1 ? t('in {n} projects', { n: places(k) }) : null) })),
-    w.agents.ms > 0 && { id: 'worked', label: t('Agents worked'), value: time(w.agents.ms), sub: was(w.agents.ms, w.before?.ms, time) || sessions(w.agents.sessions) },
-    w.away.ms > 60000 && { id: 'away', label: t('While you were away'), value: time(w.away.ms), sub: w.agents.ms > 0 ? t('{pct}% of their time', { pct: Math.min(100, Math.round((w.away.ms / w.agents.ms) * 100)) }) : null },
-    w.agents.waiting >= 60000 && { id: 'waited', label: t('Waited for answers'), value: time(w.agents.waiting), sub: w.agents.asks === 1 ? t('asked once') : t('asked {n} times', { n: num(w.agents.asks) }) },
+  return [
+    ...COUNTS.filter(([k]) => d?.[k] > 0).filter(([k], i, all) => !(k === 'opened' && all.some(([x]) => x === 'merged'))).slice(0, 2).map(([k, label]) => ({ id: k, label: t(label), value: num(d[k]) })),
+    w.agents.ms > 0 && { id: 'worked', label: t('Agents worked'), value: time(w.agents.ms), sub: w.agents.sessions === 1 ? t('{n} session', { n: 1 }) : t('{n} sessions', { n: num(w.agents.sessions) }) },
+    w.away.ms > 60000 && { id: 'away', label: t('While you were away'), value: time(w.away.ms) },
+    w.agents.waiting >= 60000 && { id: 'waited', label: t('Waited for answers'), value: time(w.agents.waiting), sub: t('agents run in Bridge AI') },
     w.meetings?.n > 0 && { id: 'met', label: t('Meetings'), value: num(w.meetings.n), sub: time(w.meetings.seconds * 1000) },
   ].filter(Boolean)
-  const rest = list.filter((x) => x.id !== (top === 'held' ? 'waited' : top))
-  const from = rest.length >= 3 ? rest : list
-  // (At most two of what was finished, so there's room for the rest.)
-  const finished = from.filter((x) => COUNTS.some(([k]) => k === x.id)).slice(0, 2)
-  return [...finished, ...from.filter((x) => !COUNTS.some(([k]) => k === x.id))].slice(0, 4)
 }
 
 const daysOf = (w) => { const out = []; for (let d = new Date(`${w.from}T12:00`); ymd(d) <= w.to; d.setDate(d.getDate() + 1)) out.push(ymd(d)); return out }
@@ -220,14 +211,16 @@ function Welcome({ updating }) {
 // Your Week), null until it's in. at: a part asked for, once: { s }.
 export default function Overview({ you, data, at, onData, onChanged, refresh, setFast, onShare }) {
   const first = fresh(you)
-  const [which, setWhich] = useState(null) // null: the one it opens at (defaultWeek)
+  const [span, setSpan] = useSpan()
+  const found = useFindings()
+  const [newer, setNewer] = useState(null)
+  useEffect(() => { setNewer(null) }, [found.data])
   const [more, setMore] = useState(() => IN_MORE.has(at?.s))
-  useEffect(() => { if (IN_MORE.has(at?.s)) setMore(true); if (at?.s === 'week') setWhich('last') }, [at])
-  const period = which || (first === 'few' ? 'now' : defaultWeek({ now: { sessions: you.now.agents.sessions } }))
-  const w = you[period] || you.last
-  const week = period === 'month' ? null : data?.week?.[period]
+  useEffect(() => { if (IN_MORE.has(at?.s)) setMore(true) }, [at])
+  const w = you.spans?.[span] || you.month
   const go = (s) => { setMore(true); setTimeout(() => document.querySelector(`.ip [data-section="${s}"]`)?.scrollIntoView({ block: 'start' }), 60) }
-  const inMore = <OverviewMore you={you} w={w} which={period} data={data} refresh={refresh} setFast={setFast} onChanged={onChanged} bare={!!first} />
+  const share = defaultWeek({ now: { sessions: you.now.agents.sessions } })
+  const inMore = <OverviewMore you={you} w={you.month} which="month" data={data} refresh={refresh} setFast={setFast} onChanged={onChanged} bare={!!first} />
   if (first === 'none') {
     return <>
       <Trouble list={you.trouble} />
@@ -235,33 +228,28 @@ export default function Overview({ you, data, at, onData, onChanged, refresh, se
       <More what={t('The record of your time')} open={more} setOpen={setMore}>{inMore}</More>
     </>
   }
-  const dates = daysOf(w)
-  const tiles = numbers(w, period, headline(w).top?.id)
-  const head = say(w, period, tiles.map((x) => x.id))
+  const dates = w.weekly || daysOf(w)
   return <>
-    <Bar choices={PERIODS} value={period} onPick={setWhich} range={`${range(w)}${period === 'now' ? ` · ${t('so far')}` : ''}`}>
-      {week?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(period)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}
+    <Trouble list={you.trouble} />
+    {found.error && !found.data ? <p className="error-text small" role="alert">{found.error}</p> : <Findings data={newer || found.data} tab="work" most={4} elsewhere={[['usage', tx('Usage')], ['meetings', tx('Meetings')]]} onData={setNewer} />}
+    <Numbers range={span} onRange={setSpan} dates={range(w)} figures={numbers(w)} end={<>
+      {data?.week?.[share]?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(share)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}
       <Menu label={t('Insights options')} items={[
         { label: t('Write It Up'), icon: 'sparkle', run: () => go('writeup') },
         { label: t('Monday\'s Notification'), icon: 'bell', run: () => settings('notifications') },
         { label: t('The Record of Your Time'), icon: 'clock', run: () => go('record') },
       ]} />
-    </Bar>
-    <Trouble list={you.trouble} />
-    <Headline id={head?.id || 'quiet'} more={head?.under || (head ? null : t('What they finish shows here as they work.'))}>
-      {head ? head.text : period === 'last' ? t('Your agents had last week off.') : period === 'now' ? t('Nothing from your agents yet this week.') : t('Nothing from your agents in the last 30 days.')}
-    </Headline>
-    {tiles.length > 0 && <Tiles>{tiles.map((x) => <Tile key={x.id} stat={x.id} label={x.label} value={x.value} sub={x.sub} />)}</Tiles>}
-    {w.agents.ms > 0 && (
-      <Part id="days" title={t('Agents at Work')}>
-        <Days dates={dates} today={w.today} label={dates.length > 7 ? t('Hours a day, over the last 30 days') : t('Hours a day')} parts={[{ key: 'away', label: t('While you were away'), values: w.away.daily }, { key: 'there', label: t('With you there'), values: w.agents.daily.map((v, i) => Math.max(0, v - w.away.daily[i])) }]} />
-      </Part>
-    )}
-    <Worth data={you} onData={onData} />
-    <Projects w={w} />
-    {first === 'few'
-      ? <Empty id="few" className="quiet" title={t('More shows here as the days add up')} action={<button type="button" className="btn small" onClick={start}><Icon name="agent-plus" size={12} /> {t('Start an Agent')}</button>}><p className="muted small">{t('After a week: this week beside last. After a few: your year, how things change, and what\'s worth trying.')}</p></Empty>
-      : <YourYear year={you.year} />}
-    <More what={t('Time saved, where you worked from, each week, a write-up')} open={more} setOpen={setMore}>{inMore}</More>
+    </>}>
+      {w.agents.ms > 0 && (
+        <Part id="days" title={t('Agents at Work')}>
+          <Days dates={dates} weekly={!!w.weekly} today={w.today} label={w.weekly ? t('Hours a week') : t('Hours a day')} parts={[{ key: 'away', label: t('While you were away'), values: w.away.daily }, { key: 'there', label: t('With you there'), values: w.agents.daily.map((v, i) => Math.max(0, v - w.away.daily[i])) }]} />
+        </Part>
+      )}
+      {w.projects.filter((p) => p.name).length > 1 && <Projects w={w} />}
+      {first === 'few'
+        ? <Empty id="few" className="quiet" title={t('More shows here as the days add up')} action={<button type="button" className="btn small" onClick={start}><Icon name="agent-plus" size={12} /> {t('Start an Agent')}</button>} />
+        : <YourYear year={you.year} />}
+    </Numbers>
+    <More what={t('Things to keep an eye on, time saved, each week, a write-up')} open={more} setOpen={setMore}><Worth data={you} onData={onData} />{inMore}</More>
   </>
 }

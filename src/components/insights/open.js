@@ -11,7 +11,7 @@ export const PLACES = {
   overview: ['overview'], you: ['overview'], agents: ['overview'], week: ['overview'], meetings: ['meetings'], usage: ['usage'],
   better: ['overview', 'better'], learned: ['overview', 'learned'], writeup: ['overview', 'writeup'], record: ['overview', 'record'],
 }
-export const IN_MORE = new Set(['learned', 'writeup', 'record'])
+export const IN_MORE = new Set(['better', 'learned', 'writeup', 'record'])
 export const placeOf = (at) => (at && Object.hasOwn(PLACES, at) ? PLACES[at] : ['overview'])
 export function openInsights(at = null) {
   const section = at && Object.hasOwn(PLACES, at) ? at : null

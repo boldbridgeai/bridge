@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import AgentMark from './settings/agentMark.jsx'
 import { usePersisted } from './layout.jsx'
 import { Updated } from './Trackers.jsx'
@@ -8,8 +8,9 @@ import { acctColor, NOT_KNOWN } from './AccountMenu.jsx'
 import UsageEverywhere from './UsageEverywhere.jsx'
 import { Unread, Behind } from './UsageUnread.jsx'
 import YearMap from './insights/YearMap.jsx'
-import { Bar, Headline, Tiles, Tile, Part, Pick, Rows, Columns, More, Empty, longDay } from './insights/parts.jsx'
-import { range as between } from './insights/week.js'
+import { Numbers, Part, Pick, Rows, Columns, More, Empty, longDay } from './insights/parts.jsx'
+import Findings, { useFindings } from './insights/Findings.jsx'
+import { range as between, useSpan } from './insights/week.js'
 import { useFeature } from '../trials.js'
 import { namesFor } from '../models.js'
 import { t, tx, locale } from '../i18n/index.js'
@@ -25,7 +26,6 @@ const fmtNum = (n) => (n >= 1e4 ? fmtTokens(n) : Math.round(n).toLocaleString())
 const compact = (n) => new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 const at = (s) => new Date(`${s}T12:00`)
 const fmtDate = (s, o = { month: 'short', day: 'numeric' }) => at(s).toLocaleDateString(locale(), o)
-const RANGES = [['7', tx('7 days')], ['30', tx('30 days')], ['90', tx('90 days')], ['365', tx('Year')]]
 const WEEKDAYS = [tx('Mon'), tx('Tue'), tx('Wed'), tx('Thu'), tx('Fri'), tx('Sat'), tx('Sun')]
 const AGENTS = [['all', tx('Claude and Codex')], ['claude', 'Claude'], ['codex', 'Codex']]
 
@@ -94,28 +94,12 @@ function Days({ days, metric, names, models }) {
     cols={rows.map((r) => ({ key: r.date, tick: fmtDate(r.date), name: weekly ? t('Week of {date}', { date: fmtDate(r.date) }) : longDay(r.date), values: [r[metric]], r }))} />
 }
 
-const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
-// The headline, by rules, the first that's true: a quarter more tokens than the days before, or a quarter
-// fewer; one model with 60% or more; one project with half or more; else how many there were. Under it,
-// the next two of them. only: what a model or project picked is called, whose numbers these are then.
-function headline({ tokens, was, days, model, project, only }) {
-  const when = days === '365' ? t('in the last year') : t('in the last {n} days', { n: days })
-  const n = fmtTokens(tokens)
-  if (only) return { id: 'only', text: t('{name} used {n} tokens {when}.', { name: only, n, when }), under: null }
-  const all = t('Your agents used {n} tokens {when}.', { n, when })
-  const facts = [
-    was > 0 && Math.abs(tokens - was) >= was * 0.25 && { id: 'change', text: all, small: tokens > was ? t('Up from {was} in the {days} days before.', { was: fmtTokens(was), days }) : t('It was {was} in the {days} days before.', { was: fmtTokens(was), days }) },
-    model?.of > 1 && model.pct >= 60 && { id: 'model', text: t('{model} used {pct}% of your tokens {when}.', { model: model.name, pct: model.pct, when }), small: t('{pct}% went to {model}.', model) },
-    project?.of > 1 && project.pct >= 50 && { id: 'project', text: t('{project} used {pct}% of your tokens {when}.', { project: project.name, pct: project.pct, when }), small: t('{pct}% went to {project}.', { pct: project.pct, project: project.name }) },
-  ].filter(Boolean)
-  const top = facts[0] || { id: 'count', text: all }
-  return { id: top.id, text: top.text, under: [...(top.id === 'change' ? [top.small] : []), ...facts.filter((x) => x !== top).map((x) => x.small)].slice(0, 2).join(' ') || null }
-}
-
 export default function UsageStats() {
   const [provider, setProvider] = usePersisted('cc-stats-agent', 'all')
-  const [saved, setRange] = usePersisted('cc-stats-range', '30')
-  const range = RANGES.some(([v]) => v === String(saved)) ? String(saved) : '365' // (6M and All until 3.31)
+  const [range, setRange] = useSpan()
+  const found = useFindings()
+  const [newer, setNewer] = useState(null)
+  useEffect(() => { setNewer(null) }, [found.data])
   const [metric, setMetric] = usePersisted('cc-stats-metric', 'tokens')
   const [trendMetric, setTrendMetric] = usePersisted('cc-stats-trend', 'tokens')
   const [model, setModel] = useState('all')
@@ -158,35 +142,28 @@ export default function UsageStats() {
   const filtered = model !== 'all' || project !== 'all'
   const only = [model !== 'all' && names[model], project !== 'all' && data?.projects?.find((p) => p.id === project)?.name].filter(Boolean).join(' · ')
   const clear = () => { setModel('all'); setProject('all') }
-  const top = (list, name) => (list[0] ? { name: name(list[0].k), pct: pct(list[0].tokens, view.tokens), of: list.length } : null)
-  const head = view?.tokens > 0 ? headline({ tokens: view.tokens, was: view.was, days: range, only, model: top(view.byModel, (k) => names[data.models[k]]), project: top(view.byProject, (k) => data.projects[k].name) }) : null
   const any = view?.all.some((d) => d.tokens > 0 || d.messages > 0)
   const trend = METRICS[trendMetric] || METRICS.tokens
   const every = everywhere && <UsageEverywhere days={Math.min(90, Number(range))} capped={Number(range) > 90} />
   return (
     <div className="ustats in-page">
-      <Bar choices={RANGES} value={range} onPick={setRange} range={view?.days.length ? between({ from: view.days[0].date, to: view.days.at(-1).date }) : null}>
-        <Pick value={provider} onPick={(p) => { setProvider(p); clear() }} label={t('Agent')} choices={AGENTS.map(([p, label]) => [p, t(label)])} />
-        <Updated data={data} onRefresh={() => refresh('?refresh=1')} />
-      </Bar>
+      {!(view && !any) && <Findings data={newer || found.data} tab="usage" onData={setNewer} />}
       {error && <Unread error={error} code={errorCode} onRetry={() => refresh('?refresh=1')} />}
       {view && !error && <Behind data={data} onRetry={() => refresh('?refresh=1')} />}
       {!view && !error && <div className="skeleton-rows"><div /><div /><div /></div>}
       {view && !any && <Empty id="usage" icon="gauge" title={t('No tokens to add up yet')}><p className="muted small">{t('What Claude Code and Codex use shows here as they work: by day, model and project, with what it would cost at API prices.')}</p></Empty>}
       {view && any && (
         <>
-          <Headline id={head?.id || 'quiet'} more={head?.under}>{head ? head.text : t('No tokens in these days.')}</Headline>
+          <Numbers range={range} onRange={setRange} dates={view.days.length ? between({ from: view.days[0].date, to: view.days.at(-1).date }) : null}
+            end={<><Pick value={provider} onPick={(p) => { setProvider(p); clear() }} label={t('Agent')} choices={AGENTS.map(([p, label]) => [p, t(label)])} /><Updated data={data} onRefresh={() => refresh('?refresh=1')} /></>}
+            figures={view.tokens > 0 ? [
+              { id: 'tokens', label: t('Tokens'), value: fmtTokens(view.tokens), sub: view.was ? t('{was} the {days} days before', { was: fmtTokens(view.was), days: range }) : null },
+              { id: 'cost', label: t('Cost at API prices'), value: fmtCost(view.cost), sub: t('not your bill'), why: t('What these tokens would cost through an API key. A plan is paid by the month instead.') },
+              { id: 'day', label: t('A day, on average'), value: fmtTokens(view.tokens / view.days.length) },
+              view.busiest?.tokens > 0 && { id: 'busiest', label: t('Busiest day'), value: longDay(view.busiest.date), sub: fmtTokens(view.busiest.tokens) },
+            ] : []}>
           {filtered && <p className="in-only small" role="status">{t('Showing {name} only', { name: only })} <button type="button" className="link-btn" onClick={clear}>{t('Show everything')}</button></p>}
-          {view.tokens > 0 && (
-            <Tiles className="us-tiles-top">
-              <Tile stat="tokens" label={t('Tokens')} value={fmtTokens(view.tokens)} sub={view.was ? t('{was} the {days} days before', { was: fmtTokens(view.was), days: range }) : null} />
-              <Tile stat="cost" label={t('Cost at API prices')} value={fmtCost(view.cost)} sub={t('not your bill')} why={t('What these tokens would cost through an API key. A plan is paid by the month instead.')} />
-              {counts && !filtered && view.sessions > 0
-                ? <Tile stat="sessions" label={t('Sessions')} value={fmtNum(view.sessions)} sub={t('{n} messages', { n: fmtNum(view.messages) })} />
-                : <Tile stat="day" label={t('A day, on average')} value={fmtTokens(view.tokens / view.days.length)} sub={fmtCost(view.cost / view.days.length)} />}
-              {view.busiest?.tokens > 0 && <Tile stat="busiest" label={t('Busiest day')} value={fmtTokens(view.busiest.tokens)} sub={longDay(view.busiest.date)} />}
-            </Tiles>
-          )}
+          {!view.tokens && <p className="muted small">{t('No tokens in these days.')}</p>}
           {view.tokens > 0 && (
             <Part id="days" title={view.days.length > 120 ? t('Week by Week') : t('Day by Day')} end={<Pick value={trendMetric} onPick={setTrendMetric} label={t('Which figure')} choices={['tokens', 'cost'].map((k) => [k, t(METRICS[k].label)])} />}>
               <Days days={view.days} metric={trendMetric === 'cost' ? 'cost' : 'tokens'} names={names} models={data.models} />
@@ -222,6 +199,7 @@ export default function UsageStats() {
             <Heatmap days={view.all} metric={heat} tokensFrom={data.tokensFrom} />
             {filtered && !METRICS[heat].filtered && <p className="muted small">{t("Messages and sessions aren't split by model or project, so they show everything.")}</p>}
           </Part>
+          </Numbers>
           <More what={everywhere ? t('Every provider, days of the week, where the numbers come from') : t('Days of the week, where the numbers come from')} open={more} setOpen={setMore}>
             {every}
             {view.tokens > 0 && view.days.length >= 14 && (

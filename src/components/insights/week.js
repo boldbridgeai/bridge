@@ -1,9 +1,16 @@
 import { locale, t, tx } from '../../i18n/index.js'
+import { usePersisted } from '../layout.jsx'
 
 // The week's recap as Insights, Home's tile and the share card say it (server/insights.js recapOf:
 // { last, now }, each { from, to, sessions, hours, projects, tools, top, daily, before }).
 
 export const PERIODS = [['now', tx('This week')], ['last', tx('Last week')], ['month', tx('30 days')]]
+// The days the numbers are of, in all three tabs: picked in one, it's the others' too.
+export const SPANS = [['7', tx('7 days')], ['30', tx('30 days')], ['90', tx('90 days')], ['365', tx('Year')]]
+export function useSpan() {
+  const [v, set] = usePersisted('cc-insights-range', '30')
+  return [SPANS.some(([id]) => id === String(v)) ? String(v) : '30', set]
+}
 // The week it opens at: last week on Monday and Tuesday (its recap is news then) or while this week
 // has nothing yet, else this week so far.
 export function defaultWeek(week, now = new Date()) {

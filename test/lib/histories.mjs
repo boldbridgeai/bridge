@@ -1,0 +1,210 @@
+// Two people's last month with their agents, made up, for Insights' findings (suites/insights-findings.mjs):
+// the logs Claude Code and Codex would have written, which account ran what, and the meetings' notes, in
+// a kit's own folders. The same every time but for the days, which count back from now.
+//   heavy: one folder, one agent, two accounts, long conversations, few meetings.
+//   many: six projects, three agents, a meeting a day.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const MIN = 60000, H = 3600000
+const NOW = Date.now()
+const at = (ago, h, m = 0) => { const d = new Date(NOW); d.setDate(d.getDate() - ago); d.setHours(h, m, 0, 0); return +d }
+const json = (f, x) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(x)) }
+// The same numbers every run (mulberry32).
+const seeded = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296 }
+const BIG = 'claude-opus-4-5-20251101', MIDDLE = 'claude-sonnet-4-5-20250929'
+export const keyOf = (text) => crypto.createHash('sha1').update(text.replace(/[.;,!]+$/, '').toLowerCase()).digest('hex').slice(0, 10)
+const id = (rand) => { const h = () => Math.floor(rand() * 65536).toString(16).padStart(4, '0'); return `${h()}${h()}-${h()}-4${h().slice(1)}-a${h().slice(1)}-${h()}${h()}${h()}` }
+
+// ---------- One conversation ----------
+// replies one every gap ms, each reading ctx(i) tokens; does: [[after so many replies, what]]:
+// away: [[from, to]] it did nothing in (its account was stopped).
+//   { say }, { run, out, error }, { ask, answer, waits }, { packed: [before, after] }, { limit }.
+function claude(home, cwd, rand, { from, replies, gap, ctx, first, model = BIG, does = [], away = [], talks = 0 }) {
+  const sid = id(rand)
+  const out = []
+  let t = from, n = 0
+  const iso = () => new Date(t).toISOString()
+  const base = () => ({ timestamp: iso(), cwd, sessionId: sid, uuid: `${sid}-${n++}`, isSidechain: false })
+  const usage = (tokens) => ({ input_tokens: 4, cache_creation_input_tokens: Math.round(tokens * 0.04), cache_read_input_tokens: Math.round(tokens * 0.955), output_tokens: Math.round(tokens * 0.005) })
+  const reply = (content, tokens) => out.push({ type: 'assistant', ...base(), requestId: `req_${sid}${n}`, message: { id: `msg_${sid}${n}`, role: 'assistant', model, usage: usage(tokens), content } })
+  const you = (text) => out.push({ type: 'user', ...base(), message: { role: 'user', content: text } })
+  you(first)
+  const todo = new Map()
+  for (const [i, d] of does) todo.set(i, [...(todo.get(i) || []), d])
+  for (let i = 0; i < replies; i++) {
+    t += gap * (0.6 + rand() * 0.8)
+    for (const [a, b] of away) if (t >= a && t < b) t = b + 5 * MIN
+    if (t > NOW) break
+    const tokens = Math.round(ctx(i))
+    // (Every so many replies, a word from you.)
+    if (talks && i && i % talks === 0) { t += 40000; you(['Looks good, carry on', 'Yes', 'Now the next one', 'Show me what changed'][(i / talks) % 4]) }
+    for (const d of todo.get(i) || []) {
+      const tool = `toolu_${sid}${n}`
+      const gives = (content, more = {}) => { t += 4000; out.push({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content, ...(d.error ? { is_error: true } : {}) }] }, ...more }) }
+      if (d.say) { t += 20000; you(d.say) }
+      if (d.packed) out.push({ type: 'system', subtype: 'compact_boundary', ...base(), content: 'Conversation compacted', compactMetadata: { trigger: 'auto', preTokens: d.packed[0], postTokens: d.packed[1] } })
+      if (d.run) { reply([{ type: 'tool_use', id: tool, name: 'Bash', input: { command: d.run } }], tokens); gives(d.out, { toolUseResult: { stdout: d.out } }) }
+      if (d.ask) {
+        reply([{ type: 'tool_use', id: tool, name: 'AskUserQuestion', input: { questions: [{ question: d.ask, header: 'Branch', options: [{ label: d.answer }, { label: 'develop' }] }] } }], tokens)
+        t += d.waits
+        gives(`User has answered your questions: "${d.ask}"="${d.answer}". You can now continue with the user's answers in mind.`, { toolUseResult: { questions: [{ question: d.ask }], answers: { [d.ask]: d.answer } } })
+      }
+      if (d.limit) { out.push({ type: 'assistant', ...base(), error: 'rate_limit', isApiErrorMessage: true, message: { id: `err_${sid}`, role: 'assistant', model: '<synthetic>', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: d.limit }] } }); i = replies }
+    }
+    if (i < replies) reply([{ type: 'text', text: 'Done with that part.' }], tokens)
+  }
+  { const f = path.join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sid}.jsonl`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${out.map((l) => JSON.stringify(l)).join('\n')}\n`) }
+  return { sid, from, to: t }
+}
+function codex(home, cwd, rand, { from, replies, gap, ctx, first }) {
+  const sid = id(rand)
+  let t = from
+  const iso = () => new Date(t).toISOString()
+  const out = [{ type: 'session_meta', timestamp: iso(), payload: { id: sid, cwd } }, { type: 'turn_context', timestamp: iso(), payload: { model: 'gpt-5.2-codex' } }, { type: 'response_item', timestamp: iso(), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: first }] } }]
+  let sum = 0
+  for (let i = 0; i < replies; i++) {
+    t += gap * (0.6 + rand() * 0.8)
+    const x = Math.round(ctx(i)); sum += x
+    const u = (k) => ({ input_tokens: Math.round(k * 0.995), cached_input_tokens: Math.round(k * 0.9), output_tokens: Math.round(k * 0.005), reasoning_output_tokens: 0, total_tokens: k })
+    out.push({ type: 'response_item', timestamp: iso(), payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] } }, { type: 'event_msg', timestamp: iso(), payload: { type: 'token_count', info: { last_token_usage: u(x), total_token_usage: u(sum) } } })
+  }
+  const d = new Date(from)
+  const f = path.join(home, '.codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'), `rollout-${d.toISOString().slice(0, 19).replace(/:/g, '-')}-${sid}.jsonl`)
+  fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${out.map((l) => JSON.stringify(l)).join('\n')}\n`)
+  return { sid, from, to: t }
+}
+const commit = (sha, what = 'Tidy the list') => ({ run: `git commit -m "${what}"`, out: `[agent/work ${sha}] ${what}\n 2 files changed, 9 insertions(+)` })
+const pr = (repo, k) => ({ run: 'gh pr create --fill', out: `https://github.com/example/${repo}/pull/${k}` })
+const merged = (repo, k) => ({ run: `gh pr merge ${k} --squash`, out: `Merged pull request example/${repo}#${k} (Tidy the list)` })
+const conflict = (...files) => ({ run: 'git rebase origin/main', out: `Auto-merging ${files[0]}\n${files.map((f) => `CONFLICT (content): Merge conflict in ${f}`).join('\n')}\nerror: could not apply 3f2a91c... Tidy the list`, error: true })
+const sha = (rand) => Math.floor(rand() * 0xfffffff).toString(16).padStart(7, 'a')
+const meeting = (data, mid, { title, when, minutes, people, done = [], items, work = {} }) => {
+  const d = path.join(data, 'meetings', mid)
+  json(path.join(d, 'meeting.json'), { id: mid, title, status: 'done', kind: 'general', startedAt: new Date(when).toISOString(), endedAt: new Date(when + minutes * MIN).toISOString(), seconds: minutes * 60, call: 'on', hasSummary: true, event: { title, start: new Date(when).toISOString(), end: new Date(when + minutes * MIN).toISOString(), attendees: people.map((name) => `${name} <${name.split(' ')[0].toLowerCase()}@example.com>`) }, work })
+  fs.writeFileSync(path.join(d, 'summary.md'), `# ${title}\n\n## Summary\n\n${done.length ? done.map((x) => `- ${x}`).join('\n') : '- Went through what is open.'}\n\n## Action items\n\n${items.map((x) => `- [ ] ${x}`).join('\n')}\n`)
+}
+
+// ---------- One folder, long conversations, two accounts ----------
+export const MAIN = 'claude-default', WORK = 'claude-aaaa0001'
+export function heavy({ home, data }) {
+  const rand = seeded(11)
+  const cwd = path.join(home, 'code', 'harbor')
+  fs.mkdirSync(cwd, { recursive: true })
+  const runs = {}
+  const ran = (s, who) => { runs[s.sid] = [[who, s.from, s.to]]; return s }
+  const day3 = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  // Main's weekly limit: reached three times, back at 9 in the morning on the same weekday each week.
+  const stops = [[at(25, 14, 10), at(23, 9)], [at(17, 16, 40), at(16, 9)], [at(11, 11, 20), at(9, 9)]]
+  const hit = (k) => ({ limit: `You've hit your weekly limit · resets ${day3(stops[k][1])} at 9am` })
+  const stopped = (t) => stops.some(([a, b]) => t > a - 20 * MIN && t < b)
+  const ASKS = ['Add search to the archive page', 'The export leaves out the last row, fix it', 'Move the settings into their own page', 'Write tests for the sync queue', 'Make the sidebar remember its width', 'Why is the first load so slow?', 'Add a dark theme to the reports', 'Fix the flaky upload test', 'Rename the old billing fields', 'Show an error when the import fails', 'Let people undo a delete', 'Add paging to the activity list']
+  const RULE = ['Run the tests before you commit.', 'Always run the tests before you commit', 'please run the tests before you commit', 'Run the tests before you commit!']
+  // The seven that went on for days: up to a window's worth, summarized, and up again.
+  const long = [[29, 5, 3300], [26, 4, 3000], [21, 5, 3600], [15, 6, 3900], [12, 4, 3100], [8, 5, 3500], [2, 3, 2600]]
+  long.forEach(([ago, times, replies], i) => {
+    const each = replies / (times + 1)
+    const from = at(ago, 9, 10 * i)
+    ran(claude(home, cwd, rand, {
+      from, replies, gap: i === 6 ? 62000 : 78000, first: ['Redo the whole import screen with me', 'Work through the open bugs, one by one', 'Move the server to the new storage', 'Go through the settings pages and tidy them', 'Rewrite the sync so it can resume', 'Get the release ready', 'Make the reports faster, then the exports'][i],
+      ctx: (n) => { const at0 = n % each; return (n < each ? 38000 : 72000) + (at0 / each) * (860000 + 40000 * (i % 3)) },
+      does: [...Array.from({ length: times }, (_, k) => [Math.ceil(each * (k + 1)), { packed: [905000 + k * 9000, 71000] }]), ...Array.from({ length: 10 }, (_, k) => [Math.round((replies / 11) * (k + 1)), commit(sha(rand))]), [200, pr('harbor', 700 + i)], ...(i === 5 ? [[900, { say: RULE[0] }]] : [])], away: i % 2 ? [] : stops, talks: 60,
+    }), i % 2 ? WORK : MAIN)
+  })
+  // The rest: five or so a day, an hour or three each.
+  let k = 0, pulls = 300
+  const TOLD = new Set([3, 17, 26, 38, 49, 60, 71, 83, 90, 101, 112, 124, 133]), WALL = new Set([6, 21, 35, 47, 62, 76, 88, 99, 115, 127, 136])
+  const CLASH = new Set([9, 14, 22, 33, 41, 52, 58, 66, 74, 85, 94, 103, 110, 119, 126, 131, 137]), OTHER = { 12: 'src/App.jsx', 44: 'src/App.jsx', 79: 'package.json', 96: 'src/App.jsx', 122: 'package.json', 130: 'docs/guide.md' }
+  for (let ago = 29; ago >= 0; ago--) {
+    const many = [0, 6].includes(new Date(at(ago, 12)).getDay()) ? 3 : 6
+    for (let j = 0; j < many && k < 141; j++) {
+      const from = at(ago, 8 + Math.floor(rand() * 11), Math.floor(rand() * 60))
+      if (from > NOW - 40 * MIN) continue
+      const main = !stopped(from) && rand() < 0.72
+      if (stopped(from) && rand() < 0.62) continue // (most of what would have run then didn't)
+      const does = [[60, commit(sha(rand))]]
+      if (rand() < 0.6) { pulls++; does.push([90, pr('harbor', pulls)], [140, merged('harbor', pulls)]) }
+      if (TOLD.has(k)) does.push([24, { say: RULE[k % 4] }])
+      if (WALL.has(k)) does.push([18, { run: 'timeout 60 npm test', out: '(eval):1: command not found: timeout', error: true }])
+      if (CLASH.has(k)) does.push([110, conflict('server/index.js')], [128, commit(sha(rand))])
+      if (OTHER[k]) does.push([112, conflict(OTHER[k])], [118, commit(sha(rand))])
+      if (ago > 21 && k % 7 === 0) does.push([30, { say: 'No em dashes in anything people read.' }])
+      if (ago === 13 && j === 0) does.push([30, { say: 'No em dashes in anything people read.' }])
+      const stop = main ? stops.findIndex(([a]) => from < a && a - from < 2.5 * H) : -1
+      const replies = 260 + Math.floor(rand() * 420)
+      ran(claude(home, cwd, rand, { from, replies, gap: 17000 + rand() * 9000, first: ASKS[k % ASKS.length], model: rand() < 0.15 ? MIDDLE : BIG, ctx: (n) => 31000 + Math.min(1, n / 420) * 205000 * (0.75 + 0.5 * ((k * 7) % 10) / 10), does, away: main ? stops : [], talks: 34 }), main ? MAIN : WORK)
+      if (stop >= 0) ran(claude(home, cwd, rand, { from: stops[stop][0] - 14 * MIN, replies: 60, gap: 15000, first: ASKS[(k + 5) % ASKS.length], ctx: (n) => 31000 + n * 400, does: [[40, hit(stop)]] }), MAIN)
+      k++
+    }
+  }
+  stops.forEach(([a], i) => ran(claude(home, cwd, rand, { from: a - 12 * MIN, replies: 60, gap: 15000, first: 'Look at what is left on the list', ctx: (n) => 31000 + n * 400, does: [[44, hit(i)]] }), MAIN))
+  json(path.join(data, 'accounts.json'), { accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(at(80, 9)).toISOString() }], active: { claude: MAIN }, names: { claude: 'Main' } })
+  json(path.join(data, 'account-use.json'), { panes: {}, sessions: {}, runs })
+  // A rule saved three weeks ago, from an earlier finding: how often it had been said by then.
+  const marks = [48, 47, 44, 42, 40, 37, 35].map((d, i) => at(d, 11 + (i % 5)))
+  json(path.join(data, 'insights', 'acted.json'), { v: 1, list: [{ id: 'told', key: 'dashes em no people read', text: 'No em dashes in anything people read.', at: new Date(at(21, 18)).toISOString(), n: 12, marks, where: { name: 'harbor' } }] })
+}
+export function heavyMeetings({ data }) {
+  meeting(data, 'h1', { title: '1:1 with Priya', when: at(19, 15), minutes: 34, people: ['Tester', 'Priya Nair'], items: ['Tester: Send Priya the pricing draft', 'Priya Nair: Ask the two beta customers for a quote'] })
+  meeting(data, 'h2', { title: 'Launch check-in', when: at(6, 10), minutes: 41, people: ['Tester', 'Priya Nair', 'Marek Zielinski'], items: ['Marek Zielinski: Book the photographer'] })
+}
+
+// ---------- Six projects, a meeting a day ----------
+export function many({ home, data }) {
+  const rand = seeded(29)
+  const P = { 'billing-api': [15, 61000], 'web-store': [19, 18500], 'mobile-app': [13, 19000], 'data-pipeline': [10, 17000], infra: [8, 16500], 'docs-site': [7, 15000] }
+  const dir = (p) => { const d = path.join(home, 'work', p); fs.mkdirSync(d, { recursive: true }); return d }
+  const ASKS = { 'billing-api': ['Fix the rounding in refunds', 'Add VAT to the invoice lines', 'Retry failed webhooks'], 'web-store': ['The cart loses items on reload', 'Speed up the product page', 'Add gift cards to checkout'], 'mobile-app': ['Push notifications open the wrong screen', 'Add face unlock'], 'data-pipeline': ['The nightly load skips late rows', 'Backfill October'], infra: ['Rotate the staging certificates', 'Move the workers to the new nodes'], 'docs-site': ['Write the webhook guide', 'Fix the broken anchors'] }
+  const nights = new Set([20, 12, 5]) // (left running after the last message, three times)
+  const asks = [[27, 14, 38], [24, 10, 12], [22, 15, 95], [19, 11, 26], [16, 16, 71], [13, 9, 8], [10, 14, 54], [6, 11, 33], [2, 10, 47]]
+  let pulls = 40, k = 0
+  const bag = Object.entries(P).flatMap(([p, [n]]) => Array(n).fill(p)).sort(() => rand() - 0.5)
+  for (let ago = 29; ago >= 0 && bag.length; ago--) {
+    if ([0, 6].includes(new Date(at(ago, 12)).getDay())) continue
+    for (let j = 0; j < 4 && bag.length; j++) {
+      const p = bag.pop()
+      const from = at(ago, [9, 11, 14, 16][j], Math.floor(rand() * 40))
+      if (from > NOW - 40 * MIN) continue
+      const start = P[p][1]
+      const replies = 130 + Math.floor(rand() * 160)
+      const spec = { from, replies, gap: 19000 + rand() * 7000, first: ASKS[p][k % ASKS[p].length], ctx: (n) => start + Math.min(1, n / 300) * 62000 }
+      if (p !== 'billing-api' && rand() < 0.3) codex(home, dir(p), rand, spec)
+      else {
+        const does = [[50, commit(sha(rand))]]
+        if (rand() < 0.65) { pulls++; does.push([80, pr(p, pulls)], [110, merged(p, pulls)]) }
+        claude(home, dir(p), rand, { ...spec, model: rand() < 0.5 ? BIG : MIDDLE, does, talks: 26 })
+      }
+      k++
+    }
+    if (nights.has(ago)) claude(home, dir('data-pipeline'), rand, { from: at(ago, 18, 20), replies: 700 + 90 * (ago % 4), gap: 40000, first: ['Backfill the whole of October and check the totals', 'Move every job to the new scheduler', 'Port the reports to the new schema'][ago % 3], ctx: (n) => 17000 + Math.min(1, n / 500) * 120000, does: [[120, commit(sha(rand))], [600, commit(sha(rand))], [640, pr('data-pipeline', ++pulls)]] })
+  }
+  asks.forEach(([ago, h, waits], i) => { const p = ['web-store', 'billing-api', 'mobile-app'][i % 3]; claude(home, dir(p), rand, { from: at(ago, h, 5), replies: 120, gap: 20000, model: MIDDLE, first: ASKS[p][i % ASKS[p].length], ctx: (n) => P[p][1] + n * 350, does: [[6, { ask: i % 4 === 3 ? 'Which branch should I start from?' : 'Which branch should I start this from?', answer: i === 5 ? 'develop' : 'main', waits: waits * MIN }], [70, commit(sha(rand))]] }) })
+  // Cursor, which keeps no log these read: Bridge AI's own record of it.
+  json(path.join(data, 'activity.json'), { runs: Array.from({ length: 12 }, (_, i) => { const start = at(28 - i * 2, 13, 10); const working = (35 + (i * 17) % 60) * MIN; return { v: 2, id: `cu${i}`, pane: 'gone', kind: 'cursor', cwd: dir('web-store'), start, last: start + working, working, needs: 6 * MIN, asks: 1, sent: 3, prompts: ['Tidy the styles'], status: 'done', days: { [new Date(start).toLocaleDateString('en-CA')]: working } } }) })
+}
+export function manyMeetings({ data }) {
+  let n = 0
+  const work = (list) => Object.fromEntries(list.map(([text, w]) => [keyOf(text), { text, ...w }]))
+  const agent = (when) => ({ agent: { paneId: `gone-${n}`, kind: 'claude', label: 'Claude Code', at: new Date(when + 40 * MIN).toISOString() } })
+  const done = (when, days) => ({ done: new Date(when + days * 24 * H).toISOString() })
+  // The standup, each weekday; the payments sync, each week; a customer call now and then.
+  const HANDED = [['Add a retry to the webhook sender', 0.2], ['Write the migration for late rows', 0.9], ['Fix the anchor links in the guide', 0.1], ['Clean up the staging nodes', 1.2], ['Add a test for partial refunds', 0.4], ['Update the error codes page', 2.1], ['Shorten the nightly load', null]]
+  const KEPT = [['Review the rate card', 3], ['Reply to the auditors', null], ['Pick a date for the offsite', null], ['Write up the pricing options', 6], ['Decide on the second region', null], ['Read the contract from legal', null], ['Set the goals for January', null], ['Sort out the phone plan', 8]]
+  let handed = 0, kept = 0
+  for (let ago = 29; ago >= 1; ago--) {
+    const dow = new Date(at(ago, 12)).getDay()
+    if (dow === 0 || dow === 6) continue
+    const when = at(ago, 9, 30)
+    const items = [], w = []
+    if (ago > 5 && handed < HANDED.length && ago % 3 !== 1) { const [text, d] = HANDED[handed++]; items.push(`Tester: ${text}`); w.push([`Tester: ${text}`, { ...agent(when), ...(d == null ? {} : done(when, d)) }]) }
+    if (ago > 5 && kept < KEPT.length && ago % 3 !== 0) { const [text, d] = KEPT[kept++]; items.push(`Tester: ${text}`); if (d != null) w.push([`Tester: ${text}`, done(when, d)]) }
+    meeting(data, `s${++n}`, { title: 'Daily standup', when, minutes: 14 + (ago % 5), people: ['Tester', 'Dan Okafor', 'Lea Brandt', 'Sam Ito'], items, work: work(w) })
+  }
+  const vendor = new Date(at(26, 12)).getDay()
+  const said = ['Fix the invoice export', 'Fix the invoice export for March invoices', 'Fix the invoice export', 'Fix the invoice export before the audit']
+  const thursday = (weeks) => { const d = new Date(at(1, 12)); d.setDate(d.getDate() - ((d.getDay() + 3) % 7) - 7 * weeks); return Math.round((at(0, 12) - +d) / (24 * H)) }
+  ;[3, 2, 1, 0].map(thursday).forEach((ago, i) => meeting(data, `p${i}`, { title: 'Payments sync', when: at(ago, 14), minutes: 44 + 3 * i, people: ['Tester', 'Dan Okafor', 'Lea Brandt'], done: ['Refunds are back to normal.'], items: [`Lea Brandt: ${said[i]}`] }))
+  meeting(data, 'c1', { title: 'Hosting costs', when: at([0, 6].includes(vendor) ? 24 : 26, 11), minutes: 28, people: ['Tester', 'Dan Okafor'], done: ['The bill went up by a third.'], items: ['Dan Okafor: Get a second quote from another hosting company'] })
+  ;[20, 12, 4].forEach((ago, i) => meeting(data, `q${i}`, { title: ['Call with Fernhill', 'Brightwater onboarding', 'Call with Fernhill'][i], when: at(ago, 16), minutes: 38, people: ['Tester', 'Anna Fern'], items: [] }))
+}

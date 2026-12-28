@@ -3737,7 +3737,7 @@ async function coachCan() {
   const here = await installed().catch(() => [])
   let open = 0
   try { open = todos.notHanded() } catch { /* none read */ }
-  return { agents: here.length > 0, access: here.some((k) => adapter(k.kind).access), notify: cfg.notify?.needsYou === false || !push.channel.ready(), routines: featureOn('routines'), dictation: dictations.keeping(), open, memoryOf: (dir) => { try { return agentNote.projectAt(dir)?.id || null } catch { return null } } }
+  return { agents: here.length > 0, access: here.some((k) => adapter(k.kind).access), notify: cfg.notify?.needsYou === false || !push.channel.ready(), routines: featureOn('routines'), dictation: dictations.keeping(), moves: cfg.handoffFlow?.enabled === true && (cfg.handoffFlow.steps || []).length > 1, open, memoryOf: (dir) => { try { return agentNote.projectAt(dir)?.id || null } catch { return null } } }
 }
 // Where a request is from, for your own time: this computer, a phone (through a relay or Tailscale,
 // or through another of your computers) or another of your computers; null for anything that isn't
@@ -3780,6 +3780,7 @@ insightsYou.routes(app, wrap, {
   agentAt: (pane) => findAgent(pane),
   can: coachCan,
   tokens: tokensByDay,
+  meetings: () => (featureOn('meeting-insights') ? meetInsights.forFindings().catch((e) => { console.log(`Insights: the meetings couldn't be read: ${e.message}`); return null }) : null),
   machines: {
     list: (req) => machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked').map((m) => ({ id: m.id, name: m.name })),
     ask: (id, u) => machines.callOn(id, 'GET', u, undefined, 20000),

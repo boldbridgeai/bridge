@@ -16,9 +16,9 @@ export function time(ms) {
 const scale = (ms) => { const step = ms > HOUR ? HOUR : 10 * 60000; const x = ms / step; const p = 10 ** Math.floor(Math.log10(x || 1)); return ([1, 2, 2.5, 5, 10].map((k) => k * p).find((v) => v >= x * 0.999) || 1) * step }
 
 // parts: [{ key, label, values: a length of time a day }]; today: the period so far's.
-export function Days({ dates, parts, today = null, label }) {
-  const week = dates.length <= 7
-  const cols = dates.map((d, i) => ({ key: d, tick: week ? new Date(`${d}T00:00`).toLocaleDateString(locale(), { weekday: 'short' }) : shortDay(d), name: longDay(d), values: parts.map((p) => p.values[i] || 0), ahead: d > (today || '9999'), now: d === today }))
+export function Days({ dates, parts, today = null, label, weekly = false }) {
+  const week = dates.length <= 7 && !weekly
+  const cols = dates.map((d, i) => ({ key: d, tick: week ? new Date(`${d}T00:00`).toLocaleDateString(locale(), { weekday: 'short' }) : shortDay(d), name: weekly ? t('Week of {date}', { date: shortDay(d) }) : longDay(d), values: parts.map((p) => p.values[i] || 0), ahead: d > (today || '9999'), now: d === today }))
   return <Columns label={label} cols={cols} parts={parts} fmt={time} top={scale(Math.max(...cols.map((c) => c.values.reduce((a, b) => a + b, 0)), 1))} />
 }
 

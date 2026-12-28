@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { useWidth } from '../layout.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { MoreMenu } from '../memory/notes.jsx'
+import { SPANS } from './week.js'
 
 // What Insights' three tabs are made of (insights.css .in-*), so they read as one page: the bar with the
 // period, the headline, tiles, a part with its heading, rows with a bar, columns, More at the foot, and
@@ -54,12 +55,53 @@ export function Part({ id, title, end, children, className = '' }) {
     </section>
   )
 }
-// One figure of several, beside a heading.
-export const Pick = ({ value, onPick, choices, label, className = '' }) => (
-  <select className={`us-select in-pick ${className}`} value={value} onChange={(e) => onPick(e.target.value)} aria-label={label}>
-    {choices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-  </select>
-)
+// One of several, picked from a list of our own (a menu, not the system's): a figure beside a heading,
+// an agent, a kind of meeting. Its arrows and Escape are a menu's.
+export function Pick({ value, onPick, choices, label, className = '' }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  const btn = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    ref.current?.querySelector('[aria-checked="true"]')?.focus()
+    return () => document.removeEventListener('pointerdown', away)
+  }, [open])
+  const key = (e) => {
+    if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); btn.current?.focus(); return }
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
+    e.preventDefault()
+    if (!open) return setOpen(true)
+    const all = [...ref.current.querySelectorAll('[role="menuitemradio"]')]
+    all[(all.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus()
+  }
+  return (
+    <span className={`ch in-pick ${className}`} ref={ref} onKeyDown={key}>
+      <button type="button" ref={btn} className="ch-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${choices.find(([id]) => id === value)?.[1] || ''}`} onClick={() => setOpen(!open)}><span>{choices.find(([id]) => id === value)?.[1]}</span><Icon name="chevron" size={11} /></button>
+      {open && <div className="menu" role="menu" aria-label={label}>{choices.map(([id, name]) => <button key={id} type="button" role="menuitemradio" aria-checked={id === value} className="menu-item" onClick={() => { onPick(id); setOpen(false); btn.current?.focus() }}><Icon name="check" size={12} />{name}</button>)}</div>}
+    </span>
+  )
+}
+
+// The numbers, under what's worth telling: the days they're of (the same for the three tabs), a line of
+// figures, and the tab's charts and rows. children after figures.
+export function Numbers({ range, onRange, dates, busy, end, figures, className = '', children }) {
+  return (
+    <section className={`nm ${className}`} data-section="numbers" aria-label={t('The Numbers')}>
+      <header className="nm-head">
+        <h3>{t('The Numbers')}</h3>
+        <div className="seg small-seg in-period" role="tablist" aria-label={t('Period')}>
+          {SPANS.map(([id, label]) => <button key={id} type="button" role="tab" data-period={id} aria-selected={range === id} aria-busy={(busy && range === id) || undefined} className={range === id ? 'on' : ''} onClick={() => onRange(id)}>{t(label)}</button>)}
+        </div>
+        {dates && <span className="muted small in-range">{dates}</span>}
+        <span className="in-bar-end">{end}</span>
+      </header>
+      {figures?.length > 0 && <dl className="nm-figs">{figures.filter(Boolean).slice(0, 6).map((x) => <div key={x.id} data-stat={x.id} title={x.why || undefined}><dt>{x.label}</dt><dd>{x.value}{x.sub && <small>{x.sub}</small>}</dd></div>)}</dl>}
+      {children}
+    </section>
+  )
+}
 
 // Rows: a name (what it's about under it), its share as a bar, and its number. rows: [{ key, name, icon,
 // sub, value, more, share, color, title, on, onClick, data }]. most: how many before Show more.

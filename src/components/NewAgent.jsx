@@ -36,6 +36,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const [kinds, setKinds] = useState(() => known('/agent-kinds'))
   // The first message: typed, said or attached, kept when this closes (StartBox.jsx).
   const first = useStartBox()
+  // Asked for with one written (Insights' findings): in the box, yours to change, unless you have one there.
+  useEffect(() => { if (initial.prompt && !first.text.trim()) first.setText(initial.prompt) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const coarse = useRef(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches).current // (a phone: its keyboard would cover the rest)
   const [recent, setRecent] = usePersisted('cc-recent-dirs', [])
   // The agent you last started, and when it isn't here any more, that one's kind until you've been

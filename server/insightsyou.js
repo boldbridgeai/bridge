@@ -26,6 +26,7 @@ import { figure, saved } from './mynumbers.js'
 import { totals } from './made.js'
 import * as projMemory from './projmemory.js'
 import * as projects from './projects.js'
+import { find, noteActed } from './findings.js'
 import { projectAt } from './agentnote.js'
 
 const fail = (message, status, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
@@ -112,7 +113,7 @@ export function routes(app, wrap, o) {
       // change: all of it, off: turning the record off; app: there's one here, to say it's done in.
       may: { change: !!o.person(req, { look: true }) || pageMay(req, noApp), off: offMay(req), keepFirst: o.keepFirst(req), app: !noApp, computer: o.thisName() },
       trouble: [...(record.why ? [{ what: 'record', why: record.why, ...(record.code ? { code: record.code } : {}) }] : []), ...myweeks.trouble()],
-      updating: myweeks.updating() || tokens.updating, year: { ...myweeks.year(b), tokens: tokens.days }, record, last: show(b.last), now: show(b.now), month: show(myweeks.month(b)), how: y.how,
+      updating: myweeks.updating() || tokens.updating, year: { ...myweeks.year(b), tokens: tokens.days }, record, last: show(b.last), now: show(b.now), month: show(myweeks.month(b)), spans: Object.fromEntries(Object.entries(myweeks.over(b)).map(([k, w]) => [k, show(w)])), how: y.how,
       // (Each week that's over, from the first with anything in it: Over time.)
       weeks: b.past.slice(-12).map((w) => ({ from: w.from, ...Object.fromEntries([...TREND, 'saved'].map((k) => [k, k === 'meetings' && !b.met ? null : figure(w, k, y.how)])) })),
       better: coach.suggest(b, can, y).map((s) => ({ ...s, project: s.project?.name || null, ...(s.act === 'rule' ? { memory: can.memoryOf(s.project.dir) } : {}), n: s.project?.value ?? null, kept: !!y.kept[s.id], line: offer(s.id, null, coach.lineOf(s, keepable)) })),
@@ -183,6 +184,40 @@ export function routes(app, wrap, o) {
     const b = req.body || {}
     const is = myweeks.yours().how
     return { how: myweeks.save({ how: { rate: b.rate ?? is.rate, wpm: b.wpm ?? is.wpm, note: b.note ?? is.note } }) && myweeks.yours().how }
+  }))
+  // The findings (findings.js), for all three tabs. What a rule goes in and what it says is this page's to
+  // show first; where is worked out here.
+  const rulesNow = () => { try { return projMemory.projects().flatMap((p) => { try { return projMemory.notes(`p.${p.id}`, { type: 'rule' }).map((n) => n.title) } catch { return [] } }) } catch { return [] } }
+  const findings = async () => {
+    const [s, meetings, can] = await Promise.all([insights.scan({ last: true }), o.meetings(), o.can()])
+    return { ...find({ sessions: s.sessions, meetings, can, rules: rulesNow(), away: myweeks.yours().away }), updating: insights.updating() }
+  }
+  const at = (list, req) => { const f = list.find((x) => x.id === String(req.body?.id || '') && x.key === String(req.body?.key || '')); if (!f) throw fail('That isn\'t here any more', 404); return f }
+  app.get('/api/insights/findings', wrap(async (req) => { yours(req); return findings() }))
+  app.post('/api/insights/findings/not-now', wrap(async (req) => {
+    yours(req)
+    const f = at((await findings()).list, req)
+    const until = insights.day(insights.plusDays(new Date(), 28))
+    myweeks.save({ away: { ...myweeks.yours().away, [`${f.id}:${f.key}`]: until } })
+    return findings()
+  }))
+  // Saved as a rule: kept at once, as it's your own press and your own words.
+  app.post('/api/insights/findings/rule', wrap(async (req) => {
+    await person(req)
+    const f = at((await findings()).list, req)
+    const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+    if (!text) throw fail('Say what the rule is', 400)
+    let to
+    if (f.where) {
+      // (A folder agents ran in outside Bridge AI isn't a project yet: it's made one, as starting an agent there does.)
+      let p = projectAt(f.where.dir, { make: true })
+      if (!p) { await projects.used(f.where.dir).catch(() => {}); p = projectAt(f.where.dir, { make: true }) }
+      if (!p) throw fail('That folder can\'t be read just now, so nothing was kept.', 409)
+      projMemory.add(`p.${p.id}`, { type: 'rule', title: text, body: '', source: `insights:${insights.day(Date.now())}` }, { from: projMemory.canKeep(req) })
+      to = { project: p.name, memory: p.id }
+    } else { await o.about.add(text); to = { about: true } }
+    noteActed({ id: f.id, key: f.key, text: f.id === 'asked' ? f.q : f.id === 'wall' ? f.line : f.text, at: new Date().toISOString(), n: f.n, marks: f.marks || (f.waits || []).map((x) => x[0]), where: f.where ? { name: f.where.name } : null })
+    return { ...(await findings()), saved: { ...to, text } }
   }))
   app.post('/api/insights/you/focus', wrap(async (req) => { await person(req); await coach.workOn(String(req.body?.id || ''), await o.can()); return view(req) }))
   app.post('/api/insights/you/focus/end', wrap(async (req) => { await person(req); await coach.endFocus({ done: req.body?.done === true }, await o.can()); return view(req) }))

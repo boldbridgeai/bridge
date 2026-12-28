@@ -22,7 +22,7 @@ import { EMAIL, notPerson, withoutNote } from './notpeople.js'
 const DIR = path.join(DATA, 'meetings')
 const CACHE = cacheFile('meeting-insights.json')
 const PEOPLE = path.join(DIR, 'people.json')
-const VERSION = 3
+const VERSION = 4
 const DAY = 864e5
 let cfg = {}
 export const configure = (c) => { cfg = c || {} }
@@ -115,7 +115,12 @@ function digest(m) {
   const r = (x) => Math.round(x * 100) / 100
   for (const x of [you, others, unknown, ...Object.values(named)]) { x.s = r(x.s); if ('run' in x) x.run = r(x.run) }
   const summary = readText(path.join(DIR, m.id, 'summary.md'))
-  const items = meetWork.itemsIn(summary).map((it) => ({ who: it.who, text: it.what || it.text, yours: it.yours, done: it.ticked || !!m.work?.[it.key]?.done }))
+  const items = meetWork.itemsIn(summary).map((it) => {
+    const w = m.work?.[it.key]
+    // (With an agent or Chief of Staff, for Insights' findings: findings.js. Left with you isn't.)
+    const handed = !!(w?.agent || w?.chief || (w?.handed && !['skip', 'ask'].includes(w.handed.to)))
+    return { key: it.key, who: it.who, text: it.what || it.text, yours: it.yours, done: it.ticked || !!w?.done, ...(typeof w?.done === 'string' ? { doneAt: w.done } : {}), ...(handed ? { handed } : {}), ...(w?.reminder && !w.reminder.gone ? { reminder: true } : {}) }
+  })
   return {
     id: m.id, title: m.title, start: m.startedAt, end: m.endedAt || null, seconds: Math.round(m.seconds || 0), kind: m.kind || 'general',
     event: m.event ? { title: m.event.title || null, start: m.event.start || null, end: m.event.end || null } : null,
@@ -178,6 +183,17 @@ export async function spans() {
   const { list } = await digests()
   const seriesOf = seriesIn(list)
   return list.map((d) => ({ start: Date.parse(d.start), seconds: d.seconds, series: !!seriesOf(d) })).filter((x) => Number.isFinite(x.start))
+}
+
+// For Insights' findings (findings.js), on this computer's own page: each meeting with its series, its
+// people and what was to be done after it. words: its notes' own, read only when they're asked for.
+export async function forFindings() {
+  const { list } = await digests()
+  const seriesOf = seriesIn(list)
+  return list.filter((d) => Number.isFinite(Date.parse(d.start))).map((d) => {
+    let words = null
+    return { id: d.id, title: d.title, start: d.start, seconds: d.seconds, series: seriesOf(d), people: [...new Set([...d.people, ...Object.keys(d.named)])], items: d.items, get words() { return (words ??= readText(path.join(DIR, d.id, 'summary.md')).toLowerCase()) } }
+  })
 }
 
 // ---------- The kind of meeting ----------

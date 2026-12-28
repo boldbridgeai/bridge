@@ -4,7 +4,7 @@
    Overview's .iy-*, .ip-learn and the write-up's .ins-* (styles.css); Share Your Week (ShareCard.jsx) last.
    A colour means one thing: the app's blue your agents' work, teal your meetings; lighter is the other
    part of the same (agents with you there, meetings not in a series). */
-.ip { --in-agents: var(--accent-fill); --in-there: color-mix(in srgb, var(--accent-fill) 42%, var(--pane)); --in-meet: #0f9d8a; --in-once: color-mix(in srgb, var(--in-meet) 42%, var(--pane)); height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
+.ip { --in-rest: color-mix(in srgb, var(--ink-3) 30%, var(--pane)); --in-stop: color-mix(in srgb, var(--warning) 20%, var(--pane)); --in-agents: var(--accent-fill); --in-there: color-mix(in srgb, var(--accent-fill) 42%, var(--pane)); --in-meet: #0f9d8a; --in-once: color-mix(in srgb, var(--in-meet) 42%, var(--pane)); height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ip { --in-there: color-mix(in srgb, var(--accent-fill) 58%, var(--pane)); --in-meet: #1a9f8b; --in-once: color-mix(in srgb, var(--in-meet) 55%, var(--pane)); } }
 :root[data-theme="dark"] .ip { --in-there: color-mix(in srgb, var(--accent-fill) 58%, var(--pane)); --in-meet: #1a9f8b; --in-once: color-mix(in srgb, var(--in-meet) 55%, var(--pane)); }
 .ip .pane-head .seg button { height: 28px; }
@@ -14,7 +14,7 @@
 .ip-fail { display: grid; justify-items: start; gap: 10px; }
 /* (scroll, not auto: its bar has no track, so nothing more shows, and a tab short enough not to need
    one is as wide as the others. scrollbar-gutter isn't kept by every browser here.) */
-.ip-body { flex: 1; min-height: 0; overflow-y: scroll; overscroll-behavior: contain; padding: 18px max(24px, calc((100% - 940px) / 2)) 40px; }
+.ip-body { flex: 1; min-height: 0; overflow-y: scroll; overscroll-behavior: contain; padding: 26px max(24px, calc((100% - 980px) / 2)) 48px; container: insights / inline-size; }
 .ip-body p { margin: 0; }
 .in-page, .ip .mi, .ip .ustats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
 /* The period, and at the other end what else can be asked. */
