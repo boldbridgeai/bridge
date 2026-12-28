@@ -497,7 +497,7 @@ async function keepAsk(r, d, { waiting = false } = {}) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(`${what} Keep it in a terminal, with bridge-ai phones keep ${d.id}, or on Bridge AI's page (bridge-ai open).`)
   console.log(what)
   if (!/^y/i.test(await ask(`Is ${d.name} yours? Keep it? (y/N) `))) return console.log(`Not kept. To keep it later: bridge-ai phones keep ${d.id}. To take it off: bridge-ai phones remove ${d.id}`)
-  await api(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST', page: true })
+  await mine(`/relay/devices/${encodeURIComponent(d.id)}/keep`, { method: 'POST' })
   console.log(`Kept: ${d.name}.`)
 }
 

@@ -8091,6 +8091,10 @@ app.delete('/api/relay/devices/:id', wrap(async (req) => {
 app.post('/api/relay/devices/:id/keep', wrap(async (req) => {
   if (req.headers['x-bridge-relay'] === req.params.id || viaMachine(req)) throw Object.assign(new Error('Keep it in Bridge AI on this computer'), { status: 403 })
   if (!(await deviceYours(req))) throw keepFirst(req) ? Object.assign(new Error(`Keep this phone in Bridge AI on ${relay.thisName()} first (where it says it paired).`), { status: 403, code: 'keep' }) : notYours('Keep it')
+  // (With no app here, by its page: a phone kept is you for all that cuts this computer off, so one is
+  // kept by that same rule, or a program would keep one of its own first.)
+  const d = relay.deviceOf(req.params.id)
+  if (d?.fresh && d.kind !== 'computer' && windowkey.noneNow() === true) await onlyYou(req, `keep ${d.name}`, { phone: relay.status().devices.some((x) => x.kind !== 'computer' && !x.fresh) })
   return relayFor(req, await relay.keepDevice(req.params.id))
 }))
 // Messages a phone sent while this computer was offline, still on the phone (server/inbox.js).
