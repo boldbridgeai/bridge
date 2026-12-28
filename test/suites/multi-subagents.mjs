@@ -1063,8 +1063,8 @@ try {
     }
     // (The rules as gitignore patterns, from the folder's top.)
     const { patternsOf } = await import('../../server/agentlimits.js')
-    const at = IS_WIN ? 'C:\\Users\\sam\\code\\shop' : '/Users/sam/code/shop'
-    const abs = IS_WIN ? '//c/Users/sam' : '//Users/sam'
+    const at = IS_WIN ? 'C:\\Users\\you\\code\\shop' : '/Users/you/code/shop'
+    const abs = IS_WIN ? '//c/Users/you' : '//Users/you'
     const of = {}
     for (const [spec, want] of [[`${abs}/code/shop/a/**`, '/a/**'], [`${abs}/code/*/x.env`, '/x.env'], [`${abs}/code`, '*'], [`${abs}/code/**`, '**'], [`${abs}/other/**`, ''], [`${abs}/co?e/**/.env`, '**/.env'], ['./x', 'x'], ['x/y', 'x/y,**/x/y'], ['x/**', 'x/**,**/x/**'], ['/x/y', '/x/y'], ['docs/', 'docs/'], ['!x', '\\!x'], ['../shop/z', '/z'], ['', '*']]) of[spec] = [(await patternsOf(spec, at)).join(), want]
     ok(Object.values(of).every(([got1, want]) => got1 === want), 'a rule\'s path, whole, from home, around the folder or in it, comes to the same files in the copy', of)

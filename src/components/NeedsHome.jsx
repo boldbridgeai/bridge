@@ -467,7 +467,7 @@ function TaskWaiting({ it, onOpenChief, onGone, setNote, pin, top = false }) {
     if (!text.trim()) return
     setBusy(true)
     try {
-      const r = await onDevice(it.machine, `/chief/tasks/${encodeURIComponent(it.task.id)}/reply`, { text: text.trim(), shown: it.task.needs || '' })
+      const r = await onDevice(it.machine, `/chief/tasks/${encodeURIComponent(it.task.id)}/reply`, { text: text.trim(), shown: it.task.needs || '', title: it.task.title || '' })
       setText(''); setOpen(false)
       onGone(it, r.placed ? t('Placed with your answer.') : sentTo(r, t('Chief of Staff')))
     } catch (x) { setNote({ id: it.id, text: why(x, it.device) }) } finally { setBusy(false) }

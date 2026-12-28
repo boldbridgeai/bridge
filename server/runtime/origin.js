@@ -88,13 +88,20 @@ export function asSpoken(fn) {
 // Words or keys a program typed in a pane's terminal and nobody has sent yet, by its attach socket, its
 // keys or its text: they'd go in with your next line, and as yours. So the pane is noted as they go in,
 // and a line of yours there is 'typed' until its box is known to be empty (index.js clearStray, and each
-// look at the fleet). n: how many characters or keys that was.
+// look at the fleet). n: how many characters or keys that was. The panes are kept over a restart too
+// (useStrays: agentmemory.js), as an agent that carries on has its box as it was.
 const strays = new Map() // paneId -> { at, n }
-export function stray(paneId, n = 0) { strays.set(String(paneId), { at: Date.now(), n: (strays.get(String(paneId))?.n || 0) + n }) }
+let keepStrays = () => {}
+export function useStrays(panes, keep) { for (const p of panes) strays.set(String(p), { at: Date.now(), n: 0 }); keepStrays = keep }
+export function stray(paneId, n = 0) {
+  const pane = String(paneId), was = strays.get(pane)
+  strays.set(pane, { at: Date.now(), n: (was?.n || 0) + n })
+  if (!was) keepStrays([...strays.keys()])
+}
 export const strayed = (paneId) => strays.get(String(paneId)) || null
 export const strayPanes = () => [...strays.keys()]
 // (rec: the note as it was when the box was looked at, so words typed since aren't let go with it.)
-export const unstray = (paneId, rec) => { if (strays.get(String(paneId)) === rec) strays.delete(String(paneId)) }
+export const unstray = (paneId, rec) => { if (rec && strays.get(String(paneId)) === rec && strays.delete(String(paneId))) keepStrays([...strays.keys()]) }
 export const mine = (from) => from === 'person' || from === 'page'
 const flat = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
 // Whether any of what a text said (12 characters of it in a row, or all of a shorter one) is in it now.
@@ -155,12 +162,12 @@ export function enterWatch() {
   }
 }
 export const entered = (steps) => steps.some((s) => (Array.isArray(s?.keys) && s.keys.some((k) => ENTER.test(String(k)))) || (typeof s?.text === 'string' && ENTERS.test(s.text.replace(/\n/g, ''))))
-const typist = (req) => known(personOf(req))
-export function typing(req, paneId, steps = []) { if (req && entered(steps)) before(paneId, typist(req)) }
-export function typed(req, paneId, steps = []) { if (req && entered(steps)) submitted(paneId, typist(req)) }
+// from: who typed them (index.js typesIn).
+export function typing(from, paneId, steps = []) { if (entered(steps)) before(paneId, from) }
+export function typed(from, paneId, steps = []) { if (entered(steps)) submitted(paneId, from) }
 // (Enter on its own, from a program: what it typed before goes in with it, whoever presses it. A
 // person's answers what the agent asks, which isn't a line.)
-export function pressed(req, paneId, keys = []) { if (req && (!personOf(req) || strays.has(String(paneId)))) { midAs.delete(String(paneId)); typed(req, paneId, [{ keys }]) } }
+export function pressed(from, paneId, keys = []) { if (!mine(from) || strays.has(String(paneId))) { midAs.delete(String(paneId)); typed(from, paneId, [{ keys }]) } }
 // A line about to go in (before it's typed: so what it starts can be told from what was there).
 const befores = new Set()
 export function before(paneId, from, agent = null) {
@@ -184,4 +191,4 @@ export const attended = (paneId) => of(paneId)?.from === 'person'
 export const spokenTurn = (paneId, ms) => { const r = of(paneId); return !!r?.spoken && Date.now() - r.at < ms }
 export const onSubmit = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 // (Tests and a pane that went: forgotten.)
-export const forget = (paneId) => { for (const m of [last, strays, midAs]) m.delete(String(paneId)) }
+export const forget = (paneId) => { unstray(paneId, strayed(paneId)); for (const m of [last, midAs]) m.delete(String(paneId)) }

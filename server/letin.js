@@ -2,8 +2,8 @@
 // this computer, not only its screen: one check, before every route and every WebSocket (index.js),
 // so one added later is covered too. A device is a phone paired with this computer or another of
 // your computers linked to it: relay.js runs its requests and WebSockets here saying which one
-// (x-bridge-relay: a device's own is dropped on the way, and anything else sending it needs the
-// key), and so does inbox.js for what a phone left while this computer was away. A device paired
+// (x-bridge-relay: a device's own is dropped on the way, and from anything else, which can't prove it,
+// it names no device: relayproof.js onlyProven), and so does inbox.js for what a phone left while this computer was away. A device paired
 // with another of your computers comes through that one (machines.js), which checks its own list
 // first and says which of its devices it's for (x-bridge-for-*, taken only from a computer); this
 // one then checks that computer, and that device as it comes through it (remote.js shutFor). What

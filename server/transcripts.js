@@ -1387,16 +1387,17 @@ export function callsSince({ kind, sessionId, cwd }, since, { all = false } = {}
   return out
 }
 
-// What Claude Code tells its agent that no person typed (a command left running is over): a message of
-// its own, or taken in between two steps of a turn (mid). id: the call that command was, where it says.
-// null for any other entry.
+// What Claude Code tells its agent that no person typed (a command left running is over, a prompt it was
+// asked to schedule is due): a message of its own, or taken in between two steps of a turn (mid). id: the
+// call that command was, where it says. null for any other entry.
 const firstText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.find((b) => b?.type === 'text')?.text || '' : '')
 function noticeOf(e) {
   const mid = e.type === 'attachment' && e.attachment?.type === 'queued_command'
   if ((!mid && e.type !== 'user') || e.isSidechain) return null
   const text = firstText(mid ? e.attachment.prompt : e.message?.content)
   const from = (mid ? e.attachment.origin : e.origin)?.kind
-  const typed = (!from || from === 'human') && (!mid || (e.attachment.commandMode || 'prompt') === 'prompt') && !/^\s*<task-notification>/.test(text)
+  const due = e.turnOrigin === 'scheduled' || !!e.scheduledTaskId
+  const typed = !due && (!from || from === 'human') && (!mid || (e.attachment.commandMode || 'prompt') === 'prompt') && !/^\s*<task-notification>/.test(text)
   return typed ? null : { mid, id: /<tool-use-id>([^<\s]+)<\/tool-use-id>/.exec(text.split('<summary>')[0])?.[1] || null }
 }
 // (A command a turn started itself, over while that turn goes on, is that turn's own. One from before

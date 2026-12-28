@@ -1,7 +1,7 @@
 // Watch a screen while a meeting records, when it can't be watched: why, every way, and what to do
 // (meetings-ui had it, and with it came close to the five minutes a test is given). The picker's
 // answer stood in for as each browser and Electron give it, the desktop app's reason for its no,
-// Picking a screen… and Cancel, the floating card's Watch screen, and macOS's own picker as
+// Picking a screen… and Cancel, the floating card's Watch a screen, and macOS's own picker as
 // Electron 45 has it, with each try's line in the server's log. In Chromium and WebKit.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -106,7 +106,7 @@ try {
     // app: the desktop app stood in for ({ platform, why, picker }: its reason for the no, and whether
     // macOS's own picker answers: screenHow), or none (a browser).
     const setUp = (fail, app) => q.evaluate(({ fail, app }) => {
-      window.__screenFail = fail ? [fail] : []
+      window.__screenFail = fail ? [].concat(fail) : []
       if (app) window.bridgeApp = { desktop: true, platform: app.platform, screenWhy: async () => (app.why ? { why: app.why, ...(app.problem ? { problem: app.problem } : {}) } : null), screenHow: async () => ({ picker: !!app.picker, off: null, away: null, n: 0 }), restart: async () => true }
       else delete window.bridgeApp
     }, { fail, app })
@@ -148,8 +148,19 @@ try {
     // macOS 15 and later: macOS's own picker, closed with nothing picked, or the screen not starting.
     await click(DENIED, mac(null))
     ok(await shows(/^Nothing was picked in macOS's picker\. Click Watch a screen to pick the window being shared\.$/), "macOS's picker closed with nothing picked: said", await text())
-    await click({ name: 'NotReadableError', message: 'Could not start video source' }, mac(null))
-    ok(await shows(/^Couldn't start watching the screen \(Could not start video source\)\. Click Watch a screen to try again\.$/), "the screen picked didn't start: said, and to try again", await text())
+    // macOS's picker failing to open ("Could not start video source", the owner's card, 28 Dec): once
+    // more by itself, then said in words with what to do, never the browser's own; Capture too on a call.
+    const UNSTARTED = { name: 'NotReadableError', message: 'Could not start video source' }
+    const asks0 = await q.evaluate(() => window.__screenAsks)
+    await click([UNSTARTED, UNSTARTED], mac(null))
+    ok(await shows(/^No screen came from macOS's picker: it was closed, or macOS couldn't open it\. Click Watch a screen to pick one\.$/) && (await q.evaluate(() => window.__screenAsks)) === asks0 + 2, "macOS's picker not opening, twice: said in plain words, and what to click", await text())
+    ok(!!(await until(() => kit.log().split('\n').find((l) => /^Watch a screen #\d+ .*refused after [\d.]+ s, opened a second time as the first failed at once: NotReadableError: Could not start video source; said "No screen came/.test(l)), 6000)), "the browser's own words are in the log", kit.log().split('\n').filter((l) => /^Watch a screen #/.test(l)).slice(-2))
+    await click(UNSTARTED, { platform: 'win32', why: null })
+    ok(await shows(/^That screen or window couldn't be started\. Click Watch a screen to pick it again, or another one\.$/), "elsewhere, a screen that doesn't start: said, and what to click", await text())
+    await click(UNSTARTED, mac(null))
+    ok(!!(await until(() => bar.locator('button', { hasText: 'Stop watching the screen' }).isVisible(), 6000)) && (await why.count()) === 0, "macOS's picker not opening once: opened again by itself, and the screen picked is watched", await text(bar))
+    await bar.locator('button', { hasText: 'Stop watching the screen' }).click()
+    await until(() => bar.locator('button', { hasText: 'Watch a screen' }).isVisible(), 6000)
     await click({ name: 'InvalidStateError', message: 'getDisplayMedia() requires transient activation (user gesture).' }, mac(null))
     ok(await shows(/^Click Watch a screen here: the picker opens only from a click in this window\.$/), 'asked without a click: click it here', await text())
     // The desktop app's own answer (a Mac before macOS 15, or once Remote Screen has taken the
@@ -157,9 +168,9 @@ try {
     // picked, nor a capture that didn't start in time as macOS's picker not giving one. Its own
     // reasons: the screens not listed in time, and the screen locked.
     await click(DENIED, { platform: 'darwin', why: null, picker: false })
-    ok(await shows(/^Bridge AI couldn't take the screen \(Permission denied\)\. Click Watch a screen to try again\.$/), "the app's own answer turned down without its reason: not \"nothing was picked\" (no picker opened)", await text())
+    ok(await shows(/^Bridge AI couldn't take the screen\. Click Watch a screen to try again\.$/), "the app's own answer turned down without its reason: not \"nothing was picked\" (no picker opened)", await text())
     await click({ name: 'AbortError', message: 'Timeout starting video source' }, { platform: 'darwin', why: null, picker: false })
-    ok(await shows(/^Couldn't start watching the screen \(Timeout starting video source\)\. Click Watch a screen to try again\.$/), "and a screen that didn't start in time: not said as macOS's picker", await text())
+    ok(await shows(/^The screen didn't start in time\. Click Watch a screen to try again\.$/), "and a screen that didn't start in time: not said as macOS's picker", await text())
     await click(ABORT, mac('slow', "macOS didn't list the screens within 8 seconds"))
     ok(await shows(/^macOS didn't list this computer's screens in time, so there was none to watch\. Click Watch a screen to try again\.$/), "macOS's list of screens not coming in time: said, with what to do", await text())
     await click(ABORT, mac('locked'))
@@ -205,8 +216,8 @@ try {
     await card.goto(`${kit.url}/?float=1`)
     await card.waitForSelector('.float-card', { timeout: 10000 }).catch(() => {})
     await card.hover('.float-card .fc-head')
-    const chip = card.locator('.fc-capture-line [role=radio][data-choice="screen"]')
-    ok(!!(await until(() => chip.isVisible(), 10000)), "the card's Notes, sound and screen")
+    const chip = card.locator('.fc-modes button.fc-watch', { hasText: 'Watch a screen' })
+    ok(!!(await until(() => chip.isVisible(), 10000)), "the card's Watch a screen, by the name the messages use")
     // Closed under the pointer (its window hidden for a moment, or its meeting heard of only now): no
     // enter comes for a pointer already on it, so its next move opens it.
     await card.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; document.dispatchEvent(new Event('visibilitychange')) })
@@ -226,7 +237,7 @@ try {
     ok(!!(await until(() => card.locator('.fc-modes .fc-chip', { hasText: 'Picking…' }).isVisible(), 5000)), "the card while macOS's picker is up: Picking…")
     await q.evaluate(() => window.__screenGive())
     await card3
-    ok(!!(await until(() => card.locator('.fc-capture-line[data-state="screen"]').isVisible(), 6000)) && (await cardErr.count()) === 0, 'and once a screen is picked, Watching', await card.locator('.float-card').innerText({ timeout: 1000 }).catch(() => ''))
+    ok(!!(await until(() => card.locator('.fc-modes[data-state="screen"] button.fc-watch.on', { hasText: 'Watching' }).isVisible(), 6000)) && (await cardErr.count()) === 0, 'and once a screen is picked, Watching', await card.locator('.float-card').innerText({ timeout: 1000 }).catch(() => ''))
 
     // ---------- macOS's own picker, as Electron 45 has it on macOS 15 and later ----------
     // The app's handler isn't asked there (desktop/screenpick.js install: screen-watch), so it has
@@ -271,7 +282,7 @@ try {
     const sentBefore = sent
     const answered = await q.evaluate(() => window.__pickerPick())
     await Promise.all([p1, p2])
-    ok(answered === 1 && !!(await until(() => card.locator('.fc-capture-line[data-state="screen"]').isVisible(), 6000)) && (await q.evaluate(() => window.__pickerGiven[0].getVideoTracks()[0].readyState)) === 'live', 'picked: watched', await q.evaluate(() => window.__pickerGiven.map((s) => s.getVideoTracks()[0].readyState)))
+    ok(answered === 1 && !!(await until(() => card.locator('.fc-modes[data-state="screen"] button.fc-watch.on', { hasText: 'Watching' }).isVisible(), 6000)) && (await q.evaluate(() => window.__pickerGiven[0].getVideoTracks()[0].readyState)) === 'live', 'picked: watched', await q.evaluate(() => window.__pickerGiven.map((s) => s.getVideoTracks()[0].readyState)))
     // (The first picture waits for a few looks, two seconds apart: changes.js WARM.)
     const first = await logged(/from the floating card via macOS's picker \(taking over the ask still open from #\d+\): picked a [^;]* after [\d.]+ s; first look [\d.]+ s later, first picture [\d.]+ s later$/, 25000)
     ok(!!first && !!(await until(() => sent > sentBefore, 5000)), "its pictures come, sent to the meeting, and its line says it took over the ask still open, and when its first look and first picture came", { line: first, sent, lines: lines().slice(-3) })

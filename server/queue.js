@@ -42,8 +42,21 @@ export function delivered() {
   return out
 }
 
-// One that went lately: its words, and whose it was (null: Bridge AI's).
-export const went = (paneId, id) => (sent.get(paneKey(paneId)) || []).find((x) => x.id === id) || null
+// What a message here has said that isn't known to be a person's, before each change too (its others):
+// with any of that left in it, a person's change isn't theirs alone (edit). Kept a while once it's gone,
+// sent or taken back, for a change that came too late (index.js); null: one not known here any more.
+const left = new Map() // id -> [words]
+export const othersIn = (id) => left.get(id) || null
+function noteOthers(x) {
+  // (One a person changed already has what was somebody else's in it noted: the rest is theirs.)
+  if (mine(x.origin) || x.others?.includes(x.text) || (x.others && x.origin === 'quoted')) return
+  x.others = [...(x.others || []), x.text]
+}
+function leaves(x) {
+  noteOthers(x)
+  left.set(x.id, x.others || [])
+  if (left.size > 1000) left.delete(left.keys().next().value)
+}
 
 // A new agent's first message, which it was started with: shown as sent in its chat from the moment
 // that opens, until its own log has it (a few seconds, for most), rather than "No messages yet"
@@ -106,6 +119,7 @@ export function remove(paneId, id) {
   const it = (q[k] || []).find((x) => x.id === id)
   if (!it) throw gone(k, id)
   if (it.sending) throw going()
+  leaves(it)
   q[k] = q[k].filter((x) => x.id !== id)
   if (!q[k].length) delete q[k]
   save()
@@ -131,7 +145,8 @@ export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
     const now = text.trim()
     if (now !== it.text) {
       const by = sentBy()
-      const both = mine(by) && !mine(it.origin) && keeps(it.text, now)
+      noteOthers(it)
+      const both = mine(by) && !!it.others?.some((w) => keeps(w, now))
       it.text = now
       if (hasScreen(now)) it.asks = !!asks
       else delete it.asks
@@ -209,9 +224,10 @@ export async function deliver(agents, prompt, readScreen) {
     try {
       // (The message itself too, for what it was held with: an @screen in it, screenuse.js.)
       const r = await prompt(paneId, next.text, a, next)
+      leaves(next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
-      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), origin: next.origin || null, ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(next.pick ? { pick: true } : {}) }])
+      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(next.pick ? { pick: true } : {}) }])
       readySince.delete(k)
       a.status = 'working'
       changed = true
