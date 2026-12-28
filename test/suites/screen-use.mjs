@@ -1350,11 +1350,11 @@ try {
     ok(off?.badge === '@screen' && !/Remote Screen and Preview/.test(off.desc), 'Remote Screen and Preview off: from this computer\'s window the row is ready all the same', off)
     await box.fill('')
     await p.keyboard.press('Escape')
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
     // An agent started while it was off: Start Again.
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const C = await launch('Older', { access: 'edits' })
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
     ok((await agentOf(C.pane))?.screenTools !== true, 'an agent started while it was off has no screen tools')
     await p.evaluate((paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } })), C.pane)
     const cbox = p.locator(`textarea[data-composer="${C.pane}"]`)

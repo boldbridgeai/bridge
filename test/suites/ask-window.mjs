@@ -39,7 +39,7 @@ let el = null
 try {
   await kit.api('/setup', { name: 'Tester' })
   await kit.api('/agents/catalog')
-  await kit.api('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
+  await kit.you('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
   // On a Mac, as the helper is a Mac's (elsewhere the same, the platform said to be one).
   const env = { ...process.env, KIT_URL: kit.url, KIT_DATA: kit.data, KIT_WINDOW: kit.windowSecret, BRIDGE_KEYS: helper, BRIDGEKEYS_PRESS: '1', BRIDGEKEYS_HOLD: '60', BRIDGEKEYS_LOG: log, ...(screenOk.DISPLAY ? { DISPLAY: screenOk.DISPLAY } : {}) }
   delete env.ELECTRON_RUN_AS_NODE

@@ -395,7 +395,7 @@ try {
   await holdNothing(900)
   await sleep(500)
   ok(heardNow() === n && (await p.locator('.composer.rec, .dict-dock').count()) === 0, 'turned off: the key does nothing')
-  await kit.api('/settings', { dictation: { on: null } }, 'PATCH')
+  await kit.you('/settings', { dictation: { on: null } }, 'PATCH')
   ok(real(errors).length === 0, 'no page errors', errors)
   await ctx.close()
 

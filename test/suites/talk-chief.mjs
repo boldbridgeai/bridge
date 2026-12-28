@@ -543,7 +543,7 @@ try {
     const WHOLE = 'The payments agent is done. It ran the refund test. All twelve pass.'
     const all = await until(async () => { const x = await spoken(p); return x.join(' ').length >= WHOLE.length ? x : null }, 15000, 100)
     ok(all?.[0] === 'The payments agent is done.' && all.join(' ') === WHOLE && all.every((x) => /\.$/.test(x)), 'each sentence read once it\'s finished, never half of one, and the rest once it\'s done, for the ear', all || await spoken(p))
-    await kit.api('/settings', { talk: { follow: true } }, 'PATCH')
+    await kit.you('/settings', { talk: { follow: true } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
   })

@@ -297,7 +297,7 @@ try {
   const viaRow = acc.find((d) => d.id === `${studioOnDesk.id}/${p6.deviceId}`)
   const directRow = acc.find((d) => d.id === p6d.p.deviceId)
   ok(viaRow?.fresh === true && directRow?.fresh === true, 'New on Desk as it comes through Studio, it\'s New when it pairs directly too (not let in)', { viaRow, directRow })
-  await b.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+  await b.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
   await sleep(500)
   const viaNow = await p6.request('GET', `/m/${deskAtStudio.id}/api/version`)
   const directNow = await p6d.p.request?.('GET', '/api/version').catch((e) => ({ error: e.message }))
@@ -405,7 +405,7 @@ try {
   const [hH, hP] = [await handoff(x, rd, kH.d), await handoff(x, rd, kP.d)]
   ok(!!hH.json?.link && !!hP.json?.link, 'control: Spare (Remote Screen and Preview off) hands two codes for a phone New there', [hH.json, hP.json])
   const atProve = await link(rd.url, { device: kP.device, code: codeOf(hP.json.link), name: 'Xray' }) // hello now, nothing more yet
-  await s.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+  await s.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
   const atHello = await pairWith(rd, kH, codeOf(hH.json.link), 'Xray')
   ok(!atHello.answered && atHello.p.refused?.why === 'code-expired', 'on now: the code is turned away at its hello (the phone isn\'t let in through Studio), though it\'s still there', atHello.p.refused || atHello.a)
   const proved = atProve.deviceId ? await atProve.request('GET', '/api/version').catch((e) => ({ error: e.message })) : { notWelcomed: atProve.refused || atProve.error }

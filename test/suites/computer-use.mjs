@@ -385,7 +385,7 @@ try {
     // From the phone: still listed until Remote Screen and Preview, a password and control are on at Studio.
     const left = await until(async () => { const l = await listOf(ph.f); return l.length > 0 && l }, 10000, 200) || []
     ok(left.filter((x) => !x.done).map((x) => x.id).join() === 'remote,control' && left.every((x) => !x.done), 'the phone: Remote Screen and Preview and control still to do, at Studio', left)
-    await kit.app('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await kit.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
     ok(!!(await ticked(ph.f, 'remote', 15000)), 'Remote Screen and Preview on at Studio: ticked on the phone by itself')
     await kit.app('/remote/password', { password: PW })
     await kit.app('/remote/control', { on: true })

@@ -8785,14 +8785,22 @@ const LISTENS = [
   ['talk', 'key', 'any', 'The Talk key is changed'], ['talk', 'background', 'any', 'Whether the Talk key works in other apps is changed'],
   ['dictation', 'key', 'any', 'The dictation key is changed'], ['dictation', 'background', 'any', 'Whether the dictation key works in other apps is changed'],
   ['ask', 'shortcut', 'any', 'Ask From Any App\'s key is changed'], ['ask', 'key', 'any', 'Ask From Any App\'s key to hold is changed'],
+  ['trials', 'ask-anywhere', 'on', 'Ask From Any App is turned on'], ['dictation', 'on', 'on', 'Dictation is turned on'], ['talk', 'follow', 'on', 'Listening for a follow-up is turned on'],
+  ['meetings', 'detect', 'on', 'Noticing calls is turned on'], ['meetings', 'callAudio', 'on', 'Recording the other side of calls is turned on'],
+  ['meetings', 'autoStop', 'off', 'Stopping when the call ends is turned off'], ['meetings', 'quietEnd', 'off', 'Stopping when nobody talks is turned off'],
+  ['remoteScreen', 'on', 'on', 'Remote Screen and Preview is turned on'],
 ]
+const ON_WHEN_TRUE = ['ask-anywhere', 'remoteScreen'] // (the rest are on until turned off)
 const keysKept = (req, next) => {
   const was = outOfBeta(settings.readUser())
   for (const [k, f, way, what] of LISTENS) {
     const [v, old] = [next?.[k]?.[f] ?? null, was?.[k]?.[f] ?? null]
     if (v === old) continue
+    // (As it is read: on unless it says false, or for these two, only when it says true.)
+    const on = (x) => (ON_WHEN_TRUE.includes(f) || ON_WHEN_TRUE.includes(k) ? x === true : x !== false)
+    if (way !== 'any' && (on(v) === on(old) || on(v) !== (way === 'on'))) continue
     // (While an agent has the screen the app's own window waits too, saying so.)
-    if (!personHere(req)) { if (signWindow(req)) agentHold(req); throw Object.assign(new Error(`${what} in Bridge AI's own window on this computer, or from your phone: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' }) }
+    if (!personHere(req)) { if (signWindow(req)) agentHold(req); throw Object.assign(new Error(`${what} in Bridge AI's own window on this computer${k === 'remoteScreen' ? '' : ', or from your phone'}: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' }) }
     // Never a key everybody copies or closes with, which would stop working in every app, nor what can't be a
     // key. (One set before stays.)
     if (!['key', 'shortcut'].includes(f) || v === null || (k === 'talk' && v === 'off')) continue
@@ -8871,7 +8879,7 @@ function settingsKept(req, next) {
 }
 // Many settings at once (a backup's): those that pass, one by one where they don't as a whole, and each
 // one left out, by its name in Settings, with why.
-const NAMED_SETTINGS = { 'talk.key': 'The Talk key', 'talk.background': 'The Talk key in other apps', 'dictation.key': 'The dictation key', 'dictation.background': 'The dictation key in other apps', 'ask.shortcut': 'Ask From Any App\'s key', 'ask.key': 'Ask From Any App\'s key to hold', 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
+const NAMED_SETTINGS = { 'talk.key': 'The Talk key', 'talk.background': 'The Talk key in other apps', 'dictation.key': 'The dictation key', 'dictation.background': 'The dictation key in other apps', 'ask.shortcut': 'Ask From Any App\'s key', 'ask.key': 'Ask From Any App\'s key to hold', 'trials.ask-anywhere': 'Ask From Any App', 'dictation.on': 'Dictation', 'talk.follow': 'Listen for a follow-up', 'meetings.detect': 'Notice calls', 'meetings.callAudio': 'Record the other side of calls', 'meetings.autoStop': 'Stop by itself when the call ends', 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
 function settingsThatMay(req, p) {
   const was = settings.readUser()
   const check = (x) => { settings.groupsOk(x); settingsKept(req, settings.merged(was, x)) }
@@ -9108,6 +9116,8 @@ app.post('/api/setup/use', wrap((req) => {
   }
   // (Bots turned on while an agent has this screen: with someone at it, as in the settings.)
   if (p.bots && p.bots.on !== false && mine.bots?.on === false) { agentHold(req); botsKept(req, p) }
+  // (Noticing calls again: yours, as in the settings.)
+  keysKept(req, { ...mine, ...p })
   const changed = []
   for (const [k, v] of Object.entries(p)) changed.push(...settings.setKey(k, v))
   return afterChange(changed)

@@ -77,6 +77,26 @@ try {
   ok(kept[0] === `${main}+S,${main}+W,${main}+X,${main}+Z` && kept[1].status === 200 && kept[2].status === 200 && kept[3] === kept[0], 'one you had before is still your key, and the rest still saves', kept)
   await patch({ talk: null, dictation: null, ask: null }, asPerson(kit))
 
+  // What turns a microphone, the screen or a key outside the app on, or keeps the microphone on longer: turned that
+  // way only by you, whichever way the settings are changed; the other way by anyone.
+  const listens = [['trials', 'ask-anywhere', true, false], ['dictation', 'on', true, false], ['talk', 'follow', true, false], ['meetings', 'detect', true, false], ['meetings', 'callAudio', true, false], ['meetings', 'autoStop', false, true], ['meetings', 'quietEnd', false, true], ['remoteScreen', 'on', true, false]]
+  const row = async ([g, f, yours, anyones]) => {
+    const [safe, again] = [{ [g]: { [f]: anyones } }, { [g]: { [f]: yours } }]
+    const out = { off: (await patch(safe)).status, back: [] }
+    for (const by of [kit.api, asPerson(kit, { cookieOnly: true })]) out.back.push(await same(() => patch(again, by)), await same(() => raw({ [g]: { ...file()[g], [f]: yours } }, by)), ...(yours && ['dictation', 'talk', 'meetings'].includes(g) ? [await same(() => patch({ [g]: { [f]: null } }, by))] : []))
+    out.you = (await patch(again, asPerson(kit))).status
+    out.now = file()[g]?.[f]
+    await patch(safe)
+    return [`${g}.${f}`, out, out.off === 200 && out.back.every((r) => r.status === 403 && r.code === 'person' && r.same) && out.you === 200 && out.now === yours]
+  }
+  const rows = []
+  for (const x of listens) rows.push(await row(x))
+  ok(rows.every((r) => r[2]), 'what turns a microphone, the screen or a key outside the app on, or on for longer: only by you, however it\'s changed; the other way by anyone', rows.filter((r) => !r[2]))
+  const use = [(await tried(kit.api('/setup/use', { use: 'agents' }))).status, await same(() => tried(kit.api('/setup/use', { use: 'both' }))), (await tried(asPerson(kit)('/setup/use', { use: 'both' }))).status, file().meetings.detect ?? null]
+  ok(use[0] === 200 && use[1].status === 403 && use[1].same && use[2] === 200, 'nor calls noticed again by a program saying what you use Bridge AI for', use)
+  await patch(Object.fromEntries(['talk', 'dictation', 'remoteScreen', 'trials'].map((k) => [k, null])), asPerson(kit))
+  await patch({ meetings: { detect: null, callAudio: null, autoStop: null, quietEnd: null } }, asPerson(kit))
+
   // Named __proto__, constructor or prototype, at any depth: never saved, nor taken as the settings'.
   const wide = { computerUse: { here: true }, remoteScreen: { on: true }, mcpServer: { on: true } }
   const mcp = () => rawFetch(`${kit.url}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${kit.key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then((r) => r.status)

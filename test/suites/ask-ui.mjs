@@ -82,7 +82,7 @@ const text = (p, sel = '.ask') => p.locator(sel).first().innerText().catch(() =>
 try {
   await kit.api('/setup', { name: 'Tester' })
   ok((await kit.api('/agents/catalog')).some((x) => x.kind === 'claude' && x.installed), 'the stand-in Claude Code is found')
-  await kit.api('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
+  await kit.you('/settings', { trials: { 'ask-anywhere': true } }, 'PATCH')
   const dir = path.join(kit.home, 'payments')
   fs.mkdirSync(dir, { recursive: true })
   const one = await kit.api('/agents/launch', { kind: 'claude', cwd: dir, label: 'payments', newSpace: 'payments' })
