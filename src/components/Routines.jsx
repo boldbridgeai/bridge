@@ -122,8 +122,9 @@ function RoutineForm({ initial, onSave, onCancel, beta = false, computer = null 
       <label><span>{t('Name')}</span><input value={f.name} onChange={set('name')} placeholder={t('Weekly dependency check')} required autoFocus={!initial?.name} /></label>
       <label><span>{t('Command')}</span>
         {beta
-          ? <textarea className="mono" rows={initial?.hint ? 5 : 3} value={f.command} onChange={set('command')} placeholder={initial?.hint || t('/review or a task description')} required autoFocus={!!initial?.hint} />
+          ? <textarea className="mono" rows={3} value={f.command} onChange={set('command')} placeholder={initial?.hint || t('/review or a task description')} required autoFocus={!!initial?.hint} />
           : <input className="mono" value={f.command} onChange={set('command')} placeholder={t('/review or a task description')} required />}
+        {initial?.last && <small className="muted small">{initial.last}</small>}
       </label>
       {beta && (
         <div className="r-form-row">

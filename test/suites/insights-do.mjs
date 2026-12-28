@@ -9,6 +9,7 @@
 //   Set Up the Handoff: Settings, at it.  Set One Up for Tonight: New Routine filled in, added.
 //   Hand It to an Agent: that item's own form, an agent started on it, and it's off the page.
 //   Write to someone: an email to them, about it.  Choose What to Hand On: your to-dos in Meetings.
+//   Share: none of what was found is on the picture, whatever's ticked.
 //   Not Now, the conversations behind one, and what's drawn: each opens what it stands for.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -43,7 +44,8 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
     const press = async (l) => { await l.scrollIntoViewIfNeeded(); await (phone ? l.tap({ timeout: 10000 }) : l.click({ timeout: 10000 })) }
     const go = async (tab) => {
       if (phone) await tapPlace(p, 'insights')
-      else await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:insights' } })))
+      // (An agent just started is brought to the front once it's there: asked again until this is.)
+      else await until(async () => { await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:insights' } }))); await p.waitForTimeout(700); return p.locator('.ip').first().isVisible() }, 30000)
       await p.locator('.ip .fds').waitFor({ timeout: 60000 })
       await press(p.locator(`.ip [data-view="${tab}"]`))
       await until(async () => !(await p.locator('.ip :is(.skeleton-rows, [data-looking])').count()), 60000)
@@ -87,8 +89,8 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
       const said = p.locator('.fds [data-started]')
       await said.waitFor({ timeout: 25000 }).catch(() => {})
       ok(new RegExp(`An agent in ${path.basename(dir)} has “${text}[^”]*” now\\.`).test(await said.innerText().catch(() => '')) && await gone(id), S(`${id}: started on it, and it's off the page`), await p.locator('.fds').innerText().then((x) => x.slice(0, 300)))
-      const a = (await kit.api('/fleet')).agents?.find((x) => String(x.cwd).endsWith(path.basename(dir)))
-      ok(!!a, S(`${id}: the agent is at work in ${path.basename(dir)}`))
+      const is = (x) => [x.cwd, x.worktree?.repo].some((d) => String(d || '').endsWith(path.basename(dir)))
+      ok(!!(await until(async () => (await kit.api('/fleet')).agents?.some(is), 20000)), S(`${id}: the agent is at work in ${path.basename(dir)}`), (await kit.api('/fleet')).agents?.map((x) => [x.cwd, x.worktree?.repo]))
       await press(said.locator('button'))
       ok(!!(await until(async () => !(await p.locator('.ip:visible').count()) && (await p.locator('.composer-stack textarea:visible, .chat-view:visible, .term:visible, .xterm:visible').count()) > 0, 15000)), S(`${id}: Open goes to that agent`))
     }
@@ -104,10 +106,25 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
         await press(f('told').locator('.fd-acts .ghost-btn:not([aria-haspopup])'))
         ok(/^Show the \d+ conversations$/.test(n) && await f('told').locator('.fd-from li').count() === Number(/\d+/.exec(n)[0]), S('Show the conversations: as many as it says'), n)
         await fits('[data-finding="told"]', 'the list')
-        await press(f('told').locator('.fd-from button').first())
-        ok(!!(await until(() => p.evaluate(() => /Run the tests before you commit/i.test(document.querySelector('.modal, .sheet, .history, [role="dialog"]')?.innerText || document.body.innerText) && !!document.querySelector('.modal, .sheet, [role="dialog"]')), 15000)), S('one of them opens where it was left'))
+        const row = f('told').locator('.fd-from button').first()
+        const name = (await row.innerText()).split('\n')[0].trim()
+        await press(row)
+        const open = await until(async () => (await kit.api('/fleet')).agents?.find((x) => x.sessionId && x.kind === 'claude'), 20000)
+        ok(!!open && !!(await until(async () => !(await p.locator('.ip:visible').count()) && (await p.locator('body').innerText()).includes(name) && (await p.locator('.composer-stack textarea:visible, .chat:visible').count()) > 0, 15000)), S('one of them opens, to read or carry on'), [name, open?.sessionId])
         await p.waitForTimeout(350); await shot(p, `${tag}do-heavy-conversation-${where}`)
         await p.reload(); await go('overview')
+      })
+      await part('Share', async () => {
+        // With all there is to tick ticked, nothing of a finding is on the picture.
+        await press(p.locator('.ip .in-share-btn'))
+        const dlg = p.locator('.ip-modal.ip-share')
+        const img = dlg.locator('.ip-card-pic img')
+        await img.waitFor({ timeout: 15000 })
+        const picks = dlg.locator('input[type="checkbox"]')
+        for (let i = 0; i < await picks.count(); i++) if (await picks.nth(i).isEnabled()) await picks.nth(i).check()
+        const alt = await until(async () => { const x = await img.getAttribute('alt'); return /harbor/.test(x) && x }, 8000)
+        ok(alt && !/index\.js|timeout|commit"|Run the tests|merge conflict|Priya|limit/i.test(`${alt} ${await dlg.innerText()}`), S('Share, with everything ticked: nothing of what was found is on it'), alt)
+        await press(dlg.locator('.ip-modal-head button[aria-label="Close"]'))
       })
       await part('a message of your own', async () => {
         // Begun in New Agent before: a finding's message takes its place while it's there, and it's back after.
@@ -195,7 +212,7 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
         await dlg.waitFor({ timeout: 10000 })
         const box = dlg.locator('textarea').first()
         const is = { name: await dlg.locator('input').first().inputValue(), text: await box.inputValue(), hint: await box.getAttribute('placeholder'), folder: await dlg.locator('label', { hasText: 'Folder' }).locator('input').inputValue(), says: await dlg.innerText(), focus: await box.evaluate((e) => e === document.activeElement) }
-        ok(is.text === '' && /^One piece of work with a clear end, that it can check by itself\. Last times: “.+” and “.+”$/.test(is.hint) && is.folder.endsWith('/work/data-pipeline') && /If it has to ask you something in the night, it waits for you\. It runs again each week at this time/.test(is.says), S('overnight: New Routine, in the project of those nights, empty, with what suits a night'), is)
+        ok(is.text === '' && /^One piece of work with a clear end, that it can check by itself\.$/.test(is.hint) && /Last times: “.+” and “.+”/.test(is.says) && is.folder.endsWith('/work/data-pipeline') && /If it has to ask you something in the night, it waits for you\. It runs again each week at this time/.test(is.says), S('overnight: New Routine, in the project of those nights, empty, with what suits a night'), is)
         ok(phone || is.focus, S('overnight: the cursor is where you write it'))
         await fits('.r-dialog', 'New Routine')
         await p.waitForTimeout(350); await shot(p, `${tag}do-many-tonight-${where}`)

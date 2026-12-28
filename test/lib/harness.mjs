@@ -963,7 +963,13 @@ export function testClock(spec = process.env.BRIDGE_TEST_CLOCK || '') {
   return {
     on: true, offset, at, Date: Shifted,
     env: { NODE_OPTIONS: `--import=${pathToFileURL(path.join(TEST, 'stand-ins', 'clock.mjs')).href}`, BRIDGE_TEST_CLOCK_OFFSET: String(offset) },
-    install: (ctx) => ctx.clock.install({ time: RealDate.now() + offset }),
+    // (With this process's own Date put back meanwhile: Playwright notes by it when it was installed, and
+    // a page counts on from there.)
+    install: async (ctx) => {
+      const is = globalThis.Date
+      globalThis.Date = RealDate
+      try { await ctx.clock.install({ time: RealDate.now() + offset }) } finally { globalThis.Date = is }
+    },
     here: () => { globalThis.Date = Shifted },
     real: () => { globalThis.Date = RealDate },
   }

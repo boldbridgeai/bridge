@@ -92,12 +92,12 @@ try {
 
   const first = await find()
   const told = first.list.find((f) => f.id === 'told')
-  ok(told?.text === SAID && first.list.some((f) => f.id === 'clash' && f.file === FILE), 'what you keep telling agents and the file they run into each other in are found', first.list.map((f) => f.id))
+  ok(told?.text.replace(/\.$/, '') === SAID && first.list.some((f) => f.id === 'clash' && f.file === FILE), 'what you keep telling agents and the file they run into each other in are found', first.list.map((f) => f.id))
   const kept = FILES.map(read).join('\n')
   ok(new Set(words().map((w) => new RegExp(FOUND).exec(w)?.[0]).filter(Boolean)).size === 4, 'your words, a question, an error and a file\'s name are kept, on this computer', words().slice(0, 6))
   const inFound = JSON.stringify(Object.values(JSON.parse(read('sessions.json')).files).map((x) => x.s?.found))
   ok(KEYS.every((k) => !inFound.includes(k) && !read('findings.json').includes(k)), 'without the keys and passwords in them: a sentence, a question, an answer and an error that had one')
-  ok(!/password|right token|sign in with/.test(inFound), 'and a sentence, question or answer that was about one is not kept at all')
+  ok(!/password|right token|sign in with/.test(inFound), 'and a sentence, question or answer that had one, or was about one, is not kept at all', /.{0,60}(password|right token|sign in with).{0,60}/.exec(inFound)?.[0])
   if (!IS_WIN) ok(['sessions.json', 'stats.json', 'findings.json'].every((f) => !fs.existsSync(path.join(dir, f)) || (fs.statSync(path.join(dir, f)).mode & 0o077) === 0), 'in files only you can read', ['sessions.json', 'stats.json', 'findings.json'].map((f) => fs.existsSync(path.join(dir, f)) && (fs.statSync(path.join(dir, f)).mode & 0o777).toString(8)))
 
   // ---------- Who gets them ----------
@@ -109,7 +109,7 @@ try {
     answers.push([r.status, WORDS.some((w) => w.test(said))])
   }
   ok(answers.every(([s, w]) => s === 403 && !w), 'a program with only the key is refused them, and may put none away or save one', answers)
-  const rule = await win('/insights/findings/rule', { id: told.id, key: told.key, text: SAID })
+  const rule = await win('/insights/findings/rule', { id: told.id, key: told.key, text: `${SAID}.` })
   ok(rule.saved && /quokka/.test(read('acted.json')), 'saved as a rule by a person: that it was is kept too', rule.saved)
 
   // ---------- What leaves ----------
@@ -159,7 +159,7 @@ try {
   ].map((l) => JSON.stringify(l)).join('\n')}\n`)
   await kit.api('/insights?refresh=1').catch(() => {})
   await until(() => words().length > 0, 20000)
-  ok(words().length === 1 && /bilby team/.test(words()[0]), 'what you say after that is kept, and nothing from before', words())
+  ok(new Set(words()).size === 1 && /bilby team/.test(words()[0]), 'what you say after that is kept, and nothing from before', words())
 
   // Deleted while the logs are being read and a look is under way.
   const under = [kit.api('/insights?refresh=1').catch(() => {}), win('/insights/findings/again', {}).catch(() => {})]

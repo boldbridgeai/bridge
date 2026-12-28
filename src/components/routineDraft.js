@@ -45,7 +45,7 @@ export function fromMessage(agent, text, at) {
 
 // One for tonight (Insights: the nights an agent worked on): at the time of day those began (minutes since
 // midnight, to the half hour), or in a little while when that's past, and each week from then on, which
-// note says beside the times. like: what they were asked, for the box you write this one in.
+// note says beside the times. like: what they were asked, said under the box you write this one in (last).
 export function forTonight({ cwd, begun, like = [], now = new Date() }) {
   const soon = new Date(now.getTime() + 10 * 60000)
   const at = new Date(now)
@@ -55,7 +55,8 @@ export function forTonight({ cwd, begun, like = [], now = new Date() }) {
   const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
   return {
     name: t('Overnight work'), command: '', to: 'agent', cwd: cwd || '~/', kind: '', schedule: toText({ every: 'week', days: [at.getDay()], at: time }),
-    hint: [t('One piece of work with a clear end, that it can check by itself.'), like.length > 0 && (like.length === 1 ? t('Last time: “{text}”', { text: like[0] }) : t('Last times: “{a}” and “{b}”', { a: like[0], b: like[1] }))].filter(Boolean).join(' '),
+    hint: t('One piece of work with a clear end, that it can check by itself.'),
+    last: like.length > 1 ? t('Last times: “{a}” and “{b}”', { a: like[0], b: like[1] }) : like.length ? t('Last time: “{text}”', { text: like[0] }) : null,
     note: t('If it has to ask you something in the night, it waits for you. It runs again each week at this time, until you pause it or take it out.'),
   }
 }

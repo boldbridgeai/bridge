@@ -383,7 +383,7 @@ try {
           const says = await text(ip.locator('.ip-body'))
           ok(/^Your first findings come after a week or two of work with agents: what you keep having to tell them, /.test(says) && !(await ip.locator('.us-heat, .in-empty, .in-headline').count()), `${phone ? 'phone' : 'computer'}, ${name === 'none' ? 'nothing yet' : 'a first day'}: what will be here and when, in a line`, says)
           if (name === 'none') ok(await ip.locator('.ip-body .btn').count() === 1 && !/\b0\b/.test(says) && !(await ip.locator('.nm, .in-chart').count()), 'one thing to do, and not a zero in sight', says)
-          else ok(/Commits 1 Agents worked \d+ min 1 session/.test(says), 'and what there is so far', says)
+          else ok(/Commits 1 Files changed 3 Agents worked \d+ min 1 session/.test(says), 'and what there is so far', says)
           ok(!BOSS.test(says), 'and nothing said as a boss would', says.match(BOSS))
           await shot(x.p, `${tag}insights-new-${name}${phone ? '-phone' : ''}`)
           if (phone) { const f = await phoneFaults(x.p, '.ip.phone'); ok(!Object.keys(f).length, 'phone: nothing too small, cut short or off the screen', f) }

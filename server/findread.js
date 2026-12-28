@@ -84,8 +84,8 @@ export function wall(f, t, out) {
 export function conflicts(f, t, out) {
   if (!Number.isFinite(t)) return
   for (const m of String(out || '').matchAll(/^CONFLICT \([^)]*\): .*?\b(?:in|of) (\S.*?)(?: (?:left in tree|deleted in|added in).*)?\.?$/gm)) {
-    const file = clip(m[1], 200)
-    if (!f.clash.some(([at, x]) => x === file && t - at < 3600000)) put(f.clash, [t, file])
+    const file = plain(clip(m[1], 200))
+    if (file && !f.clash.some(([at, x]) => x === file && t - at < 3600000)) put(f.clash, [t, file])
   }
 }
 // A usage limit it ran into, and when it said that would be over.
@@ -103,8 +103,7 @@ export function answered(f, asked, t, answers, out) {
   if (!Number.isFinite(t) || !asked?.at) return
   for (const q of asked.questions) {
     const a = answers && typeof answers[q] === 'string' ? answers[q] : new RegExp(`"${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*=\\s*"([^"]{1,200})"`).exec(String(out || ''))?.[1]
-    const [kq, ka] = a ? [plain(q), plain(a)] : []
-    if (kq && ka) put(f.asked, [asked.at, clip(kq, 200), clip(ka, 120), Math.max(0, t - asked.at)])
+    if (a && plain(q) === q && plain(a) === a) put(f.asked, [asked.at, clip(q, 200), clip(a, 120), Math.max(0, t - asked.at)]) // (with a key in either, it's no answer to give for good)
   }
 }
 // Two logs of one conversation, as one.
