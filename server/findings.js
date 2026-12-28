@@ -171,24 +171,39 @@ async function asked(x) {
   return no(`${open.length} answered the same each time: ${left(n)}`)
 }
 
-// The file agents keep running into each other in.
+// The file agents keep running into each other in, in one project. how: what would help there: code can be
+// split; one a tool makes can be made again; anything else can be kept another way. One that only lists what
+// the project needs can't be any of those, so there's nothing to tell of it.
+const MADE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|composer\.lock|gemfile\.lock|cargo\.lock|poetry\.lock|uv\.lock|pipfile\.lock|podfile\.lock|packages\.lock\.json|go\.sum|flake\.lock)$|\.(?:snap|min\.js|min\.css|map)$/i
+const NEEDS = /(?:^|\/)(?:package\.json|cargo\.toml|go\.mod|pyproject\.toml|requirements[^/]*\.txt|gemfile|podfile|pom\.xml|build\.gradle(?:\.kts)?|composer\.json|version(?:\.txt)?|\.gitignore)$/i
+const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|go|rs|java|kts?|swift|mm?|cc?|cpp|cxx|hh?|hpp|cs|php|scala|ex|exs|erl|hs|lua|dart|sh|sql|css|scss|sass|less|html?|ipynb|tf|proto|graphql)$/i
+const helpFor = (file) => (NEEDS.test(file) ? null : MADE.test(file) ? 'made' : CODE.test(file) ? 'code' : 'other')
 function clash({ sessions, words }) {
   if (!words) return no(OFF)
-  const all = sessions.flatMap((s) => (s.found?.clash || []).map(([t, file]) => ({ t, file, s })))
-  if (all.length < 6) return no(`${all.length} merge conflicts (6 needed)`)
-  const by = new Map()
-  for (const x of all) by.set(x.file, [...(by.get(x.file) || []), x])
-  const files = [...by].map(([file, xs]) => ({ file, n: xs.length, marks: xs.map((x) => x.t).sort((a, b) => a - b), xs })).sort((a, b) => b.n - a.n)
-  const top = files[0]
-  const agents = new Set(top.xs.map((x) => x.s.sessionId)).size
-  if (agents < 3 || top.n / all.length < 0.4) return no(`${all.length} merge conflicts in ${files.length} files; the most in one: ${top.n}, by ${agents} agents (40% and 3 agents needed)`)
+  const at = new Map() // (a file's name says which it is only within its project)
+  let n = 0
+  for (const s of sessions) for (const [t, file] of s.found?.clash || []) { n++; if (s.dir) at.set(s.dir, [...(at.get(s.dir) || []), { t, file, s }]) }
+  if (n < 6) return no(`${n} merge conflicts (6 needed)`)
+  let best = null, near = [0, 0, 0]
+  for (const [dir, all] of at) {
+    const by = new Map()
+    for (const x of all) by.set(x.file, [...(by.get(x.file) || []), x])
+    const files = [...by].map(([file, xs]) => ({ file, n: xs.length, marks: xs.map((x) => x.t).sort((a, b) => a - b), xs })).sort((a, b) => b.n - a.n)
+    const top = files.find((f) => helpFor(f.file))
+    if (!top) continue
+    const agents = new Set(top.xs.map((x) => x.s.sessionId)).size
+    if (top.n > near[0]) near = [top.n, all.length, agents]
+    if (all.length >= 6 && agents >= 3 && top.n / all.length >= 0.4 && (!best || top.n > best.top.n)) best = { dir, all, files, top, agents }
+  }
+  if (!best) return no(`${n} merge conflicts in ${at.size} projects; the most in one file that something can be done about: ${near[0]} of its project's ${near[1]}, by ${near[2]} agents (6 in a project, 40% and 3 agents needed)`)
+  const { dir, all, files, top, agents } = best
   // How long from each until that agent's next commit, an hour at most: what sorting it out came to.
   const ms = sum(top.xs.map(({ t, s }) => {
-    const at = Math.floor(t / STEP_MS)
-    const next = Math.min(at + H / STEP_MS, ...Object.values(s.made?.c || {}).filter((b) => b >= at))
-    return between(s, at, next)
+    const from = Math.floor(t / STEP_MS)
+    const next = Math.min(from + H / STEP_MS, ...Object.values(s.made?.c || {}).filter((b) => b >= from))
+    return between(s, from, next)
   }))
-  return { id: 'clash', key: keyOf(top.file), tab: 'work', weight: 70 + top.n, file: top.file, n: top.n, rest: all.length - top.n, agents, ms, where: mainly(top.xs.map((x) => x.s)), files: files.slice(0, 4).map(({ file, n, marks }) => ({ file, n, marks })), from: rows(top.xs.map((x) => [x.s, x.t])) }
+  return { id: 'clash', key: keyOf(`${dir}:${top.file}`), tab: 'work', weight: 70 + top.n, file: top.file, how: helpFor(top.file), n: top.n, rest: all.length - top.n, agents, ms, where: { dir, name: placeName(dir) }, files: [top, ...files.filter((f) => f !== top)].slice(0, 4).map(({ file, n: k, marks }) => ({ file, n: k, marks })), from: rows(top.xs.map((x) => [x.s, x.t])) }
 }
 
 // The error that keeps stopping them.
@@ -282,24 +297,34 @@ function room({ sessions, now, from, who, can }) {
   return { id: 'room', key: keyOf(out.id), tab: 'usage', weight: 66 + Math.min(30, ms / H / 2), out: { name: name(out), bins: bins(out), stops: out.stops.map(([a, b]) => [a, b]) }, free: { name: name(free), bins: bins(free) }, ms, times: out.stops.length, during, usual: Number.isFinite(usual) ? usual : null, span: [from, now] }
 }
 
-// What a project's agents carry from their first reply on.
+// What a project's agents carry from their first reply on. One tool's conversations beside its own only: each
+// tool begins with something of its own, whichever project it's in.
 function start({ sessions }) {
-  const by = new Map()
-  for (const s of sessions) {
-    const f = s.found
-    if (!s.dir || f?.start == null || s.forks) continue
-    const p = by.get(s.dir) || { dir: s.dir, name: s.place, starts: [], replies: 0, tokens: 0, list: [] }
-    p.starts.push(f.start); p.replies += sum(Object.values(f.ctx).map((c) => c[0])); p.tokens += s.tokens; p.list.push(s)
-    by.set(s.dir, p)
+  const kinds = [...new Set(sessions.map((s) => s.kind))]
+  let best = null, near = null
+  for (const kind of kinds) {
+    const by = new Map()
+    for (const s of sessions) {
+      const f = s.found
+      if (s.kind !== kind || !s.dir || f?.start == null || s.forks) continue
+      const p = by.get(s.dir) || { dir: s.dir, name: s.place, starts: [], replies: 0, tokens: 0, list: [] }
+      p.starts.push(f.start); p.replies += sum(Object.values(f.ctx).map((c) => c[0])); p.tokens += s.tokens; p.list.push(s)
+      by.set(s.dir, p)
+    }
+    const all = [...by.values()].filter((p) => p.starts.length >= 4 && p.replies).map((p) => ({ ...p, at: mid(p.starts), each: p.tokens / p.replies })).sort((a, b) => b.at - a.at)
+    const top = all.find((p) => p.starts.length >= 8)
+    const others = all.filter((p) => p !== top)
+    const n = sum(others.map((p) => p.starts.length))
+    if (!top || n < 8) { near ||= `${by.size} projects; ${top ? `the rest of them have ${n}` : 'none has 8'} conversations with one tool (8 needed)`; continue }
+    const other = mid(others.flatMap((p) => p.starts))
+    if (top.at < 35000 || top.at < 1.8 * other) { near = `the project that loads most begins at ${Math.round(top.at / 1000)}K tokens, the others at ${Math.round(other / 1000)}K (35K and 1.8 times needed)`; continue }
+    if (!best || top.at - other > best.top.at - best.other) best = { kind, all, top, other }
   }
-  const all = [...by.values()].filter((p) => p.starts.length >= 4 && p.replies).map((p) => ({ ...p, at: mid(p.starts), each: p.tokens / p.replies }))
-  const top = all.filter((p) => p.starts.length >= 8).sort((a, b) => b.at - a.at)[0]
-  const others = all.filter((p) => p !== top)
-  const n = sum(others.map((p) => p.starts.length))
-  if (!top || n < 8) return no(`${by.size} projects; ${top ? `the rest of them have ${n}` : 'none has 8'} conversations (8 needed)`)
-  const other = mid(others.flatMap((p) => p.starts))
-  if (top.at < 35000 || top.at < 1.8 * other) return no(`the project that loads most begins at ${Math.round(top.at / 1000)}K tokens, the others at ${Math.round(other / 1000)}K (35K and 1.8 times needed)`)
-  return { id: 'start', key: keyOf(top.dir), tab: 'usage', weight: 72, where: { dir: top.dir, name: top.name }, n: top.starts.length, at: top.at, other, share: Math.min(1, top.at / top.each), projects: all.sort((a, b) => b.at - a.at).slice(0, 6).map((p) => ({ name: p.name, start: p.at, each: p.each, n: p.starts.length })), from: rows(top.list.map((s) => [s, s.end])) }
+  if (!best) return no(near || 'no conversation with tokens in a project')
+  const { kind, all, top, other } = best
+  // (More than one tool begins conversations there: it's said which one this is.)
+  const which = new Set(sessions.filter((s) => s.dir === top.dir && s.found?.start != null).map((s) => s.kind)).size > 1 ? labelOf(kind) : null
+  return { id: 'start', key: keyOf(top.dir), tab: 'usage', weight: 72, where: { dir: top.dir, name: top.name }, which, n: top.starts.length, at: top.at, other, share: Math.min(1, top.at / top.each), projects: all.slice(0, 6).map((p) => ({ name: p.name, start: p.at, each: p.each, n: p.starts.length })), from: rows(top.list.map((s) => [s, s.end])) }
 }
 
 // The nights an agent worked on after you'd gone, and what was there by morning.
@@ -347,8 +372,23 @@ const midnight = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return 
 const age = (t, now) => Math.round((midnight(now) - midnight(Date.parse(t))) / DAY)
 const short = (m) => ({ id: m.id, title: m.title, at: m.start })
 const firstName = (p) => String(p).toLowerCase().split(/[\s<@.]+/)[0]
-// Where to write to someone, when an invite of these says.
-const addressOf = (list, who) => { for (const m of list) for (const p of m.people) { const at = /<([^<>\s]+@[^<>\s]+)>/.exec(p)?.[1] || (/^[^\s@]+@[^\s@]+$/.test(p) ? p : null); if (at && firstName(p) === firstName(who)) return at } return null }
+// One of a meeting's people is who the notes name: the first names are the same, and so are the whole names
+// when both have one.
+const nameOf = (p) => String(p).replace(/<.*$/, '').trim().toLowerCase()
+const whole = (n) => /\s/.test(n)
+const isWho = (p, who) => { const [a, b] = [nameOf(p), nameOf(who)]; return firstName(p) === firstName(who) && (a === b || !whole(a) || !whole(b)) }
+// Two people of that first name in these, and only that name to go by: nobody can say which.
+const either = (list, who) => !whole(nameOf(who)) && new Set(list.flatMap((m) => m.people).filter((p) => isWho(p, who)).map(nameOf).filter(whole)).size > 1
+// Where to write to them, when an invite of these says and it can only be theirs.
+const addressOf = (list, who) => {
+  const at = new Map()
+  for (const p of list.flatMap((m) => m.people).filter((x) => isWho(x, who))) {
+    const to = /<([^<>\s]+@[^<>\s]+)>/.exec(p)?.[1] || (/^[^\s@]+@[^\s@]+$/.test(p) ? p : null)
+    if (to) at.set(to.toLowerCase(), [...(at.get(to.toLowerCase()) || []), { to, name: nameOf(p) }])
+  }
+  const named = [...at.values()].filter((x) => x.some((y) => y.name === nameOf(who)))
+  return (named.length === 1 ? named[0] : !named.length && at.size === 1 ? [...at.values()][0] : null)?.[0].to || null
+}
 
 // The same thing to do, in one meeting of a series after another.
 function again({ meetings, now }) {
@@ -383,7 +423,7 @@ function handed({ meetings, now }) {
   const a = mine.filter((x) => x.handed), b = mine.filter((x) => !x.handed)
   if (a.length < 5 || b.length < 5) return no(`${a.length} action items of yours handed on and ${b.length} kept, from 5 days ago or more (5 of each needed)`)
   const share = (l) => l.filter((x) => x.done).length / l.length
-  if (share(a) - share(b) < 0.3) return no(`${Math.round(share(a) * 100)}% of ${a.length} handed on were done, ${Math.round(share(b) * 100)}% of ${b.length} kept (30 points more needed)`)
+  if (share(a) < 0.7 || share(a) - share(b) < 0.3) return no(`${Math.round(share(a) * 100)}% of ${a.length} handed on were done, ${Math.round(share(b) * 100)}% of ${b.length} kept (70%, and 30 points more, needed)`)
   const dots = (l) => l.map((x) => ({ text: x.text, done: x.done, days: x.done ? took(x) : age(x.m.start, now), meeting: short(x.m) })).sort((p, q) => q.done - p.done || p.days - q.days)
   return { id: 'handed', key: 'handed', tab: 'meetings', weight: 74, a: { n: a.length, done: a.filter((x) => x.done).length, typical: mid(a.filter((x) => x.done).map(took)), dots: dots(a) }, b: { n: b.length, done: b.filter((x) => x.done).length, dots: dots(b) } }
 }
@@ -395,9 +435,8 @@ function promised({ meetings, now }) {
   for (const m of meetings) for (const it of m.items) {
     if (it.yours || !it.who || it.done || age(m.start, now) < 10) continue
     old++
-    const first = firstName(it.who)
     const w = wordsOf(it.text)
-    const since = meetings.filter((x) => Date.parse(x.start) > Date.parse(m.start) && x.people.some((p) => firstName(p) === first))
+    const since = either(meetings, it.who) ? [] : meetings.filter((x) => Date.parse(x.start) > Date.parse(m.start) && x.people.some((p) => isWho(p, it.who)))
     if (since.length < 2) continue
     met++
     if (since.some((x) => x.items.some((y) => alike(wordsOf(y.text), w) >= 0.4) || [...w].filter((k) => k.length > 3).filter((k) => x.words?.includes(k)).length >= 2)) continue

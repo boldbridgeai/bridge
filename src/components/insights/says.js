@@ -36,8 +36,18 @@ const SAY = {
   }),
   clash: (f) => ({
     title: t('Your agents keep running into each other in one file: {file}', { file: f.file }),
-    why: `${t('{n} of their {all} merge conflicts were in it, and {agents} agents spent {time} getting past them.', { n: f.n, all: f.n + f.rest, agents: f.agents, time: time(f.ms) })} ${t('Split into smaller files, two agents would rarely need the same one.')}`,
-    act: { does: 'agent', label: t('Ask an Agent to Split It…'), icon: 'split', cwd: f.where?.dir,
+    why: [
+      f.ms < 5 * 60000 ? t('{n} of the {all} merge conflicts in {project} were in it, from {agents} different agents.', { n: f.n, all: f.n + f.rest, project: f.where.name, agents: f.agents })
+        : t('{n} of the {all} merge conflicts in {project} were in it, and {agents} agents spent {time} getting past them.', { n: f.n, all: f.n + f.rest, project: f.where.name, agents: f.agents, time: time(f.ms) }),
+      f.how === 'made' ? t('A tool makes that file, so it can be made again instead of merged by hand.')
+        : f.how === 'other' ? t('Kept another way, a small file for each change for instance, two agents would rarely need the same one.')
+          : t('Split into smaller files, two agents would rarely need the same one.'),
+    ].join(' '),
+    act: f.how === 'made' ? { does: 'agent', label: t('Ask an Agent to Settle It…'), icon: 'wand', cwd: f.where.dir,
+      ask: t('Agents in this project keep getting merge conflicts in {file}: {n} in the last 30 days. A tool makes that file, so a conflict in it can be settled by making it again. Find out which command makes it, and propose how every agent here does that by itself, for instance a line in the project\'s instructions or a merge driver. Show me before you change anything.', { file: f.file, n: f.n }) }
+    : f.how === 'other' ? { does: 'agent', label: t('Ask an Agent for a Better Way…'), icon: 'split', cwd: f.where.dir,
+      ask: t('Agents in this project keep getting merge conflicts in {file}: {n} in the last 30 days. Read it and how it\'s used, and propose how to keep what\'s in it so several agents can add to it at once without conflicts, for instance a small file for each change, put together when it\'s needed. Show me before you change anything.', { file: f.file, n: f.n }) }
+    : { does: 'agent', label: t('Ask an Agent to Split It…'), icon: 'split', cwd: f.where.dir,
       ask: t('Split {file} into smaller files, so several agents can work in this project at once without conflicts. {n} merge conflicts in the last 30 days were in it. Read it first and propose where to cut before you change anything; keep what it does the same, and move one part at a time.', { file: f.file, n: f.n }) },
   }),
   wall: (f) => ({
@@ -61,7 +71,7 @@ const SAY = {
     act: { does: 'handoff', label: t('Set Up the Handoff'), icon: 'repeat' },
   }),
   start: (f) => ({
-    title: t('In {project}, an agent has read {n} tokens before you type a word.', { project: f.where.name, n: tokens(f.at) }),
+    title: f.which ? t('In {project}, {agent} has read {n} tokens before you type a word.', { project: f.where.name, agent: f.which, n: tokens(f.at) }) : t('In {project}, an agent has read {n} tokens before you type a word.', { project: f.where.name, n: tokens(f.at) }),
     why: t('Your other projects start at {other}. It\'s the instructions, memory and tools loaded there, and it\'s read again for every reply: {pct}% of what an average one reads.', { other: tokens(f.other), pct: pct(f.share) }),
     act: { does: 'agent', label: t('Ask an Agent to Trim It…'), icon: 'scissors', cwd: f.where.dir,
       ask: t('Every conversation in this project starts with about {n} tokens loaded before I type anything. Find what it is: the instruction files, what they include, memory, and the tools and servers set up here. List each with its size, say which I could shorten or leave out and what would be lost, and wait for me before you change anything.', { n: tokens(f.at) }) },
@@ -77,7 +87,7 @@ const SAY = {
     ...(f.who && !f.yours ? { act: write(f.who), also: hand() } : { act: hand() }),
   }),
   handed: (f) => ({
-    title: f.b.done < f.b.n / 2 ? t('The action items you hand to an agent get done. Most of the ones you keep are still open.') : t('The action items you hand to an agent get done sooner than the ones you keep.'),
+    title: f.b.done < f.b.n / 2 ? t('The action items you hand to an agent get done. Most of the ones you keep are still open.') : t('More of the action items you hand to an agent get done than of the ones you keep.'),
     why: t('{a} of the {an} action items you handed on were done, most within {days}. Of the {bn} you kept, {b}.', { a: f.a.done, an: f.a.n, days: f.a.typical < 1.5 ? t('a day') : t('{n} days', { n: Math.round(f.a.typical) }), bn: f.b.n, b: f.b.done }),
     act: { does: 'todos', label: t('Choose What to Hand On'), icon: 'check' },
   }),

@@ -118,6 +118,12 @@ await part('clash, wall', async () => {
   ok(f?.file === 'server/index.js' && f.n === 4 && f.rest === 2 && f.agents === 4, 'clash: 6 conflicts, 4 in one file, by 4 agents: said', f)
   ok(!(await look([...c(3, 'server/index.js'), ...c(2, 'a.js')])).of('clash'), 'clash: 5 in all: not')
   ok(!(await look([...c(3, 'server/index.js'), ...c(3, 'a.js'), ...c(3, 'b.js')])).of('clash'), 'clash: a third of them in one: not')
+  // What would help is that kind of file's: one a tool makes can't be split, and one that lists what a
+  // project needs can't be helped. A name is only that file in its own project.
+  const of = async (file) => (await look([...c(6, file), ...c(2, 'a.js')])).of('clash')
+  ok(f.how === 'code' && (await of('package-lock.json'))?.how === 'made' && (await of('CHANGELOG.md'))?.how === 'other' && !(await of('package.json')), 'clash: code can be split, a lock file made again, a changelog kept another way; in package.json there\'s nothing to do')
+  const here = (k, dir) => many(k, (i) => talk({ from: at(1 + i, 9 + (i % 5)), in: dir, clash: [[at(1 + i, 9 + (i % 5), 20), 'index.js']] }))
+  ok(!(await look([...here(4, 'one'), ...here(4, 'two')])).of('clash') && (await look([...here(6, 'one'), ...here(4, 'two')])).of('clash')?.n === 6, 'clash: a file of the same name in another project is another file')
   const line = `${SECRET}: command not found`
   const w = (k, days = 4) => many(k, (i) => talk({ from: at(1 + (i % days), 10 + i), walls: [[at(1 + (i % days), 10 + i), line]] }))
   ok((await look(w(5))).of('wall')?.n === 5, 'wall: met in 5 conversations on 3 days: said')
@@ -159,6 +165,9 @@ await part('start, overnight', async () => {
   const s = (p, k, start) => many(k, (i) => talk({ from: at(1 + (i % 20), 9 + (i % 6)), in: p, start }))
   ok((await look([...s('big', 8, 60000), ...s('a', 5, 18000), ...s('b', 4, 20000)])).of('start')?.where.name === 'big', 'start: one project begins at 60K, the others at 18K: said')
   ok(!(await look([...s('big', 8, 34000), ...s('a', 5, 12000), ...s('b', 4, 12000)])).of('start') && !(await look([...s('big', 7, 60000), ...s('a', 8, 18000)])).of('start') && !(await look(s('big', 12, 60000))).of('start'), 'start: under 35K, 7 conversations, or no other project: not')
+  // Another tool begins with less of its own in every project: that's no project's doing.
+  const tool = s('a', 6, 18000).concat(s('b', 6, 18000)).map((x) => ({ ...x, kind: 'codex' }))
+  ok(!(await look([...s('big', 8, 60000), ...tool])).of('start') && (await look([...s('big', 8, 60000), ...s('c', 8, 20000), ...tool])).of('start')?.other === 20000, 'start: one tool\'s conversations are held against its own, never another\'s')
   const evenings = many(14, (i) => talk({ from: at(2 + i, 18), hours: 0.5 }))
   const night = (a, pr) => { const t = talk({ from: at(a, 18, 20), hours: 8, in: 'data' }); if (pr) t.made.o[1] = Math.floor((at(a, 18) + 7 * H) / STEP); return t }
   const f = (await look([...evenings, night(16, true), night(17, true)])).of('overnight')
@@ -180,9 +189,14 @@ await part('meetings', async () => {
   const items = (k, handedOn, doneOf) => many(k, (i) => meet(6 + i, { series: null, items: [item(`${handedOn ? 'Build' : 'Decide'} part ${'abcdefghij'[i]} of ${SECRET}${i}`, { yours: true, handed: handedOn, done: i < doneOf, doneAt: i < doneOf ? new Date(at(5 + i, 14)).toISOString() : null })] }))
   ok((await look([], { meetings: [...items(5, true, 5), ...items(5, false, 2)] })).of('handed')?.b.done === 2, 'handed: 5 of 5 handed on done, 2 of 5 kept: said')
   ok(!(await look([], { meetings: [...items(4, true, 4), ...items(5, false, 0)] })).of('handed') && !(await look([], { meetings: [...items(5, true, 4), ...items(5, false, 3)] })).of('handed'), 'handed: 4 of one, or 20 points between them: not')
+  ok(!(await look([], { meetings: [...items(5, true, 3), ...items(5, false, 0)] })).of('handed'), 'handed: 3 of 5 handed on done, none of the kept: not, as they don\'t just get done')
   const p = [meet(15, { series: null, title: 'Hosting', items: [item('Get a second quote from another company', { who: 'Lea Brandt' })] }), meet(8, { series: null }), meet(3, { series: null })]
   ok((await look([], { meetings: p })).of('promised')?.to === 'lea@example.com', 'promised: 15 days ago, two meetings together since without a word of it: said')
   ok(!(await look([], { meetings: p.slice(0, 2) })).of('promised') && !(await look([], { meetings: [p[0], { ...p[1], words: ['second', 'quote', 'company'] }, p[2]] })).of('promised'), 'promised: one meeting since, or it came up: not')
+  // Two people of one first name: only the meetings with the one who took it on count, and only they're written to.
+  const dan = (who, other) => [meet(15, { series: null, people: ['Dan Okafor <dan@example.com>'], items: [item('Get a second quote from another company', { who })] }), ...[8, 3].map((a) => meet(a, { series: null, people: [other] }))]
+  const [same, not] = await Promise.all([dan('Dan Okafor', 'Dan Okafor <dan@example.com>'), dan('Dan Okafor', 'Dan Reyes <reyes@example.com>')].map((meetings) => look([], { meetings })))
+  ok(same.of('promised')?.to === 'dan@example.com' && !not.of('promised') && !(await look([], { meetings: dan('Dan', 'Dan Reyes <reyes@example.com>') })).of('promised'), 'promised: two meetings with another Dan aren\'t with this one, and "Dan" alone could be either: not')
   const y = (ago) => [meet(ago, { series: null, items: [item('Send the pricing draft', { yours: true })] })]
   const own = (await look([], { meetings: y(10) })).of('yours')
   ok(own?.item.key && own.items[0].days === 10 && !(await look([], { meetings: y(9) })).of('yours'), 'yours: 10 days old: said; 9: not')
