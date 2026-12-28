@@ -7,10 +7,11 @@
 //   While: how far it is, Stop, the page closed and opened again. When it can't: why, and the last one.
 //   After: every part, each point made in full once, quotes that open their conversation, each button to
 //     where it ends, and the week's question once.
+//   With a project, a file and people of long names, on every tab: nothing cut short or off the page.
 //   BRIDGE_TEST_PICTURES=1: the whole of each tab, as pictures (test/.out/shots), in more themes.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, browser, page, shot, phoneFaults, tapPlace, noServiceWorker, testClock, asPerson, withoutCutOff, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page, shot, phoneFaults, tapPlace, noServiceWorker, changeAnswer, spills, testClock, asPerson, withoutCutOff, TEST } from '../lib/harness.mjs'
 import * as people from '../lib/histories.mjs'
 import { reportModel } from '../lib/reportmodel.mjs'
 
@@ -35,8 +36,8 @@ const kitFor = async (name, who, env = {}) => {
   await until(async () => { const f = await me('/insights/findings'); return f.list && !f.updating }, 90000)
   return { kit, me, kept }
 }
-const open = async (kit, { phone = false, mode = 'light', theme = 'bridge' } = {}) => {
-  const w = await page(b, kit.url, { window: kit.windowSecret, phone, mode, theme, before })
+const open = async (kit, { phone = false, mode = 'light', theme = 'bridge', change } = {}) => {
+  const w = await page(b, kit.url, { window: kit.windowSecret, phone, mode, theme, before: async (c) => { await before(c); await change?.(c) } })
   const { p } = w
   const settled = () => until(async () => !(await p.locator('.ip :is(.skeleton-rows, [data-looking])').count()) && await p.locator('.ip-body[data-tab]').count() > 0, 60000)
   const go = async (tab = 'overview') => {
@@ -273,6 +274,28 @@ const once = async (w, name) => {
   await shot(p, `${tag}write-320`)
   ok(!withoutCutOff(w.errors).length, 'phone: no page errors', w.errors)
   await w.ctx.close()
+}
+// ---------- Long names ----------
+{
+  const LONG = { harbor: 'northwind-warehouse-migration-and-reporting-service', 'server/index.js': 'packages/warehouse-reporting/src/server/routes/monthly-stock-movements.controller.ts', Priya: 'Priyadarshini Venkataraghavan-Montgomery' }
+  const longer = (j) => JSON.parse(Object.entries(LONG).reduce((x, [k, v]) => x.replaceAll(k, v), JSON.stringify(j)))
+  const change = async (c) => { for (const u of [/\/api\/insights\/story$/, /\/api\/insights\/findings$/, /\/api\/insights\/you$/]) await changeAnswer(c, u, longer) }
+  for (const phone of [false, true]) {
+    const w = await open(kit, { phone, change })
+    for (const tab of ['overview', 'meetings']) {
+      await w.go(tab)
+      const says = await w.says(w.p.locator('.ip-body'))
+      ok(says.includes(LONG.Priya) && (tab === 'meetings' || (says.includes(LONG.harbor) && says.includes(LONG['server/index.js']))), `long names, ${phone ? 'phone' : 'computer'}, ${tab}: there in full`, says.slice(0, 200))
+      for (const width of phone ? [390, 320] : [1440, 1280]) {
+        await w.p.setViewportSize({ width, height: phone ? 844 : 900 }); await w.p.waitForTimeout(300)
+        const x = phone ? await phoneFaults(w.p, '.ip.phone') : await spills(w.p, '.ip')
+        ok(!Object.keys(x).length && await w.p.locator('.ip-body').first().evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `long names, ${tab}, ${width} wide: nothing cut short or off the page`, x)
+      }
+      if (PICTURES) await w.whole(`long-${phone ? 'phone-' : ''}${tab}`)
+    }
+    ok(!withoutCutOff(w.errors).length, 'long names: no page errors', w.errors)
+    await w.ctx.close()
+  }
 }
 if (PICTURES) {
   for (const [name, o, tabs] of [['forest', { theme: 'forest' }, ['overview', 'meetings', 'usage']], ['berry-dark', { theme: 'berry', mode: 'dark' }, ['overview', 'usage']], ['dark-phone', { mode: 'dark', phone: true }, ['overview', 'usage']]]) {

@@ -129,7 +129,7 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
         ok(await rows.count() === 2, S('a mistake is shown with two of the conversations it happened in'), await wrong('told').innerText())
         await fits('.rp [data-wrong="told"]', 'the mistake')
         const row = rows.first()
-        const name = (await row.locator('.rp-from > span').innerText()).split('\n')[0].trim()
+        const name = (await row.locator('.rp-from > span:not(.pv-tile)').innerText()).split('\n')[0].trim()
         await press(row)
         const open = await until(async () => (await kit.api('/fleet')).agents?.find((x) => x.sessionId && x.kind === 'claude'), 20000)
         ok(!!open && !!(await until(async () => !(await p.locator('.ip:visible').count()) && (await p.locator('body').innerText()).includes(name) && (await p.locator('.composer-stack textarea:visible, .chat:visible').count()) > 0, 15000)), S('one of them opens, to read or carry on'), [name, open?.sessionId])

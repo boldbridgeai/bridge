@@ -105,7 +105,8 @@ function areaOf(p, done, earlier) {
     : names.length > 1 ? t('What took the longest: {list}.', { list: theirs(names.slice(0, 3)) }) : null
   return { name: p.name, text, n: p.n, merged: d.merged || 0, commits: d.commits || 0, meetings: 0, cites: p.asked.map((r) => r.sid) }
 }
-const areasOf = (data, you) => (data?.work || []).map((p) => areaOf(p, you?.month?.projects || [], data.basis?.earlier))
+// (The most conversations first, as their bars say.)
+const areasOf = (data, you) => (data?.work || []).map((p) => areaOf(p, you?.month?.projects || [], data.basis?.earlier)).sort((x, y) => y.n - x.n)
 const citesOf = (data) => Object.assign({}, ...(data?.work || []).flatMap((p) => p.asked.map(cite)))
 // (Always as they are now: a to-do heard of since isn't one still waited for.)
 const meetsOf = (data) => (data?.list || []).filter((f) => f.tab === 'meetings' && says(f)).slice(0, 3)
