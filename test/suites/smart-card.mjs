@@ -1,0 +1,594 @@
+// The one card (src/card/): under Bridge AI's icon in the menu bar (the system tray on Windows), and
+// under a phone's top bar, in the browser named by BRIDGE_TEST_BROWSER.
+// First its rules, with no app: what can be answered from it (a Yes only with all of what it's about,
+// which the computer says only when it's sure: a short command, a long one, Codex's, and not one the
+// agent cut short), what's never answered (a computer that's offline, a sign-in, a question from an
+// older Bridge AI), what's at work here and on another computer, the meeting that's on or next, Focus,
+// the first day, a plan about to run out; and where its window goes on each screen.
+// Then its page (?card=1) as the desktop app has it: nothing drawn or asked while it's closed; drawn at
+// once from what the app has; each state of it, nothing wider than it; Enter as it opens does nothing,
+// nor a double click; the arrows, Home, End and Esc; a long command read to its end before Yes; what an
+// answer sends and what's said when it isn't taken; what each part asks the app for, by name; a call,
+// Not This One; Screenshot's words when it can't; Pass It's devices; the first day.
+// Its window (desktop/card.js, menubar.js), with a page of this browser's standing in for Electron's:
+// how long it takes to open, where, what closes it, what it may ask for, the picture without it, the
+// menu when it can't come, its window let go, the glyph's dot and time. On a phone: Bridge AI's icon
+// opens it (a count, the recording's time), whole at 390 and 320 px, with everything the old bar had
+// (a recording's Stop first, Focus, Notification sounds), and in the iPhone app no lock screen card
+// (one from before taken down), Android's notification as ever. Last, in real Electron, a stand-in for the Tray and a window never shown: a click opens it, a
+// right click the menu, how long it takes, closed by a click elsewhere and by Esc, its window let go
+// after ten minutes, the menu when it can't come, and only the names it knows done.
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { checks, startKit, electronBin, browser, page, until, sleep, shot, spills, phoneFaults, noServiceWorker, ROOT, TEST } from '../lib/harness.mjs'
+import { STATES, NEEDS, WORK, ON, NEXT, LONG, mapOf, answersFor, asDesktop, pageWindow } from '../lib/smartcard.mjs'
+import { cardOf, howTo, meetingOf } from '../../src/card/cardof.js'
+
+const { ok, skip, done } = checks('smart-card')
+const require = createRequire(import.meta.url)
+const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
+
+// ---------- its rules ----------
+await part('the rules', async () => {
+  const how = (n, o = {}) => howTo({ ...NEEDS[n], ...o })
+  ok(how('push').how === 'pick' && how('push').all === 'git push origin release-notes' && how('long').all === LONG, 'a permission is answered here with all of what it would run, however long', how('push'))
+  const cut = how('cut')
+  ok(cut.how === 'open' && cut.cut && cut.no?.title === 'No', "one it can't show whole: read where the agent is, and only No is taken here", cut)
+  ok(how('push', { whole: undefined }).how === 'open', 'and so is one from a computer with an older Bridge AI, which can\'t say')
+  ok(how('which').how === 'pick' && how('which').all === null, 'a question with a few answers: those')
+  ok(how('away').how === 'off' && how('signin').how === 'open' && how('push', { old: true }).how === 'open' && how('push', { answers: null }).how === 'open' && how('fail').how === 'reply' && how('fail', { reopen: true }).how === 'again', "an offline computer's, a sign-in, an older computer's, one with no simple answers: not answered from here; a failed run takes a reply, one that couldn't reopen Try Again")
+  const { question } = await import('../../server/notify.js')
+  const rule = '─'.repeat(80)
+  const claude = (cmd) => ['✻ hi', '', rule, ' Bash command', '', ...cmd.map((l) => `   ${l}`), '   Run it', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, always', '   3. No, and tell Claude what to do differently (esc)', ''].join('\r\n')
+  const lines = Array.from({ length: 30 }, (_, i) => `step-${i + 1} && \\`)
+  ok(question(claude(['git push'])).whole?.startsWith('git push') && lines.every((l) => question(claude(lines)).whole?.includes(l)), 'the computer gives all of a command it shows whole, thirty lines too')
+  ok(question(claude(['git push', '… +12 lines'])).whole === null && question(claude(['git push']).split('\r\n').slice(3).join('\r\n')).whole === null, 'and says none when the agent cut it short, or its top is off the screen')
+
+  const of = (s, o) => cardOf({ ...STATES[s], jobs: STATES[s].jobs, time: (x) => x, ...o })
+  const busy = of('busy')
+  ok(busy.needs.total === 5 && busy.needs.items.length === 3 && busy.working.length === 6 && busy.working.find((a) => a.name === WORK.import.name).device === 'Office mini' && busy.working.filter((a) => a.device).length === 1, 'what needs you counted as the inbox counts it; what works here and elsewhere, only the other computer named', { total: busy.needs.total, working: busy.working.length })
+  ok(busy.meeting.id === ON.id && meetingOf([NEXT, ON]).id === ON.id && meetingOf([NEXT], { focus: true }) === null && of('recording').meeting.id === NEXT.id, 'the meeting on now before the next, none to come with Focus on, and never the one being recorded')
+  const map = mapOf([{ ...WORK.build, status: 'done', subagents: { count: 2, items: [{ title: 'Checking the totals' }] } }])
+  ok(cardOf({ map }).working[0]?.name === 'Checkout build', 'one whose turn is over while its subagents work is at work')
+  ok(of('first').first && !of('quiet').first && !cardOf({ ...STATES.first, kinds: [{ kind: 'claude' }] }).first && !cardOf({ ...STATES.first, calls: STATES.quiet.calls }).first && !cardOf({ ...STATES.first, kinds: null }).first, 'the first day only when there is nothing to start, nothing going on and nothing to say (and never guessed)')
+  const usage = (pct) => ({ name: 'Claude', tight: { pct, label: 'Week', resetsAt: null } })
+  ok(of('quiet', { usage: usage(8) }).limit?.pct === 8 && !of('quiet', { usage: usage(24) }).limit, 'a plan about to run out is said, one that has room never')
+
+  ok(of('review').needs.total === 0 && of('review').needs.review === 2 && of('review', { focus: true }).needs.review === 0 && busy.needs.review === 1, 'finished work to look over is said beside it, never counted as needing you, and not with Focus on', of('review').needs)
+
+  const { placeCard, roomFor } = require(path.join(ROOT, 'desktop', 'card.js'))
+  const mac = { x: 0, y: 25, width: 1440, height: 875 }, win = { x: 0, y: 0, width: 1920, height: 1040 }
+  const mid = placeCard({ at: { x: 700, y: 0, width: 32, height: 24 }, area: mac, w: 384, h: 500 })
+  const edge = placeCard({ at: { x: 1420, y: 0, width: 32, height: 24 }, area: mac, w: 384, h: 500 })
+  const low = placeCard({ at: { x: 1700, y: 1044, width: 24, height: 32 }, area: win, w: 384, h: 500 })
+  ok(mid.x === 524 && mid.y === 25 && edge.x + 384 - 18 === 1432 && low.y + 500 - 28 === 1032 && low.x + 384 - 18 <= 1912, "under the icon and centred on it, kept on the screen at its edge, over it at Windows' taskbar", { mid, edge, low })
+  ok(roomFor({ height: 600 }) < 600, 'never taller than the screen')
+})
+
+// ---------- its page, as the desktop app has it ----------
+const { b, which } = await browser()
+const kit = await startKit('smart-card')
+const dataOf = (S, more = {}) => ({ calls: S.calls, needs: S.needs, map: S.map, kinds: S.kinds, jobs: S.jobs, can: { shot: true, dock: false, hide: true }, word: 'Menu Bar', platform: 'darwin', ...more })
+async function cardPage(name, o = {}) {
+  let S = STATES[name]
+  let asked
+  const { ctx, p, errors } = await page(b, `${kit.url}/?card=1`, { width: 384, height: 780, ...o, before: async (ctx) => { asked = await answersFor(ctx, () => S); await asDesktop(ctx, { shot: o.shot }) } })
+  await p.waitForFunction(() => window.__did?.some((x) => x[0] === 'loaded'), null, { timeout: 20000 })
+  const open = async (n = 1, more) => { await p.evaluate((m) => window.__card(m), { open: n, data: dataOf(S, more), room: 720 }); await p.locator('.gcard').waitFor({ timeout: 5000 }) }
+  if (!o.closed) await open()
+  return { ctx, p, errors, asked, open, state: (x) => { S = typeof x === 'string' ? STATES[x] : x }, did: () => p.evaluate(() => window.__did.filter((x) => x[0] === 'do').map((x) => x.slice(1))), all: () => p.evaluate(() => window.__did) }
+}
+const posts = (asked) => asked.filter(([m]) => m === 'POST')
+const settled = (p) => p.waitForTimeout(550)
+
+await part('closed, opened and closed', async () => {
+  const c = await cardPage('needs', { closed: true })
+  await sleep(1500)
+  const quiet = c.asked.filter(([, u]) => /\/(calls|needs-you|agent-map|quota|tools\/jobs|passit)$/.test(u)).length
+  ok(quiet === 0 && !(await c.p.locator('.gcard').count()), `${which}: closed, it draws nothing and asks for nothing`, c.asked)
+  await c.p.evaluate((m) => { window.__card(m); window.__at = { drawn: !!document.querySelector('.gcard'), sized: window.__did.filter((x) => x[0] === 'size').at(-1) } }, { open: 7, data: dataOf(STATES.needs), room: 720 })
+  const at = await c.p.evaluate(() => window.__at)
+  ok(at.drawn && at.sized?.[1] === 7 && at.sized[2] === 384 && at.sized[3] > 400, `${which}: told to open, it's drawn from what the app has and its size said before anything is asked`, at)
+  await c.p.evaluate(() => window.__card({ shown: 7 }))
+  ok(!!(await until(async () => (await c.all()).some((x) => x[0] === 'drawn' && x[1] === 7), 3000, 50)), `${which}: shown, it says when it's painted`)
+  await c.p.waitForTimeout(300)
+  await c.p.keyboard.press('Escape')
+  ok((await c.all()).at(-1)[0] === 'close', `${which}: Esc closes it`)
+  await c.p.evaluate(() => window.__card({ open: 0 }))
+  const n = c.asked.length
+  await sleep(4500)
+  ok(!(await c.p.locator('.gcard').count()) && c.asked.length === n, `${which}: closed again, nothing more is asked`, c.asked.slice(n))
+  ok(!c.errors.length, `${which}: no errors on its page`, c.errors)
+  await c.ctx.close()
+})
+
+await part('each state', async () => {
+  for (const s of Object.keys(STATES)) {
+    const c = await cardPage(s)
+    await c.p.waitForTimeout(400)
+    const sp = await spills(c.p, '.gcard')
+    const size = await c.p.evaluate(() => { const r = document.querySelector('.gcard').getBoundingClientRect(); return { w: r.width, h: r.height, wider: [...document.querySelectorAll('.gcard *')].filter((e) => { const x = e.getBoundingClientRect(); return x.width && (x.right > r.right + 1 || x.left < r.left - 1) }).length } })
+    ok(!sp.length && size.w === 348 && size.h <= 720 && !size.wider && !c.errors.length, `${which}: ${s}: whole, and nothing past its edges`, { sp, size, errors: c.errors })
+    await c.ctx.close()
+  }
+  const c = await cardPage('busy')
+  const said = await c.p.locator('.gcard').innerText()
+  ok(/Needs You\s*5/.test(said) && /3 more/.test(said) && /Working\s*7/.test(said) && /62%/.test(said), `${which}: a busy day: what needs you counted with the rest behind one row, and what's at work`, said.slice(0, 300))
+  await c.ctx.close()
+  const rv = await cardPage('review')
+  const calm = await rv.p.locator('.gc-calm').innerText()
+  await rv.p.getByRole('button', { name: '2 to review' }).click()
+  ok(/Nothing needs you/.test(calm) && (await rv.did())[0][0] === 'needs', `${which}: finished work to look over: how much, quietly, and it opens Needs You`, calm)
+  await rv.ctx.close()
+  const o = await cardPage('other')
+  ok((await o.p.locator('.gc-doing small').allInnerTexts()).join() === 'on Office mini', `${which}: an agent on another computer says which, one on this computer doesn't`)
+  await o.ctx.close()
+})
+
+await part('nothing by accident', async () => {
+  const c = await cardPage('needs')
+  ok(await c.p.evaluate(() => document.activeElement.classList.contains('gcard')), `${which}: the card has the focus as it opens, none of its buttons`)
+  await c.p.keyboard.press('Enter'); await settled(c.p); await c.p.keyboard.press('Enter'); await c.p.keyboard.press('Space')
+  ok(!posts(c.asked).length && !(await c.did()).length, `${which}: Enter as it opens answers nothing, then or a moment later`)
+  // The pointer over a row: a double click opens it, and doesn't answer what came under it.
+  await c.p.locator('button.gc-need').first().dblclick()
+  await c.p.waitForTimeout(100)
+  ok(!posts(c.asked).length && (await c.p.locator('.gc-need.open b').first().innerText()) === 'Invoice import', `${which}: a double click on a row opens it and answers nothing`)
+  await c.p.evaluate(() => document.querySelector('.gc-need.open .btn').click())
+  const early = posts(c.asked).length
+  c.state('needs')
+  await c.p.locator('button.gc-need', { hasText: 'Release notes' }).click()
+  await c.p.evaluate(() => document.querySelector('.gc-need.open .btn').click())
+  ok(early === 0 && !posts(c.asked).length, `${which}: nor does a click the moment a question appears`)
+  await settled(c.p)
+  await c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: a click that's meant does`)
+  const [, url, body] = posts(c.asked)[0]
+  ok(url === '/api/needs-you/answer' && body.paneId === 'p1' && body.seq === 4 && body.qid === 'q1' && body.n === '1', `${which}: over the inbox's own way: the agent, the question it was and the answer`, { url, body })
+  await until(async () => !(await c.p.locator('.gcard', { hasText: 'Release notes' }).count()), 3000, 50)
+  ok((await c.p.locator('.gc-needs h3').innerText()).replace(/\s+/g, ' ') === 'Needs You 2', `${which}: it's off the card at once, though the list still has it`)
+  ok(await c.p.evaluate(() => document.activeElement.classList.contains('gcard')), `${which}: and the focus is the card's again, not on the next question`)
+  await settled(c.p)
+  await c.p.locator('.gc-need.open .btn', { hasText: "Each customer's" }).click()
+  await until(() => posts(c.asked).length === 2, 3000, 50)
+  ok(posts(c.asked)[1]?.[1] === '/m/m1/api/needs-you/answer', `${which}: one on another computer, to that computer`, posts(c.asked)[1])
+  await c.ctx.close()
+  // Not taken: said, and still there.
+  const n = await cardPage('needs')
+  n.state({ ...STATES.needs, answer: { ok: false, why: 'moved' } })
+  await settled(n.p)
+  await n.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+  await n.p.locator('.gc-said').waitFor({ timeout: 4000 })
+  ok((await n.p.locator('.gc-said').innerText()).length > 10, `${which}: an answer that isn't taken says why, with the question still there`, await n.p.locator('.gc-said').innerText())
+  await n.ctx.close()
+})
+
+await part('a long command', async () => {
+  const c = await cardPage('long')
+  await settled(c.p)
+  const yes = c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }), no = c.p.locator('.gc-need.open .btn', { hasText: 'No' })
+  ok(await yes.isDisabled() && !(await no.isDisabled()) && await c.p.getByText('Scroll to the end to answer Yes').isVisible(), `${which}: a long command: Yes waits for its end, and says so; No doesn't`)
+  await c.p.evaluate(() => { const e = document.querySelector('.gc-about code'); e.scrollTop = e.scrollHeight / 2 })
+  await c.p.waitForTimeout(250)
+  ok(await yes.isDisabled(), `${which}: halfway isn't the end`)
+  // From the keys: into it, down to its end, then on to Yes.
+  for (let i = 0; i < 3; i++) await c.p.keyboard.press('ArrowDown') // (its heading, the agent, the command)
+  ok(await c.p.evaluate(() => document.activeElement.tagName) === 'CODE', `${which}: the arrows go into it`)
+  await until(async () => { await c.p.keyboard.press('ArrowDown'); return !(await yes.isDisabled()) }, 15000, 30)
+  ok(!(await yes.isDisabled()) && !(await c.p.getByText('Scroll to the end to answer Yes').count()), `${which}: read to its end, Yes can be pressed`)
+  await yes.click()
+  ok(!!(await until(() => posts(c.asked).length === 1, 3000, 50)), `${which}: and is taken`)
+  await c.ctx.close()
+  const s = await cardPage('push' in STATES ? 'push' : 'needs')
+  ok(!(await s.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).isDisabled()), `${which}: a short one, all on show, needs no scrolling`)
+  await s.ctx.close()
+  const x = await cardPage('cut')
+  await settled(x.p)
+  ok(!(await x.p.locator('.gc-need.open .btn', { hasText: /^Yes$/ }).count()) && await x.p.locator('.gc-need.open .btn', { hasText: 'No' }).count() === 1, `${which}: one that can't be shown whole has no Yes here`)
+  await x.p.locator('.gc-need.open .btn', { hasText: 'Open to Read It All' }).click()
+  ok(JSON.stringify(await x.did()) === JSON.stringify([['needs', { paneId: 'p5', machine: null }]]), `${which}: it opens in Bridge AI at that question`, await x.did())
+  await x.ctx.close()
+})
+
+await part('from the keys', async () => {
+  const c = await cardPage('quiet')
+  const at = () => c.p.evaluate(() => (document.activeElement.getAttribute('aria-label') || document.activeElement.innerText || document.activeElement.className).trim())
+  const seen = []
+  for (let i = 0; i < 4; i++) { await c.p.keyboard.press('ArrowDown'); seen.push(await at()) }
+  ok((/Design review/.test(seen[0]) && seen[1] === 'Ask your Chief of Staff' && seen[2] === 'Talk to Chief of Staff' && seen[3] === 'New Agent'), `${which}: the arrows go down through it, in its order`, seen)
+  await c.p.keyboard.press('ArrowRight'); const right = await at()
+  await c.p.keyboard.press('End'); const end = await at()
+  ok(right === 'Record' && end === 'More', `${which}: along a row, and to its end`, { right, end })
+  await c.p.keyboard.press('Enter')
+  ok(await c.p.locator('.gc-pop [role=menu]').isVisible() && (await at()) === 'Settings…', `${which}: Enter opens the menu at its first item`)
+  await c.p.keyboard.press('Escape')
+  ok(!(await c.p.locator('.gc-pop [role=menu]').count()) && (await at()) === 'More' && !(await c.all()).some((x) => x[0] === 'close'), `${which}: Esc closes the menu, not the card`)
+  await c.p.keyboard.press('Home')
+  await c.p.keyboard.press('Enter')
+  ok(JSON.stringify((await c.did()).at(-1)) === JSON.stringify(['event', { id: NEXT.id }]), `${which}: Enter on the meeting opens it in the calendar`, await c.did())
+  // What a screen reader is told.
+  const names = await c.p.evaluate(() => ({ card: document.querySelector('.gcard').getAttribute('aria-label'), role: document.querySelector('.gcard').getAttribute('role'), nameless: [...document.querySelectorAll('.gcard button, .gcard input')].filter((e) => !(e.getAttribute('aria-label') || e.innerText || '').trim()).length }))
+  ok(names.role === 'dialog' && names.card === 'Bridge AI, Nothing needs you' && names.nameless === 0, `${which}: it says what it has as it opens, and every control has a name`, names)
+  await c.ctx.close()
+  const d = await cardPage('busy')
+  ok((await d.p.locator('.gcard').getAttribute('aria-label')) === 'Bridge AI, 5 need you, 7 working', `${which}: on a busy day too`, await d.p.locator('.gcard').getAttribute('aria-label'))
+  await d.ctx.close()
+})
+
+await part('what each part does', async () => {
+  const c = await cardPage('meeting')
+  const p = c.p
+  await p.getByRole('button', { name: 'Join' }).click()
+  await p.getByRole('button', { name: 'Take Notes' }).click()
+  await p.locator('.gc-row').first().click()
+  await p.getByRole('button', { name: 'New Agent' }).click()
+  await p.getByRole('button', { name: 'Record', exact: true }).click()
+  await p.getByRole('button', { name: 'Screenshot' }).click()
+  await p.getByRole('button', { name: 'Talk to Chief of Staff' }).click()
+  await p.getByLabel('Ask your Chief of Staff').fill('What is left before the release?')
+  await p.keyboard.press('Enter')
+  await p.getByRole('button', { name: 'Pass It' }).click()
+  await p.getByRole('menuitem', { name: 'Send What I Copied to My phone' }).click()
+  await p.getByRole('switch', { name: 'Focus' }).click()
+  await p.getByRole('button', { name: 'Open Bridge AI' }).click()
+  const did = await c.did()
+  ok(did.map((x) => x[0]).join() === 'join,takeNotes,agent,newAgent,record,shot,talk,ask,pass,focus,showApp', `${which}: each asks the app for one thing, by name`, did)
+  ok(did[0][1].id === ON.id && !did[0][1].join && did[2][1].paneId === 'w1' && did[7][1].text === 'What is left before the release?' && did[8][1].id === 'd1' && did[9][1].on === true, `${which}: with what it's about (a meeting by its id, never a link)`, did)
+  ok(await p.getByRole('switch').getAttribute('aria-checked') === 'true', `${which}: Focus shows as switched at once`)
+  ok(!posts(c.asked).length, `${which}: and nothing goes to the server from the card itself`, posts(c.asked))
+  await c.ctx.close()
+
+  const r = await cardPage('recording')
+  const t0 = await r.p.locator('.gc-live .num').innerText()
+  await r.p.getByRole('button', { name: 'Pause' }).click()
+  await r.p.getByRole('button', { name: 'Stop', exact: true }).click()
+  ok(/^Recording, 12:3/.test(t0) && JSON.stringify(await r.did()) === JSON.stringify([['meeting', { op: 'pause', id: 'r1' }], ['stop', { id: 'r1' }]]) && !(await r.p.getByRole('button', { name: 'Record', exact: true }).count()), `${which}: recording: its time, Pause and Stop first, and no second Record`, { t0, did: await r.did() })
+  await r.p.waitForFunction((t) => document.querySelector('.gc-live .num').innerText !== t, t0, { timeout: 4000 })
+  await r.ctx.close()
+
+  const k = await cardPage('call')
+  await k.p.getByRole('button', { name: 'Not This One' }).click()
+  ok((await k.did())[0][0] === 'dismiss' && !!(await until(async () => !(await k.p.getByText('Zoom call started').count()), 2000, 50)), `${which}: a call: Not This One takes it off at once`)
+  await k.ctx.close()
+
+  const ov = await cardPage('over')
+  await ov.p.getByRole('button', { name: 'Keep Recording' }).click()
+  ok(JSON.stringify((await ov.did())[0]) === JSON.stringify(['meeting', { op: 'keep', id: 'r1' }]), `${which}: a call that ended: Keep Recording or Stop`)
+  await ov.ctx.close()
+
+  const s = await cardPage('quiet', { shot: { allow: true } })
+  ok(!(await s.p.locator('.gc-note').count()) && !(await s.did()).length, `${which}: nothing said of screen access as it opens`)
+  await s.p.getByRole('button', { name: 'Screenshot' }).click()
+  await s.p.locator('.gc-note').waitFor({ timeout: 3000 })
+  const words = await s.p.locator('.gc-note p').innerText()
+  await s.p.getByRole('button', { name: 'Allow…' }).click()
+  ok(/allow Bridge AI under Screen Recording/.test(words) && (await s.did()).map((x) => x[0]).join() === 'shot,allowShot', `${which}: pressed with screen access not given: said plainly, with Allow`, words)
+  await s.ctx.close()
+
+  const f = await cardPage('first')
+  const said = await f.p.locator('.gcard').innerText()
+  await f.p.getByRole('button', { name: 'Choose an Agent' }).click()
+  ok(/Set up your first agent/.test(said) && !/Record|Screenshot|Pass It|Talk/.test(said) && (await f.did())[0][0] === 'newAgent', `${which}: the first day: one thing to do, not four that lead to a setup page`, said)
+  await f.ctx.close()
+})
+
+// ---------- its window's own rules, with a page of this browser's as Electron's window ----------
+await part('the window behind it', async () => {
+  const S = STATES.needs
+  const ctx = await b.newContext({ viewport: { width: 384, height: 900 } })
+  const asked = await answersFor(ctx, () => S)
+  const { EventEmitter } = await import('node:events')
+  const cards = require(path.join(ROOT, 'desktop', 'card.js')), bars = require(path.join(ROOT, 'desktop', 'menubar.js'))
+  const log = { made: 0, shows: 0, hides: 0, fails: 0 }
+  const ipc = { said: {}, handles: {}, on(k, f) { this.said[k] = f }, handle(k, f) { this.handles[k] = f } }
+  const at = { x: 700, y: 0, width: 32, height: 24 }
+  let later = 0, server = true, hidden = false, shotNo = null
+  const did = [], told = []
+  class Tray extends EventEmitter { constructor(i) { super(); Tray.one = this; this.image = i; this.popped = []; this.set = 0 } setImage(i) { this.image = i } setTitle(t) { this.title = t } setToolTip(t) { this.tip = t } setIgnoreDoubleClickEvents() {} getBounds() { return at } setContextMenu() { this.set++ } popUpContextMenu(m) { this.popped.push(m) } destroy() {} }
+  const img = (f) => ({ f: path.basename(f), setTemplateImage() {} })
+  let bar = null
+  const card = cards.create({
+    BrowserWindow: pageWindow(ctx, ipc, log), platform: 'darwin', preload: 'preload.js', URL_BASE: kit.url,
+    screen: { getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }), getCursorScreenPoint: () => ({ x: 5, y: 500 }) },
+    ready: () => server, data: () => bar.snapshot(), fail: () => { log.fails++; bar.fail() }, hidden: () => hidden, now: () => Date.now() + later,
+  })
+  bar = bars.create({
+    Tray, Menu: { buildFromTemplate: (items) => Object.assign(new EventEmitter(), { items }) }, nativeImage: { createFromPath: img, createEmpty: () => img('none') }, platform: 'darwin', card,
+    api: async (u, o) => { if (o?.method) { did.push([u, o.body]); return {} } return { '/needs-you': S.needs, '/agent-map': S.map, '/passit': S.passit }[u] ?? {} },
+    tellMain: async (js, show) => { told.push([js, show]); return true }, focus: () => import('../../shared/focus.js'), showApp: () => did.push(['showApp']), quit: () => did.push(['quit']), openLink: (u) => did.push(['link', u]), talk: () => did.push(['talk']),
+    ask: async () => ({ response: 1 }), shot: { check: async () => shotNo, take: () => did.push(['shot', log.win.up]), allow: () => did.push(['allow']) },
+  })
+  card.listen(ipc, { from: () => true, act: bar.do })
+  bar.calls({ ...S.calls, next: [ON, NEXT] })
+  bar.fleet({ agents: [] })
+  const tray = Tray.one
+  await until(() => tray.title === '3', 4000, 30)
+  ok(tray.title === '3' && tray.set === 0 && log.made === 0, 'its icon says how many need you, a click on it is the card\'s, and no window is made until the pointer comes near', { title: tray.title, set: tray.set, made: log.made })
+
+  let pressed = 0
+  const press = () => { pressed = performance.now(); tray.emit('click', {}, at) }
+  const isUp = () => (log.win?.up && log.win.opacity === 1 && card.isOpen() ? { shown: log.shownAt - pressed, clear: log.clearAt - pressed } : null)
+  press()
+  const cold = await until(isUp, 10000, 5)
+  ok(!!cold && log.fails === 0 && log.win.opts.show === false && log.win.opts.frame === false && log.win.opts.type === 'panel' && log.win.opts.webPreferences.sandbox === true, 'a click with nothing made ready opens it all the same: a panel with no frame', { cold, fails: log.fails })
+  const B = log.win.bounds
+  ok(B.x === 700 + 16 - 192 && B.y === 25 && B.width === 384 && B.height > 300 && B.height <= 875 + 28, 'under the icon, its size the card\'s', B)
+  log.win.emit('blur')
+  ok(!card.isOpen() && !log.win.up, 'a click anywhere else closes it')
+  const times = []
+  for (let i = 0; i < 12; i++) { await sleep(150); press(); const t = await until(isUp, 4000, 2); if (t) times.push(t); log.win.emit('blur') }
+  const mid = (k) => Math.round(times.map((t) => t[k]).sort((x, y) => x - y)[Math.floor(times.length / 2)]), most = (k) => Math.round(Math.max(...times.map((t) => t[k])))
+  console.log(`${which}: opening, made ready: ${mid('clear')} ms from the click to painted (longest ${most('clear')}); from nothing ${Math.round(cold.clear)} ms`)
+  ok(times.length === 12 && mid('clear') < 150 && log.made === 1, 'made ready, it opens in under 150 ms, the same window each time', { times, made: log.made })
+
+  press(); await until(isUp, 4000, 5)
+  const words = () => log.win.page.evaluate(() => document.querySelector('.gcard')?.innerText || '')
+  ok(/Needs You\s*3/.test(await words()) && /Release notes/.test(await words()), 'with what needs you in it', (await words()).slice(0, 200))
+  press()
+  ok(!card.isOpen(), 'a click on the icon again closes it')
+  press(); await until(isUp, 4000, 5); await log.win.page.keyboard.press('Escape')
+  ok(!!(await until(() => !card.isOpen(), 3000, 20)), 'Esc closes it')
+  await sleep(400)
+  const n = asked.length
+  await sleep(4500)
+  ok(asked.length === n && !(await words()), 'closed, its page asks for nothing and draws nothing', asked.slice(n))
+
+  // Only the names it knows, each with what it's about looked at; and from its own window only.
+  const from = (what, arg) => ipc.handles['bridge:card-do'](log.win.sent, what, arg)
+  await sleep(400)
+  const seen = () => JSON.stringify([did.filter((x) => x[0] !== '/counts/add'), told])
+  const before = seen()
+  for (const [k, a] of [['toString'], ['constructor'], ['tellMain', { js: '1' }], ['join', { id: 'nope', join: 'https://evil.example.com' }], ['stop', { id: "x'); alert(1)//" }], ['agent', { paneId: 'a b"c' }], ['meeting', { op: 'delete', id: 'r1' }]]) await from(k, a)
+  ok(seen() === before, 'a name it does not know, a link the page made up, or an id that is not one: nothing done', did)
+  ok(ipc.handles['bridge:card-do']({ sender: {} }, 'quit') === null && !did.some((x) => x[0] === 'quit'), "and another window's page can't use it")
+  await from('join', { id: ON.id, join: 'https://evil.example.com' })
+  await from('ask', { text: 'What is left?' })
+  await from('agent', { paneId: 'w2', machine: 'm1', name: 'Docs site' })
+  ok(did.some((x) => x[0] === 'link' && x[1] === ON.join) && told.some(([js, show]) => show && /bridge-ask-chief/.test(js) && /What is left\?/.test(js)) && told.some(([js]) => /remote:m1:w2/.test(js)), "what it does know is done: Join by the calendar's own link, a question to the Chief of Staff, an agent on another computer", { did, told })
+
+  // Screenshot: the card gone first; what's in the way said back, and nothing taken.
+  press(); await until(isUp, 4000, 5)
+  await from('shot')
+  ok(did.find((x) => x[0] === 'shot')?.[1] === false && !card.isOpen(), 'Screenshot: the card is gone before the picture is taken')
+  shotNo = { allow: true }
+  press(); await until(isUp, 4000, 5)
+  ok((await from('shot'))?.allow === true && card.isOpen() && did.filter((x) => x[0] === 'shot').length === 1, 'no screen access: the card stays to say so, and nothing is taken')
+  log.win.emit('blur')
+  hidden = true
+  press(); await until(isUp, 4000, 5)
+  ok(log.hidden === true, 'while you share your screen it stays out of the picture, as the floating card does')
+  log.win.emit('blur')
+
+  // The menu, as ever, on a right click; and when the card can't come.
+  tray.emit('right-click')
+  const labels = tray.popped[0]?.items.map((i) => i.label) || []
+  ok(['Ask Chief of Staff…', 'Start recording', 'Open Bridge AI', 'Quit Bridge AI'].every((l) => labels.includes(l)), 'a right click opens the menu, with all it had', labels)
+  card.stop(); server = false
+  press()
+  ok(tray.popped.length === 2 && !card.window(), 'with no server to show it from, a click opens the menu: never nothing')
+  server = true
+
+  // Let go, with its memory, ten minutes after it was last open.
+  press(); await until(isUp, 8000, 5); log.win.emit('blur')
+  later = 9 * 60_000; card.tidy(); const kept = !!card.window()
+  later = 11 * 60_000; card.tidy()
+  ok(kept && !card.window(), 'its window is let go once it has been closed ten minutes')
+  later = 0
+
+  // The glyph's dot while something's at work, and the time while a meeting records.
+  const plain = tray.image.f
+  bar.fleet({ agents: [{ paneId: 'w1', kind: 'claude', status: 'working', seq: 1 }] }); const work = tray.image.f
+  bar.fleet({ agents: [{ paneId: 'w1', kind: 'claude', status: 'idle', seq: 2 }] })
+  ok(plain === 'menubarTemplate.png' && work === 'menubarWorkTemplate.png' && tray.image.f === plain, 'its glyph has a dot while an agent works, and none once it stops', { plain, work })
+  bar.calls({ ...S.calls, recording: STATES.recording.calls.recording })
+  ok(tray.title === '● 12:34', 'and the time beside it while a meeting records', tray.title)
+  bar.stop(); card.stop()
+  await ctx.close()
+})
+
+// ---------- on a phone ----------
+// What the phone's old bar had, each still a tap or two away: what needs you, a recording and its Stop,
+// Focus, Notification sounds.
+await part('on a phone', async () => {
+  const pk = await startKit('smart-card-phone', { config: { home: { on: true } }, env: () => ({ BRIDGE_COMPUTER_NAME: "Alexandra's MacBook Pro" }) })
+  try {
+    await pk.api('/setup', { name: 'Tester' })
+    const toneMic = () => { if (window.MediaDevices) MediaDevices.prototype.getUserMedia = async () => { const ac = new AudioContext(); const o = ac.createOscillator(); const d = ac.createMediaStreamDestination(); o.connect(d); o.start(); return d.stream } }
+    const phone = async (name, o = {}) => {
+      const as = (x) => (o.live ? { ...STATES[x], calls: undefined } : STATES[x]) // (live: the server's own word on what records)
+      let S = as(name), asked
+      const v = await page(b, pk.url, { phone: true, ...o, before: async (c) => { await noServiceWorker(c); asked = await answersFor(c, () => S); if (which === 'webkit') await c.addInitScript(toneMic); if (o.before) await o.before(c) } })
+      await v.p.setViewportSize({ width: o.width || 390, height: o.height || 844 })
+      await v.p.locator('.card-btn').waitFor({ timeout: 20000 })
+      const btn = v.p.locator('.card-btn'), box = v.p.locator('.card-back > .gcard')
+      return { ...v, asked, btn, box, state: (x) => { S = as(x) }, open: async () => { await btn.click(); await box.waitFor({ timeout: 8000 }); await sleep(700) } }
+    }
+    for (const [width, height, look] of [[390, 844, { mode: 'light', theme: 'bridge' }], [320, 568, { mode: 'dark', theme: 'bridge' }]]) {
+      for (const s of ['quiet', 'needs', 'busy', 'long', 'recording', 'over', 'first']) {
+        const c = await phone(s, { width, height, ...look })
+        await c.open()
+        const f = await phoneFaults(c.p, '.gcard'), sp = await spills(c.p, '.gcard')
+        delete f.cut // (names and what's being done end in "…" by design)
+        const has = { quiet: /Nothing needs you/, needs: /Release notes/, busy: /3 more/, long: /Scroll to the end/, recording: /Recording/, over: /The call ended/, first: /Set up your first agent/ }[s].test(await c.box.innerText())
+        const g = await c.p.evaluate(() => { const r = document.querySelector('.gcard').getBoundingClientRect(); return { l: r.left, r: innerWidth - r.right, foot: innerHeight - r.bottom } })
+        ok(has && !Object.keys(f).length && !sp.length && g.l >= 8 && g.r >= 8 && g.foot >= 8 && !c.errors.length, `${width}x${height}: ${s}: whole on the screen, each part a thumb's size, nothing past its edges`, { has, f, sp, g, errors: c.errors })
+        await shot(c.p, `${which}-smart-card-phone-${width}-${s}`)
+        await c.ctx.close()
+      }
+    }
+    // The bar: the icon says what the menu bar's does.
+    const c = await phone('needs')
+    ok(!!(await until(async () => (await c.btn.getAttribute('aria-label')) === 'Bridge AI: 3 need you', 10000)) && (await c.btn.innerText()).trim() === '3', 'its icon has how many need you, and says so', await c.btn.getAttribute('aria-label'))
+    ok(await c.p.locator('.topbar').locator('.needs-chip, .rec-pill, .focus-btn, .sound-btn').count() === 0, 'and the bar has no other chip for it')
+    await c.open()
+    ok(await c.p.evaluate(() => document.activeElement.classList.contains('gcard')) && (await c.btn.getAttribute('aria-expanded')) === 'true', 'the card has the focus, not one of its buttons')
+    await c.p.locator('.gc-need.open .btn', { hasText: 'Yes' }).click()
+    ok(!!(await until(() => posts(c.asked).some(([, u, x]) => u === '/api/needs-you/answer' && x.paneId === 'p1' && x.n === '1'), 3000, 50)), 'Yes is taken here too', posts(c.asked))
+    await c.p.locator('.gc-head', { hasText: 'Needs You' }).click()
+    ok(!!(await until(async () => await c.p.locator('.ny-panel.phone').isVisible() && !(await c.box.count()), 8000)), 'its heading opens Needs You, and the card closes')
+    await c.open()
+    await c.p.keyboard.press('Escape')
+    ok(!(await c.box.count()), 'Esc closes it')
+    await c.open()
+    await c.p.locator('.card-back').click({ position: { x: 195, y: 835 } })
+    ok(!(await c.box.count()), 'and so does a tap outside it')
+    // Focus and Notification sounds, as the bar had them.
+    await c.open()
+    await c.box.getByRole('switch', { name: 'Focus' }).click()
+    ok(!!(await until(async () => (await pk.api('/config')).focus?.on === true, 5000)), 'Focus turns on from it')
+    await c.box.getByRole('switch', { name: 'Focus' }).click()
+    await until(async () => (await pk.api('/config')).focus?.on !== true, 5000)
+    await c.box.getByRole('button', { name: 'More' }).click()
+    await c.p.locator('.gc-pop').getByText('Notification sounds').click()
+    ok(!!(await until(async () => (await pk.api('/config')).alertSounds === false, 5000)), 'and Notification sounds, in its menu, turns off')
+    await pk.api('/alerts/sound', { on: true })
+    ok(!c.errors.length, 'no page errors', c.errors)
+    await c.ctx.close()
+
+    // A recording on this phone: its time in the bar, its Stop first in the card.
+    const r = await phone('quiet', { width: 320, height: 640, live: true })
+    await r.open()
+    await r.box.getByRole('button', { name: 'Record', exact: true }).click()
+    const time = r.p.locator('.card-btn .card-btn-time')
+    ok(!!(await until(() => time.isVisible(), 15000)) && /^Bridge AI: Recording/.test(await r.btn.getAttribute('aria-label')), 'Record: the bar has the time beside its icon, and says it records', await r.btn.getAttribute('aria-label'))
+    r.state('needs')
+    ok(!!(await until(async () => await r.p.locator('.card-btn-n').isVisible() && await time.isVisible(), 20000)), 'with something waiting on you too, both')
+    const bar = await phoneFaults(r.p, '.topbar'); delete bar.cut
+    ok(!Object.keys(bar).length, 'and the bar still fits at 320 px', bar)
+    await shot(r.p, `${which}-smart-card-phone-bar-recording`)
+    await r.open()
+    const first = await r.p.evaluate(() => { const x = document.querySelector('.gcard .gc-live'), s = [...document.querySelectorAll('.gcard button')].find((e) => /Stop/.test(e.innerText)); return { top: x?.getBoundingClientRect().top - document.querySelector('.gcard').getBoundingClientRect().top, stop: s?.getBoundingClientRect().bottom } })
+    ok(first.top < 24 && first.stop < 260, 'opened, the recording is first, its Stop there at a glance', first)
+    await r.box.getByRole('button', { name: 'Stop', exact: true }).click()
+    ok(!!(await until(async () => !(await pk.api('/meetings')).meetings.some((m) => m.status === 'recording') && !(await time.count()), 15000)), 'and Stop ends it')
+    await r.ctx.close()
+
+    // In the iPhone app: no lock screen card started, and one from before taken down, once. In the
+    // Android app: its notification, as ever.
+    for (const os of ['iPhone', 'Android']) {
+      const v = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })
+      await noServiceWorker(v)
+      await answersFor(v, () => STATES.working)
+      await v.addInitScript(() => { try { localStorage.setItem('cc-toured', JSON.stringify({ desktop: true, phone: true })) } catch { /* no storage */ } })
+      const vp = await v.newPage()
+      await vp.goto(`${pk.url}/api/config`)
+      await vp.evaluate((os) => {
+        window.acts = []; window.posted = []
+        if (os === 'iPhone') window.bridgeNative = { post: (m) => window.posted.push(m), bundled: [], computers: [] }
+        window.bridgeRelay = { WebSocket: class extends WebSocket { constructor(u) { super(`ws://${location.host}${u}`) } }, activity: (list) => window.acts.push(list), computers: { list: () => [{ relay: 'x', name: 'Studio', current: true }], open: () => {}, add: () => {}, forget: async () => {} } }
+        document.open(); document.write('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><iframe id="app" src="/"></iframe>'); document.close()
+      }, os)
+      await until(() => vp.evaluate((os) => (os === 'iPhone' ? window.posted.length : window.acts.length), os), 20000)
+      await sleep(3000)
+      const got = await vp.evaluate(() => ({ acts: window.acts.length, posted: window.posted.filter((m) => m.type === 'activity') }))
+      ok(os === 'iPhone' ? got.acts === 0 && got.posted.length === 1 && got.posted[0].state.ended === true && got.posted[0].state.computer === '' && !got.posted[0].state.agents.length : got.acts > 0 && !got.posted.length, os === 'iPhone' ? 'the iPhone app: no lock screen card is started, and one from before is taken down' : 'the Android app: its notification still hears of the agents', got)
+      await v.close()
+    }
+  } finally { await pk.stop() }
+})
+
+// ---------- its window, in real Electron ----------
+const electron = which === 'chromium' ? electronBin() : null
+if (!electron || (process.platform === 'linux' && !process.env.DISPLAY)) skip('its window in real Electron', which !== 'chromium' ? 'the same in either browser: run with Chromium' : electron ? 'no screen' : "Electron isn't installed (npm install in desktop/)")
+else {
+  await part('its window', async () => {
+    const { _electron } = await import('playwright-core')
+    const env = { ...process.env, KIT_URL: kit.url, KIT_DATA: kit.data }
+    delete env.ELECTRON_RUN_AS_NODE
+    const el = await _electron.launch({ executablePath: electron, args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), path.join(TEST, 'stand-ins', 'menubar-app.cjs')], env, timeout: 60000 })
+    try {
+      await until(() => el.evaluate(() => !!globalThis.ready), 30000, 200)
+      const E = (fn, arg) => el.evaluate(fn, arg)
+      const S = STATES.needs
+      await E((_e, needs) => { globalThis.needsFixture = needs }, S.needs)
+      await E(() => { globalThis.make('card', { platform: 'darwin', card: true }); globalThis.feed('card', { menuBar: true, calendar: null, next: [], recording: null, prompt: null, focus: false }) })
+      const log = () => E(() => { const { win, card, ...c } = globalThis.cards.card; const { options, ...rest } = c; return { ...rest, options: { type: options?.type, focusable: options?.focusable, frame: options?.frame, sandbox: options?.webPreferences?.sandbox }, open: card.isOpen(), window: !!card.window(), bounds: card.window()?.getBounds() || null } })
+      await until(() => E(() => globalThis.trayOf('card')?.title === '3'), 8000, 100)
+      const t0 = await E(() => { const t = globalThis.trayOf('card'); return { title: t.title, menus: t.menus, quick: t.quickClicks } })
+      ok(t0.title === '3' && t0.menus === 0 && t0.quick === true && !(await log()).made, 'its icon says how many need you, has no menu of its own on a click, and no window is made until the pointer comes near', { t0, log: await log() })
+
+      // As a person does it: over the icon, then a click.
+      const press = (id = 'card') => E((_e, id) => { const t = globalThis.trayOf(id); globalThis.pressedAt = performance.now(); t.emit('click', {}, t.getBounds()) }, id)
+      const isUp = () => E(() => { const c = globalThis.cards.card; return c.up && c.opacity === 1 ? { shown: c.shownAt - globalThis.pressedAt, clear: c.clearAt - globalThis.pressedAt } : null })
+      const shut = () => E(() => globalThis.cards.card.win.emit('blur'))
+      // (Cold: no pointer over the icon first, as from the keys.)
+      await press()
+      const cold = await until(isUp, 10000, 10)
+      ok(!!cold && (await log()).fails === 0, 'a click with nothing made ready opens it all the same', { cold, log: await log() })
+      await shut()
+      ok(!(await log()).open, 'a click anywhere else closes it')
+      const times = []
+      for (let i = 0; i < 12; i++) { await sleep(120); await press(); const t = await until(isUp, 4000, 5); if (t) times.push(t); await shut() }
+      const mid = (k) => times.map((t) => t[k]).sort((a, z) => a - z)[Math.floor(times.length / 2)], worst = (k) => Math.max(...times.map((t) => t[k]))
+      console.log(`opening: made ready ${Math.round(mid('shown'))} ms to shown, ${Math.round(mid('clear'))} ms to painted (worst ${Math.round(worst('shown'))} and ${Math.round(worst('clear'))}); from nothing ${Math.round(cold.shown)} and ${Math.round(cold.clear)} ms`)
+      ok(times.length === 12 && mid('clear') < 150, 'made ready, it opens in under 150 ms', times)
+
+      const mem = await E(async ({ app }) => { const w = globalThis.cards.card.win, pid = w.webContents.getOSProcessId(); const m = app.getAppMetrics().find((x) => x.pid === pid)?.memory; return { ...m, heap: await w.webContents.executeJavaScript('performance.memory?.usedJSHeapSize || 0'), alone: BrowserCount(pid) }; function BrowserCount(pid) { return globalThis.mainWin.webContents.getOSProcessId() !== pid } })
+      console.log(`memory: its window's process ${Math.round((mem.workingSetSize || 0) / 1024)} MB in all, its page's own ${Math.round(mem.heap / 1048576)} MB (${mem.alone ? 'a process of its own' : "the main window's process"})`)
+
+      await press(); await until(isUp, 4000, 10)
+      const w = await log()
+      ok(w.options.type === 'panel' && w.options.frame === false && w.options.sandbox === true && w.bounds.width === 384 && w.bounds.x === 700 + 16 - 192 && w.bounds.y === 25, 'a panel with no frame, under the icon', w)
+      const words = await E(() => globalThis.cards.card.win.webContents.executeJavaScript("document.querySelector('.gcard').innerText"))
+      ok(/Needs You\s*3/.test(words) && /Release notes/.test(words), 'with what needs you in it', words.slice(0, 200))
+      await press()
+      ok(!(await log()).open, 'a click on the icon again closes it')
+      await press(); await until(isUp, 4000, 10)
+      await E(() => globalThis.cards.card.win.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))"))
+      ok(!!(await until(async () => !(await log()).open, 3000, 30)), 'Esc closes it')
+      const asleep = await E(async () => { const js = (s) => globalThis.cards.card.win.webContents.executeJavaScript(s); await new Promise((r) => setTimeout(r, 300)); await js("window.__n = 0; const f = window.fetch; window.fetch = (...a) => { window.__n++; return f(...a) }; 1"); await new Promise((r) => setTimeout(r, 4500)); return js('({ asked: window.__n, drawn: !!document.querySelector(".gcard") })') })
+      ok(asleep.asked === 0 && !asleep.drawn, 'closed, its page asks for nothing and draws nothing', asleep)
+
+      // Only the names it knows, with what they're about checked.
+      const said = () => E(() => ({ told: globalThis.told.length, did: globalThis.did.length, links: globalThis.links.length }))
+      const from = (what, arg) => E((_e, [what, arg]) => globalThis.cards.card.win.webContents.executeJavaScript(`window.bridgeApp.card.do(${JSON.stringify(what)}, ${JSON.stringify(arg)})`), [what, arg])
+      const before = await said()
+      for (const [k, a] of [['toString'], ['constructor'], ['tellMain', { js: '1' }], ['join', { id: 'nope', join: 'https://evil.example.com' }], ['stop', { id: "x'); alert(1)//" }], ['agent', { paneId: 'a b"c' }], ['meeting', { op: 'delete', id: 'r1' }], ['pass', { id: 'nobody', to: 'x' }]].slice(0, 7)) await from(k, a)
+      ok(JSON.stringify(await said()) === JSON.stringify(before), 'a name it does not know, a link the page made up, or an id that is not one: nothing done', { before, after: await said() })
+      const other = await E(() => globalThis.mainWin.webContents.executeJavaScript("window.bridgeApp.card.do('quit', null)"))
+      ok(other === null && !(await E(() => globalThis.did.some((x) => x[0] === 'quit'))), "and the app's other windows can't use it")
+
+      // Screenshot: the card gone before the picture; what's in the way said back.
+      await press(); await until(isUp, 4000, 10)
+      await from('shot')
+      const shotAt = await E(() => globalThis.did.find((x) => x[0] === 'shot'))
+      ok(shotAt?.[1] === false, 'Screenshot: the card is gone before the picture is taken', shotAt)
+      await E(() => { globalThis.shotNo = { allow: true } })
+      await press(); await until(isUp, 4000, 10)
+      const no = await from('shot')
+      ok(no?.allow === true && (await log()).open && (await E(() => globalThis.did.filter((x) => x[0] === 'shot').length)) === 1, 'no screen access: the card stays to say so, and nothing is taken', no)
+      await shut()
+
+      // The menu, as ever, on a right click; and when the card can't come.
+      await E(() => globalThis.trayOf('card').emit('right-click'))
+      const menu = await E(() => { const t = globalThis.trayOf('card'); return { popped: t.popped, labels: t.poppedMenu?.items.map((i) => i.label) || [] } })
+      ok(menu.popped === 1 && ['Ask Chief of Staff…', 'Start recording', 'Open Bridge AI', 'Quit Bridge AI'].every((l) => menu.labels.includes(l)), 'a right click opens the menu, with all it had', menu)
+      await E(() => { globalThis.serverGone = true; globalThis.cards.card.card.stop() })
+      await press()
+      ok((await E(() => globalThis.trayOf('card').popped)) === 2, 'with no server to show it from, a click opens the menu: never nothing')
+      await E(() => { globalThis.serverGone = false })
+
+      // Let go, with its memory, ten minutes after it was last open.
+      await press(); await until(isUp, 8000, 10); await shut()
+      await E(() => { globalThis.later = 9 * 60_000; globalThis.cards.card.card.tidy() })
+      const kept = (await log()).window
+      await E(() => { globalThis.later = 11 * 60_000; globalThis.cards.card.card.tidy() })
+      ok(kept && !(await log()).window, 'its window is let go once it has been closed ten minutes')
+      await E(() => { globalThis.later = 0 })
+
+      // The glyph's dot, while something's at work.
+      const pic = () => E(() => { const t = globalThis.trayOf('card'); return t.image.toBitmap().toString('base64') })
+      const plain = await pic()
+      await E(() => globalThis.bars.card.b.fleet({ agents: [{ paneId: 'w1', kind: 'claude', status: 'working', seq: 1 }] }))
+      const work = await pic()
+      await E(() => globalThis.bars.card.b.fleet({ agents: [{ paneId: 'w1', kind: 'claude', status: 'idle', seq: 2 }] }))
+      ok(work !== plain && (await pic()) === plain, 'its glyph has a dot while an agent works, and none once it stops')
+      await E((_e, r) => globalThis.feed('card', { menuBar: true, next: [], recording: r, prompt: null }), { id: 'r1', title: 'Weekly sync', status: 'recording', seconds: 754 })
+      ok(/^● 12:3/.test(await E(() => globalThis.trayOf('card').title)), 'and the time while a meeting records, whichever shows its card')
+    } finally { await el.close().catch(() => {}) }
+  })
+}
+
+await b.close()
+await kit.stop()
+process.exit(done().fail ? 1 : 0)

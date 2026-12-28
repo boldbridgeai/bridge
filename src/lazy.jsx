@@ -36,6 +36,8 @@ const LOADERS = {
   Merge: () => import('./components/meetings/merge.jsx'),
   AddAccount: () => import('./components/AddAccount.jsx'),
   Tour: () => import('./components/Tour.jsx'),
+  // A phone's one card, under its icon in the top bar.
+  PhoneCard: () => import('./card/Phone.jsx'),
 }
 
 // Once a view's code is loaded (by preloadViews, or the first time it's opened) it renders
@@ -90,6 +92,7 @@ export const History = wrap(LOADERS.History)
 export const FileMapPanel = wrap(LOADERS.FileMapPanel)
 export const AddAccount = wrap(LOADERS.AddAccount)
 export const Tour = wrap(LOADERS.Tour)
+export const PhoneCard = wrap(LOADERS.PhoneCard)
 // The meetings list in the sidebar opens these, so they'd come with the first screen otherwise.
 export const ExportDialog = wrap(LOADERS.ExportMeetings)
 export const SmartMany = wrap(LOADERS.Smart, 'SmartMany')

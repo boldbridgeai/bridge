@@ -8,12 +8,20 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent), 0 10px 28px -6px rgb(0 0 0 / .26), 0 2px 6px rgb(0 0 0 / .08);
 }
 html[data-theme="dark"] .gcard { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent), 0 12px 32px -6px rgb(0 0 0 / .6); }
-/* What's going on scrolls on a short screen; the box, the actions and the foot stay. */
+/* What's going on scrolls on a short screen; the box, the actions and the foot stay. Where there's more,
+   it fades into the edge rather than cutting a line in half. */
 .gc-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 16px 16px 0 0; }
+.gc-fade { --gc-up: 0px; --gc-down: 0px; }
+.gc-fade.up { --gc-up: 34px; }
+.gc-fade.down { --gc-down: 44px; }
+.gc-fade:is(.up, .down) { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--gc-up), #000 calc(100% - var(--gc-down)), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 var(--gc-up), #000 calc(100% - var(--gc-down)), transparent 100%); }
 .gc-body > :last-child { border-bottom: 0; }
 .gcard:focus { outline: none; }
 .gcard p { margin: 0; }
 .gcard h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); }
+.gc-head { display: inline-flex; align-items: center; gap: 7px; margin: -4px 0; padding: 4px 0; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; }
+.gc-head > .icon, .gc-head > svg { margin-left: -3px; color: var(--ink-3); opacity: 0; }
+.gc-head:is(:hover, :focus-visible) > svg, .gcard.phone .gc-head > svg { opacity: 1; }
 .gc-n { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .gc-sec { padding: 12px var(--gc-pad); border-bottom: 1px solid var(--line); min-width: 0; }
 .gc-grow { flex: 1; }
@@ -34,6 +42,10 @@ html[data-theme="dark"] .gcard { box-shadow: 0 0 0 1px color-mix(in srgb, var(--
 .gc-rec.paused { background: var(--ink-3); box-shadow: none; }
 .gcard .btn.small { height: 28px; }
 .gc-stop .icon { color: #e5484d; }
+/* (The call over: what's said whole, its two buttons under it.) */
+.gc-live.over { flex-wrap: wrap; row-gap: 9px; }
+.gc-live.over .gc-two { flex: 1 1 calc(100% - 34px); }
+.gc-live.over .btn:not(.gc-stop) { margin-left: 25px; }
 
 /* What needs you: one open, with its answers; the rest a row each. */
 .gc-need { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px 7px 10px; border-radius: 10px; min-width: 0; }
@@ -46,7 +58,17 @@ button.gc-need:hover { background: var(--pane-2); }
 .gc-on { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
 .gc-need-top .gc-round { margin-left: auto; width: 24px; height: 24px; }
 .gc-ask { line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.gc-about { display: block; max-height: 5.6em; overflow: auto; padding: 6px 9px; border-radius: 8px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gc-whole { display: grid; gap: 5px; min-width: 0; }
+.gc-hint { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-2); }
+.gc-about .cut { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.gc-about .up { --gc-up: 18px; }
+.gc-about .down { --gc-down: 26px; }
+.gc-sent { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.gc-sent .icon { flex: none; color: var(--good); }
+.gc-sent span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.gc-said { font-size: 12px; color: var(--critical); }
+.gc-about { min-width: 0; padding: 6px 4px 6px 9px; border-radius: 8px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); }
+.gc-about code { display: block; max-height: 7.25em; padding-right: 5px; overflow: auto; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .gc-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .gc-acts .btn { min-width: 64px; }
 .gc-reply { display: flex; gap: 6px; }
@@ -54,14 +76,19 @@ button.gc-need:hover { background: var(--pane-2); }
 .gc-more { display: inline-flex; align-items: center; gap: 3px; margin: 4px 0 -2px 8px; padding: 3px 6px 3px 2px; font-size: 12px; color: var(--ink-2); border-radius: 6px; }
 section:not(.gc-needs) > .gc-more { margin-left: 0; }
 .gc-more:hover { color: var(--ink); }
+.gc-mores { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.gc-calm > .gc-more { margin: -4px -6px -4px auto; font-weight: 400; }
 .gc-calm { display: flex; align-items: center; gap: 9px; padding: 13px var(--gc-pad); border-bottom: 1px solid var(--line); font-weight: 550; }
-.gc-calm .icon { color: var(--good); }
+.gc-calm > .icon { color: var(--good); }
 
 /* The meeting that's on or next. */
 .gc-meet { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 9px 10px; }
 .gc-meet-acts { grid-column: 2; display: flex; gap: 6px; }
 
-/* At work. */
+/* At work: what it's doing, then small, which computer when it isn't this one. */
+.gc-two > .gc-doing { display: flex; gap: 6px; }
+.gc-doing > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-doing > small { flex: 0 1 auto; min-width: 3.5em; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.55; color: var(--ink-3); }
 .gc-rows { display: grid; gap: 1px; margin: 0 -8px; }
 .gc-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 5px 8px; border-radius: 9px; }
 .gc-row:hover { background: var(--pane-2); }
@@ -81,9 +108,10 @@ section:not(.gc-needs) > .gc-more { margin-left: 0; }
 .gc-talk.on { background: var(--accent-fill); }
 .gc-talk.on .icon { color: var(--on-accent); }
 .gc-quick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
-.gc-quick button { display: grid; justify-items: center; gap: 6px; padding: 8px 2px 7px; border-radius: 10px; min-width: 0; }
-.gc-quick button:hover { background: var(--pane-2); }
-.gc-quick span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-2); }
+.gc-quick > .gc-q { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.gc-quick > button, .gc-q > button { display: grid; justify-items: center; gap: 6px; padding: 8px 2px 7px; border-radius: 10px; min-width: 0; }
+.gc-quick > button:hover, .gc-q > button:hover { background: var(--pane-2); }
+.gc-quick > button > span:last-child, .gc-q > button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-2); }
 
 /* Quietly at the foot. */
 .gc-limit { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 var(--gc-pad); padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); text-align: left; }
@@ -95,33 +123,59 @@ section:not(.gc-needs) > .gc-more { margin-left: 0; }
 .gc-focus .icon { color: var(--ink-3); }
 .gc-focus.on { color: var(--accent); }
 .gc-focus.on .icon { color: var(--accent); }
-.gc-more-at { position: relative; display: inline-flex; }
-.gc-more-at .menu { right: 0; min-width: 200px; }
+.gc-pop { position: relative; display: inline-flex; }
+.gc-pop .menu { right: 0; min-width: 200px; max-width: 300px; max-height: 260px; overflow-y: auto; }
+.gc-pop .menu-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-tick { margin-left: auto; color: var(--accent); }
+.gc-q .menu { left: auto; }
+
+/* Something said over the box: what went wrong, or what to allow. */
+.gc-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 8px 10px var(--gc-pad); border-top: 1px solid var(--line); background: var(--pane-2); }
+.gc-note p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.gc-note .btn { order: 3; }
+
+/* The first day: the one thing to do. */
+.gc-first { display: grid; justify-items: start; gap: 6px; padding: 16px var(--gc-pad) 16px; }
+.gc-first b { margin-top: 4px; font-size: 14px; font-weight: 600; }
+.gc-first p { color: var(--ink-2); }
+.gc-first .btn { margin-top: 6px; }
+.gc-out { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; }
+.gc-out span { flex: 1; min-width: 0; }
+.gc-out .icon { flex: none; color: var(--ink-3); }
+.gcard :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
+.gcard input:focus-visible { outline: none; }
 
 /* On a phone: the page's width, a thumb's targets, and the same order. */
 .gcard.phone { --gc-pad: 16px; width: 100%; border-radius: 20px; font-size: 14.5px; }
 .gcard.phone .gc-body { border-radius: 20px 20px 0 0; }
 .gcard.phone .gc-live .gc-two > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; line-height: 1.3; }
 .gcard.phone h3 { font-size: 13px; margin-bottom: 8px; }
+.gcard.phone .gc-head { min-height: 44px; margin: -13px 0; padding: 0; }
 .gcard.phone .btn.small { height: 40px; padding: 0 16px; font-size: 14px; border-radius: 11px; }
 .gcard.phone .gc-round { width: 40px; height: 40px; border-radius: 11px; }
-.gcard.phone .gc-need-top .gc-round { margin: -6px -4px -6px auto; }
+.gcard.phone .gc-need-top .gc-round { margin: -6px 0 -6px auto; }
 .gcard.phone :is(.gc-two > span:not(.gc-bar), .gc-time, .gc-on, .gc-more, .gc-limit) { font-size: 13px; }
 .gcard.phone .gc-need { min-height: 48px; }
 .gcard.phone .gc-need.open { padding: 12px 10px 12px 12px; gap: 9px; }
 .gcard.phone .gc-row { min-height: 48px; }
-.gcard.phone .gc-more { min-height: 40px; margin-bottom: -8px; }
+.gcard.phone .gc-more { min-height: 44px; margin-bottom: -8px; }
+.gcard.phone .gc-calm > .gc-more { margin: -13px -6px -13px auto; }
 .gcard.phone .gc-acts { gap: 8px; }
 .gcard.phone .gc-acts .btn, .gcard.phone .gc-meet-acts .btn { flex: 1; }
 .gcard.phone .gc-reply input { height: 40px; font-size: 16px; border-radius: 11px; }
-.gcard.phone .gc-askbox { height: 48px; padding: 0 5px 0 14px; border-radius: 14px; }
+.gcard.phone .gc-askbox { height: 50px; padding: 0 4px 0 14px; border-radius: 14px; }
 .gcard.phone .gc-askbox input { font-size: 16px; }
-.gcard.phone .gc-talk { height: 38px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
+.gcard.phone .gc-talk { height: 40px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
 .gcard.phone .gc-quick { gap: 0; margin: 0 -8px; }
-.gcard.phone .gc-quick button { min-height: 64px; }
-.gcard.phone .gc-quick span:last-child { font-size: 12px; }
+.gcard.phone :is(.gc-quick > button, .gc-q > button) { min-height: 64px; }
+.gcard.phone :is(.gc-quick > button, .gc-q > button) > span:last-child { font-size: 12px; }
+.gcard.phone :is(.gc-hint, .gc-doing > small, .gc-said) { font-size: 12.5px; }
+.gcard.phone .menu-item { min-height: 44px; }
+.gcard.phone .gc-first .btn { min-height: 44px; }
 .gcard.phone :is(.gc-link, .gc-focus) { height: 40px; padding: 0 10px; font-size: 13.5px; }
 .gcard.phone .gc-limit { min-height: 44px; }
-.gcard.phone .gc-row > .gc-two { min-height: 44px; align-content: center; }
+.gcard.phone button.gc-two { min-height: 44px; align-content: center; }
 .gcard.phone .gc-foot { padding: 4px 8px; }
+/* (The first day has nothing at its foot but the menu: in its corner.) */
+.gcard.phone > .gc-foot:not(:has(.gc-focus)) { position: absolute; top: 6px; right: 0; border-top: 0; }
 @media (prefers-reduced-motion: no-preference) { .gcard { animation: gc-in .12s ease-out; } @keyframes gc-in { from { opacity: 0; transform: translateY(-4px); } } }

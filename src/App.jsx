@@ -52,7 +52,7 @@ import { NextMeetingChip } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday, todayTabOf } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
-import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
+import { api, useFleet, usePoll, relayActivity, clearLockCard, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
 import { SettleHost, PinsSaid } from './settled.jsx'
 import { openComputerUse } from './components/remote/remote.js'
 import { heard as heardKey } from './computerUseKey.js'
@@ -63,6 +63,8 @@ import SessionSwitcher from './components/Sessions.jsx'
 import { MachineMenu, AskBanner, AwayNote, SwitchedHere, useMachines, goMachine, isRemote, remoteOf, openRemote, useAsksIn } from './components/Machines.jsx'
 import { useNeedsYou, NeedsYouChip, NeedsYouPanel } from './components/NeedsYou.jsx'
 import { countOf, setNeeds, agentNeeds } from './needs.js'
+import { send as sendNow, backInBox } from './sendbox.js'
+import PhoneButton from './card/PhoneButton.jsx'
 import { isQuiet } from '../shared/focus.js'
 import { canShare, useShared as useSharedFromApps } from './share/shared.js'
 import { DEFAULT_SIDEBAR } from '../shared/homelayout.js'
@@ -747,7 +749,8 @@ function App() {
     return () => window.removeEventListener('bridge-needs-you', on)
   }, [])
 
-  // In the phone apps: the agents at work, for the lock screen. One whose turn is over while its
+  useEffect(() => clearLockCard(), []) // (an iPhone's, from before)
+  // In the Android app: the agents at work, for the lock screen. One whose turn is over while its
   // subagents still work is at work. Those at work on your other computers too, each named with its
   // computer, as this computer last heard from it (the card covers every one).
   useEffect(() => {
@@ -1278,6 +1281,29 @@ function App() {
     try { const r = await api('/chief/launch', { method: 'POST' }); showChat(r.paneId); openAgent(r.paneId) } catch (e) { window.alert(t("Chief of Staff couldn't start: {why}", { why: e.message })) }
   }
   startChiefRef.current = startChief
+  // Asked from the one card (src/card/, the menu bar's or a phone's): sent, and its chat opened at it,
+  // started first if it isn't running. What couldn't go is back in its message box, or said.
+  const askChiefRef = useRef(null)
+  askChiefRef.current = async (text) => {
+    const all = fleetRef.current?.agents || []
+    let pane = (all.find((a) => a.chief && a.thread?.main) || all.find((a) => a.chief))?.paneId
+    const running = !!pane
+    if (!pane) {
+      try { pane = (await api('/chief/launch', { method: 'POST' })).paneId } catch (e) { window.alert(`${t("Chief of Staff couldn't start: {why}", { why: e.message })}\n\n${t('You asked: {text}', { text })}`); return }
+    }
+    showChat(pane)
+    openAgent(pane)
+    try { await sendNow(pane, running ? 'prompt' : 'queue', text, undefined, { typed: 'new' }).sent } catch (e) {
+      backInBox({ pane, text })
+      window.dispatchEvent(new CustomEvent('bridge-draft', { detail: { pane } }))
+      window.alert(t("Couldn't send it to your Chief of Staff: {why}. It's in its message box.", { why: String(e.message || '').replace(/\.$/, '') }))
+    }
+  }
+  useEffect(() => {
+    const on = (e) => { const text = String(e.detail?.text || '').trim(); if (text) askChiefRef.current?.(text) }
+    window.addEventListener('bridge-ask-chief', on)
+    return () => window.removeEventListener('bridge-ask-chief', on)
+  }, [])
   wideRef.current = wide
   const meetings = useMeetings()
   // The computer updated while this page was open: the new one loads by itself when nothing's under
@@ -1477,7 +1503,8 @@ function App() {
   )
 
   // railBtn: the sidebar's collapse and expand, at the top left on a wide screen. On a phone the bar
-  // keeps to what needs you now: an agent waiting, a recording, search and Settings. Usage, the
+  // keeps to Bridge AI's icon, which says how many need you and a recording's time and opens the one card
+  // (src/card/), the computer it shows, search and Settings. Usage, the
   // next meeting and the weather are in the Today tab (the phone shows the time itself); setup, a
   // restart to apply and an update are a line under the bar (TopNotes). An update you haven't looked
   // at yet puts a dot on Settings, which then opens at About & Updates.
@@ -1485,12 +1512,17 @@ function App() {
   const [folded, setFolded] = useState('') // the pinned news chips out of the bar for want of room: 'setup,update'
   const fitBar = useFit(setFolded)
   const foldedList = folded ? folded.split(',') : []
+  // Any agent at work, here or on your other computers: the dot on a phone's Bridge AI icon.
+  const atWork = !wide && (agents.some((a) => a.kind !== 'shell' && (a.status === 'working' || a.subagents?.running)) || (macs?.machines || []).some((m) => m.state === 'linked' && m.online && !m.notLetIn && m.agents?.some?.((a) => a.status === 'working')))
   const pins = usePins() // what's in the desktop's bar besides its three places (src/pins.js)
   const topbarFor = (railBtn = null) => (
     <>
     <header className="topbar" ref={wide ? fitBar : null}>
       <div className="top-left">
-      <img className="mark" src={`${import.meta.env.BASE_URL}mark.svg`} alt="Bridge AI" width="24" height="24" />
+      {/* On a phone, Bridge AI's icon opens the one card (src/card/): what needs you, the recording with
+          its Stop, Focus and the rest, which were a button each in this bar. */}
+      {!wide && !cloudOnly ? <Quiet name="The card"><PhoneButton needs={needN} working={atWork} quota={quota.data} primary={primary} onNeeds={() => setInbox({})} onAgents={() => setMtab('agents')} /></Quiet>
+        : <img className="mark" src={`${import.meta.env.BASE_URL}mark.svg`} alt="Bridge AI" width="24" height="24" />}
       {railBtn}
       {wide && <BackForward />}
       {!cloudOnly && <Quiet name="Devices menu"><MachineMenu phone={!wide} /></Quiet>}
@@ -1509,7 +1541,7 @@ function App() {
         <Icon name="search" size={wide ? 15 : 18} /> <span className="s-long">{t('Search agents, meetings and files')}</span><span className="s-short">{t('Search')}</span> <kbd className="hide-touch">⌘K</kbd>
       </button>
       <div className="top-right">
-        <Quiet name="Recording"><RecordingPill /></Quiet>
+        {(wide || cloudOnly) && <Quiet name="Recording"><RecordingPill /></Quiet>}
         {/* Talk to Chief of Staff, from anywhere (voice/Talk.jsx): held, it listens. */}
         {!cloudOnly && wide && <TalkButton keys={conf?.talk || null} />}
         {/* What needs you opens Home when it's on, so the chip waits for the settings that say:
@@ -1520,7 +1552,7 @@ function App() {
               <StatusDot status="blocked" size={8} /> {needsYou.length}<span className="needs-word"> {needsYou.length === 1 ? t('needs you') : t('need you')}</span>
             </button>
           )
-          : conf && <NeedsYouChip count={needN} counted={counted} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
+          : wide && conf && <NeedsYouChip count={needN} counted={counted} review={toReview} open={!!inbox} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
         {!cloudOnly && wide && (
           <>
             <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>
@@ -1543,8 +1575,6 @@ function App() {
           </>
         )}
         {toStart && <button className="win-btn" onClick={toStart} aria-label={t('Your computer')} title={t('Back to the start: pair or open a computer')}><Icon name="laptop" size={wide ? 15 : 18} /></button>}
-        {!cloudOnly && !wide && <Quiet name="Focus"><FocusButton phone size={18} via="phone" /></Quiet>}
-        {!cloudOnly && !wide && <Quiet name="Sounds"><SoundButton conf={conf} size={18} /></Quiet>}
         <button className="win-btn settings-btn" data-tour="settings" onClick={() => { if (setDot) { upNote.seen(); setSettings('about') } else setSettings('all') }} aria-label={t('Settings')}
           title={setDot ? t('Bridge AI {latest} is available (you have {current})', { latest: update.data.latest, current: update.data.current }) : t('Settings (⌘,)')}>
           <Icon name="settings" size={wide ? 15 : 18} />

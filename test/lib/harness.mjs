@@ -776,6 +776,12 @@ export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440
   }
   return { ctx, p, errors }
 }
+// Needs You, from the top bar once something does: its chip on a computer; on a phone, the card under
+// Bridge AI's icon (src/card/PhoneButton.jsx), by its heading.
+export async function openNeeds(p, { timeout = 20000 } = {}) {
+  await p.locator('.top-right .needs-chip, .topbar .card-btn:has(.card-btn-n)').first().click({ timeout })
+  if (await p.locator('.card-btn').count()) await p.locator('.gcard .gc-head', { hasText: 'Needs You' }).click({ timeout })
+}
 // The first run (Onboarding.jsx, one page since 3.31): waits until it knows what's on this computer,
 // then presses its one button and waits for it to go. close: its X instead (nothing imported).
 export async function pastSetup(p, { close = false, timeout = 20000 } = {}) {

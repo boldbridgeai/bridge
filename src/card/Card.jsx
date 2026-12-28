@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon, { Gi, StatusDot } from '../components/Icon.jsx'
 import { AgentIcon } from '../components/settings/ProviderIcon.jsx'
 import { t, locale } from '../i18n/index.js'
 import { needWords } from '../needs.js'
+import { howTo, isNo, near } from './cardof.js'
+import '../components/settings/providers.css'
 import './card.css'
 
 // Bridge AI's one card: what needs you, what's on now, what's working, and the likely next thing in
@@ -18,21 +20,50 @@ import './card.css'
 // What needs you opens one at a time. Nothing in the card has the focus as it opens, so Enter does
 // nothing until you've moved to something; and an answer's buttons take a click only once they've
 // been where they are for a moment (SETTLE), so the second click of a double click, or one meant for
-// what was there before, answers nothing.
+// what was there before, answers nothing. A Yes also waits until all of what it's about has been on show
+// (Whole): a command of a few lines is, a longer one once you've scrolled to its end, and one that can't
+// be shown whole here is read where the agent is (cardof.js howTo). No is there from the start.
 const SETTLE = 450
 const ROWS = 3 // what needs you: up to this many, else one fewer and the rest counted (at work: four, or two under those)
 
 const clock = (s) => { const n = Math.max(0, Math.floor(s)); const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), ss = String(n % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}` }
 const timeOf = (at) => new Date(at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })
 // How long, in a word: "now", "12 min", "2 h".
-const lasting = (at, now) => { const m = Math.floor((now - at) / 60000); return m < 1 ? t('now') : m < 60 ? t('{n} min', { n: m }) : t('{n} h', { n: Math.floor(m / 60) }) }
+const lasting = (at, now) => { if (!at) return ''; const m = Math.floor((now - at) / 60000); return m < 1 ? t('now') : m < 60 ? t('{n} min', { n: m }) : t('{n} h', { n: Math.floor(m / 60) }) }
 
 // A meeting's line: until when, or in how long (within the hour), else at what time.
 function whenOf(m, now) {
   const start = Date.parse(m.start), end = Date.parse(m.end)
   if (start <= now) return t('Now, until {time}', { time: timeOf(end) })
-  const min = Math.round((start - now) / 60000)
+  const min = Math.max(1, Math.round((start - now) / 60000))
+  const day = new Date(start), today = new Date(now)
+  if (day.toDateString() !== today.toDateString()) {
+    const next = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    return day.toDateString() === next.toDateString() ? t('Tomorrow, at {time}', { time: timeOf(start) }) : t('{day}, at {time}', { day: day.toLocaleDateString(locale(), { weekday: 'long' }), time: timeOf(start) })
+  }
   return min <= 60 ? t('In {n} min, at {time}', { n: min, time: timeOf(start) }) : t('Next, at {time}', { time: timeOf(start) })
+}
+
+// What scrolls (what's going on, a long command) fades where there's more, above or below, so a line
+// cut there reads as more to come. Returns its ref and which edges have more.
+function useFade(dep) {
+  const ref = useRef(null)
+  const [edge, setEdge] = useState('')
+  const look = () => {
+    const el = ref.current
+    if (!el) return
+    const up = el.scrollTop > 2, down = el.scrollHeight - el.clientHeight - el.scrollTop > 2
+    setEdge(`${up ? ' up' : ''}${down ? ' down' : ''}`)
+  }
+  useLayoutEffect(look)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const o = new ResizeObserver(look)
+    o.observe(el)
+    return () => o.disconnect()
+  }, [dep])
+  return { ref, edge, onScroll: look }
 }
 
 function useSettled(key) {
@@ -44,81 +75,133 @@ function useSettled(key) {
 // ---------- the meeting recording, and a call that started ----------
 function Recording({ r, act }) {
   const paused = r.status === 'paused'
+  // Its time, moving while the card is open: from when it was last said.
+  const [, tick] = useState(0)
+  const at = useRef({ s: null, when: 0 })
+  if (at.current.s !== r.seconds) at.current = { s: r.seconds, when: Date.now() }
+  useEffect(() => { if (paused) return undefined; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id) }, [paused])
+  const time = clock(r.seconds + (paused ? 0 : (Date.now() - at.current.when) / 1000))
+  const over = r.callEnded ? (r.endWhy === 'over' ? t("Its time is up, and it's gone quiet") : r.endWhy === 'quiet' ? t('Nobody has said anything for a while') : t('The call ended')) : null
   return (
-    <section className="gc-live" aria-label={paused ? t('Paused') : t('Recording')}>
+    <section className={`gc-live ${over ? 'over' : ''}`} aria-label={paused ? t('Paused') : t('Recording')}>
       <span className={`gc-rec ${paused ? 'paused' : ''}`} aria-hidden="true" />
       <button type="button" className="gc-two" onClick={() => act.openMeeting(r)} title={t('Open the meeting')}>
-        <b>{r.title}</b><span className="num">{paused ? t('Paused at {time}', { time: clock(r.seconds) }) : t('Recording, {time}', { time: clock(r.seconds) })}</span>
+        <b>{r.title || t('Meeting')}</b><span className="num">{over ? `${over} · ${time}` : paused ? t('Paused at {time}', { time }) : t('Recording, {time}', { time })}</span>
       </button>
-      <button type="button" className="gc-round" onClick={() => act.meeting(paused ? 'resume' : 'pause', r)} aria-label={paused ? t('Resume') : t('Pause')} title={paused ? t('Resume') : t('Pause')}><Icon name={paused ? 'play' : 'pause'} size={14} /></button>
+      {over && <button type="button" className="btn small" onClick={() => act.meeting('keep', r)}>{t('Keep Recording')}</button>}
+      {!over && <button type="button" className="gc-round" onClick={() => act.meeting(paused ? 'resume' : 'pause', r)} aria-label={paused ? t('Resume') : t('Pause')} title={paused ? t('Resume') : t('Pause')}><Icon name={paused ? 'play' : 'pause'} size={14} /></button>}
       <button type="button" className="btn small gc-stop" onClick={() => act.meeting('stop', r)}><Icon name="stop" size={12} />{t('Stop')}</button>
+      {act.extras?.(r)}
     </section>
   )
 }
 
 // The call card's one choice (meetings/choice.jsx), in its words.
 function Call({ c, act }) {
+  const going = c.go && !c.go.failed && !c.go.late
   return (
     <section className="gc-sec gc-meet" aria-label={t('A call started')}>
       <Gi icon="meeting" color="red" size={14} />
-      <span className="gc-two"><b>{t('{app} call started', { app: c.app })}</b><span>{c.title || t('Notes are written on this computer')}</span></span>
-      <span className="gc-meet-acts">
+      <span className="gc-two"><b>{c.browser ? t('A call in {app} started', { app: c.app }) : t('{app} call started', { app: c.app })}</b><span>{going ? t('Starting notes…') : c.title || t('Notes are written on this computer')}</span></span>
+      {!going && <span className="gc-meet-acts">
         <button type="button" className="btn small primary" onClick={() => act.takeNotesForCall(c)}>{t('Take Notes')}</button>
         <button type="button" className="btn small" onClick={() => act.meeting('dismiss')}>{t('Not This One')}</button>
-      </span>
+      </span>}
     </section>
   )
 }
 
 // ---------- what needs you ----------
 const NeedDot = ({ it }) => <span className="gc-dot">{it.type === 'failed' ? <Icon name="alert" size={14} /> : <StatusDot status="blocked" size={8} />}</span>
-function NeedOpen({ it, act, here }) {
-  const ready = useSettled(it.id)
+const wordsOf = (it) => it.text || (it.type === 'failed' ? t('The run failed.') : t('Waiting on you'))
+// All of what a Yes is for. onSeen: its end has been on show.
+function Whole({ text, onSeen }) {
+  const { ref, edge, onScroll } = useFade(text)
+  const more = edge.includes('down')
+  const seen = useRef(false)
+  useEffect(() => { if (ref.current && !seen.current && ref.current.scrollHeight - ref.current.clientHeight - ref.current.scrollTop <= 2) { seen.current = true; onSeen() } })
+  return (
+    <div className="gc-whole">
+      <div className="gc-about"><code ref={ref} className={`gc-fade${edge}`} onScroll={onScroll} tabIndex={edge ? 0 : -1} role="region" aria-label={t('What it would do')}>{text}</code></div>
+      {more && !seen.current && <span className="gc-hint"><Icon name="down" size={11} />{t('Scroll to the end to answer Yes')}</span>}
+    </div>
+  )
+}
+function NeedOpen({ it, act }) {
+  const key = `${it.uid}|${it.whole || ''}`
+  const ready = useSettled(key)
   const [text, setText] = useState('')
+  const [seen, setSeen] = useState(null) // what has been on show to its end
+  const h = howTo(it)
+  const read = !h.all || seen === key
   const hold = (fn) => (e) => { if (ready && !(e.detail > 1)) fn() }
-  const reply = (it.type === 'question' || it.type === 'failed') && !it.answers?.length
+  // (Its words are all in what's shown whole: said once.)
+  const twice = h.all && !it.about
+  if (it.sending) return (
+    <article className="gc-need open" aria-label={it.agent.title} aria-busy="true"><p className="gc-sent"><Icon name="check" size={13} /><b>{it.sending}</b><span>{it.agent.title}</span></p></article>
+  )
   return (
     <article className="gc-need open" aria-label={it.agent.title}>
       <div className="gc-need-top">
         <NeedDot it={it} />
-        <b>{it.agent.title}</b>
-        {it.device && it.device !== here && <span className="gc-on">{it.device}</span>}
-        <button type="button" className="gc-round quiet" onClick={() => act.open(it)} aria-label={t('Open {name}', { name: it.agent.title })} title={t('Open')}><Icon name="open" size={13} /></button>
+        <b title={it.agent.title}>{it.agent.title}</b>
+        {it.device && <span className="gc-on">{it.online === false ? t('{name} (offline)', { name: it.device }) : it.device}</span>}
+        {h.how !== 'off' && <button type="button" className="gc-round quiet" onClick={() => act.need(it)} aria-label={t('Open {name}', { name: it.agent.title })} title={t('Open')}><Icon name="open" size={13} /></button>}
       </div>
-      <p className="gc-ask">{it.text}</p>
-      {it.about && <code className="gc-about">{it.about}</code>}
-      {it.answers?.length > 0 && (
+      {!twice && <p className="gc-ask">{wordsOf(it)}</p>}
+      {h.all ? <Whole key={key} text={h.all} onSeen={() => setSeen(key)} /> : it.about && <div className="gc-about"><code className="cut">{it.about}</code></div>}
+      {h.how === 'off' && <p className="gc-hint">{t('It can be answered once {name} is back.', { name: it.device })}</p>}
+      {h.how === 'pick' && (
         <div className="gc-acts">
-          {it.answers.map((o, i) => <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} onClick={hold(() => act.answer(it, o))}>{o.title}</button>)}
+          {it.answers.map((o, i) => <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={!read && !isNo(o)} onClick={hold(() => act.answer(it, o))}>{o.title}</button>)}
         </div>
       )}
-      {reply && (
+      {(h.how === 'open' || h.how === 'again') && (
+        <div className="gc-acts">
+          {h.how === 'again' ? <button type="button" className="btn small primary" onClick={hold(() => act.again(it))}>{t('Try Again')}</button>
+            : <button type="button" className="btn small primary" onClick={() => act.need(it)}>{it.type === 'signin' ? t('Sign In…') : h.cut ? t('Open to Read It All') : t('Open to Answer')}</button>}
+          {h.no && <button type="button" className="btn small" onClick={hold(() => act.answer(it, h.no))}>{h.no.title}</button>}
+        </div>
+      )}
+      {h.how === 'reply' && (
         <form className="gc-reply" onSubmit={(e) => { e.preventDefault(); if (text.trim()) act.reply(it, text.trim()) }}>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Reply…')} aria-label={t('Reply to {name}', { name: it.agent.title })} />
           <button type="submit" className="gc-round" disabled={!text.trim()} aria-label={t('Send')}><Icon name="send" size={13} /></button>
         </form>
       )}
+      {it.said && <p className="gc-said" role="alert">{it.said}</p>}
     </article>
   )
 }
-function Needs({ needs, act, here }) {
-  const items = needs.items
-  const [at, setAt] = useState(items[0]?.id)
-  const on = items.some((i) => i.id === at) ? at : items[0]?.id
-  const all = items.length + (needs.more || 0)
+
+// A part's name and how many, which opens all of them.
+const Head = ({ n, run, children }) => <h3><button type="button" className="gc-head" onClick={run}>{children}<span className="gc-n">{n}</span><Icon name="chevron" size={11} /></button></h3>
+
+// Finished work to look over, in Needs You too: said, never counted as something that needs you.
+const Review = ({ n, act }) => n > 0 && <button type="button" className="gc-more" onClick={() => act.need(null)}>{t('{n} to review', { n })}<Icon name="chevron" size={12} /></button>
+
+function Needs({ needs, act }) {
+  const { items, total: all } = needs
+  const [at, setAt] = useState(items[0]?.uid)
+  const on = items.some((i) => i.uid === at) ? at : items[0]?.uid
   const show = all > ROWS ? ROWS - 1 : ROWS
   const rest = all - Math.min(show, items.length)
   return (
     <section className="gc-sec gc-needs" aria-label={needWords(all)}>
-      <h3>{t('Needs You')}<span className="gc-n">{all}</span></h3>
-      {items.slice(0, show).map((it) => (it.id === on ? <NeedOpen key={it.id} it={it} act={act} here={here} /> : (
-        <button key={it.id} type="button" className="gc-need" onClick={(e) => { if (e.detail <= 1) setAt(it.id) }} aria-expanded="false">
+      <Head n={all} run={() => act.need(null)}>{t('Needs You')}</Head>
+      {items.slice(0, show).map((it) => (it.uid === on ? <NeedOpen key={it.uid} it={it} act={act} /> : (
+        <button key={it.uid} type="button" className="gc-need" onClick={(e) => { if (e.detail <= 1) setAt(it.uid) }} aria-expanded="false">
           <NeedDot it={it} />
-          <span className="gc-two"><b>{it.agent.title}</b><span>{it.text}</span></span>
+          <span className="gc-two"><b>{it.agent.title}</b><span>{it.device ? `${it.device} · ${wordsOf(it)}` : wordsOf(it)}</span></span>
           <Icon name="down" size={13} />
         </button>
       )))}
-      {rest > 0 && <button type="button" className="gc-more" onClick={() => act.needs()}>{t('{n} more', { n: rest })}<Icon name="chevron" size={12} /></button>}
+      {(rest > 0 || needs.review > 0) && (
+        <div className="gc-mores">
+          {rest > 0 && <button type="button" className="gc-more" onClick={() => act.need(null)}>{items.length ? t('{n} more', { n: rest }) : t('Open Needs You')}<Icon name="chevron" size={12} /></button>}
+          <Review n={needs.review} act={act} />
+        </div>
+      )}
     </section>
   )
 }
@@ -126,11 +209,11 @@ function Needs({ needs, act, here }) {
 // ---------- the meeting that's on, or next ----------
 function Meeting({ m, act, now, recording }) {
   const on = Date.parse(m.start) <= now
-  const soon = !on && Date.parse(m.start) - now <= 10 * 60000
+  const soon = !on && near(m, now)
   return (
     <section className="gc-sec gc-meet" aria-label={on ? t('On now') : t('Next meeting')}>
       <Gi icon="calendar" color="red" size={14} />
-      <button type="button" className="gc-two" onClick={() => act.calendar(m)}><b>{m.title}</b><span>{whenOf(m, now)}</span></button>
+      <button type="button" className="gc-two" onClick={() => act.calendar(m)} title={t('Open it in your calendar')}><b>{m.title || t('Meeting')}</b><span>{whenOf(m, now)}</span></button>
       {(on || soon) && (
         <span className="gc-meet-acts">
           {m.join && <button type="button" className="btn small primary" onClick={() => act.join(m)}>{t('Join')}</button>}
@@ -142,24 +225,24 @@ function Meeting({ m, act, now, recording }) {
 }
 
 // ---------- at work ----------
-function Working({ list, jobs, act, now, here, most = 4 }) {
+function Working({ list, jobs, act, now, most = 4 }) {
   const all = [...jobs.map((j) => ({ ...j, job: true })), ...list]
   const shown = all.length <= most ? all : all.slice(0, Math.max(2, most - 1))
   const rest = all.length - shown.length
   return (
     <section className="gc-sec" aria-label={t('Working')}>
-      <h3>{t('Working')}<span className="gc-n">{all.length}</span></h3>
+      <Head n={all.length} run={() => act.agents()}>{t('Working')}</Head>
       <div className="gc-rows">
         {shown.map((a) => (a.job ? (
           <div key={a.id} className="gc-row">
             <Gi icon="toolbox" color="teal" size={11} className="gi-s" />
-            <button type="button" className="gc-two" onClick={() => act.tools()}><b>{a.name}</b><span className="gc-bar" role="progressbar" aria-valuenow={Math.round(a.fraction * 100)} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${Math.round(a.fraction * 100)}%` }} /></span></button>
-            <span className="gc-time num">{Math.round(a.fraction * 100)}%</span>
+            <button type="button" className="gc-two" onClick={() => act.tools()}><b>{a.name}</b>{a.fraction == null ? <span>{t('Working')}</span> : <span className="gc-bar" role="progressbar" aria-label={a.name} aria-valuenow={Math.round(a.fraction * 100)} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${Math.round(a.fraction * 100)}%` }} /></span>}</button>
+            {a.fraction != null && <span className="gc-time num">{Math.round(a.fraction * 100)}%</span>}
           </div>
         ) : (
-          <button key={a.id} type="button" className="gc-row" onClick={() => act.open(a)}>
+          <button key={a.id} type="button" className="gc-row" onClick={() => act.agent(a)}>
             <AgentIcon kind={a.kind} size={20} />
-            <span className="gc-two"><b>{a.name}</b><span>{a.device && a.device !== here ? `${a.device} · ${a.doing || t('Working')}` : a.doing || t('Working')}</span></span>
+            <span className="gc-two"><b>{a.name}</b><span className="gc-doing"><span>{a.doing || t('Working')}</span>{a.device && <small>{t('on {name}', { name: a.device })}</small>}</span></span>
             <span className="gc-time num">{lasting(a.since, now)}</span>
           </button>
         )))}
@@ -170,66 +253,107 @@ function Working({ list, jobs, act, now, here, most = 4 }) {
 }
 
 // ---------- ask, talk, and the quick actions ----------
+// (A narrow phone has no room for all of its words.)
+const narrow = () => typeof window !== 'undefined' && window.innerWidth < 360
 function Ask({ act }) {
   const [text, setText] = useState('')
   return (
     <form className="gc-askbox" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { act.ask(text.trim()); setText('') } }}>
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Ask your Chief of Staff…')} aria-label={t('Ask your Chief of Staff')} />
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={narrow() ? t('Ask…') : t('Ask your Chief of Staff…')} aria-label={t('Ask your Chief of Staff')} />
       {text.trim() ? <button type="submit" className="gc-talk on" aria-label={t('Send')}><Icon name="send" size={14} /></button>
-        : <button type="button" className="gc-talk" onClick={() => act.talk()} aria-label={t('Talk to Chief of Staff')}><Icon name="talk-back" size={15} />{t('Talk')}</button>}
+        : act.talkButton?.() || <button type="button" className="gc-talk" onClick={() => act.talk()} aria-label={t('Talk to Chief of Staff')}><Icon name="talk-back" size={15} />{t('Talk')}</button>}
     </form>
   )
 }
-const Quick = ({ list, act }) => (
-  <div className="gc-quick" role="group" aria-label={t('Quick Actions')}>
-    {list.map((q) => <button key={q.id} type="button" onClick={() => act.quick(q.id)}><Gi icon={q.icon} color={q.color} size={15} className="gi-m" /><span>{q.label}</span></button>)}
-  </div>
-)
 
-// The menu behind ⋯: a click outside it, or Esc, closes it.
-function More({ items }) {
+// A small menu over what opens it: a click outside it, or Esc, closes it (Esc again, the card); the
+// arrows go round it. items: { icon, label, run, on } (on: a switch) or '-'.
+function Pop({ items, label, className = '', children, button = 'gc-round quiet', title = null }) {
   const [open, setOpen] = useState(false)
   const box = useRef(null)
+  const btn = useRef(null)
   useEffect(() => {
     if (!open) return undefined
+    box.current?.querySelector('[role^="menuitem"]')?.focus({ preventScroll: true })
     const down = (e) => { if (!box.current?.contains(e.target)) setOpen(false) }
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
-    window.addEventListener('mousedown', down)
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); btn.current?.focus() }
+      const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+      if (!by) return
+      e.preventDefault()
+      e.stopPropagation()
+      const all = [...box.current.querySelectorAll('[role^="menuitem"]')]
+      all[(all.indexOf(document.activeElement) + by + all.length) % all.length]?.focus()
+    }
+    window.addEventListener('pointerdown', down)
     window.addEventListener('keydown', key, true)
-    return () => { window.removeEventListener('mousedown', down); window.removeEventListener('keydown', key, true) }
+    return () => { window.removeEventListener('pointerdown', down); window.removeEventListener('keydown', key, true) }
   }, [open])
   return (
-    <span className="gc-more-at" ref={box}>
-      <button type="button" className="gc-round quiet" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={t('More')} title={t('More')}><Icon name="more" size={15} /></button>
-      {open && <div className="menu up" role="menu">{items.map((i, n) => (i === '-' ? <div key={n} className="menu-sep" /> : <button key={i.label} type="button" role="menuitem" className="menu-item" onClick={() => { setOpen(false); i.run() }}><Icon name={i.icon} size={14} />{i.label}</button>))}</div>}
+    <span className={`gc-pop ${className}`} ref={box}>
+      <button ref={btn} type="button" className={button} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={title || undefined}>{children}</button>
+      {open && <div className="menu up" role="menu" aria-label={label}>{items.map((i, n) => (i === '-' ? <div key={n} className="menu-sep" /> : (
+        <button key={i.label} type="button" role={i.on == null ? 'menuitem' : 'menuitemcheckbox'} aria-checked={i.on == null ? undefined : i.on} className="menu-item" onClick={() => { setOpen(false); i.run() }}><Icon name={i.icon} size={14} /><span>{i.label}</span>{i.on && <Icon name="check" size={13} className="gc-tick" />}</button>
+      )))}</div>}
     </span>
   )
 }
+// menu: what one opens rather than does at once (Pass It's devices).
+const Quick = ({ list }) => (
+  <div className="gc-quick" role="group" aria-label={t('Quick Actions')}>
+    {list.map((q) => {
+      const face = <><Gi icon={q.icon} color={q.color} size={15} className="gi-m" /><span>{q.label}</span></>
+      return q.menu ? <Pop key={q.id} items={q.menu} label={q.label} button="" className="gc-q">{face}</Pop> : <button key={q.id} type="button" onClick={q.run}>{face}</button>
+    })}
+  </div>
+)
 
-// d: { here, needs: { items, more }, recording, call, meeting, working, jobs, limit, focus, quick, menu }.
-export default function CardView({ d, act, phone = false, now = Date.now() }) {
+// The first day: nothing to start here yet, so the box and the quick actions would each lead to the same
+// setup. The one thing to do instead.
+const FirstDay = ({ act }) => (
+  <section className="gc-first" aria-label={t('Set up your first agent')}>
+    <Gi icon="agent-plus" color="blue" size={18} />
+    <b>{t('Set up your first agent')}</b>
+    <p>{t("Connect Claude Code, Codex or another agent. What it's doing, and what it needs from you, then shows here.")}</p>
+    <button type="button" className="btn primary" onClick={() => act.setup()}>{t('Choose an Agent')}</button>
+  </section>
+)
+
+// Said to a screen reader as the card opens: what it has, in a line.
+const sayOf = (d) => ['Bridge AI', d.recording ? (d.recording.status === 'paused' ? t('Paused') : t('Recording')) : null, d.call ? t('A call started') : null, d.needs.total ? needWords(d.needs.total) : t('Nothing needs you'), d.working.length + d.jobs.length ? t('{n} working', { n: d.working.length + d.jobs.length }) : null].filter(Boolean).join(', ')
+
+// d: cardof.js's, with quick: [{ id, icon, color, label, run or menu }] and menu: the ⋯ menu's items.
+// act: what each part does. note: { text, act: { label, run } }, something said over the box (what went
+// wrong, or what to allow). boxRef: the card itself, which takes the focus as it opens.
+export default function CardView({ d, act, phone = false, now = Date.now(), note = null, boxRef = null }) {
   const busy = d.working.length + d.jobs.length
-  const quiet = !d.needs.items.length && !d.recording && !d.call
+  const quiet = !d.needs.total && !d.recording && !d.call && !d.first
+  const fade = useFade('')
   return (
-    <div className={`gcard ${phone ? 'phone' : ''}`} role="dialog" aria-label="Bridge AI" tabIndex={-1}>
-      <div className="gc-body">
-        {d.recording && <Recording r={d.recording} act={act} />}
-        {d.call && !d.recording && <Call c={d.call} act={act} />}
-        {d.needs.items.length > 0 && <Needs needs={d.needs} act={act} here={d.here} />}
-        {quiet && <p className="gc-calm"><Icon name="check" size={14} />{t('Nothing needs you')}</p>}
+    <div ref={boxRef} className={`gcard ${phone ? 'phone' : ''}`} role="dialog" aria-label={sayOf(d)} tabIndex={-1}>
+      <div ref={fade.ref} className={`gc-body gc-fade${fade.edge}`} onScroll={fade.onScroll}>
+        {d.recording && <Recording key={d.recording.id} r={d.recording} act={act} />}
+        {d.call && <Call c={d.call} act={act} />}
+        {d.needs.total > 0 && <Needs needs={d.needs} act={act} />}
+        {quiet && <p className="gc-calm"><Icon name="check" size={14} />{t('Nothing needs you')}<Review n={d.needs.review} act={act} /></p>}
+        {d.first && <FirstDay act={act} />}
         {d.meeting && !d.call && <Meeting m={d.meeting} act={act} now={now} recording={!!d.recording} />}
-        {busy > 0 && <Working list={d.working} jobs={d.jobs} act={act} now={now} here={d.here} most={d.needs.items.length ? 2 : 4} />}
+        {d.calendarOut && <button type="button" className="gc-sec gc-out" onClick={() => act.calendar(null)}><Icon name="alert" size={14} /><span>{t("Couldn't read your calendar")}</span><Icon name="chevron" size={12} /></button>}
+        {busy > 0 && <Working list={d.working} jobs={d.jobs} act={act} now={now} most={d.needs.total ? 2 : 4} />}
       </div>
-      <div className="gc-do">
-        <Ask act={act} />
-        <Quick list={d.quick} act={act} />
-      </div>
-      {d.limit && <button type="button" className="gc-limit" onClick={() => act.usage()}><Icon name="gauge" size={13} /><span>{t('{name}: {n}% left until {time}', { name: d.limit.name, n: d.limit.pct, time: d.limit.resets })}</span></button>}
+      {note && <div className="gc-note" role="alert"><p>{note.text}</p>{note.act && <button type="button" className="btn small primary" onClick={note.act.run}>{note.act.label}</button>}<button type="button" className="gc-round quiet" onClick={note.close} aria-label={t('Close')}><Icon name="x" size={13} /></button></div>}
+      {!d.first && (
+        <div className="gc-do">
+          <Ask act={act} />
+          <Quick list={d.quick} />
+        </div>
+      )}
+      {d.limit && <button type="button" className="gc-limit" onClick={() => act.usage()}><Icon name="gauge" size={13} /><span>{d.limit.resets ? t('{name}: {n}% left until {time}', { name: d.limit.name, n: d.limit.pct, time: d.limit.resets }) : t('{name}: {n}% left', { name: d.limit.name, n: d.limit.pct })}</span></button>}
       <div className="gc-foot">
         {!phone && <button type="button" className="gc-link" onClick={() => act.showApp()}>{t('Open Bridge AI')}</button>}
-        <button type="button" className={`gc-focus ${d.focus ? 'on' : ''}`} role="switch" aria-checked={d.focus} onClick={() => act.focus(!d.focus)}><Icon name="focus" size={14} />{d.focus ? t('Focus is on') : t('Focus')}</button>
+        {!d.first && <button type="button" className={`gc-focus ${d.focus ? 'on' : ''}`} role="switch" aria-checked={d.focus} onClick={() => act.focus(!d.focus)}><Icon name="focus" size={14} />{d.focus ? t('Focus is on') : t('Focus')}</button>}
         <span className="gc-grow" />
-        <More items={d.menu} />
+        <Pop items={d.menu} label={t('More')} title={t('More')}><Icon name="more" size={15} /></Pop>
       </div>
     </div>
   )

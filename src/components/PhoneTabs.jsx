@@ -17,8 +17,7 @@ import './phonetabs.css'
 // sum). Its sheet comes up from the bottom over the page: each place a squircle in its own colour
 // (as the sidebar and Settings have it) over its name, the one showing marked. A tap outside it, a
 // swipe down or Esc closes it, as a place opened (from it or anywhere) does. Under the places, Focus
-// and Notification sounds, each a switch: the top bar has no room for theirs while a meeting records,
-// or on the smallest phones.
+// and Notification sounds, each a switch, as the one card under the top bar's icon has them too.
 //
 // Arrow keys (and Home, End) move between the slots, and in the sheet between its places; Enter or
 // Space opens one, as a tap does.

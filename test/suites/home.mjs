@@ -1154,7 +1154,7 @@ try {
     ok(!!(await mixLoaded(hm)), `a mixed-age day, phone ${width}: Home opens with it`)
     await p.waitForTimeout(800)
     const tab = (await p.locator('.tabbar button', { hasText: 'Home' }).locator('.badge').innerText().catch(() => '')).trim()
-    ok(tab === '7' && /^6 things need you on Studio/.test(await hm.locator('.hm-title h2').innerText()) && /7 on all your computers/.test(await hm.locator('.hm-title').innerText()) && /^7$/.test((await p.locator('.top-right .needs-chip').innerText()).trim().split(/\s/)[0]), `phone ${width}: the Home tab and the chip count the seven, and the heading the six on Studio with the seven under it`, [tab, await hm.locator('.hm-title h2').innerText()])
+    ok(tab === '7' && /^6 things need you on Studio/.test(await hm.locator('.hm-title h2').innerText()) && /7 on all your computers/.test(await hm.locator('.hm-title').innerText()) && /^7$/.test((await p.locator('.topbar .card-btn-n').innerText()).trim()), `phone ${width}: the Home tab and Bridge AI's icon count the seven, and the heading the six on Studio with the seven under it`, [tab, await hm.locator('.hm-title h2').innerText()])
     await shot(p, `${tag}home-mixed-phone-${width}`)
     const waiting = hm.locator('.hm-sec[aria-label="Needs You"]')
     await waiting.locator('.ny-fold').click()

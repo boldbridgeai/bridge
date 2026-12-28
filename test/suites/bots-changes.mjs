@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { checks, until, sleep, browser, page, shot, phoneFaults, TEST, IS_WIN } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, phoneFaults, TEST, IS_WIN, openNeeds } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-changes')
@@ -232,7 +232,7 @@ try {
   for (const [mode, theme, phone] of [['light', 'sky', false], ['dark', 'midnight', false], ['light', 'sky', true]]) {
     await part(`Needs You and Settings, ${mode}${phone ? ', on a phone' : ''}`, async () => {
       const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
-      await p.locator('.needs-chip').click({ timeout: 15000 })
+      await openNeeds(p)
       const item = p.locator('.ny-item.t-slack', { hasText: 'Fix the title' }).first()
       await item.waitFor({ timeout: 10000 })
       const words = await item.innerText()

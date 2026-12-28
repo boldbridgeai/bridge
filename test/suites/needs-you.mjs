@@ -17,7 +17,7 @@
 // the inbox.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page, shot, noServiceWorker, changeAnswer, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, noServiceWorker, changeAnswer, OUT, TEST, openNeeds } from '../lib/harness.mjs'
 
 const { ok, done } = checks('needs-you')
 
@@ -237,7 +237,7 @@ try {
     const twin = (machine, device, about) => ({ id: 'w4:p6@2', paneId: 'w4:p6', seq: 2, type: 'permission', text: 'Do you want to proceed?', about, qid: 'q-twin', answers: [{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }], machine, device, online: true, since: new Date().toISOString(), agent: { title: about, kind: 'claude', kindLabel: 'Claude Code', project: 'docs', chief: false } })
     // (And one waiting for days, folded away.)
     const old = { ...twin(null, 'Studio', 'npm run migrate'), id: 'w9:p1@1', paneId: 'w9:p1', seq: 1, qid: 'q-old', since: new Date(Date.now() - 5 * 864e5).toISOString() }
-    const list = { items: [twin(null, 'Studio', 'git push --tags'), twin(desk.id, 'Desk', 'npm run release'), old], devices: [{ id: null, name: 'Studio', online: true }, { id: desk.id, name: 'Desk', online: true }] }
+    const list = { items: [{ ...twin(null, 'Studio', 'git push --tags'), whole: 'git push --tags\n&& npm run announce -- --everyone' }, twin(desk.id, 'Desk', 'npm run release'), old], devices: [{ id: null, name: 'Studio', online: true }, { id: desk.id, name: 'Desk', online: true }] }
     const v = await page(b, a.url, { mode: 'light', theme: 'sky', before: async (cx) => {
       await noServiceWorker(cx)
       await cx.route(/\/api\/needs-you(\?|$)/, (r) => r.fulfill({ json: list }))
@@ -248,6 +248,8 @@ try {
     await pn.waitFor({ timeout: 10000 })
     const count = async (about) => pn.locator('.ny-item', { hasText: about }).count()
     ok(!!(await until(async () => (await count('git push --tags')) === 1 && (await count('npm run release')) === 1, 8000, 200)), 'the same pane and wait on two devices: two items, each shown once', await pn.innerText().catch(() => ''))
+    const above = await pn.locator('.ny-item', { hasText: 'git push --tags' }).locator('.ny-about').innerText().catch(() => '')
+    ok(/npm run announce -- --everyone/.test(above), 'a command of more than one line: all of it over its Yes, not only its first', above)
     await pn.locator('.ny-item', { hasText: 'npm run release' }).locator('.ny-acts button', { hasText: /^Yes$/ }).click()
     ok(!!(await until(async () => (await count('npm run release')) === 0, 5000, 100)) && (await count('git push --tags')) === 1, "answering Desk's leaves Studio's, which has the same id", await pn.innerText().catch(() => ''))
     // Its Clear says where it still waits, naming nothing of Home (a beta feature, off here).
@@ -293,14 +295,14 @@ try {
   for (const w of [320, 390]) {
     const ph = await page(b, a.url, { phone: true, mode: 'light', theme: 'sky', before: noServiceWorker })
     await ph.p.setViewportSize({ width: w, height: 760 })
-    await ph.p.locator('.top-right .needs-chip').click({ timeout: 20000 })
+    await openNeeds(ph.p)
     const pp = ph.p.locator('.m-body > .ny-panel.phone.in-tab')
     await pp.waitFor({ timeout: 10000 })
     const box = await pp.boundingBox()
     const bar = await ph.p.locator('.tabbar').boundingBox()
     const wide = await ph.p.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('.ny-panel *')].map((e) => e.getBoundingClientRect().right)))
     const on = await ph.p.locator('#m-panel').getAttribute('data-place').catch(() => null)
-    ok(box && Math.abs(box.width - w) <= 0.5 && Math.abs(box.y + box.height - bar.y) <= 1 && box.height >= 400 && wide <= w + 1 && on === 'needs', `${w} px phone: the chip opens Needs You, the inbox the page down to the tabs, nothing wider than the phone`, { box, bar, wide, on })
+    ok(box && Math.abs(box.width - w) <= 0.5 && Math.abs(box.y + box.height - bar.y) <= 1 && box.height >= 400 && wide <= w + 1 && on === 'needs', `${w} px phone: the card under Bridge AI's icon opens Needs You, the inbox the page down to the tabs, nothing wider than the phone`, { box, bar, wide, on })
     ok((await pp.locator('.ny-item', { hasText: 'npm run lint' }).locator('.ny-device').innerText()).includes('Desk'), `${w} px: with the device`)
     await shot(ph.p, `${tag}needs-you-phone-${w}`)
     ok(ph.errors.length === 0, `${w} px: no page errors`, ph.errors)

@@ -32,7 +32,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { checks, until, sleep, browser, page, shot, phoneFaults, startModel, IS_WIN, ROOT, OUT } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, phoneFaults, startModel, IS_WIN, ROOT, OUT, openNeeds } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot } from '../lib/bots.mjs'
 
 const { ok, skip, done } = checks('bots-write')
@@ -571,7 +571,7 @@ try {
       const w = await waitingOf(words)
       const { ctx, p, errors } = await page(b, kit.url, { window: kit.windowSecret, mode, theme, phone })
       await p.evaluate((id) => { localStorage.setItem('cc-bot', id); localStorage.setItem('cc-bot-tab', 'setup') }, HI)
-      await p.locator('.needs-chip').click({ timeout: 15000 })
+      await openNeeds(p)
       const item = p.locator('.ny-item.t-slack', { hasText: words }).first()
       await item.waitFor({ timeout: 15000 })
       const said = await item.innerText()

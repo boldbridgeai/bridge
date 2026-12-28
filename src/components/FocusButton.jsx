@@ -4,12 +4,12 @@ import { useFocus, focusWords } from '../focusmode.js'
 import { t } from '../i18n/index.js'
 import './focus.css'
 
-// Focus's switch (src/focusmode.js), one tap: in the top bar, on a computer (while pinned, as it is
-// unless taken off in Status; always while Focus is on, which it then says in words) and on a phone;
-// as a row of the Status menu (row); or as Home's line while it's on (line). Nothing where the
-// computer is from before Focus (known): it couldn't keep it.
+// Focus's switch (src/focusmode.js), one tap: in a computer's top bar (while pinned, as it is unless
+// taken off in Status; always while Focus is on, which it then says in words); as a row of the Status
+// menu and a phone's More sheet (row); or as Home's line while it's on (line). The one card has its own
+// (src/card/). Nothing where the computer is from before Focus (known): it couldn't keep it.
 // via: where it is, counted when it's switched.
-export default function FocusButton({ row = false, line = false, size = 15, via = 'top', phone = false }) {
+export default function FocusButton({ row = false, line = false, size = 15, via = 'top' }) {
   const focus = useFocus()
   const [err, setErr] = useState(null)
   if (!focus.known) return null
@@ -33,13 +33,13 @@ export default function FocusButton({ row = false, line = false, size = 15, via 
     </button>
   )
   // On: says so, in words on a computer (an icon alone wouldn't say why the bar is quiet).
-  if (on && !phone) return (
+  if (on) return (
     <button type="button" className="top-chip focus-chip on" onClick={flip} aria-pressed="true" aria-label={words.label} title={err || words.title}>
       <Icon name="focus" size={14} /><span className="focus-word">{t('Focus')}</span>
     </button>
   )
   return (
-    <button type="button" className={`win-btn focus-btn${on ? ' on' : ''}`} onClick={flip} aria-pressed={on} aria-label={words.label} title={err || words.title}>
+    <button type="button" className="win-btn focus-btn" onClick={flip} aria-pressed={false} aria-label={words.label} title={err || words.title}>
       <Icon name="focus" size={size} />
     </button>
   )
