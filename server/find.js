@@ -280,6 +280,7 @@ function keeper(words) {
         const s = sentence(part, mine)
         const hit = { n: mine.length, role: role === 'user' ? 'user' : 'assistant', ts: typeof ts === 'number' ? ts : text(ts, 40), text: s ? s.text : oneLine(part, 200), marks: s ? s.marks : [] }
         for (const w of mine) if ((seen.get(w)?.n || 0) <= hit.n) seen.set(w, hit)
+        if (most === words.length) break // (All of them: no later part can say more.)
       }
     },
   }

@@ -12,7 +12,9 @@
 /* Three short names: they stay beside a Today panel, where other panes' tabs are icons alone. */
 @container (min-width: 521px) { .ip > .pane-head .seg button span { display: inline; } }
 .ip-fail { display: grid; justify-items: start; gap: 10px; }
-.ip-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px max(24px, calc((100% - 940px) / 2)) 40px; }
+/* (scroll, not auto: its bar has no track, so nothing more shows, and a tab short enough not to need
+   one is as wide as the others. scrollbar-gutter isn't kept by every browser here.) */
+.ip-body { flex: 1; min-height: 0; overflow-y: scroll; overscroll-behavior: contain; padding: 18px max(24px, calc((100% - 940px) / 2)) 40px; }
 .ip-body p { margin: 0; }
 .in-page, .ip .mi, .ip .ustats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; min-width: 0; padding: 0; overflow: visible; }
 /* The period, and at the other end what else can be asked. */

@@ -183,6 +183,8 @@ try {
   await part('computer: one design', async () => {
     for (const mode of ['light', 'dark']) {
       const { p, ctx, errors, ip } = await open({ mode })
+      // (Scroll bars that take room, as with a mouse: a tab too short for one is as wide as the others.)
+      await p.addStyleTag({ content: ':root, :root * { scrollbar-width: auto !important; scrollbar-color: auto !important } .ip-body::-webkit-scrollbar { width: 10px }' })
       const seen = {}
       for (const tab of ['overview', 'meetings', 'usage']) {
         await ip.locator(`[data-view="${tab}"]`).click()
