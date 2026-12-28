@@ -105,7 +105,7 @@ export function TalkKeys({ conf }) {
     const up = (e) => { if (k && held && isKeyUp(e, k)) { held = false; e.preventDefault(); talkRelease(eventTime(e)) } }
     const blur = () => { if (held) { held = false; talkRelease() } }
     // From the desktop app: { type: 'down' | 'up' | 'cancel', at } (and its status: key.js).
-    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') { if (!isPaused()) talkPress(Number(d.at) || Date.now(), { away: d.away === true || document.hidden }) } else if (d.type === 'end') endTalk(); else if (d.type === 'stop') stopSends(d.id || null); else if (d.type === 'unseen') notSeen(); else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()); else if (d.type === 'cancel') talkCancel() }
+    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') { if (!isPaused()) talkPress(Number(d.at) || Date.now(), { away: d.away === true || document.hidden }) } else if (d.type === 'end') endTalk(); else if (d.type === 'stop') stopSends(d.id || null); else if (d.type === 'stay') stayTalking(); else if (d.type === 'unseen') notSeen(); else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()); else if (d.type === 'cancel') talkCancel() }
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)
     window.addEventListener('blur', blur)
@@ -209,6 +209,7 @@ function Mark({ state }) {
 export const STATE = { listening: tx('Listening'), thinking: tx('Thinking'), speaking: tx('Speaking'), muted: tx('Muted'), paused: tx('Paused'), lost: tx('No microphone'), away: tx('Reconnecting'), far: tx('Not connected'), ended: tx('Ended') }
 // Which of them it's said to be in: no answer from the computer for long is another thing than a moment.
 export const stateOf = (s) => (s.ended ? 'ended' : s.conv?.state === 'away' && s.conv.far ? 'far' : s.conv?.state)
+export const labelOf = (s) => (s.conv?.asking && !s.ended ? t('Still talking?') : t(STATE[stateOf(s)]))
 
 // The line under the state: what it's doing, or what you can do, never both.
 export function convLine(s, c, phone = false) {
@@ -219,7 +220,7 @@ export function convLine(s, c, phone = false) {
   if (s.ended === 'unsure') return t('The connection dropped, so this may not have got to your computer. Look in the Chief of Staff\'s chat before you say it again.')
   if (c.holding) return t('Listening… let go when you\'re done')
   if (c.lost) return c.lost
-  if (c.state === 'away' && c.far) return c.kept ? t('Your computer can\'t be reached, so it has stopped listening. What you said is kept, and goes on by itself.') : t('Your computer can\'t be reached, so it has stopped listening. It goes on by itself once it can.')
+  if (c.state === 'away' && c.far) return c.kept ? t('Your computer can\'t be reached, so it has stopped listening. What you said is kept, and sent once it can be.') : t('Your computer can\'t be reached, so it has stopped listening. It goes on by itself once it can.')
   if (c.state === 'away') return c.kept ? t('The connection dropped. What you say is kept.') : t('The connection dropped. You can go on talking.')
   if (c.paused === 'meeting') return t('A meeting is being recorded, so it isn\'t listening or reading aloud.')
   if (c.paused === 'unseen') return t('It couldn\'t show that it was listening over your other apps, so it paused.')
@@ -274,7 +275,7 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
       </div>
       <div className="tk-now">
         <Mark state={state} />
-        <span className="tk-state" role="status">{t(STATE[state])}</span>
+        <span className="tk-state" role="status">{labelOf(s)}</span>
         <span className="tk-line">{convLine(s, c)}</span>
       </div>
       {(you || it) && (
@@ -316,10 +317,11 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
   const c = s.conv
   const over = !phone && (c ? !c.paused && !c.lost : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
   const overState = c ? stateOf(s) : 'listening'
+  const overLabel = c ? labelOf(s) : t('Listening')
   const overLine = over ? (c ? convLine(s, c) : s.sends.length ? t('Say "stop" to cancel it.') : t('Press Talk again when you\'re done.')) : ''
   useEffect(() => {
-    showOver(over ? { state: overState, label: t(STATE[overState]), line: overLine, sends: s.sends.map((x) => ({ id: x.id, what: t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
-  }, [over, overState, overLine, s.sends])
+    showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), sends: s.sends.map((x) => ({ id: x.id, what: t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
+  }, [over, overState, overLabel, overLine, s.sends])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
   useEffect(() => { setListening(elsewhere, by) }, [elsewhere, by])
   useEffect(() => { setTalking(talking) }, [talking])

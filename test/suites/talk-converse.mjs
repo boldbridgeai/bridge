@@ -757,8 +757,8 @@ try {
     const n0 = asks().length
     road.cut()
     await T.say("what's blocked?")
-    ok(!!(await T.is('far', 9000)) && /has stopped listening. What you said is kept/.test(await T.p.locator('.pt-line').innerText()), 'for long: it says it has stopped listening, and what you said is kept', [await T.state(), await T.p.locator('.pt-line').innerText()])
-    await shot(T.p, `${tag}talk-phone-far`)
+    ok(!!(await T.is('far', 9000)) && /has stopped listening. What you said is kept, and sent once it can be/.test(await T.p.locator('.pt-line').innerText()), 'for long: it says it has stopped listening, and what you said is kept', [await T.state(), await T.p.locator('.pt-line').innerText()])
+    await sleep(700); await shot(T.p, `${tag}talk-phone-far`)
     await T.say('how is the payments agent doing?')
     await sleep(2800)
     road.back()
@@ -966,10 +966,14 @@ try {
       await x.p.evaluate(() => { document.documentElement.style.setProperty('background', '#7a8a99', 'important') })
       await shot(x.p, `${tag}talk-card-over-${name}`)
       await tell({ state: 'listening', label: 'Listening', line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', what: 'Sending to The quarterly reconciliation of every subsidiary ledger across all regions: Reconcile the March ledgers and say what does not add up' }] })
+      await tell({ state: 'listening', label: 'Still talking?', line: 'Say "yes" or tap to go on, or the microphone turns off.', keep: true, sends: [] })
+      await shot(x.p, `${tag}talk-card-over-still-${name}`)
+      await x.p.getByRole('button', { name: 'Keep going' }).click()
+      await tell({ state: 'listening', label: 'Listening', line: 'About to send. Say "stop" to cancel it.', sends: [{ id: 's1', what: 'Sending to The quarterly reconciliation of every subsidiary ledger across all regions: Reconcile the March ledgers and say what does not add up' }] })
       await x.p.getByRole('button', { name: 'Stop' }).click(); await x.p.getByRole('button', { name: 'End' }).click()
       const did = await x.p.evaluate(() => window.__did)
       const wide = await x.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
-      ok(did.some((d) => d.do === 'stop' && d.id === 's1') && did.some((d) => d.do === 'end') && did.some((d) => d.height > 90) && wide, `the card, ${name}: Stop, End, its height told, a long name inside it`, did)
+      ok(did.some((d) => d.do === 'stop' && d.id === 's1') && did.some((d) => d.do === 'stay') && did.some((d) => d.do === 'end') && did.some((d) => d.height > 90) && wide, `the card, ${name}: Stop, End, Keep going, its height told, a long name inside it`, did)
       await shot(x.p, `${tag}talk-card-over-send-${name}`)
       await x.ctx.close()
     }
@@ -982,7 +986,7 @@ try {
     const asked = () => T.voice.asked?.filter((x) => /Still talking\?/.test(x)).length || 0
     const drone = async (till) => { for (let i = 0; i < 8 && !(await till()); i++) { const x = await T.say('and then she said that the train was late again'); await sleep(Math.max(0, x.to - await T.now()) + 1600) } }
     await drone(asked)
-    ok(asked() === 1 && !!(await until(async () => /Say "yes" or tap/.test(await T.line()), 3000, 50)), 'talk in the room, and nobody answering it: "Still talking?", aloud and on the card', [T.voice.asked, await T.line()])
+    ok(asked() === 1 && !!(await until(async () => /Say "yes" or tap/.test(await T.line()), 3000, 50)) && /Still talking\?/.test(await T.p.locator('.tk-state').innerText()), 'talk in the room, and nobody answering it: "Still talking?", aloud and on the card', [T.voice.asked, await T.line()])
     await shot(T.p, `${tag}talk-converse-still`)
     await T.hush()
     const c0 = chiefGot().length

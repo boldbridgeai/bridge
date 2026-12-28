@@ -22,6 +22,7 @@ export default function MiniTalk() {
         <span className="mini-talk-words"><b role="status">{s.label}</b><span>{s.line}</span></span>
         <button type="button" className="btn small" onClick={() => say({ do: 'end' })}>{t('End')}</button>
       </div>
+      {s.keep && <button type="button" className="btn small" onClick={() => say({ do: 'stay' })}><Icon name="mic" size={13} /> {t('Keep going')}</button>}
       {s.sends.map((x) => (
         <div className="mini-talk-row" key={x.id}>
           <span className="mini-talk-send">{x.what}</span>

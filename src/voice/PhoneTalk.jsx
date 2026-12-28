@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon.jsx'
 import { endTalk, foldTalk, muteTalk, stayTalking, micAgain, startTalk, talkPress, talkRelease } from './talk.js'
-import { Sends, STATE, convLine, stateOf, useLoud } from './Talk.jsx'
+import { Sends, convLine, stateOf, labelOf, useLoud } from './Talk.jsx'
 import { forCard } from '../../shared/talk/ear.js'
 import { t, tx } from '../i18n/index.js'
 
@@ -24,7 +24,7 @@ export default function PhoneTalk({ s, mic }) {
   const wrong = off && (s.error || started.current)
   if (mic !== 'idle' || s.conv) started.current = true
   const state = s.ended || s.conv ? stateOf(s) : wrong ? 'lost' : off ? 'muted' : 'opening'
-  const label = state === 'opening' ? t(OPENING) : wrong && s.error ? t('Not now') : off && !wrong ? t('Ready') : t(STATE[state])
+  const label = state === 'opening' ? t(OPENING) : wrong && s.error ? t('Not now') : off && !wrong ? t('Ready') : labelOf(s)
   const line = state === 'opening' ? t('Turning on the microphone…') : wrong ? s.error || t('The microphone didn\'t start.') : off ? t('Tap Talk to start.') : convLine(s, c, true)
   const you = c.live || s.heard
   const it = s.report || forCard(s.answer)
