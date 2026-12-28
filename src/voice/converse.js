@@ -97,7 +97,7 @@ export function converse(o) {
   let pcm = null
   let over = false
   let muted = false
-  let paused = null // 'meeting' | 'dictation'
+  let paused = null // 'meeting' | 'dictation' | 'talk' | 'unseen'
   let lost = null // why the microphone is gone
   let half = null // listens only once it has finished speaking: 'cant' (the browser), 'voice' (whose voice), 'heard' (it heard itself)
   let turn = null // what's being said now
@@ -187,6 +187,7 @@ export function converse(o) {
       p.track.onmute = () => setTimeout(() => { if (pcm === p && p.track.muted) gone(t('Something else has the microphone.')) }, 1500)
     }
     p.handTo(heard, CHUNK)
+    if (paused) rest()
     show()
   }
   function gone(why) {
@@ -202,17 +203,19 @@ export function converse(o) {
     level = 0
     show()
   }
-  // Try again, in the card.
+  // Paused: nothing's heard, so the microphone is off meanwhile, and comes back after.
+  function rest() { pcm?.cancel(); pcm = null; level = 0 }
+  // Try again, in the card; and going on after a pause.
   // (One at a time: pressed twice, the second microphone would have nobody to turn it off.)
   let opening = false
   async function again() {
-    if (over || pcm || opening) return
+    if (over || pcm || paused || opening) return
     opening = true
     try {
       const stream = await microphone()
-      if (over || pcm) { stream.getTracks().forEach((x) => x.stop()); return }
+      if (over || pcm || paused) { stream.getTracks().forEach((x) => x.stop()); return }
       const p = await startPcm(stream)
-      if (over || pcm) { p.cancel(); return }
+      if (over || pcm || paused) { p.cancel(); return }
       if (!turn) hearing.reset()
       last = Date.now()
       attach(p)
@@ -223,7 +226,7 @@ export function converse(o) {
       lost = e.name === 'NotAllowedError' ? micBlocked() : plainError(e)
       shown = ''
       show()
-    } finally { opening = false }
+    } finally { opening = false; if (!lost) setTimeout(again, 0) } // (paused and gone on with again meanwhile)
   }
 
   // ---------- Your turn ----------
@@ -494,7 +497,9 @@ export function converse(o) {
   }, 250)
 
   // Its quick answers made ready, and kept so.
-  const open = () => api(`/talk/quick/${id}`, { method: 'POST', body: { open: true } }).then((r) => { if (!over) quick = !!r?.ready }, () => {})
+  // (first: this conversation takes over from any other, on whichever device; order: when, among them.)
+  let order = 0
+  const open = () => api(`/talk/quick/${id}`, { method: 'POST', body: { open: true, first: !order } }).then((r) => { if (over) return; quick = !!r?.ready; order ||= r?.n || 0 }, () => {})
   open()
   const keeping = setInterval(open, 60_000)
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, here, true)
@@ -504,12 +509,15 @@ export function converse(o) {
     id, attach, again, sounded, show,
     talking: () => !!turn || held,
     half: () => !!deafTo(),
+    order: () => order,
+    taken: () => o.end('taken'),
     // What they said that the computer doesn't have, with it out of reach: its words so far, '' where there are none yet;
     // null: nothing.
     unheard: () => (linkGone() && turn?.real ? turn.shown || '' : null),
     changed() { last = Date.now(); if (!voice.busy()) ended = hearing.at(); show() }, // (the voice began or ended, an answer came)
     mute(on) { muted = on; here(); if (on) { dropTurn(); voice.go(); hearing.reset() } last = Date.now(); show() },
-    pause(why) { if (paused === why) return; paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation') { cutOff(); o.stopVoice() } else voice.go() } last = Date.now(); show() },
+    pause(why) { if (paused === why) return; paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation' || why === 'talk') { cutOff(); o.stopVoice() } else voice.go(); rest() } else if (!lost) again(); last = Date.now(); show() },
+    paused: () => paused,
     stay() { here(); last = Date.now(); leaving = null; show() },
     // Talk pressed meanwhile: quiet, and it's yours until it's let go. A tap: it stops talking; or that was
     // all you had to say; or, with nothing going on, the end.

@@ -131,6 +131,24 @@ await part('the answer as it\'s written', async () => {
   const r = T.reportsOf([{ role: 'user', text: 'Report from your x helper', ts: new Date(5000).toISOString() }, { role: 'user', text: `${T.REPORT_MARK} Report from your research helper`, ts: new Date(9000).toISOString() }, { role: 'assistant', text: 'The research helper finished; the notes are in.' }], 8000)
   ok(r.length === 1 && r[0].texts[0] === 'The research helper finished; the notes are in.', 'reports marked to be said aloud since a time, with the answer to each', r)
 })
+await part('what else is listening', async () => {
+  const { makeListening } = await import('../../server/listening.js')
+  let at = 1000
+  let meeting = null
+  const told = []
+  const l = makeListening({ meeting: () => meeting, changed: (w) => told.push(w), now: () => at })
+  l.dictating('mic-one-page', true)
+  ok(l.now() === 'dictation' && told.join() === 'dictation', 'a page dictating: known, and told once', told)
+  at += 9000
+  l.dictating('mic-one-page', true)
+  at += 9000
+  ok(l.now() === 'dictation', 'for as long as it says so')
+  meeting = { status: 'recording' }
+  ok(l.look() === 'meeting', 'a meeting recording')
+  meeting = { status: 'paused' }
+  at += 2000
+  ok(l.look() === null && told.at(-1) === null, 'one paused isn\'t, nor a page gone without a word', told)
+})
 await part('sends held a moment', async () => {
   const told = []
   const t = T.makeTalk({ changed: () => told.push(1), you: () => 'Tester' })
@@ -663,6 +681,55 @@ try {
     ok(real(errors).length === 0 && real(other.errors).length === 0, 'no page errors', [errors, other.errors])
     await other.ctx.close()
     await ctx.close()
+  })
+
+  // A dictation in another window, or a meeting recorded there: what's said then isn't for the Chief of Staff.
+  await part('something else listening', async () => {
+    const { ctx, p, errors } = await page(b, kit.url, { before })
+    const other = await page(b, kit.url, { before })
+    await toChief(p); await toChief(other.p)
+    const mic = () => p.locator('.talk-card[data-mic="listening"]').count()
+    const answered = async (words) => {
+      const n = (await spoken(p)).length
+      said.push(words)
+      await p.evaluate(() => window.__talking(true))
+      await holdOn(p, p.locator('.ask-bar .talk-btn'))
+      await p.evaluate(() => window.__talking(false))
+      return until(async () => (await spoken(p)).slice(n).includes('Noted.'), 15000, 100)
+    }
+    const never = async (ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await mic()) return false; await sleep(80) } return true }
+    const dictate = async (on) => {
+      if (on) { await other.p.locator('.composer textarea, textarea[data-composer]').first().click(); await other.p.locator('button[aria-label^="Dictate"], button[title^="Dictate"]').first().click() } else await other.p.keyboard.press('Escape')
+      return until(async () => (await kit.api('/fleet')).listening === (on ? 'dictation' : null), 6000, 50)
+    }
+    ok(!!(await dictate(true)), 'a dictation in another window: the computer knows')
+    ok(!!(await answered('anything on the invoices')) && await never(3000), 'its answer read, it doesn\'t listen on by itself')
+    ok(!!(await dictate(false)), 'the dictation over: known too')
+    ok(!!(await answered('anything on the taxes')) && !!(await listens(p, 6000)), 'and then it listens after an answer again')
+    const n1 = chiefGot().length
+    said.push('dear maria please delete the draft')
+    await dictate(true)
+    ok(!!(await until(async () => !(await mic()), 2500, 50)), 'one starting while it listens: it stops at once')
+    await p.evaluate(() => window.__talking(true))
+    await sleep(2500)
+    ok(chiefGot().length === n1, 'and nothing said then is sent', chiefGot().slice(n1).map((x) => x.text.slice(0, 60)))
+    await p.evaluate(() => window.__talking(false))
+    await dictate(false)
+    said.length = 0
+    // A meeting, recorded in the other window.
+    await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1' } }, 'PUT')
+    await kit.api('/settings', { meetings: { engine: 'openai', model: 'openai:gpt-5', autoSummary: false } }, 'PATCH')
+    await until(async () => { await other.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return other.p.locator('.mt-home').isVisible() }, 10000, 1000)
+    await other.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: {} })))
+    ok(!!(await until(async () => (await kit.api('/fleet')).listening === 'meeting', 15000, 100)), 'a meeting recorded in another window: known')
+    ok(!!(await answered('anything on the rent')) && await never(3000), 'Talk pressed still answers, and doesn\'t listen on by itself')
+    await other.p.locator('.mt-recbar button', { hasText: 'Stop' }).first().click().catch(() => {})
+    ok(!!(await until(async () => (await kit.api('/fleet')).listening === null, 15000, 100)), 'the meeting over: known')
+    // (As it was: a phone asks about a provider that's set up.)
+    await kit.api('/settings', { meetings: { engine: 'local' } }, 'PATCH')
+    await kit.api('/providers/openai', {}, 'DELETE')
+    ok(real(errors).length === 0, 'no page errors', errors)
+    await other.ctx.close(); await ctx.close()
   })
 
   await part('a report said aloud', async () => {

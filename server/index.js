@@ -271,6 +271,7 @@ import { makeTidy } from './compact.js'
 import * as talkJs from './talk.js'
 import { makeQuick, before as saidBefore } from './talkquick.js'
 import { makeTurns, readAsk, part as turnPart } from './talkturn.js'
+import { makeListening } from './listening.js'
 
 ownDataFolder()
 // Meetings, transcripts, settings and keys: for you only, not other people with an account on this
@@ -433,6 +434,9 @@ const mainChief = (f) => f?.agents.find((a) => a.chief && a.thread?.main) || f?.
 const talkQuick = makeQuick()
 process.once('exit', () => talkQuick.stop())
 const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
+// What else listens now (listening.js): Talk doesn't, meanwhile.
+const listening = makeListening({ meeting: () => meetings.recording(), changed: () => pushFleet() })
+setInterval(() => listening.look(), 1000).unref?.()
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
 const delegate = makeDelegate({
@@ -1214,6 +1218,9 @@ async function fleetView() {
   f.queue = queue.all()
   // Sends held a moment while Chief of Staff answers something said out loud (talk.js), in every window.
   f.talkSends = talk.sends()
+  f.listening = listening.now()
+  f.listeningBy = listening.by()
+  f.talking = talk.talking()
   // (A model menu's held change, once it's gone in, isn't a message in the chat: its chip says how it went.)
   f.delivered = Object.fromEntries(Object.entries(queue.delivered()).map(([k, list]) => [k, list.filter((x) => !x.pick)]).filter(([, list]) => list.length))
   pruneReplaced()
@@ -2818,10 +2825,10 @@ app.post('/api/talk/quick/:conv', wrap(async (req) => {
   const id = talkConv(req)
   if (req.body?.close === true) { talkQuick.close(id); talkTurns.close(id); talk.conversation(id, false); return { ok: true } }
   talk.open()
-  talk.conversation(id, true)
+  const n = talk.conversation(id, true, req.body?.first === true)
   saidNames().catch(() => {})
   const f = await fleetView()
-  return quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))
+  return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n }
 }))
 // (From a phone, not before you've allowed the Chief of Staff's provider there: talking to it asks.)
 const quickHeld = (f) => { const mate = mainChief(f); return !!mate && aiConsent.fromPhone() && !aiConsent.allowedIds().includes(aiConsent.ofAgent(mate.kind)?.id) }
@@ -4422,6 +4429,8 @@ app.post('/api/dictation/remember', wrap((req) => dictation.remember({ term: req
 app.post('/api/dictation/remember/undo', wrap((req) => dictation.forget({ id: req.body?.id, created: req.body?.created === true, was: req.body?.was })))
 // Live words while you talk (livewords.js): whether they can work here, the sound as it comes (half
 // a second at a time, 16-bit PCM) with what's been heard so far back, and the dictation done.
+// A page's microphone on for a dictation, or done (said again while it goes): Talk waits meanwhile.
+app.post('/api/dictation/listening', wrap((req) => { talkPage(req); return { listening: listening.dictating(req.body?.id, req.body?.on === true, req.body?.what) } }))
 app.get('/api/dictation/live', wrap(() => livewords.status(cfg)))
 app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
   try { res.json(await livewords.feed(req.params.sid, req.body, { cfg, words: dictation.hints(dictationSources) })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }

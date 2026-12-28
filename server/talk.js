@@ -207,6 +207,8 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
   // where the page can't be reached (a phone's connection), the most anything waits. id -> when it was last heard of.
   const convs = new Map()
   const talking = () => { for (const [k, at] of convs) if (now() - at > LIVE_MS) convs.delete(k); return convs.size > 0 }
+  let newest = null // { id, n }
+  let count = 0
   let went = [] // sent without having been said: [{ id, to, brief, at }]
   let openAt = 0
   const ended = new Map() // id -> how it ended, for a while: a stop asked twice (its answer got lost) has worked
@@ -248,7 +250,15 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
     },
     // Those that went unsaid in the last few minutes.
     went: () => went.filter((x) => now() - x.at < LIVE_MS).map(({ id, to, brief }) => ({ id, to, brief })),
-    conversation(id, on) { if (on) convs.set(id, now()); else convs.delete(id) },
+    // One open on a device (or closed). first: it has just begun, and takes over from any other. Its place among them.
+    conversation(id, on, first = false) {
+      if (on) convs.set(id, now()); else convs.delete(id)
+      if (first) newest = { id, n: count = Math.max(count + 1, now()) }
+      if (!on && newest?.id === id) newest = null
+      if (first || !on) changed()
+      return newest?.id === id ? newest.n : 0
+    },
+    talking: () => (newest && talking() && convs.has(newest.id) ? newest : null),
     // What every window shows: [{ id, to, brief, left, unsaid }] (left: ms till it goes).
     sends: () => [...sends.values()].map((s) => ({ id: s.id, unsaid: s.unsaid, to: s.to, brief: s.brief, left: Math.max(0, s.until - now()), chief: s.chief })),
     // What you said, kept a while to find its answer by: its id.

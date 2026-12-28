@@ -57,6 +57,21 @@ let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, liv
 const subs = new Set()
 // Done with listening (the text is in, or it isn't coming): its live words go with it.
 const set = (p) => { st = { ...st, ...('note' in p && !('noteCause' in p) ? { noteCause: null } : {}), ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false, loadingModel: false } : {}) }; for (const f of subs) f() }
+// The computer told while this listens for anything but Talk (and again every four seconds, as a page can go
+// without a word): a conversation with the Chief of Staff, in any window or on a phone, isn't listening then.
+export const micId = `mic-${Math.random().toString(36).slice(2, 12)}`
+let telling = null
+// (Talk held is said too, for a conversation on another device.)
+const tellMic = (on, what) => api('/dictation/listening', { method: 'POST', body: { id: micId, on, what } }).catch(() => {})
+const isTalk = () => st.target?.kind === 'talk' || !!st.target?.ask
+subs.add(() => {
+  const on = (st.phase === 'opening' || st.phase === 'listening') && (!isTalk() || (st.mode === 'hold' && !st.target?.auto))
+  if (on === !!telling) return
+  clearInterval(telling)
+  const what = isTalk() ? 'talk' : 'dictation'
+  telling = on ? setInterval(() => tellMic(true, what), 4000) : null
+  tellMic(on, what)
+})
 // The models a dictation needs, loaded while you talk: speech to text, and with Tidy what I say on
 // the model that tidies it. Each lets go of its memory after a while idle (server/letgo.js), so the
 // first dictation after that loads it again: answered once it's in (at once when it's loaded), and

@@ -3,7 +3,7 @@ import Icon from '../components/Icon.jsx'
 import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
 import { parseKey, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
 import { useKeyStatus, talkKeyNow, talkKeyLabel, keyLost, keyStatus } from './key.js'
-import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, showOver, notSeen, sayAgain, talkSend, configureTalk, talkState, getVoice, plainVoice, muteTalk, stayTalking, micAgain, keepCard, setTalkMeeting, startTalk, openTalk } from './talk.js'
+import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, showOver, notSeen, setListening, setTalking, sayAgain, talkSend, configureTalk, talkState, getVoice, plainVoice, muteTalk, stayTalking, micAgain, keepCard, setTalkMeeting, startTalk, openTalk } from './talk.js'
 import { micLevel } from './converse.js'
 import { playingNow } from './player.js'
 import { sampleOf } from './speak.js'
@@ -214,14 +214,16 @@ export const stateOf = (s) => (s.ended ? 'ended' : s.conv?.far ? 'far' : s.conv?
 export function convLine(s, c, phone = false) {
   if (s.ended === 'quiet') return t('It was quiet for a while, so the microphone is off.')
   if (s.ended === 'still') return t('It wasn\'t sure you were still there, so the microphone is off.')
-  if (s.ended === 'taken') return t('You\'re talking on another device now, so this one has stopped listening.')
+  if (s.ended === 'taken') return t('You started talking somewhere else, so this one has stopped listening.')
   if (s.ended === 'unsent') return t('The last thing you said didn\'t get to your computer, so nothing was done with it.')
   if (s.ended === 'unsure') return t('The connection dropped, so this may not have got to your computer. Look in the Chief of Staff\'s chat before you say it again.')
+  if (c.holding) return t('Listening… let go when you\'re done')
   if (c.lost) return c.lost
   if (c.far) return c.kept ? t('Your computer can\'t be reached, so it has stopped listening. What you said is kept, and goes on by itself.') : t('Your computer can\'t be reached, so it has stopped listening. It goes on by itself once it can.')
   if (c.state === 'away') return c.kept ? t('The connection dropped. What you say is kept.') : t('The connection dropped. You can go on talking.')
   if (c.paused === 'meeting') return t('A meeting is being recorded, so it isn\'t listening or reading aloud.')
   if (c.paused === 'unseen') return t('It couldn\'t show that it was listening over your other apps, so it paused.')
+  if (c.paused === 'talk') return t('Talk is held on another device. It goes on after.')
   if (c.paused) return t('You\'re dictating. It goes on after.')
   if (c.asking) return t('Say "yes" or tap to go on, or the microphone turns off.')
   if (c.leaving != null) return t('Quiet for a while. Ending in {n} s.', { n: c.leaving })
@@ -298,11 +300,14 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
 
 // The card: over whatever you're on, never taking you from it. With it closed, the sends held a
 // moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
-// meeting: one is being recorded in this window, whose voices aren't yours.
-export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys = null, meeting = false }) {
-  const s = useTalk()
+// meeting: one is being recorded in this window, whose voices aren't yours. elsewhere: what else has a microphone
+// open (server/listening.js), and by which page. talking: the newest conversation, on whichever device.
+export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = null, talking = null, onOpenChief = null, keys = null, meeting = false }) {
+  const talk = useTalk()
   const status = useKeyStatus()
   const mic = useDictation(ofTalk)
+  // (Talk held while a conversation is paused: one question.)
+  const s = talk.conv?.paused && (mic.phase === 'opening' || mic.phase === 'listening') ? { ...talk, conv: { ...talk.conv, state: 'listening', holding: true, live: mic.live || '' } } : talk
   const answerEl = useRef(null)
   const moved = useMoved(phone)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
@@ -316,6 +321,8 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys
     showOver(over ? { state: overState, label: t(STATE[overState]), line: overLine, sends: s.sends.map((x) => ({ id: x.id, what: t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
   }, [over, overState, overLine, s.sends])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
+  useEffect(() => { setListening(elsewhere, by) }, [elsewhere, by])
+  useEffect(() => { setTalking(talking) }, [talking])
   useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
   if (!s.open) {
     if (!sends.length) return null
