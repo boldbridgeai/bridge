@@ -160,10 +160,11 @@ try {
     await you(`/memory/review/${late.scope}/${late.id}/drop`, {})
   })
 
+  // (No line the start of another: that's one line as it was being typed, and goes in with it.)
   await part('more than anyone makes', async () => {
     await clear()
     const was = read(pb)
-    await kit.restart(() => { for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(state, `.playbook.md.left-${i}.aside`), `${was}- Planted line ${i}\n`) })
+    await kit.restart(() => { for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(state, `.playbook.md.left-${i}.aside`), `${was}- Planted line ${i}, on its own\n`) })
     await until(async () => (await items()).length >= 30, 20000)
     ok((await items()).length === 30 && read(pb) === was, 'thirty copies left beside the playbook: each waits, and the file is as it was', (await items()).length)
     for (const [mode, width] of [['light', 1280], ['dark', 390], ['light', 320]]) {

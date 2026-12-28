@@ -23,8 +23,7 @@
 import { startKit, checks, until, sleep, browser, page, shot, phoneFaults, tapPlace } from '../lib/harness.mjs'
 
 const { ok, done } = checks('phone-tabs')
-// (window: turning the bots back on is only yours, in the app's own window: server/index.js.)
-const kit = await startKit('phone-tabs', { window: true })
+const kit = await startKit('phone-tabs')
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const NAMES = { home: 'Home', today: 'Today', mate: 'Chief', agents: 'Agents', meetings: 'Meetings', more: 'More' }
@@ -416,7 +415,7 @@ try {
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
   }
-  await kit.app('/settings', { tools: { on: true }, trials: { 'slack-bot': true } }, 'PATCH')
+  await kit.you('/settings', { tools: { on: true }, trials: { 'slack-bot': true } }, 'PATCH')
 
   // ---------- as it looks ----------
   for (const width of [390, 320]) {

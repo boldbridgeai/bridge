@@ -89,6 +89,7 @@ try {
     id: ID, title: TITLE, status: 'recording', call: 'on', me: 'Sam', assist: assistOn, levels: { you: 0.4, them: 0.6 },
     // An Idea, as the owner saw: it took the Ideas list's .idea, laid out with its words 18 pixels wide.
     // Longer than three lines at the card's usual width, where it used to be cut off.
+    assistTip: 'a1', // the one the card shows (server/meetings.js tipOf)
     assistItems: [{ id: 'a1', t: 300, kind: 'idea', text: 'Ask each integration lead to name the one dependency that would slip their date, who owns unblocking it, and what they need from the platform team this week to keep the second-quarter launch on track.', why: 'Just said', state: 'new' }],
     transcript: [
       ...Array.from({ length: 9 }, (_, i) => ({ src: i % 2 ? 'them' : 'you', t0: 600 + i * 10, t1: 606 + i * 10, text: `Earlier line ${i + 1}: where the pilot stands, and who's waiting on what.` })),
