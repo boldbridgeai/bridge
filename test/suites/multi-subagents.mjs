@@ -640,6 +640,8 @@ try {
     const L = pane('w5:lost', repo)
     ms.setWorkers(L, [{ kind: 'claude' }])
     const rl = await ms.runSubagent(L, { kind: 'claude', role: 'Waiting on you', prompt: 'write hello.txt: l', mode: 'worktree', verifyCommand: 'true' })
+    const all = [...panes.keys()].flatMap((p) => ms.listForPane(p)).filter((x) => x.status === 'waiting' || x.status === 'running').length
+    ok(all >= 1 && ms.goingNow?.({ kept: false }) === all && ms.goingNow() >= all, 'and counted among what a restart of the server would lose', { all, now: ms.goingNow?.() })
     const saved = (() => { try { return JSON.parse(read(path.join(DATA, 'subagents-waiting.json'))) } catch { return null } })()
     ok(Array.isArray(saved) && saved.some((x) => x.id === rl.id) && saved.every((x) => Object.keys(x).sort().join() === 'at,id,pane,title') && !JSON.stringify(saved).includes(path.sep + 'repos'), 'what waits on you is noted with its id, title and time only (no paths)', saved)
     const again = await import('../../server/multisubagent.js?restarted')

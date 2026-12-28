@@ -509,6 +509,13 @@ function keepAside() {
   asideSaid = text
   try { ensureDir(DATA); writeFileAtomic(ASIDE_FILE, text, { mode: 0o600 }) } catch { /* said next time */ }
 }
+// How many a restart of the server would end or lose: at work, waiting on you, or done with changes that
+// aren't applied yet (kept: false, only those at work or waiting: index.js updates.useQuiet).
+export const goingNow = ({ kept = true } = {}) => {
+  let n = 0
+  for (const m of runsByPane.values()) for (const r of m.values()) if (holding.has(r.id) || r.status === 'running' || r.status === 'waiting' || (kept && r.work && !r.applied)) n++
+  return n
+}
 // As the server starts: what was waiting then, shown as set aside (the sweep removes its work).
 const RUN_ID = /^ms-[0-9a-z]{6,12}-[0-9a-f]{6}$/ // (as runSubagent makes them)
 export function restoreSetAside() {

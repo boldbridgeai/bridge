@@ -8337,7 +8337,8 @@ updates.useSettings(() => ({ on: cfg.updates?.auto !== false, checks: cfg.update
 updates.useQuiet(async () => {
   const f = await fleetView().catch(() => null)
   return {
-    agents: f ? f.agents.filter((a) => !a.cloud && (a.status === 'working' || a.status === 'blocked')).length : null,
+    // (Its agents' subagents too: they run in the server, and end with it.)
+    agents: f ? f.agents.filter((a) => !a.cloud && (a.status === 'working' || a.status === 'blocked')).length + multiSubagent.goingNow({ kept: false }) : null,
     meeting: meetings.busy(),
     dictation: hearing > 0 || livewords.active(),
   }
@@ -8346,11 +8347,11 @@ app.get('/api/updates/auto', wrap(() => updates.autoView()))
 // What a restart of this server would cut short now, read only: agents working or waiting on you
 // (bots' runs too: fleetView unfiltered, as /api/fleet?all=1), a meeting recording, dictation being
 // heard, and the server's own long jobs (tools running, Make Smaller, meeting exports, copies going or
-// coming). The desktop app asks before it starts again a server it found without the screen tools'
-// pipe (desktop/main.js pipelessServer), and leaves it running while anything here would be cut.
+// coming, an agent's subagents and the changes of theirs not applied yet). The desktop app asks before
+// it starts again a server it found without the screen tools' pipe (desktop/main.js pipelessServer), and leaves it running while anything here would be cut.
 app.get('/api/system/busy', wrap(async () => {
   const f = await fleetView().catch(() => null)
-  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow(),
+  const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow(), subagents: multiSubagent.goingNow(),
     // (Agents on a model of this computer's end with the server, whatever Keep Agents Running says: runtime/builtin.js shutdown.)
     localAgents: f ? f.agents.filter((a) => !a.cloud && localAgents.isLocal(a.accountId) && (a.status === 'working' || a.status === 'blocked')).length : 0 }
   const agents = f ? f.agents.filter((a) => !a.cloud && (a.status === 'working' || a.status === 'blocked')).length : null

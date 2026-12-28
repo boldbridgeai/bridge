@@ -323,14 +323,19 @@ try {
         await d.waitFor({ timeout: 8000 })
         return d
       }
+      const cut = async () => { const x = await kit.api('/system/busy'); return { busy: x.busy, subagents: x.jobs.subagents } }
+      const none = await cut()
       const slow = await mcp(paneId, 'run_subagent', { kind: 'claude', role: `Look around ${w}`, prompt: 'sleep 40 phone-child', mode: 'readonly', background: true })
       let d = await open(`Look around ${w}`)
       ok(/Read-only/.test(await d.innerText()), `${w} px: one at work, seen from the phone`, await d.innerText())
+      const now = await cut()
+      ok(now.busy === true && now.subagents === none.subagents + 1, `${w} px: and what's asked before the server is started again counts it`, { none, now })
       await snap(p, `subagents-running-${mode}-${w}`)
       await d.locator('button', { hasText: 'Stop' }).click()
       ok(!!(await until(async () => (await items()).find((x) => x.id === slow.id)?.status === 'stopped', 10000, 200)), `${w} px: Stop stops it`)
 
       const id = await run(`Greeting from ${w}`)
+      ok((await cut()).subagents === none.subagents + 1, `${w} px: one that waits on you, too`, { none, now: await cut() })
       const ask = p.locator('.sa-ask[data-subagent-ask="verify"]').first()
       await ask.waitFor({ timeout: 20000 })
       await ask.locator('button', { hasText: 'Run check' }).click()
