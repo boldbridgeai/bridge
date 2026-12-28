@@ -56,9 +56,9 @@ function lookEvery() {
 if (typeof window !== 'undefined') {
   window.addEventListener('bridge-machines', () => { if (seen.subs.size) lookAgain() })
   window.addEventListener('bridge-changed', (e) => { if (e.detail === 'machines' && told() && seen.subs.size) lookAgain() })
-  // The feed came (or went): as often as it then needs, and a look at once when it went, in case
-  // something changed meanwhile that it can't say now.
-  feed.subscribe(() => { if (!seen.subs.size) return; lookEvery(); if (!told()) lookAgain() })
+  // The feed came (or went): as often as it then needs, and a look at once, for what changed before
+  // it could say so, or now that it can't.
+  feed.subscribe(() => { if (!seen.subs.size) return; lookEvery(); lookAgain() })
 }
 export function useMachines(ms = 10000, on = true) {
   const [data, setData] = useState(seen.data)

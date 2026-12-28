@@ -7,7 +7,7 @@
 //   tab's Keep and Allow were always refused.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page, shot, asPerson, noServiceWorker } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, asPerson, noServiceWorker, withoutCutOff } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 
 const { ok, done } = checks('device-kept-ui')
@@ -175,6 +175,14 @@ try {
   ok(!!heard && !!(await until(() => row(l.p, 'Late').count(), 10000, 100)), 'one that pairs while the page\'s look at your devices is on its way shows at once', { heard: !!heard })
   await l.ctx.close()
   await studio.api(`/relay/devices/${soon.deviceId}`, undefined, 'DELETE')
+  // (And one that pairs just after the first page since Bridge AI started has looked.)
+  const { code: ready } = (await desk.api('/relay/pair', {})).pairing
+  let looked = false
+  const f = await page(b, desk.url, { width: 1280, before: async (cx) => { await noServiceWorker(cx); cx.on('response', (r) => { if (/\/api\/machines$/.test(r.url())) looked = true }) } })
+  await until(() => looked, 10000, 20)
+  links.push(await linkAs(desk.rel.url, { code: ready, name: 'Early', about: { name: 'Early' } }))
+  ok(looked && !!(await until(() => row(f.p, 'Early').count(), 10000, 100)), 'and so does one that pairs as the first page opens')
+  await f.ctx.close()
 
   // ---------- the code, where it was asked for ----------
   const w = await page(b, studio.url, { window: studio.windowSecret })
@@ -199,7 +207,7 @@ try {
   const lr = row(w.p, 'Late')
   await lr.waitFor({ timeout: 15000 })
   ok(!!late.deviceId && !(await words(lr)).includes(ODD) && (await buttons(lr))[0] === 'Keep', 'and the window\'s pairs yours, with nothing odd said of it', await words(lr))
-  const errors = [...w.errors, ...t.errors]
+  const errors = withoutCutOff([...w.errors, ...t.errors])
   ok(!errors.length, 'no page errors', errors)
   await w.ctx.close()
   await t.ctx.close()

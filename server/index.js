@@ -4057,10 +4057,10 @@ app.get('/api/events', (req, res) => {
   res.fleetDeltas = req.query.d === '1'
   clients.add(res)
   wakeFleet()
-  if (res.fleetDeltas) nudgeWhileWatched()
   // Usage stats: a phone's visit over Tailscale (one through a relay is counted as its link opens).
   if (!req.headers['x-bridge-relay'] && guard.viaTailnet(req)) counts.phoneVisit('tailnet').catch(() => {})
   if (res.fleetDeltas) res.write(`event: feed\ndata: ${JSON.stringify({ fd: 1, changed: Object.keys(nudged) })}\n\n`)
+  if (res.fleetDeltas) nudgeWhileWatched()
   if (res.fleetDeltas && letGo.loading().length) res.write(`event: loading\ndata: ${JSON.stringify({ list: letGo.loading() })}\n\n`)
   if (lastFleet) sendFleet([res], lastFleet)
   if (res.fleetDeltas) { beat(res, true); beatPages() }
@@ -4199,6 +4199,7 @@ let nudging = null
 const deltaPages = () => { for (const c of clients) if (c.fleetDeltas) return true; return false }
 function nudgeWhileWatched() {
   if (nudging) return
+  nudge() // (as it is now: what changes from here on is told, to the first page there is too)
   nudging = setInterval(() => { if (!deltaPages()) { clearInterval(nudging); nudging = null; return } nudge() }, 1500)
   nudging.unref?.()
 }
