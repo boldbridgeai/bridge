@@ -439,6 +439,16 @@ export function release(at = Date.now()) {
   else finish()
 }
 
+// A click on a mic button: hands-free, as a tap is. Down and up at once, before the mic is on: one let
+// go only once it's open would be the end of a hold when it took longer than HOLD_MS to, as a real
+// one does, and close it with nothing heard.
+export function tap(target) {
+  const at = Date.now()
+  const opened = press(target, at)
+  release(at)
+  return opened
+}
+
 // The Computer Use Key let go after a hold (the desktop app tells a hold from a tap, ScreenPilot.jsx):
 // the end of it, whatever was heard, never hands-free listening on, which nobody would see from
 // another app. Let go before the mic was on: it ends as soon as it is.

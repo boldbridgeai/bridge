@@ -2,7 +2,7 @@
 // Claude Code: ~/.claude/projects/<cwd slug>/<session>.jsonl
 // Codex:       $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>[_<rollout id>].jsonl
 //              (~/.codex without CODEX_HOME), packed to .jsonl.zst once a week old
-import { plainText } from '../shared/plaintext.js'
+import { plainText, unpaste } from '../shared/plaintext.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -419,7 +419,7 @@ function queuedPrompt(e) {
   if (!at || e.isSidechain) return null
   if ((at.commandMode || 'prompt') !== 'prompt' || (at.origin?.kind && at.origin.kind !== 'human')) return ''
   const p = at.prompt
-  return (typeof p === 'string' ? p : Array.isArray(p) ? p.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n') : '').trim()
+  return unpaste(typeof p === 'string' ? p : Array.isArray(p) ? p.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n') : '').trim()
 }
 
 function claudeMessages(entries) {
@@ -464,21 +464,23 @@ function claudeMessages(entries) {
         add({ role: 'event', status: tag('status') || '', text: tag('summary') || 'A background task finished', ts })
         continue
       }
-      add((e.type === 'user' && handover(content, ts)) || { role: e.type, text: content, ts })
+      const said = e.type === 'user' ? unpaste(content) : content
+      add((e.type === 'user' && handover(said, ts)) || { role: e.type, text: said, ts })
       continue
     }
     if (!Array.isArray(content)) continue
     // Images you pasted into the agent: kept in its log, served back by imageFrom().
     const images = e.type === 'user' && e.uuid ? content.map((b, i) => (b.type === 'image' ? { uuid: e.uuid, i } : null)).filter(Boolean) : []
     if (images.length) {
-      const text = content.filter((b) => b.type === 'text' && b.text?.trim() && !/^<(system-reminder|command-)/.test(b.text.trim())).map((b) => b.text).join('\n\n')
+      const text = content.filter((b) => b.type === 'text' && b.text?.trim() && !/^<(system-reminder|command-)/.test(b.text.trim())).map((b) => unpaste(b.text)).join('\n\n')
       add({ role: 'user', text, images, ts })
       continue
     }
     for (const b of content) {
       if (b.type === 'text' && b.text?.trim()) {
         if (e.type === 'user' && /^<(system-reminder|command-)/.test(b.text.trim())) continue
-        add((e.type === 'user' && handover(b.text, ts)) || { role: e.type, text: b.text, ts })
+        const said = e.type === 'user' ? unpaste(b.text) : b.text
+        add((e.type === 'user' && handover(said, ts)) || { role: e.type, text: said, ts })
       } else if (b.type === 'tool_use') {
         const edit = CLAUDE_EDITS.has(b.name) && claudeEdit(b.name, b.input)
         add({ role: 'tool', ...toolLabel(b), ...(edit && { call: b.id, changes: changesOf([edit]) }), ts })
@@ -1446,6 +1448,7 @@ function saidLine(kind, line) {
       const c = e.message?.content
       text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b.type === 'text' && !/^\s*<system-reminder/.test(b.text || '')).map((b) => b.text || '').join('\n') : ''
       pic = Array.isArray(c) && c.some((b) => b.type === 'image')
+      text = unpaste(text)
       const command = COMMAND_LOGGED.exec(text)?.[1]
       if (command) text = /^\/(?:clear|new|reset)$/i.test(command) ? '/clear' : command
       else if (e.isMeta || /^\s*<(?:command-|local-command|system-reminder|task-notification)/.test(text)) return null

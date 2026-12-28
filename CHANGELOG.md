@@ -103,6 +103,8 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **Screenshot Studio**: a Blur, a Redact or any other mark ends where you let go. After a quick drag it could stop short, and leave part of what you drew over showing.
 - **Settings saved as a whole file** go through the same checks as each one does in Settings.
 
+- **Fixed**: Computer Use's microphone button stopped listening as soon as the microphone was on. It listens until you press it again.
+- **Fixed**: a long message you sent to Claude Code could be left out of ↑ in the message box, and show Claude Code's own tags in lists and search.
 ## 3.29.4
 
 ### Fixes
