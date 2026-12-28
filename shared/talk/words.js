@@ -104,3 +104,34 @@ export function sameWords(heard, said) {
 const says = (set, s) => { const w = plain(s); return !!w && Object.values(set).some((r) => r.test(w)) }
 export const saysEnd = (s) => says(END, s)
 export const saysStop = (s) => says(STOP, s)
+
+// While something is about to be sent, anything that sounds like a no stops it, wherever it is in what's said:
+// sending what somebody tried to stop is far worse than stopping what they meant to send. The words for it in
+// every language the speech models here write (Parakeet's 25, and those the app is in), all at once. NO: those
+// words; NO_AT: anything that starts so; NO_ALONE: only as the first word, the last, or all of it, as they're
+// everyday words in one of the other languages.
+const NO = new Set(`no nope nah stop don't dont never abort undo scrap nevermind
+nein nee nö nicht nie stopp halt warte warten moment abbruch vergiss
+detente deténgase alto nunca olvídalo olvidalo déjalo non pas jamais oublie oubliez laisse attends attendez
+fermo ferma basta não nao calma espera esquece niet geen nej inte ikke stanna ei älä seis ära nie przestań czekaj poczekaj zaczekaj
+ne nechci stůj přestaň nedělej neposílej stoj prestaň nerob neposielaj nehaj stani čekaj pričekaj prestani nemoj zaustavi
+не нет стоп стой стій остановись подожди погоди хватит зачекай почекай ні спри чакай изчакай недей
+stai așteaptă asteapta nem állj várj όχι μη μην στοπ nē apstājies pagaidi sustok palauk nereikia tieqaf ieqaf stenna
+नहीं मत रुको रुकिए रुक ठहरो रद्द स्टॉप`.split(/\s+/))
+const NO_AT = ['stopp', 'cancel', 'abbrech', 'annul', 'arrêt', 'arret', 'detén', 'fermat', 'aspett', 'esper', 'annuler', 'wacht', 'avbryt', 'vänta', 'vent på', 'afbryd', 'lopeta', 'pysäyt', 'peru', 'odota', 'tühista', 'oota', 'anuluj', 'zatrzymaj', 'zruš', 'počkej', 'počkaj', 'ustavi', 'prekli', 'počakaj', 'otkaž', 'отмен', 'остановит', 'зупини', 'скасуй', 'спрете', 'opreșt', 'oprest', 'mégse', 'töröl', 'σταμάτ', 'ακύρω', 'περίμεν', 'atcel', 'atšauk', 'waqqaf', 'ikkanċell']
+const NO_ALONE = new Set('para pare parar parad wait nu vent'.split(' '))
+const NO_SAID = /(^| )(wait|hold (on|it|off)|hang on|do not|not (that|this|yet|now|so fast|the|to)|forget (it|that)|leave (it|that)|take (that|it) back|lass (das|es)|un momento|un instant|une seconde|um momento|lascia (stare|perdere)|laat maar|låt bli|lad være|brich ab|बंद करो)( |$)/
+const NO_IN = /いや|いいえ|だめ|ダメ|止め|とめ|やめ|ストップ|キャンセル|中止|取り消|送らない|待って|まって|違う|ちがう|不|别|停|取消|等等|等一下|算了|慢着/
+// What people say with it, that asks for nothing else ("no, please don't send it to payments").
+const WITH_NO = new Set(`it that this them one ones him her to the a please just now yet right away ok okay oh uh um hey sorry actually wait send sending go going thanks thank you i said do not on hold hang off back leave forget take so fast all of mind
+bitte das es mal doch jetzt ab brich lass schick senden schicken abschicken lo la eso esto por favor un momento envíes mandes envíe mande le l'envoie l'envoyez envoie envoyer ça s'il te vous plaît seconde instant tomber
+non lo la questo inviare mandare stare perdere lascia não isso manda envia envie mande um por het maar niet doen den det å at skicka send ikke ei sitä tego to wysyłaj`.split(/\s+/))
+const isNo = (w, i, all) => NO.has(w) || NO_AT.some((x) => w.startsWith(x)) || (NO_ALONE.has(w) && (i === 0 || (i === all.length - 1 && w !== 'nu')))
+export const saysNo = (s) => { const w = plain(s); return !!w && (saysStop(w) || NO_IN.test(w) || NO_SAID.test(w) || w.split(' ').some(isNo)) }
+// Whether that's all it says (to: who it was going to, by name); else there's more to it, for the Chief of Staff.
+export function onlyNo(s, to = '') {
+  const w = plain(s)
+  if (saysStop(w)) return true
+  const names = new Set(plain(to).split(' '))
+  return NO_IN.test(w) ? w.replace(/ /g, '').length <= 12 : w.split(' ').every((x, i, all) => isNo(x, i, all) || WITH_NO.has(x) || names.has(x))
+}

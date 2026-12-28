@@ -14,7 +14,7 @@
 //
 // Kept in memory only, a few turns for a few minutes, and gone when the conversation ends.
 import { spoken, pieces } from '../shared/talk/ear.js'
-import { howDone, saysDo, saysReply, saysNod, saysStop, sameWords } from '../shared/talk/words.js'
+import { howDone, saysDo, saysReply, saysNod, saysNo, saysStop, sameWords } from '../shared/talk/words.js'
 
 export const RATE = 16000
 const MOST = 90 * RATE // of one turn's sound: the last of it not yet turned into text
@@ -52,9 +52,11 @@ const num = (v, most = 1e12) => { const n = Math.floor(Number(v)); return Number
 const str = (v, n) => String(v ?? '').slice(0, n)
 
 // Whether the quick answers are asked, by what was said: a question that sounds finished; not something to do, nor
-// words that only answer what was just asked (talked), nor what may be a nod (over) or its own voice (own).
+// words that only answer what was just asked (talked), nor what may be a nod (over), a no to what's about to be
+// sent (held) or its own voice (own).
 export const forQuick = (words, { talked = false } = {}) => !saysDo(words) && !(talked && saysReply(words))
-export const askedNow = (words, { talked = false, over = false, own = '' } = {}) => !!words && howDone(words) === 'done'
+export const askedNow = (words, { talked = false, over = false, held = false, own = '' } = {}) => !!words && howDone(words) === 'done'
+  && !(held && saysNo(words))
   && !(over && saysNod(words)) && forQuick(words, { talked }) && !(own && !saysStop(words) && sameWords(words, own))
 
 // hear(sound, where) → { text, raw }; say(text, voice) → a WAV; live(id, sound, where) → the words so far, or null
@@ -105,7 +107,7 @@ export function makeTurns({ hear, say, live = async () => null, quick, now = Dat
       const h = sound.length ? await hear(sound, { turn: id, from: num(head.from), to: num(head.to) }) : { text: '', raw: '' }
       const whole = [str(head.prefix, 4000), h.text].filter(Boolean).join(' ')
       // (with: what they said just before, which this goes on from.)
-      if (head.ask && askedNow(whole, { talked: !!head.talked, over: !!head.over, own: str(head.own, 2000) })) words = [str(head.with, 4000), whole].filter(Boolean).join(' ')
+      if (head.ask && askedNow(whole, { talked: !!head.talked, over: !!head.over, held: !!head.held, own: str(head.own, 2000) })) words = [str(head.with, 4000), whole].filter(Boolean).join(' ')
       put({ text: h.text, raw: h.raw, ms: now() - t0, asking: words || null })
     }
     if (!words || l.stale) return

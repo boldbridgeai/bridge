@@ -185,10 +185,11 @@ export function unlock(c = choice()) {
 }
 
 // One thing after another, read aloud: Talk's answer a sentence at a time as it's written, a report,
-// what's about to be sent. add(what, { first }): text, or sentences ([{ text, para }], ear.js); first: next, before the rest.
+// what's about to be sent. add(what, { first, ended }): text, or sentences ([{ text, para }], ear.js); first: next, before the rest;
+// ended(how): 'heard' to its end, 'stopped' before that, or 'failed'.
 // stop() at once, the rest dropped; busy(). heard(): what's been heard since it last began, word for word as
 // it was said (a sentence cut short: the part that was). voice: read with this one rather than the one picked (Settings' samples).
-// choose(): which voice, when none is given. add's began(secs): as the first of it is heard, with how long that piece is. lately(ms): the words
+// choose(): which voice, when none is given. add's ended(how): 'heard' to its end, 'stopped' before that, or 'failed'. lately(ms): the words
 // read aloud in the last that many ms, about; device():
 // whether the device's own voice reads, which isn't the page's sound (the microphone's echo cancelling can't tell it).
 // hold(): quiet at once, its place kept, and nothing new begun, till go() (a conversation's, as someone starts
@@ -207,6 +208,7 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
   let own = false // the device's own voice reads: not the page's sound
   const log = [] // the last few things read: { text, heard(), secs, end (performance.now(), once over) }
   const noted = (text, s) => { const x = { text, heard: s.heard, secs: s.seconds || text.length / 15, end: null }; log.push(x); if (log.length > 6) log.shift(); s.done.then(() => { x.end ??= performance.now() }) }
+  const over = (list, how) => { for (const x of list) x?.ended?.(how) }
   const state = (x, stopped = false) => { if (x !== on) { on = x; onState(x, stopped) } }
   // (Each asked for once the one before is in: asked for together, the second could be made first, and
   // the first heard later for it.)
@@ -219,7 +221,7 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
     }
   }
 
-  const begun = () => { const f = now?.begun; if (!f) return; now.begun = null; onSound(); for (const x of f) x(now.secs) }
+  const begun = () => { if (!now?.begun) return; now.begun = false; onSound() }
 
   async function go() {
     const me = ++run
@@ -262,12 +264,13 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
           queue.shift()
           ahead(v)
           const s = await playSound(sound, { from: end ? end + (x.para ? PAUSE_PARA : PAUSE) : 0 })
-          if (me !== run) { s.stop(); return }
-          now = { text: x.text, secs: s.seconds, heard: s.heard, stop: s.stop, pause: s.pause, resume: s.resume, begun: x.began ? [x.began] : [] }
+          if (me !== run) { s.stop(); over([x], 'stopped'); return }
+          now = { text: x.text, secs: s.seconds, heard: s.heard, stop: s.stop, pause: s.pause, resume: s.resume, of: [x], begun: true }
           noted(x.text, s)
           if (wait) s.pause(); else begun()
           await s.done
           if (me !== run) return
+          over([x], 'heard')
           end = s.end
           said.push(x.text)
         } else {
@@ -275,16 +278,18 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
           // take a moment to start each: all there is so far, in one go.
           if (wait) { await wait.p; if (me !== run) return }
           const text = queue.map((x) => x.text).join(' ')
-          const starts = queue.map((x) => x.began).filter(Boolean)
+          const of = queue
           queue = []
+          now = { text, heard: () => 0, stop: () => {}, of }
           const s = v.kind === 'espeak' ? await playSound(await make(text, v, making.signal)) : await system(text, v.voice)
           if (me !== run) { s.stop(); return }
-          now = { text, secs: s.seconds || text.length / 15, heard: s.heard, stop: s.stop, pause: s.pause, resume: s.resume, begun: starts }
+          now = { text, secs: s.seconds || text.length / 15, heard: s.heard, stop: s.stop, pause: s.pause, resume: s.resume, of, begun: true }
           noted(text, s)
           if (wait) s.pause?.(); else begun()
           await s.done
           if (me !== run) return
           if (s.error) throw new Error(s.error)
+          over(of, 'heard')
           said.push(text)
         }
         now = null
@@ -292,19 +297,21 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
       state(false)
     } catch (e) {
       if (me !== run) return
+      const left = [...(now?.of || []), ...queue]
       now = null
       queue = []
       run++
       onError(e?.message || null)
+      over(left, 'failed')
       state(false)
     }
   }
   return {
-    add(what, { first = false, began = null } = {}) {
+    add(what, { first = false, ended = null } = {}) {
       // (With its sound, or on its way with it: the pieces it was made in.)
       const list = (Array.isArray(what) && what[0]?.piece ? what.map((x) => ({ ...x })) : pieces(what, currentLang() || 'en')).filter((x) => x.text)
-      if (!list.length) return
-      if (began) list[0].began = began
+      if (!list.length) { ended?.('failed'); return }
+      if (ended) list.at(-1).ended = ended
       queue = first ? [...list, ...queue] : [...queue, ...list]
       if (!on) go()
       else if (queue.length <= AHEAD && making && (voice || choose())?.kind === 'natural' && Date.now() - failedAt > FAILED_MS) ahead(voice || choose())
@@ -312,6 +319,7 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
     stop() {
       if (now) { const part = cutAt(now.text, now.heard()); if (part) said.push(part) }
       run++
+      const left = [...(now?.of || []), ...queue]
       queue = []
       making?.abort()
       const s = now
@@ -321,6 +329,7 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
       wait = null
       w?.go()
       state(false, true)
+      over(left, 'stopped')
     },
     hold() {
       if (wait) return

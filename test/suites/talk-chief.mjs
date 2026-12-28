@@ -41,7 +41,7 @@ const { ok, done } = checks('talk-chief')
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${e.stack}`) } }
 
 // ---------- shared/talk/words.js on its own ----------
-const { saysEnd, saysStop } = await import('../../shared/talk/words.js')
+const { saysEnd, saysStop, saysNo, onlyNo } = await import('../../shared/talk/words.js')
 await part('the words that stop and end it', async () => {
   const stop = ['Stop.', 'No, stop!', 'Don’t send it', 'hold on', 'Stopp!', 'Nein, stopp', 'Nicht senden', 'Para', '¡Espera!', 'No lo envíes', 'Arrêtez', 'Annule.', 'रुको', 'रद्द करो।', 'ストップ', '待ってください。', 'Pare', 'Não envie', '停', '取消。', '不，停']
   const end = ['That’s all, thanks'.split(',')[0], 'Thanks!', 'No, thank you', 'OK, danke', 'Das war\'s', 'Eso es todo.', 'Muchas gracias', 'C’est tout', 'Merci beaucoup', 'बस इतना ही', 'धन्यवाद।', '以上です。', 'はい、ありがとうございます', 'É só isso', 'Obrigada!', '就这些', '好的，谢谢']
@@ -49,6 +49,14 @@ await part('the words that stop and end it', async () => {
   ok(end.every(saysEnd), 'and what ends the conversation', end.filter((x) => !saysEnd(x)))
   const work = ['Stop the server', 'Cancel my meeting at three', 'Thanks, now run the tests', 'Stopp den Server', 'Danke, starte jetzt den Test', 'Para el servidor', 'Merci de lancer les tests', 'サーバーを止めて', '停止服务器', 'Para que serve isso?', 'सर्वर रोको', '', '…']
   ok(!work.some((x) => saysStop(x) || saysEnd(x)), 'but only on their own: work that starts or ends with them goes to the Chief of Staff', work.filter((x) => saysStop(x) || saysEnd(x)))
+  // With something about to go: anything that sounds like a no, in what the speech models here write.
+  const no = ['Stop that.', 'Stop, stop!', 'Cancel that.', 'No.', 'No, cancel.', 'Please stop.', 'Stop, please.', 'Hang on.', 'Never mind.', 'No, don\'t send it.', 'No cancel that.', 'Oh no, not that one', 'Wait wait', 'Do not send it', 'Not yet', 'Forget it', 'Nein, bitte nicht', 'Warte mal', 'Lass das', 'No, no lo mandes', 'Olvídalo', 'Non, attends', 'Laisse tomber', 'No, aspetta', 'Annulla', 'Lascia stare', 'Não, espera', 'Nee, wacht', 'Laat maar', 'Nej, vänta', 'Nej, ikke det', 'Ei, odota', 'Ära saada', 'Nie, czekaj', 'Ne, počkej', 'Nie, počkaj', 'Ne, počakaj', 'Ne, čekaj', 'Не, чакай', 'Нет, подожди', 'Ні, зачекай', 'Nu, așteaptă', 'Ne, várj', 'Όχι, περίμενε', 'Nē, pagaidi', 'Ne, palauk', 'Le, stenna', 'नहीं, रुको', 'やっぱりやめて', 'いや、違う', '不要，等一下', '算了']
+  ok(stop.every(saysNo) && no.every(saysNo), 'while something is about to go: any way of saying no, in every language it hears', [...stop, ...no].filter((x) => !saysNo(x)))
+  ok(no.slice(0, 16).every((x) => onlyNo(x, 'payments')) && onlyNo('No, don\'t send it to payments', 'payments'), 'on its own, that\'s all of it', no.slice(0, 16).filter((x) => !onlyNo(x, 'payments')))
+  const more = ['No, tell billing to run it instead', 'Wait, what is the payments agent doing?', 'Don\'t send it, start a new agent for it']
+  ok(more.every((x) => saysNo(x) && !onlyNo(x, 'payments')), 'with more to it: stopped, and the rest is for the Chief of Staff', more.filter((x) => onlyNo(x, 'payments')))
+  const yes = ['Yes, send it.', 'Go ahead', 'And how is the billing agent doing?', 'Ja, bitte', 'Ja, skicka det nu', 'Sí, envíalo para mañana', 'Oui, envoie', 'Sì, manda', 'Sim, manda', 'はい、送って', '好的，发吧', 'हाँ, भेजो', 'Да, отправь']
+  ok(!yes.some(saysNo), 'and what isn\'t one doesn\'t stop it', yes.filter(saysNo))
   // What each language's screen tells you to say has to work.
   const quoted = (x) => [...String(x).matchAll(/["“„«「]\s*(.+?)\s*["”“»」]/g)].map((m) => m[1])
   const wrong = []
@@ -129,7 +137,7 @@ await part('sends held a moment', async () => {
   const p1 = t.hold({ to: 'payments', brief: 'Run the refund test and tell me what fails.\n\n(Sent by Tester\'s chief of staff.)' })
   const s1 = t.sends()[0]
   ok(s1?.to === 'payments' && s1.brief === 'Run the refund test and tell me what fails.' && s1.left > 2500 && told.length === 1, 'held, shown with a few words of it (not Bridge AI\'s own line), and every window told', s1)
-  ok(t.act(s1.id, 'stop') && (await p1) === 'stopped' && !t.sends().length && !t.act(s1.id, 'stop'), 'Stop: not sent, and gone')
+  ok(t.act(s1.id, 'stop') && (await p1) === 'stopped' && !t.sends().length && t.act(s1.id, 'stop') && !t.act(s1.id, 'now') && !t.act('nothing', 'stop'), 'Stop: not sent, and gone; asked again (its answer got lost), it has worked')
   const p2 = t.hold({ to: 'billing', brief: 'x' })
   t.act(t.sends()[0].id, 'now')
   ok((await p2) === 'sent', 'Send now: sent at once')
@@ -147,6 +155,22 @@ await part('sends held a moment', async () => {
   ok(t.report('Report from x') === 'Report from x', 'a report with no conversation open: as it is')
   t.open()
   ok(t.report('Report from x') === `${T.REPORT_MARK} Report from x`, 'while one is open: marked to be said aloud')
+  // With Talk's card open: said there first, and three seconds from when it's been heard to its end.
+  const p5 = t.hold({ to: 'docs', brief: 'a long thing to say' })
+  const s5 = t.sends()[0]
+  await sleep(T.HOLD_MS + 500)
+  ok(t.sends().length === 1 && t.sends()[0].unsaid, 'with Talk open: it doesn\'t go before it\'s been heard, however long that takes', t.sends())
+  t.act(s5.id, 'said')
+  const left = t.sends()[0]?.left
+  await sleep(300)
+  t.act(s5.id, 'said')
+  ok(left > T.HOLD_MS - 100 && t.sends()[0].left < left - 200, 'heard: three seconds from there, once', [left, t.sends()[0]?.left])
+  ok((await p5) === 'sent' && !t.act(s5.id, 'stop'), 'then it goes, and a stop after that says it had gone')
+  t.shut()
+  const p6 = t.hold({ to: 'docs', brief: 'z' })
+  ok(t.sends()[0].left <= T.HOLD_MS && !t.sends()[0].unsaid, 'with Talk closed again: three seconds, as ever')
+  t.act(t.sends()[0].id, 'stop')
+  await p6
   const off = T.makeTalk({ reportsOn: () => false })
   off.open()
   ok(off.report('Report from x') === 'Report from x', 'with spoken reports off: as it is')
@@ -402,7 +426,7 @@ try {
       const list = [{ name: 'Ava', voiceURI: 'com.apple.voice.premium.en-US.Ava', lang: 'en-US', localService: true, default: true }]
       const synth = {
         getVoices: () => list,
-        speak: (u) => { window.__said.push(u.text); u.__t = setTimeout(() => u.onend?.(), 300); synth.last = u },
+        speak: (u) => { window.__said.push(u.text); u.__t = setTimeout(() => u.onend?.(), window.__sayMs || 300); synth.last = u },
         cancel: () => { window.__cancels++; if (synth.last) { clearTimeout(synth.last.__t); synth.last.onend?.() } },
         addEventListener() {}, removeEventListener() {},
       }
@@ -600,6 +624,42 @@ try {
     await row.first().waitFor({ timeout: 8000 })
     const o4 = await c4
     ok(o4.code === 0 && o4.ms >= 2800 && !!(await until(async () => !(await row.count()), 3000, 100)), 'nothing pressed: sent after three seconds, and gone from the card', o4.ms)
+    // "Stop" once it's gone: not said to have stopped.
+    said.push('stop')
+    await p.evaluate(() => window.__talking(true))
+    await holdOn(p, p.locator('.ask-bar .talk-btn'), 600)
+    await p.evaluate(() => window.__talking(false))
+    const nS = (await spoken(p)).filter((x) => x === 'Stopped.').length
+    ok(!!(await until(async () => (await spoken(p)).includes('That had already gone to payments. You can ask me to tell it to stop.'), 5000, 100)) && (await spoken(p)).filter((x) => x === 'Stopped.').length === nS, '"stop" just after it went: it says it had gone, and what can still be done', (await spoken(p)).slice(-3))
+    // A long one: its three seconds start when it's been heard to its end.
+    await p.evaluate(() => { window.__sayMs = 5000 })
+    const c5 = bridge('send', pay, 'Run the refund test on staging, then delete the old export table')
+    await until(async () => (await spoken(p)).some((x) => /then delete/.test(x)), 8000, 50)
+    await sleep(4200)
+    ok((await sends()).length === 1, 'a long one: held for as long as it\'s being said', await sends())
+    ok(!!(await listens(p, 4000)), 'then it listens for "stop" by itself, with the send still held', await lineOf(p))
+    await p.evaluate(() => { window.__sayMs = 300 })
+    await sleep(1200)
+    const n5 = chiefGot().length
+    said.push('no cancel that')
+    await p.evaluate(() => window.__talking(true))
+    await sleep(900)
+    await p.evaluate(() => window.__talking(false))
+    const o5 = await c5
+    ok(/said stop, so it wasn't sent/.test(o5.out) && !!(await until(async () => (await spoken(p)).at(-1) === 'Stopped.', 4000, 100)), '"no, cancel that" over a second into that: not sent', o5.out)
+    await sleep(800)
+    ok(chiefGot().length === n5, 'and not taken as something new to do', chiefGot().slice(n5).map((x) => x.text.slice(0, 60)))
+    // The computer can't be asked: never "Stopped." for that.
+    await p.route(/\/api\/talk\/sends\//, (r) => (/"stop"/.test(r.request().postData() || '') ? r.abort() : r.fallback()))
+    const c6 = bridge('send', pay, 'Run the export test')
+    await row.first().waitFor({ timeout: 8000 })
+    const nT = (await spoken(p)).filter((x) => x === 'Stopped.').length
+    said.push('stop')
+    await p.evaluate(() => window.__talking(true))
+    await holdOn(p, p.locator('.ask-bar .talk-btn'), 600)
+    await p.evaluate(() => window.__talking(false))
+    ok(!!(await until(async () => (await spoken(p)).some((x) => /^I couldn't reach your computer to stop it, so it may have gone to payments/.test(x)), 5000, 100)) && (await spoken(p)).filter((x) => x === 'Stopped.').length === nT, 'a stop that didn\'t get there: it says so, never "Stopped."', (await spoken(p)).slice(-3))
+    await c6
     ok(real(errors).length === 0 && real(other.errors).length === 0, 'no page errors', [errors, other.errors])
     await other.ctx.close()
     await ctx.close()

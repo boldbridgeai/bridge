@@ -30,7 +30,9 @@ export const MARK = '(Said out loud)'
 export const REPORT_MARK = '(Spoken report)'
 // How long a send is held, and the most a person talking can stretch it to (wait). A test's shorter.
 export const HOLD_MS = Number(process.env.BRIDGE_TALK_HOLD_MS) || 3000
-const MAX_HOLD_MS = 30_000
+const MAX_HOLD_MS = 60_000 // however long they talk
+const UNSAID_MS = 30_000 // where it can't be said, or nobody says it was
+const OPEN_MS = 65_000 // a card heard of this lately is open (a window behind others asks once a minute)
 const WAIT_MS = 4000
 // A spoken message's turn: what the Chief of Staff hands out this long after it is held.
 export const TURN_MS = 15 * 60_000
@@ -206,11 +208,15 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
   const convs = new Map()
   const talking = () => { for (const [k, at] of convs) if (now() - at > LIVE_MS) convs.delete(k); return convs.size > 0 }
   let went = [] // sent without having been said: [{ id, to, brief, at }]
+  let openAt = 0
+  const ended = new Map() // id -> how it ended, for a while: a stop asked twice (its answer got lost) has worked
   const finish = (s, how) => {
     if (!sends.has(s.id)) return
     clearTimeout(s.timer)
     sends.delete(s.id)
-    if (how === 'sent' && !s.said) went = [...went, { id: s.id, to: s.to, brief: s.brief, at: now() }].slice(-5)
+    if (how === 'sent' && s.unsaid) went = [...went, { id: s.id, to: s.to, brief: s.brief, at: now() }].slice(-5)
+    ended.set(s.id, how)
+    if (ended.size > 50) ended.delete(ended.keys().next().value)
     s.done(how)
     changed()
   }
@@ -219,33 +225,32 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
     s.timer = setTimeout(() => finish(s, 'sent'), Math.max(0, s.until - now()))
   }
   return {
-    // Held for HOLD_MS, then sent: 'sent', or 'stopped' when a person stopped it. In a conversation, for HOLD_MS
-    // from when it has been said there (act 'said'), or MAX_HOLD_MS when it hasn't.
+    // Held for HOLD_MS, then sent: 'sent', or 'stopped' when a person stopped it. With Talk's card open on a device,
+    // it's said there first, and the time starts once it has been heard to its end (act 'said').
     hold({ chief = null, to, brief }) {
       return new Promise((resolve) => {
-        const first = talking()
-        const s = { said: !first, id: crypto.randomBytes(6).toString('hex'), chief, to: clip(to, 80), brief: briefOf(brief), at: now(), until: now() + (first ? MAX_HOLD_MS : HOLD_MS), timer: null, done: resolve }
+        const unsaid = now() - openAt < OPEN_MS || talking()
+        const s = { unsaid, id: crypto.randomBytes(6).toString('hex'), chief, to: clip(to, 80), brief: briefOf(brief), at: now(), until: now() + (unsaid ? UNSAID_MS : HOLD_MS), timer: null, done: resolve }
         sends.set(s.id, s)
         arm(s)
         changed()
       })
     },
     // A person's Stop, Send now, or wait (they're talking: held until their words are in, a while at
-    // most). Whether there was such a send.
-    // said: it's being said (ms: how long that takes).
-    act(id, what, ms = 0) {
+    // most), or said: they've heard what it is. Whether there was such a send.
+    act(id, what) {
       const s = sends.get(String(id))
-      if (!s) return false
+      if (!s) return what === 'stop' && ended.get(String(id)) === 'stopped'
       if (what === 'stop') finish(s, 'stopped')
-      else if (what === 'now') { s.said = true; finish(s, 'sent') } else if (what === 'said') { if (!s.said) { s.said = true; s.until = now() + Math.max(0, Math.min(15_000, Number(ms) || 0)) + HOLD_MS; arm(s); changed() } }
-      else if (what === 'wait') { s.until = Math.min(s.at + MAX_HOLD_MS, Math.max(s.until, now() + WAIT_MS)); arm(s); changed() } else return false
+      else if (what === 'now') { s.unsaid = false; finish(s, 'sent') }
+      else if (what === 'said') { if (s.unsaid) { s.unsaid = false; s.until = now() + HOLD_MS; arm(s); changed() } } else if (what === 'wait') { s.until = Math.min(s.at + MAX_HOLD_MS, Math.max(s.until, now() + WAIT_MS)); arm(s); changed() } else return false
       return true
     },
-    // What every window shows: [{ id, to, brief, left }] (left: ms till it goes).
-    sends: () => [...sends.values()].map((s) => ({ id: s.id, to: s.to, brief: s.brief, left: Math.max(0, s.until - now()), chief: s.chief })),
     // Those that went unsaid in the last few minutes.
     went: () => went.filter((x) => now() - x.at < LIVE_MS).map(({ id, to, brief }) => ({ id, to, brief })),
     conversation(id, on) { if (on) convs.set(id, now()); else convs.delete(id) },
+    // What every window shows: [{ id, to, brief, left, unsaid }] (left: ms till it goes).
+    sends: () => [...sends.values()].map((s) => ({ id: s.id, unsaid: s.unsaid, to: s.to, brief: s.brief, left: Math.max(0, s.until - now()), chief: s.chief })),
     // What you said, kept a while to find its answer by: its id.
     turn(pane, words) {
       const id = crypto.randomBytes(6).toString('hex')
@@ -255,7 +260,8 @@ export function makeTalk({ changed = () => {}, you = () => 'the user', reportsOn
     },
     turnOf: (id) => turns.get(String(id || '')) || null,
     // A conversation open on a device: reports go aloud while it is, and for a while after.
-    open() { liveAt = now() },
+    open() { liveAt = openAt = now() },
+    shut() { openAt = 0 },
     live: () => reportsOn() && now() - liveAt < LIVE_MS,
     // A helper's report, marked to be said aloud while a conversation is live.
     report: (text) => (reportsOn() && now() - liveAt < LIVE_MS ? `${REPORT_MARK} ${text}` : text),

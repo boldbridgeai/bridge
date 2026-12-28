@@ -77,7 +77,8 @@ export const talkTimes = () => times.slice()
 // o: { voice (speak.js speaker), add(what, opts) (read aloud, where there's a voice), overheard() (whether the
 // voice that reads is the page's own sound), show(state) (what the card shows: { state, live, talking, muted, half,
 // leaving, lost }), ask(text, { before, onText, onGone }) (to the Chief of Staff: talk.js), chief() (its pane),
-// working() (it's on something you asked), sends() (held now), stopSends(), waitSends(), stopVoice(), say(fields)
+// working() (it's on something you asked), sends() (held now), noTo(words) (what sounds like a no
+// stops them: 'only', 'more' (there's more to it) or null), waitSends(), stopVoice(), say(fields)
 // (the card's), asking() (the voice to be read with, as the computer is asked for it; null: the device's own),
 // end(why), quietMs }.
 export function converse(o) {
@@ -112,6 +113,9 @@ export function converse(o) {
   let acks = 0
   let was = null // what was going on as Talk was pressed
   let liveWanted = false
+  // Much quieter than they've been: someone else in the room, or a television. What's said so goes no further than
+  // here: not looked at, not asked, not even turned into text. (Anything may stop what's about to go.)
+  const faint = () => { const mid = [...usual].sort((a, b) => a - b)[usual.length >> 1]; return usual.length >= 2 && !held && !o.sends().length && hearing.loudness() < mid * 0.2 }
   liveOk().then((x) => { liveWanted = x })
 
   // ---------- What the card shows ----------
@@ -188,13 +192,16 @@ export function converse(o) {
     show()
   }
   // Try again, in the card.
+  // (One at a time: pressed twice, the second microphone would have nobody to turn it off.)
+  let opening = false
   async function again() {
-    if (over || pcm) return
+    if (over || pcm || opening) return
+    opening = true
     try {
       const stream = await microphone()
-      if (over) { stream.getTracks().forEach((x) => x.stop()); return }
+      if (over || pcm) { stream.getTracks().forEach((x) => x.stop()); return }
       const p = await startPcm(stream)
-      if (over) { p.cancel(); return }
+      if (over || pcm) { p.cancel(); return }
       if (!turn) hearing.reset()
       last = Date.now()
       attach(p)
@@ -205,7 +212,7 @@ export function converse(o) {
       lost = e.name === 'NotAllowedError' ? micBlocked() : plainError(e)
       shown = ''
       show()
-    }
+    } finally { opening = false }
   }
 
   // ---------- Your turn ----------
@@ -214,7 +221,7 @@ export function converse(o) {
     const was = voice.busy() && !voice.held()
     turn = { over: voice.busy(), played: voice.lately(PLAYED_MS), silent: (was ? hearing.at() : ended) + lag() * RATE, at: performance.now(), prefix: '', from: 0, words: '', shown: '', asked: -1, known: -1, need: Infinity, real: !voice.busy() && !reading && !o.working(), quick: null, ms: 0, failed: 0 }
     const me = turn
-    me.sound = makeTurn(id, { live: () => liveWanted, onLive: (text) => { if (turn === me && text.length > me.shown.length) { me.shown = text; if (text.split(' ').length > 2) me.real = true; show() } } })
+    me.sound = makeTurn(id, { live: () => liveWanted && !faint(), onLive: (text) => { if (turn === me && text.length > me.shown.length) { me.shown = text; if (text.split(' ').length > 2) me.real = true; show() } } })
     me.sound.push(toPcm(hearing.soFar()))
     voice.hold()
     o.waitSends()
@@ -225,7 +232,12 @@ export function converse(o) {
     const me = turn
     if (!me.real && hearing.voiced() > 500) { me.real = true; show() }
     const at = hearing.last()
-    if (r.quiet >= PAUSE && !me.hearing && at - me.asked > SAME) text(me, at)
+    if (r.quiet >= PAUSE && !me.hearing && at - me.asked > SAME && !faint()) text(me, at)
+    else if (r.quiet >= quietAfter('') && !held && !me.hearing && at - me.known > SAME && faint()) {
+      carryOn()
+      o.say({ note: t('It heard someone much quieter than you, and left that out.') })
+      return
+    }
     if (held) return
     // (Talk held and let go: that's the end of it.)
     if (me.known >= 0 && at - me.known <= SAME && r.quiet >= (me.done ? Math.min(me.need, 250) : me.need)) { finish(me, r.quiet); return }
@@ -242,7 +254,7 @@ export function converse(o) {
     const n = talked.length
     const on = goesOn(me)
     me.look?.drop({ next: true })
-    const look = me.look = me.sound.look({ from, prefix: me.prefix, ask: quick, talked: n > 0, over: me.over, own: tail(me) ? me.played : '', with: on?.you || '', ...asking(on) })
+    const look = me.look = me.sound.look({ from, prefix: me.prefix, ask: quick, talked: n > 0, over: me.over, held: o.sends().length > 0, own: tail(me) ? me.played : '', with: on?.you || '', ...asking(on) })
     const t0 = performance.now()
     let w
     try { w = await look.heard } catch (e) {
@@ -302,15 +314,7 @@ export function converse(o) {
       // (It had just asked something: "yes" is the answer, not a nod.)
       if (saysNod(words) && !/[?？]\s*$/.test(talked.at(-1)?.it || '')) { carryOn(); return }
     } else if ((reading || o.working()) && saysNod(words)) { carryOn(); return }
-    // (Much quieter than they've been: someone else in the room, or a television.)
-    const loud = hearing.loudness()
-    const mid = [...usual].sort((a, b) => a - b)[usual.length >> 1]
-    if (usual.length >= 2 && loud < mid * 0.2 && !held) {
-      carryOn()
-      o.say({ note: t('It heard someone much quieter than you, and left that out.') })
-      return
-    }
-    usual = [...usual, loud].slice(-5)
+    usual = [...usual, hearing.loudness()].slice(-5)
     const at = performance.now() - quiet
     dropTurnKeep(me)
     taken(words, me, { at, sure: quiet, text: me.ms })
@@ -332,12 +336,13 @@ export function converse(o) {
     return was && was.by !== 'chief' && (was === reading || voice.busy()) && (!was.sounded || voice.heard().split(' ').length < 3) ? was : null
   }
   function taken(words, me, mark) {
-    // "Stop" while something waits to go: it doesn't. While it's speaking: it stops, and that's all.
+    // Anything like a no while something waits to go: it doesn't. "Stop" while it's speaking: it stops, and that's all.
     const cut = me.over && voice.busy()
-    if (saysStop(words) && (o.sends().length || cut)) {
+    const no = o.noTo(words)
+    if (no === 'only' || (cut && saysStop(words))) {
       cutOff()
       me.look?.drop()
-      if (o.sends().length) o.stopSends(); else o.stopVoice()
+      if (voice.busy()) o.stopVoice()
       show()
       return
     }
@@ -471,6 +476,7 @@ export function converse(o) {
   return {
     id, attach, again, sounded, show,
     talking: () => !!turn || held,
+    half: () => !!deafTo(),
     // What they said that the computer doesn't have, with it out of reach: its words so far, '' where there are none yet;
     // null: nothing.
     unheard: () => (linkGone() && turn?.real ? turn.shown || '' : null),
