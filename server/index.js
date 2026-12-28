@@ -725,12 +725,13 @@ const CARRIES_ON = /^\s*(?:please,? )?(?:continue|go on|carry on|keep going)(?: 
 const lastSaid = (a) => { try { const m = transcript(a).messages.findLast((x) => x.role === 'user'); return m ? { text: m.text, at: Date.parse(m.ts) || 0 } : null } catch { return null } }
 const wasOthers = (pane, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => agentMemory.isChief(pane, a) && agentMemory.wasOthers(pane, () => lastSaid(a))
 const takenUp = (pane, text, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => { try { return agentMemory.isChief(pane, a) && agentMemory.fromLog(transcript(a).messages, text) } catch { return false } }
+// (Not in the last look at the fleet, as just after Bridge AI starts or with no page open: looked up.)
+const agentAt = async (pane) => lastFleet?.agents?.find((x) => x.paneId === pane) || await findAgent(pane).catch(() => undefined)
 app.use('/api/agents/:pane', async (req, res, next) => {
   const text = origin.mine(origin.current()) && typeof req.body?.text === 'string' ? req.body.text : null
   if (text == null) return next()
-  // (Not in the last look at the fleet, as just after Bridge AI starts: looked up.)
   const pane = req.params.pane
-  const a = lastFleet?.agents?.find((x) => x.paneId === pane) || await findAgent(pane).catch(() => undefined)
+  const a = await agentAt(pane)
   if (agentMemory.cameBack(pane, text) || takenUp(pane, text, a)) return origin.withOthers(next)
   return CARRIES_ON.test(text) && wasOthers(pane, a) ? origin.withOthers(next, 'mid') : next()
 })
@@ -2615,7 +2616,7 @@ async function typesIn(who, pane, steps, type, sent = steps) {
   if (!(origin.entered(steps) ? await chiefPane(pane) : agentMemory.isChief(pane))) return type(who)
   const lines = drafts.yourLines(pane, sent)
   agentMemory.wentIn(pane, who, ...lines)
-  return type(lines.some((l) => CARRIES_ON.test(l)) && wasOthers(pane) ? 'mid' : who)
+  return type(lines.some((l) => CARRIES_ON.test(l)) && wasOthers(pane, await agentAt(pane)) ? 'mid' : who)
 }
 // A line of yours about to go in where a program left words: the box is emptied first, so they don't go
 // with it. What showed there comes back, for the app to give back. One that can't be told to be empty
