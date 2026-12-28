@@ -159,7 +159,10 @@ export function itemsOf(data, mid) {
 }
 
 // The board's name: the meeting's, and its day ("Pricing review, 10 Nov").
-const nameFor = (title, at) => `${String(title || 'Meeting').slice(0, 60)}, ${new Date(at || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+// A long name is cut between words.
+const NAME_MAX = 60
+const shortName = (s) => (s.length <= NAME_MAX ? s : s.slice(0, NAME_MAX + 1).replace(/[\s,;:(&+-]+\S*$/, '').slice(0, NAME_MAX) || s.slice(0, NAME_MAX))
+const nameFor = (title, at) => `${shortName(String(title || 'Meeting'))}, ${new Date(at || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
 
 // What's new from the meeting, onto its board (made first, with its name and the four headings,
 // when there's none yet): each item in its part's column, below what's in that column now. by: the

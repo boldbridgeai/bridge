@@ -127,21 +127,26 @@ export function AssistPane({ id, data, onChange, onMsg }) {
   useEffect(() => { if (level && data.assistLevel === level) setLevel(null) }, [data.assistLevel, level])
   const now = () => run('now', () => api(`${meeting(id)}/assist`, { method: 'POST', body: {} }))
   const mark = (x, state) => run(x.id, async () => { await markAssist(id, x.id, state); if (state === 'kept') onMsg({ text: t('Added to your notes.') }) })
+  // Over the suggestions when there are files to add; only asking whether to look, it goes after them.
+  const recent = live && <RecentFiles id={id} sug={sug} compact onLook={() => api(`${meeting(id)}/suggest?ask=1`).then(setSug).catch((e) => onMsg({ error: true, text: t("Couldn't look again: {error}", { error: e.message }) }))} onAdded={(f) => { onChange(); onMsg({ text: t('Added {name}. AI Assist and the notes read it now.', { name: f.name }) }); api(`${meeting(id)}/suggest`).then(setSug).catch(() => {}) }} />
+  const filesFirst = !items.length || sug?.recent?.length > 0
   return (
     <div className="mt-assist">
       <div className="mt-phead">
         <Icon name="wand" size={13} className="mt-assist-wand" />
-        <label className="mt-assist-on" title={t('AI Assist: while it records, a model reads along and suggests what to ask or check next')}>
-          <input type="checkbox" checked={on} onChange={toggle} disabled={busy === 'on'} />
-          <b>{t('Suggest what to ask')}</b>
-        </label>
-        <span className="muted small">{on ? (data.assisting ? t('Reading along…') : live ? (data.assistAt ? t('Looked at {time}. It looks again {every}.', { time: fmtTime(data.assistAt), every }) : t('It looks once there\'s something to go on, {every}.', { every })) : t('On for this meeting')) : t('Off')}</span>
+        {live ? (
+          <label className="mt-assist-on" title={t('AI Assist: while it records, a model reads along and suggests what to ask or check next')}>
+            <input type="checkbox" checked={on} onChange={toggle} disabled={busy === 'on'} />
+            <b>{t('Suggest what to ask')}</b>
+          </label>
+        ) : <b className="mt-assist-on">{t('Suggest what to ask')}</b>}
+        <span className="muted small">{!live ? (items.length ? t('From while the meeting recorded') : '') : on ? (data.assisting ? t('Reading along…') : data.assistAt ? t('Looked at {time}. It looks again {every}.', { time: fmtTime(data.assistAt), every }) : t('It looks once there\'s something to go on, {every}.', { every })) : t('Off')}</span>
         <span className="mt-grow" />
-        {(on || live) && <button type="button" className="btn small" onClick={now} disabled={!!busy || data.assisting} title={t('Suggest something now, from what has been said and the files')}><Icon name="wand" size={12} /> {busy === 'now' || data.assisting ? t('Thinking…') : t('Suggest now')}</button>}
+        {live && <button type="button" className="btn small" onClick={now} disabled={!!busy || data.assisting} title={t('Suggest something now, from what has been said and the files')}><Icon name="wand" size={12} /> {busy === 'now' || data.assisting ? t('Thinking…') : t('Suggest now')}</button>}
       </div>
-      {(on || items.length > 1) && (
+      {((on && live) || items.length > 1) && (
         <div className="mt-assist-opts">
-          {on && (
+          {on && live && (
             <label className="mt-assist-level" title={t('How often it suggests something, in every meeting')}>
               <small>{t('How often')}</small>
               <input type="range" min={0} max={2} step={1} value={LEVELS.indexOf(lv)} onChange={(e) => pickLevel(Number(e.target.value))} aria-label={t('How often AI Assist suggests something')} aria-valuetext={t(LEVEL[lv])} />
@@ -157,7 +162,7 @@ export function AssistPane({ id, data, onChange, onMsg }) {
         </div>
       )}
       {!on && !items.length && <p className="muted small mt-hint">{t('Turn it on and, while the meeting records, it suggests questions to ask and things to check: from what\'s said, the invite, the files that go with the meeting (a resume, a deck) and your notes. Each one says what it\'s based on. It uses the model that writes your notes.')}{answers && ` ${t('It answers questions raised that have a general or factual answer too: from your past meetings, notes and files first, else from what the model knows.')}`}</p>}
-      {live && <RecentFiles id={id} sug={sug} compact onLook={() => api(`${meeting(id)}/suggest?ask=1`).then(setSug).catch((e) => onMsg({ error: true, text: t("Couldn't look again: {error}", { error: e.message }) }))} onAdded={(f) => { onChange(); onMsg({ text: t('Added {name}. AI Assist and the notes read it now.', { name: f.name }) }); api(`${meeting(id)}/suggest`).then(setSug).catch(() => {}) }} />}
+      {filesFirst && recent}
       {data.assistError && <p className="error-text small">{t("Couldn't suggest anything: {error}", { error: data.assistError })}</p>}
       {on && !items.length && !data.assistError && <p className="muted small mt-hint">{live ? (data.assistAt ? t('Nothing stood out yet. Suggest now asks straight away.') : t('Suggestions appear here once there\'s something to go on. Suggest now asks straight away.')) : t('Nothing was suggested.')}</p>}
       <div className="mt-assist-list">
@@ -175,6 +180,7 @@ export function AssistPane({ id, data, onChange, onMsg }) {
           </div>
         )))}
       </div>
+      {!filesFirst && recent}
     </div>
   )
 }
