@@ -70,7 +70,7 @@ try {
   const [shop, billing] = agents.map((a) => a.paneId)
   await until(async () => { const f = await kit.api('/fleet'); return agents.every((x) => f.agents.some((a) => a.paneId === x.paneId && a.sessionId)) }, 30000, 300)
   await kit.api('/meetings', { title: 'Quarterly plan', call: false }).then((m) => kit.api(`/meetings/${m.id}/stop`, {}))
-  ok(Object.values(await kit.api('/folders')).some((x) => x?.branch === 'main' && x.dirty === 2) && Array.isArray((await kit.api('/places')).places), 'the server says each folder\'s branch and changes, and Files\' Places are an answer of their own')
+  ok(Object.values((await kit.api(`/folders?of=${shop},${billing}`)).folders).every((x) => x?.branch === 'main' && x.dirty === 2) && Array.isArray((await kit.api('/places')).places), 'the server says each folder\'s branch and changes, and Files\' Places are an answer of their own')
   const openAgent = async (p, id) => { await send(p, 'bridge-open-agent', { paneId: id }); await p.locator(`textarea[data-composer="${id}"]`).waitFor({ state: 'attached', timeout: 20000 }) }
   const btn = (p, v) => p.locator(`[data-beside="${v}"]:visible`).first()
   const beside = (p) => p.locator('aside.beside:visible')

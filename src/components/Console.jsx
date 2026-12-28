@@ -45,6 +45,7 @@ import { whiteboards, isMermaid, boardFromMermaid } from './whiteboard/links.js'
 import { useFeature } from '../trials.js'
 import { makeRoutine, fromMessage } from './routineDraft.js'
 import { sayPlace } from '../backForward.js'
+import { useFolders, useFolderShown } from '../folders.js'
 import { looksLikePath, hrefPath, BARE, tabPath, quickFind, ReplyPictures } from './FileLinks.jsx'
 import { STUDIO_FIRST, toStudio } from './files/fsapi.js'
 import { chatBlocks } from '../chatmd.js'
@@ -1132,7 +1133,8 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   const [moving, setMoving] = useState(false) // Move to another folder…
   const paneRef = useRef(null)
   const outbox = useOutbox(agent?.paneId)
-  const places = usePoll('/folders', 15000, { quiet: 60000 })
+  const folderOf = useFolders()
+  useFolderShown(agent?.plainChat ? null : agent?.paneId, agent?.cwd, paneRef)
   // Continue on another account: Claude Code and Codex, once there's a conversation to resume.
   // (Not one on a model of this computer's, which has no account: Hand Off takes it to one.)
   const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId && !agent.local
@@ -1405,7 +1407,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
     try { await api(`/tabs/${encodeURIComponent(agent.tabId)}/rename`, { method: 'POST', body: { label } }) } catch (e) { setFlash(e.message) }
   }
   const shown = renaming ? <NameInput value={title} onDone={rename} /> : canRename ? <span className="console-title" onDoubleClick={() => setRenaming(true)} title={agent.ownTitle && agent.ownTitle !== title ? t('{title}\nDouble-click to rename', { title: agent.ownTitle }) : t('Double-click to rename')}>{title}</span> : title
-  const g = places.data?.[agent.cwd]
+  const g = folderOf(agent.cwd)
   // The account it's on, in the message box's model chip, whose menu continues the conversation on
   // another one: there when there's another to go to, or it isn't on your usual login.
   const curAcct = onAccount || nameOf(accts.find((x) => x.id === curId) || usual) || null

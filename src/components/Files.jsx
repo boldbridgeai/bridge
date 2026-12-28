@@ -27,6 +27,7 @@ import { Handle, usePersisted, useWidth } from './layout.jsx'
 import { BesideHead } from './Beside.jsx'
 import { api, usePoll, BASE, machineId } from '../api.js'
 import { useFrameUrl } from '../frameurl.js'
+import { noteFolder } from '../folders.js'
 import PermissionFix, { InstallFix, protectedFolder } from './PermissionFix.jsx'
 import { OfficeView, Menu, menuItems, NameDialog, fileOp, onComputer } from './FileExtras.jsx'
 import { useTools, toolsMenuItems, shareSelection, dropSelection } from './tools/toolsapi.js'
@@ -997,6 +998,7 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
   const [prOpen, setPrOpen] = useState(false)
   const pane = agent.paneId
   const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/git`, 8000)
+  useEffect(() => { noteFolder(agent.cwd, data) }, [agent.cwd, data])
   // The branch's pull request, when the remote is on GitHub and gh is installed. The server keeps
   // gh's answer a minute or more, so this stays cheap.
   const prs = usePoll(data?.repo && data.remote && !data.detached ? `/agents/${enc(pane)}/pr` : null, 60000)

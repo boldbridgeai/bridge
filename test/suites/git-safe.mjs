@@ -6,7 +6,7 @@
 // with log.showSignature, an ssh command, a credential helper, a password prompt and an
 // alternate-refs command. Each writes a file of its own when it runs, and none may ever be written,
 // while each feature still works or says why it can't.
-//   - The proof of concept (sec532 poc5): places.gitSummary on a repository with core.fsmonitor set,
+//   - The proof of concept (sec532 poc5): places.folders on a repository with core.fsmonitor set,
 //     and with a clean filter.
 //   - Each place: the folder summary (places.js), Changes (files.js: status, a diff, file search,
 //     undoing a file or one change; a file that goes through a filter only the repository names
@@ -153,20 +153,22 @@ const mentions = await import('../../server/mentions.js')
 const pr = await import('../../server/pr.js')
 const botchanges = await import('../../server/botchanges.js')
 const botwrite = await import('../../server/botwrite.js')
+// The folder summary (places.js), looked at now: { folder: its facts }.
+const summary = async (dirs) => (await places.folders(dirs.map((d) => ({ id: d, cwd: d })), { now: true, wait: 60_000 })).folders
 
 await part('the proof of concept (poc5): the folder summary on a repository whose settings name programs', async () => {
   const M = path.join(U, 'poc-ran')
   const r = repo(path.join(U, 'poc'), { attributes: false })
   fs.mkdirSync(M, { recursive: true })
   gitIn(r, 'config', 'core.fsmonitor', `${mark(M, 'fsmonitor')}; false #`)
-  const s = (await places.gitSummary([r]))[r]
+  const s = (await summary([r]))[r]
   ok(s?.branch === 'main' && s.dirty === 0 && !kinds(M).length, 'core.fsmonitor: the branch and its changes read, the monitor never run', { s, ran: kinds(M) })
   gitIn(r, 'config', '--unset', 'core.fsmonitor')
   write(path.join(r, '.gitattributes'), 'a.txt filter=x\n')
   gitIn(r, 'config', 'filter.x.clean', `sh -c '${mark(M, 'clean')}; cat'`)
   const later = new Date(Date.now() + 5000)
   fs.utimesSync(path.join(r, 'a.txt'), later, later)
-  const s2 = (await places.gitSummary([`${r}${path.sep}`]))[`${r}${path.sep}`]
+  const s2 = (await summary([`${r}${path.sep}`]))[`${r}${path.sep}`]
   ok(s2?.branch === 'main' && s2.dirty === 1 && !kinds(M).length, 'a clean filter (.gitattributes and filter.x.clean): read, the filter never run', { s2, ran: kinds(M) })
 })
 
@@ -174,7 +176,7 @@ await part('the folder summary (places.js)', async () => {
   const M = path.join(U, 'places-ran')
   const r = hostile(repo(path.join(U, 'places')), M)
   work(r)
-  const s = (await places.gitSummary([r]))[r]
+  const s = (await summary([r]))[r]
   ok(s?.branch === 'main' && s.dirty === 4 && s.root === fs.realpathSync(r), 'its branch and its four changes, with every program its settings name there', s)
   ok(!kinds(M).length, 'nothing its settings name ran', kinds(M))
 })
@@ -228,7 +230,7 @@ await part('a .git an agent made in a folder below the repository', async () => 
   fs.rmSync(path.join(sub, 'x'), { recursive: true, force: true })
   hostile(sub, M)
   work(sub)
-  const s = (await places.gitSummary([sub]))[sub]
+  const s = (await summary([sub]))[sub]
   const st = await files.gitStatus(sub)
   const g = await handoff.gitState(sub)
   const found = await mentions.search(sub, 'notes')
@@ -249,7 +251,7 @@ await part('a worktree\'s .git file pointing at a folder the agent made', async 
   write(path.join(t.folder, '.gitattributes'), 'a.txt filter=x diff=y\n')
   write(path.join(t.folder, 'a.txt'), 'secret\nchanged\n')
   hostile(t.folder, M)
-  const s = (await places.gitSummary([t.folder]))[t.folder]
+  const s = (await summary([t.folder]))[t.folder]
   const st = await files.gitStatus(t.folder)
   const kept = await worktrees.tidy(t.folder)
   ok(!!s?.branch && st.repo && /uncommitted/.test(kept?.kept || ''), 'the summary and Changes read it, and closing its agent keeps it (it has changes)', { s, st: st.files?.map((f) => f.path), kept })
@@ -265,7 +267,7 @@ await part('settings that keep the files in another folder (core.worktree)', asy
   gitIn(r, 'config', 'core.worktree', slash(other))
   const st = await files.gitStatus(r)
   ok(st.repo === false && st.skipped === 'elsewhere', 'Changes: not read, and why (never no changes)', st)
-  const s = (await places.gitSummary([r]))[r]
+  const s = (await summary([r]))[r]
   ok(s?.skipped === 'elsewhere' && s.dirty == null, 'the summary: its branch, and not read, never a count that looks clean', s)
   const g = await handoff.gitState(r)
   ok(/keep its files in another folder/.test(g?.unread || ''), 'a handover says its changes weren\'t read', g)
@@ -775,7 +777,7 @@ await part('a nested repository or a submodule\'s own settings during status and
   ok(st.ok, 'status of a folder with a repository inside it: read', st)
   ok(!ranSince(M).length, 'its filter didn\'t run (files(), status) (poc1)', kinds(M))
   touch(a.s)
-  await places.gitSummary([`${a.p}${path.sep}${path.sep}`])
+  await summary([`${a.p}${path.sep}${path.sep}`])
   ok(!ranSince(M).length, 'the folder summary: the same (poc1)', kinds(M))
   touch(a.s)
   const ch = await files.gitStatus(a.p)

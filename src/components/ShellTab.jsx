@@ -7,7 +7,8 @@ import { FilesView, ChangesView, PreviewView } from '../lazy.jsx'
 import { PaneHeader, usePersisted, useWidth } from './layout.jsx'
 import { BesideButtons, BesideSplit, useBeside } from './Beside.jsx'
 import { isBeside } from './besideStore.js'
-import { api, openInTerminal, usePoll } from '../api.js'
+import { api, openInTerminal } from '../api.js'
+import { useFolders, useFolderShown } from '../folders.js'
 import disposeTerm from '../disposeTerm.js'
 import gpu from '../termGpu.js'
 import { termFamily } from '../termFont.js'
@@ -112,7 +113,7 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr, onBack }) 
   const setView = (v) => { if (!sides) setKept(v); else if (isBeside(v)) besides.open(v); else if (besides.over) besides.close() }
   // (Left on one of them by an older version: beside.)
   useLayoutEffect(() => { if (sides && isBeside(kept)) { besides.open(kept); setKept('panes') } }, [sides]) // eslint-disable-line react-hooks/exhaustive-deps
-  const places = usePoll('/folders', 15000, { quiet: 60000 })
+  const folderOf = useFolders()
   const paneRef = useRef(null)
   // Another view (the file viewer's "Show the app") asking to switch.
   useEffect(() => {
@@ -132,6 +133,7 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr, onBack }) 
   const cw = useMemo(() => charRatio(family), [family])
   const sel = panes.find((p) => p.paneId === selId) || panes[0]
   const single = panes.length === 1
+  useFolderShown(sel?.paneId, sel?.cwd, paneRef)
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), 2500); return () => clearTimeout(t) }, [flash])
   useEffect(() => { if (zoom && !panes.some((p) => p.paneId === zoom)) setZoom(null) }, [panes, zoom])
 
@@ -171,7 +173,7 @@ export default function ShellTab({ tab, controls = {}, onOpenInHerdr, onBack }) 
     <section ref={paneRef} className={`pane console shell-tab ${controls.minimized ? 'is-min' : ''}`} aria-label={t('{name} tab', { name: tab.label })}>
       <PaneHeader icon="terminal" title={tab.label || t('shell')} subtitle={single ? `${tab.workspace} · ${home(sel.cwd)}` : `${tab.workspace} · ${t('{n} panes', { n: panes.length })} · ${home(sel.cwd)}`} {...controls}
         leading={onBack && <button className="win-btn back" onClick={onBack} aria-label={t('Back')}><Icon name="chevron" size={16} className="flip" /></button>}>
-        {sides ? !controls.minimized && <BesideButtons b={besides} all views={['changes', 'files', 'preview'].map((id) => VIEWS.find(([v]) => v === id))} n={places.data?.[sel.cwd]?.dirty || 0} /> : (
+        {sides ? !controls.minimized && <BesideButtons b={besides} all views={['changes', 'files', 'preview'].map((id) => VIEWS.find(([v]) => v === id))} n={folderOf(sel.cwd)?.dirty || 0} /> : (
           <div className="seg" role="tablist">
             {VIEWS.map(([id, icon, label]) => (
               <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => setView(id)} title={label}><Icon name={icon} size={14} /><span>{label}</span></button>

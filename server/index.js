@@ -2181,7 +2181,12 @@ app.get('/api/agents/:pane/find', wrap(async (req) => ({ files: await files.find
 // A file named in the agent's chat, found where it is (filelinks.js): as written, in its folder, in
 // the folders its conversation worked in, or by a search below its folder. Only ever inside its folder.
 app.get('/api/agents/:pane/locate', wrap(async (req) => fileLinks.locate(await rootOf(req.params.pane), await findAgent(req.params.pane).catch(() => null), String(req.query.path || '').slice(0, 1000))))
-app.get('/api/agents/:pane/git', wrap(async (req) => files.gitStatus(await rootOf(req.params.pane))))
+app.get('/api/agents/:pane/git', wrap(async (req) => {
+  const root = await rootOf(req.params.pane)
+  const st = await files.gitStatus(root)
+  await places.sawChanges(root, st)
+  return st
+}))
 app.post('/api/agents/:pane/discard', wrap(async (req) => {
   const root = await rootOf(req.params.pane)
   const rel = String(req.body?.path || '')
@@ -3235,8 +3240,12 @@ issues.startWatching()
 
 // Each agent's folder: its branch and how many files changed, for the sidebar and the agents' headers.
 // (Not /api/places: that's Files' Places, above, which answered first from 3.8.2 on, so neither showed.)
-app.get('/api/folders', wrap(async () => {
-  return places.gitSummary(((await rt.fleet()).panes || []).map((p) => p.cwd))
+// of: the agents and terminals a window has on screen, by pane; back=1: it was just come back to.
+app.get('/api/folders', wrap(async (req) => {
+  const of = new Set(String(req.query.of || '').split(',').filter(Boolean))
+  if (!of.size) return { folders: {}, later: false }
+  const at = (id) => lastFleet?.agents?.find((a) => a.paneId === id)
+  return places.folders(((await rt.fleet()).panes || []).filter((p) => of.has(p.paneId)).map((p) => ({ id: p.paneId, cwd: p.cwd, working: at(p.paneId)?.status === 'working' })), { back: req.query.back === '1' })
 }))
 app.get('/api/dirs', wrap((req) => places.completeDir(req.query.q)))
 app.get('/api/agent-kinds', wrap(() => installed()))

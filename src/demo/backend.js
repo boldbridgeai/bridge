@@ -553,7 +553,7 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/runtime-theme', () => ({}))
   on('GET', '/version', () => ({ version, build: 'demo', bundled: false }))
   on('GET', '/previews', () => ({ ...Object.fromEntries([...S.agents.values()].map((a) => [a.paneId, preview(a)])), ...cloud.previews() }))
-  on('GET', '/folders', () => places())
+  on('GET', '/folders', ({ query }) => { const all = places(); const of = String(query?.get?.('of') ?? query?.of ?? '').split(','); return { folders: Object.fromEntries([...S.agents.values(), ...S.shells.values()].filter((x) => of.includes(x.paneId)).map((x) => [x.paneId, all[x.cwd] ?? null])), later: false } })
   on('GET', '/panes', () => ({ panes: panes() }))
   on('GET', '/agent-kinds', () => F.kinds())
   on('GET', '/agents/catalog', () => F.catalog())
