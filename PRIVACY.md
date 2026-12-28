@@ -178,9 +178,10 @@ and it goes with the meeting when that's deleted, or on its own with Delete vide
 
 What you delete from your meetings (a meeting, its video, a picture or a file in it) is kept on your
 computer for 30 days, in Recently Deleted (at the end of Meetings, and in Settings › Account &
-Backup), so a mistake can be put back; then it goes from the disk by itself. Delete Now there takes
-one off the disk at once, and Delete All Now everything there. Meanwhile it's in
-`~/.bridge-ai/meetings/.trash`, readable by you only, and used for nothing: it isn't in lists, search,
+Backup), so a mistake can be put back; then it goes from the disk by itself. Delete Now there,
+pressed again as Delete for Good, takes one off the disk at once, and Delete All Now everything
+there. Meanwhile it's in `~/.bridge-ai/meetings/.trash`, readable by you only, and used for nothing:
+it isn't in lists, search,
 Insights, questions about your meetings, what agents and Chief of Staff read, Bridge AI Sync or a
 backup, and only you see it, in the app or on a phone kept with this computer. Bridge AI starting is
 when what's past its 30 days goes, and every six hours while it runs. Elsewhere, a whiteboard you

@@ -471,7 +471,24 @@ try {
     await shot(p, `${tag}undo-list`)
     await p.locator('.rd-row', { hasText: 'Vendor call' }).locator('.btn').click()
     ok(await saidNote(p, /Vendor call is back/) && fs.existsSync(dirOf(gone[1])), 'Restore', await note(p).innerText().catch(() => null))
-    await p.locator('.rd-row', { hasText: 'Interview' }).locator('.rd-now').click()
+    // Delete Now, twice: Delete for Good is where it was, and nothing goes until it's pressed.
+    const now = p.locator('.rd-row', { hasText: 'Interview' }).locator('.rd-now')
+    const reads = async (re, ms = 2000) => !!(await until(async () => re.test(await now.innerText()), ms, 40))
+    const at0 = await now.boundingBox(), kept0 = (await bin()).length
+    await now.click()
+    ok(await reads(/^Delete for Good$/) && JSON.stringify(await now.boundingBox()) === JSON.stringify(at0) && /for good/.test(await now.getAttribute('aria-label')), 'Delete Now, pressed once: Delete for Good in the same place, the same size', [at0, await now.boundingBox(), await now.innerText()])
+    await shot(p, `${tag}undo-sure`)
+    await p.locator('.rd-head p').click()
+    ok(await reads(/^Delete Now$/), 'a press elsewhere puts it back')
+    await now.click(); await reads(/for Good/); await p.keyboard.press('Escape')
+    ok(await reads(/^Delete Now$/), 'Esc too')
+    await now.click()
+    ok(await reads(/for Good/) && await reads(/^Delete Now$/, 8000), 'and waiting a few seconds')
+    await now.dblclick()
+    await sleep(500)
+    ok(await reads(/for Good/) && (await bin()).length === kept0, 'a double click is one press: nothing is deleted')
+    ok((await bin()).some((x) => x.title === 'Interview with a candidate'), 'after all of that it is still there')
+    await now.click()
     ok(await saidNote(p, /deleted for good/) && (await bin()).length === 2 && !fs.existsSync(dirOf(gone[0])), 'Delete Now')
     // Settings, and found in ⌘K by what someone would look for.
     for (const w of ['deleted', 'trash', 'undo', 'restore', 'recover']) {
@@ -519,6 +536,19 @@ try {
       const f = await phoneFaults(x.p, '.rd')
       ok(!f.wider && !f.small && !f.past && !f.covered && !(await spills(x.p, '.rd')).length, `phone ${width} ${mode}: Recently Deleted fits, and its buttons are big enough`, [f, await spills(x.p, '.rd')])
       await shot(x.p, `${tag}${at}-list`)
+      const one = x.p.locator('.rd-row').last().locator('.rd-now')
+      const was = await one.boundingBox(), n = (await bin()).length
+      await one.tap()
+      ok(await until(async () => /^Delete for Good$/.test(await one.innerText()), 2000, 40) && JSON.stringify(await one.boundingBox()) === JSON.stringify(was) && was.height >= 40, `phone ${width} ${mode}: Delete Now tapped once is Delete for Good in the same place`, [was, await one.boundingBox()])
+      const g = await phoneFaults(x.p, '.rd')
+      ok(!g.wider && !g.small && !g.past && !g.covered && !(await spills(x.p, '.rd')).length, `phone ${width} ${mode}: and it still fits`, [g, await spills(x.p, '.rd')])
+      await shot(x.p, `${tag}${at}-sure`)
+      await x.p.locator('.rd-head p').tap()
+      ok(await until(async () => /^Delete Now$/.test(await one.innerText()), 2000, 40) && (await bin()).length === n, `phone ${width} ${mode}: a tap elsewhere puts it back, nothing deleted`)
+      if (width === 320) {
+        await one.tap(); await sleep(700); await one.tap()
+        ok(await until(async () => (await bin()).length === n - 1, 6000, 60), 'phone 320: tapped twice, it is deleted for good')
+      }
       await x.p.locator('.mt-places button', { hasText: 'All' }).first().click()
       await x.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id } })), REVIEW)
       await x.p.locator('.mt-page').waitFor({ timeout: 10000 })

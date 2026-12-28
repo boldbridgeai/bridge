@@ -15,8 +15,13 @@
 .rd-what b { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rd-what .small { overflow-wrap: anywhere; }
 .rd-acts { flex: none; display: flex; align-items: center; gap: 10px; }
-.rd-now { min-height: 28px; padding: 0 8px; color: var(--ink-2); }
+/* Both its names in one cell, one of them showing, so the second is where the first was and nothing moves. */
+.rd-now { display: grid; align-items: center; justify-items: center; min-height: 28px; padding: 0 8px; color: var(--ink-2); white-space: nowrap; }
+.rd-now > span { grid-area: 1 / 1; }
+.rd-now > span + span { font-weight: 550; }
+.rd-now > span[aria-hidden="true"] { visibility: hidden; }
 .rd-now:hover { color: var(--critical); }
+.rd-now.sure { color: var(--critical); background: color-mix(in srgb, var(--critical) 12%, transparent); }
 /* The sidebar's way there, after Archived. */
 .rm-deleted { color: var(--ink-3); }
 @media (max-width: 640px) {

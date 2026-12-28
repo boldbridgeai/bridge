@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { usePoll, fmtRelative } from '../../api.js'
 import { t, tx } from '../../i18n/index.js'
@@ -12,6 +12,7 @@ import './trash.css'
 // Recently Deleted (server/trash.js): what you deleted, newest first, kept 30 days: what it is, when
 // it was deleted, how much room it takes and how long it's kept, with Restore, Delete Now and Delete
 // All Now. At the end of Meetings (kinds: its own) and in Settings › Account & Backup (all of it).
+// Delete Now is pressed twice (DeleteNow), as nothing brings it back; Delete All Now asks.
 // Only you see it (the Bridge AI app, or a phone kept there): elsewhere it says where.
 
 const KINDS = {
@@ -23,6 +24,35 @@ const KINDS = {
 export const MEETING_KINDS = ['meeting', 'video', 'picture', 'file']
 const ago = (iso) => (Date.now() - Date.parse(iso) < 60_000 ? t('just now') : fmtRelative(iso))
 const left = (iso) => { const n = Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 864e5)); return n <= 1 ? t('kept 1 more day') : t('kept {n} more days', { n }) }
+
+// Delete Now, then Delete for Good in its place for a few seconds: the second press does it. Waiting,
+// pressing anywhere else, Esc or leaving it puts it back. A double click or a held key is one press.
+const SURE_MS = 5000
+const TWICE_MS = 500
+function DeleteNow({ name, disabled, onDelete }) {
+  const [sure, setSure] = useState(0) // when it was first pressed
+  const btn = useRef(null)
+  useEffect(() => {
+    if (!sure) return undefined
+    const back = () => setSure(0)
+    const press = (e) => { if (!btn.current?.contains(e.target)) back() }
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); back() } }
+    const tm = setTimeout(back, SURE_MS)
+    window.addEventListener('pointerdown', press, true)
+    window.addEventListener('keydown', key, true)
+    return () => { clearTimeout(tm); window.removeEventListener('pointerdown', press, true); window.removeEventListener('keydown', key, true) }
+  }, [sure])
+  const click = () => {
+    if (!sure) setSure(Date.now())
+    else if (Date.now() - sure >= TWICE_MS) { setSure(0); onDelete() }
+  }
+  return (
+    <button ref={btn} type="button" className={`ghost-btn rd-now${sure ? ' sure' : ''}`} disabled={disabled} onClick={click} onBlur={() => setSure(0)}
+      onKeyDown={(e) => { if (e.repeat) e.preventDefault() }} aria-label={sure ? t('Delete {title} for good', { title: name }) : t('Delete {title} now', { title: name })}>
+      <span aria-hidden={!!sure}>{t('Delete Now')}</span><span aria-hidden={!sure}>{t('Delete for Good')}</span>
+    </button>
+  )
+}
 
 export default function RecentlyDeleted({ kinds = null }) {
   const { data, error } = usePoll('/trash', 10_000)
@@ -69,7 +99,7 @@ export default function RecentlyDeleted({ kinds = null }) {
               </span>
               <span className="rd-acts">
                 <button type="button" className="btn small" disabled={!!busy} onClick={() => restore(x)} aria-label={t('Restore {title}', { title: nameOf(x) })}><Icon name={busy === x.id ? 'refresh' : 'undo'} size={12} className={busy === x.id ? 'spin' : ''} /> {t('Restore')}</button>
-                <button type="button" className="ghost-btn rd-now" disabled={!!busy} onClick={() => run(x.id, async () => { await deleteKept({ ids: [x.id] }); say(t('{title} is deleted for good.', { title: nameOf(x) })) })} aria-label={t('Delete {title} now', { title: nameOf(x) })}>{t('Delete Now')}</button>
+                <DeleteNow name={nameOf(x)} disabled={!!busy} onDelete={() => run(x.id, async () => { await deleteKept({ ids: [x.id] }); say(t('{title} is deleted for good.', { title: nameOf(x) })) })} />
               </span>
             </li>
           ))}
