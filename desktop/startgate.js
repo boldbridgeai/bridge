@@ -8,10 +8,11 @@
 // is let through (-psn_…, -NS…, -Apple…). The same for the environment: Chromium's and Electron's
 // logging (ELECTRON_ENABLE_LOGGING, ELECTRON_LOG_FILE), Node's proxy (NODE_USE_ENV_PROXY), on Linux a
 // proxy Chromium takes from it (http_proxy, https_proxy, all_proxy, no_proxy, either case), and every
-// BRIDGE_ setting but three: BRIDGE_HOME (a data folder of its own, so a second copy runs beside your
+// BRIDGE_ setting but four: BRIDGE_HOME (a data folder of its own, so a second copy runs beside your
 // usual one, with a profile, keys and server of its own, nothing of yours), BRIDGE_PORT (the port
-// that copy's server is at, which it proves itself at like any) and BRIDGE_TELEMETRY (a "no" to usage
-// stats and crash reports, which can only turn them off). The rest (another copy of the code,
+// that copy's server is at, which it proves itself at like any), BRIDGE_TELEMETRY (a "no" to usage
+// stats and crash reports, which can only turn them off) and BRIDGE_NET_CA_CERTS (NODE_EXTRA_CA_CERTS,
+// your network's certificates, as the Mac app's main executable passes it on: cacerts.js). The rest (another copy of the code,
 // development mode, the tests' stand-ins and dry runs, other helpers) are for a copy run from source.
 // The installers' own settings (install.sh, install.ps1: which version, which folder, don't open it,
 // a local archive or mirror) and the bundled server's own internal lockdown/pipe settings (which an
@@ -29,7 +30,7 @@ const path = require('node:path')
 const SMOKE_ID = 'dev.bridge-ai.smoke'
 const OS_ADDED = { darwin: [/^-psn_/, /^-NS[A-Za-z]/, /^-Apple[A-Za-z]/] }
 const ENV = ['ELECTRON_ENABLE_LOGGING', 'ELECTRON_LOG_FILE', 'NODE_USE_ENV_PROXY']
-const BRIDGE_OK = ['BRIDGE_HOME', 'BRIDGE_PORT', 'BRIDGE_TELEMETRY']
+const BRIDGE_OK = ['BRIDGE_HOME', 'BRIDGE_PORT', 'BRIDGE_TELEMETRY', 'BRIDGE_NET_CA_CERTS']
 // The installers' own (install.sh, install.ps1), which an update's reopen carries: dropped, not refused.
 const INSTALLER = ['BRIDGE_VERSION', 'BRIDGE_APP_DIR', 'BRIDGE_NO_OPEN', 'BRIDGE_ZIP', 'BRIDGE_FILE', 'BRIDGE_EXE', 'BRIDGE_MACOS', 'BRIDGE_RELEASES']
 // The bundled server's own lockdown and pipe settings, never read by the app's main process (main.js

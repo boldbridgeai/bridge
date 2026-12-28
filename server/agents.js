@@ -95,6 +95,7 @@ import { fileURLToPath } from 'node:url'
 import { IS_WIN, withNodeShim, nodeShimDir, dataFile, cacheFile, ensureDir, brewInstall, writeFileAtomic } from './paths.js'
 import { hiddenAgent } from './labs.js'
 import * as groks from './groks.js'
+import * as netCerts from './netcerts.js'
 import { readOwn, partsOf, isOwn } from '../shared/ownagents.js'
 import { catalog as modelCatalog } from '../shared/model-catalog.js'
 
@@ -588,7 +589,10 @@ export function loginPath() {
   if (loginPathCache) return loginPathCache
   loginPathCache = new Promise((resolve) => {
     // Interactive login shell, like a terminal window, so PATH set in .zshrc/.bashrc (nvm, say) counts.
-    execFile(process.env.SHELL || '/bin/sh', ['-lic', 'printf "%s" "$PATH"'], { timeout: 8000 }, (err, out) => {
+    // (And your network's certificates, when it sets them: netcerts.js. printenv, as asking for one that
+    // isn't set by its name is an error in some shells.)
+    execFile(process.env.SHELL || '/bin/sh', ['-lic', 'printf "\\n%s=" NODE_EXTRA_CA_CERTS; printenv NODE_EXTRA_CA_CERTS; printf "\\n%s" "$PATH"'], { timeout: 8000 }, (err, out) => {
+      if (!err) netCerts.fromShell(/\nNODE_EXTRA_CA_CERTS=([^\n]+)\n\n[^\n]*$/.exec(out)?.[1])
       // Plus the usual folders: agents' own installers put them in ~/.local/bin, which a new Mac's
       // shell doesn't list until you add it.
       if (!err && out) return resolve(withNodeShim([...new Set([...out.trim().split('\n').pop().split(path.delimiter), ...USUAL_DIRS])].join(path.delimiter)))

@@ -23,9 +23,10 @@
 //     /api/sync/meetings…, GET /api/sync/dictations/<day>, POST /api/sync/status), and with Memory
 //     in Your Vault reading kept memory and proposing changes to it (GET /api/sync/memory…, POST
 //     /api/sync/proposals), the request marked as the plugin's (req.bySync);
-//   - the cookie made from the key: a window of the desktop app (its main process sets it before
-//     any window opens), or a browser tab let in by a one-time link (below), your phone's through
-//     Tailscale too (Use on your phone: the code Settings shows holds one).
+//   - the cookie made from the key: a browser tab let in by a one-time link (below), your phone's
+//     through Tailscale too (Use on your phone: the code Settings shows holds one). Or a window of the
+//     desktop app's, whose cookie is made from the secret of this start (launch: the app sets it once
+//     this server has proved itself), and is nothing to any other start.
 // Tailscale saying who's asking never lets anyone in: it passes requests on to 127.0.0.1, where any
 // program on this computer can send the same headers (guard.js only turns away someone else).
 // Public on purpose, with no key: the app's built files (its code, styles and pictures, the same for
@@ -52,7 +53,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { cookieName, cookieValue, agentKeyOf, same } from './apitoken.js'
+import { cookieName, cookieValue, startCookie, agentKeyOf, same } from './apitoken.js'
 import { placeEn } from '../shared/places.js'
 import { makeOpenLinks, PAGE_STYLE } from './openfile.js'
 
@@ -84,13 +85,14 @@ export function builtFile(ui, p) {
 // syncKey(key): whether it's Bridge AI Sync's (obsidian.js keyOk).
 // pageDevice(req): a paired phone's own session, as the relay runs it here with its proof
 // (relayproof.js), for req.viaPage.
+// launch(): the secret of this start, when the desktop app started it (appkeys.js), or null.
 // helperKey(key): the live helper that key is (delegate.js byKey): { id, role, project } or null.
 //
 // req.viaPage: the request comes from Bridge AI's own page, as only a person uses it: a window or a
 // browser tab let in (its cookie, with no key beside it) or a paired phone (pageDevice). Never a
 // program with a key: the Chief of Staff's bin/bridge, the agents' key, a helper's, Bridge AI Sync's,
 // MCP, the CLI. What only you may do (keeping, editing or dropping memory: projmemory.js) asks for it.
-export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null, pageDevice = () => false, helperKey = null }) {
+export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey = null, syncKey = null, pageDevice = () => false, helperKey = null, launch = () => null }) {
   const NAME = cookieName(port)
   const codes = new Map() // code -> { until, to }
   const files = makeOpenLinks()
@@ -102,7 +104,8 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
     }
     return null
   }
-  const keyed = (req) => same(bearer(req), token()) || same(cookieOf(req), cookieValue(token()))
+  const cookied = (req) => { const c = cookieOf(req); return same(c, cookieValue(token())) || (!!launch() && same(c, startCookie(launch()))) }
+  const keyed = (req) => same(bearer(req), token()) || cookied(req)
   const allowed = (req) => keyed(req)
   // The agents' key (agentnote.js): only adding a pointer, finding pointers, searching the manual,
   // proposing to project memory and finding its kept notes, the request marked as an agent's
@@ -196,7 +199,7 @@ export function makeAuth({ port, token, ui, viaTailnet = () => false, screenKey 
     if (allowed(req)) {
       // (Worked out only when a route asks: most never do.)
       let page
-      Object.defineProperty(req, 'viaPage', { configurable: true, get: () => { if (page === undefined) { const key = bearer(req); page = key == null ? same(cookieOf(req), cookieValue(token())) : same(key, token()) && !!pageDevice(req) } return page } })
+      Object.defineProperty(req, 'viaPage', { configurable: true, get: () => { if (page === undefined) { const key = bearer(req); page = key == null ? cookied(req) : same(key, token()) && !!pageDevice(req) } return page } })
       return next()
     }
     if (isPublic(req)) return next()

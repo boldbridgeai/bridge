@@ -4,6 +4,7 @@
 // (appkeys.js).
 import { listed } from './lockdown.js'
 import { appKeys } from './appkeys.js'
+import './netcerts.js'
 import { servePage, noScriptsFromApi } from './builtpage.js'
 import * as frames from './frames.js'
 import * as webPics from './webpics.js'
@@ -427,7 +428,7 @@ localKey()
 obsidian.apply(cfg, { port: cfg.port })
 // (A paired phone's own session through the relay, proven, counts as Bridge AI's page: req.viaPage.)
 const phoneSession = (req) => { const id = provenDevice(req); const d = id ? relay.deviceOf(id) : null; return !!d && d.kind !== 'computer' }
-const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk, pageDevice: phoneSession, helperKey: (k) => delegate.byKey(k) })
+const auth = makeAuth({ port: cfg.port, token: localKey, ui: () => UI_DIR, viaTailnet: guard.viaTailnet, screenKey: screenTools.keyLevel, syncKey: obsidian.keyOk, pageDevice: phoneSession, helperKey: (k) => delegate.byKey(k), launch: () => appKeys().launch })
 // Another of your computers' pages, each at a port of its own here, and what they may ask of this one.
 const pages = machinePages.make({
   port: cfg.port, host: cfg.host, thisName: () => relay.thisName(), linked: () => machines.list().filter((m) => m.state === 'linked'),
@@ -7894,7 +7895,7 @@ app.get('/api/updates/auto', wrap(() => updates.autoView()))
 // (bots' runs too: fleetView unfiltered, as /api/fleet?all=1), a meeting recording, dictation being
 // heard, and the server's own long jobs (tools running, Make Smaller, meeting exports, copies going or
 // coming). The desktop app asks before it starts again a server it found without the screen tools'
-// pipe (desktop/main.js replacePipeless), and leaves it running while anything here would be cut.
+// pipe (desktop/main.js pipelessServer), and leaves it running while anything here would be cut.
 app.get('/api/system/busy', wrap(async () => {
   const f = await fleetView().catch(() => null)
   const jobs = { tools: tools.active().running.length, smaller: meetShrink.running(), exports: meetExport.runningNow(), copies: transfers.goingNow(),
@@ -8001,7 +8002,7 @@ async function servedUi() {
 // With Bots on and a bot made, each bot's connection too, asked on this computer (the Docker image's health check
 // says it): its name and whether it's connected, and why not. And, asked on this computer, which
 // build this is (bundled, build), for the desktop app to tell an older one of its own before it
-// sends this server its key (desktop/main.js replaceStale).
+// sends this server its key (desktop/main.js olderServer).
 const localAsk = (req) => !req.headers['x-bridge-relay'] && !guard.viaTailnet(req) && /^(::1|127\.\d+\.\d+\.\d+|::ffff:127\.\d+\.\d+\.\d+)$/.test(String(req.socket?.remoteAddress || ''))
 app.get('/api/health', (req, res) => res.json({
   ok: true, app: 'Bridge AI', version: VERSION, in: auth.allowed(req),
@@ -10954,6 +10955,9 @@ server.listen(cfg.port, cfg.host, () => {
 // (With a bot connected, its Slack app says it's offline on its Home tab first, as far as it gets
 // in a moment; otherwise it stops at once, as it always did.)
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+  // Asked to end, so not to be started again: the pid file the desktop app starts it again by goes with
+  // it, when it's this server's own (desktop/main.js pidFile; a crash leaves it).
+  process.once('exit', () => { try { if (Number(fs.readFileSync(cacheFile('server.pid'), 'utf8')) === process.pid) fs.rmSync(cacheFile('server.pid')) } catch { /* none */ } })
   meetShrink.stopAll() // (an encoder making a video smaller: stopped, the original as it was)
   const over = rt.shutdown?.({ keep: cfg.keepAgents !== false })
   const live = botsStore.list().map((b) => desk.channel(b.id)).filter((ch) => ch?.state().state === 'connected')

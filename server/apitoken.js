@@ -50,6 +50,8 @@ export const localKey = () => mine || (mine = ensureToken())
 // The cookie a browser keeps for this server: named for its port, as cookies are kept per address
 // and not per port (a second Bridge AI on another port keeps its own).
 export const cookieName = (port) => `bridge-ai-${port}`
+// (The desktop app's windows: one for this start of the server only, desktop/apitoken.js startCookie.)
+export const startCookie = (launch) => crypto.createHmac('sha256', String(launch)).update('bridge-ai window cookie').digest('base64url')
 export const cookieValue = (token) => crypto.createHmac('sha256', String(token)).update('bridge-ai browser').digest('base64url')
 // The agents' key (agentnote.js, agentcli.mjs): made from the key, and good only for what an agent
 // you start may do with Bridge AI: add a pointer, find pointers, search the manual, and (3.30.0)

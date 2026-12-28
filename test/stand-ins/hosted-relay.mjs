@@ -5,7 +5,9 @@
 // and takes that as localhost too), so a computer's address is <id>.localhost. Relay tokens are
 // checked with ACCOUNTS_PUBLIC_KEY (the harness's test key), and ACCOUNTS_URL is the accounts
 // stand-in, which the ACCOUNTS binding reaches through its Relay entrypoint (stand-ins/accounts.mjs,
-// /_test/relay/...).
+// /_test/relay/...). Messages that come at once are handed to a Hub at once: Cloudflare hands them on
+// one at a time, and holds them while the Hub saves something, so what goes through in order here
+// does there.
 //   node hosted-relay.mjs <port> [its settings as JSON, e.g. '{"MAX_ACCOUNTS":"1"}']
 //   POST /_test/vars   more settings (JSON), from then on
 //   POST /_test/down   computers' addresses can't be reached (each connection dropped), as with no

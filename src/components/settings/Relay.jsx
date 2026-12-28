@@ -10,6 +10,7 @@ import { canScan, scan } from '../../scan.js'
 import { t, tn, tx, locale } from '../../i18n/index.js'
 import { Advanced, More } from './Advanced.jsx'
 import { Failure } from '../ReportThis.jsx'
+import NetworkCerts from './NetworkCerts.jsx'
 
 // Settings › Account & Devices › Phone, "From anywhere": your own relay on your Cloudflare account
 // (server/relay.js). Optional: Bridge AI works the same without it.
@@ -149,6 +150,7 @@ export default function Relay({ way, setWay, onOffer }) {
       <section className="st-sec" data-setting="relay">
         <h4>{t('From anywhere')}</h4>
         <p className="muted small"><Icon name="check" size={12} /> {st.hosted ? t('This phone is connected to your computer through Bridge AI\'s relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.') : t('This phone is connected to your computer through your own relay, end-to-end encrypted. To add or remove phones, use Bridge AI on the computer.')}</p>
+        <NetworkCerts c={st.certificates} />
         {phoneComputers() && <Computers />}
       </section>
     )
@@ -198,6 +200,7 @@ export default function Relay({ way, setWay, onOffer }) {
       <section className="st-sec" data-setting="relay">
         <h4>{t('Use Bridge AI on your phone')}</h4>
         <p className="muted small">{st.configured ? t('Pick how your phone reaches this computer when you\'re away from it. Moving to another relay keeps your phones paired: they follow this computer there by themselves, with no need to stop using this one first.') : t('Pick how your phone reaches this computer when you\'re away from it.')}</p>
+        <NetworkCerts c={st.certificates} />
         <div className="ph-ways" role="radiogroup" aria-label={t('How your phone reaches this computer')}>
           {WAYS.map((w) => (
             <button key={w.id} type="button" role="radio" aria-checked={pick === w.id} className={`ph-way ${pick === w.id ? 'on' : ''}`} onClick={() => setWay?.(w.id)}>
@@ -248,6 +251,7 @@ export default function Relay({ way, setWay, onOffer }) {
         ? <p className="muted small">{t('End-to-end encrypted: the relay sees IP addresses and how much data passes. With the phone apps, never what you do; in a browser, the page\'s code comes from the relay.')} <More>{t('Your phone reaches this computer through a relay run by Bold Bridge, for your Bold Bridge account. Everything between them is end-to-end encrypted: the relay sees IP addresses, and when and how much data passes. With the iPhone or Android app it can\'t read the rest, since the app carries the code that does the encrypting; in a phone\'s browser that code comes from the relay. Your account has a fair-use allowance every 8 hours and each week.')}</More></p>
         : <p className="muted small">{t('On your own free Cloudflare account, end-to-end encrypted: neither the relay nor Cloudflare can read it.')} <More>{t('Your phone reaches this computer through a small relay on your own free Cloudflare account. No VPN and no app to keep running: Bridge AI connects to it whenever it\'s open. Everything between phone and computer is end-to-end encrypted, so neither the relay nor Cloudflare can read it.')}</More></p>}
 
+      <NetworkCerts c={st.certificates} />
       {!st.configured ? cloudflare : (
         <>
           <div className="st-row">
