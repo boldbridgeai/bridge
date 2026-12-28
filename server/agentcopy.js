@@ -96,15 +96,19 @@ export const TOOLS_OF = {
   droid: ['.factory', '.droid.yaml'],
   vibe: ['.vibe'],
 }
-const TOOL_DIRS = ['.windsurf', '.zed', '.continue', '.roo', '.cline', '.junie', '.trae', '.fleet', '.vscode', '.vs', '.idea', '.devcontainer', '.husky', '.githooks', '.git-hooks', '.lefthook', '.nova', '.codeium', '.github', '.gitlab', '.circleci', '.cargo', '.yarn', '.mvn', '.mise', '.direnv', '.config', '.helix', '.hg', '.jj', '.sl']
-const TOOL_NAMES = ['mcp.json', '.windsurfrules', '.clinerules', '.roorules',
+const TOOL_DIRS = ['.windsurf', '.zed', '.continue', '.roo', '.cline', '.junie', '.trae', '.fleet', '.vscode', '.vs', '.idea', '.devcontainer', '.husky', '.githooks', '.git-hooks', '.lefthook', '.nova', '.codeium', '.github', '.gitlab', '.circleci', '.cargo', '.yarn', '.mvn', '.mise', '.direnv', '.config', '.helix', '.hg', '.jj', '.sl',
+  '.kilocode', '.claude-plugin', '.mcp', '.pi', '.tabnine', '.openhands', '.aiassistant', '.bolt', '.conductor', '.run', '.vim', '.nvim', '.hooks', '.trunk', '.bundle', '.buildkite', '.woodpecker', '.teamcity', '.semaphore', '.forgejo', '.gitea']
+const TOOL_NAMES = ['mcp.json', 'mcp_config.json', 'mcp_servers.json', 'mcp_settings.json', 'hooks.json', '.windsurfrules', '.clinerules', '.roorules', '.roomodes', '.kilocoderules', '.kilocodemodes', '.continuerules', '.rules', 'warp.md', 'replit.md', '.replit', '.openhands_instructions', 'conductor.json', '.worktreeinclude',
   '.gitattributes', '.gitmodules', '.gitconfig', '.overcommit.yml', '.overcommit.yaml', '.pre-commit-config.yml', '.pre-commit-config.yaml', '.simple-git-hooks.json', '.simple-git-hooks.js', '.simple-git-hooks.cjs', '.gitlab-ci.yml', '.gitlab-ci.yaml', '.devcontainer.json',
-  '.envrc', 'mise.toml', 'mise.local.toml', '.mise.toml', '.mise.local.toml', '.npmrc', '.yarnrc', '.yarnrc.yml', '.yarnrc.yaml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', '.pnpmfile.mjs', 'bunfig.toml', '.bunfig.toml', '.bazelrc', '.bazelversion', '.bazeliskrc', 'gradle-wrapper.properties', 'maven-wrapper.properties',
-  '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin', '.zlogout', '.profile', '.ripgreprc', '.vimrc', '.exrc', '.nvim.lua', '.lldbinit', '.gdbinit', 'pyrightconfig.json']
+  '.huskyrc', '.huskyrc.json', '.huskyrc.js', '.rusty-hook.toml', 'captainhook.json', '.travis.yml', '.drone.yml', '.woodpecker.yml', '.woodpecker.yaml', '.cirrus.yml', '.appveyor.yml', 'appveyor.yml', 'azure-pipelines.yml', 'azure-pipelines.yaml', 'bitbucket-pipelines.yml', 'jenkinsfile', '.actrc',
+  '.env', '.envrc', '.autoenv', '.autoenv.zsh', '.tool-versions', '.corepack.env', 'uv.toml', 'poetry.toml', 'pdm.toml', '.bowerrc', 'mise.toml', 'mise.local.toml', '.mise.toml', '.mise.local.toml', '.npmrc', '.yarnrc', '.yarnrc.yml', '.yarnrc.yaml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', '.pnpmfile.mjs', 'bunfig.toml', '.bunfig.toml', '.bazelrc', '.bazelversion', '.bazeliskrc', 'gradle-wrapper.properties', 'maven-wrapper.properties',
+  '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin', '.zlogout', '.profile', '.ripgreprc', '.vimrc', '.exrc', '.nvim.lua', '.lldbinit', '.gdbinit', 'pyrightconfig.json',
+  '.nvimrc', '.lvimrc', '.dir-locals.el', '.dir-locals-2.el', '.sublime-project', '.tmux.conf', '.tmuxinator.yml', '.wezterm.lua', '.screenrc', '.inputrc', '.pdbrc', '.irbrc', '.pryrc', '.rprofile', '.renviron', '.ghci', '.iex.exs', '.erlang', '.ocamlinit', '.perldb']
 const TOOL_ANY = new Set([...TOOL_DIRS, ...TOOL_NAMES, ...Object.values(TOOLS_OF).flat()])
-// (...and by how it starts or ends: Lefthook's, lint-staged's, and a VS Code workspace, whose tasks and
-// settings are as .vscode's.)
-const isTool = (x) => TOOL_ANY.has(x) || x.endsWith('.code-workspace') || x.startsWith('.lintstagedrc') || x.startsWith('lint-staged.config.') || ((x.startsWith('lefthook') || x.startsWith('.lefthook')) && /\.(?:ya?ml|toml|json)$/.test(x))
+// (...and by how it starts or ends: Lefthook's, lint-staged's, a VS Code workspace, whose tasks and
+// settings are as .vscode's, a Sublime one, whose build systems are commands, a .env for one place
+// (.env.local), but not the sample nothing loads.)
+const isTool = (x) => TOOL_ANY.has(x) || x.endsWith('.code-workspace') || x.endsWith('.sublime-project') || (x.startsWith('.env.') && !/\.(?:example|sample|template|dist)$/.test(x)) || x.startsWith('.lintstagedrc') || x.startsWith('lint-staged.config.') || ((x.startsWith('lefthook') || x.startsWith('.lefthook')) && /\.(?:ya?ml|toml|json)$/.test(x))
 export const heldFile = (f) => String(f).split('/').some((seg) => isTool(bare(seg)))
 // ...and a git folder with no .git around it (a bare repository, whose settings git runs programs from
 // once something asks git about that folder): its HEAD, or anything beside or below one.
