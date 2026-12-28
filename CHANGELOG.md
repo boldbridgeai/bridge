@@ -104,6 +104,8 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 - **Settings saved as a whole file** go through the same checks as each one does in Settings.
 
 - **Fixed**: Computer Use's microphone button stopped listening as soon as the microphone was on. It listens until you press it again.
+- **Fixed**: a Bridge AI that was slow to answer as the app opened could be taken for an older one and restarted while agents worked. An older one that's recording a meeting is left until it's done.
+- **When Bridge AI's server stops by itself**, its windows send nothing to its address, their key included, until a server there has proved it's Bridge AI's. A program waiting for that address could have been sent the key.
 - **Fixed**: a long message you sent to Claude Code could be left out of ↑ in the message box, and show Claude Code's own tags in lists and search.
 ## 3.29.4
 

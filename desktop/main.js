@@ -552,7 +552,14 @@ async function startServer() {
   // Ended without being asked to, while this app runs: written down, to offer a report once it's back,
   // and started again (restartServer).
   child.on('exit', (code, signal) => {
-    if (serverChild === child) serverChild = null
+    if (serverChild === child) {
+      serverChild = null
+      // Nothing more to its address, the key least of all, until a server there proves itself: another
+      // program could have the port by now. (The feed going says so too, but it may not be connected
+      // yet. Should another of ours be there all the same, it's let in again.)
+      serverGone()
+      setTimeout(() => { if (!quitting && !serverProven()) proveServer().catch(() => {}) }, 1000).unref?.()
+    }
     if (stoppingServer) return
     const gone = crashes.fromServerExit(code, signal)
     crashes.note(gone && { ...gone, context: crashContext() }, { base: URL_BASE, data: DATA, version: app.getVersion(), fetch }).catch(() => {})
@@ -609,11 +616,13 @@ async function restartServer() {
 // to this, only from the main window's own page of that (a data: page of the app's), never from a
 // page of the server's address.
 const RESTART = splashPages.RESTART
+let endRecording = false // you clicked it: a server that records a meeting may be ended too (connect)
 function restartAsked(title) {
   if (title !== RESTART || !win || win.isDestroyed() || !win.webContents.getURL().startsWith('data:')) return
   restarts.length = 0
   win.loadURL(splash(STARTING)).catch(() => {})
-  connect().catch(() => {})
+  endRecording = true
+  connect().finally(() => { endRecording = false }).catch(() => {})
 }
 
 // Where the main window was left (window.json), or 1500 by 960 the first time: either made whole on
@@ -747,17 +756,54 @@ async function createWindow() {
 // the old one, so stop it and start this app's own. Agents carry on (in the terminal host, or in
 // herdr); with Keep agents running off (Settings › General), built-in ones resume.
 // A server you run from source (npm start) is left alone.
+// Never on a guess: one that doesn't say in time what it is isn't an older one, only slow, and one
+// that is older is asked what it's running first (cutByEnding): while a meeting records, say, or when
+// it can't say, it's left, that's written in logs/desktop.log, and it's looked at again every minute.
+let staleAgain = null
 async function replaceStale() {
   if (!BUNDLED) return
   const mine = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) } catch { return {} } })()
   const theirs = await whoAnswers()
-  if (theirs?.bundled === false || (theirs?.bundled && theirs.version === app.getVersion() && theirs.build === (mine.bridgeBuild || null))) return
+  if (!theirs || theirs.bundled === false || (theirs.bundled && theirs.version === app.getVersion() && theirs.build === (mine.bridgeBuild || null))) return
   // Only the server this app's data folder says it last started (its pid file), and only if it's the
   // app's own bundled one: never a pid that whatever answers names (it could name another copy's).
   const pid = pidFile()
   if (!bundledServer(pid)) return
+  const cut = await cutByEnding()
+  if (cut) {
+    if (!staleAgain) desktopLog(`An older Bridge AI's server (pid ${pid}) is still running: left as it is for now (${cut}), and looked at again every minute.`)
+    clearTimeout(staleAgain)
+    staleAgain = setTimeout(async () => {
+      if (quitting) return
+      await replaceStale().catch(() => {})
+      if (!(await serverUp()) && !serverChild) await (win && !win.isDestroyed() ? connect() : startServer()).catch(() => {})
+    }, 60_000)
+    staleAgain.unref?.()
+    return
+  }
   try { process.kill(pid, 'SIGTERM') } catch { return }
   for (let i = 0; i < 50 && await serverUp(); i++) await new Promise((r) => setTimeout(r, 100))
+}
+// What ending the server there would cut, in words, or null when nothing would (your agents carry on,
+// or resume). Asked with the key, so only once it has proved itself; one that can't (it was started
+// without this app's keys), or that has no such answer (before 3.28.0), is judged by its meetings on disk.
+async function cutByEnding() {
+  if (await proveServer()) {
+    const r = await fetch(`${URL_BASE}/api/system/busy`, { signal: AbortSignal.timeout(3000) }).catch(() => null)
+    const now = r?.ok ? await r.json().catch(() => null) : null
+    if (r?.status !== 404) {
+      if (!now?.jobs || typeof now.jobs !== 'object') return 'it didn\'t say in time what it\'s running'
+      return [...Object.entries(now.jobs).filter(([, n]) => !(Number(n) === 0)).map(([k, n]) => `${k} ${n}`), now.meeting ? 'a meeting recording' : null, now.dictation ? 'dictation' : null].filter(Boolean).join(', ') || null
+    }
+  } else if (!gate.wrong()) return 'it didn\'t answer in time'
+  return recordingOnDisk() ? 'a meeting recording' : null
+}
+// Whether a meeting in the data folder is being recorded, as its server last wrote it.
+function recordingOnDisk() {
+  const dir = path.join(DATA, 'meetings')
+  let ids = []
+  try { ids = fs.readdirSync(dir) } catch { return false }
+  return ids.some((id) => { try { return ['recording', 'paused'].includes(JSON.parse(fs.readFileSync(path.join(dir, id, 'meeting.json'), 'utf8')).status) } catch { return false } })
 }
 // Who answers at the app's address, as it says itself (its version, whether it's a built app's):
 // /api/health, which needs no key (none goes there before the server proves itself).
@@ -1494,7 +1540,11 @@ async function connect() {
   if (BUNDLED && !rootOk && !(await checkRoot())) { tryLater('wasn\'t started: its own files didn\'t check out'); startFailed('fail.start.changed', 'Its own files didn\'t check out'); return win.loadURL(splash(CHANGED())) }
   // Never in the way of opening: if the check fails, use whatever server is there.
   if (await serverUp()) await replaceStale().catch(() => {})
-  if (await serverUp() && BUNDLED && !(await proveServer())) await replaceUnproven().catch(() => {})
+  if (await serverUp() && BUNDLED && !(await proveServer())) {
+    // (While a meeting records there it's left, and the window says so, until you ask with Restart.)
+    if (!endRecording && gate.wrong() && recordingOnDisk() && bundledServer(pidFile())) return win.loadURL(splash(`Bridge AI's server from an earlier start is still recording a meeting, so it wasn't ended.<br>Restart once the meeting is over, or now: it's kept up to here.<br>${RESTART_BUTTON()}`))
+    await replaceUnproven().catch(() => {})
+  }
   // (One it didn't start this run, proven: started again with the screen tools' pipe when it may be.)
   if (await serverUp() && BUNDLED && serverProven()) await replacePipeless().catch(() => {})
   // (A server this app can't prove it started, on the address it uses: its page isn't shown here.)
