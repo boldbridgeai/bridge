@@ -183,8 +183,9 @@ one off the disk at once, and Delete All Now everything there. Meanwhile it's in
 `~/.bridge-ai/meetings/.trash`, readable by you only, and used for nothing: it isn't in lists, search,
 Insights, questions about your meetings, what agents and Chief of Staff read, Bridge AI Sync or a
 backup, and only you see it, in the app or on a phone kept with this computer. Bridge AI starting is
-when what's past its 30 days goes, and every six hours while it runs. Everything else you delete goes
-at once, as each part of this page says: dictations, your record of use, keys, sign-ins and devices.
+when what's past its 30 days goes, and every six hours while it runs. Elsewhere, a whiteboard you
+delete stays in the `.trash` folder beside your boards until you empty it, and a memory note you drop
+is kept 30 days. Dictations, your record of use, keys, sign-ins and devices go from the disk at once.
 
 Export… (Meetings, when you ask) writes the meetings you pick, or a folder's, into one zip or one
 document in your notes folder, on your computer: their summaries, transcripts, notes, pictures, and,
