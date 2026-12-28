@@ -10,8 +10,8 @@
 //     its meetings (how many and their hours), none with Meeting Insights off; no work week.
 //   One click from the sidebar: its row opens Insights; ⌘K's Insights and Monday's notification's
 //     link (?insights=week) open it too; Today has no Insights card any more.
-//   The page (its Overview in full: insights-you.mjs): the headline and the numbers, agents and
-//     meetings; Kept in Memory, under More, the week's kept decisions, closed open items and new rules
+//   The page (its Overview in full: insights-you.mjs): with too little to say anything of, a line that
+//     says when there will be; the numbers, agents and meetings; Kept in Memory, under More, the week's kept decisions, closed open items and new rules
 //     by project (never a proposal), each opening its note in Memory; the write-up, under More too;
 //     the Meetings tab, Meeting Insights, opened at by ⌘K's Meeting Insights, Home's Meeting Insights
 //     tile and ?insights=meetings, and saying where to turn it on while it's off.
@@ -33,10 +33,14 @@ import os from 'node:os'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { startKit, checks, until, browser, page, shot, phoneFaults, tapPlace, withoutCutOff, ROOT } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page as openPage, shot, phoneFaults, tapPlace, withoutCutOff, testClock, ROOT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('insights-ui')
 
+// A Wednesday afternoon, for the server and the pages both. (BRIDGE_TEST_CLOCK="YYYY-MM-DD HH:MM": another.)
+const clock = testClock(process.env.BRIDGE_TEST_CLOCK || '2026-12-16 15:40')
+clock.here()
+const page = (b, url, o = {}) => openPage(b, url, { ...o, before: (ctx) => clock.install(ctx) })
 // Local days and times, as the server counts them.
 const NOW = new Date()
 const monday = (() => { const d = new Date(NOW); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d })()
@@ -61,13 +65,11 @@ const codexLog = (home, project, start, replies) => {
   fs.writeFileSync(path.join(dir, `rollout-${start.toISOString().slice(0, 19).replace(/:/g, '-')}-${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
 }
 // Last week: Tuesday 10:00, 2 h of Claude Code in acme-billing; Thursday 14:00, 1 h of Codex in
-// secret-launch. This week: 20 minutes of Claude Code in acme-billing, ending now (on a Monday
-// just after midnight that's partly last week's, so this week's checks wait for 00:30).
-const thisWeekToo = +NOW - +monday > 30 * 60000
+// secret-launch. This week: 20 minutes of Claude Code in acme-billing, ending now.
 const seed = (home) => {
   claudeLog(home, 'acme-billing', at(monday, -6, 10), 30)
   codexLog(home, 'secret-launch', at(monday, -4, 14), 15)
-  if (thisWeekToo) claudeLog(home, 'acme-billing', new Date(+NOW - 21 * 60000), 5)
+  claudeLog(home, 'acme-billing', new Date(+NOW - 21 * 60000), 5)
 }
 // Last week's meetings, as Bridge AI keeps them: Tuesday 11:00 for an hour, Wednesday 15:00 for 30
 // minutes. Their names and the people in them must never reach a picture, a note or a model.
@@ -149,11 +151,13 @@ const noteAt = (home, data, times, spans = null) => {
   fs.rmSync(tmp, { recursive: true, force: true })
 }
 
-const kit = await startKit('insights-ui', { config: { meetings: { insights: true } }, env: ({ home }) => { seed(home); return {} } })
+const kit = await startKit('insights-ui', { config: { meetings: { insights: true } }, env: ({ home }) => { seed(home); return clock.env } })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const SECRET = /acme-billing|secret-launch/
-const lastWeek = async (ip) => { await ip.locator('[data-period="last"]').click(); await ip.locator('[data-period="last"][aria-selected="true"]').waitFor({ timeout: 5000 }) }
+// The page once its numbers are in, and what's worth knowing has been looked for.
+const ready = async (ip) => { await ip.locator('.nm').waitFor({ timeout: 20000 }); await until(async () => !(await ip.locator('[data-looking]').count()) && (await ip.locator('.fd, .fd-none').count()) > 0, 30000) }
+const FIRST = /^Your first findings come after a week or two of work with agents: /
 const err = (p, body, method) => kit.api(p, body, method).then(() => null, (e) => e)
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -168,7 +172,7 @@ try {
   ok(wk.last.sessions === 2 && wk.last.hours === 3 && wk.last.projects === 2, 'last week: 2 sessions, 3 hours, 2 projects', wk.last)
   ok(JSON.stringify(tools(wk.last)) === JSON.stringify(['Claude Code 2', 'Codex 1']) && wk.last.top.map((p) => p.name).join() === 'acme-billing,secret-launch', 'by tool (Claude Code, then Codex) and the top projects, most time first', { tools: tools(wk.last), top: wk.last.top })
   ok(wk.last.daily.length === 7 && wk.last.daily[1].hours === 2 && wk.last.daily[3].hours === 1 && wk.last.daily.reduce((n, d) => n + d.hours, 0) === 3, 'each day of it, Monday first', wk.last.daily)
-  if (thisWeekToo) ok(wk.now.sessions === 1 && wk.now.top[0]?.name === 'acme-billing' && wk.now.before.sessions === 2, 'this week so far: its session, with last week to compare', wk.now)
+  ok(wk.now.sessions === 1 && wk.now.top[0]?.name === 'acme-billing' && wk.now.before.sessions === 2, 'this week so far: its session, with last week to compare', wk.now)
   const lm = wk.last.meetings
   ok(lm && lm.n === 2 && lm.hours === 1.5 && !('workWeek' in lm) && !('left' in lm) && lm.daily[1].hours === 1 && lm.daily[2].hours === 0.5 && wk.now.meetings?.n === 0,
     'its meetings: 2 last week, 1.5 h (Tuesday 1 h, Wednesday 30 min), and no work week to take them from; none this week', { last: lm, now: wk.now.meetings })
@@ -205,22 +209,24 @@ try {
     ok(await row.count() === 1 && (await row.innerText()).trim() === 'Insights', `${mode}: the sidebar has an Insights row`, await row.count())
     await row.click()
     const ip = p.locator('.ip')
-    await ip.locator('.in-headline').waitFor({ timeout: 20000 })
+    await ready(ip)
     ok(await row.evaluate((e) => e.classList.contains('on')), `${mode}: one click opens Insights, its row marked`)
-    await lastWeek(ip)
     const over = ip.locator('.ip-body')
     const said = await over.innerText()
-    ok(/^Your agents worked 3 h across 2 projects last week\.$/.test(await ip.locator('.in-headline').innerText()), `${mode}: last week in a line: nothing finished that the logs show, so how long they worked and where`, await ip.locator('.in-headline').innerText())
-    ok(/While you were away/.test(said) && /Meetings\s*2\s*1\.5 h/.test(await ip.locator('[data-stat="met"]').innerText()) && !MEETING_WORDS.test(said), `${mode}: and its numbers, the meetings among them; no meeting named`, said.slice(0, 400))
+    ok(FIRST.test(await ip.locator('.fd-none').innerText()) && !(await ip.locator('.fd').count()), `${mode}: three conversations are too few to say anything of: it says so, and when there will be`, await ip.locator('.fds').innerText())
+    ok(/Agents worked\s*3\.3 h\s*3 sessions/.test(await ip.locator('[data-stat="worked"]').innerText()) && /While you were away/.test(said) && /Meetings\s*2\s*1\.5 h/.test(await ip.locator('[data-stat="met"]').innerText()) && !MEETING_WORDS.test(said), `${mode}: and its numbers, the last 30 days', the meetings among them; no meeting named`, said.slice(0, 400))
     ok(!/hour week|work week|working week|\bleft\b|leaves/i.test(said), `${mode}: and no word of a work week, or what's left of one`, said.slice(0, 400))
-    ok(/acme-billing\s+2 h\s+secret-launch\s+1 h/.test(await ip.locator('[data-section="projects"]').innerText()), `${mode}: the projects, most time first`, await ip.locator('[data-section="projects"]').innerText())
-    ok(await ip.locator('[data-section="days"] .in-col').count() === 7, `${mode}: a bar for each day`)
+    ok(/acme-billing\s+2\.3 h\s+secret-launch\s+1 h/.test(await ip.locator('[data-section="projects"]').innerText()), `${mode}: the projects, most time first`, await ip.locator('[data-section="projects"]').innerText())
+    ok(await ip.locator('[data-section="days"] .in-col').count() === 30, `${mode}: a bar for each day`)
+    await ip.locator('[data-period="7"]').click()
+    ok(!!(await until(async () => (await ip.locator('[data-section="days"] .in-col').count()) === 7 && /1\.3 h\s*2 sessions/.test(await ip.locator('[data-stat="worked"]').innerText()), 8000)) && !(await ip.locator('[data-stat="met"]').count()), `${mode}: 7 days: theirs alone`, await ip.locator('.nm-figs').innerText())
+    await ip.locator('[data-period="30"]').click()
     await ip.locator('.in-more-btn').click()
-    ok(/Claude Code\s+2 h\s+Codex\s+1 h/.test(await ip.locator('[data-section="agents"]').innerText()), `${mode}: More: by agent`, await ip.locator('[data-section="agents"]').innerText())
-    // Kept in Memory, for the same week.
+    ok(/Claude Code\s+2\.3 h\s+Codex\s+1 h/.test(await ip.locator('[data-section="agents"]').innerText()), `${mode}: More: by agent`, await ip.locator('[data-section="agents"]').innerText())
+    // Kept in Memory: last week's, with nothing kept yet this week.
     const learned = ip.locator('[data-section="learned"]')
     const lt = await learned.innerText()
-    ok(/Kept in Memory/.test(lt) && /acme-billing/.test(lt) && /Refunds go through the ledger\s*Decision kept/.test(lt) && /Send the pricing sheet\s*Open item closed/.test(lt) && /Every release has a changelog entry\s*Rule added/.test(lt) && !/A proposal never kept|An old decision|Still open item/.test(lt),
+    ok(/Kept in Memory\s*last week/.test(lt) && /acme-billing/.test(lt) && /Refunds go through the ledger\s*Decision kept/.test(lt) && /Send the pricing sheet\s*Open item closed/.test(lt) && /Every release has a changelog entry\s*Rule added/.test(lt) && !/A proposal never kept|An old decision|Still open item/.test(lt),
       `${mode}: Kept in Memory: last week's decision kept, open item closed and rule added, by project, and nothing else`, lt)
     await shot(p, `${tag}insights-${mode}`)
     // Today has no Insights card of its own now.
@@ -254,7 +260,7 @@ try {
     // Meetings: Meeting Insights.
     await ip.locator('[data-view="meetings"]').click()
     const meet = ip.locator('[data-section="meetings"]')
-    ok(!!(await until(() => meet.locator('.mi .mi-tiles').isVisible(), 15000)) && (await meet.locator('.in-more-btn').click(), true) && /Worked out on this computer from 2 recorded meetings/.test(await meet.innerText()), `${mode}: Meetings, Meeting Insights: its tiles and where it comes from`, (await meet.innerText().catch(() => '')).slice(0, 300))
+ok(!!(await until(() => meet.locator('.mi .nm-figs').isVisible(), 15000)) && /Meetings\s*2/.test(await meet.locator('.nm-figs').innerText()) && /Time in meetings\s*1\.5 h/.test(await meet.locator('.nm-figs').innerText()) && !(await meet.locator('[data-section="people"], [data-section="weeks"]').count()) && /^After about 5 meetings with notes/.test(await meet.locator('.fd-none').innerText()), `${mode}: Meetings: with two, how many and how long, and when it can say more`, (await meet.innerText().catch(() => '')).slice(0, 300))
     // The whole page, for a look at it all.
     const tall = await ip.locator('.ip-body').evaluate((e) => e.scrollHeight)
     await p.setViewportSize({ width: 1440, height: Math.min(6000, tall + 120) })
@@ -297,8 +303,6 @@ try {
     await p.locator('.ip [data-section="writeup"] li[data-item="tryNext0"] .ip-propose.done').waitFor({ timeout: 20000 })
     ok(!(await p.locator('.ip [data-section="writeup"] li[data-item^="tryNext"] .ip-propose button', { hasText: 'Propose to memory' }).count()), 'after a reload: each said as proposed, not offered again')
     // A note in Kept in Memory opens in Memory, at that note.
-    // (Last week's: from midweek the page opens at This week.)
-    await lastWeek(p.locator('.ip'))
     await p.locator('[data-section="learned"] .ip-learn-row', { hasText: 'Every release has a changelog entry' }).click()
     const note = p.locator(`.mp-view[data-project="${PID}"] .mp-note[data-id="${NOTES.rule}"]`)
     ok(!!(await until(() => note.isVisible(), 15000)), 'Kept in Memory: a note opens in Memory, at its project and that note')
@@ -316,11 +320,11 @@ try {
     const item = p.locator('.pal-item[data-id="a:coding-insights"]')
     await item.waitFor({ timeout: 5000 })
     await item.click()
-    ok(!!(await p.locator('.ip .in-headline').waitFor({ timeout: 15000 }).then(() => true, () => false)), '⌘K\'s Insights opens it')
+    ok(!!(await p.locator('.ip .nm').waitFor({ timeout: 15000 }).then(() => true, () => false)), '⌘K\'s Insights opens it')
     // At the Meetings tab, from its top.
     const atMeetings = async (pg) => until(async () => {
       const [sec, body] = await Promise.all([pg.locator('.ip [data-section="meetings"]').boundingBox(), pg.locator('.ip .ip-body').boundingBox()])
-      return sec && body && (await pg.locator('.ip [data-section="meetings"] .mi-tiles').isVisible()) && Math.abs(sec.y - body.y) < 40
+      return sec && body && (await pg.locator('.ip [data-section="meetings"] .nm-figs').isVisible()) && Math.abs(sec.y - body.y) < 40
     }, 15000)
     await p.keyboard.press('ControlOrMeta+k')
     await p.locator('.palette input').fill('Meeting Insights')
@@ -328,7 +332,7 @@ try {
     ok(!!(await atMeetings(p)), '⌘K\'s Meeting Insights opens Insights at its Meetings tab')
     await ctx.close()
     const link = await page(b, `${kit.url}/?insights=week`)
-    ok(!!(await link.p.locator('.ip .in-headline').waitFor({ timeout: 20000 }).then(() => true, () => false)), 'and Monday\'s notification\'s link (?insights=week) opens it')
+    ok(!!(await link.p.locator('.ip .nm').waitFor({ timeout: 20000 }).then(() => true, () => false)) && await link.p.locator('[data-period="7"]').getAttribute('aria-selected') === 'true', 'and Monday\'s notification\'s link (?insights=week) opens it, at 7 days')
     await link.ctx.close()
     const ml = await page(b, `${kit.url}/?insights=meetings`)
     ok(!!(await atMeetings(ml.p)), 'and ?insights=meetings, at Meetings', await ml.p.evaluate(() => ({ section: document.querySelector('.ip [data-section="meetings"]')?.getBoundingClientRect().y, body: document.querySelector('.ip .ip-body')?.getBoundingClientRect().y })).catch((e) => e.message))
@@ -373,7 +377,7 @@ try {
     ok(/Insights/.test(said) && /\d+(\.\d)? h/.test(said) && /\d+ sessions?, \d+ projects?/.test(said) && /\d+(\.\d)? h in meetings/.test(said) && !MEETING_WORDS.test(said), 'added, it shows the week: hours, sessions and projects, and the hours in meetings', said)
     await shot(p, `${tag}insights-home-tile`)
     await tile.locator('.ht-b').click()
-    ok(!!(await p.locator('.ip .in-headline').waitFor({ timeout: 15000 }).then(() => true, () => false)), 'and a click opens Insights')
+    ok(!!(await p.locator('.ip .nm').waitFor({ timeout: 15000 }).then(() => true, () => false)), 'and a click opens Insights')
     await p.locator('.rail-nav-btn', { hasText: 'Home' }).first().click()
     await p.locator('[data-tile="insights"] .ht-b').click({ timeout: 15000 })
     ok(!!(await until(async () => {
@@ -389,13 +393,12 @@ try {
     const { p, ctx, errors } = await page(b, kit.url, { phone: true })
     await tapPlace(p, 'insights')
     const ip = p.locator('.ip.phone')
-    await ip.locator('.in-headline').waitFor({ timeout: 20000 })
+    await ready(ip)
     ok(await p.locator('.tabbar [role="tab"][data-tab="more"]').getAttribute('aria-selected') === 'true', 'phone: Insights is in More, which is lit')
-    await lastWeek(ip)
     await ip.locator('.in-more-btn').tap()
     await ip.locator('.ip-learn-row').first().waitFor({ timeout: 15000 })
-    ok(/Your agents worked 3 h across 2 projects last week/.test(await ip.locator('.in-headline').innerText()) && /1\.5 h/.test(await ip.locator('[data-stat="met"]').innerText()) && (await ip.locator('.ip-learn-row').count()) === 3,
-      'phone: the same week, with its meetings and Kept in Memory', await ip.locator('.in-headline').innerText())
+    ok(FIRST.test(await ip.locator('.fd-none').innerText()) && /3\.3 h/.test(await ip.locator('[data-stat="worked"]').innerText()) && /1\.5 h/.test(await ip.locator('[data-stat="met"]').innerText()) && (await ip.locator('.ip-learn-row').count()) === 3,
+      'phone: the same, with its meetings and Kept in Memory', await ip.locator('.ip-body').innerText())
     const faults = await phoneFaults(p, '.ip.phone')
     ok(!Object.keys(faults).length, 'phone: nothing too small to tap, cut short or off the screen', faults)
     await shot(p, `${tag}insights-phone`)
@@ -425,9 +428,8 @@ try {
     ok(!!(await until(async () => /Your recorded meetings added up.*turns on by itself after 5 meetings, or in Settings › Meetings & Voice › Meetings › Meeting Insights\./s.test(await meet.locator('[data-off]').innerText().catch(() => '')), 15000))
       && !(await meet.locator('.mi').count()), 'and Insights\' Meetings says what it is and where to turn it on', await meet.innerText().catch(() => ''))
     await p.locator('.ip [data-view="overview"]').click()
-    await p.locator('.ip .in-headline').waitFor({ timeout: 15000 })
-    await lastWeek(p.locator('.ip'))
-    ok(!(await p.locator('.ip [data-stat="met"]').count()) && !/meeting/i.test(await p.locator('.ip .in-headline').innerText()), 'and Overview is without meetings')
+    await p.locator('.ip .nm').waitFor({ timeout: 15000 })
+    ok(!(await p.locator('.ip [data-stat="met"]').count()) && !/meeting/i.test(await p.locator('.ip .ip-body').innerText()), 'and Overview is without meetings')
     await p.locator('.ip [data-view="meetings"]').click()
     await meet.locator('[data-empty] button', { hasText: 'Turn On' }).click()
     ok(!!(await until(() => p.locator('[data-setting="meeting-insights"]').isVisible(), 10000)), 'Turn On opens its switch in Settings')

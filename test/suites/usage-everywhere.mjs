@@ -322,7 +322,7 @@ try {
   // It can start now, with no Node.js on the PATH still: Try again reads the usage, and the line goes.
   fs.writeFileSync(path.join(path.dirname(kit.bin), 'ccusage-does'), '')
   await unread.locator('button', { hasText: 'Try again' }).click()
-  ok(!!(await until(async () => !(await unread.count()) && await p.locator('.ustats .in-stats').first().isVisible(), 60000)), 'Try again, once it can be read: the stats, and the line gone', await p.locator('.ustats .in-stats').first().innerText().catch(() => ''))
+  ok(!!(await until(async () => !(await unread.count()) && await p.locator('.ustats .nm-figs').first().isVisible(), 60000)), 'Try again, once it can be read: the stats, and the line gone', await p.locator('.ustats .nm-figs').first().innerText().catch(() => ''))
 } catch (e) {
   ok(false, `crashed: ${e.stack}`)
   console.log(kit.log().slice(-1500))

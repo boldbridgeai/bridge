@@ -34,6 +34,7 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
   const S = (what) => `${who}, ${where}: ${what}`
   try {
     kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
+    await kit.api('/agents/catalog')
     const ask = asPerson(kit, { testHeader: true })
     await kit.api('/setup', { name: 'Tester' })
     people[`${who}Meetings`]({ data: kit.data })
@@ -51,19 +52,21 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
     const does = (id, what) => f(id).locator(`.fd-acts [data-does="${what}"]`)
     const gone = (id) => until(async () => !(await f(id).count()), 15000)
     const fits = async (sel, name) => { if (!phone) return; const x = await phoneFaults(p, sel); ok(!Object.keys(x).length, S(`${name} fits, with whole targets`), x) }
-    const notes = async (dir) => { const { project } = await ask('/memory/projects/at', { paths: [dir] }); return JSON.stringify((await ask(`/memory/projects/${project.id}`)).notes?.map((n) => n.title) || await ask(`/memory/projects/${project.id}`)) }
+    const notes = async (dir) => { const { project } = await ask('/memory/projects/at', { paths: [dir] }); return JSON.stringify(Object.values((await ask(`/memory/projects/${project.id}`)).notes).flat().map((n) => n.title)) }
     const work = (name) => path.join(kept.home, who === 'heavy' ? 'code' : 'work', name)
     // New Agent, with this message, there. start: started, and it's there.
-    const newAgent = async (id, says, dir, { start = false } = {}) => {
+    const newAgent = async (id, says, dir, { start: go = false } = {}) => {
       await press(does(id, 'agent'))
       const box = p.locator('.start-box textarea:visible').first()
       await box.waitFor({ timeout: 10000 }).catch(() => {})
       const text = await box.inputValue().catch(() => null)
       const inDir = await p.evaluate((d) => [...document.querySelectorAll('input, select, button')].some((e) => (e.value || e.innerText || '').replace(/^~|…/, '').trim().endsWith(d)), `/${path.basename(dir)}`)
       ok(says.test(text || '') && inDir, S(`${id}: New Agent, in ${path.basename(dir)}, its first message written`), [text?.slice(0, 160), inDir])
-      if (id === 'clash') await shot(p, `${tag}do-${who}-new-agent-${where}`)
-      if (!start) { await p.keyboard.press('Escape'); await until(async () => !(await p.locator('.start-box textarea:visible').count()), 8000); return }
-      await press(p.locator('.modal button, .sheet button, form button').filter({ hasText: /^\s*Start\s*$/ }).last())
+      if (id === 'clash') await p.waitForTimeout(350); await shot(p, `${tag}do-${who}-new-agent-${where}`)
+      if (!go) { await p.keyboard.press('Escape'); await until(async () => !(await p.locator('.start-box textarea:visible').count()), 8000); return }
+      const start = p.locator('button[type="submit"]:visible').filter({ hasText: /^\s*Start agent\s*$/ }).last()
+      await until(() => start.isEnabled(), 15000)
+      await press(start)
       const a = await until(async () => (await kit.api('/fleet')).agents?.find((x) => String(x.cwd).endsWith(path.basename(dir))), 25000)
       ok(!!a, S(`${id}: Start starts it there`), (await kit.api('/fleet')).agents?.map((x) => x.cwd))
     }
@@ -78,7 +81,7 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
       const at = await pick.locator('option').evaluateAll((all, d) => all.find((o) => o.value.endsWith(d))?.value, `/${path.basename(dir)}`)
       await pick.selectOption(at)
       await fits(`[data-finding="${id}"]`, 'the item\'s form')
-      await shot(p, `${tag}do-${who}-hand-${where}`)
+      await p.waitForTimeout(350); await shot(p, `${tag}do-${who}-hand-${where}`)
       await until(() => form.locator('button[type="submit"]').isEnabled(), 15000)
       await press(form.locator('button[type="submit"]'))
       const said = p.locator('.fds [data-started]')
@@ -89,102 +92,147 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
       await press(said.locator('button'))
       ok(!!(await until(async () => !(await p.locator('.ip:visible').count()) && (await p.locator('.composer-stack textarea:visible, .chat-view:visible, .term:visible, .xterm:visible').count()) > 0, 15000)), S(`${id}: Open goes to that agent`))
     }
-    const saved = async (want) => { const k = p.locator('.fds [data-kept]'); await k.waitFor({ timeout: 15000 }).catch(() => {}); const x = await k.innerText().catch(async () => (await p.locator('.fd-rule .error-text').allInnerTexts()).join() || 'nothing said'); ok(want.test(x), S(`said: ${want.source}`), x) }
+    const saved = async (want) => { const k = p.locator('.fds [data-kept]'); await until(async () => want.test(await k.innerText({ timeout: 800 })), 15000); const x = await k.innerText().catch(async () => (await p.locator('.fd-rule .error-text').allInnerTexts()).join() || 'nothing said'); ok(want.test(x), S(`said: ${want.source}`), x) }
 
+    // Each part on its own: one that breaks is said, and the next begins from the page opened afresh.
+    const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, S(`${name} broke: ${String(e.message).split('\n').slice(0, 3).join(' | ').slice(0, 300)} (${/insights-do\.mjs:(\d+)/.exec(e.stack)?.[1]})`)); await p.waitForTimeout(350); await shot(p, `${tag}do-broke-${who}-${where}`).catch(() => {}); await p.reload().catch(() => {}) } }
     if (who === 'heavy') {
       await go('overview')
-      // The conversations behind one, and one of them opened.
-      const n = await f('told').locator('.fd-acts .ghost-btn').innerText()
-      await press(f('told').locator('.fd-acts .ghost-btn'))
-      ok(/^Show the \d+ conversations$/.test(n) && await f('told').locator('.fd-from li').count() === Number(/\d+/.exec(n)[0]), S('Show the conversations: as many as it says'), n)
-      await fits('[data-finding="told"]', 'the list')
-      await press(f('told').locator('.fd-from button').first())
-      ok(!!(await until(() => p.evaluate(() => /Run the tests before you commit/i.test(document.querySelector('.modal, .sheet, .history, [role="dialog"]')?.innerText || document.body.innerText) && !!document.querySelector('.modal, .sheet, [role="dialog"]')), 15000)), S('one of them opens where it was left'))
-      await shot(p, `${tag}do-heavy-conversation-${where}`)
-      await p.reload(); await go('overview')
-      await newAgent('wall', /^Agents on this computer keep running into this error: "[^"]*command not found: timeout"/, work('harbor'))
-      // A rule: what will be saved and where, changed, kept.
-      await press(does('told', 'rule'))
-      const form = f('told').locator('.fd-rule')
-      ok(/^Goes in harbor's memory, for every agent you start there in Bridge AI\.$/.test((await form.locator('label .small').innerText()).trim()), S('told: where the rule goes is said first'), await form.innerText())
-      await fits('[data-finding="told"]', 'the rule')
-      await shot(p, `${tag}do-heavy-rule-${where}`)
-      await form.locator('textarea').fill('Run the tests before you commit, every time.')
-      await press(form.locator('.btn.primary'))
-      await saved(/Saved as a rule in harbor: “Run the tests before you commit, every time\.”/)
-      ok(await gone('told') && (await notes(work('harbor'))).includes('Run the tests before you commit, every time.'), S('told: it\'s in that project\'s memory, and not told again'))
-      // Not Now, there after a reload too.
-      await press(f('helped').locator('.fd-acts .more-btn, .fd-acts [aria-haspopup="menu"]').last())
-      await press(p.locator('.menu-item:visible, [role="menuitem"]:visible').filter({ hasText: 'Not Now' }).first())
-      ok(await gone('helped'), S('Not Now puts it away'))
-      await p.reload(); await go('overview')
-      ok(!(await f('helped').count()) && !(await f('told').count()) && await f('wall').count() === 1, S('and it stays away'), await p.locator('.fd').evaluateAll((all) => all.map((e) => e.dataset.finding)))
-      await newAgent('clash', /^Split server\/index\.js into smaller files, so several agents can work in this project at once/, work('harbor'), { start: true })
-      await go('usage')
-      await newAgent('long', /^Carry on from an earlier conversation that has grown too long\. It began with: "/, work('harbor'))
-      await press(does('room', 'handoff'))
-      const flow = p.locator('[data-handoff-flow]:visible')
-      await flow.waitFor({ timeout: 10000 }).catch(() => {})
-      ok(await flow.count() === 1, S('room: Set Up the Handoff opens it in Settings'))
-      await shot(p, `${tag}do-heavy-handoff-${where}`)
-      await p.reload()
-      await go('meetings')
-      ok(await does('yours', 'hand').count() === 1 && !(await does('yours', 'write').count()), S('yours: Hand It to an Agent'))
-      await handOn('yours', 'Send Priya the pricing draft', work('harbor'))
+      await part('the conversations', async () => {
+        // The conversations behind one, and one of them opened.
+        const n = await f('told').locator('.fd-acts .ghost-btn:not([aria-haspopup])').innerText()
+        await press(f('told').locator('.fd-acts .ghost-btn:not([aria-haspopup])'))
+        ok(/^Show the \d+ conversations$/.test(n) && await f('told').locator('.fd-from li').count() === Number(/\d+/.exec(n)[0]), S('Show the conversations: as many as it says'), n)
+        await fits('[data-finding="told"]', 'the list')
+        await press(f('told').locator('.fd-from button').first())
+        ok(!!(await until(() => p.evaluate(() => /Run the tests before you commit/i.test(document.querySelector('.modal, .sheet, .history, [role="dialog"]')?.innerText || document.body.innerText) && !!document.querySelector('.modal, .sheet, [role="dialog"]')), 15000)), S('one of them opens where it was left'))
+        await p.waitForTimeout(350); await shot(p, `${tag}do-heavy-conversation-${where}`)
+        await p.reload(); await go('overview')
+      })
+      await part('a message of your own', async () => {
+        // Begun in New Agent before: a finding's message takes its place while it's there, and it's back after.
+        const own = async () => { await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-new-agent', { detail: {} }))); const box = p.locator('.start-box textarea:visible').first(); await box.waitFor({ timeout: 10000 }); return box }
+        const shut = async () => { await p.keyboard.press('Escape'); await until(async () => !(await p.locator('.start-box textarea:visible').count()), 8000) }
+        await (await own()).fill('Look at the footer on small screens')
+        await shut()
+        await newAgent('wall', /^Agents on this computer keep running into this error: /, work('harbor'))
+        ok(await (await own()).inputValue() === 'Look at the footer on small screens', S('a message you had begun in New Agent is back after'), await p.locator('.start-box textarea:visible').first().inputValue())
+        await p.locator('.start-box textarea:visible').first().fill('')
+        await shut()
+      })
+      await part('wall', async () => {
+        await newAgent('wall', /^Agents on this computer keep running into this error: "[^"]*command not found: timeout"/, work('harbor'))
+      })
+      await part('told', async () => {
+        // A rule: what will be saved and where, changed, kept.
+        await press(does('told', 'rule'))
+        const form = f('told').locator('.fd-rule')
+        ok(/^Goes in harbor's memory, for every agent you start there in Bridge AI\.$/.test((await form.locator('label .small').innerText()).trim()), S('told: where the rule goes is said first'), await form.innerText())
+        await fits('[data-finding="told"]', 'the rule')
+        await p.waitForTimeout(350); await shot(p, `${tag}do-heavy-rule-${where}`)
+        await form.locator('textarea').fill('Run the tests before you commit, every time.')
+        await press(form.locator('.btn.primary'))
+        await saved(/Saved as a rule in harbor: “Run the tests before you commit, every time\.”/)
+        ok(await gone('told') && (await notes(work('harbor'))).includes('Run the tests before you commit, every time.'), S('told: it\'s in that project\'s memory, and not told again'))
+      })
+      await part('Not Now', async () => {
+        // Not Now, there after a reload too.
+        await press(f('helped').locator('.fd-acts [aria-haspopup="menu"]'))
+        await press(p.locator('.menu-item:visible, [role="menuitem"]:visible').filter({ hasText: 'Not Now' }).first())
+        ok(await gone('helped'), S('Not Now puts it away'))
+        await p.reload(); await go('overview')
+        ok(!(await f('helped').count()) && !(await f('told').count()) && await f('wall').count() === 1, S('and it stays away'), await p.locator('.fd').evaluateAll((all) => all.map((e) => e.dataset.finding)))
+      })
+      await part('clash', async () => {
+        await newAgent('clash', /^Split server\/index\.js into smaller files, so several agents can work in this project at once/, work('harbor'), { start: true })
+      })
+      await part('long', async () => {
+        await go('usage')
+        await newAgent('long', /^Carry on from an earlier conversation that has grown too long\. It began with: "/, work('harbor'))
+      })
+      await part('room', async () => {
+        await press(does('room', 'handoff'))
+        const flow = p.locator('[data-handoff-flow]:visible')
+        await flow.waitFor({ timeout: 10000 }).catch(() => {})
+        ok(await flow.count() === 1, S('room: Set Up the Handoff opens it in Settings'))
+        await p.waitForTimeout(350); await shot(p, `${tag}do-heavy-handoff-${where}`)
+        await p.reload()
+      })
+      await part('yours', async () => {
+        await go('meetings')
+        ok(await does('yours', 'hand').count() === 1 && !(await does('yours', 'write').count()), S('yours: Hand It to an Agent'))
+        await handOn('yours', 'Send Priya the pricing draft', work('harbor'))
+      })
     } else {
       await go('overview')
-      await press(does('asked', 'rule'))
-      const form = f('asked').locator('.fd-rule')
-      ok(/^Goes in the memory of (?=.*billing-api)(?=.*web-store)(?=.*mobile-app).+, for every agent you start there in Bridge AI\./.test((await form.locator('label .small').innerText()).trim()), S('asked: asked in three projects, each is named'), await form.innerText())
-      await shot(p, `${tag}do-many-answer-${where}`)
-      await press(form.locator('.btn.primary'))
-      await saved(/Saved as a rule in .*billing-api.*: “When you would ask "Which branch should I start this from\?", the answer is main: don't stop to ask\.”/)
-      const has = await Promise.all(['billing-api', 'web-store', 'mobile-app'].map((x) => notes(work(x))))
-      ok(await gone('asked') && has.every((x) => /the answer is main/.test(x)), S('asked: it\'s in the memory of all three, and not told again'), has)
-      // A rule that didn't work, changed where it is.
-      await press(does('helped', 'rule'))
-      const edit = f('helped').locator('.fd-rule')
-      ok(await edit.locator('textarea').inputValue() === 'Never push straight to main' && /as it is in web-store's memory now/.test(await edit.innerText()) && !(await edit.locator('.btn.primary').isEnabled()), S('helped: Change the Rule opens that rule to edit'), await edit.innerText())
-      await fits('[data-finding="helped"]', 'the rule to change')
-      await shot(p, `${tag}do-many-change-${where}`)
-      await edit.locator('textarea').fill('Work on a branch and open a pull request: main is protected.')
-      await press(edit.locator('.btn.primary'))
-      await saved(/Changed in web-store: “Work on a branch and open a pull request: main is protected\.”/)
-      const now = await notes(work('web-store'))
-      ok(await gone('helped') && now.includes('main is protected') && !now.includes('Never push straight to main'), S('helped: that rule is changed, not a second one added'), now)
-      // Tonight.
-      await press(does('overnight', 'tonight'))
-      const dlg = p.locator('.r-dialog')
-      await dlg.waitFor({ timeout: 10000 })
-      const box = dlg.locator('textarea').first()
-      const is = { name: await dlg.locator('input').first().inputValue(), text: await box.inputValue(), hint: await box.getAttribute('placeholder'), folder: await dlg.locator('label', { hasText: 'Folder' }).locator('input').inputValue(), says: await dlg.innerText(), focus: await box.evaluate((e) => e === document.activeElement) }
-      ok(is.text === '' && /^One piece of work with a clear end, that it can check by itself\. Last times: “.+” and “.+”$/.test(is.hint) && is.folder.endsWith('/work/data-pipeline') && /If it has to ask you something in the night, it waits for you\. It runs again each week at this time/.test(is.says), S('overnight: New Routine, in the project of those nights, empty, with what suits a night'), is)
-      ok(phone || is.focus, S('overnight: the cursor is where you write it'))
-      await fits('.r-dialog', 'New Routine')
-      await shot(p, `${tag}do-many-tonight-${where}`)
-      await box.fill('Backfill November and check the totals')
-      await press(dlg.locator('button[type="submit"]'))
-      const r = await until(async () => (await kit.api('/routines?refresh=1')).routines?.find((x) => x.command === 'Backfill November and check the totals'), 10000)
-      const next = r && Date.parse(r.next?.at || r.next || r.nextAt || 0)
-      const tonight = new Date(+clock.at); tonight.setHours(18, 0, 0, 0)
-      ok(r && r.cwd.endsWith('work/data-pipeline') && r.auto !== false && next >= +tonight && next < +tonight + 3 * 36e5, S('overnight: added, for this evening'), r && { cwd: r.cwd, schedule: r.schedule, next: r.next, nextAt: r.nextAt })
-      await p.reload(); await go('usage')
-      await newAgent('start', /^Every conversation in this project starts with about \d+K tokens loaded before I type anything\./, work('billing-api'))
-      await go('meetings')
-      // Somebody else's: writing to them first, handing it on beside it.
-      const acts = await f('again').locator('.fd-acts [data-does]').evaluateAll((all) => all.map((e) => [e.dataset.does, e.classList.contains('primary'), e.innerText.trim()]))
-      ok(acts.length === 2 && acts[0][0] === 'write' && acts[0][1] && /^Write to Lea…$/.test(acts[0][2]) && acts[1][0] === 'hand' && !acts[1][1], S('again: Write to Lea, and Hand It to an Agent beside it'), acts)
-      const mail = new URL(await does('again', 'write').getAttribute('href'))
-      ok(mail.protocol === 'mailto:' && decodeURIComponent(mail.pathname) === 'lea@example.com' && /Fix the invoice export/.test(mail.searchParams.get('subject')) && /^Hi Lea,\s+On Nov \d+ we said you'd take this on: Fix the invoice export/.test(mail.searchParams.get('body')), S('again: an email to Lea, about it'), mail.href)
-      const dan = new URL(await does('promised', 'write').getAttribute('href'))
-      ok(decodeURIComponent(dan.pathname) === 'dan@example.com' && /second quote/.test(dan.searchParams.get('body')), S('promised: an email to Dan, about it'), dan.href)
-      await press(f('again').locator('.fx-chain button').last())
-      ok(!!(await until(async () => /Payments sync/.test(await p.locator('.mt-view:visible, .mt-doc:visible, .meetings:visible').first().innerText({ timeout: 800 }).catch(() => '')), 15000)), S('again: a meeting it came up in opens'))
-      await go('meetings')
-      await press(does('handed', 'todos'))
-      ok(!!(await until(async () => /Decide on the second region|Reply to the auditors/.test(await p.locator('body').innerText()) && !(await p.locator('.ip:visible').count()), 15000)), S('handed: Choose What to Hand On opens your to-dos'))
-      await go('meetings')
-      await handOn('again', 'Fix the invoice export', work('billing-api'))
+      await part('asked', async () => {
+        await press(does('asked', 'rule'))
+        const form = f('asked').locator('.fd-rule')
+        ok(/^Goes in the memory of (?=.*billing-api)(?=.*web-store)(?=.*mobile-app).+, for every agent you start there in Bridge AI\./.test((await form.locator('label .small').innerText()).trim()), S('asked: asked in three projects, each is named'), await form.innerText())
+        await p.waitForTimeout(350); await shot(p, `${tag}do-many-answer-${where}`)
+        await press(form.locator('.btn.primary'))
+        await saved(/Saved as a rule in .*billing-api.*: “When you would ask "Which branch should I start this from\?", the answer is main: don't stop to ask\.”/)
+        const has = await Promise.all(['billing-api', 'web-store', 'mobile-app'].map((x) => notes(work(x))))
+        ok(await gone('asked') && has.every((x) => /the answer is main/.test(x)), S('asked: it\'s in the memory of all three, and not told again'), has)
+      })
+      await part('helped', async () => {
+        // A rule that didn't work, changed where it is.
+        await press(does('helped', 'rule'))
+        const edit = f('helped').locator('.fd-rule')
+        ok(await edit.locator('textarea').inputValue() === 'Never push straight to main' && /as it is in web-store's memory now/.test(await edit.innerText()) && !(await edit.locator('.btn.primary').isEnabled()), S('helped: Change the Rule opens that rule to edit'), await edit.innerText())
+        await fits('[data-finding="helped"]', 'the rule to change')
+        await p.waitForTimeout(350); await shot(p, `${tag}do-many-change-${where}`)
+        await edit.locator('textarea').fill('Work on a branch and open a pull request: main is protected.')
+        await press(edit.locator('.btn.primary'))
+        await saved(/Changed in web-store: “Work on a branch and open a pull request: main is protected\.”/)
+        const now = await notes(work('web-store'))
+        ok(await gone('helped') && now.includes('main is protected') && !now.includes('Never push straight to main'), S('helped: that rule is changed, not a second one added'), now)
+      })
+      await part('overnight', async () => {
+        // Tonight.
+        await press(does('overnight', 'tonight'))
+        const dlg = p.locator('.r-dialog')
+        await dlg.waitFor({ timeout: 10000 })
+        const box = dlg.locator('textarea').first()
+        const is = { name: await dlg.locator('input').first().inputValue(), text: await box.inputValue(), hint: await box.getAttribute('placeholder'), folder: await dlg.locator('label', { hasText: 'Folder' }).locator('input').inputValue(), says: await dlg.innerText(), focus: await box.evaluate((e) => e === document.activeElement) }
+        ok(is.text === '' && /^One piece of work with a clear end, that it can check by itself\. Last times: “.+” and “.+”$/.test(is.hint) && is.folder.endsWith('/work/data-pipeline') && /If it has to ask you something in the night, it waits for you\. It runs again each week at this time/.test(is.says), S('overnight: New Routine, in the project of those nights, empty, with what suits a night'), is)
+        ok(phone || is.focus, S('overnight: the cursor is where you write it'))
+        await fits('.r-dialog', 'New Routine')
+        await p.waitForTimeout(350); await shot(p, `${tag}do-many-tonight-${where}`)
+        await box.fill('Backfill November and check the totals')
+        await press(dlg.locator('button[type="submit"]'))
+        const r = await until(async () => (await kit.api('/routines?refresh=1')).routines?.find((x) => x.command === 'Backfill November and check the totals'), 10000)
+        const next = r && Date.parse(r.next?.[0] || 0)
+        const tonight = new Date(+clock.at); tonight.setHours(18, 0, 0, 0)
+        ok(r && r.cwd.endsWith('work/data-pipeline') && r.auto !== false && next >= +tonight && next < +tonight + 3 * 36e5, S('overnight: added, for this evening'), r && { cwd: r.cwd, schedule: r.schedule, next: r.next })
+      })
+      await part('start', async () => {
+        await p.reload(); await go('usage')
+        await newAgent('start', /^Every conversation in this project starts with about \d+K tokens loaded before I type anything\./, work('billing-api'))
+      })
+      await part('again', async () => {
+        await go('meetings')
+        // Somebody else's: writing to them first, handing it on beside it.
+        const acts = await f('again').locator('.fd-acts [data-does]').evaluateAll((all) => all.map((e) => [e.dataset.does, e.classList.contains('primary'), e.innerText.trim()]))
+        ok(acts.length === 2 && acts[0][0] === 'write' && acts[0][1] && /^Write to Lea…$/.test(acts[0][2]) && acts[1][0] === 'hand' && !acts[1][1], S('again: Write to Lea, and Hand It to an Agent beside it'), acts)
+        const mail = new URL(await does('again', 'write').getAttribute('href'))
+        ok(mail.protocol === 'mailto:' && decodeURIComponent(mail.pathname) === 'lea@example.com' && /Fix the invoice export/.test(mail.searchParams.get('subject')) && /^Hi Lea,\s+On Nov \d+ we said you'd take this on: Fix the invoice export/.test(mail.searchParams.get('body')), S('again: an email to Lea, about it'), mail.href)
+        const dan = new URL(await does('promised', 'write').getAttribute('href'))
+        ok(decodeURIComponent(dan.pathname) === 'dan@example.com' && /second quote/.test(dan.searchParams.get('body')), S('promised: an email to Dan, about it'), dan.href)
+      })
+      await part('a meeting', async () => {
+        await press(f('again').locator('.fx-chain button').last())
+        ok(!!(await until(async () => /Payments sync/.test(await p.locator('.mt-view:visible, .mt-doc:visible, .meetings:visible').first().innerText({ timeout: 800 }).catch(() => '')), 15000)), S('again: a meeting it came up in opens'))
+      })
+      await part('handed', async () => {
+        await go('meetings')
+        await press(does('handed', 'todos'))
+        ok(!!(await until(async () => /Decide on the second region|Reply to the auditors/.test(await p.locator('body').innerText()) && !(await p.locator('.ip:visible').count()), 15000)), S('handed: Choose What to Hand On opens your to-dos'))
+      })
+      await part('handing it on', async () => {
+        await go('meetings')
+        await handOn('again', 'Fix the invoice export', work('billing-api'))
+      })
     }
     ok(!withoutCutOff(errors).length, S('no page errors'), errors)
     await ctx.close()

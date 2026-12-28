@@ -143,6 +143,7 @@ export function quiet(tab, b) {
   const few = b.sessions < 10
   if (few && b.earlier) return tab === 'usage' ? t('A quiet month: too little to say anything about your tokens.') : t('A quiet month, with nothing you need to look at. Once your agents are busy again, this is where you\'ll see what they keep getting stuck on.')
   if (tab === 'usage') return b.sessions < 20 ? t('After about 20 conversations, this is where you\'ll see which of them use more than they need to, and limits that stopped you while another account had room.') : t('Nothing stands out in your tokens: no few conversations use most of them, and no limit held you up while another account had room.')
+  if (few && b.since >= 14) return t('{n} conversations with agents in the last 30 days: too few to find a pattern in. With more, this is where you\'ll see what they keep getting stuck on.', { n: num(b.sessions) })
   if (few || b.days < 7) return t('Your first findings come after a week or two of work with agents: what you keep having to tell them, the questions they keep stopping at, and errors that keep coming back.')
   return b.words ? t('Nothing stands out in the last 30 days: nothing you had to keep telling agents, and no question, error or conflict that kept coming back.') : t('Nothing stands out in the last 30 days. What you say to agents isn\'t looked at while the record of your time is off.')
 }

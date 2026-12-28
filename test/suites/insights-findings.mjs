@@ -55,11 +55,12 @@ for (const [who, x] of Object.entries(PEOPLE)) {
     env: ({ home, data, bin }) => { kept = { home, data }; x.seed(kept); if (IS_WIN) fs.writeFileSync(path.join(bin, 'node.cmd'), `@"${process.execPath}" %*\r\n`); else fs.symlinkSync(process.execPath, path.join(bin, 'node')); return clock.env },
   })
   try {
+    const me = asPerson(kit, { testHeader: true })
     await kit.api('/setup', { name: 'Tester' })
     x.meet?.({ data: kit.data })
-    await x.rule?.(asPerson(kit, { testHeader: true }), kept)
+    await x.rule?.(me, kept)
     // (Your year fills in from the logs, a while after the rest.)
-    await until(async () => (await kit.api('/insights/you')).updating === false, 90000)
+    await until(async () => (await me('/insights/you')).updating === false, 90000)
     const settled = async (p, tab) => {
       await p.locator('.ip .fds').waitFor({ timeout: 60000 })
       await until(async () => !(await p.locator('.ip :is(.skeleton-rows, [data-looking])').count()) && (await p.locator('.ip .nm').count()) + (await p.locator('.ip .mi[data-none]').count()) > 0, 60000)

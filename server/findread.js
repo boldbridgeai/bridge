@@ -5,7 +5,8 @@
 // standing rule. Kept with the rest of a conversation's numbers in insights/sessions.json, on this
 // computer. At most so many of each, so one long log can't fill it.
 //
-// Words of yours and an agent's (what was said, asked and answered, and an error's line) are kept only
+// Words of yours and an agent's (what was said, asked and answered, an error's line, and the name of a file
+// in conflict) are kept only
 // while the record of your time is on, without the keys and passwords in them (plain), and Delete This
 // Record deletes them for good (only: insights.js words). They're in no usage stats, no report and nothing
 // shared.
@@ -34,7 +35,7 @@ export function plain(text) {
   const s = redactText(String(text || ''))
   return secretInText(s) || (TELLS.test(s) && VALUE.test(s)) ? null : s
 }
-const WORDS = ['said', 'asked', 'walls']
+const WORDS = ['said', 'asked', 'walls', 'clash']
 // What's kept of one conversation's words. on: the record is on; from: only what was said since then (it was
 // deleted, or turned on again).
 export function only(f, { on, from = 0 }) {

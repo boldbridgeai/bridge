@@ -16,7 +16,8 @@ export const from = (t) => { NOW = t }
 const at = (ago, h, m = 0) => { const d = new Date(NOW); d.setDate(d.getDate() - ago); d.setHours(h, m, 0, 0); return +d }
 const json = (f, x) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(x)) }
 // The same numbers every run (mulberry32).
-const seeded = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296 }
+let again = 0 // (a month of the year before: the same month, with other numbers and names of its own)
+const seeded = (b) => { let a = b + again * 101; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296 } }
 const BIG = 'claude-opus-4-5-20251101', MIDDLE = 'claude-sonnet-4-5-20250929'
 export const keyOf = (text) => crypto.createHash('sha1').update(text.replace(/[.;,!]+$/, '').toLowerCase()).digest('hex').slice(0, 10)
 const id = (rand) => { const h = () => Math.floor(rand() * 65536).toString(16).padStart(4, '0'); return `${h()}${h()}-${h()}-4${h().slice(1)}-a${h().slice(1)}-${h()}${h()}${h()}` }
@@ -221,6 +222,14 @@ export function manyMeetings({ data }) {
 }
 // (Saved two weeks and a bit ago, and still said since.)
 export const manyRule = (ask, { home, data }) => savedRule(ask, data, { folder: path.join(home, 'work', 'web-store'), text: 'Never push straight to main', ago: 16, marks: [41, 38, 36, 34, 32, 31] })
+
+// A year of it: the eleven months before too, each much like this one.
+export function year({ home, data }) {
+  const now = NOW
+  for (again = 11; again >= 1; again--) { NOW = now - again * 30 * 24 * H; many({ home, data }) }
+  NOW = now
+  many({ home, data })
+}
 
 // ---------- A first week ----------
 export function first({ home }) {

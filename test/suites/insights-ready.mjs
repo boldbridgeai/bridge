@@ -8,14 +8,16 @@
 //   today in them, with nothing yet; Insights' own given before a log is read, and right soon after.
 //   What got finished, read from the logs (server/made.js): commits, pull requests and files, each once,
 //   and only what a step's own result shows; kept with no name, address or title in it.
-//   Overview's headline (shared/headline.js): each of its choices, in their order, and someone new.
+//   Someone new (shared/fresh.js). Codex's tokens by the folder each conversation ran in.
+//   What's worth knowing (server/insightsyou.js): what was found last given at once after a start too, also
+//   when it's from before a holiday, and looked for again behind it.
 //   Your year, over the API: each day your agents worked, yours, meetings and tokens; no folder in it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { finished, tooled, touch, doneIn, totals } from '../../server/made.js'
-import { candidates, headline, mostly, fresh } from '../../shared/headline.js'
+import { fresh } from '../../shared/fresh.js'
 import { startKit, checks, until, rawFetch, OUT, ROOT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('insights-ready')
@@ -183,33 +185,38 @@ await part('what got finished', async () => {
   ok(!/a\.js|b\.js|x\.md|elsewhere/.test(JSON.stringify(all.map((x) => x.touched))), 'and no file\'s name kept')
 })
 
-await part('the headline', async () => {
-  const none = { opened: 0, merged: 0, commits: 0, files: 0, stopped: 0 }
-  const w = (x = {}) => ({ agents: { ms: 0, waiting: 0, asks: 0, ...x.agents }, away: { longest: x.alone ? { ms: x.alone, at: '2026-12-15T02:00:00Z' } : null }, done: x.done === null ? null : { ...none, ...x.done }, before: x.before || null, projects: x.projects || [], meetings: x.met ? { n: x.met } : null })
-  const top = (x) => headline(w(x)).top?.id ?? null
-  const every = { agents: { ms: 9 * H, waiting: 3 * H, asks: 9 }, alone: 4 * H, done: { merged: 2, opened: 3, commits: 9, files: 20 }, met: 3 }
-  // Taken away one at a time, the next is said.
-  const steps = [['merged', {}], ['opened', { done: { opened: 3, commits: 9, files: 20 } }], ['commits', { done: { commits: 9, files: 20 } }], ['alone', { done: { commits: 2, files: 20 } }], ['files', { done: { commits: 2, files: 20 }, alone: 2 * H }],
-    ['waited', { done: { commits: 2, files: 4 }, alone: 0 }], ['worked', { done: {}, alone: 0, agents: { ms: 9 * H, waiting: 40 * MIN, asks: 2 } }], ['met', { done: {}, alone: 0, agents: {} }], [null, { done: {}, alone: 0, agents: {}, met: 0 }]]
-  for (const [want, x] of steps) ok(top({ ...every, ...x }) === want, `said when it's the most useful that's true: ${want || 'nothing at all'}`, top({ ...every, ...x }))
-  ok(top({ ...every, agents: { ms: 2 * H, waiting: 3 * H, asks: 9 } }) === 'held' && top({ ...every, agents: { ms: 2 * H, waiting: 3 * H, asks: 4 } }) === 'merged', 'held up longer than they worked, and asked often: before anything finished')
-  ok(top({ done: null, agents: { ms: 9 * H } }) === 'worked', 'what got finished isn\'t known yet: how long they worked, and no zero')
-  const h = headline(w(every))
-  ok(h.more.length === 2 && h.more.map((x) => x.id).join() === 'commits,alone', 'two facts under it, each of another kind', h.more)
-  ok(headline(w(every), ['commits', 'files']).more.map((x) => x.id).join() === 'alone,waited', 'and none the numbers beside it say already', headline(w(every), ['commits', 'files']).more)
-  const P = (name, merged) => ({ name, done: { ...none, merged }, waiting: 0, agents: H })
-  ok(mostly([P('a', 3), P('b', 2)], (p) => p.done.merged) === 'a' && mostly([P('a', 5), P('b', 5)], (p) => p.done.merged) === null && mostly([P('a', 5)], (p) => p.done.merged) === null, '"mostly in" a project only with three fifths of it, and others beside it')
-  const c = candidates(w({ ...every, before: { ms: 0, waiting: 0, done: { ...none, merged: 1 } } })).find((x) => x.id === 'merged')
-  ok(c.was === 1 && candidates(w(every)).find((x) => x.id === 'merged').was === null, 'the period before only when it\'s known')
-  const you = (x) => ({ year: { agents: x.days || {} }, last: w({ agents: { ms: x.last || 0 } }), now: w({ agents: { ms: x.now || 0 } }), weeks: x.weeks || [] })
+await part('someone new', async () => {
+  const w = (ms) => ({ agents: { ms } })
+  const you = (x) => ({ year: { agents: x.days || {} }, last: w(x.last || 0), now: w(x.now || 0), weeks: x.weeks || [] })
   ok(fresh(you({})) === 'none' && fresh(you({ days: { a: 1 }, now: H })) === 'few' && fresh(you({ days: { a: 1, b: 1, c: 1 }, now: H })) === null && fresh(you({ days: { a: 1 }, last: H })) === null, 'someone new: nothing yet, a day or two, and no longer new')
+})
+
+// Codex's tokens are ccusage's by day, shared out to the folders its conversations ran in.
+await part('Codex by folder', async () => {
+  const home = path.join(dir, 'home4'), data = path.join(dir, 'data4')
+  const noon = new Date(); noon.setHours(12, 0, 0, 0)
+  const codex = (n, cwd, from, tokens) => {
+    const id = `eeeeeeee-0000-4000-8000-${String(n).padStart(12, '0')}`
+    const d = new Date(from), iso = (m) => new Date(from + m * MIN).toISOString()
+    const f = path.join(home, '.codex', 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'), `rollout-${day(from)}T12-00-00-${id}.jsonl`)
+    const use = { input_tokens: tokens - 100, cached_input_tokens: 0, output_tokens: 100, reasoning_output_tokens: 0, total_tokens: tokens }
+    lines(f, [{ timestamp: iso(0), type: 'session_meta', payload: { id, timestamp: iso(0), ...(cwd ? { cwd } : {}) } }, { timestamp: iso(1), type: 'turn_context', payload: { ...(cwd ? { cwd } : {}), model: 'gpt-5.2-codex' } },
+      { timestamp: iso(2), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: use, last_token_usage: use } } }])
+  }
+  const shop = path.join(home, 'work', 'shop')
+  codex(1, shop, noon - 3 * DAY, 30000); codex(2, path.join(home, 'work', 'billing'), noon - 3 * DAY, 10000); codex(3, null, noon - 2 * DAY, 5000)
+  log(home, 'shop', 9, noon - 3 * DAY)
+  const r = run(home, data, `const u = await import(${at('usagestats.js')}); const of = (s) => ({ days: s.days.reduce((a, d) => a + d.tokens, 0), cells: Math.round(s.cells.reduce((a, c) => a + c[3], 0)), p: Object.fromEntries(s.projects.map((x, i) => [x.name, Math.round(s.cells.filter((c) => c[1] === i).reduce((a, c) => a + c[3], 0))])) })
+console.log(JSON.stringify({ codex: of(await u.usageStats('codex', { force: true })), all: of(await u.usageStats('all', { force: true })) })); process.exit(0)`)
+  ok(r.codex.days === 45000 && r.codex.cells === 45000 && r.codex.p.shop === 30000 && r.codex.p.billing === 10000 && r.codex.p[''] === 5000 && Object.keys(r.codex.p).length === 3, 'each folder its own, and one no log names a folder of on its own; adding up to the days\'', r.codex)
+  ok(r.all.cells === r.all.days && r.all.p.shop === 48000 && !Object.keys(r.all.p).some((k) => /codex/i.test(k)), 'with Claude Code: a folder both worked in is one project, and none is called Codex', r.all)
 })
 
 await part('no work week', async () => {
   const at = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')
-  const files = ['server', 'shared', 'src/components/insights', 'src/components/meetings', 'src/demo'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => /^(?:insights|insightsyou|my\w+|made|headline|you|Overview\w*|Insights|WriteUp|ShareCard|week|coach|charts|parts)\.jsx?$/.test(f)).map((f) => `${d}/${f}`))
+  const files = ['server', 'shared', 'src/components/insights', 'src/components/meetings', 'src/demo'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => /^(?:insights|insightsyou|my\w+|made|fresh|findings|findread|written|says|evidence|Findings|you|Overview\w*|Insights|WriteUp|ShareCard|week|coach|charts|parts)\.jsx?$/.test(f)).map((f) => `${d}/${f}`))
   const bad = files.filter((f) => /workWeek|work week|working week|week left|hours left|of your week|\b\d\d-hour/i.test(at(f).replace(/Never judge or score[^.]*\./, ''))) // (what the write-up is told not to do)
-  ok(files.length > 14 && !bad.length, 'nothing in Insights measures your hours against a week of work', { bad, files: files.length })
+  ok(files.length > 19 && !bad.length, 'nothing in Insights measures your hours against a week of work', { bad, files: files.length })
 })
 
 await part('your year', async () => {
@@ -233,6 +240,19 @@ await part('your year', async () => {
     ok(y.meetings?.[day(d[0])] === 30 * MIN, 'and meetings', y.meetings)
     ok(!/acme|Pricing|work/.test(JSON.stringify(y)), 'no project, folder or title in it')
     ok(!/workWeek|"left"/.test(JSON.stringify(await page('/insights/you'))) && !/workWeek|"left"/.test(JSON.stringify(await page('/insights'))), 'and no work week, or what\'s left of one, in any answer')
+    // What's worth knowing: the first time, once the logs are read; then as it was, after a start too.
+    const first = await until(async () => { const x = await page('/insights/findings'); return x.list && !x.updating && x }, 20000)
+    ok(first && Array.isArray(first.list) && first.basis.sessions === 2 && first.basis.meetings === 1, 'what\'s worth knowing: worked out, from the last 30 days alone', first)
+    const f = path.join(kit.data, 'insights', 'findings.json')
+    await kit.restart(() => {
+      const j = JSON.parse(fs.readFileSync(f, 'utf8'))
+      j.at -= 40 * DAY; j.list = [{ id: 'long', key: 'long', tab: 'usage', weight: 90, n: 7, rest: 20, share: 0.5, each: 9, other: 1, packed: 9, open: 0, one: { sid: 'x', replies: 5, packed: 2, at: new Date().toISOString() }, line: [[1, 1]], from: [] }]
+      fs.writeFileSync(f, JSON.stringify(j))
+      const st = path.join(kit.data, 'insights', 'stats.json'); const k = JSON.parse(fs.readFileSync(st, 'utf8')); k.at -= 40 * DAY; fs.writeFileSync(st, JSON.stringify(k))
+    })
+    const t0 = performance.now(); const again = await page('/insights/findings'); const took = Math.round(performance.now() - t0)
+    ok(again.list?.[0]?.id === 'long' && again.updating && took < 500, `after a start, and forty days on: what was found last at once (${took} ms), and it says it's looking again`, again)
+    ok(!!(await until(async () => { const x = await page('/insights/findings'); return !x.updating && x.list && !x.list.length }, 20000)), 'and what\'s so now, once the logs are read again', await page('/insights/findings'))
     const t = performance.now(); await page('/insights/you'); await kit.api('/usage/all/stats'); await kit.api('/insights')
     const ms = Math.round(performance.now() - t)
     ok(ms < 1500, `asked again, all three pages' numbers are there at once (${ms} ms)`)

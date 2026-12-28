@@ -237,7 +237,7 @@ await part('what is kept of your words', async () => {
   ok(plain('Deploy to staging first') === 'Deploy to staging first' && plain('the password is hunter2xyz') === null, 'and what has none is as it was said')
   const g = () => ({ ...nothing(), said: [[NOW - 5 * DAY, 'a'], [NOW - DAY, 'b']], asked: [[NOW - DAY, 'q', 'a', 1]], walls: [[NOW - 5 * DAY, 'w']], clash: [[NOW, 'x.js']] })
   const off = only(g(), { on: false }), since = only(g(), { on: true, from: NOW - 2 * DAY })
-  ok(!off.said.length && !off.asked.length && !off.walls.length && off.clash.length === 1, 'with the record off, none', off)
+  ok(!off.said.length && !off.asked.length && !off.walls.length && !off.clash.length, 'with the record off, none, nor a file\'s name', off)
   ok(since.said.length === 1 && since.asked.length === 1 && !since.walls.length, 'deleted two days ago: only what was said since', since)
 })
 

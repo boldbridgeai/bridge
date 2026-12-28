@@ -172,7 +172,8 @@ async function asked(x) {
 }
 
 // The file agents keep running into each other in.
-function clash({ sessions }) {
+function clash({ sessions, words }) {
+  if (!words) return no(OFF)
   const all = sessions.flatMap((s) => (s.found?.clash || []).map(([t, file]) => ({ t, file, s })))
   if (all.length < 6) return no(`${all.length} merge conflicts (6 needed)`)
   const by = new Map()
@@ -524,7 +525,7 @@ export async function find({ sessions, meetings = null, can = {}, away = {}, ear
   return {
     list: list.sort((a, b) => b.weight - a.weight), why,
     basis: {
-      sessions: mine.length, days: new Set(mine.flatMap((s) => Object.keys(s.days || {}))).size, hours: Math.round(agents / H), meetings: meetings ? lately.length : null, met: Math.round(met / H), words, earlier, from: day(from), to: today,
+      sessions: mine.length, days: new Set(mine.flatMap((s) => Object.keys(s.days || {}))).size, hours: Math.round(agents / H), meetings: meetings ? lately.length : null, met: Math.round(met / H), words, earlier, since: mine.length ? Math.floor((now - Math.min(...mine.map((s) => s.start || s.end))) / DAY) : 0, from: day(from), to: today,
       // Mostly meetings, and hardly an agent: Insights opens on them.
       opens: lately.length >= 5 && agents < met / 3 ? 'meetings' : 'overview',
     },

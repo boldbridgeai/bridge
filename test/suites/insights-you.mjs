@@ -3,10 +3,11 @@
 // BRIDGE_TEST_BROWSER, on a computer (light and dark) and on phones of 390 and 320 px. A made-up record
 // of last week and this one, agents' logs of the last five weeks with commits and pull requests in them,
 // meetings, and a project with memory. BRIDGE_TEST_PART=computer or phone runs one half.
-//   Overview: what got finished in a sentence with what changed since the week before, four numbers,
-//     agents' hours by day, what's worth trying, all of it on the first screen; then projects and the
-//     year; and the rest in More, closed. No work week, hours left or score anywhere.
-//   The tabs: Overview, Meetings, Usage, each with the same bar, headline, tiles, headings, rows and More;
+//   Overview: what's worth knowing first (here a line, as there's too little to say anything of; five
+//     whole months of findings are insights-findings.mjs's, and their buttons insights-do.mjs's), the
+//     numbers of the last 30 days or 7, 90 or a year, agents' hours by day, projects and the year; and
+//     the rest in More, closed. No work week, hours left or score anywhere.
+//   The tabs: Overview, Meetings, Usage, each with the same period, figures, headings, rows and More;
 //     links to the old ones (you, agents, week, learned, writeup), \u2318K, Today's Usage card and a phone's
 //     Usage land where those are now.
 //   Worth Trying: three at most, one button each that opens what it says; Keep an Eye on This and what it
@@ -18,20 +19,21 @@
 //   phone: nothing too small, cut short or off the screen on any tab.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, browser, page, shot, phoneFaults, spills, tapPlace, withoutCutOff, changeAnswer, noServiceWorker } from '../lib/harness.mjs'
+import { startKit, checks, until, browser, page as openPage, shot, phoneFaults, spills, tapPlace, withoutCutOff, changeAnswer, noServiceWorker, testClock } from '../lib/harness.mjs'
 
-const { ok, skip, done } = checks('insights-you')
+const { ok, done } = checks('insights-you')
 const PART = process.env.BRIDGE_TEST_PART || ''
 const H = 3600000, MIN = 60000, S5 = 5 * MIN
+// A Monday afternoon, for the server and the pages both, so last week is the last seven days.
+// (BRIDGE_TEST_CLOCK="YYYY-MM-DD HH:MM": another Monday.)
+const clock = testClock(process.env.BRIDGE_TEST_CLOCK || '2026-12-14 15:40')
+clock.here()
+const page = (b, url, o = {}) => openPage(b, url, { ...o, before: async (ctx) => { await clock.install(ctx); await o.before?.(ctx) } })
 const day = (t) => new Date(t).toLocaleDateString('en-CA')
 const lines = (f, all) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${all.map((l) => JSON.stringify(l)).join('\n')}\n`) }
 const json = (f, x) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(x)) }
 const mon0 = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d })()
 const at = (week, d, h, m = 0) => { const x = new Date(mon0); x.setDate(x.getDate() + week * 7 + d); x.setHours(h, m, 0, 0); return +x }
-
-// Last week is kept from three hours after it ends: before that on a Monday it isn't one of the weeks
-// over time yet, so what counts them waits for it.
-const early = Date.now() - mon0 < 3.1 * H
 
 const LONG = 'northwind-warehouse-migration-and-reporting-service'
 const PID = 'prj_acmeyou2'
@@ -70,7 +72,7 @@ const seed = (home, data) => {
   claudeLog(home, 'acme-billing', at(-1, 1, 22), 300)
   claudeLog(home, LONG, at(-1, 1, 11), 120)
   claudeLog(home, LONG, at(-1, 2, 9), 120, [0], { edits: 5, ran: [commit(40, 'b1b2c31'), commit(80, 'b1b2c32'), opened(90, 7)] })
-  for (const w of [2, 3, 4]) claudeLog(home, 'acme-billing', at(-w, 1, 10), 60 * w, [0], w === 2 ? { ran: [commit(20, 'c1b2c31'), commit(40, 'c1b2c32'), merged(50, 31), commit(60, 'c1b2c33'), merged(70, 32)] } : {})
+  for (const w of [2, 3, 4, 5]) claudeLog(home, 'acme-billing', at(-w, 1, 10), 60 * w, [0], w === 2 ? { ran: [commit(20, 'c1b2c31'), commit(40, 'c1b2c32'), merged(50, 31), commit(60, 'c1b2c33'), merged(70, 32)] } : {})
   const start = at(-1, 1, 10)
   json(path.join(data, 'activity.json'), { runs: [{ v: 2, id: 'ab12cd34', pane: 'gone', kind: 'claude', cwd: main.cwd, start, last: start + 4 * H, working: 4 * H, needs: 5.5 * H, asks: 9, sent: 3, prompts: [], status: 'done', session: main.id, waits: { [day(start)]: 5.5 * H }, asked: { [day(start)]: 9 } }] })
   const places = [main.cwd, path.join(home, 'work', LONG)]
@@ -91,14 +93,16 @@ const meetings = (data) => {
 const SECRET = /acme-billing|northwind|Pricing review|Weekly sync/
 
 // (ccusage, which counts the tokens, runs on node, which a kit's PATH doesn't have.)
-const kit = await startKit('insights-you', { window: true, config: { meetings: { insights: true } }, env: ({ home, data, bin }) => { seed(home, data); process.platform === 'win32' ? fs.writeFileSync(path.join(bin, 'node.cmd'), `@"${process.execPath}" %*\r\n`) : fs.symlinkSync(process.execPath, path.join(bin, 'node')); return { BRIDGE_MYTIME_SAVE_MS: '200' } } })
+const kit = await startKit('insights-you', { window: true, config: { meetings: { insights: true } }, env: ({ home, data, bin }) => { seed(home, data); process.platform === 'win32' ? fs.writeFileSync(path.join(bin, 'node.cmd'), `@"${process.execPath}" %*\r\n`) : fs.symlinkSync(process.execPath, path.join(bin, 'node')); return { ...clock.env, BRIDGE_MYTIME_SAVE_MS: '200' } } })
 const { b, which } = await browser()
 const tag = which === 'webkit' ? 'webkit-' : ''
 const part = async (name, fn) => { if (PART && !name.startsWith(PART)) return; try { await fn() } catch (e) { ok(false, `${name}: ${String(e.stack || e.message).split('\n').slice(0, 5).join(' | ')}`) } }
 const text = (l) => l.innerText().then((s) => s.replace(/\s+/g, ' ').trim(), () => '')
 const open = async (o = {}, at = '/?insights=overview') => { const x = await page(b, `${kit.url}${at}`, { window: kit.windowSecret, ...o, before: async (c) => { await noServiceWorker(c); await o.before?.(c) } }); await x.p.locator('.ip').waitFor({ timeout: 25000 }); return { ...x, ip: x.p.locator('.ip') } }
-// The page at last week, whatever day it is; More opened.
-const lastWeek = async (ip) => { await ip.locator('[data-period="last"]').click(); await until(async () => (await ip.locator('[data-period="last"]').getAttribute('aria-selected')) === 'true', 8000) }
+// The page once its numbers are in, and what's worth knowing has been looked for; the last 7 days of it.
+const ready = async (ip) => { await ip.locator('.nm').waitFor({ timeout: 25000 }); await until(async () => !(await ip.locator('[data-looking]').count()) && (await ip.locator('.fd, .fd-none').count()) > 0, 30000) }
+const span = async (ip, id) => { await ip.locator(`[data-period="${id}"]`).click(); await until(async () => (await ip.locator(`[data-period="${id}"]`).getAttribute('aria-selected')) === 'true', 8000) }
+const figures = (ip) => ip.locator('.nm-figs > div').allInnerTexts().then((xs) => xs.map((x) => x.replace(/\s+/g, ' ').trim()))
 const openMore = async (ip) => { const m = ip.locator('.in-more-btn'); await m.waitFor({ timeout: 25000 }); if (await m.getAttribute('aria-expanded') !== 'true') await m.click(); await ip.locator('.in-more-body').waitFor({ timeout: 8000 }) }
 // What a page of this kind never says: a working week, what's left of it, or how you did.
 const BOSS = /work(?:ing)?[ -]?week|40[ -]hour|hours? (?:left|remaining)|\bleaves\b|\bscore\b|streak|active days|do better|better than|worse than|productiv/i
@@ -119,33 +123,32 @@ try {
   await part('computer: the page', async () => {
     for (const mode of ['light', 'dark']) {
       const { p, ctx, errors, ip } = await open({ mode, before: withComputers })
-      await ip.locator('.in-headline').waitFor({ timeout: 25000 })
+      await ready(ip)
       const tabs = await ip.locator('.pane-head [role="tab"]').allInnerTexts()
       ok(tabs.map((x) => x.trim()).join() === 'Overview,Meetings,Usage' && await ip.locator('[data-view="overview"]').getAttribute('aria-selected') === 'true', `${mode}: three tabs, Overview first`, tabs)
-      await lastWeek(ip)
       await until(() => ip.locator('[data-section="year"] [data-year="tokens"]').isVisible(), 20000)
       const order = await ip.locator('.in-page > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
-      ok(order.join() === 'days,better,projects,year,more', `${mode}: the days, what's worth trying, projects, the year, and More`, order)
-      ok(await text(ip.locator('.in-headline')) === 'Your agents merged 3 pull requests last week.' && (await text(ip.locator('.in-under'))).replace(/\w+day \d.*$/, '') === 'Up from 2 the week before. Their longest stretch on their own was 4.9 h, from ', `${mode}: what got finished, in a sentence, and what changed`, [await text(ip.locator('.in-headline')), await text(ip.locator('.in-under'))])
-      const tiles = await ip.locator('.in-stat').allInnerTexts().then((xs) => xs.map((x) => x.replace(/\s+/g, ' ')))
-      ok(tiles.join('|') === 'Commits 7 3 the week before|Files changed 16 in 2 projects|Agents worked 13 h 2 h the week before|While you were away 11.2 h 86% of their time', `${mode}: four numbers beside the week before's, the headline's own not said twice`, tiles)
+      const inside0 = await ip.locator('.nm > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
+      ok(order.join() === 'findings,numbers,more' && inside0.join() === 'days,projects,year', `${mode}: what's worth knowing, the numbers (the days, projects, the year), and More`, [order, inside0])
+      ok(await text(ip.locator('.fd-none')) === "7 conversations with agents in the last 30 days: too few to find a pattern in. With more, this is where you'll see what they keep getting stuck on.", `${mode}: seven conversations in five weeks: too few to say anything of, and it says that`, await text(ip.locator('.fds')))
+      const all30 = await figures(ip)
+      ok(all30.join('|').replace(/away [\d.]+ h/, 'away') === 'Pull requests merged 5|Commits 10|Agents worked 22 h 7 sessions|While you were away|Meetings 2 1.7 h', `${mode}: the figures, of the last 30 days, with nothing beside them to beat`, all30)
       const chart = ip.locator('[data-section="days"] .in-chart')
-      ok(await chart.locator('.in-col').count() === 7 && /While you were away.*With you there/.test(await text(chart.locator('.in-keys'))), `${mode}: agents' hours by day, with you there or not`, await text(chart))
-      await chart.locator('.in-col').nth(1).hover()
-      ok(/^Tue.*While you were away [\d.]+ h · With you there/.test(await text(chart.locator('.in-read'))), `${mode}: a day pointed at says its two parts`, await text(chart.locator('.in-read')))
-      await p.mouse.move(5, 5)
-      const tries = ip.locator('[data-section="better"] [data-suggestion]')
-      const one = await tries.evaluateAll((xs) => xs.map((x) => [x.querySelectorAll('.btn').length, x.querySelectorAll('.mn-more-btn').length].join()))
-      ok(one.length >= 2 && one.length <= 3 && one.every((x) => x === '1,1'), `${mode}: worth trying: three at most, one button each`, one)
-      // The first screen, 1440 by 900 with nothing scrolled: down to the last thing worth trying.
-      const foot = await tries.last().boundingBox()
+      ok(await chart.locator('.in-col').count() === 30 && /While you were away.*With you there/.test(await text(chart.locator('.in-keys'))), `${mode}: agents' hours by day, with you there or not`, await text(chart))
+      // The first screen, 1440 by 900 with nothing scrolled: down to the end of the chart.
+      const foot = await ip.locator('[data-section="days"]').boundingBox()
       ok(foot.y + foot.height <= 900 && await ip.locator('.ip-body').evaluate((e) => e.scrollTop) === 0, `${mode}: all of that on the first screen`, foot)
       await shot(p, `${tag}insights-overview-${mode}`)
+      await span(ip, '7')
+      ok(!!(await until(async () => (await chart.locator('.in-col').count()) === 7 && (await figures(ip)).join('|') === 'Pull requests merged 3|Commits 7|Agents worked 13 h 4 sessions|While you were away 11.2 h|Meetings 2 1.7 h', 8000)), `${mode}: 7 days: theirs alone`, await figures(ip))
+      await chart.locator('.in-col').first().hover()
+      ok(/^Tue.*While you were away [\d.]+ h · With you there/.test(await text(chart.locator('.in-read'))), `${mode}: a day pointed at says its two parts`, await text(chart.locator('.in-read')))
+      await p.mouse.move(5, 5)
       const proj = await text(ip.locator('[data-section="projects"]'))
       ok(/acme-billing 3 pull requests merged · 5 commits 9 h/.test(proj) && new RegExp(`${LONG} 1 pull request opened · 2 commits 4 h`).test(proj), `${mode}: each project: what was finished in it, and your agents' hours`, proj)
       const year = ip.locator('[data-section="year"]')
       const picks = await year.locator('[data-year]').evaluateAll((xs) => xs.map((x) => x.dataset.year))
-      ok(picks.join() === 'agents,tokens' && await year.locator('[data-year="agents"]').getAttribute('aria-selected') === 'true', `${mode}: your year, a square a day: what there's five days or more of`, picks)
+      ok(picks.join() === 'agents,tokens' && await year.locator('[data-year="agents"]').getAttribute('aria-selected') === 'true', `${mode}: your year, a square a day, once it goes back four weeks: what there's five days or more of`, picks)
       const sq = year.locator(`rect[data-day="${day(at(-1, 1, 10))}"]`)
       await sq.scrollIntoViewIfNeeded()
       await sq.hover()
@@ -156,24 +159,26 @@ try {
       await openMore(ip)
       await ip.locator('[data-computers]').waitFor({ timeout: 10000 })
       const inside = await ip.locator('.in-more-body > section').evaluateAll((xs) => xs.map((x) => x.dataset.section))
-      ok(inside.join() === 'saved,from,computers,over,writeup,record', `${mode}: More: only what there's something to say of`, inside)
+      ok(inside.join() === 'better,saved,from,computers,over,writeup,record', `${mode}: More: only what there's something to say of`, inside)
+      const tries = ip.locator('[data-section="better"] [data-suggestion]')
+      const one = await tries.evaluateAll((xs) => xs.map((x) => [x.querySelectorAll('.btn').length, x.querySelectorAll('.mn-more-btn').length].join()))
+      ok(one.length >= 2 && one.length <= 3 && one.every((x) => x === '1,1'), `${mode}: worth trying: three at most, one button each`, one)
       const comps = await text(ip.locator('[data-computers]'))
+      ok(/On Your Computers last week/.test(await text(ip.locator('[data-section="computers"]'))), `${mode}: your other computers' are last week's, and say so`, await text(ip.locator('[data-section="computers"]')))
       ok(/This computer 13 h/.test(comps) && /Second Floor Claude Code, Codex · harbor-site 6\.5 h/.test(comps) && /Offline, so not counted: Laptop/.test(comps) && /Update Bridge AI on these to count them: Old Mac/.test(comps) && /Shed couldn't be read: It didn't answer in time/.test(comps), `${mode}: your other computers: hours, and in a line each why one isn't counted`, comps)
       const from = await text(ip.locator('[data-section="from"]'))
       ok(/This computer 14 messages · 3 agents started 1\.7 h Your phone 4 messages · 27 answers 25 min Another computer 2 messages 15 min/.test(from) && !/Computer Use/.test(from), `${mode}: where you worked from, with nothing of what didn't run`, from)
       const saved = ip.locator('[data-section="saved"]')
-      ok(/An estimate/.test(await text(saved)) && /About \d/.test(await text(saved)) && !/Agents: 13 h of work/.test(await text(saved)), `${mode}: time saved: one figure, named an estimate, its working closed`, await text(saved))
+      ok(/An estimate, last 30 days/.test(await text(saved)) && /About \d/.test(await text(saved)) && !/Agents: 22 h of work/.test(await text(saved)), `${mode}: time saved: one figure, named an estimate, its working closed`, await text(saved))
       await saved.locator('.iy-how').click()
-      ok(/Agents: 13 h of work, each hour counted as.*Meeting notes: 2 meetings, at.*20 min/.test(await text(saved)) && !/Dictation/.test(await text(saved)), `${mode}: and open, each line of it`, await text(saved))
+      ok(/Agents: 22 h of work, each hour counted as.*Meeting notes: 2 meetings, at.*20 min/.test(await text(saved)) && !/Dictation/.test(await text(saved)), `${mode}: and open, each line of it`, await text(saved))
       const all = await text(ip)
       ok(!BOSS.test(all), `${mode}: no work week, hours left, streak or score anywhere on it`, all.match(BOSS))
       ok(!(await spills(p, '.ip')).length, `${mode}: nothing runs out of its box`, await spills(p, '.ip'))
       await whole(p, `insights-overview-${mode}-page`)
-      // Thirty days, and this week so far.
-      await ip.locator('[data-period="month"]').click()
-      ok(!!(await until(async () => /in the last 30 days\./.test(await text(ip.locator('.in-headline'))) && (await chart.locator('.in-col').count()) === 30, 8000)) && !/week before|by this point/.test(await text(ip.locator('.in-stats'))), `${mode}: thirty days: a column each, compared with nothing`, await text(ip.locator('.in-top')))
-      await ip.locator('[data-period="now"]').click()
-      ok(!!(await until(async () => /so far/.test(await text(ip.locator('.in-range'))), 8000)) && !BOSS.test(await text(ip)), `${mode}: this week so far`, await text(ip.locator('.in-top')))
+      // Ninety days and a year are by week.
+      await span(ip, '90')
+      ok(!!(await until(async () => /Hours a week/.test(await text(chart)) && (await figures(ip))[2] === 'Agents worked 27 h 8 sessions', 8000)) && !BOSS.test(await text(ip)), `${mode}: ninety days, a column a week`, await figures(ip))
       ok(!withoutCutOff(errors).length, `${mode}: no page errors`, errors)
       await ctx.close()
     }
@@ -188,8 +193,8 @@ try {
       const seen = {}
       for (const tab of ['overview', 'meetings', 'usage']) {
         await ip.locator(`[data-view="${tab}"]`).click()
-        await ip.locator('.in-stats').first().waitFor({ timeout: 25000 })
-        if (tab === 'overview') await lastWeek(ip)
+        await ip.locator('.nm-figs').first().waitFor({ timeout: 25000 })
+        await until(async () => !(await ip.locator('[data-looking]').count()), 20000)
         await p.waitForTimeout(250)
         await p.mouse.move(5, 5)
         seen[tab] = await ip.evaluate((el) => {
@@ -197,22 +202,23 @@ try {
           const box = (sel) => { const b = q(sel)?.getBoundingClientRect(); return b && [Math.round(b.x), Math.round(b.y)].join() }
           const css = (sel, ...ks) => { const e = q(sel); const c = e && getComputedStyle(e); return c && ks.map((k) => c[k]).join(' ') }
           return {
-            place: box('.in-period'), width: q('.in-bar').getBoundingClientRect().width, headline: css('.in-headline', 'fontSize', 'fontWeight'), head: [...el.querySelectorAll('.in-top')].length,
-            tile: css('.in-stat', 'backgroundColor', 'padding', 'borderRadius'), value: css('.in-stat-val', 'fontSize', 'fontWeight'), label: css('.in-stat-label', 'fontSize', 'textTransform', 'color'),
+            place: box('.in-period')?.split(',')[0], width: q('.nm').getBoundingClientRect().width, says: css('.fd-none', 'fontSize', 'color', 'maxWidth'), numbers: css('.nm-head h3', 'fontSize', 'fontWeight'), one: [el.querySelectorAll('.fds').length, el.querySelectorAll('.nm').length].join(),
+            value: css('.nm-figs dd', 'fontSize', 'fontWeight', 'backgroundColor'), label: css('.nm-figs dt', 'fontSize', 'textTransform', 'color'), period: q('.in-period [aria-selected="true"]').dataset.period,
             heading: css('.in-head h3', 'fontSize', 'fontWeight'), upper: [...el.querySelectorAll('.ip-body *')].filter((x) => x.childElementCount === 0 && x.textContent.trim() && getComputedStyle(x).textTransform === 'uppercase').length,
-            more: q('.in-more-btn')?.getAttribute('aria-expanded'), old: el.querySelectorAll('.us-card, .us-tile, .ins-stats, .ins-split, .ip-sec').length, tiles: el.querySelectorAll('.in-stats')[0].childElementCount,
+            more: q('.in-more-btn')?.getAttribute('aria-expanded'), old: el.querySelectorAll('.us-card, .us-tile, .ins-stats, .ins-split, .ip-sec, .in-bar, .in-headline, .in-empty').length, figs: el.querySelectorAll('.nm-figs')[0].childElementCount,
           }
         })
         ok(!BOSS.test(await text(ip)), `${mode}, ${tab}: nothing said as a boss would`, (await text(ip)).match(BOSS))
         if (tab !== 'overview') await shot(p, `${tag}insights-${tab}-${mode}`)
-        await openMore(ip)
+        if (tab !== 'meetings') await openMore(ip)
         await p.waitForTimeout(400)
         ok(!(await spills(p, '.ip')).length, `${mode}, ${tab}: nothing runs out of its box, More open`, await spills(p, '.ip'))
         if (tab !== 'overview') await whole(p, `insights-${tab}-${mode}-page`)
       }
-      const same = (k) => new Set(Object.values(seen).map((x) => JSON.stringify(x[k]))).size === 1
-      const off = ['place', 'width', 'headline', 'head', 'tile', 'value', 'label', 'heading', 'upper', 'more', 'old'].filter((k) => !same(k))
-      ok(!off.length && seen.overview.head === 1 && seen.overview.upper === 0 && seen.overview.old === 0 && seen.overview.more === 'false' && Object.values(seen).every((x) => x.tiles >= 2 && x.tiles <= 4), `${mode}: one bar, headline, tile, heading and More on all three, at the same place and width, none of the old ones`, { off, seen })
+      // (With two meetings, Meetings has how many and how long and no headings or More under them.)
+      const but = { heading: 'meetings', more: 'meetings' }
+      const off = ['place', 'width', 'says', 'numbers', 'one', 'value', 'label', 'period', 'heading', 'upper', 'more', 'old'].filter((k) => new Set(Object.entries(seen).filter(([tab]) => tab !== but[k]).map(([, x]) => JSON.stringify(x[k]))).size !== 1)
+      ok(!off.length && seen.overview.one === '1,1' && seen.overview.upper === 0 && seen.overview.old === 0 && seen.overview.more === 'false' && seen.meetings.more === undefined && Object.values(seen).every((x) => x.figs >= 2 && x.figs <= 6), `${mode}: what's worth knowing, one period, figures, headings and More, the same on all three, at the same place and width, none of the old ones`, { off, seen })
       ok(!withoutCutOff(errors).length, `${mode}: no page errors`, errors)
       await ctx.close()
     }
@@ -220,7 +226,7 @@ try {
 
   await part('computer: what opens each tab', async () => {
     const { p, ctx, errors, ip } = await open()
-    await ip.locator('.in-headline').waitFor({ timeout: 25000 })
+    await ready(ip)
     // Today: no Usage tab; its card's link, and \u2318K.
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-card', { detail: { id: 'gauge' } })))
     const card = p.locator('.usage-card').first()
@@ -230,7 +236,7 @@ try {
     ok(await ip.locator('[data-view="overview"] span').isVisible(), 'beside the Today panel the tabs keep their names')
     await until(async () => !(await card.locator('.skeleton-rows').count()), 15000)
     await card.locator('button', { hasText: 'Stats, patterns and history' }).click()
-    ok(!!(await until(() => ip.locator('.ustats .in-stats').isVisible(), 15000)) && !(await ip.locator('.us-plan').count()), 'Today\'s Usage card opens Insights at Usage: its history, and not what\'s left of your plans')
+    ok(!!(await until(() => ip.locator('.ustats .nm-figs').isVisible(), 15000)) && !(await ip.locator('.us-plan').count()), 'Today\'s Usage card opens Insights at Usage: its history, and not what\'s left of your plans')
     await ip.locator('[data-view="overview"]').click()
     await p.keyboard.press('ControlOrMeta+k')
     await p.locator('.palette input').fill('usage stats')
@@ -245,8 +251,8 @@ try {
     await old.ctx.close()
     // Links from before: you and agents were tabs, week is Monday's notification, the rest were parts of them.
     const OVER = '[data-view="overview"][aria-selected="true"]'
-    for (const [q, sel, what] of [['usage', '.ustats .in-stats', 'Usage'], ['meetings', '.mi .mi-tiles', 'Meetings'], ['you', `${OVER}`, 'Overview'], ['agents', `${OVER}`, 'Overview'], ['week', '[data-period="last"][aria-selected="true"]', 'Overview, at last week'],
-      ['better', '[data-section="better"]', 'Worth Trying'], ['learned', '.in-more-btn[aria-expanded="true"]', 'Overview\'s More'], ['writeup', '.in-more-body [data-section="writeup"]', 'the write-up, More opened for it'], ['record', '.in-more-body [data-section="record"]', 'the record, More opened for it'], ['constructor', `${OVER}`, 'Overview (a name that means nothing)']]) {
+    for (const [q, sel, what] of [['usage', '.ustats .nm-figs', 'Usage'], ['meetings', '.mi .nm-figs', 'Meetings'], ['you', `${OVER}`, 'Overview'], ['agents', `${OVER}`, 'Overview'], ['week', '[data-period="7"][aria-selected="true"]', 'Overview, at the last 7 days'],
+      ['better', '.in-more-body [data-section="better"]', 'Worth Trying, More opened for it'], ['learned', '.in-more-btn[aria-expanded="true"]', 'Overview\'s More'], ['writeup', '.in-more-body [data-section="writeup"]', 'the write-up, More opened for it'], ['record', '.in-more-body [data-section="record"]', 'the record, More opened for it'], ['constructor', `${OVER}`, 'Overview (a name that means nothing)']]) {
       const x = await page(b, `${kit.url}/?insights=${q}`)
       const el = x.p.locator(`.ip ${sel}`).first()
       const there = await until(async () => { const bx = await el.boundingBox().catch(() => null); return bx && bx.y >= 0 && bx.y < 880 }, 25000)
@@ -256,7 +262,7 @@ try {
   })
 
   await part('computer: worth trying', async () => {
-    const { p, ctx, errors, ip } = await open()
+    const { p, ctx, errors, ip } = await open({}, '/?insights=better')
     const better = ip.locator('[data-section="better"]')
     await better.waitFor({ timeout: 25000 })
     const ids = () => better.locator('[data-suggestion]').evaluateAll((xs) => xs.map((x) => x.dataset.suggestion))
@@ -298,12 +304,11 @@ try {
     ok(!!(await until(() => p.locator('[data-setting^="notify"]').first().isVisible(), 10000)), 'its button opens what it says')
     ok(!withoutCutOff(errors).length, 'no page errors', errors)
     await ctx.close()
-    if (early) { skip('one kept an eye on for weeks, and Finish', 'last week is kept from 3 on Monday morning'); return }
     // Weeks on, then finished and remembered (as if begun three weeks ago).
     const file = path.join(kit.data, 'insights', 'yours.json')
     const y = JSON.parse(fs.readFileSync(file, 'utf8'))
     fs.writeFileSync(file, JSON.stringify({ ...y, focus: { id: 'away', at: new Date(at(-4, 0, 9)).toISOString(), week: day(at(-4, 0, 12)), base: 0.2 } }))
-    const again = await open()
+    const again = await open({}, '/?insights=better')
     const g = again.ip.locator('[data-focus="away"]')
     await g.waitFor({ timeout: 25000 })
     ok(/Agents working while you're away 0\.2 h when you began, [\d.]+ h last week\./.test(await text(g)) && !BOSS.test(await text(g)), 'weeks later: where it began and where it is, and no verdict', await text(g))
@@ -322,21 +327,18 @@ try {
 
   await part('computer: week by week, time saved, sharing', async () => {
     const { p, ctx, errors, ip } = await open()
-    await lastWeek(ip)
     await openMore(ip)
     const over = ip.locator('[data-section="over"]')
-    if (early) skip('Week by Week', 'last week is kept from 3 on Monday morning')
-    else {
     await over.locator('.in-plot').waitFor({ timeout: 25000 })
     ok(await over.locator('.in-col').count() >= 4, 'Week by Week: a column for each week that\'s over', await over.locator('.in-col').count())
     ok(/Week of .*: 13 h/.test(await text(over.locator('.in-read'))), 'the last one read out', await text(over))
-    const figs = await over.locator('select option').evaluateAll((xs) => xs.map((x) => x.value))
-    ok(figs.includes('merged') && figs.includes('waiting') && !figs.includes('dictated'), 'only figures there\'s something of', figs)
-    await over.locator('select').selectOption('waiting')
+    await over.locator('.ch-btn').click()
+    const figs = (await over.locator('[role="menuitemradio"]').allInnerTexts()).map((x) => x.trim())
+    ok(figs.includes('Pull requests merged') && figs.includes('Waited for answers') && !figs.some((x) => /dictat/i.test(x)), 'only figures there\'s something of', figs)
+    await over.locator('[role="menuitemradio"]', { hasText: 'Waited for answers' }).click()
     ok(/: 5\.5 h/.test(await text(over.locator('.in-read'))), 'another figure picked', await text(over.locator('.in-read')))
     await over.locator('.in-col').first().hover()
     ok(!/: 5\.5 h/.test(await text(over.locator('.in-read'))), 'and a week pointed at')
-    }
     const saved = ip.locator('[data-section="saved"]')
     const before = await text(saved.locator('[data-saved]'))
     await saved.locator('.iy-how').click()
@@ -370,18 +372,18 @@ try {
   // Someone new: nothing yet, then a first day.
   await part('computer: someone new', async () => {
     for (const [name, sow] of [['none', () => {}], ['few', (home) => claudeLog(home, 'acme-billing', Date.now() - 50 * MIN, 48, [0], { ran: [commit(20, 'd1b2c31')], edits: 3 })]]) {
-      // (Its first day is today, worked just now: in a Monday's first hour that's last week's, shown as a week.)
-      if (name === 'few' && Date.now() - mon0 - (Date.now() - mon0 >= 7 * 24 * H ? 7 * 24 * H : 0) < H) { skip('a first day', 'what it did is last week\'s for a Monday\'s first hour'); continue }
-      const fresh = await startKit(`insights-you-${name}`, { window: true, env: ({ home }) => { sow(home); return { BRIDGE_MYTIME_SAVE_MS: '200' } } })
+      const fresh = await startKit(`insights-you-${name}`, { window: true, env: ({ home }) => { sow(home); return { ...clock.env, BRIDGE_MYTIME_SAVE_MS: '200' } } })
       try {
         await fresh.api('/setup', { name: 'Tester' })
         for (const phone of [false, true]) {
           const x = await page(b, `${fresh.url}/?insights=overview`, { window: fresh.windowSecret, phone, before: noServiceWorker })
           const ip = x.p.locator('.ip')
-          await ip.locator(`[data-empty="${name === 'none' ? 'new' : 'few'}"]`).waitFor({ timeout: 25000 })
+          await ip.locator('.fd-none[data-quiet] [data-start]').waitFor({ timeout: 30000 })
+          if (name === 'few') await ready(ip)
           const says = await text(ip.locator('.ip-body'))
-          if (name === 'none') ok(/See what your agents get done/.test(says) && await ip.locator('.ip-body .btn').count() === 1 && !/\b0\b/.test(says) && !(await ip.locator('.in-stat, .in-chart, .us-heat, .in-bar').count()), `${phone ? 'phone' : 'computer'}, nothing yet: what will be here and one thing to do, not a zero in sight`, says)
-          else ok(/Your agents (?:worked|made 1 commit|changed)/.test(says) && await ip.locator('.in-stat').count() >= 2 && /More shows here as the days add up/.test(says) && !(await ip.locator('.us-heat').count()), `${phone ? 'phone' : 'computer'}, a first day: what there is, and what comes`, says)
+          ok(/^Your first findings come after a week or two of work with agents: what you keep having to tell them, /.test(says) && !(await ip.locator('.us-heat, .in-empty, .in-headline').count()), `${phone ? 'phone' : 'computer'}, ${name === 'none' ? 'nothing yet' : 'a first day'}: what will be here and when, in a line`, says)
+          if (name === 'none') ok(await ip.locator('.ip-body .btn').count() === 1 && !/\b0\b/.test(says) && !(await ip.locator('.nm, .in-chart').count()), 'one thing to do, and not a zero in sight', says)
+          else ok(/Commits 1 Agents worked \d+ min 1 session/.test(says), 'and what there is so far', says)
           ok(!BOSS.test(says), 'and nothing said as a boss would', says.match(BOSS))
           await shot(x.p, `${tag}insights-new-${name}${phone ? '-phone' : ''}`)
           if (phone) { const f = await phoneFaults(x.p, '.ip.phone'); ok(!Object.keys(f).length, 'phone: nothing too small, cut short or off the screen', f) }
@@ -398,7 +400,7 @@ try {
 
   await part('computer: when something\'s missing', async () => {
     // A browser tab: it's all there to read, and what only you may do says where it's done.
-    const tab = await open({ window: undefined, before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => ({ ...j, better: [{ id: 'answers', value: 39, act: 'access', up: false, week: day(at(-1, 0, 0)), last: true, project: null, kept: false, line: { text: 'I answered 39 questions.', project: null } }], done: [] })) })
+    const tab = await open({ window: undefined, before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => ({ ...j, better: [{ id: 'answers', value: 39, act: 'access', up: false, week: day(at(-1, 0, 0)), last: true, project: null, kept: false, line: { text: 'I answered 39 questions.', project: null } }], done: [] })) }, '/?insights=better')
     const tb = tab.ip.locator('[data-section="better"]')
     await tb.waitFor({ timeout: 25000 })
     await tb.locator('[data-suggestion="answers"] .mn-more-btn').click()
@@ -421,14 +423,14 @@ try {
     const un = await bad([{ what: 'record', why: 'unread', code: 'EACCES' }, { what: 'weeks', why: 'unsaved', code: 'ENOSPC' }, { what: 'yours', why: 'unread', code: 'EIO' }], { on: false, why: 'unread', code: 'EACCES' })
     const us = await text(un.ip.locator('.iy-trouble'))
     ok(/The record of your time can't be read just now \(EACCES\).*The file is left as it is/.test(us) && /Last week couldn't be kept on this computer's disk \(ENOSPC\)/.test(us) && /What you keep an eye on can't be read just now \(EIO\)/.test(us) && await un.ip.locator('[data-section="record"] input').isDisabled(), 'files that can\'t be read or written: said at the top, with why, and the switch waits', us)
-    await un.ip.locator('.in-headline').scrollIntoViewIfNeeded()
+    await un.ip.locator('.fds').scrollIntoViewIfNeeded()
     await shot(un.p, `${tag}insights-trouble`)
     await un.ctx.close()
     const dm = await bad([{ what: 'record', why: 'damaged' }, { what: 'weeks', why: 'aside' }], { on: false, why: 'damaged' })
     ok(/The record of your time was damaged, so it began again and is off\. Turn it on under More/.test(await text(dm.ip.locator('.iy-trouble'))) && /weeks kept before were damaged/.test(await text(dm.ip.locator('[data-aside="weeks"]'))) && !(await dm.ip.locator('[data-section="record"] input').isDisabled()) && !(await dm.ip.locator('[data-section="record"] input').isChecked()), 'a damaged record: off, why, and yours to turn on', await text(dm.ip.locator('.iy-trouble')))
     await dm.ctx.close()
     // A focus begun in part of a week.
-    const part1 = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => ({ ...j, focus: { id: 'waiting', at: new Date().toISOString(), week: day(at(0, 0, 0)), base: null, now: 2, weeks: [], better: null, act: 'notifications', up: false } })) })
+    const part1 = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => ({ ...j, focus: { id: 'waiting', at: new Date().toISOString(), week: day(at(0, 0, 0)), base: null, now: 2, weeks: [], better: null, act: 'notifications', up: false } })) }, '/?insights=better')
     const pf = part1.ip.locator('[data-focus="waiting"]')
     await pf.waitFor({ timeout: 25000 })
     ok(/2 h so far this week\. Your first whole week shows here on the Monday after it\./.test(await text(pf)) && !/null|NaN|undefined/.test(await text(pf)), 'a focus begun in part of a week: its number so far, compared with nothing yet', await text(pf))
@@ -442,32 +444,29 @@ try {
     // The record off, and too little for the estimate.
     const empty = await open({ before: (ctx) => changeAnswer(ctx, /\/api\/insights\/you$/, (j) => {
       const w = (x) => ({ ...x, you: { min: null, kept: 'none' }, did: null, agents: { ...x.agents, waiting: 0, asks: 0 }, away: { ...x.away, longest: null, by: 'messages' }, projects: [], meetings: null, saved: { ...x.saved, enough: false, ms: 0 } })
-      return { ...j, last: w(j.last), now: w(j.now), month: w(j.month), weeks: [], better: [], focus: null, done: [], record: { ...j.record, on: false } }
+      return { ...j, last: w(j.last), now: w(j.now), month: w(j.month), spans: Object.fromEntries(Object.entries(j.spans).map(([k, x]) => [k, w(x)])), weeks: [], better: [], focus: null, done: [], record: { ...j.record, on: false } }
     }) })
-    await lastWeek(empty.ip)
+    await ready(empty.ip)
     await openMore(empty.ip)
     const said = await text(empty.ip.locator('.ip-body'))
     const parts = await empty.ip.locator('.ip-body [data-section]').evaluateAll((xs) => xs.map((x) => x.dataset.section))
-    ok(parts.join() === 'days,year,more,writeup,record' && /While it's off, whether you were there is worked out from when you wrote to an agent/.test(said) && !/NaN|undefined|null|Nothing stands out|didn't run/.test(said), 'parts with nothing to say aren\'t there, and the switch says what its being off means', { parts, said: said.slice(0, 900) })
+    ok(parts.join() === 'findings,numbers,days,year,more,writeup,record' && /While it's off, whether you were there is worked out from when you wrote to an agent, and Insights keeps nothing you or your agents said\./.test(said) && !/NaN|undefined|null|Nothing stands out|didn't run/.test(said), 'parts with nothing to say aren\'t there, and the switch says what its being off means', { parts, said: said.slice(0, 900) })
     await whole(empty.p, 'insights-overview-off')
     ok(!withoutCutOff(empty.errors).length, 'no page errors', empty.errors)
     await empty.ctx.close()
-    // Your other computers, each week asked for: never the other week's hours while they're asked.
-    const asked = await open({ before: async (c) => { await noServiceWorker(c); await c.route(/\/api\/insights\/you\/computers/, async (r) => { const now = /week=now/.test(r.request().url()); if (now) await new Promise((x) => setTimeout(x, 4000)); await r.fulfill({ json: { computers: [{ id: 'm1', name: 'Desk', state: 'ok', ms: (now ? 2 : 7) * H, sessions: 0, tools: [], projects: [] }] } }).catch(() => {}) }) } })
-    await lastWeek(asked.ip)
+    // Your other computers, asked for last week, on a Monday; slow to answer, it says it's asking.
+    const urls = []
+    const asked = await open({ before: async (c) => { await noServiceWorker(c); await c.route(/\/api\/insights\/you\/computers/, async (r) => { urls.push(r.request().url()); await new Promise((x) => setTimeout(x, 4000)); await r.fulfill({ json: { computers: [{ id: 'm1', name: 'Desk', state: 'ok', ms: 7 * H, sessions: 0, tools: [], projects: [] }] } }).catch(() => {}) }) } })
     await openMore(asked.ip)
-    const comps = asked.ip.locator('[data-computers]')
-    ok(!!(await until(async () => /Desk 7 h/.test(await text(comps)), 15000)), 'another computer\'s hours last week')
-    await asked.ip.locator('[data-period="now"]').click()
-    ok(!!(await until(async () => /Asking your other computers/.test(await text(asked.ip.locator('.in-more-body'))), 3500, 100)) && !/7 h/.test(await text(comps)), 'this week: being asked, said so, and not last week\'s')
-    ok(!!(await until(async () => /Desk 2 h/.test(await text(comps)), 8000)), 'then this week\'s')
+    ok(!!(await until(async () => /Asking your other computers/.test(await text(asked.ip.locator('.in-more-body'))), 3500, 100)), 'your other computers slow to answer: it says they\'re being asked')
+    ok(!!(await until(async () => /This computer 13 h Desk 7 h/.test(await text(asked.ip.locator('[data-computers]'))), 15000)) && urls.length && urls.every((u) => /week=last$/.test(u)), 'then their hours last week, beside this one\'s', [await text(asked.ip.locator('[data-computers]')), urls])
     await asked.ctx.close()
     let down = true
     const fail = await open({ before: (ctx) => ctx.route(/\/api\/insights\/you$/, (r) => (down ? r.fulfill({ status: 500, json: { error: 'The disk is full' } }) : r.continue())) })
     ok(!!(await until(async () => /The disk is full/.test(await text(fail.ip.locator('.ip-fail'))), 15000)), 'it can\'t be read: said, with Try again')
     down = false
     await fail.ip.locator('.ip-fail button').click()
-    ok(!!(await until(() => fail.ip.locator('.in-headline').isVisible(), 15000)), 'which tries again')
+    ok(!!(await until(() => fail.ip.locator('.nm-figs').isVisible(), 15000)), 'which tries again')
     await fail.ctx.close()
     const older = await open({ before: (ctx) => ctx.route(/\/api\/insights\/you$/, (r) => r.fulfill({ status: 404, json: { error: 'Not found' } })) })
     ok(!!(await until(async () => /older and doesn't have this yet\. Update it/.test(await text(older.ip.locator('.ip-fail'))), 15000)), 'a computer with an older Bridge AI: said so, and what to do')
@@ -476,7 +475,7 @@ try {
 
   // A server with no app (npm start, Docker): its page does all of it, and no app is mentioned.
   await part('computer: with no app here', async () => {
-    const bare = await startKit('insights-you-bare', { config: { meetings: { insights: true } }, env: ({ home, data }) => { seed(home, data); return { BRIDGE_MYTIME_SAVE_MS: '200' } } })
+    const bare = await startKit('insights-you-bare', { config: { meetings: { insights: true } }, env: ({ home, data }) => { seed(home, data); return { ...clock.env, BRIDGE_MYTIME_SAVE_MS: '200' } } })
     try {
       await bare.api('/setup', { name: 'Tester' })
       const x = await page(b, `${bare.url}/?insights=record`, { before: noServiceWorker })
@@ -536,17 +535,15 @@ try {
       await p.setViewportSize({ width, height: 844 })
       await tapPlace(p, 'insights')
       const ip = p.locator('.ip.phone')
-      await ip.locator('.in-headline').waitFor({ timeout: 25000 })
-      await lastWeek(ip)
+      await ready(ip)
       for (const tab of ['overview', 'meetings', 'usage']) {
         await ip.locator(`[data-view="${tab}"]`).tap()
-        await ip.locator('.in-stats').first().waitFor({ timeout: 15000 })
-        if (tab === 'overview') await lastWeek(ip)
+        await ip.locator('.nm-figs').first().waitFor({ timeout: 15000 })
         await p.waitForTimeout(300)
         await shot(p, `${tag}insights-phone-${width}-${tab}`)
         const closed = await phoneFaults(p, '.ip.phone')
         ok(!Object.keys(closed).length, `${width} px, ${tab}: nothing too small to tap, cut short or off the screen`, closed)
-        await openMore(ip)
+        if (tab !== 'meetings') await openMore(ip)
         if (tab === 'overview') { await ip.locator('[data-computers]').waitFor({ timeout: 10000 }); await ip.locator('.iy-how').tap() }
         await p.waitForTimeout(400)
         const faults = await phoneFaults(p, '.ip.phone')
@@ -564,7 +561,7 @@ try {
     await tapPlace(p, 'usage')
     const link = p.locator('.ustats button', { hasText: 'Stats, patterns and history' })
     await link.waitFor({ timeout: 20000 })
-    ok(!(await p.locator('.in-stats, .us-tiles, .us-heat').count()), 'the phone\'s Usage has what\'s left now, and no history')
+    ok(!(await p.locator('.nm, .us-tiles, .us-heat').count()), 'the phone\'s Usage has what\'s left now, and no history')
     const faults = await phoneFaults(p, '.ustats')
     ok(!Object.keys(faults).length, 'nothing too small, cut short or off the screen', faults)
     await shot(p, `${tag}usage-phone-now`)
@@ -581,7 +578,7 @@ try {
     ok(!!(await until(() => rec.locator('input').isChecked(), 10000)), 'and on again')
     await rec.locator('button', { hasText: 'Delete This Record' }).tap()
     const dlg = p.locator('.mt-dialog')
-    ok(/can't be undone/.test(await text(dlg)) && /and a write-up made with them are deleted/.test(await text(dlg)) && /Your agents' own conversations, your meetings and your dictations stay/.test(await text(dlg)), 'Delete This Record asks first, and says what goes and what stays', await text(dlg))
+    ok(/can't be undone/.test(await text(dlg)) && /what Insights found and the words it kept for that, and a write-up made with them are deleted/.test(await text(dlg)) && /Your agents' own conversations, your meetings and your dictations stay/.test(await text(dlg)), 'Delete This Record asks first, and says what goes and what stays', await text(dlg))
     const df = await phoneFaults(p, '.mt-dialog')
     ok(!Object.keys(df).length, 'nothing in it too small or cut short', df)
     await shot(p, `${tag}insights-phone-delete`)
@@ -597,13 +594,13 @@ try {
 
   await part('computer: the minute it says of itself', async () => {
     const { p, ctx, errors, ip } = await open({ before: (c) => c.addInitScript(() => { window.__myTimeMs = 400 }) })
-    await ip.locator('.in-headline').waitFor({ timeout: 25000 })
+    await ready(ip)
     const said = []
     p.on('request', (r) => { if (/\/api\/insights\/here$/.test(r.url())) said.push(r.postDataJSON()) })
     await p.waitForTimeout(1200)
     ok(!said.length, 'nothing is said until you touch the page', said)
     await p.bringToFront()
-    await ip.locator('.in-headline').click()
+    await ip.locator('.fd-none').click()
     ok(!!(await until(() => said.some((x) => x.area === 'insights'), 8000, 100)), 'then that you\'re in Insights, and no more', said.slice(0, 3))
     ok(said.every((x) => Object.keys(x).sort().join() === 'area,pane'), 'only the part and the agent', said.slice(0, 3))
     ok(!!(await until(() => { const j = JSON.parse(fs.readFileSync(path.join(kit.data, 'insights', 'mytime.json'), 'utf8')); return Object.values(j.slots).flat().some((e) => e[0] === 0 && e[1] === 'insights') }, 15000)), 'and the computer keeps it')

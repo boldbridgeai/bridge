@@ -205,7 +205,7 @@ export default function Overview({ you, data, found, at, onData, onChanged, refr
   const w = you.spans?.[span] || you.month
   const go = (s) => { setMore(true); setTimeout(() => document.querySelector(`.ip [data-section="${s}"]`)?.scrollIntoView({ block: 'start' }), 60) }
   const share = defaultWeek({ now: { sessions: you.now.agents.sessions } })
-  const inMore = <OverviewMore you={you} w={you.month} which="month" data={data} refresh={refresh} setFast={setFast} onChanged={onChanged} bare={!!first} />
+  const inMore = <OverviewMore you={you} w={you.month} which={share} data={data} refresh={refresh} setFast={setFast} onChanged={onChanged} bare={!!first} />
   if (first === 'none') {
     return <>
       <Trouble list={you.trouble} />
@@ -225,6 +225,7 @@ export default function Overview({ you, data, found, at, onData, onChanged, refr
         { label: t('The Record of Your Time'), icon: 'clock', run: () => go('record') },
       ]} />
     </>}>
+      {!numbers(w).length && <p className="muted small" data-range>{t('Nothing in these days.')}{span !== '365' ? ` ${t('A longer range has the ones before them.')}` : ''}</p>}
       {w.agents.ms > 0 && (
         <Part id="days" title={t('Agents at Work')}>
           <Days dates={dates} weekly={!!w.weekly} today={w.today} label={w.weekly ? t('Hours a week') : t('Hours a day')} parts={[{ key: 'away', label: t('While you were away'), values: w.away.daily }, { key: 'there', label: t('With you there'), values: w.agents.daily.map((v, i) => Math.max(0, v - w.away.daily[i])) }]} />

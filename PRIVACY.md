@@ -745,13 +745,14 @@ What's kept, all in `~/.bridge-ai` and readable by your user account only:
   theirs are in the usage files, and they're there whether this record is on or off too.
 - `insights/findings.json` and `insights/acted.json`: what Insights found last, and the rules you saved from
   it. For these, Insights keeps some words from your agents' logs, in the two session files above too: what
-  you told an agent that reads as a standing rule, questions it stopped to ask with your answers, and lines
-  of errors, with keys and passwords left out. They're kept on your computer only while this record is on,
-  and are never in usage stats, crash reports, reports you send or a picture you share.
+  you told an agent that reads as a standing rule, questions it stopped to ask with your answers, lines of
+  errors, and the names of files it had conflicts in, with keys and passwords left out. They're kept on your
+  computer only while this record is on, and are never in usage stats, crash reports, reports you send or a
+  picture you share.
 
-Bridge AI's API gives the record, the weeks, what you keep an eye on and the write-up made with them to
-Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the API key. That
-is what Bridge AI gives out. The files themselves are ordinary files of yours, so a program running as
+Bridge AI's API gives the record, the weeks, what you keep an eye on, what Insights found and the write-up
+made with them to Bridge AI's own pages only: not to your agents, the Chief of Staff or a program with the
+API key. That is what Bridge AI gives out. The files themselves are ordinary files of yours, so a program running as
 you on that computer, an agent among them, can open them as it can your other files. And a program
 running as you on a computer you've linked to it could read what the page shows, by posing as Bridge
 AI's page there.
@@ -777,13 +778,17 @@ It stays on your own computers unless you press one of these:
 - **Share Your Week** (Share, in Overview) puts one of your own numbers on the picture only if you tick it.
 - **Remember This** keeps one line, the one shown beside it before you press: in that project's memory
   (To Keep first) or in About You, which your agents can read if you share it with them.
+- **A finding's button** does what it says with the lines shown: Save as a Rule keeps the one in the box, as
+  you leave it, in that project's memory or in About You, and one that starts an agent writes its first
+  message for you to read before you send it.
 
 Keep a Record of My Time, under More at the foot of Insights › Overview, stops it: nothing more is kept from then on,
 nor a week that ends while it's off. Delete This Record, there too, deletes the minutes, the counts,
 every week's totals, what you keep an eye on, the write-up made with them, what Insights found and the words
 kept for it, for good. Turning the record off deletes those words too. Your agents' own conversations and
-logs, `activity.json`, the numbers in `insights/sessions.json` and `insights/stats.json`, the `insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and Insights can still count the last weeks' agents and
-meetings from them.
+logs, `activity.json`, the numbers in `insights/sessions.json` and `insights/stats.json`, the
+`insights/usage-` files, your meetings, your dictations and lines you had remembered aren't touched, and
+Insights can still count the last weeks' agents and meetings from them.
 
 If one of these files can't be read, Bridge AI leaves it as it is, says so in Insights › Overview and tries
 again. If the record is damaged, it begins again turned off, whatever it was before, and the page says

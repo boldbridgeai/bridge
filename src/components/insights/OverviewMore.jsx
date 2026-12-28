@@ -34,7 +34,7 @@ function Saved({ w, how, onChanged }) {
   if (!s?.enough) return null
   const set = async (patch) => { setErr(null); try { await api('/insights/you/how', { method: 'POST', body: patch }); onChanged() } catch (e) { setErr(e.message) } }
   return (
-    <Part id="saved" title={t('Time Saved')} end={<span className="muted small">{t('An estimate')}</span>}>
+    <Part id="saved" title={t('Time Saved')} end={<span className="muted small">{t('An estimate, last 30 days')}</span>}>
       <p className="in-figure" data-saved><b className="num">{t('About {time}', { time: time(s.ms) })}</b> <span className="muted">{t('of work you didn\'t have to do yourself')}</span></p>
       <div>
         <button type="button" className="link-btn iy-how" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chevron" size={11} className={`caret ${open ? 'rot90' : ''}`} /> {t('How this is worked out')}</button>
@@ -86,7 +86,7 @@ function FromWhere({ w }) {
   const s = w.screens
   const top = Math.max(...rows.map((r) => r.min), 1)
   return (
-    <Part id="from" title={t('Where You Worked From')} end={<span className="muted small">{t('Your time')}</span>}>
+    <Part id="from" title={t('Where You Worked From')} end={<span className="muted small">{t('Your time, last 30 days')}</span>}>
       <Rows tone="you" rows={rows.map((r) => ({ key: r.k, icon: <Icon name={r.icon} size={15} />, name: t(r.label), sub: did(r.did) || null, value: r.min ? time(r.min * MIN) : '–', share: r.min / top, data: { 'data-from': r.k } }))} />
       {s?.n > 0 && <p className="muted small">{s.n === 1 ? t('Computer Use ran once, for {time}.', { time: time(s.seconds * 1000) }) : t('Computer Use ran {n} times, for {time} in all.', { n: s.n, time: time(s.seconds * 1000) })}</p>}
     </Part>
@@ -94,6 +94,7 @@ function FromWhere({ w }) {
 }
 
 // ---------- Which agents, and where ----------
+const WEEK = { last: tx('last week'), now: tx('this week so far') }
 // This computer's agents by tool, then your other computers', each asked now. One that can't say is told
 // of in one line for all of them, not a row each.
 function Computers({ which, mine }) {
@@ -110,7 +111,7 @@ function Computers({ which, mine }) {
   const names = (state) => all.filter((c) => c.state === state).map((c) => c.name).join(', ')
   const top = Math.max(mine, ...ok.map((c) => c.ms), 1)
   return (
-    <Part id="computers" title={t('On Your Computers')} end={<span className="muted small">{t('Agents\' time')}</span>}>
+    <Part id="computers" title={t('On Your Computers')} end={<span className="muted small">{t(WEEK[which])}</span>}>
       <div className="in-with" data-computers>
         {ok.length > 0 && <Rows rows={[
           { key: '', icon: <Icon name="laptop" size={15} />, name: t('This computer'), value: time(mine), share: mine / top },
@@ -130,7 +131,7 @@ function Agents({ w, accounts }) {
   const a = w.away
   return <>
     {tools.length > 1 && (
-      <Part id="agents" title={t('By Agent')} end={<span className="muted small">{sessions(w.agents.sessions)}</span>}>
+      <Part id="agents" title={t('By Agent')} end={<span className="muted small">{t('last 30 days')}</span>}>
         <Rows rows={tools.map((x) => ({ key: x.kind, icon: <AgentMark kind={x.kind} label={x.label} size={16} />, name: x.label, value: time(x.ms), share: x.ms / top, data: { 'data-kind': x.kind } }))} />
         {a.most > 1 && <p className="muted small">{t('Up to {n} worked at once.', { n: a.most })}</p>}
       </Part>
@@ -147,12 +148,12 @@ function Agents({ w, accounts }) {
 // The week's kept notes in project memory, by project: decisions kept, open items closed, rules added
 // (never a proposal). Each opens its note in Memory.
 const LEARNED = [['decisions', 'flag', tx('Decision kept')], ['closed', 'check', tx('Open item closed')], ['rules', 'book', tx('Rule added')]]
-function Learned({ learned }) {
+function Learned({ learned, which }) {
   if (learned?.error) return <Part id="learned" title={t('Kept in Memory')}><p className="error-text small" role="alert">{t('Project Memory couldn\'t be read: {error}', { error: learned.error })}</p></Part>
   const list = Array.isArray(learned) ? learned : []
   if (!list.length) return null
   return (
-    <Part id="learned" title={t('Kept in Memory')}>
+    <Part id="learned" title={t('Kept in Memory')} end={<span className="muted small">{t(WEEK[which])}</span>}>
       <div className="ip-learn">
         {list.map((p) => (
           <div key={p.id} className="ip-learn-proj" data-project={p.id}>
@@ -204,10 +205,10 @@ function Record({ record, may, trouble = [], onChanged }) {
     <section className="in-part iy-record" aria-labelledby="iy-record-h" data-section="record">
       <label className="iy-switch">
         <span><b id="iy-record-h">{t('Keep a Record of My Time')}</b>
-          <span className="muted small">{t('Which minutes you were in Bridge AI, from which device, and in which part, project and space, with counts of messages, answers and agents started. Never your words, titles or file names. It isn\'t part of usage statistics, and it stays on this computer unless you press Write Insights, which gives your weeks as numbers to the agent or key you pick.')}</span></span>
+          <span className="muted small">{t('Which minutes you were in Bridge AI, from which device, and in which part, project and space, with counts of messages, answers and agents started. While it\'s on, Insights also keeps what you told agents as a rule, what they stopped to ask, and the errors and files they got stuck on, without keys or passwords. None of it is part of usage statistics, and it stays on this computer unless you press Write Insights, which gives your weeks as numbers to the agent or key you pick.')}</span></span>
         <input type="checkbox" role="switch" className="tg" checked={record.on} disabled={busy || !(may.change || (may.off && record.on)) || record.why === 'unread'} onChange={(e) => { const on = e.target.checked; go(() => api('/insights/you/record', { method: 'POST', body: { on } })) }} />
       </label>
-      {record.why !== 'unread' && <p className="muted small" data-kept-since>{record.on ? t('Kept since {date}. Before that, whether you were there is worked out from when you wrote to an agent.', { date: shortDay(record.since) }) : t('While it\'s off, whether you were there is worked out from when you wrote to an agent.')}</p>}
+      {record.why !== 'unread' && <p className="muted small" data-kept-since>{record.on ? t('Kept since {date}. Before that, whether you were there is worked out from when you wrote to an agent.', { date: shortDay(record.since) }) : t('While it\'s off, whether you were there is worked out from when you wrote to an agent, and Insights keeps nothing you or your agents said.')}</p>}
       {record.failed && <p className="error-text small" role="alert">{t('The last minutes couldn\'t be saved to this computer\'s disk ({why}). They\'re tried again.', { why: record.failed })}</p>}
       {trouble.filter((x) => x.why === 'aside').map((x) => <p key={x.what} className="muted small" data-aside={x.what}>{t(ASIDE[x.what])}</p>)}
       {may.change
@@ -217,7 +218,7 @@ function Record({ record, may, trouble = [], onChanged }) {
       {asking && (
         <Dialog title={t('Delete this record?')} onClose={() => setAsking(false)}>
           <div className="mt-fix mt-confirm iy-del">
-            <p>{t('Your minutes, what you did, every week kept so far, what you keep an eye on, and a write-up made with them are deleted.')} {t("This can't be undone.")}</p>
+            <p>{t('Your minutes, what you did, every week kept so far, what you keep an eye on, what Insights found and the words it kept for that, and a write-up made with them are deleted.')} {t("This can't be undone.")}</p>
             <p className="muted small">{t('Your agents\' own conversations, your meetings and your dictations stay, and so do the hours they show. Lines you had remembered stay in Memory.')}</p>
             {err && <p className="error-text small" role="alert">{err}</p>}
             <div className="mt-dialog-acts">
@@ -231,15 +232,18 @@ function Record({ record, may, trouble = [], onChanged }) {
   )
 }
 
-// w, which: the period; bare: someone new, with only the record to show.
+// w: the last 30 days; which: the week your other computers and your projects' memory are asked for
+// ('last', 'now'); bare: someone new, with only the record to show.
 export default function OverviewMore({ you, w, which, data, refresh, setFast, onChanged, bare }) {
+  // (Nothing kept yet this week: last week's.)
+  const memo = which === 'now' && !data?.learned?.now?.length && !data?.learned?.now?.error ? 'last' : which
   return <>
     {!bare && <>
       <Saved w={w} how={you.how} onChanged={onChanged} />
       <FromWhere w={w} />
       <Agents w={w} accounts={data?.stats?.accounts || []} />
-      {which !== 'month' && <Computers which={which} mine={w.agents.ms} />}
-      {which !== 'month' && <Learned learned={data?.learned?.[which]} />}
+      <Computers which={which} mine={you[which].agents.ms} />
+      <Learned learned={data?.learned?.[memo]} which={memo} />
       <OverTime weeks={you.weeks} />
     </>}
     {data?.stats?.totals?.sessions > 0 && <WriteUp data={data} refresh={refresh} setFast={setFast} />}

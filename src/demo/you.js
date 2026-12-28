@@ -26,11 +26,12 @@ export function createYou({ all }) {
   const S = { on: true, since: monday(-9), how: { rate: 0.5, wpm: 40, note: 10 }, kept: all, focus: all ? { id: 'waiting', at: monday(-4), week: pad(monday(-4)), base: 4.6 } : null, away: new Set(), noted: new Set(), done: [] }
 
   function week(which) {
+    const days = { month: 30, seven: 7 }[which] || 0 // up to today; else a week from its Monday
     const month = which === 'month'
-    const from = month ? plus(new Date(new Date().setHours(0, 0, 0, 0)), -29) : monday(which === 'last' ? -1 : 0)
+    const from = days ? plus(new Date(new Date().setHours(0, 0, 0, 0)), 1 - days) : monday(which === 'last' ? -1 : 0)
     const wd = (from.getDay() + 6) % 7
     const today = (new Date().getDay() + 6) % 7
-    const upto = (l) => month ? Array.from({ length: 30 }, (_, i) => (all ? l[(wd + i) % 7] * (0.55 + ((i * 7) % 11) / 20) : 0)) : l.map((v, i) => (!all || (which === 'now' && i > today) ? 0 : which === 'now' && i === today ? v / 2 : v))
+    const upto = (l) => days ? Array.from({ length: days }, (_, i) => (all ? l[(wd + i) % 7] * (0.55 + ((i * 7) % 11) / 20) : 0)) : l.map((v, i) => (!all || (which === 'now' && i > today) ? 0 : which === 'now' && i === today ? v / 2 : v))
     const has = S.kept && all
     const mine = upto(YOU).map(Math.round)
     const away = upto(AWAY).map((h) => h * H)
@@ -43,16 +44,30 @@ export function createYou({ all }) {
     const projects = PROJECTS.map(([name, k, d]) => ({ name, you: has ? Math.round(min * 0.6 * k) * MIN : 0, agents: ms * k, waiting: 2.6 * H * part * (name === 'acme-shop' ? 0.7 : 0.1), done: done(d) })).filter((x) => x.agents)
     const total = (k) => sum(projects.map((x) => x.done[k]))
     const w = {
-      v: 1, from: pad(from), to: pad(plus(from, month ? 29 : 6)), ...(which !== 'last' ? { today: pad(new Date()) } : {}),
+      v: 1, from: pad(from), to: pad(plus(from, days ? days - 1 : 6)), ...(which !== 'last' ? { today: pad(new Date()) } : {}),
       you: has || all === false ? { min, daily: mine, parts: min ? { agents: n(330), chief: n(110), meetings: n(80), studio: n(45), home: n(25) } : {}, from: min ? { computer: n(440), phone: n(105), other: n(45) } : {}, kept: 'all', since: null } : { min: null, kept: 'none', since: null },
       did: has ? { computer: { messages: n(96), answers: n(14), started: n(21) }, phone: { messages: n(18), answers: n(23), started: n(4) }, other: { messages: n(7), answers: n(2) } } : null,
       agents: { ms, daily: away.map((v, i) => v + there[i]), sessions: n(31), messages: n(121), waiting: 2.6 * H * part, asks: n(17), with: sum(there), tools: ms ? [['claude', 'Claude Code', 0.66], ['codex', 'Codex', 0.27], ['gemini', 'Gemini CLI', 0.07]].map(([kind, label, k]) => ({ kind, label, ms: ms * k })) : [] },
       away: { ms: sum(away), daily: away, longest: ms ? { ms: 2.3 * H, at: new Date(+plus(from, 0) + 22.5 * H).toISOString() } : null, most: ms ? 4 : 0, typical: ms ? 2 : 0, by: 'record' },
       meetings: all ? { n: n(9), seconds: 6.5 * 3600 * part } : null, notes: n(8), dictated: { n: n(34), words: n(2600), ms: 19 * MIN * part }, screens: { n: n(3), seconds: 14 * 60 * part }, open: null,
       projects, done: { opened: total('opened'), merged: total('merged'), commits: total('commits'), files: total('files'), stopped: n(6) },
-      before: month || !all ? null : { ms: 24.1 * H * part, waiting: which === 'last' ? 3.4 * H : null, done: done(BEFORE) },
+      before: days || !all ? null : { ms: 24.1 * H * part, waiting: which === 'last' ? 3.4 * H : null, done: done(BEFORE) },
     }
     return { ...w, saved: saved(w) }
+  }
+  // Ninety days and a year, a column a week, as far back as the year goes (server/myweeks.js over).
+  function over(n) {
+    const by = year().agents
+    const weeks = Array.from({ length: Math.ceil(n / 7) }, (_, i) => monday(i + 1 - Math.ceil(n / 7))).map((m) => [pad(m), sum(Array.from({ length: 7 }, (_, d) => by[pad(plus(m, d))] || 0))])
+    const from = Math.max(0, weeks.findIndex(([, ms]) => ms > 0))
+    const has = weeks.slice(from), total = sum(has.map(([, ms]) => ms))
+    const w = week('month'), k = w.agents.ms ? total / w.agents.ms : 0
+    const times = (o) => Object.fromEntries(Object.entries(o).map(([x, v]) => [x, Math.round(v * k)]))
+    return {
+      v: 1, from: has[0][0], to: pad(new Date()), today: pad(new Date()), weekly: has.map(([d]) => d), agents: { ...w.agents, ms: total, sessions: Math.round(w.agents.sessions * k), daily: has.map(([, ms]) => ms) },
+      away: { ...w.away, ms: total * 0.72, daily: has.map(([, ms]) => ms * 0.72) }, meetings: w.meetings && { n: Math.round(w.meetings.n * k), seconds: w.meetings.seconds * k },
+      done: times(w.done), projects: w.projects.map((p) => ({ ...p, agents: p.agents * k, done: times(p.done) })),
+    }
   }
   // As server/mynumbers.js saved works it out.
   function saved(w) {
@@ -88,7 +103,7 @@ export function createYou({ all }) {
     const end = since.at(-1)?.value
     return {
       may: { change: true, off: true, keepFirst: false, app: true, computer: 'Studio Mac' }, trouble: [],
-      updating: false, year: year(), record: status(), last, now: week('now'), month: week('month'), how: S.how, weeks, better: offered,
+      updating: false, year: year(), record: status(), last, now: week('now'), month: week('month'), spans: { 7: week('seven'), 30: week('month'), 90: over(90), 365: over(365) }, how: S.how, weeks, better: offered,
       focus: f && { id: f.id, at: f.at.toISOString(), base: f.base, up: false, act: { waiting: 'notifications', answers: 'access', open: 'todos' }[f.id], weeks: since, now: null, better: end == null || end === f.base ? null : end < f.base, same: end === f.base },
       done: S.done.filter((d) => !d.kept).slice(-1).map((d) => ({ ...d, line: { text: doneLine(d), project: null } })),
     }
