@@ -445,11 +445,12 @@ try {
       const own2 = (await dock.api('/account')).device
       const file = JSON.parse((await dock.api('/settings')).raw || '{}')
       const ways = [
-        ['POST', '/account/signout', {}], ['POST', keep(theirs.deviceId), {}], ['DELETE', `/relay/devices/${tablet.deviceId}`], ['POST', '/relay/forget', {}], ['POST', '/relay/deploy', { method: 'hosted' }], ['POST', '/relay/deploy', { method: 'token', token: 'cf-test-token-0000000000000000' }],
+        ['POST', '/account/signout', {}], ['POST', '/remote/devices', { id: tablet.deviceId, allowed: false }], ['POST', '/remote/sessions/none/end', { block: true }], ['POST', keep(theirs.deviceId), {}], ['DELETE', `/relay/devices/${tablet.deviceId}`], ['POST', '/relay/forget', {}], ['POST', '/relay/deploy', { method: 'hosted' }], ['POST', '/relay/deploy', { method: 'token', token: 'cf-test-token-0000000000000000' }],
         ['PATCH', '/settings', { account: { url: 'http://127.0.0.1:9' } }], ['PATCH', '/settings', { account: null }], ['PATCH', '/settings', { relay: { hostedUrl: 'http://127.0.0.1:9' } }], ['PUT', '/settings/raw', { text: JSON.stringify({ ...file, account: { ...account, url: 'http://127.0.0.1:9' } }) }],
         ['DELETE', `/account/devices/${own2.id}`], ['POST', '/account/followed', { keep: false }], ['POST', '/account/verify', { email: 'eve@example.com', code: '000000' }],
       ]
-      const state = async () => JSON.stringify([(await devices(dock)).map((d) => [d.name, !!d.fresh]), (await dock.api('/relay')).url, await signedIn(dock), JSON.parse(fs.readFileSync(path.join(dock.data, 'config.json'), 'utf8')).account])
+      const letIn = async () => (await dock.api('/remote')).access.devices.map((d) => [d.name, d.allowed])
+      const state = async () => JSON.stringify([(await devices(dock)).map((d) => [d.name, !!d.fresh]), await letIn(), (await dock.api('/relay')).url, await signedIn(dock), JSON.parse(fs.readFileSync(path.join(dock.data, 'config.json'), 'utf8')).account])
       const was = await state()
       const byKey = []
       for (const [m, u, body] of ways) byKey.push([m, u, await tried(dock.api(u, body, m))])
@@ -458,6 +459,12 @@ try {
       for (const [m, u, body] of ways) { const r = await withCookie(dock, cookie, u, body, m); byCookie.push([m, u, r.status, r.json?.code]) }
       // (codeBusy: it shows six codes at once, and no more.)
       ok(byCookie.every(([, , status, code], i) => status === 403 && (i < 6 ? code === 'terminalCode' : ['terminalCode', 'codeBusy'].includes(code))) && await state() === was, 'nor with the page\'s cookie it makes itself: each wants the code from the terminal, and nothing changed', byCookie)
+      // Which Devices May Connect there: out, and back in, by you, with the code each time.
+      const may = async () => (await tablet.request('GET', '/api/fleet')).status
+      const shut = [await withCode(dock, '/remote/devices', { id: tablet.deviceId, allowed: false }), await may()]
+      const back0 = [await tried(dock.api('/remote/devices', { id: tablet.deviceId, allowed: true })), (await withCookie(dock, cookie, '/remote/devices', { id: tablet.deviceId, allowed: true })).json?.code, await may()]
+      const back = [await withCode(dock, '/remote/devices', { id: tablet.deviceId, allowed: true }), await may()]
+      ok(shut[0].asked.json?.code === 'terminalCode' && shut[0].yes.status === 200 && shut[1] === 403 && back0[0].code === 'person' && back0[1] === 'terminalCode' && back0[2] === 403 && back[0].yes.status === 200 && back[1] === 200, 'a phone shut out in Which Devices May Connect there is let back in by you, with the code: not by a program', { shut, back0, back })
       const itself = await theirs.request('POST', '/api/account/signout', {})
       ok(itself.status === 403 && await signedIn(dock), 'nor does a phone it paired itself', itself)
       const asked = await withCookie(dock, cookie, '/account/signout', {})

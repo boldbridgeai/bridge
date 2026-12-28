@@ -428,7 +428,7 @@ try {
   await A.request('POST', '/api/push/subscribe', { subscription: { endpoint: 'https://push.example/a', keys: { p256dh: 'p', auth: 'a' } }, label: 'Phone A' })
   await B.request('POST', '/api/push/subscribe', { subscription: { endpoint: 'https://push.example/b', keys: { p256dh: 'p', auth: 'b' } }, label: 'Phone B' })
   // B isn't let in any more (Which Devices May Connect).
-  await api('/remote/devices', { id: B.deviceId, allowed: false })
+  await win('/remote/devices', { id: B.deviceId, allowed: false })
   const reach = await until(async () => { const s2 = await win('/studio/sign/setup'); return s2.phones?.some((x) => x.id === A.deviceId) && s2.phones.some((x) => x.id === C.deviceId) ? s2 : null }, 15000)
   ok(!!reach && !reach.phones.some((x) => x.id === B.deviceId), 'the phones a pad can ask: yours, let in, and reachable; not one kept out', reach?.phones)
   const ink = { w: 600, h: 300, strokes: [[[0.1, 0.5, 2], [0.2, 0.4, 2.4], [0.35, 0.6, 2.1], [0.5, 0.45, 1.8]], [[0.6, 0.5, 2], [0.8, 0.52, 2]]] }

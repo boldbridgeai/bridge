@@ -7411,7 +7411,10 @@ app.post('/api/remote/seen', (req, res) => { try { remoteHere(req); remoteWindow
 app.post('/api/remote/password', async (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(req.body?.remove === true ? remote.clearPassword() : await remote.setPassword(req.body?.password)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); if (req.body?.on !== true) remoteWindow(req); res.json(remote.setAskFirst(req.body?.on === true)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); if (req.body?.allow === true) remoteWindow(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
-app.post('/api/remote/devices', (req, res) => { try { remoteHere(req); if (req.body?.allowed !== false) remoteWindow(req); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
+// (Which Devices May Connect, both ways: yours, by the one rule for all that cuts a device off. With no app here
+// its page lets one back in with the code too, as nothing else there could.)
+const DEVICE_OUT = 'stop a device connecting'
+app.post('/api/remote/devices', async (req, res) => { try { remoteHere(req); await onlyYou(req, req.body?.allowed !== false ? 'let a device connect' : DEVICE_OUT, { always: true, phone: false }); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/locks/:id/clear', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.unlock(req.params.id)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); if (req.body?.on === false) remoteWindow(req); res.json(remote.setNotify(req.body?.on !== false)) } catch (e) { sayErr(res, e) } })
 // Someone at this computer, in its own app window, and not an agent that has its screen with nobody
@@ -7438,7 +7441,10 @@ app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res
 // Your devices told (screentell.js). Stop, or Block This Device, from any of your devices: carried out
 // here (remote.js endFrom), as it only narrows who may connect; letting a device back in is above,
 // here only. From another computer, it says which of its devices it came from, for the record.
-app.post('/api/remote/sessions/:id/end', async (req, res) => { try { res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
+// (Stop is anybody's. Block is yours, as unticking it is, or comes from a device kept here, which its own computer
+// asks for.)
+const mayBlock = async (req) => { const d = relay.deviceOf(provenDevice(req)); if (req.body?.block === true && (!d || relay.unkept(d))) await onlyYou(req, DEVICE_OUT, { always: true }) }
+app.post('/api/remote/sessions/:id/end', async (req, res) => { try { await mayBlock(req); res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
 // A device that came through this computer to another of yours, blocked from there (Block This
 // Device on that one's session): unticked here, so it reaches none of them through this one. Asked
 // by that computer itself, linked with this one (screentell.js blockThere), never a page or device
@@ -7461,6 +7467,7 @@ app.post('/api/remote/live/end', async (req, res) => {
   try {
     const machine = typeof req.body?.machine === 'string' && req.body.machine ? req.body.machine : null
     if (machine && viaMachine(req)) throw Object.assign(new Error('Not through another device'), { status: 403 })
+    await mayBlock(req)
     res.json(await screenTell.end({ machine, id: String(req.body?.id || ''), block: req.body?.block === true }, whoProven(req), onBehalf(req)))
   } catch (e) { sayErr(res, e) }
 })

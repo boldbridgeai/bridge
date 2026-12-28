@@ -981,7 +981,7 @@ try {
     const sent = await ph.request('POST', `/api/agents/${enc(A.pane)}/prompt`, { text: '@screen while it may', screenNonce: pastAgain.nonce })
     ok(sent.status === 200 && !!(await until(() => grantedTo(A.pane), 8000, 200)), 'given from the phone')
     fs.writeFileSync(`${inputs}.local`, String(Date.now()))
-    await studio.api('/remote/devices', { id: PHONE, allowed: false })
+    await appCall('/remote/devices', { id: PHONE, allowed: false })
     ok(!!(await ended(A.pane)), 'the phone unticked: what it gave ends')
     ok((await logOf())[0]?.end === 'device', 'said in Screen Activity', (await logOf())[0])
     const t = await T.call('screenshot')
