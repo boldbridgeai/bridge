@@ -321,7 +321,7 @@ try {
     await you(`/bots/${hi}/settings`, { who: 'named', askers: [{ id: 'U0DANA', name: 'Dana' }], readsFrom: ['~/Hiring'], answerIn: 'thread', auto: true })
     await you(`/bots/${hi}/settings`, { changes: 'edit', writesTo: ['~/Hiring'] })
     const file = path.join(desk.home, 'Hiring', 'offer.md')
-    const holds = async (n) => { await slack.ask({ user: 'U0DANA', text: `${M} Hiring: write offer ${n} [edit Hiring/offer.md Offer ${n}] [answer Written ${n}.]` }); return until(async () => (await desk.api('/bots')).needs?.find((x) => new RegExp(`offer ${n}`).test(x.text) && x.write?.state === 'waiting'), 40000) }
+    const holds = async (n) => { await slack.ask({ user: 'U0DANA', text: `${M} Hiring: write offer ${n} [edit Hiring/offer.md Offer ${n}] [answer Written ${n}.]` }); return until(async () => (await desk.api('/needs-you')).slack?.find((x) => new RegExp(`offer ${n}`).test(x.text) && x.write?.state === 'waiting'), 40000) }
     for (const [n, as] of [['one', you], ['two', async (u, body) => { const r = await first.request('POST', `/api${u}`, body); if (r.status !== 200) throw Object.assign(new Error(r.json?.error), { status: r.status, j: r.json }); return r.json }]]) {
       const q = await holds(n)
       const body = { send: true, text: `Written ${n}.`, write: { id: q?.write?.id, hash: q?.write?.hash } }
