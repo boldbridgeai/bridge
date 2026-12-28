@@ -419,7 +419,8 @@ export default function FloatCard() {
     const end = m?.event?.end ? new Date(m.event.end) : null
     const toEnd = end ? Math.round((end.getTime() - Date.now()) / 60000) : null
     const part = m?.sections?.length > 1 ? m.sections[m.sections.length - 1].title : null
-    const tip = m?.assist ? [...(m.assistItems || [])].reverse().find((x) => x.state === 'new') : null
+    // (One at a time, from its last look only, and for a few minutes: server meetings.js tipOf.)
+    const tip = m?.assist && m.assistTip ? (m.assistItems || []).find((x) => x.id === m.assistTip && x.state === 'new') : null
     tallKey = open ? 'h' : tip ? 'tip' : null
     const info = [part, toEnd != null && (toEnd >= 0 ? t('Ends {time}, in {n} min', { time: end.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }), n: toEnd }) : t('{n} min past its end', { n: -toEnd })), m?.event?.attendees?.length ? t('{n} invited', { n: m.event.attendees.length }) : null].filter(Boolean).join(' · ')
     const call = m?.call === 'on'
