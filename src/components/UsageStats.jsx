@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import Icon from './Icon.jsx'
 import AgentMark from './settings/agentMark.jsx'
+import { acctColor, NOT_KNOWN } from './AccountMenu.jsx'
 import { usePersisted, useWidth } from './layout.jsx'
 import { Updated } from './Trackers.jsx'
 import { usePoll } from '../api.js'
@@ -18,8 +19,9 @@ import { t, tx, locale, midSentence } from '../i18n/index.js'
 // model and project. As it was in Today until 3.30, and pinned by suites/usage-page.mjs, so no part of it
 // goes missing. Every account of an agent is in it; Claude Code and Codex together until one is picked.
 // Every provider is under them (UsageEverywhere.jsx). What's left of your plans now, when each resets and
-// the account new agents start on are Today's Usage card, and a phone's own Usage (UsageNow.jsx). Every
-// colour is a strength of the theme's accent, or a neutral of it (insights.css --in-tone-*).
+// the account new agents start on are Today's Usage card, and a phone's own Usage (UsageNow.jsx). How much
+// is in the theme's accent; a model and an account go by a colour of their own (styles.css --series-*), the
+// same whatever is filtered.
 const fmtCost = (n) => `$${n >= 1000 ? Math.round(n).toLocaleString() : n >= 100 ? n.toFixed(0) : n.toFixed(2)}`
 const fmtNum = (n) => (n >= 1e4 ? fmtTokens(n) : Math.round(n).toLocaleString())
 const compact = (n) => new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(n)
@@ -28,7 +30,8 @@ const fmtDate = (s, o = { month: 'short', day: 'numeric' }) => at(s).toLocaleDat
 const WEEKDAYS = [tx('Mon'), tx('Tue'), tx('Wed'), tx('Thu'), tx('Fri'), tx('Sat'), tx('Sun')]
 const WEEKDAYS_SHORT = [tx('Mo'), tx('Tu'), tx('We'), tx('Th'), tx('Fr'), tx('Sa'), tx('Su')] // under the weekday bars
 const RANGES = [['7', '7D'], ['30', '30D'], ['90', '90D'], ['180', '6M'], ['all', tx('All')]]
-const TONES = 4 // the four most used models have a tone of their own; the rest share the last
+const SLOTS = 8 // the most used models have a colour of their own; the rest share one
+const colorAt = (rank) => (rank < SLOTS ? `var(--series-${rank + 1})` : 'var(--series-other)')
 const AGENTS = [['all', tx('All')], ['claude', 'Claude'], ['codex', 'Codex']]
 
 const METRICS = {
@@ -91,7 +94,7 @@ function Heatmap({ days, metric, tokensFrom }) {
       </div>
     )
   }
-  return <YearMap values={new Map(days.map((d) => [d.date, d[metric] || 0]))} label={t(METRICS[metric].label)} tip={tip} full />
+  return <YearMap values={new Map(days.map((d) => [d.date, d[metric] || 0]))} label={t(METRICS[metric].label)} tip={tip} />
 }
 
 function Tile({ id, label, value, sub, why }) {
@@ -118,7 +121,7 @@ const Seg = ({ label, value, onPick, choices, data = 'data-pick' }) => (
 )
 
 // ---------- daily bars, stacked by model ----------
-function Trend({ days, names, models, toneOf, metric }) {
+function Trend({ days, names, models, hue, metric }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
   const weekly = days.length > 120 // long ranges read better by week
@@ -151,7 +154,7 @@ function Trend({ days, names, models, toneOf, metric }) {
         ))}
         {rows.map((r, i) => {
           // Each bar split by the models' share of tokens (cost the same way), the most used at the foot.
-          const parts = Object.entries(r.byModel).sort((a, b) => toneOf(+a[0]).rank - toneOf(+b[0]).rank)
+          const parts = Object.entries(r.byModel).sort((a, b) => hue(+a[0]).rank - hue(+b[0]).rank)
           const sum = parts.reduce((n, [, v]) => n + v, 0) || 1
           let top = H - B
           return (
@@ -160,7 +163,7 @@ function Trend({ days, names, models, toneOf, metric }) {
               {r[metric] > 0 && parts.map(([m, v]) => {
                 const tall = ((r[metric] * v) / sum / max) * (H - B - 6)
                 top -= tall
-                return <rect key={m} data-tone={toneOf(+m).tone} x={i * bw + Math.min(1, bw * 0.15)} y={top} width={Math.max(1, bw - Math.min(2, bw * 0.3))} height={Math.max(0.5, tall - (tall > 3 ? 1 : 0))} className={hover === i ? 'hl' : ''} />
+                return <rect key={m} data-model={models[m]} style={{ fill: hue(+m).color }} x={i * bw + Math.min(1, bw * 0.15)} y={top} width={Math.max(1, bw - Math.min(2, bw * 0.3))} height={Math.max(0.5, tall - (tall > 3 ? 1 : 0))} className={hover === i ? 'hl' : ''} />
               })}
             </g>
           )
@@ -171,7 +174,7 @@ function Trend({ days, names, models, toneOf, metric }) {
         <div className="tooltip" style={{ left: `${((hover * bw + bw / 2) / W) * 100}%`, transform: `translateX(${hover < rows.length * 0.2 ? '-10%' : hover > rows.length * 0.7 ? '-92%' : '-50%'})` }}>
           <div className="muted small">{weekly ? t('Week of {date}', { date: fmtDate(h.date) }) : fmtDate(h.date, { weekday: 'short', month: 'short', day: 'numeric' })}</div>
           <div><b>{fmtTokens(h.tokens)}</b> {t('tokens')} · {fmtCost(h.cost)}</div>
-          {Object.entries(h.byModel).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m, n]) => <div key={m} className="small us-tip-row"><i data-tone={toneOf(+m).tone} />{names[models[m]]} {fmtTokens(n)}</div>)}
+          {Object.entries(h.byModel).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m, n]) => <div key={m} className="small us-tip-row"><i style={{ background: hue(+m).color }} />{names[models[m]]} {fmtTokens(n)}</div>)}
         </div>
       )}
     </div>
@@ -196,10 +199,11 @@ function Bars({ rows, fmt }) {
   )
 }
 // A model, an account or a project: its name, its share, tokens, and one thing more. Pressed, only it.
-function Row({ on, onClick, title, mark, name, share, tone, a, b }) {
+// color: its own, where it's a thing told apart from others by one; else the theme's accent.
+function Row({ on, onClick, title, mark, name, share, color, a, b }) {
   const inner = <>
     <span className="us-row-name">{mark}<span className="us-ell">{name}</span></span>
-    <span className="us-row-bar"><span data-tone={tone} style={{ width: `${share * 100}%` }} /></span>
+    <span className="us-row-bar"><span style={{ width: `${share * 100}%`, ...(color ? { background: color } : {}) }} /></span>
     <span className="us-row-num num">{a}</span>
     <span className="us-row-num num muted">{b}</span>
   </>
@@ -224,10 +228,10 @@ export default function UsageStats() {
   const names = useMemo(() => namesFor(data?.models || []), [data]) // (each by the name it has everywhere)
   const view = useMemo(() => {
     if (!data?.days) return null
-    // Tones follow the model, ranked once by all its tokens, so a filter never changes them.
+    // A colour follows the model, ranked once by all its tokens, so a filter or a range never changes it.
     const ever = data.models.map((_, i) => data.cells.reduce((n, c) => n + (c[2] === i ? c[3] : 0), 0))
     const order = data.models.map((_, i) => i).sort((a, b) => ever[b] - ever[a])
-    const toneOf = (m) => { const rank = order.indexOf(m); return { rank, tone: Math.min(rank, TONES) + 1 } }
+    const hue = (m) => { const rank = order.indexOf(m); return { rank, color: colorAt(rank) } }
     const all = filteredDays(data, model, project).map((d) => ({ ...d, active: d.tokens > 0 || (model === 'all' && project === 'all' && d.messages > 0) }))
     const n = Number(range)
     const days = range === 'all' ? all : whole(all.slice(-n), n)
@@ -245,7 +249,7 @@ export default function UsageStats() {
     const wd = WEEKDAYS.map((label) => ({ label, v: 0, n: 0 }))
     for (const d of range === 'all' ? all : all.slice(-n)) { const i = (at(d.date).getDay() + 6) % 7; wd[i].v += d[trend]; wd[i].n++ }
     return {
-      toneOf, all, days, sum,
+      hue, all, days, sum,
       // (Compared only when all of the days before are in the logs: Claude Code clears old ones.)
       before: before.length === days.length && !(data.tokensFrom && before[0].date < data.tokensFrom) ? before : [],
       active: days.filter((d) => d.active).length, busiest: days.reduce((b, d) => (d.tokens > (b?.tokens || 0) ? d : b), null), streak: streaks(all),
@@ -300,11 +304,11 @@ export default function UsageStats() {
             </div>
             <div className="us-grid">
               <Card id="days" wide title={view.days.length > 120 ? t('Weekly by model · {range}', { range: rangeLabel }) : t('Daily by model · {range}', { range: rangeLabel })} end={<Seg label={t('Which figure')} value={trend} data="data-trend" onPick={setTrendMetric} choices={['tokens', 'cost'].map((k) => [k, t(METRICS[k].label)])} />}>
-                <Trend days={view.days} names={names} models={data.models} toneOf={view.toneOf} metric={trend} />
+                <Trend days={view.days} names={names} models={data.models} hue={view.hue} metric={trend} />
               </Card>
               <Card id="models" title={t('Models')} end={<span className="muted small">{t('click to filter')}</span>}>
                 <ul className="us-list">
-                  {view.byModel.map((r) => { const m = data.models[r.k]; const { tone } = view.toneOf(r.k); return <li key={m} data-model={m}><Row on={model === m} onClick={() => setModel(model === m ? 'all' : m)} title={names[m]} mark={<i className="us-sw" data-tone={tone} />} name={names[m]} share={r.tokens / (view.tokens || 1)} tone={tone} a={fmtTokens(r.tokens)} b={fmtCost(r.cost)} /></li> })}
+                  {view.byModel.map((r) => { const m = data.models[r.k]; const { color } = view.hue(r.k); return <li key={m} data-model={m}><Row on={model === m} onClick={() => setModel(model === m ? 'all' : m)} title={names[m]} mark={<i className="us-sw" style={{ background: color }} />} name={names[m]} share={r.tokens / (view.tokens || 1)} color={color} a={fmtTokens(r.tokens)} b={fmtCost(r.cost)} /></li> })}
                   {!view.byModel.length && <li className="muted small">{t('No token logs in this range.')}</li>}
                 </ul>
               </Card>
@@ -313,7 +317,8 @@ export default function UsageStats() {
                   <ul className="us-list">
                     {data.accounts.map((a) => {
                       const name = a.id === '?' ? t('Not known') : a.account
-                      return <li key={`${a.kind}:${a.id || a.account}`} data-acct={a.id}><Row mark={<AgentMark kind={a.kind} label={a.agent} size={15} />} name={name} share={a.tokens / Math.max(...data.accounts.map((x) => x.tokens), 1)} tone={a.id === '?' ? TONES + 1 : 1} a={fmtTokens(a.tokens)} b={a.sessions ? t('{n} h', { n: a.hours }) : a.tokens ? '–' : t('unused')}
+                      const color = a.id === '?' ? NOT_KNOWN : a.color ? acctColor(a) : null
+                      return <li key={`${a.kind}:${a.id || a.account}`} data-acct={a.id}><Row mark={<><AgentMark kind={a.kind} label={a.agent} size={15} />{color && <i className="us-sw" style={{ background: color }} />}</>} name={name} share={a.tokens / Math.max(...data.accounts.map((x) => x.tokens), 1)} color={color} a={fmtTokens(a.tokens)} b={a.sessions ? t('{n} h', { n: a.hours }) : a.tokens ? '–' : t('unused')}
                         title={a.sessions === 1 ? t('{agent}, {account} · {n} conversation · {hours} h', { agent: a.agent, account: name, n: a.sessions, hours: a.hours }) : t('{agent}, {account} · {n} conversations · {hours} h', { agent: a.agent, account: name, n: a.sessions, hours: a.hours })} /></li>
                     })}
                   </ul>
@@ -323,7 +328,7 @@ export default function UsageStats() {
               {data.projects.length > 1 && (
                 <Card id="projects" title={t('Projects')} end={<span className="muted small">{t('click to filter')}</span>}>
                   <ul className="us-list">
-                    {view.byProject.slice(0, 10).map((r) => { const p = data.projects[r.k]; return <li key={p.id} data-project={p.id}><Row on={project === p.id} onClick={() => setProject(project === p.id ? 'all' : p.id)} title={r.days.size === 1 ? t('{path} · active {n} day', { path: p.path, n: 1 }) : t('{path} · active {n} days', { path: p.path, n: r.days.size })} mark={<Icon name="folder" size={12} />} name={nameOf(p)} share={r.tokens / view.byProject[0].tokens} tone={1} a={fmtTokens(r.tokens)} b={fmtCost(r.cost)} /></li> })}
+                    {view.byProject.slice(0, 10).map((r) => { const p = data.projects[r.k]; return <li key={p.id} data-project={p.id}><Row on={project === p.id} onClick={() => setProject(project === p.id ? 'all' : p.id)} title={r.days.size === 1 ? t('{path} · active {n} day', { path: p.path, n: 1 }) : t('{path} · active {n} days', { path: p.path, n: r.days.size })} mark={<Icon name="folder" size={12} />} name={nameOf(p)} share={r.tokens / view.byProject[0].tokens} a={fmtTokens(r.tokens)} b={fmtCost(r.cost)} /></li> })}
                     {view.byProject.length > 10 && <li className="muted small us-more">{t('and {n} smaller', { n: view.byProject.length - 10 })}</li>}
                     {!view.byProject.length && <li className="muted small">{t('No token logs in this range.')}</li>}
                   </ul>

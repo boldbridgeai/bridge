@@ -89,10 +89,10 @@ export function Rows({ rows, most = 5, tone = 'agents' }) {
   const shown = all ? rows : rows.slice(0, rows.length === most + 1 ? most + 1 : most)
   // The numbers' column is as wide as the longest of them, so every bar starts and ends together.
   const wide = Math.max(4, ...rows.map((r) => String(r.value).length))
-  const two = rows.some((r) => r.more != null)
+  const more = Math.max(0, ...rows.map((r) => (r.more != null ? String(r.more).length : 0)))
   return (
     <div className="in-rows-wrap">
-      <ul className="in-rows" data-tone={tone} style={{ '--in-val': `max(64px, ${wide}ch${two ? ' + 70px' : ''})` }}>
+      <ul className="in-rows" data-tone={tone} style={{ '--in-val': `max(64px, ${wide}ch${more ? ` + max(70px, ${more + 2}ch)` : ''})` }}>
         {shown.map((r) => {
           const inner = (
             <>

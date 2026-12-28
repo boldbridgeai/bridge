@@ -12,6 +12,8 @@
 .rp > .in-kept { margin: -20px 0 -28px; }
 
 .rp-glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 44px; padding: 26px 30px 28px; border-radius: 18px; background: var(--pane-2); }
+.rp-glance[data-n="3"] > :last-child { grid-column: 1 / -1; }
+.rp-head:not(:has(~ .rp-glance)):has(+ .rp-write) { margin-bottom: -28px; } .rp-write:not(:has(+ .rp-glance)) { margin-bottom: -10px; }
 .rp-glance[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
 .rp-glance > div { display: grid; align-content: start; justify-items: start; gap: 7px; min-width: 0; }
 .rp-glance h2 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; color: var(--ink); }
@@ -32,6 +34,26 @@
 .rp-open:hover { color: var(--accent); }
 .rp-open svg { transition: transform .15s; }
 .rp-open[aria-expanded="true"] svg { transform: rotate(90deg); }
+
+/* Having it written: the offer, how far it's got, or why it couldn't be, on a row of its own (Write.jsx). */
+.rp-write { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 28px; padding: 16px 20px; border: 1px solid var(--line-2); border-radius: 14px; margin-bottom: -24px; }
+.rp-write[data-each] { margin: 0; }
+.rp-write > div { flex: 1 1 320px; display: grid; gap: 4px; min-width: 0; }
+.rp-write b { font-size: 14.5px; line-height: 1.45; font-weight: 600; text-wrap: pretty; }
+.rp-write p { font-size: 13px; line-height: 1.5; color: var(--ink-3); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.rp-write > :is(.btn, .rp-acts) { flex: none; }
+.rp-bar { display: block; height: 4px; margin: 5px 0 3px; border-radius: 2px; background: var(--pane-3); overflow: hidden; }
+.rp-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .5s ease; }
+@media (prefers-reduced-motion: reduce) { .rp-bar i { transition: none; } }
+.rp-new { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+div.rp-by > span { display: block; } div.rp-by > .rp-new { display: flex; }
+.rp-saved { display: flex; align-items: center; gap: 6px; } .rp-saved svg { flex: none; color: var(--good); }
+.rp-ask { gap: 14px; }
+.rp-ask p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); overflow-wrap: anywhere; }
+.rp-who { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; }
+.rp-goes { display: grid; gap: 10px; transition: opacity .15s; } .rp-goes[aria-busy] { opacity: .5; }
+.rp-old { gap: 14px; max-height: 60vh; overflow-y: auto; }
+.rp-old h3 { margin: 0 0 6px; font-size: 13.5px; } .rp-old ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); } .rp-old b { color: var(--ink); }
 
 /* What you worked on: a name, what got done, and how much of it there was. */
 .rp-areas { display: grid; gap: 26px; }
@@ -77,6 +99,9 @@
 .rp-prompt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .rp-prompt header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
 .rp-prompt blockquote { padding: 14px 18px; border-radius: 12px; background: var(--pane-2); font-size: 14px; line-height: 1.6; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.rp-prompt h3 { min-width: 0; } .rp-prompt header .rp-then { margin-left: auto; }
+.rp-fold { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 40px; text-align: left; font: inherit; color: inherit; overflow-wrap: anywhere; }
+.rp-fold svg { flex: none; color: var(--ink-3); transition: transform .15s; } .rp-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 .rp-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .rp-later { font-size: 14.5px; line-height: 1.6; color: var(--ink-3); max-width: 68ch; }
 /* From Your Meetings: the findings Meetings opens on, without what shows each. */
@@ -90,7 +115,7 @@
   .rp-glance { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 22px; }
   .rp-wrong { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .rp-wrong > div { display: contents; }
-  .rp-wrong .rp-then { order: 2; justify-self: start; }
+  .rp-wrong .rp-acts { order: 2; justify-self: start; }
   .rp-areas li { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .rp-areas :is(.rp-share, .rp-small) { grid-column: 1; grid-row: auto !important; }
   .rp-areas .rp-share { order: 2; width: 100%; height: 4px; align-self: auto; margin-top: 4px; }
@@ -106,5 +131,8 @@
 .ip.phone .rp-sec p, .ip.phone .rp-prompt blockquote, .ip.phone .rp-cite q { font-size: 14.5px; }
 .ip.phone .rp-row { grid-template-columns: minmax(0, 1fr); }
 .ip.phone .rp-row > .btn { justify-self: start; }
+.ip.phone .rp-prompts { gap: 0; } .ip.phone .rp-prompt { padding: 6px 0; border-top: 1px solid var(--line); } .ip.phone .rp-prompt:first-child { border-top: 0; padding-top: 0; } .ip.phone .rp-prompt[data-open] { padding-bottom: 16px; }
+.ip.phone .rp-prompt h3 { flex: 1 0 100%; } .ip.phone .rp-write { padding: 14px 16px; margin-bottom: -14px; } .ip.phone .rp-write + .rp-sec { margin-top: 4px; } .app.narrow .rp-ask :is(.btn, .ms-btn) { min-height: 40px; }
+.ip.phone .rp-write > .btn { flex: 1 1 100%; justify-content: center; }
 .ip.phone .rp-cite, .ip.phone .rp-open { min-height: 40px; }
 .ip.phone .rp .btn { height: 40px; }

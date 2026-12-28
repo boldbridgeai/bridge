@@ -7,24 +7,95 @@ import { num, shortDay } from './week.js'
 // what was worked on and what got done. A part with nothing true to say is left out.
 //   glance: { working, hindering, quick, bigger }: { text, to: the section it leads to }
 //   areas: [{ name, text, n, merged, meetings, cites }]    well: [{ title, text, cites }]
-//   wrong: [{ title, text, f, examples: [{ cite, quote }], then: where what helps is }]
-//   rules: [{ text, why, f }]   tries: [{ title, why, does, f }]   prompts: [{ title, text, dir, project, f }]
-//   meets: [f, or { text, cites }]   cites: id -> { sid, kind, label, name, place, cwd, at } or { meeting, title, at }
-// f: the finding it leans on, with what shows it.
+//   wrong: [{ title, text, more, f, examples: [{ cite, quote }], then: where what helps is }]
+//   rules: [{ text, why, f, where, saved, i }]   tries: [{ title, why, does, f }]
+//   prompts: [{ title, text, dir, project, f }]   (on those three, see: the point above that says why)
+//   meets: [f]   cites: id -> { sid, kind, label, name, place, cwd, at } or { meeting, title, at }
+// f: the finding it leans on, with what shows it. Wherever there's one, its own sentence and figures stand
+// (says.js), whoever wrote the rest: a model adds an example (more), and no more.
+// A point is made in full once, under Where Things Go Wrong or What Went Well. At a Glance has a line of it
+// at most, and what to do about it only says what that does, with a way back to why.
 export const SECTIONS = ['areas', 'well', 'wrong', 'rules', 'tries', 'prompts', 'meets']
 const strip = (s) => String(s || '').replace(/[.!]+$/, '')
 const GOOD = new Set(['overnight', 'handed'])
 const RULED = new Set(['told', 'asked'])
-const PROMPTED = { clash: (f) => (f.how === 'code' ? t('Split {file} up', { file: f.file }) : t('End the conflicts in {file}', { file: f.file })), wall: () => t('Put that error right for good'), start: (f) => t('Trim what {project} loads', { project: f.where.name }), long: () => t('Carry on in a new conversation') }
+const TRIED = {
+  room: () => [t('Hand work over when a limit stops it'), t('The conversation goes on by itself in the next account or tool in line, with what it knew.')],
+  overnight: (f) => [t('Leave a big piece running tonight'), f.where ? t('New Routine opens set for tonight, in {project}. You write what it should do.', { project: f.where.name }) : t('New Routine opens set for tonight. You write what it should do.')],
+  long: (f) => [t('Carry on in a new conversation'), t('A new agent finds out where “{name}” got to and tells you what\'s left, without reading all of it again for every reply.', { name: strip(f.one.name) })],
+}
+const PROMPTED = {
+  clash: (f) => (f.how === 'code' ? t('Split {file} up', { file: f.file }) : t('End the conflicts in {file}', { file: f.file })),
+  wall: () => t('Put that error right for good'), start: (f) => t('Trim what {project} loads', { project: f.where.name }),
+}
 const isGood = (f) => GOOD.has(f.id) || (f.id === 'helped' && f.better)
 const isRule = (f) => RULED.has(f.id) || (f.id === 'helped' && !f.better)
 
+// ---------- What each finding is, in each part ----------
 // Under a mistake, only what happened: what to do about it has a section of its own.
 const what = (f) => (f.id === 'told' ? t('A new agent never hears what you told the last one, so each one has to be told again.') : says(f)?.so || says(f)?.why)
+const wrongOf = (f) => ({ f, title: says(f).title, text: what(f), then: isRule(f) ? 'rules' : PROMPTED[f.id] ? 'prompts' : 'tries' })
+const wellOf = (f) => ({ f, title: says(f).title, text: says(f).why, cites: [] })
+const ruleFrom = (f) => ({ f, text: ruleOf(f), why: f.id === 'helped' ? t('It\'s saved already. Put another way, it may be easier to follow.') : f.id === 'asked' ? t('{n} agents stopped to ask it.', { n: f.n }) : t('You\'ve told {n} agents.', { n: f.n }) })
+const tryOf = (f) => { const [title, why] = TRIED[f.id](f); return { f, title, why, does: says(f).act } }
+const promptOf = (f) => ({ f, title: PROMPTED[f.id](f), text: says(f).act.ask, dir: says(f).act.cwd, project: f.where?.name || null })
+// What helps leads back to the point it's for, where that's on the page.
+const linked = (r) => {
+  const see = (x) => { const w = r.wrong.find((y) => (x.f ? y.f && y.f.key === x.f.key && y.f.id === x.f.id : !y.f && y.examples.some((e) => (x.cites || []).includes(e.cite) || x.examples?.some((q) => q.cite === e.cite)))); return w ? { ...x, see: w.id } : x }
+  const out = { ...r, rules: r.rules.map(see), tries: r.tries.map(see), prompts: r.prompts.map(see) }
+  // (And one a model wrote, to what it says helps.)
+  out.wrong = r.wrong.map((w) => (w.then ? w : { ...w, then: ['rules', 'prompts'].find((k) => out[k].some((x) => x.see === w.id)) || null }))
+  return out
+}
+
+// ---------- At a glance ----------
 const stop = (s) => (/[.!?]”?$/.test(s) ? s : `${s}.`)
 const cite = (r) => ({ [r.sid]: r })
 const theirs = (names) => listed(names.map((x) => `“${x}”`))
+const QUICK = {
+  asked: (f) => t('Answer “{q}” once as a rule, and no agent has to stop and ask it.', { q: f.q }),
+  told: (f) => t('Save “{text}” as a rule, and every new agent has it from the start.', { text: strip(ruleOf(f)) }),
+  helped: (f) => t('Put “{text}” another way: it\'s a rule already, and you still say it.', { text: strip(f.rule) }),
+  room: () => t('Let Bridge AI move the work over when a limit stops it.'),
+}
+const BIGGER = {
+  clash: (f) => t('With {file} in smaller files, several agents could work in {project} at once without needing the same one.', { file: f.file, project: f.where.name }),
+  start: (f) => t('Have an agent go through what {project} loads before every conversation, and keep only what\'s used.', { project: f.where.name }),
+  overnight: () => t('Work that takes hours finished overnight before. Leave the next big piece running when you stop for the day.'),
+}
+const idOf = (f) => `${f.id}:${f.key}`
+function didIn(areas) {
+  const merged = areas.filter((a) => a.merged)
+  const commits = areas.filter((a) => a.commits)
+  const of = (list) => listed(list.slice(0, 3).map((a) => a.name))
+  const total = (list, k) => list.reduce((a, x) => a + x[k], 0)
+  return merged.length ? (total(merged, 'merged') === 1 ? t('A pull request was merged in {projects}.', { projects: of(merged) }) : t('{n} pull requests were merged in {projects}.', { n: num(total(merged, 'merged')), projects: of(merged) }))
+    : commits.length ? (total(commits, 'commits') === 1 ? t('There was a commit in {projects}.', { projects: of(commits) }) : t('There were {n} commits in {projects}.', { n: num(total(commits, 'commits')), projects: of(commits) }))
+      : areas.length ? (areas[0].n === 1 ? t('You had a conversation with an agent in {project}.', { project: areas[0].name }) : t('You had {n} conversations with agents in {project}.', { n: num(areas[0].n), project: areas[0].name })) : null
+}
+// The four at the top, a sentence or two each, and a finding in one of them only. given: a model's, part by
+// part, as sentences; what it has nothing for is filled in. did: what got done, where that isn't said.
+function glanceOf(r, did, given = {}) {
+  const used = new Set()
+  const take = (f) => { if (!f || used.has(idOf(f))) return null; used.add(idOf(f)); return f }
+  const lines = {}
+  for (const k of ['hindering', 'working', 'quick', 'bigger']) {
+    const own = { quick: QUICK, bigger: BIGGER }[k] || {}
+    lines[k] = (given[k] || []).map((x) => { if (x.text) return x.text; const f = take(x.f); return f && (own[f.id] ? own[f.id](f) : says(f).title) }).filter(Boolean)
+  }
+  const all = [...r.wrong, ...r.tries, ...r.prompts, ...r.rules].map((x) => x.f).filter(Boolean)
+  if (!lines.bigger.length) { const f = all.find((x) => BIGGER[x.id] && !used.has(idOf(x)) && (r.wrong.length > 1 || x.id === 'overnight')); if (f) { take(f); lines.bigger = [BIGGER[f.id](f)] } }
+  if (!lines.quick.length) lines.quick = [r.rules.find((x) => x.f)?.f, r.tries.find((x) => x.f?.id === 'room')?.f].filter((f) => f && QUICK[f.id] && !used.has(idOf(f)) && r.wrong.some((w) => !w.f || (idOf(w.f) !== idOf(f) && !used.has(idOf(w.f))))).map((f) => { take(f); return QUICK[f.id](f) })
+  if (!lines.hindering.length) lines.hindering = r.wrong.filter((w) => !w.f || !used.has(idOf(w.f))).slice(0, 2).map((w) => w.title)
+  if (!lines.working.length) lines.working = [did, r.well.find((w) => !w.f || !used.has(idOf(w.f)))?.title].filter(Boolean)
+  const say = (xs, to) => (xs.length ? { text: xs.map(stop).join(' '), to } : null)
+  return {
+    working: say(lines.working, r.well.length ? 'well' : 'areas'), hindering: say(lines.hindering, 'wrong'),
+    quick: say(lines.quick, r.rules.length ? 'rules' : 'tries'), bigger: say(lines.bigger, r.prompts.length ? 'prompts' : r.tries.length ? 'tries' : 'wrong'),
+  }
+}
 
+// ---------- From the rules alone ----------
 function areaOf(p, done, earlier) {
   const d = done.find((x) => x.name === p.name)?.done || {}
   const few = p.n <= p.asked.length // (all of it: in the order it happened)
@@ -34,52 +105,41 @@ function areaOf(p, done, earlier) {
     : names.length > 1 ? t('What took the longest: {list}.', { list: theirs(names.slice(0, 3)) }) : null
   return { name: p.name, text, n: p.n, merged: d.merged || 0, commits: d.commits || 0, meetings: 0, cites: p.asked.map((r) => r.sid) }
 }
-
-// The four at the top, a sentence or two each.
-function glanceOf({ areas, well, wrong, rules, tries, prompts }) {
-  const merged = areas.filter((a) => a.merged)
-  const commits = areas.filter((a) => a.commits)
-  const of = (list) => listed(list.slice(0, 3).map((a) => a.name))
-  const total = (list, k) => list.reduce((a, x) => a + x[k], 0)
-  const did = merged.length ? (total(merged, 'merged') === 1 ? t('A pull request was merged in {projects}.', { projects: of(merged) }) : t('{n} pull requests were merged in {projects}.', { n: num(total(merged, 'merged')), projects: of(merged) }))
-    : commits.length ? (total(commits, 'commits') === 1 ? t('There was a commit in {projects}.', { projects: of(commits) }) : t('There were {n} commits in {projects}.', { n: num(total(commits, 'commits')), projects: of(commits) }))
-      : areas.length ? (areas[0].n === 1 ? t('You had a conversation with an agent in {project}.', { project: areas[0].name }) : t('You had {n} conversations with agents in {project}.', { n: num(areas[0].n), project: areas[0].name })) : null
-  const quick = [
-    rules[0] && (rules[0].f.id === 'asked' ? t('Answer “{q}” once as a rule, and no agent has to stop and ask it.', { q: rules[0].f.q }) : t('Save “{text}” as a rule, and every new agent has it from the start.', { text: strip(rules[0].text) })),
-    tries.find((x) => x.f.id === 'room') && t('Let Bridge AI move the work over when a limit stops it.'),
-  ].filter(Boolean)
-  const big = prompts.find((x) => ['clash', 'start'].includes(x.f.id))?.f || tries.find((x) => x.f.id === 'overnight')?.f
-  const bigger = !big ? null : big.id === 'clash' ? t('With {file} in smaller files, several agents could work in {project} at once without needing the same one.', { file: big.file, project: big.where.name })
-    : big.id === 'start' ? t('Have an agent go through what {project} loads before every conversation, and keep only what\'s used.', { project: big.where.name })
-      : t('Work that takes hours finished overnight before. Leave the next big piece running when you stop for the day.')
-  const say = (xs, to) => { const text = xs.filter(Boolean).map(stop).join(' '); return text ? { text, to } : null }
-  return {
-    working: say([did, well[0]?.title], well.length ? 'well' : 'areas'),
-    hindering: say(wrong.slice(0, 2).map((x) => x.title), 'wrong'),
-    quick: say(quick, rules.length ? 'rules' : 'tries'),
-    bigger: say([bigger], big?.id === 'overnight' ? 'tries' : 'prompts'),
-  }
-}
+const areasOf = (data, you) => (data?.work || []).map((p) => areaOf(p, you?.month?.projects || [], data.basis?.earlier))
+const citesOf = (data) => Object.assign({}, ...(data?.work || []).flatMap((p) => p.asked.map(cite)))
+// (Always as they are now: a to-do heard of since isn't one still waited for.)
+const meetsOf = (data) => (data?.list || []).filter((f) => f.tab === 'meetings' && says(f)).slice(0, 3)
+const withIds = (r) => ({ ...r, wrong: r.wrong.map((w, i) => ({ ...w, id: `wrong-${i + 1}` })) })
 
 export function fromRules({ data, you }) {
   const list = (data?.list || []).filter((f) => says(f))
   const work = list.filter((f) => f.tab === 'work')
-  const rules = work.filter(isRule).map((f) => ({ text: ruleOf(f), f, why: f.id === 'helped' ? t('It\'s saved already, and you\'ve said it {n} times since. Put another way, it may be easier to follow.', { n: f.after }) : f.id === 'asked' ? t('{n} agents stopped to ask it.', { n: f.n }) : t('You\'ve told {n} agents.', { n: f.n }) }))
-  const tries = work.filter((f) => ['room', 'overnight'].includes(f.id)).map((f) => ({ f, title: f.id === 'room' ? t('Hand work over when a limit stops it') : t('Leave a big piece running tonight'), does: says(f).act, why: f.id === 'room' ? t('{free} had room every time {out} was stopped. With the handoff set up, the work goes on there by itself.', { free: f.free.name, out: f.out.name }) : says(f).why }))
-  const prompts = work.filter((f) => PROMPTED[f.id]).map((f) => ({ f, title: PROMPTED[f.id](f), text: says(f).act.ask, dir: says(f).act.cwd, project: f.where?.name || f.one?.place || null })).slice(0, 3)
-  const wrong = work.filter((f) => !isGood(f)).slice(0, 4).map((f) => ({ f, title: says(f).title, text: what(f), examples: (f.from || []).slice(0, 2).map((r) => ({ cite: r.sid })), then: isRule(f) ? 'rules' : PROMPTED[f.id] ? 'prompts' : 'tries' }))
-  const well = work.filter(isGood).slice(0, 3).map((f) => ({ f, title: says(f).title, text: says(f).why, cites: [] }))
-  const areas = (data?.work || []).map((p) => areaOf(p, you?.month?.projects || [], data.basis?.earlier))
-  const cites = Object.assign({}, ...(data?.work || []).flatMap((p) => p.asked.map(cite)), ...work.flatMap((f) => (f.from || []).map(cite)))
-  const out = { areas, well, wrong, rules, tries: tries.slice(0, 3), prompts, meets: list.filter((f) => f.tab === 'meetings').slice(0, 3), cites }
+  const areas = areasOf(data, you)
+  const r = linked(withIds({
+    areas, well: work.filter(isGood).slice(0, 3).map(wellOf),
+    wrong: work.filter((f) => !isGood(f)).slice(0, 4).map((f) => ({ ...wrongOf(f), examples: (f.from || []).slice(0, 2).map((x) => ({ cite: x.sid })) })),
+    rules: work.filter(isRule).map(ruleFrom), tries: work.filter((f) => TRIED[f.id]).slice(0, 3).map(tryOf), prompts: work.filter((f) => PROMPTED[f.id]).slice(0, 3).map(promptOf),
+    meets: meetsOf(data), cites: { ...citesOf(data), ...Object.assign({}, ...work.flatMap((f) => (f.from || []).map(cite))) },
+  }))
   // (Too little to go by: what will be here, and when.)
-  return { ...out, glance: glanceOf(out), later: wrong.length ? null : quiet('work', data?.basis), n: { sessions: data?.basis?.sessions || 0, meetings: data?.basis?.meetings || 0 } }
+  return { ...r, glance: glanceOf(r, didIn(areas)), later: r.wrong.length ? null : quiet('work', data?.basis), n: { sessions: data?.basis?.sessions || 0, meetings: data?.basis?.meetings || 0 } }
 }
 
-// The findings one a model wrote leans on are kept with it (f, by "id:key"), as they were then.
-export function fromModel(r) {
-  const f = (x) => ({ ...x, f: r.findings?.[x.finding] || null })
-  return { ...r, wrong: r.wrong.map(f), rules: r.rules.map(f), tries: r.tries.map(f), prompts: r.prompts.map(f), well: r.well.map(f), meets: r.meets.map((x) => ({ ...x, f: r.findings?.[x.finding] || null })) }
+// ---------- As a model wrote it ----------
+// The findings it leans on are kept with it (by "id:key"), as they were then.
+export function fromModel(s, { data, you }) {
+  const of = (x) => { const f = s.findings?.[x.finding]; return f && says(f) && !data?.away?.includes(x.finding) ? f : null }
+  const each = (xs, make, mine = (x) => x) => (xs || []).flatMap((x) => { if (!x.finding) return [mine(x)]; const f = of(x); return f ? [make(f, x)] : [] })
+  const areas = s.areas.length ? s.areas : areasOf(data, you)
+  const r = linked(withIds({
+    areas, well: each(s.well, wellOf),
+    wrong: each(s.wrong, (f, x) => ({ ...wrongOf(f), more: x.text || null, examples: x.examples?.length ? x.examples : [] }), (x) => ({ ...x, examples: x.examples || [] })),
+    rules: (s.rules || []).flatMap((x, i) => { const y = { i, saved: x.saved || null }; if (!x.finding) return [{ ...x, ...y }]; const f = of(x); return f ? [{ ...ruleFrom(f), ...y }] : [] }),
+    tries: each(s.tries, (f) => tryOf(f)), prompts: each(s.prompts, (f, x) => (x.text ? { ...x, f } : promptOf(f))),
+    meets: meetsOf(data), cites: { ...(s.areas.length ? {} : citesOf(data)), ...s.cites },
+  }))
+  const given = Object.fromEntries(Object.entries(s.glance || {}).map(([k, xs]) => [k, (xs || []).map((x) => (x.finding ? { f: of(x) } : x)).filter((x) => x.text || x.f)]))
+  return { ...r, at: s.at, by: s.by, from: s.from, to: s.to, n: s.n, glance: glanceOf(r, didIn(s.areas.length ? [] : areas), given), later: null }
 }
 
 export const counted = (n) => [

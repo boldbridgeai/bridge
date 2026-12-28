@@ -1,12 +1,12 @@
 /* Insights (Insights.jsx): its three tabs, Overview, Meetings and Usage, made of the same parts
    (parts.jsx, .in-*), so they read as one page: one width, the period at the top, a headline, tiles,
    parts under a heading, rows with a bar, columns, and More. What only one tab has is after them:
-   Overview's .iy-*, .ip-learn and the write-up's .ins-* (styles.css); Share Your Week (ShareCard.jsx) last.
-   Every colour is the theme's: the accent (--accent, the readable one in each theme and mode) for what a
+   Overview's .iy-* and .ip-learn; Share Your Week (ShareCard.jsx) last; its report is in report.css.
+   Every colour that says how much is the theme's: the accent (--accent, the readable one in each theme and mode) for what a
    chart is about, a lighter strength of it (--in-other, 3:1 on the pane) for the other part, and
-   neutrals of the text's for the rest, so a theme or an accent of your own shows here at once (suites/insights-theme.mjs). */
+   neutrals of the text's for the rest, so a theme or an accent of your own shows here at once (suites/insights-theme.mjs). What a thing is
+   goes by a colour of its own only where the app gives it one: a model and an account, in Usage. */
 .ip { --in-agents: var(--accent); --in-other: color-mix(in srgb, var(--accent) 72%, var(--pane)); --in-rest: color-mix(in srgb, var(--ink-3) 30%, var(--pane)); --in-stop: color-mix(in srgb, var(--warning) 20%, var(--pane));
-  --in-tone-1: var(--accent); --in-tone-2: var(--in-other); --in-tone-3: color-mix(in srgb, var(--accent) 45%, var(--ink)); --in-tone-4: color-mix(in srgb, var(--ink-3) 76%, var(--pane)); --in-tone-5: var(--in-rest);
   height: 100%; min-height: 0; min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; background: var(--pane); color: var(--ink); }
 .ip .pane-head .seg button { height: 28px; }
 .ip .pane-sub .sub-where { max-width: none; flex: 0 1 auto; }
@@ -56,7 +56,7 @@ button.in-row.on::before { background: var(--accent-soft); }
 .in-rows[data-tone="you"] .in-share i { background: var(--in-other); }
 [data-nobar] .in-share { visibility: hidden; }
 .in-val { text-align: right; white-space: nowrap; font-weight: 500; }
-.in-val small { display: inline-block; min-width: 58px; font-size: 12px; font-weight: 400; color: var(--ink-3); }
+.in-val small { display: inline-block; min-width: 58px; padding-left: 10px; font-size: 12px; font-weight: 400; color: var(--ink-3); }
 .in-all { margin-top: 6px; font-size: 12.5px; }
 /* Columns. */
 .in-chart { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; position: relative; }
@@ -122,9 +122,6 @@ button.in-row.on::before { background: var(--accent-soft); }
 .us-trend .grid { stroke: var(--line); stroke-width: 1; }
 .us-trend .hit { fill: transparent; }
 .us-trend rect.hl { opacity: .8; }
-.ustats [data-tone="1"] { --is: var(--in-tone-1); } .ustats [data-tone="2"] { --is: var(--in-tone-2); } .ustats [data-tone="3"] { --is: var(--in-tone-3); } .ustats [data-tone="4"] { --is: var(--in-tone-4); } .ustats [data-tone="5"] { --is: var(--in-tone-5); }
-.us-trend rect[data-tone] { fill: var(--is); }
-.ustats :is(i, span)[data-tone] { background: var(--is); }
 .us-row { width: 100%; display: grid; grid-template-columns: minmax(90px, 1.2fr) minmax(40px, 1fr) 54px 54px; gap: 10px; align-items: center; min-height: 28px; padding: 5px 6px; border-radius: 7px; text-align: left; font-size: 12.5px; color: var(--ink); }
 button.us-row:hover { background: var(--pane-2); }
 .us-row.on { background: var(--accent-soft); }
@@ -162,20 +159,6 @@ button.us-row:hover { background: var(--pane-2); }
 .ip-learn-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 0; text-align: left; font-size: 13px; color: var(--ink); }
 .ip-learn-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ip-learn-kind { flex: none; }
-/* The write-up, and Propose to memory under a Try next item. */
-.ip .ins-report { border-top: 0; padding-top: 0; gap: 14px; }
-.ip .ins-report h4 { margin: 0 0 4px; font-size: 13px; color: var(--ink-2); text-transform: none; letter-spacing: 0; }
-.ip .ins-report .ins-glance { margin: 0 -8px; }
-.ip .ins-actions { margin-top: 0; }
-.ip .ins-claude { margin-top: 0; justify-self: start; }
-.ip .ins-gives { max-width: 72ch; }
-.ip .ins-glance p { margin: 4px 0 0 17px; }
-.ip .ins-glance .ip-propose { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 8px 0 2px 17px; }
-.ip .ins-glance .ip-propose.done { color: var(--ink-2); }
-.ip-propose.done svg { position: relative; top: 1px; }
-.ip .ins-glance .ip-propose :is(.btn, .link-btn) { width: auto; display: inline-flex; font-size: 12.5px; }
-select.ip-propose-to { max-width: 220px; height: 28px; font-size: 12.5px; }
-span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 /* ---------- The phone ---------- */
 /* Its tabs are a row of their own, as Meetings' are. */
 .app.narrow .ip .pane-head { flex-wrap: wrap; height: auto; min-height: 52px; gap: 4px 6px; padding: 6px max(6px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); }
@@ -213,11 +196,8 @@ span.ip-propose-to { display: inline-flex; align-items: center; gap: 4px; }
 .ip.phone :is(.iy-lines select, .iy-num) { height: 40px; font-size: 16px; }
 .ip.phone .iy-num { width: 72px; }
 .ip.phone .iy-switch { min-height: 44px; }
-.ip.phone :is(.btn, .ghost-btn, .link-btn, .small-seg button, .ins-glance button, .ip-learn-row, .updated .icon-btn) { min-height: 40px; }
+.ip.phone :is(.btn, .ghost-btn, .link-btn, .small-seg button, .ip-learn-row, .updated .icon-btn) { min-height: 40px; }
 .ip.phone :is(.small-seg button, .link-btn, .updated .icon-btn) { min-width: 40px; }
-.ip.phone select.ip-propose-to { min-height: 40px; font-size: 16px; max-width: 100%; }
-.ip.phone .ins-glance .ip-propose { margin-left: 0; }
-.ip.phone .ins-who select { min-height: 40px; font-size: 16px; }
 @media (max-width: 760px) { .iy-del .btn { min-height: 44px; } }
 
 /* Share Your Week. */

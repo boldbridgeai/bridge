@@ -68,21 +68,23 @@ function Button({ f, b, main, lead, onHere }) {
   return <button type="button" className={cls} data-does={b.does} onClick={() => (DOES[b.does] ? DOES[b.does](f, b) : onHere(b.does))}>{inside}</button>
 }
 
-export function RuleForm({ f, text: at, onData, onClose }) {
+// f: the finding it's from; or, for a rule of the report's own, where it's saved (path, body) and what to
+// say of where it goes (goes).
+export function RuleForm({ f, text: at, path = `${PATH}/rule`, body = f && { id: f.id, key: f.key }, goes = f && goesIn(f), onData, onClose }) {
   const [text, setText] = useState(() => at || ruleOf(f))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const save = async (e) => {
     e.preventDefault()
     setBusy(true); setErr(null)
-    try { const d = await api(`${PATH}/rule`, { method: 'POST', body: { id: f.id, key: f.key, text } }); refetch('/memory'); onData(d) } catch (x) { setErr(x.message); setBusy(false) }
+    try { const d = await api(path, { method: 'POST', body: { ...body, text } }); refetch('/memory'); onData(d) } catch (x) { setErr(x.message); setBusy(false) }
   }
   return (
     <form className="fd-rule" onSubmit={save}>
-      <label><span className="small">{goesIn(f)}</span>
+      <label><span className="small">{goes}</span>
         <textarea rows={2} value={text} maxLength={200} onChange={(e) => setText(e.target.value)} autoFocus />
       </label>
-      <span className="fd-acts"><button type="submit" className="btn primary" disabled={busy || !text.trim() || (f.id === 'helped' && text.trim() === f.rule)}>{f.id === 'helped' ? t('Save Change') : t('Save Rule')}</button><button type="button" className="ghost-btn" onClick={onClose}>{t('Cancel')}</button></span>
+      <span className="fd-acts"><button type="submit" className="btn primary" disabled={busy || !text.trim() || (f?.id === 'helped' && text.trim() === f.rule)}>{f?.id === 'helped' ? t('Save Change') : t('Save Rule')}</button><button type="button" className="ghost-btn" onClick={onClose}>{t('Cancel')}</button></span>
       {err && <p className="error-text small" role="alert">{err}</p>}
     </form>
   )

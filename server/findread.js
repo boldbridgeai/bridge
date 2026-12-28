@@ -1,14 +1,16 @@
 // What Insights' findings (findings.js) go by, taken from an agent's own log as insights.js reads it,
 // a line at a time and once: how much each reply read, when a conversation was compacted, the questions
 // it stopped at and what you answered, errors of the computer's or the project's (never a test that
-// failed), merge conflicts and the file each was in, usage limits, and what you said that reads as a
-// standing rule. Kept with the rest of a conversation's numbers in insights/sessions.json, on this
+// failed), merge conflicts and the file each was in, usage limits, what you said that reads as a
+// standing rule, and a little of what was said (talk: for the report you ask for, report.js). Kept with the rest of a conversation's numbers in insights/sessions.json, on this
 // computer. At most so many of each, so one long log can't fill it.
 //
 // Words of yours and an agent's (what was said, asked and answered, an error's line, and the name of a
 // file in conflict) are kept only while the record of your time is on, without the keys and passwords in
 // them (plain), and Delete This Record deletes them for good (only: insights.js words). They're in no
-// usage stats, no report and nothing shared.
+// usage stats, no crash report and nothing shared; a model gets some of them only for a report you ask
+// for, and only the one you pick.
+import os from 'node:os'
 import { resetAt } from '../shared/limitreset.js'
 import { detectLimitOrOffline } from '../shared/router.js'
 import { STEP_MS } from './usagesplit.js'
@@ -21,8 +23,9 @@ const slot = (t) => Math.floor(t / STEP_MS)
 
 // ctx: five minutes -> [replies, tokens they read and wrote]; start: what the first reply read, less your
 // message; packed: [time, before, after]; asked: [time, question, answer, how long it waited];
-// walls: [time, the error]; clash: [time, file]; limits: [time, which, until]; said: [time, sentence].
-export const nothing = () => ({ ctx: {}, start: null, packed: [], asked: [], walls: [], clash: [], limits: [], said: [] })
+// walls: [time, the error]; clash: [time, file]; limits: [time, which, until]; said: [time, sentence];
+// talk: [time, what you said, what the agent had said before it].
+export const nothing = () => ({ ctx: {}, start: null, packed: [], asked: [], walls: [], clash: [], limits: [], said: [], talk: [] })
 const put = (list, x) => { if (list.length < MOST) list.push(x) }
 
 // ---------- Words that are kept ----------
@@ -34,7 +37,7 @@ export function plain(text) {
   const s = redactText(String(text || ''))
   return secretInText(s) || (TELLS.test(s) && VALUE.test(s)) ? null : s
 }
-const WORDS = ['said', 'asked', 'walls', 'clash']
+const WORDS = ['said', 'asked', 'walls', 'clash', 'talk']
 // What's kept of one conversation's words. on: the record is on; from: only what was said since then (it was
 // deleted, or turned on again).
 export function only(f, { on, from = 0 }) {
@@ -68,6 +71,31 @@ export function said(f, t, text) {
     if (kept && kept === s) put(f.said, [t, s]) // (with a key in it, it's no rule to keep)
   }
 }
+
+// ---------- What was said, cut short ----------
+// A few of your messages from each conversation: the first, those where you put the agent right (by their
+// words, or as you had just stopped it), and the last two; each with how the agent's words before it began.
+// A long one is cut short, and one that can't be made safe to keep (plain) isn't kept at all.
+const FIX = /\b(?:no|not|never|still|again|undo|revert|wrong|why did you|why are you|i (?:said|asked|meant|only|told)|only|instead|broken?|fail(?:s|ed|ing)?|doesn['’]?t|didn['’]?t|isn['’]?t|wasn['’]?t|don['’]?t|put .{1,40} back|stop|actually|rather|without)\b/i
+const FIXES = 6, LAST = 2, MINE = 260, THEIRS = 150
+const HOME = os.homedir()
+const short = (text, n) => {
+  let s = String(text || '')
+  if (s.length > 3000) s = s.slice(0, 3000).replace(/\S+$/, '') // (never half a key)
+  const kept = plain(s)
+  return kept && clip(kept.split(HOME).join('~'), n)
+}
+export const listen = () => ({ first: null, fixes: [], last: [], stopped: false })
+export function heard(h, t, text, before) {
+  if (!Number.isFinite(t)) return
+  const x = [t, text, before]
+  if (!h.first) h.first = x
+  else if ((h.stopped || FIX.test(String(text).slice(0, 400))) && h.fixes.length < FIXES) h.fixes.push(x)
+  else { h.last.push(x); if (h.last.length > LAST) h.last.shift() }
+  h.stopped = false
+}
+export const talkOf = (h) => [h.first, ...h.fixes, ...h.last].filter(Boolean).sort((a, b) => a[0] - b[0])
+  .map(([t, text, before]) => { const s = short(text, MINE); return s && [t, s, (before && short(before, THEIRS)) || ''] }).filter(Boolean)
 
 // ---------- What stopped it ----------
 // The error of a step that failed, when it's one the computer or the project has: the line as it was
@@ -109,7 +137,7 @@ export function answered(f, asked, t, answers, out) {
 export function join(a, b) {
   if (!b) return a
   for (const [k, v] of Object.entries(b.ctx || {})) { const c = a.ctx[k] ||= [0, 0]; c[0] += v[0]; c[1] += v[1] }
-  for (const k of ['packed', 'asked', 'walls', 'clash', 'limits', 'said']) a[k] = [...a[k], ...(b[k] || [])].sort((x, y) => x[0] - y[0])
+  for (const k of ['packed', 'asked', 'walls', 'clash', 'limits', 'said', 'talk']) a[k] = [...a[k], ...(b[k] || [])].sort((x, y) => x[0] - y[0])
   return a
 }
 export const copy = (f) => (f ? { ...f, ctx: Object.fromEntries(Object.entries(f.ctx || {}).map(([k, v]) => [k, [...v]])) } : null)

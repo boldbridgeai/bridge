@@ -160,64 +160,52 @@ export function heavy({ home, data }) {
   json(path.join(data, 'account-use.json'), { panes: {}, sessions: {}, runs })
   return talks
 }
-// What a model might write from it (insights/story.json, server/report.js), every claim from the logs above:
-// the counts are the talks', the quotes what WRONG has them say. found: /insights/findings.
-export function heavyReport({ found, talks, at }) {
-  const cwd = found.work[0].dir, cites = {}
-  const LONG = ['Redo the whole import screen with me', 'Work through the open bugs, one by one', 'Move the server to the new storage', 'Go through the settings pages and tidy them', 'Rewrite the sync so it can resume', 'Get the release ready', 'Make the reports faster, then the exports']
-  const cite = (x) => { cites[x.sid] = { sid: x.sid, kind: 'claude', label: 'Claude Code', name: LONG[/^long (\d)$/.exec(x.name)?.[1]] || x.name, place: 'harbor', cwd, at: new Date(x.to).toISOString() }; return x.sid }
-  const long = (i) => cite(talks.find((x) => x.name === `long ${i}`))
-  const said = (k) => { const x = talks.find((y) => y.k === k); return { cite: cite(x), quote: x.wrong } }
-  const area = (name, text, of, meetings = 0) => { const list = talks.filter((x) => of.some((o) => (Number.isInteger(o) ? x.name === `long ${o}` : x.name === o))); return { name, text, n: list.length, merged: list.filter((x) => x.landed).length, meetings, cites: list.slice(-4).map(cite) } }
-  const f = (id) => { const x = found.list.find((y) => y.id === id); return x && `${x.id}:${x.key}` }
-  const used = ['told', 'clash', 'room', 'long', 'wall', 'helped']
-  const report = {
-    v: 1, at: new Date(at).toISOString(), by: 'Claude Sonnet 4.5', from: '2026-11-17', to: '2026-12-16', n: { sessions: found.basis.sessions, meetings: found.basis.meetings },
-    findings: Object.fromEntries(used.map((id) => [f(id), found.list.find((y) => y.id === id)]).filter(([k]) => k)),
-    glance: {
-      working: { to: 'well', text: 'Three big pieces of harbor got done: the new import screen, the move to the new storage, and a sync that picks up where it stopped. The rule you saved about em dashes is holding too.' },
-      hindering: { to: 'wrong', text: 'Agents change more than you ask for, and call things fixed after trying them once. And three times Main reached its weekly limit and your agents got less done, while Work had room.' },
-      quick: { to: 'rules', text: 'Two short rules would settle most of it: change only what was asked, and show the test passing before calling it fixed. They\'re below in your own words, ready to add.' },
-      bigger: { to: 'prompts', text: 'Most of your merge conflicts are in server/index.js. In smaller files, one agent could take the imports, one the sync and one the reports, all at the same time.' },
-    },
+// What a model might write from it (reportmodel.mjs): every claim from the notes it was given (reportmodel.mjs
+// givenIn), with the finding where one is behind a point.
+export function heavyWrites({ talks, finds, meets }) {
+  const goal = (...of) => talks.filter((c) => of.some((g) => c.goal.startsWith(g))).map((c) => c.id)
+  const said = (part) => { for (const c of talks) for (const w of c.wrong) if (w.quote.includes(part)) return { id: c.id, at: `${c.id}.${w.at}` }; return { id: null, at: 'c0.u0' } }
+  const f = (part) => finds.find((x) => x.say.includes(part))?.ref || null
+  const S = { rows: said('I only asked for the last row'), header: said('Only the sidebar please'), names: said('That renamed the database columns'), five: said('about one in five'), once: said('You ran it once'), cached: said('everything already cached') }
+  const F = { told: f('told'), clash: f('merge conflicts'), room: f('stopped by its limit'), long: f('long conversations'), wall: f('met the same error'), helped: f('as a rule') }
+  const launch = meets.find((m) => m.line.startsWith('Launch check-in'))?.id
+  return {
     areas: [
-      area('Imports and exports', 'You rebuilt the import screen with an agent over several days, and a failed import now says what went wrong. The export has its last row back, after one agent rearranged the whole file on the way.', [0, 'Show an error when the import fails', 'The export leaves out the last row, fix it']),
-      area('Archive, activity and undo', 'The archive has search, the activity list has pages, and a delete can be undone.', ['Add search to the archive page', 'Add paging to the activity list', 'Let people undo a delete']),
-      area('Settings and the sidebar', 'Settings moved to a page of their own and were tidied from top to bottom. The sidebar remembers its width.', [3, 'Move the settings into their own page', 'Make the sidebar remember its width']),
-      area('Sync and storage', 'The server is on the new storage. The sync was rewritten so it can resume, and its queue has tests.', [2, 4, 'Write tests for the sync queue']),
-      area('Reports', 'They have a dark theme. Making them faster is still under way, in a conversation that has been summarized three times so far.', [6, 'Add a dark theme to the reports']),
-      area('The release', 'One conversation got it ready. You went through the launch with Priya and Marek on December 10, and Marek took on booking the photographer.', [5], 1),
+      { name: 'Imports and exports', text: 'You rebuilt the import screen with an agent over several days, and a failed import now shows an error. The export has its last row back.', ids: goal('Redo the whole import screen', 'Show an error when the import fails', 'The export leaves out the last row') },
+      { name: 'Archive, activity and undo', text: 'The archive page has search, the activity list has paging, and people can undo a delete.', ids: goal('Add search to the archive page', 'Add paging to the activity list', 'Let people undo a delete') },
+      { name: 'Settings and the sidebar', text: 'The settings moved into their own page and were tidied. The sidebar remembers its width.', ids: goal('Go through the settings pages', 'Move the settings into their own page', 'Make the sidebar remember its width') },
+      { name: 'Sync and storage', text: 'The server moved to the new storage. The sync was rewritten so it can resume, and its queue has tests.', ids: goal('Move the server to the new storage', 'Rewrite the sync', 'Write tests for the sync queue') },
+      { name: 'Reports', text: 'They have a dark theme. Making them faster, and then the exports, is still under way.', ids: goal('Make the reports faster', 'Add a dark theme to the reports') },
+      { name: 'The release', text: 'One long conversation got the release ready, and you went through the launch with Priya and Marek.', ids: [...goal('Get the release ready'), launch].filter(Boolean) },
     ],
     well: [
-      { title: 'You stayed with the big pieces', text: 'The import screen, the storage and the sync were each more than a day\'s work. You kept one conversation for each, and each one ended in a pull request.', cites: [long(0), long(2), long(4)] },
-      { title: 'You check before you believe it', text: 'Twice an agent said the upload test was fixed. You ran it again yourself, and both times it failed.', cites: [said(55).cite, said(91).cite] },
-      { title: 'Your rule about em dashes held', text: 'You\'d said it 13 times in the month before you saved it. In the three weeks since, once.', cites: [] },
+      { title: 'You check before you believe it', text: 'Twice an agent called the upload test fixed. You ran it again yourself, and both times it failed.', finding: null, ids: [S.five.id, S.once.id] },
+      { title: '', text: '', finding: F.helped, ids: [] },
     ],
     wrong: [
-      { title: 'Agents change more than you asked for', text: 'Small requests come back with extras: the export\'s columns in another order, the header moved along with the sidebar, database columns renamed with the code. Each time you had it undone. Nothing tells an agent here where to stop.', examples: [said(37), said(104), said(64)], then: 'rules' },
-      { title: '“Fixed” means it was tried once', finding: f('told'), text: 'The upload test was called fixed twice and still failed. The first load was measured with everything already cached. And you\'ve had to ask 14 agents to run the tests before they commit.', examples: [said(55), said(77)], then: 'rules' },
-      { title: 'Your agents collide in server/index.js', finding: f('clash'), text: '17 of the 23 merge conflicts were in that one file, each with a different agent, and they spent 3.2 hours getting past them. The next file, src/App.jsx, had 3.', examples: [], then: 'prompts' },
-      { title: 'Main runs out while Work has room', finding: f('room'), text: 'Main reached its weekly limit three times and was stopped for 105 hours in all. Work never hit one, but nothing moved the work there by itself.', examples: [], then: 'tries' },
+      { title: 'Agents change more than you asked for', text: 'Small requests come back with extras: columns in another order, the header moved along with the sidebar, database columns renamed with the code. Each time you had it put back. Nothing tells an agent here where to stop.', finding: null, quotes: [S.rows.at, S.names.at, S.header.at], ids: [S.rows.id, S.names.id, S.header.id] },
+      { title: '“Fixed” means it was tried once', text: 'The upload test was called fixed twice and still failed. The first load was measured with everything already cached.', finding: null, quotes: [S.five.at, S.cached.at, S.once.at], ids: [S.five.id, S.cached.id, S.once.id] },
+      { title: '', text: 'Imports, sync and reports all go through it.', finding: F.clash, quotes: [], ids: goal('Redo the whole import screen', 'Rewrite the sync', 'Make the reports faster').slice(0, 3) },
+      { title: '', text: '', finding: F.room, quotes: [], ids: [] },
     ],
     rules: [
-      { text: 'Change only what was asked for. If something else should change too, say so and leave it.', why: 'Three agents did more than you asked, and you had it undone each time.', where: { name: 'harbor', dir: cwd } },
-      { text: 'Run the tests before you commit.', finding: f('told'), why: 'You\'ve told 14 agents.' },
-      { text: 'Before you call a flaky test fixed, run it twenty times and show the result.', why: 'It\'s what you told the agent on the upload test, after it had run it once.', where: { name: 'harbor', dir: cwd } },
+      { text: 'Change only what was asked for. If something else should change too, say so and leave it.', why: 'You had three agents put the rest back.', finding: null, quotes: [S.rows.at] },
+      { text: '', why: '', finding: F.told, quotes: [] },
+      { text: 'Before you call a flaky test fixed, run it twenty times and show the result.', why: 'An agent ran the upload test once and called it fixed.', finding: null, quotes: [S.five.at] },
     ],
-    tries: [
-      { title: 'Let Work take over when Main stops', finding: f('room'), why: 'Work had room all three times. With the handoff set up, the conversation goes on there by itself, with what it knew.', does: { does: 'handoff', label: 'Set Up the Handoff', icon: 'repeat' } },
-      { title: 'Start fresh for the next part of a long job', finding: f('long'), why: 'Seven long conversations used 56% of your tokens, because every reply reads the whole thing again. The one on the reports is still going.', does: { does: 'agent', label: 'Carry On in a New One…', icon: 'agent-plus', cwd, ask: 'Carry on from an earlier conversation that has grown too long. It began with: "Make the reports faster, then the exports". Read the project\'s notes and recent commits to see where it got to, tell me in a few lines what is done and what is left, and wait for me to say what is next.' } },
-    ],
+    tries: [{ finding: F.room }, { finding: F.long }],
     prompts: [
-      { title: 'Split server/index.js up', finding: f('clash'), project: 'harbor', dir: cwd, text: 'Split server/index.js into smaller files, so agents working on imports, sync and reports don\'t need the same one. 17 merge conflicts in the last month were in it. Read it first and show me where you\'d cut. Then move one part at a time, keep what it does the same, and run the tests after each.' },
-      { title: 'Measure the first load properly', project: 'harbor', dir: cwd, text: 'Measure harbor\'s first load with nothing cached: a new browser profile and a server that has just started, five times, and give me the middle number. Then list what takes the most time, with how long each part takes. Don\'t change anything yet.' },
-      { title: 'Put the timeout error right for good', finding: f('wall'), project: 'harbor', dir: cwd, text: 'Agents here keep running "timeout 60 npm test" and get "command not found: timeout". Find a way to give the tests a time limit that works on this computer, and write it down where every agent in this project reads it. Show me before you save it.' },
+      { title: 'Split server/index.js up', project: 'harbor', text: 'Split server/index.js into smaller files, so agents on the imports, the sync and the reports don\'t need the same one. Read it first and show me where you\'d cut. Then move one part at a time, keep what it does the same, and run the tests after each.', finding: F.clash, ids: goal('Redo the whole import screen').slice(0, 1) },
+      { title: 'Measure the first load properly', project: 'harbor', text: 'Measure the first load with nothing cached: a new browser profile and a server that has just started, five times, and give me the middle number. Then list what takes the most time. Don\'t change anything yet.', finding: null, ids: [S.cached.id] },
+      { title: '', project: 'harbor', text: '', finding: F.wall, ids: [] },
     ],
-    meets: found.list.filter((x) => x.tab === 'meetings').map((x) => ({ finding: `${x.id}:${x.key}` })),
-    cites,
+    glance: {
+      working: [{ text: 'The new import screen, the move to the new storage and a sync that can resume all got done.', ids: goal('Redo the whole import screen', 'Move the server to the new storage', 'Rewrite the sync') }],
+      hindering: [{ text: 'Agents change more than you ask for, and call things fixed after trying them once.', ids: [] }, { finding: F.room }],
+      quick: [{ text: 'Two short rules would settle most of it: change only what was asked, and show the test passing before calling it fixed.', ids: [] }],
+      bigger: [{ finding: F.clash }],
+    },
   }
-  report.meets.forEach((m) => { report.findings[m.finding] = found.list.find((x) => `${x.id}:${x.key}` === m.finding) })
-  return report
 }
 // A rule saved from an earlier finding, some days ago: kept in the project's memory through the app (ask:
 // asPerson's), and how often it had been said by then.

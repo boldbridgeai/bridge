@@ -114,9 +114,9 @@ import * as aiConsent from './aiconsent.js'
 import * as consult from './consult.js'
 import * as insights from './insights.js'
 import * as insightsYou from './insightsyou.js'
+import * as report from './report.js'
 import * as mytime from './mytime.js'
 import * as myweeks from './myweeks.js'
-import * as coach from './mycoach.js'
 import { wordsIn } from './mynumbers.js'
 import * as chatModels from './chatmodels.js'
 import { startCatalogRefresh, listed as listedLive } from './livemodels.js'
@@ -3757,7 +3757,6 @@ setInterval(() => cmdHistory.tidy().catch(() => {}), 6 * 60 * 60 * 1000).unref()
 insights.setup({
   chiefDir: CHIEF_DIR,
   meetings: () => (featureOn('meeting-insights') ? meetInsights.spans() : null),
-  you: async () => { const can = await coachCan(); return coach.digest(await myweeks.both(Date.now(), { open: can.open }), can, myweeks.yours()) },
 })
 // Insights › Overview (insightsyou.js): your own time, kept on this computer, and what's counted beside it:
 // meetings (with Meeting Insights on) and those with written notes, your dictations while their history
@@ -3805,6 +3804,27 @@ function youDid(req, what, text = null) {
   if (n >= 60 && n <= 400) mytime.did(from, 'long')
   return true
 }
+// Who writes Insights' report, and who takes the notes for it (report.js): the model picked on its page,
+// and a small one, which is your own for short work when you've set one (or here), else the picked one's
+// provider's. Asked as they are, with no other in their place when one can't answer: what was said to go
+// to one goes to no other.
+const SMALL = /haiku|\bmini\b|nano|small|flash|lite|\b20b\b/i
+const reportAi = {
+  models: () => chatModels.models().catch(() => []),
+  first: async () => (await pickFor('insights')).id,
+  small: async (id) => {
+    if (chatModels.isLocal(id)) return { id }
+    const own = await pickFor('tidy', { short: true, tokens: 8000 }).catch(() => null)
+    if (own?.id && (own.own || own.shortLocal || own.fast || own.where === 'local')) return { id: own.id }
+    if (id === 'cli:claude') return { id, model: 'haiku' }
+    const route = `${String(id).split(':')[0]}:`
+    const m = /^cli:/.test(id) || SMALL.test(id) ? null : (await reportAi.models()).find((x) => x.id.startsWith(route) && SMALL.test(x.id))
+    return { id: m?.id || id }
+  },
+  reply: (id, msgs, { small, ...opts }) => chatModels.reply(id, msgs, { ...opts, ...(small ? { cli: small } : {}) }).catch((e) => { throw modelList.explain(id, e, providerName) }),
+  context: (id) => chatModels.contextOf(id), local: (id) => chatModels.isLocal(id),
+  name: (id, model) => (model ? chatModels.nameOfId(`x:${/^[a-z]+$/.test(model) ? standsFor('claude')[model] || model : model}`) : /^cli:/.test(id) ? adapter(id.slice(4)).label : chatModels.nameOfId(id)),
+}
 insightsYou.routes(app, wrap, {
   whereFrom, agentAtIt,
   // Turning the record on, deleting it, your focus and Remember This: a person's press only, as deleting
@@ -3814,7 +3834,7 @@ insightsYou.routes(app, wrap, {
   through: (req) => relay.deviceOf(provenDevice(req))?.kind === 'computer',
   keepFirst: (req) => keepFirst(req),
   thisName: () => relay.thisName(),
-  forget: () => insights.forget(),
+  ai: reportAi, counted: () => counts.add('insights.run'),
   itself: (req) => computerItself(req),
   fromOlder: (req) => { const d = relay.deviceOf(provenDevice(req)); return d?.kind === 'computer' && !req.headers[ITSELF] ? plainName(d.name) : null },
   agentAt: (pane) => findAgent(pane),
@@ -3842,23 +3862,14 @@ async function insightsAhead() {
   await myweeks.keep(undefined, { quiet: true }).catch((e) => console.log(`Insights: last week's totals couldn't be kept: ${e.message}`))
   await insights.scan({ quiet: true }).catch((e) => console.log(`Insights: the agents' logs couldn't be read ahead of time: ${e.message}`))
   await renewUsage(insights.newestLog())
+  // (The report, brought up to date once a week when you've said so: report.js weekly.)
+  await report.weekly().catch((e) => console.log(`Insights: the report couldn't be begun by itself: ${e.message}`))
 }
 setTimeout(() => { insightsAhead(); setInterval(insightsAhead, 60 * 60 * 1000).unref() }, Number(process.env.BRIDGE_MYTIME_WEEKS_MS) || 3 * 60 * 1000).unref()
 app.get('/api/insights', wrap(async (req) => {
   if (req.query.refresh) await insights.scan({ force: true })
   const file = await routines.insightsFile()
-  return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null, you: ownPage(req) })
-}))
-// (Your own weeks go into the write-up, and one made with them comes back, for Bridge AI's own page
-// alone, as in Insights › Overview: a program with the key gets the write-up without them.)
-const ownPage = (req) => !!whereFrom(req, { page: true })
-app.post('/api/insights/run', wrap((req) => { counts.add('insights.run'); return insights.run(String(req.body?.who || ''), { you: ownPage(req) }) }))
-// A Try next item of the write-up proposed to one of your projects' memory: from Bridge AI's own
-// page only (a person pressed it), and kept or dropped in To Keep as any proposal is.
-app.post('/api/insights/propose', wrap((req) => {
-  if (!req.viaPage) throw Object.assign(new Error('Only you can do that, in Bridge AI'), { status: 403 })
-  counts.add('insights.propose')
-  return insights.propose(req.body?.item, req.body?.to, { you: ownPage(req) })
+  return insights.view({ claudeReport: file ? { generatedAt: fs.statSync(file).mtime.toISOString() } : null })
 }))
 // The week's recap alone (Home's Insights tile): last week and this week so far.
 app.get('/api/insights/week', wrap(() => insights.recap()))
@@ -7276,7 +7287,7 @@ const PHONE_GATES = [
     const r = normalizeModelRouter(cfg.modelRouter)
     return { provider: aiConsent.ofModel(r.localForShort ? r.fastModel : null), feature: 'files' }
   }],
-  [/^POST \/api\/insights\/run$/, async (req) => ({ provider: await insights.writerOf(String(req.body?.who || '')), feature: 'insights' })],
+  [/^POST \/api\/insights\/story$/, async (req) => (await report.goesTo(req.body?.who ? String(req.body.who) : null)).map((id) => ({ provider: aiConsent.ofModel(id), feature: 'insights' }))],
   // Routines: one run now, or one made or changed to run later (its command goes as it's set).
   [/^POST \/api\/routines\/([^/]+)\/run$/, (req, m) => {
     const def = routines.readDefs().find((d) => d.id === decodeURIComponent(m[1]))

@@ -14,21 +14,19 @@ const ROWS = [[0, tx('Mon')], [2, tx('Wed')], [4, tx('Fri')]]
 // the chart above it shows the same.
 export const enough = (entries) => { for (const [k, v] of entries) if (v > 0 && Date.now() - at(k) >= 28 * DAY) return true; return false }
 // values: Map date -> number; label: what it's a map of; tip(date): what the pointed-at day says;
-// full: always the whole year (Usage's), else from the first month with anything in it, twelve weeks at
-// least. More weeks than fit side by side (a phone) go on in a second row of them, or a third.
-export default function YearMap({ values, label, tip, full = false }) {
+// Always the whole year, across the page. More weeks than fit side by side (a phone) go on in a second
+// row of them, or a third.
+export default function YearMap({ values, label, tip }) {
   const [ref, width] = useWidth()
   const [hover, setHover] = useState(null)
   const LEFT = 30, TOP = 16, GAP = 2
   const today = new Date()
   const end = new Date(today); end.setDate(end.getDate() + (6 - ((today.getDay() + 6) % 7)))
-  let first = null
-  for (const [k, v] of values) if (v > 0 && (!first || k < first)) first = k
-  const weeks = full ? 53 : first ? Math.max(12, Math.min(53, Math.ceil((at(ymd(end)) - at(`${first.slice(0, 7)}-01`)) / DAY / 7 + 0.1))) : 12
+  const weeks = 53
   const room = (width || 600) - LEFT
   const bands = Math.ceil(weeks / Math.max(8, Math.floor(room / (9 + GAP))))
   const wide = Math.ceil(weeks / bands) // weeks in a row of them
-  const cell = Math.max(8, Math.min(20, Math.floor(room / wide) - GAP))
+  const cell = Math.max(8, Math.min(20, Math.floor((room / wide - GAP) * 100) / 100)) // (to the page's edge)
   const start = new Date(end.getTime() - (weeks * 7 - 1) * DAY)
   const cols = []
   for (let w = 0; w < weeks; w++) {

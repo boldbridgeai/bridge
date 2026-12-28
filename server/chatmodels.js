@@ -890,12 +890,13 @@ export const SMALLEST = 8192
 // cache: the system prompt and tools are a job's own, the same each call (anthropicStyle).
 // onPartial({ name, argsText, index }): a tool call's arguments as they're written (index: which call), where the provider's
 // answer can be streamed (Anthropic's and OpenAI's own APIs); elsewhere it's never called.
-export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null } = {}) {
+// cli: for a sign-in's one-shot mode, one of its own models to answer with (Claude Code's 'haiku').
+export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null, cli = null } = {}) {
   if (hiddenModel(id)) throw new Error(OFF)
   // Asked for from a phone: not to a provider elsewhere until you've allowed it there (aiconsent.js).
   aiConsent.needModel(id, feature)
   const started = Date.now()
-  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, feature, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
+  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, feature, cli, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
   let gone = retiredInfo(id)
   let use = gone?.instead || id
   let got
@@ -1007,7 +1008,7 @@ async function answer(id, messages, o) {
   const model = rest.join(':')
   if (route === 'cli') {
     if (!CLI[model]) throw new Error(`Can't chat through ${model}`)
-    const r = await oneShot(model, asTranscript(messages), null, {}, signal, { system, noTools: !!o.noTools, lean: isJob(o.feature), feature: o.feature })
+    const r = await oneShot(model, asTranscript(messages), o.cli || null, {}, signal, { system, noTools: !!o.noTools, lean: isJob(o.feature), feature: o.feature })
     const text = String(r.text).trim()
     if (!text) throw new Error(`${adapter(model).label} sent back an empty answer`)
     return { text, calls: [], usage: r.usage }

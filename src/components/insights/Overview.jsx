@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
-import { api, refetch } from '../../api.js'
+import { api, refetch, BASE } from '../../api.js'
 import { t, tx } from '../../i18n/index.js'
 import { openToKeep, memoryTab } from '../memory/open.js'
 import { openMeetings } from '../meetings/recording.jsx'
@@ -11,12 +11,13 @@ import { Days, time } from './charts.jsx'
 import { said, actOf, going, unit, FOCUS } from './coach.js'
 import { IN_MORE } from './open.js'
 import { Menu, Numbers, Part, Rows, More } from './parts.jsx'
-import Report, { useReport } from './Report.jsx'
-import { defaultWeek, range, num, useSpan } from './week.js'
+import Report, { useWriting } from './Report.jsx'
+import { writingMenu, Old } from './Write.jsx'
+import { defaultWeek, range, num, useSpan, shortDay } from './week.js'
 import OverviewMore from './OverviewMore.jsx'
 import YearMap, { ymd, enough } from './YearMap.jsx'
 
-// Insights › Overview (server/insightsyou.js): what's worth knowing first (Findings.jsx), then the
+// Insights › Overview (server/insightsyou.js): the report of the last 30 days first (Report.jsx), then the
 // numbers, smaller: a line of figures, agents' hours by day, with you there or not, the projects and
 // your year. A part with nothing to say isn't there, and the rest is in More, closed: things worth
 // trying, each week, the record of your time. Nothing here counts your hours against anything or says
@@ -174,7 +175,7 @@ function Worth({ data, onData }) {
   const list = data.better
   if (!list.length && !data.focus && !data.done.length && !kept) return null
   return (
-    <Part id="better" title={t('Worth Trying')}>
+    <Part id="better" title={t('Things to Keep an Eye On')}>
       {kept && (
         <p className="small in-kept" role="status" data-kept><Icon name="check" size={12} /> {kept.project ? t('Waiting in To Keep, for {project}: "{text}"', { project: kept.project, text: kept.text }) : t('Added to About You: "{text}"', { text: kept.text })}{' '}
           <button type="button" className="link-btn" onClick={() => (kept.project ? openToKeep() : (memoryTab({ all: true }), openMeetings()))}>{kept.project ? t('To Keep') : t('Memory')}</button>
@@ -195,33 +196,37 @@ const settings = (section) => window.dispatchEvent(new CustomEvent('bridge-open-
 // (Someone new has only the line of what will show here, and this.)
 const First = () => <button type="button" className="btn" data-start onClick={start}><Icon name="agent-plus" size={13} /> {t('Start an Agent')}</button>
 
-// you: /insights/you. data: /insights (the write-up, What was kept in memory, agents and accounts, Share
-// Your Week), null until it's in. at: a part asked for, once: { s }.
-export default function Overview({ you, data, found, at, onData, onChanged, refresh, setFast, onShare }) {
+// you: /insights/you. data: /insights (what was kept in memory, agents and accounts, Share Your Week, Claude
+// Code's own /insights report), null until it's in. at: a part asked for, once: { s }.
+export default function Overview({ you, data, found, at, phone, onData, onChanged, onShare }) {
   const first = fresh(you)
-  const { data: report } = useReport()
+  const writing = useWriting()
+  const [old, setOld] = useState(false)
   const [span, setSpan] = useSpan()
   const [more, setMore] = useState(() => IN_MORE.has(at?.s))
   useEffect(() => { if (IN_MORE.has(at?.s)) setMore(true) }, [at])
   const w = you.spans?.[span] || you.month
   const go = (s) => { setMore(true); setTimeout(() => document.querySelector(`.ip [data-section="${s}"]`)?.scrollIntoView({ block: 'start' }), 60) }
   const share = defaultWeek({ now: { sessions: you.now.agents.sessions } })
-  const inMore = <OverviewMore you={you} w={you.month} which={share} data={data} refresh={refresh} setFast={setFast} onChanged={onChanged} bare={!!first} />
+  const inMore = <OverviewMore you={you} w={you.month} which={share} data={data} onChanged={async () => { await onChanged(); writing.refresh(); found.refresh() }} bare={!!first} />
   const menu = [
+    ...writingMenu(writing, () => setOld(true)),
+    data?.claudeReport && { label: t('Claude Code\'s Own Report, {date}', { date: shortDay(data.claudeReport.generatedAt) }), icon: 'external', run: () => window.open(`${BASE}/api/insights/report`, '_blank', 'noreferrer') },
     { label: t('Monday\'s Notification'), icon: 'bell', run: () => settings('notifications') },
     { label: t('The Record of Your Time'), icon: 'clock', run: () => go('record') },
   ]
   if (first === 'none') {
     return <>
       <Trouble list={you.trouble} />
-      <Report found={found} you={you} menu={menu}><First /></Report>
+      <Report found={found} you={you} writing={writing} menu={menu} phone={phone}><First /></Report>
+      {old && <Old onClose={() => setOld(false)} />}
       <More what={t('The record of your time')} open={more} setOpen={setMore}>{inMore}</More>
     </>
   }
   const dates = w.weekly || daysOf(w)
   return <>
     <Trouble list={you.trouble} />
-    <Report found={found} you={you} menu={menu} end={data?.week?.[share]?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(share)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}>{first && <First />}</Report>
+    <Report found={found} you={you} writing={writing} menu={menu} phone={phone} end={data?.week?.[share]?.sessions > 0 && <button type="button" className="ghost-btn in-share-btn" onClick={() => onShare(share)} title={t('Share Your Week')}><Icon name="export" size={13} /> {t('Share')}</button>}>{first && <First />}</Report>
     <Numbers range={span} onRange={setSpan} dates={range(w)} figures={numbers(w)}>
       {!numbers(w).length && <p className="muted small" data-range>{t('Nothing in these days.')}{span !== '365' ? ` ${t('A longer range has the ones before them.')}` : ''}</p>}
       {w.agents.ms > 0 && (
@@ -230,9 +235,10 @@ export default function Overview({ you, data, found, at, onData, onChanged, refr
         </Part>
       )}
       {/* (With nothing written, What You Worked On is these projects already.) */}
-      {report?.report && w.projects.filter((p) => p.name).length > 1 && <Projects w={w} />}
+      {writing.data?.report && w.projects.filter((p) => p.name).length > 1 && <Projects w={w} />}
       <YourYear year={you.year} />
     </Numbers>
-    <More what={t('Things to keep an eye on, time saved, each week, a write-up')} open={more} setOpen={setMore}><Worth data={you} onData={onData} />{inMore}</More>
+    <More what={t('Things to keep an eye on, time saved, each week')} open={more} setOpen={setMore}><Worth data={you} onData={onData} />{inMore}</More>
+    {old && <Old onClose={() => setOld(false)} />}
   </>
 }

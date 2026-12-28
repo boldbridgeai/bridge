@@ -186,25 +186,3 @@ export function remembered({ id, done }, now = Date.now()) {
   if (done) return myweeks.save({ done: y.done.map((x) => (x.id === id && x.at === String(done) ? { ...x, kept: true } : x)) })
   return myweeks.save({ kept: { ...(y.kept || {}), [id]: day(now) } })
 }
-
-// For the write-up (insights.js digest): the last whole week and this one in numbers, and your focus.
-export function digest(b, can, y) {
-  const n = (w, name) => {
-    const f = (k) => figure(w, k)
-    const parts = [
-      f('merged') && `${f('merged')} pull requests merged`, f('opened') && `${f('opened')} pull requests opened`, f('commits') && `${f('commits')} commits`,
-      f('stopped') && `agents stopped or turned down ${f('stopped')} times`,
-      f('you') != null && `${f('you')} h of theirs in Bridge AI`, `${f('agents')} agent hours, ${f('away')} h of them while they were away${w.away.longest ? ` (longest stretch ${Math.round((w.away.longest.ms / H) * 10) / 10} h)` : ''}`,
-      `agents waited ${f('waiting')} h for them (${w.agents.asks} times)`, w.away.most && `${w.away.most} agents at once at most, ${w.away.typical} typically`,
-      f('remote') != null && `${f('remote')} h from a phone or another computer`, f('answers') != null && `${f('answers')} questions answered`,
-      w.dictated && `${w.dictated.words} words dictated`, w.meetings && `${f('meetings')} h of meetings`,
-    ].filter(Boolean)
-    return `${name} (${w.from} to ${w.to}): ${parts.join('; ')}.`
-  }
-  const p = progress(b, can, y)
-  const FOCUS = { waiting: 'agents waiting less for their answers (hours a week)', stopped: 'agents needing to be stopped less (times a week)', open: 'action items from meetings with no agent (how many)', away: 'agents working while they\'re away (hours a week)', together: 'running agents side by side (hours a week)', answers: 'being asked less by agents (answers a week)', dictated: 'dictating instead of typing (words a week)' }
-  return [
-    'Their own time, as Bridge AI keeps it on their computer (numbers only):', n(b.last, 'Last week'), n(b.now, 'This week so far'),
-    p && `What they're working on: ${FOCUS[p.id]}. ${p.base == null ? 'They began this week, so there\'s no whole week to go by yet' : `${p.base} when they began${p.weeks.length ? `, then ${p.weeks.map((x) => x.value).join(', ')}` : ', no full week since yet'}`}. Say how that's going, and don't suggest dropping it for something else.`,
-  ].filter(Boolean)
-}

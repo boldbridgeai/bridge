@@ -9,12 +9,11 @@ import { usePersisted } from '../layout.jsx'
 import { Weeks, time } from './charts.jsx'
 import { Part, Pick, Rows } from './parts.jsx'
 import { shortDay, num } from './week.js'
-import WriteUp from './WriteUp.jsx'
 
 // Overview's More (Overview.jsx), closed until it's asked for: time saved, an estimate that says how it's
 // worked out; where you worked from; which agents and accounts, here and on your other computers; what the
-// week put in project memory; each week over time; a write-up by one of your agents; and the record of
-// your time, its switch and Delete This Record. A part with nothing to say isn't there.
+// week put in project memory; each week over time; and the record of your time, its switch and Delete This
+// Record. A part with nothing to say isn't there.
 const HOUR = 3600000
 const MIN = 60000
 const sessions = (n) => (n === 1 ? t('{n} session', { n }) : t('{n} sessions', { n: num(n) }))
@@ -205,10 +204,10 @@ function Record({ record, may, trouble = [], onChanged }) {
     <section className="in-part iy-record" aria-labelledby="iy-record-h" data-section="record">
       <label className="iy-switch">
         <span><b id="iy-record-h">{t('Keep a Record of My Time')}</b>
-          <span className="muted small">{t('Which minutes you were in Bridge AI, from which device, and in which part, project and space, with counts of messages, answers and agents started. While it\'s on, Insights also keeps what you told agents as a rule, what they stopped to ask, and the errors and files they got stuck on, without keys or passwords. None of it is part of usage statistics, and it stays on this computer unless you press Write Insights, which gives your weeks as numbers to the agent or key you pick.')}</span></span>
+          <span className="muted small">{t('Which minutes you were in Bridge AI, from which device, and in which part, project and space, with counts of messages, answers and agents started. While it\'s on, Insights also keeps a little of what you and your agents said: rules, questions, errors, and the start of some messages, without keys or passwords. None of it is part of usage statistics, and it stays on this computer unless you have the report written, which says what goes to the model you pick.')}</span></span>
         <input type="checkbox" role="switch" className="tg" checked={record.on} disabled={busy || !(may.change || (may.off && record.on)) || record.why === 'unread'} onChange={(e) => { const on = e.target.checked; go(() => api('/insights/you/record', { method: 'POST', body: { on } })) }} />
       </label>
-      {record.why !== 'unread' && <p className="muted small" data-kept-since>{record.on ? t('Kept since {date}. Before that, whether you were there is worked out from when you wrote to an agent.', { date: shortDay(record.since) }) : t('While it\'s off, whether you were there is worked out from when you wrote to an agent, and Insights keeps nothing you or your agents said.')}</p>}
+      {record.why !== 'unread' && <p className="muted small" data-kept-since>{record.on ? t('Kept since {date}. Before that, whether you were there is worked out from when you wrote to an agent.', { date: shortDay(record.since) }) : t('While it\'s off, whether you were there is worked out from when you wrote to an agent, and Insights keeps nothing you or your agents said, nor a report made from it.')}</p>}
       {record.failed && <p className="error-text small" role="alert">{t('The last minutes couldn\'t be saved to this computer\'s disk ({why}). They\'re tried again.', { why: record.failed })}</p>}
       {trouble.filter((x) => x.why === 'aside').map((x) => <p key={x.what} className="muted small" data-aside={x.what}>{t(ASIDE[x.what])}</p>)}
       {may.change
@@ -218,7 +217,7 @@ function Record({ record, may, trouble = [], onChanged }) {
       {asking && (
         <Dialog title={t('Delete this record?')} onClose={() => setAsking(false)}>
           <div className="mt-fix mt-confirm iy-del">
-            <p>{t('Your minutes, what you did, every week kept so far, what you keep an eye on, what Insights found and the words it kept for that, and a write-up made with them are deleted.')} {t("This can't be undone.")}</p>
+            <p>{t('Your minutes, what you did, every week kept so far, what you keep an eye on, what Insights found, the words it kept for that, and the report made from them are deleted.')} {t("This can't be undone.")}</p>
             <p className="muted small">{t('Your agents\' own conversations, your meetings and your dictations stay, and so do the hours they show. Lines you had remembered stay in Memory.')}</p>
             {err && <p className="error-text small" role="alert">{err}</p>}
             <div className="mt-dialog-acts">
@@ -234,7 +233,7 @@ function Record({ record, may, trouble = [], onChanged }) {
 
 // w: the last 30 days; which: the week your other computers and your projects' memory are asked for
 // ('last', 'now'); bare: someone new, with only the record to show.
-export default function OverviewMore({ you, w, which, data, refresh, setFast, onChanged, bare }) {
+export default function OverviewMore({ you, w, which, data, onChanged, bare }) {
   // (Nothing kept yet this week: last week's.)
   const memo = which === 'now' && !data?.learned?.now?.length && !data?.learned?.now?.error ? 'last' : which
   return <>
@@ -246,7 +245,6 @@ export default function OverviewMore({ you, w, which, data, refresh, setFast, on
       <Learned learned={data?.learned?.[memo]} which={memo} />
       <OverTime weeks={you.weeks} />
     </>}
-    {data?.stats?.totals?.sessions > 0 && <WriteUp data={data} refresh={refresh} setFast={setFast} />}
     <Record record={you.record} may={you.may} trouble={you.trouble} onChanged={onChanged} />
   </>
 }
