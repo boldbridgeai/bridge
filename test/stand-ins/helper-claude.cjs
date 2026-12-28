@@ -17,6 +17,8 @@
 //   state/playbook.md as it starts on it, and the command in its log, as Claude Code logs one.
 //   [ledger <line>]: the same, in state/ledger.md. [quietly <line>]: in the playbook, with no such
 //   command in its log. [later <seconds> <line>]: by a command left running, that long after.
+//   [after <seconds> <line>]: it gets to that step of the same turn that long after, its command
+//   logged then.
 //   [reword <words> => <words>]: words changed inside a line of the playbook, as its Edit does.
 //   [tick <words> => <words>]: the same, in state/ledger.md.
 //   [run <command>]: that command run in its folder, and in its log.
@@ -778,6 +780,10 @@ process.stdin.on('data', (d) => {
           if (how !== 'quietly') tool('Bash', { command: `${wait ? `(sleep ${wait}; ` : ''}echo '- ${line}' >> state/${path.basename(to)}${wait ? ') &' : ''}` })
           setTimeout(() => { try { fs.appendFileSync(to, `- ${line}\n`) } catch { /* no playbook here */ } }, wait * 1000)
         }
+        for (const [, wait, line] of message ? [] : text.matchAll(/\[after (\d+) ([^\]]+)\]/g)) setTimeout(() => {
+          tool('Bash', { command: `echo '- ${line}' >> state/playbook.md` })
+          setTimeout(() => { try { fs.appendFileSync(path.join(process.cwd(), 'state', 'playbook.md'), `- ${line}\n`) } catch { /* no playbook here */ } }, 50)
+        }, wait * 1000)
         for (const [, how, was, now] of message ? [] : text.matchAll(/\[(reword|tick) ([^\]]+?) => ([^\]]+)\]/g)) {
           const to = path.join(process.cwd(), 'state', how === 'tick' ? 'ledger.md' : 'playbook.md')
           tool('Edit', { file_path: to, old_string: was, new_string: now })

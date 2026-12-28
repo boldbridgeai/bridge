@@ -358,7 +358,7 @@ function unsureOf(req) {
   if (d) return d.kind === 'computer' ? (req.headers[ITSELF] ? null : 'tab') : 'newphone'
   return req.viaPage ? (guard.viaTailnet(req) ? 'newphone' : 'tab') : null
 }
-const told = (agent, text, by = origin.current(), from = origin.goesAs(agent?.paneId, by)) => (isUnsure(from) && agentMemory.isChief(agent?.paneId, agent) && text && !/^\s*[/!]/.test(text) ? `${text}\n\n${chiefTold(from)}` : text)
+const told = (agent, text, by = origin.current(), from = origin.goesAs(agent?.paneId, by, agent)) => (isUnsure(from) && agentMemory.isChief(agent?.paneId, agent) && text && !/^\s*[/!]/.test(text) ? `${text}\n\n${chiefTold(from)}` : text)
 // (Its instructions and tools, made again as each Chief of Staff starts: chief.js. First, so what the
 // guard below looks at is what's there then.)
 origin.onStarting((cwd) => { if (CHIEF_OWN && path.resolve(String(cwd || '')) === path.resolve(CHIEF_OWN)) { prepareChief(cfg); return manual.writeCopies(CHIEF_OWN) } })
@@ -2987,8 +2987,8 @@ app.post('/api/agents/:pane/rewind', wrap(async (req) => {
   const want = await screenUse.claim(req, agent.paneId, text, screenNonce(req))
   const r = await onPane(agent.paneId, async () => {
     await clearStray(agent.paneId, agent)
-    const typed = screenUse.before(agent.paneId, want, told(agent, text))
     origin.before(agent.paneId, origin.current(), agent)
+    const typed = screenUse.before(agent.paneId, want, told(agent, text))
     const r = await agentMemory.undoing(req, agent, () => (agent.kind === 'codex'
       ? codexRewindAndSend(rt, agent, { original, back, text: typed })
       : rewindAndSend(rt, agent, { original, back, text: typed, undoFiles: !!req.body?.undoFiles })))

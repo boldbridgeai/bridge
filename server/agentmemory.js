@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url'
 import { DATA, dataFile, writeFileAtomic, IS_WIN } from './paths.js'
 import * as projMemory from './projmemory.js'
 import * as origin from './runtime/origin.js'
-import { usedPaths, callsSince } from './transcripts.js'
+import { usedPaths, callsSince, answeredSince } from './transcripts.js'
 import { madeAgain, commandOf } from './madeagain.js'
 import { clean } from './meetitems.js'
 import { reviewAdapter } from './botmemory.js'
@@ -44,16 +44,16 @@ let o = {
 export function configure(opts = {}) { o = { ...o, ...opts }; loadKept() }
 
 // ---------- Who's proposing ----------
-// The Chief of Staff's turn, from the runtime: the pane of the thread it says it's in (BRIDGE_THREAD,
-// bin/bridge), attended only when the last line that went in there came from a person, and no other
-// Chief of Staff thread is at work on a turn no person sent (so one can't borrow another's).
+// The Chief of Staff's turn, as the guard below has it (turns): the pane of the thread it says it's in
+// (BRIDGE_THREAD, bin/bridge), attended only while that's a turn of yours, and no other Chief of Staff
+// thread is at work on a turn no person sent (so one can't borrow another's).
 async function chiefTurnOf(thread) {
   const f = await o.fleet().catch(() => null)
   const chiefs = (f?.agents || []).filter((a) => a.chief)
   const mate = thread ? chiefs.find((a) => a.thread?.id === String(thread)) : null
   if (!mate) return { attended: false, thread: null }
-  const others = chiefs.filter((a) => a !== mate && a.status === 'working' && !origin.attended(a.paneId))
-  return { attended: origin.attended(mate.paneId) && !others.length, thread: mate.thread?.id || null, pane: mate.paneId }
+  const others = chiefs.filter((a) => a !== mate && a.status === 'working' && !yourTurn(a.paneId))
+  return { attended: yourTurn(mate.paneId) && !others.length, thread: mate.thread?.id || null, pane: mate.paneId }
 }
 // A helper's scope: its role's memory (to: role) or its project's; never another's.
 function helperCaller(h, b) {
@@ -246,7 +246,10 @@ export function harness(pid) {
 //
 // A turn no person sent is one whose line wasn't a person's, and one with no line at all (a command
 // it left running finished, Bridge AI started again meanwhile). A person's line in a thread at work on
-// one makes the rest of it theirs: what changed until then is proposed first.
+// one (Send Now, or typed in its terminal) goes in at once and is answered, and doesn't make the rest of
+// it theirs: until that Chief is next at rest, what it was sent before may be what it's doing (othersOn).
+// It's told so with the line (shared/chieftold.js). Project memory's rules go by the same turns
+// (chiefTurnOf).
 //
 // Keep makes the change you were shown (a proposal is named by what it says, so another text is
 // another proposal) onto what the file is now, where that's elsewhere in it; otherwise it says so and
@@ -271,7 +274,7 @@ let kept = null // { playbook, ledger }: each as you last had it
 const lost = new Set() // files whose copy is gone (kept.json deleted while Bridge AI was closed)
 const own = new Set() // the ledger's lines the Chief wrote itself, by their hashes
 const past = Object.fromEntries(NAMES.map((n) => [n, []])) // each text you had, by its hash, the last 50
-const turns = new Map() // a Chief of Staff's pane -> its turn: { from: 'person' | 'bridge', at, base, seen, asking, over, agent }
+const turns = new Map() // a Chief of Staff's pane -> its turn: { from: 'person' | 'bridge', page, at, base, seen, over, agent }
 const going = new Map() // a pane a line is going in to -> when that began
 const doubt = new Map() // a file changed on a turn of yours, not in its log yet -> since when
 const empty = new Map() // a file with nothing in it all at once -> since when
@@ -564,6 +567,23 @@ export const isChief = (pane, agent) => !!agent?.chief || chiefPanes.has(pane) |
 export function seen(pane, agent) { const is = isChief(pane, agent); if (is) chiefPanes.add(String(pane)); return is }
 const turnOf = (from, at, agent) => ({ from, at, agent, base: { ...kept }, seen: false, asking: false, over: null })
 const atWork = (from) => [...turns.values()].some((t) => t.from === from)
+const yourTurn = (pane) => { const t = turns.get(String(pane)); return t?.from === 'person' && !t.page }
+// Whether a Chief of Staff is still at work on something no person sent, as a line of yours is about to
+// go in: on such a turn, or on nothing that went in to it. One just begun may not show as working yet
+// (over: seen at rest after it, or never seen at work for SETTLE_MS), unless its own log has its answer:
+// a short one is over between two looks.
+const isBusy = (a) => a?.status === 'working' || a?.status === 'blocked'
+function othersOn(pane, agent) {
+  if (!isChief(pane, agent)) return false
+  const t = turns.get(pane)
+  // (On nothing that went in to it: by its terminal, not by a question of Codex's still open, asks.js.)
+  if (!t) return isBusy({ status: agent?.asking?.status || agent?.status })
+  if (t.from !== 'bridge') return false
+  if (isBusy(agent?.status ? agent : t.agent)) return true
+  if (!t.over && !t.seen) try { t.seen = answeredSince(agent?.sessionId ? agent : t.agent || {}, t.at) } catch { /* its log can't be read: not known to be over */ }
+  return !t.over && !t.seen
+}
+origin.useTurns((pane, agent) => { try { return !!loadKept() && othersOn(pane, agent) } catch { return false } })
 // (Each line says which pane it went to, with that agent, or at a start with its folder: a pane that
 // isn't a Chief of Staff's is none of this.)
 origin.onBefore((pane, from, agent) => {
@@ -583,16 +603,17 @@ origin.onSubmit((pane, rec, agent) => {
   const began = going.get(pane)
   going.delete(pane)
   // ('page': yours, as near as can be told where there's no app: origin.js.)
-  const from = rec.from === 'person' || rec.from === 'page' ? 'person' : 'bridge'
-  // (Your answer in its terminal to what a turn no person sent asks doesn't make that turn yours.)
-  if (from === 'person' && !agent && was?.from === 'bridge' && was.asking) return
+  const from = origin.mine(rec.from) ? 'person' : 'bridge'
   const who = agent?.sessionId ? agent : was?.agent || agent
+  // (Yours while it's at work on something no person sent, your answer to what that asks too: the same
+  // turn, still not yours.)
+  if (rec.from === 'mid' && was?.from === 'bridge') { was.agent = who; was.over = null; return }
   // (Another line of yours, or your answer to what it asks, on a turn of yours at work: the same turn.)
-  if (from === 'person' && was?.from === 'person' && !was.over) { was.agent = who; return }
+  if (from === 'person' && was?.from === 'person' && !was.over) { was.agent = who; was.page ||= rec.from === 'page'; return }
   // (From just before it was typed, since what it starts may be in the log by now; but not what a turn
   // no person sent was still doing then, if that one wasn't over.)
   const at = began && (was?.from !== 'bridge' || was.over) && Date.now() - began < 60_000 ? began : rec.at
-  turns.set(pane, turnOf(from, at, who))
+  turns.set(pane, turnOf(from, at, who, rec.from === 'page'))
 })
 // Whether there's something to look for: index.js looks at the fleet meanwhile, a page open or not.
 export const watching = () => telling.size > 0 || empty.size > 0 || turns.size > 0 || doubt.size > 0 || going.size > 0 || quiet.size > 0
@@ -605,7 +626,7 @@ export function observe(f) {
   for (const a of chiefs) {
     chiefPanes.add(a.paneId)
     if (a.restarting) continue
-    const busy = a.status === 'working' || a.status === 'blocked'
+    const busy = isBusy(a)
     let t = turns.get(a.paneId)
     if (!t) {
       if (!busy || going.has(a.paneId)) continue
@@ -613,7 +634,6 @@ export function observe(f) {
       turns.set(a.paneId, t)
     }
     t.agent = a
-    t.asking = a.status === 'blocked'
     if (busy) { t.seen = true; t.over = null } else if (t.seen || Date.now() - t.at > SETTLE_MS) t.over ||= Date.now()
   }
   for (const [pane, at] of going) if (Date.now() - at > 10_000) going.delete(pane) // (it didn't go in: it's queued)

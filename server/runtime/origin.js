@@ -20,8 +20,10 @@
 // 'tab', 'newphone': from a browser tab beside the app, or a phone not kept yet, which can't be told
 // from a program's. Unattended, as a program's is, but Chief of Staff is told so with the line
 // (shared/chieftold.js), so it says a note of its waits rather than that it's made. 'left', a message
-// a phone left while this computer was off, and 'typed', a line of yours that went in to a box with a
-// program's words in it (stray, below), are as those are.
+// a phone left while this computer was off, 'typed', a line of yours that went in to a box with a
+// program's words in it (stray, below), 'mid', one that went in while a Chief of Staff was still at
+// work on something you didn't send (useTurns, below), and 'quoted', one Bridge AI wrote with somebody
+// else's words beside yours (withOthers: a task's title, an idea a program changed), are as those are.
 //
 // And whether it was said out loud (3.31.0, Talk to Chief of Staff: server/talk.js): a line sent by
 // the talk route (asSpoken, only for a request from Bridge AI's own page or a paired phone) is marked
@@ -35,7 +37,7 @@ const last = new Map() // paneId -> { from: 'person' | 'page' | 'bridge', at, n,
 const listeners = new Set()
 let n = 0
 const LONGEST_MS = 10 * 60_000 // a request that's never answered isn't a person's for ever
-const SAID = new Set(['person', 'page', 'tab', 'newphone', 'left', 'typed'])
+const SAID = new Set(['person', 'page', 'tab', 'newphone', 'left', 'typed', 'mid', 'quoted'])
 const known = (from) => (SAID.has(from) ? from : 'bridge')
 
 // What's being sent now, inside a person's request that's still being answered: 'person' (or 'page',
@@ -86,13 +88,49 @@ export const strayed = (paneId) => strays.get(String(paneId)) || null
 export const strayPanes = () => [...strays.keys()]
 // (rec: the note as it was when the box was looked at, so words typed since aren't let go with it.)
 export const unstray = (paneId, rec) => { if (strays.get(String(paneId)) === rec) strays.delete(String(paneId)) }
-const mine = (from) => from === 'person' || from === 'page'
-export const goesAs = (paneId, from) => (mine(from) && strays.has(String(paneId)) ? 'typed' : from)
+export const mine = (from) => from === 'person' || from === 'page'
+// The lines that went in to a pane and weren't yours alone, the last few: one sent again in its place,
+// changed (Edit on a message in Chat), has their words in it still, if any of them stayed (keeps).
+const theirs = new Map() // paneId -> [their words]
+const flat = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+export function wentIn(paneId, text, from) {
+  if (mine(from) || !text) return
+  theirs.set(String(paneId), [...(theirs.get(String(paneId)) || []), flat(text)].slice(-50))
+}
+export const wasTheirs = (paneId, text) => (theirs.get(String(paneId)) || []).includes(flat(text))
+// Whether any of what a text said (12 characters of it in a row, or all of a shorter one) is in it now.
+export function keeps(was, now) {
+  const a = flat(was), b = flat(now)
+  const n = Math.min(12, a.length)
+  if (!n) return false
+  const had = new Set()
+  for (let i = 0; i + n <= b.length; i++) had.add(b.slice(i, i + n))
+  for (let i = 0; i + n <= a.length; i++) if (had.has(a.slice(i, i + n))) return true
+  return false
+}
+// ---------- A line of yours on somebody else's turn ----------
+// Whose turn it is in a Chief of Staff's pane is kept in one place (agentmemory.js turns), and asked
+// here as a line goes in: one of yours typed in while it's still at work on something you didn't send
+// is 'mid', since what it does from then on is both. Asked once for each line, just before it's typed
+// (before), so what the Chief is told with it and whose turn it then is are the same answer.
+let othersTurn = () => false
+export const useTurns = (fn) => { othersTurn = fn }
+const midAs = new Map() // paneId -> { from, mid, at }
+const MID_MS = 30_000 // a line that took longer to go in is asked about again
+export function goesAs(paneId, from, agent = null) {
+  if (!mine(from)) return from
+  const pane = String(paneId)
+  if (strays.has(pane)) return 'typed'
+  const had = midAs.get(pane)
+  return (had && had.from === from && Date.now() - had.at < MID_MS ? had.mid : othersTurn(pane, agent)) ? 'mid' : from
+}
 
 // A line went in to this pane: from a person, or (anything else) Bridge AI's; spoken, said out loud.
 export function submitted(paneId, from, agent = null, { spoken = spokenNow() } = {}) {
   if (!paneId) return
-  const rec = { from: known(goesAs(paneId, from)), at: Date.now(), n: ++n, ...(spoken ? { spoken: true } : {}) }
+  const as = goesAs(paneId, from, agent)
+  midAs.delete(String(paneId))
+  const rec = { from: known(as), at: Date.now(), n: ++n, ...(spoken ? { spoken: true } : {}) }
   last.set(String(paneId), rec)
   if (last.size > 500) last.delete(last.keys().next().value)
   for (const fn of listeners) { try { fn(String(paneId), rec, agent) } catch { /* a listener's problem */ } }
@@ -123,12 +161,16 @@ export function typing(req, paneId, steps = []) { if (req && entered(steps)) bef
 export function typed(req, paneId, steps = []) { if (req && entered(steps)) submitted(paneId, typist(req)) }
 // (Enter on its own, from a program: what it typed before goes in with it, whoever presses it. A
 // person's answers what the agent asks, which isn't a line.)
-export function pressed(req, paneId, keys = []) { if (req && (!personOf(req) || strays.has(String(paneId)))) typed(req, paneId, [{ keys }]) }
+export function pressed(req, paneId, keys = []) { if (req && (!personOf(req) || strays.has(String(paneId)))) { midAs.delete(String(paneId)); typed(req, paneId, [{ keys }]) } }
 // A line about to go in (before it's typed: so what it starts can be told from what was there).
 const befores = new Set()
 export function before(paneId, from, agent = null) {
   if (!paneId) return
-  for (const fn of befores) { try { fn(String(paneId), known(goesAs(paneId, from)), agent) } catch { /* a listener's problem */ } }
+  const pane = String(paneId)
+  midAs.delete(pane)
+  if (mine(from)) midAs.set(pane, { from, mid: !!othersTurn(pane, agent), at: Date.now() })
+  if (midAs.size > 500) midAs.delete(midAs.keys().next().value)
+  for (const fn of befores) { try { fn(pane, known(goesAs(paneId, from, agent)), agent) } catch { /* a listener's problem */ } }
 }
 export const onBefore = (fn) => { befores.add(fn); return () => befores.delete(fn) }
 // An agent about to be started or opened again in this folder (either runtime), before it reads
@@ -143,4 +185,4 @@ export const attended = (paneId) => of(paneId)?.from === 'person'
 export const spokenTurn = (paneId, ms) => { const r = of(paneId); return !!r?.spoken && Date.now() - r.at < ms }
 export const onSubmit = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 // (Tests and a pane that went: forgotten.)
-export const forget = (paneId) => { last.delete(String(paneId)); strays.delete(String(paneId)) }
+export const forget = (paneId) => { for (const m of [last, strays, midAs, theirs]) m.delete(String(paneId)) }

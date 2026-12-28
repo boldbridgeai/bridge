@@ -1381,6 +1381,25 @@ export function callsSince({ kind, sessionId, cwd }, since) {
   return out
 }
 
+// Whether an agent answered something since a moment (ms) and was done, by its own log: the last thing
+// in it since then is its answer, with no tool still to run. For a turn over so soon that nobody saw
+// it at work (agentmemory.js). Claude Code's and Codex's; false for one whose log doesn't say.
+export function answeredSince({ kind, sessionId, cwd }, since) {
+  const file = (kind === 'claude' || kind === 'codex') && sessionId && locate(kind, sessionId, cwd)
+  if (!file) return false
+  let done = false
+  for (const e of parseLines(readTail(file, SINCE_BYTES).lines)) {
+    if (!(Date.parse(e?.timestamp || '') >= since) || e.isSidechain) continue
+    if (kind === 'codex') {
+      const p = e.payload?.type
+      if (p === 'task_complete' || p === 'turn_complete') done = true
+      else if (p === 'task_started' || p === 'turn_started' || p === 'user_message') done = false
+    } else if (e.type === 'user') done = false
+    else if (e.type === 'assistant') { const c = e.message?.content; done = Array.isArray(c) && c.some((b) => b?.type === 'text') && !c.some((b) => b?.type === 'tool_use') }
+  }
+  return done
+}
+
 // The session an agent of another kind (otherlogs.js) started after `since` in `cwd`: the oldest there
 // that isn't another agent's (taken). hints: what it was started with, and what the others still
 // looking were ({ said, others }), for one whose logs don't say which folder they're from
