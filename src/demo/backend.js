@@ -553,7 +553,7 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/runtime-theme', () => ({}))
   on('GET', '/version', () => ({ version, build: 'demo', bundled: false }))
   on('GET', '/previews', () => ({ ...Object.fromEntries([...S.agents.values()].map((a) => [a.paneId, preview(a)])), ...cloud.previews() }))
-  on('GET', '/places', () => places())
+  on('GET', '/folders', () => places())
   on('GET', '/panes', () => ({ panes: panes() }))
   on('GET', '/agent-kinds', () => F.kinds())
   on('GET', '/agents/catalog', () => F.catalog())

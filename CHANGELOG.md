@@ -22,6 +22,9 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **`bridge-ai pair`** asks to keep the phone on a computer with no app, and `bridge-ai phones keep <name>` does it later.
 - **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it.
 - **Subagents at work** count as work before Bridge AI restarts itself.
+- **Changes, Files and Preview open beside the chat** on a computer, from their buttons in the agent's header. Drag the edge to size them, or make one full size. What's open is kept for each agent. In a narrow window one takes the chat's place, with the way back.
+- **Today opens from the top bar**, at your next meeting's time, or at Today when nothing's coming up. The strip of icons at the right is gone, and so is Settings › You › Layout: every computer is the same.
+- **An agent's branch and number of changed files** show again in the sidebar and in its header. They were missing since 3.8.2.
 - **A message that asked for the screen** and goes in without it says so.
 - **Model lists** show only what you can use now: signed in, with a key saved, or downloaded. Agents and accounts to set up or sign in to are under **+**. Models you downloaded are under **Open Models**.
 - **Switching to a model on this computer** in Bridge AI's own chat works again, from any model and back, in the same conversation. It starts to load as you pick it. One that isn't downloaded says so.

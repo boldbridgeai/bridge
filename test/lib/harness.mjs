@@ -729,7 +729,8 @@ export function showView(pg, paneId, view, { path: at = null, ms = 15000 } = {})
   const file = at && !at.endsWith('/') ? at.split('/').pop() : null
   return until(() => pg.evaluate(({ paneId, view, at, label, file }) => {
     const pane = document.querySelector(`textarea[data-composer="${CSS.escape(paneId)}"]`)?.closest('section.console')
-    const on = pane?.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() === label
+    // (On a computer Files, Changes and Preview are buttons, which open beside the chat: Beside.jsx.)
+    const on = pane?.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() === label || !!pane?.querySelector(`aside.beside[data-view="${view}"]`)
     const there = !file || [...(pane?.querySelectorAll('.viewer .crumbs b, .viewer .crumb b') || [])].some((b) => b.textContent.includes(file))
     if (on && there) return true
     window.dispatchEvent(new CustomEvent('cc-set-view', { detail: { paneId, view, ...(at ? { path: at } : {}) } }))

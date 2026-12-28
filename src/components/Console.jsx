@@ -1132,7 +1132,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   const [moving, setMoving] = useState(false) // Move to another folder…
   const paneRef = useRef(null)
   const outbox = useOutbox(agent?.paneId)
-  const places = usePoll('/places', 15000, { quiet: 60000 })
+  const places = usePoll('/folders', 15000, { quiet: 60000 })
   // Continue on another account: Claude Code and Codex, once there's a conversation to resume.
   // (Not one on a model of this computer's, which has no account: Hand Off takes it to one.)
   const movable = (agent?.kind === 'claude' || agent?.kind === 'codex') && !!agent?.sessionId && !agent.local
@@ -1165,8 +1165,8 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   }, [agent?.paneId, agent?.kind])
   // ⌃`: Chat ⇄ Terminal (SWITCH_KEY), for the agent you're in: the one the key was pressed in, or with
   // nothing focused, the first one showing. Typing goes where it lands: the terminal, or the message box.
-  const before = useRef('chat') // the view to go back to from the terminal
-  useEffect(() => { if (view !== 'terminal') before.current = view }, [view])
+  const before = useRef({ view: 'chat' }) // the view to go back to from the terminal, and whether it was full size
+  useEffect(() => { if (view !== 'terminal') before.current = { view, whole: besides.whole } }, [view, besides.whole])
   useEffect(() => {
     if (!agent || controls.minimized) return undefined
     const on = (e) => {
@@ -1176,7 +1176,9 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
       if (!pane || (inside ? inside !== pane : [...document.querySelectorAll('.pane.console:not(.is-min)')].find((el) => el.offsetParent) !== pane)) return
       e.preventDefault()
       if (view === 'terminal') {
-        setView(before.current || 'chat')
+        const back = before.current
+        setView(back.view)
+        if (back.whole) besides.full(true)
         if (variant !== 'mobile') setTimeout(() => pane.querySelector('.composer textarea')?.focus(), 40)
       } else { setView('terminal'); setTermFocus(Date.now()) }
     }

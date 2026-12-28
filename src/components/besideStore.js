@@ -30,6 +30,18 @@ export function setBeside(id, change) {
   for (const f of subs) f()
 }
 export const useBesideOf = (id) => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => besideOf(id))
+// The room there is for it in the agent in front, as the window's own sums have it (App.jsx, room.js):
+// now, and could, were it opened. The sidebar or Today make way over a few frames, and this says at
+// once that they will, so the chat isn't covered meanwhile. Elsewhere (a split, a window of its own)
+// there's only what's measured.
+const NO_ROOM = Object.freeze({ id: null, now: false, could: false })
+let roomed = NO_ROOM
+export function tellRoom(id, now, could) {
+  if (roomed.id === id && roomed.now === now && roomed.could === could) return
+  roomed = id ? { id, now, could } : NO_ROOM
+  for (const f of subs) f()
+}
+export const useRoomOf = (id) => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => (id && roomed.id === id ? roomed : NO_ROOM))
 // An agent that goes on in another pane (restarted, moved, on another account) keeps what it had open.
 export function carryBeside(from, to) {
   if (from && to && from !== to && besideOf(from) !== NONE) setBeside(to, besideOf(from))

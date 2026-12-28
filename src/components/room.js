@@ -18,9 +18,10 @@ export const besideWidth = (w, kept) => Math.max(BESIDE_MIN, Math.min(w - CHAT_M
 //   todayW, today     Today, and whether it's open
 //   beside            whether the agent in front has something open beside its chat
 //   besideLast        whether that was opened after Today was: where both don't fit, the last one shows
-// → rail (open?), today (shown beside the page?), todayFits (could it be, or does it open full size?)
+// → rail (open?), today (shown beside the page?), todayFits (could it be, or does it open full size?),
+//   beside (is there room for what's beside the chat, once the others have made way?)
 export function shareRoom({ width, railW, railOpen, railKept = false, todayW, today = false, beside = false, besideLast = false }) {
-  if (!width) return { rail: railOpen, today, todayFits: true }
+  if (!width) return { rail: railOpen, today, todayFits: true, beside: false }
   const left = (rail, withToday) => width - (rail ? railW + GAP : RAIL_MIN) - (withToday ? todayW + GAP : 0)
   const kept = railOpen && railKept // the sidebar doesn't fold
   const both = CHAT_MIN + BESIDE_MIN + EDGE
@@ -28,5 +29,5 @@ export function shareRoom({ width, railW, railOpen, railKept = false, todayW, to
   let showToday = today && todayFits
   if (showToday && beside && besideLast && left(kept, true) < both && left(kept, false) >= both) showToday = false
   const besideShown = beside && left(kept, showToday) >= both
-  return { rail: railOpen && (kept || left(true, showToday) >= (besideShown ? EASY : WORK_MIN)), today: showToday, todayFits }
+  return { rail: railOpen && (kept || left(true, showToday) >= (besideShown ? EASY : WORK_MIN)), today: showToday, todayFits, beside: besideShown }
 }

@@ -178,7 +178,7 @@ export function createPhone({ check = false } = {}) {
     'GET /runtime-theme': () => ({}),
     'GET /version': () => ({ version, build: 'phone', bundled: true }),
     'GET /previews': () => cloud.previews(),
-    'GET /places': () => ({}),
+    'GET /folders': () => ({}),
     'GET /panes': () => ({ panes: [] }),
     'GET /agent-kinds': () => [],
     'GET /agents/catalog': () => [],

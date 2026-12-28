@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { lazyRetry } from './lazyRetry.js'
 import SoundButton from './components/SoundButton.jsx'
 import StatusMenu, { UsageChip, WeatherChip, ClockChip } from './components/StatusMenu.jsx'
@@ -52,7 +52,7 @@ import { TodayButton } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday, todayTabOf } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
 import { shareRoom } from './components/room.js'
-import { useBesideOf } from './components/besideStore.js'
+import { tellRoom, useBesideOf } from './components/besideStore.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
 import { SettleHost, PinsSaid } from './settled.jsx'
@@ -606,11 +606,15 @@ function App() {
   useEffect(() => { if (!onHome) setTodayHere(false) }, [onHome])
   // Until you drag it, Today widens with big screens (24% of the window, 380 to 520px).
   const dockW = L.dockW === LAYOUT.dockW && cmdW > 0 ? Math.round(Math.min(520, Math.max(LAYOUT.dockW, cmdW * 0.24))) : L.dockW
-  const besideNow = useBesideOf(wide && !(W.split && W.side) ? W.active : null) // what the agent in front has open beside its chat
-  const room = shareRoom({
+  const inFront = wide && !(W.split && W.side) && !byId[W.active]?.view ? W.active : null
+  const besideNow = useBesideOf(inFront) // what the agent in front has open beside its chat
+  const share = {
     width: cmdW, railW: L.railW, railOpen: L.railOpen, railKept: !!L.railKept, todayW: dockW, today: !!todayWas && (onHome ? todayHere : !L.max),
-    beside: !!besideNow.at && besideNow.over !== 'full' && (!L.max || L.max === 'main') && !byId[W.active]?.view, besideLast: (besideNow.t || 0) > (L.todayT || 0),
-  })
+    beside: !!besideNow.at && besideNow.over !== 'full' && (!L.max || L.max === 'main'), besideLast: (besideNow.t || 0) > (L.todayT || 0),
+  }
+  const room = shareRoom(share)
+  const roomIf = shareRoom({ ...share, beside: true, besideLast: true }).beside
+  useLayoutEffect(() => tellRoom(inFront, room.beside, roomIf), [inFront, room.beside, roomIf])
   const railOpen = room.rail
   const todayShown = room.today || L.max === 'dock'
   // Its button: closed, or opened again where it had folded itself to make room.

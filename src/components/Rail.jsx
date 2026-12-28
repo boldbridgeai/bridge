@@ -255,7 +255,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // A space's rows, less the chief's; a space that held only the chief's isn't listed.
   const rowsOf = (g) => g.rows.filter((r) => !isChiefRow(r))
   const listed = (g) => !g.rows.length || g.rows.some((r) => !isChiefRow(r))
-  const places = usePoll('/places', 15000, { quiet: 60000 })
+  const places = usePoll('/folders', 15000, { quiet: 60000 })
   // A space's way into its project's memory (BR-299): its ⋯ always has Project Memory. The project is
   // the one of its agents' folders with something in it, else the one they're in (openSpaceMemory),
   // with nothing in it yet. (The list is told again as memory changes: api.js, event memory.)

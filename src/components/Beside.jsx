@@ -10,7 +10,7 @@ import { flushSync } from 'react-dom'
 import Icon from './Icon.jsx'
 import { Handle } from './layout.jsx'
 import { besideFits, besideWidth, BESIDE_MIN, CHAT_MIN } from './room.js'
-import { setBeside, useBesideOf } from './besideStore.js'
+import { setBeside, useBesideOf, useRoomOf } from './besideStore.js'
 import { t } from '../i18n/index.js'
 import './beside.css'
 
@@ -27,9 +27,11 @@ export function useBeside(id, { on = true, has = null } = {}) {
   const at = on && kept.at && (!has || has(kept.at)) ? kept.at : null
   const box = useRef(null)
   const ro = useRef(null)
-  const [room, setRoom] = useState({ fits: true, tight: false })
-  const now = useRef(room)
-  now.current = room
+  const told = useRoomOf(on ? id : null)
+  const [seen, setRoom] = useState({ fits: true, tight: false })
+  const room = { fits: seen.fits || told.now, tight: seen.tight }
+  const now = useRef(seen)
+  now.current = seen
   const measure = useCallback((soon) => {
     const w = box.current?.clientWidth
     if (!w) return
@@ -54,23 +56,24 @@ export function useBeside(id, { on = true, has = null } = {}) {
   const shown = over || beside ? at : null
   const open = (v) => {
     const w = box.current?.clientWidth
-    setBeside(id, { at: v, over: over && kept.over === 'full' ? 'full' : !w || besideFits(w) ? null : 'room', t: Date.now() })
+    setBeside(id, { at: v, over: over && kept.over === 'full' ? 'full' : !w || besideFits(w) || told.could ? null : 'room', t: Date.now() })
   }
   const close = () => setBeside(id, { at: null, over: null })
   return {
-    on, id, ref, box, at, shown, over, beside, ...room, w: kept.w, open, close,
+    on, id, ref, box, at, shown, over, whole: over && kept.over === 'full', beside, ...room, w: kept.w, open, close,
     toggle: (v) => (shown === v ? close() : open(v)),
     full: (yes) => setBeside(id, { over: yes ? 'full' : besideFits(box.current?.clientWidth || 0) ? null : 'room', t: Date.now() }),
     size: (w) => setBeside(id, { w }),
   }
 }
 
-// Their buttons, in the header: [[id, icon, label]]. Changes always has its count (n).
-export function BesideButtons({ b, views, n = 0 }) {
-  const shown = b.tight ? views.filter(([id]) => id === 'changes') : views
+// Their buttons, in the header: [[id, icon, label]]. Changes always has its count (n). all: no ⋯ here
+// for the others to go under (a terminal tab), so they stay.
+export function BesideButtons({ b, views, n = 0, all = false }) {
+  const shown = b.tight && !all ? views.filter(([id]) => id === 'changes') : views
   if (!shown.length) return null
   return (
-    <div className="beside-tabs" role="group" aria-label={t('Beside the chat')}>
+    <div className="beside-tabs" role="group" aria-label={t('Open beside')}>
       {shown.map(([id, icon, label]) => {
         const count = id === 'changes' && n > 0 ? n : 0
         const name = !count ? label : count === 1 ? t('Changes: 1 file') : t('Changes: {n} files', { n: count })

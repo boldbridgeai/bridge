@@ -33,7 +33,8 @@
    where it is and what its state is called. Its name is there whatever else is. */
 .console > .pane-head .pane-title { min-width: 96px; }
 .console > .pane-head .pane-sub { display: flex; flex-wrap: wrap; column-gap: 10px; height: 16px; line-height: 16px; }
-.console > .pane-head .pane-sub > .path-chip { margin-left: 0; max-width: 100%; }
+.console > .pane-head .pane-sub > :first-child { flex: 0 1 auto; max-width: 100%; }
+.console > .pane-head .pane-sub > .path-chip:not(:first-child) { flex: 1 1 210px; max-width: max-content; margin-left: 0; overflow: hidden; }
 @container (max-width: 880px) {
   .beside-tabs button { padding: 0 8px; gap: 5px; }
   .beside-tabs button > span { display: none; }
@@ -65,5 +66,5 @@
 /* Today's button, and the line that says once where Today went. */
 .today-btn { position: relative; display: inline-flex; }
 .today-moved { position: absolute; top: calc(100% + 7px); left: 50%; transform: translateX(-50%); z-index: 40; }
-.today-moved button { height: 28px; padding: 0 11px; border-radius: 9px; background: var(--ink); color: var(--pane); font-size: 12px; font-weight: 550; white-space: nowrap; box-shadow: var(--shadow-lg); }
-.today-moved button::before { content: ''; position: absolute; left: calc(50% - 4px); top: -4px; width: 8px; height: 8px; border-radius: 2px; background: var(--ink); transform: rotate(45deg); }
+.today-moved button { height: 28px; padding: 0 11px; border-radius: 9px; background: var(--pane); color: var(--ink); border: 1px solid var(--line-2); font-size: 12px; font-weight: 550; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / .12); }
+.today-moved button::before { content: ''; position: absolute; left: calc(50% - 4px); top: -4px; width: 8px; height: 8px; border-radius: 2px 0 0 0; background: var(--pane); border: solid var(--line-2); border-width: 1px 0 0 1px; transform: rotate(45deg); }

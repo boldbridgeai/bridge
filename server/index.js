@@ -3222,7 +3222,9 @@ const issues = issuesJs.make({
 issuesJs.routes(app, { issues, person: personOf, onPhone: (req) => isPhone(req) })
 issues.startWatching()
 
-app.get('/api/places', wrap(async () => {
+// Each agent's folder: its branch and how many files changed, for the sidebar and the agents' headers.
+// (Not /api/places: that's Files' Places, above, which answered first from 3.8.2 on, so neither showed.)
+app.get('/api/folders', wrap(async () => {
   return places.gitSummary(((await rt.fleet()).panes || []).map((p) => p.cwd))
 }))
 app.get('/api/dirs', wrap((req) => places.completeDir(req.query.q)))
