@@ -3,7 +3,8 @@ import Icon from '../components/Icon.jsx'
 import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
 import { parseKey, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
 import { useKeyStatus, talkKeyNow, talkKeyLabel, keyLost, keyStatus } from './key.js'
-import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, sayAgain, talkSend, configureTalk, talkState } from './talk.js'
+import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, sayAgain, talkSend, configureTalk, talkState, getVoice, plainVoice } from './talk.js'
+import { forCard } from './ear.js'
 import { usePoll, cloudOnly } from '../api.js'
 import { t } from '../i18n/index.js'
 import './voice.css'
@@ -132,6 +133,27 @@ function Sends({ sends }) {
   )
 }
 
+// No good voice here yet: the natural one's download, with its size, and the basic one as the other choice.
+// Answers show in the card meanwhile.
+function VoiceOffer({ offer: o }) {
+  const size = t('{n} MB', { n: o.mb })
+  const plain = o.plain && <button type="button" className="link-btn talk-plain" onClick={plainVoice}>{t('Use the basic voice')}</button>
+  if (o.downloading != null) {
+    return (
+      <div className="talk-voice" role="status">
+        <span className="vs-bar" role="progressbar" aria-valuenow={o.downloading} aria-valuemin={0} aria-valuemax={100} aria-label={t('Downloading the voice')}><span style={{ width: `${o.downloading}%` }} /></span>
+        <span className="talk-voice-line">{t('Downloading the voice: {n}%. Answers show here until it\'s ready.', { n: o.downloading })}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="talk-voice" role="group" aria-label={t('Voice')}>
+      <span className="talk-voice-line">{o.error ? t('The voice didn\'t download: {why}', { why: o.error }) : t('To answer aloud, it needs a natural voice: one {size} download.', { size })}</span>
+      <span className="talk-voice-acts"><button type="button" className="btn small primary talk-voice-get" onClick={getVoice}><Icon name="download" size={12} /> {o.error ? t('Try again') : t('Download')}</button>{plain}</span>
+    </div>
+  )
+}
+
 // The card: over whatever you're on, never taking you from it. With it closed, the sends held a
 // moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
 export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys = null }) {
@@ -178,8 +200,9 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys
         <span>{line}</span>
       </p>
       {you && <p className="talk-you"><span className="talk-who">{t('You')}</span> {you}</p>}
-      {shown && <div className="talk-answer" ref={answerEl}>{s.report ? s.report : shown}</div>}
-      {!s.voice && shown && <p className="muted small talk-note">{t('This device has no voice to read answers with, so they\'re shown here.')}</p>}
+      {shown && <div className="talk-answer" ref={answerEl}>{s.report || forCard(s.answer)}</div>}
+      {s.offer && <VoiceOffer offer={s.offer} />}
+      {!s.voice && !s.offer && shown && <p className="muted small talk-note">{t('This device has no voice to read answers with, so they\'re shown here.')}</p>}
       {s.note && <p className="muted small talk-note">{s.note}</p>}
       {!phone && keyLost(keys, status) && <p className="muted small talk-note talk-key-lost">{t('{key} stopped being heard from other apps.', { key: talkKeyLabel(keys, status) })} <button type="button" className="link-btn" onClick={() => keyStatus('retry')}>{t('Try again')}</button></p>}
       {s.sends.length > 0 && <Sends sends={s.sends} />}

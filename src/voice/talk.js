@@ -22,8 +22,10 @@
 import { useSyncExternalStore } from 'react'
 import { api } from '../api.js'
 import { press as listen, release as letGo, cancel as dropMic, getState as micState, subscribe as onMic, registerTalk, screenNow, amend } from '../dictation/controller.js'
-import { speaker, unlock, forEar, sentenceEnd, how, onVoices } from './speak.js'
-import { t } from '../i18n/index.js'
+import { speaker, unlock, how, onVoices, choice, offer, download, usePlain } from './speak.js'
+import { restSound } from './player.js'
+import { spoken, forEar, earWords } from './ear.js'
+import { t, currentLang } from '../i18n/index.js'
 import { saysEnd, saysStop } from './talkwords.js'
 
 const FOLLOW_MS = 8000 // listening for a follow-up, nothing said yet
@@ -39,8 +41,9 @@ const START_MS = 90_000 // the same, for one started by what you said: it takes 
 // to, brief, left }]. speaking, follow (listening for a follow-up by itself), error, note (the
 // natural voice didn't read it, so this device's did), report (a helper's report, said aloud), chief
 // (its pane), voice (whether this device has a voice to read with; without one the answer is in the
-// card only), lone (the card shows a report after the conversation ended: no follow-up after it).
-let st = { open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, sends: [], speaking: false, follow: false, error: null, note: null, report: null, chief: null, voice: true, lone: false }
+// card only), offer (the only voice here is a basic one, or none, till the natural one is downloaded: { mb,
+// downloading, error, plain }, speak.js), lone (the card shows a report after the conversation ended: no follow-up after it).
+let st = { open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, sends: [], speaking: false, follow: false, error: null, note: null, report: null, chief: null, voice: true, offer: null, lone: false }
 const subs = new Set()
 const set = (p) => { st = { ...st, ...p }; for (const f of subs) f() }
 const subscribe = (f) => { subs.add(f); return () => subs.delete(f) }
@@ -56,14 +59,42 @@ export const setTalkChief = (id) => { if (id && !st.chief) set({ chief: id }) }
 
 const voice = speaker({
   onState: (on, stopped) => { set({ speaking: on }); if (!on && !stopped) afterSpeaking() },
-  onNote: (why) => set({ note: t('The natural voice didn\'t read it ({why}), so this device\'s own voice did.', { why }) }),
+  onNote: (why) => set({ note: t('The natural voice stopped working ({why}), so this device\'s own voice is reading.', { why }) }),
   onError: (why) => set({ note: why ? t('Couldn\'t read it aloud ({why}). It\'s in the card.', { why }) : t('Couldn\'t read it aloud. It\'s in the card.') }),
 })
-// Whether this device can read aloud at all (its own voices, the natural voice, eSpeak NG).
-const voiceCheck = () => how().then((h) => set({ voice: !!(h.system?.length || h.natural?.have || h.espeak) }), () => {})
-if (typeof window !== 'undefined') onVoices(voiceCheck)
+// Whether there's a voice to read with, and when there isn't a good one yet, its download offered in the card
+// (looked at every second and a half while it comes). What was answered before it was here isn't read all of a
+// sudden: Again reads it.
+let looking = null
+async function voiceCheck({ fresh = false } = {}) {
+  clearTimeout(looking)
+  const h = await how({ fresh }).catch(() => null)
+  if (!h) return
+  const was = st.offer
+  const now = offer(h)
+  const have = !!choice(h)
+  if (was?.downloading != null && !now && have) { if (turn) turn.said = turn.last || 0; set({ note: t('The voice is ready. What comes next is read aloud.') }) }
+  set({ voice: have, offer: now })
+  if (now?.downloading != null && st.open) looking = setTimeout(() => voiceCheck({ fresh: true }), 1500)
+}
+if (typeof window !== 'undefined') onVoices(() => voiceCheck())
+// The card's two buttons, with no good voice here yet: download it, or read with the basic one after all.
+export async function getVoice() {
+  const o = st.offer
+  if (!o) return
+  set({ offer: { ...o, downloading: 0, error: null } })
+  try { await download(o.id) } catch (e) { set({ offer: { ...o, downloading: null, error: e?.message || t('It didn\'t start.') } }); return }
+  voiceCheck({ fresh: true })
+}
+export async function plainVoice() {
+  usePlain()
+  unlock()
+  await voiceCheck()
+  if (st.phase === 'answered' && st.answer) sayAgain()
+}
+const lang = () => currentLang() || 'en'
 
-// What you said and its answer: { id, words, said (characters of the answer read so far), heard
+// What you said and its answer: { id, words, said (its sentences said so far), last (those there are), heard
 // (characters said aloud), muted (no more of it aloud), idle (looks in a row it wasn't working),
 // done, at }.
 let turn = null
@@ -116,6 +147,8 @@ export function endTalk() {
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null
   set({ open: false, phase: 'ready', heard: '', answer: '', doing: null, queued: false, follow: false, report: null, error: null, note: null, lone: false })
+  clearTimeout(looking)
+  restSound()
   if (cfg.reports !== false && since) { reportsUntil = Date.now() + REPORTS_MS; loop() }
 }
 // Stop: the voice, at once (Esc, the card's Stop, talking again).
@@ -131,7 +164,7 @@ export function stopSends(id = null) {
 export function sayAgain() {
   dropFollow()
   voice.stop()
-  const ear = forEar(st.report || st.answer, t('There\'s more in the chat.')).trim()
+  const ear = forEar(st.report || st.answer, t('There\'s more in the chat.'), { lang: lang(), max: SAY_MAX }).trim()
   if (ear) voice.add(ear)
 }
 
@@ -218,34 +251,29 @@ function answered(a, chief) {
   const full = a.texts.join('\n\n')
   set({ answer: full, doing: working ? a.doing : null, queued: false })
   // The finished sentences not said yet; all of it once it's done.
-  if (!turn.muted) {
-    const fresh = full.slice(turn.said)
-    const upto = working ? sentenceEnd(fresh) : fresh.length
-    if (upto > 0) { turn.said += upto; sayPart(fresh.slice(0, upto)) }
-  }
+  const { say, left } = spoken(full, { done: !working, lang: lang() })
+  turn.last = say.length
+  if (!turn.muted && st.voice) { sayPart(say.slice(turn.said)); turn.said = Math.max(turn.said, say.length) }
   // (Done once it has said something and isn't working on two looks in a row: between two steps a
   // moment can look like the end.)
   turn.idle = working ? 0 : turn.idle + 1
   if (turn.idle >= 2 && a.texts.length) {
     turn.done = true
+    // (Some of it isn't for the ear, code or a table or the end of a list: said where it is, once.)
+    if (left && !turn.muted && st.voice) voice.add(turn.heard ? t('There\'s more in the chat.') : t('The answer is in the chat.'))
     set({ phase: 'answered', doing: null, ...(chief?.status === 'blocked' ? { note: t('The Chief of Staff needs an answer from you in its chat.') } : {}) })
     if (!voice.busy()) afterSpeaking()
   }
 }
-// Said for the ear (no Markdown, code, links or pane ids), up to SAY_MAX of an answer, then where
-// the rest is.
-function sayPart(text) {
-  if (!st.voice) return
-  const ear = forEar(text, '').trim()
-  if (!ear) return
-  const room = SAY_MAX - turn.heard
-  if (room <= 0) return
-  if (ear.length <= room) { turn.heard += ear.length; voice.add(ear); return }
-  const cut = ear.slice(0, room)
-  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '))
-  turn.heard = SAY_MAX
-  turn.muted = true
-  voice.add(`${end > 0 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' '))}…`} ${t('There\'s more in the chat.')}`)
+// Its sentences for the ear (ear.js), up to SAY_MAX of an answer, then where the rest is.
+function sayPart(list) {
+  const out = []
+  for (const x of list) {
+    if (turn.heard && turn.heard + x.text.length > SAY_MAX) { turn.muted = true; out.push({ text: t('There\'s more in the chat.'), para: true }); break }
+    turn.heard += x.text.length
+    out.push(x)
+  }
+  if (out.length) voice.add(out)
 }
 
 // Once all of it has been heard: a send waiting, listened for "stop" till it goes; else, the answer in,
@@ -281,7 +309,7 @@ function sendsNow(list) {
     if (announced.has(s.id)) continue
     announced.add(s.id)
     // (Said over any listening for a follow-up, which starts again once it's been heard: afterSpeaking.)
-    if (st.open && st.voice) { dropFollow(); voice.add(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), { first: true }) }
+    if (st.open && st.voice) { dropFollow(); voice.add(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, { first: true }) }
   }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle' && !m.target.auto) {
@@ -306,9 +334,8 @@ function reports(list, chief) {
     if (reported.has(r.id) || !r.texts?.length || chief?.status === 'working') continue
     reported.add(r.id)
     const first = String(r.texts[0]).split(/\n\s*\n/)[0]
-    const ear = forEar(first, '').trim()
-    if (!ear) continue
-    const short = ear.length > 320 ? `${ear.slice(0, ear.lastIndexOf(' ', 320))}…` : ear
+    const short = forEar(first, '', { lang: lang(), max: 320 }).trim()
+    if (!short) continue
     if (!st.open) { set({ open: true, lone: true, heard: '', answer: '', phase: 'answered' }); loop() }
     set({ report: short })
     if (st.voice) voice.add(short)

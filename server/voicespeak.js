@@ -1,10 +1,10 @@
 // Reading an answer aloud on this computer, for the page to play on the device you're using
 // (src/voice/speak.js): the natural voice (Supertonic 3, through sherpa-onnx, in a process of its
-// own: tts-worker.js), once it's downloaded, a sentence or two at a time so the first is heard
-// while the rest are made; or eSpeak NG where it's installed (most Linux desktops have it, for
+// own: tts-worker.js), once it's downloaded, a sentence at a time so the first is heard while the
+// rest are made, each ready to play after the one before (voicesound.js); or eSpeak NG where it's installed (most Linux desktops have it, for
 // their screen reader), for a device with no voice of its own. Each answer is a WAV, so it plays
 // the same on this computer or a phone through the relay. Nothing leaves the computer: the natural
-// voice is one download from Hugging Face, when you pick it in Settings › Voice & Meetings, never by itself.
+// voice is one download from Hugging Face, when you say so in Settings › Meetings & Voice or in Talk's card, never by itself.
 import path from 'node:path'
 import { execFile, fork } from 'node:child_process'
 import { tool } from './fixes.js'
@@ -32,10 +32,10 @@ export const espeakBin = () => espeak()
 // ---------- The natural voice: where it can run ----------
 // Where sherpa-onnx runs (speech.fitRuntime) with the memory it takes: { ok, why }. Pure, so tests
 // can ask about any computer.
-export function fitNatural(m, { probe = null } = {}) {
+export function fitNatural(m, { probe = null, model = speech.NATURAL } = {}) {
   const r = speech.fitRuntime('sherpa', m, { probe })
   if (!r.ok) return r
-  if (m.memGB && m.memGB < speech.NATURAL.memGB) return { ok: false, why: `The natural voice needs ${speech.NATURAL.memGB} GB of memory; this computer has ${m.memGB} GB` }
+  if (m.memGB && m.memGB < model.memGB) return { ok: false, why: `The natural voice needs ${model.memGB} GB of memory; this computer has ${m.memGB} GB` }
   return r
 }
 let fitted = null // { at, ok, why }
@@ -47,29 +47,34 @@ async function fit() {
   return fitted
 }
 
-// What this computer can read with: { espeak, natural } (natural: null where it can't run, with
-// naturalWhy; else what Settings shows of it, and whether it's here or downloading).
+// The voice asked for, by its key: the number it has in the first engine's model (0 to 9, as kept since
+// 3.31), or "engine:number" in another's. → { model, sid }.
+const keyFor = (n, v) => (n === speech.NATURALS[0] ? v.sid : `${n.id}:${v.sid}`)
+export function naturalOf(key) {
+  for (const n of speech.NATURALS) for (const v of n.voices) if (String(keyFor(n, v)) === String(key ?? '')) return { model: n, sid: v.sid }
+  return { model: speech.NATURALS[0], sid: speech.NATURALS[0].voices[0].sid }
+}
+const byId = (id) => speech.NATURALS.find((n) => n.id === id) || speech.NATURALS[0]
+
+// What this computer can read with: { espeak, naturals } (naturals: none where they can't run, with
+// naturalWhy; else what Settings shows of each, and whether it's here or downloading).
 export async function status() {
   const f = await fit()
-  const n = speech.NATURAL
-  const dl = speech.downloading(n.id)
-  return {
-    espeak: !!(await espeak()),
-    natural: f.ok ? { id: n.id, label: n.label, by: n.by, license: n.license, mb: n.mb, languages: n.languages, voices: VOICES, have: speech.have(n), downloading: dl } : null,
-    naturalWhy: f.ok ? null : f.why,
-  }
+  const naturals = f.ok ? speech.NATURALS.map((n) => ({ id: n.id, label: n.label, by: n.by, license: n.license, mb: n.mb, languages: n.languages, voices: n.voices.map((v) => ({ key: keyFor(n, v), name: v.name, about: v.about })), have: speech.have(n), downloading: speech.downloading(n.id) })) : []
+  // (natural: the first of them, for the Tools' Read Aloud.)
+  return { espeak: !!(await espeak()), naturals, natural: naturals[0] || null, naturalWhy: f.ok ? null : f.why }
 }
 
-// Its download, asked for in Settings (with the size said first); removing it stops the voice first.
-export async function download() {
+// Its download, asked for in Settings or in Talk's card (with the size said first); removing it stops the voice first.
+export async function download(id) {
   const f = await fit()
   if (!f.ok) throw Object.assign(new Error(f.why || 'The natural voice can\'t run on this computer'), { status: 409 })
-  speech.fetchModel(speech.NATURAL.id)
+  speech.fetchModel(byId(id).id)
   return status()
 }
-export async function remove() {
+export async function remove(id) {
   stop()
-  await speech.removeModel(speech.NATURAL.id)
+  await speech.removeModel(byId(id).id)
   return status()
 }
 
@@ -78,10 +83,6 @@ const WORKER = path.join(ROOT, 'server', 'tts-worker.js')
 // How long it stays loaded after the last sentence (it takes about 400 MB): letgo.js, 5 minutes unless
 // Settings says otherwise, long enough for the next question's answer (BRIDGE_TTS_IDLE_MS, tests).
 const idleMs = () => letGo.ms(process.env.BRIDGE_TTS_IDLE_MS)
-const VOICES = 10
-// Supertonic at speed 1 is about a fifth slower than the Mac's and Windows' own voices at 1×: this
-// makes 1× the same pace, and the speed picked in Settings goes on top.
-const PACE = 1.2
 let child = null // { proc, pending: Map(id -> { resolve, reject, timer }), err, idle, killed, ready, loading }
 let ids = 0
 
@@ -167,8 +168,7 @@ const wordsOf = (text, most) => {
 }
 
 // The text as a WAV. engine: 'natural' or 'espeak'. lang: the app's language ('de', 'pt-BR').
-// voice: the natural voice's number (0 to 9: five women's, then five men's); rate: the speed
-// picked (1 is the usual pace).
+// voice: which natural voice (its key: naturalOf); rate: the pace picked (1 is the usual one).
 export async function speak(text, { lang = 'en', engine = 'espeak', voice = 0, rate = 1 } = {}) {
   if (engine === 'natural') return natural(text, { lang, voice, rate })
   const bin = await espeak()
@@ -186,8 +186,19 @@ export async function speak(text, { lang = 'en', engine = 'espeak', voice = 0, r
   })
 }
 
+const THREADS = 2
+// Loaded, with a word said to nobody, while you're still talking: the answer's first sentence is
+// then made at once.
+export async function warm(voice) {
+  const { model: n, sid } = naturalOf(voice)
+  if (!(await fit()).ok || !speech.have(n)) return { ready: false }
+  const t0 = Date.now()
+  if (!child?.ready) await send({ model: { key: n.id, engine: n.engine, dir: speech.dirOf(n) }, text: 'Yes.', lang: 'en', sid, speed: n.pace, threads: THREADS })
+  return { ready: true, ms: Date.now() - t0 }
+}
+
 async function natural(text, { lang, voice, rate }) {
-  const n = speech.NATURAL
+  const { model: n, sid } = naturalOf(voice)
   const f = await fit()
   if (!f.ok) throw fail(`The natural voice can't run on this computer: ${f.why}`, 409)
   if (!speech.have(n)) throw fail(speech.downloading(n.id) && !speech.downloading(n.id).error ? 'The natural voice is still downloading' : `The natural voice isn't downloaded. Download it in ${placeEn('spoken')}.`, 409)
@@ -195,7 +206,7 @@ async function natural(text, { lang, voice, rate }) {
   if (!n.languages.includes(code)) throw fail('The natural voice doesn\'t speak this language', 400)
   // A sentence or two at a time comes from the page; a long one is still read whole.
   const words = wordsOf(text, 1500)
-  const speed = Math.max(0.6, Math.min(2, PACE * (Number(rate) || 1)))
-  const r = await send({ model: { key: n.id, dir: speech.dirOf(n) }, text: words, lang: code, sid: Math.max(0, Math.min(VOICES - 1, Number(voice) | 0)), speed, threads: 2 })
+  const speed = Math.max(0.6, Math.min(2, n.pace * (Number(rate) || 1)))
+  const r = await send({ model: { key: n.id, engine: n.engine, dir: speech.dirOf(n) }, text: words, lang: code, sid, speed, threads: THREADS })
   return wavOf(r.pcm, r.rate)
 }

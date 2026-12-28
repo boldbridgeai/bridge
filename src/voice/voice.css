@@ -9,16 +9,29 @@
 .app.narrow .ask-btn { height: 40px; padding: 0 16px 0 14px; font-size: 14px; }
 .app.narrow .ask-line { white-space: normal; line-height: 1.35; }
 
-/* Settings › Voice & Meetings › Spoken Answers. Its one column no wider than the panel, however long
-   a voice's name is (on a phone it ran past the edge). */
+/* Settings › Meetings & Voice › Spoken Answers: the voices, each with a button to hear it, and the
+   pace. Its one column no wider than the panel, however long a voice's name is. */
 .st-voice-out { grid-template-columns: minmax(0, 1fr); }
 .st-voice-out .st-row > span:first-child { min-width: 120px; font-size: 13px; }
-.st-voice-out select.st-input { width: auto; min-width: 200px; max-width: 100%; }
+.st-voice-out select.st-input { width: auto; min-width: 140px; max-width: 100%; }
+.voice-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 2px 14px; min-width: 0; }
+.voice-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 0 10px 0 6px; border-radius: 10px; }
+.voice-row:hover { background: var(--pane-2); }
+.voice-play { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--pane); color: var(--accent); }
+.voice-play:hover { background: var(--pane-2); }
+.voice-pick { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.voice-pick input { flex: none; order: 3; margin: 0 0 0 auto; }
+.voice-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 500; }
+.voice-about { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-more > .voice-list { margin-top: 6px; }
+.voice-engine { margin: 0; }
+.voice-engine .link-btn { font-size: inherit; }
 .st-note.st-natural-ask { flex-direction: column; align-items: flex-start; gap: 5px; }
-.st-natural-acts { display: flex; gap: 6px; margin-top: 3px; }
+.st-natural-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 3px; }
 .st-natural-dl { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .st-natural-dl .vs-bar { width: 160px; flex: none; }
-.st-better { margin-top: 2px; }
+.app.narrow .voice-row { min-height: 48px; }
+.app.narrow .voice-play { width: 36px; height: 36px; }
 
 /* Talk to Chief of Staff (Talk.jsx). The Talk button: in the top bar, on the card, above the Chief of
    Staff's message box. Calm: the colour is the icon's, on the whole button while it listens (red is a
@@ -57,6 +70,11 @@
 .talk-who { font-weight: 600; color: var(--ink-3); margin-right: 4px; }
 .talk-answer { flex: 1 1 auto; min-height: 0; overflow-y: auto; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 10px; background: var(--pane-2); }
 .talk-note { margin: 0; overflow-wrap: anywhere; }
+.talk-voice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
+.talk-voice-line { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.talk-voice-acts { display: inline-flex; align-items: center; gap: 12px; }
+.talk-voice-acts .link-btn { font-size: 12.5px; }
+.talk-voice .vs-bar { flex: 1 0 100%; }
 .talk-sends { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .talk-send { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; font-size: 12.5px; color: var(--ink-2); }
 .talk-send > svg { flex: none; color: var(--accent); }

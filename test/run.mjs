@@ -415,7 +415,7 @@ const SUITES = [
   // vault kept on the device only, on a phone.
   { name: 'qr-vault', build: 'dist', browser: true, minutes: 3, covers: [/^src\/components\/tools\/(QrVaultTool\.jsx|qrVaultStore\.js|qr-vault\.css|Instant\.jsx)$/] },
   { name: 'tools-pdf-pack', build: null, covers: [/^server\/tools\/(pdf|pdfforms|docpdf|pdfextra|pdfunder|pictures|text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(mcptools|mcpdefs|office|index)\.js$/, /^shared\/telemetry-schema\.json$/, /^PRIVACY\.md$/, /^test\/lib\/toolfiles\.mjs$/] },
-  { name: 'tools-text', build: null, covers: [/^server\/tools\/(text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(voicespeak|doctext|chatmodels|modeljobs|usagelog)\.js$/, /^test\/stand-ins\/(bridgetools\.cjs|model\.mjs)$/, /^test\/lib\/toolfiles\.mjs$/] },
+  { name: 'tools-text', build: null, covers: [/^server\/tools\/(text|index|why)\.js$/, /^src\/tools\.js$/, /^server\/(voicespeak|voicesound|doctext|chatmodels|modeljobs|usagelog)\.js$/, /^test\/stand-ins\/(bridgetools\.cjs|model\.mjs)$/, /^test\/lib\/toolfiles\.mjs$/] },
   // The local tools (src/textkit.js): the rules themselves, on odd input, and on files on the computer.
   { name: 'tools-local', build: null, covers: [/^src\/(textkit|tools)\.js$/, /^server\/tools\/(local|index)\.js$/, /^server\/(doctext|counts)\.js$/, /^shared\/telemetry-schema\.json$/, /^chief\/INSTRUCTIONS\.md$/, /^test\/lib\/toolfiles\.mjs$/] },
   // Calculate and Convert's engine (shared/calc): every calculator against answers worked out another way, with no browser.
@@ -596,7 +596,7 @@ const SUITES = [
   // drive, full and incremental, the last N kept, on a schedule (its clock moved on), a full disk and
   // the drive unplugged; restored onto a fresh kit, never over what's newer there.
   { name: 'backup-folder', build: 'dist', browser: true, minutes: 6, covers: [/^test\/lib\/disks\.mjs$/, /^server\/(disks|backupfolder|dictations|meetmemory)\.js$/, /^src\/components\/settings\/(BackUp|BackUpFolder)\.jsx$/, /^src\/components\/settings\/backup\.css$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/clock\.mjs$/] },
-  { name: 'voice-chief', build: 'dist', browser: true, covers: [/^src\/voice\//, /^src\/dictation\//, /^src\/components\/Console\.jsx$/, /^src\/components\/settings\/Voice\.jsx$/, /^server\/(voicespeak|tts-worker|speech|chief|index)\.js$/, /^chief\//, /^test\/stand-ins\/sherpa\.cjs$/] },
+  { name: 'voice-chief', build: 'dist', browser: true, covers: [/^src\/voice\//, /^src\/dictation\//, /^src\/components\/Console\.jsx$/, /^src\/components\/settings\/Voice\.jsx$/, /^server\/(voicespeak|voicesound|tts-worker|speech|chief|index)\.js$/, /^chief\//, /^test\/stand-ins\/sherpa\.cjs$/] },
   // Talk to Chief of Staff: the snapshot and held sends (server/talk.js), the card, the key, the
   // phone's Chief tab through the relay, and the desktop app's key (talkkey.js, keyhear.js).
   { name: 'talk-chief', build: 'dist', browser: true, minutes: 6, covers: [/^src\/voice\//, /^src\/dictation\//, /^server\/(talk|delegate|askapp|queue|index)\.js$/, /^server\/runtime\/origin\.js$/, /^src\/components\/(PhoneTabs|NeedsHome|Console)\.jsx$/, /^src\/components\/settings\/(Voice|KeyPicker|search)\.jsx?$/, /^src\/App\.jsx$/, /^desktop\/(talkkey|keyhear|macmode|main)\.js$/, /^shared\/dictation\/keys\.js$/, /^test\/stand-ins\/bridgekeys\.cjs$/, /^chief\//, /^test\/stand-ins\/helper-claude\.cjs$/] },

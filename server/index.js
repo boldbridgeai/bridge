@@ -4299,14 +4299,16 @@ app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb
 })
 app.delete('/api/dictation/live/:sid', wrap((req) => livewords.end(req.params.sid)))
 // Answers read aloud by this computer (voicespeak.js): the natural voice once it's downloaded, or
-// eSpeak NG where the device has no voice of its own. Its download is asked for in Settings › Voice & Meetings.
+// eSpeak NG where the device has no voice of its own. Its download is asked for in Settings › Meetings &
+// Voice, or in Talk's card. { warm: true }: loaded, while you're still talking, with nothing said.
 app.get('/api/voice/speak', wrap(() => voicespeak.status()))
 app.post('/api/voice/speak', async (req, res) => {
   const b = req.body || {}
-  try { res.type('audio/wav').send(await voicespeak.speak(b.text, { lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: Number(b.voice) || 0, rate: Number(b.rate) || 1 })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
+  if (b.warm === true) { res.json(await voicespeak.warm(String(b.voice ?? '')).catch(() => ({ ready: false }))); return }
+  try { res.type('audio/wav').send(await voicespeak.speak(b.text, { lang: String(b.lang || 'en'), engine: b.engine === 'natural' ? 'natural' : 'espeak', voice: String(b.voice ?? ''), rate: Number(b.rate) || 1 })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
 })
-app.post('/api/voice/natural', wrap(() => voicespeak.download()))
-app.delete('/api/voice/natural', wrap(() => voicespeak.remove()))
+app.post('/api/voice/natural', wrap((req) => voicespeak.download(String(req.body?.id || ''))))
+app.delete('/api/voice/natural', wrap((req) => voicespeak.remove(String(req.body?.id || ''))))
 // Edit by voice: the selected text rewritten as you said, by the model picked for it. Only from the
 // computer itself (the dictation window), never through the relay.
 // None picked: the local model built in, once it's downloaded (the text stays on this computer).

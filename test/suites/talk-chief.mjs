@@ -388,7 +388,7 @@ try {
     await ctx.addInitScript(() => {
       window.__said = []
       window.__cancels = 0
-      const list = [{ name: 'Samantha', voiceURI: 'Samantha', lang: 'en-US', localService: true, default: true }]
+      const list = [{ name: 'Ava', voiceURI: 'com.apple.voice.premium.en-US.Ava', lang: 'en-US', localService: true, default: true }]
       const synth = {
         getVoices: () => list,
         speak: (u) => { window.__said.push(u.text); u.__t = setTimeout(() => u.onend?.(), 300); synth.last = u },
@@ -528,8 +528,10 @@ try {
     said.push('how is payments')
     await holdOn(p, p.locator('.ask-bar .talk-btn'))
     ok(!!(await until(async () => /Reading payments…/.test(await lineOf(p)), 8000, 50)), 'what it\'s doing meanwhile, by the agent\'s name', await lineOf(p))
-    const all = await until(async () => { const x = await spoken(p); return x.length >= 3 ? x : null }, 15000, 100)
-    ok(JSON.stringify(all) === JSON.stringify(['The payments agent is done.', 'It ran the refund test.', 'All twelve pass.']), 'each sentence read once it\'s finished, never half of one, and the rest once it\'s done, for the ear', all || await spoken(p))
+    // (A device's voice takes the sentences there are by then in one go, and leaves its own pause between them.)
+    const WHOLE = 'The payments agent is done. It ran the refund test. All twelve pass.'
+    const all = await until(async () => { const x = await spoken(p); return x.join(' ').length >= WHOLE.length ? x : null }, 15000, 100)
+    ok(all?.[0] === 'The payments agent is done.' && all.join(' ') === WHOLE && all.every((x) => /\.$/.test(x)), 'each sentence read once it\'s finished, never half of one, and the rest once it\'s done, for the ear', all || await spoken(p))
     await kit.api('/settings', { talk: { follow: true } }, 'PATCH')
     ok(real(errors).length === 0, 'no page errors', errors)
     await ctx.close()
@@ -550,7 +552,7 @@ try {
     const row = p.locator('.talk-card .talk-send')
     await row.first().waitFor({ timeout: 8000 })
     ok(/Sending to payments: Run the refund test now/.test(await row.first().innerText()) && await row.first().locator('button', { hasText: 'Stop' }).isVisible() && await row.first().locator('button', { hasText: 'Send now' }).isVisible(), 'held: the card says who to and what, with Stop and Send now', await row.first().innerText())
-    ok(!!(await until(async () => (await spoken(p)).includes('Sending to payments: Run the refund test now'), 4000, 100)), 'and it\'s said aloud', await spoken(p))
+    ok(!!(await until(async () => (await spoken(p)).includes('Sending to payments: Run the refund test now.'), 4000, 100)), 'and it\'s said aloud', await spoken(p))
     const elsewhere = other.p.locator('.talk-only-sends .talk-send')
     ok(!!(await until(() => elsewhere.count(), 4000, 100)), 'another window shows it too, with Stop and Send now')
     ok(/^About to send\. (Press Stop|Say "stop") to cancel it\.$/.test((await lineOf(p)).trim()), 'and how to stop it', await lineOf(p))
@@ -771,6 +773,7 @@ try {
     await n2.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'spoken' } })))
     await n2.p.locator('.st-talk .dict-key').waitFor({ timeout: 10000 })
     ok(/In the desktop app, the key works from other apps too\./.test(await n2.p.locator('.st-talk').innerText()), 'in a browser: the key works here, and from other apps in the desktop app')
+    await sleep(600) // (once Settings has faded in)
     await shot(n2.p, `${tag}talk-key-settings-dark`)
     await n2.ctx.close()
   })
