@@ -119,7 +119,7 @@ const intelMac = llm.fitModel(e4b, { platform: 'darwin', arch: 'x64', os: '14.7'
 ok(!intelMac.ok && /needs a graphics chip Bridge AI can use/.test(intelMac.why || ''), 'and on an Intel Mac, whose GPU llama.cpp doesn\'t use', intelMac)
 const onMac = (m, memGB) => llm.fitModel(m, { platform: 'darwin', arch: 'arm64', os: '15.4', memGB }, { build: buildFor({ platform: 'darwin', arch: 'arm64' }), gpu: 'Apple M4' })
 const tooSmall = onMac(big, 17.2)
-ok(!tooSmall.ok && tooSmall.level === 'no' && /^Gemma 4 26B-A4B needs 32 GB of memory; this computer has 16 GB$/.test(tooSmall.why || ''), 'Gemma 4 26B-A4B on a 16 GB Mac: hidden, saying why', tooSmall)
+ok(!tooSmall.ok && tooSmall.level === 'no' && /^Gemma 4 26B-A4B needs 24 GB of memory; this computer has 16 GB$/.test(tooSmall.why || ''), 'Gemma 4 26B-A4B on a 16 GB Mac: hidden, saying why', tooSmall)
 ok(onMac(big, 25.8).level === 'tight' && onMac(big, 34.4).level === 'good', 'on a 24 GB Mac it runs, tight, and on a 32 GB one it\'s a good fit', [onMac(big, 25.8), onMac(big, 34.4)])
 ok(llm.fitModel(gemma, { platform: 'win32', arch: 'x64', memGB: 8.5 }, { build: buildFor({ platform: 'win32', arch: 'x64' }), gpu: null }).ok, 'Gemma 4 E2B runs on a processor alone')
 
@@ -257,7 +257,7 @@ try {
   const hidden120b = s.hidden.find((m) => m.id === 'gpt-oss-120b')
   // (Apple Silicon's graphics may use about two thirds of the memory, so Phi-4 doesn't fit 16 GB there; elsewhere it does.)
   const fits = IS_MAC ? 8 : 9
-  ok(s.models[0]?.id === 'gemma-4-e4b' && s.models[0]?.recommended === true && s.models.length === fits && s.models.some((m) => m.id === 'phi-4') === !IS_MAC && e2bRow?.mb === 2841 && s.models.some((m) => m.id === 'llama-3.1-8b') && s.models.some((m) => m.id === 'phi-4-mini') && s.models.some((m) => m.id === 'granite-4.2-8b') && s.hidden.length === 16 - fits && /Gemma 4 26B-A4B needs 32 GB of memory/.test(hidden26b?.why || '') && /GPT-OSS 120B needs 96 GB of memory/.test(hidden120b?.why || ''), 'recommended model is first at the top; every one of the 16 that runs with 16 GB here offered; the larger ones listed in hidden with why', { models: s.models.map((m) => m.id), hidden: s.hidden.map((m) => [m.id, m.why]) })
+  ok(s.models[0]?.id === 'gemma-4-e4b' && s.models[0]?.recommended === true && s.models.length === fits && s.models.some((m) => m.id === 'phi-4') === !IS_MAC && e2bRow?.mb === 2841 && s.models.some((m) => m.id === 'llama-3.1-8b') && s.models.some((m) => m.id === 'phi-4-mini') && s.models.some((m) => m.id === 'granite-4.2-8b') && s.hidden.length === 16 - fits && /Gemma 4 26B-A4B needs 24 GB of memory/.test(hidden26b?.why || '') && /GPT-OSS 120B needs 96 GB of memory/.test(hidden120b?.why || ''), 'recommended model is first at the top; every one of the 16 that runs with 16 GB here offered; the larger ones listed in hidden with why', { models: s.models.map((m) => m.id), hidden: s.hidden.map((m) => [m.id, m.why]) })
   ok(!(await builtinListed(kit)), 'and it isn\'t in the model lists until it\'s downloaded')
   const asNone = await notesBy(kit)
   ok(/No model/i.test(asNone.error || '') && asNone.model === null, 'with nothing else, notes aren\'t written by it before it\'s downloaded: no model, said', asNone)
@@ -492,7 +492,6 @@ try {
   const small2 = p.locator('.om [data-om-model="gemma-4-e2b"]')
   await p.locator('.om [data-om-model="gemma-4-e4b"]').waitFor({ timeout: 10000 })
   ok((await p.locator('.modal.settings').count()) === 0, 'its button closes Settings and opens Open Models')
-  if (!(await small2.count())) await p.locator('#om-fit .om-all').click()
   await small2.getByRole('button', { name: /Download/ }).click()
   ok(!!(await until(async () => /In use for Bridge AI's jobs/.test(await small2.innerText()), 20000, 200)), 'one downloaded there is the one Bridge AI\'s jobs use', await small2.innerText())
   await openProviders(p)

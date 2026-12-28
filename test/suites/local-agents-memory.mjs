@@ -39,7 +39,9 @@ try {
 
   // ---------- New Agent, from Open Models ----------
   await openAgent(p, 'view:models')
-  await p.locator('.om-row').filter({ hasText: 'GPT-OSS 20B' }).first().locator('[data-om-agent]').click({ timeout: 20000 })
+  const oss = p.locator('.om-row').filter({ hasText: 'GPT-OSS 20B' }).first()
+  await oss.locator('.om-open').click({ timeout: 20000 })
+  await oss.locator('[data-om-agent]').click()
   const na = p.locator('.new-agent')
   await na.locator('[data-local-note]').waitFor({ timeout: 10000 })
   await sleep(500)
@@ -140,7 +142,9 @@ try {
   const { p: ph, ctx: c2, errors: e2 } = await page(b, kit.url, { phone: true, mode: 'dark' })
   const clean = async (scope) => { const f = [await phoneFaults(ph, scope), await spills(ph, scope)]; return { ok: !Object.keys(f[0]).length && !f[1].length, f } }
   await openAgent(ph, 'view:models')
-  await ph.locator('.om-row').filter({ hasText: 'GPT-OSS 20B' }).first().locator('[data-om-agent]').tap({ timeout: 20000 })
+  const ossThere = ph.locator('.om-row').filter({ hasText: 'GPT-OSS 20B' }).first()
+  await ossThere.locator('.om-open').tap({ timeout: 20000 })
+  await ossThere.locator('[data-om-agent]').tap()
   await ph.locator('.new-agent [data-local-note]').waitFor({ timeout: 10000 })
   await openPicker(ph, ph.locator('.new-agent .mpk-btn'))
   await choose(ph, /Claude Code/, OSS)
