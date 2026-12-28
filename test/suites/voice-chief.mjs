@@ -328,7 +328,7 @@ try {
   // The same on a phone, 390 and 320 px wide.
   {
     const { ctx, p, errors } = await open(LOCAL, { phone: true })
-    const btn = p.locator('.ask-btn')
+    const btn = p.locator('[data-tab="mate"]')
     await btn.waitFor({ timeout: 20000 })
     await btn.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 7 })
     await listens(p)
@@ -559,7 +559,7 @@ try {
     const before = fs.readFileSync(path.join(kit.bin, 'espeak.log'), 'utf8')
     const { ctx, p, errors } = await open(null, { phone: true, said: 'anything for me' })
     const from = logLines().length
-    const btn = p.locator('.ask-btn')
+    const btn = p.locator('[data-tab="mate"]')
     await btn.waitFor({ timeout: 15000 })
     await btn.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 6 })
     await listens(p)
@@ -584,7 +584,7 @@ try {
   {
     const { ctx, p, errors } = await open(LOCAL, { phone: true, said: 'anything for me', store: PICKED })
     await p.waitForSelector('.tabbar button', { timeout: 15000 })
-    const btn = p.locator('.ask-btn')
+    const btn = p.locator('[data-tab="mate"]')
     await btn.waitFor({ timeout: 15000 })
     await btn.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch', isPrimary: true, pointerId: 5 })
     await listens(p)
