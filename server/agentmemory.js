@@ -33,6 +33,8 @@ import { usedPaths, callsSince, turnIn } from './transcripts.js'
 import { madeAgain, commandOf } from './madeagain.js'
 import { clean } from './meetitems.js'
 import { reviewAdapter } from './botmemory.js'
+import { plainText, unpaste } from '../shared/plaintext.js'
+import { withoutTold } from '../shared/chieftold.js'
 import { projectAt } from './agentnote.js'
 import { asidesOf } from './chief.js'
 
@@ -41,7 +43,7 @@ let o = {
   cfg: {}, chiefDir: null, you: () => 'the user', fleet: async () => ({ agents: [] }), agentOf: async () => null, computer: () => true,
   bots: () => [], botMemory: null, botsOn: () => false, skillHomes: () => [], vault: () => null, changed: () => {}, wasRunning: () => false,
 }
-export function configure(opts = {}) { o = { ...o, ...opts }; loadKept() }
+export function configure(opts = {}) { o = { ...o, ...opts }; if (loadKept()) loadYours() }
 
 // ---------- Who's proposing ----------
 // The Chief of Staff's turn, as the guard below has it (turns): the pane of the thread it says it's in
@@ -561,33 +563,101 @@ export function waiting() {
   return NAMES.filter((k) => files.has(k))
 }
 
-// ---------- Words of yours that Bridge AI sends later ----------
-// A task's title and what it waits on you for, and an idea: put in a line of yours to Chief of Staff when
-// you answer the task or press Send. Each may be a program's by then, or somebody's that Chief of Staff
-// copied there, so what you last wrote yourself is kept (its hash, by what it is), and the line is yours
-// alone only while they still say that (index.js, origin.js withOthers). Held in memory while Bridge AI
-// runs, as the copies above are.
-const WROTE_FILE = () => dataFile('agents', 'chief', 'yours.json')
+// ---------- Words of yours, known again ----------
+// What goes in to Chief of Staff with your words may be a program's by then, or somebody's that Chief of
+// Staff copied, so what's yours is kept (yours.json: hashes, none of it readable there but what came back
+// to your message box), and a line is yours alone only while its words are known to be (index.js, origin.js
+// withOthers). Held in memory while Bridge AI runs, as the copies above are.
+//   wrote: a task's title and what it waits on you for, and an idea, by what it is: as you last wrote it.
+//   said: each line that went in to a Chief of Staff as yours. One changed and sent again in its place
+//     (Edit in Chat) is yours alone when it's one of these, or went in before Bridge AI kept them (since),
+//     when nothing says whose it was. Any other's may be anybody's.
+//   back: what came back to your message box and isn't known to be yours (a reply undone, whose message is
+//     offered to edit and send again; a program's waiting message changed as it went; words a program had
+//     left in Chief of Staff's box): your next line with any of it isn't yours alone, for a day.
+const YOURS_FILE = () => dataFile('agents', 'chief', 'yours.json')
 const WROTE_MAX = 2000
-let wrote = null // 'task 4 title' -> the hash of it as you wrote it
-function loadWrote() {
-  if (wrote) return wrote
-  wrote = new Map()
-  try { for (const [k, h] of JSON.parse(fs.readFileSync(WROTE_FILE(), 'utf8')).wrote) if (typeof k === 'string' && /^[a-f0-9]{64}$/.test(h)) wrote.set(k, h) } catch { /* none yet */ }
-  return wrote
+const SAID_MAX = 4000
+const BACK_MS = 24 * 60 * 60_000
+let ours = null // { wrote: Map (what -> hash), said: Set (hashes), back: [{ pane, text, at }], since }
+function loadYours() {
+  if (ours) return ours
+  let j = null
+  try { j = JSON.parse(fs.readFileSync(YOURS_FILE(), 'utf8')) } catch { /* none yet */ }
+  const list = (v) => (Array.isArray(v) ? v : [])
+  ours = {
+    wrote: new Map(list(j?.wrote).filter((x) => typeof x?.[0] === 'string' && /^[a-f0-9]{64}$/.test(x[1]))),
+    said: new Set(list(j?.said).filter((h) => /^[a-f0-9]{32}$/.test(h))),
+    back: list(j?.back).filter((x) => typeof x?.text === 'string' && x.at > 0),
+    since: j?.since > 0 ? j.since : 0,
+  }
+  if (!ours.since) { ours.since = Date.now(); saveYours() }
+  return ours
+}
+function saveYours() {
+  const { wrote, said, back, since } = ours
+  while (wrote.size > WROTE_MAX) wrote.delete(wrote.keys().next().value)
+  while (said.size > SAID_MAX) said.delete(said.values().next().value)
+  try { fs.mkdirSync(path.dirname(YOURS_FILE()), { recursive: true, mode: 0o700 }); writeFileAtomic(YOURS_FILE(), JSON.stringify({ since, wrote: [...wrote], said: [...said], back }), { mode: 0o600 }) } catch (e) { console.log(`Couldn't note which words of Chief of Staff's are yours: ${e.message}`) }
 }
 // was: what it said before, when it was there: left as it was, it's still whoever's it was, and with any
 // of another's words left in it, it isn't yours alone (as a waiting message changed: queue.js edit).
 export function youWrote(req, what, text, was = null) {
   if (!origin.mine(origin.whose(req)) || typeof text !== 'string' || text === was) return
   if (was && !isYours(what, was) && origin.keeps(was, text)) return
-  const m = loadWrote()
+  const m = loadYours().wrote
   if (m.get(what) === sha(text)) return
   m.delete(what); m.set(what, sha(text))
-  while (m.size > WROTE_MAX) m.delete(m.keys().next().value)
-  try { fs.mkdirSync(path.dirname(WROTE_FILE()), { recursive: true, mode: 0o700 }); writeFileAtomic(WROTE_FILE(), JSON.stringify({ wrote: [...m] }), { mode: 0o600 }) } catch (e) { console.log(`Couldn't note that you wrote ${what}: ${e.message}`) }
+  saveYours()
 }
-export const isYours = (what, text) => loadWrote().get(what) === sha(text)
+export const isYours = (what, text) => loadYours().wrote.get(what) === sha(text)
+// A line as its agent's log has it and as it went in, alike: without what Chief of Staff is told with it,
+// the tags of a paste, its spaces, or how a picture attached is written.
+const lineKey = (text) => sha(withoutTold(unpaste(plainText(text))).replace(/\[Image: source: [^\]\n]+\]/g, '').replace(/\[Image #\d+\]|(?<=\s)(?:~|\.{0,2})\/\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, '[Image]').replace(/\s+/g, '')).slice(0, 32)
+export const sameLine = (a, b) => lineKey(a) === lineKey(b)
+// A line that went in to a Chief of Staff, by who it's from, in the ways its log may have it.
+export function wentIn(pane, from, ...texts) {
+  const m = loadYours()
+  const n = m.back.length
+  if (from === 'quoted') m.back = m.back.filter((x) => x.pane !== String(pane) || !texts.some((t) => origin.keeps(x.text, t)))
+  let more = m.back.length !== n
+  if (origin.mine(from)) for (const h of texts.filter(Boolean).map(lineKey)) { more ||= !m.said.has(h); m.said.delete(h); m.said.add(h) }
+  if (more) saveYours()
+}
+// at: when it went in, by its log (ms; asked for only when its words don't say).
+const isSaid = (text, at) => { const m = loadYours(); if (m.said.has(lineKey(text))) return true; const t = at(); return t > 0 && t < m.since }
+// Whether words that aren't known to be yours are in a line of yours: from the message it takes the place of...
+export const hasOthers = (was, at, text) => !isSaid(was, at) && origin.keeps(withoutTold(was), text)
+// ...from any in its log, taken up again from there (↑ in the message box, one being edited as the page was
+// closed, copied): 40 characters of it in a row, or all of one of 20 or more, that no line of yours there
+// says too (what Bridge AI puts with a task or an idea is in both). What an address or a path says is
+// left out: naming a file it was told of is yours.
+const PLACES = /(?:\b[a-z][a-z0-9+.-]*:\/\/|(?<![^\s"'(<`])(?:~|\.{0,2})\/|\b[a-z]:\\)\S+/gi
+const wordsOf = (text) => withoutTold(unpaste(plainText(text))).replace(PLACES, ' ').toLowerCase().replace(/\s+/g, ' ').trim()
+export function fromLog(messages, text) {
+  const now = wordsOf(text)
+  if (now.length < 20) return false
+  const runs = new Set()
+  for (let i = 0; i + 40 <= now.length; i++) runs.add(now.slice(i, i + 40))
+  const theirs = new Set(), mine = []
+  for (const m of messages) {
+    if (m.role !== 'user' || !m.text) continue
+    const was = wordsOf(m.text)
+    if (isSaid(m.text, () => Date.parse(m.ts) || 0)) mine.push(was)
+    else if (was.length >= 20 && was.length < 40) { if (now.includes(was)) theirs.add(was) }
+    else for (let i = 0; i + 40 <= was.length; i++) { const run = was.slice(i, i + 40); if (runs.has(run)) theirs.add(run) }
+  }
+  const yours = theirs.size ? mine.join('\n') : ''
+  return [...theirs].some((run) => !yours.includes(run))
+}
+// ...or from what came back to your message box.
+export const cameBack = (pane, text) => loadYours().back.some((x) => x.pane === String(pane) && Date.now() - x.at < BACK_MS && origin.keeps(x.text, text))
+export function givenBack(pane, text, at = () => 0) {
+  if (!String(text || '').trim() || isSaid(text, at)) return
+  const m = loadYours()
+  m.back = [...m.back.filter((x) => Date.now() - x.at < BACK_MS), { pane: String(pane), text: withoutTold(text).slice(0, 50_000), at: Date.now() }].slice(-20)
+  saveYours()
+}
 
 // ---------- Its turns ----------
 // (A Chief of Staff's pane: the fleet says so, or it runs in Chief of Staff's own folder.)
