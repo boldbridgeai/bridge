@@ -160,6 +160,11 @@ try {
     const late = await page(b, `${kit.url}/?agent=${encodeURIComponent(billing)}&file=README.md`, { before: (c) => c.addInitScript(() => addEventListener('cc-set-view', (e) => e.stopImmediatePropagation())) })
     ok(await late.p.locator('.beside .viewer .crumbs b', { hasText: 'README.md' }).waitFor({ timeout: 15000 }).then(() => true, () => false), 'a notification\'s link opens its file beside the chat, however late the agent\'s page is')
     await late.ctx.close()
+    // And with its Files left at a Place, whose list isn't here yet as the link opens.
+    const away = await page(b, `${kit.url}/?agent=${encodeURIComponent(billing)}&file=README.md`, { store: { 'cc-files-where': { [`here\nagent:${billing}`]: { place: 'not-here-yet', at: Date.now() } } } })
+    await away.p.locator('.beside .files-view').first().waitFor({ timeout: 15000 })
+    ok(await away.p.locator('.beside .viewer .crumbs b', { hasText: 'README.md' }).waitFor({ timeout: 10000 }).then(() => true, () => false), 'and with its Files left at a Place')
+    await away.ctx.close()
   })
 
   await part('narrow', async () => {

@@ -643,7 +643,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
     // (Studio had it already if it's there and Studio's to open: here, one looked for, or shown on purpose.)
     open(openPath.replace(/\/$/, ''), openPath.endsWith('/'), { here: true })
     onConsumed?.()
-  }, [openPath, pane]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [openPath, pane, placeId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onKey = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); setQuick(true) } }
     window.addEventListener('keydown', onKey)
