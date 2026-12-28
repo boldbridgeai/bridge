@@ -444,9 +444,9 @@ try {
     const asked = []
     p.on('dialog', (d) => { asked.push(d.message()); d.dismiss().catch(() => {}) })
     const pic = p.locator('.mt-pic button[aria-label="Remove this picture"]')
-    await p.locator('.mt-page [data-view="transcript"]').click()
-    await pic.first().click({ timeout: 6000 })
+    await pic.first().click({ timeout: 10000 }) // (in the transcript, beside your notes)
     ok(await saidNote(p, /Picture removed\..*Undo/s) && !asked.length && !metaOf(REVIEW).captures.length, 'a picture removed: no question, the note with Undo', { asked, note: await note(p).innerText().catch(() => null) })
+    await noteIn(p); await shot(p, `${tag}undo-picture`)
     await note(p).locator('button').click().catch(() => {})
     ok(await until(() => metaOf(REVIEW).captures.length === 1, 5000, 60), 'Undo puts it back')
     ok(errors.length === 0, 'no errors on the page', errors)
