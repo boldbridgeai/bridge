@@ -3,6 +3,7 @@ import Icon from '../Icon.jsx'
 import { api, BASE, onThisComputer } from '../../api.js'
 import PermissionFix from '../PermissionFix.jsx'
 import { clock } from './recording.jsx'
+import { useMedia } from '../layout.jsx'
 import { t, locale } from '../../i18n/index.js'
 
 // A meeting's Files tab: the files, links and emails that go with it (the deck linked in the
@@ -96,7 +97,7 @@ export function RecentFiles({ id, sug, onAdded, compact = false, onCheck, onLook
       {unasked.length > 0 && onLook && (
         <div className="mt-recent-look">
           <button type="button" className="btn small" disabled={looking} onClick={look}><Icon name="search" size={12} /> {looking ? t('Looking…') : unasked.length > 1 ? t('Look in Downloads and on the Desktop') : unasked[0] === 'Desktop' ? t('Look on the Desktop too') : t('Look in Downloads too')}</button>
-          {!compact && <span className="muted small">{t('For files you got for this meeting, like a resume or a deck. macOS asks once whether Bridge AI may look there.')}</span>}
+          {compact ? <span className="muted small">{t('For files you got for this meeting, so AI Assist can read them.')}</span> : <span className="muted small">{t('For files you got for this meeting, like a resume or a deck. macOS asks once whether Bridge AI may look there.')}</span>}
         </div>
       )}
       {!files.length && sug?.recentBlocked && !compact && <PermissionFix pane="files" folder={sug.recentBlocked} onCheck={onCheck}><p className="small">{t('To suggest files you downloaded for a meeting (a resume, a deck), Bridge AI needs to see your {folder} folder.', { folder: sug.recentBlocked })}</p></PermissionFix>}
@@ -107,6 +108,7 @@ export function RecentFiles({ id, sug, onAdded, compact = false, onCheck, onLook
 
 // Attach: a link or a file's path, files from a picker, and what Mail has about the meeting.
 function Attach({ id, onChange, onMsg }) {
+  const touch = useMedia('(pointer: coarse)') // (no keyboard over the page as it opens)
   const [text, setText] = useState('')
   const [sug, setSug] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -133,7 +135,7 @@ function Attach({ id, onChange, onMsg }) {
   return (
     <div className="mt-attach" aria-label={t('Add files, links or emails')}>
       <form className="mt-attach-row" onSubmit={add}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Paste a link, or a file's path")} aria-label={t("A link or a file's path")} autoFocus />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Paste a link, or a file's path")} aria-label={t("A link or a file's path")} autoFocus={!touch} />
         <button type="submit" className="btn small" disabled={busy || !text.trim()}>{t('Add')}</button>
       </form>
       <div className="mt-attach-row">

@@ -25,7 +25,7 @@
 .sm-doc hr { border: 0; border-top: 1px solid var(--line-2); margin: 16px 0; }
 .sm-table { margin: 4px 0 16px; overflow-x: auto; }
 .sm-table table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.45; }
-.sm-table th, .sm-table td { padding: 7px 10px; border: 1px solid var(--line-2); text-align: left; vertical-align: top; }
+.sm-table th, .sm-table td { overflow-wrap: break-word; padding: 7px 10px; border: 1px solid var(--line-2); text-align: left; vertical-align: top; }
 .sm-table th { background: var(--pane-2); font-weight: 600; }
 .sm-doc figure { margin: 14px 0 16px; }
 .sm-doc figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }

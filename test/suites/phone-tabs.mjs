@@ -415,7 +415,7 @@ try {
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
   }
-  await kit.api('/settings', { tools: { on: true }, trials: { 'slack-bot': true } }, 'PATCH')
+  await kit.you('/settings', { tools: { on: true }, trials: { 'slack-bot': true } }, 'PATCH')
 
   // ---------- as it looks ----------
   for (const width of [390, 320]) {

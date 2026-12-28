@@ -357,6 +357,18 @@ function asTranscript(messages) {
   return `The conversation so far:\n\n${text}Reply to the user's last message as the assistant. Answer with the reply only.`
 }
 
+// A provider's own sentences, whole ones up to 200 characters, without what's only for its support
+// desk (a request's id, its help center): "The server had an error while processing your request."
+const sentences = (msg) => {
+  let out = ''
+  for (const s of msg.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[^a-z])/)) {
+    if (/\brequest ID\b|help ?cent(er|re)|contact (us|support)|^\(?please include\b/i.test(s)) continue
+    if (`${out} ${s}`.length > 200) return out || `${s.slice(0, 197).replace(/\s+\S*$/, '')}…`
+    out = out ? `${out} ${s}` : s
+  }
+  return out
+}
+
 // Said wherever a model is used (a meeting's notes, AI Assist, Settings' Models for Each Task), so
 // in words for all of them: the chat agent adds its own /model to switch (chatagent.js).
 // What the provider said itself is the log's (detail: failures.js), and only words reach people: its
@@ -365,7 +377,7 @@ const failed = (who, status, body) => {
   const msg = String(body?.error?.message || body?.message || body?.Message || (typeof body?.error === 'string' ? body.error : '') || '').slice(0, 400)
   const more = { status, detail: `${who} (${status}): ${msg}` }
   const e = (text, failure) => Object.assign(new Error(text), more, { failure })
-  const words = msg && !rawIn(msg) ? msg.replace(/\s+/g, ' ').slice(0, 200) : ''
+  const words = msg && !rawIn(msg) ? sentences(msg) : ''
   const theirs = words ? ` (${words})` : ''
   if (status === 401 || status === 403) return e(`${who} turned the key down${theirs}. Check it in ${placeEn('providers')}.`, 'fail.model.key')
   if (unknownModel({ status, message: msg })) return e(`${who} doesn't know that model${theirs}. Pick another model.`, 'fail.model.unknown')

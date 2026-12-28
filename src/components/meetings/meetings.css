@@ -45,6 +45,11 @@ span.rec-dot { animation: none; }
 .mt-next { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
 .mt-next > div { display: grid; flex: 1; min-width: 0; }
 .mt-next b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* On a phone its name has the row, over two lines when it's long, with what to press under it. */
+.app.narrow .mt-next { flex-wrap: wrap; }
+.app.narrow .mt-next > div { flex-basis: calc(100% - 60px); }
+.app.narrow .mt-next b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.app.narrow .mt-next > .btn { flex: 1 1 0; justify-content: center; }
 .mt-empty.next { max-width: none; margin: 0; border-radius: var(--r-card); border: 1px dashed var(--line-2); }
 .mt-empty .next-t { max-width: 480px; gap: 6px; }
 .mt-search { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 13.5px var(--font); }
@@ -101,6 +106,10 @@ span.rec-dot { animation: none; }
 .rec-tick.sized { display: inline-block; contain: strict; height: 1lh; vertical-align: top; white-space: nowrap; }
 .mt-recstate { font-size: 12.5px; color: var(--ink-2); }
 .mt-grow { flex: 1; }
+/* The recording bar's buttons, together at its right end. */
+.mt-recacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.mt-recacts > .mt-screen-why, .mt-recacts > .mt-picking { flex-basis: 100%; order: 1; text-align: right; }
+@container (max-width: 820px) { .app:not(.narrow) .mt-recacts { gap: 6px; } .app:not(.narrow) .mt-recacts .btn.small { padding-inline: 7px; } }
 .mt-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
 .mt-meter i { width: 3px; border-radius: 2px; background: var(--line-2); }
 .mt-meter i:nth-child(1) { height: 5px; } .mt-meter i:nth-child(2) { height: 8px; } .mt-meter i:nth-child(3) { height: 11px; } .mt-meter i:nth-child(4) { height: 14px; } .mt-meter i:nth-child(5) { height: 16px; }
@@ -130,8 +139,16 @@ span.rec-dot { animation: none; }
    line's height, and the summary under them covered the second (its dropdowns couldn't be opened). */
 .mt-notes { overflow: auto; grid-auto-rows: max-content; }
 .mt-mine { min-height: 260px; height: 100%; resize: vertical; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--pane); color: var(--ink); font: 14px/1.6 var(--font); outline: none; }
-.mt-mine:focus { border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
+.mt-mynotes:not(.pinned) { display: flex; flex-direction: column; }
+.mt-mynotes:not(.pinned) > * { flex: none; }
+/* After the meeting, your notes fill their column and grow with what's in them, rather than
+   scrolling in a small box over an empty page. */
+.mt-mynotes:not(.pinned) > .mt-mine { flex: 1 0 auto; height: auto; resize: none; field-sizing: content; }
+/* (Its border says so: the ring around it was cut off at both sides by the column it's in.) */
+.mt-mine:is(:focus, :focus-visible) { outline: none; border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
 .mt-summary { padding: 4px 4px 8px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.mt-summary :is(th, td) { overflow-wrap: break-word; }
+.mt-summary a, .mt-a a { color: var(--accent); }
 .mt-summary h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin: 14px 0 4px; }
 .mt-summary ul { margin: 4px 0; padding-left: 20px; }
 .mt-summary input[type="checkbox"] { margin-right: 6px; }
@@ -544,7 +561,9 @@ html[data-theme="dark"] .float-card { --fc-them: #b98fe8; --fc-rec: #f2555a; box
 .mt-thide { padding: 0 6px; }
 
 /* What's on the screen: watched, and pictures of it in the transcript and the summary. */
-.mt-watching { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mt-watching { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); overflow: hidden; white-space: nowrap; }
+.mt-watching > svg { flex: none; }
+.mt-watching > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .btn.flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 .mt-pic { margin: 4px 0; border: 1px solid var(--line); border-radius: 10px; overflow: clip; background: var(--pane-2); }
 .mt-pic-img { display: block; width: 100%; padding: 0; border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); cursor: zoom-in; }
@@ -653,13 +672,19 @@ button.mt-when:hover { background: var(--pane-3); color: var(--ink); }
 span.mt-when { cursor: default; }
 .pane-sub .sub-where.mt-when { display: inline; max-width: none; }
 .mt-inline { height: 20px; padding: 0 6px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line-2)); background: var(--pane); color: var(--ink); font: 11.5px var(--font); outline: none; }
-.mt-people-in { width: 260px; }
-.mt-people, .mt-saved { max-width: 280px; font-family: var(--font); }
-/* Who stays readable; where it's saved gives way first. */
-.mt-view .pane-sub .mt-when, .mt-view .pane-sub .mt-people { flex: none; }
-.mt-view .pane-sub .mt-people { max-width: 170px; }
-.mt-view .pane-sub .mt-people > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-view .pane-sub .mt-saved { flex: 0 1 auto; min-width: 26px; }
+.mt-people-in { flex: 1 1 60px; min-width: 0; max-width: 260px; }
+.path-chip.mt-people, .path-chip.mt-saved { max-width: 280px; font-family: var(--font); }
+/* What there's no room for goes, whole: a chip with no room for its words is its icon alone (they
+   wrap out of sight), and one with no room for that isn't there, rather than cut by the edge. Who
+   was there has the room first, after what went wrong. */
+.mt-view .pane-sub { flex-wrap: wrap; align-content: flex-start; max-height: 20px; }
+.mt-view .pane-sub .mt-when { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-view .pane-sub > .path-chip { flex: 1 1 22px; flex-wrap: wrap; align-content: flex-start; max-width: max-content; overflow: hidden; }
+.mt-view .pane-sub > .path-chip > svg { flex: none; margin-block: 4px; }
+.mt-view .pane-sub > .path-chip > span { flex: 1 1 40px; line-height: 18px; }
+.mt-view .pane-sub > .path-chip.mt-people { flex-grow: 20; }
+.mt-view .pane-sub > .path-chip.warn { flex-grow: 400; }
+.mt-view .pane-sub > .path-chip.mt-people > span { max-width: 150px; }
 /* The combined meeting it's part of, and how many are in one: never squeezed to nothing (WebKit
    gave the name no width at all beside the chips that don't shrink). */
 .mt-view .pane-sub .mt-partof-chip, .mt-view .pane-sub .mt-nparts { flex: none; max-width: 170px; }
@@ -704,14 +729,13 @@ span.mt-when { cursor: default; }
 .mt-file-where { font: 11px var(--font-mono); color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mt-file.gone .mt-file-name { text-decoration: line-through; color: var(--ink-3); }
 .mt-file.gone .mt-file-where { color: var(--critical); font-family: var(--font); }
-@container (max-width: 560px) {
-  .mt-view .pane-sub .mt-people { flex: 0 1 auto; min-width: 0; }
-  .mt-people-in { width: 160px; }
-}
 /* The views by their icons once the meeting's name would be squeezed out (Meetings.jsx tight), as
    styles.css does for every pane below 880 px. */
 .mt-view.tight > .pane-head .seg span { display: none; }
 .mt-view.tight > .pane-head .seg button { padding: 0 8px; }
+/* Narrower still: Resume recording by its icon, so the meeting's name can be read. */
+.mt-resume-short, .mt-view.tighter > .pane-head .mt-resume-lbl { display: none; }
+.mt-view.tighter:not(.tight) > .pane-head .mt-resume-short { display: inline; }
 
 /* Transcribe a file or a folder (TranscribeFiles.jsx): the lines of the files going and done, the
    dialog's list of names, and the sign while audio or video is dragged over the window. */
@@ -887,7 +911,7 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 /* AI Assist: its switch, Suggest now, and the suggestions, newest first. */
 .mt-assist { display: grid; gap: 10px; align-content: start; }
 .mt-assist-on { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-.mt-assist-list { display: grid; gap: 6px; }
+.mt-assist-list { display: grid; gap: 6px; container-type: inline-size; }
 /* How often (Low, Medium, High) and the sort, on a row under Assist's header. */
 .mt-assist-opts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .mt-assist-level, .mt-assist-sort { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
@@ -903,6 +927,14 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-tip-text small { font-size: 11.5px; line-height: 1.35; }
 .mt-tip .mt-t { padding-top: 2px; }
 .mt-tip-acts { display: inline-flex; gap: 2px; }
+/* A narrow column (your notes beside it): what it is and its buttons over the words, not beside them. */
+@container (max-width: 460px) {
+  .mt-assist-list > .mt-tip { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "kind time acts" "text text text"; align-items: center; row-gap: 2px; }
+  .mt-assist-list > .mt-tip > .mt-tip-kind { grid-area: kind; padding-top: 0; }
+  .mt-assist-list > .mt-tip > .mt-t { grid-area: time; padding-top: 0; }
+  .mt-assist-list > .mt-tip > .mt-tip-text { grid-area: text; }
+  .mt-assist-list > .mt-tip > :last-child { grid-area: acts; }
+}
 /* An answer to a question raised (Answers in AI Assist): the question as asked, the answer, and
    where it's from, the model's own knowledge set apart from yours. */
 .mt-tip.k-answer .mt-tip-kind { color: var(--ai); }
@@ -938,6 +970,7 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 @media (max-width: 760px) {
   /* As tall as your notes and at least 300px of what's under them; the page scrolls for the rest. */
   .mt-cols.pinned { grid-template-rows: auto minmax(300px, 1fr); gap: 14px; min-height: auto; }
+  .mt-cols.pinned > .mt-transcript { max-height: max(300px, 64dvh); } /* its lines scroll in it, the last ones in view as they come */
   .mt-mynotes.pinned { grid-template-rows: none; min-height: auto; overflow: visible; }
   .mt-mynotes.pinned .mt-mine { min-height: 132px; height: 132px; resize: vertical; }
   .mt-mynotes-name { font-size: 15px; }
@@ -953,7 +986,7 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 /* AI Assist's live board (board.jsx): its four lists side by side where there's room, one under the
    other on a phone; a suggestion dashed in AI Assist's colour with the wand, as on the board. */
 .mt-board-where { margin: -4px 0 0; }
-.mt-board-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; align-items: start; }
+.mt-board-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 10px; align-items: start; }
 .mt-bpart { display: grid; gap: 6px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); min-width: 0; }
 .mt-bpart h5 { margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--ink-2); }
 .mt-bpart > p { margin: 0; }
@@ -967,8 +1000,9 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-bitem .mt-t { padding-top: 2px; }
 .mt-bitem-kept { padding-top: 2px; }
 .mt-board-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.app.narrow .mt-board-foot > .muted { flex-basis: 100%; }
 .mt-board-link { margin-top: 8px; }
-.mt-board-link > .small { flex: 1 1 160px; min-width: 0; }
+.mt-board-link > span.small { flex: 1 1 160px; min-width: 0; }
 .app.narrow .mt-bitem .ghost-btn { height: 40px; min-width: 40px; }
 
 /* Under the summary's action items: sending them to the Chief of Staff, and what it does with them. */
@@ -1040,7 +1074,8 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-since-head .rot { transform: rotate(90deg); }
 .mt-since-body { display: grid; gap: 6px; padding: 0 12px 10px; }
 .mt-since-body p { margin: 0; }
-.mt-since-body ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+/* (Many, as after a daily scrum: they scroll here, and the meeting stays on the page.) */
+.mt-since-body ul { display: grid; gap: 6px; max-height: min(220px, 32dvh); margin: 0; padding: 0; overflow: auto; list-style: none; }
 .mt-since-item { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .mt-since-item > svg { margin-top: 4px; }
 .mt-since-item > div { display: grid; gap: 2px; min-width: 0; }
@@ -1277,9 +1312,11 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-cols, .app.narrow .mt-cols.sized { grid-template-columns: minmax(0, 1fr); }
 .app.narrow .mt-transcript { border-left: 0; padding-left: 0; }
 .app.narrow .mt-cols.pinned { grid-template-rows: auto minmax(300px, 1fr); gap: 14px; min-height: auto; }
+.app.narrow .mt-cols.pinned > .mt-transcript { max-height: max(300px, 64dvh); }
 .app.narrow .mt-mynotes.pinned { grid-template-rows: none; min-height: auto; overflow: visible; }
 .app.narrow .mt-mynotes.pinned .mt-mine { min-height: 132px; height: 132px; resize: vertical; }
 .app.narrow .mt-mynotes-name { font-size: 15px; }
+.app.narrow .mt-mynotes-name small { display: none; } /* so its template and Copy stay beside it */
 .app.narrow .mt-start-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .app.narrow .mt-start-why { margin-left: 0; }
 
