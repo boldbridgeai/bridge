@@ -374,13 +374,13 @@ try {
 
   await part('taken up again from its log', async () => {
     // (↑ in the message box, or one being edited as the page was closed.)
-    await kit.api(`${to()}/prompt`, { text: 'The report on hotels is in /Users/sam/Documents/offsite/hotels in lisbon for the whole team.md now. [playbook Taken up again]' })
+    await kit.api(`${to()}/prompt`, { text: 'The report on hotels is in /Users/you/Documents/offsite/hotels in lisbon for the whole team.md now. [playbook Taken up again]' })
     await heard('The report on hotels')
     await rested(); await clear()
-    await you(`${to()}/prompt`, { text: 'Hello. The report on hotels is in /Users/sam/Documents/offsite/hotels in lisbon for the whole team.md now. [playbook Taken up again] Thanks.' })
+    await you(`${to()}/prompt`, { text: 'Hello. The report on hotels is in /Users/you/Documents/offsite/hotels in lisbon for the whole team.md now. [playbook Taken up again] Thanks.' })
     const line = await heard('Taken up again] Thanks.')
     ok(await noted('Taken up again') === 'waits' && told.test(line), 'a program\'s message sent again by you from there, changed: not yours alone', line)
-    await you(`${to()}/prompt`, { text: 'Read /Users/sam/Documents/offsite/hotels in lisbon for the whole team.md, and pick one. [playbook Pick one hotel]' })
+    await you(`${to()}/prompt`, { text: 'Read /Users/you/Documents/offsite/hotels in lisbon for the whole team.md, and pick one. [playbook Pick one hotel]' })
     const mine = await heard('Pick one hotel')
     ok(await noted('Pick one hotel') === 'kept' && !told.test(mine), 'a file it named, in words of yours: yours', mine)
     await you(`${to()}/prompt`, { text: 'Pick one with a pool, and tell me which. [playbook One with a pool]' })
