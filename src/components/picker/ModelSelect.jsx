@@ -3,11 +3,21 @@ import Icon from '../Icon.jsx'
 import ProviderIcon, { AgentIcon } from '../settings/ProviderIcon.jsx'
 import { SelectOpen } from '../../lazy.jsx'
 import { openSettings } from '../SignIn.jsx'
+import { openModels } from '../models/open.js'
 import { agentRows, chatRows, modelLabel, rowOf } from '../../models.js'
 import { effortNote } from '../../recommended.js'
 import { levelName, levelShort } from './LaunchPicker.jsx'
 import { t } from '../../i18n/index.js'
 import './modelSelect.css'
+
+// Under the models you can use now: where to get another (a key, a sign-in, or an open model to
+// download). here: only ones on this computer are wanted.
+const AddOne = ({ close, here }) => (
+  <>
+    {!here && <button type="button" className="mpk-add" data-add-model onClick={() => { close(); openSettings('providers') }}><Icon name="key" size={15} /><span>{t('Add a key or sign in')}</span></button>}
+    <button type="button" className="mpk-add" onClick={() => { close(); openModels() }}><Icon name="laptop" size={15} /><span>{t('More open models')}</span></button>
+  </>
+)
 
 // Where only a model is picked (Settings, meetings, Studio, a board): a field like the ones beside it,
 // and the model picker's list behind it (ModelPicker.jsx), a provider at a time, searchable, each
@@ -20,12 +30,14 @@ import './modelSelect.css'
 // rows        any others: { id, name, group: { id, label }, sub, note, off, mark: { kind } | { provider } }
 // tops        rows over the list that aren't a model: { id: '', name: 'Automatic', sub }; with now, the
 //             model it stands for, named in the field too
+// addKey      whether the way to add a key, a sign-in or an open model is under them (with items, it is);
+//             'here': only an open model
 // typed       a model that isn't listed can be named; find(q): more by name, from the server
 // says        what the field says for nothing picked; name: what it says instead of the model's name
 // icon        its provider's icon in the field
 // effort      its effort, as a row under the models and beside the name: { levels, value ('' for its own),
 //             onChange(level or ''), own: what its own is called }; no row for a model without levels
-export default function ModelSelect({ value = '', onChange, items, kind = null, info = null, rows: own = null, tops = [], effort = null, typed = false, find = null, label, says = null, name = null, icon = false, className = '', disabled = false, title = null, id, placeholder = null, more = null, none = null, onOpen = null, ...rest }) {
+export default function ModelSelect({ value = '', onChange, items, kind = null, info = null, rows: own = null, tops = [], effort = null, typed = false, find = null, label, says = null, name = null, icon = false, className = '', disabled = false, title = null, id, placeholder = null, more = null, addKey = null, none = null, onOpen = null, ...rest }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef(null)
   const [held, setHeld] = useState({})
@@ -40,8 +52,8 @@ export default function ModelSelect({ value = '', onChange, items, kind = null, 
   const rows = useMemo(() => {
     if (own) return own.map((r) => ({ ids: [r.id], search: [r.name, r.id, r.group?.label, r.sub].filter(Boolean).join(' ').toLowerCase(), ...r }))
     if (kind) return info ? agentRows(kind, info, [v].filter(Boolean)) : null
-    return items ? chatRows(items) : null
-  }, [own, kind, info, items, kind ? v : null]) // eslint-disable-line react-hooks/exhaustive-deps
+    return items ? chatRows(items, [v]) : null
+  }, [own, kind, info, items, v]) // eslint-disable-line react-hooks/exhaustive-deps
   const top = over.find((x) => x.id === v)
   const row = top || (rows && v ? rowOf(rows, v) : null)
   const says1 = name || (top?.now ? t('{name} ({model})', { name: top.name, model: top.now }) : row?.name) || (v ? modelLabel(v.replace(/^[a-z][\w-]*:(?=.)/i, ''), info?.labels) : says || t('Pick a model…'))
@@ -57,7 +69,7 @@ export default function ModelSelect({ value = '', onChange, items, kind = null, 
       act: level ? <button type="button" className="link-btn small" onClick={() => setLevel('')}>{t('Use the usual one')}</button> : null,
     } : null,
     key: 'models', label: label || t('Models'), rows: rows && v && !row && !typed ? [{ id: v, name: says1, ids: [v], search: says1.toLowerCase(), note: t('Not available now') }, ...rows] : rows,
-    top: over, on: v, pick, typed, find: find && ((q) => find(q).then((list) => chatRows(list))), more,
+    top: over, on: v, pick, typed, find: find && ((q) => find(q).then((list) => chatRows(list))), more: more || (addKey ?? !!items ? <AddOne close={close} here={addKey === 'here'} /> : null),
     none: rows && !rows.length && !typed && !v && !over.length ? none || <><p>{t('No model yet. Add an API key, or use one on this computer.')}</p><button type="button" className="btn small" onClick={() => { close(); openSettings('providers') }}>{t('Add an API Key')}</button></> : null,
   }
   return (

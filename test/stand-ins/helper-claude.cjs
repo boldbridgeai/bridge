@@ -321,7 +321,8 @@ const usage = () => {
   const n = compacted ? compacted.tokens : sizeNow()
   return { input_tokens: 12, cache_creation_input_tokens: 400, cache_read_input_tokens: Math.max(0, n - 600), output_tokens: 188, service_tier: 'standard' }
 }
-const reply = (text) => w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }], usage: usage() } })
+// (end: its reply is done, which Claude Code logs with it.)
+const reply = (text, end = false) => w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }], stop_reason: end ? 'end_turn' : null, usage: usage() } })
 const tool = (name, input) => w({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${Math.random().toString(36).slice(2, 8)}`, name, input }] } })
 
 const rule = '─'.repeat(60)
@@ -668,7 +669,7 @@ function answerTurn(text) {
     const hand = (/reply with HAND TO and that bot's name/.test(text) || /reply with HAND TO and that bot's name/.test(opening)) && /\[hand ([^\]]+)\]/.exec(q)
     const answer = hand ? `HAND TO ${hand[1]}` : /\[noanswer\]/.test(q) ? 'NO ANSWER\nNothing in this folder says.' : /\[notforme\]/.test(q) ? 'NOT FOR ME' : [[...out, a ? a[1] : 'Here is what I found.', ...(sign ? [sign] : [])].join(' ') + long, ...files, ...remember, ...pointing, ...(attachLines.length ? [attachLines.join('\n')] : [])].join('\n\n')
     said = answer
-    reply(answer)
+    reply(answer, true)
     state = 'idle'
     draw()
   }, wait * 1000)

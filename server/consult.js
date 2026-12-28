@@ -198,7 +198,7 @@ export async function localModel(model) {
   return (await chat()).localModel(want).catch(() => null)
 }
 // How it reads: "qwen3.5:4b (Ollama, on this computer)", and why it isn't the one picked.
-const localRoute = (m) => `${m.label} (${m.provider})${m.missing ? `; ${m.missing.replace(/^\w+:/, '')} isn't running` : ''}`
+const localRoute = (m) => `${m.label} (${m.builtin ? 'on this computer' : m.provider})${m.missing ? `; ${m.missing.replace(/^\w+:/, '')} isn't running` : ''}`
 
 // Qwen and DeepSeek only when Show more models is on (labs.js).
 const hiddenConsultant = (c) => (c.cli && hiddenAgent(c.cli)) || (c.api && hiddenProvider(c.api))

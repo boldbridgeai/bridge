@@ -29,10 +29,12 @@ import { fileURLToPath } from 'node:url'
 import { DATA, dataFile, writeFileAtomic, IS_WIN } from './paths.js'
 import * as projMemory from './projmemory.js'
 import * as origin from './runtime/origin.js'
-import { usedPaths, callsSince, answeredSince } from './transcripts.js'
+import { usedPaths, callsSince, turnIn } from './transcripts.js'
 import { madeAgain, commandOf } from './madeagain.js'
 import { clean } from './meetitems.js'
 import { reviewAdapter } from './botmemory.js'
+import { plainText, unpaste } from '../shared/plaintext.js'
+import { withoutTold } from '../shared/chieftold.js'
 import { projectAt } from './agentnote.js'
 import { asidesOf } from './chief.js'
 
@@ -41,7 +43,7 @@ let o = {
   cfg: {}, chiefDir: null, you: () => 'the user', fleet: async () => ({ agents: [] }), agentOf: async () => null, computer: () => true,
   bots: () => [], botMemory: null, botsOn: () => false, skillHomes: () => [], vault: () => null, changed: () => {}, wasRunning: () => false,
 }
-export function configure(opts = {}) { o = { ...o, ...opts }; loadKept() }
+export function configure(opts = {}) { o = { ...o, ...opts }; if (loadKept()) loadYours() }
 
 // ---------- Who's proposing ----------
 // The Chief of Staff's turn, as the guard below has it (turns): the pane of the thread it says it's in
@@ -52,7 +54,7 @@ async function chiefTurnOf(thread) {
   const chiefs = (f?.agents || []).filter((a) => a.chief)
   const mate = thread ? chiefs.find((a) => a.thread?.id === String(thread)) : null
   if (!mate) return { attended: false, thread: null }
-  const others = chiefs.filter((a) => a !== mate && a.status === 'working' && !yourTurn(a.paneId))
+  const others = chiefs.filter((a) => a !== mate && ((a.status === 'working' && !yourTurn(a.paneId)) || othersOn(a.paneId, a)))
   return { attended: yourTurn(mate.paneId) && !others.length, thread: mate.thread?.id || null, pane: mate.paneId }
 }
 // A helper's scope: its role's memory (to: role) or its project's; never another's.
@@ -244,8 +246,11 @@ export function harness(pid) {
 // tell you from a program by. There nothing is put back: what isn't known to be the Chief's or yours
 // from Bridge AI's page is listed, and stays in the file until you say.
 //
-// A turn no person sent is one whose line wasn't a person's, and one with no line at all (a command
-// it left running finished, Bridge AI started again meanwhile). A person's line in a thread at work on
+// A turn no person sent is one whose line wasn't a person's, one with no line at all (a command it left
+// running finished, Bridge AI started again meanwhile), and what's left of one of yours once its agent is
+// told, in the middle of it, that a command from before it is over (transcripts.js turnIn). A turn is over
+// when its thread is at rest on its screen and, where its log says when a reply is done (Claude Code's and
+// Codex's), in its log too: a terminal made small doesn't show it at work. A person's line in a thread at work on
 // one (Send Now, or typed in its terminal) goes in at once and is answered, and doesn't make the rest of
 // it theirs: until that Chief is next at rest, what it was sent before may be what it's doing (othersOn).
 // It's told so with the line (shared/chieftold.js). Project memory's rules go by the same turns
@@ -275,6 +280,7 @@ const lost = new Set() // files whose copy is gone (kept.json deleted while Brid
 const own = new Set() // the ledger's lines the Chief wrote itself, by their hashes
 const past = Object.fromEntries(NAMES.map((n) => [n, []])) // each text you had, by its hash, the last 50
 const turns = new Map() // a Chief of Staff's pane -> its turn: { from: 'person' | 'bridge', page, at, base, seen, over, agent }
+const ended = new Map() // the same -> whether its last turn, over now, was yours to its end
 const going = new Map() // a pane a line is going in to -> when that began
 const doubt = new Map() // a file changed on a turn of yours, not in its log yet -> since when
 const empty = new Map() // a file with nothing in it all at once -> since when
@@ -558,33 +564,101 @@ export function waiting() {
   return NAMES.filter((k) => files.has(k))
 }
 
-// ---------- Words of yours that Bridge AI sends later ----------
-// A task's title and what it waits on you for, and an idea: put in a line of yours to Chief of Staff when
-// you answer the task or press Send. Each may be a program's by then, or somebody's that Chief of Staff
-// copied there, so what you last wrote yourself is kept (its hash, by what it is), and the line is yours
-// alone only while they still say that (index.js, origin.js withOthers). Held in memory while Bridge AI
-// runs, as the copies above are.
-const WROTE_FILE = () => dataFile('agents', 'chief', 'yours.json')
+// ---------- Words of yours, known again ----------
+// What goes in to Chief of Staff with your words may be a program's by then, or somebody's that Chief of
+// Staff copied, so what's yours is kept (yours.json: hashes, none of it readable there but what came back
+// to your message box), and a line is yours alone only while its words are known to be (index.js, origin.js
+// withOthers). Held in memory while Bridge AI runs, as the copies above are.
+//   wrote: a task's title and what it waits on you for, and an idea, by what it is: as you last wrote it.
+//   said: each line that went in to a Chief of Staff as yours. One changed and sent again in its place
+//     (Edit in Chat) is yours alone when it's one of these, or went in before Bridge AI kept them (since),
+//     when nothing says whose it was. Any other's may be anybody's.
+//   back: what came back to your message box and isn't known to be yours (a reply undone, whose message is
+//     offered to edit and send again; a program's waiting message changed as it went; words a program had
+//     left in Chief of Staff's box): your next line with any of it isn't yours alone, for a day.
+const YOURS_FILE = () => dataFile('agents', 'chief', 'yours.json')
 const WROTE_MAX = 2000
-let wrote = null // 'task 4 title' -> the hash of it as you wrote it
-function loadWrote() {
-  if (wrote) return wrote
-  wrote = new Map()
-  try { for (const [k, h] of JSON.parse(fs.readFileSync(WROTE_FILE(), 'utf8')).wrote) if (typeof k === 'string' && /^[a-f0-9]{64}$/.test(h)) wrote.set(k, h) } catch { /* none yet */ }
-  return wrote
+const SAID_MAX = 4000
+const BACK_MS = 24 * 60 * 60_000
+let ours = null // { wrote: Map (what -> hash), said: Set (hashes), back: [{ pane, text, at }], since }
+function loadYours() {
+  if (ours) return ours
+  let j = null
+  try { j = JSON.parse(fs.readFileSync(YOURS_FILE(), 'utf8')) } catch { /* none yet */ }
+  const list = (v) => (Array.isArray(v) ? v : [])
+  ours = {
+    wrote: new Map(list(j?.wrote).filter((x) => typeof x?.[0] === 'string' && /^[a-f0-9]{64}$/.test(x[1]))),
+    said: new Set(list(j?.said).filter((h) => /^[a-f0-9]{32}$/.test(h))),
+    back: list(j?.back).filter((x) => typeof x?.text === 'string' && x.at > 0),
+    since: j?.since > 0 ? j.since : 0,
+  }
+  if (!ours.since) { ours.since = Date.now(); saveYours() }
+  return ours
+}
+function saveYours() {
+  const { wrote, said, back, since } = ours
+  while (wrote.size > WROTE_MAX) wrote.delete(wrote.keys().next().value)
+  while (said.size > SAID_MAX) said.delete(said.values().next().value)
+  try { fs.mkdirSync(path.dirname(YOURS_FILE()), { recursive: true, mode: 0o700 }); writeFileAtomic(YOURS_FILE(), JSON.stringify({ since, wrote: [...wrote], said: [...said], back }), { mode: 0o600 }) } catch (e) { console.log(`Couldn't note which words of Chief of Staff's are yours: ${e.message}`) }
 }
 // was: what it said before, when it was there: left as it was, it's still whoever's it was, and with any
 // of another's words left in it, it isn't yours alone (as a waiting message changed: queue.js edit).
 export function youWrote(req, what, text, was = null) {
   if (!origin.mine(origin.whose(req)) || typeof text !== 'string' || text === was) return
   if (was && !isYours(what, was) && origin.keeps(was, text)) return
-  const m = loadWrote()
+  const m = loadYours().wrote
   if (m.get(what) === sha(text)) return
   m.delete(what); m.set(what, sha(text))
-  while (m.size > WROTE_MAX) m.delete(m.keys().next().value)
-  try { fs.mkdirSync(path.dirname(WROTE_FILE()), { recursive: true, mode: 0o700 }); writeFileAtomic(WROTE_FILE(), JSON.stringify({ wrote: [...m] }), { mode: 0o600 }) } catch (e) { console.log(`Couldn't note that you wrote ${what}: ${e.message}`) }
+  saveYours()
 }
-export const isYours = (what, text) => loadWrote().get(what) === sha(text)
+export const isYours = (what, text) => loadYours().wrote.get(what) === sha(text)
+// A line as its agent's log has it and as it went in, alike: without what Chief of Staff is told with it,
+// the tags of a paste, its spaces, or how a picture attached is written.
+const lineKey = (text) => sha(withoutTold(unpaste(plainText(text))).replace(/\[Image: source: [^\]\n]+\]/g, '').replace(/\[Image #\d+\]|(?<=\s)(?:~|\.{0,2})\/\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, '[Image]').replace(/\s+/g, '')).slice(0, 32)
+export const sameLine = (a, b) => lineKey(a) === lineKey(b)
+// A line that went in to a Chief of Staff, by who it's from, in the ways its log may have it.
+export function wentIn(pane, from, ...texts) {
+  const m = loadYours()
+  const n = m.back.length
+  if (from === 'quoted') m.back = m.back.filter((x) => x.pane !== String(pane) || !texts.some((t) => origin.keeps(x.text, t)))
+  let more = m.back.length !== n
+  if (origin.mine(from)) for (const h of texts.filter(Boolean).map(lineKey)) { more ||= !m.said.has(h); m.said.delete(h); m.said.add(h) }
+  if (more) saveYours()
+}
+// at: when it went in, by its log (ms; asked for only when its words don't say).
+const isSaid = (text, at) => { const m = loadYours(); if (m.said.has(lineKey(text))) return true; const t = at(); return t > 0 && t < m.since }
+// Whether words that aren't known to be yours are in a line of yours: from the message it takes the place of...
+export const hasOthers = (was, at, text) => !isSaid(was, at) && origin.keeps(withoutTold(was), text)
+// ...from any in its log, taken up again from there (↑ in the message box, one being edited as the page was
+// closed, copied): 40 characters of it in a row, or all of one of 20 or more, that no line of yours there
+// says too (what Bridge AI puts with a task or an idea is in both). What an address or a path says is
+// left out: naming a file it was told of is yours.
+const PLACES = /(?:\b[a-z][a-z0-9+.-]*:\/\/|(?<![^\s"'(<`])(?:~|\.{0,2})\/|\b[a-z]:\\)\S+/gi
+const wordsOf = (text) => withoutTold(unpaste(plainText(text))).replace(PLACES, ' ').toLowerCase().replace(/\s+/g, ' ').trim()
+export function fromLog(messages, text) {
+  const now = wordsOf(text)
+  if (now.length < 20) return false
+  const runs = new Set()
+  for (let i = 0; i + 40 <= now.length; i++) runs.add(now.slice(i, i + 40))
+  const theirs = new Set(), mine = []
+  for (const m of messages) {
+    if (m.role !== 'user' || !m.text) continue
+    const was = wordsOf(m.text)
+    if (isSaid(m.text, () => Date.parse(m.ts) || 0)) mine.push(was)
+    else if (was.length >= 20 && was.length < 40) { if (now.includes(was)) theirs.add(was) }
+    else for (let i = 0; i + 40 <= was.length; i++) { const run = was.slice(i, i + 40); if (runs.has(run)) theirs.add(run) }
+  }
+  const yours = theirs.size ? mine.join('\n') : ''
+  return [...theirs].some((run) => !yours.includes(run))
+}
+// ...or from what came back to your message box.
+export const cameBack = (pane, text) => loadYours().back.some((x) => x.pane === String(pane) && Date.now() - x.at < BACK_MS && origin.keeps(x.text, text))
+export function givenBack(pane, text, at = () => 0) {
+  if (!String(text || '').trim() || isSaid(text, at)) return
+  const m = loadYours()
+  m.back = [...m.back.filter((x) => Date.now() - x.at < BACK_MS), { pane: String(pane), text: withoutTold(text).slice(0, 50_000), at: Date.now() }].slice(-20)
+  saveYours()
+}
 
 // ---------- Its turns ----------
 // (A Chief of Staff's pane: the fleet says so, or it runs in Chief of Staff's own folder.)
@@ -605,22 +679,43 @@ function know(pane) {
 // (page: your line came from Bridge AI's own page where there's no app, which project memory doesn't
 // take as you: origin.js.)
 const turnOf = (from, at, agent, page = false) => ({ from, page, at, agent, base: { ...kept }, seen: false, over: null })
-const atWork = (from) => [...turns.values()].some((t) => t.from === from)
-const yourTurn = (pane) => { const t = turns.get(String(pane)); return t?.from === 'person' && !t.page }
-// Whether a Chief of Staff is still at work on something no person sent, as a line of yours is about to
-// go in: on such a turn, or on nothing that went in to it. One just begun may not show as working yet
-// (over: seen at rest after it, or never seen at work for SETTLE_MS), unless its own log has its answer:
-// a short one is over between two looks.
+const atWork = (from) => [...turns.values()].some((t) => (isYour(t) ? 'person' : 'bridge') === from)
+// How a turn stands by its agent's own log (transcripts.js turnIn), and whose what it's doing now is: one
+// of yours is, until it's told something from before it.
+const inLog = (a, at) => { try { return turnIn(a || {}, at, { started: o.startedAt?.(a?.paneId) || 0 }) } catch { return { state: null, others: false } } }
+const isYour = (t, a = t.agent) => t.from === 'person' && !inLog(a, t.at).others
+const yourTurn = (pane) => { const t = turns.get(String(pane)); return !!t && !t.page && isYour(t) }
 const isBusy = (a) => a?.status === 'working' || a?.status === 'blocked'
+// Whether an agent is still on a turn: at work on its screen, or by its log. Where its log doesn't say, its
+// screen does: a turn never seen at work is given SETTLE_MS to begin, and one no person sent isn't over by
+// a screen too small to show it at work (short: runtime/builtin.js).
+function stillOn(t, a) {
+  if (a?.gone) return false
+  if (isBusy(a)) return true
+  const { state } = inLog(a, t.at)
+  if (state === 'work' || state === 'end') return state === 'work'
+  return (t.from === 'bridge' && !!a?.short) || (!t.seen && Date.now() - t.at <= SETTLE_MS)
+}
+// Whether what a Chief of Staff was last at isn't known to be yours, which "Continue" goes on with. With
+// nothing seen of that since Bridge AI started, by the last line in its log: last() is { text, at }.
+export function wasOthers(pane, last = () => null) {
+  const t = turns.get(String(pane))
+  const was = t ? isYour(t) : ended.get(String(pane))
+  if (was != null) return !was
+  const l = last()
+  return !!l && (withoutTold(l.text) !== l.text || !isSaid(l.text, () => l.at))
+}
+// ...and on one that nothing went in for, so far as it's known.
+const onItsOwn = (a) => isBusy(a) || (!a?.gone && inLog(a, Infinity).state === 'work')
+// Whether a Chief of Staff is still at work on something no person sent, as a line of yours is about to
+// go in: on such a turn, or on nothing that went in to it.
 function othersOn(pane, agent) {
   if (!isChief(pane, agent)) return false
   const t = turns.get(pane)
   // (On nothing that went in to it: by its terminal, not by a question of Codex's still open, asks.js.)
-  if (!t) return isBusy({ status: agent?.asking?.status || agent?.status })
-  if (t.from !== 'bridge') return false
-  if (isBusy(agent?.status ? agent : t.agent)) return true
-  if (!t.over && !t.seen) try { t.seen = answeredSince(agent?.sessionId ? agent : t.agent || {}, t.at) } catch { /* its log can't be read: not known to be over */ }
-  return !t.over && !t.seen
+  if (!t) return onItsOwn({ ...agent, status: agent?.asking?.status || agent?.status })
+  const a = agent?.status && agent.sessionId ? agent : { ...t.agent, ...agent, sessionId: agent?.sessionId || t.agent?.sessionId, kind: agent?.kind || t.agent?.kind, cwd: agent?.cwd || t.agent?.cwd }
+  return !isYour(t, a) && stillOn(t, a)
 }
 origin.useTurns((pane, agent) => { try { return !!loadKept() && othersOn(pane, agent) } catch { return false } })
 // (Each line says which pane it went to, with that agent, or at a start with its folder: a pane that
@@ -648,7 +743,7 @@ origin.onSubmit((pane, rec, agent) => {
   // turn, still not yours.)
   if (rec.from === 'mid' && was?.from === 'bridge') { was.agent = who; was.over = null; return }
   // (Another line of yours, or your answer to what it asks, on a turn of yours at work: the same turn.)
-  if (from === 'person' && was?.from === 'person' && !was.over) { was.agent = who; was.page ||= rec.from === 'page'; return }
+  if (from === 'person' && was && isYour(was, who) && !was.over) { was.agent = who; was.page ||= rec.from === 'page'; return }
   // (From just before it was typed, since what it starts may be in the log by now; but not what a turn
   // no person sent was still doing then, if that one wasn't over.)
   const at = began && (was?.from !== 'bridge' || was.over) && Date.now() - began < 60_000 ? began : rec.at
@@ -656,8 +751,8 @@ origin.onSubmit((pane, rec, agent) => {
 })
 // Whether there's something to look for: index.js looks at the fleet meanwhile, a page open or not.
 export const watching = () => telling.size > 0 || empty.size > 0 || turns.size > 0 || doubt.size > 0 || going.size > 0 || quiet.size > 0
-// Each look at the fleet (index.js): a turn is over once its thread is no longer at work; a thread
-// at work on nothing that went in to it is on a turn no person sent.
+// Each look at the fleet (index.js): a turn is over once its thread is no longer at work (stillOn); a
+// thread at work on nothing that went in to it is on a turn no person sent.
 export function observe(f) {
   if (!loadKept()) return
   if (keptSig !== sigOf(KEPT_FILE())) saveKept() // (changed or deleted while it runs: written again)
@@ -665,15 +760,16 @@ export function observe(f) {
   for (const a of chiefs) {
     know(a.paneId)
     if (a.restarting) continue
-    const busy = isBusy(a)
     let t = turns.get(a.paneId)
     if (!t) {
-      if (!busy || going.has(a.paneId)) continue
+      if (going.has(a.paneId) || !onItsOwn(a)) continue
       t = turnOf('bridge', Date.now(), a)
       turns.set(a.paneId, t)
     }
     t.agent = a
-    if (busy) { t.seen = true; t.over = null } else if (t.seen || Date.now() - t.at > SETTLE_MS) t.over ||= Date.now()
+    if (isBusy(a)) t.seen = true
+    if (stillOn(t, a)) t.over = null
+    else t.over ||= Date.now()
   }
   for (const [pane, at] of going) if (Date.now() - at > 10_000) going.delete(pane) // (it didn't go in: it's queued)
   // (Before a turn that's over is let go, so what it was still writing is told by it.)
@@ -681,7 +777,7 @@ export function observe(f) {
   tell()
   for (const [pane, t] of turns) {
     if (!chiefs.some((a) => a.paneId === pane) && Date.now() - t.at > 120_000) t.over ||= Date.now()
-    if (t.over && Date.now() - t.over >= OVER_MS) turns.delete(pane)
+    if (t.over && Date.now() - t.over >= OVER_MS) { ended.set(pane, isYour(t)); turns.delete(pane) }
   }
 }
 
@@ -808,13 +904,13 @@ function grows(was, is) {
   const status = /^(.*(?: · |, | \| | [-–—] |: | \())[^·|]{1,40}$/.exec(was)
   return !!status && is.startsWith(status[1])
 }
-// Whether a Chief wrote this itself, on a turn of yours (or, from: 'bridge', on one no person sent):
-// from its own calls that name the file.
+// Whether a Chief wrote this itself, on a turn of yours (or, whose: 'bridge', on one no person sent, what's
+// left of one of yours too): from its own calls that name the file.
 function written(name, from, now, whose = 'person') {
   for (const t of turns.values()) {
-    if (t.from !== whose || !t.agent?.sessionId) continue
+    if (!t.agent?.sessionId || (whose === 'person' ? t.from !== whose : isYour(t))) continue
     let calls = null
-    try { calls = callsSince(t.agent, t.at) } catch { /* its log can't be read: it can't be told */ }
+    try { calls = callsSince(t.agent, t.at, { all: whose === 'bridge' }) } catch { /* its log can't be read: it can't be told */ }
     calls = (calls || []).filter((c) => c.text.includes(GUARDED[name]))
     if (!calls.length) continue
     // Its changes made again, on the file as it was when your line went in, or as it was last seen. Then

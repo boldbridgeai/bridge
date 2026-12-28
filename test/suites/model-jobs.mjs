@@ -111,7 +111,7 @@ const notes = async (title, model) => {
 const own = (job, ids) => kit.api('/settings', { jobModels: { [job]: ids } }, 'PATCH')
 const jobOf = async (id) => (await kit.api('/model-jobs')).jobs.find((j) => j.id === id)
 const openaiAsked = () => model.requests().length
-const GROQ = 'groq:openai/gpt-oss-120b' // Groq's current model, as unkeyed() names it
+const GROQ = 'groq:openai/gpt-oss-120b' // a provider with no key here
 
 let b = null
 try {
@@ -121,7 +121,7 @@ try {
   let d = await kit.api('/model-jobs')
   ok(d.jobs.length === KINDS && d.jobs.some((j) => j.id === 'mail') === IS_MAC && d.jobs.every((j) => j.own === null && j.last === null) && d.most === 6, 'each kind of job (Mail only where there\'s Mail, a Mac), each on Automatic, none run yet', d.jobs)
   ok(['anthropic:claude-opus-5-5', 'openai:gpt-5', 'ollama:gemma3:4b'].every((id) => d.models.some((m) => m.id === id)), 'every model reached now, the ones on this computer too', d.models.map((m) => m.id))
-  ok(d.unkeyed.some((u) => u.route === 'groq' && u.model === GROQ) && d.unkeyed.some((u) => u.route === 'together' && u.model === null) && !d.unkeyed.some((u) => u.route === 'openai' || u.route === 'anthropic') && !d.unkeyed.some((u) => u.route === 'deepseek'), 'and the providers a key would reach, with none yet: Groq\'s usual model, Together AI to add a key for; not those with keys, nor the more models left off', d.unkeyed)
+  ok(!('unkeyed' in d) && !d.models.some((m) => ['groq', 'together', 'deepseek'].includes(m.route)), 'and none from a provider with no key', d.models.map((m) => m.id))
 
   // A model of its own for meeting notes, used though your cloud models come first otherwise.
   await own('notes', ['ollama:gemma3:4b'])
@@ -280,15 +280,21 @@ try {
   const picker = p.locator('.mpk')
   await picker.waitFor({ timeout: 5000 })
   const heads = await picker.locator('.mpk-group').allInnerTexts()
-  ok(['OpenAI', 'Anthropic', 'Groq', 'Together AI'].every((h) => heads.some((x) => x.toLowerCase() === h.toLowerCase())) && (await picker.locator('[data-model="openai:gpt-5"]').count()) === 1 && (await pickerRows(p))[0]?.name === 'Automatic', 'the picker: Automatic, then every model by its provider, and the providers with no key yet', heads)
-  ok(/No key yet/.test(await picker.locator(`[data-model="${GROQ}"]`).innerText()) && (await picker.locator('[data-model="key:together"]').count()) === 1, 'Groq\'s model marked No key yet; Together AI, with no model to name yet, to add a key for')
-  await picker.locator('input[type="search"]').fill('groq')
-  ok(!!(await until(async () => (await picker.locator('.mpk-item').count()) === 1 && (await picker.locator(`[data-model="${GROQ}"]`).count()) === 1, 5000, 100)), 'searching "groq": only Groq\'s', await picker.innerText())
+  ok(['OpenAI', 'Anthropic'].every((h) => heads.some((x) => x.toLowerCase() === h.toLowerCase())) && !heads.some((x) => /groq|together/i.test(x)) && (await picker.locator('[data-model="openai:gpt-5"]').count()) === 1 && (await pickerRows(p))[0]?.name === 'Automatic', 'the picker: Automatic, then every model you can use now, by its provider, and none with no key', heads)
+  const ways = await picker.locator('.mpk-more').innerText()
+  ok(/Add a key or sign in/.test(ways) && /More open models/.test(ways), 'under them: where to add a key or sign in, and more open models', ways)
+  ok((await picker.locator('.mpk-item').evaluateAll((els) => els.filter((e) => /^[a-z]+:/.test(e.title) || /\([a-z]+:/.test(e.title)).length)) === 0, 'pointing at one says its name, not its id')
+  await p.waitForTimeout(250) // (it fades in)
   await shot(p, `model-jobs-${which}-1-picker`)
-  await picker.locator(`[data-model="${GROQ}"]`).click()
-  ok(!!(await until(async () => JSON.stringify((await saved()).notes) === JSON.stringify([GROQ]), 8000, 200)), 'picked: saved as Meeting notes\' model', await saved())
+  await picker.locator('[data-add-model]').click()
+  ok(!!(await until(async () => (await p.locator('.st-tabs [role="tab"][aria-selected="true"]').innerText().catch(() => '')).trim() === 'Model Providers' && !(await p.locator('.mpk').count()), 8000)), 'Add a key or sign in: Model Providers')
+  // One in its list whose key has gone (or came with your settings): the row says so, with its key form.
+  await own('notes', [GROQ])
+  await p.reload()
+  await openJobs(p)
+  await row.getByRole('button', { name: 'Add a key' }).click()
   const keyForm = row.locator('[data-key-form="groq"]')
-  ok(!!(await until(async () => (await keyForm.count()) === 1 && (await keyForm.locator('input[type="password"]').count()) === 1, 8000, 200)), 'its provider has no key: Groq\'s key form, there in the row')
+  ok(!!(await until(async () => (await keyForm.count()) === 1 && (await keyForm.locator('input[type="password"]').count()) === 1, 8000, 200)), 'its provider has no key: Add a key opens Groq\'s key form, there in the row')
   ok(!!(await until(async () => /No Groq key yet\./.test(await row.innerText()) && /Can't run until there's a Groq key\./.test(await row.locator('[data-job-now]').innerText()), 8000, 200)), 'and the row says plainly it can\'t run until there\'s one', await row.innerText())
   await shot(p, `model-jobs-${which}-2-no-key`)
   await keyForm.getByRole('button', { name: 'Close' }).click()
@@ -304,10 +310,6 @@ try {
   await row.locator('.pv-job-model').click()
   await p.locator('.mpk [data-model=""]').click()
   ok(!!(await until(async () => !(await saved()).notes && /Automatic/.test(await row.locator('.pv-job-model').innerText()) && (await row.locator('[data-job-now]').count()) === 1, 8000, 200)), 'back to Automatic', await saved())
-  // A provider with no model to name yet: its key form.
-  await row.locator('.pv-job-model').click()
-  await p.locator('.mpk [data-model="key:together"]').click()
-  ok(!!(await until(async () => (await row.locator('[data-key-form="together"]').count()) === 1, 5000, 100)) && !(await saved()).notes, 'Together AI: its key form, and nothing picked until there\'s a model')
   // Settings › Meetings & Voice: which model writes the notes, as this row has it, and Change it to
   // come here: no picker of its own.
   await own('notes', ['openai:gpt-5'])
@@ -338,8 +340,8 @@ try {
   })
   ok(!wide.out.length && wide.scroll <= 0, 'and nothing in it wider than the screen, the picker open', wide)
   await shot(ph.p, `model-jobs-${which}-3-phone`)
-  await ph.p.locator(`.mpk [data-model="${GROQ}"]`).click()
-  ok(!!(await until(async () => (await prow.locator('[data-key-form="groq"]').count()) === 1, 8000, 200)), 'and its key form for a model with no key yet, on the phone too')
+  await ph.p.locator('.mpk [data-add-model]').tap()
+  ok(!!(await until(async () => !(await ph.p.locator('.mpk').count()) && /Model Providers/.test(await ph.p.locator('.modal.settings').innerText().catch(() => '')) && !(await ph.p.locator('[data-model-jobs]').count()), 8000)), 'and Add a key or sign in leads to Model Providers, on the phone too')
   ok(!ph.errors.length, 'no page errors on the phone', ph.errors)
   await ph.ctx.close()
   await own('assist', null)

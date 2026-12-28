@@ -10,15 +10,18 @@
 // that pairs a device is told only to whoever asked for it.
 //   Before: the refusal sent you to a phone that had no Keep; the terminal said nothing; two phones could
 //   both be "Pocket"; and a program read the code asked for in the window, and paired first.
+// Taking one off again is yours too: a device that's kept, a computer that's linked. One that's New goes
+// whoever says so, and a phone can always take itself off.
 // And your Bold Bridge account: signed out, a computer on Bridge AI's relay is reached by none of them, so
-// once it keeps one that's yours to do, as taking its relay away is; deleting the account always is.
-//   Before: a program refused the one did the other.
+// where there's an app that's yours to do, as deleting the account always is, and as where it's kept.
+//   Before: a program refused the one did the other; or it removed the devices first, then signed out.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { startKit, startRelay, startAccounts, checks, until, sleep, asPerson, rawFetch, ROOT, IS_WIN } from '../lib/harness.mjs'
 import { linkAs } from '../lib/linkclient.mjs'
 import { K, json, text } from '../../relay/web/link.js'
+import { placeOf } from '../../shared/appplaces.js'
 
 const { ok, done } = checks('device-kept')
 const relays = []
@@ -256,6 +259,36 @@ try {
     ok(/Side is New: .* Keep it in the Bridge AI app on Studio, or on a phone it already keeps\./.test(beside.out) && !/Keep it\?/.test(beside.out) && (await device(studio, beside.c.deviceId))?.fresh === true, 'with the app here, it says where to keep it and doesn\'t ask', beside.out.slice(0, 600))
   })
 
+  await part('taking one off', async () => {
+    const here = async (n) => (await studio.api('/machines')).machines.find((m) => m.name === n) || null
+    const its = await here('Home')
+    const no = []
+    for (const as of [studio.api, tab]) for (const u of [`/relay/devices/${mine.deviceId}`, `/machines/${its.id}`]) no.push(await tried(as(u, undefined, 'DELETE')))
+    ok(no.every((r) => r.status === 403 && r.code === 'person' && /in the Bridge AI app on Studio\b.* Not from a browser tab, a program or an agent\.$/.test(r.said || '')) && /only you can remove Pocket/.test(no[0].said) && /^Only you can unlink Home/.test(no[1].said) && !(await device(studio, mine.deviceId))?.fresh && !!(await here('Home')), 'a phone you keep, and a computer you linked: not by a program, nor in a browser tab, and it says where', no)
+    ok(placeOf(`/api/relay/devices/${mine.deviceId}`) === 'machines' && placeOf(`/api/machines/${its.id}`) === 'machines', 'and a browser tab offers Open in Bridge AI, at your devices')
+    const left = await pair(studio, 'Nobody Knows')
+    ok((await tried(studio.api(`/relay/devices/${left.deviceId}`, undefined, 'DELETE'))).status === 200 && !(await device(studio, left.deviceId)), 'control: one that\'s New goes, whoever says so')
+    const itself = await pair(studio, 'Going')
+    await studio.you(keep(itself.deviceId), {})
+    ok((await itself.request('DELETE', `/api/relay/devices/${itself.deviceId}`)).status === 200 && !!(await until(async () => !(await device(studio, itself.deviceId)), 5000, 100)), 'control: a phone you keep still takes itself off')
+    const [phone, linked] = [await tried(studio.you(`/relay/devices/${(await devices(studio)).find((d) => d.name === 'Second').id}`, undefined, 'DELETE')), await tried(studio.you(`/machines/${its.id}`, undefined, 'DELETE'))]
+    ok(phone.status === 200 && linked.status === 200 && !(await devices(studio)).some((d) => d.name === 'Second') && !(await here('Home')), 'Remove in the app\'s own window: both', { phone, linked })
+    if (IS_WIN) return
+    const cli = (k, name) => { const r = spawnSync(process.execPath, [CLI, 'phones', 'remove', name], { cwd: k.dir, env: cliEnv(k), encoding: 'utf8', timeout: 30000, input: '' }); return { status: r.status, said: (r.stdout + r.stderr).trim() } }
+    const beside = cli(studio, 'Pocket')
+    ok(beside.status === 1 && /so remove Pocket in the Bridge AI app on Studio: Settings/.test(beside.said) && !!(await device(studio, mine.deviceId)), 'bridge-ai phones remove, with the app here: says where to do it', beside)
+    const piped = cli(home, 'Handy')
+    ok(piped.status === 1 && /so remove Handy by running this in a terminal yourself/.test(piped.said) && (await devices(home)).some((d) => d.name === 'Handy'), 'with no app and not in a terminal: the same', piped)
+    const pty = (await import('node-pty')).default
+    const t = pty.spawn(process.execPath, [CLI, 'phones', 'remove', 'Handy'], { cwd: home.dir, env: cliEnv(home), cols: 200, rows: 40 })
+    let out = ''
+    t.onData((d) => { out += d })
+    await until(() => /Removed|Bridge AI:|Error/.test(out), 20000, 100)
+    ok(/Removed Handy\./.test(out) && !(await devices(home)).some((d) => d.name === 'Handy'), 'and in a terminal there: removed', out)
+    const fresh = cli(home, 'Not Mine')
+    ok(fresh.status === 0 && /^Removed Not Mine\./.test(fresh.said), 'control: one that\'s New, from anywhere', fresh)
+  })
+
   await part('the relay itself', async () => {
     const was = (await studio.api('/relay')).url
     const tries = []
@@ -287,10 +320,13 @@ try {
       const signedIn = async (k) => (await k.api('/account')).signedIn
       const person = (r) => r.status === 403 && r.code === 'person' && /^Only you can .+: in the Bridge AI app on Pier, or on a phone it keeps\. Not from a browser tab, a program or an agent\.$/.test(r.said || '')
       await signIn(pier.api)
-      ok(await signedIn(pier) && (await tried(pier.api('/account/signout', {}))).status === 200 && !(await signedIn(pier)), 'no device kept: a program signs in and out, as it could')
-      await signIn(pier.api)
+      const early = await tried(pier.api('/account/signout', {}))
       const del = await tried(pier.api('/account', { email }, 'DELETE'))
-      ok(person(del) && await signedIn(pier), 'but doesn\'t delete the account: that\'s always yours', del)
+      ok(person(early) && person(del) && await signedIn(pier), 'no device kept: a program signs in, as it could, and with the app here it doesn\'t sign out, or delete the account', { early, del })
+      await pier.you('/account/signout', {})
+      const moved = await tried(pier.api('/settings', { account: { url: 'http://127.0.0.1:9' } }, 'PATCH'))
+      ok(moved.status === 403 && /kept is changed in Bridge AI's own window/.test(moved.said) && !(await signedIn(pier)), 'nor, signed out, says where your account is kept', moved)
+      await signIn(pier.api)
       const c = await pair(pier, 'Pocket')
       await pier.you(keep(c.deviceId), {})
       const { account: me, device: own } = await pier.api('/account')

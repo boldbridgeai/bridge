@@ -129,7 +129,7 @@ try {
   await c.app('/remote/devices', { id: via, allowed: true })
 
   // ---------- removed on Desk: not paired through Studio again ----------
-  await b.api(`/relay/devices/${pocketDesk.deviceId}`, null, 'DELETE')
+  await b.you(`/relay/devices/${pocketDesk.deviceId}`, null, 'DELETE')
   const { d: deskD2 } = await keyFor()
   const refused = await handoff(pocket, rb, deskD2)
   ok(refused.json?.code === 'removedHere' && /Desk removed this phone/.test(refused.json.error) && !refused.json.link, 'removed on Desk: Desk makes no code for it through Studio again, and says how to pair it there yourself', refused.json)
@@ -148,7 +148,7 @@ try {
 
   // ---------- removed on Studio: gone from the others too ----------
   ok((await devices(c)).some((d) => d.id === pocketLap.deviceId), 'before: Laptop has the phone that came through Studio')
-  await a.api(`/relay/devices/${pocket.deviceId}`, null, 'DELETE')
+  await a.you(`/relay/devices/${pocket.deviceId}`, null, 'DELETE')
   ok(!!(await until(async () => !(await devices(c)).some((d) => d.id === pocketLap.deviceId), 20000, 300)), 'the phone removed on Studio: Laptop forgets the one that came through Studio for it, at once')
   // ...and one that's off then, once it's back.
   const pocket2 = await phoneWith(ra, (await a.api('/relay/pair', {})).pairing.code, 'Pocket 2')
@@ -161,7 +161,7 @@ try {
   ok(!!pocket2Lap?.deviceId && (await devices(c)).some((d) => d.id === pocket2Lap.deviceId), 'a second phone of Studio\'s comes to Laptop the same way', h2.json)
   c.stop()
   await until(async () => (await other(a, 'Laptop'))?.online === false, 30000, 300)
-  await a.api(`/relay/devices/${pocket2.deviceId}`, null, 'DELETE')
+  await a.you(`/relay/devices/${pocket2.deviceId}`, null, 'DELETE')
   const machinesFile = JSON.parse(fs.readFileSync(path.join(a.data, 'machines.json'), 'utf8'))
   ok(machinesFile.machines.find((m) => m.relay === rc.url)?.forget?.includes(pocket2.deviceId), 'removed on Studio while Laptop is off: Studio keeps it to tell Laptop', machinesFile.machines.map((m) => ({ relay: m.relay, forget: m.forget })))
   await c.restart()
@@ -175,7 +175,7 @@ try {
   const h3 = await handoff(pocket3, rc, d3)
   const pocket3Lap = h3.json?.link ? await phoneWith(rc, codeOf(h3.json.link), 'Pocket 3', k3) : null
   ok(!!pocket3Lap?.deviceId, 'a third phone of Studio\'s comes to Laptop', h3.json)
-  await a.api(`/machines/${(await other(a, 'Laptop')).id}`, null, 'DELETE')
+  await a.you(`/machines/${(await other(a, 'Laptop')).id}`, null, 'DELETE')
   ok(!!(await until(async () => !(await devices(c)).some((d) => d.id === pocket3Lap.deviceId), 20000, 300)), 'Laptop unlinked from Studio: the phone that came through Studio goes from Laptop too')
   const after = await pocket3.request('GET', '/api/relay/handoff')
   ok(!(after.json?.computers || []).some((x) => x.relay === rc.url), 'and Studio no longer lists Laptop to its phone, which forgets it (relay/web/shell.js)', after.json)

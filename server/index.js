@@ -14,7 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomInt, randomUUID, createHash } from 'node:crypto'
 import { isPlace } from '../shared/appplaces.js'
-import { chiefTold, isUnsure } from '../shared/chieftold.js'
+import { chiefTold, isUnsure, withoutTold } from '../shared/chieftold.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { makeAgyChat } from './agychat.js'
 import { makeWhoseChat, asLogged } from './whosechat.js'
@@ -379,6 +379,8 @@ agentMemory.configure({
   template: (name) => chiefTemplates(name, cfg),
   // (Whether a pane's agent was running before this server was. One it's reopening starts anew.)
   wasRunning: (pane) => { const w = rt.whence?.(pane); return !w?.unknown && !(w?.startedAt >= performance.timeOrigin) },
+  // (When its program was started (ms), where that's known: herdr says only since when it was seen.)
+  startedAt: (pane) => { const w = rt.whence?.(pane); return w?.exact ? 0 : w?.startedAt || 0 },
   skillHomes: (kind) => accounts.folders(kind).map((x) => x.dir),
   vault: () => { const st = obsidian.on() ? obsidian.status() : null; return st?.vault ? { vault: st.vault } : null },
   changed: memoryTold,
@@ -711,6 +713,20 @@ app.use((req, res, next) => {
 const PERSON_SENDS = /^\/api\/((agents|chief)\/launch|agents\/[^/]+\/(prompt|queue|steer|rewind|asks|continue)|chief\/(tasks|tasks\/[^/]+\/reply|threads)|ideas\/[^/]+\/send|studio\/ask|talk)$/
 const PERSON_EDITS = /^\/api\/agents\/[^/]+\/queue\/[^/]+$/
 app.use((req, res, next) => ((req.method === 'POST' && PERSON_SENDS.test(req.path)) || (req.method === 'PATCH' && PERSON_EDITS.test(req.path)) ? origin.asPerson(req, next) : next()))
+// (With words in it that came back to the message box, or that are in Chief of Staff's log, and aren't
+// known to be yours, it isn't yours alone: agentmemory.js givenBack, fromLog. Nor is Continue, pressed or
+// typed, on what somebody else had sent.)
+const NUDGE = 'Continue from where you stopped.'
+const CARRIES_ON = /^\s*continue(?: from where you stopped)?[.!]?\s*$/i
+const lastSaid = (a) => { try { const m = transcript(a).messages.findLast((x) => x.role === 'user'); return m ? { text: m.text, at: Date.parse(m.ts) || 0 } : null } catch { return null } }
+const wasOthers = (pane, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => agentMemory.isChief(pane, a) && agentMemory.wasOthers(pane, () => lastSaid(a))
+const takenUp = (pane, text, a = lastFleet?.agents?.find((x) => x.paneId === pane)) => { try { return agentMemory.isChief(pane, a) && agentMemory.fromLog(transcript(a).messages, text) } catch { return false } }
+app.use('/api/agents/:pane', (req, res, next) => {
+  const text = origin.mine(origin.current()) && typeof req.body?.text === 'string' ? req.body.text : null
+  if (text == null) return next()
+  if (agentMemory.cameBack(req.params.pane, text) || takenUp(req.params.pane, text)) return origin.withOthers(next)
+  return CARRIES_ON.test(text) && wasOthers(req.params.pane) ? origin.withOthers(next, 'mid') : next()
+})
 // Say it, then send (talk.js): work a Chief of Staff hands out (bridge send, new or delegate, each
 // naming its thread) while its last line is one said out loud is held a moment, shown everywhere
 // with Stop and Send now, then sent; stopped, the command is answered that it wasn't. Never a
@@ -2099,7 +2115,7 @@ app.post('/api/studio/deck/comment', async (req, res) => {
 app.get('/api/studio/proposal', wrap(async (req) => { const q = sq(req); return studio.takeProposal(await rootOf(q.root), q.path) }))
 // Decks written by a model (the one picked in Studio, else AI Assist's): a whole deck from what it's
 // about or a document, a slide rewritten, a slide added. The page shows it before it's taken.
-app.get('/api/studio/models', wrap(async () => ({ models: (await chatModels.models().catch(() => [])).map(({ id, label, provider, via }) => ({ id, label, provider, via })), pick: await pickModelFor('assist').catch(() => null) })))
+app.get('/api/studio/models', wrap(async () => ({ models: (await chatModels.models().catch(() => [])).map(({ id, label, provider, via, unsure }) => ({ id, label, provider, via, unsure })), pick: await pickModelFor('assist').catch(() => null) })))
 app.post('/api/studio/deck/ai', wrap(async (req) => {
   const b = req.body || {}
   const mode = ['deck', 'slide', 'add'].includes(b.mode) ? b.mode : 'deck'
@@ -2597,12 +2613,14 @@ async function clearStray(paneId, agent, from = origin.current()) {
   if (!note || !MINE.has(from)) return null
   const r = await emptied(rt, paneId, agent?.kind, note.n).catch(() => null)
   if (r?.empty) origin.unstray(paneId, note)
+  if (r?.had) agentMemory.givenBack(paneId, r.had)
   return r?.had || null
 }
-// It went in, pasted whole and sent: what was in a box Bridge AI can't read went with it.
+// It went in, pasted whole and sent: what was in a box Bridge AI can't read went with it. text: as it was
+// sent; typed: with what was put with it (@screen's note).
 function lineWent(paneId, agent, from, how) {
   origin.submitted(paneId, from, agent, how)
-  if (how?.text && agentMemory.isChief(paneId, agent)) origin.wentIn(paneId, how.text, from)
+  if (how?.text && agentMemory.isChief(paneId, agent)) agentMemory.wentIn(paneId, from, how.text, how.typed)
   if (!readsBox(agent?.kind)) origin.unstray(paneId, origin.strayed(paneId))
 }
 // Each look at the fleet: a box seen empty a while after a program last typed there has nothing of its in
@@ -2627,9 +2645,10 @@ async function sendPrompt(paneId, text, agent, cid = null, want = null) {
     const at = new Date().toISOString()
     const left = await clearStray(paneId, agent)
     origin.before(paneId, origin.current(), agent)
-    const r = await promptSafe(rt, paneId, screenUse.before(paneId, want, told(agent || { paneId }, text)), agent)
+    const typed = screenUse.before(paneId, want, told(agent || { paneId }, text))
+    const r = await promptSafe(rt, paneId, typed, agent)
     if (left) r.cleared ||= left
-    lineWent(paneId, agent, origin.current(), { text })
+    lineWent(paneId, agent, origin.current(), { text, typed })
     screenUse.begin(paneId, agent, want, text)
     wentIn.set(paneId, Date.now())
     drafts.sent(paneId)
@@ -2853,6 +2872,7 @@ async function startChief({ prompt, said } = {}) {
   const home = f.agents.find((a) => a.chief)?.workspaceId
   const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: 'Chief of Staff', workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', ...(prompt ? { prompt: told({ chief: true }, prompt), noteAs: said ?? prompt } : {}), env: { BRIDGE_THREAD: 'main' } })
   agentMemory.seen(out.paneId, { chief: true }, { started: true })
+  if (prompt) agentMemory.wentIn(out.paneId, origin.current(), prompt)
   counts.add('chief.started')
   counts.first('chief')
   pushFleet()
@@ -2873,9 +2893,11 @@ app.post('/api/chief/threads', wrap(async (req) => {
   const f = await fleetView()
   const home = mainChief(f)?.workspaceId || f.agents.find((a) => a.chief)?.workspaceId || f.workspaces?.find((w) => isChiefName(w.label))?.id
   const id = threads.reserve()
+  const first = String(req.body?.prompt || '').trim()
   try {
-    const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: name, workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', prompt: told({ chief: true }, String(req.body?.prompt || '').trim()) || undefined, env: { BRIDGE_THREAD: id } })
+    const out = await launchAgent({ kind, cwd: CHIEF_DIR, label: name, workspaceId: home || null, newSpace: home ? undefined : 'Chief of Staff', prompt: told({ chief: true }, first) || undefined, env: { BRIDGE_THREAD: id } })
     agentMemory.seen(out.paneId, { chief: true }, { started: true })
+    if (first) agentMemory.wentIn(out.paneId, origin.current(), first)
     threads.started(id, { paneId: out.paneId, session: f.session })
     counts.add('chief.threads')
     counts.first('chief')
@@ -2982,27 +3004,34 @@ app.post('/api/agents/:pane/queue', wrap(async (req) => {
     return { ...item, queued: true, position: queue.placeOf(req.params.pane, item.id) }
   })
 }))
+// When a message in an agent's chat went in, by its log (ms, 0 when that can't be told): the last there
+// with these words.
+const sentAt = (agent, text) => { try { return Date.parse(transcript(agent).messages.findLast((m) => m.role === 'user' && agentMemory.sameLine(m.text, text))?.ts || '') || 0 } catch { return 0 } }
 // Edit a message you sent: rewind the agent to just before it and send the new text instead.
 app.post('/api/agents/:pane/rewind', wrap(async (req) => {
   const agent = await findAgent(req.params.pane)
   if (!caps(agent.kind).rewind) throw new Error(`Editing sent messages isn't supported for ${adapter(agent.kind).label} yet`)
-  const text = String(req.body?.text || '').trim()
+  const text = withoutTold(req.body?.text).trim() // (not what Chief of Staff was told with it, from a page of an earlier version's)
   const original = String(req.body?.original || '').trim()
   const back = Number(req.body?.back) || 1
   if (!text || !original) throw new Error('Nothing to send')
   // (Sent again in its place: @screen in it gives the screen as a new message's does.)
   const want = await screenUse.claim(req, agent.paneId, text, screenNonce(req))
-  // (One of a program's, changed by you and sent: its words are in it still, so it isn't yours alone.)
-  const as = origin.wasTheirs(agent.paneId, original) && origin.keeps(original, text) ? origin.withOthers : (fn) => fn()
+  // (One that isn't known to have gone in as yours, changed by you and sent: what's left of its words may
+  // be a program's, so it isn't yours alone.)
+  const as = agentMemory.isChief(agent.paneId, agent) && agentMemory.hasOthers(original, () => sentAt(agent, original), text) ? origin.withOthers : (fn) => fn()
   const r = await onPane(agent.paneId, () => as(async () => {
     await clearStray(agent.paneId, agent)
     origin.before(agent.paneId, origin.current(), agent)
     const typed = screenUse.before(agent.paneId, want, told(agent, text))
-    const r = await agentMemory.undoing(req, agent, () => (agent.kind === 'codex'
-      ? codexRewindAndSend(rt, agent, { original, back, text: typed })
-      : rewindAndSend(rt, agent, { original, back, text: typed, undoFiles: !!req.body?.undoFiles })))
-    lineWent(agent.paneId, agent, origin.current(), { text })
-    return r
+    return agentMemory.undoing(req, agent, async () => {
+      const r = await (agent.kind === 'codex'
+        ? codexRewindAndSend(rt, agent, { original, back, text: typed })
+        : rewindAndSend(rt, agent, { original, back, text: typed, undoFiles: !!req.body?.undoFiles }))
+      // (Before what undoing looks for after it: what the agent does by then is on this line.)
+      lineWent(agent.paneId, agent, origin.current(), { text, typed })
+      return r
+    })
   }))
   screenUse.begin(agent.paneId, agent, want, text)
   // Codex continues in a new session after an edit: follow it, so Chat and resume use it.
@@ -3020,7 +3049,10 @@ app.post('/api/agents/:pane/undo', wrap(async (req) => {
   if (!original) throw new Error('No message to go back to')
   // (Stopped part way, the old message is left in the box, and it may have been a program's.)
   if (await chiefPane(agent.paneId)) origin.stray(agent.paneId, original.length)
+  const at = sentAt(agent, original)
   const r = await agentMemory.undoing(req, agent, () => undoReply(rt, agent, { original, back: Number(req.body?.back) || 1 }))
+  // (Its message is offered back to edit and send again.)
+  if (MINE.has(origin.whose(req)) && agentMemory.isChief(agent.paneId, agent)) agentMemory.givenBack(agent.paneId, original, () => at)
   markUndone(agent, String(req.body?.id || '').split(':')[0])
   for (const ms of [150, 700, 1600]) setTimeout(pushFleet, ms)
   return r
@@ -3062,7 +3094,13 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   const was = text != null ? (queue.all()[req.params.pane] || []).find((x) => x.id === req.params.id) : null
   const same = text != null && text.trim() === was?.text // (before edit changes it in place)
   const want = text != null && asksAgain(text, was?.text, askedIn(was)) ? await screenUse.claim(req, req.params.pane, text, screenNonce(req)) : null
-  const it = queue.edit(req.params.pane, req.params.id, text != null ? { text, asks: !!want } : req.body?.now === true ? { now: true } : { editing: !!req.body?.editing })
+  let it
+  try { it = queue.edit(req.params.pane, req.params.id, text != null ? { text, asks: !!want } : req.body?.now === true ? { now: true } : { editing: !!req.body?.editing }) } catch (e) {
+    // (Gone as it was meanwhile, the page puts your change in the message box: with a program's words in it, if it was one's.)
+    const went = e.code === 'gone' && text != null && queue.went(req.params.pane, req.params.id)
+    if (went && !MINE.has(went.origin) && await chiefPane(req.params.pane)) agentMemory.givenBack(req.params.pane, went.text)
+    throw e
+  }
   if (text != null && !same) screenUse.forget(req.params.id)
   screenUse.hold(req.params.id, want)
   pushFleet()
@@ -3550,11 +3588,13 @@ app.post('/api/agents/:pane/continue', wrap(async (req) => {
   // (On another model there too, picked with the account in the message box's picker.)
   const model = typeof req.body?.model === 'string' && req.body.model ? req.body.model.slice(0, 100) : null
   if (model && !validModel(model)) throw new Error('That isn\'t a model name')
+  const theirs = wasOthers(a.paneId, a) // (as it is before it's started again)
   const out = await restartAgent(a, { account: id, ...(model ? { model } : {}) })
   if (model && out?.paneId) rememberModel({ kind: a.kind, sessionId: a.sessionId, paneId: out.paneId }, model)
   counts.add('accounts.switched.manual')
-  // Stopped by a usage limit: tell it to carry on, once it's ready on the new account.
-  if (req.body?.nudge && out?.paneId) queue.add(out.paneId, 'Continue from where you stopped.')
+  // Stopped by a usage limit: tell it to carry on, once it's ready on the new account. What it was at
+  // stays whose it was.
+  if (req.body?.nudge && out?.paneId) { const nudge = () => queue.add(out.paneId, NUDGE); if (theirs) origin.withOthers(nudge, 'mid'); else nudge() }
   pushFleet()
   return out
 }))
@@ -3956,12 +3996,16 @@ app.post('/api/chief/tasks/:id/reply', wrap(async (req) => {
   // (To an agent, with the meeting's words: not a line of yours.)
   const placed = origin.asBridge(() => meetItems.answerTask(it.id, text, { allowed: aiConsent.allowedNow() }))
   if (placed) { const r = await placed; engaged.task(it.id); homeList.forget(); return { ok: true, sent: true, ...r } }
-  // The task's title and what it waits on you for go in with your answer, and are mostly not yours: Chief
-  // of Staff's, a meeting's or a program's. Then the line isn't yours alone, and it's told so: what it
-  // notes on it waits for you (origin.js withOthers).
-  const mine = (it.from === 'meeting' || agentMemory.isYours(`task ${it.id} title`, it.title)) && (!it.needs || agentMemory.isYours(`task ${it.id} needs`, it.needs))
-  const tell = () => tellChief(`About task ${it.id}${it.from === 'meeting' ? ' (an action item from a meeting)' : `, "${it.title}"`}${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}\n\n(Keep the task current with \`node bin/bridge task\`.)`)
-  const r = await (mine ? tell() : origin.withOthers(tell))
+  // (shown: what it waits on you for, as the page had it. Changed since, by a program, say, it isn't what
+  // you answered.)
+  if (typeof req.body?.shown === 'string' && req.body.shown !== (it.needs || '')) throw Object.assign(new Error('What that task waits on you for changed after it was shown to you. Look it over, then send your answer again.'), { status: 409, code: 'changed' })
+  // Its title and what it waits on you for are mostly not your words: Chief of Staff's, a meeting's or a
+  // program's. Those stay out of your line, which is yours alone then: it has the task's number, and Chief
+  // of Staff reads the task on its own list.
+  const yours = it.from !== 'meeting' && agentMemory.isYours(`task ${it.id} title`, it.title) && (!it.needs || agentMemory.isYours(`task ${it.id} needs`, it.needs))
+  const r = await tellChief(yours
+    ? `About task ${it.id}, "${it.title}"${it.needs ? `, which waits on me for: ${it.needs}` : ''}\n\n${text}\n\n(Keep the task current with \`node bin/bridge task\`.)`
+    : `About task ${it.id} on your task list${it.from === 'meeting' ? ' (an action item from a meeting)' : ''}${it.needs ? ', which waits on me' : ''}:\n\n${text}\n\n(\`node bin/bridge task list\` says what it is. Keep it current with \`node bin/bridge task\`.)`)
   if (!r.sent) throw Object.assign(new Error(r.error || 'The chief of staff isn\'t running. Start it, then send this again.'), { code: 'chief_off' })
   engaged.task(it.id)
   homeList.forget()
@@ -4078,7 +4122,7 @@ async function lookAtFleet() {
       const gen = fleetGen
       const same = () => gen === fleetGen
       let f = await fleetView()
-      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } return promptSafe(rt, id, item?.pick ? t : told(a, t, item?.origin), a, { keep: !!item?.pick, held: true }) })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
+      if (same() && !f.down && queue.size() && await queue.deliver(f.agents, (id, text, a, item) => (item?.pick && !readsBox(a.kind) && drafting(id) !== false ? Promise.reject(new Error('Something may be typed in its box')) : same() ? onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true }); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r }) : Promise.reject(new Error('Another session is in view'))), (id) => rt.read(id, 40))) f = await fleetView()
       if (same()) {
         const key = JSON.stringify([f.session, f.down, f.agents.map((a) => [a.paneId, a.status, a.reopening, a.cantReopen, a.title, a.seq, a.muted, a.account, a.accountId, a.local && [a.local.phase, a.local.percent, a.local.waits?.name, a.local.problem?.at], a.offSpace?.id, a.onSpace, a.signIn?.account, a.signIn?.others, a.signInBack, a.asking?.count, a.asking?.working, a.chiefThreads, a.subagents, a.settled?.at, a.snoozed?.until, a.screenUse?.since, a.activity?.slice(0, 16)]), f.tabs.map((t) => [t.tabId, t.label, t.panes.map((p) => [p.paneId, p.reopening, p.cantReopen, p.cwd, p.rect?.width, p.rect?.height, p.rect?.x, p.rect?.y])]), f.workspaces.map((w) => [w.label, w.accounts]), f.queue, f.delivered])
         lastFleet = f
@@ -4649,8 +4693,7 @@ const pickModelFor = async (job, o) => (await pickFor(job, o)).id
 // What each kind of job runs on now, for Settings › Model Providers: its setting, what Auto does
 // with it on this computer, and whether it can stay here (live suggestions need a GPU here); its own
 // list, each with why it can't run now, and its last run (Mail's only where there's Mail: a Mac).
-// models: every model reached now, to pick from; unkeyed: the providers a key would reach, with none
-// yet (chatmodels.js unkeyed).
+// models: every model reached now, to pick from.
 app.get('/api/model-jobs', wrap(async () => {
   const list = await ranked()
   const local = await localFor(list)
@@ -4668,7 +4711,7 @@ app.get('/api/model-jobs', wrap(async () => {
     local: name(local), cloud: name(cloud), anyHere,
     limit: limit ? { tokens: limit.tokens, minutes: Math.floor(limit.tokens / modelJobs.PER_MINUTE), by: limit.by } : null,
     offered: !!st?.offered, missing: await llm.whyNot().catch(() => null),
-    models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via, route: m.id.split(':')[0] })), unkeyed: chatModels.unkeyed(), most: modelJobs.MOST,
+    models: list.map((m) => ({ id: m.id, label: m.label, provider: m.provider, via: m.via, route: m.id.split(':')[0], unsure: m.unsure })), most: modelJobs.MOST,
     retired: retiredPicks(),
   }
 }))
@@ -6987,7 +7030,18 @@ app.post('/api/machines/unlinked', wrap((req) => {
   if (!d || relay.cleanRelay(req.body?.relay) !== d.relay) throw Object.assign(new Error('Only that device says this'), { status: 403 })
   return machines.unlinked(d.relay)
 }))
-app.delete('/api/machines/:id', wrap((req) => { notByMachine(req); return machines.remove(req.params.id) }))
+// Unlinked by you: one that's linked is yours to take off, as keeping it was (deviceYours). One still New,
+// or that never linked, is anybody's to turn away.
+app.delete('/api/machines/:id', wrap(async (req) => {
+  notByMachine(req)
+  const m = machines.list().find((x) => x.id === req.params.id)
+  const d = m && relay.status().devices.find((x) => x.kind === 'computer' && x.relay === m.relay)
+  if (m && (d ? !d.fresh : m.state === 'linked') && !(await deviceYours(req))) {
+    const none = await windowkey.none()
+    throw Object.assign(new Error(`Only you can unlink ${m.name}: in ${none ? 'Bridge AI' : 'the Bridge AI app'} on ${relay.thisName()}, or on a phone it keeps. Not from ${none ? '' : 'a browser tab, '}a program or an agent.`), { status: 403, code: 'person' })
+  }
+  return machines.remove(req.params.id)
+}))
 // Allow (it's linked) or turn down a computer asking to link: here, or on a phone paired here.
 // Allowing pairs it as a computer you've kept, so it's allowed only by a device kept here itself (a
 // phone, or another of your computers itself, linked here: never one that only says it's at another's
@@ -7954,6 +8008,7 @@ app.post('/api/home-widgets/:id/press', featureOff('home'), wrap(async (req) => 
 }))
 // Which relay this computer is reached by, once it keeps any device: another put in its place, or this
 // computer's key made new, cuts each of them off, so it's yours to do, as keeping one is (deviceYours).
+// So is one of them removed.
 async function relayYours(req, what) {
   onComputer(req)
   if (!relay.status().devices.some((d) => !d.fresh) || await deviceYours(req)) return
@@ -7978,11 +8033,14 @@ app.post('/api/relay/forget', wrap(async (req) => { await relayYours(req, 'stop 
 // A phone can also remove itself (when it forgets this computer); another computer, only itself
 // (never a page or device through it). (Removed by you here: a phone that came through another of
 // your computers isn't paired through it again until you pair it here yourself: relay.js handCode.)
-// One that's New may be turned away on a phone kept here too, where Keep is offered (AskBanner).
+// One that's New is anybody's here to turn away, and on a phone kept here too, where Keep is offered
+// (AskBanner); one that's kept, only yours (relayYours).
 app.delete('/api/relay/devices/:id', wrap(async (req) => {
   const self = req.headers['x-bridge-relay'] === req.params.id
+  const d = relay.deviceOf(req.params.id)
   if (self) onlyItself(req)
-  else if (!(relay.deviceOf(req.params.id)?.fresh && signPhoneOf(req))) onComputer(req)
+  else if (d && !d.fresh) await relayYours(req, `remove ${d.name}`)
+  else if (!(d && signPhoneOf(req))) onComputer(req)
   return relayFor(req, relay.removeDevice(req.params.id, { refuse: !self }))
 }))
 // Keep a device that just paired (the app says so, with Keep and Remove): you, in this computer's own
@@ -8104,12 +8162,14 @@ const accountView = async (p) => {
 }
 const yours = (fn) => wrap((req) => { notByMachine(req); return accountView(fn(req)) })
 // Signed out here (or into another account in its place), this computer loses Bridge AI's relay, and with
-// it each device it keeps that comes by that: yours to do then, as taking the relay away is (relayYours).
-// What reaches further than this computer always is: the account deleted, another device taken off it.
-// Where there's no app, its own page may with the code from its terminal (pageCode).
+// it each device it keeps that comes by that: yours to do, in the app's window or on a phone it keeps.
+// What reaches further than this computer is too: the account deleted, another device taken off it.
+// Where there's no app, its own page may with the code from its terminal (pageCode); there, signing out
+// while it keeps no device is anybody's, as nothing is cut off by it.
 async function accountYours(req, what, { always = false } = {}) {
-  if (personOf(req) || (!always && !relay.status().devices.some((d) => !d.fresh))) return
+  if (personOf(req)) return
   const none = await windowkey.none()
+  if (none && !always && !relay.status().devices.some((d) => !d.fresh)) return
   if (pageCode(req, what)) return
   throw Object.assign(new Error(none
     ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program or an agent.`
@@ -8671,7 +8731,7 @@ const chiefKept = (req, next) => {
 // the relay, so once it's signed in that's changed as signing out is (accountYours), but never from a tab.
 const accountKept = (req, next) => {
   const at = (s) => JSON.stringify([s?.account ?? null, s?.relay?.hostedUrl ?? null])
-  if (at(next) !== at(settings.readUser()) && account.status().signedIn && !personHere(req)) throw Object.assign(new Error('Where your Bold Bridge account is kept is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab, so nothing was saved.'), { status: 403, code: 'person' })
+  if (at(next) !== at(settings.readUser()) && (account.status().signedIn || windowkey.noneNow() !== true) && !personHere(req)) throw Object.assign(new Error('Where your Bold Bridge account is kept is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab, so nothing was saved.'), { status: 403, code: 'person' })
 }
 // Bots turned back on, with any here to answer: each of them does again, so it's yours to do, as taking
 // off one bot's pause is (botsYours).

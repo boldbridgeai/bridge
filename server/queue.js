@@ -42,6 +42,9 @@ export function delivered() {
   return out
 }
 
+// One that went lately: its words, and whose it was (null: Bridge AI's).
+export const went = (paneId, id) => (sent.get(paneKey(paneId)) || []).find((x) => x.id === id) || null
+
 // A new agent's first message, which it was started with: shown as sent in its chat from the moment
 // that opens, until its own log has it (a few seconds, for most), rather than "No messages yet"
 // right after you wrote one. A very long one waits for the log, as everything here goes to each window.
@@ -208,7 +211,7 @@ export async function deliver(agents, prompt, readScreen) {
       const r = await prompt(paneId, next.text, a, next)
       q[k] = (q[k] || []).filter((x) => x.id !== next.id)
       if (!q[k].length) delete q[k]
-      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(next.pick ? { pick: true } : {}) }])
+      sent.set(k, [...(sent.get(k) || []), { id: next.id, cid: next.cid, text: next.text, at: new Date().toISOString(), origin: next.origin || null, ...(typeof r?.cleared === 'string' && r.cleared ? { cleared: r.cleared.slice(0, 20000) } : {}), ...(next.pick ? { pick: true } : {}) }])
       readySince.delete(k)
       a.status = 'working'
       changed = true

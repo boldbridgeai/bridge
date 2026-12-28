@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api } from '../../api.js'
 import { chatRows } from '../../models.js'
@@ -61,12 +62,24 @@ export function LimitLine({ a, off, auto = null, onAuto = null, note = null }) {
 // needed, so they're there when it's signed out too. Picking one starts that agent on it.
 export const hereRows = (data, kind) => (data.chatRows || []).filter((r) => r.local && r.agents?.includes(kind)).map((r) => ({ ...r, group: { id: 'here', label: tx('On this computer') } }))
 
-// What can be added, under +.
-function AddHere({ data, onDone }) {
+// What can be added, under +: the agents and accounts to sign in to or install first (waiting), each done
+// right there; then another account, agent, key or open model.
+function AddHere({ data, onDone, waiting }) {
+  const [at, setAt] = useState(null)
   const go = (fn) => () => { onDone(); fn() }
   const here = ACCOUNT_KINDS.filter((k) => data.kinds?.some((x) => x.kind === k))
+  const one = waiting.find((s) => s.key === at)
+  if (one) {
+    return (
+      <div className="mpk-setup-one">
+        <button type="button" className="mpk-add" onClick={() => setAt(null)} aria-label={t('Back')}><Icon name="back" size={15} /><b>{[one.label, one.sub].filter(Boolean).join(', ')}</b></button>
+        {one.setup || one.none}
+      </div>
+    )
+  }
   return (
     <div className="mpk-adds">
+      {waiting.map((s) => <button type="button" key={s.key} className="mpk-add" data-waiting={s.key} onClick={() => setAt(s.key)}><Icon name="power" size={15} /><span>{!s.setup ? t('Set up {agent}', { agent: s.label }) : t('Sign in to {agent}', { agent: [s.label, s.sub].filter(Boolean).join(', ') })}</span></button>)}
       {here.map((k) => <button type="button" key={k} className="mpk-add" onClick={go(() => addAccount(k, null, { picker: true }))}><Icon name="users" size={15} /><span>{t('Another {agent} account', { agent: data.kinds.find((x) => x.kind === k).label })}</span></button>)}
       <button type="button" className="mpk-add" onClick={go(() => openSettings('agents'))}><Icon name="bot" size={15} /><span>{t('Another agent')}</span></button>
       <button type="button" className="mpk-add" onClick={go(() => openSettings('providers'))}><Icon name="key" size={15} /><span>{t('An API key or a cloud')}</span></button>
@@ -74,7 +87,18 @@ function AddHere({ data, onDone }) {
     </div>
   )
 }
-export const addSource = (data, onDone) => ({ key: 'add', icon: 'plus', label: t('Add'), gap: true, rows: [], none: <AddHere data={data} onDone={onDone} /> })
+export const addSource = (data, onDone, waiting = []) => ({ key: 'add', icon: 'plus', label: t('Add'), gap: true, rows: [], none: <AddHere data={data} onDone={onDone} waiting={waiting} /> })
+
+// Down the side, only what can be used now and what's in use; what has to be signed in to or installed
+// first waits under +. With nothing ready yet, all of it shows, to set up. (more: a model of a key's or on
+// this computer is there to use.) Signed out, an agent lists only the models here it can run on
+// (runsHere: it has some; its rows may not be loaded yet).
+export function readyFirst(list, more = false) {
+  const all = list.map((s) => (s.setup && s.rows ? { ...s, rows: s.rows.filter((r) => r.local || (s.on && r.ids?.includes(s.on))) } : s))
+  const ready = (s) => !s.missing && (!s.setup || !!s.runsHere)
+  if (!more && !all.some(ready)) return { shown: all, waiting: [] }
+  return { shown: all.filter((s) => ready(s) || s.on != null), waiting: all.filter((s) => !ready(s) && s.on == null) }
+}
 
 // The agents here and each account of theirs, then the ones everyone is offered that aren't here yet.
 // make(k, account, group): what's particular to where it's picked (rows, what's in use, pick, …).
@@ -99,7 +123,7 @@ export function agentSources(data, { only = null, make, onReady = data.reload })
   if (data.kinds) {
     for (const [kind, label] of MAIN) {
       if (data.kinds.some((k) => k.kind === kind) || (only && !only({ kind }))) continue
-      out.push({ key: kind, kind, kindLabel: label, label, dim: t('not installed'), rows: [], none: <SetupHere kind={kind} label={label} onReady={onReady} /> })
+      out.push({ key: kind, kind, kindLabel: label, label, missing: true, dim: t('not installed'), rows: [], none: <SetupHere kind={kind} label={label} onReady={onReady} /> })
     }
   }
   return out

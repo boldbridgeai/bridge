@@ -1,6 +1,6 @@
 import ModelPicker from './ModelPicker.jsx'
 import Icon from '../Icon.jsx'
-import { addSource, agentSources, LimitLine, modelSources } from './sources.jsx'
+import { addSource, agentSources, LimitLine, modelSources, readyFirst } from './sources.jsx'
 import { rowsFor, usePickerData } from './data.js'
 import { autoSays, levelShort } from './LaunchPicker.jsx'
 import { levelName, nameIn, SPEED } from '../ModelChip.jsx'
@@ -109,21 +109,21 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
     const list = theirs && [...(out ? theirs.map((r) => ({ ...r, off: true })) : theirs), ...(several && a.id !== from ? [] : handHere(target))]
     const name = several ? `${k.label}, ${nameOf(a)}` : k.label
     return {
-      usual: !several || a.id === from, rows: list, on: null, like: start, typed: !!k.modelFlag && !out, off: !target, where: t('Hand off to {name}', { name }), tip: t('Hand off to {name}', { name }),
+      runsHere: !(several && a.id !== from) && handHere(target).length > 0, usual: !several || a.id === from, rows: list, on: null, like: start, typed: !!k.modelFlag && !out, off: !target, where: t('Hand off to {name}', { name }), tip: t('Hand off to {name}', { name }),
       note: out ? null : ho.error && !target ? ho.error : <p>{t('Hand this work to {name}. It starts here with a summary of this conversation.', { name: k.label })}</p>,
       top: theirs && !start && !out ? { id: '', name: k.label, sub: t('Picks its own model'), ids: [''] } : null,
       pick: (row) => onHandoff(row.local ? { target, model: row.id, account: null } : { target, model: modelToStart(k.kind, row.id, null, more.infos[k.kind]?.models), account: several && a.id !== from ? a.id : null }),
       foot: a && (several || a.usable) ? <LimitLine a={a} off={more.quotaOff} /> : null,
     }
   }
-  const agents = agentSources(more, {
+  const { shown: agents, waiting } = readyFirst(agentSources(more, {
     only: (k) => k.kind === own || !targets || targets.some((x) => x.kind === k.kind) || !more.kinds?.some((x) => x.kind === k.kind),
     onReady: () => { more.reload(); ho.reload() },
     make: (k, a, group, several) => (k.kind !== own || data.local ? hand(k, a, group, several) : !several || a.id === account?.current ? { ...mine(a), isOwn: true } : other(a)),
-  })
+  }), true)
   const list = []
   if (own === 'chat') {
-    const chat = modelSources({ chatRows: chatRows(data.chatItems), loadChat: () => {} }, { on, close: onClose, onAuto: on === 'auto', auto: data.auto ? autoSays(data.auto) : null, pick, more: { blocked, more: null } })
+    const chat = modelSources({ chatRows: chatRows(data.chatItems, [on]), loadChat: () => {} }, { on, close: onClose, onAuto: on === 'auto', auto: data.auto ? autoSays(data.auto) : null, pick, more: { blocked, more: null } })
     list.push(...chat.map((s, i) => ({ ...s, usual: true, gap: i === 0, more: chat[i].key === 'local' ? s.more : tail(null) })), ...agents.map((s, i) => ({ ...s, gap: i === 0 })))
   } else {
     // (On a login that isn't in the list, or an agent that's no longer installed: its own row all the same.)
@@ -131,7 +131,7 @@ export default function ChatOpen({ data, agent, anchor, onPick, onClose, onPicke
     if (!agents.some((s) => s.isOwn)) list.push({ key: data.local ? `${own}:here` : own, kind: own, kindLabel: data.label, label: data.label, sub: data.local ? t('On this computer') : account?.label || null, fav: own, ...mine(null) })
     list.push(...agents)
   }
-  list.push(addSource(more, onClose))
+  list.push(addSource(more, onClose, waiting))
   const start = list.find((s) => s.on != null) || list[0]
   return <ModelPicker sources={list} start={start.key} settled={more.settled} anchor={anchor} onClose={onClose} label={t('{agent} model', vars)} />
 }
