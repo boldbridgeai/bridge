@@ -44,8 +44,12 @@ export function delivered() {
 
 // What a message here has said that isn't known to be a person's, before each change too (its others):
 // with any of that left in it, a person's change isn't theirs alone (edit). Kept a while once it's gone,
-// sent or taken back, for a change that came too late (index.js); null: one not known here any more.
+// sent or taken back, for a change that came too late (index.js); null: one not known here any more. Those
+// that were a person's alone are kept over a restart too, by their ids.
+const LEFT_FILE = cacheFile('queue-yours.json')
+const LEFT_MAX = 300
 const left = new Map() // id -> [words]
+try { for (const id of JSON.parse(fs.readFileSync(LEFT_FILE, 'utf8'))) left.set(String(id), []) } catch { /* none kept */ }
 export const othersIn = (id) => left.get(id) || null
 function noteOthers(x) {
   // (One a person changed already has what was somebody else's in it noted: the rest is theirs.)
@@ -56,6 +60,8 @@ function leaves(x) {
   noteOthers(x)
   left.set(x.id, x.others || [])
   if (left.size > 1000) left.delete(left.keys().next().value)
+  if (x.others?.length) return
+  try { fs.mkdirSync(path.dirname(LEFT_FILE), { recursive: true }); writeFileAtomic(LEFT_FILE, JSON.stringify([...left].filter(([, others]) => !others.length).map(([id]) => id).slice(-LEFT_MAX))) } catch { /* known until Bridge AI stops */ }
 }
 
 // A new agent's first message, which it was started with: shown as sent in its chat from the moment

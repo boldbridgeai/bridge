@@ -10,8 +10,10 @@
 //     changed by you, after Bridge AI started again, typed in its terminal, a thread's first words, or
 //     changed as it went; your own is yours, from before Bridge AI kept which are too. What Chief of
 //     Staff was told with one is never put in your message box. What you typed in its terminal is as yours
-//     as what you sent from Chat, its files are told apart from words shaped like one, and a program's
-//     waiting message taken back, or changed again, while you change it is still its.
+//     as what you sent from Chat, put right with the keys that edit a line too, its files (and a paste's
+//     tags, and characters nobody sees) are told apart from words shaped like one, and a program's waiting
+//     message taken back, or changed again, while you change it is still its. One of yours that went in
+//     while you changed it, and Bridge AI started again, is yours.
 //   Your answer to a task that waits on you is yours, whoever wrote the task: its words stay out of your
 //     line. One changed after you were shown it isn't answered.
 //   Continue goes on with what it was at, whoever that was from, just after Bridge AI starts too, in other
@@ -313,6 +315,19 @@ try {
     for (const text of ['Then the invoices, please.', 'Then the invoices, please. [playbook Invoices after]']) await you(`${to()}/queue/${(m.item || m).id}`, { text }, 'PATCH')
     const mine = await heard('Invoices after')
     ok(await noted('Invoices after') === 'kept' && !told.test(mine), 'one of yours, changed twice while it waits: yours', mine)
+    // (One of yours, open as you change it: it goes in, and Bridge AI starts again before you save.)
+    await you(`${to()}/prompt`, { text: 'Take a while over the bus. [busy 5]' })
+    await heard('Take a while over the bus.')
+    const bus = await you(`${to()}/queue`, { text: 'Tell Cat the bus is booked.' })
+    await heard('Tell Cat the bus')
+    await rested(1000)
+    await kit.restart(() => {}, { keep: true })
+    await until(async () => ['idle', 'done'].includes((await at())?.status), 20000, 50)
+    const text = 'Tell Cat the bus is booked, by Sunday. [playbook Bus by Sunday]'
+    const late = await refused(you(`${to()}/queue/${(bus.item || bus).id}`, { text }, 'PATCH'))
+    await you(`${to()}/prompt`, { text })
+    const sunday = await heard('by Sunday.')
+    ok(late.code === 'gone' && await noted('Bus by Sunday') === 'kept' && !told.test(sunday), 'one of yours that went in while you changed it, Bridge AI started again since, sent from your message box: yours', { late, sunday })
   })
 
   await part('a thread\'s first words', async () => {
