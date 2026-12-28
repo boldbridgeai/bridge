@@ -515,9 +515,9 @@ try {
       const calls = await kit.api('/calls')
       ok(on.app.toolsKey === 'Control+Alt+T' && calls.mac?.toolsKey === 'Control+Alt+T' && calls.mac.heard === false, 'picked: the app takes it from what it asks every few seconds', calls.mac)
       // Your dictation key too: dictation has it, said beside both keys, and the app isn't given it for Tools.
-      await kit.api('/settings', { dictation: { key: 'Control+Alt+T' } }, 'PATCH')
+      await kit.you('/settings', { dictation: { key: 'Control+Alt+T' } }, 'PATCH')
       const both = { dictation: (await kit.api('/config')).dictation.clash, tools: (await kit.api('/mac')).app.toolsClash, key: (await kit.api('/calls')).mac.toolsKey }
-      await kit.api('/settings', { dictation: { key: null } }, 'PATCH')
+      await kit.you('/settings', { dictation: { key: null } }, 'PATCH')
       ok(both.dictation === 'tools' && both.tools === 'dictation' && both.key === null && (await kit.api('/calls')).mac.toolsKey === 'Control+Alt+T', 'your dictation key too: dictation has it, and both say so', both)
       const far = await raw('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false }, { 'x-bridge-relay': '1' })
       await kit.app('/mac/app', { toolsKey: 'Control+Alt+T', toolsKeyOk: false, dockHidden: false })

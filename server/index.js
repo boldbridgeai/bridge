@@ -57,7 +57,7 @@ import * as voice from './voice.js'
 import * as dictation from './dictation.js'
 import * as dictations from './dictations.js'
 import { styleFor as appStyle, DEFAULT_APPS as APP_STYLES } from '../shared/dictation/styles.js'
-import { parseKey, keyString, defaultKey, TALK_KEY } from '../shared/dictation/keys.js'
+import { parseKey, keyString, keyLabel, isEditing, defaultKey, TALK_KEY } from '../shared/dictation/keys.js'
 import * as livewords from './livewords.js'
 import * as voicespeak from './voicespeak.js'
 import * as fixes from './fixes.js'
@@ -8768,6 +8768,21 @@ const shareKept = (req, next) => {
 const chiefKept = (req, next) => {
   if ((next?.chief?.path || null) !== (settings.readUser()?.chief?.path || null) && !personHere(req)) throw Object.assign(new Error('Chief of Staff\'s folder is changed in Bridge AI\'s own window on this computer, or from your phone: not by a program, an agent or a browser tab.'), { status: 403, code: 'window' })
 }
+// The Talk key, whether it's heard from other apps, and the dictation key: each turns the microphone on from any
+// app, and what it hears goes in as yours. So they're changed only by you, and never to one everybody copies
+// or closes with, which would stop working in every app, nor to what can't be a key. (One set before stays.)
+const YOUR_KEYS = [['talk', 'key', 'The Talk key is'], ['talk', 'background', 'Whether the Talk key works in other apps is'], ['dictation', 'key', 'The dictation key is']]
+const keysKept = (req, next) => {
+  const was = settings.readUser()
+  for (const [k, f, what] of YOUR_KEYS) {
+    const v = next?.[k]?.[f] ?? null
+    if (v === (was?.[k]?.[f] ?? null)) continue
+    if (!personHere(req)) throw Object.assign(new Error(`${what} changed in Bridge AI's own window on this computer, or from your phone: not by a program, an agent or a browser tab.`), { status: 403, code: 'person' })
+    if (f !== 'key' || v === null || (k === 'talk' && v === 'off')) continue
+    if (isEditing(v, process.platform)) throw Object.assign(new Error(`${keyLabel(v, process.platform)} can't be picked: every app uses it for editing or closing, so it would stop working there. Pick another key.`), { status: 400 })
+    if (!parseKey(v, process.platform)) throw Object.assign(new Error(`Bridge AI can't use ${String(v).slice(0, 40)} as a key. Pick a letter, a digit, Space or an F key, with ${IS_MAC ? '⌃, ⌥ or ⌘' : 'Ctrl, Alt or the Windows key'}.`), { status: 400 })
+  }
+}
 // Where your Bold Bridge account and Bridge AI's relay are: elsewhere, this computer is signed out and off
 // the relay, so that's changed as signing out is (onlyYou).
 const accountKept = (req, next) => {
@@ -8810,7 +8825,7 @@ const plus = (a, b) => [...new Set([...a, ...b])]
 // their Beta Features switches did, watching the call's window (Settings › Meetings & Voice ›
 // Screen), the Mac's Quick Actions, Tools key and Dock icon, and Bots, out of Beta Features since
 // (turned back on, whichever switch says it: its old Beta one becomes bots.on before this looks).
-const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false], ['computerUse', 'model', null]]
+const HELD_ON = [['mcpServer', 'on', false], ['obsidianSync', 'on', false], ['usage', 'everywhere', true], ['meetings', 'answers', false], ['meetings', 'callVideo', true], ['remoteScreen', 'on', false], ['shareLinks', 'on', true], ['meetings', 'screenWatch', false], ['mac', 'quickActions', false], ['desktop', 'toolsKey', null], ['desktop', 'pilotKey', null], ['desktop', 'dockHidden', false], ['bots', 'on', true], ['computerUse', 'here', false], ['computerUse', 'model', null], ['talk', 'key', null], ['talk', 'background', null], ['dictation', 'key', null]]
 // What the settings would become (next) past every one of those, by either way of changing them. One
 // that can't tell (settings it can't read) refuses too, and nothing is saved: never let through as if
 // it had nothing to say.
@@ -8826,6 +8841,7 @@ function settingsKept(req, next) {
     chiefKept(req, next)
     botsKept(req, next)
     accountKept(req, next)
+    keysKept(req, next)
     // (A Beta Feature, one that was one before 3.23.1, or Bridge AI's MCP server turned on, while an
     // agent has this screen: with someone at it. A switch turned on, or a key picked or changed: the
     // Tools key's is a key, not true.)
@@ -8838,7 +8854,7 @@ function settingsKept(req, next) {
 }
 // Many settings at once (a backup's): those that pass, one by one where they don't as a whole, and each
 // one left out, by its name in Settings, with why.
-const NAMED_SETTINGS = { 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
+const NAMED_SETTINGS = { 'talk.key': 'The Talk key', 'talk.background': 'The Talk key in other apps', 'dictation.key': 'The dictation key', 'meetings.screenWatch': 'Watch the call\'s window by itself', 'meetings.screenVideo': 'Screen recording', 'meetings.captureRules': 'When a Call Starts', 'meetings.callVideo': 'Speakers From the Call\'s Video', 'meetings.answers': 'Answers in AI Assist', 'usage.everywhere': 'Usage Across Every Provider', 'shareLinks.on': 'Share Links', 'trials.slack-bot': 'Bots', 'trials.meeting-board': 'Live Meeting Board', 'trials.home-widgets': 'Widgets You Make', 'trials.ask-anywhere': 'Ask From Any App' }
 function settingsThatMay(req, p) {
   const was = settings.readUser()
   const check = (x) => { settings.groupsOk(x); settingsKept(req, settings.merged(was, x)) }

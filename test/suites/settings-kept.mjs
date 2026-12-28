@@ -5,9 +5,11 @@
 // And whatever way they come: under a name every object has already (__proto__), which is never a
 // setting's, or in a backup's settings, looked at as Settings' own are.
 //   Before: that name's settings were what every setting not said fell back on; a backup's, not looked at.
+// The Talk key and dictation's, which turn the microphone on from any app, are changed only by you, and
+// never to a key everybody edits with (⌘C). One set before stays, and works.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, asPerson, rawFetch } from '../lib/harness.mjs'
+import { startKit, checks, asPerson, rawFetch, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, done } = checks('settings-kept')
 let kit = null
@@ -59,6 +61,21 @@ try {
   ok(plain.every((r) => r.status === 200) && file().units === 'metric' && file().meetings.callVideo === true && file().meetings.screenWatch === false, 'control: the rest saves, whole or a setting at a time', plain)
   const mine = await raw({ mac: { quickActions: true } }, asPerson(kit))
   ok(mine.status === 200 && file().mac?.quickActions === true, 'control: the app\'s own window turns on what\'s yours to', mine)
+
+  const main = IS_MAC ? 'Command' : 'Control'
+  const byProg = []
+  for (const more of [{ talk: { key: 'Control+Alt+K' } }, { talk: { key: `${main}+C`, background: true } }, { talk: { background: !IS_MAC } }, { dictation: { key: 'Control+Alt+D' } }]) for (const by of [kit.api, asPerson(kit, { cookieOnly: true })]) byProg.push(await same(() => patch(more, by)), await same(() => raw(more, by)))
+  ok(byProg.every((r) => r.status === 403 && r.code === 'person' && r.same), 'the Talk key, whether other apps hear it, and dictation\'s key: not changed by a program, nor a browser tab beside the app', byProg)
+  const taken = []
+  for (const k of [...'CVXZASQW'].map((x) => `${main}+${x}`).concat(`${main}+Tab`, 'Tab', 'K', 'Space', 'Return', 'Escape')) for (const g of ['talk', 'dictation']) taken.push([k, await same(() => patch({ [g]: { key: k } }, asPerson(kit)))])
+  ok(taken.every(([k, r]) => r.status === 400 && r.same && (/\+[A-Z]$/.test(k) ? /^(⌘|Ctrl\+)[A-Z] can't be picked: every app uses it for editing or closing/ : /^Bridge AI can't use .+ as a key\. Pick a letter/).test(r.said)), 'nor to one everybody edits or closes with, or one that\'s typed, by anyone, saying why', taken)
+  const picked = await patch({ talk: { key: 'Control+Alt+K', background: true }, dictation: { key: 'Control+Alt+D' } }, asPerson(kit))
+  const keysNow = async () => { const c = await kit.api('/config'); return [c.talk.key, c.dictation.key].join() }
+  ok(picked.status === 200 && await keysNow() === 'Control+Alt+K,Control+Alt+D', 'control: any other, by you', { picked, now: await keysNow() })
+  await kit.restart(() => fs.writeFileSync(path.join(kit.data, 'config.json'), JSON.stringify({ ...file(), talk: { key: `${main}+S` }, dictation: { key: `${main}+W` } })))
+  const kept = [await keysNow(), await patch({ talk: { follow: false } }), await raw({ units: 'metric' }), await keysNow()]
+  ok(kept[0] === `${main}+S,${main}+W` && kept[1].status === 200 && kept[2].status === 200 && kept[3] === kept[0], 'one you had before is still your key, and the rest still saves', kept)
+  await patch({ talk: null, dictation: null }, asPerson(kit))
 
   // Named __proto__, constructor or prototype, at any depth: never saved, nor taken as the settings'.
   const wide = { computerUse: { here: true }, remoteScreen: { on: true }, mcpServer: { on: true } }

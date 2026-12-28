@@ -386,7 +386,7 @@ try {
   said.push('new key')
   await hold(1500, 'KeyD', ['Control', 'Alt'])
   ok(!!(await until(async () => (await value()) === 'New key.', 8000)), 'and the new one works', await value())
-  await kit.api('/settings', { dictation: { key: null, on: false } }, 'PATCH')
+  await kit.you('/settings', { dictation: { key: null, on: false } }, 'PATCH')
   await p.reload()
   await p.locator('.tab-main', { hasText: 'payments' }).first().click({ timeout: 20000 })
   await box.waitFor({ timeout: 15000 })
@@ -593,7 +593,7 @@ try {
       }
     }, st)
   } })
-  await kit.api('/settings', { dictation: { background: true, key: null } }, 'PATCH')
+  await kit.you('/settings', { dictation: { background: true, key: null } }, 'PATCH')
   const loneRow = (s) => s.locator('.dict-lone button')
   {
     const d = await loneApp({ ...HELD, platform: 'darwin', background: true, lone: { keys: ['Fn', 'RightAlt'], asks: 'input-monitoring' }, fnUsage: 'emoji' })
@@ -609,7 +609,7 @@ try {
     ok(!!(await until(async () => (await card.count()) === 0 && !(await d.p.locator('.perm-sheet').count()), 10000, 200)) && await d.p.evaluate(() => window.__lone.configured.at(-1)?.key === 'Fn'), 'allowed in System Settings: noticed with no click, the panel gone by itself, and the desktop app set to Fn again')
     await d.ctx.close()
   }
-  await kit.api('/settings', { dictation: { key: null } }, 'PATCH')
+  await kit.you('/settings', { dictation: { key: null } }, 'PATCH')
   {
     const d = await loneApp({ mode: 'hold', via: 'uiohook', key: 'Control+Alt+Space', active: true, platform: 'win32', background: true, lone: { keys: ['RightAlt'], asks: null } })
     const s = await voice(d.p)
@@ -625,7 +625,7 @@ try {
   {
     // Inside Bridge AI, the right Alt as the key (from Settings): held in the message box it listens;
     // a character typed with it (AltGr) cancels, and nothing is sent.
-    await kit.api('/settings', { dictation: { key: 'RightAlt' } }, 'PATCH')
+    await kit.you('/settings', { dictation: { key: 'RightAlt' } }, 'PATCH')
     const { ctx: lc, p: lp } = await page(b, kit.url, { before })
     await lp.locator('.tab-main', { hasText: 'payments' }).first().click({ timeout: 20000 })
     const lbox = lp.locator('textarea[data-composer]').first()
@@ -649,7 +649,7 @@ try {
     ok(!!(await until(async () => /Right alt works\./.test(await lbox.inputValue().catch(() => '')), 8000, 100)), 'held and let go: the words in the box', await lbox.inputValue().catch(() => ''))
     await lc.close()
   }
-  await kit.api('/settings', { dictation: { key: null, background: null } }, 'PATCH')
+  await kit.you('/settings', { dictation: { key: null, background: null } }, 'PATCH')
 
   // ---------- Edit by voice: Settings ----------
   // The desktop app simulated: a Mac where it can work (or Windows, where it can't yet), Accessibility
