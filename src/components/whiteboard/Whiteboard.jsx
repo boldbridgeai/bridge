@@ -11,7 +11,7 @@ import BoardVersions from './BoardVersions.jsx'
 import Suggestions from './Suggestions.jsx'
 import { loadExcalidraw } from './excalidraw.js'
 import { fromText, fromPending, kindOfFile, placeBeside } from './convert.js'
-import { layoutBoard, reroute, fitInView } from './layout.js'
+import { layoutBoard, reroute, openAtTop } from './layout.js'
 import { restyle, lookOfElements, solidBackground, fontsReady, remeasure } from './look.js'
 import { makeItem } from './shapes/make.js'
 import { nameOf, laneName } from './shapes/library.js'
@@ -440,12 +440,12 @@ export function WhiteboardPage({ id, onBack, backLabel = null, tabs = null, onRe
   const scheme = prefs?.on ? prefs.prefs?.colours?.value || 'soft' : 'soft'
   // A meeting's live board (server/meetboard.js): the meeting it's kept from, a click away.
   const meeting = useMemo(() => (d.ready?.initial?.elements || []).find((e) => e.customData?.bridge?.meeting?.id)?.customData.bridge.meeting.id || null, [d.ready])
-  // It opens with its four columns in view, as far as they fit.
+  // It opens with its four columns across, large enough to read.
   const fitted = useRef(null)
   useEffect(() => {
     const { X, api: ex } = d.board
     if (!ex || !meeting || fitted.current === id) return
-    const timer = setTimeout(() => { fitted.current = id; fitInView(X, ex, ex.getSceneElements()) }, 60)
+    const timer = setTimeout(() => { fitted.current = id; openAtTop(X, ex, ex.getSceneElements()) }, 60)
     return () => clearTimeout(timer)
   }, [d.board.api, meeting, id]) // eslint-disable-line react-hooks/exhaustive-deps
   // How much is on the board and selected, for the empty board's hint and the menus.
