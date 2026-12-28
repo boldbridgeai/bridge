@@ -36,6 +36,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import { startKit, startModel, checks, until, changeAnswer, noServiceWorker, sleep, browser, page, shot, ROOT, advanced } from '../lib/harness.mjs'
 import { pickModel } from '../lib/picker.mjs'
 
@@ -867,6 +868,64 @@ try {
     } finally {
       await openBoard(board).catch(() => {})
     }
+  })
+
+  // A long meeting's board (server/meetboard.js): 36 suggestions down four columns. It opened with
+  // all of it fitted in, at a tenth of its size, with every one's Keep and Discard on top of the
+  // others'.
+  await part('a long meeting\'s board', async () => {
+    const make = (mid, title) => spawnSync(process.execPath, ['--input-type=module', '-e', `
+      const mb = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'meetboard.js')).href)})
+      const say = ['Ship the beta to ten customers first', 'Keep the old pricing for people who already pay', 'Move the launch to January so support has time to get ready', 'Use one spreadsheet for the numbers']
+      const of = (part, n) => [...Array(n).keys()].map((i) => ({ part, text: say[i % 4] + ' ' + (i + 1), ...(part === 'action' ? { who: ['Priya', 'Dan', 'You'][i % 3] } : {}), t: i * 40 }))
+      const r = await mb.add({ id: ${JSON.stringify(mid)}, title: ${JSON.stringify(title)}, startedAt: '2026-11-02T10:00:00Z' }, [...of('decision', 7), ...of('step', 3), ...of('action', 20), ...of('question', 6)], { by: 'Claude' })
+      console.log(r.id)`], { encoding: 'utf8', env: { ...process.env, BRIDGE_HOME: kit.data } })
+    const made = [make('long-one', 'Weekly planning'), make('long-two', 'Monthly planning')]
+    const [id, id2] = made.map((r) => r.stdout.trim())
+    const waiting = () => live(readBoard(id)).filter((e) => e.type === 'rectangle' && e.customData?.bridge?.suggestion).length
+    ok(waiting() === 36, 'a long meeting\'s board has 36 suggestions', made[0].stderr.slice(0, 400))
+    const clash = (pg) => pg.evaluate(() => {
+      const of = (q) => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect()).filter((r) => r.width)
+      const hit = (x, y) => x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1
+      const tags = of('.wb-sug-tag'), [bar] = of('.wb-sug-bar'), foot = of('.excalidraw .undo-redo-buttons, .excalidraw .zoom-actions, .excalidraw .help-icon'), [note] = of('.wb-sug')
+      return { tags: tags.length, over: tags.some((x, i) => tags.some((y, j) => j > i && hit(x, y))), bar: [...tags, ...foot].some((x) => hit(x, bar)), note: Math.round(note.width), cut: [...document.querySelectorAll('.wb-sug-bar > span')].some((e) => e.scrollWidth > e.clientWidth + 1) }
+    })
+    const walk = async (pg, phone) => {
+      const at = phone ? 'on a phone, ' : ''
+      const bar = pg.locator('.wb-sug-bar')
+      ok(await until(async () => (await pg.locator('.wb-sug').count()) === 36, 15000), `${at}each of the 36 is outlined`)
+      const open = await until(async () => { const c = await clash(pg); return c.note > 180 && c }, 5000) || await clash(pg)
+      ok(open.note > 180 && !open.tags && !open.bar && !open.cut, `${at}it opens large enough to read, with no buttons piled up, and the bar clear of zoom and undo, its words whole`, open)
+      ok(/36 suggestions/.test(await bar.innerText()), `${at}the bar says how many`, await bar.innerText())
+      const n = waiting()
+      if (phone) return
+      const o = await pg.locator('.wb-sug').nth(1).boundingBox()
+      await pg.mouse.move(o.x + o.width / 2, o.y + o.height / 2)
+      const own = pg.locator('.wb-sug-tag')
+      ok(await until(async () => (await own.count()) === 1, 3000) && /Suggested by Claude\s*Keep\s*Discard/.test(await own.innerText()) && !(await clash(pg)).bar, 'the one you point at has its Keep and Discard', await own.count())
+      await own.locator('button', { hasText: 'Discard' }).hover()
+      ok((await own.count()) === 1, 'still there on the way to its buttons')
+      await bar.locator('button[aria-label="Next suggestion"]').click()
+      ok(await until(async () => /1 of 36/.test(await bar.innerText()) && (await own.count()) === 1, 3000), 'Next goes to the first of them, in the middle of the board', await bar.innerText())
+      await own.locator('button', { hasText: 'Keep' }).click()
+      ok(await until(async () => waiting() === n - 1 && /1 of 35/.test(await bar.innerText()) && (await own.count()) === 1, 8000), 'Keep there: kept, and the next one comes up', { left: waiting(), bar: await bar.innerText() })
+      await bar.locator('button[aria-label="Previous suggestion"]').click()
+      ok(await until(async () => /35 of 35/.test(await bar.innerText()), 3000), 'and Previous goes round to the last', await bar.innerText())
+      await shot(pg, `${tag}whiteboard-v2-long-meeting`)
+    }
+    await openBoard(id)
+    await walk(p, false)
+    const ph = await page(b, kit.url, { phone: true, before: async (c) => watch(c) })
+    await ph.p.waitForSelector('.tabbar', { timeout: 30000 })
+    await ph.p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-board', { detail: { id: x } })), id2)
+    await walk(ph.p, true)
+    const o = await ph.p.locator('.wb-sug').nth(1).boundingBox()
+    await ph.p.touchscreen.tap(o.x + o.width / 2, o.y + o.height / 2)
+    ok(await until(async () => (await ph.p.locator('.wb-sug-tag').count()) === 1, 4000), 'on a phone, a tap on one brings its Keep and Discard', await ph.p.locator('.wb-sug-tag').count())
+    await shot(ph.p, `${tag}whiteboard-v2-long-meeting-phone`)
+    ok(!ph.errors.length, 'no page errors on a phone', ph.errors)
+    await ph.ctx.close()
+    await openBoard(board).catch(() => {})
   })
 
   await part('the credit in About', async () => {
