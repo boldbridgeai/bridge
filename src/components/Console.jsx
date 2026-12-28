@@ -1425,7 +1425,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
         <button className="path-chip" onClick={() => setView('files')} title={`${tildePath(agent.cwd)}\n${t('Click to browse; right-click to copy')}`} aria-current={view === 'files' || besides.shown === 'files' ? 'page' : undefined}
           onContextMenu={async (e) => { e.preventDefault(); setFlash(await copyText(agent.cwd) ? t('Path copied') : t('Couldn\'t copy it here: {path}', { path: agent.cwd })) }}>
           <Icon name="folder" size={10} /> <span>{tildePath(agent.cwd)}</span>
-          {g && <span className="pc-git"><Icon name="branch" size={10} />{g.branch}{g.dirty > 0 && <b>+{g.dirty}</b>}</span>}
+          {g && <span className="pc-git"><Icon name="branch" size={10} /><span className="cut">{g.branch}</span>{g.dirty > 0 && <b>+{g.dirty}</b>}</span>}
         </button>
       )}
       {/* Its worktree's Conductor setup: running, failed, or not run yet (Conductor.jsx). */}

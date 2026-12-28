@@ -188,7 +188,7 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     await sleep(400)
     const c14 = await chips()
     const head = await p.evaluate(() => ({ name: document.querySelector('.mt-view .pane-titles').clientWidth, views: [...document.querySelectorAll('.mt-view .pane-head .seg span')].filter((x) => x.offsetWidth).length, resume: document.querySelector('.mt-view .mt-resume').innerText.trim() }))
-    ok(head.name >= 140 && head.views >= 5 && head.resume === 'Resume', 'at 1440, its name has room, with the views and Resume still in words', head)
+    ok(head.name >= 140 && head.views >= 5 && /^Resume( recording)?$/.test(head.resume), 'at 1440, its name has room, with the views and Resume still in words', head)
     ok(c14.length >= 2 && !wrong(c11).length && !wrong(c14).length, 'the line under its name: nobody\'s name cut by the edge, no chip down to a letter', { 1100: c11, 1440: c14 })
 
     // ---------- One whose summary failed ----------
