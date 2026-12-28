@@ -48,9 +48,11 @@ import RuntimeNotice from './components/RuntimeNotice.jsx'
 import { agentIn, nameOf, popOut } from './components/Solo.jsx'
 import { CHANNEL, STUDIO, studioId, studioOf, tell } from './components/windows.js'
 import Palette from './components/Palette.jsx'
-import { NextMeetingChip } from './components/Agenda.jsx'
+import { TodayButton } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday, todayTabOf } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
+import { shareRoom } from './components/room.js'
+import { useBesideOf } from './components/besideStore.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
 import { SettleHost, PinsSaid } from './settled.jsx'
@@ -88,8 +90,7 @@ import { where } from './components/settings/search.js'
 
 const MIN_PANE = 420
 const TOUR_ON_START = false
-const MIN_WORK = 620
-const LAYOUT = { railW: 232, railOpen: true, dockW: 380, dockMin: false, boardH: 280, boardMin: false, sideW: 560, max: null }
+const LAYOUT = { railW: 232, railOpen: true, dockW: 380, boardH: 280, boardMin: false, sideW: 560, max: null }
 const WS = { tabs: [], active: null, side: null, split: false, group: 'main' }
 
 // Your own tab groups and pinned tabs (TabStrip.jsx), kept with the window's tabs as their colors
@@ -469,7 +470,6 @@ function App() {
     return () => clearTimeout(t)
   }, [firstData])
   const liveView = !!conf?.runtime?.liveView
-  const simple = !!conf?.simple // the simple layout, which new installs start on
   // Set up since setup asked what it's for (3.29): the top bar starts without its extras (src/pins.js).
   useEffect(() => { if (conf) simpleTop(!!conf.use) }, [conf])
   const focusMode = useFocus() // Focus: quiet but for what needs you and a meeting on now (src/focusmode.js)
@@ -589,6 +589,32 @@ function App() {
     return { paneId: id, remote: r, title: live ? live.name || agentName(live) : info.title || t('Agent'), device: d?.name || info.device || '', kind: live?.kind || info.kind, status: live?.status || (d && !d.online ? 'unknown' : info.status || 'unknown') }
   })
   const byId = Object.fromEntries([...shellTabs, ...agents, ...views, ...remotes].map((a) => [a.paneId, a]))
+  // ---------- A computer's window, side to side (components/room.js) ----------
+  // Today (Dock.jsx) is beside the page once its button in the top bar opened it: L.today, kept with
+  // the layout. A layout kept from before that button says so as it was left then: open where the
+  // Layout setting said Everything, unless it was closed there; closed in Simple, unless opened.
+  const todayWas = L.today ?? (conf?.setupDone ? (conf.simple ? !!L.todayOpen : !L.dockMin) : null)
+  useEffect(() => { if (wide && L.today === undefined && todayWas != null) set({ today: todayWas }) }, [wide, todayWas]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const on = (e) => set({ today: !!e.detail?.open })
+    window.addEventListener('bridge-today', on)
+    return () => window.removeEventListener('bridge-today', on)
+  }, [])
+  // Home (and Everything) is full size, and starts without it; opened there, it's beside Home too.
+  const onHome = L.max === 'main' && (W.active === 'view:home' || W.active === 'view:everything')
+  const [todayHere, setTodayHere] = useState(false)
+  useEffect(() => { if (!onHome) setTodayHere(false) }, [onHome])
+  // Until you drag it, Today widens with big screens (24% of the window, 380 to 520px).
+  const dockW = L.dockW === LAYOUT.dockW && cmdW > 0 ? Math.round(Math.min(520, Math.max(LAYOUT.dockW, cmdW * 0.24))) : L.dockW
+  const besideNow = useBesideOf(wide && !(W.split && W.side) ? W.active : null) // what the agent in front has open beside its chat
+  const room = shareRoom({
+    width: cmdW, railW: L.railW, railOpen: L.railOpen, railKept: !!L.railKept, todayW: dockW, today: !!todayWas && (onHome ? todayHere : !L.max),
+    beside: !!besideNow.at && besideNow.over !== 'full' && (!L.max || L.max === 'main') && !byId[W.active]?.view, besideLast: (besideNow.t || 0) > (L.todayT || 0),
+  })
+  const railOpen = room.rail
+  const todayShown = room.today || L.max === 'dock'
+  // Its button: closed, or opened again where it had folded itself to make room.
+  const toggleRail = () => set(railOpen ? { railOpen: false, railKept: false } : { railOpen: true, railKept: L.railOpen })
   // The chief of staff: Main, of its threads (each thread is a chief of its own).
   const mate = agents.find((a) => a.chief && a.thread?.main) || agents.find((a) => a.chief)
   const mateShown = byId[mateId]?.chief ? byId[mateId] : mate
@@ -1208,6 +1234,16 @@ function App() {
     setView('herdr')
   }
 
+  // Today on a computer (its button in the top bar): beside the page, on its overview, or full size
+  // where there's no room beside it. L.today: whether it's open, kept with the layout, and L.todayT
+  // when it was opened (room.js). Home is full size and starts without it (todayHere: opened there).
+  const underToday = W.active === 'view:home' || W.active === 'view:everything' ? 'main' : null
+  const openTodayBeside = () => {
+    setTodayTab('overview')
+    setTodayHere(true)
+    set({ today: true, todayT: Date.now(), max: L.max === 'dock' || !room.todayFits ? 'dock' : underToday })
+  }
+  const closeToday = () => { setTodayHere(false); set({ today: false, max: L.max === 'dock' ? underToday : L.max }) }
   // The phone's Today and Usage (what's left now): their tabs.
   const phoneToday = () => setMtab('today')
   const phoneUsage = () => setMtab('usage')
@@ -1215,9 +1251,8 @@ function App() {
     picked.current = true
     store.set(`cc-card-${id}`, true)
     setView('command')
-    setTodayTab('overview')
-    if (!wide) phoneToday()
-    else set({ dockMin: false, todayOpen: true, max: L.max === 'dock' ? 'dock' : null })
+    if (!wide) { setTodayTab('overview'); phoneToday() }
+    else openTodayBeside()
     setTimeout(() => document.getElementById(`card-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80)
   }
   showCardRef.current = showCard
@@ -1228,7 +1263,7 @@ function App() {
     setView('command')
     setTodayTab(tab)
     if (!wide) phoneToday()
-    else set({ dockMin: false, todayOpen: true, max: 'dock' })
+    else set({ max: 'dock' })
     if (detail) setTimeout(() => openToday(tab, detail), 60)
   }
   showTodayRef.current = showToday
@@ -1295,7 +1330,7 @@ function App() {
   useHotkey(useCallback((e) => e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'Digit1' || e.code === 'Digit2'), []), (e) => setView(e.code === 'Digit1' ? 'command' : 'herdr'))
   // (Not while something open says Esc is its own, data-esc: Mail's AI Assist, say; and an event
   // open in the calendar, or its menu, closes first: Escape is its, then the panel's.)
-  useHotkey(useCallback((e) => e.key === 'Escape' && !e.target.closest?.('.xterm, textarea, input, .quick-open, .tour, .excalidraw, .find-bar') && !document.querySelector('[data-esc], .calv .cal-detail, .calv-menu, .modal, .modal-backdrop, .hd-back, .palette'), []), () => set({ max: null }))
+  useHotkey(useCallback((e) => e.key === 'Escape' && !e.target.closest?.('.beside, .xterm, textarea, input, .quick-open, .tour, .excalidraw, .find-bar') && !document.querySelector('[data-esc], .calv .cal-detail, .calv-menu, .modal, .modal-backdrop, .hd-back, .palette'), []), () => set({ max: null }))
 
   // The tour: once per device after setup (the phone layout has its own), and again on request.
   // It waits while anything else is open on top, and starts from the beginning after.
@@ -1381,7 +1416,8 @@ function App() {
     // The chief of staff's one place in ⌘K (its Main thread isn't listed again among the agents).
     { id: 'a:mate', label: t('Chief of Staff'), sub: t('Hands work to the right agent'), status: mate?.status, icon: 'helm', keywords: 'chief staff dispatch route go to open start', run: () => (mate ? openAgent(mate.paneId) : mateLaunch.launch()) },
     wide && liveView && { id: 'a:view', label: view === 'herdr' ? t('Switch to Bridge view') : t('Switch to Herdr view'), icon: 'layers', hint: view === 'herdr' ? 'Alt 1' : 'Alt 2', run: () => setView(view === 'herdr' ? 'command' : 'herdr') },
-    wide && { id: 'a:rail', label: L.railOpen ? t('Collapse sidebar') : t('Expand sidebar'), icon: 'panel-left', run: () => set({ railOpen: !L.railOpen }) },
+    wide && { id: 'a:rail', label: railOpen ? t('Collapse sidebar') : t('Expand sidebar'), icon: 'panel-left', run: toggleRail },
+    wide && { id: 'a:today', label: t('Today'), icon: 'today', keywords: 'day schedule inbox brief routines ideas quota usage weather panel', run: () => { picked.current = true; setView('command'); openTodayBeside() } },
     { id: 'a:appearance', label: t('Appearance…'), icon: 'palette', keywords: 'theme color colour dark light mode font text size density compact sidebar slack', run: () => setSettings('appearance') },
     wide && { id: 'a:topbar', label: t("Choose what's in the top bar…"), icon: 'pin', keywords: 'pin unpin top bar status menu weather temperature clock time usage update restart setup sounds', run: () => setSettings('topbar') },
     { id: 'a:theme', label: nextTheme === 'dark' ? t('Color mode: switch to dark') : nextTheme === 'light' ? t('Color mode: switch to light') : t('Color mode: switch to system'), icon: theme === 'dark' ? 'sun' : 'moon', keywords: 'dark light mode', run: () => setTheme(nextTheme) },
@@ -1471,7 +1507,7 @@ function App() {
       <SignInHost />
       {addAcct && <AddAccount initial={addAcct} onClose={() => setAddAcct(null)}
         onStart={(kind, account) => { setAddAcct(null); setSettings(null); if (!newAgent) setNewAgent({ mode: 'project', kind, account }) }} />}
-      {tour && !covered && <Tour key={device} phone={!wide} simple={simple} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}
+      {tour && !covered && <Tour key={device} phone={!wide} first={!agents.some((a) => !a.chief)} actionLabel={agents.some((a) => !a.chief) ? t('Start an agent') : t('Start your first agent')}
         onClose={endTour} onAction={() => { endTour(); setNewAgent({ mode: 'project' }) }} />}
     </>
   )
@@ -1523,7 +1559,7 @@ function App() {
           : conf && <NeedsYouChip count={needN} counted={counted} review={wide ? toReview : 0} open={!!inbox || (phoneTabs && mtab === 'needs')} onClick={() => (homeOn ? openHome() : setInbox(inbox ? null : {}))} />}
         {!cloudOnly && wide && (
           <>
-            <Quiet name="Next meeting"><NextMeetingChip onClick={() => showCard('calendar')} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>
+            <Quiet name="Today"><TodayButton open={view === 'command' && todayShown} onClick={() => { if (view === 'command' && todayShown) closeToday(); else { picked.current = true; setView('command'); openTodayBeside() } }} recording={meetings?.rec?.title || null} nowOnly={focusMode.on} /></Quiet>
             {/* What's pinned: in the bar while there's room, and in the Status menu always. The news
                 (data-fold) is counted on the Status button while it has no room. With Focus on, none
                 of it: it waits in Status, uncounted (src/focusmode.js). */}
@@ -1630,7 +1666,7 @@ function App() {
     setView('command')
     if (pl.settings) { window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: pl.settings } })); return }
     setSettings(null)
-    if (pl.max === 'dock') { if (pl.today) setTodayTab(pl.today); set({ max: 'dock', dockMin: false, todayOpen: true }); return }
+    if (pl.max === 'dock') { if (pl.today) setTodayTab(pl.today); set({ max: 'dock' }); return }
     if (pl.max === 'board') { set({ max: 'board', boardMin: false }); return }
     set({ max: pl.max || null })
     if (!pl.tab) return
@@ -1868,17 +1904,6 @@ function App() {
   }
 
   // ---------- Desktop ----------
-  const railPx = L.railOpen ? L.railW : 52
-  // Until you drag it, the Today panel widens with big screens (24% of the window, 380 to 520px).
-  const dockW = L.dockW === LAYOUT.dockW && cmdW > 0 ? Math.round(Math.min(520, Math.max(LAYOUT.dockW, cmdW * 0.24))) : L.dockW
-  const autoDock = cmdW > 0 && !L.dockMin && cmdW - railPx - dockW - 30 < MIN_WORK
-  // The simple layout (new installs): Today waits behind one button (and opens full size when
-  // there's no room beside the agents), and the Agents board shows once there's an agent besides
-  // the chief of staff.
-  const todayHidden = simple && L.max !== 'dock' && (!L.todayOpen || autoDock)
-  const dockMin = L.dockMin || autoDock || todayHidden
-  const autoRail = cmdW > 0 && L.railOpen && cmdW - L.railW - (dockMin ? 58 : dockW) - 30 < MIN_WORK
-  const railOpen = L.railOpen && !autoRail
   const canSplit = !rowW || rowW >= MIN_PANE * 2 + 10
   const split = W.split && !!byId[W.side] && W.side !== W.active && canSplit
   // The Agents board sits under an agent's chat (its Terminal and the rest too, and one on another of
@@ -1919,7 +1944,7 @@ function App() {
           ? <ShellTab key={sessionKey + a.paneId} tab={a} onOpenInHerdr={openInHerdr} controls={controls} />
           : popped.has(a.paneId)
             ? poppedPane(a.paneId, nameOf(a))
-            : <ErrorBoundary key={sessionKey + a.paneId} name="This agent's view" resetKey={a.paneId}><Console agent={a} variant={a.chief ? 'mate' : 'focus'} simple={simple} onOpenInHerdr={openInHerdr} onPopOut={() => popOut(a)} controls={controls} queued={queuedFor(a.paneId)} delivered={deliveredFor(a.paneId)}
+            : <ErrorBoundary key={sessionKey + a.paneId} name="This agent's view" resetKey={a.paneId}><Console agent={a} variant={a.chief ? 'mate' : 'focus'} onOpenInHerdr={openInHerdr} onPopOut={() => popOut(a)} controls={controls} queued={queuedFor(a.paneId)} delivered={deliveredFor(a.paneId)}
               agents={a.chief ? agents : undefined} onThread={(id) => openAgent(id, { replace: a.paneId })} /></ErrorBoundary>}
       </div>
     )
@@ -1966,15 +1991,21 @@ function App() {
       onMinimize={() => set({ boardMin: L.max === 'board' || !boardMin, boardSet: true, max: null })} onMaximize={() => set({ max: L.max === 'board' ? null : 'board', boardMin: false })} />
   )
   const dockEl = (
-    <Dock minimized={L.dockMin && L.max !== 'dock'} maximized={L.max === 'dock'} onOpenAgent={openAgent}
-      onMinimize={() => set(simple ? { todayOpen: false, dockMin: false, max: null } : { dockMin: !L.dockMin, max: null })} onMaximize={() => set({ max: L.max === 'dock' ? null : 'dock', dockMin: false })} />
+    <Dock maximized={L.max === 'dock'} onOpenAgent={openAgent} onClose={closeToday}
+      onMaximize={L.max !== 'dock' ? () => set({ max: 'dock' }) : room.todayFits ? () => { setTodayHere(true); set({ today: true, todayT: Date.now(), max: underToday }) } : null} />
+  )
+  const todaySlot = room.today && (
+    <>
+      <Handle axis="x" size={dockW} min={320} max={720} invert onSize={(v) => set({ dockW: v === LAYOUT.dockW ? v + 1 : v })} onToggle={() => set({ dockW: LAYOUT.dockW })} label={t('Resize Today panel')} />
+      <div className="slot dock-slot" style={{ width: dockW }}>{dockEl}</div>
+    </>
   )
   const maxEl = { main: paneFor(W.active, 'main'), side: split && paneFor(W.side, 'side'), board: boardEl, dock: dockEl }[L.max]
 
   return (
     <div className="app wide">
       {topbarFor(view === 'command' && (
-        <button className="win-btn rail-btn" onClick={() => set({ railOpen: !railOpen })} aria-label={railOpen ? t('Collapse sidebar') : t('Expand sidebar')} aria-expanded={railOpen} title={railOpen ? t('Collapse sidebar') : t('Expand sidebar')}>
+        <button className="win-btn rail-btn" onClick={toggleRail} aria-label={railOpen ? t('Collapse sidebar') : t('Expand sidebar')} aria-expanded={railOpen} title={railOpen ? t('Collapse sidebar') : t('Expand sidebar')}>
           <Icon name="panel-left" size={16} />
         </button>
       ))}
@@ -1988,14 +2019,14 @@ function App() {
       <div className="views" style={untilAsks}>
         <main className="cmd" hidden={view !== 'command'} ref={cmdRef}>
           <div className="slot rail-slot" style={{ width: railOpen ? L.railW : 52 }}>
-            <Rail fleet={fleet} live={live} collapsed={!railOpen} onToggle={() => set({ railOpen: !L.railOpen })}
+            <Rail fleet={fleet} live={live} collapsed={!railOpen} onToggle={toggleRail}
               selected={W.active} onOpen={(id) => (id === 'view:home' ? openHome() : openAgent(id))} onOpenInHerdr={openInHerdr} onOpenFiles={openFiles} onNewAgent={(init) => (init ? setNewAgent(init) : openNew())} onNewTerminal={newTerminal} onHistory={() => setHistory(true)}
               onMeetings={openMeetings} recording={!!meetings?.rec} needs={needN} pinned={sidePins} />
           </div>
-          {railOpen && <Handle axis="x" size={L.railW} min={180} max={380} onSize={(v) => set({ railW: v })} onToggle={() => set({ railOpen: false })} label={t('Resize sidebar')} />}
+          {railOpen && <Handle axis="x" size={L.railW} min={180} max={380} onSize={(v) => set({ railW: v })} onToggle={toggleRail} label={t('Resize sidebar')} />}
 
           {maxEl ? (
-            <div className="work maxed">{maxEl}</div>
+            <><div className="work maxed">{maxEl}</div>{todaySlot}</>
           ) : (
             <>
               <div className="work">
@@ -2012,12 +2043,7 @@ function App() {
                 {showBoard && !boardMin && <Handle axis="y" size={L.boardH} min={150} max={900} invert onSize={(v) => set({ boardH: v, boardSet: true })} onToggle={() => set({ boardMin: true, boardSet: true })} label={t('Resize agents board')} />}
                 {showBoard && <div className={`slot board-slot ${boardMin ? 'min' : ''}`} style={boardMin ? undefined : { height: L.boardH }}>{boardEl}</div>}
               </div>
-              {!dockMin && <Handle axis="x" size={dockW} min={320} max={720} invert onSize={(v) => set({ dockW: v === LAYOUT.dockW ? v + 1 : v })} onToggle={() => set({ dockMin: true })} label={t('Resize Today panel')} />}
-              <div className="slot dock-slot" style={dockMin ? undefined : { width: dockW }}>{todayHidden
-                ? <Dock minimized simple onOpenAgent={openAgent} onMinimize={() => set({ todayOpen: true, dockMin: false, ...(autoDock ? { max: 'dock' } : {}) })} />
-                : dockMin && !L.dockMin
-                  ? <Dock minimized onOpenAgent={openAgent} onMinimize={() => set({ dockMin: false, max: 'dock' })} />
-                  : dockEl}</div>
+              {todaySlot}
             </>
           )}
         </main>

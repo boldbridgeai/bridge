@@ -22,7 +22,6 @@ export const SETTINGS = [
   ...at('you', [
     ['name', tx('Your name'), 'my name change name nickname what it calls me first name call me morning brief'],
     ['location', tx('Location'), 'my location where i live city town city weather morning brief place where'],
-    ['layout', tx('Layout'), 'simplify hide panels less clutter simple everything panels today board'],
     ['use', tx('What you use Bridge AI for'), 'what i use it for agents meetings both everything purpose setup first run turn on'],
     ['home', tx('Home'), 'startup start up start screen first screen opens at launch home page home screen home where bridge ai opens needs you start page open where you were tiles'],
     ['tools', tx('Tools'), 'hide tools turn off tools tools pdf pictures text translate compress merge your features'],
