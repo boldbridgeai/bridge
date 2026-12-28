@@ -529,6 +529,8 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   // Phones and narrow panes: one column. The tree fills it; a file opens full width with a back button.
   const [boxRef, boxW] = useWidth()
   const narrow = boxW > 0 && boxW < 640
+  // Beside a chat (Beside.jsx) with a file open, its copies show under the file: the tree is out of sight.
+  const copiesHere = !!useContext(BesideHead) && narrow && !!selected
 
   const revealDirs = (p) => setExpanded((s) => {
     const n = new Set(s)
@@ -671,7 +673,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
             <TreeNode key={e.path} pane={pane} entry={e} depth={0} selected={selected} onOpen={open} expanded={expanded} toggle={toggle} showHidden={showHidden} ver={ver} onMenu={onMenu} onDropIn={onDropIn} />
           ))}
         </div>
-        <TransferStrip />
+        {!copiesHere && <TransferStrip />}
         {toast && <div className="tree-toast" role="status">{toast}</div>}
         {automation && <div className="pad"><PermissionFix pane="automation" onCheck={() => setAutomation(false)}><p>{t('Moving to the Trash goes through Finder on this Mac, and macOS asks you to allow that once.')}</p></PermissionFix></div>}
       </aside>
@@ -698,6 +700,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
               <p className="muted small mono">{cwd.replace(/^\/Users\/[^/]+/, '~')}</p>
             </div>
           )}
+        {copiesHere && <TransferStrip />}
       </section>
       {assist != null && (
         <div className="fa-dock">
