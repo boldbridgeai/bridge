@@ -44,6 +44,7 @@ import { plainError, rawIn } from '../shared/failures.js'
 import * as strain from './strain.js'
 import * as diskroom from './diskroom.js'
 import { forget as forgetSound } from './meetsound.js'
+import * as trash from './trash.js'
 import * as aiConsent from './aiconsent.js'
 import { ofModel } from '../shared/aiproviders.js'
 import { diff as listDiff } from '../shared/listdelta.js'
@@ -1176,10 +1177,11 @@ function pcmToWav(id) {
 // stays as it was), and the cleanup says it was cut off, with Try again. A meeting stopped just
 // before it closed, whose last words were being transcribed, has its notes written too, when
 // summaries are written by themselves: it never got that far.
+// (these: only one put back from Recently Deleted, deleted while it was being transcribed or written.)
 const CUT_OFF = 'Bridge AI closed before it was done.'
-export function recover() {
+export function recover(these = null) {
   const soon = () => new Date(Date.now() + 5_000).toISOString()
-  for (const m of list()) {
+  for (const m of these || list()) {
     const hasSum = () => fs.existsSync(path.join(DIR, m.id, 'summary.md'))
     const said = () => !!m.parts || transcript(m.id).some((l) => l.text)
     if (m.status === 'recording' || m.status === 'paused') {
@@ -1199,7 +1201,7 @@ export function recover() {
       // and go again once Bridge AI has started. What was still to be transcribed the first time is
       // only in its recording, and it says so.
       const goesOn = !m.file && (m.waits || (m.retrying && pendingIn(m.id).length ? { at: iso(), model: null } : null))
-      const lost = (!goesOn || (m.waits && !m.retrying)) && !again && !m.file ? { error: 'Bridge AI closed before all of it was transcribed.', errorCause: null, errorAll: true, errorAt: iso() } : {}
+      const lost = (!goesOn || (m.waits && !m.retrying)) && !again && !m.file ? { error: these ? 'It was deleted before all of it was transcribed.' : 'Bridge AI closed before all of it was transcribed.', errorCause: null, errorAll: true, errorAt: iso() } : {}
       const write = !goesOn && !again && !m.again && !m.file && !m.summarizing && cfg.meetings?.autoSummary !== false && !hasSum() && said()
       if (write) m.summaryRetryAt = soon()
       saveMeta({ ...m, status: 'done', endedAt: m.endedAt || m.startedAt, retrying: null, ...lost, ...(goesOn ? { waits: goesOn } : {}), ...(write ? { summaryRetryAt: m.summaryRetryAt } : {}), ...(again ? { interrupted: { ...m.interrupted, recovering: null, seen: false } } : {}) })
@@ -1209,7 +1211,7 @@ export function recover() {
       if (write) m.summaryRetryAt = soon()
       saveMeta({ ...meta(m.id), summarizing: false, summaryProgress: null, ...(write ? { summaryRetryAt: m.summaryRetryAt } : {}) })
     }
-    if (m.cleaning) saveMeta({ ...meta(m.id), cleaning: false, cleanError: CUT_OFF })
+    if (m.cleaning) saveMeta({ ...meta(m.id), cleaning: false, cleanError: these ? 'It was deleted before it was done.' : CUT_OFF })
     // Notes that are only a model's "You've hit your weekly limit" (saved as the notes before 3.9.3,
     // when a command line's limit message passed for its answer): set aside (summary-limit.md) and
     // written again, as a summary that couldn't be.
@@ -2030,13 +2032,14 @@ const partHead = (p, i, n) => `Meeting ${i + 1} of ${n}: "${p.title}", ${new Dat
 // The combined meeting a meeting is part of, while that still has it.
 const combinedOf = (m) => { const c = m.partOf ? readJSON(path.join(DIR, m.partOf, 'meeting.json')) : null; return c?.parts?.includes(m.id) ? c : null }
 const spanOf = (ps) => ({ parts: ps.map((p) => p.id), startedAt: ps[0].startedAt, endedAt: ps.map((p) => p.endedAt || p.startedAt).sort().at(-1), seconds: ps.reduce((n, p) => n + (p.seconds || 0), 0) })
-// Its meetings as they are now: one deleted is out, and with fewer than two left it's separated.
+// Its meetings as they are now: one deleted is out, and with fewer than two left it's separated (kept
+// in Recently Deleted: because, the meeting whose deleting it went with, to come back with it).
 // stale: its summary was written from what they were before.
-function recount(cid, { stale = false } = {}) {
+function recount(cid, { stale = false, because = null } = {}) {
   const c = readJSON(path.join(DIR, cid, 'meeting.json'))
   if (!c?.parts) return null
   const ps = partsOf(c)
-  if (ps.length < 2) { remove(cid); return null }
+  if (ps.length < 2) { remove(cid, { keep: true, because }); return null }
   const m = saveMeta({ ...c, ...spanOf(ps), ...(stale && fs.existsSync(path.join(DIR, cid, 'summary.md')) ? { summaryStale: 'parts' } : {}) })
   resave(cid, 2000)
   return m
@@ -2078,6 +2081,7 @@ export function addPart(id, pid) {
 export function removePart(id, pid) {
   const c = meta(id)
   if (!c.parts?.includes(String(pid))) throw new Error('That meeting isn\'t part of this one')
+  if (partsOf({ parts: c.parts.filter((x) => x !== String(pid)) }).length < 2) return { separated: true, kept: remove(id, { keep: true }).kept }
   try { patchMeta(String(pid), { partOf: null }) } catch { /* gone */ }
   saveMeta({ ...c, parts: c.parts.filter((x) => x !== String(pid)) })
   return recount(id, { stale: true }) ? get(id) : { separated: true }
@@ -2733,18 +2737,142 @@ export function replaceWords(id, find, to, { remember = false } = {}) {
 }
 // A combined meeting goes alone (Separate): its meetings stay as they are, on their own again. One
 // that's part of a combined meeting leaves it. Its saved notes stay, marked deleted (markGone).
-export function remove(id) {
+// keep: a person deleted it, so its folder goes to Recently Deleted whole (trash.js; kept: its id
+// there), to come back as it was (comeBack). Otherwise for good (a file's transcript stopped before
+// it's made: meetfiles.js).
+export function remove(id, { keep = false, because = null } = {}) {
+  if (keep && unsaved.has(id)) saveMeta(unsaved.get(id)) // (stopped with the disk full: written before it moves)
   const m = meta(id)
+  const c = combinedOf(m)
+  const e = !keep ? null : trash.put('meeting', { title: m.title, because, data: {
+    id, startedAt: m.startedAt, seconds: m.seconds || 0, saved: m.savedFiles || [], ...(m.parts ? { parts: m.parts } : {}),
+    ...(c ? { whole: { id: c.id, parts: c.parts, stale: c.summaryStale || null, summary: fileKey(path.join(DIR, c.id, 'summary.md')) } } : {}), ...(resaving.has(id) ? { toSave: true } : {}),
+  } })
   unlisten(id); live.delete(id); texts.delete(id)
   clearTimeout(resaving.get(id)); resaving.delete(id)
-  fs.rmSync(dirOf(id), { recursive: true, force: true })
+  if (!e) fs.rmSync(dirOf(id), { recursive: true, force: true })
+  metas.delete(id); heardLines.delete(id)
   forgetSound(id) // (its sound made for Share: meetsound.js)
-  for (const p of partsOf(m)) if (p.partOf === id) saveMeta({ ...p, partOf: null })
-  if (m.partOf) recount(m.partOf, { stale: true })
-  goneNote(id, { at: new Date().toISOString(), title: m.title })
-  const saved = m.savedFiles || []
-  if (saved.length) (writing.get(id) || Promise.resolve()).catch(() => {}).then(() => markGone(saved, 'bridge_deleted')).catch(() => {})
-  return { ok: true }
+  gone({ id, title: m.title, partOf: m.partOf, parts: m.parts, saved: m.savedFiles || [] }, e)
+  return { ok: true, ...(e ? { kept: e.id } : {}) }
+}
+// What else changes as one goes: the combined meeting it was part of, those that were part of it, the
+// Smart Summaries across meetings it was in, Bridge AI Sync told, its saved notes marked. Each only
+// where it hasn't yet: done again for one Bridge AI stopped in the middle of (trash.js recover).
+function gone(m, e = null) {
+  let all = true
+  // (It's deleted by now: a disk with no room left for one of these leaves that one for the next start.)
+  const each = (fn) => { try { fn() } catch (err) { all = false; console.log(`Meeting ${m.id} deleted; what goes with it wasn't all done (${err.code || 'no code'}): the next start does the rest.`) } }
+  each(() => { for (const p of partsOf({ parts: m.parts || [] })) if (p.partOf === m.id) saveMeta({ ...p, partOf: null }) })
+  if (m.partOf) each(() => recount(m.partOf, { stale: true, because: e?.id || null }))
+  each(() => helpers.manyGone?.(m.id, e ? trash.folderOf(e) : null))
+  goneNote(m.id, { at: e?.at || new Date().toISOString(), title: m.title })
+  marked(m.id, async () => {
+    await (writing.get(m.id) || Promise.resolve()).catch(() => {})
+    if (m.saved.length) await markGone(m.saved, 'bridge_deleted')
+    if (e && all) trash.finished(e.id)
+  })
+}
+// One meeting's saved notes marked, and put back, one after the other (Undo comes a second later).
+const marking = new Map() // id -> the last of them
+function marked(id, fn) {
+  const p = (marking.get(id) || Promise.resolve()).then(fn).catch(() => {})
+  marking.set(id, p)
+  p.then(() => { if (marking.get(id) === p) marking.delete(id) })
+  return p
+}
+
+// ---------- Recently Deleted (trash.js) ----------
+// A meeting comes back under its own id, so links to it work again: its folder as it was, in its
+// combined meeting again (which comes back too, if it was separated for want of it), its saved notes
+// no longer marked. If that id is taken meanwhile (the same meeting brought back from a backup), both
+// stay, this one with an id of its own and "(restored)" after its name.
+const TRASH = path.join(DIR, '.trash')
+const waitingFor = (id) => trash.find((e) => e.kind === 'meeting' && e.data.id === id)
+trash.register('meeting', {
+  root: () => TRASH,
+  files: (e) => [{ from: dirOf(e.data.id), to: 'meeting' }],
+  finish: (e, dir) => { const m = readJSON(path.join(dir, 'meeting', 'meeting.json'), {}) || {}; gone({ id: e.data.id, title: e.title, partOf: m.partOf, parts: m.parts, saved: e.data.saved || [] }, e) },
+  // A combined meeting is its meetings' summary: with fewer than two of them here there's none to be.
+  can: (e) => {
+    if (!e.data.parts || free(e.data).length >= 2) return
+    const away = e.data.parts.map(waitingFor).filter(Boolean).map((x) => `"${x.title}"`)
+    throw Object.assign(new Error(away.length ? `Restore the meetings in it first: ${away.join(', ')}.` : 'It can\'t be put back: fewer than two of its meetings are still here.'), { status: 409, code: 'parts' })
+  },
+  back: comeBack,
+  view: (e) => ({ startedAt: e.data.startedAt || null, seconds: e.data.seconds || 0, ...(e.data.parts ? { parts: e.data.parts.length } : {}) }),
+})
+// The meetings of a combined one that are here, and in no other.
+const free = (d) => partsOf({ parts: d.parts }).filter((p) => { const c = combinedOf(p); return !c || c.id === d.id })
+async function comeBack(e, dir) {
+  const from = path.join(dir, 'meeting')
+  let id = e.data.as || e.data.id
+  if (fs.existsSync(from)) {
+    if (fs.existsSync(path.join(dirOf(id), 'meeting.json'))) {
+      id = `${e.data.id}-${crypto.randomBytes(3).toString('hex')}`
+      trash.note(e.id, { as: id })
+      const m = readJSON(path.join(from, 'meeting.json'), {})
+      writeFileAtomic(path.join(from, 'meeting.json'), JSON.stringify({ ...m, id, title: `${m.title} (restored)`, partOf: null }, null, 2))
+    } else if (fs.existsSync(dirOf(id))) leftBehind(dirOf(id), from)
+    trash.move(from, dirOf(id))
+  }
+  metas.delete(id); heardLines.delete(id)
+  const m = meta(id)
+  if (id === e.data.id) {
+    if (goneList()[id]) { goneNote(id, null); backNote(id) }
+    if (m.parts) together(m, free({ id, parts: [...new Set([...m.parts, ...e.data.parts])] }))
+    else await rejoin(m, e)
+    helpers.manyBack?.(dir)
+    await marked(id, () => unmark(e.data.saved || []))
+  }
+  // Deleted while it was being transcribed or written up: carried on with, as after a restart.
+  if (!waiting(id) && !decoding.has(id) && !summarizing.has(id) && !cleaning.has(id)) recover([meta(id)])
+  if (e.data.toSave || m.savedHeld?.length) resave(id, 500)
+  return { meeting: id }
+}
+// Something written for a meeting just after it was deleted made its folder again, with no meeting in
+// it: what the real one hasn't goes in with it.
+function leftBehind(at, into) {
+  for (const d of fs.readdirSync(at, { withFileTypes: true })) {
+    const [a, b] = [path.join(at, d.name), path.join(into, d.name)]
+    if (d.isDirectory() && fs.existsSync(b)) leftBehind(a, b)
+    else if (!fs.existsSync(b)) fs.renameSync(a, b)
+  }
+  fs.rmSync(at, { recursive: true, force: true })
+}
+// A combined meeting with these in it: as it was when they're the ones it had.
+function together(c, ps) {
+  const ids = ps.map((p) => p.id)
+  for (const p of ps) if (p.partOf !== c.id) patchMeta(p.id, { partOf: c.id })
+  // (One still deleted comes back into it.)
+  for (const x of (c.parts || []).filter((y) => !ids.includes(y))) { const e = waitingFor(x); if (e) trash.note(e.id, { whole: { id: c.id, parts: c.parts, stale: c.summaryStale || null, summary: fileKey(path.join(DIR, c.id, 'summary.md')) } }) }
+  if (ids.join() !== (c.parts || []).join()) { saveMeta({ ...c, ...spanOf(ps), ...(fs.existsSync(path.join(DIR, c.id, 'summary.md')) ? { summaryStale: 'parts' } : {}) }); resave(c.id, 2000) }
+}
+async function rejoin(m, e) {
+  const w = e.data.whole
+  const alone = () => { if (m.partOf) patchMeta(m.id, { partOf: null }) }
+  if (!w) { alone(); return }
+  const c = readMeta(w.id)
+  if (!c) {
+    // Separated since. By itself, for want of its meetings: it's back once two of them are.
+    const x = waitingFor(w.id)
+    alone()
+    if (!x) return
+    trash.note(x.id, { parts: [...new Set([...x.data.parts, m.id])] })
+    if (x.because && free({ id: w.id, parts: [...x.data.parts, m.id] }).length >= 2) await trash.restore(x.id)
+    return
+  }
+  if (!c.parts || c.parts.includes(m.id)) return
+  const ps = free({ id: c.id, parts: [...c.parts, m.id] })
+  if (m.partOf !== c.id) patchMeta(m.id, { partOf: c.id })
+  const next = { ...c, ...spanOf(ps) }
+  // Its summary is of these again: as up to date as it was, unless it's been written since.
+  const sum = path.join(DIR, c.id, 'summary.md')
+  delete next.summaryStale
+  const as = next.parts.join() === w.parts.join() && fileKey(sum) === w.summary ? w.stale : 'parts'
+  if (as && fs.existsSync(sum)) next.summaryStale = as
+  saveMeta(next)
+  resave(c.id, 2000)
 }
 
 // Try again: the stretches that failed, or that waited for the speech model (pending/), with the
@@ -2994,20 +3122,57 @@ export function setCrop(id, cid, on) {
   return out
 }
 export const noteCapture = (id, cid, note) => { const c = patchCapture(id, String(cid), { note: String(note || '').slice(0, 300) }); resave(id, 3000); return c }
-// A picture removed goes from your notes too.
+// A picture removed goes from your notes too, and waits in Recently Deleted (trash.js) to be put back
+// where it was: in both, while your notes are as they were left.
 export function removeCapture(id, cid) {
   const m = meta(id)
   const c = (m.captures || []).find((x) => x.id === String(cid))
   if (!c) throw new Error('No such picture')
-  for (const f of new Set([c.file, c.crop?.file, c.crop?.whole].filter(Boolean))) fs.rmSync(path.join(dirOf(id), f), { force: true })
-  patchMeta(id, { captures: m.captures.filter((x) => x.id !== c.id) })
-  const f = path.join(dirOf(id), 'notes.md')
-  const notes = readText(f)
-  const left = notes.replace(new RegExp(`\\n?!\\[[^\\]]*\\]\\(<?${c.file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>?\\)`, 'g'), '')
-  if (left !== notes) writeFileAtomic(f, left)
-  resave(id, 3000)
-  return { ok: true }
+  const files = [...new Set([c.file, c.crop?.file, c.crop?.whole])].filter((f) => f && KEEPS.test(f) && fs.existsSync(path.join(dirOf(id), f)))
+  const notes = readText(path.join(dirOf(id), 'notes.md'))
+  const left = withoutPicture(notes, c.file)
+  const e = trash.put('picture', { title: c.note || '', data: { meeting: id, of: m.title, capture: c, n: m.captures.indexOf(c), files, ...(left !== notes ? { notes, left } : {}) } })
+  pictureGone(e)
+  return { ok: true, kept: e.id }
 }
+const withoutPicture = (notes, file) => notes.replace(new RegExp(`\\n?!\\[[^\\]]*\\]\\(<?${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>?\\)`, 'g'), '')
+function pictureGone(e) {
+  const { meeting: id, capture: c } = e.data
+  const m = readMeta(id)
+  if (m) {
+    if (m.captures?.some((x) => x.id === c.id)) patchMeta(id, { captures: m.captures.filter((x) => x.id !== c.id) })
+    const f = path.join(dirOf(id), 'notes.md')
+    const notes = readText(f)
+    const left = withoutPicture(notes, c.file)
+    if (left !== notes) writeFileAtomic(f, left)
+    resave(id, 3000)
+  }
+  trash.finished(e.id)
+}
+// What's in a meeting (a picture, a file, a video: meetvideo.js) comes back while its meeting is here.
+export function trashHome(e) {
+  const m = readMeta(e.data.meeting)
+  if (m) return m
+  const x = waitingFor(e.data.meeting)
+  throw Object.assign(new Error(x ? `Restore "${x.title}" first: it was in that meeting.` : `It can't be put back: the meeting it was in, "${e.data.of || 'Meeting'}", is gone.`), { status: 409, code: 'parts' })
+}
+const putBackIn = (list, x, n) => { const out = [...(list || [])]; if (!out.some((y) => y.id === x.id)) out.splice(Math.min(n >= 0 ? n : out.length, out.length), 0, x); return out }
+trash.register('picture', {
+  root: () => TRASH,
+  files: (e) => e.data.files.map((f) => ({ from: path.join(dirOf(e.data.meeting), f), to: path.basename(f) })),
+  finish: pictureGone,
+  can: trashHome,
+  back: (e, dir) => {
+    const { meeting: id, capture: c, n, files, notes, left } = e.data
+    fs.mkdirSync(path.join(dirOf(id), 'captures'), { recursive: true })
+    for (const f of files) if (fs.existsSync(path.join(dir, path.basename(f)))) trash.move(path.join(dir, path.basename(f)), path.join(dirOf(id), f))
+    patchMeta(id, { captures: putBackIn(meta(id).captures, c, n) })
+    if (notes != null && readText(path.join(dirOf(id), 'notes.md')) === left) writeFileAtomic(path.join(dirOf(id), 'notes.md'), notes)
+    resave(id, 3000)
+    return { meeting: id }
+  },
+  view: (e) => ({ of: e.data.of, meeting: e.data.meeting, t: e.data.capture.t ?? null }),
+})
 
 // ---------- Who's talking on the call ----------
 // While a screen is watched and someone on the call talks, the page sends a look at it now and then:
@@ -3180,13 +3345,47 @@ export function removeLink(id, lid) {
   const m = meta(id)
   const l = (m.links || []).find((x) => x.id === String(lid))
   if (!l) throw new Error('No such file or link')
-  // A copy kept here goes; a file somewhere else stays where it is.
-  if (l.kind === 'file' && l.path.startsWith(path.join(dirOf(id), 'files') + path.sep)) fs.rmSync(l.path, { force: true })
-  patchMeta(id, { links: m.links.filter((x) => x.id !== l.id) })
-  resave(id, 3000)
-  if (l.kind === 'file') readTerms(id)
-  return { ok: true }
+  // A copy kept here goes (to Recently Deleted: trash.js); a file somewhere else stays where it is.
+  const copy = l.kind === 'file' && l.path.startsWith(path.join(dirOf(id), 'files') + path.sep) && fs.existsSync(l.path) ? path.basename(l.path) : null
+  const e = trash.put('file', { title: l.name || l.title || l.url || '', data: { meeting: id, of: m.title, link: l, n: m.links.indexOf(l), copy } })
+  linkGone(e)
+  return { ok: true, kept: e.id }
 }
+function linkGone(e) {
+  const { meeting: id, link: l } = e.data
+  const m = readMeta(id)
+  if (m?.links?.some((x) => x.id === l.id)) {
+    patchMeta(id, { links: m.links.filter((x) => x.id !== l.id) })
+    resave(id, 3000)
+    if (l.kind === 'file') readTerms(id)
+  }
+  trash.finished(e.id)
+}
+trash.register('file', {
+  root: () => TRASH,
+  files: (e) => (e.data.copy ? [{ from: path.join(dirOf(e.data.meeting), 'files', e.data.copy), to: 'file' }] : []),
+  finish: linkGone,
+  can: trashHome,
+  back: (e, dir) => {
+    const { meeting: id, link, n, copy } = e.data
+    let l = link
+    if (copy && fs.existsSync(path.join(dir, 'file'))) {
+      // (Another of the same name added meanwhile: both stay.)
+      const at = path.join(dirOf(id), 'files')
+      fs.mkdirSync(at, { recursive: true })
+      let f = path.join(at, copy)
+      for (let i = 2; fs.existsSync(f); i++) f = path.join(at, copy.replace(/(\.[^.]*)?$/, ` ${i}$1`))
+      l = { ...link, path: f }
+      trash.note(e.id, { link: l })
+      trash.move(path.join(dir, 'file'), f)
+    }
+    patchMeta(id, { links: putBackIn(meta(id).links, l, n) })
+    resave(id, 3000)
+    if (l.kind === 'file') readTerms(id)
+    return { meeting: id }
+  },
+  view: (e) => ({ of: e.data.of, meeting: e.data.meeting }),
+})
 // One of Mail's attachments (~/Library/Mail), which a phone may link too.
 export const mailFile = (p) => { const f = path.resolve(expand(String(p || ''))); return f.startsWith(path.join(os.homedir(), 'Library', 'Mail') + path.sep) && fs.existsSync(f) }
 export function linkOf(id, lid) {
@@ -5058,13 +5257,36 @@ function goneNote(id, rec) {
   const kept = Object.entries(all).filter(([, x]) => Date.parse(x.at) > cut).sort(([, a], [, b]) => (a.at < b.at ? 1 : -1)).slice(0, 2000)
   try { fs.mkdirSync(DIR, { recursive: true }); writeFileAtomic(GONE, JSON.stringify(Object.fromEntries(kept))) } catch { /* Bridge AI Sync then doesn't mark it */ }
 }
+// Put back from Recently Deleted: when, by id, part of its rev (revOf), so Bridge AI Sync writes its
+// notes again where it had marked them deleted.
+const BACK = path.join(DIR, 'back.json')
+let backs = { key: undefined, all: {} }
+function backAt(id) {
+  const key = fileKey(BACK)
+  if (key !== backs.key) backs = { key, all: readJSON(BACK, {}) || {} }
+  return backs.all[id] || null
+}
+function backNote(id) {
+  backAt(id)
+  const all = { ...backs.all, [id]: new Date().toISOString() }
+  try { writeFileAtomic(BACK, JSON.stringify(Object.fromEntries(Object.entries(all).sort(([, a], [, b]) => (a < b ? 1 : -1)).slice(0, 2000)))) } catch { /* its note then stays marked in the vault */ }
+}
 async function markGone(files, key) {
   const day = dayOf()
   for (const f of files) {
     const text = await readNote(f).catch(() => null)
-    if (text == null) continue
+    if (text == null || /^> (Deleted|Merged into another meeting) in Bridge AI on /.test(text)) continue
     const marked = notesync.mark(text, [[key, day], ['bridge_update', null]]) ?? `> ${key === 'bridge_merged' ? 'Merged into another meeting' : 'Deleted'} in Bridge AI on ${day}.\n\n${text}`
     if (marked !== text) await writeWhole(f, marked).catch(() => {})
+  }
+}
+// And taken off again, for one put back.
+async function unmark(files) {
+  for (const f of files) {
+    const text = await readNote(f).catch(() => null)
+    if (text == null) continue
+    const clear = (notesync.mark(text, [['bridge_deleted', null]]) ?? text).replace(/^> Deleted in Bridge AI on \d{4}-\d{2}-\d{2}\.\n\n/, '')
+    if (clear !== text) await writeWhole(f, clear).catch(() => {})
   }
 }
 
@@ -5075,7 +5297,8 @@ const SYNC_FILES = [...CONTENT, 'voices.json']
 const stampOf = (f) => { try { const s = fs.statSync(f); return `${s.size}.${Math.round(s.mtimeMs)}` } catch { return '-' } }
 export function revOf(m, o = saving()) {
   const parts = m.parts ? partsOf(m).map((p) => [p.id, p.title, p.startedAt, p.seconds]) : null
-  const own = [m.title, m.startedAt, m.seconds, m.kind, m.event?.attendees, m.sections, m.links, (m.captures || []).map((c) => [c.id, c.file, c.note, c.t, c.v]), m.work, m.status, parts]
+  const back = backAt(m.id)
+  const own = [m.title, m.startedAt, m.seconds, m.kind, m.event?.attendees, m.sections, m.links, (m.captures || []).map((c) => [c.id, c.file, c.note, c.t, c.v]), m.work, m.status, parts, ...(back ? [back] : [])]
   const how = [o.what, o.frontmatter, o.you, o.them, o.people, o.peopleFolder, o.noteSub, o.noteName, o.transcriptSub, o.transcriptName, cfg.name]
   return notesync.hashOf(JSON.stringify([own, SYNC_FILES.map((f) => stampOf(path.join(DIR, m.id, f))), how]))
 }

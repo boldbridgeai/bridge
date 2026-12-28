@@ -10,7 +10,10 @@ import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../
 import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, takeAt, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
 import { openToKeep } from '../memory/open.js'
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
-import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, FolderRename, chiefSaid } from './actions.jsx'
+import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, FolderRename, chiefSaid, useKeepDays } from './actions.jsx'
+import { didArchive, didMerge, didPart, takeOut as takenOut } from './undoing.js'
+import RecentlyDeleted, { MEETING_KINDS } from '../trash/RecentlyDeleted.jsx'
+import { openDeleted, peekDeleted, takeDeleted } from '../trash/kept.js'
 import { exportAndSay, saveTranscript, freshen } from './exporting.js'
 import ShareMeeting from './share.jsx'
 import ExportDialog from './exportall.jsx'
@@ -385,22 +388,24 @@ export function MeetingsHome({ onOpen }) {
   const [nextNotes, setNextNotes] = useState(false)
   const narrow = useMedia('(max-width: 560px)') // a phone: the search box's shorter hint fits
   const touch = useMedia('(pointer: coarse)') // nothing to drop a file from
-  // Which meetings: every one that isn't archived, one folder's, or the archived ones. A folder's
+  // Which meetings: every one that isn't archived, one folder's, the archived ones, or what's in
+  // Recently Deleted (trash/RecentlyDeleted.jsx). A folder's
   // tab picked: its row under the filters (what it holds, Combined summary, Export…); a right-click on
   // its tab: Export… and Rename…; on a phone, Rename… under ⋯.
-  const [place, setPlace] = useState('') // '' | a folder's name | ':archived'
+  const [place, setPlace] = useState('') // '' | a folder's name | ':archived' | ':deleted'
   const [folderDo, setFolderDo] = useState(null) // { kind: 'export' | 'rename', folder }
   const [folderMenu, setFolderMenu] = useState(null) // where a folder tab's menu opens: { x, y, folder }
   const [smartOf, setSmartOf] = useState(null) // a folder, its Smart Summary open (smart.jsx)
   const all = data?.meetings || []
   const folders = foldersOf(all.filter((x) => !x.archived))
   const archivedN = all.filter((x) => x.archived).length
+  const deletedN = data?.deleted || 0
   // (A folder just renamed isn't in the list until it's asked for again: its tab stays picked.)
   const renamed = useRef(null)
   useEffect(() => {
     if (renamed.current && folders.includes(renamed.current)) renamed.current = null
-    if (data && place && place !== renamed.current && (place === ':archived' ? !archivedN : !folders.includes(place))) setPlace('')
-  }, [data, place, archivedN, folders.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (data && place && place !== renamed.current && (place === ':archived' ? !archivedN : place === ':deleted' ? !deletedN : !folders.includes(place))) setPlace('')
+  }, [data, place, archivedN, deletedN, folders.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useSearch(q, place === ':archived')
   // Memory beside the list (memory/Memory.jsx), what came up in your meetings to start with; People
   // too, with Meeting Insights on (people.jsx). ⌘K opens any of them, through the tab kept here and
@@ -433,6 +438,10 @@ export function MeetingsHome({ onOpen }) {
   // a note saying so until it's read.
   const autoOn = data?.insightsOn
   useEffect(() => { if (autoOn && !insightsOn) refetch('/config') }, [autoOn, insightsOn])
+  // Recently Deleted asked for from the sidebar.
+  const [toDeleted, setToDeleted] = useHanded(peekDeleted, takeDeleted)
+  useEffect(() => { if (toDeleted && deletedN) { setPlace(':deleted'); setToDeleted(null) } }, [toDeleted, deletedN]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const on = () => { if (takeDeleted()) setToDeleted(true) }; window.addEventListener('bridge-meetings-deleted', on); return () => window.removeEventListener('bridge-meetings-deleted', on) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Listening from as soon as the page is there; and a tab asked for while it was opening (after it
   // first read the kept one, before it listened: a phone's Meetings tapped again just after a reload)
   // is taken now, as the kept one says.
@@ -454,8 +463,8 @@ export function MeetingsHome({ onOpen }) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Which tab, for Back and Forward (src/backForward.js): Dictations, Memory, To-dos and People are places.
   useEffect(() => { sayPlace('view:meetings', dictations ? 'dictations' : tab, dictations ? t('Dictations') : tab === 'list' ? null : t(HOME_TABS.find(([v]) => v === tab)?.[2] || '')) }, [tab, dictations])
-  const inPlace = all.filter((x) => (place === ':archived' ? x.archived : !x.archived && (!place || x.folder === place)))
-  const inFolder = !!place && place !== ':archived' && folders.includes(place)
+  const inPlace = all.filter((x) => (place === ':deleted' ? false : place === ':archived' ? x.archived : !x.archived && (!place || x.folder === place)))
+  const inFolder = !!place && !place.startsWith(':') && folders.includes(place)
   const list = inPlace.filter((x) => !tag || (x.tags || []).some((y) => y.name.toLowerCase() === tag.toLowerCase())).filter((x) => !q.trim() || !hits || hits.results.has(x.id))
   // What was asked for last, to carry on once the mic is allowed (MicFix).
   const last = useRef(null)
@@ -547,17 +556,19 @@ export function MeetingsHome({ onOpen }) {
           {!granola && <p className="muted small">{t('Coming from Granola?')} <button type="button" className="link-btn" onClick={openGranola}>{t('Bring In From Granola')}</button></p>}
         </NextStep>
       )}
-      {n > 0 && (models?.length === 0 ? <NeedsModel className="mt-askall" what={t('Questions about your meetings need a model.')} /> : (
+      {n > 0 && place !== ':deleted' && (models?.length === 0 ? <NeedsModel className="mt-askall" what={t('Questions about your meetings need a model.')} /> : (
         <AskPanel path="/meetings/ask" body={sel.size ? { ids: [...sel] } : null} onOpen={onOpen} className="mt-askall"
           placeholder={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
       ))}
-      {(folders.length > 0 || archivedN > 0) && (
+      {(folders.length > 0 || archivedN > 0 || deletedN > 0) && (
         <div className="mt-places" role="tablist" aria-label={t('Which meetings')}>
           <button type="button" role="tab" aria-selected={!place} className={!place ? 'on' : ''} onClick={() => setPlace('')}>{t('All')}</button>
           {folders.map((f) => <button key={f} type="button" role="tab" data-folder={f} aria-selected={place === f} className={place === f ? 'on' : ''} onClick={() => setPlace(f)} onContextMenu={(e) => { e.preventDefault(); setFolderMenu({ x: e.clientX, y: e.clientY, folder: f }) }}><Icon name="folder" size={12} /> {f}</button>)}
           {archivedN > 0 && <button type="button" role="tab" aria-selected={place === ':archived'} className={place === ':archived' ? 'on' : ''} onClick={() => setPlace(':archived')} title={t('Left out of search and of questions about your meetings')}><Icon name="archive" size={12} /> {t('Archived')} · {archivedN}</button>}
+          {deletedN > 0 && <button type="button" role="tab" data-deleted aria-selected={place === ':deleted'} className={place === ':deleted' ? 'on' : ''} onClick={() => setPlace(':deleted')} title={t('Kept for {n} days, to restore', { n: data.keepDays })}><Icon name="trash" size={12} /> {t('Recently Deleted')} · {deletedN}</button>}
         </div>
       )}
+      {place === ':deleted' && <RecentlyDeleted kinds={MEETING_KINDS} />}
       {/* A folder picked (a workshop over three days): what it holds, then its Combined summary
           across its meetings (smart.jsx) and Export… (exportall.jsx), in one row under the filters. */}
       {inFolder && (
@@ -574,15 +585,15 @@ export function MeetingsHome({ onOpen }) {
         { icon: 'edit', label: t('Rename…'), run: () => setFolderDo({ kind: 'rename', folder: folderMenu.folder }) },
       ]} />}
       {folderDo?.kind === 'export' && <ExportDialog folder={folderDo.folder} onClose={() => setFolderDo(null)} />}
-      {folderDo?.kind === 'rename' && <FolderRename folder={folderDo.folder} onClose={() => setFolderDo(null)} onDone={(to) => { if (place === folderDo.folder) { renamed.current = to; setPlace(to) } }} />}
+      {folderDo?.kind === 'rename' && <FolderRename folder={folderDo.folder} list={all} onClose={() => setFolderDo(null)} onDone={(to) => { if (place === folderDo.folder) { renamed.current = to; setPlace(to) } }} />}
       {smartOf && <SmartMany folder={smartOf} onClose={() => setSmartOf(null)} />}
       <TagFilter meetings={inPlace} tag={tag} onTag={setTag} />
-      {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
-      {q.trim() && hits?.q === q && !list.length && (
+      {all.length > 0 && place !== ':deleted' && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
+      {q.trim() && hits?.q === q && !list.length && place !== ':deleted' && (
         <NextStep inline className="mt-filter-empty" icon="search" color="gray" title={t('Nothing matches "{q}".', { q: q.trim() })}
           actions={<button type="button" className="btn small" onClick={() => setQ('')}><Icon name="x" size={12} /> {t('Clear search')}</button>} />
       )}
-      {tag && !q.trim() && !list.length && (
+      {tag && !q.trim() && !list.length && place !== ':deleted' && (
         <NextStep inline className="mt-filter-empty" icon="tag" color="gray" title={t('No meetings with {name} here.', { name: tag })}
           actions={<button type="button" className="btn small" onClick={() => setTag(null)}>{t('Show all meetings')}</button>} />
       )}
@@ -756,7 +767,8 @@ function Picture({ id, c, onOpen, onChange, onError }) {
     if (cancel.current || note === c.note) { cancel.current = false; setNote(null); return }
     try { await api(`/meetings/${encodeURIComponent(id)}/captures/${c.id}`, { method: 'PATCH', body: { note } }); setNote(null); onChange() } catch (e) { onError(e.message) }
   }
-  const remove = async () => { if (!window.confirm(t('Remove this picture from the meeting?'))) return; try { await api(`/meetings/${encodeURIComponent(id)}/captures/${c.id}`, { method: 'DELETE' }); onChange() } catch (e) { onError(e.message) } }
+  const keepDays = useKeepDays()
+  const remove = async () => { if (!keepDays && !window.confirm(t('Remove this picture from the meeting?'))) return; try { await takenOut(() => api(`/meetings/${encodeURIComponent(id)}/captures/${c.id}`, { method: 'DELETE' }), { text: t('Picture removed.'), back: t('The picture is back.') }, onChange) } catch (e) { onError(e.message) } }
   return (
     <figure className="mt-pic">
       <button type="button" className="mt-pic-img" onClick={onOpen} aria-label={t('The screen at {time}, larger', { time: clock(c.t) })}><img src={pictureUrl(id, c)} alt={c.note || t('The screen at {time}', { time: clock(c.t) })} loading="lazy" /></button>
@@ -884,6 +896,7 @@ function MeetingGone({ id, list, onBack }) {
           <div className="mt-gone-acts">
             {into && <button type="button" className="btn small primary" onClick={() => { onBack?.(); openMeeting(into.id) }}>{t('Open it')}</button>}
             <button type="button" className="btn small" onClick={() => onBack?.()}>{t('All meetings')}</button>
+            {!into && list?.deleted > 0 && <button type="button" className="btn small" onClick={() => { onBack?.(); openDeleted() }}><Icon name="trash" size={12} /> {t('Recently Deleted')}</button>}
           </div>
         </div>
       </div>
@@ -1192,12 +1205,14 @@ export function MeetingPage({ id, onBack }) {
     try { await m.recordAgain(id); refresh() } catch (e) { if (e.code === 'mic') setMicErr(e); else setMsg({ error: true, text: e.message }) } finally { setBusy(null) }
   }
   // A combined meeting's meetings: one more, or one taken out (it stays as it is, on its own).
-  const addPart = (pid) => act('parts', async () => { await api(`/meetings/${encodeURIComponent(id)}/parts`, { method: 'POST', body: { id: pid } }); refetch('/meetings') })
+  const keepDays = list?.keepDays || null
+  const addPart = (p) => act('parts', async () => { await api(`/meetings/${encodeURIComponent(id)}/parts`, { method: 'POST', body: { id: p.id } }); refetch('/meetings'); didPart(id, p, true) })
   const takeOut = (p) => {
-    if (data.partList.length <= 2 && !window.confirm(t('With one meeting left, this combined meeting is separated: its combined summary and your notes on it go, and the meetings stay as they are. Take it out?'))) return
+    if (!keepDays && data.partList.length <= 2 && !window.confirm(t('With one meeting left, this combined meeting is separated: its combined summary and your notes on it go, and the meetings stay as they are. Take it out?'))) return
     act('parts', async () => {
       const r = await api(`/meetings/${encodeURIComponent(id)}/parts/${encodeURIComponent(p.id)}`, { method: 'DELETE' })
       refetch('/meetings')
+      if (keepDays) didPart(id, p, false, r)
       if (r.separated) onBack?.()
     })
   }
@@ -1205,11 +1220,12 @@ export function MeetingPage({ id, onBack }) {
   // with its summary being written or out of date. When that's the other one, this one has gone into
   // it, so it opens in this one's place.
   const merged = (r) => {
+    didMerge(r)
     if (r.id === id) { refresh(); return }
     onBack?.()
     openMeeting(r.id)
   }
-  const archive = (on) => act('archive', async () => { await api(`/meetings/${encodeURIComponent(id)}`, { method: 'PATCH', body: { archived: on } }); setMsg({ text: on ? t("Archived. It's under Archived in the list, and left out of search.") : t('Back in the list.') }) })
+  const archive = (on) => act('archive', async () => { await api(`/meetings/${encodeURIComponent(id)}`, { method: 'PATCH', body: { archived: on } }); didArchive([data], { done: [id] }, on) })
   // Who said a line: a name (null: back to You or Them). The first one named offers the same name
   // for every line from the call (a call with one other person).
   const nameLine = (l, name) => act('who', async () => {
@@ -1816,13 +1832,13 @@ export function MeetingPage({ id, onBack }) {
             <PermissionFix pane="calendars" onCheck={() => { setCalAgain((n) => n + 1); refetch('/calendar') }}><p className="small">{t('With your calendar, a meeting takes its name and people from its invite as it starts recording, so the transcript can say who said what. Your events stay on this Mac.')}</p></PermissionFix>
           </Dialog>
         )}
-        {dialog === 'delete' && <ConfirmDelete items={[data]} onClose={() => setDialog(null)} onDone={(action) => { if (action === 'delete') onBack?.(); else { refresh(); setMsg({ text: t("Archived. It's under Archived in the list, and left out of search.") }) } }} />}
+        {dialog === 'delete' && <ConfirmDelete items={[data]} onClose={() => setDialog(null)} onDone={(action) => { if (action === 'delete') onBack?.(); else refresh() }} />}
         {dialog === 'add' && (
           <Dialog title={t('Add a meeting')} onClose={() => setDialog(null)}>
             <div className="mt-fix mt-add-part">
               {addable.length ? (
                 <div className="mt-pick-list" role="menu" aria-label={t('Add a meeting')}>
-                  {addable.slice(0, 60).map((x) => <button key={x.id} type="button" role="menuitem" className="mt-pick-opt" onClick={() => { setDialog(null); addPart(x.id) }}><Icon name="meeting" size={16} /><span>{x.title} <small className="muted">{day(x.startedAt)}, {timeOf(x.startedAt)} · {length(x.seconds)}</small></span></button>)}
+                  {addable.slice(0, 60).map((x) => <button key={x.id} type="button" role="menuitem" className="mt-pick-opt" onClick={() => { setDialog(null); addPart(x) }}><Icon name="meeting" size={16} /><span>{x.title} <small className="muted">{day(x.startedAt)}, {timeOf(x.startedAt)} · {length(x.seconds)}</small></span></button>)}
                 </div>
               ) : <p className="muted small">{t('No other meeting can be added: each one is recording, archived, or part of a combined meeting already.')}</p>}
               <div className="mt-dialog-acts"><button type="button" className="ghost-btn" onClick={() => setDialog(null)}>{t('Cancel')}</button></div>
@@ -1831,7 +1847,7 @@ export function MeetingPage({ id, onBack }) {
         )}
         {dialog === 'share' && <ShareMeeting id={id} title={data.title} onClose={() => setDialog(null)} />}
         {dialog === 'export' && <ExportDialog items={[data]} onClose={() => setDialog(null)} />}
-        {dialog === 'folder' && <FolderPick items={[data]} folders={foldersOf(list?.meetings)} onClose={() => setDialog(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
+        {dialog === 'folder' && <FolderPick items={[data]} folders={foldersOf(list?.meetings)} onClose={() => setDialog(null)} onDone={refresh} />}
         {dialog === 'merge' && <MergePick m={data} list={list?.meetings} onClose={() => setDialog(null)} onDone={merged} />}
         {whoAt && (sheet
           ? <PickSheet title={t('Who said it?')} items={whoItems(whoAt.l)} onClose={() => setWhoAt(null)} />

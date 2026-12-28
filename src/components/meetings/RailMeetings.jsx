@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { usePoll } from '../../api.js'
+import { openDeleted } from '../trash/kept.js'
 import { usePersisted } from '../layout.jsx'
 import { length } from './recording.jsx'
 import { day, timeOf, useSelection, BulkBar } from './bulk.jsx'
@@ -174,6 +175,11 @@ export default function RailMeetings({ selected, onOpen }) {
         )}
         {folders.map((f) => group(f, 'folder', f, inFolder(f)))}
         {archived.length > 0 && group(':archived', 'archive', t('Archived'), archived)}
+        {data?.deleted > 0 && (
+          <div className="rm-day rm-folder">
+            <button type="button" className="rm-folder-head rm-deleted" onClick={openDeleted}><Icon name="trash" size={11} /><span className="rm-title">{t('Recently Deleted')}</span><span className="rm-time muted">{data.deleted}</span></button>
+          </div>
+        )}
       </div>
       {menu.msg && <p className={`small rm-msg ${menu.msg.error ? 'error-text' : 'muted'}`} role="status">{menu.msg.text}{menu.msg.act && <> <button type="button" className="link-btn" onClick={menu.msg.act.run}>{menu.msg.act.label}</button></>}</p>}
       <BulkBar selection={selection} compact list={all} onOpen={onOpen} />

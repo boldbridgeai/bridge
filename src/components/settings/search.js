@@ -229,6 +229,9 @@ export const SETTINGS = [
     ['backup-folder-restore', tx('Restore From a Folder'), 'get my meetings back recover lost meetings restore backup folder meetings recordings dictations new computer another computer bring back'],
     ['backup-folder-what', tx('What a Folder Backup Holds'), 'what is copied what folder backup holds included left out encrypted encryption voices', { near: 'backup-folder' }],
   ]),
+  ...at('deleted', [
+    ['deleted', tx('Recently Deleted'), 'deleted recently deleted trash bin undo restore recover undelete bring back deleted meeting deleted by mistake get back delete now empty trash'],
+  ]),
   ...at('about', [
     ['version', tx('Check for new versions'), 'update which version update now check for updates latest version upgrade'],
     ['auto-update', tx("Update by itself while you're away"), 'automatic updates stop updates update overnight auto update automatic', { when: 'desktop', near: 'version' }],

@@ -1,0 +1,27 @@
+/* Recently Deleted (RecentlyDeleted.jsx), in Meetings and in Settings. */
+.rd { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.rd p { margin: 0; }
+.rd-head { display: flex; align-items: flex-start; gap: 16px; }
+.rd-head > p { flex: 1; min-width: 0; max-width: 62ch; line-height: 1.5; }
+.rd-all { flex: none; }
+.rd-none { padding: 22px 0; text-align: center; font-size: 13px; }
+.rd-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--pane); }
+.rd-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.rd-row:first-child { border-top: 0; }
+.rd-icon { flex: none; align-self: flex-start; margin-top: 1px; color: var(--ink-3); }
+.rd-what { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.rd-what b { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-what .small { overflow-wrap: anywhere; }
+.rd-acts { flex: none; display: flex; align-items: center; gap: 10px; }
+.rd-now { min-height: 28px; padding: 0 8px; color: var(--ink-2); }
+.rd-now:hover { color: var(--critical); }
+/* The sidebar's way there, after Archived. */
+.rm-deleted { color: var(--ink-3); }
+@media (max-width: 640px) {
+  .rd-head { flex-direction: column; gap: 10px; }
+  .rd-row { flex-wrap: wrap; }
+  .rd-acts { flex: 1 0 100%; justify-content: space-between; padding-left: 28px; }
+}
+@media (max-width: 899px), (pointer: coarse) {
+  .rd-acts .btn, .rd-acts .ghost-btn, .rd-all { min-height: 44px; padding: 0 14px; }
+}

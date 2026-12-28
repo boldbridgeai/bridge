@@ -1,0 +1,218 @@
+// Recently Deleted: what a person deletes is kept for KEEP_DAYS, to be put back as it was (Restore, or
+// Undo and ⌘Z in the app), then goes by itself; Delete Now takes it off the disk at once.
+//
+// Each kind of thing (meetings: meetings.js) says where its deleted ones wait (root: a hidden folder
+// beside the live ones, so moving there is one rename on the same disk, and nothing that lists the
+// live ones finds them), what moves (files), what else changes as it goes (finish: it leaves its
+// combined meeting, its saved notes say it's deleted) and how it comes back (back). A thing there is a
+// folder of its own:
+//   <root>/<id>/entry.json   what it is, when it was deleted and until when it's kept, its state, and
+//                            what it takes to put it back (data)
+//   <root>/<id>/…            the thing itself, moved whole
+//
+// Never lost halfway: entry.json is written before anything moves. A move that fails puts back what
+// had moved and says so, and nothing is deleted. The state says where it had got to if Bridge AI
+// stops in between, and the next start carries on from there (recover):
+//   going   nothing moved yet: it wasn't deleted, and stays where it is. Moved: finish does the rest.
+//   in      deleted, all done
+//   back    being put back: carried on
+// Deleted for good: its folder is renamed out of the list first, then goes (a crash in between
+// leaves nothing to restore, and the next start clears it).
+//
+// Who may see, restore or empty it is index.js's to ask: a person only, as for deleting.
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { IS_WIN, writeFileAtomic } from './paths.js'
+import { noRoom } from './diskroom.js'
+
+export const KEEP_DAYS = 30
+const DAY = 864e5
+const ID = /^[0-9a-z]{6,12}-[0-9a-f]{12}$/
+const GONE = /^[0-9a-z]{6,12}-[0-9a-f]{12}\.gone$/
+const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) })
+
+// kind -> { root(), files(entry) -> [{ from, to }], finish(entry, dir), back(entry, dir), can(entry), view(entry) }
+const kinds = new Map()
+export const register = (kind, o) => { kinds.set(kind, o) }
+const roots = () => [...new Set([...kinds.values()].map((k) => k.root()))]
+const names = (root) => { try { return fs.readdirSync(root) } catch { return [] } }
+const there = (f) => { try { fs.lstatSync(f); return true } catch { return false } }
+
+const fileIn = (dir) => path.join(dir, 'entry.json')
+function read(dir) {
+  try {
+    const e = JSON.parse(fs.readFileSync(fileIn(dir), 'utf8'))
+    return e && e.id === path.basename(dir) && kinds.has(e.kind) && e.data && typeof e.data === 'object' ? e : null
+  } catch { return null }
+}
+const save = (dir, e) => { writeFileAtomic(fileIn(dir), JSON.stringify(e, null, 1), { mode: 0o600 }); return e }
+const dirOf = (e) => path.join(kinds.get(e.kind).root(), e.id)
+// Every one there, whatever its state, newest first.
+function every() {
+  const out = []
+  for (const root of roots()) for (const n of names(root)) if (ID.test(n)) { const e = read(path.join(root, n)); if (e) out.push(e) }
+  return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1))
+}
+function need(id) {
+  if (ID.test(String(id || ''))) for (const root of roots()) { const e = read(path.join(root, String(id))); if (e) return e }
+  throw fail("That isn't in Recently Deleted any more: it was restored, or deleted for good.", 404, 'gone')
+}
+export const find = (fn) => every().find((e) => e.state !== 'back' && fn(e)) || null
+export const folderOf = (e) => dirOf(e)
+// What it takes to put one back, changed while it waits (a meeting's combined one came back without it).
+export function note(id, data) { const e = need(id); return save(dirOf(e), { ...e, data: { ...e.data, ...data } }) }
+
+// One rename. (Windows won't move a folder while a file in it is open, as while it's scanned: tried
+// again for a moment.)
+const pause = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } catch { /* not here */ } }
+export function move(from, to) {
+  for (const wait of IS_WIN ? [40, 120, 300, null] : [null]) {
+    try { fs.renameSync(from, to); return } catch (e) {
+      if (wait == null || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e
+      pause(wait)
+    }
+  }
+}
+const whyNot = (e) => (noRoom(e) ? "there's no room left on this computer's disk. Make some room (Delete All Now in Recently Deleted does), then try again"
+  : ['EPERM', 'EACCES', 'EBUSY'].includes(e?.code) ? "something else is using it, or Bridge AI isn't allowed to move it. Try again in a moment"
+    : e?.code === 'EXDEV' ? "it's on another disk" : String(e?.code || e?.message || e))
+
+// Deleted, to be kept: moved into Recently Deleted. because: the one whose deleting took this with it
+// (a combined meeting left with one of its meetings): shown, restored and deleted with that one.
+// Throws, having deleted nothing, when it can't be kept. -> the entry (state going: finished says when
+// what else changes is done).
+export function put(kind, { title, data = {}, because = null }) {
+  const k = kinds.get(kind)
+  const now = Date.now()
+  const id = `${now.toString(36)}-${crypto.randomBytes(6).toString('hex')}`
+  const e = { v: 1, id, kind, title: String(title || '').slice(0, 300), at: new Date(now).toISOString(), until: new Date(now + KEEP_DAYS * DAY).toISOString(), ...(because ? { because } : {}), state: 'going', data }
+  const dir = path.join(k.root(), id)
+  const moved = []
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    save(dir, e)
+    for (const f of k.files(e)) { move(f.from, path.join(dir, f.to)); moved.push(f) }
+  } catch (err) {
+    let whole = true
+    for (const f of moved.reverse()) { try { move(path.join(dir, f.to), f.from) } catch { whole = false } }
+    if (whole) fs.rmSync(dir, { recursive: true, force: true })
+    throw fail(`It couldn't be moved to Recently Deleted, so it wasn't deleted: ${whyNot(err)}.`, noRoom(err) ? 507 : 500, 'trash')
+  }
+  sizes.delete(id)
+  return e
+}
+export function finished(id) { try { const e = need(id); if (e.state === 'going') save(dirOf(e), { ...e, state: 'in' }) } catch { /* restored meanwhile, or no room to say so: the next start does it again */ } }
+
+// Put back as it was. -> what the kind says of it ({ title, ... }).
+const restoring = new Map() // id -> its restore, so two presses are one
+export function restore(id) {
+  const key = String(id)
+  if (!restoring.has(key)) restoring.set(key, bringBack(key).finally(() => restoring.delete(key)))
+  return restoring.get(key)
+}
+async function bringBack(id) {
+  const e = need(id)
+  const k = kinds.get(e.kind)
+  k.can?.(e)
+  const dir = dirOf(e)
+  try { save(dir, { ...e, state: 'back' }) } catch (err) { if (!noRoom(err)) throw err } // (With no room to say so, it's still only a rename.)
+  let r
+  try { r = await k.back({ ...e, state: 'back' }, dir) } catch (err) {
+    // (Still here: as it was, to be tried again.)
+    if (k.files(e).some((f) => there(path.join(dir, f.to)))) { try { save(dir, e) } catch { /* no room */ } }
+    throw err.status ? err : fail(`It couldn't be put back: ${whyNot(err)}. It's still in Recently Deleted.`, 500, 'trash')
+  }
+  fs.rmSync(dir, { recursive: true, force: true })
+  sizes.delete(id)
+  return { id, kind: e.kind, title: e.title, ...r }
+}
+
+// Deleted for good, with what went because of it.
+export async function purge(id) {
+  const e = need(id)
+  const all = [e, ...every().filter((x) => x.because === e.id)]
+  const aside = all.map((x) => { const dir = dirOf(x); move(dir, `${dir}.gone`); sizes.delete(x.id); return `${dir}.gone` })
+  await clear(aside)
+  return { id: e.id, kind: e.kind, title: e.title }
+}
+async function clear(dirs) {
+  let left = null
+  for (const d of dirs) { try { await fs.promises.rm(d, { recursive: true, force: true, maxRetries: 3 }) } catch (e) { left = e } }
+  if (left) throw fail(`Some of it couldn't be deleted from the disk just now (${left.code || left.message}). Bridge AI tries again by itself.`, 500, 'trash')
+}
+
+// ---------- What's there ----------
+// How much room one takes. What's there doesn't change, so it's counted once.
+const sizes = new Map() // id -> bytes
+// How many of these kinds, as the list shows them.
+export function count(...of) {
+  const all = every().filter((e) => e.state !== 'back')
+  const ids = new Set(all.map((e) => e.id))
+  return all.filter((e) => of.includes(e.kind) && !(e.because && ids.has(e.because))).length
+}
+async function sizeOf(dir) {
+  let n = 0
+  for (const d of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const f = path.join(dir, d.name)
+    if (d.isDirectory()) n += await sizeOf(f)
+    else if (d.isFile() && d.name !== 'entry.json') n += (await fs.promises.stat(f).catch(() => null))?.size || 0
+  }
+  return n
+}
+async function bytesOf(e) {
+  if (!sizes.has(e.id)) sizes.set(e.id, await sizeOf(dirOf(e)))
+  return sizes.get(e.id) || 0
+}
+// Newest first: { id, kind, title, at, until, bytes, with: [{ kind, title }], ...what its kind says }.
+export async function list() {
+  const all = every().filter((e) => e.state !== 'back')
+  const ids = new Set(all.map((e) => e.id))
+  const out = []
+  for (const e of all) {
+    if (e.because && ids.has(e.because)) continue
+    const more = all.filter((x) => x.because === e.id)
+    let bytes = await bytesOf(e)
+    for (const x of more) bytes += await bytesOf(x)
+    out.push({ id: e.id, kind: e.kind, title: e.title, at: e.at, until: e.until, bytes, ...(more.length ? { with: more.map((x) => ({ kind: x.kind, title: x.title })) } : {}), ...(kinds.get(e.kind).view?.(e) || {}) })
+  }
+  return out
+}
+
+// ---------- By itself ----------
+// What's been there KEEP_DAYS goes, and what a crash left of one deleted for good. An entry.json that
+// can't be read (written by a later version, say) is left until the folder has been there as long.
+export async function sweep(now = Date.now()) {
+  const old = []
+  for (const root of roots()) for (const n of names(root)) {
+    const dir = path.join(root, n)
+    if (GONE.test(n)) { old.push(dir); continue }
+    if (!ID.test(n)) continue
+    const e = read(dir)
+    let until = e ? Date.parse(e.until) : NaN
+    if (!Number.isFinite(until)) { try { until = fs.statSync(dir).mtimeMs + KEEP_DAYS * DAY } catch { continue } }
+    if (until > now || restoring.has(n)) continue
+    try { move(dir, `${dir}.gone`); old.push(`${dir}.gone`); sizes.delete(n) } catch { /* the next look */ }
+  }
+  await clear(old).catch((e) => console.log(`Recently Deleted: ${e.message}`))
+  return old.length
+}
+// At the start: what Bridge AI was in the middle of when it stopped.
+export async function recover() {
+  for (const e of every().reverse()) {
+    const k = kinds.get(e.kind)
+    const dir = dirOf(e)
+    try {
+      if (e.state === 'going') {
+        const files = k.files(e)
+        // (One with no file of its own, a link say, is only what's written of it: finish does it.)
+        if (files.length && !files.some((f) => there(path.join(dir, f.to)))) { fs.rmSync(dir, { recursive: true, force: true }); continue }
+        for (const f of files) if (!there(path.join(dir, f.to)) && there(f.from)) move(f.from, path.join(dir, f.to))
+        k.finish(e, dir)
+      } else if (e.state === 'back') await bringBack(e.id)
+    } catch (err) { console.log(`Recently Deleted: one ${e.kind} couldn't be carried on with (${err.code || err.message}); it's still there.`) }
+  }
+  await sweep()
+}
+const EVERY = 6 * 3600e3
+setInterval(() => { sweep().catch(() => {}) }, EVERY).unref?.()
