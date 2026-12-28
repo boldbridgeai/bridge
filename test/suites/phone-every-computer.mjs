@@ -147,12 +147,12 @@ try {
   const laptop = await until(async () => (await kv('handed'))?.find((x) => x.relay === rc.url) || null, 60000, 500)
   ok(!!laptop && laptop.viaName === 'Studio', 'Laptop linked with Studio later: it comes to the phone by itself', { handed: await kv('handed'), waiting: await waiting(), laptopSays: (await l.api('/machines')).machines.map((m) => ({ name: m.name, state: m.state, online: m.online })) })
   ok((await devices(l)).some((x) => x.kind === 'phone' && x.through?.name === 'Studio'), 'and Laptop lists the phone')
-  await a.api(`/machines/${(await other(a, 'Laptop')).id}`, null, 'DELETE')
+  await a.you(`/machines/${(await other(a, 'Laptop')).id}`, null, 'DELETE')
   ok(!!(await until(async () => !(await kv('handed'))?.some((x) => x.relay === rc.url) && !(await kv(`pairing@${rc.url}`)), 60000, 500)), 'Laptop unlinked from Studio: it goes from the phone', await kv('handed'))
   ok(!!(await until(async () => !(await devices(l)).some((x) => x.kind === 'phone'), 20000, 300)), 'and from Laptop\'s phones too')
 
   // ---------- removed on Desk ----------
-  await d.api(`/relay/devices/${phoneOnDesk.id}`, null, 'DELETE')
+  await d.you(`/relay/devices/${phoneOnDesk.id}`, null, 'DELETE')
   await p.evaluate((r) => window.bridgeRelay.computers.open(r), rb.url)
   const told = await until(async () => ((await relayNow()) === ra.url && (await shows()) === 'Studio' ? p.evaluate(() => (document.getElementById('bar').hidden ? null : document.getElementById('bar-text').textContent)) : null), 40000, 300)
   ok(/This phone was removed on Desk/.test(told || ''), 'removed on Desk: opening Desk, the phone hears so, forgets Desk, and opens Studio saying why', { told, handed: await kv('handed') })

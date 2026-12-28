@@ -189,7 +189,7 @@ try {
   const home = await send('in-home.txt', Buffer.from('h'), { where: 'pane', pane: 'home', dir: '' })
   ok(!!home.refused && !fs.existsSync(path.join(kit.home, 'in-home.txt')), 'the phone can\'t put a file in a folder it isn\'t allowed into (the home folder itself)', home)
   // Removed on the computer: the phone's link goes, and it sends nothing more.
-  await kit.api(`/relay/devices/${phone.deviceId}`, null, 'DELETE')
+  await kit.you(`/relay/devices/${phone.deviceId}`, null, 'DELETE')
   await sleep(500)
   const after = await Promise.race([send('late.txt', Buffer.from('l')).catch((e) => ({ refused: e.message })), sleep(8000).then(() => ({ refused: 'no answer' }))])
   ok(!!after.refused && !fs.existsSync(path.join(INBOX, 'late.txt')), 'a phone removed on the computer sends nothing more', after)

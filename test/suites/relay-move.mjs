@@ -219,7 +219,7 @@ try {
   ok(!!(await until(() => now.p.url() === `${at}/`, 10000, 200)), 'Open it there goes to the new address, where the page has its own pairing', now.p.url())
 
   // The old address goes once every device has moved (here, the page from before, put away).
-  for (const d of (await a.api('/relay')).devices.filter((x) => x.moving)) await a.api(`/relay/devices/${d.id}`, null, 'DELETE')
+  for (const d of (await a.api('/relay')).devices.filter((x) => x.moving)) await a.you(`/relay/devices/${d.id}`, null, 'DELETE')
   ok(!!(await until(async () => !(await a.api('/relay')).moved && (await ra.state()).computers === 0, 15000)), 'once every device has been seen at the new address, Studio lets go of the old one', { moved: (await a.api('/relay')).moved, ra: await ra.state() })
   // Studio isn't at the old address to say it any more: the page there says it from what it kept.
   await now.p.goto(ra.url)

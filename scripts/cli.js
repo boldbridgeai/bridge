@@ -296,8 +296,9 @@ async function switching(before, to, args) {
   if (!/^y/i.test(await ask('Go ahead? (y/N) '))) process.exit(0)
 }
 
-// Once this computer keeps a device, the relay it's reached by is yours to change (server/index.js
-// relayYours): in the app, or with no app here, in this terminal. What the call that changes it takes.
+// Once this computer keeps a device, the relay it's reached by, and that device's place on it, are yours
+// to change (server/index.js relayYours): in the app, or with no app here, in this terminal. What the call
+// that changes it takes.
 function relayYours(s, what) {
   if (!(s.devices || []).some((d) => !d.fresh)) return {}
   const why = `${s.computer} keeps devices that reach it by its relay, so ${what}`
@@ -492,7 +493,9 @@ async function phonesCmd(args) {
     const d = hits.length ? hits : r.devices.filter((x) => x.name.toLowerCase().includes(q))
     if (d.length !== 1) throw new Error(d.length ? `More than one phone matches "${q}": ${d.map((x) => `${x.name} (${x.id})`).join(', ')}. Use its id.` : `No paired phone matches "${q}".`)
     if (sub === 'keep') return d[0].fresh ? keepAsk(r, d[0]) : console.log(`${d[0].name} is kept already.`)
-    await api(`/relay/devices/${encodeURIComponent(d[0].id)}`, { method: 'DELETE' })
+    // (One that's kept is yours to remove, as the relay is. One that's New goes whoever says so.)
+    const mine = d[0].fresh ? {} : relayYours(r, `remove ${d[0].name}`)
+    await api(`/relay/devices/${encodeURIComponent(d[0].id)}`, { method: 'DELETE', ...mine })
     return console.log(`Removed ${d[0].name}. It can't reach this machine any more.`)
   }
   if (sub) throw new Error(`Unknown: bridge-ai phones ${sub}. Try: bridge-ai phones keep <name> or remove <name>`)
