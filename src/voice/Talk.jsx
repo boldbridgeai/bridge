@@ -3,7 +3,7 @@ import Icon from '../components/Icon.jsx'
 import { useDictation, eventTime, keysPlatform, getState as micState, isPaused } from '../dictation/controller.js'
 import { parseKey, isKeyDown, isKeyUp } from '../../shared/dictation/keys.js'
 import { useKeyStatus, talkKeyNow, talkKeyLabel, keyLost, keyStatus } from './key.js'
-import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, sayAgain, talkSend, configureTalk, talkState, getVoice, plainVoice, muteTalk, stayTalking, micAgain, keepCard, setTalkMeeting, startTalk, openTalk } from './talk.js'
+import { useTalk, talkPress, talkRelease, talkCancel, talkTap, endTalk, stopVoice, stopSends, heldSends, showOver, notSeen, sayAgain, talkSend, configureTalk, talkState, getVoice, plainVoice, muteTalk, stayTalking, micAgain, keepCard, setTalkMeeting, startTalk, openTalk } from './talk.js'
 import { micLevel } from './converse.js'
 import { playingNow } from './player.js'
 import { sampleOf } from './speak.js'
@@ -105,7 +105,7 @@ export function TalkKeys({ conf }) {
     const up = (e) => { if (k && held && isKeyUp(e, k)) { held = false; e.preventDefault(); talkRelease(eventTime(e)) } }
     const blur = () => { if (held) { held = false; talkRelease() } }
     // From the desktop app: { type: 'down' | 'up' | 'cancel', at } (and its status: key.js).
-    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') { if (!isPaused()) talkPress(Number(d.at) || Date.now()) } else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()); else if (d.type === 'cancel') talkCancel() }
+    const fromApp = (e) => { const d = e.detail || {}; if (d.type === 'down') { if (!isPaused()) talkPress(Number(d.at) || Date.now(), { away: d.away === true }) } else if (d.type === 'end') endTalk(); else if (d.type === 'stop') stopSends(d.id || null); else if (d.type === 'unseen') notSeen(); else if (d.type === 'up') talkRelease(Number(d.at) || Date.now()); else if (d.type === 'cancel') talkCancel() }
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)
     window.addEventListener('blur', blur)
@@ -213,13 +213,17 @@ export const stateOf = (s) => (s.ended ? 'ended' : s.conv?.far ? 'far' : s.conv?
 // The line under the state: what it's doing, or what you can do, never both.
 export function convLine(s, c, phone = false) {
   if (s.ended === 'quiet') return t('It was quiet for a while, so the microphone is off.')
+  if (s.ended === 'still') return t('It wasn\'t sure you were still there, so the microphone is off.')
+  if (s.ended === 'taken') return t('You\'re talking on another device now, so this one has stopped listening.')
   if (s.ended === 'unsent') return t('The last thing you said didn\'t get to your computer, so nothing was done with it.')
   if (s.ended === 'unsure') return t('The connection dropped, so this may not have got to your computer. Look in the Chief of Staff\'s chat before you say it again.')
   if (c.lost) return c.lost
   if (c.far) return c.kept ? t('Your computer can\'t be reached, so it has stopped listening. What you said is kept, and goes on by itself.') : t('Your computer can\'t be reached, so it has stopped listening. It goes on by itself once it can.')
   if (c.state === 'away') return c.kept ? t('The connection dropped. What you say is kept.') : t('The connection dropped. You can go on talking.')
   if (c.paused === 'meeting') return t('A meeting is being recorded, so it isn\'t listening or reading aloud.')
+  if (c.paused === 'unseen') return t('It couldn\'t show that it was listening over your other apps, so it paused.')
   if (c.paused) return t('You\'re dictating. It goes on after.')
+  if (c.asking) return t('Say "yes" or tap to go on, or the microphone turns off.')
   if (c.leaving != null) return t('Quiet for a while. Ending in {n} s.', { n: c.leaving })
   if (s.sends.length) return c.muted || (c.half && c.state === 'speaking') ? t('About to send. Press Stop to cancel it.') : t('About to send. Say "stop" to cancel it.')
   if (s.phase === 'error') return s.error
@@ -282,7 +286,7 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
       {!s.ended && (
         <div className="tk-acts">
           {c.lost ? <button type="button" className="btn" onClick={micAgain}><Icon name="repeat" size={14} /> {t('Try again')}</button>
-            : c.leaving != null ? <button type="button" className="btn" onClick={stayTalking}><Icon name="mic" size={14} /> {t('Keep going')}</button>
+            : c.asking || c.leaving != null ? <button type="button" className="btn" onClick={stayTalking}><Icon name="mic" size={14} /> {t('Keep going')}</button>
               : <button type="button" className={`btn tk-mute${c.muted ? ' on' : ''}`} aria-pressed={!!c.muted} disabled={!!c.paused} onClick={() => muteTalk(!c.muted)}><Icon name={c.muted ? 'mic' : 'mic-off'} size={14} /> {c.muted ? t('Unmute') : t('Mute')}</button>}
           {c.half && c.state === 'speaking' && !s.sends.length && <button type="button" className="btn talk-stop" onClick={stopVoice}><Icon name="stop" size={12} /> {t('Stop')}</button>}
           <button type="button" className="btn talk-end" onClick={endTalk}><Icon name="x" size={14} /> {t('End')}</button>
@@ -302,6 +306,15 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys
   const answerEl = useRef(null)
   const moved = useMoved(phone)
   useEffect(() => { if (s.open) heldSends(sends) }, [sends, s.open])
+  // (In the desktop app: the same, small, over other apps while its microphone is on. Not while a dictation or a
+  // meeting has it.)
+  const c = s.conv
+  const over = !phone && (c ? !c.paused && !c.lost : s.follow || (s.open && mic.mode === 'free' && (mic.phase === 'opening' || mic.phase === 'listening')))
+  const overState = c ? stateOf(s) : 'listening'
+  const overLine = over ? (c ? convLine(s, c) : s.sends.length ? t('Say "stop" to cancel it.') : t('Press Talk again when you\'re done.')) : ''
+  useEffect(() => {
+    showOver(over ? { state: overState, label: t(STATE[overState]), line: overLine, sends: s.sends.map((x) => ({ id: x.id, what: t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
+  }, [over, overState, overLine, s.sends])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
   useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
   if (!s.open) {
@@ -321,7 +334,7 @@ export function TalkCard({ phone = false, sends = NONE, onOpenChief = null, keys
     </>
   )
   if (phone && s.full) return <PhoneTalk s={s} mic={mic.phase} />
-  if (s.conv || ['quiet', 'unsent', 'unsure'].includes(s.ended)) return <Conversation s={s} phone={phone} onOpenChief={onOpenChief} notes={notes} meeting={meeting} />
+  if (s.conv || ['quiet', 'still', 'taken', 'unsent', 'unsure'].includes(s.ended)) return <Conversation s={s} phone={phone} onOpenChief={onOpenChief} notes={notes} meeting={meeting} />
   const listening = mic.phase === 'opening' || mic.phase === 'listening'
   const writing = mic.phase === 'working'
   const held = s.sends.length > 0 && !writing && (!listening || s.follow)

@@ -38,7 +38,7 @@ import { keepSaid, needSetup, liveOk, screenNow } from '../dictation/controller.
 import { makeTurn } from './exchange.js'
 import { linkGone, onLink } from './link.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
-import { howDone, quietAfter, saysNod, saysDo, saysReply, saysEnd, saysStop, sameWords } from '../../shared/talk/words.js'
+import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, sameWords } from '../../shared/talk/words.js'
 import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms
@@ -47,6 +47,9 @@ const SAME = 0.12 * RATE // a sound this short after a pause (a breath, lips) is
 const LONG = 12 * RATE // the text of a stretch this long is kept at its next pause, and not heard again
 const QUIET_MS = 50_000 // nothing said by anyone: the card says it's about to end...
 const LEAVE_MS = 10_000 // ...for this long, then it does
+const STILL_MS = 5 * 60_000 // nobody answered it or touched anything for this long: it asks whether you're there...
+const MOST_MS = 15 * 60_000 // ...or after this long in all
+const ASK_MS = 20_000 // no yes to that by then: the microphone goes off
 const AWAY_MS = 5 * 60_000 // muted, or waiting for a meeting to end
 const QUICK_MS = 2600 // the most a quick answer's first words are waited for
 const PLAYED_MS = 2500 // how far back what it read may still be coming in
@@ -80,13 +83,15 @@ export const talkTimes = () => times.slice()
 // working() (it's on something you asked), sends() (held now), noTo(words) (what sounds like a no
 // stops them: 'only', 'more' (there's more to it) or null), waitSends(), stopVoice(), say(fields)
 // (the card's), asking() (the voice to be read with, as the computer is asked for it; null: the device's own),
-// end(why), quietMs }.
+// asks() (it has just asked them something), end(why), quietMs, stillMs, mostMs }.
 export function converse(o) {
   const { voice } = o
   const id = `conv-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
   const hearing = makeHearing()
   const quietMs = o.quietMs || QUIET_MS
   const leaveMs = Math.min(LEAVE_MS, quietMs)
+  const stillMs = o.stillMs || STILL_MS
+  const mostMs = o.mostMs || MOST_MS
   const farMs = quietMs // without the computer: it stops listening...
   const goneMs = quietMs * 6 // ...and lets go of the microphone (five minutes)
   let pcm = null
@@ -102,6 +107,12 @@ export function converse(o) {
   let soundAt = Date.now() // the microphone's last sound
   let last = Date.now() // anything last said, by either
   let leaving = null
+  // A television goes on for hours, and sounds like someone talking: only a tap, a key, or an answer to what it asked
+  // says that somebody's there.
+  let there = Date.now() // when that last was
+  let began = there // since when it has gone on
+  let still = null // when it asked "Still talking?"
+  const here = () => { there = Date.now(); if (still) { still = null; began = there; last = there; show() } }
   let quick = false // quick answers to be had
   let reading = null // the quick answer being read: its exchange
   let leaks = 0
@@ -126,7 +137,7 @@ export function converse(o) {
   function show() {
     if (over) return
     const s = { state: state(), live: (turn?.shown || '').replace(/[.。]\s*$/, ''), // (no full stop till they've finished)
-      talking: !!turn?.real, muted, paused, lost, half: deafTo(), leaving, ...(away() ? { far: linkGone() > farMs, kept: !!turn || !!reading } : {}) }
+      talking: !!turn?.real, muted, paused, lost, half: deafTo(), leaving, asking: !!still, ...(away() ? { far: linkGone() > farMs, kept: !!turn || !!reading } : {}) }
     const now = JSON.stringify(s)
     if (now !== shown) { shown = now; o.show(s) }
   }
@@ -254,7 +265,7 @@ export function converse(o) {
     const n = talked.length
     const on = goesOn(me)
     me.look?.drop({ next: true })
-    const look = me.look = me.sound.look({ from, prefix: me.prefix, ask: quick, talked: n > 0, over: me.over, held: o.sends().length > 0, own: tail(me) ? me.played : '', with: on?.you || '', ...asking(on) })
+    const look = me.look = me.sound.look({ from, prefix: me.prefix, ask: quick, talked: n > 0, over: me.over, held: o.sends().length > 0 || !!still, own: tail(me) ? me.played : '', with: on?.you || '', ...asking(on) })
     const t0 = performance.now()
     let w
     try { w = await look.heard } catch (e) {
@@ -310,6 +321,13 @@ export function converse(o) {
       carryOn()
       return
     }
+    // (Asked whether they're there: a yes is all that counts, and nothing else goes anywhere.)
+    if (still) {
+      const yes = saysYes(words)
+      if (yes) here()
+      if (saysEnd(words)) { dropTurn(); o.end('bye'); return }
+      if (!yes || saysReply(words) || saysNod(words)) { carryOn(); return }
+    } else if (o.asks() && (saysReply(words) || saysYes(words))) here()
     if (me.over) {
       // (It had just asked something: "yes" is the answer, not a nod.)
       if (saysNod(words) && !/[?？]\s*$/.test(talked.at(-1)?.it || '')) { carryOn(); return }
@@ -458,7 +476,15 @@ export function converse(o) {
     if (turn) o.waitSends()
     const gone = linkGone()
     if (gone > goneMs && pcm) letGo(t('Your computer couldn\'t be reached for five minutes, so the microphone is off. What you said is kept.'))
-    const busy = turn || held || voice.busy() || o.sends().length || gone
+    if (still && now - still > ASK_MS + (turn ? 8000 : 0)) { o.end('still'); return }
+    // (In a pause, but not for ever: a television leaves few.)
+    const long = Math.max(now - there - stillMs, now - began - mostMs)
+    if (!still && !muted && !paused && !held && long > (turn || voice.busy() ? 30_000 : 0)) {
+      still = now
+      o.say({ note: null })
+      o.add(t('Still talking?'))
+    }
+    const busy = still || turn || held || voice.busy() || o.sends().length || gone
     if (busy) last = now
     const most = muted || paused ? AWAY_MS : o.working() || reading ? quietMs * 2 : quietMs
     const left = most + leaveMs - (now - last)
@@ -471,6 +497,7 @@ export function converse(o) {
   const open = () => api(`/talk/quick/${id}`, { method: 'POST', body: { open: true } }).then((r) => { if (!over) quick = !!r?.ready }, () => {})
   open()
   const keeping = setInterval(open, 60_000)
+  for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, here, true)
   const unlink = onLink(() => { if (!linkGone()) open(); show() })
 
   return {
@@ -481,12 +508,13 @@ export function converse(o) {
     // null: nothing.
     unheard: () => (linkGone() && turn?.real ? turn.shown || '' : null),
     changed() { last = Date.now(); if (!voice.busy()) ended = hearing.at(); show() }, // (the voice began or ended, an answer came)
-    mute(on) { muted = on; if (on) { dropTurn(); voice.go(); hearing.reset() } last = Date.now(); show() },
-    pause(why) { if (paused === why) return; paused = why; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation') { cutOff(); o.stopVoice() } else voice.go() } last = Date.now(); show() },
-    stay() { last = Date.now(); leaving = null; show() },
+    mute(on) { muted = on; here(); if (on) { dropTurn(); voice.go(); hearing.reset() } last = Date.now(); show() },
+    pause(why) { if (paused === why) return; paused = why; there = began = Date.now(); still = null; if (why) { dropTurn(); hearing.reset(); if (why === 'dictation') { cutOff(); o.stopVoice() } else voice.go() } last = Date.now(); show() },
+    stay() { here(); last = Date.now(); leaving = null; show() },
     // Talk pressed meanwhile: quiet, and it's yours until it's let go. A tap: it stops talking; or that was
     // all you had to say; or, with nothing going on, the end.
     press() {
+      here()
       was = muted ? 'muted' : voice.busy() ? 'speaking' : turn?.real ? 'talking' : null
       if (muted) { muted = false; hearing.reset() }
       held = true
@@ -508,6 +536,7 @@ export function converse(o) {
       clearInterval(timer)
       clearInterval(keeping)
       unlink()
+      for (const ev of ['pointerdown', 'keydown']) document.removeEventListener(ev, here, true)
       const me = turn
       turn = null
       me?.sound.end()

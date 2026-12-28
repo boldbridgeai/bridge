@@ -30,6 +30,7 @@ const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
 const macModeDesk = require('./macmode.js')
 const talkKeyDesk = require('./talkkey.js')
+const { makeTalkCard } = require('./talkcard.js')
 const cuKeyDesk = require('./cukey.js')
 const toolProgressDesk = require('./toolprogress.js')
 const inboxNoteDesk = require('./inboxnote.js')
@@ -1935,7 +1936,7 @@ function startTalkKey() {
       here = pages(key)
       if (here) return
       desktopLog(`Talk key: down${oursInFront() ? ' in Bridge AI' : ''}.`)
-      toTalk({ type: 'down', at }, true).then((r) => { if (r === null) desktopLog('Talk key: Bridge AI\'s window wasn\'t up to hear it.') }, () => {})
+      toTalk({ type: 'down', at, away: !oursInFront() }, true).then((r) => { if (r === null) desktopLog('Talk key: Bridge AI\'s window wasn\'t up to hear it.') }, () => {})
     },
     up: (at, { gone = false }) => { if (gone) desktopLog('Talk key: put away while it was held.'); if (!here) toTalk({ type: 'up', at }).catch(() => {}) },
     cancel: () => { if (!here) toTalk({ type: 'cancel' }).catch(() => {}) },
@@ -1948,6 +1949,16 @@ function startTalkKey() {
   talkKey.ready.catch((e) => console.error('talk key:', e.message))
   floatLook?.()
 }
+// Its card over other apps, while its microphone is on and Bridge AI isn't in front (talkcard.js).
+let talkCard = null
+const cardOver = () => (talkCard ||= makeTalkCard({ BrowserWindow, screen, onscreen, preload: path.join(__dirname, 'preload.js'), URL_BASE, inFront: oursInFront, tellPage: (d) => toTalk(d).catch(() => {}), log: desktopLog }))
+ipc.handle('bridge:talk-card', async (e, o) => {
+  if (!fromApp(e)) return null
+  if (talkCard?.owns(e.sender)) { talkCard.pressed(o); return null }
+  if (!win || win.isDestroyed() || e.sender !== win.webContents) return null
+  return o || talkCard ? cardOver().show(o) : { seen: true }
+})
+for (const ev of ['browser-window-focus', 'browser-window-blur']) app.on(ev, () => setTimeout(() => talkCard?.moved().catch(() => {}), 150))
 // From Settings and the Talk button, in the app's own pages: how the key stands; look: it was just
 // changed, so what the server says now is taken first; retry: Try Again, or Input Monitoring allowed.
 ipc.handle('bridge:talk-key', async (e, { op } = {}) => {

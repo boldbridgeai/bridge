@@ -26,7 +26,7 @@ watchScrolling()
 steadyClicks()
 // ?window=<pane>: one agent in a window of its own. ?float=1: the desktop app's floating card.
 // ?dictate=1: its dictation window (dictation/Hud.jsx). ?anywhere=1: Ask From Any App's window over other
-// apps (ask/Ask.jsx). ?remote=capture and ?remote=badge: Remote
+// apps (ask/Ask.jsx). ?talkcard=1: Talk's small card over other apps (voice/MiniTalk.jsx). ?remote=capture and ?remote=badge: Remote
 // Screen and Preview's window that takes the screen (never shown) and its badge, while this screen is
 // seen from another of your devices; ?remote=companion: an agent's companion over each display while
 // it has this screen (remote/Companion.jsx); ?remote=view&machine=<id>&name=<name>: another computer's
@@ -36,18 +36,20 @@ const solo = new URLSearchParams(location.search).get('window')
 const float = new URLSearchParams(location.search).get('float') === '1'
 const hud = new URLSearchParams(location.search).get('dictate') === '1'
 const ask = new URLSearchParams(location.search).get('anywhere') === '1'
+const talkcard = new URLSearchParams(location.search).get('talkcard') === '1'
 const remoteWin = /^(capture|badge|view|companion)$/.exec(new URLSearchParams(location.search).get('remote') || '')?.[1] || null
 const shotBar = new URLSearchParams(location.search).get('shot') === 'bar'
 const viewOf = () => { const q = new URLSearchParams(location.search); return { machine: q.get('machine') || null, name: q.get('name') || '' } }
 if (float) document.documentElement.classList.add('is-float')
 if (hud) document.documentElement.classList.add('is-hud')
 if (ask) document.documentElement.classList.add('is-ask')
+if (talkcard) document.documentElement.classList.add('is-talkcard')
 registerServiceWorker()
-if (!float && !hud && !ask && !remoteWin && !shotBar) { reportPresence(); countActiveTime(); keepMyTime() }
+if (!float && !hud && !ask && !talkcard && !remoteWin && !shotBar) { reportPresence(); countActiveTime(); keepMyTime() }
 // The Mac's desktop picture as the wallpaper: looked at again, once, a moment after the window opens.
-if (!float && !hud && !ask && !remoteWin && !shotBar) setTimeout(freshDesktop, 4000)
+if (!float && !hud && !ask && !talkcard && !remoteWin && !shotBar) setTimeout(freshDesktop, 4000)
 // Messages the last page left on their way to an agent go now (sendbox.js).
-if (!float && !hud && !ask && !remoteWin && !shotBar) resumeSending()
+if (!float && !hud && !ask && !talkcard && !remoteWin && !shotBar) resumeSending()
 // Every window of the desktop app says what an update would lose in it (busy.js).
 answerBusy()
 
@@ -67,6 +69,7 @@ const subLoader = remoteWin === 'capture' ? () => import('./components/remote/Ca
   : float ? () => import('./components/meetings/FloatCard.jsx')
   : hud ? () => import('./dictation/Hud.jsx')
   : ask ? () => import('./ask/Ask.jsx')
+  : talkcard ? () => import('./voice/MiniTalk.jsx')
   : shotBar ? () => import('./components/tools/ShotBar.jsx')
   : null
 
@@ -80,11 +83,11 @@ function Drawn() {
 // Drawn once its language's words are in (Settings › Appearance › Language).
 Promise.all([loadLang().catch(() => {}), subLoader ? subLoader().then((m) => m.default) : null]).then(([, Sub]) => createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <ErrorBoundary name="Bridge AI" full={!float && !hud && !ask && !remoteWin && !shotBar}>
+    <ErrorBoundary name="Bridge AI" full={!float && !hud && !ask && !talkcard && !remoteWin && !shotBar}>
       <TestCrash />
       {/* A device the computer it shows hasn't let in: one card for the whole window (NotLetIn.jsx). */}
       <NotLetIn>
-        {remoteWin === 'capture' || remoteWin === 'companion' ? <Sub /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <Sub {...viewOf()} windowed onClose={() => window.close()} /> : float ? <Sub /> : hud ? <Sub /> : ask ? <Sub /> : shotBar ? <Sub /> : solo ? <Solo paneId={solo} /> : <App />}
+        {remoteWin === 'capture' || remoteWin === 'companion' ? <Sub /> : remoteWin === 'badge' ? <Badge /> : remoteWin === 'view' ? <Sub {...viewOf()} windowed onClose={() => window.close()} /> : float ? <Sub /> : hud ? <Sub /> : ask || talkcard ? <Sub /> : shotBar ? <Sub /> : solo ? <Solo paneId={solo} /> : <App />}
       </NotLetIn>
     </ErrorBoundary>
     <Drawn />

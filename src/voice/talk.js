@@ -23,6 +23,7 @@ import { useSyncExternalStore } from 'react'
 import { api } from '../api.js'
 import { press as listen, release as letGo, cancel as dropMic, getState as micState, subscribe as onMic, registerTalk, screenNow, amend } from '../dictation/controller.js'
 import { speaker, unlock, ready, how, onVoices, choice, choiceTalking, plain, offer, download, usePlain, askWith } from './speak.js'
+import { desktopApp } from '../permissions.js'
 import { untilThere, notThere, linkUp, linkDown } from './link.js'
 import { restSound } from './player.js'
 import { spoken, forEar, earWords } from '../../shared/talk/ear.js'
@@ -67,9 +68,10 @@ export const setTalkChief = (id) => { if (id && !st.chief) set({ chief: id }) }
 let conv = null // the conversation going on (converse.js)
 // A phone's conversation asks nothing on the way in: with no natural voice here yet, the phone's own reads.
 const talkingVoice = () => choiceTalking() || (st.full ? plain() : null)
+let quietAt = 0 // when it last finished speaking
 const voice = speaker({
   choose: () => (conv ? talkingVoice() : choice()),
-  onState: (on, stopped) => { set({ speaking: on }); if (conv) conv.changed(); else if (!on && !stopped) afterSpeaking() },
+  onState: (on, stopped) => { if (!on) quietAt = Date.now(); set({ speaking: on }); if (conv) conv.changed(); else if (!on && !stopped) afterSpeaking() },
   onSound: () => conv?.sounded(),
   onNote: (why) => set({ note: t('The natural voice stopped working ({why}), so this device\'s own voice is reading.', { why }) }),
   onError: (why) => set({ note: why ? t('Couldn\'t read it aloud ({why}). It\'s in the card.', { why }) : t('Couldn\'t read it aloud. It\'s in the card.') }),
@@ -138,7 +140,8 @@ function canSay() {
 // breaks in. Let go again, it's one question; only tapped, a conversation.
 let pressed = 0 // when, while it's down in a conversation
 let closing = null
-export function talkPress(at = Date.now()) {
+// away: pressed in another app, with Bridge AI behind.
+export function talkPress(at = Date.now(), { away = false } = {}) {
   clearTimeout(closing)
   if (conv) { pressed = at; conv.press(); return }
   if (!st.open) openCard()
@@ -147,13 +150,48 @@ export function talkPress(at = Date.now()) {
   set({ lone: false, report: null, ended: null })
   stopVoice()
   unlock()
-  listen({ kind: 'talk', id: st.chief, ...(talksOn() ? { onFree: startTalking } : {}) }, at)
+  listen({ kind: 'talk', id: st.chief, ...(away ? { onFree: startAway } : talksOn() ? { onFree: startTalking } : {}) }, at)
+}
+// Tapped in another app: a conversation only with Talk's own card shown over it, saying that it listens
+// (desktop/talkcard.js). Where that can't be, or conversations are off, nothing opens, and it says how to ask there.
+async function startAway(pcm) {
+  const me = run
+  const seen = talksOn() && await showOver({ state: 'opening', label: t('Starting'), line: '', sends: [] })
+  if (seen && me === run && !conv) { startTalking(pcm); return }
+  pcm.cancel()
+  if (me !== run || conv) return
+  showOver(null)
+  const how = t('To ask from another app, hold the key while you talk, and let go when you\'re done.')
+  set({ note: how })
+  aloud(how)
+}
+// What the card over other apps shows (Talk.jsx says it each time it changes; null: nothing). Whether what's going on
+// can be seen: there, or in this window in front.
+let over = 'null'
+export async function showOver(s) {
+  const desk = desktopApp()
+  if (typeof desk?.talkCard !== 'function') return !s || document.visibilityState !== 'hidden'
+  const now = JSON.stringify(s)
+  if (now === over) return !unseen
+  over = now
+  const r = await desk.talkCard(s).catch(() => null)
+  if (s && !r?.seen) notSeen()
+  return !!r?.seen
+}
+let unseen = false
+export function notSeen() { unseen = true; over = ''; dropFollow(); pauses() }
+if (typeof window !== 'undefined') window.addEventListener('focus', () => { if (unseen) { unseen = false; pauses() } })
+// Why a conversation isn't listening now, if there's a reason: one thing at a time has the microphone, and it's never
+// on with nothing on the screen that says so.
+function pauses() {
+  const m = micState().phase
+  conv?.pause(meeting ? 'meeting' : m === 'opening' || m === 'listening' || m === 'working' ? 'dictation' : unseen ? 'unseen' : null)
 }
 // Whether a tap starts a conversation: not with that off in Settings, nor while a meeting's recorded (what the
 // others say there isn't said to the Chief of Staff). Then it listens until it's pressed again, for one question.
 let meeting = false
 const talksOn = () => cfg.follow !== false && !meeting
-export function setTalkMeeting(on) { meeting = !!on; if (on) stopVoice(); conv?.pause(on ? 'meeting' : null) }
+export function setTalkMeeting(on) { meeting = !!on; if (on) stopVoice(); pauses() }
 function startTalking(pcm) {
   if (!st.open) openCard()
   const c = converse({
@@ -163,6 +201,7 @@ function startTalking(pcm) {
     show: (s) => { if (conv === c) set({ conv: s }) },
     ask, chief: () => st.chief,
     asking: () => (st.voice ? askWith(talkingVoice()) : null),
+    asks: () => /[?？]\s*$/.test(st.answer) && Date.now() - quietAt < 8000,
     working: () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0,
     sends: () => st.sends,
     noTo,
@@ -170,7 +209,7 @@ function startTalking(pcm) {
     stopVoice: hush,
     say: set,
     end: ended,
-    quietMs: cfg.quietMs,
+    quietMs: cfg.quietMs, stillMs: cfg.stillMs, mostMs: cfg.mostMs,
   })
   conv = c
   const v = talkingVoice()
@@ -201,11 +240,12 @@ export const foldTalk = (on) => set({ small: !!on })
 // It ended by itself, or by what was said: with nothing going on, the card says why and goes; with an answer
 // still to come, it stays for it, the microphone off.
 function ended(why) {
-  if (why !== 'quiet' && why !== 'working') { endTalk(); return }
+  if (!['quiet', 'still', 'taken', 'working'].includes(why)) { endTalk(); return }
   conv?.stop()
   conv = null
   set({ conv: null, ended: why })
-  if (why === 'quiet') { clearTimeout(closing); closing = setTimeout(() => { if (st.ended === 'quiet' && !conv) endTalk() }, ENDED_MS) }
+  // (With an answer still to come, the card stays for it.)
+  if (why !== 'working') { clearTimeout(closing); closing = setTimeout(() => { if (st.ended === why && !conv) endTalk() }, why === 'quiet' ? ENDED_MS : 30_000) }
 }
 export const muteTalk = (on) => conv?.mute(on)
 export const stayTalking = () => conv?.stay()
@@ -556,7 +596,7 @@ onMic(() => {
   const m = micState()
   const on = m.phase === 'opening' || m.phase === 'listening'
   // (Dictating meanwhile: those words aren't for the Chief of Staff.)
-  if (conv) { if (!meeting) conv.pause(m.phase === 'idle' ? null : 'dictation'); return }
+  if (conv) { pauses(); return }
   if (on && voice.busy() && !m.target?.auto) stopVoice()
   // (It listens now, or can't: the seconds they have to stop what it said it's sending start.)
   if (heardOut.size && (m.phase === 'listening' || m.phase === 'idle')) saidNow()
