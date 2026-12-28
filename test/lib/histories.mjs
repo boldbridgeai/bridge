@@ -176,7 +176,7 @@ export function heavyReport({ found, talks, at }) {
     findings: Object.fromEntries(used.map((id) => [f(id), found.list.find((y) => y.id === id)]).filter(([k]) => k)),
     glance: {
       working: { to: 'well', text: 'Three big pieces of harbor got done: the new import screen, the move to the new storage, and a sync that picks up where it stopped. The rule you saved about em dashes is holding too.' },
-      hindering: { to: 'wrong', text: 'Agents change more than you ask for, and call things fixed after trying them once. And three times Main reached its weekly limit and your work stood still, while Work had room.' },
+      hindering: { to: 'wrong', text: 'Agents change more than you ask for, and call things fixed after trying them once. And three times Main reached its weekly limit and your agents got less done, while Work had room.' },
       quick: { to: 'rules', text: 'Two short rules would settle most of it: change only what was asked, and show the test passing before calling it fixed. They\'re below in your own words, ready to add.' },
       bigger: { to: 'prompts', text: 'Most of your merge conflicts are in server/index.js. In smaller files, one agent could take the imports, one the sync and one the reports, all at the same time.' },
     },
@@ -197,7 +197,7 @@ export function heavyReport({ found, talks, at }) {
       { title: 'Agents change more than you asked for', text: 'Small requests come back with extras: the export\'s columns in another order, the header moved along with the sidebar, database columns renamed with the code. Each time you had it undone. Nothing tells an agent here where to stop.', examples: [said(37), said(104), said(64)], then: 'rules' },
       { title: '“Fixed” means it was tried once', finding: f('told'), text: 'The upload test was called fixed twice and still failed. The first load was measured with everything already cached. And you\'ve had to ask 14 agents to run the tests before they commit.', examples: [said(55), said(77)], then: 'rules' },
       { title: 'Your agents collide in server/index.js', finding: f('clash'), text: '17 of the 23 merge conflicts were in that one file, each with a different agent, and they spent 3.2 hours getting past them. The next file, src/App.jsx, had 3.', examples: [], then: 'prompts' },
-      { title: 'Main runs out while Work has room', finding: f('room'), text: 'Main reached its weekly limit three times and was stopped for 105 hours in all. Work never hit one, but nothing moved the work there.', examples: [], then: 'tries' },
+      { title: 'Main runs out while Work has room', finding: f('room'), text: 'Main reached its weekly limit three times and was stopped for 105 hours in all. Work never hit one, but nothing moved the work there by itself.', examples: [], then: 'tries' },
     ],
     rules: [
       { text: 'Change only what was asked for. If something else should change too, say so and leave it.', why: 'Three agents did more than you asked, and you had it undone each time.', where: { name: 'harbor', dir: cwd } },
