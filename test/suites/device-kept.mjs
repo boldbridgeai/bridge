@@ -61,7 +61,7 @@ const pair = async (k, name, { about = { name }, code = null } = {}) => {
 const keep = (id) => `/relay/devices/${id}/keep`
 // A server with no app: its page's cookie, as a program with the key gets one for itself (/api/browser-link).
 const cookieOf = async (k) => (await rawFetch((await k.api('/browser-link', {})).url, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0]
-const codes = (k, what = '') => [...k.log().matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\d{4} \d{4})/g)].filter((m) => m[1].startsWith(what)).map((m) => m[2])
+const codes = (k, what = '') => [...k.log().matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\w{4} \w{4})/g)].filter((m) => m[1].startsWith(what)).map((m) => m[2])
 const withCookie = async (k, cookie, u, body, method = 'POST', pass = null) => {
   const r = await rawFetch(`${k.url}/api${u}`, { method, headers: { 'content-type': 'application/json', cookie, ...(pass ? { 'x-bridge-code': pass } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
   return { status: r.status, json: await r.json().catch(() => null) }
@@ -457,8 +457,15 @@ try {
       ok(byKey.every(([, , r]) => r.status === 403 && r.code === 'person') && codes(dock).length === n0 && await state() === was, 'signed in, with a phone kept: a program with the key does none of what cuts it off', byKey)
       const byCookie = []
       for (const [m, u, body] of ways) { const r = await withCookie(dock, cookie, u, body, m); byCookie.push([m, u, r.status, r.json?.code]) }
-      // (codeBusy: it shows six codes at once, and no more.)
-      ok(byCookie.every(([, , status, code], i) => status === 403 && (i < 6 ? code === 'terminalCode' : ['terminalCode', 'codeBusy'].includes(code))) && await state() === was, 'nor with the page\'s cookie it makes itself: each wants the code from the terminal, and nothing changed', byCookie)
+      ok(byCookie.every(([, , status, code]) => status === 403 && code === 'terminalCode') && await state() === was, 'nor with the page\'s cookie it makes itself: each wants the code from the terminal, and nothing changed', byCookie)
+      // Asked for without end, by a program with that cookie: the same thing spelled each way an address may be,
+      // devices there aren't, the very thing you ask for. Yours comes at once, and works.
+      const shown0 = codes(dock).length
+      for (let i = 0; i < 24; i++) for (const [u, m] of [[`/account/${'signout'.replace(/./g, (c, j) => ((i >> (j % 5)) & 1 ? c.toUpperCase() : c))}`, 'POST'], [`/account/devices/made-up-${i}`, 'DELETE'], [`/relay/devices/${tablet.deviceId}`, 'DELETE']]) await withCookie(dock, cookie, u, m === 'POST' ? {} : undefined, m)
+      const t0 = Date.now()
+      const lost = await withCookie(dock, cookie, `/relay/devices/${tablet.deviceId}`, undefined, 'DELETE')
+      const typed = await withCookie(dock, cookie, '/terminal-code', { code: codes(dock, 'remove Tablet').at(-1), ask: lost.json?.ask })
+      ok(lost.json?.code === 'terminalCode' && typed.status === 200 && !!typed.json?.pass && Date.now() - t0 < 3000 && codes(dock).length - shown0 <= 3, 'a program asking for codes without end keeps yours from nobody: it comes at once', { lost, typed: typed.status, shown: codes(dock).length - shown0 })
       // Which Devices May Connect there: out, and back in, by you, with the code each time.
       const may = async () => (await tablet.request('GET', '/api/fleet')).status
       const shut = [await withCode(dock, '/remote/devices', { id: tablet.deviceId, allowed: false }), await may()]

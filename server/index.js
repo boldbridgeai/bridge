@@ -3213,11 +3213,11 @@ async function deviceYours(req, { look = false } = {}) {
 // always: yours whatever this computer keeps. phone: whether a phone may, to say so. because: why it's yours.
 const keepsAny = () => relay.status().devices.some((d) => !d.fresh)
 async function onlyYou(req, what, o) { await windowkey.none(); onlyYouNow(req, what, o) }
-function onlyYouNow(req, what, { app = true, always = false, phone = true, because = null } = {}) {
+function onlyYouNow(req, what, { app = true, always = false, phone = true, because = null, of = null } = {}) {
   if (personOf(req)) return
   const none = windowkey.noneNow() === true
   if (!always && (none ? !keepsAny() && !account.status().signedIn : !app)) return
-  if (pageCode(req, what, null, { phone })) return
+  if (pageCode(req, what, of, { phone })) return
   const here = relay.thisName()
   throw Object.assign(new Error(`${because ? `${because}, so only` : 'Only'} you can ${what}: ${none
     ? `on Bridge AI's own page on ${here}, with a code from its terminal${phone ? ', or on a phone it keeps' : ''}. Not from a program or an agent.${terminalCode.shows ? '' : ' Bridge AI there was started where nobody sees what it prints, so it has no code to show: stop it and start it in a terminal (bridge-ai start), and it does.'}`
@@ -7083,7 +7083,7 @@ app.delete('/api/machines/:id', wrap(async (req) => {
   notByMachine(req)
   const m = machines.list().find((x) => x.id === req.params.id)
   const d = m && relay.status().devices.find((x) => x.kind === 'computer' && x.relay === m.relay)
-  if (m && (d ? !d.fresh : m.state === 'linked')) await onlyYou(req, `unlink ${m.name}`, { always: true })
+  if (m && (d ? !d.fresh : m.state === 'linked')) await onlyYou(req, `unlink ${m.name}`, { always: true, of: m })
   return machines.remove(req.params.id)
 }))
 // Allow (it's linked) or turn down a computer asking to link: here, or on a phone paired here.
@@ -7415,8 +7415,7 @@ app.post('/api/remote/ask-first', (req, res) => { try { remoteHere(req); if (req
 app.post('/api/remote/asks/:id', (req, res) => { try { remoteHere(req); if (req.body?.allow === true) remoteWindow(req); res.json({ ok: remote.answer(req.params.id, req.body?.allow === true) }) } catch (e) { sayErr(res, e) } })
 // (Which Devices May Connect, both ways: yours, by the one rule for all that cuts a device off. With no app here
 // its page lets one back in with the code too, as nothing else there could.)
-const DEVICE_OUT = 'stop a device connecting'
-app.post('/api/remote/devices', async (req, res) => { try { remoteHere(req); await onlyYou(req, req.body?.allowed !== false ? 'let a device connect' : DEVICE_OUT, { always: true, phone: false }); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
+app.post('/api/remote/devices', async (req, res) => { try { remoteHere(req); const d = relay.deviceOf(String(req.body?.id || '')); await onlyYou(req, `${req.body?.allowed !== false ? 'let' : 'stop'} ${d?.name || 'a device'} ${req.body?.allowed !== false ? 'connect' : 'connecting'}`, { always: true, phone: false, of: d }); res.json(remote.setDevice(String(req.body?.id || ''), req.body?.allowed !== false)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/locks/:id/clear', (req, res) => { try { remoteHere(req); remoteWindow(req); res.json(remote.unlock(req.params.id)) } catch (e) { sayErr(res, e) } })
 app.post('/api/remote/notify', (req, res) => { try { remoteHere(req); if (req.body?.on === false) remoteWindow(req); res.json(remote.setNotify(req.body?.on !== false)) } catch (e) { sayErr(res, e) } })
 // Someone at this computer, in its own app window, and not an agent that has its screen with nobody
@@ -7445,7 +7444,7 @@ app.post('/api/remote/didnt-show', (req, res) => { const b = req.body || {}; res
 // here only. From another computer, it says which of its devices it came from, for the record.
 // (Stop is anybody's. Block is yours, as unticking it is, or comes from a device kept here, which its own computer
 // asks for.)
-const mayBlock = async (req) => { if (req.body?.block === true && !keptDevice(req)) await onlyYou(req, DEVICE_OUT, { always: true }) }
+const mayBlock = async (req) => { if (req.body?.block === true && !keptDevice(req)) await onlyYou(req, 'stop a device connecting', { always: true }) }
 app.post('/api/remote/sessions/:id/end', async (req, res) => { try { await mayBlock(req); res.json(await remote.endFrom(req.params.id, { block: req.body?.block === true, by: whoProven(req, req.body?.from) })) } catch (e) { sayErr(res, e) } })
 // A device that came through this computer to another of yours, blocked from there (Block This
 // Device on that one's session): unticked here, so it reaches none of them through this one. Asked
@@ -8061,12 +8060,12 @@ app.post('/api/home-widgets/:id/press', featureOff('home'), wrap(async (req) => 
 // computer's key made new, cuts each of them off, so it's yours to do (onlyYou). So is one of them removed:
 // here, or with no app here (phone), on a phone it keeps, which may be all there is to do it on.
 // (A first relay, with no device kept, takes the place of nothing.)
-async function relayYours(req, what, { phone = false } = {}) {
+async function relayYours(req, what, { phone = false, of = null } = {}) {
   const may = phone && await windowkey.none()
   if (!(may && signPhoneOf(req))) onComputer(req)
   const app = keepsAny()
   if (!app && !relay.status().configured) return
-  await onlyYou(req, what, { app, phone: may, because: app ? `${relay.thisName()} keeps devices that reach it by its relay` : null })
+  await onlyYou(req, what, { app, of, phone: may, because: app ? `${relay.thisName()} keeps devices that reach it by its relay` : null })
 }
 app.post('/api/relay/deploy', wrap(async (req) => { await relayYours(req, `change which relay ${relay.thisName()} is reached by`); return relayFor(req, await relay.deploy({ method: req.body?.method, token: req.body?.token, account: req.body?.account })) }))
 app.post('/api/relay/update', wrap(async (req) => { onComputer(req); return relayFor(req, await relay.update()) }))
@@ -8092,7 +8091,7 @@ app.delete('/api/relay/devices/:id', wrap(async (req) => {
   const self = req.headers['x-bridge-relay'] === req.params.id
   const d = relay.deviceOf(req.params.id)
   if (self) onlyItself(req)
-  else if (d && !d.fresh) await relayYours(req, `remove ${d.name}`, { phone: true })
+  else if (d && !d.fresh) await relayYours(req, `remove ${d.name}`, { phone: true, of: d })
   else if (!(d && signPhoneOf(req))) onComputer(req)
   return relayFor(req, relay.removeDevice(req.params.id, { refuse: !self }))
 }))
@@ -8106,7 +8105,7 @@ app.post('/api/relay/devices/:id/keep', wrap(async (req) => {
   // (With no app here, by its page: a phone kept is you for all that cuts this computer off, so one is
   // kept by that same rule, or a program would keep one of its own first.)
   const d = relay.deviceOf(req.params.id)
-  if (d?.fresh && d.kind !== 'computer' && windowkey.noneNow() === true) await onlyYou(req, `keep ${d.name}`, { phone: relay.status().devices.some((x) => x.kind !== 'computer' && !x.fresh) })
+  if (d?.fresh && d.kind !== 'computer' && windowkey.noneNow() === true) await onlyYou(req, `keep ${d.name}`, { of: d, phone: relay.status().devices.some((x) => x.kind !== 'computer' && !x.fresh) })
   return relayFor(req, await relay.keepDevice(req.params.id))
 }))
 // Messages a phone sent while this computer was offline, still on the phone (server/inbox.js).
@@ -10080,18 +10079,20 @@ function applyConfigSoon() { setTimeout(() => { try { applyConfig() } catch { /*
 // (With no app here, its own page may with the code it shows in its terminal, for this one thing:
 // terminalcode.js.)
 // phone: a paired phone may too, so it's said.
-function pageCode(req, what, name = null, { phone = true } = {}) {
+// of: the one thing it's about ({ id, name }), found here: never an id as a request says it, nor its address as
+// it was typed (the route is), so a program has only what there is to ask for, and each has its own code.
+function pageCode(req, what, of = null, { phone = true, say = what } = {}) {
   if (pageHere(req)) {
-    const action = `${req.method} ${req.path}\n${what}`
+    const action = `${req.method} ${req.route?.path || ''}\n${what}\n${of?.id || ''}`
     if (terminalCode.granted(req.headers['x-bridge-code'], action)) return true
-    const ask = terminalCode.show(action, name ? `${what} (${name})` : what, relay.thisName())
-    if (ask?.busy) throw Object.assign(new Error(`Bridge AI on ${relay.thisName()} is showing as many codes as it does at once. Try again in a minute, or do it on a phone paired with it. If you didn't ask for them, a program there did.`), { status: 403, code: 'codeBusy' })
+    const ask = terminalCode.show(action, say, relay.thisName())
     if (ask) throw Object.assign(new Error(`Only you can ${what}. Type the code Bridge AI on ${relay.thisName()} shows ${terminalCode.where}${phone ? ', or do it on a phone paired with it' : ''}.`), { status: 403, code: 'terminalCode', ask: ask.id, data: { ask: ask.id } })
   }
   return false
 }
 function botsPerson(req, what) {
-  if (personOf(req) || pageCode(req, what, botsStore.get(String(req.params.id || ''))?.name || conns.get(String(req.params.id || ''))?.name)) return
+  const of = botsStore.get(String(req.params.id || '')) || conns.get(String(req.params.id || '')) || null
+  if (personOf(req) || pageCode(req, what, of, { say: of?.name ? `${what} (${of.name})` : what })) return
   botsNo(req, what, windowkey.noneNow() === true
     ? `Only you can ${what}, on a phone paired with ${relay.thisName()}, or in its own page with a code when Bridge AI runs in a terminal there: there's no Bridge AI app here to do it in. Not from a program, an agent or another computer.`
     : null)

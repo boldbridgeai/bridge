@@ -320,7 +320,7 @@ try {
     await sleep(500)
     await shot(x.p, `${tag}account-code-${mode}-${width}`)
     if (width < 700) {
-      await line.locator('input').fill([...dock.log().matchAll(/type this code there: (\d{4} \d{4})/g)].at(-1)[1])
+      await line.locator('input').fill([...dock.log().matchAll(/type this code there: (\w{4} \w{4})/g)].at(-1)[1])
       await line.getByRole('button', { name: 'Go on' }).click()
       ok(!!(await until(async () => !(await dock.api('/account')).signedIn, 10000)) && !(await line.count()), 'the code typed: deleted, by itself')
     }

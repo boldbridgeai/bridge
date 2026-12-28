@@ -308,7 +308,7 @@ async function mine(p, opts) {
       const code = await ask('Code: ')
       if (!code) throw new Error('No code typed, so nothing was changed.')
       try { pass = (await api('/terminal-code', { method: 'POST', body: { code, ask: e.ask }, page: true })).pass; break } catch (x) {
-        if (x.code !== 'codeWrong') throw x.code === 'codeOver' ? new Error('That code is no longer good. Run this again for a new one, a minute after the last.') : x
+        if (x.code !== 'codeWrong') throw x.code === 'codeOver' ? new Error('That code is no longer good. Run this again for a new one.') : x
         console.log(x.message)
       }
     }

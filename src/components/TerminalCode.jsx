@@ -26,12 +26,12 @@ export default function TerminalCode() {
   return (
     <form className="aic-line free" aria-label={t('The code in the terminal')} data-terminal-code onSubmit={go} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); no() } }}>
       <p className="aic-line-say"><Icon name="lock" size={14} /><span>{ask.say}</span></p>
-      <input className="tc-code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={12} aria-label={t('The code in the terminal')} placeholder="0000 0000" />
+      <input className="tc-code" value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="one-time-code" autoFocus maxLength={12} aria-label={t('The code in the terminal')} placeholder="XXXX XXXX" />
       {err && <p className="error-text small" role="alert">{err}</p>}
       <div className="aic-line-acts">
         <span className="aic-grow" />
         <button type="button" className="ghost-btn small aic-no" onClick={no}>{t('Not now')}</button>
-        <button type="submit" className="btn small primary aic-yes" disabled={busy || code.replace(/\D/g, '').length < 8}>{t('Go on')}</button>
+        <button type="submit" className="btn small primary aic-yes" disabled={busy || code.replace(/[^a-z0-9]/gi, '').length < 8}>{t('Go on')}</button>
       </div>
     </form>
   )

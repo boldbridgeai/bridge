@@ -218,7 +218,7 @@ try {
   const cove = await kitWith('Cove', { window: false, env: { BRIDGE_TEST_TERMINAL: '1' } })
   const its = asPerson(cove, { cookieOnly: true })
   await until(async () => (await cove.api('/relay')).online, 20000)
-  const code4 = (what) => [...cove.log().matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\d{4} \d{4})/g)].filter((m) => m[1].startsWith(what)).at(-1)?.[2]
+  const code4 = (what) => [...cove.log().matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\w{4} \w{4})/g)].filter((m) => m[1].startsWith(what)).at(-1)?.[2]
   const [one, two, three] = [await pair('Harbour', cove.api, cove), await pair('Lost Phone', cove.api, cove), await pair('Old Phone', cove.api, cove)]
   await its(`/relay/devices/${one.deviceId}/keep`, {})
   for (const c of [two, three]) await one.request('POST', `/api/relay/devices/${c.deviceId}/keep`, {})
