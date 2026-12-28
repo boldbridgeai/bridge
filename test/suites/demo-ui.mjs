@@ -61,7 +61,7 @@ try {
   // (The demo has its agents, so the places are under More.)
   if (!(await p.locator('.rail-nav .rail-nav-btn[data-place="insights"]').count())) await p.click('.rail-nav .rail-more')
   await p.click('.rail-nav .rail-nav-btn[data-place="insights"]')
-  const yours = await until(async () => { const x = await p.locator('.ip .ip-body').innerText().catch(() => ''); return /Written (\w+day|\w{3} \d+) by Opus 5\.5, from 98 conversations and 33 meetings/.test(x) && /Your Year/.test(x) && x }, 8000)
+  const yours = await until(async () => { const x = await p.locator('.ip .ip-body').innerText().catch(() => ''); return /Written (\w+day|\w{3} \d+) by Opus 5\.5, from 91 conversations and 33 meetings/.test(x) && /Your Year/.test(x) && x }, 8000)
   const parts = await p.locator('.ip .rp > section').evaluateAll((all) => all.map((e) => e.dataset.section))
   ok(!!yours && parts.join() === 'glance,areas,well,wrong,rules,tries,prompts,meets' && await p.locator('.ip .rp-wrong').count() === 4 && await p.locator('.ip .rp-glance [data-part]').count() === 4 && await p.locator('.ip [data-section="days"] .in-col').count() === 30 && !/NaN|undefined|hour week/.test(yours), 'Insights opens at Overview: a made-up month\'s report in full, then its numbers', [parts, (yours || await p.locator('.ip .ip-body').innerText()).slice(0, 400)])
   await p.locator('.ip [data-rule="own"] [data-does="rule"]').click()

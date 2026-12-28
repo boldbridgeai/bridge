@@ -163,6 +163,8 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
       const m = await open(kit, o)
       await m.go()
       await m.press(m.p.locator('.rp-side .ch-btn')); await m.p.waitForTimeout(300)
+      const at = await m.p.locator('.rp-side .menu').evaluate((x) => { const r = x.getBoundingClientRect(); return { left: r.left, right: r.right, wide: innerWidth } })
+      ok(at.left >= 0 && at.right <= at.wide, `${o.phone ? 'phone' : 'computer'}${o.mode ? ', dark' : ''}: the accounts to pick are all on the screen`, at)
       await shot(m.p, `${tag}sides-${o.phone ? 'phone-' : ''}${o.mode === 'dark' ? 'dark-' : ''}picker`)
       await m.p.keyboard.press('Escape')
       if (o.phone) { const x = await phoneFaults(m.p, '.rp'); ok(!Object.keys(x).length, `phone${o.mode ? ', dark' : ''}: the picker and the rest fit`, x) }
@@ -171,8 +173,11 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
     // (A long name for one, on a narrow phone.)
     const n = await open(kit, { phone: true, change: (c) => changeAnswer(c, /\/api\/insights\/story(\?.*)?$/, (x) => ({ ...x, sides: (x.sides || []).map((y) => ({ ...y, name: `${y.name} for the harbor office and everyone in it` })) })) })
     await n.p.setViewportSize({ width: 320, height: 640 }); await n.go()
-    const f = await phoneFaults(n.p, '.rp'), over = await n.p.evaluate(() => { const r = document.querySelector('.rp-end').getBoundingClientRect(); return { left: r.left, right: r.right, wide: innerWidth } })
-    ok(!Object.keys(f).length && over.left >= 0 && over.right <= over.wide, 'a long name at 320 px ends in "…", with the buttons beside it', [f, over])
+    // (Its own name is the one thing that may be cut; the list has it whole.)
+    const f = await phoneFaults(n.p, '.rp'), more = Object.keys(f).filter((x) => x !== 'cut' || f.cut.length > 1)
+    await n.press(n.p.locator('.rp-side .ch-btn')); await n.p.waitForTimeout(250)
+    const over = await n.p.evaluate(() => ['.rp-end', '.rp-side .menu'].map((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && [...e.querySelectorAll('.menu-item')].every((x) => x.scrollWidth <= x.clientWidth + 1) }))
+    ok(!more.length && over.every(Boolean), 'a long name at 320 px ends in "…" with the buttons beside it, and is whole in the list', [f, over])
     await shot(n.p, `${tag}sides-phone-long`)
     await n.ctx.close()
     // Delete This Record: both.

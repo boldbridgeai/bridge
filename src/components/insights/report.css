@@ -95,7 +95,8 @@ div.rp-by > span { display: block; } div.rp-by > .rp-new { display: flex; }
 .rp-row p { max-width: 74ch; }
 .rp-source { display: grid; gap: 6px; margin-top: 8px; }
 .rp-by + .rp-by { margin-top: 2px !important; }
-.rp-side .ch-btn { max-width: 190px; } .rp-side .ch-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-side.in-pick { padding: 0; max-width: none; } .rp-side .ch-btn { max-width: 190px; } .rp-side .ch-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-side .menu { max-width: min(320px, calc(100vw - 32px)); } .rp-side .menu-item { height: auto; min-height: 30px; padding-block: 6px; white-space: normal; overflow-wrap: anywhere; } .ip.phone .rp-side .menu-item { height: auto; min-height: 44px; }
 .rp-row:has(.fd-rule) { grid-template-columns: minmax(0, 1fr); }
 .rp .btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; white-space: nowrap; }
 .rp-prompts { display: grid; gap: 28px; }
@@ -130,7 +131,8 @@ div.rp-by > span { display: block; } div.rp-by > .rp-new { display: flex; }
 .ip.phone .rp-head h1 { font-size: 24px; }
 /* (With an account to pick: that and the buttons over the title, so the lines under it have the page's width.) */
 .ip.phone .rp-head:has(.rp-side) { flex-direction: column-reverse; align-items: stretch; gap: 14px; }
-.ip.phone .rp-head:has(.rp-side) .rp-end > .rp-side { margin-right: auto; } .ip.phone .rp-side .ch-btn { max-width: min(230px, 60vw); }
+.ip.phone .rp-head:has(.rp-side) .rp-end > .rp-side { margin: 0 auto 0 0; } .ip.phone .rp-side .ch-btn { max-width: min(230px, 60vw); }
+.ip.phone .rp-side .menu { left: 0; right: auto; }
 .ip.phone .rp-head .in-share-btn { font-size: 0; gap: 0; min-width: 40px; justify-content: center; }
 .ip.phone .rp-glance { padding: 18px 16px; border-radius: 16px; }
 .ip.phone .rp-glance p { font-size: 15px; }
