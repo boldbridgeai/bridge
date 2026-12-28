@@ -41,18 +41,20 @@ export const SCREEN_MENTION = /(^|\s)@screen(?=$|\s|[,;:!?)](?:\s|$)|\.(?:\s|$))
 // subject), and the files attached at its end.
 const QUOTED = /^\s*>/
 const FENCE = /^\s*(`{3,}(?=[^`]*$)|~{3,})(.*)$/
-// A line without what's in its "quotes" (\" is a quote inside them). One left open: as it is, unless
-// it's a name (@"), which goes to the line's end.
+// A line without the names picked in it (@"…", to the line's end if left open; \" is a quote inside),
+// whatever's before them, then without what's in its other "quotes". One of those left open: as it is.
+const NAMED = /@"(?:[^"\\]|\\.|\\$)*(?:"|$)/g
 function unquoted(line) {
+  const l = line.replace(NAMED, '@_')
   let out = ''
   let i = 0
   for (;;) {
-    const a = line.indexOf('"', i)
-    if (a < 0) return out + line.slice(i)
+    const a = l.indexOf('"', i)
+    if (a < 0) return out + l.slice(i)
     let z = a + 1
-    while (z < line.length && line[z] !== '"') z += line[z] === '\\' ? 2 : 1
-    if (z >= line.length) return out + (line[a - 1] === '@' ? line.slice(i, a) : line.slice(i))
-    out += `${line.slice(i, a)}"`
+    while (z < l.length && l[z] !== '"') z += l[z] === '\\' ? 2 : 1
+    if (z >= l.length) return out + l.slice(i)
+    out += `${l.slice(i, a)}"`
     i = z + 1
   }
 }
@@ -75,8 +77,8 @@ export const screenQuoted = (text) => SCREEN_MENTION.test(String(text || '')) &&
 // A message changed, or sent again: it asks when it had asked before (had), or when an @screen was
 // added to it. One that was there and didn't ask (a file's name, in words the app wrote) still doesn't.
 export const asksAgain = (text, was, had) => (had ? hasScreen(text) : asksIn(String(text || '')) > asksIn(String(was || '')))
-// In what an agent was sent, that it was given the screen (screenuse.js note).
-export const GIVEN = /\(From Bridge AI: for this task only, you may see and use /
+// In what an agent was sent, that its message asked for the screen: given, or not and why (screenuse.js).
+export const GIVEN = /\(From Bridge AI: (?:for this task only, you may see and use |you weren't given [^\n]*'s screen for this: )/
 // The app's own words put in someone's message box, with nothing in them that asks.
 export const unasked = (text) => (hasScreen(text) ? String(text).replace(EACH, '$1@ screen') : text)
 // What of someone else's goes in a message as a block of code: between marks longer than any in it.
@@ -85,8 +87,10 @@ export function codeBlock(text) {
   let n = 2
   for (const m of String(text).matchAll(/`{3,}/g)) n = Math.max(n, m[0].length)
   const marks = '`'.repeat(n + 1)
-  return `${marks}\n${String(text).replace(/\s+$/, '')}\n${marks}\n`
+  return `${marks}\n${String(text).trimEnd()}\n${marks}\n`
 }
+// endsInFence: it ends with a block's marks, so what's next goes on its own line.
+export const endsInFence = (text) => /(?:^|\n)\s*(?:`{3,}|~{3,})$/.test(String(text || '').trimEnd().slice(-400))
 export function openFence(text) {
   let fence = null
   for (const l of String(text || '').split('\n')) {
@@ -97,14 +101,18 @@ export function openFence(text) {
   }
   return fence
 }
+// A name in quotes, as those are read above: with a quote or a line break in it, or a \ at its end.
+// eslint-disable-next-line no-control-regex
+const ODD = /["\u0000-\u001f\u2028\u2029]/
+const inQuotes = (p) => (ODD.test(p) ? `"${p.replace(/["\\]/g, '\\$&').replace(/[\u0000-\u001f\u2028\u2029]/g, '_')}"` : `"${p.replace(/\\+$/, '$&$&')}"`)
 // A file as a message names it: @path, in quotes with a space in it (Claude Code reads both), and
 // never read as @screen, whatever it's called.
 export function mentionText(p) {
-  // eslint-disable-next-line no-control-regex
-  if (/["\u0000-\u001f\u2028\u2029]/.test(p)) return `@"${p.replace(/["\\]/g, '\\$&').replace(/[\u0000-\u001f\u2028\u2029]/g, '_')}"`
-  if (/\s/.test(p)) return `@"${p}"`
+  if (ODD.test(p) || /\s/.test(p)) return `@${inQuotes(p)}`
   return SCREEN_MENTION.test(`@${p}`) ? `@./${p}` : `@${p}`
 }
+// The same without the @, where the app writes a file's name in a message (a review's comments).
+export const nameText = (p) => (ODD.test(p) || /[\s@]/.test(p) ? inQuotes(p) : p)
 
 // ---------- the guardrails (server/remote.js) ----------
 // The Remote Access Password: this many wrong tries lock a device out for lockMinutes; Ask Here
