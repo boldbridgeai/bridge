@@ -37,10 +37,15 @@ export const openMap = () => window.dispatchEvent(new CustomEvent('bridge-open-a
 // says when they change (this page's own device, api.js feed), the page looks then, and only once a
 // minute meanwhile: every 5 s, through a relay, was a quarter of what an idle page asked for.
 const TOLD_MS = 60000
-const seen = { data: null, subs: new Set(), timer: null, busy: null }
+const seen = { data: null, subs: new Set(), timer: null, busy: null, next: null }
 function lookNow() {
   if (!seen.busy) seen.busy = hostApi('/machines').then((d) => { seen.data = d; for (const s of seen.subs) s.set(d) }, () => {}).finally(() => { seen.busy = null })
   return seen.busy
+}
+// Something changed: a look on its way may have been answered before it did, so there's another after it.
+function lookAgain() {
+  if (!seen.busy) return lookNow()
+  return seen.next ||= seen.busy.then(() => { seen.next = null; return lookNow() })
 }
 const told = () => !machineId && feed.tells('machines')
 function lookEvery() {
@@ -49,11 +54,11 @@ function lookEvery() {
   seen.timer = seen.subs.size ? setInterval(() => { if (!document.hidden) lookNow() }, told() ? Math.max(ms, TOLD_MS) : ms) : null
 }
 if (typeof window !== 'undefined') {
-  window.addEventListener('bridge-machines', () => { if (seen.subs.size) lookNow() })
-  window.addEventListener('bridge-changed', (e) => { if (e.detail === 'machines' && told() && seen.subs.size) lookNow() })
+  window.addEventListener('bridge-machines', () => { if (seen.subs.size) lookAgain() })
+  window.addEventListener('bridge-changed', (e) => { if (e.detail === 'machines' && told() && seen.subs.size) lookAgain() })
   // The feed came (or went): as often as it then needs, and a look at once when it went, in case
   // something changed meanwhile that it can't say now.
-  feed.subscribe(() => { if (!seen.subs.size) return; lookEvery(); if (!told()) lookNow() })
+  feed.subscribe(() => { if (!seen.subs.size) return; lookEvery(); if (!told()) lookAgain() })
 }
 export function useMachines(ms = 10000, on = true) {
   const [data, setData] = useState(seen.data)
@@ -66,7 +71,7 @@ export function useMachines(ms = 10000, on = true) {
     lookNow()
     return () => { seen.subs.delete(sub); lookEvery() }
   }, [ms, on])
-  return { data, refresh: lookNow }
+  return { data, refresh: lookAgain }
 }
 
 // The computers this phone has (relay/web/shell.js bridgeRelay.computers: in the apps, and in a phone's
