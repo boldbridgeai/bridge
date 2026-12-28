@@ -8,7 +8,8 @@
 //   [bg <seconds> <line>]: runs a command and leaves it running; when it's over, that long after, it's told
 //     so, in the middle of a turn (an attachment in its log) or by itself (a turn of its own), and half a
 //     second later adds the line to state/playbook.md, its command logged;
-//   [cont <line>]: adds that line once it's next told to go on ("continue").
+//   [cont <line>]: adds that line once it's next told to go on ("continue");
+//   Ctrl+W in its box: back to the last space.
 import fs from 'node:fs'
 import path from 'node:path'
 import { TEST } from './harness.mjs'
@@ -57,6 +58,7 @@ const draw = () => {
             }, 500)
           }, wait * 1000)
         }`)
+  put("      } else if (c === '\\x7f' || c === '\\b') {", "      } else if (c === '\\x17') { box = box.replace(/\\S+\\s*$/, ''); shownBox = box; draw() } else if (c === '\\x7f' || c === '\\b') {")
   put('function begin() {', 'function begin() {\n  if (message) { before[0] = prev; sent.push(message) }')
   return s
 }

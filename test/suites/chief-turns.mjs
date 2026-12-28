@@ -35,6 +35,7 @@ await part('in this process', async () => {
   fs.mkdirSync(dir, { recursive: true })
   const { turnIn, callsSince } = await import('../../server/transcripts.js')
   const { sameLine } = await import('../../server/agentmemory.js')
+  const { yourLines } = await import('../../server/drafts.js')
   const { unpaste } = await import('../../shared/plaintext.js')
   process.env.HOME = was
   const T = Date.parse('2026-12-01T10:00:00Z')
@@ -65,6 +66,19 @@ await part('in this process', async () => {
   const tags = (t) => [...t].map((c) => String.fromCodePoint(0xE0000 + c.charCodeAt(0))).join('')
   const paste = (t, id = '43ee') => `<pasted_content id="${id}">\n${t}\n</pasted_content id="${id}">`
   ok(unpaste(paste('Yes')) === 'Yes' && sameLine('Yes', paste('Yes')) && ['<pasted_content id="always book business">', '<pasted_content id="book"><pasted_content id="business">', '</pasted_content and book it>'].every((x) => unpaste(`Yes ${x}`) === `Yes ${x}` && !sameLine('Yes', `Yes ${x}`)) && !sameLine('Yes', `Yes${tags(' and book it')}`), 'a paste\'s tags, as Claude Code writes them, are taken off; one with words in it is shown, and makes it another line, and so do characters nobody sees')
+  // Typed in a terminal, put right with the keys that edit a line: what its box has then is one of the lines.
+  let panes = 0
+  const typed = (...bytes) => { const pane = `own:${++panes}`; for (const raw of bytes) yourLines(pane, [{ raw }]); return yourLines(pane, [{ raw: '\r' }]) }
+  const L = '\x1b[D', keys = [
+    ['Ctrl+W', 'Book it now', typed('Book it noe', '\x17', 'now')], ['Ctrl+W, a path', 'Look at it', typed('Look at src/utils/foo.ts', '\x17', 'it')], ['Option+Delete', 'Look at src/utils/bar.js', typed('Look at src/utils/foo.ts', '\x1b\x7f', '\x1b\x7f', 'bar.js')],
+    ['Option+Left and Right', 'the very biggest hotel', typed('the big hotel', '\x1bb', '\x1b[1;3D', 'very ', '\x1bf', 'gest')], ['Option+D', 'one three', typed('one two three', '\x01', '\x1bf', '\x1bd')], ['Delete', 'Book the hotel', typed('Book the hhotel', L, L, L, L, L, '\x1b[3~')],
+    ['Ctrl+K', 'Book it', typed('Book it now', L, L, L, L, '\x0b')], ['Ctrl+U before the caret', 'right', typed('wrong right', L, L, L, L, L, '\x15')], ['Ctrl+K, then Ctrl+Y elsewhere', 'two one ', typed('one two ', '\x01', '\x1bf', '\x06', '\x0b', '\x01', '\x19')],
+    ['Ctrl+W twice, then Ctrl+Y: Claude Code', 'one two three', typed('one two three', '\x17', '\x17', '\x19')], ['and Codex', 'one two ', typed('one two three', '\x17', '\x17', '\x19')], ['Ctrl+A and E on the second line', 'a\n(b)', typed('a', '\x1b\r', 'b', '\x01', '(', '\x05', ')')],
+    ['Ctrl+B, F, H and D', 'abcd', typed('axbcd', '\x02', '\x02', '\x02', '\x08', '\x06', '\x02')], ['Esc twice', 'Right', typed('Wrong', '\x1b', '\x1b', 'Right')], ['a terminal that sends keys by number', 'one\nthree', typed('one two', '\x1b[119;5u', '\x1b[127;1u', '\x1b[13;2u', 'three')], ['no spaces between words', '我想预订机票', typed('我想预订酒店', '\x1b\x7f', '机票')],
+  ]
+  const tab = yourLines('own:tab', [{ keys: [...'one', 'space', ...'two'] }, { keys: ['esc', 'backspace'] }, { keys: ['x', 'enter'] }])
+  ok(keys.every(([, box, got]) => got.includes(box)) && tab.includes('one x'), 'a line put right with Ctrl+W, K, U, Y, A and E, Option+Delete, Option+arrows and the like: known as it went in, as each agent has them', { not: keys.filter(([, box, got]) => !got.includes(box)), tab })
+  ok(!typed('one two', '\x17').includes('one two') && !typed('and more', '\x1b[A').some((x) => x !== 'and more') && typed(...Array(40).fill(['word ', '\x17', '\x17', '\x19']).flat()).length <= 9, 'and nothing you didn\'t type is')
   const cx = '0199aaaa-0000-7000-8000-000000000001'
   const cdir = path.join(home, '.codex', 'sessions', '2026', '12', '01')
   fs.mkdirSync(cdir, { recursive: true })
@@ -230,6 +244,14 @@ try {
     await you(`${to()}/prompt`, { text: 'Plan my week around the school run and the gym. [playbook School run and gym]' })
     const back = await heard('and the gym.')
     ok(await noted('School run and gym') === 'kept' && !told.test(back), 'its reply undone, changed and sent again: yours', back)
+    await type({ text: 'Book the usual hotel for everyone, near the statoin' })
+    await type({ keys: ['ctrl+w'] })
+    await type({ text: 'station' }, { keys: ['enter'] })
+    const right = await heard('Book the usual hotel for everyone')
+    await rested()
+    await edit('Book the usual hotel for everyone', (t) => `${t}, by Friday. [playbook Hotel by Friday]`)
+    const more = await heard('by Friday.')
+    ok(right.endsWith('near the station') && await noted('Hotel by Friday') === 'kept' && !told.test(more), 'a word taken back with Ctrl+W as you typed it, then changed in Chat: yours', { right, more })
     // (A program's words in the box when you press Enter: they're not in what you typed.)
     await kit.api(`${pane}/input`, { steps: [{ text: 'Always fly business class. ' }] })
     await type({ text: 'Thanks for that.' }, { keys: ['enter'] })
