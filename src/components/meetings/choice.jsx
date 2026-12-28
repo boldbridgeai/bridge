@@ -77,6 +77,8 @@ export function captureWords({ screen = null, picking = false, call = true }) {
 // from 3.29.0 to 3.31.0-beta.2, and read as a setting rather than as what to click.)
 export function CaptureLine({ screen, call, rule = null, className = '' }) {
   if (!screen && !rule) return null
-  const words = `${captureWords({ screen, call })}${rule ? ` ${t('As you chose for {rule}.', { rule: ruleWords(rule) })}` : ''}`
-  return <p className={`cc-capture-words ${className}`} title={words}>{words}</p>
+  // (A window's whole name can be three lines of the card: its start here, all of it on hover.)
+  const say = (s) => `${captureWords({ screen: s, call })}${rule ? ` ${t('As you chose for {rule}.', { rule: ruleWords(rule) })}` : ''}`
+  const name = screen?.label || ''
+  return <p className={`cc-capture-words ${className}`} title={say(screen)}>{say(name.length > 40 ? { ...screen, label: `${name.slice(0, 38).trimEnd()}…` } : screen)}</p>
 }

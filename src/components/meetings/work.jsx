@@ -403,6 +403,8 @@ export function SinceLastTime({ path, onOpen, className = '' }) {
   const [open, setOpen] = useState(false)
   const last = data?.last
   if (!last || !data.items?.length) return null
+  // Said of each only when something was handed on: a scrum's twenty say it twenty times.
+  const some = data.items.some((x) => x.agent || x.chief || x.done || x.ticked)
   const why = last.why === 'series' ? t('the last {title}', { title: last.title }) : last.why === 'customer' && last.customer ? t('the last meeting with {who}', { who: last.customer }) : t('the last meeting with the same people')
   return (
     <section className={`mt-since${open ? ' open' : ''} ${className}`} aria-label={t('Since last time')}>
@@ -419,7 +421,7 @@ export function SinceLastTime({ path, onOpen, className = '' }) {
             {data.items.map((x) => (
               <li key={x.key} className="mt-since-item" data-state={x.state}>
                 <Icon name={STATE_ICON[x.state]} size={11} className="mt-state-ico" />
-                <div><span className="mt-since-text">{x.text.replace(/[*_`]/g, '')}</span>{(x.agent || x.chief) ? <span className="mt-since-went"><WentTo x={x} compact /></span> : <span className="muted small">{x.done || x.ticked ? t('ticked done') : t('not handed on')}</span>}</div>
+                <div><span className="mt-since-text">{x.text.replace(/[*_`]/g, '')}</span>{(x.agent || x.chief) ? <span className="mt-since-went"><WentTo x={x} compact /></span> : some && <span className="muted small">{x.done || x.ticked ? t('ticked done') : t('not handed on')}</span>}</div>
               </li>
             ))}
           </ul>
