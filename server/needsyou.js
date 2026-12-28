@@ -18,7 +18,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { cacheFile, writeFileAtomic } from './paths.js'
-import { question, pick } from './notify.js'
+import { question, pick, MORE } from './notify.js'
 import { preview } from './transcripts.js'
 import { latest, rank } from '../shared/focus.js'
 import { detectLimitOrOffline } from '../shared/router.js'
@@ -57,11 +57,12 @@ export function itemOf(a, { q = null, p = null, handoff = null } = {}) {
       return { ...head, type: approve ? 'permission' : 'question', text: clip(a.cloud.ask, 300) || null, answers: approve, pr: a.cloud.prUrl || null }
     }
     if (a.asking) return { ...head, type: 'question', text: clip(a.asking.title, 300), count: a.asking.count || 1 }
-    const yes = q?.simple?.length && (/^(?:approve|allow)\b/i.test(q.simple[0].title) || (/^yes\b/i.test(q.simple[0].title) && q.simple.some((o) => /^no\b/i.test(o.title))))
+    const yes = q?.permission ?? (q?.simple?.length && (/^(?:approve|allow)\b/i.test(q.simple[0].title) || (/^yes\b/i.test(q.simple[0].title) && q.simple.some((o) => /^no\b/i.test(o.title)))))
     // (What it's about, all its lines: an Antigravity CLI command a tap approves shows whole.)
     const [ask, ...rest] = String(q?.text || '').split('\n')
-    const about = rest.join('\n')
-    return { ...head, type: yes ? 'permission' : 'question', text: ask ? clip(ask, 300) : null, about: about ? clip(about, 300) : null, answers: q?.simple?.map((o) => ({ n: o.n, title: o.title })) || null, qid: q?.id || null }
+    // (whole: all of it, which a Yes goes under; without it there's no Yes from here.)
+    const about = q?.whole || rest.filter((l) => !(q?.permission && l === MORE)).map((l) => clip(l, 300)).join('\n')
+    return { ...head, type: yes ? 'permission' : 'question', text: ask ? clip(ask, 300) : null, about: about || null, whole: q?.whole || null, answers: q?.simple?.map((o) => ({ n: o.n, title: o.title })) || null, qid: q?.id || null }
   }
   if (a.status !== 'done' && !handoff?.exhausted) return null
   if (a.cloud?.failed) return { ...head, type: 'failed', text: clip(a.cloud.error, 300) || null, pr: a.cloud.prUrl || null }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import Question, { parseScreen } from './Question.jsx'
-import { expectOf } from './questionParse.js'
+import { expectOf, lets } from './questionParse.js'
 import { hostApi, machineId, feed } from '../api.js'
 import { ago } from './Machines.jsx'
 import { t, tx } from '../i18n/index.js'
@@ -45,6 +45,9 @@ export async function onDevice(machine, path, body, asked = []) {
 }
 
 const isAsk = (i) => i.type === 'permission' || i.type === 'question'
+// A permission whose command or change doesn't all show here (a long one, one its agent cut, one from
+// a computer on an older Bridge AI): no Yes for it from here, it's answered where it opens.
+const partly = (i) => i.type === 'permission' && !i.agent?.cloud && !i.whole
 // What counts on the chip: what stops an agent until you answer, on a device that can hear you,
 // and hasn't gone quiet. The device this window shows counts from its own live feed (here: its
 // agents waiting, less quietPanes), which is quicker than the list; the others from the list.
@@ -126,7 +129,7 @@ function LiveQuestion({ it, onDone }) {
   useEffect(() => { load(); const id = setInterval(load, 1200); return () => clearInterval(id) }, [load])
   if (ansi == null) return <div className="ny-live muted small">{t('Loading…')}</div>
   const q = parseScreen(ansi)
-  if (!q) return <div className="ny-live muted small">{t('Nothing to pick here. Open it to answer.')}</div>
+  if (!q || (lets(q) && !q.roles && !q.shows?.all)) return <div className="ny-live muted small">{t('Nothing to pick here. Open it to answer.')}</div>
   const send = async (steps, picked) => {
     setBusy(true)
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
@@ -134,7 +137,7 @@ function LiveQuestion({ it, onDone }) {
     try { await onDevice(it.machine, `/panes/${encodeURIComponent(it.paneId)}/input`, { steps, expect, label }) } catch { /* the screen shows what happened */ }
     setTimeout(() => { load(); setBusy(false); onDone?.() }, 500)
   }
-  return <div className="ny-live"><Question q={q} send={send} busy={busy} /></div>
+  return <div className="ny-live"><Question q={lets(q) && q.shows ? { ...q, context: q.shows.text, full: true } : q} send={send} busy={busy} /></div>
 }
 
 // Why one of the first few is there (shared/focus.js reason): it stops an agent until you answer,
@@ -236,7 +239,7 @@ export function QuietFold({ items, open, setOpen, card, uid, multi = false, onCl
 // button, at the end of its top line. top: one of the first few that need you now, said with why;
 // quiet: one in the quiet fold, which Clear can take off the list whatever it is.
 export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, top = false, quiet = false }) {
-  const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old ? 'live' : null) // 'reply' | 'live'
+  const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old && !partly(it) ? 'live' : null) // 'reply' | 'live'
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   // The answer tapped, on its way: said so at once, in place of the question (over a slow link the
@@ -301,7 +304,8 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
       </div>
       {top && <Why it={it} />}
       {what && <p className={`ny-text ${it.type === 'review' ? 'said' : ''}`}>{what}</p>}
-      {it.about && <code className="ny-about">{it.about}</code>}
+      {it.about && <code className={`ny-about ${it.whole ? 'whole' : ''}`}>{it.whole || it.about}</code>}
+      {partly(it) && !off && <p className="ny-partly">{t('Waiting on you. Open it to answer.')}</p>}
       <div className="ny-meta">
         <b className="ny-agent">{a.chief && <Icon name="helm" size={11} />}{a.title}</b>
         {project && <span>{project}</span>}
@@ -309,10 +313,10 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         <span className="muted">{a.cloud ? t('{label} cloud', { label: a.cloud }) : a.kindLabel}{a.account ? ` · ${a.account}` : ''}</span>
       </div>
       <div className="ny-acts">
-        {!off && it.answers?.map((o, i) => (
+        {!off && !partly(it) && it.answers?.map((o, i) => (
           <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy} onClick={() => answer(o)}>{o.title}</button>
         ))}
-        {!off && isAsk(it) && it.qid && !it.old && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
+        {!off && isAsk(it) && it.qid && !it.old && !partly(it) && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
         {canReply && <button type="button" className="ghost-btn" aria-expanded={mode === 'reply'} onClick={() => setMode(mode === 'reply' ? null : 'reply')}><Icon name="chat" size={12} /> {t('Reply')}</button>}
         {it.pr && <a className="ghost-btn" href={it.pr} target="_blank" rel="noopener noreferrer"><Icon name="external" size={12} /> {t('Pull request')}</a>}
         <span className="ny-grow" />
@@ -894,7 +898,7 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   }
   // Yes to every permission asked here and now (each still checked against its own question); not
   // one that has gone quiet, which you'd want to look at again first.
-  const yesable = items.filter((i) => i.type === 'permission' && i.online && !i.old && i.answers?.[0] && (i.answers[0].n === 'approve' || /^yes\b/i.test(i.answers[0].title)))
+  const yesable = items.filter((i) => i.type === 'permission' && i.online && !i.old && !partly(i) && i.answers?.[0] && (i.answers[0].n === 'approve' || /^yes\b/i.test(i.answers[0].title)))
   const yesAll = async () => {
     setBusy(true)
     setSure(false)

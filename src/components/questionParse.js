@@ -44,6 +44,39 @@ function aboveOf(lines, start, own = false) {
   return lines.slice(top + 1, start).map((l) => l.replace(/\s+$/, ''))
 }
 
+// All of what a numbered menu asks about, as it shows it: { text, all }. all: it's certain nothing of
+// it is missing, so a small view (the inbox, a notification) can take a Yes under it (server/notify.js
+// question); else it's answered where it shows, in the agent's own view. null where it can't be told
+// from what's over it. Certain:
+//   Claude Code's (its pointer is ❯): from its panel's own rule down to the question;
+//   Codex's (›): under its own words ("Would you like to run the following command?"), said once,
+//     with the chat's own lines over them (at the screen's edge; all of a question's are indented),
+//     so they aren't words in a longer command whose start is out of sight;
+//   and never one the agent itself cut ("… +12 lines", "[… 41 lines] ctrl + a view all").
+const CODEX_ASK = /^\s{0,2}Would you like to\b/
+const LEFT_OUT = /…|\.{3}\s*\+?\s*[[(]?\d+\s+(?:more\s+)?(?:lines?|rows?|char)|\b\d+\s+(?:more|other|hidden)\s+(?:lines?|rows?|characters?)\b|\bctrl\s*\+\s*\w+\s+(?:to\s+)?(?:view|see|show|expand|open)\b|[[(]truncated|truncated[\])]/i
+export const leftOut = (text) => LEFT_OUT.test(text)
+function wholeOf(lines, start) {
+  let top = -1
+  if (lines.slice(start).some((l) => /^\s*›\s+\d+\.\s/.test(l))) {
+    const said = []
+    for (let i = 0; i < start; i++) if (CODEX_ASK.test(lines[i])) said.push(i)
+    if (said.length !== 1 || !/\?\s*$/.test(lines[said[0]]) || !lines.slice(0, said[0]).some((l) => /^\S/.test(l))) return null
+    top = said[0]
+  } else {
+    for (let i = start - 1; i >= 0; i--) if (PANEL.test(lines[i])) { top = i; break }
+    if (top < 0) return null
+  }
+  let own = blankEnds(lines.slice(top + 1, start).map((l) => (DASH.test(l) ? '' : l.replace(/\s+$/, ''))))
+  const all = !own.some(leftOut)
+  // The question itself, and "Bash command" at its head, are said over it.
+  if (/\?$/.test(own.at(-1) || '')) own = blankEnds(own.slice(0, -1))
+  if (/^\s*Bash command$/.test(own[0] || '')) own = blankEnds(own.slice(1))
+  if (!own.length) return null
+  const pad = Math.min(...own.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length))
+  return { text: own.map((l) => l.slice(pad)).join('\n'), all }
+}
+
 function arrowMenu(lines) {
   let c = -1
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) if (POINTER.test(lines[i])) { c = i; break }
@@ -301,6 +334,7 @@ export function parseScreen(ansi) {
     title: title.slice(-3).join(' '),
     ask,
     above: tabRow >= 0 ? title : aboveOf(lines, start, agy),
+    shows: tabRow >= 0 || agy ? null : wholeOf(lines, start),
     context: tabRow >= 0 ? null : agy ? about.text || null : contextOf(lines, start),
     multi,
     // (Its "always" answers, and every answer where what it asks about isn't certain, in its terminal.)
