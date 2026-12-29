@@ -1003,6 +1003,13 @@ export async function sawAgent(paneId) {
   statusOf(p)
   save()
 }
+// And not read after all (Undo): Done again, if it's done nothing since (seq: that finish).
+export async function unsawAgent(paneId, seq) {
+  const p = need(paneId)
+  if (!p.seen || p.status !== 'idle' || p.seq !== seq) return
+  Object.assign(p, { seen: false, status: 'done' })
+  save()
+}
 // The agent now continues in another session (Codex after an edit): resume that one from here on. null:
 // the one it had isn't its. since: when that conversation began, if it isn't the one before going on (ms).
 export async function setSession(paneId, sessionId, { since = null } = {}) {

@@ -7988,16 +7988,22 @@ app.post('/api/needs-you/answer', wrap(async (req) => {
   if (r.ok) { pushFleet(); touched(String(req.body?.paneId || '')); answeredFrom(req, String(req.body?.paneId || '')) }
   return r
 }))
-// Cleared: its finished work is seen, so it isn't Done in the sidebar and on the board either.
+// Cleared: its finished work is seen, so it isn't Done in the sidebar and on the board either; undone,
+// it's on the list and Done again, unless it has done something since.
 app.post('/api/needs-you/clear', wrap(async (req) => {
   const id = String(req.body?.id || '')
-  const r = waiting.clear(id)
+  const back = waiting.clear(id)
+  let unread = () => {}
   const at = id.lastIndexOf('@')
   if (at > 0 && !id.startsWith('signin:')) {
     const a = (await fleetView().catch(() => null))?.agents.find((x) => x.paneId === id.slice(0, at) && String(x.seq ?? 0) === id.slice(at + 1))
-    if (a?.status === 'done') { await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId)); pushFleet() }
+    if (a?.status === 'done') {
+      await (a.cloud ? cloud.saw(a.paneId) : rt.sawAgent(a.paneId))
+      unread = () => (a.cloud ? cloud.unsaw(a.paneId) : rt.unsawAgent(a.paneId, a.seq))
+      pushFleet()
+    }
   }
-  return r
+  return undoable({ ok: true }, async () => { await unread(); back(); pushFleet() })
 }))
 
 // ---------- Home (home.js; home.on: on unless you turn it off) ----------

@@ -357,6 +357,7 @@ try {
     const once = await a.api('/needs-you/clear', { id: fin.id })
     await a.api('/undo', { key: once.undo })
     ok(!!(await until(async () => (await a.api('/needs-you')).items.some((i) => i.id === fin.id), 6000, 200)), 'Clear, and Undo: it is on the list again')
+    ok((await a.api('/fleet')).agents.find((x) => x.paneId === one.paneId)?.status === 'done', 'and it is Done in the sidebar again, not read')
     await a.api('/needs-you/clear', { id: fin.id })
     await new Promise((r) => setTimeout(r, 1500))
     ok(!(await a.api('/needs-you')).items.some((i) => i.id === fin.id), 'Clear takes it off the list, and it stays off')
