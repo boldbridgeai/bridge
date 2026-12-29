@@ -9,7 +9,7 @@
 //     what was selected as they were.
 // So nothing you type goes astray in the desktop app and Chrome. Safari has no way to refuse it, and a
 // letter pressed in the moment before the keyboard is back is lost. So there a page that keeps at it
-// (MANY) is closed, with a button to open it again; and everywhere an agent's running app isn't shown
+// (MANY) is closed as you type or go to where you would, with a button to open it again; and everywhere an agent's running app isn't shown
 // beside its chat but in its place (besideStore.js, isAlone).
 export const NO_TAKING = "focus-without-user-activation 'none'"
 const RECENT = 6000 // a browser counts a click as recent for 5 s
@@ -19,6 +19,7 @@ let box = null // where the keyboard is in Bridge AI's own page: an element, or 
 let boxAt = -RECENT // since when
 let down = false // a press in Bridge AI's own page, not let go of yet
 let tabAt = -RECENT
+let typeAt = -MANY[1] // typed here, or gone to a box to type in
 
 const now = () => performance.now()
 const TYPES = `textarea, [contenteditable]:not([contenteditable="false"]), input${['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'color', 'range'].map((x) => `:not([type="${x}"])`).join('')}`
@@ -43,6 +44,7 @@ function giveBack(el) {
   if (at && (box.selectionStart !== at[0] || box.selectionEnd !== at[1])) box.setSelectionRange(...at)
   if (range) { s.removeAllRanges(); s.addRange(range) }
 }
+const stopIt = (f) => { if (SHOWS && f.takes.filter((t) => now() - t < MANY[1]).length >= MANY[0]) f.stop() }
 const onBlur = (e) => {
   const el = e.target === window && document.activeElement
   const f = el && frames.get(el)
@@ -55,7 +57,7 @@ const onBlur = (e) => {
   setTimeout(() => {
     if (document.activeElement !== el || f.own) return
     if (yours(el, left)) { f.own = true; return }
-    if (SHOWS && f.takes.length >= MANY[0]) f.stop()
+    if (now() - typeAt < MANY[1]) stopIt(f)
     giveBack(el)
   }, 0)
 }
@@ -63,8 +65,11 @@ const onBlur = (e) => {
 const here = (el) => {
   box = el
   boxAt = now()
-  for (const f of frames.values()) if (f.own) { f.own = false; f.at = now() }
-  if (el?.matches(TYPES)) useUp()
+  let left = false // the page you were in, for here
+  for (const f of frames.values()) if (f.own) { f.own = false; f.at = now(); left = true }
+  if (!el?.matches(TYPES)) return
+  if (left || down) typeAt = now()
+  useUp()
 }
 // Gone to a box to type in, from a page: its recent click counts no more, so it can't take the keyboard
 // with it. (Opening the picker of a box that has none does that and nothing else. Not as you press a
@@ -75,7 +80,12 @@ const useUp = () => {
 }
 const onFocusIn = (e) => { if (e.target instanceof Element && !frames.has(e.target)) here(e.target) }
 const onFocus = (e) => { if (e.target === window && !frames.has(document.activeElement)) here(document.activeElement === document.body ? null : document.activeElement) }
-const onKey = (e) => { tabAt = e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey ? now() : -RECENT }
+const onKey = (e) => {
+  tabAt = e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey ? now() : -RECENT
+  if (e.metaKey || e.ctrlKey || !e.target.matches?.(TYPES)) return
+  typeAt = now()
+  for (const f of frames.values()) stopIt(f)
+}
 const onDown = () => { down = true }
 const onUp = () => { down = false }
 
