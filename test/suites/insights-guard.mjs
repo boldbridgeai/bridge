@@ -101,8 +101,12 @@ await part('how long it takes', async () => {
   const { redactText } = await import('../../server/mcp.js')
   // (The best of five: another program can be busy. A short one first, so one that's slow is said in a moment
   // and not in an hour.)
+  // (And as this computer is just now: a plain search of 2 MB takes about 15 ms where these limits were set.)
+  const sample = 'abc def-1 '.repeat(200_000)
+  const pace = Math.max(1, Math.min(...Array.from({ length: 5 }, () => { const t = performance.now(); sample.match(/(?<![\w-])[a-z]{2,40}(?=-\d)/g); return performance.now() - t })) / 15)
   const took = (fn, x, most) => { let best = Infinity; for (let i = 0; i < 5 && best > most; i++) { const t = performance.now(); fn(x); best = Math.min(best, performance.now() - t) } return best }
-  const slowIn = (name, fn, n, most) => {
+  const slowIn = (name, fn, n, limit) => {
+    const most = limit * pace
     const slow = []
     for (const [what, x] of slowText(n)) {
       let ms = 0
