@@ -23,6 +23,9 @@ import { t, tx, locale, midSentence } from '../i18n/index.js'
 // is in the theme's accent; a model and an account go by a colour of their own (styles.css --series-*), the
 // same whatever is filtered.
 const fmtCost = (n) => `$${n >= 1000 ? Math.round(n).toLocaleString() : n >= 100 ? n.toFixed(0) : n.toFixed(2)}`
+// Tokens with no cost are a model whose price isn't known, never one that's free: a dash, not $0.00.
+const unpriced = (cost, tokens) => !(cost > 0) && tokens >= 10000
+const costOf = (cost, tokens) => (unpriced(cost, tokens) ? '–' : fmtCost(cost))
 const fmtNum = (n) => (n >= 1e4 ? fmtTokens(n) : Math.round(n).toLocaleString())
 const compact = (n) => new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 const at = (s) => new Date(`${s}T12:00`)
@@ -295,7 +298,7 @@ export default function UsageStats() {
           {any && <>
             <div className="us-tiles">
               <Tile id="tokens" label={t('Tokens')} value={fmtTokens(view.tokens)} sub={change('tokens') || rangeLabel} />
-              <Tile id="cost" label={t('Cost at API prices')} value={fmtCost(view.sum(view.days, 'cost'))} sub={change('cost') || t('not your bill')} why={t('What these tokens would cost through an API key. A plan is paid by the month instead.')} />
+              <Tile id="cost" label={t('Cost at API prices')} value={costOf(view.sum(view.days, 'cost'), view.tokens)} sub={unpriced(view.sum(view.days, 'cost'), view.tokens) ? t('no known price') : change('cost') || t('not your bill')} why={t('What these tokens would cost through an API key. A plan is paid by the month instead.')} />
               <Tile id="active" label={t('Active days')} value={`${view.active}/${view.days.length}`} sub={t('{pct}% of days', { pct: Math.round((view.active / Math.max(1, view.days.length)) * 100) })} />
               {counts && !filtered && view.sum(view.days, 'sessions') > 0 && <Tile id="sessions" label={t('Sessions')} value={fmtNum(view.sum(view.days, 'sessions'))} sub={t('{n} messages', { n: fmtNum(view.sum(view.days, 'messages')) })} />}
               <Tile id="streak" label={t('Streak')} value={days(view.streak.cur)} sub={t('longest {n}', { n: view.streak.best })} />
@@ -308,7 +311,7 @@ export default function UsageStats() {
               </Card>
               <Card id="models" title={t('Models')} end={<span className="muted small">{t('click to filter')}</span>}>
                 <ul className="us-list">
-                  {view.byModel.map((r) => { const m = data.models[r.k]; const { color } = view.hue(r.k); return <li key={m} data-model={m}><Row on={model === m} onClick={() => setModel(model === m ? 'all' : m)} title={names[m]} mark={<i className="us-sw" style={{ background: color }} />} name={names[m]} share={r.tokens / (view.tokens || 1)} color={color} a={fmtTokens(r.tokens)} b={fmtCost(r.cost)} /></li> })}
+                  {view.byModel.map((r) => { const m = data.models[r.k]; const { color } = view.hue(r.k); return <li key={m} data-model={m}><Row on={model === m} onClick={() => setModel(model === m ? 'all' : m)} title={names[m]} mark={<i className="us-sw" style={{ background: color }} />} name={names[m]} share={r.tokens / (view.tokens || 1)} color={color} a={fmtTokens(r.tokens)} b={costOf(r.cost, r.tokens)} /></li> })}
                   {!view.byModel.length && <li className="muted small">{t('No token logs in this range.')}</li>}
                 </ul>
               </Card>
@@ -328,7 +331,7 @@ export default function UsageStats() {
               {data.projects.length > 1 && (
                 <Card id="projects" title={t('Projects')} end={<span className="muted small">{t('click to filter')}</span>}>
                   <ul className="us-list">
-                    {view.byProject.slice(0, 10).map((r) => { const p = data.projects[r.k]; return <li key={p.id} data-project={p.id}><Row on={project === p.id} onClick={() => setProject(project === p.id ? 'all' : p.id)} title={r.days.size === 1 ? t('{path} · active {n} day', { path: p.path, n: 1 }) : t('{path} · active {n} days', { path: p.path, n: r.days.size })} mark={<Icon name="folder" size={12} />} name={nameOf(p)} share={r.tokens / view.byProject[0].tokens} a={fmtTokens(r.tokens)} b={fmtCost(r.cost)} /></li> })}
+                    {view.byProject.slice(0, 10).map((r) => { const p = data.projects[r.k]; return <li key={p.id} data-project={p.id}><Row on={project === p.id} onClick={() => setProject(project === p.id ? 'all' : p.id)} title={r.days.size === 1 ? t('{path} · active {n} day', { path: p.path, n: 1 }) : t('{path} · active {n} days', { path: p.path, n: r.days.size })} mark={<Icon name="folder" size={12} />} name={nameOf(p)} share={r.tokens / view.byProject[0].tokens} a={fmtTokens(r.tokens)} b={costOf(r.cost, r.tokens)} /></li> })}
                     {view.byProject.length > 10 && <li className="muted small us-more">{t('and {n} smaller', { n: view.byProject.length - 10 })}</li>}
                     {!view.byProject.length && <li className="muted small">{t('No token logs in this range.')}</li>}
                   </ul>

@@ -1,12 +1,14 @@
 // ccusage, the program that reads Claude Code's and Codex's logs for their cost and tokens (offline,
-// from its own price table): Usage's daily bars (usage.js) and its totals (usagestats.js). It's Node.js
-// code that starts a program of its own, so it runs on the Node.js Bridge AI itself is running on, and
-// needs none on your PATH; in the app, held to the app's own files as the server is (paths.js
-// OWN_NODE_FLAGS). A test puts another script in its place with BRIDGE_CCUSAGE.
+// at Bridge AI's prices, prices.js, and its own for a model that isn't on them): Usage's daily bars
+// (usage.js) and its totals (usagestats.js). It's Node.js code that starts a program of its own, so it
+// runs on the Node.js Bridge AI itself is running on, and needs none on your PATH; in the app, held to
+// the app's own files as the server is (paths.js OWN_NODE_FLAGS). A test puts another script in its place with BRIDGE_CCUSAGE.
 import { execFile } from 'node:child_process'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { NODE, ROOT, OWN_NODE_FLAGS, keepRootList } from './paths.js'
+import { NODE, ROOT, OWN_NODE_FLAGS, keepRootList, dataFile, ensureDir, writeFileAtomic } from './paths.js'
+import { forCcusage } from './prices.js'
 import * as failures from './failures.js'
 
 const CLI = process.env.BRIDGE_CCUSAGE || path.join(ROOT, 'node_modules', 'ccusage', 'src', 'cli.js')
@@ -38,11 +40,24 @@ export function tell(e) {
   console.log(`Usage couldn't be read (${line})`)
 }
 
+// The prices it's given, in a file of its settings, written again only when they've changed. One that
+// can't be written (a full disk) leaves it its own prices: the tokens are counted all the same.
+function prices() {
+  const file = dataFile('insights', 'ccusage.json')
+  const want = JSON.stringify({ defaults: { pricingOverrides: forCcusage() } })
+  try {
+    let is = null
+    try { is = fs.readFileSync(file, 'utf8') } catch { /* not written yet */ }
+    if (is !== want) { ensureDir(path.dirname(file)); writeFileAtomic(file, want, { mode: 0o600 }) }
+    return ['--config', file]
+  } catch { return [] }
+}
+
 // Its answer to args, as JSON. quiet: nobody is waiting for it, so it runs at a low priority.
 export function ccusage(args, quiet = false) {
   return new Promise((resolve, reject) => {
     keepRootList()
-    const child = execFile(NODE.bin, [...OWN_NODE_FLAGS, CLI, ...args, '--json', '--offline'], { env: { ...process.env, ...NODE.env }, timeout: 120000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    const child = execFile(NODE.bin, [...OWN_NODE_FLAGS, CLI, ...args, '--json', '--offline', ...prices()], { env: { ...process.env, ...NODE.env }, timeout: 120000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       if (err && !stdout) return reject(unread(err, stderr))
       try { resolve(JSON.parse(stdout)) } catch (e) { reject(unread(e)) }
     })

@@ -297,6 +297,8 @@ With many agents open, the quiet ones move to Earlier and come back when somethi
 
 ### Fixes
 
+- **Usage has a cost for every current Claude and OpenAI model.** Opus 5.6, Sonnet 5.6, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol came to $0.00. A model whose price isn't known now has a dash.
+- **Three prices corrected**: GPT-6 Luna's, Mistral Large's, and what Grok 4.5 charges for reading from its cache.
 - **Open in your browser shows the file**, also from a linked computer, in a browser that isn't signed in to Bridge AI: it showed an error in code. The browser gets a link to that one file, to read only, which works for 12 hours after it was last used and until Bridge AI restarts. It lets the browser into nothing else. This covers Files, pictures and attachments in Chat, Studio's Open on its own and Claude Code's /insights report.
 - **What goes wrong in a browser tab is said in words**: a file that was moved, a link that ended or an address opened without signing in shows a short page with what to do, never code.
 - **What a linked computer sends is kept apart from this one's page** also when a page here fetches it: it's never kept by the browser, nor able to run as this computer's own page.

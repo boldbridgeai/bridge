@@ -38,3 +38,14 @@ export function costOf(route, model, u) {
   const plain = Math.max(0, (u.in || 0) - cached - written)
   return (plain * p.in + cached * p.cached + written * p.in * (WRITE[route] || 1) + (u.out || 0) * p.out) / 1e6
 }
+
+// The same prices for ccusage (ccusage.js), which counts Claude Code's and Codex's use from its own
+// list: a model newer than the ccusage in the app isn't on it, and its tokens came to $0.00. By model, in
+// dollars a token. What it knows of a model besides (a dearer long prompt, an hour's cache writes at
+// twice reading) stays its own; fast mode's price it has only for the models on its list.
+const FAST = { 'claude-opus-5-6': 2 }
+export const forCcusage = () => Object.fromEntries(TABLE.filter(([r]) => r === 'anthropic' || r === 'openai').map(([r, name, [i, o, c]]) => [name, {
+  inputCostPerToken: i / 1e6, outputCostPerToken: o / 1e6, cacheReadInputTokenCost: c / 1e6,
+  ...(WRITE[r] ? { cacheCreationInputTokenCost: (i * WRITE[r]) / 1e6 } : {}),
+  ...(FAST[name] ? { fastMultiplier: FAST[name] } : {}),
+}]))
