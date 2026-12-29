@@ -292,7 +292,7 @@ function Identity({ d, save, onDelete, fields = true }) {
       {sure
         ? (
           <div className="st-row sb-sure" role="alert">
-            <span className="small">{t('Delete {bot}? Its settings, instructions and memory stay in Recently Deleted for 30 days. If it has an app of its own, its tokens go now, and you connect it again once it\'s restored. Its activity stays, to look at and export here, until the time its record is kept for runs out. Its Slack app stays in Slack until you delete it there.', { bot: d.name })}</span>
+            <span className="small">{t('Delete {bot}? Its settings, instructions and memory stay in Recently Deleted for 30 days. If it has its own app, the app\'s tokens are deleted now, and you connect it again after restoring it. Its activity stays, to look at and export here, until the time its record is kept for runs out. Its Slack app stays in Slack until you delete it there.', { bot: d.name })}</span>
             <label className="st-check sb-full"><input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /><span className="small">{t('Also delete its activity history')}</span></label>
             <button type="button" className="btn small danger" onClick={() => onDelete(history)}><Icon name="trash" size={12} /> {t('Delete {bot}', { bot: d.name })}</button>
             <button type="button" className="ghost-btn" onClick={() => { setSure(false); setHistory(false) }}>{t('Cancel')}</button>
