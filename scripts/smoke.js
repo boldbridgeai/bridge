@@ -247,7 +247,7 @@ try {
     fs.cpSync(top, copy, { recursive: true, verbatimSymlinks: true })
     change(path.join(copy, path.relative(top, app.root)))
     try {
-      const r = await launchOnce(path.join(copy, path.relative(top, app.exe)), marked ? ['--use-mock-keychain'] : [], {}, { wait: 30000, until: (log) => /own files aren't as they were built/.test(log) })
+      const r = await launchOnce(path.join(copy, path.relative(top, app.exe)), marked ? ['--use-mock-keychain'] : [], {}, { wait: 90000, until: (log) => /own files aren't as they were built/.test(log) }) // a new copy's first start is slow on Windows: 15 to 22 s on CI, and once over 30
       if (!/own files aren't as they were built/.test(r.log) || !r.log.includes(named) || r.opened.server || r.opened.keys) throw new Error(JSON.stringify({ code: r.code, log: r.log.slice(-300), opened: r.opened }))
       return `it said its own files aren't as built (${named}), and started no server and opened no keys`
     } finally {
