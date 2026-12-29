@@ -270,6 +270,7 @@ export function speaker({ onState = () => {}, onSound = () => {}, onNote = () =>
           if (wait) s.pause(); else begun()
           await s.done
           if (me !== run) return
+          if (s.error) throw new Error(s.error)
           over([x], 'heard')
           end = s.end
           said.push(x.text)

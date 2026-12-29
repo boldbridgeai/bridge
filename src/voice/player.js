@@ -78,7 +78,9 @@ export async function playSound(buffer, { from = 0 } = {}) {
   let stopped = null
   let paused = null
   let finish
-  const done = new Promise((resolve) => { finish = resolve })
+  let error = null
+  let without = 0
+  const done = new Promise((resolve) => { finish = (x) => { clearInterval(watch); resolve(x) } })
   const share = (t) => Math.max(0, Math.min(1, (t - at) / buffer.duration))
   const begin = (when, offset) => {
     const mine = c.createBufferSource()
@@ -102,11 +104,24 @@ export async function playSound(buffer, { from = 0 } = {}) {
     if (p) p.until = Math.min(p.until, t + FADE)
     try { s.stop(Math.max(t + FADE, at)) } catch { /* it had ended */ }
   }
+  // A call, or another app, can take the page's sound in the middle, and nothing says when it's back: it's asked for
+  // again, and after three seconds without it this has failed (error).
+  const watch = setInterval(() => {
+    if (stopped != null) { clearInterval(watch); return }
+    if (c.state === 'running' || paused != null) { without = 0; return }
+    c.resume().catch(() => {})
+    if (++without < 6) return
+    error = 'Something else took the sound'
+    stopped = c.currentTime
+    quiet(stopped)
+    finish(false)
+  }, 500)
   while (played.length > 8) played.shift()
   const start = Math.max(from, c.currentTime + 0.005)
   begin(start, 0)
   return {
     start, done, seconds: buffer.duration,
+    get error() { return error },
     get end() { return at + buffer.duration },
     heard: () => share(stopped ?? paused ?? c.currentTime),
     stop() {

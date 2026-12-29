@@ -1230,6 +1230,21 @@ try {
     ok(!!(await until(async () => await E.p.evaluate(() => window.__talk.micsOn()) === 0, 40000, 200)) && await E.p.evaluate(() => window.__threw) > 5, 'one part of its look failing: the quiet minute still ends it, the microphone off', [await E.state(), await E.p.evaluate(() => window.__threw)])
     await E.p.context().close()
   })
+  // The page's sound taken in the middle of an answer (a call, another app): asked for again; without it, said.
+  await part('the sound taken as it reads', async () => {
+    quick()
+    const T = await open({ name: 'the sound taken as it reads', also: sounds })
+    const card = () => T.p.locator('.talk-card').innerText({ timeout: 500 }).catch(() => '')
+    const reading = async () => { const x = await T.say('how is everything going?'); await T.sound(true, x.to, 9000); await sleep(400) }
+    const take = (back) => T.p.evaluate((b) => { const c = window.__acs.find((y) => y.__heard); if (!b) c.resume = () => new Promise(() => {}); c.suspend() }, back)
+    await T.tap(); await warm(); await sleep(400)
+    await reading(); await take(true); await sleep(1500)
+    ok(await T.state() === 'speaking' && await T.p.evaluate(() => window.__acs.find((y) => y.__heard).state) === 'running' && !/Couldn't read it aloud/.test(await card()), 'it comes back: it reads on', [await T.state(), await card()])
+    await T.p.keyboard.press('Escape'); await T.is('listening', 8000); await sleep(500)
+    await reading(); await take(false)
+    ok(!!(await until(async () => /Couldn't read it aloud \(Something else took the sound\)/.test(await card()), 6000, 50)) && await T.state() !== 'speaking' && /Four agents are open/.test(await T.it()), 'it doesn\'t: the card says so, with the answer on it', [await T.state(), await card()])
+    await T.close()
+  })
   await part('Esc, and Send now refused', async () => {
     const T = await open({ name: 'Esc, and Send now refused', also: (ctx) => ctx.route('**/api/talk/sends/*', (r) => (r.request().postDataJSON().do === 'now' ? r.fulfill({ status: 403, json: { error: 'Send now works in the Bridge AI app, or on a phone it already keeps. Not from a browser tab.' } }) : r.continue())) })
     await T.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), pay); await sleep(1500)
