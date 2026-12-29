@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
-import AddAccount from './AddAccount.jsx'
 import AgentSetup, { SignInSteps } from './AgentSetup.jsx'
-import { openSettings } from './SignIn.jsx'
 import { refetch } from '../api.js'
 import { useAgents, isReady } from '../agentSetup.js'
 import { t } from '../i18n/index.js'
@@ -16,7 +14,7 @@ import './agentSetup.css'
 // Closed before that, the login stops.
 const CLOSE_MS = 1500
 
-function SignInSheet({ kind, onDone, onClose, onKey }) {
+export default function SignInSheet({ kind, onDone, onClose, onKey }) {
   const { agents, byKind, error } = useAgents()
   const a = byKind(kind)
   // Decided once, as it was when it opened: its sign-in, or its whole setup (not installed here yet).
@@ -70,20 +68,4 @@ function SignInSheet({ kind, onDone, onClose, onKey }) {
       </div>
     </div>
   )
-}
-
-// Shown by the app, and by an agent's own window (solo: there it shows an account's sign-in as well,
-// which the app shows itself, and has no Settings to open).
-export default function SignInHost({ solo = false }) {
-  const [now, setNow] = useState(null) // { kind, onDone } | { account, … }
-  useEffect(() => {
-    const on = (e) => { if (e.detail?.kind) setNow(e.detail) }
-    window.addEventListener('bridge-sign-in', on)
-    if (solo) window.addEventListener('bridge-add-account', on)
-    return () => { window.removeEventListener('bridge-sign-in', on); window.removeEventListener('bridge-add-account', on) }
-  }, [solo])
-  const close = () => setNow(null)
-  if (!now) return null
-  if (now.account) return <AddAccount initial={now} onClose={close} />
-  return <SignInSheet key={now.kind} kind={now.kind} onDone={now.onDone} onClose={close} onKey={solo ? null : () => { close(); openSettings('providers') }} />
 }

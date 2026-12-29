@@ -608,6 +608,7 @@
     "models.via.local": "Answers Bridge AI got from a model server on this computer (Ollama, LM Studio)",
     "models.via.builtin": "Answers Bridge AI got from the local model built into Bridge AI",
     "ai.chat": "Answers from a model for a chat",
+    "ai.talk": "Answers from a model for Talk (its quick answers)",
     "ai.meetings": "Answers from a model for meeting notes and summaries",
     "ai.assist": "Answers from a model for AI Assist in a meeting",
     "ai.board": "Answers from a model for a whiteboard",

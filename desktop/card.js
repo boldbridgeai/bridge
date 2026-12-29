@@ -79,7 +79,9 @@ function create(o = {}) {
     })
     const w = win
     w.setAlwaysOnTop(true, 'pop-up-menu')
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    // (A panel shows over full-screen apps as it is. Without skip…, Electron makes the whole app one with no
+    // Dock icon and no menus for it, and this window is made by itself, soon after every start.)
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: MAC })
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     for (const to of ['will-navigate', 'will-redirect']) w.webContents.on(to, (e) => e.preventDefault())
     w.webContents.on('render-process-gone', () => gone(w))

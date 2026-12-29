@@ -1,5 +1,6 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { untilLoaded, restyle } from './lazyRetry.js'
+import { t } from './i18n/index.js'
 
 // Views that aren't on the first screen load on demand, so the app opens faster: the terminal
 // (xterm), the file viewer (highlighter, markdown), Settings, onboarding, calendar, usage stats,
@@ -7,7 +8,14 @@ import { untilLoaded, restyle } from './lazyRetry.js'
 // preloadViews() fetches them all once the first screen has its data and the app is idle (App.jsx),
 // so opening one later is still instant.
 // Each export is a drop-in for the component it wraps.
+// The first few are what's likely pressed first on a phone's Home.
 const LOADERS = {
+  // A phone's one card, under its icon in the top bar.
+  PhoneCard: () => import('./card/Phone.jsx'),
+  NewAgent: () => import('./components/NewAgent.jsx'),
+  Palette: () => import('./components/Palette.jsx'),
+  SignInSheet: () => import('./components/SignInSheet.jsx'),
+  MailView: () => import('./components/MailView.jsx'),
   Settings: () => import('./components/Settings.jsx'),
   Onboarding: () => import('./components/Onboarding.jsx'),
   HerdrView: () => import('./components/HerdrView.jsx'),
@@ -36,8 +44,7 @@ const LOADERS = {
   Merge: () => import('./components/meetings/merge.jsx'),
   AddAccount: () => import('./components/AddAccount.jsx'),
   Tour: () => import('./components/Tour.jsx'),
-  // A phone's one card, under its icon in the top bar.
-  PhoneCard: () => import('./card/Phone.jsx'),
+  Manual: () => import('./components/Manual.jsx'),
 }
 
 // Once a view's code is loaded (by preloadViews, or the first time it's opened) it renders
@@ -46,7 +53,29 @@ const LOADERS = {
 const loaded = new Map() // loader -> module
 const ensure = (load) => (loaded.has(load) ? Promise.resolve(loaded.get(load)) : restyle().then(() => load()).then((m) => { loaded.set(load, m); return m }))
 
-function wrap(load, name = 'default') {
+// While one that opens over the page is on its way: that it's opening, once it has taken a moment (it's
+// there at once when it was fetched before), and a way out. In a tab of its own (inline), the words.
+const LATE_MS = 300
+function Coming({ onClose, inline = false }) {
+  const [late, setLate] = useState(false)
+  useEffect(() => { const id = setTimeout(setLate, LATE_MS, true); return () => clearTimeout(id) }, [])
+  useEffect(() => {
+    if (inline || !onClose) return
+    const k = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [inline, onClose])
+  if (!late) return null
+  if (inline) return <p className="part-coming inline" role="status">{t('Opening…')}</p>
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.() }}>
+      <div className="modal part-coming"><span role="status">{t('Opening…')}</span>{onClose && <button type="button" className="btn small" onClick={onClose}>{t('Cancel')}</button>}</div>
+    </div>
+  )
+}
+
+// Wait: what shows in its place while it isn't here yet (none: nothing).
+function wrap(load, name = 'default', Wait = null) {
   // Its code asked for until it comes (lazyRetry.js). React keeps a lazy view's failure for good: one
   // that failed all the same is made anew, so Try again, or opening it later, loads it then.
   const make = () => lazy(() => untilLoaded(() => ensure(load)).then((m) => ({ default: m[name] }), (e) => { C = make(); throw e }))
@@ -56,7 +85,7 @@ function wrap(load, name = 'default') {
     // (losing what you'd done in it) the next time it's drawn, once loaded.
     const [direct] = useState(() => !!loaded.get(load)?.[name])
     if (direct) { const Ready = loaded.get(load)[name]; return <Ready {...props} /> }
-    return <Suspense fallback={null}><C {...props} /></Suspense>
+    return <Suspense fallback={Wait ? <Wait onClose={props.onClose} inline={props.inline} /> : null}><C {...props} /></Suspense>
   }
 }
 
@@ -91,6 +120,11 @@ export const OpenModels = wrap(LOADERS.OpenModels)
 export const History = wrap(LOADERS.History)
 export const FileMapPanel = wrap(LOADERS.FileMapPanel)
 export const AddAccount = wrap(LOADERS.AddAccount)
+export const NewAgent = wrap(LOADERS.NewAgent, 'default', Coming)
+export const Palette = wrap(LOADERS.Palette, 'default', Coming)
+export const SignInSheet = wrap(LOADERS.SignInSheet, 'default', Coming)
+export const Manual = wrap(LOADERS.Manual, 'default', Coming)
+export const MailView = wrap(LOADERS.MailView, 'default', () => <div className="skeleton-rows" role="status" aria-label={t('Loading…')}><div /><div /></div>)
 export const Tour = wrap(LOADERS.Tour)
 export const PhoneCard = wrap(LOADERS.PhoneCard)
 // The meetings list in the sidebar opens these, so they'd come with the first screen otherwise.
@@ -140,6 +174,9 @@ export const ScreenshotStudio = wrap(screenshotStudio)
 // the page loads again (lazyRetry.js).
 const AGAIN_MS = 30000
 const AT_ONCE = 3
+// On a computer these are fetched with the page, as they were when they were part of it: a click or a key
+// opens them at once. On a phone they come first of the rest, once the page is at rest.
+if (typeof matchMedia === 'function' && matchMedia('(min-width: 900px)').matches) for (const l of [LOADERS.MailView, LOADERS.Palette, LOADERS.NewAgent, LOADERS.Manual, LOADERS.SignInSheet]) ensure(l).catch(() => {})
 let preloaded = false
 export function preloadViews() {
   if (preloaded) return

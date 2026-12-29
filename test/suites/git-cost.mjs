@@ -36,6 +36,8 @@ const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${n
 }
 
 const kit = await startKit('git-cost')
+// (Whose commits they are, as on anyone's computer: a build machine has no name for git to guess.)
+fs.writeFileSync(path.join(kit.home, '.gitconfig'), '[user]\n\tname = Test\n\temail = t@example.com\n')
 kit.program('claude', fs.readFileSync(path.join(TEST, 'stand-ins', 'claude.cjs'), 'utf8'))
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...a], { cwd, stdio: 'ignore' })
 const write = (dir, f, text = `${f}\n`) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text) }
