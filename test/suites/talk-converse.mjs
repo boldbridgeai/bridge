@@ -1110,7 +1110,7 @@ try {
     T = await open({ name: 'the key, from an agent\'s own window', also: async (ctx) => {
       await APP(true)(ctx)
       await ctx.exposeFunction('deskCard', (o) => on['bridge:talk-card']({ sender: main.webContents }, o))
-      await ctx.addInitScript(() => { window.bridgeApp.talkCard = (o) => window.deskCard(o); window.bridgeApp.onScreenAway = (f) => { window.__away = f; return () => {} } })
+      await ctx.addInitScript(() => { window.bridgeApp.talkCard = (o) => window.deskCard(o); window.__aways = []; window.bridgeApp.onScreenAway = (f) => { window.__aways.push(f); return () => {} } })
     } })
     await T.talk.waitFor(); await sleep(800)
     const mics = () => T.p.evaluate(() => window.__talk.micsOn())
@@ -1130,7 +1130,7 @@ try {
     const back = !up(); await hidden(true); await sleep(400)
     const covered = up(); await hidden(false); await sleep(400)
     // The screen locked: no card there, nor on the lock screen.
-    const lock = (is) => T.p.evaluate((x) => window.__away({ away: x ? 'locked' : null, n: 1 }), is)
+    const lock = (is) => T.p.evaluate((x) => { for (const f of window.__aways) f({ away: x ? 'locked' : null, n: 1 }) }, is)
     await lock(true); await sleep(500)
     const locked = [await T.state(), await mics()]
     await lock(false); await sleep(1200)
