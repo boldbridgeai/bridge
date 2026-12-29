@@ -1,12 +1,11 @@
 // Recently Deleted: what a person deletes is kept for KEEP_DAYS, to be put back as it was (Restore, or
 // Undo and ⌘Z in the app), then goes by itself; Delete Now takes it off the disk at once.
 //
-// Each kind of thing (meetings: meetings.js; what's only written down, a routine or an idea: records
-// below) says where its deleted ones wait (root: a hidden folder
-// beside the live ones, so moving there is one rename on the same disk, and nothing that lists the
-// live ones finds them), what moves (files), what else changes as it goes (finish: it leaves its
-// combined meeting, its saved notes say it's deleted) and how it comes back (back). A thing there is a
-// folder of its own:
+// Each kind of thing (meetings: meetings.js; what's only written down, such as a routine or an idea:
+// records below) says where its deleted ones wait (root: a hidden folder beside the live ones, so moving
+// there is one rename on the same disk, and nothing that lists the live ones finds them), what moves
+// (files), what else changes as it goes (finish: it leaves its combined meeting, its saved notes say
+// it's deleted) and how it comes back (back). A thing there is a folder of its own:
 //   <root>/<id>/entry.json   what it is, when it was deleted and until when it's kept, its state, and
 //                            what it takes to put it back (data)
 //   <root>/<id>/…            the thing itself, moved whole
@@ -116,7 +115,8 @@ function unput(e) {
 // What's only written down: a routine, an idea, a saved prompt, a line in one of Bridge AI's own files.
 // Its entry holds what it takes to put it back (data), in the data folder's own .trash. out(data): takes
 // it out of its file; asked again after a stop, so one that's out already is left as it is. back(data):
-// puts it back, and says what of it to show. -> the way to delete one: (title, data) -> its id here.
+// puts it back, and says what of it to show; from the start again when it fails halfway, as the entry is
+// all there is of it (record). -> the way to delete one: (title, data) -> its id here.
 const RECORDS = path.join(DATA, '.trash')
 export function records(kind, { root = () => RECORDS, files = () => [], out, back, ...more }) {
   register(kind, { ...more, record: true, root, files, back: (e, dir) => back(e.data, e, dir), finish: async (e) => { await out(e.data); finished(e.id) } })
@@ -127,7 +127,6 @@ export function records(kind, { root = () => RECORDS, files = () => [], out, bac
     return e.id
   }
 }
-// (record: put back again from the start when it fails halfway, as its entry is all there is of it.)
 // Back in its list where it was (n), unless it's there.
 export const putBackIn = (list, x, n) => { const out = [...(list || [])]; if (!out.some((y) => y.id === x.id)) out.splice(Math.min(n >= 0 ? n : out.length, out.length), 0, x); return out }
 export function finished(id) { try { const e = need(id); if (e.state === 'going') save(dirOf(e), { ...e, state: 'in' }) } catch { /* restored meanwhile, or no room to say so: the next start does it again */ } }

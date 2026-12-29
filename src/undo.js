@@ -20,10 +20,12 @@ let undone = []
 let busy = Promise.resolve() // one at a time, in the order asked for
 
 const tell = (step) => say(step.text, step.undo ? () => undoStep(step) : null, { ms: NOTE_MS })
-// quiet: kept as a step, and said by whoever did it.
+// quiet: kept as a step, and said by whoever did it. -> the way back, for an Undo of its own there (once,
+// whichever way it's asked for).
 export function did(step, { quiet = false } = {}) {
   if (step.undo) { done = [...done, step].slice(-MOST); undone = [] }
   if (!quiet) tell(step)
+  return () => undoStep(step)
 }
 const turn = (fn) => { const p = busy.then(fn); busy = p.catch(() => {}); return p }
 const undoStep = (step) => turn(async () => {
