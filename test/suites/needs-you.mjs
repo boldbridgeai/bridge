@@ -628,7 +628,7 @@ try {
       const v = await page(b, a.url, { phone, ...(phone ? { width, height: 700 } : {}), mode: 'light', theme: 'sky', before: async (cx) => {
         await noServiceWorker(cx)
         await cx.route(/\/api\/agents\/[^/]+\/screen\?lines=60(&ask=1)?$/, (r) => r.fulfill({ json: { ansi: typeof fake === 'function' ? fake() : fake } }))
-        await cx.route(/\/api\/panes\/[^/]+\/(input|keys)$/, (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
+        await cx.route(/\/api\/(panes|agents)\/[^/]+\/(input|keys)$/, (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
       } })
       await listening(v.p, 'bridge-open-agent')
       await v.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), own.paneId)
@@ -695,11 +695,11 @@ try {
       fake = [LAST, ...steps(20), 'Proceed? (y/n)'].join('\r\n')
       await until(async () => (await card.innerText().catch(() => '')).includes('Proceed?'), 6000, 100)
       await v.p.waitForTimeout(500)
-      const yn = { on: await opts(), title: await card.locator('.q-title').innerText(), all: (await box.textContent()).includes(LAST) && (await box.textContent()).includes('step 20'), says: await card.innerText() }
+      const yn = { on: await opts(), title: await card.locator('.q-title').innerText(), all: (await box.textContent()).includes(LAST) && (await box.textContent()).includes('step 20'), says: await card.innerText(), hint: await card.getByText('Scroll to the end to answer Yes').isVisible().catch(() => false) }
+      await shot(v.p, `${tag}needs-you-chat-yn-${width || 'desktop'}`)
       await card.locator('.q-opt', { hasText: 'No' }).click({ timeout: 3000 }).catch(() => {})
       await v.p.waitForTimeout(400)
-      ok(yn.on === 'No' && yn.title === 'Proceed? (y/n)' && yn.all && /Terminal/.test(yn.says) && sent.at(-1)?.steps?.[0]?.keys?.join() === 'n', `${on}: Chat: a (y/n) line shows every line over it and what it asks, with only its No: its Yes is given in the Terminal`, { yn, sent: sent.at(-1) })
-      await shot(v.p, `${tag}needs-you-chat-yn-${width || 'desktop'}`)
+      ok(yn.on === 'No' && yn.title === 'Proceed? (y/n)' && yn.all && /Open in Terminal to answer/.test(yn.says) && !yn.hint && sent.at(-1)?.steps?.[0]?.keys?.join() === 'n', `${on}: Chat: a (y/n) line shows every line over it and what it asks, with only its No: its Yes is given in the Terminal`, { yn, sent: sent.at(-1) })
       // One that's another question each second: said, with where to answer it.
       fake = () => claude([...steps(26), `sleep ${secs()}`])
       ok(!!(await until(async () => /keeps changing/.test(await card.innerText().catch(() => '')), 9000, 200)), `${on}: Chat: a question that keeps being another one says so, and to answer it in the Terminal`)
