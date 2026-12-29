@@ -4,7 +4,8 @@
 // saved prompt, a design pack, a widget on Home with its routine and its place, a reminder, a pointer, a
 // bot without its tokens, a thing a bot remembers. Each deleted through its own route, gone from where it
 // was, in Recently Deleted for a person only, and back as it was, by Restore or by the key its answer had;
-// each kind stopped halfway, both ways. A name taken meanwhile keeps both. A project's memory note, with a
+// each kind stopped halfway, both ways, or done only in part: put back whole, or still there, never over
+// what's newer. A name taken meanwhile keeps both. A project's memory note, with a
 // trash of its own, listed, restored and deleted with the rest. Never kept: what was said into a password
 // box, and all dictations deleted at once. Undone with no Recently Deleted: a name in memory, a place, a
 // stock, a message waiting, one of your own agents, a closed agent off the list. On the page: the note
@@ -147,6 +148,9 @@ try {
     const x = await made.dictation('Call the plumber'), y = await made.dictation('Buy milk')
     const gone = await del(x.path)
     // (An earlier version's page puts it back with what it was told.)
+    // (Its id alone, which any program could know, gives nothing back.)
+    const only = await err(() => api('/dictations', { restore: { id: x.id } }))
+    ok(only && x.live() == null && (await bin()).length === 1, 'its id alone doesn\'t put it back', [only, x.live()])
     await api('/dictations', { restore: gone.deleted })
     ok(/true$/.test(x.live()) && !(await bin()).length, 'put back by an earlier version of the page: its recording too', x.live())
     await del(x.path)
@@ -183,6 +187,121 @@ try {
     const h = await del(`/bots/${id}?history=1`)
     ok(!/Quillfeather/.test(fs.readFileSync(path.join(D, '.trash', h.kept, 'entry.json'), 'utf8')), 'deleted with its history: nor is what people said to it')
     await app('/trash/delete', { ids: [h.kept] })
+  })
+
+  await part('A bot, by whom, and what it must not come back with', async () => {
+    const x = await app('/bots', { name: 'Porter', description: 'Answers questions' })
+    const id = x.id || x.bot?.id
+    const said = (name) => fs.readdirSync(path.join(D, 'bots', name, 'trace')).filter((n) => n.endsWith('.jsonl')).flatMap((n) => read(`bots/${name}/trace/${n}`).split('\n').filter(Boolean).map((l) => JSON.parse(l))).filter((e) => e.setting === 'deleted').map((e) => `${e.old ? 'restored' : 'deleted'} by ${e.by}`)
+    fs.writeFileSync(path.join(D, 'bots', id, 'people.json'), JSON.stringify({ v: 1, people: { U0DANA: { name: 'Dana', at: new Date().toISOString(), kept: [{ q: 'q1', conv: 'c', at: new Date().toISOString(), where: null, asked: 'Quillfeather', answered: 'Yes' }], proposed: [] } } }))
+    let r = await del(`/bots/${id}`)
+    await del(`/bots/${id}/history`)
+    ok(!/Quillfeather/.test(fs.readFileSync(path.join(D, '.trash', r.kept, 'entry.json'), 'utf8')), 'its activity history deleted after it: what people said to it goes from Recently Deleted too')
+    await app('/trash/restore', { ids: [r.kept] })
+    ok(read(`bots/${id}/bot.json`) && !/Quillfeather/.test(read(`bots/${id}/people.json`) || ''), 'and doesn\'t come back with it')
+    // By a program, with the key it was given.
+    r = await api(`/bots/${id}`, null, 'DELETE')
+    await api('/trash/restore', { ids: [r.kept], keys: { [r.kept]: r.undo } })
+    ok(said(id).slice(-3).join() === 'restored by Tester,deleted by a program,restored by a program', 'its record says who restored it: you, or a program', said(id))
+    // One with an app of its own, while a shared connection is there.
+    const conn = path.join(D, 'connections', 'c8')
+    fs.mkdirSync(conn, { recursive: true })
+    fs.writeFileSync(path.join(conn, 'connection.json'), JSON.stringify({ name: 'Porter', platform: 'slack', bot: id, shared: false, createdAt: new Date().toISOString() }))
+    fs.writeFileSync(path.join(conn, 'slack.json'), JSON.stringify({ appToken: 'xapp-made-up', botToken: 'xoxb-made-up', team: { id: 'T0TEST', name: 'Acme Test' } })) // private-ok: made-up tokens
+    await kit.restart()
+    const shared = await app('/connections', { platform: 'slack', name: 'Everyone' })
+    const on = async () => (await api('/connections')).connections.map((c) => ({ ...c, there: (c.bots || []).map((b) => b.id || b) }))
+    r = await api(`/bots/${id}`, null, 'DELETE')
+    await api('/trash/restore', { ids: [r.kept], keys: { [r.kept]: r.undo } })
+    const paused = JSON.parse(read(`bots/${id}/bot.json`)).paused
+    await app(`/bots/${id}/settings`, { paused: false })
+    const all = await on(), own = all.find((c) => c.id !== shared.id && c.there.includes(id))
+    ok(paused && own && !fs.existsSync(path.join(D, 'connections', own.id, 'slack.json')) && !all.find((c) => c.id === shared.id).there.includes(id), 'restored by a program and resumed: on a connection of its own with no tokens, not on your shared one', all.map((c) => [c.id, c.name, c.there]))
+    await app(`/connections/${shared.id}`, null, 'DELETE')
+    await del(`/bots/${id}`)
+    await app('/trash/delete', { all: true })
+  })
+
+  const locked = async (dir, fn) => { fs.chmodSync(path.join(D, dir), 0o500); try { return await fn() } finally { fs.chmodSync(path.join(D, dir), 0o700) } }
+  if (process.platform !== 'win32') await part('Only part of deleting it done', async () => {
+    // Deleting: its first part is out, and the next can't be.
+    const w = await made.widget('Half a widget'), was = w.live()
+    const e1 = await locked('.', () => err(() => del(w.path)))
+    ok(/couldn't be deleted/.test(e1?.text) && w.live() === was && !(await bin()).length, 'a widget whose routine can\'t be taken out: it says so, and it\'s all there', [e1, was, w.live()])
+    const conn = path.join(D, 'connections', 'c9')
+    fs.mkdirSync(conn, { recursive: true })
+    const b = await app('/bots', { name: 'Porter Two', description: 'Answers' }), id = b.id || b.bot?.id
+    fs.writeFileSync(path.join(conn, 'connection.json'), JSON.stringify({ name: 'Own', platform: 'slack', bot: id, shared: false, createdAt: new Date().toISOString() }))
+    await kit.restart()
+    const e2 = await locked('connections', () => err(() => del(`/bots/${id}`)))
+    ok(/couldn't be deleted.*It's paused now/.test(e2?.text) && read(`bots/${id}/bot.json`) && read(`bots/${id}/instructions.md`) && !(await bin()).length, 'a bot whose connection can\'t be: it says so, and that it\'s paused, and it\'s all there', [e2, await bin()])
+    await del(`/bots/${id}`)
+    await app('/trash/delete', { all: true })
+  })
+  if (process.platform !== 'win32') await part('Restored, and its folder in Recently Deleted can\'t go yet', async () => {
+    const b = await app('/bots', { name: 'Porter Three', description: 'Answers' }), id = b.id || b.bot?.id
+    const r = await del(`/bots/${id}`)
+    const back = await locked('.trash', () => app('/trash/restore', { ids: [r.kept] }))
+    await app(`/bots/${id}/settings`, { description: 'Changed since' })
+    ok(back.done?.length === 1 && !back.failed.length && !(await bin()).length, 'restored, with what\'s left of it stuck: it says it\'s back, and isn\'t listed', back)
+    await kit.crash(() => {})
+    ok(JSON.parse(read(`bots/${id}/bot.json`)).description === 'Changed since' && await until(() => !fs.existsSync(path.join(D, '.trash', r.kept)), 8000, 100), 'the next start doesn\'t restore it again over what you changed since: it clears it', read(`bots/${id}/bot.json`))
+    await del(`/bots/${id}`)
+  })
+  if (process.platform !== 'win32') await part('Restored in two tries, with its name taken', async () => {
+    const r = await del((await made.board('Floor plan')).path)
+    const now = await made.board('Floor plan'), has = now.live()
+    const no = await locked('boards/.versions', () => app('/trash/restore', { ids: [r.kept] }))
+    const yes = await app('/trash/restore', { ids: [r.kept] })
+    ok(no.failed?.length === 1 && yes.done?.[0]?.board === 'Floor plan 2' && now.live() === has && read('boards/.versions/Floor plan 2/index.json'), 'a whiteboard restored at the second try: beside the new one, whose versions stay', [no, yes, fs.readdirSync(path.join(D, 'boards', '.versions'))])
+  })
+  // (It couldn't be written that it was done.)
+  await part('Deleted, and a new one with its id made before the next start', async () => {
+    const one = await made.routine('Morning look')
+    const r = await del(one.path)
+    const two = await made.routine('Morning look')
+    const f = path.join(D, '.trash', r.kept, 'entry.json')
+    const def = JSON.parse(read('routines.json')).routines.find((y) => y.name === 'Morning look')
+    // (Made at another moment than the first, as a new one is.)
+    await kit.crash(() => { fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), state: 'going' })) })
+    ok(one.id === two.id && await until(() => JSON.parse(fs.readFileSync(f, 'utf8')).state === 'in', 8000, 100) && JSON.stringify(JSON.parse(read('routines.json')).routines.find((y) => y.id === two.id)) === JSON.stringify(def), 'the next start doesn\'t delete a new routine that has the deleted one\'s id', [one.id, two.id, def])
+    await app('/trash/delete', { all: true })
+  })
+
+  await part('A routine every few weeks', async () => {
+    // Every two weeks, set last week: this week isn't its week, next week is.
+    const x = await made.routine('Every other week')
+    const set = (y) => { const all = JSON.parse(read('routines.json')); Object.assign(all.routines.find((z) => z.id === x.id), y); fs.writeFileSync(path.join(D, 'routines.json'), JSON.stringify(all)) }
+    const day = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()]
+    await api(`/routines/${x.id}`, { schedule: `every 2 weeks on ${day} at 8:00` }, 'PATCH')
+    await kit.crash(() => set({ since: new Date(Date.now() - 7 * 864e5).toISOString() }))
+    const next = async () => { const y = (await pick('/routines', 'routines')).find((z) => z.id === x.id); return (y?.upcoming || y?.next || []).slice(0, 3).join() }
+    const n1 = await next()
+    const r = await del(x.path)
+    await app('/trash/restore', { ids: [r.kept] })
+    ok(n1 && n1 === await next(), 'a routine that runs every two weeks goes on with the weeks it had', [n1, await next()])
+    await del(x.path)
+  })
+  await part('Two ideas you wrote by hand, alike', async () => {
+    const before = read('ideas.md')
+    const text = '# Ideas\n\n- [ ] Call Dana\n- [ ] Buy milk\n- [ ] Call Dana\n'
+    fs.writeFileSync(path.join(D, 'ideas.md'), text)
+    const dana = async () => (await pick('/ideas', 'items')).filter((y) => y.text === 'Call Dana')
+    const a = await del(`/ideas/${(await dana())[1].id}`)
+    await app('/trash/restore', { ids: [a.kept] })
+    ok(read('ideas.md') === text, 'one of two ideas alike comes back, where it was', read('ideas.md'))
+    const c = await del(`/ideas/${(await dana())[0].id}`), d = await del(`/ideas/${(await dana())[0].id}`)
+    await app('/trash/restore', { ids: [c.kept] }); await app('/trash/restore', { ids: [d.kept] })
+    ok((await dana()).length === 2, 'and both do, whichever is first', read('ideas.md'))
+    fs.writeFileSync(path.join(D, 'ideas.md'), before)
+  })
+  await part('Many cleared at once', async () => {
+    const keys = []
+    for (let i = 0; i < 60; i++) keys.push((await app('/needs-you/clear', { id: `made-up-${i}` })).undo)
+    const failed = []
+    for (const key of keys) { const e = await err(() => app('/undo', { key })); if (e) failed.push(e.text) }
+    ok(keys.every(Boolean) && !failed.length, 'sixty cleared at once all come back', failed.length)
+    await app('/trash/delete', { all: true })
   })
 
   await part('Memory notes, with a trash of their own', async () => {
@@ -315,7 +434,7 @@ try {
     ok(await saidNote(p, /Checkout flow is back\./) && read('boards/Checkout flow.excalidraw'), 'Restore there: the whiteboard is back')
     await p.locator('.rd-row', { hasText: 'Atlas' }).locator('.btn').click()
     ok(await saidNote(p, /Atlas is back, paused\. Connect it again in its Settings, then press Resume\./), 'and the bot: back, paused, and what to do next', await note(p).innerText().catch(() => null))
-    ok(JSON.parse(read('bots/b1/bot.json')).paused === true && !own().length, 'paused, with no tokens')
+    ok(JSON.parse(read('bots/b1/bot.json')).paused === true && own().length === 1 && !own().some((c) => read(`connections/${c}/slack.json`)), 'paused, on a connection of its own with no tokens', own())
     await noteIn(p); await shot(p, `${tag}undo-rest-bot`)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()

@@ -109,6 +109,9 @@ export function add(paneId, text, { now = false, cid = null, pick = false, asks 
   return item
 }
 
+// Whose line it is: the agent's, in its own herdr session.
+export const lineOf = (paneId) => paneKey(paneId)
+
 // Where a held message is in its agent's line (1: it goes next), or null once it's gone.
 export function placeOf(paneId, id) {
   const i = (q[paneKey(paneId)] || []).findIndex((x) => x.id === id)
@@ -130,12 +133,14 @@ export function remove(paneId, id) {
   q[k] = q[k].filter((x) => x.id !== id)
   if (!q[k].length) delete q[k]
   save()
-  return { it, n }
+  return { it, n, k }
 }
-// Back where it was in the line, as it was (Undo): not in a line that isn't there any more.
-export function putBack(paneId, { it, n }) {
+// Back where it was in the line, as it was (Undo): not in a line that isn't there any more, nor in the one
+// of an agent in another herdr session, whose panes have the same names (k: whose line it was).
+export function putBack(paneId, { it, n, k: was }) {
   ours()
   const k = paneKey(paneId)
+  if (k !== was) throw Object.assign(new Error('That agent is in another herdr session. Go back to that one, then undo.'), { status: 409, code: 'elsewhere' })
   if ((q[k] || []).some((x) => x.id === it.id)) return
   q[k] = [...(q[k] || [])]
   // (Behind one that's going to the agent now.)

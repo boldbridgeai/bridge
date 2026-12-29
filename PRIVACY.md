@@ -465,7 +465,7 @@ settings and instructions are in the same folder, `~/.bridge-ai/bots/<bot>/`. De
 its settings, its instructions and its own connections' tokens (a shared connection stays, for your
 other bots), and keeps its record, to look at and export in Settings › Bots, until the time it's kept
 for runs out. Its settings, instructions and memory (never its tokens) wait in Recently Deleted for 30
-days, unless you take them out of there sooner; restored, it's paused until you connect it again. If you also delete its activity history, its record keeps only that it was deleted,
+days, unless you take them out of there sooner; restored, it's paused until you connect it again. If you also delete its activity history, then or later, what people said to it goes from Recently Deleted too and its record keeps only that it was deleted,
 when and by whom. An app stays in Slack until you delete it there; so does a bot's own app after you
 move it to the shared connection, which deletes its tokens here.
 

@@ -1,10 +1,10 @@
 // Undo for what isn't deleted, so not in Recently Deleted (trash.js): a name taken out of a list, a
 // day's plan cleared, a message taken back before it went. How to put it back is held here, in memory,
-// for whoever did it: the answer to what they did carries a key, good once, for an hour, the last 50.
+// for whoever did it: the answer to what they did carries a key, good once, for an hour, the last thousand.
 // So a page undoes its own, and nobody anyone else's. Bridge AI started again has none.
 import { randomUUID } from 'node:crypto'
 
-const MOST = 50
+const MOST = 1000 // (a list cleared all at once has a key for each)
 const GOOD_MS = 3600e3
 const held = new Map() // key -> { back, at }
 

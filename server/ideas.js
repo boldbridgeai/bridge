@@ -77,11 +77,16 @@ export function update(id, patch) {
 }
 
 // Deleted: its line, to Recently Deleted (trash.js), and back where it was. -> { kept }
+// (A line you wrote yourself may be there twice, alike. How many there were, same, says whether this one
+// is out yet; how many there are as it's put back, had, whether it's in.)
+const alike = (lines, line) => lines.filter((l) => l === line).length
 const keep = trash.records('idea', {
-  out: ({ line }) => { const { lines } = parse(); const i = lines.indexOf(line); if (i >= 0) { lines.splice(i, 1); save(lines) } },
-  back: ({ line, n }) => {
+  out: ({ line, n, same }) => { const { lines } = parse(); if (alike(lines, line) >= same) { lines.splice(lines[n] === line ? n : lines.indexOf(line), 1); save(lines) } },
+  back: ({ line, n, same, had = null }, e) => {
     const { lines } = parse()
-    if (!lines.includes(line)) {
+    const failed = e.state === 'going' // (not put back: it couldn't be deleted)
+    if (!failed && had == null) trash.note(e.id, { had: had = alike(lines, line) })
+    if (alike(lines, line) < (failed ? same : had + 1)) {
       if (!fs.existsSync(FILE)) lines.push(...HEADER.split('\n'))
       // (Among the ideas, never above the intro: the list may be shorter or longer than it was.)
       const first = lines.findIndex((l) => LINE.test(l))
@@ -95,5 +100,5 @@ export async function remove(id) {
   const { lines, items } = parse()
   const it = items.find((x) => x.id === id)
   if (!it) throw Object.assign(new Error('No such idea'), { status: 404 })
-  return { kept: await keep(it.text, { line: lines[it.line], n: it.line }) }
+  return { kept: await keep(it.text, { line: lines[it.line], n: it.line, same: alike(lines, lines[it.line]) }) }
 }

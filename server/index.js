@@ -3253,7 +3253,7 @@ app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => {
   // its menu says it wasn't sent, and is where to pick it again.)
   if ('asks' in was.it || was.it.pick) return { ok: true }
   return undoable({ ok: true }, async () => {
-    if (!(await fleetView())?.agents.some((a) => a.paneId === pane)) throw new Error('That agent is closed.')
+    if (queue.lineOf(pane) === was.k && !(await fleetView())?.agents.some((a) => a.paneId === pane)) throw new Error('That agent is closed.')
     queue.putBack(pane, was)
     pushFleet()
   })
@@ -5164,7 +5164,7 @@ const trashIds = (req) => [...new Set([].concat(req.body?.ids || []).map(String)
 // (Undo where it was deleted, a browser tab too: trash.js withUndo.)
 const { withUndo } = trash
 const byUndo = (req) => trash.hasKeys(trashIds(req), req.body?.keys)
-app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), async (id) => { const r = await trash.restore(id); if (r.dictation) toMemory({ kept: true, id: r.dictation }); return r }) }))
+app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), async (id) => { const r = await trash.restore(id, changedBy(req)); if (r.dictation) toMemory({ kept: true, id: r.dictation }); return r }) }))
 // What isn't deleted, put back by the key its answer had (undoonce.js): whoever did it, that one thing.
 app.post('/api/undo', wrap((req) => undoOnce(req.body?.key)))
 app.post('/api/trash/delete', wrap(async (req) => {
@@ -8285,7 +8285,7 @@ app.post('/api/home-widgets', featureOff('home'), wrap(async (req) => {
 const keepWidget = trash.records('widget', {
   out: async ({ widget, routine }) => {
     widgets.remove(widget.id)
-    if (routine) await routines.remove(routine.id, { keeps: false })
+    if (routine) routines.takeOut(routine)
     homeList.dropTile(`w:${widget.id}`)
   },
   back: ({ widget, routine, tiles }) => {
@@ -10327,11 +10327,11 @@ const connectBot = (id, { anew = false } = {}) => { // (anew: one deleted, put b
 // A bot's connection on one platform, through its channel; for the routes that set a bot's own
 // connection's tokens (one is made for it, named as it is, when it has none of its own).
 const partOf = (id, p) => connectBot(id).parts?.[p] || null
-const ownPartOf = (b, p) => {
+const ownPartOf = (b, p, who = { by: botOwnerName() }) => {
   if (!conns.ownOf(b.id, p)) {
     const had = conns.of(b.id, p)
     const c = conns.create({ platform: p, name: b.name, bot: b.id, owner: had?.owner || (p === 'slack' ? b.owner : b.owners?.[p]) || null, teamsPort: p === 'teams' ? freeTeamsPort() : null })
-    desk.record(b.id, 'settings.changed', { setting: 'connection', old: had ? { [p]: had.name } : null, new: { [p]: c.name, own: true }, by: botOwnerName() })
+    desk.record(b.id, 'settings.changed', { setting: 'connection', old: had ? { [p]: had.name } : null, new: { [p]: c.name, own: true }, ...who })
   }
   return partOf(b.id, p)
 }
@@ -11679,12 +11679,16 @@ app.get('/api/bots/:id/people', botsGuard, wrapBot(async (req) => ({ people: awa
 // look at and export under its name, until the time it's kept for runs out; with history=1, its
 // activity history is deleted too, the record keeping only that it was. What it was set up as waits in
 // Recently Deleted (trash.js), never a token: put back, one with connections of its own is paused, for
-// you to connect it again.
-function botGone({ id, history, device }) {
-  if (!botsStore.get(id)) return
-  desk.channel(id)?.forget()
-  desk.remove(id, { history, device })
-  botsStore.remove(id)
+// you to connect it again: with a connection of its own there still, empty, never on your shared one
+// instead (moving it there is a person's to do: /move).
+function botGone({ id, history, device, files }) {
+  const b = botsStore.get(id)
+  if (b && files && (b.createdAt || null) !== (JSON.parse(files['bot.json']).createdAt || null)) return // (another one, with its id since)
+  if (b) {
+    desk.channel(id)?.forget()
+    desk.remove(id, { history, device })
+    botsStore.remove(id)
+  }
   // (Its own connections go with it; the shared ones stay, for the other bots.)
   for (const c of conns.list().filter((x) => x.bot === id)) { hubs.drop(c.id); conns.remove(c.id) }
   hubs.sync()
@@ -11692,14 +11696,15 @@ function botGone({ id, history, device }) {
 }
 const keepBot = trash.records('bot', {
   out: botGone,
-  back: ({ id, files, own }) => {
+  back: ({ id, files, own }, e, dir, who = { by: 'Bridge AI' }) => {
     const at = botsStore.putBack(id, files, own.length ? { paused: true } : {})
     connectBot(at, { anew: true })
-    desk.record(at, 'settings.changed', { setting: 'deleted', old: 'yes', new: 'no', by: botOwnerName() })
+    desk.record(at, 'settings.changed', { setting: 'deleted', old: 'yes', new: 'no', ...who })
+    for (const p of own) ownPartOf(botsStore.get(at), p, who)
     hubs.sync()
     desk.sync()
     pushFleet()
-    return { bot: at, ...(own.length ? { connect: own } : {}) }
+    return { bot: at, ...(own.length ? { connect: own, ...(e.state === 'going' ? { says: 'It\'s paused now: see to its connection in its Settings, then press Resume.' } : {}) } : {}) }
   },
   view: (e) => (e.data.own.length ? { connect: e.data.own } : {}),
 })
@@ -11716,6 +11721,8 @@ app.delete('/api/bots/:id', botsGuard, wrapBot(async (req) => {
 app.delete('/api/bots/:id/history', botsGuard, wrapBot(async (req) => {
   const d = botsStore.deletedOf(req.params.id)
   if (!d || !desk.has(d.id)) throw Object.assign(new Error('No such deleted bot'), { status: 404 })
+  // (Each person's running context, which waits with it in Recently Deleted, first: it can't come back.)
+  for (const e of trash.waiting('bot')) if (e.data.id === d.id && e.data.files['people.json']) { const files = { ...e.data.files }; delete files['people.json']; trash.note(e.id, { files }) }
   desk.forget(d.id, { device: deviceOfReq(req) })
   return { ok: true }
 }))
@@ -11933,7 +11940,7 @@ app.delete('/api/bots/:id/memory/:mid', botsGuard, wrapBot(async (req) => {
 // (One kept: to Recently Deleted, and back in that bot's memory.)
 const keepBotMemory = trash.records('botmemory', {
   out: ({ bot, item, device }) => { if (botsStore.get(bot) && desk.memory.list(bot).some((x) => x.id === item.id)) desk.memory.remove(bot, item.id, { device }) },
-  back: ({ bot, item, n }) => { if (!botsStore.get(bot)) throw Object.assign(new Error('Its bot isn\'t here any more. Restore the bot first.'), { status: 409 }); desk.memory.putBack(bot, item, n); return { bot } },
+  back: ({ bot, item, n }, e, dir, who = { by: 'Bridge AI' }) => { if (!botsStore.get(bot)) throw Object.assign(new Error('Its bot isn\'t here any more. Restore the bot first.'), { status: 409 }); desk.memory.putBack(bot, item, n, who); return { bot } },
   view: (e) => ({ of: e.data.of }),
 })
 // Try It: a question asked here as someone who may ask, answered the whole way but to Slack.

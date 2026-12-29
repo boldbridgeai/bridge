@@ -268,5 +268,21 @@ for (const footer of ['GPT-6.3-Astra low · Context 3% used · ~/shop', '~/shop 
   ok(/one at a time/.test(r || '') && !t.events.length, 'a model and a level together, for one that changes them apart, is refused rather than half done', r)
 }
 
+// ---------- Undo of a message taken back, in another herdr session ----------
+// (Each session has a w1:p1, another agent's.)
+{
+  const scope = await import('../../server/scope.js')
+  scope.useSessions(() => 'work')
+  const was = queue.remove('w1:p1', queue.add('w1:p1', 'Only for the work agent').id)
+  scope.useSessions(() => 'home')
+  const why = (() => { try { queue.putBack('w1:p1', was); return null } catch (e) { return e } })()
+  ok(why?.code === 'elsewhere' && !(queue.all()['w1:p1'] || []).length, 'not put back in the line of the agent that has its pane\'s name in another session, and it says which', [why?.message, queue.all()['w1:p1']])
+  scope.useSessions(() => 'work')
+  queue.putBack('w1:p1', was)
+  ok(queue.all()['w1:p1']?.[0]?.text === 'Only for the work agent', 'and back in its own once that one shows', queue.all()['w1:p1'])
+  clear('w1:p1')
+  scope.useSessions(() => null)
+}
+
 fs.rmSync(scratch, { recursive: true, force: true })
 process.exit(done().fail ? 1 : 0)

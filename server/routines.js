@@ -422,19 +422,26 @@ export function observe(agents = [], { said = () => null } = {}) {
   if (changed) { writeLog(log); invalidate() }
 }
 
-const takeOut = (id) => { writeDefs(readDefs().filter((d) => d.id !== id)); invalidate() }
+// (That one, not another made since under its id, which comes from its name.)
+export function takeOut(def) {
+  const defs = readDefs()
+  const d = defs.find((x) => x.id === def.id)
+  if (d && JSON.stringify(d) === JSON.stringify(def)) { writeDefs(defs.filter((x) => x !== d)); invalidate() }
+}
 // Deleted: to Recently Deleted (trash.js), its runs so far left in the log under its id. Back: from now
 // on, so none of the times that came meanwhile runs late, and under another id when a new one has its.
+// From now on is from its next time, which one that runs every few days or weeks goes on counting from.
 const keep = trash.records('routine', {
-  out: ({ def }) => takeOut(def.id),
+  out: ({ def }) => takeOut(def),
   back: ({ def, n }) => ({ routine: putBack(def, n) }),
 })
+const fromNext = (def) => (next(scheduleOf(def), { since: def.since, n: 1 })[0] || new Date()).toISOString()
 export function putBack(def, n = -1) {
   const defs = readDefs()
   let id = def.id
   if (defs.some((d) => d.id === id && d.name === def.name && d.command === def.command)) return id // (back already)
   while (defs.some((d) => d.id === id)) id += '-2'
-  writeDefs(trash.putBackIn(defs, { ...def, id, ...(def.auto ? { since: new Date().toISOString() } : {}) }, n))
+  writeDefs(trash.putBackIn(defs, { ...def, id, ...(def.auto ? { since: fromNext(def) } : {}) }, n))
   invalidate()
   return id
 }
@@ -442,7 +449,8 @@ export function putBack(def, n = -1) {
 export async function remove(id, { keeps = true } = {}) {
   const defs = readDefs()
   const def = defs.find((d) => d.id === id)
-  if (!def || !keeps) { takeOut(id); return {} }
+  if (!def) return {}
+  if (!keeps) { takeOut(def); return {} }
   return { kept: await keep(def.name, { def, n: defs.indexOf(def) }) }
 }
 

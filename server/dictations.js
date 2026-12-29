@@ -276,9 +276,10 @@ export async function remove(id, { now = false } = {}) {
   } finally { leaving.delete(rec.id) }
 }
 // Put back by a page or a phone on an earlier version, which gives what it was told of it: the one
-// deleted a moment ago, with its recording, else its words.
+// deleted a moment ago, with its recording, else its words. (By its words, not only its id: whoever
+// hasn't got them isn't given them, nor its recording.)
 export async function putBack(rec) {
-  const e = trash.waiting('dictation').find((x) => x.data.rec.id === rec?.id && Date.now() - Date.parse(x.at) < 60_000)
+  const e = trash.waiting('dictation').find((x) => x.data.rec.id === rec?.id && x.data.rec.text === rec.text && Date.now() - Date.parse(x.at) < 60_000)
   if (!e) return add(rec, { restore: true })
   await trash.restore(e.id)
   return { kept: true, id: rec.id }

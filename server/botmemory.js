@@ -115,8 +115,16 @@ export function makeMemory(dir) {
   return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, putBack, forgetPerson, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
 }
 
-// And out of Recently Deleted: what a bot remembered of them that you had deleted.
-export const forgetDeleted = (bot, person) => { for (const e of waiting('botmemory')) if (e.data.bot === bot && e.data.item.kind === 'person' && e.data.item.of === String(person)) purge(e.id).catch(() => {}) }
+// And out of Recently Deleted: what a bot remembered of them that you had deleted. -> how many went, and
+// how many couldn't (left).
+export async function forgetDeleted(bot, person) {
+  const out = { gone: 0, left: 0 }
+  for (const e of waiting('botmemory')) {
+    if (e.data.bot !== bot || e.data.item.kind !== 'person' || e.data.item.of !== String(person)) continue
+    try { await purge(e.id); out.gone++ } catch { out.left++ }
+  }
+  return out
+}
 
 // ---------- In To Keep (3.30.0, BR-300) ----------
 // A bot's proposed items listed in Memory's To Keep beside project and role memory (projmemory.js

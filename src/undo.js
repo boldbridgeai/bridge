@@ -37,7 +37,7 @@ const undoStep = (step) => turn(async () => {
     if (s.redo) undone = [...undone, s].slice(-MOST)
     say(typeof said === 'string' ? said : s.back, null, { ms: 5000 })
   } catch (e) {
-    if (e.noAnswer) done = [...done, s] // (not heard: still there to try again)
+    if (e.noAnswer || e.code === 'elsewhere') done = [...done, s] // (not heard, or not from here: still there to try again)
     say(t("Couldn't undo it: {why}", { why: e.message }))
   }
 })
