@@ -699,10 +699,11 @@ export async function press(btn, o = {}) {
 }
 
 // The browser (Playwright's Chromium unless BRIDGE_TEST_BROWSER says webkit), with a fake mic.
-export async function browser() {
+// args: more of Chromium's own switches.
+export async function browser({ args = [] } = {}) {
   const pw = await import('playwright-core')
   const which = process.env.BRIDGE_TEST_BROWSER === 'webkit' ? 'webkit' : 'chromium'
-  const b = await pw[which].launch(which === 'chromium' ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } : {})
+  const b = await pw[which].launch(which === 'chromium' ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...args] } : {})
   // Each context it opens is let in to every kit (above), and its pages note what they listen for
   // (listening, below).
   const open = b.newContext.bind(b)

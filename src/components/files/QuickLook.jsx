@@ -5,6 +5,7 @@
 // download. On another of your computers too, through the link to it (base).
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import PageFrame from '../PageFrame.jsx'
 import Icon from '../Icon.jsx'
 import { t } from '../../i18n/index.js'
 import { Code, Markdown, HtmlView } from '../Files.jsx'
@@ -84,7 +85,7 @@ export default function QuickLook({ base, root, entry, at, count, cloud, glyph =
               : <Code text={f.text} ext={ext.slice(1) || f.name.toLowerCase()} />)}
           {f?.truncated && <p className="muted small pad">{t('Showing the first 1 MB.')}</p>}
           {f?.kind === 'image' && <PictureView f={f} src={raw} />}
-          {f?.kind === 'pdf' && <iframe className="pdf-view" src={raw} title={f.name} />}
+          {f?.kind === 'pdf' && <PageFrame className="pdf-view" src={raw} title={f.name} />}
           {(f?.kind === 'video' || f?.kind === 'audio') && <MediaView f={f} src={raw} />}
           {f?.kind === 'office' && <OfficeView pane={root} f={f} base={base} />}
           {f?.kind === 'binary' && <OtherFile f={f} src={raw} />}

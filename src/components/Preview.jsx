@@ -6,6 +6,7 @@
 // An agent on another of your computers serves its app on that computer's localhost, never this
 // one's: its app is shown through the link (Remote Screen and Preview, server/devpreview.js).
 import { useEffect, useRef, useState } from 'react'
+import PageFrame from './PageFrame.jsx'
 import Icon from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, hostApi, usePoll, viaRelay, machineId, BASE } from '../api.js'
@@ -117,15 +118,21 @@ export default function PreviewView({ agent, onSendToAgent }) {
   const openTab = (id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } }))
   const go = (e) => { e.preventDefault(); setShown(address.trim() || '/'); setReload((k) => k + 1) }
   const bodyRef = useRef(null)
+  const paneNow = useRef(pane)
+  useEffect(() => { paneNow.current = pane }, [pane])
   const sendPicture = async () => {
     setBusy('picture'); setMsg(null)
     try {
-      const blob = await capture(bodyRef.current)
+      const el = bodyRef.current
+      const blob = await capture(el)
+      // (Gone to another agent before it was taken: it may show that one's.)
+      if (!el.isConnected || paneNow.current !== pane) throw new Error(t('You went to another agent before the picture was taken, so it wasn\'t added.'))
       const name = `preview-${current.port}.png`
       const res = await fetch(`${BASE}/api/upload?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: blob })
       const up = await res.json()
       if (!res.ok) throw new Error(up.error || t('Upload failed'))
-      onSendToAgent({ text: `In the app at ${urlOf(current.port, shown)}: `, files: [{ name, path: up.path, image: true, size: blob.size, preview: `${BASE}/api/upload/raw?path=${encodeURIComponent(up.path)}` }] })
+      // (To this agent, also when another is on screen by now.)
+      onSendToAgent({ pane, text: `In the app at ${urlOf(current.port, shown)}: `, files: [{ name, path: up.path, image: true, size: blob.size, preview: `${BASE}/api/upload/raw?path=${encodeURIComponent(up.path)}` }] })
     } catch (e) { if (e?.name !== 'NotAllowedError') setMsg({ text: e.message, bad: true }) } finally { setBusy(null) }
   }
 
@@ -237,7 +244,4 @@ function Granted({ port, name, onOpen, children }) {
 // popups and downloads), but can't send Bridge AI's page anywhere: no top navigation (the desktop app
 // refuses one from a frame too: desktop/main.js).
 const FRAME_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads allow-pointer-lock allow-presentation'
-function Frame({ src, title }) {
-  const ref = useRef(null)
-  return <iframe ref={ref} className="preview-frame" src={src} title={title} sandbox={FRAME_SANDBOX} allow="clipboard-read; clipboard-write; fullscreen" />
-}
+const Frame = ({ src, title }) => <PageFrame className="preview-frame" src={src} title={title} sandbox={FRAME_SANDBOX} allow="clipboard-read; clipboard-write; fullscreen" />
