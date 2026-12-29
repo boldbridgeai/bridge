@@ -5,10 +5,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { adapter } from './agents.js'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { current as sentBy, spokenNow, mine, keeps } from './runtime/origin.js'
-import { boxUp } from './promptsafe.js'
+import { boxUp, readsBox } from './promptsafe.js'
+import { asking } from './asking.js'
 import { hasScreen } from '../shared/remote.js'
 
 const FILE = cacheFile('queue.json')
@@ -177,9 +179,12 @@ export function edit(paneId, id, { text, editing, now, asks = false } = {}) {
 // eslint-disable-next-line no-control-regex
 const plain = (ansi) => String(ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '')
 const MODAL = /(enter to (continue|confirm|select|submit)|esc to (cancel|go back|exit|close)|do you want to|\(y\/n\)|\[y\/n\]|press enter|❯\s*\d+\.|to change · |allow .* \?|trust this folder)/i
+const PANEL = /esc to (cancel|go back|exit|close)|press enter|to change · /i
 export function looksBusy(screen, kind = null) {
   // (Its input box showing: those words are its reply's, "Do you want to keep it?", not a dialog's.)
   if (kind && boxUp(kind, screen)) return false
+  // (One whose box Bridge AI can't read: as its state is read, asking.js, and what only a panel says.)
+  if (kind && !readsBox(kind) && adapter(kind).prompt !== 'screen') return asking(kind, screen) || PANEL.test(plain(screen).split('\n').filter((l) => l.trim()).slice(-14).join('\n'))
   const tail = plain(screen).split('\n').filter((l) => l.trim()).slice(-14).join('\n')
   return MODAL.test(tail)
 }

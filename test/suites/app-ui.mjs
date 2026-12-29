@@ -261,7 +261,8 @@ try {
       },
     })
     await p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
-    ok(!!(await until(() => turned.some((f) => /^Settings-/.test(f)), 10000, 100)), 'out of reach: the views it fetches ahead don\'t come', turned)
+    // (It stops at the first that doesn't come, for a while: New Agent, which the page itself asks for too.)
+    ok(!!(await until(() => turned.some((f) => /^Settings-/.test(f)) || turned.filter((f) => /^NewAgent-/.test(f)).length > 1, 10000, 100)), 'out of reach: the views it fetches ahead don\'t come', turned)
     cut = false
     await p.locator('button[aria-label="Settings"]').first().click()
     // (A stylesheet that failed has no rules to read: WebKit and Chromium refuse to, as from elsewhere.)

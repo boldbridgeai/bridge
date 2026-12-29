@@ -7,7 +7,7 @@
 import { adapter, caps } from './agents.js'
 import { isLocal } from './localhome.js'
 import { stateOf } from './localgate.js'
-import { promptUp } from '../src/components/questionParse.js'
+import { asking } from './asking.js'
 
 // eslint-disable-next-line no-control-regex
 const plain = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '').replace(/\r/g, '')
@@ -127,7 +127,15 @@ export class NotAtPrompt extends Error {
   constructor(reason) { super(`Not sent yet: ${reason} in the agent`); this.reason = reason; this.code = 'not_at_prompt' }
 }
 
-// Only agents whose input box Bridge can read (caps.inputBox) are checked; others are sent to as is.
+// Why a message is held while its agent waits on an answer (src: ModelChip.jsx heldWhy says it in your
+// language), and whether it does: its state, or the runtime's own where Codex's log has a question of
+// its own (asks.js), whose answer is a message like any other.
+export const WAITS = 'a question is waiting for your answer'
+export const atQuestion = (agent) => (agent?.asking ? agent.asking.status : agent?.status) === 'blocked'
+
+// Every agent is looked at before anything is typed in: its input box where Bridge AI can read it
+// (caps.inputBox), else whether a question is up (asking.js). One that waits on an answer, or whose
+// screen can't be read, gets nothing: its Enter could be a yes.
 // keep: what's already typed in the box is never cleared to make room (a model menu's pick, which
 // isn't worth anyone's half-typed message): held instead (NotAtPrompt).
 const DRAFT = 'there\'s something typed in its box'
@@ -140,16 +148,9 @@ export async function promptSafe(rt, paneId, text, agent, { keep = false, held =
   if (isLocal(agent?.accountId) && !stateOf(paneId)) throw new AgentGone(adapter(agent.kind).label, 'has to be started again')
   let cleared = null
   let screen = null
-  // One whose questions are read from its screen (agents.js prompt: Antigravity CLI): never pasted
-  // into, nor Enter pressed on, a question or prompt that's up; held instead (typeIn looks again
-  // just before its Enter).
-  if (adapter(agent?.kind).prompt === 'screen') {
-    let s = null
-    try { s = await rt.read(paneId, 60) } catch { /* couldn't read it: sent as before */ }
-    if (s != null && promptUp(s)) throw new NotAtPrompt('a question is waiting for your answer')
-  }
+  if (atQuestion(agent)) throw new NotAtPrompt(WAITS)
   if (!agent || caps(agent.kind).inputBox) {
-    try { screen = await rt.read(paneId, 30) } catch { /* couldn't read the screen: send as before */ }
+    try { screen = await rt.read(paneId, 30) } catch { /* couldn't read the screen: typeIn looks again */ }
   }
   if (screen != null) {
     let left = draftIn(screen)
@@ -227,14 +228,24 @@ export class NotTaken extends Error {
   }
 }
 
+// What a held try left in a box that can't be read: how much, by terminal.
+const over = new Map()
+// Nothing on its screen waits on an answer, or it's held. A screen that can't be read counts as one.
+async function noQuestion(rt, paneId, kind, why) {
+  let s = null
+  try { s = await rt.read(paneId, 60) } catch { /* said below */ }
+  if (s == null) throw new NotAtPrompt('its screen can\'t be read just now')
+  if (asking(kind, s)) throw new NotAtPrompt(why)
+}
+
 // The message typed in and sent the way its agent takes one (agents.js submit). With a box Bridge
 // can read, it's looked at after Enter until the message has gone. Still there, Enter once more (it
 // came while the agent counted it part of the paste); still there then, NotTaken. With shown, Enter
 // waits until the message shows in the box (sooner, the agent can take it as part of the paste), and
 // isn't pressed when the box stayed empty: the paste went nowhere, or to whatever opened over the
-// box, which Enter would answer. { taken: true } once it's seen in the box and then leaving it. A box
-// that can't be seen (something covers it, or no reader): sent as before, and no more is said.
-export async function typeIn(rt, paneId, text, agent) {
+// box, which Enter would answer. { taken: true } once it's seen in the box and then leaving it. With no
+// reader, it's only seen that no question is up, and no more is said. tell: false: not told of (onTyped).
+export async function typeIn(rt, paneId, text, agent, { tell = true } = {}) {
   // An agent whose box Bridge AI can read (Claude Code's, Codex's): typed into only while its box
   // shows. Whatever covers it (an approval, a question, its own list) would take the paste, and
   // Enter would answer it ("Yes, proceed"), so it's held instead (NotAtPrompt: the queue sends it
@@ -243,36 +254,43 @@ export async function typeIn(rt, paneId, text, agent) {
   const how = adapter(agent?.kind).submit || {}
   const read = BOX[how.box]
   const look = async () => { try { return read(await rt.read(paneId, 40)) } catch { return null } }
-  // (Its questions read from its screen: pasted, then looked at again just before Enter, which a
-  // question that came up meanwhile would take as its answer.)
-  if (!read && adapter(agent?.kind).prompt === 'screen') {
-    await rt.prompt(paneId, text, { ...how, enter: false })
-    await sleep(how.enterAfter ?? 120)
-    let s = null
-    try { s = await rt.read(paneId, 60) } catch { /* couldn't read it: as before */ }
-    if (s != null && promptUp(s)) throw new NotAtPrompt('a question came up for your answer')
-    const entered = Date.now()
-    await rt.input(paneId, [{ keys: ['enter'] }])
-    told(paneId, text, agent, entered)
+  // One whose box can't be read: looked at right before it's pasted, and again right before Enter,
+  // which a question that came up meanwhile would take as its answer. Then it's held, and what was
+  // pasted is taken out of its box again before the next message (over).
+  if (!read) {
+    await noQuestion(rt, paneId, agent?.kind, WAITS)
+    const had = over.get(paneId)
+    if (had) { over.delete(paneId); await rt.input(paneId, [{ keys: Array(Math.min(had + 4, 20000)).fill('backspace') }]); await sleep(100) }
+    let entered = Date.now()
+    // (herdr types it and presses Enter itself, and turns down an agent that waits: herdr.js prompt.)
+    const r = await rt.prompt(paneId, text, { ...how, enter: !!rt.pressesEnter?.(paneId) }).catch((e) => { throw e.code === 'agent_blocked' ? new NotAtPrompt(WAITS) : e })
+    if (!r?.entered) {
+      await sleep(how.enterAfter ?? 120)
+      try { await noQuestion(rt, paneId, agent?.kind, 'a question came up for your answer') } catch (e) { over.set(paneId, Array.from(text).length); throw e }
+      entered = Date.now()
+      await rt.input(paneId, [{ keys: ['enter'] }])
+    }
+    if (tell) told(paneId, text, agent, entered)
     return { ok: true }
   }
-  // (No reader: sent as it is. A box that can be read and isn't showing: held, never sent blind.)
-  if (!read) { const entered = Date.now(); await rt.prompt(paneId, text, how); told(paneId, text, agent, entered); return { ok: true } }
-  if ((await look()) === null) throw new NotAtPrompt('its input box isn\'t showing')
   const name = adapter(agent.kind).label
   const at = Date.now()
   let entered = at // (before its Enter, never after: its log can have it at once)
-  const r = await rt.prompt(paneId, text, { ...how, enter: !how.shown })
+  // (herdr presses Enter itself, and turns down an agent that waits, but for one with shown: herdr.js prompt.)
+  const r = await rt.prompt(paneId, text, { ...how, enter: !how.shown && !!rt.pressesEnter?.(paneId) })
   let seen = null
   if (!r?.entered) {
-    while (Date.now() - at < SHOW_MS && !(seen = await look())) await sleep(60)
-    if (seen === '') throw new NotTaken(name, false)
-    // Covered since it was pasted (an approval, a question): what covers it took the paste, and
-    // Enter would answer it. Held, never pressed.
-    if (seen === null) throw new NotAtPrompt('its input box isn\'t showing')
+    if (how.shown) {
+      while (Date.now() - at < SHOW_MS && !(seen = await look())) await sleep(60)
+      if (seen === '') throw new NotTaken(name, false)
+      // Covered since it was pasted (an approval, a question): what covers it took the paste, and
+      // Enter would answer it. Held, never pressed.
+      if (seen === null) throw new NotAtPrompt('its input box isn\'t showing')
+    }
     await sleep(Math.max(0, (how.enterAfter ?? 120) - (Date.now() - at)))
-    // Looked at once more just before Enter: one that came up in that wait would take it.
-    if ((await look()) === null) throw new NotAtPrompt('its input box isn\'t showing')
+    // Looked at once more just before Enter: one that came up in that wait would take it. (Longer than
+    // before it's pasted: it's in the box by now, and a repaint in pieces isn't something over it.)
+    if (!(await boxShows(rt, paneId, agent.kind, [0, 100, 200, 300, 500, 900]))) throw new NotAtPrompt('its input box isn\'t showing')
     entered = Date.now()
     await rt.input(paneId, [{ keys: ['enter'] }])
   }
@@ -285,7 +303,7 @@ export async function typeIn(rt, paneId, text, agent) {
       covered = left === null ? covered || Date.now() : 0
       if (left === '' || (covered && Date.now() - covered >= 600)) break
     }
-    if (!left) { told(paneId, text, agent, entered); return seen ? { ok: true, taken: true } : { ok: true } }
+    if (!left) { if (tell) told(paneId, text, agent, entered); return seen ? { ok: true, taken: true } : { ok: true } }
     if (again) throw new NotTaken(name, true)
     await rt.input(paneId, [{ keys: ['enter'] }])
   }
@@ -319,9 +337,9 @@ export async function emptied(rt, paneId, kind, n = 0) {
 // The same, of a screen already read (with its colours): its box is up, so what's above it is what
 // the agent said, not something waiting on you. A dialog or a menu is drawn in the box's place.
 export const boxUp = (kind, ansi) => { try { return readsBox(kind) && BOX[adapter(kind).submit.box](ansi) !== null } catch { return false } }
-async function boxShows(rt, paneId, kind) {
+async function boxShows(rt, paneId, kind, waits = [0, 150, 300]) {
   const read = BOX[adapter(kind).submit?.box]
-  for (const ms of [0, 150, 300]) {
+  for (const ms of waits) {
     if (ms) await sleep(ms)
     try { if (read(await rt.read(paneId, 40)) !== null) return true } catch { /* not read: looked at again */ }
   }

@@ -717,14 +717,15 @@ function DraftItem({ it, onDone, setNote }) {
   useEffect(() => { if (writes && it.write.diffCut && whole == null) more() }, [writes, it.write?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // (The same for a pull request's change, whose diff here may be only its start.)
   const [prDiff, setPrDiff] = useState(null)
+  const [prCut, setPrCut] = useState(false) // longer than Bridge AI keeps: never all of it, so not approved here
   useEffect(() => {
-    if (approve && change.diffCut && prDiff == null) onDevice(null, `/bots/questions/${encodeURIComponent(it.id)}/change`).then((r) => setPrDiff(r.diff || ''), (e) => setProblem(e.message))
+    if (approve && change.diffCut && prDiff == null) onDevice(null, `/bots/questions/${encodeURIComponent(it.id)}/change`).then((r) => { setPrDiff(r.diff || ''); setPrCut(!!r.cut) }, (e) => setProblem(e.message))
   }, [approve, it.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const diff = prDiff ?? change?.diff
   // (Approved only once all of what it changes has been on show, the change and the pull request both.)
   const [shownAll, setShownAll] = useState(null)
   const [writeShown, setWriteShown] = useState(null)
-  const unseen = (writes && ((it.write.diffCut && whole == null) || (!!it.write.diff && writeShown !== (whole ?? it.write.diff)))) || (approve && ((change.diffCut && prDiff == null) || (!!diff && shownAll !== diff)))
+  const unseen = (writes && ((it.write.diffCut && whole == null) || (!!it.write.diff && writeShown !== (whole ?? it.write.diff)))) || (approve && (prCut || (change.diffCut && prDiff == null) || (!!diff && shownAll !== diff)))
   const from = it.needsOwner ? t('Nothing could answer it: {why}. {name} was told it\'s passed on to you.', { why: it.why || '', name: who })
     : r?.to === 'agent' ? t('Answered by a read-only copy of {agent}\'s conversation.', { agent: r.name })
       : r?.to === 'throwaway' ? t('{bot} answered from what it knows: it reads no folders.', { bot })
@@ -772,7 +773,8 @@ function DraftItem({ it, onDone, setNote }) {
         <>
           <p className="muted small ny-from"><Icon name="branch" size={11} /> {change.pr?.url ? t('A draft pull request opened on {branch}:', { branch: change.branch || '' }) : approve ? t('It made a change on {branch}: approve the diff, and a draft pull request opens.', { branch: change.branch || '' }) : t('It made a change on {branch}.', { branch: change.branch || '' })}{change.pr?.url && <> <a href={change.pr.url} target="_blank" rel="noreferrer">{change.pr.url}</a></>}</p>
           {change.stat && <p className="muted small ny-from mono">{change.stat}</p>}
-          {diff && <Change text={diff} onSeen={approve ? setShownAll : null} />}
+          {diff && <Change text={diff} onSeen={approve && !prCut ? setShownAll : null} />}
+          {approve && prCut && <p className="muted small ny-from"><Icon name="info" size={11} /> {t('This change is too long to show all of it, so it can\'t be approved here. Ask {bot} for it in smaller parts.', { bot })}</p>}
         </>
       )}
       <WriteOf it={it} onUndo={undo} busy={busy} whole={whole} onMore={more} onSeen={writes ? setWriteShown : null} />

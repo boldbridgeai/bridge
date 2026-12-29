@@ -706,7 +706,9 @@ export const terminalCommand = {
 
 // ---------- Routes ----------
 
-export function mcpRoutes(app, { installed }) {
+// hold(req): adding one waits while an agent has this computer's screen (index.js agentHold): its command
+// starts with every later session of your agents'. Taking one out never waits.
+export function mcpRoutes(app, { installed, hold = () => {} }) {
   app.get('/api/mcp', async (req, res) => {
     try { res.json(await listAll(installed)) } catch (e) { res.status(502).json({ error: redactText(e.message) }) }
   })
@@ -715,6 +717,7 @@ export function mcpRoutes(app, { installed }) {
 
   app.post('/api/mcp', async (req, res) => {
     let secrets = []
+    try { hold(req) } catch (e) { return res.status(e.status || 403).json({ error: e.message, ...(e.code ? { code: e.code } : {}) }) }
     try {
       secrets = Object.values(req.body?.env && typeof req.body.env === 'object' ? req.body.env : {}).map(String)
       const { s, kinds } = validate(req.body)

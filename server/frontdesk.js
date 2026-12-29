@@ -4806,13 +4806,14 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     },
     undoWrite,
     // The whole diff of a change that waits for you (its view has the start of it): the one kept beside
-    // the record, or null when it isn't there any more.
+    // the record, or null when it isn't there any more. cut: longer than what's kept, so it's never all of it.
     changeDiff(qid) {
       for (const b of bots.values()) {
         const c = b.st.questions.get(String(qid || ''))?.change
         if (!c) continue
         const d = c.diffFile ? b.trace.readKept(c.diffFile)?.toString('utf8') ?? null : null
-        return d && d.length >= changes.DIFF_MAX ? `${d}\n\n(The rest is too long to show here: ${c.stat || 'open its folder to read it'})` : d
+        if (d == null) return null
+        return d.length >= changes.DIFF_MAX ? { diff: `${d}\n\n(The rest is too long to show here: ${c.stat || 'open its folder to read it'})`, cut: true } : { diff: d }
       }
       return null
     },

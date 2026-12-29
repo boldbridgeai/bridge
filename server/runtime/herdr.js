@@ -20,6 +20,7 @@ import { blanked } from '../botenv.js'
 import { providerEnv } from '../providers.js'
 import * as agentNote from '../agentnote.js'
 import * as origin from './origin.js'
+import { asking } from '../asking.js'
 
 export const name = 'herdr'
 export const caps = { liveView: true, reorder: true, splits: true }
@@ -219,6 +220,8 @@ const pieces = (t) => { const cs = Array.from(t); const out = []; for (let i = 0
 // agent whose message must show in its box before Enter goes (Codex), which promptsafe.js presses
 // once it does. herdr's own Enter can come before a busy Codex has read the text at all, when its
 // box still looks empty, as if the message had gone; read together, the Enter is a newline in it.
+// pressesEnter: whether it's herdr that does, which refuses an agent waiting on an answer (agent_blocked).
+export const pressesEnter = (paneId) => !isOwn(paneId)
 export async function prompt(paneId, t, { enterAfter = 120, enter = true } = {}) {
   if (!isOwn(paneId) && enter) { await cli.prompt(paneId, t); return { ok: true, entered: true } }
   await sock.input(paneId, pieces(String(t).replace(/\r\n?/g, '\n')).map((text) => ({ text })))
@@ -237,6 +240,19 @@ async function typeWhenUp(paneId, sessionId, text) {
     if (!(await fs.promises.access(up).then(() => true, () => false))) continue
     await new Promise((r) => setTimeout(r, 400))
     try { return await prompt(paneId, text) } catch { /* not taking input yet */ }
+  }
+}
+// The opening prompt of one herdr doesn't start itself: by herdr where it knows the agent, else typed
+// into its pane. Where it asks something first (its folder's trust), its Enter would answer that: it
+// waits with the messages held for it (index.js), and goes once that's answered.
+let hold = null
+export const onHeld = (fn) => { hold = fn }
+async function typeOpening(paneId, kind, text) {
+  try { await cli.prompt(paneId, text) } catch (e) {
+    const screen = await read(paneId, 60).catch(() => null)
+    const waits = e.code === 'agent_blocked' || screen == null || asking(kind, screen)
+    if (waits) return hold?.(paneId, text)
+    await cli.paneSendText(paneId, text).then(() => cli.paneSendKeys(paneId, ['enter'])).catch(() => {})
   }
 }
 export async function focusAgent(paneId) {
@@ -360,7 +376,7 @@ async function launchNow({ kind = 'claude', cwd, label, workspaceId, newSpace, p
     if (a.builtin) { own[paneKey(paneId)] = { kind, sessionId: sid, cwd }; saveOwn() }
     if (later) typeWhenUp(paneId, sid, later)
     out = a.builtin ? { paneId, sessionId: sid } : { paneId, promptPending: !!opening }
-    if (opening && !a.builtin) setTimeout(() => cli.prompt(paneId, opening).catch(() => cli.paneSendText(paneId, opening).then(() => cli.paneSendKeys(paneId, ['enter'])).catch(() => {})), 6000)
+    if (opening && !a.builtin) setTimeout(() => typeOpening(paneId, kind, opening), 6000)
   }
   if (space) { try { await cli.renameTabOfPane(out.paneId, label) } catch { /* default tab name */ } }
   if (terminal) noteTerminal(out.paneId, terminal)
