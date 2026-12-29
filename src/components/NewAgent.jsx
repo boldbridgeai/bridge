@@ -15,15 +15,10 @@ import { ConductorScripts } from './Conductor.jsx'
 import { SubagentModelsMenu, useSubagentProviders, summarizeWorkers } from './SubagentModelsPicker.jsx'
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
-import { AGENT_LABEL } from './settings/providerCatalog.js'
+import { notHere } from '../notHere.js'
 import StartBox, { useStartBox } from './StartBox.jsx'
 import { Failure } from './ReportThis.jsx'
 import { noBranchWhy, useLookAgain } from '../ownbranch.js'
-
-// Start pressed before the agents here were known, for one that isn't: said, and it waits for you.
-export const notHere = (kind) => t('{name} isn\'t installed on this computer, so nothing was started. Check the agent picked now, then start.', { name: named(kind) })
-// (An agent's name before the ones here are known, or when it isn't one of them.)
-const named = (kind) => AGENT_LABEL[kind] || kind
 
 // Start any installed agent in a project folder (in an existing space or a new one), or as a
 // plain chat with no project, like talking to Claude or Codex directly. Optionally with a first message.

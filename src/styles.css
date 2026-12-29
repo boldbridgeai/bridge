@@ -1583,6 +1583,8 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .modal-head { display: flex; align-items: center; gap: 9px; }
 .modal-head h3 { margin: 0; font-size: 15px; flex: 1; }
 .modal-foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.part-coming { width: min(300px, 100%); display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; font-size: 13px; }
+.part-coming.inline { width: auto; margin: 0; color: var(--ink-3); }
 .modal-foot .muted { margin-right: auto; }
 .na-field { display: grid; gap: 5px; min-width: 0; position: relative; }
 .na-where { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); }
