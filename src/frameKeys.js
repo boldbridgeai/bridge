@@ -8,11 +8,13 @@
 //   - wherever it's taken all the same, it goes straight back to where you were, with the caret and
 //     what was selected as they were.
 // So nothing you type goes astray in the desktop app and Chrome. Safari has no way to refuse it, and a
-// letter pressed in the moment before the keyboard is back is lost: which is why an agent's running app
-// isn't shown beside its chat but in its place (besideStore.js, isAlone).
+// letter pressed in the moment before the keyboard is back is lost. So there a page that keeps at it
+// (MANY) is closed, with a button to open it again; and everywhere an agent's running app isn't shown
+// beside its chat but in its place (besideStore.js, isAlone).
 export const NO_TAKING = "focus-without-user-activation 'none'"
 const RECENT = 6000 // a browser counts a click as recent for 5 s
-const frames = new Map() // iframe -> { own: it has the keyboard, as you gave it; at: when it last did }
+const MANY = [10, 10_000] // taken this often in this long: it won't stop
+const frames = new Map() // iframe -> { own: it has the keyboard, as you gave it; at: when it last did; takes: when it took it; stop }
 let box = null // where the keyboard is in Bridge AI's own page: an element, or null (nowhere)
 let boxAt = -RECENT // since when
 let down = false // a press in Bridge AI's own page, not let go of yet
@@ -49,7 +51,13 @@ const onBlur = (e) => {
   f.at = now()
   if (yours(el, left)) { f.own = true; return }
   // (In a moment, not now: while the browser is still moving it, giving it back is lost.)
-  setTimeout(() => { if (document.activeElement === el && !f.own) giveBack(el) }, 0)
+  f.takes = [...f.takes.filter((t) => f.at - t < MANY[1]), f.at]
+  setTimeout(() => {
+    if (document.activeElement !== el || f.own) return
+    if (yours(el, left)) { f.own = true; return }
+    if (SHOWS && f.takes.length >= MANY[0]) f.stop()
+    giveBack(el)
+  }, 0)
 }
 // The keyboard is in Bridge AI's own page: at el, or nowhere (null).
 const here = (el) => {
@@ -73,14 +81,16 @@ const onUp = () => { down = false }
 
 const heard = { blur: onBlur, focus: onFocus, focusin: onFocusIn, keydown: onKey, pointerdown: onDown, pointerup: onUp, pointercancel: onUp, dragend: onUp }
 
-// Look after a frame, until what's returned is called.
-export function keepKeys(el) {
+// Look after a frame, until what's returned is called. stop: take it away, at once: it won't leave the
+// keyboard be. own: it has the keyboard from the start, as you asked for it.
+export function keepKeys(el, { stop, own = false }) {
   if (!frames.size) {
     for (const [type, on] of Object.entries(heard)) window.addEventListener(type, on, true)
     box = document.activeElement === document.body ? null : document.activeElement
     down = false
   }
-  frames.set(el, { own: false, at: -RECENT })
+  frames.set(el, { own: false, at: -RECENT, takes: [], stop })
+  if (own) { frames.get(el).own = true; el.focus() }
   return () => {
     frames.delete(el)
     if (!frames.size) for (const [type, on] of Object.entries(heard)) window.removeEventListener(type, on, true)

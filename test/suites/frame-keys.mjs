@@ -6,7 +6,8 @@
 //   once clicked in: what you type in the chat stays there, with the caret and what's selected as they
 //   were, and a word being composed isn't broken off; so too with one that tries every 5 ms, and the page
 //   isn't kept busy with it. (WebKit can't refuse a page the keyboard: there it goes straight back, and
-//   a letter pressed in that moment is lost. So a stray letter or two is let pass there, and no more.)
+//   a letter pressed in that moment is lost, so a stray one or two is let pass there. One that keeps at
+//   it is closed there, and all you type from then on is in the chat; its button opens it again.)
 //   An ordinary form, in Preview and in a file: clicked into, or reached with Tab, it's typed in for as
 //   long as you like, also when the page moves from field to field itself.
 //   Preview's address, with the app taking the keyboard under it.
@@ -14,7 +15,7 @@
 //   it was taken for, and not the other's.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, freePort, TEST } from '../lib/harness.mjs'
+import { startKit, checks, until, sleep, browser, page, freePort, shot, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('frame-keys')
 const enc = encodeURIComponent
@@ -42,7 +43,7 @@ http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(PA
 const hear = () => { window.testKeys = ''; addEventListener('message', (e) => { if (typeof e.data?.testKeys === 'string') window.testKeys = e.data.testKeys }) }
 const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: crashed: ${String(e.stack).slice(0, 700)}`) } }
 const SAY = 'my secret for the chat'
-const held = (got, want, page, stray = 2) => (chromium ? got === want && page === 'zz' : got.length >= want.length - stray && page.startsWith('zz') && page.length <= 2 + stray)
+const held = (got, want, page) => (chromium ? got === want && page === 'zz' : got.length >= want.length - 2 && page.startsWith('zz') && page.length <= 4)
 
 try {
   await kit.api('/setup', { name: 'Tester' })
@@ -109,6 +110,7 @@ try {
     const at = await box.evaluate((el) => [document.activeElement === el, el.selectionStart, el.selectionEnd, el.selectionDirection])
     ok(at[0] && at[1] === 3 && at[2] === 9 && at[3] === 'backward', 'the caret and what\'s selected stay as they were', at)
     await p.keyboard.type('plan'); await sleep(300); const over = await box.inputValue(); ok(chromium ? over === 'my plan for the chat' : /^my p?l?a?n? for the chat$/.test(over), 'so what you type goes over it', over)
+    if (!chromium) { const again = p.locator('.page-stopped button'); await again.click(); await f.in.locator('h1').waitFor(); await sleep(300) }
     await f.in.locator('h1').click(); await sleep(700); await p.keyboard.type('y'); await sleep(150)
     ok((await f.keys()).endsWith('y') && await box.inputValue() === over, 'clicked in again, the keyboard is the page\'s, and stays', await f.keys())
     if (chromium) {
@@ -123,13 +125,20 @@ try {
 
   await part('a file that never stops trying', async () => {
     const { ctx, p, f, box } = await fileBeside('again.html')
-    await f.in.locator('#i').click(); await p.keyboard.type('zz'); await sleep(100)
-    await box.click(); await sleep(150) // (a hand's way from the mouse to the keys)
+    const press = async () => { await f.in.locator('#i').hover(); await p.mouse.down(); await sleep(80); await p.mouse.up() }
+    await press(); await p.keyboard.type('zz'); await sleep(100)
+    await box.click(); await sleep(chromium ? 150 : 400) // (a hand's way from the mouse to the keys)
     await p.keyboard.type(SAY, { delay: 60 }); await sleep(300)
     const got = await box.inputValue(), page = await f.keys(); await p.evaluate(() => { window.gone = 0 }); await sleep(1000); const gone = await p.evaluate(() => window.gone)
-    console.log(`  NOTE ${which}: in the chat ${JSON.stringify(got)}, in the page ${JSON.stringify(page)}; taken ${gone} times in the next second`)
-    ok(held(got, SAY, page, 5), 'one that tries every 5 ms doesn\'t get it either', { got, page })
-    if (chromium) ok(gone <= 2, 'and the page isn\'t kept busy with it', gone)
+    ok(got === SAY && page === 'zz', 'one that tries every 5 ms doesn\'t get it either', { got, page })
+    ok(gone <= 2, 'and the page isn\'t kept busy with it', gone)
+    if (chromium) ok(await f.at.isVisible(), 'it\'s still there beside the chat')
+    else {
+      ok(await p.locator('.page-stopped').isVisible(), 'in WebKit it was closed, and says why')
+      await shot(p, 'webkit-frame-keys-closed')
+      await p.locator('.page-stopped button').click(); await f.in.locator('#i').waitFor({ timeout: 10000 }); await sleep(500); await p.keyboard.type('back'); await sleep(200)
+      ok((await f.keys()) === 'back' && await box.inputValue() === SAY, 'opened again with its button, the keyboard is its', [await f.keys(), await box.inputValue()])
+    }
     await ctx.close()
   })
 
