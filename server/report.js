@@ -425,16 +425,19 @@ export function without(r, { meetings, sids, other = null, now = Date.now(), the
 // Looked at before it's shown and before it's brought up to date, and saved as it's left.
 async function prune(side, scan, talks) {
   if (scan.moved || insights.words().unread) return kept(side.id)
+  const r = kept(side.id), all = sides.sides()
+  // (Your spaces, or new agents, are on other accounts than when it was written: that can be put back, so what's
+  // kept stays as it is, and only what's shown goes by it.)
+  const turned = r && turnedFrom(r.sides, agreedOn(all, scan.sessions))
   const have = notes(side.id), fits = tidyNotes(have, talks)
-  if (!jobs.has(side.id) && Object.keys(fits).length !== Object.keys(have).length) write(side.id, 'notes.json', { v: 1, notes: fits })
-  const r = kept(side.id)
+  if (!turned && !jobs.has(side.id) && Object.keys(fits).length !== Object.keys(have).length) write(side.id, 'notes.json', { v: 1, notes: fits })
   if (!r) return null
   const list = o.met() ? await o.meetings() : []
-  const at = sides.sides().length > 1 ? insights.whose() : null
-  const now = without(r, { meetings: list && new Set(list.map((m) => m.id)), sids: new Set(), other: at && new Set(scan.sessions.filter((s) => at(s) !== side.id).map((s) => s.sessionId)) })
-  if (now === r) return r
-  if (now) save(side.id, now); else drop(['story.json'], side.id)
-  return now
+  const at = all.length > 1 ? insights.whose() : null, meetings = list && new Set(list.map((m) => m.id))
+  const other = at && new Set(scan.sessions.filter((s) => at(s) !== side.id).map((s) => s.sessionId))
+  const now = without(r, { meetings, sids: new Set(), other: turned ? null : other })
+  if (now !== r) { if (now) save(side.id, now); else drop(['story.json'], side.id) }
+  return turned && now ? without(now, { meetings, sids: new Set(), other }) : now
 }
 
 // ---------- For the page ----------
@@ -449,7 +452,7 @@ export async function view({ side: at = null, acted = [] } = {}) {
   const mine = talksOf(scan.sessions, side)
   const kept_ = await prune(side, scan, mine)
   // (Said before anything is asked for: what goes in it isn't what it was, so nothing goes till you've looked.)
-  const turned = kept_ && insights.words().on ? turnedFrom(kept_.sides, agreedOn(all, scan.sessions)) : null
+  const was = kept(side.id), turned = was && insights.words().on ? turnedFrom(was.sides, agreedOn(all, scan.sessions)) : null
   const r = kept_ && noFiles({ ...kept_, sides: undefined })
   const before = old()
   for (const x of r?.rules || []) if (x.finding && !x.saved) { const a = acted.find((y) => `${y.id}:${y.key}` === x.finding); if (a) x.saved = { text: a.rule || a.text, at: a.at } }
@@ -486,13 +489,15 @@ const WAITS = [DAY, 3 * DAY, 7 * DAY]
 export async function weekly(now = Date.now()) {
   let begun = false
   const all = sides.sides()
-  // (A side no space is on any more, nor any account: what's left of it goes with what it's from.)
+  // (A side no space is on any more, nor any account: what's left of it goes with what it's from, 30 days after
+  // it was written at the latest: an account put back until then has its report back.)
   const scan = insights.words().on ? await insights.scan({ quiet: true }) : null
   if (!scan) return false
   for (const x of [...all, ...keptSides().filter((id) => !all.some((y) => y.id === id)).map((id) => ({ id }))]) {
     const talks = talksOf(scan.sessions, x)
-    const r = await prune(x, scan, talks).catch(() => kept(x.id))
-    if (!x.name) { if (!talks.length && !r) forgetSide(x.id); continue }
+    await prune(x, scan, talks).catch(() => {})
+    const r = kept(x.id)
+    if (!x.name) { if (!talks.length && (!r || now - Date.parse(r.at) > 30 * DAY)) forgetSide(x.id); continue }
     const s = SET(x.id), tried = s.tries?.n || 0
     if (s.weekly !== true || !r || jobs.has(x.id) || now - Date.parse(r.at) < 7 * DAY) continue
     if (tried > WAITS.length || (tried && now - s.tries.at < WAITS[tried - 1])) continue

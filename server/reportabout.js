@@ -72,7 +72,7 @@ export const personal = (s) => { if (tooLong(s)) return true; const x = clean(s)
 // written, and a name with a port and something after it. (Of "harbor-help.sh" with nothing after it nothing
 // tells which it is: it's a file's name here when the text it's from has it, and never a link.)
 const RUN = /[\p{L}\p{N}\p{M}_.-]+/gu
-const CODE = '[cm]?[jt]sx?|jsonc?|jsonl|s?css|less|html?|go|rb|java|kt|sql|toml|ya?ml|txt|csv|tsv|xml|php|cs|cpp|hpp|hh|c|h|vue|svelte|swift|lock|env|ini|cfg|conf|log|svg|png|jpe?g|gif|webp|pdf|docx?|xlsx?|pptx?|ipynb|proto|graphql|gradle|plist|diff|patch|bak|wasm|snap'
+const CODE = '[cm]?[jt]sx?|jsonc?|jsonl|s?css|less|html?|go|rb|java|kt|sql|toml|ya?ml|txt|csv|tsv|xml|php|cs|cpp|hpp|hh|c|h|vue|svelte|swift|lock|env|ini|cfg|conf|log|svg|png|jpe?g|gif|webp|pdf|docx?|xlsx?|pptx?|ipynb|proto|graphql|gradle|plist|diff|patch|bak|wasm|snap|dart|sqlite|kts|mdx|astro|prisma|sass|dmg|exe|msi|deb|rpm|apk|icns|gguf|onnx|parquet|pem|crt|tar|gz|lua|exs|bat|csproj|sln|ico|woff2?|ttf|dll'
 const ENDS = new RegExp(`^(?:${CODE})$`, 'i'), FILED = new RegExp(`^(?:${CODE}|py|rs|md|sh|tf|cc)$`, 'i')
 const AFTER = /^(?::\d{1,5})?[/?#\\]\S/
 const BARE = /(?<![\p{L}\p{N}])(?:[\p{L}\p{N}_-]{1,63}:\d{2,5}|localhost|0x[\da-f]{6,}|\d{8,10})[/?#\\][\p{L}~_-]|\[(?=[^\]\n]{0,45}::|(?:[\da-f]{0,4}:){3})[\da-f:.]{2,45}(?:%\w{1,20})?\]|(?<![\p{L}\p{N}-])xn--[a-z\d]|\b[a-z][a-z\d+-]{1,20}:\/\/|\bmailto:|(?:^|[\s("'“‘])\/\/[\p{L}\p{N}]/iu

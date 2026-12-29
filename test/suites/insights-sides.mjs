@@ -327,5 +327,44 @@ await part('who writes it', async () => {
     await m.ctx.close()
   } finally { await kit.stop?.(); ollama.closeAllConnections(); ollama.close(); await model.close() }
 })
+// ---------- New agents put on Work's account for a while, and back ----------
+// (As when the other account is at its limit. What's said in your own spaces is in no report meanwhile; the report
+// and its notes stay on the disk, and are there again as it's put back.)
+await part('new agents on another account, and back', async () => {
+  const model = await reportModel({ write: writes })
+  const kit = await startKit('insights-sides-back', { window: true, env: ({ home, data }) => {
+    const where = {}
+    for (const [i, x] of ['Plan the tulip beds', 'Sort the seed list', 'Draw the pond', 'Name the paths'].entries()) {
+      const from = Date.now() - (2 + i) * DAY - 3 * 36e5, sid = talk(home, path.join(home, 'code', 'garden'), 2 + i, [[x], ['No, only the first'], ['Good']])
+      const ran = path.join(home, '.claude', 'session-env', sid); fs.mkdirSync(ran, { recursive: true }); fs.utimesSync(ran, new Date(from), new Date(from))
+      where[`claude:${sid}`] = { from, at: from + 20 * 60000, s: [['w2', 'Garden', '~claude-default']], out: [] }
+    }
+    fs.writeFileSync(path.join(data, 'activity.json'), JSON.stringify({ runs: [], where }))
+    fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify({ accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(Date.now() - 90 * DAY).toISOString() }], active: { claude: 'claude-default' } }))
+    fs.writeFileSync(path.join(data, 'space-accounts.json'), JSON.stringify({ spaces: [{ key: 'w1', name: 'Office', accounts: { claude: { id: WORK, label: 'Work' } }, at: new Date().toISOString() }] }))
+    return { ...model.env, BRIDGE_MYTIME_WEEKS_MS: '1500' }
+  } })
+  try {
+    await kit.api('/setup', { name: 'Tester' })
+    const me = asPerson(kit, { testHeader: true }), mine = () => me('/insights/story?side=main'), dir = path.join(kit.data, 'insights')
+    const kept = () => [read(path.join(dir, 'story.json'))?.areas?.length || 0, Object.keys(read(path.join(dir, 'notes.json'))?.notes || {}).length]
+    const turn = (id) => kit.restart(() => { const f = path.join(kit.data, 'accounts.json'), j = read(f); j.active.claude = id; fs.writeFileSync(f, JSON.stringify(j)) })
+    await until(async () => (await mine()).reads >= 4, 60000, 300)
+    await me('/insights/story?side=main', { who: 'anthropic:claude-opus-4-5-20251101' }); await until(async () => !(await mine()).job, 60000, 200); await me('/insights/story/weekly?side=main', { on: true })
+    const was = kept(), sent = model.sent.length, wrote = (await mine()).report?.at
+    ok(was[0] > 0 && was[1] === 4 && !!wrote, 'a report, and its notes, on the disk', was)
+    await turn(WORK)
+    await until(async () => (await mine()).unknown >= 4, 40000, 300)
+    await new Promise((r) => setTimeout(r, 4000)) // (the hourly look, every 1.5 s here, has been by)
+    const v = await mine()
+    ok(kept().join() === was.join(), 'new agents on Work\'s account: the report and the notes stay on the disk', [kept(), was])
+    ok(v.reads === 0 && !v.report?.areas?.length && /New agents start on another account now/.test(v.turned || ''), 'the page shows nothing from conversations that are in no report now, and says what changed', { reads: v.reads, areas: v.report?.areas?.length, turned: v.turned })
+    ok(model.sent.length === sent, 'and nothing was sent', model.sent.length - sent)
+    await turn('claude-default')
+    const back = await until(async () => { const x = await mine(); return x.reads >= 4 && x.report && x }, 40000, 300)
+    ok(back?.report?.at === wrote && back.report.areas.length === was[0] && !back.turned && back.weekly && kept().join() === was.join(), 'put back: the same report, its notes and Each Week', back && { at: back.report?.at, wrote, turned: back.turned, weekly: back.weekly, kept: kept() })
+  } finally { await kit.stop?.(); await model.close() }
+})
+
 await b.close()
 done()

@@ -136,16 +136,25 @@ await part('how long it takes', async () => {
   const shown = slowIn('redactText', redactText, 100_000, 200)
   ok(!shown.length, 'an MCP server\'s settings are shown without keys as quickly', shown)
   // A big file goes a piece at a time, and what's on the edge of two is still seen.
-  let held = 0, was = performance.now()
-  const tick = setInterval(() => { const now = performance.now(); held = Math.max(held, now - was); was = now }, 2)
+  // (The longest nothing else was let in, the best of three: a busy computer holds it up too, the filter does each time.)
+  const heldBy = async (buf, name) => {
+    let best = { held: Infinity, found: null }
+    for (let i = 0; i < 3 && best.held >= 200 * pace; i++) {
+      let held = 0, was = performance.now()
+      const tick = setInterval(() => { const now = performance.now(); held = Math.max(held, now - was); was = now }, 2)
+      const found = await secretIn(buf, name)
+      clearInterval(tick)
+      best = { held: Math.min(best.held, Math.round(held)), found }
+      if (found) break
+    }
+    return best
+  }
   const lines = 'const quay = 1 // the harbour page\n'
-  const clean = await secretIn(Buffer.from(lines.repeat(300_000)), 'big.txt')
-  ok(clean === null && held < 200, 'a 10 MB file is looked through with everything else let in between', { clean, held: Math.round(held) })
+  const big = await heldBy(Buffer.from(lines.repeat(300_000)), 'big.txt')
+  ok(big.found === null && big.held < 200 * pace, 'a 10 MB file is looked through with everything else let in between', { ...big, pace })
   const one = Buffer.concat([Buffer.from('<</Filter/FlateDecode>>stream\n'), zlib.deflateSync('the harbour page'), Buffer.from('\nendstream\n')])
-  held = 0; was = performance.now()
-  const pdf = await secretIn(Buffer.concat([Buffer.from('%PDF-1.7\n'), ...Array(60_000).fill(one)]), 'big.pdf')
-  clearInterval(tick)
-  ok(pdf === null && held < 200, 'and so is a PDF of 60,000 small parts', { pdf, held: Math.round(held) })
+  const pdf = await heldBy(Buffer.concat([Buffer.from('%PDF-1.7\n'), ...Array(60_000).fill(one)]), 'big.pdf')
+  ok(pdf.found === null && pdf.held < 200 * pace, 'and so is a PDF of 60,000 small parts', { ...pdf, pace })
   const key = j('ghp', '_', 'a1B2'.repeat(9))
   const missed = []
   for (let at = 512 * 1024 - 60; at < 512 * 1024 + 30; at += 7) if (!await secretIn(Buffer.from(`${lines.repeat(20_000).slice(0, at)}\n${key}\n${lines.repeat(20_000)}`), 'big.txt')) missed.push(at)
