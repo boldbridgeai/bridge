@@ -3,6 +3,7 @@
 // they're given; no real one is asked. No browser.
 //   Keys and passwords, in the app's languages, in addresses, commands and settings: the message stays here
 //     whole. Ordinary talk about code goes. A bot's answers and an MCP server's settings are looked at so too.
+//   However long a text is and whatever it's made of (lib/slowtext.mjs), looking at it holds nothing up.
 //   No sentence with a person's name, or about anyone's character, health, family, pay or work; none that
 //     says something shipped with no pull request merged. No rule about approving, pushing, secrets or
 //     sending, none from a paste or an agent, and nothing hidden in one.
@@ -17,6 +18,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { startKit, checks, until, sleep, asPerson, TEST, IS_WIN } from '../lib/harness.mjs'
 import { reportModel, plainNote, talksIn, givenIn } from '../lib/reportmodel.mjs'
+import { slowText } from '../lib/slowtext.mjs'
 
 const { ok, skip, done } = checks('insights-guard')
 const DAY = 864e5
@@ -78,6 +80,56 @@ await part('keys and passwords', async () => {
   ok(!shown.length && redactText('http://localhost:5173/@vite/client') === 'http://localhost:5173/@vite/client', 'and an MCP server\'s settings are shown without them', shown)
   const f = nothing(); said(f, 5, 'Always use the harbour table.'); said(f, 6, 'Never forget the password is Harb0rQuay77.')
   ok(eq(f.said.map((x) => x[1]), ['Always use the harbour table.']), 'no rule is made of a sentence with one', f.said)
+})
+
+// ---------- However long, and whatever it's made of ----------
+await part('how long it takes', async () => {
+  const { holds, certain } = await import('../../server/secrets.js')
+  const { ownWords, personal, namesSomeone, notToSave, notToAsk, PASTED } = await import('../../server/reportabout.js')
+  const { secretIn, secretInText } = await import('../../server/botattach.js')
+  const { redactText } = await import('../../server/mcp.js')
+  // (The best of five: another program can be busy. A short one first, so one that's slow is said in a moment
+  // and not in an hour.)
+  const took = (fn, x, most) => { let best = Infinity; for (let i = 0; i < 5 && best > most; i++) { const t = performance.now(); fn(x); best = Math.min(best, performance.now() - t) } return best }
+  const slowIn = (name, fn, n, most) => {
+    const slow = []
+    for (const [what, x] of slowText(n)) {
+      let ms = 0
+      for (const part of [40, 8, 1]) if (ms <= most) ms = took(fn, x.slice(0, n / part), most)
+      if (ms > most) slow.push([name, what, Math.round(ms)])
+      if (slow.length > 2) break
+    }
+    return slow
+  }
+  const items = JSON.stringify(Array.from({ length: 20000 }, (_, i) => ({ id: i, name: `Item ${i}`, link: `https://shop.example.com/items/${i}` })))
+  const t0 = performance.now()
+  const first = certain(items.slice(0, 160_000)) // (a tenth of it, for one that takes a hundred times as long)
+  const tenth = performance.now() - t0
+  ok(!first && tenth < 50 && took(certain, items, 200) < 200, `a file of 20,000 links on one line (${(items.length / 1e6).toFixed(1)} MB) is looked through in under 200 ms`, Math.round(tenth))
+  const blank = ['\n'.repeat(80_000), `here is what it said\n${`${' '.repeat(120)}\n`.repeat(200)}end`].map((x) => took(ownWords, x.slice(0, 20_000), 50) > 50 || took(ownWords, x, 200) > 200)
+  ok(!blank.some(Boolean), 'a message of nothing but blank lines is read in a moment', blank)
+  const slow = [...slowIn('holds', holds, 2_000_000, 200), ...slowIn('secretInText', secretInText, 2_000_000, 200)]
+  ok(!slow.length, `2 MB made to be slow for each of the filter's rules takes under 200 ms (${slowText(10).length} kinds)`, slow)
+  const own = slowIn('ownWords', ownWords, 2_000_000, 200)
+  ok(!own.length, 'and so does telling your own words from what was pasted', own)
+  const line = [personal, (x) => namesSomeone(x), notToSave, notToAsk].flatMap((fn, i) => [...slowIn(['personal', 'namesSomeone', 'notToSave', 'notToAsk'][i], fn, 2_000_000, 200), ...slowIn('one that\'s looked at whole', fn, 4000, 60)])
+  ok(!line.length, 'and looking at what a report would say or ask for', line)
+  const shown = slowIn('redactText', redactText, 100_000, 200)
+  ok(!shown.length, 'an MCP server\'s settings are shown without keys as quickly', shown)
+  // A big file goes a piece at a time, and what's on the edge of two is still seen.
+  let held = 0, was = performance.now()
+  const tick = setInterval(() => { const now = performance.now(); held = Math.max(held, now - was); was = now }, 2)
+  const lines = 'const quay = 1 // the harbour page\n'
+  const clean = await secretIn(Buffer.from(lines.repeat(300_000)), 'big.txt')
+  clearInterval(tick)
+  ok(clean === null && held < 200, 'a 10 MB file is looked through with everything else let in between', { clean, held: Math.round(held) })
+  const key = j('ghp', '_', 'a1B2'.repeat(9))
+  const missed = []
+  for (let at = 512 * 1024 - 60; at < 512 * 1024 + 30; at += 7) if (!await secretIn(Buffer.from(`${lines.repeat(20_000).slice(0, at)}\n${key}\n${lines.repeat(20_000)}`), 'big.txt')) missed.push(at)
+  ok(!missed.length && await secretIn(Buffer.from(`${lines.repeat(300_000)}${key}`), 'big.txt'), 'and a key in it is found wherever it is, on the edge of two pieces too', missed)
+  // Past what's looked at, nothing is let through as yours.
+  const far = ownWords(`Fix the harbour page. ${'And the quay. '.repeat(4000)}Always use the harbour table.`)
+  ok(far.startsWith('Fix the harbour page.') && far.endsWith(PASTED) && !far.includes('harbour table') && personal('a '.repeat(3000)) && notToSave('a '.repeat(3000)) && notToAsk('a '.repeat(3000)), 'what\'s past where it stops looking isn\'t taken for yours, or said', far.slice(-60))
 })
 
 // ---------- What a report never says ----------

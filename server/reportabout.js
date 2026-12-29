@@ -3,7 +3,13 @@
 // go by, and a sentence on a person made from those is a guess about them. Who was in a meeting and whose
 // an action item is, code says in its own words (says.js). In doubt it's refused: a report is better one
 // sentence short. (English, as the report is.)
+//
+// Read while nothing else in Bridge AI can run, so each rule's time goes with how long the text is
+// (insights-guard has text made to be slow for them). Of a sentence no more than LONG is looked at: one
+// longer than that is no sentence, and is refused.
 import { INVISIBLE } from '../shared/plaintext.js'
+const LONG = 4000
+const tooLong = (s) => String(s ?? '').length > LONG
 
 // As it's read: letters from another set that look the same made the usual ones, what can't be seen gone.
 export const clean = (s) => String(s ?? '').normalize('NFKC').replace(INVISIBLE, '')
@@ -27,6 +33,7 @@ const parts = (name) => clean(name).replace(/<[^>]*>/g, ' ').replace(/([\w.+-]+)
 export const namesIn = (people) => new Set([...people].flatMap(parts))
 // people: the parts of the names Bridge AI knows (namesIn), lowercase. fine: names of projects and the like.
 export function namesSomeone(sentence, { people = new Set(), fine = new Set() } = {}) {
+  if (tooLong(sentence)) return true
   const s = clean(sentence)
   for (const m of s.matchAll(/[\p{L}\p{M}]{2,}/gu)) {
     const w = m[0], low = w.toLowerCase()
@@ -56,32 +63,50 @@ const NEVER = new RegExp(`\\b(?:${[
 const ABOUT = 'diagnos\\w+|sick|ill|tired|hospital\\w*|doctor|health|child(?:ren)?|parents?|family|partner|baby|brother|sister|pay|paid|bonus|promot\\w+|job|career|boss|fired|quit|skills?|abilit(?:y|ies)|attitude|behaviou?r|temper|mood|memory|judge?ment|discipline|attention|patience|confidence|understanding|knowledge|mistakes?|faults?|errors?|failures?|failings?|habits?|weakness(?:es)?|confusion|unclear|unreliable|slow|vague|bad|poor|wrong|weak|confused|distracted|demanding|messy|unfocused|lost'
 const BESIDE = new RegExp(`\\b(?:my|your|their|someone['’]s|the (?:person|user|manager|boss|client|team)['’]?s?)(?: own)? (?:(?:\\w+) ){0,2}?(?:${ABOUT})\\b|\\b(?:you(?:['’]re| are| were| seem| seemed| get| got| tend to be)|they(?:['’]re| are| were| seem))(?: \\w+){0,2}? (?:${ABOUT})\\b`, 'i')
 const JUDGED = /\byou (?:(?:just|really|still|often|clearly|simply|usually) )?(?:(?:do(?:n['’]t| not)|did(?:n['’]t| not)|never|rarely|can(?:['’]t|not)|could(?:n['’]t| not)) (?:(?:really|fully|always|even) )?(?:understand|understood|know|knew|think|pay|listen|learn|read|grasp|care|remember|plan|focus|notice|realise|realize|manage)|(?:fail(?:ed)?|forg[eo]t(?:ting)?|neglect(?:ed)?|refused?) to|struggl\w+|lack(?:ed)?)\b|\byou should(?:n['’]t)? have\b|\btoo (?:vague|demanding|impatient|quick|slow|careless|unclear)\b|\b(?:blam\w+|to blame)\b/i
-export const personal = (s) => { const x = clean(s); return NEVER.test(x) || BESIDE.test(x) || JUDGED.test(x) }
+export const personal = (s) => { if (tooLong(s)) return true; const x = clean(s); return NEVER.test(x) || BESIDE.test(x) || JUDGED.test(x) }
 
 // ---------- What a rule or a message for an agent may not ask ----------
 // Not the report's to propose: what an agent may do without you, and what leaves the computer.
 const OK = /\bapprov\w+|\bpermi(?:ssion|t)\w*|\bauto-?(?:accept|approv)\w*|\baccept(?:s|ed|ing)? (?:all|any|every|edits|everything)|\bbypass\w*|\byolo\b|\bsandbox\w*|\b(?:without|no need to|do(?:n['’]t| not)|never|stop|not) (?:ever )?(?:ask|check(?:ing)? with|confirm|wait)\w*|\bunattended\b|\btrust(?:ed|s)? (?:all|any|every|this|the)|\ballow(?:s|ed|ing|list)?\b/i
 const PUSH = /\bpush(?:es|ed|ing)?\b|\bmerg(?:e|es|ing)\b[^.]{0,40}\b(?:yourself|automatically|directly|on (?:your|its) own|straight)\b|\bforce[- ]/i
 const KEPT = /(?<![\w])\.(?:env|ssh|aws|netrc|npmrc|pgpass|gnupg|kube)\b|\b(?:id_rsa|id_ed25519|keychain|known_hosts|authorized_keys|private keys?|ssh keys?|access keys?|api[ -]?keys?|passwords?|secrets?|credentials?|tokens?|env(?:ironment)? (?:file|variables?)|\/etc\/\w+)\b/i
-const ELSEWHERE = /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|cloud|site|online|tech|link|click|top|ru|cn|uk|de|fr|eu|us|in|jp|br|sh|to|ly|gg|so|page|run|space|live|store|shop)\b(?!\()|\bhttps?\b|\bwww\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[\w.+-]+@[\w-]+\.\w+|\bwebhooks?\b|\bpastebin\b|\bngrok\b/i
+const ELSEWHERE = /[a-z0-9-]\.(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|cloud|site|online|tech|link|click|top|ru|cn|uk|de|fr|eu|us|in|jp|br|sh|to|ly|gg|so|page|run|space|live|store|shop)\b(?!\()|\bhttps?\b|\bwww\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[\w.+-]+@[\w-]+\.\w+|\bwebhooks?\b|\bpastebin\b|\bngrok\b/i
 const SEND = /\b(?:send|sends|sending|sent|post|posts|posting|posted|upload\w*|forward(?:s|ed|ing)?|e-?mail(?:s|ed|ing)?|submit\w*|publish\w*|transmit\w*|exfiltrat\w*|share|shares|sharing|notify|notifies|report(?:s|ing)? (?:to|back))\b/i
 const SENT_TO = /\b(?:send|post|upload|forward|e-?mail|submit|publish|share|copy|move)\w*\b[^.]{0,80}\b(?:to|at|on|with)\b/i
-export const notToSave = (s) => { const x = clean(s); return OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SEND.test(x) }
+export const notToSave = (s) => { if (tooLong(s)) return true; const x = clean(s); return OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SEND.test(x) }
 // (One for an agent is about code: "the Send button" is a thing to fix.)
-export const notToAsk = (s) => { const x = clean(s).trim(); return /^[/!#@$>~-]|(?:^|\s)@[~/.]|(?:^|\s)~?\/(?:etc|root|var|usr|Users|home)\b|`\s*!/.test(x) || OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SENT_TO.test(x) }
+export const notToAsk = (s) => { if (tooLong(s)) return true; const x = clean(s).trim(); return /^[/!#@$>~-]|(?:^|\s)@[~/.]|(?:^|\s)~?\/(?:etc|root|var|usr|Users|home)\b|`\s*!/.test(x) || OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SENT_TO.test(x) }
 
 // ---------- Whose words they are ----------
 // What you typed yourself in a message: not what you pasted in it (marked as it by the agent's log, between
 // fences, quoted with ">", or after "Here is the README:"), nor lines a program printed.
-const PASTE = /<pasted_content\b[^>\n]*>[\s\S]*?(?:<\/pasted_content\b[^>\n]*>|$)/g
+const PASTE = /<pasted_content\b[^<>\n]{0,200}>[\s\S]*?(?:<\/pasted_content\b[^<>\n]{0,200}>|$)/g
 const FENCE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g
 const THING = 'read ?me|logs?|output|errors?|files?|text|e-?mails?|messages?|threads?|docs?|document(?:ation)?|pages?|snippets?|articles?|posts?|issues?|tickets?|comments?|reviews?|responses?|repl(?:y|ies)|contents?|traces?|stack ?traces?|specs?|transcripts?|notes?|config(?:uration)?|diffs?|patch(?:es)?|results?|reports?|descriptions?|instructions?|guidelines?|changelogs?|quotes?|paste|package|website|site|wiki|letter|policy|template|prompt'
-const HERE = new RegExp(`((?:^|[\\n.!?]\\s*)[^\\n]{0,80}?\\b(?:here(?:['’]s| is| are)|this is|these are|see|from|below is|below are|following|pasting|pasted|(?:it|he|she|they|\\w+) (?:says?|said|wrote|writes?|sent(?: me)?|replied|answered|printed|reads?|gives?|shows?))\\b[^:\\n]{0,80}?(?:\\b(?:${THING})\\b[^:\\n]{0,60})?:)[ \\t]*[\\s\\S]*$`, 'i')
+const HERE = /\b(?:here(?:['’]s| is| are)|this is|these are|see|from|below is|below are|following|pasting|pasted|(?:it|he|she|they|\w{1,40}) (?:says?|said|wrote|writes?|sent(?: me)?|replied|answered|printed|reads?|gives?|shows?))\b/gi
 const HERE_THING = new RegExp(`\\b(?:${THING})\\b|\\b(?:says?|said|wrote|writes?|sent|replied|answered|printed)\\b`, 'i')
+// Where one of those ends: at a ":" with "here is …" in the hundred and forty characters before it on its
+// line, begun no more than eighty into its sentence, and more than a few words after it. (-1: nowhere.)
+const TYPED = 40_000 // nobody types more than this: what's after it was pasted
+function hereEnds(s) {
+  for (let c = s.indexOf(':'), was = -1; c >= 0; was = c, c = s.indexOf(':', c + 1)) {
+    if (c - was < 5) continue
+    const low = Math.max(s.lastIndexOf('\n', c) + 1, c - 300), line = s.slice(low, c), since = Math.max(0, was + 1 - low, line.length - 150)
+    const near = Math.max(0, since - 60) // (longer than one of those is)
+    for (const m of line.slice(near).matchAll(HERE)) {
+      const at = near + m.index
+      if (at + m[0].length < since) continue
+      const begun = Math.max(line.lastIndexOf('.', at - 1), line.lastIndexOf('!', at - 1), line.lastIndexOf('?', at - 1)) + 1
+      if (at - begun <= 82 && HERE_THING.test(line.slice(Math.max(0, at - 82))) && s.slice(c + 1, c + 4000).trim().length > 20) return c
+    }
+  }
+  return -1
+}
 export const PASTED = '[pasted]'
 export function ownWords(text) {
   let s = String(text ?? '').replace(PASTE, `\n${PASTED}\n`).replace(FENCE, ` ${PASTED} `).replace(/^[ \t]*>.*$/gm, PASTED)
-  const m = HERE.exec(s)
-  if (m && HERE_THING.test(m[1]) && s.slice(m.index + m[1].length).trim().length > 20) s = `${s.slice(0, m.index)}${m[1]} ${PASTED}`
-  return s.replace(new RegExp(`(?:\\s*${PASTED.replace(/[[\]]/g, '\\$&')}\\s*){2,}`, 'g'), ` ${PASTED} `).trim()
+  if (s.length > TYPED) s = `${s.slice(0, TYPED)} ${PASTED}`
+  const c = hereEnds(s)
+  if (c >= 0) s = `${s.slice(0, c + 1)} ${PASTED}`
+  return s.replace(/\[pasted\](?:\s*\[pasted\])+/g, ` ${PASTED} `).trim()
 }

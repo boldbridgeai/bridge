@@ -91,7 +91,7 @@ export const listen = () => ({ first: null, fixes: [], last: [], stopped: false 
 export const markOf = (text) => crypto.createHash('sha1').update(unpaste(text).replace(INVISIBLE, '').replace(/\s+/g, ' ').trim().slice(0, 80)).digest('hex').slice(0, 12)
 // (One that's a paste from end to end: Bridge AI's own long messages reach an agent so, and what someone
 // else wrote does too. It's read as yours, and no rule is made of it: reportcheck.js.)
-const ALL_PASTED = /^\s*<pasted_content\b[^>\n]*>[\s\S]*<\/pasted_content\b[^>\n]*>\s*$/
+const ALL_PASTED = /^\s*<pasted_content\b[^<>\n]{0,200}>[\s\S]*<\/pasted_content\b[^<>\n]{0,200}>\s*$/
 export function heard(h, t, text, before) {
   if (!Number.isFinite(t)) return
   const x = [t, text, before]

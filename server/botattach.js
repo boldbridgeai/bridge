@@ -40,7 +40,7 @@ import zlib from 'node:zlib'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { entriesIn, packedOf } from './zip.js'
-import { told, certain } from './secrets.js'
+import { told, certain, without } from './secrets.js'
 import { isLockFile } from '../shared/lockfile.js'
 
 export const MAX = 5 // files a run sends back, at most
@@ -121,17 +121,17 @@ export const secretLike = (name, { folder = false } = {}) => {
 const LOOKS = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/,
   /LS0tLS1CRUdJTi|0tLS0tQkVHSU4|tLS0tLUJFR0lO/,
-  /\b(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|sk-(?:ant-|proj-)?(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|xapp-\d-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|glpat-[A-Za-z0-9_-]{10,}|sntrys_[A-Za-z0-9_]{10,}|lin_api_[A-Za-z0-9]{10,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|GOCSPX-[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{24,}|npm_[A-Za-z0-9]{30,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})/,
-  /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\./,
+  /\b(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|sk-(?!sk-)(?:ant-|proj-)?(?=[A-Za-z0-9_-]{0,40}\d)[A-Za-z0-9_-]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|xapp-\d-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|glpat-[A-Za-z0-9_-]{10,}|sntrys_[A-Za-z0-9_]{10,}|lin_api_[A-Za-z0-9]{10,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|GOCSPX-[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{24,}|npm_[A-Za-z0-9]{30,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})/,
+  /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\./,
   /"(?:password|passwd|passphrase|secret|client_secret|token|access_token|refresh_token|id_token|api_?key|private_key|totp)"[ \t]*:[ \t]*"[^"]{4,}"/i,
 ]
 // A password, a token or a key set to a value that looks like one: letters with a digit or a sign in
 // it, six or more, not a placeholder (<your key>, ${VAR}, changeme, xxxx).
-const SET = /(?:^|[^A-Za-z0-9])([A-Za-z0-9_.-]*?(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|credentials?))["']?[ \t]*[:=][ \t]*["']?([^\s"'`,;<>(){}]{6,})/gi
+const SET = /((?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|credentials?))["']?[ \t]{0,40}[:=][ \t]{0,40}["']?([^\s"'`,;<>(){}]{6,})/gi
 const PLACEHOLDER = /^(?:\$|\*|x{3,}|your|changeme|example|placeholder|redacted|none$|null$|true$|false$|required$|optional$)/i
 const looksSet = (t) => { for (const m of t.matchAll(SET)) { const v = m[2]; if (!PLACEHOLDER.test(v) && /[A-Za-z]/.test(v) && /[0-9!@#$%^&*+/=~?]/.test(v)) return true } return false }
-const PASSWORD_COLUMN = /^[^\n]*?(?:^|[,\t;"])[ \t]*(?:password|passwd|passphrase|secret|token)[ \t]*(?:"|[,\t;]|\r?$)/im
-const PASSWORD_CELL = /<t[^>]*>\s*(?:passwords?|passwd|passphrase|pwd|pin)\s*<\/t>/i
+const PASSWORD_COLUMN = /(?:^|[,\t;"])[ \t]{0,40}(?:password|passwd|passphrase|secret|token)[ \t]{0,40}(?:"|[,\t;]|\r?$)/im
+const PASSWORD_CELL = /<t(?:\s[^<>]{0,200})?>\s{0,40}(?:passwords?|passwd|passphrase|pwd|pin)\s{0,40}<\/t>/i
 // A file's bytes as text to look through: UTF-16 by its byte order mark, or by the zeros between its
 // letters (either order); else byte for byte.
 function textOf(buf) {
@@ -148,7 +148,22 @@ export function secretInText(s) {
   return inFile(t) || told(t) ? HOLDS : null
 }
 const HOLDS = 'it holds what looks like a key, a password or a token'
-const inFile = (t) => (LOOKS.some((re) => re.test(t)) || looksSet(t) || certain(t) ? HOLDS : null)
+const looks = (t) => LOOKS.some((re) => re.test(t)) || looksSet(t)
+const inFile = (t) => (looks(t) || certain(t) ? HOLDS : null)
+// A big file a piece at a time, each begun a little before the last one ended (at a space or a line's start,
+// when there's one), with whatever else Bridge AI has to do let in between.
+const PIECE = 512 * 1024, OVER = 8 * 1024
+async function inPieces(t) {
+  if (t.length <= PIECE) return inFile(t)
+  for (const [text, is] of [[t, looks], [without(t), certain]]) {
+    for (let at = 0; at < text.length; at += PIECE) {
+      const back = at ? text.slice(at - OVER, at) : ''
+      if (is(back.slice(Math.max(0, back.search(/\s/))) + text.slice(at, at + PIECE))) return HOLDS
+      await new Promise(setImmediate)
+    }
+  }
+  return null
+}
 // Inflating what's packed inside a file to look through it: as much as INFLATED all told; one that
 // would take more isn't looked through, so it doesn't go.
 const INFLATED = 64 * 1024 * 1024
@@ -195,18 +210,18 @@ function* officeParts(buf) {
 // Office file's parts (its words and cells, a spreadsheet with a password column too), any other the
 // first few MB of it; a table whose first line has a password column. Why, or null. (One packed too
 // tightly to look through throws, refused.)
-export function secretIn(buf, name) {
+export async function secretIn(buf, name) {
   const ext = extOf(name)
   const text = textOf(TEXT.has(ext) || ext === 'pdf' ? buf : buf.subarray(0, SCAN))
   if (['csv', 'tsv'].includes(ext) && PASSWORD_COLUMN.test(text.slice(0, text.indexOf('\n') >= 0 ? text.indexOf('\n') + 1 : 4096))) return 'it\'s a table with a column of passwords'
-  const said = inFile(text)
+  const said = await inPieces(text)
   if (said) return said
-  if (ext === 'pdf') for (const s of pdfStreams(buf)) { const w = inFile(textOf(s)); if (w) return w }
+  if (ext === 'pdf') for (const s of pdfStreams(buf)) { const w = await inPieces(textOf(s)); if (w) return w }
   if (['docx', 'xlsx', 'pptx'].includes(ext)) {
     for (const part of officeParts(buf)) {
       if (ext === 'xlsx' && PASSWORD_CELL.test(part.text)) return 'it\'s a table with a column of passwords'
-      const words = part.text.replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&')
-      const w = inFile(part.text) || inFile(words) || inFile(words.replace(/\s+/g, ''))
+      const words = part.text.replace(/<[^<>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&')
+      const w = await inPieces(part.text) || await inPieces(words) || await inPieces(words.replace(/\s+/g, ''))
       if (w) return w
     }
   }
@@ -456,7 +471,7 @@ export async function readChecked(raw, ctx = {}) {
     if (whole ? n !== size : n !== want) throw no('it changed while it was being read')
     const body = buf.subarray(0, want)
     if (isProgram(body.subarray(0, 8))) throw no('it\'s a program or a script, which a bot doesn\'t send')
-    const holds = secretIn(body, its)
+    const holds = await secretIn(body, its)
     if (holds) throw no(holds)
     return { name: as, file: real, from: shown(real), size, type: TYPES[extOf(its)], body: whole ? body : null }
   } catch (e) {
