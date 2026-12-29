@@ -23,7 +23,15 @@ const kit = await startKit('undo-rest', {
   window: true,
   config: { name: 'Tester', home: { on: true }, trials: { 'slack-bot': true, 'home-widgets': true, routines: true, 'ask-anywhere': true } },
   // (Nothing answers there: no bot here is ever connected.)
-  env: { BRIDGE_SLACK_URL: 'http://127.0.0.1:9', BRIDGE_DISCORD_URL: 'http://127.0.0.1:9', BRIDGE_TEAMS_URL: 'http://127.0.0.1:9' },
+  env: ({ data }) => {
+    // One with a Slack app of its own.
+    const at = path.join(data, 'bots', 'b1')
+    fs.mkdirSync(at, { recursive: true })
+    fs.writeFileSync(path.join(at, 'bot.json'), JSON.stringify({ name: 'Atlas', description: 'Says where the launch stands', who: 'named', askers: [{ id: 'U0DANA', name: 'Dana' }], createdAt: '2026-11-01T00:00:00.000Z' }))
+    fs.writeFileSync(path.join(at, 'instructions.md'), '# Atlas\n\nSay where the launch stands.\n')
+    fs.writeFileSync(path.join(at, 'slack.json'), JSON.stringify({ appToken: 'xapp-made-up', botToken: 'xoxb-made-up', team: { id: 'T0TEST', name: 'Acme Test' }, since: String(Date.now() / 1000 - 60) }), { mode: 0o600 })
+    return { BRIDGE_SLACK_URL: 'http://127.0.0.1:9', BRIDGE_DISCORD_URL: 'http://127.0.0.1:9', BRIDGE_TEAMS_URL: 'http://127.0.0.1:9' }
+  },
 })
 const { api, app } = kit
 const D = kit.data
@@ -157,19 +165,16 @@ try {
     ok(m.kept && !JSON.parse(read(`bots/${id}/memory.json`)).items.length && (await bin()).find((y) => y.id === m.kept)?.of === 'Helpdesk', 'a thing it remembers, deleted: in Recently Deleted, saying whose', m)
     await app('/trash/restore', { ids: [m.kept] })
     ok(JSON.stringify(JSON.parse(read(`bots/${id}/memory.json`)).items[0]) === JSON.stringify(mem), 'and back')
-    // The whole bot, with an app of its own.
-    const tried = await err(() => app(`/bots/${id}/tokens`, { appToken: 'xapp-made-up', botToken: 'xoxb-made-up-secret' }))
-    const conns = () => { try { return fs.readdirSync(path.join(D, 'connections')).filter((c) => { try { return JSON.parse(read(`connections/${c}/connection.json`) || read(`connections/${c}/conn.json`) || '{}').bot === id } catch { return false } }) } catch { return [] } }
-    const own = conns().length
+    // The whole bot.
     const was = { set: JSON.parse(read(`bots/${id}/bot.json`)), ins: read(`bots/${id}/instructions.md`), mem: read(`bots/${id}/memory.json`) }
     const r = await del(`/bots/${id}`)
     const f = path.join(D, '.trash', r.kept || 'none', 'entry.json')
-    ok(r.kept && !read(`bots/${id}/bot.json`) && !read(`bots/${id}/instructions.md`) && !conns().length && !/xoxb|xapp/.test(fs.readFileSync(f, 'utf8')) && (process.platform === 'win32' || (fs.statSync(f).mode & 0o77) === 0), 'a bot, deleted: kept without its tokens, readable by you only', [r, tried, own])
+    ok(r.kept && !read(`bots/${id}/bot.json`) && !read(`bots/${id}/instructions.md`) && (process.platform === 'win32' || (fs.statSync(f).mode & 0o77) === 0), 'a bot, deleted: kept, readable by you only', r)
     ok((await app('/bots')).deleted?.some((y) => y.id === id), 'its record is still under Deleted Bots')
     const back = (await app('/trash/restore', { ids: [r.kept] })).done[0]
     const now = JSON.parse(read(`bots/${id}/bot.json`) || '{}')
     ok(back?.bot === id && now.name === 'Helpdesk' && read(`bots/${id}/instructions.md`) === was.ins && read(`bots/${id}/memory.json`) === was.mem && !fs.existsSync(path.join(D, 'bots', id, 'deleted.json')), 'restored: its name, instructions and what it remembers', [back, now])
-    ok(!own || (now.paused && back.connect?.includes('slack')), 'and paused, to connect again, as it had an app of its own', [own, now.paused, back])
+    ok(!now.paused && !back.connect, 'and not paused, as it had no app of its own to connect again', back)
     ok((await app('/bots')).bots?.some((y) => y.id === id) && !(await app('/bots')).deleted?.some((y) => y.id === id) && (await app(`/bots/${id}/memory`)).items.length === 1, 'and it is among your bots again')
     // With its history: what people said to it isn't kept either.
     fs.writeFileSync(path.join(D, 'bots', id, 'people.json'), '{"people":{"U1":{"kept":"Quillfeather"}}}')
@@ -294,13 +299,22 @@ try {
     // In Settings, every kind by its name.
     for (const x of [made.prompt, made.pack, made.pointer, made.reminder]) await del((await x('A long name that goes on about the roadmap, the budget and who does what next')).path)
     for (const [k, t] of [['dictation', 'Call the plumber about the kitchen'], ['board', 'Checkout flow'], ['widget', 'My day']]) await del((await made[k](t)).path)
+    // A bot with a Slack app of its own: its tokens go now.
+    const own = () => { try { return fs.readdirSync(path.join(D, 'connections')).filter((c) => JSON.parse(read(`connections/${c}/connection.json`) || '{}').bot === 'b1') } catch { return [] } }
+    const had = own()
+    const x1 = await del('/bots/b1')
+    ok(had.length === 1 && !own().length && !/x(app|oxb)-made-up/.test(fs.readFileSync(path.join(D, '.trash', x1.kept, 'entry.json'), 'utf8')), 'a bot with an app of its own, deleted: its connection goes, and its tokens aren\'t kept', [had, own()])
     await settingsAt(p)
-    await until(async () => (await p.locator('.rd-row').count()) >= 8, 12000, 100)
+    await until(async () => (await p.locator('.rd-row').count()) >= 9, 12000, 100)
     const text = await p.locator('.rd').innerText()
-    ok(['Idea', 'Saved prompt', 'Design pack', 'Pointer', 'Reminder', 'Dictation', 'Whiteboard', 'Widget on Home'].every((k) => text.includes(k)), 'Settings › Recently Deleted: each says what it is', text.slice(0, 1200))
+    ok(['Idea', 'Saved prompt', 'Design pack', 'Pointer', 'Reminder', 'Dictation', 'Whiteboard', 'Widget on Home', 'Bot', 'connect it again in its Settings'].every((k) => text.includes(k)), 'Settings › Recently Deleted: each says what it is', text.slice(0, 1200))
     await p.locator('.rd').scrollIntoViewIfNeeded(); await shot(p, `${tag}undo-rest-list`)
     await p.locator('.rd-row', { hasText: 'Checkout flow' }).locator('.btn').click()
     ok(await saidNote(p, /Checkout flow is back\./) && read('boards/Checkout flow.excalidraw'), 'Restore there: the whiteboard is back')
+    await p.locator('.rd-row', { hasText: 'Atlas' }).locator('.btn').click()
+    ok(await saidNote(p, /Atlas is back, paused\. Connect it again in its Settings, then press Resume\./), 'and the bot: back, paused, and what to do next', await note(p).innerText().catch(() => null))
+    ok(JSON.parse(read('bots/b1/bot.json')).paused === true && !own().length, 'paused, with no tokens')
+    await noteIn(p); await shot(p, `${tag}undo-rest-bot`)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
     const dark = await page(b, kit.url, { window: kit.windowSecret, mode: 'dark', width: 1440, height: 900 })
