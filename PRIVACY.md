@@ -186,9 +186,16 @@ to your notes folder stay there, marked deleted. Meanwhile it's in `~/.bridge-ai
 it isn't in lists, search,
 Insights, questions about your meetings, what agents and Chief of Staff read, Bridge AI Sync or a
 backup, and only you see it, in the app or on a phone kept with this computer. Bridge AI starting is
-when what's past its 30 days goes, and every six hours while it runs. Elsewhere, a whiteboard you
-delete stays in the `.trash` folder beside your boards until you empty it, and a memory note you drop
-is kept 30 days. Dictations, your record of use, keys, sign-ins and devices go from the disk at once.
+when what's past its 30 days goes, and every six hours while it runs.
+
+The same goes, for the same 30 days, for a whiteboard with its versions, a dictation with its
+recording, a routine, an idea, a saved prompt, a design pack, a widget on Home with its routine, a
+reminder, a pointer, a bot (without its tokens, which go at once) and what a bot remembers, and a
+memory note you drop. They wait in `~/.bridge-ai/.trash`, `boards/.trash`, `dictations/.trash` and
+the notes' own trash, readable by you only. A dictation waits no longer than you keep dictations. A
+whiteboard deleted before this version stays loose in `boards/.trash` until you empty it. Gone from
+the disk at once: Delete All Dictations (with the ones waiting), what was said into a password box,
+your record of use, saved signatures, keys, sign-ins and devices.
 
 Export… (Meetings, when you ask) writes the meetings you pick, or a folder's, into one zip or one
 document in your notes folder, on your computer: their summaries, transcripts, notes, pictures, and,
@@ -337,7 +344,7 @@ whether they were pasted, sent, typed or copied). It's kept for always unless yo
 year, and never leaves your computer (a paired phone shows it end-to-end encrypted, as it shows
 everything else). The recording itself is only kept if you turn on "Keep the recordings too".
 Settings › Voice & Meetings › Dictation turns the history off (then nothing new is kept) and deletes all of it;
-deleting one deletes it from the disk, not just from the list. A dictation refused because a
+deleting one keeps it in Recently Deleted for 30 days (see above), and Delete All takes everything off the disk at once. A dictation refused because a
 password field had the keyboard isn't kept.
 
 Memory keeps the names and terms from your meetings and dictations on your computer, in
@@ -457,7 +464,8 @@ on without being able to read; and Activity exports it only when you ask. A bot'
 settings and instructions are in the same folder, `~/.bridge-ai/bots/<bot>/`. Deleting a bot deletes
 its settings, its instructions and its own connections' tokens (a shared connection stays, for your
 other bots), and keeps its record, to look at and export in Settings › Bots, until the time it's kept
-for runs out. If you also delete its activity history, its record keeps only that it was deleted,
+for runs out. Its settings, instructions and memory (never its tokens) wait in Recently Deleted for 30
+days, unless you take them out of there sooner; restored, it's paused until you connect it again. If you also delete its activity history, then or later, what people said to it goes from Recently Deleted too and its record keeps only that it was deleted,
 when and by whom. An app stays in Slack until you delete it there; so does a bot's own app after you
 move it to the shared connection, which deletes its tokens here.
 
@@ -495,7 +503,7 @@ about the bot itself, a channel or a person, each from its answers, your edits t
 someone telling it "remember that…", and each kept only once you keep it (unless you chose straight
 away). Settings › Bots › Memory shows, edits and deletes every one; only kept ones go with a question
 to its agent, and only the bot's, that channel's and that person's. Someone who says "!forget me" has
-what it remembers about them deleted, their words in its record blanked (each replaced by a hash,
+what it remembers about them deleted (from Recently Deleted too), their words in its record blanked (each replaced by a hash,
 so the record still shows it wasn't changed otherwise), and the kept transcripts of conversations
 they were in deleted; that they asked something, and when, stays in the record.
 

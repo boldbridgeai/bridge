@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { dataFile, ensureDir, DATA, writeFileAtomic } from './paths.js'
+import { undoable } from './undoonce.js'
 
 const FILE = dataFile('archive.json')
 const MAX = 400
@@ -40,7 +41,19 @@ const saveGone = (list) => { ensureDir(DATA); writeFileAtomic(GONE, JSON.stringi
 export const hidden = () => new Set(gone())
 export function hide(sessionId) { saveGone([sessionId, ...gone().filter((x) => x !== sessionId)]) }
 
-export function remove(id) { const x = find(id); if (x) hide(x.sessionId); save(load().filter((y) => y.id !== id)) }
+export function remove(id) {
+  const n = load().findIndex((y) => y.id === id)
+  const x = load()[n]
+  if (!x) return { ok: true }
+  hide(x.sessionId)
+  save(load().filter((y) => y.id !== id))
+  // (Resumed or closed again meanwhile, it's on the list as it is now.)
+  return undoable({ ok: true }, () => {
+    saveGone(gone().filter((y) => y !== x.sessionId))
+    const now = load()
+    if (!now.some((y) => y.sessionId === x.sessionId)) { now.splice(Math.min(n, now.length), 0, x); save(now) }
+  })
+}
 export function removeSession(sessionId) {
   const off = gone()
   if (off.includes(sessionId)) saveGone(off.filter((x) => x !== sessionId))

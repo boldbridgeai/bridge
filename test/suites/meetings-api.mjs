@@ -69,6 +69,10 @@ try {
   ok(r.sections[1].title === 'Demo' && /^## Demo\n/.test(notes(A.id)), 'renamed, in the notes too', notes(A.id))
   await send(A.id, Buffer.concat([pcm(2, true), pcm(1.5)]))
   await kit.api(`/meetings/${A.id}/section`, { title: 'Wrap-up' })
+  const whole = [notes(A.id), JSON.stringify((await kit.api(`/meetings/${A.id}`)).sections)]
+  r = await kit.api(`/meetings/${A.id}/sections/3`, null, 'DELETE')
+  await kit.api('/undo', { key: r.undo })
+  ok(notes(A.id) === whole[0] && JSON.stringify((await kit.api(`/meetings/${A.id}`)).sections) === whole[1], 'a section taken out, and undone: as it was, in the notes too', notes(A.id))
   r = await kit.api(`/meetings/${A.id}/sections/3`, null, 'DELETE')
   ok(r.sections.length === 3 && !/Wrap-up/.test(notes(A.id)), 'taken out, from the notes too', notes(A.id))
   await kit.api(`/meetings/${A.id}/stop`, {})

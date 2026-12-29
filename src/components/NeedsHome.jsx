@@ -7,6 +7,7 @@ import { PrepCard } from './meetings/prep.jsx'
 import { ago } from './Machines.jsx'
 import { outcomeOf } from './ChiefTasks.jsx'
 import { api, hostApi, machineId, usePoll, cloudOnly, settingsChanged } from '../api.js'
+import { removeKept } from './trash/kept.js'
 import { t, tx, locale } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { split, isQuiet, compare, TOP, QUIET_DAYS } from '../../shared/focus.js'
@@ -30,6 +31,7 @@ import FocusButton from './FocusButton.jsx'
 import { useFocus, meetingNow } from '../focusmode.js'
 import './needshome.css'
 import './tiles/home.css'
+import { undoable, undoableAll } from '../undoable.js'
 
 // Home (home.on, on unless you turn it off in Settings › You): tiles you arrange (tiles/Grid.jsx,
 // shared/homelayout.js), on a computer and a phone, where the app starts when there's nowhere to go
@@ -545,7 +547,8 @@ function useReady(it, { phone, h, onRead }) {
   const left = sent ? 0 : it.unsent || 0
   const go = (fn) => () => { onRead(); fn(it) }
   const clear = async () => {
-    try { await onDevice(it.machine, '/needs-you/clear', { id: it.nid || it.id }); h.onGone(it, null) } catch (x) { h.setNote({ id: it.id, text: why(x, it.device) }) }
+    const name = it.agent?.title || t('It')
+    try { await undoable(() => onDevice(it.machine, '/needs-you/clear', { id: it.nid || it.id }), { text: t('Cleared {name}.', { name }), back: t('{title} is back.', { title: name }), changed: (back) => h.onGone(it, null, back), ask: (path, body) => onDevice(it.machine, path, body) }) } catch (x) { h.setNote({ id: it.id, text: why(x, it.device) }) }
   }
   const toChief = async () => {
     setBusy(true)
@@ -1018,8 +1021,8 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const needN = needing.length + asksHere
   const on = multi && device !== 'all' ? devices.find((d) => (d.id || 'here') === (device === 'this' ? SHOWN : device))?.name || null : null
   const quietHere = all.filter((i) => onDev(i) && i.group === 'needs' && !isPinned(i) && isQuiet(i)).length
-  const onGone = (it, said) => {
-    setHomeGone((g) => ({ ...g, [it.uid]: Date.now() }))
+  const onGone = (it, said, back = false) => { // (back: Undo)
+    setHomeGone((g) => { const n = { ...g }; if (back === true) delete n[it.uid]; else n[it.uid] = Date.now(); return n })
     if (said) setNote({ text: `${said} · ${it.agent?.title || it.task?.title || it.meeting?.title || ''}` })
     for (const ms of [0, 1500, 4000]) setTimeout(refresh, ms)
   }
@@ -1028,11 +1031,13 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const clearAll = async (list) => {
     setSure(false)
     setHomeGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [i.uid, Date.now()])) }))
-    const missed = []
-    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.nid || i.id }).catch(() => missed.push(i))))
+    const missed = [], keys = []
+    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.nid || i.id }).then((r) => { if (r?.undo) keys.push([i, r.undo, (path, body) => onDevice(i.machine, path, body)]) }, () => missed.push(i))))
     if (missed.length) setHomeGone((g) => { const n = { ...g }; for (const i of missed) delete n[i.uid]; return n })
     const done = list.length - missed.length
-    setNote({ text: missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: done, m: missed.length }) : done === 1 ? t('Cleared 1') : t('Cleared {n}', { n: done }) })
+    const text = missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: done, m: missed.length }) : done === 1 ? t('Cleared 1') : t('Cleared {n}', { n: done })
+    if (!keys.length) setNote({ text })
+    else undoableAll(keys, { text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), changed: (back) => { setHomeGone((g) => { const n = { ...g }; for (const i of back) delete n[i.uid]; return n }); refresh() } })
     refresh()
   }
   const offline = devices.filter((d) => !d.online).length
@@ -1123,7 +1128,7 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   }
   const pinSide = (id) => lay.set({ sidebar: lay.sidebar.includes(id) ? lay.sidebar.filter((x) => x !== id) : [...lay.sidebar, id] })
   const deleteWidget = async (w) => {
-    try { await api(`/home-widgets/${encodeURIComponent(w.id)}`, { method: 'DELETE' }); wd.refresh(); refresh(); setNote({ text: t('{name} is deleted.', { name: w.title }) }) } catch (e) { setNote({ text: t("Couldn't delete it: {why}", { why: e.message }) }) }
+    try { await removeKept(`/home-widgets/${encodeURIComponent(w.id)}`, w.title, { changed: () => { wd.refresh(); refresh() } }) } catch (e) { setNote({ text: t("Couldn't delete it: {why}", { why: e.message }) }) }
   }
   const retryWidget = async (w) => {
     try { await api(`/home-widgets/${encodeURIComponent(w.id)}/refresh`, { method: 'POST' }) } catch (e) { setNote({ text: e.message }) }

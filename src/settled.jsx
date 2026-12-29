@@ -11,6 +11,7 @@ import { store } from './components/layout.jsx'
 import { t, locale } from './i18n/index.js'
 import { tucked, activityOf, split } from './earlier.js'
 import { agentName } from './agentTitle.js'
+import { did } from './undo.js'
 import './settled.css'
 
 export { tucked, activityOf, split }
@@ -84,17 +85,18 @@ async function post(a, what, body, where) {
   }
 }
 const nameOf = (a) => { const n = String(a.name || agentName(a)); return n.length > 40 ? `${n.slice(0, 39).trimEnd()}…` : n }
-const run = async (fn, text, undo) => { try { await fn(); say(text, undo) } catch (e) { say(e.message) } }
+// (Undo in the note, and ⌘Z: undo.js.)
+const run = async (fn, text, undo, back) => { try { await fn(); did({ text, back, undo, redo: fn }) } catch (e) { say(e.message) } }
 export function settle(a, { where = null, done } = {}) {
-  return run(async () => { await post(a, 'settle', { settled: true }, where); done?.() }, t('Moved {name} to Earlier.', { name: nameOf(a) }), async () => { await post(a, 'settle', { settled: false }, where); done?.() })
+  return run(async () => { await post(a, 'settle', { settled: true }, where); done?.() }, t('Moved {name} to Earlier.', { name: nameOf(a) }), async () => { await post(a, 'settle', { settled: false }, where); done?.() }, t('{name} is back in the list.', { name: nameOf(a) }))
 }
 export function bringBack(a, { where = null, done } = {}) {
   const was = a.snoozed
-  return run(async () => { await post(a, 'settle', { settled: false }, where); done?.() }, t('{name} is back in the list.', { name: nameOf(a) }), async () => { await (was ? post(a, 'snooze', { until: was.until }, where) : post(a, 'settle', { settled: true }, where)); done?.() })
+  return run(async () => { await post(a, 'settle', { settled: false }, where); done?.() }, t('{name} is back in the list.', { name: nameOf(a) }), async () => { await (was ? post(a, 'snooze', { until: was.until }, where) : post(a, 'settle', { settled: true }, where)); done?.() }, was ? t('Snoozed {name} until {when}.', { name: nameOf(a), when: untilWords(was.until) }) : t('Moved {name} to Earlier.', { name: nameOf(a) }))
 }
 export function snooze(a, until, { where = null, done } = {}) {
   const iso = new Date(until).toISOString()
-  return run(async () => { await post(a, 'snooze', { until: iso }, where); done?.() }, t('Snoozed {name} until {when}.', { name: nameOf(a), when: untilWords(iso) }), async () => { await post(a, 'settle', { settled: false }, where); done?.() })
+  return run(async () => { await post(a, 'snooze', { until: iso }, where); done?.() }, t('Snoozed {name} until {when}.', { name: nameOf(a), when: untilWords(iso) }), async () => { await post(a, 'settle', { settled: false }, where); done?.() }, t('{name} is back in the list.', { name: nameOf(a) }))
 }
 
 // Its lines for a ⋯ menu. None for Chief of Staff (always in sight), a bot's session, or where there's

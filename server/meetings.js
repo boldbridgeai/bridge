@@ -45,6 +45,7 @@ import * as strain from './strain.js'
 import * as diskroom from './diskroom.js'
 import { forget as forgetSound } from './meetsound.js'
 import * as trash from './trash.js'
+import { undoable } from './undoonce.js'
 import * as aiConsent from './aiconsent.js'
 import { ofModel } from '../shared/aiproviders.js'
 import { diff as listDiff } from '../shared/listdelta.js'
@@ -1995,11 +1996,21 @@ export function removeSection(id, i) {
   const list = [...(m.sections || [])]
   const s = list[Number(i)]
   if (!s) throw new Error('No such section')
+  const notes = () => readText(path.join(dirOf(id), 'notes.md'))
+  const was = { sections: m.sections, notes: notes() }
   heading(id, s.title, null)
   list.splice(Number(i), 1)
   patchMeta(id, { sections: list.length === 1 && list[0].t === 0 && /^Section 1$/.test(list[0].title) ? [] : list })
   resave(id, 2000)
-  return { ok: true, sections: meta(id).sections }
+  const left = { sections: JSON.stringify(meta(id).sections), notes: notes() }
+  // Back: all of them as they were; changed meanwhile, this one among them by its time. Its heading in
+  // your notes too, unless you've written in them since.
+  return undoable({ ok: true, sections: meta(id).sections }, () => {
+    const now = meta(id).sections || []
+    patchMeta(id, { sections: JSON.stringify(now) === left.sections ? was.sections : [...now, s].sort((a, b) => a.t - b.t) })
+    if (was.notes !== left.notes && notes() === left.notes) writeFileAtomic(path.join(dirOf(id), 'notes.md'), was.notes)
+    resave(id, 2000)
+  })
 }
 
 // ---------- Folders and the archive ----------
@@ -3182,7 +3193,7 @@ export function trashHome(e) {
   const x = waitingFor(e.data.meeting)
   throw Object.assign(new Error(x ? `Restore "${x.title}" first: it was in that meeting.` : `It can't be put back: the meeting it was in, "${e.data.of || 'Meeting'}", is gone.`), { status: 409, code: 'parts' })
 }
-const putBackIn = (list, x, n) => { const out = [...(list || [])]; if (!out.some((y) => y.id === x.id)) out.splice(Math.min(n >= 0 ? n : out.length, out.length), 0, x); return out }
+const { putBackIn } = trash
 trash.register('picture', {
   root: () => TRASH,
   files: (e) => e.data.files.map((f) => ({ from: path.join(dirOf(e.data.meeting), f), to: path.basename(f) })),

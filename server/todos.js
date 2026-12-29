@@ -28,6 +28,7 @@ import * as rem from './reminders.js'
 import { dueOf as dayNamed } from './home.js'
 import { scheduleOf } from './freetimes.js'
 import * as counts from './counts.js'
+import { undoable } from './undoonce.js'
 
 const FILE = cacheFile('todos.json')
 const DAYS = 60
@@ -355,9 +356,15 @@ export function planned() {
 // The plan taken away, and with it the alarms it put in Reminders.
 export async function clearPlan() {
   const p = readState().plan
-  if (p && rem.available() && (await rem.status()) === 'granted') for (const x of p.items || []) if (x.reminder && x.alarm) await rem.alarm(x.reminder, null, x.alarm).catch(() => {})
+  const timed = async (fn) => { if (p && rem.available() && (await rem.status()) === 'granted') for (const x of p.items || []) if (x.reminder && x.alarm) await fn(x).catch(() => {}) }
+  await timed((x) => rem.alarm(x.reminder, null, x.alarm))
   writeState((st) => { const { plan: _, ...rest } = st; return rest })
-  return { ok: true }
+  if (!p) return { ok: true }
+  return undoable({ ok: true }, async () => {
+    if (readState().plan) throw new Error('There\'s another plan now')
+    writeState((st) => ({ ...st, plan: p }))
+    await timed((x) => rem.alarm(x.reminder, x.alarm, null))
+  })
 }
 
 // Settings › Meetings: whether Reminders is here, may be used, was asked, and the list.

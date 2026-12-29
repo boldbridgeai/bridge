@@ -252,6 +252,20 @@ try {
     const integrity = (await kit.api('/bots/b1/activity')).integrity
     ok(integrity?.ok && integrity.blanked > 3, 'and the record\'s chain still holds', integrity)
     ok((await convs('b1')).some((c) => c.from?.id === 'U0DANA' && !c.asked), 'Activity still lists her conversations, without her words')
+    // And what you had deleted of it, which waits in Recently Deleted: counted; when it can't go, she's told so.
+    const bin = async () => (await kit.app('/trash')).items.filter((x) => x.kind === 'botmemory' && x.title === 'Dana is moving house') // (not the ones about anything else)
+    const drop = async (text) => { const x = await kit.app('/bots/b1/memory', { kind: 'person', of: 'U0DANA', ofName: 'Dana', text }); await kit.app(`/bots/b1/memory/${x.id || x.item?.id}`, null, 'DELETE') }
+    const forget = async () => { const q = await slack.ask({ user: 'U0DANA', text: `${M} !forget me` }); return (await until(async () => (await inThread(q.ts))[0], 10000))?.text }
+    const last = () => events().filter((e) => e.type === 'forgotten').at(-1)
+    await drop('Dana is moving house')
+    if (process.platform !== 'win32') {
+      fs.chmodSync(path.join(kit.data, '.trash'), 0o500)
+      const no = await forget()
+      fs.chmodSync(path.join(kit.data, '.trash'), 0o700)
+      ok(/^Not all of it: I couldn't delete 1 thing/.test(no || '') && last()?.left === 1 && last().memory === 0 && (await bin()).length === 1, 'when what you had deleted of it can\'t go: she\'s told it isn\'t all gone, and the record says so', [no, last()])
+    }
+    const yes = await forget()
+    ok(/^Done: .*\(1 thing\)/.test(yes || '') && last()?.memory === 1 && !last().left && !(await bin()).length, 'and once it can: gone from Recently Deleted too, and counted', [yes, last(), await bin()])
   })
 
   // ---------- Limits per person, and pause ----------

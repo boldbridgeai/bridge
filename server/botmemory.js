@@ -15,6 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { writeFileAtomic } from './paths.js'
+import { putBackIn, waiting, purge } from './trash.js'
 
 export const TEXT_MAX = 500
 const MAX_ITEMS = 2000
@@ -99,6 +100,8 @@ export function makeMemory(dir) {
     save()
     return x
   }
+  // One deleted, back where it was (trash.js).
+  function putBack(x, n) { const d = load(); d.items = putBackIn(d.items, x, n); save() }
   // A person's items, all gone (their !forget me): what went.
   function forgetPerson(personId) {
     const d = load()
@@ -109,7 +112,18 @@ export function makeMemory(dir) {
   // What's given with a question: kept items only, the bot's, this channel's and this person's.
   const given = ({ channel = null, person = null } = {}) => load().items.filter((x) => x.state === 'kept' && (x.kind === 'bot' || (x.kind === 'channel' && x.of === channel) || (x.kind === 'person' && x.of === person)))
   const ofPerson = (personId, { kept = true } = {}) => load().items.filter((x) => x.kind === 'person' && x.of === String(personId) && (!kept || x.state === 'kept'))
-  return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, forgetPerson, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
+  return { list: () => [...load().items], get: find, add, keep, edit, widen, remove, putBack, forgetPerson, given, ofPerson, problem: () => { load(); return problem }, file: FILE, reset: () => { data = null } }
+}
+
+// And out of Recently Deleted: what a bot remembered of them that you had deleted. -> how many went, and
+// how many couldn't (left).
+export async function forgetDeleted(bot, person) {
+  const out = { gone: 0, left: 0 }
+  for (const e of waiting('botmemory')) {
+    if (e.data.bot !== bot || e.data.item.kind !== 'person' || e.data.item.of !== String(person)) continue
+    try { await purge(e.id); out.gone++ } catch { out.left++ }
+  }
+  return out
 }
 
 // ---------- In To Keep (3.30.0, BR-300) ----------

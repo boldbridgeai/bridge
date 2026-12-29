@@ -8,6 +8,7 @@ import path from 'node:path'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { hosts, kept, say, secs } from './keptfeed.js'
 import { NEWS_PICTURES } from './builtpage.js'
+import { undoable } from './undoonce.js'
 
 const FILE = cacheFile('watchlist.json')
 const UA = 'Mozilla/5.0'
@@ -179,9 +180,12 @@ export async function addSymbol(cfg, raw) {
 }
 
 export function removeSymbol(cfg, symbol) {
-  const list = readWatchlist(cfg).filter((s) => s !== String(symbol).toUpperCase())
+  const sym = String(symbol).toUpperCase()
+  const was = readWatchlist(cfg)
+  const list = was.filter((s) => s !== sym)
   writeWatchlist(list)
-  return { symbols: list }
+  if (list.length === was.length) return { symbols: list }
+  return undoable({ symbols: list }, () => { const now = readWatchlist(cfg); if (!now.includes(sym)) { now.splice(Math.min(was.indexOf(sym), now.length), 0, sym); writeWatchlist(now) } })
 }
 
 export function moveSymbol(cfg, symbol, dir) {

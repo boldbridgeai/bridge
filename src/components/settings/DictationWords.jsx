@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, apiUrl } from '../../api.js'
+import { undoable } from '../../undoable.js'
 import Icon from '../Icon.jsx'
 import { More, Needs } from './Advanced.jsx'
 import { wordsChanged } from '../../dictation/controller.js'
@@ -49,7 +50,11 @@ export function WordsAndSnippets({ d, set }) {
     try {
       if (r.kind === 'snippet') await saveSnippets(snippets.filter((x) => x.k !== r.x.k))
       // A name added only to put it right goes; one Memory knows more about stays, without how it's misheard.
-      else { await api(`/meetings/memory/${encodeURIComponent(r.w.id)}`, r.w.only ? { method: 'DELETE' } : { method: 'PATCH', body: { heard: [] } }); wordsChanged(); await load() }
+      else {
+        const at = `/meetings/memory/${encodeURIComponent(r.w.id)}`, changed = async () => { wordsChanged(); await load() }
+        if (r.w.only) await undoable(() => api(at, { method: 'DELETE' }), { text: t('Removed {name}.', { name: r.w.term }), back: t('{title} is back.', { title: r.w.term }), changed })
+        else { await api(at, { method: 'PATCH', body: { heard: [] } }); await changed() }
+      }
       if (form?.at === r.key) setForm(null)
     } catch (e) { setErr(e.message) }
   }

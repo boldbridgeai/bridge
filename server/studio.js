@@ -13,6 +13,8 @@ import * as signStore from './signstore.js'
 import { safePath } from './files.js'
 import * as doctext from './doctext.js'
 import * as parts from './studioparts.js'
+import * as trash from './trash.js'
+import { undoable } from './undoonce.js'
 import { isLockFile } from '../shared/lockfile.js'
 import { DRAWN } from '../shared/deckdraw.js'
 import { butCode } from '../shared/unpictured.js'
@@ -461,9 +463,17 @@ async function remember(entry) {
 }
 export const recentFiles = recent
 export async function forget(root, rel) {
-  const files = (await recent()).filter((f) => !(f.root === root && f.path === slashed(rel)))
+  const was = await recent()
+  const n = was.findIndex((f) => f.root === root && f.path === slashed(rel))
+  const files = was.filter((f, i) => i !== n)
   writeFileAtomic(RECENT, JSON.stringify({ files }, null, 1))
-  return { files }
+  if (n < 0) return { files }
+  return undoable({ files }, async () => {
+    const now = await recent()
+    if (now.some((f) => f.root === was[n].root && f.path === was[n].path)) return
+    now.splice(Math.min(n, now.length), 0, was[n])
+    writeFileAtomic(RECENT, JSON.stringify({ files: now }, null, 1))
+  })
 }
 
 // A file opened: what it is, and its versions. A change since its newest version (made while it
@@ -892,8 +902,22 @@ export async function savePack(p) {
   const next = was ? list.map((x) => (x.id === pack.id ? pack : x)) : [...list, pack]
   return keepPacks(pack.isDefault ? next.map((x) => ({ ...x, isDefault: x.id === pack.id })) : next)
 }
+// Deleted: to Recently Deleted (trash.js), and back where it was, the default again if it was. -> { packs, kept }
+const keepPack = trash.records('pack', {
+  out: async ({ pack }) => {
+    const list = (await packs()).filter((x) => x.id !== pack.id)
+    if (list.length && !list.some((x) => x.isDefault)) list[0].isDefault = true
+    await keepPacks(list)
+  },
+  back: async ({ pack, n }) => {
+    const list = trash.putBackIn(await packs(), pack, n)
+    await keepPacks(pack.isDefault ? list.map((x) => ({ ...x, isDefault: x.id === pack.id })) : list)
+    return {}
+  },
+})
 export async function removePack(id) {
-  const list = (await packs()).filter((x) => x.id !== id)
-  if (list.length && !list.some((x) => x.isDefault)) list[0].isDefault = true
-  return keepPacks(list)
+  const list = await packs()
+  const pack = list.find((x) => x.id === id)
+  if (!pack) throw Object.assign(new Error('No such design pack'), { status: 404 })
+  return { kept: await keepPack(pack.name, { pack, n: list.indexOf(pack) }), packs: await packs() }
 }
