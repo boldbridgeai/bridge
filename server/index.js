@@ -439,7 +439,15 @@ process.once('exit', () => talkQuick.stop())
 const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
 // What else listens now (listening.js): Talk doesn't, meanwhile.
 const listening = makeListening({ meeting: () => meetings.recordingNow()[0], changed: () => pushFleet() })
-setInterval(() => { listening.look(); talk.look() }, 1000).unref?.()
+// (Every second only while a page says it listens, a conversation is open or a meeting is recorded:
+// asleep otherwise, so an idle computer isn't woken for it. hearNow: something may have begun.)
+let hearTimer = null
+const hearNow = () => {
+  listening.look(); talk.look()
+  const on = listening.now() || talk.talking()
+  if (on && !hearTimer) { hearTimer = setInterval(hearNow, 1000); hearTimer.unref?.() }
+  if (!on && hearTimer) { clearInterval(hearTimer); hearTimer = null }
+}
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
 const delegate = makeDelegate({
@@ -2375,7 +2383,7 @@ fileInsights.setHelpers({
   localForShort: () => normalizeModelRouter(cfg.modelRouter).localForShort,
   save: (id) => afterChange(settings.patch({ filesAssist: id ? { model: id } : null })), computer: () => relay.thisName(),
 })
-fileInsights.routes(app, { rootOf, here: (req) => fromHere(req) })
+fileInsights.routes(app, { rootOf, pathOf: (root) => (root.startsWith('place:') ? places.placeOf(root.slice(6))?.path || null : null), here: (req) => fromHere(req) })
 // The copies this computer runs, and the ones others are making to it.
 app.get('/api/transfers', tx(() => transfers.list()))
 app.post('/api/transfers', tx((req) => {
@@ -2847,10 +2855,11 @@ const talkConv = (req) => { const id = String(req.params.conv || ''); if (!/^[\w
 app.post('/api/talk/quick/:conv', wrap(async (req) => {
   talkPage(req)
   const id = talkConv(req)
-  if (req.body?.close === true) { talkQuick.close(id); talkTurns.close(id); talk.conversation(id, false); return { ok: true } }
+  if (req.body?.close === true) { talkQuick.close(id); talkTurns.close(id); talk.conversation(id, false); hearNow(); return { ok: true } }
   if (!mayConverse(req)) throw notHere()
   talk.open()
   const n = talk.conversation(id, true, req.body?.first === true)
+  hearNow()
   saidNames().catch(() => {})
   const f = await fleetView()
   return { ...(quickHeld(f) ? { ready: false, why: 'consent' } : talkQuick.open(id, mainChief(f))), n }
@@ -4536,7 +4545,7 @@ app.post('/api/dictation/remember/undo', wrap((req) => dictation.forget({ id: re
 // Live words while you talk (livewords.js): whether they can work here, the sound as it comes (half
 // a second at a time, 16-bit PCM) with what's been heard so far back, and the dictation done.
 // A page's microphone on for a dictation, or done (said again while it goes): Talk waits meanwhile.
-app.post('/api/dictation/listening', wrap((req) => { talkPage(req); return { listening: listening.dictating(req.body?.id, req.body?.on === true, req.body?.what) } }))
+app.post('/api/dictation/listening', wrap((req) => { talkPage(req); const is = listening.dictating(req.body?.id, req.body?.on === true, req.body?.what); hearNow(); return { listening: is } }))
 app.get('/api/dictation/live', wrap(() => livewords.status(cfg)))
 app.post('/api/dictation/live/:sid', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
   try { res.json(await livewords.feed(req.params.sid, req.body, { cfg, words: dictation.hints(dictationSources) })) } catch (e) { res.status(e.status || 502).json({ ...failures.causeIn(e), error: e.message }) }
@@ -5592,6 +5601,7 @@ let callsSaid = ''
 let promptSaid = ''
 const promptKey = () => { const r = meetings.recording(); return JSON.stringify([prompt?.at || null, prompt?.go?.n || null, !!prompt?.go?.taken, prompt?.go?.failed || null, skipped?.at || null, r?.id || null]) }
 function tellCalls(again = false) {
+  hearNow() // (a meeting started or stopped)
   const pk = promptKey()
   if (pk !== promptSaid) {
     promptSaid = pk

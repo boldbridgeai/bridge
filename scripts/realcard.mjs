@@ -7,6 +7,7 @@
 //   MACDESK=<macdesk, built from scripts/macdesk.swift> OUT=<folder> node scripts/realcard.mjs
 // Checked, with another app in front and Bridge AI's main window behind it:
 //   - the card's window is ready by itself once the app has settled, and what that costs in memory;
+//   - making it leaves Bridge AI its Dock icon and its menus;
 //   - a click opens the card under the icon, with the keyboard, the other app still in front and the main
 //     window where it was; Esc, a click elsewhere and another click on the icon close it;
 //   - how long that takes from the mouse button to the card painted: made ready; with nothing ready and a
@@ -149,6 +150,8 @@ try {
     const c = await until(cardNow, 75_000, 500)
     const s = await seen()
     check(!!c && !c.up && !s.entered, "the card's window is made with no pointer near the icon, and stays hidden", { c, entered: s.entered })
+    const dock = await E(({ app }) => app.dock.isVisible())
+    check(dock, 'Bridge AI is still an app with a Dock icon and its menus once that window is made', { dock })
     if (c) numbers['Ready after the app starts'] = `${((c.createdAt - s.startedAt) / 1000).toFixed(1)} s`
     if (!c) return
     await sleep(6000)
@@ -282,6 +285,65 @@ try {
     await sleep(3000)
     const m = await memory()
     numbers['Memory: its window, used and closed'] = `${Math.round(m.all.find((p) => p.pid === c.pid)?.mb || 0)} MB (its process); the app ${m.total} MB`
+  })
+  // Dictation's window and Ask From Any App's (no keyboard but while you type in them) and the meeting card, made as
+  // the app makes them (desktop/overapps.js, floatfit.js), over another app in full screen.
+  await part('Over an app in full screen', async () => {
+    const screen0 = desk().screens[0].frame
+    const full = spawn(MACDESK, ['window', 80, 80, 600, 400, '--full'].map(String), { stdio: 'ignore' })
+    try {
+      const whole = (d) => d.windows.find((w) => w.pid === full.pid && w.layer === 0 && w.frame.width >= screen0.width && w.frame.height >= screen0.height - 60)
+      const there = await until(() => { const d = desk(); return d.front.pid === full.pid && whole(d) }, 15_000, 400)
+      if (!there) return check(false, 'another app goes full screen', { desk: desk(), screen0 })
+      await sleep(1500)
+      const AT = { plain: 120, dictation: 260, card: 400 }
+      const made = await E(async ({ app, BrowserWindow }, AT) => {
+        const { PANEL, overApps, floatWindow } = globalThis.own
+        const o = { frame: false, show: false, width: 260, height: 90, x: 40, alwaysOnTop: true, skipTaskbar: true }
+        const w = (globalThis.over = {
+          plain: new BrowserWindow({ ...o, y: AT.plain, focusable: false, backgroundColor: '#888888' }),
+          dictation: new BrowserWindow({ ...o, y: AT.dictation, focusable: false, backgroundColor: '#2266dd', ...PANEL }),
+          card: new BrowserWindow({ ...floatWindow({ x: 40, y: AT.card, width: 260, height: 90, title: 'card' }), transparent: false, backgroundColor: '#22aa55', webPreferences: {} }),
+        })
+        for (const k of ['dictation', 'card']) { w[k].setAlwaysOnTop(true, 'floating'); overApps(w[k]) }
+        for (const x of Object.values(w)) x.showInactive()
+        await new Promise((r) => setTimeout(r, 1500))
+        return { dock: app.dock.isVisible() }
+      }, AT)
+      const look = () => { const d = desk(); const on = (y) => d.windows.some((w) => w.pid !== full.pid && same(w.frame, { x: 40, y, width: 260, height: 90 }, 2)); return { front: d.front.pid === full.pid ? 'the other app' : d.front, whole: !!whole(d), plain: on(AT.plain), dictation: on(AT.dictation), card: on(AT.card) } }
+      const over = { ...look(), ...made }
+      picture('8-over-full-screen')
+      console.log(JSON.stringify(over))
+      check(over.dictation && over.card && over.whole && over.front === 'the other app', "dictation's window and the meeting card are over an app in full screen, which stays in front", over)
+      check(over.dock, 'and Bridge AI keeps its Dock icon and its menus', over)
+      // The keyboard for the words in dictation's window: as a panel takes it, then as the app asks for it.
+      const keys = async (steal) => {
+        const got = await E(async ({ app }, steal) => {
+          const w = globalThis.over.dictation
+          w.setFocusable(true)
+          if (steal) app.focus({ steal: true })
+          w.focus()
+          await new Promise((r) => setTimeout(r, 1500))
+          return { focused: w.isFocused(), dock: app.dock.isVisible() }
+        }, steal)
+        const now = { ...got, ...look() }
+        picture(`9-keys-${steal ? 'asked' : 'panel'}`)
+        await E(() => { globalThis.over.dictation.setFocusable(false) })
+        mac('click', Math.round(screen0.width / 2), Math.round(screen0.height / 2))
+        await sleep(1500)
+        return { ...now, after: look() }
+      }
+      const panel = await keys(false)
+      console.log(JSON.stringify({ panel }))
+      const asked = await keys(true)
+      console.log(JSON.stringify({ asked }))
+      numbers['The keyboard over an app in full screen, as a panel'] = panel
+      numbers['and asking for the front'] = asked
+      check(panel.focused && panel.whole && panel.dictation && panel.dock, "dictation's window has the keyboard there, with the app in full screen still behind it", panel)
+    } finally {
+      await E(() => { for (const w of Object.values(globalThis.over || {})) if (!w.isDestroyed()) w.destroy() }).catch(() => {})
+      full.kill()
+    }
   })
 } catch (e) { check(false, e.message, e.stack) }
 

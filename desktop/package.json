@@ -33,6 +33,7 @@
     "files": [
       "main.js",
       "card.js",
+      "talkcard.js",
       "crashes.js",
       "preload.js",
       "tile.js",
@@ -43,6 +44,7 @@
       "permissions.js",
       "floatfit.js",
       "onscreen.js",
+      "overapps.js",
       "splash.js",
       "floatshare.js",
       "senders.js",

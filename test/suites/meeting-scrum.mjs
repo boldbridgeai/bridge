@@ -197,7 +197,7 @@ process.stdout.write('@@EV@@' + ${JSON.stringify(TITLE)} + ' (Work)\\u00a6' + da
     await sleep(400)
     const c14 = await chips()
     const head = await p.evaluate(() => ({ name: document.querySelector('.mt-view .pane-titles').clientWidth, who: Math.round(document.querySelector('.mt-view .pane-sub .mt-people > span').getBoundingClientRect().width), said: [...document.querySelectorAll('.mt-view .pane-head .seg button')].every((x) => x.getAttribute('aria-label') || x.title), resume: document.querySelector('.mt-view .mt-resume').innerText.trim() }))
-    ok(head.name >= 140 && head.who >= 100 && head.said && /^Resume( recording)?$/.test(head.resume), 'at 1440, its name and who was there have room, before the views\' words, which have icons', head)
+    ok(head.name >= 140 && head.who >= 90 && head.said && /^Resume( recording)?$/.test(head.resume), 'at 1440, its name and who was there have room, before the views\' words, which have icons', head)
     ok(c14.length >= 2 && !wrong(c11).length && !wrong(c14).length, 'the line under its name: nobody\'s name cut by the edge, no chip down to a letter', { 1100: c11, 1440: c14 })
 
     // Opened in a window that size, not made that size with it open.

@@ -478,6 +478,7 @@ export async function commit(root, { message, paths = null }) {
   const add = await yours(top, ['add', '-A', '--', ...list])
   if (!add.ok) throw new Error(said(add) || "Couldn't stage the files")
   const r = await yours(top, ['commit', '-m', msg, '--', ...list], { timeout: 120000 })
+  if (!r.ok && /tell me who you are|Author identity unknown|user\.email/i.test(said(r))) throw new Error('git doesn\'t know your name and email yet, which each commit carries. In a terminal: git config --global user.name "Your Name", then git config --global user.email "you@example.com"')
   if (!r.ok) throw new Error(said(r).slice(-600) || 'The commit failed')
   reading.clear()
   const head = (await gitOut(top, ['log', '-1', '--format=%h']))?.trim()

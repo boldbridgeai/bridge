@@ -96,33 +96,40 @@ process.on('exit', flush)
 // ---------- Every space a conversation was in ----------
 // Which side of your work one is on goes by this where its account doesn't tell (sides.js), so it's every
 // space it was ever seen in, by its id, kept long after its runs: { from: since when it has been watched, at:
-// last seen, s: [[space, name, the accounts it was kept on then]] }. One that was already going when it was first seen may have been anywhere
-// before, and is never taken as known (whole, below).
+// last seen, s: [[space, name, the accounts it was kept on then, or with none the one it went by (sides.js
+// none)]], out: [[from, to]] when nobody was looking }. One that was already going when it was first seen, or
+// that went on while Bridge AI was closed, may have been anywhere then, and is never taken as known (whole,
+// below).
 const MAX_WHERE = 4000
-const SOON = 2 * 60 * 1000 // from an agent starting to the next look at it
+const SOON = 2 * 60 * 1000 // from an agent starting to the next look at it, and from one look to the next
+const MAX_OUT = 60, MAX_STILL = 400
 const where = () => { runs(); return (act.where && typeof act.where === 'object' && !Array.isArray(act.where) ? act.where : (act.where = {})) }
 const putIn = (list, [key, name, on]) => { if (!list.some((x) => x[0] === key && x[1] === name && (x[2] || '') === (on || ''))) list.push([key, name, ...(on ? [on] : [])]) }
 // sid: the conversation the agent is on at this look, before the run says so. (Its first one: watched since
-// the agent started, and in every space the agent was. A run from before spaces were noted has none.)
-function noteSpace(r, a, now) {
+// the agent started, and in every space the agent was. A run from before spaces were noted has none.) still: the
+// agent was there at the last look too, and that was just now.
+function noteSpace(r, a, now, still) {
   const sid = a.sessionId, key = `${r.kind}:${sid}`, first = !!r.spaces && !r.session
-  const w = sid ? (where()[key] ||= { from: first ? r.start : now, at: now, s: [] }) : null
+  const w = sid ? (where()[key] ||= { from: first ? r.since ?? r.start : now, at: now, s: [], out: [] }) : null
+  // (More of those than are kept: not known from then on.)
+  if (w?.out && now - w.at > SOON) { if (w.out.length < MAX_OUT) w.out.push([w.at, now]); else delete w.out }
   if (w) w.at = now
   if (a.workspaceId) {
     const id = String(a.workspaceId), name = String(a.workspace || (r.space === id && r.spaceName) || '').slice(0, 80), space = paneKey(id)
-    // (The one it's in now, by another name: renamed, for all that were in it.)
-    const was = r.space === id && r.spaceName !== name ? r.spaceName : null
+    // (The one it's in now, by another name: renamed, for all that were in it. Only while the same
+    // conversation goes on there: a new space can have a closed one's number.)
+    const was = still && r.space === id && r.spaceName !== name && sid && sid === r.session ? r.spaceName : null
     if (was) for (const list of [...runs().map((x) => x.spaces), ...Object.values(where()).map((x) => x.s)]) for (const x of list || []) if (x[0] === space && x[1] === was) x[1] = name
     r.space = id; r.spaceName = name
     const own = spaceAccounts.all().find((x) => x.key === space)
-    const at = [space, name, own ? Object.values(own.accounts).map((x) => x.id).sort().join() : '']
+    const at = [space, name, own ? Object.values(own.accounts).map((x) => x.id).sort().join() : sides.none()]
     if (r.spaces) putIn(r.spaces, at)
     if (w) putIn(w.s, at)
   }
   if (w && first) for (const x of r.spaces) putIn(w.s, x)
 }
-// A function of a conversation to { spaces: [[key, name, accounts]], whole: it's been watched since it began, so
-// that's all of them }. Runs from before every space was noted say only the last one each was in; an agent
+// A function of a conversation to { spaces: [[key, name, accounts]], whole: it's been watched from its beginning
+// to its end, so that's all of them }. Runs from before every space was noted say only the last one each was in; an agent
 // whose conversation couldn't be told, in the same folder at the time, may have been on this one.
 function spacesOf() {
   const by = new Map(), ids = new Map(), untold = []
@@ -141,9 +148,18 @@ function spacesOf() {
     // known from its beginning.)
     const from = [...(s.from || []), s.parent].filter((id) => id && !keys.includes(`${s.kind}:${id}`)).map((id) => `${s.kind}:${id}`)
     for (const k of [...keys, ...from]) for (const x of kept[k]?.s || []) putIn(spaces, x)
-    return { spaces, whole: s.fromBridge ? !!own?.spaces : !from.length && kept[keys[0]]?.from <= s.start + SOON }
+    return { spaces, whole: s.fromBridge ? !!own?.spaces : !from.length && watched(kept, s) }
   }
 }
+// Seen at its beginning, at its end, and whenever something was said in it, each of its logs: a conversation
+// can go on in another space, or in a terminal, while Bridge AI is closed. (still: when a log was silent, below.)
+const watched = (kept, s) => (s.parts || [{ ...s, id: s.sessionId }]).every((p) => {
+  const w = kept[`${s.kind}:${p.id}`]
+  const silent = (a, b) => b <= a || p.end <= a || p.start >= b || (p.still || []).some(([x, y]) => x <= a && y >= b)
+  return !!w?.out && w.from <= p.start + SOON && w.at >= p.end - SOON && w.out.every(([a, b]) => silent(a + SOON, b - SOON))
+})
+// Whether any space was ever seen kept on an account of its own.
+export const everKept = () => Object.values(where()).some((w) => (w?.s || []).some((x) => x[2] && !/^~/.test(x[2])))
 // Whose each conversation is (sides.js sorter), by what's known of it now.
 export const whose = (all = sides.sides()) => sides.sorter(all, spacesOf())
 
@@ -176,6 +192,7 @@ export function observe(agents, now = Date.now()) {
     seen.add(a.paneId)
     let r = live.get(a.paneId)
     if (r && (r.kind !== a.kind || r.cwd !== (a.cwd || null))) r = null // the pane id went to a new agent
+    const still = !!r && now - r.last <= SOON
     if (!r) {
       // After a restart: the same agent, still running, carries on its run.
       r = runs().findLast((x) => x.pane === a.paneId && x.kind === a.kind && x.cwd === (a.cwd || null) && now - x.last < 10 * 60 * 1000)
@@ -188,6 +205,7 @@ export function observe(agents, now = Date.now()) {
       live.set(a.paneId, r)
     }
     const dt = now - r.last
+    if (dt > SOON) r.since = now // (watched again from here: what a conversation told only now was before isn't known)
     const d = day(now)
     if (dt > 0 && dt <= STEP) {
       if (r.status === 'working') {
@@ -199,7 +217,7 @@ export function observe(agents, now = Date.now()) {
     if (a.status === 'blocked' && r.status !== 'blocked') { r.asks++; more(r, 'asked', d, 1) }
     r.status = a.status
     r.last = now
-    noteSpace(r, a, now)
+    noteSpace(r, a, now, still)
     if (a.sessionId) r.session = a.sessionId
     if (a.accountId) r.account = a.accountId
     if (a.chief) r.chief = true
@@ -232,11 +250,14 @@ export function noteSent(paneId, text, { mine = true } = {}) {
 // ran while you were away; wrote: the five minutes with a message to it, and how many. Both of the
 // world's clock (UTC): its days are made from slots as they're asked for (daysOf), never kept, so in
 // another time zone they're that zone's. made, touched: what it finished and the files it changed
-// (made.js); halted: the five minutes you stopped it in, or turned down what it asked to do.
-const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, wrote: {}, made: made.nothing(), touched: {}, halted: {}, you: 0, prompts: [], tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null, found: found.nothing() })
+// (made.js); halted: the five minutes you stopped it in, or turned down what it asked to do; still: from when
+// to when nothing was said in it, for more than SOON (the latest of them).
+const blank = (kind, file) => ({ kind, file, sessionId: null, cwd: null, start: null, end: null, days: {}, slots: {}, wrote: {}, made: made.nothing(), touched: {}, halted: {}, still: [], you: 0, prompts: [], tools: 0, files: 0, tokens: 0, failed: 0, declined: 0, stopped: 0, model: null, found: found.nothing() })
 function tick(s, ts, prev) {
   const t = Date.parse(ts)
   if (!Number.isFinite(t)) return prev
+  if (s.end != null && t - s.end > SOON) { s.still.push([s.end, t]); if (s.still.length > MAX_STILL) s.still.shift() }
+  else if (t < s.end) s.still = s.still.filter(([a, b]) => t <= a || t >= b)
   if (s.start == null || t < s.start) s.start = t
   if (s.end == null || t > s.end) s.end = t
   if (prev != null && t > prev && t - prev <= GAP) more(s, 'slots', Math.floor(t / STEP_MS), t - prev)
@@ -531,8 +552,8 @@ function codexFiles(since) {
 
 // Each log is read once: what it said is kept until the file changes (or how it's read does: V).
 const CACHE = () => path.join(DIR(), 'sessions.json')
-const V = 11
-const BEFORE = [7, 10] // the ones before: their numbers still open the page, without what's new since, until the logs are read again
+const V = 12
+const BEFORE = [7, 10, 11] // the ones before: their numbers still open the page, without what's new since, until the logs are read again
 // The words findings go by (findread.js) are kept as the record of your time is: while it's on, and only
 // from when it was last deleted or turned on again (insights/words.json; no file: all the logs have).
 // Checked again at each write, so a long read that began before a Delete puts nothing back. (While whether
@@ -636,6 +657,7 @@ async function gather(since) {
     const r = rootOf(s)
     if (r === s) continue
     if (s.auto) r.auto = true
+    r.parts = [...(r.parts || [{ id: r.sessionId, start: r.start, end: r.end, still: r.still }]), { id: s.sessionId, start: s.start, end: s.end, still: s.still }]
     for (const k of ['days', 'slots', 'wrote', 'halted']) for (const [at, v] of Object.entries(s[k] || {})) more(r, k, at, v)
     for (const k of ['c', 'o', 'm']) r.made[k] = { ...s.made[k], ...r.made[k] }
     if (r.found) found.join(r.found, s.found)

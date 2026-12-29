@@ -142,6 +142,34 @@ async function modelsFor(side, fresh = false) {
   const may = (m) => o.ai.can(m.id) && (m.id !== 'cli:claude' || !!side.claude)
   return { can: all.filter(may), shut: new Set(all.filter((m) => !may(m)).map((m) => m.id)), not: [...new Set(all.filter((m) => !may(m)).map((m) => o.ai.provider(m.id)))] }
 }
+// ---------- Which sides it was agreed with ----------
+// What's in a report goes by which of your spaces are on which account, as they're set today. So what was
+// agreed to is kept with it (sides): the sides there were, where everything else goes, and the spaces that had
+// changed sides (what was said in one before is in no report: sides.js). When any of that is another now,
+// nothing is sent for it, each week or by one press, until you've been shown it again.
+const agreedOn = (all, sessions) => {
+  const at = insights.whose(all)
+  return { own: all.filter((x) => x.ids).map((x) => [x.id, x.name, [...x.ids].sort().join()]).sort((a, b) => (a[0] < b[0] ? -1 : 1)), usual: sides.usual(all), turned: [...new Set(readable(sessions).flatMap((c) => at.turned(c.s)))].sort() }
+}
+const keyOf = (x) => crypto.createHash('sha1').update(JSON.stringify([x.own.map(([id, , ids]) => [id, ids]), x.usual, x.turned])).digest('hex').slice(0, 16)
+// What's another way than it was agreed, as a sentence, or null. was: a report's sides (none is kept with one
+// from before this was: only one that never can have had any is taken as it is).
+function turnedFrom(was, now) {
+  if (!was) return now.own.length || insights.everKept() ? 'Which of your spaces this report was made from wasn\'t kept with it.' : null
+  const has = (list, id) => list.some((x) => x[2].split(',').includes(id))
+  const gone = was.own.filter((x) => !has(now.own, x[0])).map((x) => x[1]), come = now.own.filter((x) => !has(was.own, x[0])).map((x) => x[1])
+  const put = now.turned.filter((x) => !was.turned.includes(x)).map((x) => `“${x}”`)
+  const out = [
+    gone.length && `No space is on the account ${ask.listed(gone)} any more, so what was said in its spaces ${now.own.length ? 'counts with everything else' : 'is part of this report'} now.`,
+    come.length && `What's said in the spaces on the account ${ask.listed(come)} has a report of its own now.`,
+    put.length && `${ask.listed(put)} ${put.length === 1 ? 'is' : 'are'} on another account now. What was said there before is in no report, and what's said there from now on is in that account's.`,
+    !gone.length && !come.length && keyOf({ ...was, usual: '', turned: [] }) !== keyOf({ ...now, usual: '', turned: [] }) && 'The accounts your spaces are on have changed, and what\'s in each report with them.',
+    !gone.length && was.usual !== now.usual && 'New agents start on another account now, and what\'s said in spaces with no account of their own goes with it.',
+  ].filter(Boolean)
+  return out.length ? out.join(' ') : null
+}
+const turnedNow = (text, side) => Object.assign(fail(`${text} Nothing was sent.`, 409, 'moved'), { data: { what: 'sides', side: side.id } })
+
 // Where each runs is part of what's agreed to, and kept with the report (ran): on this computer, at an
 // address, or with its provider (and which account of Claude Code's). key: what's compared; at: the address,
 // when it's elsewhere than its name says; on: for the page to say it. null: it isn't there to ask.
@@ -164,6 +192,9 @@ const named = async (side, id, model) => { const p = await placed(side, id); ret
 // page to show; else one that has moved is refused.
 async function pick(side, { who = null, takes = null, places = null } = {}, { fresh = false, propose = false, look = propose } = {}) {
   const r = kept(side.id)
+  // (Which sides: what you were shown, else the last report's.)
+  const on = agreedOn(sides.sides(), (await insights.scan({ last: true })).sessions), other = r ? turnedFrom(r.sides, on) : null
+  if (!look && (places?.sides ? places.sides !== keyOf(on) : other)) throw turnedNow(other || 'Which of your spaces are on which account has changed since this was shown.', side)
   const { can, shut, not } = await modelsFor(side, fresh)
   const has = (id) => can.some((m) => m.id === id)
   let id = who || r?.who || null
@@ -192,7 +223,7 @@ async function pick(side, { who = null, takes = null, places = null } = {}, { fr
   const off = (what, m) => { const key = places ? String(places[what] || '') : last[what]?.key; return (key ? key !== m.key : !!m.at) ? moved(m, last[what]?.key !== m.key ? last[what]?.on : null, { what }) : null }
   const away = off('writes', w) || off('takes', t)
   if (away && !look) throw away
-  return { ...w, takes: t, before, not, can: can.map((m) => m.id), ...(away && Object.values(last).some(Boolean) ? { moved: away.message } : {}) }
+  return { ...w, sides: on, takes: t, before, not, can: can.map((m) => m.id), ...(other ? { turned: other } : {}), ...(away && Object.values(last).some(Boolean) ? { moved: away.message } : {}) }
 }
 // The models one written with this would use: whose words go to, for a phone to be asked about first.
 export const goesTo = async (id, { side = null, takes = null } = {}) => { try { const w = await pick(sideOf(side), { who: id, takes }, { look: true }); return [...new Set([w.takes.id, w.id])] } catch { return [] } }
@@ -214,7 +245,7 @@ export async function plan(id = null, { side: at = null } = {}) {
     ok: !small, ...(small ? { why: 'small' } : {}), who: w.id, by: w.label, local: [w, w.takes].every((m) => m.local && !m.at), ...(w.at ? { at: w.at } : {}), takes: w.takes.id, can: w.can, reader: w.takes.label === w.label ? null : w.takes.label,
     ...(w.takes.provider !== w.provider || w.before ? { elsewhere: w.takes.provider, here: w.takes.local && !w.takes.at } : {}), ...(w.before ? { before: w.before } : {}), not: w.not,
     ...(side.several && (w.id === 'cli:claude' || w.takes.id === 'cli:claude') ? { account: side.name } : {}),
-    places: { writes: w.key, takes: w.takes.key }, on: { writes: w.on, takes: w.takes.on }, ...(w.moved ? { moved: w.moved } : {}), meetings: isUsual(side) && o.met(),
+    places: { writes: w.key, takes: w.takes.key, sides: keyOf(w.sides) }, on: { writes: w.on, takes: w.takes.on }, ...(w.moved ? { moved: w.moved } : {}), ...(w.turned ? { turned: w.turned } : {}), meetings: isUsual(side) && o.met(),
     tokens: reads + writes, new: todo.length, reads: used.length, of,
   }
 }
@@ -275,6 +306,9 @@ async function go(side, w, mine, alone) {
   const { sessions, value } = await insights.scan({ force: true })
   still()
   if (!insights.words().on) throw fail(NOT_KEPT)
+  // (A space put on another account since it was begun.)
+  const now = agreedOn(sides.sides(), sessions)
+  if (keyOf({ ...now, turned: [] }) !== keyOf({ ...w.sides, turned: [] })) throw turnedNow(turnedFrom(w.sides, now), side)
   const every = talksOf(sessions, side)
   if (!every.length) throw fail('There\'s no conversation with an agent long enough to write about yet.')
   const most = await room(w), p = await pace(w.takes)
@@ -346,7 +380,7 @@ async function go(side, w, mine, alone) {
   const tidy = (xs) => xs.map((x) => examples(keyed(x)))
   const row = (id) => { const t = talks.find((x) => x.id === id); if (t) return { sid: t.sid, kind: t.kind, label: t.label, name: personal(t.name) ? t.place : t.name, place: t.place, cwd: t.cwd, at: new Date(t.end).toISOString(), ...(t.file ? { file: t.file } : {}) }; const m = meets.find((x) => x.id === id); return m && { meeting: m.mid, title: m.title, at: m.start } }
   save(side.id, {
-    v: V, at: new Date().toISOString(), by: o.ai.name(w.id, r.usage?.model), reader: w.takes.label, who: w.id, takes: { id: w.takes.id, ...(w.takes.model ? { model: w.takes.model } : {}) }, ran: { writes: { key: w.key, on: w.on }, takes: { key: w.takes.key, on: w.takes.on } }, from: value.from, to: value.to,
+    v: V, at: new Date().toISOString(), by: o.ai.name(w.id, r.usage?.model), reader: w.takes.label, who: w.id, takes: { id: w.takes.id, ...(w.takes.model ? { model: w.takes.model } : {}) }, ran: { writes: { key: w.key, on: w.on }, takes: { key: w.takes.key, on: w.takes.on } }, sides: now, from: value.from, to: value.to,
     n: { sessions: found?.basis?.sessions ?? every.length, meetings: isUsual(side) ? found?.basis?.meetings || 0 : 0, read: talks.length - missed - sent.left, of },
     findings: Object.fromEntries((found?.list || []).filter((f) => f.tab === 'work').map((f) => [`${f.id}:${f.key}`, f])),
     glance: Object.fromEntries(Object.entries(c.glance).map(([k, xs]) => [k, xs.map(keyed)])),
@@ -391,16 +425,19 @@ export function without(r, { meetings, sids, other = null, now = Date.now(), the
 // Looked at before it's shown and before it's brought up to date, and saved as it's left.
 async function prune(side, scan, talks) {
   if (scan.moved || insights.words().unread) return kept(side.id)
+  const r = kept(side.id), all = sides.sides()
+  // (Your spaces, or new agents, are on other accounts than when it was written: that can be put back, so what's
+  // kept stays as it is, and only what's shown goes by it.)
+  const turned = r && turnedFrom(r.sides, agreedOn(all, scan.sessions))
   const have = notes(side.id), fits = tidyNotes(have, talks)
-  if (!jobs.has(side.id) && Object.keys(fits).length !== Object.keys(have).length) write(side.id, 'notes.json', { v: 1, notes: fits })
-  const r = kept(side.id)
+  if (!turned && !jobs.has(side.id) && Object.keys(fits).length !== Object.keys(have).length) write(side.id, 'notes.json', { v: 1, notes: fits })
   if (!r) return null
   const list = o.met() ? await o.meetings() : []
-  const at = sides.sides().length > 1 ? insights.whose() : null
-  const now = without(r, { meetings: list && new Set(list.map((m) => m.id)), sids: new Set(), other: at && new Set(scan.sessions.filter((s) => at(s) !== side.id).map((s) => s.sessionId)) })
-  if (now === r) return r
-  if (now) save(side.id, now); else drop(['story.json'], side.id)
-  return now
+  const at = all.length > 1 ? insights.whose() : null, meetings = list && new Set(list.map((m) => m.id))
+  const other = at && new Set(scan.sessions.filter((s) => at(s) !== side.id).map((s) => s.sessionId))
+  const now = without(r, { meetings, sids: new Set(), other: turned ? null : other })
+  if (now !== r) { if (now) save(side.id, now); else drop(['story.json'], side.id) }
+  return turned && now ? without(now, { meetings, sids: new Set(), other }) : now
 }
 
 // ---------- For the page ----------
@@ -414,7 +451,9 @@ export async function view({ side: at = null, acted = [] } = {}) {
   const scan = await insights.scan({ last: true })
   const mine = talksOf(scan.sessions, side)
   const kept_ = await prune(side, scan, mine)
-  const r = kept_ && noFiles(kept_)
+  // (Said before anything is asked for: what goes in it isn't what it was, so nothing goes till you've looked.)
+  const was = kept(side.id), turned = was && insights.words().on ? turnedFrom(was.sides, agreedOn(all, scan.sessions)) : null
+  const r = kept_ && noFiles({ ...kept_, sides: undefined })
   const before = old()
   for (const x of r?.rules || []) if (x.finding && !x.saved) { const a = acted.find((y) => `${y.id}:${y.key}` === x.finding); if (a) x.saved = { text: a.rule || a.text, at: a.at } }
   const is = SET(side.id)
@@ -425,7 +464,7 @@ export async function view({ side: at = null, acted = [] } = {}) {
   for (const c of readsAll) { const k = at_(c.s); n.set(k, (n.get(k) || 0) + 1); if (k === null && at_.why(c.s) === 'two') two++ }
   const list = all.length > 1 ? all.filter((x) => x.id === side.id || n.get(x.id) || kept(x.id)).map((x) => ({ id: x.id, name: x.name })) : []
   return {
-    report: r, job: state(side.id), error: jobs.has(side.id) ? null : is.error || null, weekly: is.weekly === true, asked: is.asked === true, who: r?.who || null,
+    report: r, job: state(side.id), error: jobs.has(side.id) ? null : is.error || null, weekly: is.weekly === true, asked: is.asked === true, who: r?.who || null, ...(turned ? { turned } : {}),
     ...(is.weekly && (is.tries?.n || 0) > WAITS.length && !jobs.has(side.id) ? { gaveUp: is.tries.at } : {}),
     ...(r ? { with: { who: o.ai.name(r.who), takes: r.takes ? o.ai.name(r.takes.id, r.takes.model) : null, on: { writes: r.ran?.writes.on || null, takes: r.ran?.takes.on || null } } } : {}),
     words: insights.words().on, reads: mine.length, new: r ? mine.filter((c) => c.end > Date.parse(r.at)).length : null, old: side.id === sides.MAIN && before ? { at: before.generatedAt } : null,
@@ -444,18 +483,21 @@ export function ruleSaved(i, at, saved, side) { const { id } = sideOf(side); con
 // Every hour (index.js): each side's brought up to date by itself, a week after the last, when you've said
 // so and there's something new. One that fails is tried again after a day, three and a week, and then not
 // until you do it (view gaveUp). A model that isn't running, or runs somewhere else than it did, costs no
-// try: it's looked for again in an hour.
+// try: it's looked for again in an hour. Nor does it when your spaces are on other accounts than they were
+// (turnedFrom): nothing is sent then until you've written it again yourself.
 const WAITS = [DAY, 3 * DAY, 7 * DAY]
 export async function weekly(now = Date.now()) {
   let begun = false
   const all = sides.sides()
-  // (A side no space is on any more, nor any account: what's left of it goes with what it's from.)
+  // (A side no space is on any more, nor any account: what's left of it goes with what it's from, 30 days after
+  // it was written at the latest: an account put back until then has its report back.)
   const scan = insights.words().on ? await insights.scan({ quiet: true }) : null
   if (!scan) return false
   for (const x of [...all, ...keptSides().filter((id) => !all.some((y) => y.id === id)).map((id) => ({ id }))]) {
     const talks = talksOf(scan.sessions, x)
-    const r = await prune(x, scan, talks).catch(() => kept(x.id))
-    if (!x.name) { if (!talks.length && !r) forgetSide(x.id); continue }
+    await prune(x, scan, talks).catch(() => {})
+    const r = kept(x.id)
+    if (!x.name) { if (!talks.length && (!r || now - Date.parse(r.at) > 30 * DAY)) forgetSide(x.id); continue }
     const s = SET(x.id), tried = s.tries?.n || 0
     if (s.weekly !== true || !r || jobs.has(x.id) || now - Date.parse(r.at) < 7 * DAY) continue
     if (tried > WAITS.length || (tried && now - s.tries.at < WAITS[tried - 1])) continue

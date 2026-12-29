@@ -32,9 +32,10 @@ function zoomOf(win) {
 
 // The card's window: no frame, see-through around the card, over the other windows, and a click
 // on it works the first time.
+const { PANEL } = require('./overapps.js')
 const floatWindow = ({ x, y, width, height, title, preload }) => ({
   width, height, x, y, frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
-  skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title,
+  skipTaskbar: true, hasShadow: false, alwaysOnTop: true, acceptFirstMouse: true, show: false, title, ...PANEL,
   webPreferences: { preload, contextIsolation: true, sandbox: true, v8CacheOptions: 'none' },
 })
 

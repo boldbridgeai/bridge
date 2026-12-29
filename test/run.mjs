@@ -392,6 +392,8 @@ const SUITES = [
   // Every route that answers, allows, sends or approves for you waits while an agent has the screen.
   { name: 'agent-hold', build: null, covers: [/^server\/.*\.js$/, /^shared\/cloud\/.*\.js$/] },
   { name: 'class-names', build: null, covers: [/^src\/.*\.(jsx?|css)$/] },
+  // Each file the app's main process loads is in the packed app.
+  { name: 'packed', build: null, covers: [/^desktop\/[^/]+\.(js|json|html)$/] },
   // Enter in a message box: the rule (src/enter.js), and that every box that sends on Enter takes it from there.
   { name: 'smart-enter', build: null, covers: [/^src\/enter\.js$/, /^src\/components\/.*\.jsx$/] },
   { name: 'float-card-window', build: 'dist', covers: [/^desktop\/(floatfit|floatshare|main|preload|package)\.js(on)?$/, /^src\/components\/meetings\/(FloatCard|prep|recording|assist)\.jsx$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/i18n\//, /^src\/styles\.css$/, /^test\/stand-ins\/float-window\.cjs$/] },
@@ -623,7 +625,7 @@ const SUITES = [
   { name: 'backup-folder', build: 'dist', browser: true, minutes: 6, covers: [/^test\/lib\/disks\.mjs$/, /^server\/(disks|backupfolder|dictations|meetmemory)\.js$/, /^src\/components\/settings\/(BackUp|BackUpFolder)\.jsx$/, /^src\/components\/settings\/backup\.css$/, /^shared\/telemetry-schema\.json$/, /^test\/stand-ins\/clock\.mjs$/] },
   { name: 'voice-chief', build: 'dist', browser: true, covers: [/^src\/voice\//, /^src\/dictation\//, /^src\/components\/Console\.jsx$/, /^src\/components\/settings\/Voice\.jsx$/, /^server\/(voicespeak|voicesound|tts-worker|speech|chief|index)\.js$/, /^chief\//, /^test\/stand-ins\/sherpa\.cjs$/] },
   // A conversation with the Chief of Staff: someone talking and the voice made in code, no model.
-  { name: 'talk-converse', build: 'dist', browser: true, minutes: 7, covers: [/^src\/voice\//, /^src\/audio\//, /^src\/dictation\/controller\.js$/, /^server\/(talk|talkquick|index)\.js$/, /^src\/App\.jsx$/, /^test\/stand-ins\/(helper|talk)-claude\.cjs$/, /^test\/lib\/talksound\.mjs$/] },
+  { name: 'talk-converse', build: 'dist', browser: true, minutes: 15, covers: [/^src\/voice\//, /^src\/audio\//, /^src\/dictation\/controller\.js$/, /^server\/(talk|talkquick|index)\.js$/, /^src\/App\.jsx$/, /^test\/stand-ins\/(helper|talk)-claude\.cjs$/, /^test\/lib\/talksound\.mjs$/] },
   // Talk to Chief of Staff: the snapshot and held sends (server/talk.js), the card, the key, the
   // phone's Chief tab through the relay, and the desktop app's key (talkkey.js, keyhear.js).
   { name: 'talk-chief', build: 'dist', browser: true, minutes: 6, covers: [/^src\/voice\//, /^src\/dictation\//, /^server\/(talk|delegate|askapp|queue|index)\.js$/, /^server\/runtime\/origin\.js$/, /^src\/components\/(PhoneTabs|NeedsHome|Console)\.jsx$/, /^src\/components\/settings\/(Voice|KeyPicker|search)\.jsx?$/, /^src\/App\.jsx$/, /^desktop\/(talkkey|keyhear|macmode|main)\.js$/, /^shared\/dictation\/keys\.js$/, /^test\/stand-ins\/bridgekeys\.cjs$/, /^chief\//, /^test\/stand-ins\/helper-claude\.cjs$/] },

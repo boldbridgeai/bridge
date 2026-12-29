@@ -59,8 +59,8 @@ const leftOut = (n, two) => {
   const rest = n - two
   return [
     n === 1 ? t('1 conversation isn\'t in any report, so nothing from one side of your work gets into the other\'s.') : t('{n} conversations aren\'t in any report, so nothing from one side of your work gets into the other\'s.', { n: num(n) }),
-    two > 0 && (two === 1 ? t('1 was in spaces or on accounts of more than one side.') : t('{n} were in spaces or on accounts of more than one side.', { n: num(two) })),
-    rest > 0 && (rest === 1 ? t('Bridge AI can\'t be certain which side 1 is on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.') : t('Bridge AI can\'t be certain which side {n} are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.', { n: num(rest) })),
+    two > 0 && (two === 1 ? t('1 was in spaces or on accounts of more than one side, or in a space put on another account since.') : t('{n} were in spaces or on accounts of more than one side, or in a space put on another account since.', { n: num(two) })),
+    rest > 0 && (rest === 1 ? t('Bridge AI can\'t be certain which side 1 is on. That\'s so for an agent with one sign-in for both, run outside Bridge AI, while it was closed or before it noted every space.') : t('Bridge AI can\'t be certain which side {n} are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI, while it was closed or before it noted every space.', { n: num(rest) })),
   ].filter(Boolean).join(' ')
 }
 
@@ -72,7 +72,7 @@ export function By({ r, writing: { data, plan, press, setAsking } }) {
   return <>
     <div className="rp-by">
       <span>{t('Written {when} by {who}, from {what}.', { when: when(r.at), who: r.by, what: counted(r.n) })}</span>
-      {again && <span className="rp-new">{data.may?.change && <button type="button" className="btn small" data-write="again" onClick={() => (plan.moved ? setAsking(true) : press(''))}><Icon name="refresh" size={12} /> {t('Bring It Up to Date')}</button>} <span data-with>{data.new === 1 ? t('1 conversation since, about {n} tokens with {who}.', { n: tokens(plan.tokens), who: list([plan.by, plan.reader].filter(Boolean)) }) : t('{k} conversations since, about {n} tokens with {who}.', { k: num(data.new), n: tokens(plan.tokens), who: list([plan.by, plan.reader].filter(Boolean)) })} <Where {...plan} />{!data.may?.change && data.may && ` ${notHere(data.may, t('It\'s brought up to date'))}`}</span></span>}
+      {again && <span className="rp-new">{data.may?.change && <button type="button" className="btn small" data-write="again" onClick={() => (plan.moved || data.turned ? setAsking(true) : press(''))}><Icon name="refresh" size={12} /> {t('Bring It Up to Date')}</button>} <span data-with>{data.new === 1 ? t('1 conversation since, about {n} tokens with {who}.', { n: tokens(plan.tokens), who: list([plan.by, plan.reader].filter(Boolean)) }) : t('{k} conversations since, about {n} tokens with {who}.', { k: num(data.new), n: tokens(plan.tokens), who: list([plan.by, plan.reader].filter(Boolean)) })} <Where {...plan} />{!data.may?.change && data.may && ` ${notHere(data.may, t('It\'s brought up to date'))}`}</span></span>}
     </div>
     {lost}
   </>
@@ -99,6 +99,14 @@ const Moved = ({ text, onLook }) => (
     <button type="button" className="btn" data-write="look-again" onClick={onLook}>{t('Look Again…')}</button>
   </div>
 )
+// Your spaces are on other accounts than when it was written, so what goes in it isn't what it was: said, and
+// nothing goes, each week or by one press, until it's been looked at.
+const Turned = ({ text, weekly, onLook }) => (
+  <div className="rp-write" role="alert" data-turned>
+    <div><b>{t('What goes into this report has changed')}</b><p>{text} {weekly ? t('It isn\'t brought up to date by itself until you\'ve looked at it and written it again.') : t('Look at what goes now before it\'s written again.')}</p></div>
+    <button type="button" className="btn" data-write="look-again" onClick={onLook}>{t('Look Again…')}</button>
+  </div>
+)
 // The row over the report: one at a time of how far it's got, why it couldn't be written, and the offer.
 export function Writing({ writing }) {
   const { data, plan, look, asking, setAsking, err, setErr, press } = writing
@@ -118,7 +126,8 @@ export function Writing({ writing }) {
       </div>
       <button type="button" className="btn" data-stop onClick={() => press('/stop')}>{t('Stop')}</button>
     </div>
-  ) : off && may && !asking ? <Moved text={off} onLook={() => { setErr(null); setAsking(true) }} />
+  ) : data.turned && may && !asking ? <Turned text={data.turned} weekly={data.weekly} onLook={() => { setErr(null); setAsking(true) }} />
+  : off && may && !asking ? <Moved text={off} onLook={() => { setErr(null); setAsking(true) }} />
   : gone && may ? <Missing text={gone} alone={!err && !!error?.alone} onAgain={again} onOther={() => { setErr(null); setAsking(true) }} />
   : error || data.gaveUp ? (
     <div className="rp-write" role="alert" data-failed={error?.code || ''} data-gave-up={data.gaveUp ? '' : undefined}>
@@ -167,7 +176,7 @@ function Ask({ writing, onClose }) {
   useEffect(() => { ask('/chat/models').then((r) => setItems(r.models || []), () => setItems((x) => x || [])) }, [])
   useEffect(() => { let here = true; setErr(null); api(on(`${PATH}/plan${who ? `?who=${encodeURIComponent(who)}` : ''}`, side)).then((p) => here && setPlan(p), (e) => here && setErr(e.message)); return () => { here = false } }, [who, n, side])
   const write = async () => { setBusy(true); const r = await send({ who: plan.who, takes: plan.takes, places: plan.places }); if (AGAIN.includes(r)) { setBusy(false); setN(n + 1) } else onClose() }
-  const off = AGAIN.includes(refused?.code) ? refused.text : plan?.moved
+  const off = AGAIN.includes(refused?.code) ? refused.text : [plan?.turned, plan?.moved].filter(Boolean).join(' ')
   const stale = !!who && plan?.who !== who
   const shown = items && plan?.can ? items.filter((m) => plan.can.includes(m.id)) : items
   return (

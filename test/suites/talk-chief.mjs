@@ -62,10 +62,15 @@ await part('the words that stop and end it', async () => {
   const wrong = []
   for (const l of ['de', 'es', 'fr', 'hi', 'ja', 'pt-BR', 'zh-CN']) {
     const pack = JSON.parse(fs.readFileSync(new URL(`../../src/i18n/${l}.json`, import.meta.url), 'utf8'))
-    const s1 = quoted(pack['About to send. Say "stop" to cancel it.'])
-    const e1 = quoted(pack['After an answer, it listens a few seconds more, so you can just keep talking. Say "that\'s all" or "thanks" to end.'])
-    if (s1.length !== 1 || !s1.every(saysStop)) wrong.push([l, 'stop', s1])
-    if (e1.length !== 2 || !e1.every(saysEnd)) wrong.push([l, 'end', e1])
+    // (Those the screens say now: a sentence changed in English and not here would leave this checking nothing.)
+    const said = (en) => { if (!pack[en]) wrong.push([l, 'no such sentence', en]); return quoted(pack[en] || '') }
+    const s1 = [...said('Say "stop" to cancel it.'), ...said('About to send. Say "stop" to cancel it.')]
+    const e1 = said('Go on, or say "that\'s all".')
+    // (This one names two buttons as well, in quotes in some languages.)
+    const e2 = said('Tap Talk once and talk back and forth, breaking in whenever you like. The microphone stays on until you say "that\'s all" or "thanks", press End, or it\'s been quiet for a minute. Off, a tap asks one thing.')
+    if (s1.length !== 2 || !s1.every(saysStop)) wrong.push([l, 'stop', s1])
+    if (e1.length !== 1 || !e1.every(saysEnd)) wrong.push([l, 'end', e1])
+    if (e2.filter(saysEnd).length < 2) wrong.push([l, 'end, in Settings', e2])
   }
   ok(!wrong.length, 'the words each language\'s own screen tells you to say are the ones it knows', wrong)
 })

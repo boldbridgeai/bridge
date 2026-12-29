@@ -117,7 +117,7 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
     await w.go()
     const { p } = w
     ok(await p.locator('.rp-side .ch-btn').count() === 1 && await w.says(p.locator('.rp-side .ch-btn')) === 'Personal', 'one small picker, by the account\'s own name', await w.says(p.locator('.rp-end')))
-    ok(await w.says(p.locator('.rp-head [data-unknown]')) === '1 conversation isn\'t in any report, so nothing from one side of your work gets into the other\'s. 1 was in spaces or on accounts of more than one side.', 'and one that ran on both is in neither, which is said, with why', await w.says(p.locator('.rp-head')))
+    ok(await w.says(p.locator('.rp-head [data-unknown]')) === '1 conversation isn\'t in any report, so nothing from one side of your work gets into the other\'s. 1 was in spaces or on accounts of more than one side, or in a space put on another account since.', 'and one that ran on both is in neither, which is said, with why', await w.says(p.locator('.rp-head')))
     await w.press(w.row.locator('[data-write="first"]'))
     await visible(w.dlg.locator('[data-goes]'))
     ok(/Claude Code is asked on your account Personal, and on no other\./.test(await w.says(w.dlg)) && /Keys and passwords Bridge AI recognizes are taken out first/.test(await w.says(w.dlg)), 'what goes: through which account, and that recognized keys are taken out', await w.says(w.dlg))
@@ -292,7 +292,7 @@ await part('who writes it', async () => {
     await late.go()
     ok(/It isn't brought up to date each week any more It was tried 4 times, the last on .+\. Bring it up to date yourself and it goes on each week from then\. Opus 4\.5 didn't answer/.test(await late.says(late.row)), 'each week, stopped after its tries: that\'s said, and how it goes on', await late.says(late.row))
     ok(/from 412 of 750 conversations/.test(await late.says(late.p.locator('.rp-by').first())), 'and from how many of how many', await late.says(late.p.locator('.rp-by').first()))
-    ok(await late.says(late.p.locator('[data-unknown]')) === '14 conversations aren\'t in any report, so nothing from one side of your work gets into the other\'s. 2 were in spaces or on accounts of more than one side. Bridge AI can\'t be certain which side 12 are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.', 'how many are in neither side\'s, and why', await late.says(late.p.locator('[data-unknown]')))
+    ok(await late.says(late.p.locator('[data-unknown]')) === '14 conversations aren\'t in any report, so nothing from one side of your work gets into the other\'s. 2 were in spaces or on accounts of more than one side, or in a space put on another account since. Bridge AI can\'t be certain which side 12 are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI, while it was closed or before it noted every space.', 'how many are in neither side\'s, and why', await late.says(late.p.locator('[data-unknown]')))
     await shot(late.p, `${tag}who-stopped`)
     // Delete This Record says what it can't reach.
     await late.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-insights-at', { detail: { section: 'record' } }))); await late.p.waitForTimeout(600)
@@ -300,6 +300,24 @@ await part('who writes it', async () => {
     ok(/An agent that wrote a report or took notes for one keeps its own log of that/.test(await late.says(late.dlg)), 'Delete This Record says an agent\'s own log of it stays', await late.says(late.dlg))
     await shot(late.p, `${tag}who-delete`)
     await late.ctx.close()
+    // Your spaces on other accounts than when it was written: what moves is said, and nothing goes by one press.
+    const TURNED = 'No space is on the account Work any more, so what was said in its spaces is part of this report now.'
+    const turn = (c) => changeAnswer(c, /\/api\/insights\/story(\?.*)?$/, (x) => ({ ...x, turned: TURNED, weekly: true, asked: true, error: { text: `${TURNED} Nothing was sent.`, at: new Date().toISOString(), code: 'moved', alone: true } }))
+    for (const phone of [false, true]) {
+      const c = await open(kit, { phone, change: turn })
+      await c.go()
+      const row = c.p.locator('[data-turned]')
+      await visible(row)
+      ok(await c.says(row) === `What goes into this report has changed ${TURNED} It isn't brought up to date by itself until you've looked at it and written it again. Look Again…` && await c.p.locator('.rp-write[role="alert"]').count() === 1, `${phone ? 'phone: ' : ''}spaces put on other accounts since: what moves, said once, and that each week waits`, await c.says(row))
+      await shot(c.p, `${tag}who-turned${phone ? '-phone' : ''}`)
+      if (phone) { const f = await phoneFaults(c.p, '.rp'); ok(!Object.keys(f).length, 'phone: it fits, with whole targets', f) }
+      else {
+        await c.press(row.locator('[data-write="look-again"]'))
+        await visible(c.dlg.locator('[data-goes]'))
+        ok(await c.dlg.locator('[data-write="go"]').count() === 1, 'and what goes now is shown before it\'s written', await c.says(c.dlg))
+      }
+      await c.ctx.close()
+    }
     const m = await open(kit, { phone: true, change: (c) => changeAnswer(c, /\/api\/insights\/story\/plan/, () => ({ ok: false, why: 'missing', text: 'Harbor Local 8B isn\'t running on this computer, so nothing was sent.', model: 'Harbor Local 8B', what: 'writes', who: LOCAL, reads: 5, of: 5, can: [] })) })
     await m.go()
     await visible(m.p.locator('[data-missing]'))
@@ -309,5 +327,44 @@ await part('who writes it', async () => {
     await m.ctx.close()
   } finally { await kit.stop?.(); ollama.closeAllConnections(); ollama.close(); await model.close() }
 })
+// ---------- New agents put on Work's account for a while, and back ----------
+// (As when the other account is at its limit. What's said in your own spaces is in no report meanwhile; the report
+// and its notes stay on the disk, and are there again as it's put back.)
+await part('new agents on another account, and back', async () => {
+  const model = await reportModel({ write: writes })
+  const kit = await startKit('insights-sides-back', { window: true, env: ({ home, data }) => {
+    const where = {}
+    for (const [i, x] of ['Plan the tulip beds', 'Sort the seed list', 'Draw the pond', 'Name the paths'].entries()) {
+      const from = Date.now() - (2 + i) * DAY - 3 * 36e5, sid = talk(home, path.join(home, 'code', 'garden'), 2 + i, [[x], ['No, only the first'], ['Good']])
+      const ran = path.join(home, '.claude', 'session-env', sid); fs.mkdirSync(ran, { recursive: true }); fs.utimesSync(ran, new Date(from), new Date(from))
+      where[`claude:${sid}`] = { from, at: from + 20 * 60000, s: [['w2', 'Garden', '~claude-default']], out: [] }
+    }
+    fs.writeFileSync(path.join(data, 'activity.json'), JSON.stringify({ runs: [], where }))
+    fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify({ accounts: [{ id: WORK, kind: 'claude', label: 'Work', createdAt: new Date(Date.now() - 90 * DAY).toISOString() }], active: { claude: 'claude-default' } }))
+    fs.writeFileSync(path.join(data, 'space-accounts.json'), JSON.stringify({ spaces: [{ key: 'w1', name: 'Office', accounts: { claude: { id: WORK, label: 'Work' } }, at: new Date().toISOString() }] }))
+    return { ...model.env, BRIDGE_MYTIME_WEEKS_MS: '1500' }
+  } })
+  try {
+    await kit.api('/setup', { name: 'Tester' })
+    const me = asPerson(kit, { testHeader: true }), mine = () => me('/insights/story?side=main'), dir = path.join(kit.data, 'insights')
+    const kept = () => [read(path.join(dir, 'story.json'))?.areas?.length || 0, Object.keys(read(path.join(dir, 'notes.json'))?.notes || {}).length]
+    const turn = (id) => kit.restart(() => { const f = path.join(kit.data, 'accounts.json'), j = read(f); j.active.claude = id; fs.writeFileSync(f, JSON.stringify(j)) })
+    await until(async () => (await mine()).reads >= 4, 60000, 300)
+    await me('/insights/story?side=main', { who: 'anthropic:claude-opus-4-5-20251101' }); await until(async () => !(await mine()).job, 60000, 200); await me('/insights/story/weekly?side=main', { on: true })
+    const was = kept(), sent = model.sent.length, wrote = (await mine()).report?.at
+    ok(was[0] > 0 && was[1] === 4 && !!wrote, 'a report, and its notes, on the disk', was)
+    await turn(WORK)
+    await until(async () => (await mine()).unknown >= 4, 40000, 300)
+    await new Promise((r) => setTimeout(r, 4000)) // (the hourly look, every 1.5 s here, has been by)
+    const v = await mine()
+    ok(kept().join() === was.join(), 'new agents on Work\'s account: the report and the notes stay on the disk', [kept(), was])
+    ok(v.reads === 0 && !v.report?.areas?.length && /New agents start on another account now/.test(v.turned || ''), 'the page shows nothing from conversations that are in no report now, and says what changed', { reads: v.reads, areas: v.report?.areas?.length, turned: v.turned })
+    ok(model.sent.length === sent, 'and nothing was sent', model.sent.length - sent)
+    await turn('claude-default')
+    const back = await until(async () => { const x = await mine(); return x.reads >= 4 && x.report && x }, 40000, 300)
+    ok(back?.report?.at === wrote && back.report.areas.length === was[0] && !back.turned && back.weekly && kept().join() === was.join(), 'put back: the same report, its notes and Each Week', back && { at: back.report?.at, wrote, turned: back.turned, weekly: back.weekly, kept: kept() })
+  } finally { await kit.stop?.(); await model.close() }
+})
+
 await b.close()
 done()

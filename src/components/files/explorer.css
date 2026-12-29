@@ -77,7 +77,7 @@
 .fx-crumb-wrap { display: contents; color: var(--ink-3); }
 .fx-crumb-wrap > svg { flex: none; }
 .fx-crumb { flex: 0 1 auto; min-width: 3.5em; height: 26px; padding: 0 7px; border-radius: 6px; color: var(--ink-2); font: 13px var(--font); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fx-crumb[aria-current="location"] { flex: none; min-width: 0; }
+.fx-crumb[aria-current="location"] { flex: none; min-width: 0; max-width: min(220px, 100%); }
 .fx-crumb:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .fx-crumb[aria-current="location"] { color: var(--ink); font-weight: 600; }
 .fx-crumb-pc { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; margin-right: 4px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 500; }
@@ -109,7 +109,8 @@
 @container (max-width: 900px) { .fx-bar-size { display: none; } }
 @container (max-width: 760px) { .fx-search { width: 150px; } }
 .fx-main { container-type: inline-size; }
-@container (max-width: 620px) { .fx-assist-btn .ai-assist-label { display: none; } .fx-assist-btn.btn.small { padding: 0 7px; } }
+/* (At 720: with its label the folder you're in had 78 of the 115 px it needs, in an ordinary laptop window.) */
+@container (max-width: 720px) { .fx-assist-btn .ai-assist-label { display: none; } .fx-assist-btn.btn.small { padding: 0 7px; } }
 
 /* ---------- the folder ---------- */
 .fx-panes { display: flex; min-height: 0; min-width: 0; }

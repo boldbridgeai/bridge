@@ -62,6 +62,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Removing a picture or a video** from a meeting no longer asks first. Undo puts it back.
 - **The recording bar** keeps its buttons in one row, with Stop last.
 - **One card under Bridge AI's icon in the menu bar**: what needs you, your meeting, what's working, a line to your Chief of Staff, and New Agent, Start Recording, Screenshot and Pass It. Start Recording is there at all times and is Stop Recording while a meeting is recorded. A right-click opens the menu as before. On a phone, the icon at the top left opens the same card.
+- **Bridge AI keeps its Dock icon and its menus** on a Mac when dictation, Ask From Any App, the floating meeting card or another small window opens over other apps.
 - **The menu bar icon** shows a number only when something needs you, the time while a meeting is recorded, and a dot while agents work. The iPhone app no longer puts a card on the lock screen, which macOS showed as a second icon.
 - **Yes and Allow** are given only under all of what they allow, in the card, Needs You, Chat, notifications and a cloud agent's page. What's too long to show whole opens in the Terminal.
 - **Talk to Chief of Staff is a conversation** at your computer: tap Talk once and talk back and forth. Talk over it to break in, and say "that's all" to end.
