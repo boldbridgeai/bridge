@@ -168,7 +168,7 @@ function Talk() {
         </div>
       )}
       <label className="st-check" data-setting="talk-follow"><input type="checkbox" checked={talk.follow !== false} onChange={(e) => set({ follow: e.target.checked })} />
-        <span><b>{t('Conversations')}</b> <span className="muted small">{t('Tap Talk once and talk back and forth, breaking in whenever you like. The microphone stays on until you say "that\'s all" or "thanks", press End, or it\'s been quiet for a minute. Off, a tap asks one thing.')}</span></span></label>
+        <span><b>{t('Conversations')}</b> <span className="muted small">{t('Tap Talk once and talk back and forth, breaking in whenever you like. The microphone stays on until you say "that\'s all" or "thanks", press End, or it\'s been quiet for a minute. Off, a tap asks one thing.')}{c?.one && <> {t('This is for your computer. On a phone, a tap asks one thing.')}</>}</span></span></label>
       <label className="st-check" data-setting="talk-reports"><input type="checkbox" checked={talk.reports !== false} onChange={(e) => set({ reports: e.target.checked })} />
         <span><b>{t('Say reports aloud')}</b> <span className="muted small">{t('While you\'re talking, and for a few minutes after, it tells you out loud when work it handed out finishes or gets stuck. Otherwise you get a notification.')}</span></span></label>
     </section>

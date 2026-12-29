@@ -93,7 +93,7 @@ export const onAdd = (fn) => { added = fn }
 // after the agent was interrupted. cid: the app's own id for it (see once), so it's held only once.
 // asks: whether an @screen in it is the person's own ask (screenuse.js claim), kept for when it's
 // changed or sent again: a program's, or a file's name, doesn't become one by that.
-export function add(paneId, text, { now = false, cid = null, pick = false, asks = false } = {}) {
+export function add(paneId, text, { now = false, cid = null, pick = false, asks = false, spoken = spokenNow() } = {}) {
   ours()
   const k = paneKey(paneId)
   if (cid) {
@@ -102,7 +102,7 @@ export function add(paneId, text, { now = false, cid = null, pick = false, asks 
   }
   // (origin: a person's, when a person's request held it ('page': runtime/origin.js); else Bridge AI's.
   // spoken: said out loud, Talk to Chief of Staff's.)
-  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spokenNow() ? { spoken: true } : {}) }
+  const item = { id: crypto.randomBytes(4).toString('hex'), text, at: new Date().toISOString(), ...(hasScreen(text) ? { asks: !!asks } : {}), ...(now ? { now: true } : {}), ...(cid ? { cid: String(cid).slice(0, 80) } : {}), ...(pick ? { pick: true } : {}), ...(sentBy() ? { origin: sentBy() } : {}), ...(spoken ? { spoken: true } : {}) }
   q[k] = now ? [item, ...(q[k] || [])] : [...(q[k] || []), item]
   save()
   try { added?.() } catch { /* the listener's problem */ }

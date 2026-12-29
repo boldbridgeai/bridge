@@ -287,9 +287,9 @@ Tapping Talk opens a conversation, and the microphone of the device you tapped i
 you say so or press End, nobody has said anything for a minute (five while it's muted), or it asks "Still talking?" and
 gets no yes (after five minutes in which you haven't answered it or touched anything, or fifteen in
 all). Holding Talk listens only while you hold it. While the microphone is on, Bridge AI shows it: on
-Talk's card or screen, on Talk in the top bar, and, in the desktop app with another app in front, on a small card over
-that app; where that card can't be shown, a conversation doesn't open there or stops listening. The
-microphone is off while a meeting is being recorded, while you dictate, or while Talk is held on another of your
+Talk's card or screen, on Talk in the top bar, and, in the desktop app whenever its main window isn't in front (another app is, or an agent's own window), on a
+small card over what is; where that card can't be shown, a conversation doesn't open there or stops listening. The
+microphone is off while a meeting is being recorded (its recording paused too), while the screen is locked, while you dictate, or while Talk is held on another of your
 devices, as far as this computer knows of them, and a new conversation ends the one before it.
 
 What the microphone hears in a conversation goes to your computer as you say it (from a phone,
