@@ -17,6 +17,7 @@
 import * as accounts from './accounts.js'
 import * as spaceAccounts from './spaceaccounts.js'
 import * as spaceMemory from './spacememory.js'
+import { paneKey } from './scope.js'
 
 export const MAIN = 'main'
 const real = (id) => !!id && id !== '?'
@@ -55,7 +56,7 @@ export const usual = (all = sides()) => { const d = accounts.defaultAccount('cla
 
 // A function of a conversation (insights.js whose) to its side's id, or null; and .why, for one on neither:
 // 'two' (something says one side, and something another) or 'untold' (nothing says for certain). spacesOf: a
-// conversation to { spaces: [[id, name]], whole: that's every one it was in }.
+// conversation to { spaces: [[key, name, the accounts it was kept on then]], whole: that's every one it was in }.
 export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: false })) {
   if (all.length === 1) return Object.assign(() => MAIN, { why: () => null })
   const own = all.filter((x) => x.ids)
@@ -68,8 +69,9 @@ export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: fal
   // Found by its name (its number can change, and one that's closed has none). Two of one name on two sides,
   // or one with the number and another name (renamed, or a new space with a closed one's number), can't be
   // told: side null.
-  const spaceOf = (id, name) => {
-    const numbered = (x) => id != null && x.s.ids.includes(String(id)), of = name ? spaces.filter((x) => same(x.s.name, name)) : spaces
+  const spaceOf = (key, name) => {
+    const at = /^@[^/]*\//.exec(key)?.[0] || '' // (which herdr session it's in: each has a w1)
+    const numbered = (x) => x.s.ids.includes(key), of = name ? spaces.filter((x) => x.s.at === at && same(x.s.name, name)) : spaces
     const hit = of.find(numbered) || (name && new Set(of.map((x) => x.side)).size === 1 ? of[0] : null)
     if (hit) return { side: hit.side, has: (kind) => !!hit.s.accounts[kind] }
     return { side: !name || of.length || spaces.some(numbered) ? null : usually, has: anyHas }
@@ -79,7 +81,7 @@ export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: fal
   const folderOf = (dir) => {
     if (!dir) return null
     if (!folders.has(dir)) {
-      const at = (spaceMemory.lastOf(dir) || []).map((w) => spaceOf(w.id, w.label))
+      const at = (spaceMemory.lastOf(dir) || []).map((w) => spaceOf(paneKey(String(w.id)), w.label))
       const on = new Set(at.map((x) => x.side))
       folders.set(dir, on.size === 1 && at[0].side ? { side: at[0].side, has: (kind) => at.every((x) => x.has(kind)) } : null)
     }
@@ -99,7 +101,9 @@ export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: fal
     if (on.size > 1) return { why: 'two' }
     const [one] = on // (undefined: not known at all)
     const { spaces: list, whole } = spacesOf(s)
-    const at = list.map(([id, name]) => spaceOf(id, name)), said = new Set(at.map((x) => x.side).filter(Boolean))
+    // (One that was kept on another side's account when it was there is that side's too.)
+    const then = (on) => (on ? String(on).split(',').map((id) => own.find((g) => g.ids.has(id))?.id).filter(Boolean) : [])
+    const at = list.map(([key, name]) => spaceOf(String(key), name)), said = new Set([...at.map((x) => x.side), ...list.flatMap((x) => then(x[2]))].filter(Boolean))
     if (said.size > 1) return { why: 'two' }
     const [space] = said
     // Its account on one side and a space, or with none known its folder, on another, where that agent's

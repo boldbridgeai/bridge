@@ -571,6 +571,8 @@ await part('whose side', async () => {
     ['Codex, with nothing known at all', { kind: 'codex', accounts: CODEX }, N],
     ['Codex already going when it was first seen, in yours', { kind: 'codex', accounts: CODEX, space: 'w2', spaceName: 'Garden', at: { spaces: [GARDEN], whole: false } }, N],
     ['Codex in yours, and in one whose name changed', { kind: 'codex', accounts: CODEX, space: 'w2', spaceName: 'Garden', at: { spaces: [['w1', 'Dock'], GARDEN], whole: true } }, N],
+    ['Codex in one kept on Work when it was there, and on nothing now', { kind: 'codex', accounts: CODEX, space: 'w2', spaceName: 'Garden', at: { spaces: [[...GARDEN, 'claude-work']], whole: true } }, N],
+    ['Codex in a space of the same name in another herdr session', { kind: 'codex', accounts: CODEX, space: 'w1', spaceName: 'Office', at: { spaces: [['@home/w1', 'Office']], whole: true } }, M],
     ['Codex in two of yours', { kind: 'codex', accounts: CODEX, space: 'w2', spaceName: 'Garden', at: { spaces: [['w3', 'Shed'], GARDEN], whole: true } }, M],
     ['Claude Code on Work, but for an hour nothing tells of', { kind: 'claude', accounts: [...WORK, ['?', 60]], cwd: nowhere }, N],
     ['the same, in Work\'s space throughout', { kind: 'claude', accounts: [...WORK, ['?', 60]], space: 'w1', spaceName: 'Office' }, W],
@@ -690,6 +692,11 @@ await part('two sides, with a provider\'s key', async () => {
     ok(!/bilby|kestrel/.test(words()), 'nor one in a folder Bridge AI never had open, where nothing tells whose it is', /.{0,80}bilby.{0,80}/.exec(words())?.[0])
     const st = await s.story()
     ok(st.unknown === 2 && st.two === 1, 'and the page is told how many are in neither, and why', { unknown: st.unknown, two: st.two })
+    // One of yours, opened in Work's space since: what was written of it goes from your report.
+    const had = /kelp/i.test(JSON.stringify(st.report))
+    await s.kit.restart(() => { const f = path.join(s.kit.data, 'activity.json'), j = read(f), id = j.runs.find((r) => r.cwd.endsWith('pond')).session; j.where[`codex:${id}`].s.push(['w1', 'Office']); fs.writeFileSync(f, JSON.stringify(j)) })
+    const after = await until(async () => { const x = await s.story(); return x.unknown === 3 ? x : null }, 60000, 250)
+    ok(had && /tulip/i.test(JSON.stringify(after?.report)) && !/kelp/i.test(JSON.stringify(after?.report)), 'one opened in Work\'s space after your report was written: nothing of it is left there, and the rest is', { had, unknown: after?.unknown, areas: after?.report?.areas?.map((x) => x.name) })
   } finally { await s.kit.stop?.(); await model.close() }
 })
 

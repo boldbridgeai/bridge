@@ -39,6 +39,8 @@ import * as mytime from './mytime.js'
 import * as projMemory from './projmemory.js'
 import { describe as treeOf } from './worktrees.js'
 import * as sides from './sides.js'
+import * as spaceAccounts from './spaceaccounts.js'
+import { paneKey } from './scope.js'
 
 const HOME = os.homedir()
 const CLAUDE = path.join(HOME, '.claude', 'projects')
@@ -94,30 +96,32 @@ process.on('exit', flush)
 // ---------- Every space a conversation was in ----------
 // Which side of your work one is on goes by this where its account doesn't tell (sides.js), so it's every
 // space it was ever seen in, by its id, kept long after its runs: { from: since when it has been watched, at:
-// last seen, s: [[space, name]] }. One that was already going when it was first seen may have been anywhere
+// last seen, s: [[space, name, the accounts it was kept on then]] }. One that was already going when it was first seen may have been anywhere
 // before, and is never taken as known (whole, below).
 const MAX_WHERE = 4000
 const SOON = 2 * 60 * 1000 // from an agent starting to the next look at it
 const where = () => { runs(); return (act.where && typeof act.where === 'object' && !Array.isArray(act.where) ? act.where : (act.where = {})) }
-const putIn = (list, [id, name]) => { if (!list.some((x) => x[0] === id && x[1] === name)) list.push([id, name]) }
+const putIn = (list, [key, name, on]) => { if (!list.some((x) => x[0] === key && x[1] === name && (x[2] || '') === (on || ''))) list.push([key, name, ...(on ? [on] : [])]) }
 // sid: the conversation the agent is on at this look, before the run says so. (Its first one: watched since
 // the agent started, and in every space the agent was. A run from before spaces were noted has none.)
 function noteSpace(r, a, now) {
-  const at = a.workspaceId ? [String(a.workspaceId), String(a.workspace || (r.space === String(a.workspaceId) && r.spaceName) || '').slice(0, 80)] : null
   const sid = a.sessionId, key = `${r.kind}:${sid}`, first = !!r.spaces && !r.session
   const w = sid ? (where()[key] ||= { from: first ? r.start : now, at: now, s: [] }) : null
   if (w) w.at = now
-  if (at) {
+  if (a.workspaceId) {
+    const id = String(a.workspaceId), name = String(a.workspace || (r.space === id && r.spaceName) || '').slice(0, 80), space = paneKey(id)
     // (The one it's in now, by another name: renamed, for all that were in it.)
-    const was = r.space === at[0] && r.spaceName !== at[1] ? r.spaceName : null
-    if (was) for (const list of [...runs().map((x) => x.spaces), ...Object.values(where()).map((x) => x.s)]) for (const x of list || []) if (x[0] === at[0] && x[1] === was) x[1] = at[1]
-    r.space = at[0]; r.spaceName = at[1]
+    const was = r.space === id && r.spaceName !== name ? r.spaceName : null
+    if (was) for (const list of [...runs().map((x) => x.spaces), ...Object.values(where()).map((x) => x.s)]) for (const x of list || []) if (x[0] === space && x[1] === was) x[1] = name
+    r.space = id; r.spaceName = name
+    const own = spaceAccounts.all().find((x) => x.key === space)
+    const at = [space, name, own ? Object.values(own.accounts).map((x) => x.id).sort().join() : '']
     if (r.spaces) putIn(r.spaces, at)
     if (w) putIn(w.s, at)
   }
   if (w && first) for (const x of r.spaces) putIn(w.s, x)
 }
-// A function of a conversation to { spaces: [[id, name]], whole: it's been watched since it began, so
+// A function of a conversation to { spaces: [[key, name, accounts]], whole: it's been watched since it began, so
 // that's all of them }. Runs from before every space was noted say only the last one each was in; an agent
 // whose conversation couldn't be told, in the same folder at the time, may have been on this one.
 function spacesOf() {
@@ -132,7 +136,7 @@ function spacesOf() {
     const own = s.fromBridge ? ids.get(s.sessionId) : null
     const keys = s.fromBridge ? (own?.session ? [`${s.kind}:${own.session}`] : []) : [s.sessionId, ...(s.forks || [])].map((id) => `${s.kind}:${id}`)
     const spaces = []
-    for (const r of [...(own ? [own] : []), ...keys.flatMap((k) => by.get(k) || []), ...untold.filter((r) => r.kind === s.kind && r.cwd === s.cwd && r.last >= s.start && r.start <= s.end)]) for (const x of r.spaces || (r.space ? [[r.space, r.spaceName || '']] : [])) putIn(spaces, x)
+    for (const r of [...(own ? [own] : []), ...keys.flatMap((k) => by.get(k) || []), ...untold.filter((r) => r.kind === s.kind && r.cwd === s.cwd && r.last >= s.start && r.start <= s.end)]) for (const x of r.spaces || (r.space ? [[paneKey(r.space), r.spaceName || '']] : [])) putIn(spaces, x)
     // (One made from another, or gone on from one whose log isn't read any more: in its spaces too, and not
     // known from its beginning.)
     const from = [...(s.from || []), s.parent].filter((id) => id && !keys.includes(`${s.kind}:${id}`)).map((id) => `${s.kind}:${id}`)

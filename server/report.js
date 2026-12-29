@@ -365,16 +365,19 @@ const tidyNotes = (all, talks) => { const here = new Set(talks.map((c) => c.key)
 // The report without what cites something that's gone, or r itself when nothing is. A conversation is gone
 // when its log is. (One that ended over 30 days ago, whose agent tidied its log away as it does, isn't one
 // you deleted: its words go, and it can't be opened, but what was written of it stays.)
-export function without(r, { meetings, sids, now = Date.now(), there = (f) => fs.existsSync(f) }) {
+// other: the conversations that aren't on this side of your work (any more, or for certain): what was written
+// of one goes.
+export function without(r, { meetings, sids, other = null, now = Date.now(), there = (f) => fs.existsSync(f) }) {
   const cites = {}, lost = new Set(), quiet = new Set()
   for (const [id, x] of Object.entries(r.cites || {})) {
     if (x.meeting) { if (meetings && !meetings.has(x.meeting)) lost.add(id); else cites[id] = x; continue }
+    if (other?.has(x.sid)) { lost.add(id); continue }
     if (sids.has(x.sid) || !x.file || there(x.file)) { cites[id] = x; continue }
     if (now - Date.parse(x.at) > 30 * DAY) { quiet.add(id); cites[id] = x.gone ? x : { ...x, name: x.place, gone: true, file: null } } else lost.add(id)
   }
   // (A finding is a count of conversations: with one of them gone it's no longer what was found.)
   const findings = {}, less = new Set()
-  for (const [k, f] of Object.entries(r.findings || {})) if ((f.from || []).some((x) => x.sid && x.file && !sids.has(x.sid) && !there(x.file))) less.add(k); else findings[k] = f
+  for (const [k, f] of Object.entries(r.findings || {})) if ((f.from || []).some((x) => other?.has(x.sid) || (x.sid && x.file && !sids.has(x.sid) && !there(x.file)))) less.add(k); else findings[k] = f
   const words = [...quiet].some((id) => [...(r.wrong || []), ...(r.rules || [])].some((x) => (x.examples || []).some((q) => q.cite === id && q.quote)))
   if (!lost.size && !less.size && !words) return r
   const from = (x) => [...(x.cites || []), ...(x.examples || []).map((q) => q.cite)]
@@ -393,7 +396,8 @@ async function prune(side, scan, talks) {
   const r = kept(side.id)
   if (!r) return null
   const list = o.met() ? await o.meetings() : []
-  const now = without(r, { meetings: list && new Set(list.map((m) => m.id)), sids: new Set() })
+  const at = sides.sides().length > 1 ? insights.whose() : null
+  const now = without(r, { meetings: list && new Set(list.map((m) => m.id)), sids: new Set(), other: at && new Set(scan.sessions.filter((s) => at(s) !== side.id).map((s) => s.sessionId)) })
   if (now === r) return r
   if (now) save(side.id, now); else drop(['story.json'], side.id)
   return now
