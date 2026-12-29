@@ -3,8 +3,10 @@ import { flushSync } from 'react-dom'
 import CardView from './Card.jsx'
 import { cardOf } from './cardof.js'
 import { useLive, useAnswers } from './live.js'
+import { moreOf, recordOf } from './more.js'
 import { useNeedsYou } from '../components/NeedsYou.jsx'
 import { usageOf } from '../components/StatusMenu.jsx'
+import { asItem } from '../../shared/focus.js'
 import { t } from '../i18n/index.js'
 import './window.css'
 
@@ -38,11 +40,18 @@ function move(e, box) {
   all[to].focus()
 }
 
+// What was passed, and where to or from: "Contract.pdf (to My phone)".
+function passedWords(i) {
+  const what = (i.kind === 'file' || i.kind === 'image' ? i.name : i.preview) || t('Something')
+  return i.fromYou ? t('{what} (to {name})', { what, name: i.to?.name || '' }) : t('{what} (from {name})', { what, name: i.from?.name || '' })
+}
+
 // Which agent, as the desktop app is told it (menubar.js agentAt).
 const whose = (it) => ({ paneId: it.paneId, machine: it.machine || null, name: it.agent?.title || '', device: it.device || '', kind: it.agent?.kind || null })
 
 function Live({ open }) {
-  const s = open.data || {}
+  // (What the app has first is held to its shape, as the inbox's own look is: shared/focus.js asItem.)
+  const s = useMemo(() => { const d = open.data || {}; return Array.isArray(d.needs?.items) ? { ...d, needs: { ...d.needs, items: d.needs.items.map(asItem).filter(Boolean) } } : d }, [open])
   const [calls, askCalls, lostCalls] = useLive('/calls', 2000)
   const [map] = useLive('/agent-map', 4000)
   const [jobs] = useLive('/tools/jobs', 3000)
@@ -74,7 +83,9 @@ function Live({ open }) {
       go,
       openMeeting: (r) => go('openMeeting', { id: r.id }),
       meeting: (op, r) => { if (op === 'stop') go('stop', { id: r.id }); else if (op === 'dismiss') { setNo(calledAt); go('dismiss'); soon() } else { go('meeting', { op, id: r.id }); soon() } },
-      takeNotesForCall: () => go('takeNotesForCall'),
+      takeNotesForCall: (screen) => go('takeNotesForCall', screen === true ? { screen } : null),
+      record: () => go('record'), meetings: () => go('meetings'), stopJob: (j) => go('stopJob', { id: j.id }),
+      showCard: s.can?.card ? () => go('showCard') : null,
       join: (m) => go('join', { id: m.id }),
       takeNotes: (m) => go('takeNotes', { id: m.id }),
       calendar: (m) => go(m ? 'event' : 'calendar', m ? { id: m.id } : null),
@@ -101,16 +112,18 @@ function Live({ open }) {
   }
   const can = s.can || {}
   const p = pass?.targets?.length ? { can: !!pass.clipboard?.read, targets: pass.targets } : pass ? null : s.pass
+  // Passed Today, as the menu has it: the last three, each opening Pass It.
+  const passed = (pass?.items ? pass.items.slice(0, 3).map((i) => ({ id: i.id, label: passedWords(i) })) : s.pass?.recent || [])
   const to = (p?.targets || []).slice(0, 6).map((x) => ({ icon: x.kind === 'phone' ? 'phone' : 'laptop', label: p.can ? t('Send What I Copied to {name}', { name: x.name }) : t('Pass to {name}…', { name: x.name }), run: () => act.go('pass', { id: x.id }) }))
-  const record = { id: 'record', icon: 'record', color: 'red', label: t('Record'), run: () => act.go('record') }
+  if (to.length && passed.length) to.push('-', { head: t('Passed Today') }, ...passed.map((x) => ({ id: x.id, icon: 'check', label: x.label, run: () => act.go('pass') })))
   d.quick = [
-    { id: 'agent', icon: 'agent-plus', color: 'blue', label: t('New Agent'), run: () => act.go('newAgent') },
-    ...(d.recording ? [] : [record]),
+    ...(d.first ? [] : [{ id: 'agent', icon: 'agent-plus', color: 'blue', label: t('New Agent'), run: () => act.go('newAgent') }]),
+    recordOf(d, act),
     ...(can.shot ? [{ id: 'shot', icon: 'camera', color: 'teal', label: t('Screenshot'), run: shot }] : []),
     { id: 'pass', icon: 'send', color: 'green', label: t('Pass It'), ...(to.length ? { menu: to } : { run: () => act.go('pass') }) },
   ]
   d.menu = [
-    ...(d.first && !d.recording ? [{ icon: 'record', label: t('Record a Meeting'), run: record.run }] : []),
+    ...moreOf(d, act),
     { icon: 'settings', label: t('Settings…'), run: () => act.go('settings') },
     ...(can.dock ? [{ icon: 'laptop', label: t('Show in Dock'), run: () => act.go('showDock') }] : []),
     ...(can.hide !== false ? [{ icon: 'eye-off', label: s.word === 'System Tray' ? t('Hide from the System Tray…') : t('Hide from the Menu Bar…'), run: () => act.go('hide') }] : []),

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import CardView from './Card.jsx'
 import { cardOf } from './cardof.js'
 import { useLive, useAnswers } from './live.js'
+import { moreOf, recordOf } from './more.js'
 import { api, refetch, usePoll, viaRelay } from '../api.js'
 import { useNeedsYou } from '../components/NeedsYou.jsx'
 import { usageOf } from '../components/StatusMenu.jsx'
@@ -58,7 +59,8 @@ export default function Phone({ m, elapsed, onClose, quota = null, primary = 'cl
     openMeeting: go((r) => event('bridge-open-meeting', { id: r.id })),
     meeting: op,
     join: go((x) => { window.open(x.join, '_blank', 'noreferrer'); api('/calendar/joined', { method: 'POST', body: { id: x.id } }).catch(() => {}) }),
-    takeNotes: go(notes),
+    takeNotes: go(notes), record: go(() => notes(null)),
+    stopJob: (j) => fails(api(`/tools/jobs/${encodeURIComponent(j.id)}/stop`, { method: 'POST' })),
     calendar: go((x) => event('bridge-open-event', { date: dayOf(x ? x.start : Date.now()), id: x?.id || null })),
     need: go((it) => (it ? event('bridge-needs-you', { paneId: it.paneId, machine: it.machine || null }) : onNeeds())),
     read: go((it) => open(it, it.agent?.cloud ? 'chat' : 'terminal')),
@@ -75,16 +77,15 @@ export default function Phone({ m, elapsed, onClose, quota = null, primary = 'cl
   const d = cardOf({ phone: true, calls, needs: ny.data, map, jobs, usage, kinds, rec, focus: focus.on, gone: ans.gone, lost: ny.failed, heard: ny.at, lostCalls, now })
   d.needs.items = ans.dress(d.needs.items)
   const scan = own?.tools.find((x) => x.id === 'scan')
-  const record = go(() => notes(null))
   d.quick = [
-    { id: 'agent', icon: 'agent-plus', color: 'blue', label: t('New Agent'), run: go(() => event('bridge-new-agent')) },
-    ...(mine ? [] : [{ id: 'record', icon: 'record', color: 'red', label: t('Record'), run: record }]),
+    ...(d.first ? [] : [{ id: 'agent', icon: 'agent-plus', color: 'blue', label: t('New Agent'), run: go(() => event('bridge-new-agent')) }]),
+    recordOf(d, act),
     ...(scan ? [{ id: 'scan', icon: 'scan', color: 'teal', label: t('Scan'), run: go(() => event('bridge-tool', { id: 'scan', files: [], door: 'page', where: 'phone' })) }] : []),
     { id: 'pass', icon: 'send', color: 'green', label: t('Pass It'), run: go(() => event('bridge-open-settings', { section: 'passit' })) },
   ]
   const sounds = conf?.alertSounds !== false
   d.menu = [
-    ...(d.first && !mine ? [{ icon: 'record', label: t('Record a Meeting'), run: record }] : []),
+    ...moreOf(d, act),
     ...(conf ? [{ icon: sounds ? 'volume' : 'volume-off', label: t('Notification sounds'), on: sounds, run: () => fails(api('/alerts/sound', { method: 'POST', body: { on: !sounds } }).then(() => refetch('/config'))) }] : []),
     { icon: 'settings', label: t('Settings…'), run: go(() => event('bridge-open-settings', { section: 'all' })) },
   ]

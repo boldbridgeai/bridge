@@ -39,20 +39,14 @@ export function howTo(it) {
   if (it.answers?.length) {
     const about = it.type === 'permission' || !!it.about || /…$/.test(it.text || '')
     if (!about) return { how: 'pick', all: null }
-    if (it.whole && typeof it.whole === 'string') return { how: 'pick', all: it.whole }
+    if (it.whole) return { how: 'pick', all: it.whole }
     return { how: 'open', no: it.answers.find(isNo) || null, cut: true }
   }
   return it.type === 'failed' || (it.type === 'question' && !it.qid) ? { how: 'reply' } : { how: 'open', cut: it.type === 'permission' }
 }
 
-// Another computer's item is as that one sent it: what should be words and isn't is left out, so one
-// that came wrong costs its own words, never the card. (With no whole that way, its Yes isn't here.)
+// (An agent's name and doing are as its own computer sent them: what isn't words is left out.)
 const str = (x) => (typeof x === 'string' ? x : '')
-const wordsIn = (i) => ({
-  ...i, text: str(i.text), about: str(i.about) || null, whole: str(i.whole) || null, device: str(i.device) || null,
-  agent: { ...(i.agent && typeof i.agent === 'object' ? i.agent : {}), title: str(i.agent?.title) || 'Agent' },
-  answers: Array.isArray(i.answers) ? i.answers.filter((o) => o?.n != null && str(o.title)) : null,
-})
 
 // At work on one computer: working, or its turn over while its subagents still work.
 const busy = (a) => a.status === 'working' || (a.subagents?.count > 0 && (a.status === 'done' || a.status === 'idle'))
@@ -89,7 +83,7 @@ const NO_JOBS = []
 export function cardOf({ calls = null, needs = null, map = null, jobs = null, usage = null, kinds = null, rec = null, focus = null, gone = null, phone = false, lost = 0, heard = 0, lostCalls = 0, now = Date.now(), time = (x) => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }) {
   const quietly = focus ?? calls?.focus === true
   const c = needs ? needsOf(needs, now) : { items: [], total: 0 }
-  const items = c.items.filter((i) => !gone?.has(nowOf(i))).map(wordsIn)
+  const items = c.items.filter((i) => !gone?.has(nowOf(i)))
   const r = rec || calls?.recording || null
   const p = phone ? null : calls?.prompt || null
   const working = workingOf(map)
@@ -98,18 +92,22 @@ export function cardOf({ calls = null, needs = null, map = null, jobs = null, us
   const others = c.total - c.items.length // what other apps, bots and devices ask, and Home's tasks
   // Finished work to look over, as the bar's chip counts it (App.jsx), and not with Focus on.
   const review = quietly ? 0 : (needs?.items || []).filter((i) => i?.type === 'review' && i.online !== false && !isQuiet(i, now) && !gone?.has(nowOf(i))).length
-  // The first day: nothing to start here yet, no calendar, and nothing else to say. One thing to do.
+  // The first day: no agent anywhere, nor one to start here. Setting one up comes first then, in place of
+  // the box and New Agent, which could only lead there; a recording needs none, nor do the other actions.
   const none = !!map && !(map.devices || []).some((d) => d.agents?.length)
-  const first = !!needs && none && Array.isArray(kinds) && kinds.length === 0 && !items.length && !others && !r && !p && !meeting && !running.length
+  const first = !!needs && none && Array.isArray(kinds) && kinds.length === 0
+  // The meetings to come, as the menu has them, whose Join and Take Notes aren't on the card now (⋯ has them).
+  const coming = (Array.isArray(calls?.next) ? calls.next : []).filter((m) => m?.id && Date.parse(m.end) > now && (!quietly || Date.parse(m.start) <= now))
   return {
-    needs: { items: items.map((i) => ({ ...i, uid: uidOf(i), device: i.machine ? i.device : null })), more: others, ask: items.length ? null : askOf(needs), total: items.length + others, review },
+    needs: { items: items.map((i) => ({ ...i, uid: uidOf(i), device: i.machine ? str(i.device) || null : null, agent: { ...i.agent, title: i.agent?.title || 'Agent' } })), more: others, ask: items.length ? null : askOf(needs), total: items.length + others, review },
     check: needs ? (lost >= LOST ? 'old' : null) : lost ? 'failed' : 'first', heard: heard || now,
     // Your other computers that can't be heard: what waits on them isn't known either.
     away: (needs?.devices || []).filter((d) => d?.id && d.online === false && !d.notLetIn).map((d) => String(d.name || '')).filter(Boolean),
     recording: r, recOld: !rec && lostCalls >= LOST, call: r ? null : p, meeting, working,
     // (null: it can't say how far it's got.)
     jobs: running.map((j) => ({ id: j.id, name: j.files?.length ? `${j.name} · ${j.files.length > 1 ? j.files.length : j.files[0]}` : j.name, fraction: j.fraction != null ? j.fraction : j.total > 1 ? j.done / j.total : null })),
-    limit: limitOf(usage, time), focus: quietly, first,
+    awake: jobs?.awake === true, later: coming.filter((m) => !(meeting && !(p && !r) && m.id === meeting.id && near(m, now))),
+    limit: limitOf(usage, time), focus: quietly, first, calendarOff: !quietly && ['access', 'setup'].includes(calls?.calendar),
     calendarOut: !quietly && !meeting && calls?.calendar === 'error',
   }
 }

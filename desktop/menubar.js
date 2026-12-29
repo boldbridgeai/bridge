@@ -459,7 +459,10 @@ function create(o = {}) {
     stop: (a) => { const id = idOf(a?.id); if (id) act.stop(id) },
     dismiss: () => act.meeting('dismiss', null),
     openMeeting: (a) => { const id = idOf(a?.id); if (id) act.openMeeting({ id }) },
-    takeNotesForCall: () => { const p = st.calls?.prompt; if (p) act.takeNotesForCall(p.app, 'notes') },
+    meetings: () => act.openMeeting({ list: true }),
+    // (Only where the menu has it: the meeting up here in the floating card's place.)
+    showCard: () => { if (st.bar && !st.instead) act.showCard(st.forShare) },
+    takeNotesForCall: (a) => { const p = st.calls?.prompt; if (p) act.takeNotesForCall(p.app, a?.screen === true ? 'screen' : 'notes') },
     // (A meeting as the calendar has it here, by its id: never a link the page gives.)
     join: (a) => { const m = (st.calls?.next || []).find((x) => x.id === a?.id); if (m?.join) act.join(m) },
     takeNotes: (a) => { const m = (st.calls?.next || []).find((x) => x.id === a?.id); if (m) act.takeNotes(m) },
@@ -479,6 +482,7 @@ function create(o = {}) {
     },
     agents: () => { count('openApp'); show(event('bridge-open-agent', { paneId: 'view:map' })) },
     tools: () => act.tools(),
+    stopJob: (a) => { const j = st.jobs.find((x) => x.id === a?.id); if (j) act.stopJob(j) },
     chief: () => act.ask(),
     // (Sent by the main window, at the Chief of Staff's chat: src/App.jsx.)
     ask: (a) => { const text = String(a?.text || '').trim().slice(0, 20_000); if (text) { count('ask'); show(event('bridge-ask-chief', { text })) } },
@@ -494,7 +498,7 @@ function create(o = {}) {
     hide: () => act.hide(),
     quit: () => act.quit(),
   }
-  const STAYS = new Set(['focus', 'dismiss', 'lost']) // and a recording's Pause, Resume and Keep recording
+  const STAYS = new Set(['focus', 'dismiss', 'lost', 'stopJob']) // and a recording's Pause, Resume and Keep recording
   // Screenshot: what's in the way said back to the card ({ why, fix, allow }), else the card gone and
   // the picture taken. Asked only as it's pressed.
   async function shoot(allow) {
@@ -517,8 +521,8 @@ function create(o = {}) {
   // What the card shows first, before its page has asked for anything itself.
   const snapshot = () => ({
     calls: st.calls, needs: st.raw, map: st.map, kinds: st.kinds, jobs: { running: st.jobs, awake: st.awake },
-    pass: st.pass && { can: st.pass.can, targets: st.pass.targets },
-    can: { shot: !!o.shot, dock: !!(st.calls?.mac?.dockHidden && st.calls?.menuBar !== false), hide: st.allDay },
+    pass: st.pass && { can: st.pass.can, targets: st.pass.targets, recent: st.pass.recent },
+    can: { shot: !!o.shot, card: !!(st.bar && !st.instead && st.calls?.recording), dock: !!(st.calls?.mac?.dockHidden && st.calls?.menuBar !== false), hide: st.allDay },
     word: label, platform,
   })
   // The pointer over the icon: the card's window made ready, and the agents looked at (what each is

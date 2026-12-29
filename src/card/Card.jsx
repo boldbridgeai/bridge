@@ -209,7 +209,7 @@ function Meeting({ m, act, now, recording }) {
 }
 
 // ---------- at work ----------
-function Working({ list, jobs, act, now, most = 4 }) {
+function Working({ list, jobs, act, now, most = 4, awake = false }) {
   const all = [...jobs.map((j) => ({ ...j, job: true })), ...list]
   const shown = all.length <= most ? all : all.slice(0, Math.max(2, most - 1))
   const rest = all.length - shown.length
@@ -218,10 +218,11 @@ function Working({ list, jobs, act, now, most = 4 }) {
       <Head n={all.length} run={() => act.agents()}>{t('Working')}</Head>
       <div className="gc-rows">
         {shown.map((a) => (a.job ? (
-          <div key={a.id} className="gc-row">
+          <div key={a.id} className="gc-row" title={awake ? t("Keeping this computer awake until it's done") : t('Keeps going with the window closed')}>
             <Gi icon="toolbox" color="teal" size={11} className="gi-s" />
             <button type="button" className="gc-two" onClick={() => act.tools()}><b>{a.name}</b>{a.fraction == null ? <span>{t('Working')}</span> : <span className="gc-bar" role="progressbar" aria-label={a.name} aria-valuenow={Math.round(a.fraction * 100)} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${Math.round(a.fraction * 100)}%` }} /></span>}</button>
             {a.fraction != null && <span className="gc-time num">{Math.round(a.fraction * 100)}%</span>}
+            <button type="button" className="gc-round quiet" onClick={() => act.stopJob(a)} aria-label={t('Stop {name}', { name: a.name })} title={t('Stop')}><Icon name="stop" size={12} /></button>
           </div>
         ) : (
           <button key={a.id} type="button" className="gc-row" onClick={() => act.agent(a)}>
@@ -251,7 +252,7 @@ function Ask({ act }) {
 }
 
 // A small menu over what opens it: a click outside it, or Esc, closes it (Esc again, the card); the
-// arrows go round it. items: { icon, label, run, on } (on: a switch) or '-'.
+// arrows go round it. items: { icon, label, run, on } (on: a switch), { head } (a name over the next ones) or '-'.
 function Pop({ items, label, className = '', children, button = 'gc-round quiet', title = null }) {
   const [open, setOpen] = useState(false)
   const box = useRef(null)
@@ -276,24 +277,30 @@ function Pop({ items, label, className = '', children, button = 'gc-round quiet'
   return (
     <span className={`gc-pop ${className}`} ref={box}>
       <button ref={btn} type="button" className={button} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={title || undefined}>{children}</button>
-      {open && <div className="menu up" role="menu" aria-label={label}>{items.map((i, n) => (i === '-' ? <div key={n} className="menu-sep" /> : (
-        <button key={i.label} type="button" role={i.on == null ? 'menuitem' : 'menuitemcheckbox'} aria-checked={i.on == null ? undefined : i.on} className="menu-item" onClick={() => { setOpen(false); i.run() }}><Icon name={i.icon} size={14} /><span>{i.label}</span>{i.on && <Icon name="check" size={13} className="gc-tick" />}</button>
+      {open && <div className="menu up" role="menu" aria-label={label}>{items.map((i, n) => (i === '-' ? <div key={n} className="menu-sep" /> : i.head ? <div key={n} className="gc-menu-head">{i.head}</div> : (
+        <button key={i.id || i.label} type="button" role={i.on == null ? 'menuitem' : 'menuitemcheckbox'} aria-checked={i.on == null ? undefined : i.on} className="menu-item" onClick={() => { setOpen(false); i.run() }}><Icon name={i.icon} size={14} /><span>{i.label}</span>{i.on && <Icon name="check" size={13} className="gc-tick" />}</button>
       )))}</div>}
     </span>
   )
 }
 // menu: what one opens rather than does at once (Pass It's devices).
-const Quick = ({ list }) => (
-  <div className="gc-quick" role="group" aria-label={t('Quick Actions')}>
-    {list.map((q) => {
-      const face = <><Gi icon={q.icon} color={q.color} size={15} className="gi-m" /><span>{q.label}</span></>
-      return q.menu ? <Pop key={q.id} items={q.menu} label={q.label} button="" className="gc-q">{face}</Pop> : <button key={q.id} type="button" onClick={q.run}>{face}</button>
-    })}
-  </div>
-)
+// Each keeps its place whatever is going on. on: the recording it stops; a click meant for Start, just as it
+// turned to Stop, stops nothing.
+function Quick({ list }) {
+  const { ref, hold } = useStill(list.find((q) => q.on)?.on || '')
+  return (
+    <div className="gc-quick" role="group" aria-label={t('Quick Actions')} ref={ref}>
+      {list.map((q) => {
+        const face = <><Gi icon={q.icon} color={q.color} size={15} className="gi-m" /><span>{q.label}</span></>
+        return q.menu ? <Pop key={q.id} items={q.menu} label={q.label} button="" className="gc-q">{face}</Pop>
+          : <button key={q.id} type="button" className={q.id === 'record' ? 'gc-q-rec' : undefined} onClick={q.on ? hold(q.run) : q.run}>{face}</button>
+      })}
+    </div>
+  )
+}
 
-// The first day: nothing to start here yet, so the box and the quick actions would each lead to the same
-// setup. The one thing to do instead.
+// The first day: nothing to start here yet, so the box and New Agent would each lead to the same setup.
+// It comes first; what needs no agent is under it, in its usual place.
 const FirstDay = ({ act }) => (
   <section className="gc-first" aria-label={t('Set up your first agent')}>
     <Gi icon="agent-plus" color="blue" size={18} />
@@ -362,19 +369,17 @@ export default function CardView({ d: latest, act, phone = false, now = Date.now
         {d.first && <FirstDay act={act} />}
         {d.meeting && !d.call && <Meeting m={d.meeting} act={act} now={now} recording={!!d.recording} />}
         {d.calendarOut && <button type="button" className="gc-sec gc-out" onClick={() => act.calendar(null)}><Icon name="alert" size={14} /><span>{t("Couldn't read your calendar")}</span><Icon name="chevron" size={12} /></button>}
-        {busy > 0 && <Working list={d.working} jobs={d.jobs} act={act} now={now} most={d.needs.total ? 2 : 4} />}
+        {busy > 0 && <Working list={d.working} jobs={d.jobs} act={act} now={now} most={d.needs.total ? 2 : 4} awake={d.awake} />}
       </div>
       {note && <div className="gc-note" role="alert"><p>{note.text}</p>{note.act && <button type="button" className="btn small primary" onClick={note.act.run}>{note.act.label}</button>}<button type="button" className="gc-round quiet" onClick={note.close} aria-label={t('Close')}><Icon name="x" size={13} /></button></div>}
-      {!d.first && (
-        <div className="gc-do">
-          <Ask act={act} />
-          <Quick list={d.quick} />
-        </div>
-      )}
+      <div className="gc-do">
+        {!d.first && <Ask act={act} />}
+        <Quick list={d.quick} />
+      </div>
       {d.limit && <button type="button" className="gc-limit" onClick={() => act.usage()}><Icon name="gauge" size={13} /><span>{d.limit.resets ? t('{name}: {n}% left until {time}', { name: d.limit.name, n: d.limit.pct, time: d.limit.resets }) : t('{name}: {n}% left', { name: d.limit.name, n: d.limit.pct })}</span></button>}
       <div className="gc-foot">
         {!phone && <button type="button" className="gc-link" onClick={() => act.showApp()}>{t('Open Bridge AI')}</button>}
-        {!d.first && <button type="button" className={`gc-focus ${d.focus ? 'on' : ''}`} role="switch" aria-checked={d.focus} onClick={() => act.focus(!d.focus)}><Icon name="focus" size={14} />{d.focus ? t('Focus is on') : t('Focus')}</button>}
+        <button type="button" className={`gc-focus ${d.focus ? 'on' : ''}`} role="switch" aria-checked={d.focus} onClick={() => act.focus(!d.focus)}><Icon name="focus" size={14} />{d.focus ? t('Focus is on') : t('Focus')}</button>
         <span className="gc-grow" />
         <Pop items={d.menu} label={t('More')} title={t('More')}><Icon name="more" size={15} /></Pop>
       </div>

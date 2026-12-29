@@ -43,6 +43,7 @@ export const STATES = {
   needs: base({ needs: needsOf(NEEDS.push, NEEDS.which, NEEDS.fail), map: mapOf([WORK.docs]) }),
   meeting: base({ calls: calls({ next: [ON, NEXT] }), map: mapOf([WORK.build]) }),
   recording: base({ calls: calls({ next: [ON, NEXT], recording: REC }), map: mapOf([WORK.build, WORK.docs]) }),
+  paused: base({ calls: calls({ next: [ON, NEXT], recording: { ...REC, status: 'paused' } }), map: mapOf([WORK.build]) }),
   over: base({ calls: calls({ next: [NEXT], recording: { ...REC, callEnded: 'ended', endWhy: null } }) }),
   busy: base({ calls: calls({ next: [ON, NEXT] }), needs: { ...needsOf(NEEDS.push, NEEDS.which, NEEDS.fail, NEEDS.done), slack: [{ id: 's1' }, { id: 's2' }] }, map: mapOf([WORK.build, WORK.docs, WORK.search, WORK.notes, WORK.pass], [WORK.import]), jobs: { running: [{ id: 'j1', name: 'PDF to Text', files: ['Quarterly figures.pdf'], fraction: 0.62 }] } }),
   long: base({ needs: needsOf(NEEDS.long) }),

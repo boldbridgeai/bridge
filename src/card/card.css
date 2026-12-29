@@ -103,7 +103,10 @@ section:not(.gc-needs) > .gc-more { margin-left: 0; }
 .gc-talk .icon { color: var(--accent); }
 .gc-talk.on { background: var(--accent-fill); }
 .gc-talk.on .icon { color: var(--on-accent); }
-.gc-quick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+/* (Start Recording and Stop Recording need more than the rest, and the same: nothing moves as one turns to the other.) */
+.gc-quick { display: flex; gap: 4px; }
+.gc-quick > * { flex: 1 1 0; }
+.gc-quick > .gc-q-rec { flex-grow: 1.3; }
 .gc-quick > .gc-q { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .gc-quick > button, .gc-q > button { display: grid; justify-items: center; gap: 6px; padding: 8px 2px 7px; border-radius: 10px; min-width: 0; }
 .gc-quick > button:hover, .gc-q > button:hover { background: var(--pane-2); }
@@ -123,6 +126,7 @@ section:not(.gc-needs) > .gc-more { margin-left: 0; }
 .gc-pop .menu { right: 0; min-width: 200px; max-width: 300px; max-height: 260px; overflow-y: auto; }
 .gc-pop .menu-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gc-tick { margin-left: auto; color: var(--accent); }
+.gc-menu-head { padding: 7px 10px 4px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
 .gc-q .menu { left: auto; }
 
 /* Something said over the box: what went wrong, or what to allow. */
@@ -130,7 +134,7 @@ section:not(.gc-needs) > .gc-more { margin-left: 0; }
 .gc-note p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
 .gc-note .btn { order: 3; }
 
-/* The first day: the one thing to do. */
+/* The first day: setting up an agent, first. */
 .gc-first { display: grid; justify-items: start; gap: 6px; padding: 16px var(--gc-pad) 16px; }
 .gc-first b { margin-top: 4px; font-size: 14px; font-weight: 600; }
 .gc-first p { color: var(--ink-2); }
@@ -163,6 +167,7 @@ section:not(.gc-needs) > .gc-more { margin-left: 0; }
 .gcard.phone .gc-askbox input { font-size: 16px; }
 .gcard.phone .gc-talk { height: 40px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
 .gcard.phone .gc-quick { gap: 0; margin: 0 -8px; }
+.gcard.phone .gc-quick > .gc-q-rec { flex-grow: 1.45; }
 .gcard.phone :is(.gc-quick > button, .gc-q > button) { min-height: 64px; }
 .gcard.phone :is(.gc-quick > button, .gc-q > button) > span:last-child { font-size: 12px; }
 .gcard.phone :is(.gc-hint, .gc-doing > small, .gc-said) { font-size: 12.5px; }
@@ -172,6 +177,4 @@ section:not(.gc-needs) > .gc-more { margin-left: 0; }
 .gcard.phone .gc-limit { min-height: 44px; }
 .gcard.phone button.gc-two { min-height: 44px; align-content: center; }
 .gcard.phone .gc-foot { padding: 4px 8px; }
-/* (The first day has nothing at its foot but the menu: in its corner.) */
-.gcard.phone > .gc-foot:not(:has(.gc-focus)) { position: absolute; top: 6px; right: 0; border-top: 0; }
 @media (prefers-reduced-motion: no-preference) { .gcard { animation: gc-in .12s ease-out; } @keyframes gc-in { from { opacity: 0; transform: translateY(-4px); } } }

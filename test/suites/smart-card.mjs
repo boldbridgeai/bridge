@@ -21,7 +21,7 @@
 // after ten minutes, the menu when it can't come, and only the names it knows done.
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { checks, startKit, electronBin, browser, page, until, sleep, shot, spills, phoneFaults, noServiceWorker, ROOT, TEST } from '../lib/harness.mjs'
+import { checks, startKit, electronBin, browser, page, press, until, sleep, shot, spills, phoneFaults, noServiceWorker, ROOT, TEST } from '../lib/harness.mjs'
 import { STATES, NEEDS, WORK, ON, NEXT, LONG, mapOf, needsOf, answersFor, asDesktop, pageWindow } from '../lib/smartcard.mjs'
 import { cardOf, howTo, isNo, meetingOf } from '../../src/card/cardof.js'
 import { asItem } from '../../shared/focus.js'
@@ -70,7 +70,7 @@ await part('the rules', async () => {
   ok(busy.meeting.id === ON.id && meetingOf([NEXT, ON]).id === ON.id && meetingOf([NEXT], { focus: true }) === null && of('recording').meeting.id === NEXT.id, 'the meeting on now before the next, none to come with Focus on, and never the one being recorded')
   const map = mapOf([{ ...WORK.build, status: 'done', subagents: { count: 2, items: [{ title: 'Checking the totals' }] } }])
   ok(cardOf({ map }).working[0]?.name === 'Checkout build', 'one whose turn is over while its subagents work is at work')
-  ok(of('first').first && !of('quiet').first && !cardOf({ ...STATES.first, kinds: [{ kind: 'claude' }] }).first && !cardOf({ ...STATES.first, calls: STATES.quiet.calls }).first && !cardOf({ ...STATES.first, kinds: null }).first, 'the first day only when there is nothing to start, nothing going on and nothing to say (and never guessed)')
+  ok(of('first').first && !of('quiet').first && !cardOf({ ...STATES.first, kinds: [{ kind: 'claude' }] }).first && cardOf({ ...STATES.first, calls: STATES.recording.calls }).first && !cardOf({ ...STATES.first, kinds: null }).first, 'the first day only when there is no agent and none to start (never guessed), and still while its first meeting is recorded')
   const usage = (pct) => ({ name: 'Claude', tight: { pct, label: 'Week', resetsAt: null } })
   ok(of('quiet', { usage: usage(8) }).limit?.pct === 8 && !of('quiet', { usage: usage(24) }).limit, 'a plan about to run out is said, one that has room never')
 
@@ -357,7 +357,7 @@ await part('what each part does', async () => {
   await p.getByRole('button', { name: 'Take Notes' }).click()
   await p.locator('.gc-row').first().click()
   await p.getByRole('button', { name: 'New Agent' }).click()
-  await p.getByRole('button', { name: 'Record', exact: true }).click()
+  await p.getByRole('button', { name: 'Start Recording' }).click()
   await p.getByRole('button', { name: 'Screenshot' }).click()
   await p.getByRole('button', { name: 'Talk to Chief of Staff' }).click()
   await p.getByLabel('Ask your Chief of Staff').fill('What is left before the release?')
@@ -377,7 +377,8 @@ await part('what each part does', async () => {
   const t0 = await r.p.locator('.gc-live .num').innerText()
   await r.p.getByRole('button', { name: 'Pause' }).click()
   await r.p.getByRole('button', { name: 'Stop', exact: true }).click()
-  ok(/^Recording, 12:3/.test(t0) && JSON.stringify(await r.did()) === JSON.stringify([['meeting', { op: 'pause', id: 'r1' }], ['stop', { id: 'r1' }]]) && !(await r.p.getByRole('button', { name: 'Record', exact: true }).count()), `${which}: recording: its time, Pause and Stop first, and no second Record`, { t0, did: await r.did() })
+  await press(r.p.getByRole('button', { name: 'Stop Recording' }))
+  ok(/^Recording, 12:3/.test(t0) && JSON.stringify(await r.did()) === JSON.stringify([['meeting', { op: 'pause', id: 'r1' }], ['stop', { id: 'r1' }], ['stop', { id: 'r1' }]]) && !(await r.p.getByRole('button', { name: 'Start Recording' }).count()), `${which}: recording: its time, Pause and Stop first, and Stop Recording where Start Recording was, which does the same`, { t0, did: await r.did() })
   await r.p.waitForFunction((t) => document.querySelector('.gc-live .num').innerText !== t, t0, { timeout: 4000 })
   await r.ctx.close()
 
@@ -403,8 +404,156 @@ await part('what each part does', async () => {
   const f = await cardPage('first')
   const said = await f.p.locator('.gcard').innerText()
   await f.p.getByRole('button', { name: 'Choose an Agent' }).click()
-  ok(/Set up your first agent/.test(said) && !/Record|Screenshot|Pass It|Talk/.test(said) && (await f.did())[0][0] === 'newAgent', `${which}: the first day: one thing to do, not four that lead to a setup page`, said)
+  ok(/^Set up your first agent/.test(said.trim()) && /Start Recording\s+Screenshot\s+Pass It/.test(said) && /Focus/.test(said) && !/New Agent|Talk/.test(said) && (await f.did())[0][0] === 'newAgent', `${which}: the first day: setting up an agent first, and under it what needs none; not New Agent or the box, which would lead to the same setup`, said)
   await f.ctx.close()
+
+  // Start Recording's place is the same whatever is going on: it turns to Stop Recording there, and a
+  // click meant for Start, just as it did, stops nothing.
+  for (const s of ['quiet', 'first']) {
+    const v = await cardPage(s)
+    const at = async (name) => { const x = await v.p.getByRole('button', { name }).boundingBox().catch(() => null); return x && [Math.round(x.x), Math.round(x.width)] }
+    const start = await at('Start Recording')
+    v.state({ ...STATES[s], calls: { ...STATES[s].calls, recording: STATES.recording.calls.recording } })
+    const early = await v.p.evaluate(async () => { for (let i = 0; i < 1500; i++) { const e = [...document.querySelectorAll('.gc-quick button')].find((x) => /Stop Recording/.test(x.innerText)); if (e) { e.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); return true } await new Promise((go) => setTimeout(go, 5)) } return false })
+    const stop = await at('Stop Recording')
+    const label = await v.p.locator('.gc-q-rec > span:last-child').evaluate((e) => e.scrollWidth <= e.clientWidth)
+    ok(early && start && JSON.stringify(start) === JSON.stringify(stop) && label && !(await v.did()).length, `${which}: ${s}: Stop Recording comes in Start Recording's place, all its words shown, and a click meant for Start stops nothing`, { early, start, stop, label, did: await v.did() })
+    await v.ctx.close()
+  }
+})
+
+// ---------- everything the plain menu has ----------
+// The menu (desktop/menubar.js template) as it is in each state, and where each of its items is in the
+// card: on it, under ⋯, or under Pass It. An item with no line here fails, so nothing new in the menu is
+// left out of the card. Pressed, both ask the app for the same thing (SAME), but where the card answers in
+// place or goes further than the menu. c: the card's locator; x: the item's own (title: its meeting's).
+const MORE = 'More', PASS = 'Pass It'
+const btn = (name) => (c) => c.getByRole('button', { name, exact: true })
+const under = (menu, name) => Object.assign((c, x) => c.getByRole('menuitem', { name: typeof name === 'function' ? name(x) : name, exact: true }), { menu })
+const live = (sel) => (c) => c.locator(`.gc-live ${sel}`)
+const either = (a, b) => Object.assign((c, x) => (x.near ? a : b)(c, x), { menu: (x) => (x.near ? null : b.menu) })
+const NONE = (why) => Object.assign(() => null, { why })
+const PLACES = [
+  // The meeting recorded, and a call that started.
+  [/^(Recording|Paused): /, live('.gc-two > b')], [/call ended$|^Its time is up|^Nobody has said/, live('.num')],
+  ['Keep recording', btn('Keep Recording'), 'same'], ['Pause', btn('Pause'), 'same'], ['Resume', btn('Resume'), 'same'],
+  ['Stop', (c, x) => (x.job ? c.getByRole('button', { name: /^Stop PDF to Text/ }) : c.locator('.gc-stop')), 'same'],
+  ['Stop recording', btn('Stop Recording'), 'same'], ['Start recording', btn('Start Recording'), 'same'],
+  ['Open the meeting', live('button.gc-two'), 'same'], ['All meetings', under(MORE, 'All Meetings'), 'same'],
+  ['Show the card', under(MORE, 'Show the Floating Card'), 'same'], ['Up here while you share your screen', NONE("why the meeting isn't on the floating card: the card has the meeting itself, and the way back")],
+  [/ started$/, (c) => c.locator('section[aria-label="A call started"] b')], ['Notes and sound', (c) => c.locator('section[aria-label="A call started"]').getByRole('button', { name: 'Take Notes' }), 'same'],
+  ['Notes, sound and screen', under(MORE, 'Take Notes With the Screen'), 'same'], ['Not this one', btn('Not This One'), 'same'], [/^Starting notes/, (c) => c.getByText('Starting notes…')],
+  // A tool's job.
+  [/: (\d+%|working…)$/, (c) => c.locator('.gc-row b', { hasText: 'PDF to Text' })], [/ more running$/, (c) => c.locator('.gc-sec[aria-label="Working"] .gc-more')],
+  [/^(Keeping this computer awake|Keeps going)/, (c, x) => c.locator(`.gc-row[title="${x.label}"]`)], ['Open Tools', (c) => c.locator('.gc-row:has(.gc-bar) button.gc-two'), 'same'],
+  // The meetings on now and next: on the card with its buttons once it's on or soon, else in ⋯.
+  ['No meetings coming up', NONE('the card has no row for what there is none of')],
+  [/^(Now|Next): /, (c, x) => (x.near || x.first ? c.locator('.gc-meet b', { hasText: x.title }) : c.getByRole('menuitem', { name: new RegExp(x.title) }).first())],
+  ['Join', either(btn('Join'), under(MORE, (x) => `Join ${x.title}`)), 'same'], ['Take notes', either(btn('Take Notes'), under(MORE, (x) => `Take Notes for ${x.title}`)), 'same'],
+  ["Your calendar isn't connected", under(MORE, 'Connect Your Calendar…')], ['Connect your calendar…', under(MORE, 'Connect Your Calendar…'), 'same'],
+  ["Couldn't read your calendar", (c) => c.locator('.gc-out')], ['Open the calendar', (c) => c.locator('.gc-out'), 'same'],
+  // What needs you.
+  ['Looking at what needs you…', (c) => c.getByText('Checking what needs you…')], ["Couldn't see what needs you", (c) => c.getByText("Couldn't check what needs you")], ['Open Needs You', under(MORE, 'Open Needs You'), 'same'],
+  ['Nothing needs you', (c, x) => (x.first1 ? c.locator('.gc-first') : c.locator('.gc-calm', { hasText: 'Nothing needs you' }))], [/^\d+ needs? you$/, (c) => c.locator('.gc-needs .gc-head'), null],
+  [/ more in Needs You$/, (c) => c.locator('.gc-needs .gc-more').first(), 'same'], [/ to review$/, (c) => c.getByRole('button', { name: /to review$/ }), 'same'],
+  ['Focus', (c) => c.getByRole('switch', { name: 'Focus' }), 'same'],
+  // Pass It, and what was passed.
+  ['Pass to Your Devices', btn('Pass It')], [/^(Send What I Copied|Pass) to /, under(PASS, (x) => x.label), 'same'], ['Passed Today', Object.assign((c) => c.locator('.gc-menu-head', { hasText: 'Passed Today' }), { menu: PASS })], ['passed', under(PASS, (x) => x.label.replace(/ {2}/, ' ')), 'same'],
+  // The rest.
+  ['Ask Chief of Staff…', (c, x) => (x.first1 ? btn('Choose an Agent')(c) : c.getByLabel('Ask your Chief of Staff'))], ['Open Bridge AI', btn('Open Bridge AI'), 'same'],
+  ['Show in Dock', under(MORE, 'Show in Dock'), 'same'], ['Hide from the menu bar…', under(MORE, 'Hide from the Menu Bar…'), 'same'], ['Quit Bridge AI', under(MORE, 'Quit Bridge AI'), 'same'],
+]
+// On a phone: what's about the computer's own window, menu bar and Dock isn't there, a call that starts has
+// its own card over the page (CallPrompt), All Meetings is its tab, and Pass It opens its own page.
+const PHONE = new Map([['Show the card', null], ['Open Bridge AI', null], ['Show in Dock', null], ['Hide from the menu bar…', null], ['Quit Bridge AI', null], ['All meetings', 'tab'], ['Passed Today', 'pass'], ['passed', 'pass']])
+const placeOf = (label, kind) => PLACES.find(([l]) => (typeof l === 'string' ? l === (kind || label) : !kind && l.test(label)))
+const RECENT = [{ id: 'i1', kind: 'file', name: 'Contract.pdf', fromYou: true, to: { name: 'My phone' } }, { id: 'i2', kind: 'text', preview: 'The room is 4B', from: { name: 'Office mini' } }]
+const MENUS = (() => {
+  const of = (S, o = {}) => ({ S: { ...S, passit: { ...S.passit, items: RECENT } }, ...o })
+  const calls = (S, c) => ({ ...S, calls: { ...S.calls, ...c } })
+  return {
+    quiet: of(STATES.quiet), working: of({ ...STATES.working, jobs: { ...STATES.busy.jobs, awake: true } }), needs: of(calls(STATES.needs, { mac: { dockHidden: true } })), busy: of(STATES.busy), meeting: of(STATES.meeting),
+    recording: of(STATES.recording, { bar: true }), 'recording, on its floating card': of(STATES.recording), paused: of(STATES.paused, { bar: true }), 'call ended': of(STATES.over, { bar: true }), call: of(STATES.call, { bar: true }),
+    'first day': of({ ...STATES.first, passit: STATES.quiet.passit }), 'first day, recording': of({ ...STATES.first, passit: STATES.quiet.passit, calls: { ...STATES.first.calls, recording: STATES.recording.calls.recording } }, { bar: true }),
+    'no calendar': of(calls(STATES.quiet, { calendar: 'setup', next: [] })), 'calendar not read': of(STATES.calendar), Focus: of(calls(STATES.needs, { focus: true })), "Bridge AI can't be reached": of({ ...STATES.quiet, down: ['/needs-you'] }, { lost: true }),
+  }
+})()
+// The app's side of it (menubar.js), with what it was asked to do kept: its menu, and what the card asks.
+async function appOf({ S, bar = false, lost = false }) {
+  const { EventEmitter } = await import('node:events')
+  const bars = require(path.join(ROOT, 'desktop', 'menubar.js'))
+  const log = [], say = (...a) => { log.push(JSON.stringify(a)) }
+  class Tray extends EventEmitter { setImage() {} setTitle() {} setToolTip() {} setIgnoreDoubleClickEvents() {} getBounds() { return { x: 0, y: 0, width: 20, height: 20 } } popUpContextMenu() {} destroy() {} }
+  const img = () => ({ setTemplateImage() {} })
+  const app = bars.create({
+    Tray, Menu: { buildFromTemplate: () => new EventEmitter() }, nativeImage: { createFromPath: img, createEmpty: img }, platform: 'darwin', card: { warm: () => true, toggle() {}, close() {}, aside: async () => {}, tidy() {} },
+    api: async (u, o) => { if (o?.method) { if (u !== '/counts/add') say(u, o.body ?? null); return {} } if (lost && u === '/needs-you') throw new Error('down'); return { '/needs-you': S.needs, '/agent-map': S.map, '/passit': S.passit, '/agent-kinds': S.kinds }[u] ?? {} },
+    tellMain: async (js) => { say(js); return true }, focus: () => import('../../shared/focus.js'), showApp: () => say('showApp'), quit: () => say('quit'), openLink: (u) => say('link', u), showCard: (f) => say('showCard', !!f), ask: async (o) => { say('ask', o.message); return { response: 1 } }, notify() {}, shot: { check: async () => null, take() {}, allow() {} },
+  })
+  const feed = () => { app.calls(S.calls, { bar }); app.jobs(S.jobs) }
+  feed()
+  await until(() => app.snapshot().needs || lost, 4000, 20)
+  await until(() => (app.template().some((i) => /needs? you|see what/i.test(i.label || ''))), 4000, 20)
+  await sleep(50)
+  return { menu: () => app.template(), snapshot: () => app.snapshot(), again: feed, do: (what, arg) => app.do(what, arg), log, stop: () => app.stop() }
+}
+// Each item of that menu with what's needed to find it in the card.
+function itemsOf(app, S) {
+  let first = true
+  return app.menu().filter((i) => i.type !== 'separator').map((i) => {
+    const ref = Array.isArray(i.ref) ? i.ref : [i.ref]
+    const m = (S.calls.next || []).find((n) => n.id === ref[0] || new RegExp(`^(Now|Next): ${n.title}`).test(i.label))
+    const x = { label: i.label, click: i.click, job: ref[0] === 'j1', kind: ref[0] === 'passed' ? 'passed' : ref[0] && NEEDS_IDS.has(ref[0]) ? 'asks' : null, title: m?.title }
+    // (The one on the card, with its buttons once it's on or ten minutes away; none while a call has just started.)
+    const on = m && meetingOf(S.calls.next, { rec: S.calls.recording, focus: S.calls.focus })
+    x.first = !!m && m.id === on?.id && !S.calls.prompt
+    x.near = x.first && Date.parse(m.start) - Date.now() < 6e5
+    x.first1 = !S.kinds.length && first
+    return x
+  })
+}
+const NEEDS_IDS = new Set(Object.values(NEEDS).map((n) => n.paneId))
+const openMenu = async (c, name) => { const b = c.getByRole('button', { name, exact: true }); if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click() }
+await part('everything the menu has', async () => {
+  for (const [state, M] of Object.entries(MENUS)) {
+    const app = await appOf(M)
+    const v = await cardPage('quiet', { closed: true })
+    v.state(M.S)
+    const reopen = async (n) => { await v.p.evaluate(() => window.__card({ open: 0 })); await v.p.evaluate((m) => window.__card(m), { open: n, data: app.snapshot(), room: 760 }); await v.p.locator('.gcard').waitFor({ timeout: 5000 }); await sleep(120) }
+    let n = 0
+    await reopen(++n)
+    if (M.lost) await v.p.locator('.gc-calm.unsure').waitFor({ timeout: 8000 })
+    const c = v.p.locator('.gcard')
+    const wrong = []
+    const items = itemsOf(app, M.S)
+    for (const x of items) {
+      const [, place, same] = x.kind === 'asks' ? [null, (c) => c.locator('.gc-needs')] : placeOf(x.label, x.kind) || []
+      if (!place) { wrong.push([x.label, 'has no place in the card']); continue }
+      if (place.why) continue
+      const menu = typeof place.menu === 'function' ? place.menu(x) : place.menu
+      if (menu || (/^(Now|Next): /.test(x.label) && !x.first)) await openMenu(c, menu || MORE)
+      const at = place(c, x)
+      const there = await at.first().waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false)
+      if (!there) { wrong.push([x.label, 'is not there']); if (menu) { await v.p.keyboard.press('Escape') } continue }
+      if (same && x.click) {
+        // The menu's click, then the card's, each with the app as it was.
+        app.log.length = 0
+        await x.click(); await sleep(30)
+        const want = [...app.log]
+        app.again(); app.log.length = 0
+        const before = (await v.did()).length
+        await at.first().click(); await sleep(30)
+        for (const [what, arg] of (await v.did()).slice(before)) { if (what !== 'shot') await app.do(what, arg) }
+        await sleep(30)
+        if (JSON.stringify(want) !== JSON.stringify(app.log) || !want.length) wrong.push([x.label, 'does another thing', want, [...app.log]])
+        app.again()
+        await reopen(++n)
+        if (M.lost) await v.p.locator('.gc-calm.unsure').waitFor({ timeout: 8000 })
+      } else if (menu || (/^(Now|Next): /.test(x.label) && !x.first)) await v.p.keyboard.press('Escape')
+    }
+    ok(items.length > 5 && !wrong.length && !v.errors.length, `${which}: ${state}: each of the menu's ${items.length} items has its place in the card, and does the same there`, { wrong, errors: v.errors })
+    await v.ctx.close(); app.stop()
+  }
 })
 
 // ---------- its window's own rules, with a page of this browser's as Electron's window ----------
@@ -583,12 +732,12 @@ await part('on a phone', async () => {
       return { ...v, asked, btn, box, state: (x) => { S = as(x) }, open: async () => { await btn.click(); await box.waitFor({ timeout: 8000 }); await sleep(700) } }
     }
     for (const [width, height, look] of [[390, 844, { mode: 'light', theme: 'bridge' }], [320, 568, { mode: 'dark', theme: 'bridge' }]]) {
-      for (const s of ['quiet', 'needs', 'busy', 'long', 'recording', 'over', 'first']) {
+      for (const s of ['quiet', 'needs', 'busy', 'long', 'recording', 'paused', 'over', 'first']) {
         const c = await phone(s, { width, height, ...look })
         await c.open()
         const f = await phoneFaults(c.p, '.gcard'), sp = await spills(c.p, '.gcard')
         delete f.cut // (names and what's being done end in "…" by design)
-        const has = { quiet: /Nothing needs you/, needs: /Release notes/, busy: /3 more/, long: /Scroll to the end/, recording: /Recording/, over: /The call ended/, first: /Set up your first agent/ }[s].test(await c.box.innerText())
+        const has = { quiet: /Nothing needs you/, needs: /Release notes/, busy: /3 more/, long: /Scroll to the end/, recording: /Recording/, paused: /Paused at/, over: /The call ended/, first: /Set up your first agent/ }[s].test(await c.box.innerText())
         const g = await c.p.evaluate(() => { const r = document.querySelector('.gcard').getBoundingClientRect(); return { l: r.left, r: innerWidth - r.right, foot: innerHeight - r.bottom } })
         ok(has && !Object.keys(f).length && !sp.length && g.l >= 8 && g.r >= 8 && g.foot >= 8 && !c.errors.length, `${width}x${height}: ${s}: whole on the screen, each part a thumb's size, nothing past its edges`, { has, f, sp, g, errors: c.errors })
         await shot(c.p, `${which}-smart-card-phone-${width}-${s}`)
@@ -640,9 +789,9 @@ await part('on a phone', async () => {
     // A recording on this phone: its time in the bar, its Stop first in the card.
     const r = await phone('quiet', { width: 320, height: 640, live: true })
     await r.open()
-    await r.box.getByRole('button', { name: 'Record', exact: true }).click()
+    await r.box.getByRole('button', { name: 'Start Recording' }).click()
     const time = r.p.locator('.card-btn .card-btn-time')
-    ok(!!(await until(() => time.isVisible(), 15000)) && /^Bridge AI: Recording/.test(await r.btn.getAttribute('aria-label')), 'Record: the bar has the time beside its icon, and says it records', await r.btn.getAttribute('aria-label'))
+    ok(!!(await until(() => time.isVisible(), 15000)) && /^Bridge AI: Recording/.test(await r.btn.getAttribute('aria-label')), 'Start Recording: the bar has the time beside its icon, and says it records', await r.btn.getAttribute('aria-label'))
     r.state('needs')
     ok(!!(await until(async () => await r.p.locator('.card-btn-n').isVisible() && await time.isVisible(), 20000)), 'with something waiting on you too, both')
     const bar = await phoneFaults(r.p, '.topbar'); delete bar.cut
