@@ -120,7 +120,7 @@ const words2 = (role, text) => (KIND === 'claude' ? { role, content: [{ type: 't
 
 // ---------- Its screen ----------
 let box = ''
-const pastes = new Map() // Codex shows a long paste as a placeholder in its box
+const pastes = new Map() // Claude Code and Codex show a long paste as a placeholder in their box, which stays on screen
 let working = 0
 let shown = [] // the conversation's last lines
 let asking = null // { run, go }
@@ -201,7 +201,7 @@ process.stdout.write('\x1b[?2004h')
 let pasting = false
 const submit = () => { const t = [...pastes].reduce((x, [k, v]) => x.split(k).join(v), box).trim(); box = ''; pastes.clear(); if (t) turn(t) }
 let from = 0
-const pasted = () => { const p = box.slice(from); if (KIND !== 'codex' || p.length <= 1000) return; const k = `[Pasted Content ${[...p].length} chars]`; pastes.set(k, p); box = box.slice(0, from) + k }
+const pasted = () => { const p = box.slice(from); if (!['claude', 'codex'].includes(KIND) || p.length <= 1000) return; const k = KIND === 'codex' ? `[Pasted Content ${[...p].length} chars]` : `[Pasted text #${pastes.size + 1} +${p.split('\n').length - 1} lines]`; pastes.set(k, p); box = box.slice(0, from) + k }
 // (~/opencode-slow: its box takes 6 s to come up, and what's typed before is lost, as the real one's
 // is on a busy computer. Its first message waits for it.)
 let up = !(KIND === 'opencode' && has('opencode-slow'))
