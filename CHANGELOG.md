@@ -58,8 +58,17 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **On a phone**, the meeting view you're on always shows its name.
 - **Undo**: after you delete, archive, move, combine, merge or separate meetings, a note offers Undo. ⌘Z takes back up to ten steps, and ⇧⌘Z does them again.
 - **Recently Deleted**: meetings you delete, and videos, pictures and files you take out of one, are kept for 30 days. Restore puts them back as they were. Delete Now, pressed a second time as Delete for Good, removes them at once.
+- **A file linked to a meeting by its path** can't be one from Bridge AI's own folder or the folders that hold your keys, and those folders can't be Places.
 - **Removing a picture or a video** from a meeting no longer asks first. Undo puts it back.
 - **The recording bar** keeps its buttons in one row, with Stop last.
+- **One card under Bridge AI's icon in the menu bar**: what needs you, your meeting, what's working, a line to your Chief of Staff, and New Agent, Start Recording, Screenshot and Pass It. Start Recording is there at all times and is Stop Recording while a meeting is recorded. A right-click opens the menu as before. On a phone, the icon at the top left opens the same card.
+- **The menu bar icon** shows a number only when something needs you, the time while a meeting is recorded, and a dot while agents work. The iPhone app no longer puts a card on the lock screen, which macOS showed as a second icon.
+- **Yes and Allow** are given only under all of what they allow, in the card, Needs You, Chat, notifications and a cloud agent's page. What's too long to show whole opens in the Terminal.
+- **Talk to Chief of Staff is a conversation**: tap Talk once and talk back and forth. Talk over it to break in, and say "that's all" to end.
+- **What Talk is about to send** goes only once you've heard it to the end. Otherwise it waits for Send now or Stop.
+- **Talk pauses** while you dictate or a meeting is recorded, and says so. What it reads aloud isn't taken for your words.
+- **Talk's small card over other apps** shows that it's listening, with End.
+- **On a phone**, Talk is at the top of every tab and opens a screen of its own. Pulled down, it goes on in a small bar.
 - **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do. Keys every app edits or closes with (⌘C, ⌘V, ⌘Q; Ctrl+C on Windows and Linux) can't be picked for either, nor for Ask. If you have one already, it stays.
 - **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.
 - **Before Talk sends** something to an agent, you hear all of it first. Then you have three seconds to stop it: say no, stop, wait or cancel, in any sentence. "Stopped" is said only once it was.
