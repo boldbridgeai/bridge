@@ -348,7 +348,7 @@ try {
     ok(await p.evaluate(() => window.__configured) > 0, 'and the desktop app has its keys set again')
     // A key picked that's dictation's: refused, said why.
     const change = () => p.locator('section[data-setting="ask-keys"] .st-row', { hasText: 'Hold to talk' }).locator('button', { hasText: 'Change' }).click()
-    const saveKey = process.platform === 'darwin' ? 'Meta' : 'Control'
+    const saveKey = 'Meta' // (the page's desktop app here is a Mac's, wherever this runs)
     await change()
     await p.keyboard.press(`${saveKey}+S`)
     ok(!!(await until(async () => /S can't be picked: every app uses it for editing or closing/.test(await p.locator('section[data-setting="ask-keys"]').innerText()), 5000, 100)) && !(await kit.api('/settings')).user?.ask?.key, 'a key every app edits or closes with isn\'t taken, and it says why')
