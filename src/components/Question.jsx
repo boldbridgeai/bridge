@@ -129,8 +129,8 @@ export default function Question({ q, send, busy, keysIn = null }) {
           </button>
         ))}
       </div>
-      {keysIn && !touch && !q.multi && q.options.some((o) => o.badge == null && !o.terminal) && <p className="q-keys muted small">{t('Press a number to answer, or Esc to say no.')}</p>}
-      {/* (What it asks about couldn't be read for certain from its own prompt: answered there.) */}
+      {keysIn && !touch && !q.multi && !q.terminal && q.options.some((o) => o.badge == null && !o.terminal) && <p className="q-keys muted small">{t('Press a number to answer, or Esc to say no.')}</p>}
+      {/* (Not all of what it asks about can be read from here, or not for certain: answered there.) */}
       {q.terminal && <p className="q-note muted small" role="note"><Icon name="terminal" size={12} /> {t('Open in Terminal to answer')}</p>}
       {no && (
         <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = instead.trim(); if (w) { send(amendKeys(q, no, w), t('No: {text}', { text: w })); setInstead('') } }}>

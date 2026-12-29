@@ -15,7 +15,7 @@
 // the inbox.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, browser, page, shot, noServiceWorker, changeAnswer, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, browser, page, shot, listening, noServiceWorker, changeAnswer, OUT, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('needs-you')
 
@@ -101,6 +101,32 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(!!mark && !!m2 && !sameQuestion(parseScreen(pairs[0][0]), before) && sameQuestion(parseScreen(choose), plain), 'a page from before that sent all of a question can choose, but not allow a command')
 }
 
+// What moves in the chat over a question (a clock, a spinner) isn't part of it: its answer goes in a
+// second later all the same. Two commands that end alike still differ, wherever they start; and where a
+// question's start is out of sight, everything that's read tells it apart.
+{
+  const { parseScreen, expectOf, sameQuestion } = await import('../../src/components/questionParse.js')
+  const agy = (cmd) => ['Requesting permission for:', ...cmd, '', 'Run this command?', '> 1. Yes, run command', "  2. Yes, and always allow in this conversation for commands that start with 'npm'", '  3. No, cancel', '', '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command']
+  const codex = (cmd) => ['  Would you like to run the following command?', '', ...cmd.map((l) => `  ${l}`), '', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']
+  const steps = (n) => Array.from({ length: n }, (_, i) => `echo step ${i + 1}`)
+  const sent = (s) => JSON.parse(JSON.stringify(expectOf(parseScreen(s), [{ keys: ['1'] }])))
+  const alike = (x, y) => notify.question(x).id === notify.question(y).id && sameQuestion(parseScreen(y), sent(x))
+  const differ = (x, y) => notify.question(x).id !== notify.question(y).id && !sameQuestion(parseScreen(y), sent(x))
+  for (const [name, ask] of [['Antigravity CLI', agy], ['Codex', codex]]) {
+    const at = (secs, over, cmd) => [`⠋ Subagent: running tests (${secs}s)`, ...Array.from({ length: over }, (_, i) => `said line ${i}`), '', ...ask(cmd)].slice(-60).join('\r\n')
+    ok([3, 18].every((n) => alike(at(1, n, ['npm test']), at(2, n, ['npm test']))), `${name}: a clock ticking over its question, near or far, is the same question, and takes its answer`)
+    ok([3, 18].every((n) => differ(at(1, n, ['npm test', ...steps(12)]), at(1, n, ['npm run deploy', ...steps(12)]))), `${name}: two commands that end alike are still two questions`)
+    ok(differ(at(1, 3, ['npm test', ...steps(20), 'one', ...steps(45)]), at(1, 3, ['npm test', ...steps(20), 'two', ...steps(45)])), `${name}: and one longer than what's read is told apart by all that was read`)
+  }
+  // An answer from a page of 3.29.4 or before, which sends the lines right over the answers and no
+  // mark: taken where those lines have all of the question in them.
+  const older = (s) => { const { mark, ...e } = sent(s); return e }
+  const claude = (cmd) => ['✻ Working', '', '─'.repeat(80), ' Bash command', '', ...cmd.map((l) => `   ${l}`), '   Run it', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, always', '   3. No', ''].join('\r\n')
+  const cases = { short: ['npm test'], long: ['npm test', ...steps(12)], ruled: ['npm test', '─'.repeat(30), 'npm run lint'], cut: ['npm test', '… +12 lines (ctrl+o to expand)'] }
+  const took = Object.fromEntries(Object.entries(cases).map(([k, cmd]) => [k, sameQuestion(parseScreen(claude(cmd)), older(claude(cmd)))]))
+  ok(took.short && !took.long && !took.ruled && !took.cut && !sameQuestion(parseScreen(claude(['npm run deploy'])), older(claude(['npm test']))), "an older page's answer is taken where the words it sent have all of the question: a short command, not a long or a cut one, nor another", took)
+}
+
 // ---------- what a Yes goes under (no server) ----------
 // A permission has a Yes in the inbox, and on a notification, only where all of what it's about
 // shows with it: the command, the edit's own lines. Else it's opened. And a Yes that does more than
@@ -141,6 +167,7 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   const none = { 'one too long for the inbox': command(steps(30)), 'one whose start is out of sight': last(command(steps(70))), 'one Claude Code cut': command(['node import.mjs', '… +12 lines (ctrl+o to expand)']),
     'one Codex cut': codex(["$ cat > notes.txt <<'EOF'", 'one', '[… 41 lines] ctrl + a view all']), "one of Codex's with its start out of sight": last(codex(['$ npm run first', ...steps(60), 'Would you like to run the following command?', '', '$ npm test'])),
     "one under a question that doesn't fit its line": codex(['$ npm run first', 'Would you like to go on?', '$ npm test'], ['  Would you like to run the', '  following command?']) }
+  for (const [i, line] of ['(+12 lines)', '~ 12 lines omitted ~', '[41 lines hidden]', '... (press ctrl+o for all)', 'node import.mjs --from data ...'].entries()) none[`one cut another way (${i + 1})`] = command(['npm run first', line])
   none['one whose question is cut'] = panel(['Edit file', 'src/pay.js', dash, '12 +  const rate = 2', dash], `Do you want to make this edit to ${'long/'.repeat(30)}pay.js?`)
   for (const [name, s] of Object.entries(none)) {
     const r = await at(s)
@@ -341,6 +368,68 @@ try {
     await shot(v.p, `${tag}needs-you-whole-${phone ? 'phone' : 'desktop'}`)
     ok(v.errors.length === 0, 'no page errors there', v.errors)
     await v.ctx.close()
+  }
+
+  // ---------- the agent's own card, in Chat ----------
+  // Where Open leads: all of what a Yes allows is on it, open. Where some is missing (its start is out
+  // of sight, or the agent cut it), its Yes is off, with its number key; its No stays. And an answer that
+  // isn't taken says so, over what it asks now. (Its screen here is made up, where one is given.)
+  {
+    const steps = (n) => Array.from({ length: n }, (_, i) => `echo step ${i + 1}`)
+    const claude = (cmd) => ['✻ Working', '', '─'.repeat(80), ' Bash command', '', ...cmd.map((l) => `   ${l}`), '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, always', '   3. No, and tell Claude what to do differently (esc)', ''].slice(-60).join('\r\n')
+    const codex = (cmd) => ['• I will do that', '', '  Would you like to run the following command?', '', ...cmd.map((l) => `  ${l}`), '', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel'].join('\r\n')
+    const own = await launch(a, 'chat-card', 'ask npm run chat-card', 'Chat card')
+    await itemFor(a, own.paneId, (i) => i.qid)
+    for (const phone of [false, true]) {
+      const on = phone ? 'phone' : 'computer'
+      let fake = null
+      let gone = false // its real screen again as the answer goes
+      const sent = []
+      const v = await page(b, a.url, { phone, mode: phone ? 'dark' : 'light', theme: 'sky', before: async (cx) => {
+        await noServiceWorker(cx)
+        await cx.route(/\/api\/agents\/[^/]+\/screen\?lines=60$/, (r) => (fake ? r.fulfill({ json: { ansi: fake } }) : r.continue()))
+        await cx.route(/\/api\/panes\/[^/]+\/input$/, (r) => { sent.push(r.request().postDataJSON().steps); if (gone) fake = null; return fake ? r.fulfill({ json: { ok: true } }) : r.continue() })
+      } })
+      await listening(v.p, 'bridge-open-agent')
+      await v.p.evaluate((id) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: id } })), own.paneId)
+      const card = v.p.locator('.blocked-card:visible').first()
+      await card.locator('.q-opt').first().waitFor({ timeout: 20000 })
+      const shows = async (screen, words) => {
+        fake = screen
+        await until(async () => (await card.innerText().catch(() => '')).includes(words), 6000, 150)
+        return card.evaluate((c) => ({ text: c.querySelector('.q-context pre')?.textContent || '', more: /Show all/.test(c.innerText), says: /Open in Terminal to answer/.test(c.innerText), on: [...c.querySelectorAll('.q-opt')].filter((o) => !o.disabled).map((o) => o.querySelector('b').textContent.slice(0, 3)).join() }))
+      }
+      // (A phone has no keys: its answers are tapped.)
+      const pick = async (n) => { const was = sent.length; if (phone) await card.locator('.q-opt').nth(n - 1).click({ force: true, timeout: 3000 }).catch(() => {}); else { await v.p.evaluate(() => document.activeElement?.blur?.()); await v.p.keyboard.press(String(n)) } await v.p.waitForTimeout(900); return sent.slice(was).flat().flatMap((s) => s.keys || []).join() }
+      const long = [...steps(16), 'npm run the-last-line']
+      const whole = await shows(claude(long), 'step 16')
+      ok(await v.p.locator('.console .keybar').count() === 0, `${on}: no raw keys under its question: its answers are the card's`)
+      ok(long.every((l) => whole.text.includes(l)) && !whole.more && !whole.says && whole.on === 'Yes,Yes,No,', `${on}: a command of 17 lines, all of them on the agent's own card, over its answers`, whole)
+      await shot(v.p, `${tag}needs-you-chat-whole-${phone ? 'phone' : 'desktop'}`)
+      const cx = await shows(codex(['$ npm run codex-line']), 'Codex')
+      ok(cx.text.trim() === '$ npm run codex-line' && cx.on === 'Yes,No,', `${on}: Codex's, one line, on its card too`, cx)
+      for (const [name, screen, words] of [['one the agent cut', claude(['npm run first', '… +12 lines (ctrl+o to expand)']), '+12 lines'], ['one whose start is out of sight', claude([...steps(70), 'npm run the-end']), 'the-end']]) {
+        const off = await shows(screen, words)
+        ok(off.says && off.on === 'No,' && off.text.includes(words), `${on}: ${name}: only its No is on, and it says to answer in the Terminal`, off)
+        if (words === 'the-end') await shot(v.p, `${tag}needs-you-chat-off-${phone ? 'phone' : 'desktop'}`)
+        const yes = [await pick(1), await pick(2)].join('')
+        ok(yes === '' && (await pick(3)) === '3', `${on}: ${name}: a Yes does nothing there, and its No is sent`, { yes, sent })
+      }
+      // Pressed on one it has moved on from.
+      const steps0 = answers(a).length
+      await shows(claude(['npm run gone-by']), 'gone-by')
+      gone = true
+      await card.locator('.q-opt').first().click({ timeout: 3000 }).catch(() => {})
+      const now = await until(async () => { const x = await card.innerText().catch(() => ''); return /It isn't asking that any more\./.test(x) && /npm run chat-card/.test(x) && x }, 6000, 150)
+      ok(!!now && answers(a).length === steps0, `${on}: an answer to a question it has moved on from: the card says so, over what it asks now, and nothing is typed`, { card: await card.innerText().catch(() => ''), typed: answers(a).length - steps0 })
+      ok(await card.locator('.qcard').evaluate((c) => c.scrollTop === 0 && !!c.querySelector('.q-context pre') && c.querySelector('.q-context pre').getBoundingClientRect().top >= c.getBoundingClientRect().top - 1), `${on}: with the new one's command in sight, not where the last one was scrolled to`)
+      await shot(v.p, `${tag}needs-you-chat-moved-${phone ? 'phone' : 'desktop'}`)
+      ok(v.errors.length === 0, `${on}: no page errors there`, v.errors)
+      await v.ctx.close()
+    }
+    const tab = (await a.api('/fleet')).tabs.find((t) => t.panes.some((x) => x.paneId === own.paneId)).tabId
+    await a.api(`/tabs/${encodeURIComponent(tab)}/close`, {})
+    await until(async () => !(await a.api('/needs-you')).items.some((i) => i.paneId === own.paneId), 10000, 200)
   }
 
   // Yes to all: two waiting, one on each device.

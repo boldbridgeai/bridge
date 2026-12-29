@@ -8,7 +8,7 @@ import Subagents from './Subagents.jsx'
 import ChiefTasks, { ChiefBoard } from './ChiefTasks.jsx'
 import ChiefThreads from './ChiefThreads.jsx'
 import Question, { parseScreen } from './Question.jsx'
-import { expectOf } from './questionParse.js'
+import { expectOf, inChat, newAt } from './questionParse.js'
 import AskCard from './AskCard.jsx'
 import FirstRunCard, { showsFirstRun } from './FirstRun.jsx'
 import { InstallAgentButton } from './SignIn.jsx'
@@ -865,10 +865,11 @@ function LimitCard({ agent, limit, accounts }) {
 // Working, also under a question it asked while working (it shows as needing you then).
 const isWorking = (a) => a.status === 'working' || !!a.asking?.working
 
-function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
+function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
   const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState(null) // why the last answer wasn't given
   const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60`, 900)
-  const q = parseScreen(data?.ansi)
+  const q = inChat(parseScreen(data?.ansi))
   // eslint-disable-next-line no-control-regex
   const plain = (data?.ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')
   const tail = plain.split('\n').filter((l) => l.trim() && !/^[─━\s]+$/.test(l)).slice(-12).join('\n')
@@ -879,14 +880,26 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane }) {
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q?.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
     // A menu without numbers is answered with arrows from where its pointer is: that has to match too.
     const expect = expectOf(q, steps)
-    try { await api(`/panes/${encodeURIComponent(agent.paneId)}/input`, { method: 'POST', body: { steps, ...(expect ? { expect, label } : {}) } }) } catch { /* the screen poll shows what happened */ }
+    setSaid(null)
+    try {
+      const r = await api(`/panes/${encodeURIComponent(agent.paneId)}/input`, { method: 'POST', body: { steps, ...(expect ? { expect, label } : {}) } })
+      if (r?.changed) {
+        // Not typed: it moved on. Said here, over what it asks now, or under the chat if it asks nothing.
+        const words = t("It isn't asking that any more.")
+        const now = await api(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60`).catch(() => null)
+        if (now && !parseScreen(now.ansi)) onNote?.(words)
+        else setSaid(words)
+        refresh?.()
+      }
+    } catch (e) { if (e.code !== 'consentDeclined') setSaid(e.message) }
     setTimeout(() => { refresh?.(); setBusy(false) }, 450)
   }
   return (
     <div className="blocked-card" role="alert">
       <div className="blocked-head"><StatusDot status="blocked" /> {q?.kind === 'menu' || !q ? t('Waiting on you') : t('Question for you')} <button className="link" onClick={onOpenTerminal}>{t('Open in Terminal')}</button></div>
       {agent.setup === 'trust' && <p className="blocked-why">{t('{name} asks whether you trust the files in this folder. If you say yes, it can read and change them; say no to stop it.', { name: agent.kindLabel || t('The agent') })}</p>}
-      {q ? <Question q={q} send={send} busy={busy} keysIn={pane} /> : (
+      {said && <p className="blocked-why" role="status">{said}</p>}
+      {q ? <Question key={newAt(q)} q={q} send={send} busy={busy} keysIn={pane} /> : (
         <>
           <pre className="blocked-screen">{tail || t('Loading…')}</pre>
           <div className="blocked-actions">
@@ -1069,9 +1082,10 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
   // Which view, for Back and Forward (src/backForward.js): each is a place of the agent's tab.
   useEffect(() => { if (agent?.paneId) sayPlace(agent.paneId, view, t(VIEWS.find(([v]) => v === view)?.[2] || '')) }, [agent?.paneId, view])
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), flash.length > 60 ? 8000 : 3000); return () => clearTimeout(t) }, [flash])
-  // Its first-run screens have their own card (FirstRun.jsx), so no raw keys for those.
+  // Its first-run screens have their own card (FirstRun.jsx), so no raw keys for those; nor has Chat any
+  // for a question, whose own card has its answers (and which of them can be given from there).
   const firstRunNow = showsFirstRun(agent)
-  useEffect(() => { if (agent?.status === 'blocked' && !agent.asking && !firstRunNow) setKeysOpen(true) }, [agent?.status, !!agent?.asking, firstRunNow]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (agent?.status === 'blocked' && !agent.asking && !firstRunNow && view === 'terminal') setKeysOpen(true) }, [agent?.status, !!agent?.asking, firstRunNow, view]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // In the Terminal tab, what you type below shows up live in the agent's own input line (only
   // the difference is sent: backspaces, then new text). Sending replaces that line with your
@@ -1374,7 +1388,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             const showBlocked = agent.status === 'blocked' && !agent.asking && view === 'chat' && !showsFirstRun(agent) && !outbox.some((o) => o.kind === 'answer' && o.state === 'waiting')
             return (
               <>
-                {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} />}
+                {showBlocked && <BlockedCard agent={agent} onKey={sendKeys} onOpenTerminal={() => setView('terminal')} pane={paneRef} onNote={setFlash} />}
                 <div className="composer-wrap" data-tour="composer" hidden={view === 'files' || view === 'changes' || view === 'preview' || view === 'tasks' || (view === 'chat' && showsFirstRun(agent))}>
                   {agent.chief && view === 'chat' && <ChiefTasks agent={agent} onOpenPath={(p) => { setOpenPath(p); setView('files') }} onBoard={() => setView('tasks')} />}
                   {agent.caps?.subagents && view === 'chat' && <Subagents paneId={agent.paneId} working={agent.status === 'working'} onKey={sendKeys} hideApproval={showBlocked} Rich={RichText} />}
@@ -1385,13 +1399,13 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
                 <button className="btn small primary" onClick={() => setView('chat')}>{t('Answer')}</button>
               </div>
             )}
-            {keysOpen && (
+            {keysOpen && !showBlocked && (
               <div className="keybar" aria-label={t('Send keys')}>
                 {keysFor(agent.kind).map(([k, label]) => <button key={k} className="key" onClick={() => sendKeys([k])}>{label}</button>)}
                 {flash && <span className="flash">{flash}</span>}
               </div>
             )}
-            {!keysOpen && flash && <div className="comp-note">{flash}</div>}
+            {(!keysOpen || showBlocked) && flash && <div className="comp-note">{flash}</div>}
             {undone && view === 'chat' && (
               <div className="edit-bar undone-bar" role="status">
                 <Icon name="undo" size={12} />
@@ -1413,7 +1427,7 @@ function AgentConsole({ agent, variant = 'focus', simple = false, controls = {},
             <ScreenUseBar agent={agent} note={setFlash} />
             {screenGate.card}
             <Composer id={agent.paneId} sayTools={!!agent.chief} placeholder={steer?.placeholder || (agent.chief ? t('Tell your chief of staff what you need…') : t('Message {name}…', { name: title }))}
-              onSend={send} keysOpen={keysOpen} onToggleKeys={() => setKeysOpen(!keysOpen)}
+              onSend={send} keysOpen={keysOpen} onToggleKeys={showBlocked ? null : () => setKeysOpen(!keysOpen)}
               busy={isWorking(agent)}
               prefill={prefill} editing={editTarget} onEditChange={(e) => setEditTarget(e)}
               mirroring={mirrorOn} onDraft={(t) => { draftNow.current = t; if (mirrorOn || mirrored.current) syncMirror() }} onStop={stop} queuedCount={heldCount}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import Question, { parseScreen } from './Question.jsx'
-import { expectOf, lets } from './questionParse.js'
+import { expectOf, inChat, lets, newAt } from './questionParse.js'
 import { hostApi, machineId, feed } from '../api.js'
 import { ago } from './Machines.jsx'
 import { t, tx } from '../i18n/index.js'
@@ -122,7 +122,7 @@ const why = (r, device) => (r?.why === 'not-taken' ? t("That didn't take. Open i
 
 // The question's own card (Question.jsx), read from the agent's screen wherever it is, for what a
 // Yes or No can't answer: a menu of choices, an answer of your own, a review of several answers.
-function LiveQuestion({ it, onDone }) {
+function LiveQuestion({ it, onDone, setNote }) {
   const [ansi, setAnsi] = useState(null)
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/screen?lines=60`).then((d) => setAnsi(d.ansi || ''), () => setAnsi('')), [it.machine, it.paneId])
@@ -134,10 +134,13 @@ function LiveQuestion({ it, onDone }) {
     setBusy(true)
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
     const expect = expectOf(q, steps)
-    try { await onDevice(it.machine, `/panes/${encodeURIComponent(it.paneId)}/input`, { steps, expect, label }) } catch { /* the screen shows what happened */ }
+    try {
+      const r = await onDevice(it.machine, `/panes/${encodeURIComponent(it.paneId)}/input`, { steps, expect, label })
+      if (r?.changed) setNote({ id: it.id, text: why({ why: 'changed' }, it.device) })
+    } catch (e) { setNote({ id: it.id, text: why(e, it.device) }) }
     setTimeout(() => { load(); setBusy(false); onDone?.() }, 500)
   }
-  return <div className="ny-live"><Question q={lets(q) && q.shows ? { ...q, context: q.shows.text, full: true } : q} send={send} busy={busy} /></div>
+  return <div className="ny-live"><Question key={newAt(q)} q={inChat(q)} send={send} busy={busy} /></div>
 }
 
 // Why one of the first few is there (shared/focus.js reason): it stops an agent until you answer,
@@ -329,7 +332,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
           <button type="submit" className="btn small primary" disabled={busy || !text.trim()}><Icon name="send" size={12} /> {t('Send')}</button>
         </form>
       )}
-      {mode === 'live' && !off && <LiveQuestion it={it} onDone={() => onGone(it, null, true)} />}
+      {mode === 'live' && !off && <LiveQuestion it={it} onDone={() => onGone(it, null, true)} setNote={setNote} />}
     </article>
   )
 }
