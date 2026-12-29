@@ -731,7 +731,8 @@ await part('the window behind it', async () => {
   log.win.emit('blur')
   const made = log.made
   later = 24 * 3600_000; look()
-  ok(madeBy.join() === 'false,false,true' && first?.clear < 150 && card.window() && log.made === made, 'kept ready: not made as the app starts, there by itself after, open at once on the first click, and still there a day later', { madeBy, first, made: [made, log.made] })
+  // (At once: one click, so on a slow computer under half of what it took from nothing.)
+  ok(madeBy.join() === 'false,false,true' && first?.clear < Math.max(150, cold.clear / 2) && card.window() && log.made === made, 'kept ready: not made as the app starts, there by itself after, open at once on the first click, and still there a day later', { madeBy, first, cold: cold.clear, made: [made, log.made] })
   log.win.emit('render-process-gone')
   later += 60_000; look(); const again = !!card.window()
   later += 11 * 60_000; look()
@@ -911,6 +912,8 @@ else {
       const E = (fn, arg) => el.evaluate(fn, arg)
       const S = STATES.needs
       await E((_e, needs) => { globalThis.needsFixture = needs }, S.needs)
+      // (Its page asks for the same itself: the kit's own answer, no agents, had it on its first day.)
+      await el.context().route(/\/api\/(needs-you|agent-map)(\?|$)/, (r) => r.fulfill({ json: /needs-you/.test(r.request().url()) ? S.needs : S.map }))
       await E(() => { globalThis.make('card', { platform: 'darwin', card: true }); globalThis.feed('card', { menuBar: true, calendar: null, next: [], recording: null, prompt: null, focus: false }) })
       const log = () => E(() => { const { win, card, ...c } = globalThis.cards.card; const { options, ...rest } = c; return { ...rest, options: { type: options?.type, focusable: options?.focusable, frame: options?.frame, sandbox: options?.webPreferences?.sandbox }, open: card.isOpen(), window: !!card.window(), bounds: card.window()?.getBounds() || null } })
       await until(() => E(() => globalThis.trayOf('card')?.title === '3'), 8000, 100)
