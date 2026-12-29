@@ -204,7 +204,7 @@ import * as botWrite from './botwrite.js'
 import { keepOf } from './trace.js'
 import { makeMcp, connection, MODERN, LEGACY } from './mcpproto.js'
 import * as notify from './notify.js'
-import { readAsk } from './askread.js'
+import { askRead } from './askread.js'
 import * as terminalCode from './terminalcode.js'
 import { parseScreen, sameQuestion } from '../src/components/questionParse.js'
 import * as push from './push.js'
@@ -1288,7 +1288,7 @@ function rememberScreen(tag, ansi) {
 // ask: read for the question on it (Chat, the inbox), as everything that answers one reads it (askread.js).
 async function screenOf(pane, lines, known, { delta = false, ask = false } = {}) {
   const at = Date.now()
-  const [ansi, cols] = await Promise.all([ask ? readAsk(rt, pane) : rt.read(pane, lines), paneCols(pane).catch(() => null)])
+  const [ansi, cols] = await Promise.all([ask ? askRead(rt, pane) : rt.read(pane, lines), paneCols(pane).catch(() => null)])
   let modes = null
   try { modes = rt.modes?.(pane) || null } catch { /* gone meanwhile */ }
   const tag = createHash('sha1').update(`${lines}\n${cols}\n${modes?.alt}\n${modes?.mouse}\n${ansi}`).digest('base64url').slice(0, 20)
@@ -1328,7 +1328,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   if (!req.body?.setup) answeredFrom(req, req.params.pane)
   if (req.body?.atPrompt && draftIn(await rt.read(req.params.pane, 30)) === null) return { ok: false, notAtPrompt: true }
   const expect = req.body?.expect && typeof req.body.expect === 'object' ? req.body.expect : null
-  const same = async () => !expect || sameQuestion(parseScreen(await readAsk(rt, req.params.pane, { fresh: true })), expect)
+  const same = async () => !expect || sameQuestion(parseScreen(await askRead(rt, req.params.pane, { fresh: true })), expect)
   if (!(await same())) return { ok: false, changed: true }
   if (req.body?.setup) {
     const was = answered.get(req.params.pane)
@@ -6949,7 +6949,7 @@ app.post('/api/push/test', wrap(() => notify.send({ kind: 'test', title: 'Bridge
 app.get('/api/agents/:pane/question', wrap(async (req) => {
   const a = (await fleetView()).agents.find((x) => x.paneId === req.params.pane)
   if (asks.askText(a)) return { text: asks.askText(a) }
-  const q = notify.question(await readAsk(rt, req.params.pane))
+  const q = notify.question(await askRead(rt, req.params.pane))
   return { text: q?.text || null }
 }))
 // Settled: out of the way under Earlier, still open, until something happens on it (settled.js).

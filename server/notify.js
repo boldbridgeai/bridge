@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
-import { readAsk } from './askread.js'
+import { askRead } from './askread.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { agentName } from '../shared/agentname.js'
 import { parseScreen, markOf, lets, leftOut } from '../src/components/questionParse.js'
@@ -152,7 +152,7 @@ export function question(ansi) {
 // question Codex asked while working (asks.js): it's in its log, and it's answered in the app.
 const asking = (a) => (a.cloud ? Promise.resolve(a.cloud.ask ? { text: a.cloud.ask, simple: null } : null)
   : a.asking ? Promise.resolve({ text: clip(a.asking.title, 160), simple: null })
-  : rt ? readAsk(rt, a.paneId).then(question, () => null) : Promise.resolve(null))
+  : rt ? askRead(rt, a.paneId).then(question, () => null) : Promise.resolve(null))
 
 // ---------- Answer buttons ----------
 // Each button carries a token signed with a key that lasts only as long as this server, bound to
@@ -239,14 +239,14 @@ async function typeIt(paneId, { seq, qid, n, shown: had }, all) {
   if (!rt) return { ok: false, why: 'changed', what: 'gone' }
   const a = (await rt.fleet()).agents.find((x) => x.paneId === paneId)
   if (!a || a.status !== 'blocked' || (seq != null && a.seq !== seq)) return { ok: false, why: 'changed', what: !a ? 'gone' : a.status !== 'blocked' ? a.status : 'another wait' }
-  const q = question(await readAsk(rt, paneId, { fresh: true }))
+  const q = question(await askRead(rt, paneId, { fresh: true }))
   const o = q?.id === qid && q.simple?.find((x) => x.n === n)
   if (!o) return { ok: false, why: 'changed', what: q?.id !== qid ? 'another question' : 'no such answer' }
   if (q.may && !o.no && !all && had !== q.whole) return { ok: false, why: 'open', message: 'Open it to answer.' }
   await rt.input(paneId, o.steps || [{ keys: [n] }])
   // Still asking the same thing a moment later: the keys didn't take. Over to the app.
   await new Promise((r) => setTimeout(r, 800))
-  if (question(await readAsk(rt, paneId))?.id === qid) return { ok: false, why: 'not-taken' }
+  if (question(await askRead(rt, paneId))?.id === qid) return { ok: false, why: 'not-taken' }
   return { ok: true, answered: o.title }
 }
 

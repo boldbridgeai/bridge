@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { question, pick, MORE } from './notify.js'
-import { readAsk } from './askread.js'
+import { askRead } from './askread.js'
 import { shown, hasUnseen } from '../shared/unseen.js'
 import { preview } from './transcripts.js'
 import { latest, rank } from '../shared/focus.js'
@@ -135,7 +135,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     const hit = asked.get(key)
     if (hit && Date.now() - hit.at < (hit.q ? 5000 : 1500)) return hit.q
     let q = null
-    try { q = question(await readAsk(rt, a.paneId)) } catch { /* gone */ }
+    try { q = question(await askRead(rt, a.paneId)) } catch { /* gone */ }
     asked.set(key, { at: Date.now(), q })
     return q
   }

@@ -11,7 +11,7 @@ const DROPS = 10000 // as many as it keeps: older ones have gone, perhaps some o
 const KEEP_MS = 10000
 const seen = new Map() // pane -> { read, out, at }
 
-export async function readAsk(rt, pane, { fresh = false } = {}) {
+export async function askRead(rt, pane, { fresh = false } = {}) {
   const read = await rt.read(pane, ASK_ROWS)
   const q = parseScreen(read)
   if (!q?.roles) return read

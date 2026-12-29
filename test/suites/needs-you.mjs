@@ -169,12 +169,12 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   // And read from its terminal, with more over it than is read for a question: a Yes only where the start of
   // its prompt is certain, whatever the lines of a command look like, and as before in a long conversation.
   {
-    const readAsk = await import('../../server/askread.js').then((m) => m.readAsk, () => (rt, pane) => rt.read(pane, 60))
+    const askRead = await import('../../server/askread.js').then((m) => m.askRead, () => (rt, pane) => rt.read(pane, 60))
     const { itemOf } = await import('../../server/needsyou.js')
     let n = 0
     const at = async (all) => {
       const rt = { read: async (_p, lines) => all.slice(-lines).join('\r\n') }
-      const s = await readAsk(rt, `r${n++}`), q = notify.question(s), p = parseScreen(s)
+      const s = await askRead(rt, `r${n++}`), q = notify.question(s), p = parseScreen(s)
       return { inbox: itemOf({ paneId: 'p', seq: 1, status: 'blocked' }, { q })?.whole || null, notified: (q?.simple || []).filter((o) => !o.no).length, chat: (p?.options || []).filter((o) => /^yes/i.test(o.label) && !o.terminal).length, about: p?.context }
     }
     const none = (r) => !r.inbox && !r.notified && !r.chat
