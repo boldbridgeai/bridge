@@ -1159,16 +1159,17 @@ try {
     const c0 = chiefGot().length
     await T.say('tell the payments agent to run the refund test'); await until(() => chiefGot()[c0], 9000, 50)
     let how = null
+    o.cut = true // (before it's read: on a busy computer the reading could be over by the time it's seen)
     bridge('send', pay, 'Run the refund test on staging').then((r) => { how = r })
     await until(async () => /^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 9000, 20)
-    o.cut = true
     await until(async () => !/^Sending to/.test(await T.p.evaluate(() => window.__talk.reading())), 9000, 20)
     await sleep(1200)
+    const was = [await T.state(), await T.line(), await T.p.locator('.talk-send').count(), T.voice.asked.slice(-2)]
     await T.p.locator('.talk-card .talk-end').click(); await sleep(600)
     o.cut = false
     await sleep(7000)
     const s = ((await kit.api('/fleet')).talkSends || [])[0]
-    ok(how === null && s?.waits === true && !/said/.test(o.did.slice(o.did.indexOf('ask')).join()), 'the send waits for Send now, however late "heard" is', [how, s, o.did])
+    ok(how === null && s?.waits === true && !/said/.test(o.did.slice(o.did.indexOf('ask')).join()), 'the send waits for Send now, however late "heard" is', [how, s, o.did, was])
     if (s) await person(`/talk/sends/${s.id}`, { do: 'stop' })
     await until(() => how, 6000, 50)
     await T.close()
@@ -1406,7 +1407,7 @@ try {
     const mics = () => T.p.evaluate(() => window.__talk.micsOn())
     await T.tap(); await sleep(400)
     onCall('com.google.Chrome.helper'); await sleep(2500)
-    ok(await T.state() === 'listening' && (await kit.api('/fleet')).onCall?.app === 'Chrome', 'in a browser, a browser\'s microphone may be Talk\'s own: it goes on', [await T.state(), (await kit.api('/fleet')).onCall])
+    ok(await T.state() === 'listening' && (await kit.api('/fleet')).onCall?.[0]?.app === 'Chrome', 'in a browser, a browser\'s microphone may be Talk\'s own: it goes on', [await T.state(), (await kit.api('/fleet')).onCall])
     onCall('us.zoom.xos')
     ok(!!(await T.is('paused', 6000)) && /Zoom is using a microphone/.test(await T.line()) && await mics() === 0, 'a call starts: it isn\'t listening, and the card says why', [await T.state(), await T.line(), await mics()])
     await shot(T.p, `${tag}talk-converse-call`)
@@ -1427,15 +1428,47 @@ try {
     onCall('us.zoom.xos'); await T.is('paused', 6000)
     await anyway.click()
     ok(!!(await T.is('listening', 4000)) && await mics() === 1 && !(await anyway.count()), 'Talk Anyway: it listens, the call still on', [await T.state(), await T.line(), await mics()])
+    const held = async () => ((await kit.api('/fleet')).talkSends || [])[0]
     const c1 = chiefGot().length
     const n1 = T.voice.asked.length
     await T.say('tell the payments agent to add a note')
     ok(!!(await until(() => chiefGot()[c1] && T.voice.asked.slice(n1).includes('Noted.'), 12000, 50)), 'and speaks as ever', [chiefGot().slice(c1).map((x) => x.text.slice(0, 60)), T.voice.asked.slice(n1)])
-    await T.hush(); await T.p.locator('.talk-card .talk-end').click(); await sleep(500)
+    await T.hush()
+    // Somebody on the call may have asked for it: said, heard to its end, and it still waits for a press.
+    let gone = null
+    const asked = bridge('send', pay, 'Run the refund test').then((r) => { gone = r })
+    ok(!!(await until(() => T.voice.asked.some((x) => /^Press Send now to send this to payments/.test(x)), 8000, 50)), 'a send then: it says it waits', T.voice.asked.slice(-2))
+    await T.hush(); await sleep(8000)
+    const w = await held()
+    ok(!gone && w?.waits === true && /Others on the call may be heard too, so press Send now/.test(await T.p.locator('.talk-sends').innerText()), 'heard to its end, it isn\'t sent by itself, and the card says why', [gone, w])
+    await shot(T.p, `${tag}talk-converse-call-send`)
+    if (w) await person(`/talk/sends/${w.id}`, { do: 'now' })
+    await asked
+    ok(/^Queued|^Sent/.test(gone?.out || ''), 'Send now sends it', gone)
+    // Another app's call, with Zoom allowed: that's asked too. And Zoom isn't asked again.
+    onCall('us.zoom.xos', 'com.microsoft.teams2')
+    ok(!!(await T.is('paused', 6000)) && /Teams is using a microphone/.test(await T.line()) && await mics() === 0, 'a second app opens its microphone: it pauses for that one', [await T.state(), await T.line(), await mics()])
+    onCall('us.zoom.xos')
+    ok(!!(await T.is('listening', 6000)), 'that one over: it goes on, Zoom still allowed', [await T.state(), await T.line()])
+    await T.p.locator('.talk-card .talk-end').click(); await sleep(500)
     await T.talk.click()
     ok(!!(await T.is('paused', 8000)) && /Zoom is using a microphone/.test(await T.line()) && await anyway.isVisible() && await mics() === 0, 'the next conversation: it says so first, and asks again', [await T.state(), await T.line(), await mics()])
     onCall(); await T.is('listening', 6000)
     await T.close()
+    // Ended by itself, with an answer still to come: the next one asks again too.
+    const E = await open({ name: 'a call, and an answer still to come', quickOff: true, also: async (ctx) => {
+      await ctx.route('**/api/config', async (r) => { const x = await r.fetch(); const j = await x.json(); return r.fulfill({ json: { ...j, talk: { ...j.talk, quietMs: 3000 } } }) })
+      await ctx.route(/\/api\/talk\?/, async (r) => { const x = await r.fetch(); const j = await x.json(); if (j.answer) j.answer = { found: true, texts: [], doing: { kind: 'work' } }; if (j.chief) j.chief.status = 'working'; return r.fulfill({ json: j }) })
+    } })
+    onCall('us.zoom.xos')
+    await until(async () => (await kit.api('/fleet')).onCall?.length === 1, 4000, 50)
+    await E.talk.waitFor(); await sleep(300); await E.talk.click(); await E.is('paused', 8000)
+    await E.p.locator('.talk-card button', { hasText: 'Talk Anyway' }).click(); await E.is('listening', 4000)
+    await E.say('tell the payments agent to look at the header')
+    ok(!!(await until(async () => /Still working on it\. The microphone is off/.test(await E.p.locator('.talk-card').innerText({ timeout: 500 }).catch(() => '')), 45000, 100)), '(it ends by itself, an answer still to come)', [await E.state(), await E.p.locator('.talk-card').innerText({ timeout: 500 }).catch(() => '')])
+    await E.talk.click()
+    ok(!!(await E.is('paused', 8000)) && /Zoom is using a microphone/.test(await E.line()) && await E.p.evaluate(() => window.__talk.micsOn()) === 0, 'Talk again: it says so first, its microphone off', [await E.state(), await E.line()])
+    onCall(); await E.close()
     // The app's own window: a call in a browser counts.
     const A = await open({ name: 'a call in a browser, from the app', quickOff: true, also: APP(true) })
     await A.tap(); await sleep(400)

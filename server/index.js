@@ -1241,9 +1241,8 @@ async function fleetView() {
   f.listening = listening.now()
   f.listeningBy = listening.by()
   f.listeningAt = listening.since()
-  const onCalls = calls.now().calls // (an app's before a browser's: a browser may only be showing Bridge AI)
-  const onCall = onCalls.find((c) => !c.browser) || onCalls[0]
-  if (onCall) f.onCall = { app: onCall.app, browser: onCall.browser }
+  const onCall = calls.now().calls.map(({ app, browser }) => ({ app, browser }))
+  if (onCall.length) f.onCall = onCall
   f.talking = talk.talking()
   // (A model menu's held change, once it's gone in, isn't a message in the chat: its chip says how it went.)
   f.delivered = Object.fromEntries(Object.entries(queue.delivered()).map(([k, list]) => [k, list.filter((x) => !x.pick)]).filter(([, list]) => list.length))

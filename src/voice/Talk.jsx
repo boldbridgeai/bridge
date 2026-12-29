@@ -139,7 +139,7 @@ export function doingLine(d) {
 
 // A send held a moment: who to and a few words of it, the time left, Stop and Send now.
 export function Sends({ sends }) {
-  const { refused } = useTalk()
+  const { refused, anyway } = useTalk()
   return (
     <ul className="talk-sends" aria-label={t('Waiting to send')}>
       {sends.map((s) => (
@@ -147,7 +147,7 @@ export function Sends({ sends }) {
           <Icon name="send" size={13} />
           <span className="talk-send-what">
             {s.waits || s.missed ? t('For {to}: {brief}', { to: s.to, brief: s.brief }) : t('Sending to {to}: {brief}', { to: s.to, brief: s.brief })}
-            {s.waits && <span className="talk-send-why">{t('Not sent yet. It waits for you to press Send now or Stop.')}</span>}
+            {s.waits && <span className="talk-send-why">{anyway ? t('Not sent yet. Others on the call may be heard too, so press Send now to send it.') : t('Not sent yet. It waits for you to press Send now or Stop.')}</span>}
             {refused?.id === s.id && <span className="talk-send-why" role="alert">{refused.why}</span>}
             {s.missed && <span className="talk-send-why">{t('Not sent: nobody pressed Send now or Stop for five minutes.')}</span>}
           </span>
@@ -315,7 +315,7 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
 // The card: over whatever you're on, never taking you from it. With it closed, the sends held a
 // moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
 // meeting: one is being recorded in this window, whose voices aren't yours. elsewhere: what else has a microphone
-// open (server/listening.js), and by which page, since when. call: the app a call is on in, on this computer ({ app, browser }). talking: the newest conversation, on whichever device.
+// open (server/listening.js), and by which page, since when. call: the apps on a call on this computer ([{ app, browser }]). talking: the newest conversation, on whichever device.
 export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = null, at = 0, call = null, talking = null, onOpenChief = null, keys = null, meeting = false }) {
   const talk = useTalk()
   const status = useKeyStatus()
@@ -336,7 +336,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
     showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), anyway: c?.paused === 'call', sends: s.sends.map((x) => ({ id: x.id, what: x.waits ? t('Not sent yet, it waits for you in Bridge AI. For {to}: {brief}', { to: x.to, brief: x.brief }) : t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
   }, [over, overState, overLabel, overLine, s.sends])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
-  useEffect(() => { setListening(elsewhere, by, call, at) }, [elsewhere, by, at, call?.app])
+  useEffect(() => { setListening(elsewhere, by, call, at) }, [elsewhere, by, at, call?.map((x) => x.app).join()])
   useEffect(() => { setTalking(talking) }, [talking])
   useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
   if (!s.open) {
