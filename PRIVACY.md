@@ -818,7 +818,8 @@ It stays on your own computers unless you press one of these:
     as the last one. If it fails it's tried again after 1, 3 and 7 days, then not until you do it yourself.
   - What comes back is checked on your computer. A sentence that names a person, or says anything about someone's
     character, health, family, pay or work, isn't shown, nor a rule about approving, pushing, keys or sending
-    something somewhere.
+    something somewhere, nor anything with a web address, a command, something to install or delete, or a
+    password asked for.
 
   Your minutes and weeks aren't in any of it.
 - **Share Your Week** (Share, in Overview) puts one of your own numbers on the picture only if you tick it.

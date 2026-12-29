@@ -93,6 +93,7 @@ How to write
 - "Merged", "shipped", "released" and "live" are only for a conversation that says a pull request was merged.
 - Every item carries "ids": the conversations, meetings or findings it comes from. Only what those show. A number, name, date or file must be in them, word for word. Leave out what you can't point to.
 - For something counted (f1, ...), give its id as "finding". Its own sentence is shown with it, so don't repeat its figures: add an example or what lies behind it, in one sentence, or "". Each says what isn't known: don't claim that.
+- Nowhere a web address, a command to type, something to install or to delete, or a password, a key or a sign-in asked for: an item with one is thrown away whole. "The tests failed" is enough, without how they're run.
 - Limits, waiting, hours, tokens, cost and merge conflicts are only ever said through a finding.
 - Make each point once. Where the first part or the prompts come back to one, a few words are enough.
 
@@ -109,7 +110,7 @@ Answer with JSON only, in this shape:
 - areas: three to six, in the words they'd use for them, the biggest first. An area can be part of a project, or cross several. Put each conversation in one.
 - well: up to three, specific.
 - wrong: up to four kinds of trouble, the most useful first. Each without a finding needs quotes from two or more different conversations where they put an agent right.
-- rules: up to three, from what they've had to say to agents in their own words, each with the message it's from. None that's in "already there", and none about approving, permissions, pushing, keys, or sending anything anywhere.
+- rules: up to three, from what they've had to say to agents in their own words, each with the message it's from, and saying what that message says. None that's in "already there", and none about approving, permissions, pushing, keys, or sending anything anywhere.
 - tries: up to three, from the findings that say "can be tried".
 - prompts: up to three, each for one of their projects, each about something above. Say what to look at, what to leave alone, and what to show before anything is changed.
 - glance: one or two short sentences in each part, up to 40 words. "working": what got done. "hindering": what gets in the way. "quick": what a rule or a setting below would settle. "bigger": one thing worth more work.

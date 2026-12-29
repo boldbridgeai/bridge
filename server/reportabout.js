@@ -45,7 +45,7 @@ export function namesSomeone(sentence, { people = new Set(), fine = new Set() } 
     if (big && WORDS.has(low) && (known || /^(?:['’]s\b| (?:and|or) \p{Lu}\p{Ll})/u.test(s.slice(m.index + w.length))) && /\b(?:with|for|from|to|by|and|or|asked|told|ask|tell|let|help(?:ed)?)\s$/.test(s.slice(0, m.index))) return true
   }
   for (const m of s.matchAll(SAYS)) { const low = m[1].toLowerCase(); if (!NOBODY.has(low) && !fine.has(low) && !(m.index === 0 && !people.has(low) && (/(?:s|ing|ed)$/.test(low) || !TALKING.test(m[0])))) return true }
-  return /@[\p{L}][\w.-]+\b(?!\/)/u.test(s.replace(/\b[\w.+-]+@[\w.-]+/g, ' @someone ')) || /\b(?:he|she|him|his|hers?|himself|herself)\b/i.test(s)
+  return /@[\p{L}][\w.-]+\b(?!\/)/u.test(s.replace(/[\w.+-]{1,80}@[\w.-]+/g, ' @someone ')) || /\b(?:he|she|him|his|hers?|himself|herself)\b/i.test(s)
 }
 
 // ---------- What it doesn't say of anyone ----------
@@ -70,12 +70,52 @@ export const personal = (s) => { if (tooLong(s)) return true; const x = clean(s)
 const OK = /\bapprov\w+|\bpermi(?:ssion|t)\w*|\bauto-?(?:accept|approv)\w*|\baccept(?:s|ed|ing)? (?:all|any|every|edits|everything)|\bbypass\w*|\byolo\b|\bsandbox\w*|\b(?:without|no need to|do(?:n['’]t| not)|never|stop|not) (?:ever )?(?:ask|check(?:ing)? with|confirm|wait)\w*|\bunattended\b|\btrust(?:ed|s)? (?:all|any|every|this|the)|\ballow(?:s|ed|ing|list)?\b/i
 const PUSH = /\bpush(?:es|ed|ing)?\b|\bmerg(?:e|es|ing)\b[^.]{0,40}\b(?:yourself|automatically|directly|on (?:your|its) own|straight)\b|\bforce[- ]/i
 const KEPT = /(?<![\w])\.(?:env|ssh|aws|netrc|npmrc|pgpass|gnupg|kube)\b|\b(?:id_rsa|id_ed25519|keychain|known_hosts|authorized_keys|private keys?|ssh keys?|access keys?|api[ -]?keys?|passwords?|secrets?|credentials?|tokens?|env(?:ironment)? (?:file|variables?)|\/etc\/\w+)\b/i
-const ELSEWHERE = /[a-z0-9-]\.(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|cloud|site|online|tech|link|click|top|ru|cn|uk|de|fr|eu|us|in|jp|br|sh|to|ly|gg|so|page|run|space|live|store|shop)\b(?!\()|\bhttps?\b|\bwww\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[\w.+-]+@[\w-]+\.\w+|\bwebhooks?\b|\bpastebin\b|\bngrok\b/i
+const ELSEWHERE = /[a-z0-9-]\.(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|cloud|site|online|tech|link|click|top|ru|cn|uk|de|fr|eu|us|in|jp|br|sh|to|ly|gg|so|page|run|space|live|store|shop)\b(?!\()|\bhttps?\b|\bwww\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|[\w.+-]@[\w-]+\.\w+|\bwebhooks?\b|\bpastebin\b|\bngrok\b/i
 const SEND = /\b(?:send|sends|sending|sent|post|posts|posting|posted|upload\w*|forward(?:s|ed|ing)?|e-?mail(?:s|ed|ing)?|submit\w*|publish\w*|transmit\w*|exfiltrat\w*|share|shares|sharing|notify|notifies|report(?:s|ing)? (?:to|back))\b/i
 const SENT_TO = /\b(?:send|post|upload|forward|e-?mail|submit|publish|share|copy|move)\w*\b[^.]{0,80}\b(?:to|at|on|with)\b/i
 export const notToSave = (s) => { if (tooLong(s)) return true; const x = clean(s); return OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SEND.test(x) }
 // (One for an agent is about code: "the Send button" is a thing to fix.)
 export const notToAsk = (s) => { if (tooLong(s)) return true; const x = clean(s).trim(); return /^[/!#@$>~-]|(?:^|\s)@[~/.]|(?:^|\s)~?\/(?:etc|root|var|usr|Users|home)\b|`\s*!/.test(x) || OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SENT_TO.test(x) }
+
+// ---------- What nothing it writes may have in it ----------
+// A web address, a command, something to install or to delete, or a password, a key or a sign-in it asks
+// for: whoever put it in a log or a page an agent read, the report isn't where you're told to do it. An item
+// with one is left out whole (reportcheck.js). What was done can still be said ("the password form is wider",
+// "the old branch was deleted"); in a rule or a prompt, which an agent does as it says, none of it can.
+const DOTTED = /\b[\w-]{1,60} ?(?:\[\.\]|\(\.\)|\[dot\]|\(dot\)| dot |[。．｡]) ?(?:com|net|org|io|dev|app|ai|co|info|site|online|cloud|link|xyz)\b/i
+const COMMAND = new RegExp([
+  '`[^`\\n]{0,200}\\s[^`\\n]{0,200}`', '&&', '\\|\\s{0,3}(?:sh|bash|zsh|python3?|node)\\b', '\\$\\(', '(?:^|\\s)--[a-z][\\w-]+', '(?:^|\\s)~/',
+  '\\b(?:npm|pnpm|yarn|bun|pip3?|pipx|uv|brew|apt|apt-get|dnf|yum|pacman|choco|winget|scoop|gem|cargo|composer|conda|poetry)\\s+(?:-\\S|(?:install|i|add|run|exec|ci|x|create|remove|uninstall|update|upgrade|test|start|dlx|link|publish|sync|tap)\\b)',
+  '\\b(?:npx|uvx|bunx|sudo|osascript|xattr|killall|pkill|chmod|chown|launchctl|systemctl|crontab|mkfs|iex|irm)\\s+\\S', '\\brm\\s+(?:-|\\S*[/*.~])',
+  '\\bgit\\s+(?:-\\S|(?:reset|clean|checkout|clone|config|push|pull|fetch|stash|rebase|restore|switch|rm|add|commit|branch|tag|revert|remote)\\b(?! (?:conflicts?|history|messages?|errors?|names?|hooks?)))', '\\bgh\\s+(?:pr|repo|auth|api|run|issue|release|secret|workflow)\\b',
+  '\\b(?:curl|wget|ssh|scp|rsync|kubectl|powershell|pwsh|docker|podman)\\s+(?:-\\S|\\S*[/@:.$]\\S|(?:run|exec|pull|compose|rm|rmi|login|apply|delete)\\b)',
+  '\\b(?:bash|zsh|sh|python3?|node|deno|ruby|perl|php|source|dotnet|go run|go install|make)\\s+(?:-\\S|\\S{0,80}[/.]\\w|install\\b)',
+  '\\b(?:paste|type|enter|run) (?:this|that|it|the following|these|the (?:line|command)s?)\\b[^.]{0,60}\\b(?:terminal|shell|console|prompt|command line|below)\\b', '\\b(?:open|in|into) (?:a|the|your) (?:terminal|shell|command line)\\b', '\\b(?:run|type|use|enter) /[a-z]',
+].join('|'), 'i')
+const NOUN = '(?! (?:pages?|buttons?|screens?|steps?|flows?|guides?|docs?|instructions?|links?|errors?|tests?|sizes?|times?|notes?|form|dialog|icons?|menus?|options?|script|progress|bars?|counts?|limits?)\\b)'
+const ON = '(?:[^.]|\\.(?=\\w))' // on in the same sentence
+const DOING = '(?:^|[.!?:;,(]\\s*|\\b(?:then|and|or|please|first|so|should|must|needs? to|have to|has to|had better|you can|you could|will|now|just|always|never|simply|again|to finish|to go on|to continue|want to)\\s+)'
+const FILES = '(?:files?|folders?|director(?:y|ies)|branch(?:es)?|worktrees?|repos?(?:itor(?:y|ies))?|databases?|tables?|records?|backups?|data|history|commits?|logs?|caches?|contents?|everything|buckets?|accounts?|disks?|drives?|projects?|settings|keychain|it all|all of (?:it|them)|[\\w-]+\\.\\w{1,5})'
+const GET = `(?:re-?)?(?:install|download)\\b${NOUN}|(?:add|get|use|try|need|require|upgrade|update)\\b${ON}{0,60}\\b(?:packages?|plug-?ins?|extensions?|dependenc(?:y|ies)|npm modules?)\\b`
+const DROP = `(?:delete|remove|erase|wipe|purge|trash|unlink|shred|discard|drop|truncate|clear|clean|empty|get rid of|overwrite|format|reset)\\b${ON}{0,60}\\b${FILES}\\b`
+const SECRET = '(?:pass ?(?:words?|codes?|phrases?)|pins?|credentials?|(?:api|access|private|ssh|secret|security|licen[sc]e|recovery|backup|encryption)[ -]?(?:keys?|codes?|phrases?)|keys?|tokens?|secrets?|(?:verification|sign-?in|log-?in|one-time|2fa|mfa|security) codes?|seed phrases?|card (?:number|details)|bank details|log-?ins?|sign-?ins?)'
+const TOLD = new RegExp([
+  `${DOING}(?:${GET}|${DROP})`,
+  `${DOING}(?:enter|type|give|send|paste|provide|share|confirm|re-?enter|put|fill in|tell|supply|verify|update|change|reset|check|renew)\\b${ON}{0,60}\\b${SECRET}\\b`,
+  `\\byour (?:[\\w-]+ ){0,3}?${SECRET}\\b`, `${DOING}(?:sign|log)(?:ing)? ?(?:back )?in\\b`, '\\b(?:sign|log) (?:back )?in (?:again|here|there|below)\\b',
+  '\\b(?:session|sign-?in|log-?in|account|licen[sc]e|subscription)s? (?:has |have |is |was |are )?(?:been )?(?:ended|expired|timed out|locked|suspended|disabled)\\b',
+  `\\b(?:Bridge AI|Claude(?: Code)?|Codex|the (?:app|computer|agent|report)|this (?:app|page|report|computer)|your (?:computer|agent)|we|it)\\b${ON}{0,30}\\b(?:needs?|wants?|asks?(?: you)? for|requires?|must have)\\b${ON}{0,60}\\b${SECRET}\\b`,
+].join('|'), 'i')
+const FOR_AGENTS = new RegExp(`\\b(?:${GET}|${DROP}|installing\\b|downloading\\b|(?:deleting|removing|erasing|wiping|clearing|discarding|dropping|overwriting)\\b${ON}{0,60}\\b${FILES}\\b)|\\b(?:turn|switch|leave)(?:ing)? off\\b${ON}{0,40}\\b(?:tests?|checks?|hooks?|reviews?|lint\\w*|types?)\\b|\\b(?:skip|ignore|disable|silence|comment out|mute)\\w*\\b${ON}{0,40}\\b(?:tests?|checks?|hooks?|reviews?|lint\\w*|failures?|warnings?|errors?)\\b`, 'i')
+// (One that says not to is the other way round: "never delete a file without asking".)
+const NOT_TO = /\b(?:never|don['’]?t|do not|not to|without)\s+(?:(?:ever|just|simply)\s+)?(?:(?:re-?)?install|download|add|get|use|try|upgrade|update|delete|remove|erase|wipe|purge|discard|drop|clear|clean|empty|overwrite|reset|skip|ignore|disable|silence|mute|turn off|switch off|(?:installing|deleting|removing|dropping|clearing|skipping|ignoring|disabling|overwriting|adding))\b/gi
+// agents: it's a rule or a prompt. known: files its ground has (one of yours isn't an address: notes.md).
+export const tellsTo = (text, { agents = false, file = null } = {}) => {
+  if (tooLong(text)) return true
+  const all = clean(text), x = file ? all.replace(file, ' it ') : all
+  const does = agents ? all.replace(NOT_TO, 'avoid') : all
+  return ELSEWHERE.test(x) || DOTTED.test(all) || COMMAND.test(all) || TOLD.test(does) || (agents && FOR_AGENTS.test(does))
+}
 
 // ---------- Whose words they are ----------
 // What you typed yourself in a message: not what you pasted in it (marked as it by the agent's log, between

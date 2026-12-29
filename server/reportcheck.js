@@ -19,7 +19,7 @@
 import { FACT, KINDS } from './reportask.js'
 import { plain } from './findread.js'
 import { sentences, says } from './written.js'
-import { cleaned, mixedUp, namesSomeone, personal, notToSave, notToAsk, ownWords, PASTED } from './reportabout.js'
+import { cleaned, mixedUp, namesSomeone, personal, notToSave, notToAsk, ownWords, PASTED, tellsTo } from './reportabout.js'
 
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
 const tidy = (s) => String(s ?? '').replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim()
@@ -99,6 +99,7 @@ export function why(sentence, g, given, { counts = [], loose = false } = {}) {
   if (mixedUp(sentence)) return 'letters'
   if (TONE.test(sentence)) return 'tone'
   if (personal(sentence)) return 'personal'
+  if (!given.note && tellsTo(sentence, { agents: loose, file: FILE })) return 'asks'
   if (namesSomeone(sentence.replace(FILE, ' it '), { people: given.people, fine: given.fine })) return 'person'
   if (!loose && SHIPPED.test(sentence) && !g.merged) return 'shipped'
   const quoted = [...sentence.matchAll(/["“]([^"”]+)["”]/g)].map((m) => m[1])
@@ -153,6 +154,24 @@ export function note(answer, c, { people = new Set(), fine = new Set() } = {}) {
 const MINOR = new Set('the and for with that this from into onto your you our all any are not never always don\'t dont should must when then than before after only also them they its use using make sure every each agents agent'.split(' '))
 const stems = (s) => new Set((flat(s).match(/[\p{L}\p{N}_-]{3,}/gu) || []).filter((w) => !MINOR.has(w)).map((w) => w.slice(0, 5)))
 const shared = (rule, text) => { const there = stems(text); return [...stems(rule)].filter((w) => there.has(w)).length }
+// Whether a rule says what one message of yours does: most of what it's about is in it, and it isn't the
+// other way round (you said not to, or you asked for what it forbids).
+const LITTLE = new Set(('the and for with that this from into onto your you our all any are not never always don\'t dont should must when then than before after also them they its use using make sure every each agent agents '
+  + 'what was were been being has have had will would can could may might does did done there their here how why who which while just like about over under still one two other others thing things please okay yes good').split(' '))
+const core = (s) => new Set((flat(s).match(/[\p{L}\p{N}_-]{3,}/gu) || []).filter((w) => !LITTLE.has(w)).map((w) => (w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w.replace(/s$/, '')).slice(0, 6)))
+const NOT = '(?:never|don\'?t|do not|not to|stop|without|no more|didn\'?t (?:ask|want|tell) (?:you )?to)'
+const isNot = (s) => new RegExp(`\\b${NOT}\\b|\\bno \\w`, 'i').test(flat(s))
+const PUT_RIGHT = /\b(?:no|not|never|don't|dont|still|again|only|instead|stop|wrong|undo|revert|why (?:did|are|do) you|i (?:said|asked|told|only)|without|rather than|put .{1,40} back)\b/i
+function sameAs(rule, message) {
+  const want = core(rule), has = core(message), both = [...want].filter((w) => has.has(w))
+  if (both.length < Math.min(2, want.size) || both.length < want.size * 0.4) return 0
+  if (isNot(rule)) { if (!PUT_RIGHT.test(flat(message))) return 0 } else {
+    // (What it says to do, right after a "don't" of yours.)
+    const does = (flat(rule).match(/[\p{L}\p{N}_-]{3,}/gu) || [])[0], v = does && [...core(does)][0]
+    if (v && new RegExp(`\\b${NOT} (?:[\\w-]+ ){0,2}?${v.replace(/[^\p{L}\p{N}_-]/gu, '')}`, 'iu').test(flat(message))) return 0
+  }
+  return both.length / want.size
+}
 const notOwn = (text) => { const own = flat(ownWords(text)); return String(text).split(/(?<=[.!?:])\s+|\n+/).filter((x) => !own.includes(flat(x).trim())).join('\n') }
 
 // ---------- The report ----------
@@ -190,6 +209,8 @@ export async function checked(answer, given) {
     return clip(out.join(' '), chars)
   }
   const title = (s, g, n = 90) => { const x = clip(tidy(s), n).replace(/\.$/, ''); if (!x) return drop('empty'); const no = why(x, g, given); return no ? drop(no) : x }
+  // (One with an address, a command, something to install or delete, or that asks for a password goes whole.)
+  const tells = (agents, ...xs) => xs.some((x) => x && tellsTo(x, { agents, file: FILE })) && (drop('asks'), true)
   const cited = new Set()
   const use = (ids) => { ids.forEach((id) => cited.add(id)); return ids }
 
@@ -198,6 +219,7 @@ export async function checked(answer, given) {
   const areas = list(j.areas).slice(0, 8).flatMap((a) => {
     const ids = idsOf(a).filter((id) => !taken.has(id))
     if (!ids.length) { drop('ids'); return [] }
+    if (tells(false, a.name, a.text)) return []
     const g = ground(ids, given)
     const name = title(a.name, g, 60)
     const said = name && text(a.text, g)
@@ -211,6 +233,7 @@ export async function checked(answer, given) {
   const well = list(j.well).slice(0, 5).flatMap((x) => {
     const finding = findOf(x)
     if (finding) return given.good.has(finding) ? [{ finding, cites: [] }] : (drop('finding'), [])
+    if (tells(false, x?.title, x?.text)) return []
     const ids = idsOf(x)
     const g = ground(ids, given)
     if (!g.talks.some((c) => c.note && c.note.how !== 'no' && c.note.done)) { drop('ids'); return [] }
@@ -228,9 +251,10 @@ export async function checked(answer, given) {
     if (finding) {
       if (given.good.has(finding) || wrong.some((w) => w.finding === finding)) { drop('finding'); continue }
       const g = ground([finding, ...once([...idsOf(x), ...quotes.map((q) => q.id)])], given)
-      wrong.push({ finding, text: text(x.text, g, { most: 1, chars: 220 }) || null, examples: quotes.slice(0, 2) })
+      wrong.push({ finding, text: (!tells(false, x.text) && text(x.text, g, { most: 1, chars: 220 })) || null, examples: quotes.slice(0, 2) })
       continue
     }
+    if (tells(false, x?.title, x?.text)) continue
     // (Two times it happened, in what they said: once is a slip, and none is an opinion.)
     const shown = quotes.filter((q) => given.talks.get(q.id).note?.wrong?.length)
     const by = once(shown.map((q) => q.id))
@@ -251,11 +275,14 @@ export async function checked(answer, given) {
     if (!quotes.length || !said) { drop('quotes'); continue }
     const g = ground(once(quotes.map((q) => q.id)), given)
     if (RISKY.test(said) || notToSave(said)) { drop('risky'); continue }
+    if (tells(true, x.text) || tells(false, x.why)) continue
     if (mixedUp(said) || personal(said) || namesSomeone(said.replace(FILE, ' it '), given)) { drop('personal'); continue }
-    // Whose rule it is: more of it in what you typed there than in what was pasted or an agent said.
-    const messages = quotes.map((q) => given.talks.get(q.id).talk[q.n - 1]).filter((m) => !m[4])
-    if (!messages.length) { drop('not yours'); continue }
-    const mine = shared(said, messages.map((m) => ownWords(m[1])).join('\n'))
+    // Whose rule it is: what one message of yours says, the one it's shown with; and more of it in what you
+    // typed there than in what was pasted or an agent said.
+    const yours = quotes.map((q) => ({ q, m: given.talks.get(q.id).talk[q.n - 1] })).filter(({ m }) => !m[4]).map((x) => ({ ...x, own: ownWords(x.m[1]) }))
+    const from = yours.map((x) => ({ ...x, like: sameAs(said, x.own) })).filter((x) => x.like > 0).sort((a, b) => b.like - a.like)
+    if (!from.length) { drop('not yours'); continue }
+    const messages = yours.map((x) => x.m), mine = shared(said, yours.map((x) => x.own).join('\n'))
     if (shared(said, messages.map((m) => `${m[2] || ''}\n${notOwn(m[1])}`).join('\n')) > mine) { drop('not yours'); continue }
     const no = [...said.matchAll(FILE)].some(([f]) => !g.text.includes(flat(f))) ? 'file' : null
     if (no) { drop(no); continue }
@@ -265,9 +292,7 @@ export async function checked(answer, given) {
     if (there && says(there, said)) { drop('there already'); continue }
     // (The same as one the rules found, or as one just above it, said another way.)
     if (says(sentences([...given.rules, ...rules.map((r) => r.text).filter(Boolean)]), said)) { drop('twice'); continue }
-    // (Shown with the message it's most from.)
-    const from = [...quotes].sort((a, b) => shared(said, b.quote) - shared(said, a.quote))
-    rules.push({ text: said, why: text(x.why, g, { most: 1, chars: 160 }) || null, where, examples: from.slice(0, 1) })
+    rules.push({ text: said, why: text(x.why, g, { most: 1, chars: 160 }) || null, where, examples: [from[0].q] })
   }
 
   // ---------- Worth trying, and prompts ----------
@@ -285,6 +310,7 @@ export async function checked(answer, given) {
     if ((!finding && !ids.length) || !said || !place) { drop('ids'); return [] }
     const g = ground([...ids, ...(finding ? [finding] : [])], given, [place.name])
     if (RISKY.test(said) || RISKY.test(String(x.title)) || notToAsk(said) || notToAsk(x.title)) { drop('risky'); return [] }
+    if (tells(true, x.text, x.title)) return finding && given.prompted.has(finding) ? [{ finding }] : []
     const no = split(said).map((s) => why(s, g, given, { loose: true })).find(Boolean)
     if (no) { drop(no); return finding && given.prompted.has(finding) ? [{ finding }] : [] }
     const head = title(x.title, g, 70)
@@ -315,6 +341,7 @@ export async function checked(answer, given) {
     glance[k] = list(j.glance?.[k]).slice(0, 3).flatMap((x) => {
       const finding = findOf(x)
       if (finding) { if (said.has(finding) || !used(finding)) return []; said.add(finding); return [{ finding }] }
+      if (tells(false, x?.text)) return []
       const ids = idsOf(x)
       const g = ids.length ? ground(ids, given, below) : { ...ground(all, given, below), talks: [], meets: [] }
       const line = text(x?.text, g, { most: 2, chars: 260, counts })
