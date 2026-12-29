@@ -142,7 +142,7 @@ await part('what else is listening', async () => {
   at += 9000
   l.dictating('mic-one-page', true)
   at += 9000
-  ok(l.now() === 'dictation', 'for as long as it says so')
+  ok(l.now() === 'dictation' && l.since() === 1000, 'for as long as it says so, since it began', l.since())
   for (let i = 0; i < 60; i++) l.dictating(`mic-made-up-${i}`, true)
   for (let i = 0; i < 60; i++) l.dictating(`mic-made-up-${i}`, false)
   ok(l.now() === 'dictation', 'sixty others coming and going: it isn\'t forgotten for them')

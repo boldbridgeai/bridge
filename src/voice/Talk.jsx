@@ -233,6 +233,7 @@ export function convLine(s, c, phone = false) {
   if (c.state === 'away' && c.far) return c.kept ? t('Your computer can\'t be reached, so it has stopped listening. What you said is kept, and sent once it can be.') : t('Your computer can\'t be reached, so it has stopped listening. It goes on by itself once it can.')
   if (c.state === 'away') return c.kept ? t('The connection dropped. What you say is kept.') : t('The connection dropped. You can go on talking.')
   if (c.paused === 'meeting') return t('A meeting is being recorded, so it isn\'t listening or reading aloud.')
+  if (c.paused === 'call') return t('{app} is using a microphone, as on a call, so it isn\'t listening or reading aloud.', { app: s.call })
   if (c.paused === 'unseen') return t('It couldn\'t show that it was listening over your other apps, so it paused.')
   if (c.paused === 'talk') return t('Talk is held on another device. It goes on after.')
   if (c.paused) return t('You\'re dictating. It goes on after.')
@@ -312,8 +313,8 @@ function Conversation({ s, phone, onOpenChief, notes, meeting }) {
 // The card: over whatever you're on, never taking you from it. With it closed, the sends held a
 // moment by a conversation on another device (sends: the fleet's), with Stop and Send now.
 // meeting: one is being recorded in this window, whose voices aren't yours. elsewhere: what else has a microphone
-// open (server/listening.js), and by which page. talking: the newest conversation, on whichever device.
-export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = null, talking = null, onOpenChief = null, keys = null, meeting = false }) {
+// open (server/listening.js), and by which page, since when. call: the app a call is on in, on this computer ({ app, browser }). talking: the newest conversation, on whichever device.
+export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = null, at = 0, call = null, talking = null, onOpenChief = null, keys = null, meeting = false }) {
   const talk = useTalk()
   const status = useKeyStatus()
   const mic = useDictation(ofTalk)
@@ -333,7 +334,7 @@ export function TalkCard({ phone = false, sends = NONE, elsewhere = null, by = n
     showOver(over ? { state: overState, label: overLabel, line: overLine, keep: !!(c?.asking || c?.leaving != null), sends: s.sends.map((x) => ({ id: x.id, what: x.waits ? t('Not sent yet, it waits for you in Bridge AI. For {to}: {brief}', { to: x.to, brief: x.brief }) : t('Sending to {to}: {brief}', { to: x.to, brief: x.brief }) })) } : null)
   }, [over, overState, overLabel, overLine, s.sends])
   useEffect(() => { setTalkMeeting(meeting) }, [meeting])
-  useEffect(() => { setListening(elsewhere, by) }, [elsewhere, by])
+  useEffect(() => { setListening(elsewhere, by, call, at) }, [elsewhere, by, at, call?.app])
   useEffect(() => { setTalking(talking) }, [talking])
   useEffect(() => { const el = answerEl.current; if (el) el.scrollTop = el.scrollHeight }, [s.answer, s.report])
   if (!s.open) {

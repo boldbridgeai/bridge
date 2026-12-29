@@ -236,8 +236,21 @@ await part('the card over other apps, its window', async () => {
 const HELPER = path.join(TEST, 'stand-ins', 'helper-claude.cjs')
 const QUICK = path.join(TEST, 'stand-ins', 'talk-claude.cjs')
 const standIn = await talkStandIn()
+// Which apps have a microphone open, as native/callwatch would say: bin/calls.json ([bundle]).
+let callsFile = null
+const callwatch = (bin) => {
+  callsFile = path.join(bin, 'calls.json')
+  const f = path.join(bin, 'callwatch')
+  fs.writeFileSync(`${f}.cjs`, `if (process.argv[2]) { process.stdout.write('{}\\n'); process.exit(0) }
+let last = ''
+setInterval(() => { let l = []; try { l = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(callsFile)}, 'utf8')) } catch {} const x = JSON.stringify({ input: l.map((bundle, i) => ({ pid: 100 + i, bundle })) }); if (x !== last) { last = x; process.stdout.write(x + '\\n') } }, 100)`)
+  fs.writeFileSync(f, `#!/bin/sh\nexec "${process.execPath}" "${f}.cjs" "$@"\n`)
+  fs.chmodSync(f, 0o755)
+  return f
+}
+const onCall = (...bundles) => fs.writeFileSync(callsFile, JSON.stringify(bundles))
 const kit = await startKit('talk-converse', {
-  env: () => ({ BRIDGE_TALK_QUIET_MS: '12000', BRIDGE_TALK_STAND_IN: standIn.url }),
+  env: ({ bin }) => ({ ...(process.platform === 'win32' ? {} : { BRIDGE_CALLWATCH: callwatch(bin) }), BRIDGE_CALL_START_MS: '300', BRIDGE_CALL_END_MS: '500', BRIDGE_TALK_QUIET_MS: '12000', BRIDGE_TALK_STAND_IN: standIn.url }),
   config: { aiConsent: { anthropic: { name: 'Anthropic', at: new Date().toISOString(), device: 'Phone', via: 'Claude Code' } } },
 })
 kit.program('claude', `require(process.argv.includes('--include-partial-messages') ? ${JSON.stringify(QUICK)} : ${JSON.stringify(HELPER)})`)
@@ -913,11 +926,14 @@ try {
     ok(chiefGot().length === c0 && asks().length === n0, 'and what\'s dictated goes to nobody here', [chiefGot().slice(c0), asks().slice(n0)])
     await h.close()
     ok(!!(await T.is('listening', 14000)) && !!(await until(async () => await mics() === 1, 3000, 50)), 'that window gone, even without a word: it goes on by itself', [await T.state(), await mics()])
-    // Talk held on a phone, beside it.
+    // One question to Talk on a phone, beside it: that has it from then on. A conversation begun after has it back.
     await kit.you('/dictation/listening', { id: 'mic-aphone', on: true, what: 'talk' })
-    ok(!!(await T.is('paused', 3000)) && /held on another device/.test(await T.line()), 'Talk held on another device: paused for it', await T.line())
+    ok(!!(await T.is('ended', 3000)) && /started talking somewhere else/.test(await T.line()) && await mics() === 0, 'Talk on another device: this one ends, and says why', [await T.state(), await T.line(), await mics()])
+    await T.p.locator('.talk-card .talk-end, .talk-card .talk-x').first().click()
+    await T.talk.click()
+    ok(!!(await T.is('listening', 8000)) && await mics() === 1, 'and Talk pressed here again: it listens at once', [await T.state(), await T.line(), await mics()])
     await kit.you('/dictation/listening', { id: 'mic-aphone', on: false })
-    ok(!!(await T.is('listening', 4000)), 'let go there: it goes on')
+    await sleep(400)
     const a = await T.say("what's blocked?")
     ok(!!(await T.sound(true, a.to)), 'and it answers')
     await T.close()
@@ -955,6 +971,70 @@ try {
     await B.p.goto('about:blank')
     ok(!!(await until(() => logOf('quick.log').filter((x) => x.at === 'end').length > e0, 4000, 50)), 'its page closed without End: the quick answers\' process goes too')
     await A.close(); await B.ctx.close()
+  })
+  // One question on a phone, a conversation at the computer: whichever you pressed Talk on last has it, alone.
+  await part('one question there, a conversation here', async () => {
+    const one = (ctx) => ctx.route('**/api/config', async (r) => { const x = await r.fetch(); const j = await x.json(); return r.fulfill({ json: { ...j, talk: { ...j.talk, follow: false, one: true } } }) })
+    const A = await open({ name: 'the computer, in a conversation' })
+    const B = await open({ name: 'the phone, one question', phone: true, also: one })
+    const aloud = (T) => T.voice.asked || []
+    const mics = (T) => T.p.evaluate(() => window.__talk.micsOn())
+    const listens = () => until(() => B.p.locator('.talk-card[data-mic="listening"]').count(), 8000, 20)
+    const held = async () => ((await kit.api('/fleet')).talkSends || [])[0]
+    const stop = async () => { const s = await held(); if (s) await person(`/talk/sends/${s.id}`, { do: 'stop' }) }
+    const press = () => B.p.locator('.topbar .pt-btn, .talk-card .talk-btn').first().tap()
+    // Said in the room both are in.
+    const both = async (words) => { const [x] = await Promise.all([B.say(words), A.say(words)]); await sleep(Math.max(0, x.to - await B.now()) + 300) }
+    await A.tap(); await sleep(600)
+    for (const how of ['tapped', 'held']) {
+      if (how === 'held') { await A.p.locator('.talk-card .talk-x').click().catch(() => {}); await A.tap(); await sleep(600) }
+      const c0 = chiefGot().length, a0 = aloud(A).length, b0 = aloud(B).length
+      const t0 = Date.now()
+      const at = await B.p.locator('.topbar .pt-btn').boundingBox()
+      if (how === 'tapped') await press(); else { await B.p.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await B.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: Date.now() } }))) }
+      await listens()
+      const off = await until(async () => await mics(A) === 0, 5000, 10)
+      const ms = Date.now() - t0
+      ok(!!off && await A.state() === 'ended' && await mics(B) === 1, `Talk ${how} on the phone: only the phone listens`, [ms, await A.state(), await mics(A), await mics(B)])
+      await both('tell the payments agent to run the refund test')
+      if (how === 'tapped') await press(); else await B.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'up', at: Date.now() } })))
+      await until(() => aloud(B).slice(b0).includes('Noted.'), 12000, 50)
+      let r = null
+      const sent = bridge('send', pay, `Run the refund test, ${how}`).then((x) => { r = x })
+      await until(() => r, 15000, 50)
+      ok(chiefGot().length === c0 + 1, 'what\'s said in the room goes to the Chief of Staff once', chiefGot().slice(c0).map((x) => x.text.slice(0, 60)))
+      ok(aloud(B).slice(b0).includes('Noted.') && aloud(B).slice(b0).some((x) => /^Sending to payments/.test(x)) && aloud(A).length === a0, 'the phone reads its answer, and the send; the computer reads neither', [aloud(B).slice(b0), aloud(A).slice(a0)])
+      ok(/^Queued|^Sent/.test(r?.out || ''), 'heard there, it goes', [r, await held()])
+      await stop(); await sent
+    }
+    // Its Stop, and its End, on the phone.
+    for (const how of ['stop', 'end']) {
+      const b0 = aloud(B).length
+      let r = null
+      const sent = bridge('send', pay, `Look at the header, ${how}`).then((x) => { r = x })
+      if (!(await B.p.locator('.talk-card').count())) { const s = await until(held, 4000, 50); void s }
+      await until(() => aloud(B).slice(b0).some((x) => /^Sending to payments/.test(x)), 6000, 25)
+      if (how === 'stop') { await B.p.locator('.talk-card button', { hasText: 'Stop' }).first().tap(); await until(() => r, 6000, 50); ok(/stop/i.test(r?.out || '') && !/^Queued|^Sent/.test(r?.out || ''), 'Stop on the phone: it isn\'t sent', r) } else {
+        await B.p.locator('.talk-card .talk-end, .talk-card .talk-x').first().tap(); await sleep(6000)
+        ok(!r && (await held())?.waits === true, 'End on the phone: it waits for a press', [r, await held()])
+      }
+      await stop(); await sent
+    }
+    // The other way round: the phone listening for a question, and Talk pressed at the computer.
+    await A.p.locator('.talk-card .talk-x').click({ timeout: 1000 }).catch(() => {})
+    await press(); await listens(); await sleep(1500)
+    const c1 = chiefGot().length
+    const t1 = Date.now()
+    await A.talk.click()
+    ok(!!(await A.is('listening', 8000)) && !!(await until(async () => await mics(B) === 0, 5000, 10)), 'Talk pressed at the computer meanwhile: the phone\'s microphone goes off', [Date.now() - t1, await mics(A), await mics(B)])
+    ok(/started talking somewhere else/.test(await B.p.locator('.talk-card').innerText({ timeout: 1000 }).catch(() => '')), 'and the phone says why', await B.p.locator('.talk-card').innerText({ timeout: 500 }).catch(() => ''))
+    await shot(B.p, `${tag}talk-converse-phone-taken`)
+    await sleep(500)
+    const b1 = aloud(B).length
+    await both('tell the payments agent to add a note')
+    await until(() => aloud(A).at(-1) === 'Noted.', 12000, 50); await sleep(2500)
+    ok(chiefGot().length === c1 + 1 && aloud(B).length === b1 && await A.state() !== 'ended', 'said then, it goes once, from the computer, which goes on', [chiefGot().slice(c1).map((x) => x.text.slice(0, 60)), aloud(B).slice(b1), await A.state()])
+    await A.close(); await B.close()
   })
   // Taken over by another device: the first is quiet from then on, and never opens its microphone again.
   await part('two devices, one of them quiet', async () => {
@@ -1183,6 +1263,37 @@ try {
     ok(paused === 'paused' && !!(await until(() => asked() === 2, 4000, 50)), 'after a long pause: asked again as it goes on', [paused, asked()])
     ok(!!(await T.is('ended', 32000)) && /wasn't sure you were still there/.test(await T.line()) && await T.p.evaluate(() => window.__talk.micsOn()) === 0, 'no answer: the microphone is off, and it says why', [await T.state(), await T.line()])
     await T.close()
+  })
+  // On a call nobody's recording: the others' voices aren't yours.
+  if (process.platform !== 'win32') await part('a call meanwhile', async () => {
+    const T = await open({ name: 'a call meanwhile', quickOff: true })
+    const mics = () => T.p.evaluate(() => window.__talk.micsOn())
+    await T.tap(); await sleep(400)
+    onCall('com.google.Chrome.helper'); await sleep(2500)
+    ok(await T.state() === 'listening' && (await kit.api('/fleet')).onCall?.app === 'Chrome', 'in a browser, a browser\'s microphone may be Talk\'s own: it goes on', [await T.state(), (await kit.api('/fleet')).onCall])
+    onCall('us.zoom.xos')
+    ok(!!(await T.is('paused', 6000)) && /Zoom is using a microphone/.test(await T.line()) && await mics() === 0, 'a call starts: it isn\'t listening, and the card says why', [await T.state(), await T.line(), await mics()])
+    await shot(T.p, `${tag}talk-converse-call`)
+    const c0 = chiefGot().length
+    const n = T.voice.asked.length
+    await T.say('honestly I think we should let the whole Lisbon team go in March')
+    let how = null
+    const sent = bridge('send', pay, 'Run the refund test').then((r) => { how = r })
+    await sleep(6000)
+    const s = ((await kit.api('/fleet')).talkSends || [])[0]
+    ok(chiefGot().length === c0 && T.voice.asked.length === n && !how && s?.waits === true, 'nothing said on it goes anywhere, nothing is read into it, and a send waits for a press', [chiefGot().slice(c0), T.voice.asked.slice(n), how, s])
+    if (s) await person(`/talk/sends/${s.id}`, { do: 'stop' })
+    await sent
+    onCall()
+    ok(!!(await T.is('listening', 6000)), 'the call over: it listens again', await T.state())
+    await T.close()
+    // The app's own window: a call in a browser counts.
+    const A = await open({ name: 'a call in a browser, from the app', quickOff: true, also: APP(true) })
+    await A.tap(); await sleep(400)
+    onCall('com.google.Chrome.helper')
+    ok(!!(await A.is('paused', 6000)) && /Chrome is using a microphone/.test(await A.line()), 'in the app, a call in a browser counts too', [await A.state(), await A.line()])
+    onCall(); await A.is('listening', 6000)
+    await A.close()
   })
   // A no comes first, whatever it has asked meanwhile.
   await part('"stop" while it asks if you\'re there', async () => {
