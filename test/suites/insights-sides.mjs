@@ -117,7 +117,7 @@ const body=text.slice(text.indexOf('>\\n')+2);say(JSON.stringify(reader?{notes:t
     await w.go()
     const { p } = w
     ok(await p.locator('.rp-side .ch-btn').count() === 1 && await w.says(p.locator('.rp-side .ch-btn')) === 'Personal', 'one small picker, by the account\'s own name', await w.says(p.locator('.rp-end')))
-    ok(await w.says(p.locator('.rp-head [data-unknown]')) === '1 conversation isn\'t in any report, so nothing from one side of your work gets into the other\'s. 1 was in spaces or on accounts of more than one side.', 'and one that ran on both is in neither, which is said, with why', await w.says(p.locator('.rp-head')))
+    ok(await w.says(p.locator('.rp-head [data-unknown]')) === '1 conversation isn\'t in any report, so nothing from one side of your work gets into the other\'s. 1 was in spaces or on accounts of more than one side, or in a space put on another account since.', 'and one that ran on both is in neither, which is said, with why', await w.says(p.locator('.rp-head')))
     await w.press(w.row.locator('[data-write="first"]'))
     await visible(w.dlg.locator('[data-goes]'))
     ok(/Claude Code is asked on your account Personal, and on no other\./.test(await w.says(w.dlg)) && /Keys and passwords Bridge AI recognizes are taken out first/.test(await w.says(w.dlg)), 'what goes: through which account, and that recognized keys are taken out', await w.says(w.dlg))
@@ -292,7 +292,7 @@ await part('who writes it', async () => {
     await late.go()
     ok(/It isn't brought up to date each week any more It was tried 4 times, the last on .+\. Bring it up to date yourself and it goes on each week from then\. Opus 4\.5 didn't answer/.test(await late.says(late.row)), 'each week, stopped after its tries: that\'s said, and how it goes on', await late.says(late.row))
     ok(/from 412 of 750 conversations/.test(await late.says(late.p.locator('.rp-by').first())), 'and from how many of how many', await late.says(late.p.locator('.rp-by').first()))
-    ok(await late.says(late.p.locator('[data-unknown]')) === '14 conversations aren\'t in any report, so nothing from one side of your work gets into the other\'s. 2 were in spaces or on accounts of more than one side. Bridge AI can\'t be certain which side 12 are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.', 'how many are in neither side\'s, and why', await late.says(late.p.locator('[data-unknown]')))
+    ok(await late.says(late.p.locator('[data-unknown]')) === '14 conversations aren\'t in any report, so nothing from one side of your work gets into the other\'s. 2 were in spaces or on accounts of more than one side, or in a space put on another account since. Bridge AI can\'t be certain which side 12 are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI, while it was closed or before it noted every space.', 'how many are in neither side\'s, and why', await late.says(late.p.locator('[data-unknown]')))
     await shot(late.p, `${tag}who-stopped`)
     // Delete This Record says what it can't reach.
     await late.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-insights-at', { detail: { section: 'record' } }))); await late.p.waitForTimeout(600)
@@ -300,6 +300,24 @@ await part('who writes it', async () => {
     ok(/An agent that wrote a report or took notes for one keeps its own log of that/.test(await late.says(late.dlg)), 'Delete This Record says an agent\'s own log of it stays', await late.says(late.dlg))
     await shot(late.p, `${tag}who-delete`)
     await late.ctx.close()
+    // Your spaces on other accounts than when it was written: what moves is said, and nothing goes by one press.
+    const TURNED = 'No space is on the account Work any more, so what was said in its spaces is part of this report now.'
+    const turn = (c) => changeAnswer(c, /\/api\/insights\/story(\?.*)?$/, (x) => ({ ...x, turned: TURNED, weekly: true, asked: true, error: { text: `${TURNED} Nothing was sent.`, at: new Date().toISOString(), code: 'moved', alone: true } }))
+    for (const phone of [false, true]) {
+      const c = await open(kit, { phone, change: turn })
+      await c.go()
+      const row = c.p.locator('[data-turned]')
+      await visible(row)
+      ok(await c.says(row) === `What goes into this report has changed ${TURNED} It isn't brought up to date by itself until you've looked at it and written it again. Look Again…` && await c.p.locator('.rp-write[role="alert"]').count() === 1, `${phone ? 'phone: ' : ''}spaces put on other accounts since: what moves, said once, and that each week waits`, await c.says(row))
+      await shot(c.p, `${tag}who-turned${phone ? '-phone' : ''}`)
+      if (phone) { const f = await phoneFaults(c.p, '.rp'); ok(!Object.keys(f).length, 'phone: it fits, with whole targets', f) }
+      else {
+        await c.press(row.locator('[data-write="look-again"]'))
+        await visible(c.dlg.locator('[data-goes]'))
+        ok(await c.dlg.locator('[data-write="go"]').count() === 1, 'and what goes now is shown before it\'s written', await c.says(c.dlg))
+      }
+      await c.ctx.close()
+    }
     const m = await open(kit, { phone: true, change: (c) => changeAnswer(c, /\/api\/insights\/story\/plan/, () => ({ ok: false, why: 'missing', text: 'Harbor Local 8B isn\'t running on this computer, so nothing was sent.', model: 'Harbor Local 8B', what: 'writes', who: LOCAL, reads: 5, of: 5, can: [] })) })
     await m.go()
     await visible(m.p.locator('[data-missing]'))

@@ -65,9 +65,10 @@ export const ours = (text) => /^\s*\[Bridge AI handover from /.test(String(text 
 const TASK = /\?$|^(?:ok|okay|thanks|yes|no)[.!,]?$/i
 export function said(f, t, text) {
   const words = String(text).split(/\s+/).length
-  if (!Number.isFinite(t) || words > 120 || ours(text) || /```|^\s*[[{<]/.test(text)) return
+  // (Only from a short message in one part: a longer one may have been pasted.)
+  if (!Number.isFinite(t) || words > 120 || !allTyped(text) || ours(text) || /```|^\s*[[{<]/.test(text)) return
   const mark = markOf(text)
-  for (const raw of ownWords(text).replace(/\r?\n/g, '\n').replace(INVISIBLE, '').split(/(?<=[.!?])\s+|\n+/)) {
+  for (const raw of String(text).replace(/\r\n?/g, '\n').replace(INVISIBLE, '').split(/(?<=[.!?])\s+|\n+/)) {
     const s = raw.replace(/^[-*•\d.)\s]+/, '').trim()
     const n = s.split(/\s+/).length
     if (n < 3 || n > 24 || s.length > 160 || !RULE.test(s) || TASK.test(s)) continue

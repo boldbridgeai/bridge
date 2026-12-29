@@ -99,7 +99,7 @@ export function why(sentence, g, given, { counts = [], loose = false } = {}) {
   if (mixedUp(sentence)) return 'letters'
   if (TONE.test(sentence)) return 'tone'
   if (personal(sentence)) return 'personal'
-  if (!given.note && tellsTo(sentence, { agents: loose, file: FILE })) return 'asks'
+  if (!given.note && tellsTo(sentence, { agents: loose })) return 'asks'
   if (namesSomeone(sentence.replace(FILE, ' it '), { people: given.people, fine: given.fine })) return 'person'
   if (!loose && SHIPPED.test(sentence) && !g.merged) return 'shipped'
   const quoted = [...sentence.matchAll(/["“]([^"”]+)["”]/g)].map((m) => m[1])
@@ -210,7 +210,7 @@ export async function checked(answer, given) {
   }
   const title = (s, g, n = 90) => { const x = clip(tidy(s), n).replace(/\.$/, ''); if (!x) return drop('empty'); const no = why(x, g, given); return no ? drop(no) : x }
   // (One with an address, a command, something to install or delete, or that asks for a password goes whole.)
-  const tells = (agents, ...xs) => xs.some((x) => x && tellsTo(x, { agents, file: FILE })) && (drop('asks'), true)
+  const tells = (agents, ...xs) => xs.some((x) => x && tellsTo(x, { agents })) && (drop('asks'), true)
   const cited = new Set()
   const use = (ids) => { ids.forEach((id) => cited.add(id)); return ids }
 

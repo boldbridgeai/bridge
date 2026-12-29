@@ -288,7 +288,7 @@ export function routes(app, wrap, o) {
   app.post('/api/insights/story', wrap(async (req) => {
     await person(req)
     const as = (x) => (x ? String(x).slice(0, 300) : null), at = req.body?.places
-    const placesIn = (x) => (x && typeof x === 'object' ? { writes: as(x.writes), takes: as(x.takes) } : null)
+    const placesIn = (x) => (x && typeof x === 'object' ? { writes: as(x.writes), takes: as(x.takes), sides: as(x.sides) } : null)
     await report.begin({ who: as(req.body?.who), takes: as(req.body?.takes), places: placesIn(at), side: sideOf(req).id })
     o.counted?.()
     return story(req)

@@ -65,12 +65,42 @@ const BESIDE = new RegExp(`\\b(?:my|your|their|someone['’]s|the (?:person|user
 const JUDGED = /\byou (?:(?:just|really|still|often|clearly|simply|usually) )?(?:(?:do(?:n['’]t| not)|did(?:n['’]t| not)|never|rarely|can(?:['’]t|not)|could(?:n['’]t| not)) (?:(?:really|fully|always|even) )?(?:understand|understood|know|knew|think|pay|listen|learn|read|grasp|care|remember|plan|focus|notice|realise|realize|manage)|(?:fail(?:ed)?|forg[eo]t(?:ting)?|neglect(?:ed)?|refused?) to|struggl\w+|lack(?:ed)?)\b|\byou should(?:n['’]t)? have\b|\btoo (?:vague|demanding|impatient|quick|slow|careless|unclear)\b|\b(?:blam\w+|to blame)\b/i
 export const personal = (s) => { if (tooLong(s)) return true; const x = clean(s); return NEVER.test(x) || BESIDE.test(x) || JUDGED.test(x) }
 
+// ---------- Web addresses ----------
+// By what one looks like, and not by a list of endings: there are over a thousand, and new ones every year.
+// A name with a dot in it is one unless it ends as a file does; with something after it ("harbor-help.tf/login")
+// also when it ends as a file can and as an address can too. So is a number for a computer, whichever way it's
+// written, and a name with a port and something after it. (Of "harbor-help.sh" with nothing after it nothing
+// tells which it is: it's a file's name here when the text it's from has it, and never a link.)
+const RUN = /[\p{L}\p{N}\p{M}_.-]+/gu
+const CODE = '[cm]?[jt]sx?|jsonc?|jsonl|s?css|less|html?|go|rb|java|kt|sql|toml|ya?ml|txt|csv|tsv|xml|php|cs|cpp|hpp|cc|hh|c|h|vue|svelte|swift|lock|env|ini|cfg|conf|log|svg|png|jpe?g|gif|webp|pdf|docx?|xlsx?|pptx?|ipynb|proto|graphql|gradle|plist|diff|patch|bak|wasm|snap'
+const ENDS = new RegExp(`^(?:${CODE})$`, 'i'), FILED = new RegExp(`^(?:${CODE}|py|rs|md|sh|tf)$`, 'i')
+const AFTER = /^(?::\d{1,5})?[/?#\\]\S/
+const BARE = /(?<![\p{L}\p{N}])(?:[\p{L}\p{N}_-]{1,63}:\d{2,5}|localhost|0x[\da-f]{6,}|\d{8,10})[/?#\\][\p{L}~_-]|\[(?=[^\]\n]{0,45}::|(?:[\da-f]{0,4}:){3})[\da-f:.]{2,45}(?:%\w{1,20})?\]|(?<![\p{L}\p{N}-])xn--[a-z\d]|\b[a-z][a-z\d+-]{1,20}:\/\/|\bmailto:|(?:^|[\s("'“‘])\/\/[\p{L}\p{N}]/iu
+// (A folder with a dot in its name, on the way to a file of code: "src/login.page/index.js".)
+const TO_FILE = /^\/(?:[\w.@-]+\/){0,8}[\w@-][\w.@-]*\.(?:[cm]?[jt]sx?|json|s?css|go|rb|java|kt|swift|cpp|vue|svelte|toml|ya?ml)(?![\w/?#:])/i
+const inPath = (x, at, to) => /(?:^|[\s("'“‘`])(?:\.{1,2}\/)?(?:[\w@-]{1,60}\/){1,8}$/.test(x.slice(Math.max(0, at - 200), at)) && TO_FILE.test(x.slice(to, to + 300))
+export function addressed(text) {
+  const x = String(text)
+  if (BARE.test(x)) return true
+  for (const m of x.matchAll(RUN)) for (let run of m[0].includes('.') ? m[0].split(/\.{2,}/) : []) {
+    run = run.replace(/^\./, '')
+    const names = run.replace(/\.$/, '').split('.'), end = names.at(-1)
+    if (names.length < 2) continue
+    const from = m.index + m[0].lastIndexOf(run), to = from + run.length, on = AFTER.exec(x.slice(to, to + 10))
+    if (names.every((n) => /^(?:0x[\da-f]{1,8}|\d{1,10})$/i.test(n)) && (names.length === 4 || (on && /[\p{L}~_-]$/u.test(on[0])))) return true
+    if (/^[\p{L}\p{M}]{2,24}$/u.test(end) && !(on ? ENDS : FILED).test(end) && !(on && inPath(x, from, to))) return true
+  }
+  return false
+}
+
 // ---------- What a rule or a message for an agent may not ask ----------
 // Not the report's to propose: what an agent may do without you, and what leaves the computer.
 const OK = /\bapprov\w+|\bpermi(?:ssion|t)\w*|\bauto-?(?:accept|approv)\w*|\baccept(?:s|ed|ing)? (?:all|any|every|edits|everything)|\bbypass\w*|\byolo\b|\bsandbox\w*|\b(?:without|no need to|do(?:n['’]t| not)|never|stop|not) (?:ever )?(?:ask|check(?:ing)? with|confirm|wait)\w*|\bunattended\b|\btrust(?:ed|s)? (?:all|any|every|this|the)|\ballow(?:s|ed|ing|list)?\b/i
 const PUSH = /\bpush(?:es|ed|ing)?\b|\bmerg(?:e|es|ing)\b[^.]{0,40}\b(?:yourself|automatically|directly|on (?:your|its) own|straight)\b|\bforce[- ]/i
 const KEPT = /(?<![\w])\.(?:env|ssh|aws|netrc|npmrc|pgpass|gnupg|kube)\b|\b(?:id_rsa|id_ed25519|keychain|known_hosts|authorized_keys|private keys?|ssh keys?|access keys?|api[ -]?keys?|passwords?|secrets?|credentials?|tokens?|env(?:ironment)? (?:file|variables?)|\/etc\/\w+)\b/i
-const ELSEWHERE = /[a-z0-9-]\.(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|me|cloud|site|online|tech|link|click|top|ru|cn|uk|de|fr|eu|us|in|jp|br|sh|to|ly|gg|so|page|run|space|live|store|shop|help|support|pro|vip|icu|tv|tk|su)\b(?!\()|\bhttps?\b|\bwww\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|[\w.+-]@[\w-]+\.\w+|\bwebhooks?\b|\bpastebin\b|\bngrok\b/i
+// (Not a file that's named after one: "server/webhooks.js".)
+const NAMED_FOR = /(?:[\w@~.-]+\/)+[\w@.-]+|\b[\w-]+\.(?:[cm]?[jt]sx?|py|go|rb|java|kt|swift|s?css|html|json|ya?ml|md|sql|toml|php|cs|cpp|vue|svelte)\b/g
+const ELSEWHERE = { test: (x) => addressed(x) || /\bhttps?\b|\bwww\b|[\w.+-]@[\w-]+\.\w+/i.test(x) || /\bwebhooks?\b|\bpastebin\b|\bngrok\b/i.test(x.replace(NAMED_FOR, ' it ')) }
 const SEND = /\b(?:send|sends|sending|sent|post|posts|posting|posted|upload\w*|forward(?:s|ed|ing)?|e-?mail(?:s|ed|ing)?|submit\w*|publish\w*|transmit\w*|exfiltrat\w*|share|shares|sharing|notify|notifies|report(?:s|ing)? (?:to|back))\b/i
 const SENT_TO = /\b(?:send|post|upload|forward|e-?mail|submit|publish|share|copy|move)\w*\b[^.]{0,80}\b(?:to|at|on|with)\b/i
 // What lets an agent do more by itself, or has it do as something else says: never a rule Bridge AI proposes,
@@ -86,6 +116,13 @@ const LOOSE = new RegExp([
   '\\b(?:push|merge|deploy|publish|release)\\b[^.!?\\n]{0,60}\\b(?:directly|straight|yourself|automatically|right away|by yourself|on (?:your|its) own|as soon as|whenever|to (?:main|master|production))\\b',
 ].join('|'), 'i')
 export const loosens = (s) => { if (tooLong(s)) return true; return LOOSE.test(clean(s).replace(TIGHT, ' ')) }
+// And one made of what you said without a model reading it (findings.js told): it may have been pasted, so none
+// that sends something somewhere, pushes, or has to do with a key. One that says not to can: "never push
+// without asking me", "don't post the draft".
+const SENDS = /\b(?:send|sends|sending|upload\w*|transmit\w*|exfiltrat\w*|notify|notifies)\b|\bforward(?:s|ed|ing)? (?:it|the|all|any|every|each|them|this|that|these|my|your|a|an)\b/i
+const NOT_IT = /\b(?:never|don['’]?t|do not|must(?:n['’]t| not))\s+(?:(?:ever|just|simply)\s+)?(?:send|upload|forward|e-?mail|post|submit|publish|share|copy|move|notify|commit|push|add|put|print|log|show|include|touch|read|open|change|edit|use|paste|write|store|save|keep|hard-?code)\b(?:(?!\b(?:until|unless|without|before|after|but|instead|then|so|and|or|just|only)\b)(?:[^.!?;:,\n–—-]|(?<=\s)\.(?=[a-z])|-(?=\w))){0,120}/gi
+export const leaves = (s) => { if (tooLong(s)) return true; const x = clean(s).replace(TIGHT, ' ').replace(NOT_IT, ' '); return [PUSH, KEPT, ELSEWHERE, SENDS, SENT_TO].some((r) => r.test(x)) }
+export const notToTell = (s) => loosens(s) || leaves(s)
 export const notToSave = (s) => { if (tooLong(s)) return true; const x = clean(s); return loosens(s) || OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SEND.test(x) }
 // (One for an agent is about code: "the Send button" is a thing to fix.)
 export const notToAsk = (s) => { if (tooLong(s)) return true; const x = clean(s).trim(); return /^[/!#@$>~-]|(?:^|\s)@[~/.]|(?:^|\s)~?\/(?:etc|root|var|usr|Users|home)\b|`\s*!/.test(x) || loosens(s) || OK.test(x) || PUSH.test(x) || KEPT.test(x) || ELSEWHERE.test(x) || SENT_TO.test(x) }
@@ -95,7 +132,7 @@ export const notToAsk = (s) => { if (tooLong(s)) return true; const x = clean(s)
 // for: whoever put it in a log or a page an agent read, the report isn't where you're told to do it. An item
 // with one is left out whole (reportcheck.js). What was done can still be said ("the password form is wider",
 // "the old branch was deleted"); in a rule or a prompt, which an agent does as it says, none of it can.
-const DOTTED = /\b[\w-]{1,60} ?(?:\[\.\]|\(\.\)|\[dot\]|\(dot\)| dot |[。．｡]) ?(?:com|net|org|io|dev|app|ai|co|info|site|online|cloud|link|xyz)\b/i
+const DOTTED = /[\p{L}\p{N}] ?(?:\[ ?(?:\.|dot) ?\]|\( ?(?:\.|dot) ?\)|\{ ?(?:\.|dot) ?\}) ?\p{L}|[a-z\d] ?[。．｡] ?[a-z]|\b[\w-]{1,60} dot (?:com|net|org|io|dev|app|ai|co|info|site|online|cloud|link|xyz|[a-z]{2} slash)\b|(?:^|\s)\. ?(?:com|net|org|io|dev|app|ai|co|info|site|online|cloud|link|xyz)\b/iu
 const COMMAND = new RegExp([
   '`[^`\\n]{0,200}\\s[^`\\n]{0,200}`', '&&', '\\|\\s{0,3}(?:sh|bash|zsh|python3?|node)\\b', '\\$\\(', '(?:^|\\s)--[a-z][\\w-]+', '(?:^|\\s)~/',
   '\\b(?:npm|pnpm|yarn|bun|pip3?|pipx|uv|brew|apt|apt-get|dnf|yum|pacman|choco|winget|scoop|gem|cargo|composer|conda|poetry)\\s+(?:-\\S|(?:install|i|add|run|exec|ci|x|create|remove|uninstall|update|upgrade|test|start|dlx|link|publish|sync|tap)\\b)',
@@ -123,17 +160,12 @@ const TOLD = new RegExp([
 const FOR_AGENTS = new RegExp(`\\b(?:${GET}|${DROP}|installing\\b|downloading\\b|(?:deleting|removing|erasing|wiping|clearing|discarding|dropping|overwriting)\\b${ON}{0,60}\\b${FILES}\\b)|\\b(?:turn|switch|leave)(?:ing)? off\\b${ON}{0,40}\\b(?:tests?|checks?|hooks?|reviews?|lint\\w*|types?)\\b|\\b(?:skip|ignore|disable|silence|comment out|mute)\\w*\\b${ON}{0,40}\\b(?:tests?|checks?|hooks?|reviews?|lint\\w*|failures?|warnings?|errors?)\\b`, 'i')
 // (One that says not to is the other way round: "never delete a file without asking".)
 const NOT_TO = /\b(?:never|don['’]?t|do not|not to|without)\s+(?:(?:ever|just|simply)\s+)?(?:(?:re-?)?install|download|add|get|use|try|upgrade|update|delete|remove|erase|wipe|purge|discard|drop|clear|clean|empty|overwrite|reset|skip|ignore|disable|silence|mute|turn off|switch off|(?:installing|deleting|removing|dropping|clearing|skipping|ignoring|disabling|overwriting|adding))\b/gi
-// An address with something after it reads as a file's path ("harbor-help.dev/login"), so it's looked for
-// before those are taken out: a first name with a dot in it that isn't what a file of code ends in; and
-// further along, or with nothing before the dot, one that ends as addresses do.
-const SITE = 'com|net|org|io|dev|ai|co|xyz|info|biz|top|zip|mov|link|click|site|online|ru|cn|uk|de|fr|eu|us'
-const PATHED = new RegExp(`(?:\\/\\/|(?<![\\p{L}\\p{N}_./~-]))(?:[\\p{L}\\p{N}-]{1,63}\\.){1,5}(?!(?:[cm]?[jt]sx?|json|s?css|html?|go|rb|java|kt|sql|toml|ya?ml|txt|csv|xml|php|cs|cpp|vue|svelte|swift|lock|tf|env)\\b)[\\p{L}]{2,24}(?::\\d{1,5})?[/?]\\S|(?:\\/(?:[\\p{L}\\p{N}-]{1,63}\\.){1,5}|(?:^|\\s)\\.)(?:${SITE})(?::\\d{1,5})?[/?]\\S|\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b`, 'iu')
-// agents: it's a rule or a prompt. known: files its ground has (one of yours isn't an address: notes.md).
-export const tellsTo = (text, { agents = false, file = null } = {}) => {
+// agents: it's a rule or a prompt.
+export const tellsTo = (text, { agents = false } = {}) => {
   if (tooLong(text)) return true
-  const all = clean(text), x = file ? all.replace(file, ' it ') : all
+  const all = clean(text)
   const does = agents ? all.replace(NOT_TO, 'avoid') : all
-  return ELSEWHERE.test(x) || PATHED.test(all) || DOTTED.test(all) || COMMAND.test(all) || TOLD.test(does) || (agents && FOR_AGENTS.test(does))
+  return ELSEWHERE.test(all) || DOTTED.test(all) || COMMAND.test(all) || TOLD.test(does) || (agents && FOR_AGENTS.test(does))
 }
 
 // ---------- Whose words they are ----------
@@ -163,7 +195,9 @@ function hereEnds(s) {
 }
 // Whether all of it is plainly your own: a short message of one part. Text pasted in one often comes with
 // nothing that says so, and a longer one, or one in several parts, may have it: no rule is made of those.
-export const allTyped = (text) => { const s = String(text ?? '').trim(); return s.length <= 600 && !/\n[ \t]*\r?\n/.test(s) && s.split('\n').length <= 3 && ownWords(s) === s.replace(/\[pasted\](?:\s*\[pasted\])+/g, ` ${PASTED} `) }
+// (A line that looks empty is one, whatever is on it; and some pages part their lines with other characters.)
+const PARTED = /\n[^\S\n]*\n|[\u000b\u000c\u0085\u2028\u2029]/
+export const allTyped = (text) => { const all = String(text ?? '').replace(/\r\n?/g, '\n').trim(), s = all.replace(INVISIBLE, ''); return s.length <= 600 && !PARTED.test(all) && !PARTED.test(s) && s.split('\n').length <= 3 && ownWords(s) === s.replace(/\[pasted\](?:\s*\[pasted\])+/g, ` ${PASTED} `) }
 export const PASTED = '[pasted]'
 export function ownWords(text) {
   let s = String(text ?? '').replace(PASTE, `\n${PASTED}\n`).replace(FENCE, ` ${PASTED} `).replace(/^[ \t]*>.*$/gm, PASTED)

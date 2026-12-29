@@ -835,18 +835,25 @@ It stays on your own computers unless you press one of these:
     report of their own, made on that account and no other, also when it's at its limit. A conversation is
     in one only when it's certain whose it is: by the account it ran on or, for an agent with one sign-in for
     all your spaces (Codex, often; Antigravity, Grok, one of your own), by every space it was ever in, when
-    Bridge AI has seen it from its beginning. One that was in spaces or on accounts of both, or that nothing
-    tells, is in neither, and the page says how many there are. Which spaces each conversation was in is kept
-    in `activity.json`, by their names, on your computer.
+    Bridge AI has seen it from its beginning to its end. One that was in spaces or on accounts of both, that
+    went on while Bridge AI was closed, or that nothing tells, is in neither, and the page says how many there
+    are. Which spaces each conversation was in, the accounts those were on then, and when Bridge AI wasn't
+    looking are kept in `activity.json`, by the spaces' names, on your computer.
+  - **When that changes.** Put a space on another account, and what was said in it before goes into no report,
+    and what's said there from then on into that account's. With no space left on an account of its own,
+    there's one report made from everything, on the account new agents start on. The page says what moves, and
+    nothing is sent, by your press or each week, until you've looked at it and written the report again.
   - **What's kept elsewhere.** The company behind the model has what it was given, under its own terms, and an
     agent keeps its own log of it, as with anything you ask it (Claude Code's are in `~/.claude`). Delete This
     Record doesn't delete those.
   - **By itself**, nothing is sent, unless you turn on Bring It Up to Date Each Week. That uses the same models
     as the last one. If it fails it's tried again after 1, 3 and 7 days, then not until you do it yourself.
   - What comes back is checked on your computer. A sentence that names a person Bridge AI knows of, or says
-    anything about someone's character, health, family, pay or work, isn't shown, nor a rule about approving,
-    pushing, keys or sending something somewhere, or that lets an agent do more without asking, nor anything with a web address, a command, something to
-    install or delete, or a password asked for.
+    anything about someone's character, health, family, pay or work, isn't shown, nor a rule that has an
+    agent push, send something somewhere or use a key, or that lets it do more without asking, nor anything
+    with what looks like a web address (a name with a dot in it that doesn't end as a file does), a command,
+    something to install or delete, or a password asked for. A name that could be a file's or an address, such
+    as `setup.sh`, is shown when it's in the conversation the point is from, and is never a link.
 
   Your minutes and weeks aren't in any of it.
 - **Share Your Week** (Share, in Overview) puts one of your own numbers on the picture only if you tick it.
