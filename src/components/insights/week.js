@@ -1,9 +1,20 @@
+import { useState } from 'react'
 import { locale, t, tx } from '../../i18n/index.js'
+import { usePersisted } from '../layout.jsx'
 
 // The week's recap as Insights, Home's tile and the share card say it (server/insights.js recapOf:
 // { last, now }, each { from, to, sessions, hours, projects, tools, top, daily, before }).
 
-export const PERIODS = [['now', tx('This week')], ['last', tx('Last week')], ['month', tx('30 days')]]
+// The days the numbers are of, in all three tabs: picked in one, it's the others' too.
+export const SPANS = [['7', tx('7 days')], ['30', tx('30 days')], ['90', tx('90 days')], ['365', tx('Year')]]
+let once = null // the days it's opened at for this visit: Monday's notification is about last week
+export const spanOnce = (v) => { once = v }
+export function useSpan() {
+  const [v, set] = usePersisted('cc-insights-range', '30')
+  const [now, setNow] = useState(once)
+  const is = now || String(v)
+  return [SPANS.some(([id]) => id === is) ? is : '30', (x) => { once = null; setNow(null); set(x) }]
+}
 // The week it opens at: last week on Monday and Tuesday (its recap is news then) or while this week
 // has nothing yet, else this week so far.
 export function defaultWeek(week, now = new Date()) {
@@ -25,3 +36,6 @@ export function range(w) {
 export const num = (n) => n.toLocaleString(locale())
 export const hrs = (h) => num(h >= 10 ? Math.round(h) : h)
 export const hours = (h) => t('{n} h', { n: hrs(h) })
+// What's done at the computer itself, or on a phone it keeps (server/insightsyou.js person): said where, in
+// place of a button that would be refused. (The app only where there is one.)
+export const notHere = (may, what) => (!may.keepFirst && !may.app ? t('{what} in Bridge AI on {computer} itself, or on a phone paired with it.', { what, computer: may.computer }) : may.keepFirst ? t('Keep this phone in Bridge AI on {computer} first. {what} here after that.', { computer: may.computer, what }) : t('{what} in the Bridge AI app on {computer}, or on a phone paired with it.', { what, computer: may.computer }))

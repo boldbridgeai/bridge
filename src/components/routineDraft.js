@@ -2,6 +2,7 @@
 // dialog, filled in from it (App.jsx shows it). From a message in an agent's chat or the Chief of
 // Staff's, History › Commands and a suggestion. Small, so the chat needn't load Routines to offer it.
 import { toText } from '../../shared/schedule.js'
+import { t } from '../i18n/index.js'
 
 // A folder to show (the routine keeps it whole: this page doesn't know where home is on the
 // computer that runs it): its last two parts, with that computer's own separator (C:\…\code\shop
@@ -40,4 +41,22 @@ export function fromMessage(agent, text, at) {
   // Any model (a chat) has no agent of its own to start: your default agent then.
   const kind = chief || ['chat', 'shell'].includes(agent?.kind) ? '' : agent?.kind || ''
   return { name: nameFrom(words), command: words, to: chief ? 'chief' : 'agent', cwd: chief ? '' : agent?.worktree?.repo || agent?.cwd || '~/', kind, workspace: chief ? '' : agent?.workspace || '', schedule: scheduleNear(at) }
+}
+
+// One for tonight (Insights: the nights an agent worked on): at the time of day those began (minutes since
+// midnight, to the half hour), or in a little while when that's past, and each week from then on, which
+// note says beside the times. like: what they were asked, said under the box you write this one in (last).
+export function forTonight({ cwd, begun, like = [], now = new Date() }) {
+  const soon = new Date(now.getTime() + 10 * 60000)
+  const at = new Date(now)
+  at.setHours(0, Math.round(begun / 30) * 30, 0, 0)
+  if (begun < 5 * 60 && now.getHours() >= 5) at.setDate(at.getDate() + 1) // (after midnight: tonight's, not this morning's)
+  if (at < soon) { at.setTime(soon.getTime()); at.setMinutes(at.getMinutes() < 30 ? 30 : 60, 0, 0) }
+  const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  return {
+    name: t('Overnight work'), command: '', to: 'agent', cwd: cwd || '~/', kind: '', schedule: toText({ every: 'week', days: [at.getDay()], at: time }),
+    hint: t('One piece of work with a clear end, that it can check by itself.'),
+    last: like.length > 1 ? t('Last times: “{a}” and “{b}”', { a: like[0], b: like[1] }) : like.length ? t('Last time: “{text}”', { text: like[0] }) : null,
+    note: t('If it has to ask you something in the night, it waits for you. It runs again each week at this time, until you pause it or take it out.'),
+  }
 }

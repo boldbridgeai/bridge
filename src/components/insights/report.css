@@ -1,0 +1,148 @@
+/* Insights › Overview's report (Report.jsx): read from top to bottom, so it's set as a page is: one large
+   line, the four parts at a glance on the only panel it has, then sections with room between them. */
+.rp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 52px; min-width: 0; padding-bottom: 24px; }
+.rp :is(h1, h2, h3, p, ul, blockquote) { margin: 0; }
+.rp ul { list-style: none; padding: 0; }
+.rp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-bottom: -28px; }
+.rp-head:not(:has(~ .rp-glance)) { margin-bottom: -8px; }
+.rp-head h1 { font-size: 28px; line-height: 1.2; font-weight: 650; letter-spacing: -.022em; }
+.rp-by { margin-top: 6px !important; font-size: 13.5px; line-height: 1.55; color: var(--ink-3); max-width: 78ch; text-wrap: pretty; }
+.rp-by .link-btn { font-size: inherit; white-space: nowrap; }
+.rp-end { flex: none; display: flex; align-items: center; gap: 4px; padding-top: 3px; }
+.rp > .in-kept { margin: -8px 0 -28px; }
+
+.rp-glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 44px; padding: 26px 30px 28px; border-radius: 18px; background: var(--pane-2); }
+.rp-glance[data-n="3"] > :last-child { grid-column: 1 / -1; }
+.rp-head:not(:has(~ .rp-glance)):has(+ .rp-write) { margin-bottom: -28px; } .rp-write:not(:has(+ .rp-glance)) { margin-bottom: -10px; }
+.rp-glance[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
+.rp-glance > div { display: grid; align-content: start; justify-items: start; gap: 7px; min-width: 0; }
+.rp-glance h2 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; color: var(--ink); }
+.rp-glance h2 svg { flex: none; color: var(--accent); }
+.rp-glance p { font-size: 14.5px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty; overflow-wrap: anywhere; max-width: 68ch; }
+.rp .rp-then { display: inline-flex; text-decoration: none; align-items: center; gap: 4px; font-size: 13px; }
+.rp .rp-then:hover { text-decoration: underline; }
+.rp-then svg { flex: none; }
+
+.rp-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; scroll-margin-top: 18px; }
+.rp-sec > header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line-2); }
+.rp-sec > header h2 { font-size: 20px; line-height: 1.25; font-weight: 650; letter-spacing: -.014em; }
+.rp-sec > header .link-btn { font-size: 13px; }
+.rp-sec h3 { font-size: 15.5px; line-height: 1.38; font-weight: 640; letter-spacing: -.004em; text-wrap: pretty; overflow-wrap: anywhere; }
+.rp-sec p { font-size: 14px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.rp-small, .rp-sec p.rp-small { font-size: 12.5px; line-height: 1.45; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.rp-open { display: inline-flex; align-items: center; gap: 5px; justify-self: start; text-align: left; }
+.rp-open:hover { color: var(--accent); }
+.rp-open svg { transition: transform .15s; }
+.rp-open[aria-expanded="true"] svg { transform: rotate(90deg); }
+
+/* Having it written: the offer, how far it's got, or why it couldn't be, on a row of its own (Write.jsx). */
+.rp-write { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 28px; padding: 16px 20px; border: 1px solid var(--line-2); border-radius: 14px; margin-bottom: -24px; }
+.rp-write[data-each] { margin: 0; }
+.rp-write > div { flex: 1 1 320px; display: grid; gap: 4px; min-width: 0; }
+.rp-write b { font-size: 14.5px; line-height: 1.45; font-weight: 600; text-wrap: pretty; }
+.rp-write p { font-size: 13px; line-height: 1.5; color: var(--ink-3); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.rp-write > :is(.btn, .rp-acts) { flex: none; }
+.rp-bar { display: block; height: 4px; margin: 5px 0 3px; border-radius: 2px; background: var(--pane-3); overflow: hidden; }
+.rp-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .5s ease; }
+@media (prefers-reduced-motion: reduce) { .rp-bar i { transition: none; } }
+.rp-new { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+div.rp-by > span { display: block; } div.rp-by > .rp-new { display: flex; }
+.rp-saved { display: flex; align-items: center; gap: 6px; } .rp-saved svg { flex: none; color: var(--good); }
+.rp-ask { gap: 14px; }
+.rp-ask p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); overflow-wrap: anywhere; }
+.rp-who { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; }
+.rp-goes { display: grid; gap: 10px; transition: opacity .15s; } .rp-goes[aria-busy] { opacity: .5; }
+.rp-old { gap: 14px; max-height: 60vh; overflow-y: auto; }
+.rp-old h3 { margin: 0 0 6px; font-size: 13.5px; } .rp-old ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); } .rp-old b { color: var(--ink); }
+
+/* What you worked on: a name, what got done, and how much of it there was. */
+.rp-areas { display: grid; gap: 26px; }
+.rp-areas li { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 4px 44px; align-items: start; }
+.rp-areas h3, .rp-areas p { grid-column: 1; }
+.rp-areas p { max-width: 68ch; }
+.rp-areas .rp-share { grid-column: 2; grid-row: 1; align-self: center; height: 6px; border-radius: 3px; background: var(--pane-3); overflow: hidden; }
+.rp-share i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--in-agents); }
+.rp-areas .rp-small { grid-column: 2; grid-row: 2; }
+.rp-areas li:not(:has(.rp-share)) .rp-small { grid-row: 1; padding-top: 3px; }
+.rp-areas .rp-cites { grid-column: 1 / -1; }
+
+.rp-well { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 24px 40px; }
+.rp-well li { display: grid; gap: 6px; align-content: start; }
+
+/* Where things go wrong: what happens and what was said, and beside it what shows it. */
+.rp-wrong { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 52px; align-items: start; min-width: 0; }
+.rp-wrong + .rp-wrong { padding-top: 26px; margin-top: 6px; border-top: 1px solid var(--line); }
+.rp-wrong > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; min-width: 0; align-content: start; justify-items: start; }
+.rp-wrong > .rp-shows { justify-items: stretch; }
+.rp-examples, .rp-cites { display: grid; gap: 8px; width: 100%; min-width: 0; }
+.rp-examples { margin: 4px 0; }
+.rp-cite { display: grid; gap: 4px; width: 100%; min-width: 0; padding: 2px 0 2px 14px; text-align: left; border-left: 2px solid var(--in-rest); border-radius: 0 6px 6px 0; }
+.rp-cite:hover { background: var(--pane-2); border-left-color: var(--accent); }
+.rp-cite q { font-size: 14px; line-height: 1.5; color: var(--ink); quotes: '“' '”'; overflow-wrap: anywhere; }
+.rp-from { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12.5px; color: var(--ink-3); }
+.rp-from > :is(svg, img, i) { flex: none; }
+.rp-from > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-from time { flex: none; }
+.rp-from time::before { content: '· '; }
+
+/* What to do about it: rows with one button, and the prompts in full. */
+.rp-rows { display: grid; }
+.rp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 32px; padding: 16px 0; border-top: 1px solid var(--line); }
+.rp-row:first-child { border-top: 0; padding-top: 0; }
+.rp-row:last-child { padding-bottom: 0; }
+.rp-row > div { display: grid; gap: 4px; min-width: 0; }
+.rp-row b { font-size: 15px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; }
+.rp-row p { max-width: 74ch; }
+.rp-source { display: grid; gap: 6px; margin-top: 8px; }
+.rp-by + .rp-by { margin-top: 2px !important; }
+.rp-side.in-pick { padding: 0; max-width: none; } .rp-side .ch-btn { max-width: 190px; } .rp-side .ch-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-side .menu { max-width: min(320px, calc(100vw - 32px)); } .rp-side .menu-item { height: auto; min-height: 30px; padding-block: 6px; white-space: normal; overflow-wrap: anywhere; } .ip.phone .rp-side .menu-item { height: auto; min-height: 44px; }
+.rp-row:has(.fd-rule) { grid-template-columns: minmax(0, 1fr); }
+.rp .btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; white-space: nowrap; }
+.rp-prompts { display: grid; gap: 28px; }
+.rp-prompt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.rp-prompt header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
+.rp-prompt blockquote { padding: 14px 18px; border-radius: 12px; background: var(--pane-2); font-size: 14px; line-height: 1.6; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.rp-prompt h3 { min-width: 0; } .rp-prompt header .rp-then { margin-left: auto; }
+.rp-fold { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 40px; text-align: left; font: inherit; color: inherit; overflow-wrap: anywhere; }
+.rp-fold svg { flex: none; color: var(--ink-3); transition: transform .15s; } .rp-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.rp-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.rp-later { font-size: 14.5px; line-height: 1.6; color: var(--ink-3); max-width: 68ch; }
+/* From Your Meetings: the findings Meetings opens on, without what shows each. */
+.rp .fds.plain { gap: 22px; }
+.rp .fd.plain { grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; }
+.rp .fd.plain .fd-says { gap: 6px; }
+.rp .fd.plain h3 { font-size: 15.5px; line-height: 1.38; font-weight: 640; letter-spacing: -.004em; }
+
+@container insights (max-width: 760px) {
+  .rp { gap: 42px; }
+  .rp-glance { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 22px; }
+  .rp-wrong { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .rp-wrong > div { display: contents; }
+  .rp-wrong .rp-acts { order: 2; justify-self: start; }
+  .rp-areas li { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .rp-areas :is(.rp-share, .rp-small) { grid-column: 1; grid-row: auto !important; }
+  .rp-areas .rp-share { order: 2; width: 100%; height: 4px; align-self: auto; margin-top: 4px; }
+  .rp-areas .rp-small { order: 3; padding-top: 0; }
+  .rp-areas .rp-cites { order: 4; }
+}
+.ip.phone .rp { gap: 38px; }
+.ip.phone .rp-head { margin-bottom: -18px; }
+.ip.phone .rp-head h1 { font-size: 24px; }
+/* (With an account to pick: that and the buttons over the title, so the lines under it have the page's width.) */
+.ip.phone .rp-head:has(.rp-side) { flex-direction: column-reverse; align-items: stretch; gap: 14px; }
+.ip.phone .rp-head:has(.rp-side) .rp-end > .rp-side { margin: 0 auto 0 0; } .ip.phone .rp-side .ch-btn { max-width: min(230px, 60vw); }
+.ip.phone .rp-side .menu { left: 0; right: auto; }
+.ip.phone .rp-head .in-share-btn { font-size: 0; gap: 0; min-width: 40px; justify-content: center; }
+.ip.phone .rp-glance { padding: 18px 16px; border-radius: 16px; }
+.ip.phone .rp-glance p { font-size: 15px; }
+.ip.phone .rp-sec p, .ip.phone .rp-prompt blockquote, .ip.phone .rp-cite q { font-size: 14.5px; }
+.ip.phone .rp-row { grid-template-columns: minmax(0, 1fr); }
+.ip.phone .rp-row > .btn { justify-self: start; }
+.ip.phone .rp-prompts { gap: 0; } .ip.phone .rp-prompt { padding: 6px 0; border-top: 1px solid var(--line); } .ip.phone .rp-prompt:first-child { border-top: 0; padding-top: 0; } .ip.phone .rp-prompt[data-open] { padding-bottom: 16px; }
+.ip.phone .rp-prompt h3 { flex: 1 0 100%; } .ip.phone .rp-write { padding: 14px 16px; margin-bottom: -14px; } .ip.phone .rp-write + .rp-sec { margin-top: 4px; }
+/* (A dialog is on the body, outside the phone's page.) */
+@media (max-width: 760px) { .rp-ask :is(.btn, .ms-btn) { min-height: 44px; } }
+.ip.phone .rp-write > .btn { flex: 1 1 100%; justify-content: center; }
+.ip.phone .rp-cite, .ip.phone .rp-open { min-height: 40px; }
+.ip.phone .rp .btn { height: 40px; }

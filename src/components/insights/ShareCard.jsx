@@ -4,6 +4,7 @@ import Icon from '../Icon.jsx'
 import { t, locale } from '../../i18n/index.js'
 import { add as count } from '../../counts.js'
 import { download } from '../../download.js'
+import { contrast, longHex, toward, validHex } from '../../colors.js'
 import { canShareOut, shareOut, shareFile } from '../../share/out.js'
 import { range, hours, num } from './week.js'
 import { time } from './charts.jsx'
@@ -48,7 +49,10 @@ export function cardWords(week, which, picked = [], { meetings = false, extras =
 export const altOf = (w) => [w.title, w.range, ...w.numbers.map((x) => x.join(' ')), ...w.tools.map((x) => `${x.name} ${hours(x.hours)}`), ...w.projects.map((x) => `${x.name} ${hours(x.hours)}`), w.foot].join('. ')
 
 const FONT = '"Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
-const C = { bg: '#0f1218', panel: '#171b23', ink: '#f2f4f8', ink2: '#b4bccb', ink3: '#7f889a', bar: '#6e99f2', track: '#252b36' }
+const C = { bg: '#0f1218', ink: '#f2f4f8', ink2: '#b4bccb', ink3: '#7f889a', bar: '#6e99f2', track: '#252b36' }
+// The bars are in your accent, lighter where it wouldn't show on the picture's dark ground.
+export const barOf = (accent) => (validHex(accent) ? toward(longHex(accent), '#ffffff', (x) => contrast(x, C.track) >= 3) : C.bar)
+const accentNow = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
 const fit = (ctx, text, max) => {
   if (ctx.measureText(text).width <= max) return text
   let s = text
@@ -58,7 +62,7 @@ const fit = (ctx, text, max) => {
 const round = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h) }
 
 // Rows with a bar for each one's share of the hours, from y down.
-function bars(ctx, rows, x, y, width) {
+function bars(ctx, rows, x, y, width, fill) {
   const top = Math.max(...rows.map((r) => r.hours), 0.1)
   rows.forEach((r, i) => {
     const yy = y + i * 56
@@ -71,7 +75,7 @@ function bars(ctx, rows, x, y, width) {
     ctx.fillText(hours(r.hours), x + width, yy)
     ctx.fillStyle = C.track
     round(ctx, x, yy + 12, width, 10, 5); ctx.fill()
-    ctx.fillStyle = C.bar
+    ctx.fillStyle = fill
     round(ctx, x, yy + 12, Math.max(10, (r.hours / top) * width), 10, 5); ctx.fill()
   })
 }
@@ -109,14 +113,15 @@ export async function draw(w) {
   ctx.fillStyle = C.ink3
   ctx.font = `600 18px ${FONT}`
   ctx.fillText(t('By tool').toLocaleUpperCase(), 64, 352)
-  bars(ctx, w.tools, 64, 392, colW)
+  const fill = barOf(accentNow())
+  bars(ctx, w.tools, 64, 392, colW, fill)
   const rx = W - 64 - colW
   ctx.fillStyle = C.ink3
   ctx.font = `600 18px ${FONT}`
   ctx.textAlign = 'left'
   if (w.projects.length) {
     ctx.fillText(t('Projects').toLocaleUpperCase(), rx, 352)
-    bars(ctx, w.projects, rx, 392, colW)
+    bars(ctx, w.projects, rx, 392, colW, fill)
   } else {
     ctx.fillText(t('Each day').toLocaleUpperCase(), rx, 352)
     const top = Math.max(...w.daily, 0.1)
@@ -127,7 +132,7 @@ export async function draw(w) {
       const x = rx + i * (bw + gap)
       ctx.fillStyle = C.track
       round(ctx, x, 376, bw, 160, 8); ctx.fill()
-      if (bh) { ctx.fillStyle = C.bar; round(ctx, x, 376 + 160 - bh, bw, bh, 8); ctx.fill() }
+      if (bh) { ctx.fillStyle = fill; round(ctx, x, 376 + 160 - bh, bw, bh, 8); ctx.fill() }
       ctx.fillStyle = C.ink3
       ctx.font = `500 20px ${FONT}`
       ctx.textAlign = 'center'

@@ -139,7 +139,7 @@ try {
     ['POST', '/api/meetings/m1/chief', {}, 'anthropic', 'chief', 'a meeting\'s action items to the Chief of Staff'],
     ['POST', '/api/meetings/m1/handoff', {}, 'openai', 'meetings', 'action items placed by a model'],
     ['POST', '/api/files/insights/x1/ask', { model: 'openai:gpt-5' }, 'openai', 'files', 'AI Assist in a folder'],
-    ['POST', '/api/insights/run', { who: 'gpt' }, 'openai', 'insights', 'Insights written'],
+    ['POST', '/api/insights/story', { who: 'openai:gpt-5' }, 'openai', 'insights', 'Insights\' report written'],
     ['POST', '/api/consult', { who: 'gpt', via: 'api', prompt: 'What changed?' }, 'openai', null, 'a question put to a model'],
     ['POST', '/api/dictation/tidy', { text: 'so um what I said on the phone' }, 'openai', 'dictation', 'what you dictated, tidied by a model elsewhere'],
     ['POST', '/api/bots/assist', { text: 'A bot for hiring' }, 'openai', 'bot', 'AI Assist setting up a bot'],

@@ -63,7 +63,11 @@ const LEAN = { claude: ['--tools', '', '--strict-mcp-config', '--disable-slash-c
 const JOBS = new Set(['meetings', 'assist', 'board', 'dictation', 'voice-edit', 'insights', 'pr', 'studio', 'mail', 'files', 'tools', 'widgets'])
 export const isJob = (feature) => JOBS.has(feature)
 const leanRefused = new Set()
-const canLean = (kind, o) => !!o.lean && !!LEAN[kind] && !leanRefused.has(kind)
+// (o.onlyLean: so or not at all, for words that can have anything in them: Insights' report. Asked again
+// each time, as it may have been updated since.)
+const canLean = (kind, o) => (!!o.lean || !!o.onlyLean) && !!LEAN[kind] && (!!o.onlyLean || !leanRefused.has(kind))
+export const leanable = (kind) => !!LEAN[kind]
+const notLean = (kind) => Object.assign(new Error(LEAN[kind] ? `This version of ${adapter(kind).label} can't be run with its tools off, so nothing was given to it. Update ${adapter(kind).label}, or choose another model.` : `${adapter(kind).label} can't be run with its tools off`), { code: 'tools' })
 const refused = new Set()
 const argsFor = (kind, p, m, out, o = {}) => {
   const a = CLI[kind](p, m, out)
@@ -270,13 +274,13 @@ export async function oneShot(kind, prompt, model, extraEnv = {}, signal, o = {}
     }
   }
   const stays = accounts.supports(kind) ? accounts.staysOn(kind) : null
-  if (stays) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on ${stays} (${last.said}). This space stays on ${stays}, so no other account was used.`), { code: 'limit', said: last.said })
+  if (stays) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on ${stays} (${last.said}). ${o.stays || `This space stays on ${stays}`}, so no other account was used.`), { code: 'limit', said: last.said })
   if (ids.length > 1) throw Object.assign(new Error(`${adapter(kind).label} is at its usage limit on all ${ids.length} of your accounts (${last.said})`), { code: 'limit', said: last.said, saids })
   throw last
 }
 
 async function runOnce(kind, prompt, model, extraEnv = {}, signal, o = {}) {
-  if (o.noTools && !NO_TOOLS[kind]) throw Object.assign(new Error(`${adapter(kind).label} can't be run with its tools off`), { code: 'tools' })
+  if ((o.noTools && !NO_TOOLS[kind]) || (o.onlyLean && !LEAN[kind])) throw notLean(kind)
   const bin = (await installed()).find((a) => a.kind === kind)?.path
   if (!bin) throw new Error(`${adapter(kind).label} isn't installed`)
   const out = path.join(os.tmpdir(), `bridge-consult-${process.pid}-${Date.now()}.txt`)
@@ -298,7 +302,7 @@ async function runOnce(kind, prompt, model, extraEnv = {}, signal, o = {}) {
     })
   } finally { over() }
   const { err, stdout, stderr } = ran
-  if (err && lean && leanFlagRefused(String(stderr || ''))) { leanRefused.add(kind); fs.rmSync(out, { force: true }); return runOnce(kind, prompt, model, extraEnv, signal, o) }
+  if (err && lean && leanFlagRefused(String(stderr || ''))) { leanRefused.add(kind); fs.rmSync(out, { force: true }); if (o.onlyLean) throw notLean(kind); return runOnce(kind, prompt, model, extraEnv, signal, o) }
   if (err && asked && flagRefused(kind, String(stderr || ''))) { refused.add(kind); fs.rmSync(out, { force: true }); return runOnce(kind, prompt, model, extraEnv, signal, o) }
   let fromFile
   try { fromFile = fs.readFileSync(out, 'utf8'); fs.rmSync(out, { force: true }) } catch { /* none */ }

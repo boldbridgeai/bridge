@@ -2,13 +2,14 @@
 // that work, ask, finish and reply on a script (world.js), in made-up repos (repos.js). Plugged in
 // at src/standalone/serve.js; nothing leaves the page.
 import { version } from '../../package.json'
-import { HOME, CHIEF_DIR, makeRepos } from './repos.js'
+import { HOME, CHIEF_DIR, makeRepos, code } from './repos.js'
 import { SPACES, AGENTS, SHELLS, TAB_ORDER, FRESH, finishedNote, reply, chiefReply } from './world.js'
 import * as F from './feeds.js'
 import { screenOf, shell as shellScreen, COLS, ROWS } from './screens.js'
 import { editLines, gitDiff, count, undoHunk } from './diff.js'
 import { createClouds } from './clouds.js'
 import { makeHistory, digestOf, createInsights } from './meetinsights.js'
+import { createFindings } from './findings.js'
 import { createYou } from './you.js'
 import { demoCatalogue, demoModels } from './openmodels.js'
 import { ADAPTERS } from '../../shared/cloud/index.js'
@@ -1443,7 +1444,6 @@ export function createDemo({ everything = true } = {}) {
     Object.assign(r, { state: 'ok', note: null, lastLaunch: { at: iso(), paneId: a.paneId } })
     return { paneId: a.paneId }
   })
-  on('POST', '/insights/run', () => needs('Writing insights'))
   on('GET', '/insights', () => demoInsights())
   const you = createYou({ all })
   on('GET', '/insights/you', () => you.view())
@@ -1455,6 +1455,16 @@ export function createDemo({ everything = true } = {}) {
   on('POST', '/insights/you/focus/end', ({ body }) => you.end(body?.done === true))
   on('POST', '/insights/you/not-now', ({ body }) => you.notNow(String(body?.id || '')))
   on('POST', '/insights/you/remember', ({ body }) => you.remember(body))
+  const told = createFindings({ all, code, meetings: S.meetings })
+  on('GET', '/insights/story', () => told.story())
+  on('GET', '/insights/story/plan', () => told.plan())
+  on('POST', '/insights/story', () => needs('Having the report written'))
+  on('POST', '/insights/story/rule', ({ body }) => told.storyRule(body))
+  on('POST', '/insights/story/weekly', () => needs('Having the report written'))
+  on('GET', '/insights/findings', () => told.view())
+  on('POST', '/insights/findings/again', () => told.view())
+  on('POST', '/insights/findings/not-now', ({ body }) => told.notNow(body))
+  on('POST', '/insights/findings/rule', ({ body }) => told.rule(body))
   // Open Models: what the page shows; a download and Hugging Face need the app.
   on('GET', '/llm', () => demoModels())
   on('GET', '/llm/catalog', () => demoCatalogue())

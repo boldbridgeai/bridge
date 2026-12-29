@@ -286,7 +286,7 @@ export async function models({ fresh = false } = {}) {
   const lists = await Promise.all([
     ...Object.entries(MORE).filter(([, m]) => e[m.key]).map(([id, m]) => (m.fixed ? m.fixed.map((x) => ({ id: `${id}:${x}`, label: nameOf(x) || x, provider: m.label, via: 'key' })) : keyModels(id, e[m.key], { label: m.label, first: m.fallback?.[0] || null, short: m.fallback?.slice(1) || [] }))),
     awsReady() ? bedrockModels().then((l) => l.map((m) => ({ id: `bedrock:${m.id}`, label: m.label, provider: PROVIDER.bedrock, via: 'cloud' }))).catch(() => []) : [],
-    getJSON(`${OLLAMA()}/api/tags`, {}, 1200).then((j) => (j.models || []).filter(ollamaChats).map((m) => ({ id: `ollama:${m.name}`, label: m.name, provider: PROVIDER.ollama, via: 'local' }))).catch(() => []),
+    ollamaTags().then((l) => l.filter(ollamaChats).map((m) => ({ id: `ollama:${m.name}`, label: m.name, provider: PROVIDER.ollama, via: 'local' }))).catch(() => []),
     getJSON(`${LMSTUDIO()}/models`, {}, 1200).then((j) => (j.data || []).map((m) => m.id).filter((x) => x && !NOT_CHAT.test(x)).map((x) => ({ id: `lmstudio:${x}`, label: x, provider: PROVIDER.lmstudio, via: 'local' }))).catch(() => []),
   ])
   for (const l of lists) out.push(...l)
@@ -611,6 +611,37 @@ async function converse(model, messages, { signal, tools, system }) {
 // before they answer (Qwen3.5 and others) are asked not to for Bridge AI's own jobs, which would
 // otherwise wait on minutes of reasoning nobody reads; a chat leaves that to the model.
 export const isLocal = (id) => /^(ollama|lmstudio|bridge):/.test(String(id || ''))
+// Ollama's own list, and which of those it only passes on: a cloud model of its own, or one another
+// computer runs, says so there (remote_host) whatever it's called here.
+const passedOn = new Map() // its name here -> the host that runs it
+async function ollamaTags(ms = 1200) {
+  const l = (await getJSON(`${OLLAMA()}/api/tags`, {}, ms)).models || []
+  passedOn.clear()
+  for (const m of l) if (m.remote_host || m.remote_model) passedOn.set(m.name, nameOfHost(String(m.remote_host || 'https://ollama.com')) || String(m.remote_host).slice(0, 80))
+  return l
+}
+const nameOfHost = (u) => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : `http://${u}`).hostname.replace(/^\[|\]$/g, '').toLowerCase() } catch { return '' } }
+const HERE = /^(localhost|127(\.\d+){3}|0\.0\.0\.0|::1|::)$/i
+const OLLAMAS = 'Ollama\'s servers'
+// Where one of those runs, when that isn't this computer: an Ollama or LM Studio at another address, or
+// one of Ollama's cloud models, which it lists beside your own. null: here.
+export function runsAt(id) {
+  const [, app, name = ''] = /^(ollama|lmstudio):(.*)$/.exec(String(id || '')) || []
+  if (!app) return null
+  const on = app === 'ollama' ? passedOn.get(name) : null
+  if (on && !HERE.test(on)) return /(?:^|\.)ollama\.com$/.test(on) ? OLLAMAS : on
+  if (app === 'ollama' && /[:-]cloud$/i.test(name)) return OLLAMAS
+  const host = nameOfHost(app === 'ollama' ? OLLAMA() : LMSTUDIO())
+  return !host || HERE.test(host) ? null : host
+}
+// The same, looked at now, for one whose place was agreed to (Insights' report): { at: runsAt's, or the
+// address set in its provider's place, or null; key: what's compared with last time's }. null: an Ollama
+// that isn't there, or no longer has it.
+export async function placeOf(id) {
+  if (/^ollama:/.test(id)) { const l = await ollamaTags(5000).catch(() => null); if (!l?.some((m) => `ollama:${m.name}` === id)) return null }
+  const at = isLocal(id) ? runsAt(id) : endpointOf(id)?.host || null
+  return { at, key: !at ? (isLocal(id) ? 'here' : 'own') : at === OLLAMAS ? 'ollama.com' : endpointOf(id)?.host || at }
+}
 // Where a model's requests go when its address is one set in Settings or the keys file (OpenAI's,
 // Z.ai's, LM Studio's or Ollama's base URL, Azure's endpoint) rather than its provider's own: { route,
 // base, host } (Computer Use sends the screen only to one the person allowed at the computer:
@@ -902,20 +933,24 @@ export const SMALLEST = 8192
 // cache: the system prompt and tools are a job's own, the same each call (anthropicStyle).
 // onPartial({ name, argsText, index }): a tool call's arguments as they're written (index: which call), where the provider's
 // answer can be streamed (Anthropic's and OpenAI's own APIs); elsewhere it's never called.
-export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null } = {}) {
+// cli: for a sign-in's one-shot mode, one of its own models to answer with (Claude Code's 'haiku').
+// onlyLean: a sign-in's, with its tools off or not at all (consult.js). exact: that model or none, not the
+// one its provider has instead. stays: why no other account is used, at a limit.
+export async function reply(id, messages, { signal, tools, system = SYSTEM, json = null, think = false, feature = null, instead = null, noTools = false, cache = false, onPartial = null, cli = null, onlyLean = false, exact = false, stays = null } = {}) {
   if (hiddenModel(id)) throw new Error(OFF)
   // Asked for from a phone: not to a provider elsewhere until you've allowed it there (aiconsent.js).
   aiConsent.needModel(id, feature)
   const started = Date.now()
-  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, feature, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
+  const ask = (m) => answer(m, messages, { signal, tools: canUseTools(m) && !noTools ? tools : null, system, json, think, noTools, cache, feature, cli, onlyLean, stays, ...(typeof onPartial === 'function' && !json ? { onPartial } : {}) })
   let gone = retiredInfo(id)
+  if (gone && exact) throw Object.assign(new Error(`${gone.label} was retired by ${gone.provider}`), { code: 'missing' })
   let use = gone?.instead || id
   let got
   // One that failed is counted in the usage stats, by its cause (not one you stopped), and said in words.
   const failed = (e) => { if (!signal?.aborted) failures.fail(inWords(e, id), causeOf(e)); return e }
   try { got = await ask(use) } catch (e) {
     const [route, ...rest] = String(id || '').split(':')
-    const other = !gone && unknownModel(e) && !signal?.aborted ? successorFor(route, rest.join(':')) || insteadOf(route, rest.join(':')) : null
+    const other = !gone && !exact && unknownModel(e) && !signal?.aborted ? successorFor(route, rest.join(':')) || insteadOf(route, rest.join(':')) : null
     if (!other || other === id) throw failed(e)
     try { got = await ask(other) } catch { throw failed(e) }
     learnGone(route, rest.join(':'), e.detail || e.message)
@@ -1019,7 +1054,7 @@ async function answer(id, messages, o) {
   const model = rest.join(':')
   if (route === 'cli') {
     if (!CLI[model]) throw new Error(`Can't chat through ${model}`)
-    const r = await oneShot(model, asTranscript(messages), null, {}, signal, { system, noTools: !!o.noTools, lean: isJob(o.feature), feature: o.feature })
+    const r = await oneShot(model, asTranscript(messages), o.cli || null, {}, signal, { system, noTools: !!o.noTools, lean: isJob(o.feature), onlyLean: !!o.onlyLean, stays: o.stays || null, feature: o.feature })
     const text = String(r.text).trim()
     if (!text) throw new Error(`${adapter(model).label} sent back an empty answer`)
     return { text, calls: [], usage: r.usage }

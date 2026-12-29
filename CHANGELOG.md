@@ -8,6 +8,19 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 
 ### Changes
 
+- **Insights › Overview is a report on your last 30 days**: what's working, what's getting in your way, a quick win and a bigger idea; what you worked on; what went well; where things go wrong, with what you said and the conversations it's from; rules to add, things worth trying and prompts written for your projects; and what your meetings left open.
+- **It's filled in on this computer first**, with no model asked: a rule you keep telling agents, a question they keep stopping at, a file they keep having conflicts in, an error that keeps coming back, long conversations that use most of your tokens, a limit that stopped one account while another had room. Two weeks after a rule was saved, it says whether it helped.
+- **Write the Full Report** has a model you pick read a little of each conversation and write the rest. It says first who's given what and about how many tokens it takes, runs while you do something else, can be stopped, and says why when it can't be written. What doesn't check out against your conversations is left out, and so is anything that names a person. The next one reads only what's new, and it can be brought up to date each week once you say so.
+- **The report is written by the model you pick or by none.** If that model isn't running, the page says so, and nothing goes to another. Only models that can be asked with no tools are offered.
+- **Work and personal stay apart in the report.** With a space kept on an account of its own, Overview has a picker with your accounts' names: each has its own report, made from its own conversations and on its own account only.
+- **More keys and passwords are recognized**, in the languages Bridge AI is in, in addresses and in commands: in what the report's model is given, a bot's own answers, the files it sends, notes kept in memory and an MCP server's settings as they're shown.
+- **Each point has a button that does it**: Add a rule to the project's memory, start an agent with the prompt and project filled in, set up the handoff or a routine for tonight, hand an action item to an agent, write to the person who has it. Not Now puts one away for four weeks.
+- **The report takes the place of the write-up** and its Propose to Memory. One you have is in the page's menu until your first report is written.
+- **Insights › Usage has its year of activity back**, first and across the page, then the totals and streak, each day by model, and models, accounts, projects, weekdays and hours, with a click on a model or project to show it alone.
+- **Your Year in Overview** is the whole year, across the page.
+- **Insights follows your theme** on every tab: its charts and squares are in your accent, and change with it at once. Models and accounts keep colors of their own.
+- **Insights opens on Meetings** when meetings are most of what there is. With nothing to tell yet, or after a quiet month, it says so in a line.
+- **Codex's tokens in Insights › Usage** are under the folder each conversation ran in, with Claude Code's.
 - **Subagents on your other agents**: an agent on Claude Code, Codex or Antigravity CLI can hand parts of its job to your Claude Code or Codex, on a model you pick. It's off until you turn it on for an agent: in New Agent, at Home, or under Subagents in its model menu.
 - **Each subagent works in a copy** of the agent's folder. Its changes reach yours only when they're applied, to exactly the files they were made to. When one of those has changed since, nothing is applied: the card says which, and can ask your agent to redo that part.
 - **The Subagents card** has all of a change to read before it's applied, and names every settings or instructions file in it. A check a subagent wants to run waits for your OK. On a phone too, subagents can be followed, stopped, applied and discarded.

@@ -2139,7 +2139,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
       for (const f of said.files) {
         let holds = null
-        try { holds = botattach.secretIn(Buffer.from(f.content), f.name) } catch (e) { holds = e.message }
+        try { holds = await botattach.secretIn(Buffer.from(f.content), f.name) } catch (e) { holds = e.message }
         if (holds) { blocked.push({ name: f.name, why: holds }); continue }
         fs.writeFileSync(path.join(dir, f.name), f.content, { mode: 0o600 })
         outFiles.push({ name: f.name, size: Buffer.byteLength(f.content) })
@@ -3996,7 +3996,7 @@ export function makeFrontDesk({ delegate, fleet, resolve, installed, on = () => 
     if (got.kind === 'file') {
       const st = await fs.promises.stat(got.real).catch(() => null)
       if (!st) return no('it isn\'t there any more')
-      if (st.size <= 25 * 1048576) { const holds = botattach.secretIn(await fs.promises.readFile(got.real), got.name); if (holds) return no(holds) }
+      if (st.size <= 25 * 1048576) { const holds = await botattach.secretIn(await fs.promises.readFile(got.real), got.name); if (holds) return no(holds) }
     }
     const made = !!boxReal && botattach.within(got.real, boxReal)
     if (made && got.kind !== 'file') return no('only a file it made goes, not a folder')
