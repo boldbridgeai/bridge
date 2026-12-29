@@ -23,6 +23,9 @@ const KINDS = ['bot', 'channel', 'person']
 const SOURCES = ['remember', 'edit', 'asked', 'owner', 'import', 'program']
 const clean = (s, n) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
 
+// Something it remembers that's about a person, or came from what they said (from).
+const theirs = (x, person) => (x?.kind === 'person' && x.of === String(person)) || String(x?.from?.person?.id ?? '') === String(person)
+
 export function makeMemory(dir) {
   const FILE = path.join(dir, 'memory.json')
   let data = null
@@ -103,11 +106,13 @@ export function makeMemory(dir) {
   }
   // One deleted, back where it was (trash.js).
   function putBack(x, n) { const d = load(); d.items = putBackIn(d.items, x, n); save() }
-  // A person's items, all gone (their !forget me): what went.
+  // A person's items, all gone (their !forget me): those about them, and what it learned of a channel or
+  // for anywhere from what they said. What went.
   function forgetPerson(personId) {
     const d = load()
-    const gone = d.items.filter((x) => x.kind === 'person' && x.of === String(personId))
-    if (gone.length) { d.items = d.items.filter((x) => !gone.includes(x)); save() }
+    const was = d.items
+    const gone = was.filter((x) => theirs(x, personId))
+    if (gone.length) { d.items = was.filter((x) => !gone.includes(x)); try { save() } catch (e) { d.items = was; throw e } }
     return gone
   }
   // What's given with a question: kept items only, the bot's, this channel's and this person's.
@@ -119,10 +124,10 @@ export function makeMemory(dir) {
 // And out of Recently Deleted: what a bot remembered of them that you had deleted. -> how many went, and
 // how many are still on this computer (left): not deleted, or deleted before with their files still here.
 export async function forgetDeleted(bot, person) {
-  const theirs = (e) => e.data.bot === bot && e.data.item?.kind === 'person' && e.data.item.of === String(person)
-  const here = () => waiting('botmemory').filter(theirs).length + uncleared('botmemory', theirs)
+  const its = (e) => e.data.bot === bot && theirs(e.data.item, person)
+  const here = () => waiting('botmemory').filter(its).length + uncleared('botmemory', its)
   const was = here()
-  for (const e of waiting('botmemory').filter(theirs)) { try { await purge(e.id) } catch { /* counted below */ } }
+  for (const e of waiting('botmemory').filter(its)) { try { await purge(e.id) } catch { /* counted below */ } }
   if (here()) await sweep()
   const left = here()
   return { gone: Math.max(0, was - left), left }

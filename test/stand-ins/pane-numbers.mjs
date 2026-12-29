@@ -1,0 +1,19 @@
+// herdr's terminal numbers, in Bridge AI's own terminals: a closed one's is given to the next agent
+// (herdr does; Bridge AI's own never are), and closing one takes a while. Loaded into a test's server
+// (startKit's env: NODE_OPTIONS=--import), so what tells one agent from the next by its number shows.
+// BRIDGE_TEST_CLOSE_MS: how long closing one takes (150 unless said).
+import { register } from 'node:module'
+
+const hooks = `
+const SWAPS = [
+  ['const paneId = \`\${ws.id}:p\${id()}\`', 'let lowest = 1; while (panes.has(\`w1:p\${lowest}\`)) lowest++; id(); const paneId = \`w1:p\${lowest}\`'],
+  ['export async function closeTab(tabId) {', 'export async function closeTab(tabId) { await new Promise((r) => setTimeout(r, Number(process.env.BRIDGE_TEST_CLOSE_MS || 150)));'],
+]
+export async function load(url, context, next) {
+  const r = await next(url, context)
+  if (!/\\/server\\/runtime\\/builtin\\.js$/.test(url)) return r
+  let source = String(r.source)
+  for (const [from, to] of SWAPS) { if (!source.includes(from)) throw new Error('pane-numbers.mjs: not there any more: ' + from); source = source.replace(from, () => to) }
+  return { ...r, source }
+}`
+register(`data:text/javascript,${encodeURIComponent(hooks)}`)

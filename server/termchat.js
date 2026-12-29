@@ -268,16 +268,19 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
   const lastSent = (paneId) => Date.parse((all[paneKey(paneId)] || []).at(-1)?.at || '') || 0
   const sentTo = (paneId) => (all[paneKey(paneId)] || []).map((t) => ({ text: t.text, in: inAt(t), mid: !!t.mid, opening: !!t.opening }))
   // What went into some terminals and what they showed, gone from here and written down at once: throws
-  // when it couldn't be, with all of it kept for the next try. runs: [{ pane (its paneKey), from, to (ms) }],
-  // when each was theirs. lasting: a pane's id is never given to another (Bridge AI's own terminals), so all
-  // of it is theirs; herdr gives them out again, so only what went in while it was (its first message is
-  // noted just before from).
-  function forget(runs, { lasting = false } = {}) {
+  // when it couldn't be, with all of it kept for the next try. runs: [{ pane (its paneKey), from, to (ms),
+  // lasting }], when each was theirs. lasting: that run was in one of Bridge AI's own terminals, whose id is
+  // never given to another, so all that went in is its agent's; herdr gives them out again, so only what
+  // went in while it was (its first message is noted just before from). Never past another agent's first.
+  function forget(runs) {
     const next = { ...all }
     let had = false
-    for (const { pane, from, to } of runs) {
+    for (const { pane, from, to, lasting } of runs) {
       if (!next[pane]) continue
-      const others = lasting ? [] : next[pane].filter((t) => { const at = Date.parse(t.at); return !(at <= to && at >= from - (t.opening ? 60000 : 0)) })
+      const opened = next[pane].filter((t) => t.opening).map((t) => Date.parse(t.at))
+      const until = Math.min(lasting ? Infinity : to, ...opened.filter((at) => at > from).map((at) => at - 1))
+      const since = Math.max(-Infinity, ...opened.filter((at) => at <= from))
+      const others = next[pane].filter((t) => { const at = Date.parse(t.at); return !(at <= until && at >= (lasting ? since : from - (t.opening ? 60000 : 0))) })
       if (others.length === next[pane].length) continue
       if (others.length) next[pane] = others
       else delete next[pane]
@@ -287,5 +290,7 @@ export function makeTermChat({ file = cacheFile('termchat.json') } = {}) {
     if (had) write(next)
     all = next
   }
-  return { noteSent, transcript, preview, matches, lastSent, sentTo, forget }
+  // Every message kept that says something (is(text, when it went in)), with its terminal's key.
+  const find = (is) => Object.entries(all).flatMap(([pane, l]) => l.filter((t) => is(t.text, Date.parse(t.at))).map((t) => ({ pane, text: t.text, at: Date.parse(t.at) })))
+  return { noteSent, transcript, preview, matches, lastSent, sentTo, forget, find }
 }

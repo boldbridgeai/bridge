@@ -24,7 +24,9 @@
 // hash kept beside them in `blanked`) and the chain still holds, while the record that an exchange
 // happened, when and with whom, stays as it was, and anything else changed in the line still shows.
 // (Lines written before this, without v: 2, are hashed whole; one of those blanked keeps the hash it
-// had in `was`, which then stands for it.)
+// had in `was`, which then stands for it. So does any line where something else of theirs is blanked
+// too, as a file's name is: with the hash of the line as it's kept then, in `as`, so anything changed
+// in it since still shows.)
 //
 // Beside the lines, files the events point to: each answering agent's transcript (runs/) and the
 // diff of each change (changes/), in a folder a month, readable by you only, gzipped once they're a
@@ -64,14 +66,17 @@ function digestOf(e) {
   const blanked = d.blanked || {}
   delete d.blanked
   delete d.was
+  delete d.as
   for (const p of wordPaths(d)) setAt(d, p, `#${sha(getAt(d, p))}`)
   for (const [p, h] of Object.entries(blanked)) setAt(d, p, `#${h}`)
   return JSON.stringify(d)
 }
+const asKept = ({ as, ...e }) => sha(JSON.stringify(e)) // eslint-disable-line no-unused-vars
 // A line's hash: of its digest (v: 2), or of the line itself (older lines; `was` once blanked).
 export function hashOfLine(raw, e = null) {
   let x = e
   if (!x) { try { x = JSON.parse(raw) } catch { return sha(raw) } }
+  if (x?.as) return x.as === asKept(x) ? x.was : sha(raw)
   if (x?.v === 2) return sha(digestOf(x))
   return x?.was || sha(raw)
 }
@@ -176,8 +181,9 @@ export function makeTrace(dir, base = () => ({})) {
   }
 
   // Someone's words blanked where they're in it (!forget me): pick(e) gives the paths of the words to
-  // blank in an event ([] for none). Each is set to null and its hash kept in `blanked`, so the chain
-  // holds; a month's file is written whole again, as it was but for those. How many events changed.
+  // blank in an event ([] for none), and of anything else of theirs in it (a file's name). Each is set to
+  // null and its hash kept in `blanked`, so the chain holds; a month's file is written whole again, as it
+  // was but for those. How many events changed.
   function forget(pick) {
     let n = 0
     for (const f of months()) {
@@ -188,9 +194,11 @@ export function makeTrace(dir, base = () => ({})) {
         try { e = JSON.parse(raw) } catch { return raw }
         const paths = (pick(e) || []).filter((p) => typeof getAt(e, p) === 'string')
         if (!paths.length) return raw
-        if (e.v !== 2 && !e.was) e.was = sha(raw)
+        const words = wordPaths(e)
+        if (!e.was && (e.v !== 2 || paths.some((p) => !words.includes(p)))) { e.was = hashOfLine(raw, e); if (e.v === 2) e.as = true }
         e.blanked = { ...(e.blanked || {}) }
         for (const p of paths) { e.blanked[p] = sha(getAt(e, p)); setAt(e, p, null) }
+        if (e.as) e.as = asKept(e)
         changed = true
         n++
         return JSON.stringify(e)
@@ -221,12 +229,13 @@ export function makeTrace(dir, base = () => ({})) {
     try { return fs.readFileSync(p) } catch { /* gzipped, perhaps */ }
     try { return zlib.gunzipSync(fs.readFileSync(`${p}.gz`)) } catch { return null }
   }
-  function dropKept(rel) {
-    const p = inside(rel)
-    if (!p) return false
-    let gone = false
-    for (const f of [p, `${p}.gz`]) { try { fs.rmSync(f); gone = true } catch (e) { if (e.code !== 'ENOENT') throw e } }
-    return gone
+  // Every one of a kind whose name starts so (each of a question's transcripts), whether an event points to
+  // it or Bridge AI stopped before one could: how many went.
+  function dropNamed(kind, start) {
+    let n = 0
+    const names = (d) => { try { return fs.readdirSync(d) } catch { return [] } }
+    for (const m of names(path.join(tdir, kind))) for (const f of names(path.join(tdir, kind, m))) if (f.startsWith(start)) { fs.rmSync(path.join(tdir, kind, m, f), { force: true }); n++ }
+    return n
   }
   // Those a month old, gzipped (the file's name stays, with .gz after it).
   function gzipOld() {
@@ -268,19 +277,26 @@ export function makeTrace(dir, base = () => ({})) {
     return gone
   }
 
-  // Every month deleted (a bot's activity history, deleted when you said so): what went. The next
-  // line starts the chain again.
-  function clear() {
-    const gone = months().map((f) => f.replace(/\.jsonl$/, ''))
-    for (const f of months()) fs.rmSync(path.join(tdir, f), { force: true })
+  // Every month deleted (a bot's activity history, deleted when you said so), and one line in their place
+  // saying so, which starts the chain again: that line back, with what went (months). The files beside
+  // them go first and the newest month last, that line written over it, so where Bridge AI stops in
+  // between there's still a record that says it was being deleted.
+  function clear(type, fields = {}) {
+    const all = months()
     for (const kind of BESIDE) fs.rmSync(path.join(tdir, kind), { recursive: true, force: true })
-    fs.rmSync(HEAD, { force: true })
-    last = undefined
+    const e = { at: new Date().toISOString(), type, v: 2, ...base(), months: all.map((f) => f.replace(/\.jsonl$/, '')), ...fields, prev: null }
+    const file = `${e.at.slice(0, 7)}.jsonl`
+    for (const f of all) if (f !== file) fs.rmSync(path.join(tdir, f), { force: true })
+    fs.mkdirSync(tdir, { recursive: true, mode: 0o700 })
+    const line = JSON.stringify(e)
+    writeFileAtomic(path.join(tdir, file), `${line}\n`, { mode: 0o600 })
+    last = hashOfLine(line, e)
+    try { writeFileAtomic(HEAD, last, { mode: 0o600 }) } catch { /* the chain still says it */ }
     checked = { sig: null, out: null }
-    return gone
+    return e
   }
 
-  return { append, events, lines, check, prune, clear, forget, keep, readKept, dropKept, gzipOld, dir: tdir }
+  return { append, events, lines, check, prune, clear, forget, keep, readKept, dropNamed, gzipOld, dir: tdir }
 }
 
 // ---------- Export ----------

@@ -3106,11 +3106,12 @@ async function launchHelper({ kind, cwd, own, label, space, prompt, access, dirs
   }
   // (A read-only one, a bot's answer, is started as it is: its folders were checked, and it isn't
   // work of yours to remember the folder for.)
-  if (!own && !fork && !botRun) return { ...(await launchFrom({ kind, cwd, label, ...where, prompt, effort: 'suggest', access }, { env, by: 'helper' })), session: f.session || '' }
+  // (term: which kind of terminal it's in, kept with it: a change of what runs agents since can't mislead it.)
+  if (!own && !fork && !botRun) return { ...(await launchFrom({ kind, cwd, label, ...where, prompt, effort: 'suggest', access }, { env, by: 'helper' })), session: f.session || '', term: rt.name }
   if (!(await installed()).some((k) => k.kind === kind)) throw cantStart(kind)
   const out = await launchAgent({ kind, cwd, label, by: 'helper', workspaceId: ws?.id || null, newSpace: ws ? undefined : space, prompt, access, dirs: botRun ? dirs : undefined, fork, ...(resume && botRun ? { resume } : {}), effort: 'suggest', ...(model ? { model, pinModel: true } : {}), ...(env ? { env } : {}) })
   pushFleet()
-  return { ...out, session: f.session || '' }
+  return { ...out, session: f.session || '', term: rt.name }
 }
 // What a helper said last: its last reply in its conversation, or for an agent whose conversations
 // Bridge AI can't read, the end of its screen.
@@ -10261,12 +10262,29 @@ const botsOff = featureOff('bots')
 const doing = new AsyncLocalStorage()
 const botsGuard = (req, res, next) => botsOff(req, res, (e) => (e || req.method === 'GET' ? next(e) : doing.run(changedBy(req).by, next)))
 // An answering agent's tab, closed once its question is done (its conversation kept, as any closed one is).
-async function closePane(paneId) {
-  const a = ((await rt.fleet()).agents || []).find((x) => x.paneId === paneId)
-  if (!a?.tabId) return
-  await archiveWhere((x) => x.tabId === a.tabId).catch(() => {})
+// Only once it's sure it's still that agent's, looked at again just before: herdr gives a closed one's
+// number to the next agent, yours or another bot's, and numbers each of its sessions' from the start.
+// x: { paneId, session (its herdr session), term (which kind of terminal), sessionId (its conversation),
+// label (its tab's name) }. 'closed', 'gone' (it was closed already), 'other' (its number is another
+// agent's now), 'unseen' (it's in a herdr session or a kind of terminal that isn't in view) or 'unsure'
+// (it can't be told: left as it is). archived: kept among the closed agents.
+async function closePane(x, { archived = true } = {}) {
+  const theirs = async () => {
+    if (x.term && x.term !== rt.name) return 'unseen'
+    const f = await rt.fleet()
+    if (f.down || String(f.session || '') !== String(x.session || '')) return 'unseen'
+    const a = (f.agents || []).find((y) => y.paneId === x.paneId)
+    if (!a?.tabId) return 'gone'
+    const named = a.tab === x.label && !x.label.endsWith('…') // (a long name is cut, its number with it)
+    if (a.sessionId && x.sessionId) return a.sessionId === x.sessionId ? a : named ? 'unsure' : 'other'
+    return named ? a : a.workspace === BOT_RUNS && a.tab !== x.label ? 'other' : 'unsure'
+  }
+  let a = await theirs()
+  if (archived && a.tabId) { await archiveWhere((y) => y.tabId === a.tabId).catch(() => {}); a = await theirs() }
+  if (!a.tabId) return a
   await rt.closeTab(a.tabId)
   pushFleet()
+  return 'closed'
 }
 // A question that waits on you is a notification, as an agent's question is: which bot, who asked
 // and where, not what (it opens Needs You, where the question is). A run at its time limit says
@@ -10325,17 +10343,19 @@ async function helperNow(h) {
   try { p = preview(a) } catch { /* no transcript yet */ }
   return { status: a.status, asking: a.asking?.title ? String(a.asking.title).slice(0, 200) : a.status === 'blocked' ? 'its terminal' : null, doing: a.status === 'working' && p?.tool ? String(p.tool).slice(0, 200) : null }
 }
-// What's kept of a bot's terminals beside its record, forgotten with it (frontdesk.js forgetRunsOf):
-// what went into them (termchat.js) and where they closed (archive.js).
-const forgetRuns = (runs) => {
+// What's kept of a bot's terminals beside its record, forgotten with it (botforget.js): what went into
+// them (termchat.js) and where they closed (archive.js; closed: some of those by their own ids). And
+// what's there, to find a run from before the record said which terminal it was in (keptRuns).
+const forgetRuns = (runs, closed = []) => {
   const left = []
-  try { termChat.forget(runs, { lasting: rt.name !== 'herdr' }) } catch { left.push('terminals') }
-  try { archive.forget(runs) } catch { left.push('closed agents') }
+  try { termChat.forget(runs) } catch { left.push('terminals') }
+  try { archive.forget(runs, closed) } catch { left.push('closed agents') }
   return left
 }
+const keptRuns = { sent: (is) => termChat.find(is), closed: () => archive.all() }
 const desk = makeFrontDesk({
   delegate, fleet: fleetView, resolve: (p) => places.resolveDir(p), installed, on: botsOn,
-  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, forgetRuns, told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
+  you: () => String(cfg.name || '').trim() || 'the owner', doer: () => doing.getStore() || botOwnerName(), changed: () => pushFleet(), close: closePane, forgetRuns, keptRuns, told: deskTold, toldFolder: deskToldFolder, readsOf, transcriptOf, modelOf: (kind) => modelFor(kind), computer: () => relay.thisName(),
   commandOf: (b) => slackCommand(b.name), shortcutOf: (b) => slackShortcut(b.name), toolsOf, nowOf: helperNow,
   models: () => chatModels.models(), reply: (id, msgs, o) => chatModels.reply(id, msgs, o), signedIn: (kind) => accounts.signInOf(kind),
   ownersOf: (b) => Object.fromEntries(conns.PLATFORMS.map((p) => [p, conns.of(b.id, p)?.owner || null])),
@@ -10628,7 +10648,7 @@ makeBotSessions({ desk, rt, guard: botsGuard, wrap: wrapBot, connect: (id) => co
 app.get('/api/bots', botsGuard, wrapBot(async () => ({
   bots: await Promise.all(botsStore.list().map((b) => botView(b, { brief: true }))),
   // Bots deleted whose record is kept, to look at in Activity until its time runs out.
-  deleted: botsStore.deleted().filter((d) => desk.has(d.id)).map((d) => ({ ...d, cleared: desk.cleared(d.id) })),
+  deleted: botsStore.deleted().filter((d) => desk.has(d.id)).map((d) => ({ ...d, cleared: desk.cleared(d.id), ...(desk.older(d.id) ? { older: true } : {}) })),
   you: String(cfg.name || '').trim() || null,
 })))
 // A new bot, by its name. From a starting point (a template), the access it starts with is its own
@@ -11790,7 +11810,7 @@ app.delete('/api/bots/:id', botsGuard, wrapBot(async (req) => {
   const own = [...new Set(conns.list().filter((x) => x.bot === b.id).map((x) => x.platform))]
   const kept = await keepBot(b.name, { ...gone, own, on: onNow(b.id), files: botsStore.whole(b.id, { history: !history }) })
   const left = history && desk.has(b.id) && !desk.cleared(b.id)
-  return withUndo({ ok: true, kept, record: botsStore.deletedOf(b.id), ...(left ? { historyLeft: true } : {}) })
+  return withUndo({ ok: true, kept, record: botsStore.deletedOf(b.id), ...(left ? { historyLeft: true } : {}), ...(history && desk.older(b.id) ? { older: true } : {}) })
 }))
 // A deleted bot's activity history, deleted now: the record keeps only that it was.
 app.delete('/api/bots/:id/history', botsGuard, wrapBot(async (req) => {
@@ -11798,8 +11818,8 @@ app.delete('/api/bots/:id/history', botsGuard, wrapBot(async (req) => {
   if (!d || !desk.has(d.id)) throw Object.assign(new Error('No such deleted bot'), { status: 404 })
   // (Each person's running context, which waits with it in Recently Deleted, first: it can't come back.)
   for (const e of trash.waiting('bot')) if (e.data.id === d.id && e.data.files['people.json']) { const files = { ...e.data.files }; delete files['people.json']; trash.note(e.id, { files }) }
-  await desk.forget(d.id, { device: deviceOfReq(req) })
-  return { ok: true }
+  const { older } = await desk.forget(d.id, { device: deviceOfReq(req) })
+  return { ok: true, ...(older ? { older: true } : {}) }
 }))
 // Activity: its conversations (narrowed by q, person, channel, from, to, outcome), whether its
 // record holds, and one conversation as a timeline; and its export. On your phone and your other

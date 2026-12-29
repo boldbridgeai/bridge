@@ -56,10 +56,11 @@ export function remove(id) {
   })
 }
 // A bot's conversations, forgotten (frontdesk.js forgetRunsOf): only as they closed in the bot's own
-// terminal. One you went on with in an agent of yours is yours. runs: [{ pane (its paneKey), sessionId }].
-export function forget(runs) {
+// terminal. One you went on with in an agent of yours is yours. runs: [{ pane (its paneKey), sessionId }];
+// ids: others of the bot's, by their own id here.
+export function forget(runs, ids = []) {
   const list = load()
-  const next = list.filter((x) => !runs.some((r) => r.sessionId && r.sessionId === x.sessionId && paneOfKey(r.pane) === x.oldPaneId))
+  const next = list.filter((x) => !ids.includes(x.id) && !runs.some((r) => r.sessionId && r.sessionId === x.sessionId && paneOfKey(r.pane) === x.oldPaneId))
   if (next.length !== list.length) save(next)
 }
 export function removeSession(sessionId) {

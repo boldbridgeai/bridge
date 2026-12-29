@@ -97,12 +97,16 @@ export function makeContext(dir) {
     save()
     return n
   }
-  // All of theirs, gone: { kept, proposed } (how many of each).
+  // All of theirs, gone: { kept, proposed } (how many of each). One that couldn't be written stays, for
+  // the next try.
   function forget(pid) {
     const p = one(pid)
     if (!p) return { kept: 0, proposed: 0 }
-    delete load().people[String(pid)]
-    save()
+    const d = load()
+    const people = d.people
+    d.people = { ...people }
+    delete d.people[String(pid)]
+    try { save() } catch (e) { d.people = people; throw e }
     return { kept: p.kept.length, proposed: p.proposed.length }
   }
   // What's given with a question of theirs asked at `place`: what you've kept, less the conversation

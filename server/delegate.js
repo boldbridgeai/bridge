@@ -187,17 +187,23 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     return { BRIDGE_MEMORY_KEY: memoryKey(h.id), ...(role ? { BRIDGE_MEMORY_ROLE: role } : {}), ...(h.project ? { BRIDGE_MEMORY_PROJECT: h.project } : {}) }
   }
   const tabName = (h) => clip(`${h.role[0].toUpperCase()}${h.role.slice(1)}: ${h.title}`, 48)
+  const launching = new Map() // helper id -> its start under way
 
   // Its agent started, in its own folder with edits allowed when you said helpers may, else asking
   // as any agent does; read-only, started so. Couldn't: the task says why, and so does its card.
-  async function start(h) {
+  function start(h) {
+    const p = startNow(h).finally(() => { if (launching.get(h.id) === p) launching.delete(h.id) })
+    launching.set(h.id, p)
+    return p
+  }
+  async function startNow(h) {
     // (A bot's session for you alone with Full Access: owner, agents.js.)
     const access = h.full ? 'owner' : h.change ? 'change' : h.readOnly ? 'read' : h.own && edits() ? 'edits' : undefined
     try {
       const opening = h.idle ? undefined : promptOf(h)
       const env = h.list ? (h.env || undefined) : memoryEnv(h)
       const out = await launch({ kind: h.kind, cwd: h.cwd, own: h.own, label: tabName(h), space: h.space, prompt: opening, access, dirs: (h.readOnly || h.change || h.full) && h.dirs?.length ? h.dirs : undefined, fork: h.fork || undefined, resume: h.resume || undefined, model: h.model || undefined, env: env && Object.keys(env).length ? env : undefined })
-      Object.assign(h, { state: 'working', paneId: out.paneId, session: out.session || '', ...(out.sessionId ? { sessionId: out.sessionId } : h.resume ? { sessionId: h.resume } : {}), startedAt: new Date().toISOString(), access: access || null, worked: false, again: false, againAt: null, armedAt: null })
+      Object.assign(h, { state: 'working', paneId: out.paneId, session: out.session || '', ...(out.term ? { term: out.term } : {}), ...(out.sessionId ? { sessionId: out.sessionId } : h.resume ? { sessionId: h.resume } : {}), startedAt: new Date().toISOString(), access: access || null, worked: false, again: false, againAt: null, armedAt: null })
       // (A session opened to look at, with nothing to say yet: it waits for its next turn.)
       if (h.idle) Object.assign(h, { state: 'ended', end: 'finished', endedAt: new Date().toISOString(), report: 'none' })
       mark(h, h.idle ? { status: 'done', pane: out.paneId } : { status: 'doing', pane: out.paneId })
@@ -433,6 +439,11 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
     list(name, l) { lists[name] = l; setTimeout(() => { fill(); flush().catch(() => {}) }, 0) },
     // A helper by its id (a copy, as kept), for the list that started it.
     get: (id) => { const h = data.helpers.find((x) => x.id === id); return h ? { ...h } : null },
+    // It's no longer starting: it has its terminal, or couldn't be started. (And its tab's name.)
+    launched: (id) => launching.get(id) || Promise.resolve(),
+    tabOf: (h) => tabName(h),
+    // Its tab is closed: whatever has its number since is another agent's.
+    shut(id) { const h = data.helpers.find((x) => x.id === id); if (h && !h.shut) { h.shut = true; save() } },
     // The latest helper on a task of the chief's (a copy), for a meeting's action item (meetitems.js).
     ofTask: (taskId) => { const h = data.helpers.find((x) => !x.list && x.task === String(taskId)); return h ? { ...h } : null },
     // Taken back by you (a meeting's Undo or Redirect): the chief's helper on that task ended now, with
@@ -483,6 +494,7 @@ export function makeDelegate({ cfg, dir, tasks, you = () => 'the user', resolve,
       const h = data.helpers.find((x) => x.id === id)
       if (!h) return false
       if (h.state === 'queued') { Object.assign(h, { state: 'ended', end: 'stopped', endedAt: new Date().toISOString(), report: 'none' }); mark(h, { status: 'done', outcome: 'Stopped' }); save(); changed(); return true }
+      if (h.state === 'starting') await launching.get(id)
       if (h.state === 'ended') return false
       await end(h, 'stopped', { quiet: true })
       return true

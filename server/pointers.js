@@ -209,6 +209,23 @@ const keep = trash.records('pointer', {
   },
 })
 
+// A bot's own, gone for good with what it's from: those it learned from a person (their !forget me), or
+// all of them (its activity history deleted), and any of those you had deleted (trash.js). One you kept
+// is yours, and stays. { gone, left }: how many went, and how many couldn't.
+export async function forgetBot({ bot, person = null }) {
+  const its = (x) => fromBot(x) && !x.yours && x.by.bot === bot && (person == null || String(x.person?.id ?? '') === String(person))
+  const d = load()
+  const was = d.items
+  const mine = was.filter(its)
+  if (mine.length) { d.items = was.filter((x) => !its(x)); try { save() } catch (e) { d.items = was; throw e } }
+  const inTrash = (e) => its(e.data.item)
+  const here = () => trash.waiting('pointer').filter(inTrash).length + trash.uncleared('pointer', inTrash)
+  const n = here()
+  for (const e of trash.waiting('pointer').filter(inTrash)) { try { await trash.purge(e.id) } catch { /* counted below */ } }
+  if (here()) await trash.sweep()
+  return { gone: mine.length + n - here(), left: here() }
+}
+
 // Added by Chief of Staff or one of your agents (bin/bridge pointer add): never yours, never over one of
 // yours. The same words again: that one, pointed where it says now, seen again.
 export async function learn(body = {}) {
