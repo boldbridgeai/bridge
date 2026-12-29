@@ -172,6 +172,7 @@ const once = async (w, name) => {
   // Asked once: each week.
   const each = p.locator('[data-each]')
   ok(await visible(each) && /Bring it up to date each week\?/.test(await w.says(each)), 'under the first one: each week?')
+  ok(await w.says(each.locator('[data-where]')) === 'Through Anthropic.', 'beside it, where they\'re asked', await w.says(each))
   await w.press(each.locator('[data-weekly]'))
   ok(!!(await until(async () => !(await each.count()) && (await me('/insights/story')).weekly === true, 10000)), 'pressed, it\'s set, and not asked again')
   const menu = async () => { await w.press(p.locator('.rp-head [aria-haspopup="menu"]')); return p.locator('.rp-head [role="menuitem"]').allInnerTexts() }

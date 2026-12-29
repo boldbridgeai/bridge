@@ -193,7 +193,7 @@ export function Each({ writing: { data, press } }) {
   if (!data.report || data.asked || data.weekly || data.job || data.may?.change === false) return null
   return (
     <div className="rp-write" data-each>
-      <div><b>{t('Bring it up to date each week?')}</b><p>{t('It reads only the conversations that are new, with {who}. You can turn it off in the menu at the top.', { who: list([...new Set([data.with?.who, data.with?.takes].filter(Boolean))]) || t('the same model') })}</p></div>
+      <div><b>{t('Bring it up to date each week?')}</b><p>{t('It reads only the conversations that are new, with {who}. You can turn it off in the menu at the top.', { who: list([...new Set([data.with?.who, data.with?.takes].filter(Boolean))]) || t('the same model') })} <Where by={data.with?.who} reader={data.with?.takes === data.with?.who ? null : data.with?.takes} on={data.with?.on} /></p></div>
       <span className="rp-acts"><button type="button" className="btn" data-weekly onClick={() => press('/weekly', { on: true })}>{t('Each Week')}</button><button type="button" className="ghost-btn" onClick={() => press('/weekly', { asked: true })}>{t('Not Now')}</button></span>
     </div>
   )
