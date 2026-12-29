@@ -158,7 +158,7 @@ const once = async (w, name) => {
   ok(/^Written today by Opus 4\.5, from \d+ conversations and 2 meetings\./.test(by), 'when, by whom, and from what', by)
   await once(w, 'written')
   const room = p.locator('.rp [data-wrong="room"]')
-  ok(/Main .*limit/i.test(await w.says(room.locator('h3'))) && await room.locator('.fx-lanes, svg, [class*="fx-"]').count() > 0, 'a counted point has its own words and its chart', await w.says(room))
+  ok(/Main .*limit/i.test(await w.says(room.locator('h3'))) && await room.locator('.evi-lanes, svg, [class*="fx-"]').count() > 0, 'a counted point has its own words and its chart', await w.says(room))
   const quote = p.locator('.rp [data-wrong=""] .rp-cite').filter({ hasText: 'I only asked for the last row.' })
   ok(await quote.count() === 1, 'one of its own has what was said, word for word')
   if (PICTURES) await w.whole('written')

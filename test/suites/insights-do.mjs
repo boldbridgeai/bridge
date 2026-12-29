@@ -262,7 +262,7 @@ for (const who of ['heavy', 'many']) for (const phone of [false, true]) {
         ok(decodeURIComponent(dan.pathname) === 'dan@example.com' && /second quote/.test(dan.searchParams.get('body')), S('promised: an email to Dan, about it'), dan.href)
       })
       await part('a meeting', async () => {
-        await press(f('again').locator('.fx-chain button').last())
+        await press(f('again').locator('.evi-chain button').last())
         ok(!!(await until(async () => /Payments sync/.test(await p.locator('.mt-view:visible, .mt-doc:visible, .meetings:visible').first().innerText({ timeout: 800 }).catch(() => '')), 15000)), S('again: a meeting it came up in opens'))
       })
       await part('handed', async () => {

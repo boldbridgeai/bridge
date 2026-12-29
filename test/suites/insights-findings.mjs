@@ -125,9 +125,9 @@ for (const [who, x] of Object.entries(PEOPLE)) {
         ok(!Object.keys(faults).length, `${who}, phone ${width} wide, ${tab}: nothing too small to tap, cut short or off the screen`, faults)
         // In a chart: a time on one line beside its bar, and the word over a stretch only where it has room.
         const odd = await p.evaluate(() => [
-          ...[...document.querySelectorAll('.fx-asks td span')].filter((el) => el.getClientRects().length > 1 || el.offsetHeight > 24).map((el) => el.textContent),
-          ...[...document.querySelectorAll('.fx-lanes text.stop')].filter((el) => { const r = el.getBoundingClientRect(); return ![...el.closest('svg').querySelectorAll('.fx-stop')].some((z) => { const q = z.getBoundingClientRect(); return q.left <= r.left && q.right >= r.right }) }).map((el) => el.textContent),
-          ...(document.querySelector('.fx-lanes') && !/stopped/.test(document.querySelector('.fx-lanes').textContent) ? ['nothing says stopped'] : []),
+          ...[...document.querySelectorAll('.evi-asks td span')].filter((el) => el.getClientRects().length > 1 || el.offsetHeight > 24).map((el) => el.textContent),
+          ...[...document.querySelectorAll('.evi-lanes text.stop')].filter((el) => { const r = el.getBoundingClientRect(); return ![...el.closest('svg').querySelectorAll('.evi-stop')].some((z) => { const q = z.getBoundingClientRect(); return q.left <= r.left && q.right >= r.right }) }).map((el) => el.textContent),
+          ...(document.querySelector('.evi-lanes') && !/stopped/.test(document.querySelector('.evi-lanes').textContent) ? ['nothing says stopped'] : []),
         ])
         ok(!odd.length, `${who}, phone ${width} wide, ${tab}: what's written in a chart has room`, odd)
         await whole(p, `findings-${who}-${tab}-phone${width === 320 ? '-320' : ''}`, width)
