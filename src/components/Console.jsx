@@ -996,6 +996,7 @@ function BlockedCard({ agent, onKey, onOpenTerminal, pane, onNote }) {
               {['1', '2', '3'].map((k) => <button key={k} className="btn" onClick={() => onKey([k])}>{k}</button>)}
               <button className={`btn${agent.kind === 'agy' ? '' : ' primary'}`} onClick={() => onKey(['enter'])}>Enter</button>
               <button className="btn" onClick={() => onKey(['esc'])}>Esc</button>
+              {[['up', '↑'], ['down', '↓'], ['tab', 'Tab']].map(([k, label]) => <button key={k} className="btn" onClick={() => onKey([k])}>{label}</button>)}
             </>}
           </div>
         </>

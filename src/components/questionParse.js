@@ -46,9 +46,10 @@ function aboveOf(lines, start, from = null) {
   if (top < 0) for (let i = start - 1; i >= 0; i--) if (PANEL.test(lines[i])) { top = i + 1; break }
   return lines.slice(Math.max(0, top), start).map((l) => l.replace(/\s+$/, ''))
 }
-// Whether where it starts is among the lines read (60): fewer were there than are read, or a line at the
-// screen's edge is over it (the chat's, or its panel's rule; a question's own lines are indented).
-const startsIn = (lines, start) => lines.length < 58 || lines.slice(0, start).some((l) => /^[^\s│┃]/.test(l))
+// Whether where it starts is among the lines read (60): a line at the screen's edge is over it (the
+// chat's, or its panel's rule; a question's own lines are indented). Fewer lines than are read doesn't
+// say so: an agent in full screen has only its rows to read.
+const startsIn = (lines, start) => lines.slice(0, start).some((l) => /^[^\s│┃]/.test(l))
 
 // All of what a numbered menu asks about, as it shows it: { text, all, codex }. all: it's certain nothing of
 // it is missing, so a small view (the inbox, a notification) can take a Yes under it (server/notify.js
@@ -67,9 +68,9 @@ function codexTop(lines, start) {
   return said.length === 1 && lines.slice(start).some((l) => /^\s*›\s+\d+\.\s/.test(l)) && lines.slice(0, said[0]).some((l) => /^\S/.test(l)) ? said[0] : -1
 }
 // A line an agent put where it left some out: "… +12 lines", "(+12 lines)", "[… 41 lines] ctrl + a view
-// all", "... (press ctrl+o for all)", or one that ends in "…" or "...". (A "…" within a line is as often
-// the text's own: 'Loading…'.)
-const CUT = /(?:…|\.{3})\s*$|(?:…|\.{3})\s*\+?\s*[[(]?\d+\s+(?:more\s+)?(?:lines?|rows?|char)|[[(]\s*\+?\s*\d+\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:more|other|hidden)\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:lines?|rows?|characters?)\s+(?:omitted|hidden|truncated|not shown|left out)\b|\bctrl\s*\+\s*\w+\s+(?:(?:to\s+)?(?:view|see|show|expand|open)|for)\b|[[(]truncated|truncated[\])]/i
+// all", "... (press ctrl+o for all)", or one that ends in "…". (A "…" within a line is as often the
+// text's own: 'Loading…'; so is a "..." at its end: go test ./..., Python's def f(): ...)
+const CUT = /…\s*$|(?:…|\.{3})\s*\+?\s*[[(]?\d+\s+(?:more\s+)?(?:lines?|rows?|char)|[[(]\s*\+?\s*\d+\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:more|other|hidden)\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:lines?|rows?|characters?)\s+(?:omitted|hidden|truncated|not shown|left out)\b|\bctrl\s*\+\s*\w+\s+(?:(?:to\s+)?(?:view|see|show|expand|open)|for)\b|[[(]truncated|truncated[\])]/i
 const cutBy = (text) => CUT.test(text)
 export const leftOut = (text) => /…/.test(text) || cutBy(text)
 function wholeOf(lines, start) {
@@ -211,24 +212,26 @@ function agyAbout(lines, at) {
     const certain = heads.length === 1 && body.length > 0
     return { text: body.join('\n'), certain, from: certain ? heads[0] : null }
   }
-  const own = (from) => (/^Run this command\?/i.test(lines[at]) ? null : from)
+  // (A command always has that line. With none in what's read, its start is out of sight, whatever a line
+  // of its own looks like: shown, and never as certain.)
+  if (/^Run this command\?/i.test(lines[at])) return { text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false, from: null }
   for (let i = at - 1; i >= Math.max(0, at - 40); i--) {
     // Its own box: a rule across the line, its title over it.
     if (/^[─━]{20,}\s*$/.test(lines[i])) {
       const body = blankEnds(lines.slice(i + 1, at)).filter((l) => !/shift\+tab to/i.test(l))
       const certain = body.some((l) => /^\s*(?:Read|Write|Create|Edit|Delete|Path|URL|Tool|Server|Command):\s*\S/.test(l))
-      return { text: body.map((l) => l.trim()).join('\n'), certain, from: certain ? own(i) : null }
+      return { text: body.map((l) => l.trim()).join('\n'), certain, from: certain ? i : null }
     }
   }
   // A file edit's: "Edit src/date.js" and its changes under it.
   const edits = []
   for (let i = Math.max(0, at - 40); i < at; i++) if (/^(?:Edit|Create|Write|Overwrite) \S/.test(lines[i])) edits.push(i)
-  if (edits.length === 1) return { text: blankEnds(lines.slice(edits[0], at)).filter((l) => !/shift\+tab to/i.test(l)).join('\n'), certain: true, from: own(edits[0]) }
+  if (edits.length === 1) return { text: blankEnds(lines.slice(edits[0], at)).filter((l) => !/shift\+tab to/i.test(l)).join('\n'), certain: true, from: edits[0] }
   // A tool's name alone on its line just over the question ("tool:search_web", "github/create_issue",
   // "search_threads (server: gmail)").
   let k = at - 1
   while (k >= 0 && !lines[k].trim()) k--
-  if (k >= 0 && atStart(lines[k]) && /^(?:tool:\S+|mcp\([^)\s]+\)|[\w.-]+\/[\w.-]+|[\w.-]+ \(server: [\w.-]+\))\s*$/.test(lines[k]) && (k === 0 || !lines[k - 1].trim())) return { text: lines[k].trim(), certain: true, from: own(k) }
+  if (k >= 0 && atStart(lines[k]) && /^(?:tool:\S+|mcp\([^)\s]+\)|[\w.-]+\/[\w.-]+|[\w.-]+ \(server: [\w.-]+\))\s*$/.test(lines[k]) && (k === 0 || !lines[k - 1].trim())) return { text: lines[k].trim(), certain: true, from: k }
   return { text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false, from: null }
 }
 
