@@ -106,6 +106,22 @@ export function sameWords(heard, said) {
   return best >= (a.length < 3 ? a.length : a.length < 5 ? a.length - 1 : a.length * 0.7)
 }
 
+// Whether words are the very end of what was just read aloud: its last sentence whole (or its last few), of five words
+// or more. part: any three words or more that it ended with (it was cut short, or its voice has come back before).
+export function lateWords(heard, said, part = false) {
+  const cut = (x) => plain(x).split(' ').filter(Boolean)
+  const n = cut(heard).length
+  const all = cut(said)
+  if (n < (part ? 3 : 5) || n > all.length + 1) return false
+  let sum = 0
+  if (!part && !String(said).split(/(?<=[.!?…])\s+/).reverse().some((x) => Math.abs((sum += cut(x).length) - n) <= 1)) return false
+  const end = all.slice(-(n + 1))
+  let j = 0
+  let hit = 0
+  for (const w of cut(heard)) { const k = end.indexOf(w, j); if (k >= 0 && k - j <= 2) { hit++; j = k + 1 } }
+  return hit >= (n < 5 ? n : n * 0.8)
+}
+
 const says = (set, s) => { const w = plain(s); return !!w && Object.values(set).some((r) => r.test(w)) }
 export const saysEnd = (s) => says(END, s)
 export const saysStop = (s) => says(STOP, s)
