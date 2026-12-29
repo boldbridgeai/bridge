@@ -398,7 +398,7 @@ export const AGENTS = [
   // a timer, which runs late while it draws a long paste, so Enter waits longer.
   // A message typed while it works waits in its own queue and goes when it's free (packages/cli/src/ui/
   // hooks/useMessageQueue.ts): typeAhead.
-  { kind: 'gemini', label: 'Gemini CLI', model: (m) => ['-m', m], models: GEMINI_MODELS, modelList: { args: ['--list-models'], parse: parseGeminiModels, cache: 'gemini-models.json' }, install: { npm: '@google/gemini-cli', brew: 'gemini-cli' }, bin: ['gemini'], herdr: 'gemini', start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, asks: /Allow execution|Do you want to|waiting for (?:your )?approval|Enter to confirm/i, sessionId: 'discover', resume: (id) => ['--resume', id], access: (lvl) => (lvl === 'edits' ? ['--approval-mode', 'auto_edit'] : lvl === 'full' ? ['--approval-mode', 'yolo'] : []), login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true }, submit: { enterAfter: 250 } },
+  { kind: 'gemini', label: 'Gemini CLI', dialog: /^[\s│]*(?:●\s*)?\d\.\s+No, suggest changes \(esc\)/m, model: (m) => ['-m', m], models: GEMINI_MODELS, modelList: { args: ['--list-models'], parse: parseGeminiModels, cache: 'gemini-models.json' }, install: { npm: '@google/gemini-cli', brew: 'gemini-cli' }, bin: ['gemini'], herdr: 'gemini', start: ({ prompt }) => (prompt ? ['-i', prompt] : []), promptArg: true, busy: ESC_INTERRUPT, asks: /Allow execution|Do you want to|waiting for (?:your )?approval|Enter to confirm/i, sessionId: 'discover', resume: (id) => ['--resume', id], access: (lvl) => (lvl === 'edits' ? ['--approval-mode', 'auto_edit'] : lvl === 'full' ? ['--approval-mode', 'yolo'] : []), login: [], caps: { chat: true, subagents: true, commands: true, questions: true, typeAhead: true }, submit: { enterAfter: 250 } },
   // Google's Antigravity CLI: what Google AI plans moved to when Gemini CLI stopped serving them (18
   // June 2026; Gemini CLI goes on for API keys and Code Assist licences). It signs in in the browser
   // the first time it starts. Chat from the transcript it writes for each conversation (otherlogs.js;
@@ -512,7 +512,7 @@ export const AGENTS = [
   // queued and taken in at its next step (internal/agent/agent.go): typeAhead.
   // Esc twice within 2 s stops a turn; one clears what's queued (internal/ui/model/ui.go): stop. Its
   // model list is Ctrl+L (internal/ui/model/keys.go): pickModel.
-  { kind: 'crush', label: 'Crush', dialog: /←\/→\s+choose\s+enter confirm/, install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  { kind: 'crush', label: 'Crush', dialog: /\bPermission Required\b|←\/→\s+choose\b/, install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // The ones below say how to go on with a folder's last conversation, but not by an id Bridge AI can
   // read: continues, so resume() takes no id, and a restart (built-in runtime) starts each again in
   // its folder's last conversation. No chat view yet: where they keep conversations isn't documented.

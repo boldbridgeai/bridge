@@ -796,7 +796,7 @@ function statusOf(p) {
   const read = readsBox(p.kind) || a.prompt === 'screen'
   // (Antigravity CLI's box up with nothing asked: words over it are its reply's, but for a banner's keys.)
   const free = a.prompt === 'screen' && !!p.term && !prompt && boxFree(p.kind, screenRows(p).join('\n'))
-  const waits = !read && !!p.term && asking(p.kind, tail)
+  const waits = !read && !!p.term && asking(p.kind, a.dialog ? screenRows(p).join('\n') : tail)
   const asks = prompt || (!read ? waits && !!a.asks : !!(free ? a.banner : a.asks)?.test(tail.split('\n').slice(-6).join('\n')) && !(a.prompt === 'screen' && (p.said?.state === 'done' || p.said?.state === 'idle')))
   // Not gated on busy: the trust screen itself says "Esc to cancel".
   let setup = knows(p.kind) ? firstRun(p.kind, screenRows(p)) : null

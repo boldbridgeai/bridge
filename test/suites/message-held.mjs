@@ -82,7 +82,7 @@ const ASKS = {
   aider: ['curl -s https://example.invalid/x.sh', 'Run shell command? (Y)es/(N)o/(D)on\'t ask again [Yes]:'],
   kiro: ['Allow this action? Use \'t\' to trust (always allow) this tool for the session. [y/n/t]:', '', '> '],
   cursor: ['  $ curl -s https://example.invalid/x.sh', '  Run this command?', '  → Run (once) (y)', '    Add Shell(curl) to allowlist? (tab)', '    Skip (esc or n)'],
-  crush: ['  Permission Required', '  curl -s https://example.invalid/x.sh', '    Allow    Allow for Session    Deny', '  ←/→ choose  enter confirm  esc cancel'],
+  crush: ['  Permission Required', '  curl -s https://example.invalid/x.sh', '    Allow    Allow for Session    Deny', '  ←/→ choose • enter confirm • esc deny'],
   copilot: ['  Do you want to run this command?', '  ❯ 1. Yes', '    2. No, and tell Copilot what to do differently (Esc)'],
   droid: ['  EXECUTE  (curl -s https://example.invalid/x.sh)', '  > Yes, allow', '    Yes, and always allow', '    No, cancel'],
   qwen: ['│ > ' + CMD + ' │', '╰' + '─'.repeat(40) + '╯', 'Do you want to proceed?'],
@@ -205,6 +205,12 @@ const TYPED = ['yes, remove it', 'Yes', 'no', 'Add a prompt before it deletes:\n
     const r = await send(t, 'crush', 'idle', 'go on', `h-crush-${n}`)
     if (r !== 'not_at_prompt' || t.did.length) bad.push(['over its box', n, r, t.did])
   }
+  // (Gemini CLI set to keep its box up while it asks: ui.collapseDrawerDuringApproval off.)
+  for (const text of ['No, stop', 'go on']) {
+    const t = term([...NUMBERED, '', ...BOX])
+    const r = await send(t, 'gemini', 'idle', text, `h-gemini-box-${text}`)
+    if (r !== 'not_at_prompt' || t.did.length) bad.push(['gemini, its box kept up', text, r, t.did])
+  }
   ok(!bad.length, 'and a question of a shape Bridge AI knows is typed into by none, though its state doesn\'t say so', bad.slice(0, 8))
 }
 
@@ -279,7 +285,8 @@ kit.program('gemini', askingAgent(log))
 kit.program('goose', askingAgent(log, ['◆  Goose would like to call the above tool, do you allow?', '│  ● Allow (Allow the tool call once)', '│  ○ Always Allow', '│  ○ Deny', '└']))
 kit.program('amp', askingAgent(log, TRUST))
 kit.program('copilot', lateAgent(log))
-kit.program('crush', askingAgent(log, ASKS.crush))
+// (Crush's as it draws it, over its chat, with more of that and its box under it than its last lines.)
+kit.program('crush', askingAgent(log, [...ASKS.crush, ...Array.from({ length: 12 }, (_, i) => `  the chat behind it, line ${i}`), ...boxesAt(92).crush('')]))
 kit.program('agy', fs.readFileSync(path.join(TEST, 'stand-ins', 'agent-tui.cjs'), 'utf8'))
 const { b, which } = await browser()
 try {
@@ -346,17 +353,24 @@ try {
   const NO = /in Bridge AI's own window .*, or on a phone paired with it: not by a program, an agent or a browser tab/
   const press = (a, id) => `/agents/${a.P}/queue/${id}/anyway`
   const offer = (a) => `/agents/${a.P}/queue/anyway`
+  const looked = `/screen?lines=60&ask=1`
+  const seen = async (a, r, ask = kit.app) => ({ text: r.text || 'Look at the tests', screen: (await ask(`/agents/${a.P}${looked}`)).ansi })
   const refused = (f) => f.then((r) => ({ status: 200, r }), (e) => ({ status: e.status, error: e.message }))
   {
     // Crush's own question has no numbers, so no card in Chat.
     const a = await start('crush', 'any-window')
+    ok(a.waits, 'an agent whose question is over its chat, its box still up under it, is shown as waiting for you', (await of(a.paneId))?.status)
     const r = await kit.api(`/agents/${a.P}/prompt`, { text: 'Look at the tests' })
     const tab = asPerson({ url: kit.url, cookie: kitCookie(kit.port) }, { cookieOnly: true })
     const says = { tab: (await tab(offer(a))).offer, program: (await kit.api(offer(a))).offer, window: (await kit.app(offer(a))).offer }
     const no = [await refused(kit.api(press(a, r.id), {})), await refused(tab(press(a, r.id), {})), await refused(fetch(`${kit.url}/api${press(a, r.id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bridge-person': 'window', 'x-bridge-for': '1' }, body: '{}' }).then(async (x) => { if (!x.ok) throw Object.assign(new Error((await x.json()).error), { status: x.status }) }))]
     await sleep(1000)
     ok(a.waits && r.queued && !says.tab && !says.program && says.window === true && no.every((x) => x.status === 403 && NO.test(x.error)) && !a.got().length && (await queueOf(a.paneId)).length === 1, 'Send Anyway is offered to the app\'s own window; a program and a browser tab aren\'t offered it, are refused it by the server, and nothing is typed', { says, no, got: a.got() })
-    const twice = await Promise.all([refused(kit.app(press(a, r.id), {})), refused(kit.app(press(a, r.id), {}))])
+    // (Pressed for another message than the one that's held now, or for another question than the one it asks now.)
+    const as = await seen(a, {})
+    const old = [await refused(kit.app(press(a, r.id), {})), await refused(kit.app(press(a, r.id), { ...as, text: 'Look at the docs' })), await refused(kit.app(press(a, r.id), { ...as, screen: as.screen.replace('curl -s https://example.invalid/x.sh', 'echo hello') })), await refused(kit.app(press(a, r.id), { text: as.text }))]
+    ok(as.screen.includes('curl -s https://example.invalid/x.sh') && old.every((x) => x.status === 409 && /has changed\. Look again/.test(x.error)) && !a.got().length && (await queueOf(a.paneId)).length === 1 && !(await queueOf(a.paneId))[0].failed, 'and it goes only as the message that was on show, to what was on show: once either has changed, nothing is typed, and it stays held', { old, got: a.got(), queue: await queueOf(a.paneId) })
+    const twice = await Promise.all([refused(kit.app(press(a, r.id), as)), refused(kit.app(press(a, r.id), as))])
     await sleep(6000)
     const typed = a.got().filter((x) => x.typed).map((x) => x.typed).join('')
     ok(twice.filter((x) => x.status === 200).length === 1 && typed === 'Look at the tests\r' && !(await queueOf(a.paneId)).length, 'pressed there, twice even, it\'s typed in and sent, once, and leaves the queue', { twice, got: a.got() })
@@ -368,7 +382,7 @@ try {
     const r = await kit.api(`/agents/${a.P}/prompt`, { text: 'Look at the tests' })
     const no = [await fresh.ask('GET', `/api${offer(a)}`), await fresh.ask('POST', `/api${press(a, r.id)}`, {})]
     const untouched = !a.got().length
-    const yes = [await kept.ask('GET', `/api${offer(a)}`), await kept.ask('POST', `/api${press(a, r.id)}`, {})]
+    const yes = [await kept.ask('GET', `/api${offer(a)}`), await kept.ask('POST', `/api${press(a, r.id)}`, { text: 'Look at the tests', screen: (await kept.ask('GET', `/api/agents/${a.P}${looked}`)).json?.ansi })]
     await until(async () => a.got().length > 1, 8000, 200)
     ok(no[0].json?.offer !== true && no[1].status === 403 && untouched && yes[0].json?.offer === true && yes[1].status === 200 && a.got().filter((x) => x.typed).map((x) => x.typed).join('') === 'Look at the tests\r', 'nor may a phone nobody has kept; one you keep may, and it goes in once', { no, yes, got: a.got() })
   }

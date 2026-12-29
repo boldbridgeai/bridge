@@ -207,6 +207,7 @@ import { keepOf } from './trace.js'
 import { makeMcp, connection, MODERN, LEGACY } from './mcpproto.js'
 import * as notify from './notify.js'
 import { askRead } from './askread.js'
+import { sameScreen } from './asking.js'
 import * as terminalCode from './terminalcode.js'
 import { parseScreen, sameQuestion, inChat } from '../src/components/questionParse.js'
 import * as push from './push.js'
@@ -3315,10 +3316,13 @@ const autoHandoff = makeAutoHandoff({
 asks.routes(app, { wrap, findAgent, hold: agentHold, sendPrompt: (paneId, text, agent) => onPane(paneId, () => sendPrompt(paneId, text, agent)) })
 
 // One held for an agent, put in: in its typing lock, with what it was held with (deliver, Send Anyway).
-const putIn = (id, text, a, item, { anyway = false } = {}) => onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true, anyway }); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r })
+const putIn = (id, text, a, item, { anyway = false, still = null } = {}) => onPane(id, () => screenUse.deliver(id, a, item || { text }, async (t) => { if (still && !(await still())) throw movedOn(); if (!item?.pick) { await clearStray(id, a, item?.origin); origin.before(id, item?.origin, a) } const typed = item?.pick ? t : told(a, t, item?.origin); const r = await promptSafe(rt, id, typed, a, { keep: !!item?.pick, held: true, anyway }); if (!item?.pick && agentMemory.isChief(id, a)) agentMemory.wentIn(id, item?.origin, typed); return r })).then((r) => { wentIn.set(id, Date.now()); drafts.sent(id); if (!item?.pick) lineWent(id, a, item?.origin, { spoken: !!item?.spoken, text }); return r })
 // Send Anyway, on a message held for a question Chat has no card for: yours only, in Bridge AI's own window
 // or on a phone paired with this computer (personOf), as what's typed could answer that question. Where
 // Chat has its card, the answer is there. look: whether it's offered, to whoever asks.
+// text, screen: the message and the agent's screen as Chat showed them when it was pressed. It goes only as
+// that message, and only while the screen still says that: never to a question that came up meanwhile.
+const movedOn = () => Object.assign(new Error('What the agent shows, or your message, has changed. Look again before you send it.'), { status: 409, code: 'changed' })
 const cardFor = async (a) => atQuestion(a) && !!inChat(parseScreen(await askRead(rt, a.paneId, { fresh: true })))
 const maySendAnyway = async (a) => !!a && !a.gone && !a.reopening && !a.cantReopen && a.status !== 'working' && !signedOut.of(a.paneId) && !(await cardFor(a))
 app.get('/api/agents/:pane/queue/anyway', wrap(async (req) => ({ offer: !!personOf(req, { look: true }) && await maySendAnyway(await findAgent(req.params.pane).catch(() => null)) })))
@@ -3329,7 +3333,9 @@ app.post('/api/agents/:pane/queue/:id/anyway', wrap(async (req) => {
   if (!(await maySendAnyway(a))) throw Object.assign(new Error('It can\'t be sent anyway just now: answer what the agent asks, or wait until it\'s free.'), { status: 409, code: 'not_now' })
   const it = queue.held(pane, id)
   if (it?.pick) throw Object.assign(new Error('A model change waits until the agent is free.'), { status: 409, code: 'not_now' })
-  await queue.send(pane, id, a, (p, text, agent, item) => putIn(p, text, agent, item, { anyway: true }))
+  const still = async () => sameScreen(await askRead(rt, pane, { fresh: true }), req.body?.screen)
+  if (it && it.text !== req.body?.text) throw movedOn()
+  await queue.send(pane, id, a, (p, text, agent, item) => putIn(p, text, agent, item, { anyway: true, still }))
   touched(pane, a)
   for (const ms of [0, 150, 700, 1600]) setTimeout(pushFleet, ms)
   return { ok: true }

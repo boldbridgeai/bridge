@@ -10,6 +10,11 @@ import { promptUp } from '../src/components/questionParse.js'
 
 // eslint-disable-next-line no-control-regex
 const plain = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '').replace(/\r/g, '')
+// Whether two reads of a screen say the same, but for blanks, colours and a cursor that blinks: what's
+// sent anyway goes only to what was on show when it was pressed (index.js).
+const says = (s) => plain(s).replace(/[\s█▉▊▋▌▍▎▏]/g, '')
+export const sameScreen = (a, b) => !!says(a) && says(a) === says(b)
+
 // Its lines with something on them, the last 60, each with whether a blank one is over it (gap).
 function rowsOf(screen) {
   const out = []

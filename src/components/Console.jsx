@@ -495,8 +495,10 @@ function QueuedMsg({ q, agent, actions, next = false }) {
   // server says whether it's offered (never to a browser tab), and asks who it is again when it's pressed.
   const stuck = next && ready && !q.failed && !q.pick && !editing && !isWorking(agent) && (waitsOnYou(agent) || !!q.why)
   const { data: anyway } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/queue/anyway`, 2000, { enabled: stuck })
+  // (What its screen shows, as the card under the chat has it: it goes only while that's still there.)
+  const { data: on } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`, 900, { enabled: stuck && !!anyway?.offer })
   const name = agent.chief ? t('Chief of Staff') : agent.kindLabel || agent.kind
-  const sendAnyway = async () => { setBusy(true); await actions.anyway(q.id); setBusy(false) }
+  const sendAnyway = async () => { setBusy(true); await actions.anyway(q, onCard.get(agent.paneId) ?? on?.ansi ?? ''); setBusy(false) }
   return (
     <div ref={ref} className={`msg user queued ${editing ? 'editing' : ''}`}>
       <div className="msg-text">
@@ -962,10 +964,13 @@ function LimitCard({ agent, limit, accounts }) {
 // Working, also under a question it asked while working (it shows as needing you then).
 const isWorking = (a) => a.status === 'working' || !!a.asking?.working
 
+// What an agent's card shows now: its screen as read, for Send Anyway on the message over it (QueuedMsg).
+const onCard = new Map()
 function BlockedCard({ agent, onKey: press, onOpenTerminal, pane, onNote }) {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState(null) // why the last answer wasn't given
   const { data, refresh } = usePoll(`/agents/${encodeURIComponent(agent.paneId)}/screen?lines=60&ask=1`, 900)
+  useEffect(() => { if (data?.ansi != null) onCard.set(agent.paneId, data.ansi); return () => { onCard.delete(agent.paneId) } }, [agent.paneId, data?.ansi])
   const q = inChat(parseScreen(data?.ansi))
   // eslint-disable-next-line no-control-regex
   const plain = (data?.ansi || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')
@@ -1375,7 +1380,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   // goes back in the message box, so what you wrote isn't lost.
   const queuedActions = {
     remove: async (qid) => { try { await undoable(() => api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }), { text: t('Taken back: it won\'t be sent.'), back: t('It\'s waiting to be sent again.') }) } catch (e) { setFlash(e.message) } },
-    anyway: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}/anyway`, { method: 'POST', body: {} }) } catch (e) { setFlash(e.message) } },
+    anyway: async (m, screen) => { try { await api(`/agents/${pid}/queue/${m.id}/anyway`, { method: 'POST', body: { text: m.text, screen } }) } catch (e) { setFlash(e.message) } },
     now: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { now: true } }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
     edit: async (qid, text) => {
