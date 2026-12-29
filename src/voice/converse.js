@@ -38,7 +38,7 @@ import { keepSaid, needSetup, liveOk, screenNow } from '../dictation/controller.
 import { makeTurn } from './exchange.js'
 import { linkGone, onLink } from './link.js'
 import { makeHearing, toPcm, fromPcm, RATE } from './hearing.js'
-import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, sameWords } from '../../shared/talk/words.js'
+import { howDone, quietAfter, saysNod, saysYes, saysDo, saysReply, saysEnd, saysStop, onlyNo, sameWords } from '../../shared/talk/words.js'
 import { justPlayed, lag } from './player.js'
 
 const CHUNK = 320 // samples at a time from the microphone: 20 ms
@@ -326,8 +326,10 @@ export function converse(o) {
     const words = me.words
     if (!words) { carryOn(); return }
     // A no comes before anything else that's made of what was said, whatever's going on: what was about to go doesn't.
-    const no = o.noTo(words)
-    if (its(me, words)) {
+    // (Its own voice come back, reading out a send with "don't" in it, isn't one. Nothing but a no is, all the same.)
+    const own = its(me, words) && !onlyNo(words)
+    const no = own ? null : o.noTo(words)
+    if (own) {
       if (++leaks >= 2) half = 'heard'
       carryOn()
       return

@@ -294,9 +294,10 @@ function ended(why) {
   conv?.stop()
   conv = null
   set({ conv: null, ended: why })
-  // (What was about to go doesn't, by itself: nothing hears a "stop" now. Nor is the rest read into the one that took over.)
-  if (why !== 'working') unsure()
+  // (What was about to go doesn't, by itself: nothing hears a "stop" now. Taken over, it's the other device's to say,
+  // and the rest isn't read into its microphone.)
   if (why === 'taken') hush()
+  else if (why !== 'working') unsure()
   // (With an answer still to come, the card stays for it.)
   if (why !== 'working') { clearTimeout(closing); closing = setTimeout(() => { if (st.ended === why && !conv) endTalk() }, why === 'quiet' ? ENDED_MS : 30_000) }
 }
@@ -344,7 +345,7 @@ export function endTalk() {
   voice.stop()
   heardOut.clear()
   // (What was about to go doesn't, by itself: it's in every window, with Send now and Stop.)
-  if (st.open) { for (const s of st.sends) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
+  if (st.open) { if (!isOver() && !quiet()) for (const s of st.sends) talkSend(s.id, 'ask'); api(`/talk?open=0&page=${PAGE}`).catch(() => {}) }
   const m = micState()
   if (m.target?.kind === 'talk' && m.phase !== 'idle') dropMic()
   turn = null
@@ -531,7 +532,8 @@ function afterSpeaking() {
 export const keepCard = () => { if (!st.ended) clearTimeout(closing) }
 let spoke = false // someone's talking, while it listens by itself
 function listenForStop(wait) {
-  if (isOver() || quiet()) { unsure(); return }
+  if (quiet()) return
+  if (isOver()) { unsure(); return }
   if (elsewhere) { saidNow(); return }
   set({ follow: true })
   spoke = false
@@ -564,8 +566,10 @@ function waitFor(list) {
 }
 function announce(s) {
   // (Not heard: it waits in the card, and every window, for Send now or Stop.)
-  const unheard = () => { announced.add(s.id); talkSend(s.id, 'ask') }
-  if (!st.voice || isOver() || quiet()) { unheard(); return }
+  // (With a conversation on another device, it's that one's to say, and to hear a "stop" to: nothing is said of it here.)
+  if (quiet()) return
+  const unheard = () => { if (quiet()) return; announced.add(s.id); talkSend(s.id, 'ask') }
+  if (!st.voice || isOver()) { unheard(); return }
   const ok = aloud(earWords(t('Sending to {to}: {brief}', { to: s.to, brief: s.brief }), lang()).text, {
     first: true,
     ended: (how) => {

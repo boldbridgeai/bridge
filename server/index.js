@@ -437,7 +437,7 @@ process.once('exit', () => talkQuick.stop())
 const talk = talkJs.makeTalk({ changed: () => pushFleet(), you: () => String(cfg.name || '').trim() || 'the user', reportsOn: () => cfg.talk?.reports !== false })
 // What else listens now (listening.js): Talk doesn't, meanwhile.
 const listening = makeListening({ meeting: () => meetings.recordingNow()[0], changed: () => pushFleet() })
-setInterval(() => listening.look(), 1000).unref?.()
+setInterval(() => { listening.look(); talk.look() }, 1000).unref?.()
 // Its helpers: work it hands to an agent of its own with a role, watched until each one stops and
 // reported back to the thread that handed it out (delegate.js; launchHelper and helperSaid below).
 const delegate = makeDelegate({

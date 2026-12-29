@@ -150,6 +150,8 @@ await part('a send waits till it\'s said', async () => {
   ok(!talk.conversation('conv-a', true) && talk.talking()?.id === 'conv-b', 'and the first, still there, doesn\'t take it back')
   talk.conversation('conv-b', false)
   ok(talk.talking() === null, 'over: none')
+  talk.conversation('conv-b', true, true)
+  ok(talk.talking() === null, 'one that\'s over isn\'t opened again by what it had asked before')
 })
 // Quick answers go only where the Chief of Staff's own do.
 await part('quick answers follow the Chief of Staff', async () => {
@@ -538,6 +540,7 @@ try {
     ok(await T.state() === 'paused' && (await kit.api('/fleet')).listening === 'meeting' && o.posts === p0 && asks().length === q0, 'and it still doesn\'t listen: nothing said off the record goes anywhere', [await T.state(), (await kit.api('/fleet')).listening, o.posts - p0, asks().length - q0])
     o.sends = []
     await T.p.locator('.mt-recbar button', { hasText: 'Stop' }).first().click().catch(() => {})
+    await until(async () => !(await kit.api('/meetings')).meetings.some((x) => /recording|paused/.test(x.status)), 10000, 200)
     await T.close()
     // The card over a button you need (Meetings' Start recording): moved by its top, and it stays there.
     const M = await open({ name: 'the card, moved' })
@@ -978,14 +981,27 @@ try {
     let how = null
     bridge('send', pay, 'Run the refund test on staging').then((r) => { how = r })
     const up = await A.state()
-    for (let i = 0; i < 25; i++) { if (await reading()) loud++; if (await mics()) open_++; await sleep(200) }
+    for (let i = 0; i < 50; i++) { if (await reading()) loud++; if (await mics()) open_++; await sleep(200) }
     ok(up === 'ended' && loud === 0 && open_ === 0 && A.voice.asked.length === n, 'a send then: neither read on the computer, nor listened for there', [up, loud, open_, A.voice.asked.slice(n)])
+    ok(/Queued for|Sent to/.test(how?.out || '') && B.voice.asked.some((x) => /^Sending to payments/.test(x)), 'it\'s read on the phone, and goes from there', [how, B.voice.asked.slice(-2), (await kit.api('/fleet')).talkSends])
     for (const s of (await kit.api('/fleet')).talkSends || []) await person(`/talk/sends/${s.id}`, { do: 'stop' })
     await until(() => how, 6000, 50)
     await A.p.locator('.talk-card .talk-end').click({ timeout: 3000 }).catch(() => {})
     o.report = true; await sleep(6000)
     ok(!A.voice.asked.some((x) => /travel helper/.test(x)) && await reading() === '' , 'nor a report', A.voice.asked.slice(n))
     await A.close(); await B.ctx.close()
+  })
+  // A send with "don't" in it, read aloud from a speaker the microphone hears: that's not you saying no.
+  await part('a send that says "don\'t"', async () => {
+    const T = await open({ name: 'a send that says "don\'t"', quickOff: true, sound: { leak: 0.9 } })
+    await T.tap(); await sleep(500)
+    const c0 = chiefGot().length
+    await T.say('tell the payments agent to run the refund test'); await until(() => chiefGot()[c0], 9000, 50)
+    let how = null
+    bridge('send', pay, 'Don\'t touch staging, run the refund test here').then((r) => { how = r })
+    ok(!!(await until(() => how, 25000, 50)) && /Queued for|Sent to/.test(how.out), 'its own voice, back in the microphone, doesn\'t stop it', [how, T.voice.asked.slice(-2), standIn.heard.slice(-2).map((x) => x.text), (await kit.api('/fleet')).talkSends])
+    for (const s of (await kit.api('/fleet')).talkSends || []) await person(`/talk/sends/${s.id}`, { do: 'stop' })
+    await T.close()
   })
   // The connection gone as a send is heard, then End: "heard", asked again till it's there, comes after the End.
   await part('End, with the connection just gone', async () => {

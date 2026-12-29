@@ -861,10 +861,15 @@ try {
       await tab(`/talk/sends/${s.id}`, { do: 'said' })
       ok(String(now) === '403,person' && (await held())?.waits === true, 'a tab: no Send now, and what it says was heard waits for you', [now, await held()])
       await app(`/talk/sends/${s.id}`, { do: 'said' })
-      const h = await held()
-      ok(h && !h.waits && !h.unsaid && h.left <= 3000, 'the app\'s own window: heard, and three seconds', h)
+      ok((await held())?.waits === true, 'once it waits for a press, a "heard" that comes after doesn\'t end that', await held())
       await tab(`/talk/sends/${s.id}`, { do: 'stop' })
       ok(/said stop/.test((await c).out), 'and a tab may always stop it')
+      const c2 = bridgeAt(k, ['new', '--cwd', k.home, '--space', 'Docs', '--name', 'docs writer', 'Write the index'])
+      const s2 = await until(held, 8000, 100)
+      await app(`/talk/sends/${s2.id}`, { do: 'said' })
+      const h = await held()
+      ok(h && !h.waits && !h.unsaid && h.left <= 3000, 'the app\'s own window: heard, and three seconds', h)
+      await tab(`/talk/sends/${s2.id}`, { do: 'stop' }); await c2
     } finally { k.stop() }
   })
 
