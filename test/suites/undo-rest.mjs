@@ -11,7 +11,9 @@
 // with Undo and ⌘Z for some of each, and the list, on a computer and a phone, light and dark.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, until, sleep, browser, page, shot, spills, phoneFaults, rawFetch, TEST } from '../lib/harness.mjs'
+import { execFileSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
+import { startKit, checks, until, sleep, browser, page, shot, spills, phoneFaults, rawFetch, ROOT } from '../lib/harness.mjs'
 
 const { ok, done } = checks('undo-rest')
 const { b, which } = await browser()
@@ -228,6 +230,24 @@ try {
     const closed = [{ id: 'aaaaaaaaaa', kind: 'claude', sessionId: 's-1', cwd: kit.home, label: 'Closed one', closedAt: new Date().toISOString() }, { id: 'bbbbbbbbbb', kind: 'claude', sessionId: 's-2', cwd: kit.home, label: 'Closed two', closedAt: new Date().toISOString() }]
     fs.writeFileSync(path.join(D, 'archive.json'), JSON.stringify(closed))
     await once('a closed agent off the list', async () => [JSON.parse(read('archive.json')).map((x) => x.id), JSON.parse(read('archive-removed.json') || '[]')], () => del('/archive/aaaaaaaaaa'))
+  })
+
+  // Files, for an agent whose folder is Bridge AI's own (Chief of Staff's is in it): the rest of it, and
+  // never what waits in any of the four.
+  await part('Not through Files', async () => {
+    const w = await made.board('Kept out'), d = await made.dictation('Kept out too'), i = await made.idea('Kept out as well')
+    const at = { boards: (await del(w.path)).kept, dictations: (await del(d.path)).kept, '': (await del(i.path)).kept }
+    const said = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import path from 'node:path'
+      const files = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'server', 'files.js')).href)})
+      const D = ${JSON.stringify(D)}, at = ${JSON.stringify(at)}, out = {}
+      const says = (p) => p.then((r) => 'opened ' + JSON.stringify(r).slice(0, 80), (e) => e.message)
+      for (const [d, id] of Object.entries(at)) out[d] = [await says(files.listDir(path.join(D, d), '')), await says(files.listDir(path.join(D, d), '.trash/' + id)), await says(files.readFile(path.join(D, d), '.trash/' + id + '/entry.json')), await says(files.listDir(path.join(D, d, '.trash'), id))]
+      out.moved = await says(files.rename(D, 'boards', 'Elsewhere'))
+      console.log(JSON.stringify(out))
+      process.exit(0)`], { env: { ...process.env, BRIDGE_HOME: D, HOME: kit.home }, encoding: 'utf8' }).trim().split('\n').at(-1))
+    ok(Object.keys(at).every((k) => /^opened/.test(said[k][0]) && said[k].slice(1).every((x) => /what you deleted/.test(x))) && /holds what you deleted/.test(said.moved) && fs.existsSync(path.join(D, 'boards')), 'Files opens the rest of the folder, never what was deleted in it, and leaves the folder where it is', said)
+    await app('/trash/delete', { all: true })
   })
 
   // ---------- On the page ----------
