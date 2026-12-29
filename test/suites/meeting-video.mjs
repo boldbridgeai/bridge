@@ -415,9 +415,9 @@ try {
     const del = w.p.locator('.mt-video-pane button', { hasText: 'Delete video' })
     ok(!!(await until(() => del.isVisible(), 8000)) && !(await w.p.locator('.mt-video-pane .mt-delete-where').count()), "in the app's own window: Delete video, and nothing said about where", await w.p.locator('.mt-video-pane').innerText().catch(() => ''))
     let asked = null
-    w.p.once('dialog', (d) => { asked = d.message(); d.accept() })
+    w.p.on('dialog', (d) => { asked = d.message(); d.dismiss().catch(() => {}) })
     await del.click()
-    ok(!!(await until(async () => !(await api(`/meetings/${R2.id}`)).videos?.some((x) => x.bytes > 0), 8000)) && /^Delete this video of the screen\?/.test(asked || ''), 'Delete video, asked first, takes it', { asked, videos: (await api(`/meetings/${R2.id}`)).videos })
+    ok(!!(await until(async () => !(await api(`/meetings/${R2.id}`)).videos?.some((x) => x.bytes > 0), 8000)) && asked === null && /Deleted the video\./.test(await w.p.locator('.undo-note').innerText({ timeout: 4000 }).catch(() => '')), 'Delete video takes it, with no question: the note has Undo, and Recently Deleted keeps it', { asked, videos: (await api(`/meetings/${R2.id}`)).videos })
     ok(!w.errors.length, 'no page errors in the window', w.errors)
     await w.ctx.close()
   }

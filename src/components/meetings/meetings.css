@@ -54,6 +54,15 @@ span.rec-dot { animation: none; }
 .mt-empty .next-t { max-width: 480px; gap: 6px; }
 .mt-search { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--pane-2); color: var(--ink); font: 13.5px var(--font); }
 .mt-search:focus { border-color: var(--accent); background: var(--pane); outline: none; }
+/* Search, Ask and Since last time in one row; what the last two open takes the row under it. */
+.mt-findrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
+.mt-findrow > .mt-search { flex: 1 1 200px; min-width: 0; }
+.mt-findrow > .mt-ask-open { flex: none; height: 36px; padding: 0 14px; border-radius: 10px; }
+.mt-findrow > .mt-ask-open.on { border-color: var(--accent); }
+.mt-findrow > .mt-since { display: contents; }
+.mt-findrow > .mt-since > .mt-since-head { flex: none; width: auto; max-width: 100%; height: 36px; min-height: 0; border: 1px solid var(--line-2); border-radius: 10px; background: var(--pane-2); }
+.mt-findrow > .mt-since > .mt-since-body { order: 2; flex: 1 1 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--pane-2); }
+.mt-findrow > .mt-askall { order: 3; flex: 1 1 100%; min-width: 0; }
 /* (Not overflow: hidden for its corners: in the list, a scroll container of its own, a long list
    would squeeze each day to nothing. The last row's corners are rounded instead.) */
 .mt-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--pane); box-shadow: var(--shadow); }
@@ -148,7 +157,7 @@ span.rec-dot { animation: none; }
 .mt-mine:is(:focus, :focus-visible) { outline: none; border-color: color-mix(in srgb, var(--accent) 50%, var(--line-2)); }
 .mt-summary { padding: 4px 4px 8px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .mt-summary :is(th, td) { overflow-wrap: break-word; }
-.mt-summary a, .mt-a a { color: var(--accent); }
+.mt-summary a, .mt-a a, .mt-item-text a { color: var(--accent); }
 .mt-summary h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin: 14px 0 4px; }
 .mt-summary ul { margin: 4px 0; padding-left: 20px; }
 .mt-summary input[type="checkbox"] { margin-right: 6px; }
@@ -698,7 +707,13 @@ span.mt-when { cursor: default; }
 /* The summary's tools stay one row: in a narrow column their labels go (each says what it is when
    pointed at). */
 .mt-notes { container-type: inline-size; }
-@container (max-width: 660px) { .mt-tool small { display: none; } .mt-tool { padding: 0 7px; } }
+/* In a narrow column, what each choice is goes over it rather than away. */
+@container (max-width: 660px) {
+  label.mt-tool { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; height: 38px; padding: 0 7px; }
+  label.mt-tool small { padding-left: 4px; font-size: 10.5px; line-height: 1.2; }
+  label.mt-tool :is(select, .ms-btn) { height: 20px; }
+  .mt-tools > .mt-tool.lead { height: 38px; }
+}
 /* Narrower still (the transcript beside it on a smaller window): the tools have the row to
    themselves, each part sharing it as they wrap, and History and Copy on a row under them rather
    than beside them. */
@@ -990,6 +1005,14 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-bpart { display: grid; gap: 6px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); min-width: 0; }
 .mt-bpart h5 { margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--ink-2); }
 .mt-bpart > p { margin: 0; }
+.mt-bpart-more { justify-self: start; }
+/* What it heard and left off the board: plain, under a count. */
+.mt-board-left { display: grid; gap: 6px; }
+.mt-board-left > .link-btn, .mt-assist-before > .link-btn { justify-self: start; }
+.mt-board-left ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.mt-bitem.off { grid-template-columns: minmax(0, 1fr) auto auto; border-color: transparent; background: var(--pane-2); }
+.mt-assist-before { display: flex; align-items: center; min-height: 28px; }
+.app.narrow :is(.mt-bpart-more, .mt-board-left > .link-btn, .mt-assist-before > .link-btn) { min-height: 40px; }
 .mt-bperson { display: grid; gap: 6px; }
 .mt-bperson > b { margin-top: 2px; color: var(--ink-2); }
 .mt-bitem { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 4px 8px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--pane); }
@@ -1004,6 +1027,14 @@ button.mt-who:not(:disabled):hover { text-decoration: underline dotted; text-und
 .mt-board-link { margin-top: 8px; }
 .mt-board-link > span.small { flex: 1 1 160px; min-width: 0; }
 .app.narrow .mt-bitem .ghost-btn { height: 40px; min-width: 40px; }
+/* Its words the whole way across, its time and what to do with it under them. */
+.app.narrow .mt-bitem { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 0; }
+.app.narrow .mt-bitem.off { grid-template-columns: minmax(0, 1fr) auto; }
+.app.narrow .mt-bitem > .mt-bitem-text { grid-column: 2 / -1; }
+.app.narrow .mt-bitem.off > .mt-bitem-text { grid-column: 1 / -1; }
+.app.narrow .mt-bitem > .mt-t { grid-column: 2; align-self: center; padding-top: 0; }
+.app.narrow .mt-bitem.off > .mt-t { grid-column: 1; }
+.app.narrow .mt-bitem > :last-child { justify-self: end; }
 
 /* Under the summary's action items: sending them to the Chief of Staff, and what it does with them. */
 .mt-chief { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 4px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane-2); }
@@ -1020,14 +1051,23 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-items-head { padding-bottom: 0; }
 .mt-items { display: grid; gap: 2px; margin: 0 0 6px; padding: 0; list-style: none; }
 .mt-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 10px; }
-.mt-item:hover { background: var(--pane-2); }
 .mt-item-tick { flex: none; margin: 4px 0 0; accent-color: var(--accent); }
 .mt-item-main { display: grid; gap: 4px; flex: 1; min-width: 0; }
 .mt-item-text { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .mt-item-text p { margin: 0; }
 .mt-item.done .mt-item-text { color: var(--ink-3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ink-3) 60%, transparent); }
-.mt-item-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.mt-item-acts .btn.lead { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); background: color-mix(in srgb, var(--accent) 10%, var(--pane)); color: var(--ink); }
+/* What to do with one: its icons at the right end, in room kept for them, seen on the row you point
+   at or are on with the keyboard, so nothing else on the list moves or lights up. */
+.mt-item > .mt-item-acts { flex: none; display: flex; justify-content: flex-end; gap: 2px; min-width: 88px; margin: -2px 0; opacity: 0; }
+.mt-item:is(:hover, :focus-within) > .mt-item-acts { opacity: 1; }
+.mt-item > .mt-item-acts .btn { justify-content: center; width: 28px; height: 28px; padding: 0; border-color: transparent; background: none; color: var(--ink-2); }
+.mt-item > .mt-item-acts .btn:is(:hover, :focus-visible) { background: var(--pane-3); color: var(--ink); }
+.mt-item > .mt-item-acts .btn span { display: none; }
+/* On a touch screen: named, under the one you tapped. */
+.mt-item-main > .mt-item-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.mt-items.touch .mt-item-more { flex: none; width: 32px; height: 28px; justify-content: center; color: var(--ink-3); }
+.mt-item-more svg { transition: transform .15s; }
+.mt-item-more .rot { transform: rotate(90deg); }
 .mt-item-went, .mt-since-went { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--ink-2); }
 .mt-went { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 .mt-went > span { min-width: 0; overflow-wrap: anywhere; }
@@ -1081,7 +1121,6 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-since-item > div { display: grid; gap: 2px; min-width: 0; }
 .mt-since-text { overflow-wrap: anywhere; }
 .mt-since-item[data-state="done"] .mt-since-text { color: var(--ink-3); }
-.mt-since-next { margin-top: -4px; }
 @media (max-width: 760px) {
   .mt-start-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .mt-start-why { margin-left: 0; }
@@ -1162,17 +1201,21 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 /* A meeting's header (its name a field): Back and ⋯ whole 44 px targets beside the name, which keeps
    to one line, cut short with "…"; AI Assist at the right end of the views' row, so the name keeps
    its room on the first. The views share what's left of their row, never wider than it, each as
-   wide as its name with room around it; once their names would be crowded (a video, Suggestions
-   and the Board besides the rest, or a narrow phone), by their icons alone (Meetings.jsx tight),
-   each named for a screen reader and still a 44 px target. Only where even their icons wouldn't
-   be (Meetings.jsx ai-up: six or more views on the narrowest phones) does AI Assist go up beside
-   ⋯. However many views a meeting has, its header has the same two rows. */
+   wide as its name with room around it; where that takes AI Assist's room too, it goes up beside ⋯
+   (Meetings.jsx ai-up). Once their names don't fit even so (a video, Suggestions and the Board
+   besides the rest, or a narrow phone: tight), the one you're on keeps its name and the others are
+   their icons, each named for a screen reader and a 44 px target (all seven on a 320 px phone: a
+   little under). However many views a meeting has, its header has the same two rows. */
 .app.narrow .mt-view .pane-head:has(.mt-title) :is(.win-btn, .menu-anchor > .win-btn, .mt-ai-btn) { width: 44px; height: 44px; }
 .app.narrow .mt-view .pane-head:has(.mt-title) .btn.small.mt-ai-btn { order: 6; align-self: center; justify-content: center; padding: 0; }
 .app.narrow .mt-view .pane-head:has(.mt-title) .seg { flex: 1 1 calc(100% - 50px); min-width: 0; }
-.app.narrow .mt-view .pane-head:has(.mt-title) .seg button { flex: 1 1 auto; padding: 0 6px; }
-.app.narrow .mt-view.tight > .pane-head .seg button { padding: 0; }
+.app.narrow .mt-view .pane-head:has(.mt-title) .seg button { flex: 1 1 auto; min-width: 44px; padding: 0 4px; }
+.app.narrow .mt-view .pane-head:has(.mt-title) .seg button span { padding: 0; }
+.app.narrow .mt-view.tight > .pane-head .seg button { flex: 1 1 0; min-width: 0; padding: 0; }
 .app.narrow .mt-view.tight > .pane-head .seg button span { display: none; }
+/* (The one you're on keeps its name.) */
+.app.narrow .mt-view.tight > .pane-head .seg button.on { flex: none; min-width: 44px; padding: 0 4px; }
+.app.narrow .mt-view.tight > .pane-head .seg button.on span { display: block; }
 .app.narrow .mt-view.tight > .pane-head .seg button svg { width: 18px; height: 18px; }
 .app.narrow .mt-view.ai-up > .pane-head .btn.small.mt-ai-btn { order: 0; }
 .app.narrow .mt-view.ai-up > .pane-head .seg { flex-basis: 100%; }
@@ -1188,7 +1231,8 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
   .app.narrow .mt-view .pane-head:has(.mt-title) .seg { flex: 0 1 auto; }
   .app.narrow .mt-view .pane-head:has(.mt-title) .seg button { flex: 0 1 auto; height: 44px; padding: 0 12px; }
   .app.narrow .mt-view .pane-head:has(.mt-title) .seg button span { min-width: 0; }
-  .app.narrow .mt-view.tight > .pane-head .seg button { flex: none; width: 44px; padding: 0; }
+  .app.narrow .mt-view.tight > .pane-head .seg button:is(*, .on) { flex: none; width: 44px; padding: 0; }
+  .app.narrow .mt-view.tight > .pane-head .seg button.on span { display: none; }
 }
 /* The list's header: the count under the name, Start recording whole beside it. */
 .app.narrow .mt-view .pane-head:not(:has(.mt-title)) { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
@@ -1262,10 +1306,8 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mt-view .mt-phead.mt-toolbar > .mt-grow + .ghost-btn { margin-left: 4px; } /* its icon under the box's words */
 /* An action item's Start an agent and To Chief of Staff side by side, the same width, with Copy. */
 .app.narrow .mt-view .mt-item { padding: 6px 4px; }
-.app.narrow .mt-view .mt-item-acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px; gap: 6px; }
-.app.narrow .mt-view .mt-item-acts .btn.small { justify-content: center; padding: 4px 8px; white-space: normal; text-align: center; line-height: 1.2; }
-.app.narrow .mt-view .mt-item-acts .btn.small svg { flex: none; }
-@media (max-width: 400px) { .app.narrow .mt-view .mt-item-acts .btn.small svg { display: none; } } /* the words fit on one line */
+.app.narrow .mt-view .mt-item-main > .mt-item-acts { margin-right: -48px; } /* under the arrow too, so two fit beside each other */
+.app.narrow .mt-view .mt-items.touch .mt-item-more { width: 40px; min-height: 40px; margin: -8px -4px -8px 0; }
 /* Undo and Redirect, whole targets; the answer to Chief of Staff's question as big as the other fields. */
 .app.narrow .mt-view .mt-item-moves { gap: 6px; }
 .app.narrow .mt-view .mt-item-moves .ghost-btn { padding: 0 10px; font-size: 13px; }
@@ -1625,10 +1667,12 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .mt-mem-meeting:hover, .mt-mem-meeting:focus-visible { background: var(--pane-2); color: var(--ink); outline: none; }
 .mt-mem-more { justify-self: start; margin-left: 16px; }
 /* Meeting Insights turned itself on: said once, over the list. */
-.mt-insights-on { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--series-1) 35%, var(--line)); background: color-mix(in srgb, var(--series-1) 7%, var(--pane)); }
-.mt-insights-on > svg { flex: none; margin-top: 2px; color: var(--series-1); }
-.mt-insights-on p { flex: 1; min-width: 0; margin: 0; line-height: 1.45; }
-.mt-insights-acts { flex: none; display: flex; align-items: center; gap: 6px; }
+.mt-insights-on { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 4px; font-size: 13px; }
+.mt-insights-on > svg { flex: none; color: var(--series-1); }
+.mt-insights-line { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-insights-line b { font-weight: 600; }
+.mt-insights-on > button { flex: none; }
+.mt-insights-on > .ghost-btn { margin-left: auto; }
 /* On a phone: the cards one under another, whole targets, fields that iOS doesn't zoom into. */
 .app.narrow .mi .us-grid { grid-template-columns: minmax(0, 1fr); }
 .app.narrow .mi .us-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1645,8 +1689,9 @@ button.mt-from-chip:hover { color: var(--ink); border-color: color-mix(in srgb, 
 .app.narrow .mi :is(.us-tile-val, .us-row-name, .mi-ptext > span) { white-space: normal; overflow-wrap: anywhere; }
 .app.narrow .mi-pspark { display: none; }
 .app.narrow .mi-pnum { min-width: 0; }
-.app.narrow .mt-insights-on { flex-wrap: wrap; }
-.app.narrow .mt-insights-acts { width: 100%; justify-content: flex-end; }
-.app.narrow .mt-insights-acts :is(.btn, .ghost-btn) { min-height: 40px; min-width: 40px; justify-content: center; font-size: 13px; }
+.app.narrow .mt-insights-line .muted { display: none; }
+.app.narrow .mt-insights-on { gap: 8px; padding-right: 0; }
+.app.narrow .mt-insights-on > button { min-height: 40px; min-width: 40px; justify-content: center; }
+@media (max-width: 350px) { .app.narrow .mt-insights-on > svg { display: none; } .app.narrow .mt-insights-on { gap: 4px; } }
 /* The narrowest phones (320 px): Meetings' name has its head's room; recording keeps its mic. */
 @container (max-width: 360px) { .mt-rec-word { display: none; } }

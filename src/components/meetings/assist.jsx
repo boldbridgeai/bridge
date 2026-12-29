@@ -9,8 +9,8 @@ import { day } from './bulk.jsx'
 import { t, tx } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
 
-// AI Assist's Suggest what to ask, while a meeting records (its Suggestions view): now and then a
-// model reads along and suggests what to ask, raise or check next, from what's been said, the
+// AI Assist's Suggest what to ask, while a meeting records (its Suggestions view): every few minutes a
+// model reads along and suggests one thing to ask, raise or check next, from what's been said, the
 // invite, the files that go with the meeting (a candidate's resume, the deck) and your notes (server
 // meetings.js assist). Each says what it's based on. Keep one and it goes in your notes; dismiss the
 // rest. Suggest now asks straight away, before anyone has talked too: questions from the resume,
@@ -18,14 +18,15 @@ import { where } from '../settings/search.js'
 // here too, so AI Assist can read them.
 // It says when it last looked, so a quiet stretch never looks like it stopped: "Looked at 2:14 PM:
 // nothing stood out yet". How often it suggests is a slider, Low to High, for every meeting (Settings ›
-// Voice & Meetings has it too), and the suggestions sort newest first, oldest first or by kind (per browser).
+// Voice & Meetings has it too). While it records, the latest is in view and the ones before it are
+// under a count; after, they're all there. They sort newest first, oldest first or by kind (per browser).
 // With Answers in AI Assist on (Settings › Meetings & Voice › Meetings, off until you turn it on), a question raised in the meeting that
 // has a general or factual answer is answered here too, on a card of its own (AnswerTip).
 
 export const KIND = { question: tx('Ask'), point: tx('Raise'), check: tx('Check'), idea: tx('Idea'), answer: tx('Answered') }
 const LEVELS = ['low', 'medium', 'high']
 const LEVEL = { low: tx('Low'), medium: tx('Medium'), high: tx('High') }
-const EVERY = { low: tx('every few minutes, and only when something stands out'), medium: tx('about once a minute'), high: tx('about every 30 seconds') }
+const EVERY = { low: tx('about every 6 minutes, and only when something stands out'), medium: tx('about every 3 minutes'), high: tx('about once a minute') }
 const SORTS = [['new', tx('Newest first')], ['old', tx('Oldest first')], ['kind', tx('By kind')]]
 const KIND_ORDER = ['question', 'point', 'check', 'idea', 'answer']
 const meeting = (id) => `/meetings/${encodeURIComponent(id)}`
@@ -101,6 +102,13 @@ export function AssistPane({ id, data, onChange, onMsg }) {
   const items = sort === 'old' ? asSaid : sort === 'kind'
     ? [...asSaid].reverse().sort((a, b) => (KIND_ORDER.indexOf(a.kind) + 1 || 9) - (KIND_ORDER.indexOf(b.kind) + 1 || 9))
     : [...asSaid].reverse()
+  // One at a time while it records: what the last look said (with the answers from the same look), the
+  // others under a count. Dismissed, it doesn't bring back one about a moment that has passed.
+  const [earlier, setEarlier] = useState(false)
+  const said = asSaid.filter((x) => x.state !== 'dismissed')
+  const latest = data.assistLook ? said.filter((x) => x.kind !== 'answer' && x.look === data.assistLook).pop() : said[said.length - 1]
+  const now1 = live ? said.filter((x) => x === latest || (x.kind === 'answer' && data.assistLook > 0 && x.look === data.assistLook)) : []
+  const before = live ? items.filter((x) => !now1.includes(x)) : items
   const on = !!data.assist
   const answers = useFeature('assist-answers')
   // Files that may go with it, looked for again every minute while it records.
@@ -130,6 +138,24 @@ export function AssistPane({ id, data, onChange, onMsg }) {
   // Over the suggestions when there are files to add; only asking whether to look, it goes after them.
   const recent = live && <RecentFiles id={id} sug={sug} compact onLook={() => api(`${meeting(id)}/suggest?ask=1`).then(setSug).catch((e) => onMsg({ error: true, text: t("Couldn't look again: {error}", { error: e.message }) }))} onAdded={(f) => { onChange(); onMsg({ text: t('Added {name}. AI Assist and the notes read it now.', { name: f.name }) }); api(`${meeting(id)}/suggest`).then(setSug).catch(() => {}) }} />
   const filesFirst = !items.length || sug?.recent?.length > 0
+  const sorter = (
+    <label className="mt-assist-sort"><small>{t('Sort')}</small>
+      <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort the suggestions')}>{SORTS.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}</select>
+    </label>
+  )
+  const tipRow = (x) => (x.kind === 'answer' ? <AnswerTip key={x.id} x={x} busy={busy} onMark={mark} /> : (
+    <div key={x.id} className={`mt-tip k-${x.kind}${x.state === 'kept' ? ' kept' : ''}`}>
+      <span className="mt-tip-kind">{t(KIND[x.kind] || KIND.idea)}</span>
+      <span className="mt-tip-text">{x.text}{x.why && <small className="muted">{x.why}</small>}</span>
+      <span className="mt-t">{clock(x.t)}</span>
+      {x.state === 'kept'
+        ? <span className="muted small">{t('In your notes')}</span>
+        : <span className="mt-tip-acts">
+          <button type="button" className="ghost-btn" onClick={() => mark(x, 'kept')} disabled={busy === x.id} aria-label={t('Add to my notes')} title={t('Add to my notes')}><Icon name="check" size={12} /></button>
+          <button type="button" className="ghost-btn" onClick={() => mark(x, 'dismissed')} disabled={busy === x.id} aria-label={t('Dismiss')} title={t('Dismiss')}><Icon name="x" size={12} /></button>
+        </span>}
+    </div>
+  ))
   return (
     <div className="mt-assist">
       <div className="mt-phead">
@@ -144,7 +170,7 @@ export function AssistPane({ id, data, onChange, onMsg }) {
         <span className="mt-grow" />
         {live && <button type="button" className="btn small" onClick={now} disabled={!!busy || data.assisting} title={t('Suggest something now, from what has been said and the files')}><Icon name="wand" size={12} /> {busy === 'now' || data.assisting ? t('Thinking…') : t('Suggest now')}</button>}
       </div>
-      {((on && live) || items.length > 1) && (
+      {((on && live) || (!live && items.length > 1)) && (
         <div className="mt-assist-opts">
           {on && live && (
             <label className="mt-assist-level" title={t('How often it suggests something, in every meeting')}>
@@ -154,32 +180,22 @@ export function AssistPane({ id, data, onChange, onMsg }) {
             </label>
           )}
           <span className="mt-grow" />
-          {items.length > 1 && (
-            <label className="mt-assist-sort"><small>{t('Sort')}</small>
-              <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort the suggestions')}>{SORTS.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}</select>
-            </label>
-          )}
+          {!live && items.length > 1 && sorter}
         </div>
       )}
       {!on && !items.length && <p className="muted small mt-hint">{t('Turn it on and, while the meeting records, it suggests questions to ask and things to check: from what\'s said, the invite, the files that go with the meeting (a resume, a deck) and your notes. Each one says what it\'s based on. It uses the model that writes your notes.')}{answers && ` ${t('It answers questions raised that have a general or factual answer too: from your past meetings, notes and files first, else from what the model knows.')}`}</p>}
       {filesFirst && recent}
       {data.assistError && <p className="error-text small">{t("Couldn't suggest anything: {error}", { error: data.assistError })}</p>}
       {on && !items.length && !data.assistError && <p className="muted small mt-hint">{live ? (data.assistAt ? t('Nothing stood out yet. Suggest now asks straight away.') : t('Suggestions appear here once there\'s something to go on. Suggest now asks straight away.')) : t('Nothing was suggested.')}</p>}
-      <div className="mt-assist-list">
-        {items.map((x) => (x.kind === 'answer' ? <AnswerTip key={x.id} x={x} busy={busy} onMark={mark} /> : (
-          <div key={x.id} className={`mt-tip k-${x.kind}${x.state === 'kept' ? ' kept' : ''}`}>
-            <span className="mt-tip-kind">{t(KIND[x.kind] || KIND.idea)}</span>
-            <span className="mt-tip-text">{x.text}{x.why && <small className="muted">{x.why}</small>}</span>
-            <span className="mt-t">{clock(x.t)}</span>
-            {x.state === 'kept'
-              ? <span className="muted small">{t('In your notes')}</span>
-              : <span className="mt-tip-acts">
-                <button type="button" className="ghost-btn" onClick={() => mark(x, 'kept')} disabled={busy === x.id} aria-label={t('Add to my notes')} title={t('Add to my notes')}><Icon name="check" size={12} /></button>
-                <button type="button" className="ghost-btn" onClick={() => mark(x, 'dismissed')} disabled={busy === x.id} aria-label={t('Dismiss')} title={t('Dismiss')}><Icon name="x" size={12} /></button>
-              </span>}
-          </div>
-        )))}
-      </div>
+      {now1.length > 0 && <div className="mt-assist-list mt-assist-now">{now1.map(tipRow)}</div>}
+      {live && before.length > 0 && (
+        <div className="mt-assist-before">
+          <button type="button" className="link-btn small" aria-expanded={earlier} onClick={() => setEarlier(!earlier)}>{earlier ? t('Hide the earlier ones') : before.length === 1 ? t('1 earlier suggestion') : t('{n} earlier suggestions', { n: before.length })}</button>
+          <span className="mt-grow" />
+          {earlier && before.length > 1 && sorter}
+        </div>
+      )}
+      {before.length > 0 && (!live || earlier) && <div className="mt-assist-list">{before.map(tipRow)}</div>}
       {!filesFirst && recent}
     </div>
   )

@@ -57,6 +57,18 @@ let st = { phase: 'idle', mode: null, target: null, level: 0, levels: QUIET, liv
 const subs = new Set()
 // Done with listening (the text is in, or it isn't coming): its live words go with it.
 const set = (p) => { st = { ...st, ...('note' in p && !('noteCause' in p) ? { noteCause: null } : {}), ...p, ...(p.phase === 'idle' ? { live: '', tidying: false, early: false, loadingModel: false } : {}) }; for (const f of subs) f() }
+// The computer told while this listens for anything but Talk (and again every four seconds, as a page can go
+// without a word): a conversation with the Chief of Staff, in any window or on a phone, isn't listening then.
+const micId = `mic-${Math.random().toString(36).slice(2, 12)}`
+let telling = null
+const tellMic = (on) => api('/dictation/listening', { method: 'POST', body: { id: micId, on } }).catch(() => {})
+subs.add(() => {
+  const on = (st.phase === 'opening' || st.phase === 'listening') && st.target?.kind !== 'talk' && !st.target?.ask
+  if (on === !!telling) return
+  clearInterval(telling)
+  telling = on ? setInterval(() => tellMic(true), 4000) : null
+  tellMic(on)
+})
 // The models a dictation needs, loaded while you talk: speech to text, and with Tidy what I say on
 // the model that tidies it. Each lets go of its memory after a while idle (server/letgo.js), so the
 // first dictation after that loads it again: answered once it's in (at once when it's loaded), and
@@ -817,8 +829,9 @@ async function offerAnyApp() {
 export async function answerOffer(yes) {
   const was = st.offer
   set({ offer: null })
+  const had = cfg
   cfg = { ...cfg, background: yes }
-  await api('/settings', { method: 'PATCH', body: { dictation: { background: yes } } }).then(settingsChanged, () => {})
+  try { await api('/settings', { method: 'PATCH', body: { dictation: { background: yes } } }); settingsChanged() } catch (e) { cfg = had; set({ note: e.message }); return }
   if (!yes || !was) return
   const s = await window.bridgeApp?.dictateConfigure?.(cfg).catch(() => null)
   if (s?.taken) set({ note: t('{key} is taken by another app. Pick another key in {place}.', { place: where('dictation'), key: keyLabel(s.key, keysPlatform()) }) })

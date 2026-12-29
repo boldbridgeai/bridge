@@ -226,11 +226,13 @@ try {
       return pgOrFrame.evaluate((f) => !!document.querySelector('.files-view .tree-scroll') && (!f || [...document.querySelectorAll('.viewer .crumbs b')].some((b) => b.textContent.includes(f))), file)
     }, 25000, 200)
   }
+  // Beside the chat, a file has the tree's place, with the way back to it.
+  const tree = async () => { const back = pg.locator('.files-view .narrow-back:visible'); if (await back.count()) await back.first().click() }
   await part('Copy to this computer, in the app', async () => {
     await pg.goto(`${lap.url}/m/${studio.id}/`)
     await filesAt(pg, pane, 'clip.mp4')
     const head = pg.locator('.viewer .copy-here')
-    ok(await head.waitFor({ timeout: 20000 }).then(() => true, () => false) && /Copy to this computer/.test(await head.innerText()), 'Studio\'s video in Laptop\'s window: the viewer offers Copy to this computer, beside its player')
+    ok(await head.waitFor({ timeout: 20000 }).then(() => true, () => false) && /Copy to this computer/.test(await head.getAttribute('aria-label')), 'Studio\'s video in Laptop\'s window: the viewer offers Copy to this computer, beside its player')
     ok(await pg.locator('.media-view video').waitFor({ timeout: 10000 }).then(() => true, () => false), 'and plays it, as it is on Studio')
     await head.click()
     const dlg = pg.locator('.xfer-dialog')
@@ -242,7 +244,7 @@ try {
     await shot(pg, `${tag}files-across-copy-dialog`)
     await dlg.locator('button[type=submit]').click()
     const row = pg.locator('.xfer-row', { hasText: 'clip.mp4' }).first()
-    ok(await row.locator('.xfer-sub', { hasText: /Copied from Studio, in notes/ }).waitFor({ timeout: 30000 }).then(() => true, () => false), 'it shows below the tree as it goes, then "Copied from Studio, in notes"', await row.innerText().catch(() => ''))
+    ok(await row.locator('.xfer-sub', { hasText: /Copied from Studio, in notes/ }).waitFor({ timeout: 30000 }).then(() => true, () => false), 'it shows below the file as it goes, then "Copied from Studio, in notes"', await row.innerText().catch(() => ''))
     ok(fs.existsSync(path.join(notes, 'clip.mp4')) && shaFile(path.join(notes, 'clip.mp4')) === shaFile(path.join(work, 'clip.mp4')), 'and it\'s in Laptop\'s notes folder, the same bytes')
     const reveal = row.locator('button', { hasText: /Show in (Finder|Explorer|file manager)/ })
     ok(await reveal.isVisible().catch(() => false), 'with Show in Finder (Explorer, the file manager): it\'s on this computer')
@@ -250,6 +252,7 @@ try {
     await shot(pg, `${tag}files-across-copied`)
 
     // Send to…, from the right-click menu.
+    await tree()
     await pg.locator('.tree-row', { hasText: 'final.mp4' }).first().click({ button: 'right' })
     const items = await pg.locator('.ctx-menu').innerText()
     ok(/Copy to this computer/.test(items) && /Send to…/.test(items), 'a file\'s menu has Copy to this computer and Send to…', items)
@@ -272,6 +275,7 @@ try {
     const front = () => pg.locator('.file-tab.on .file-tab-name').innerText().then((n) => n.trim(), () => null)
     const shows = (f) => pg.evaluate((f) => [...document.querySelectorAll('.viewer .crumbs b')].some((b) => b.textContent.includes(f)), f)
     await filesAt(pg, pane, 'clip.mp4')
+    await tree()
     await pg.locator('.tree-row', { hasText: 'final.mp4' }).first().click()
     ok(!!(await until(async () => (await tabNames()).join() === 'clip.mp4,final.mp4' && (await front()) === 'final.mp4' && await shows('final.mp4'), 10000, 150)), 'another file opens in a tab of its own, beside the one open, and in front', await tabNames())
     await pg.locator('.file-tab-name', { hasText: 'clip.mp4' }).click()

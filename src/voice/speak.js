@@ -149,7 +149,8 @@ export function unlock() {
 }
 
 // One thing after another, read aloud: Talk's answer a sentence at a time as it's written, a report,
-// what's about to be sent. add(what, { first }): text, or sentences ([{ text, para }], ear.js); first: next, before the rest.
+// what's about to be sent. add(what, { first, ended }): text, or sentences ([{ text, para }], ear.js); first: next, before the rest;
+// ended(how): 'heard' to its end, 'stopped' before that, or 'failed'.
 // stop() at once, the rest dropped; busy(). heard(): what's been heard since it last began, word for word as
 // it was said (a sentence cut short: the part that was). voice: read with this one rather than the one picked (Settings' samples).
 // onState(speaking, stopped) as it starts and once it's all been heard (or stopped: stopped true);
@@ -161,6 +162,7 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
   let run = 0
   let said = []
   let making = null
+  const over = (list, how) => { for (const x of list) x?.ended?.(how) }
   const state = (x, stopped = false) => { if (x !== on) { on = x; onState(x, stopped) } }
   // (Each asked for once the one before is in: asked for together, the second could be made first, and
   // the first heard later for it.)
@@ -212,23 +214,27 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
           queue.shift()
           ahead(v)
           const s = await playSound(sound, { from: end ? end + (x.para ? PAUSE_PARA : PAUSE) : 0 })
-          if (me !== run) { s.stop(); return }
-          now = { text: x.text, heard: s.heard, stop: s.stop }
+          if (me !== run) { s.stop(); over([x], 'stopped'); return }
+          now = { text: x.text, heard: s.heard, stop: s.stop, of: [x] }
           await s.done
           if (me !== run) return
+          over([x], 'heard')
           end = s.end
           said.push(x.text)
         } else {
           // The device's own voices (and eSpeak NG) pause by themselves between sentences, and would
           // take a moment to start each: all there is so far, in one go.
           const text = queue.map((x) => x.text).join(' ')
+          const of = queue
           queue = []
+          now = { text, heard: () => 0, stop: () => {}, of }
           const s = v.kind === 'espeak' ? await playSound(await make(text, v, making.signal)) : await system(text, v.voice)
           if (me !== run) { s.stop(); return }
-          now = { text, heard: s.heard, stop: s.stop }
+          now = { text, heard: s.heard, stop: s.stop, of }
           await s.done
           if (me !== run) return
           if (s.error) throw new Error(s.error)
+          over(of, 'heard')
           said.push(text)
         }
         now = null
@@ -236,17 +242,20 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
       state(false)
     } catch (e) {
       if (me !== run) return
+      const left = [...(now?.of || []), ...queue]
       now = null
       queue = []
       run++
       onError(e?.message || null)
+      over(left, 'failed')
       state(false)
     }
   }
   return {
-    add(what, { first = false } = {}) {
+    add(what, { first = false, ended = null } = {}) {
       const list = pieces(what, currentLang() || 'en').filter((x) => x.text)
-      if (!list.length) return
+      if (!list.length) { ended?.('failed'); return }
+      if (ended) list.at(-1).ended = ended
       queue = first ? [...list, ...queue] : [...queue, ...list]
       if (!on) go()
       else if (queue.length <= AHEAD && making && (voice || choice())?.kind === 'natural' && Date.now() - failedAt > FAILED_MS) ahead(voice || choice())
@@ -254,12 +263,14 @@ export function speaker({ onState = () => {}, onNote = () => {}, onError = () =>
     stop() {
       if (now) { const part = cutAt(now.text, now.heard()); if (part) said.push(part) }
       run++
+      const left = [...(now?.of || []), ...queue]
       queue = []
       making?.abort()
       const s = now
       now = null
       s?.stop()
       state(false, true)
+      over(left, 'stopped')
     },
     busy: () => on,
     heard: () => [...said, now ? cutAt(now.text, now.heard()) : ''].filter(Boolean).join(' '),

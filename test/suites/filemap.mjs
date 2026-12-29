@@ -462,6 +462,18 @@ try {
     await p.locator('[data-fm-meeting-setup]').waitFor({ timeout: 8000 })
     const setupText = await p.locator('[data-fm-meeting-setup]').innerText()
     ok(setupText.includes('Set up AI File Map'), `desktop light (${which}): unconfigured meeting shows calm 1-line File Map setup link`, setupText)
+    // Once: not under every other meeting, and gone for good when closed.
+    const other = await kit.api('/meetings', { title: 'Another meeting', call: false })
+    await kit.api(`/meetings/${other.id}/stop`, {})
+    const setup = p.locator('[data-fm-meeting-setup]')
+    const openIt = async (id, title) => { await p.evaluate((x) => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { id: x } })), id); await until(async () => (await p.locator('.mt-title').inputValue().catch(() => '')) === title, 10000); await p.waitForTimeout(1500) }
+    const first = await until(async () => ((await kit.api('/meetings')).meetings || []).find((x) => x.title === 'Acme Q4 Pricing Call')?.id, 5000)
+    await openIt(other.id, 'Another meeting')
+    ok(!(await setup.count()), `desktop light (${which}): the next meeting doesn't ask again`, await setup.count())
+    await openIt(first, 'Acme Q4 Pricing Call')
+    ok(!!(await until(() => setup.isVisible(), 8000)), `desktop light (${which}): the first still has it`)
+    await setup.locator('button[aria-label="Close"]').click()
+    ok(!!(await until(async () => !(await setup.count()), 3000)), `desktop light (${which}): closed, it's gone`)
     ok(withoutCutOff(errors).length === 0, `desktop light setup check (${which}): zero page errors`, errors)
     await ctx.close()
   }

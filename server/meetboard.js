@@ -1,10 +1,12 @@
 // AI Assist's live board of a meeting (a Beta Feature, Live Meeting Board, src/trials.js): a
 // whiteboard of its own, an .excalidraw file in the boards folder like any other (boards.js), named
 // after the meeting and linked from it, that fills in while the meeting records. meetings.js asks
-// the model what's new, a batch at a time (boardLook); this puts it on the board, in four columns
-// under their headings: Decisions, Timeline, Who does what and Open questions.
-//   Only ever added, below what's in each column already: nothing on the board is moved, changed
-// or taken away, whoever put it there. Each note it adds is a suggestion, marked as AI Assist's
+// the model what's new, a batch at a time (boardLook), and says which of it goes on (meetrules.js);
+// this puts it on the board, in three columns under their headings: Decisions, Blockers and Who
+// does what. (A board from before 3.31.0 has Timeline and Open questions too, and keeps them.)
+//   Only ever added, below what's in each column already: nothing on the board is moved or taken
+// away, whoever put it there, and nothing you wrote or kept is changed. A suggestion that comes up
+// again with the owner or the date it was missing gets them (update). Each note it adds is a suggestion, marked as AI Assist's
 // other changes on a board are (customData.bridge.suggestion: dashed, with the wand, Keep and
 // Discard on the board, src/components/whiteboard/suggest.js), and says which meeting and which
 // item it is (customData.bridge.meeting), so the meeting's Board can list what's on it, kept or
@@ -18,15 +20,19 @@ import crypto from 'node:crypto'
 import * as boards from './boards.js'
 import * as usage from './counts.js'
 
-// The four parts, left to right: each a column with its heading, in the board's soft colours
-// (src/components/whiteboard/look.js SCHEMES: a start's green, a process's white, a note's yellow, a
-// decision's amber), or outlines only when the whiteboard has learnt you like no fills.
+// The parts, left to right: each a column with its heading, in the board's soft colours
+// (src/components/whiteboard/look.js SCHEMES: a start's green, a decision's amber, a note's yellow,
+// a process's white), or outlines only when the whiteboard has learnt you like no fills. The first
+// three are on every board; the others get their column when there's something for them.
 export const PARTS = {
   decision: { col: 0, title: 'Decisions', soft: ['#e3f5ea', '#1f9d55'] },
-  step: { col: 1, title: 'Timeline', soft: ['#ffffff', '#334155'] },
+  blocker: { col: 1, title: 'Blockers', soft: ['#fff4d6', '#b7791f'] },
   action: { col: 2, title: 'Who does what', soft: ['#fff6bf', '#b59a00'] },
-  question: { col: 3, title: 'Open questions', soft: ['#fff4d6', '#b7791f'] },
+  step: { col: 3, title: 'Timeline', soft: ['#ffffff', '#334155'] },
+  question: { col: 4, title: 'Open questions', soft: ['#fff4d6', '#b7791f'] },
 }
+const FIRST = ['decision', 'blocker', 'action']
+const BEFORE = ['decision', 'step', 'action', 'question'] // a board's headings before 3.31.0
 const INK = '#1f2733'
 const COL = 300 // from one column to the next
 const NOTE_W = 256
@@ -34,12 +40,12 @@ const HEAD_Y = 64 // the headings, under the board's name
 const GAP = 52 // between notes: room for a suggestion's tag above each (Suggestions.jsx), zoomed out too
 const LOOKS = { clean: { roughness: 0, font: 6, size: 14, head: 18, strokeWidth: 1 }, sketch: { roughness: 1, font: 5, size: 18, head: 22, strokeWidth: 2 } }
 
-// What a note says: a timeline's step "What · who · when" and an action "Who: what · when", as the
+// What a note says: a timeline's step "What · who · when", an action or a blocker "Who: what · when", as the
 // board's own Timeline and Action items write them (boards.js KIND_ASK, DrawPanel.jsx).
 export function labelOf(it) {
   const text = String(it.text || '').trim()
   if (it.part === 'step') return [text, it.who, it.when].filter(Boolean).join(' · ')
-  if (it.part === 'action') return `${it.who ? `${it.who}: ` : ''}${text}${it.when ? ` · ${it.when}` : ''}`
+  if (it.part === 'action' || it.part === 'blocker') return `${it.who ? `${it.who}: ` : ''}${text}${it.when ? ` · ${it.when}` : ''}`
   return text
 }
 
@@ -158,16 +164,18 @@ export function itemsOf(data, mid) {
   return { items, other }
 }
 
+const heading = (part, x, y, l, mid) => words({ x, y, text: PARTS[part].title, size: l.head, font: l.font, roughness: l.roughness, customData: { bridge: { meeting: { id: mid, heading: part } } } })
+
 // The board's name: the meeting's, and its day ("Pricing review, 10 Nov").
 // A long name is cut between words.
 const NAME_MAX = 60
 const shortName = (s) => (s.length <= NAME_MAX ? s : s.slice(0, NAME_MAX + 1).replace(/[\s,;:(&+-]+\S*$/, '').slice(0, NAME_MAX) || s.slice(0, NAME_MAX))
 const nameFor = (title, at) => `${shortName(String(title || 'Meeting'))}, ${new Date(at || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
 
-// What's new from the meeting, onto its board (made first, with its name and the four headings,
+// What's new from the meeting, onto its board (made first, with its name and the headings,
 // when there's none yet): each item in its part's column, below what's in that column now. by: the
-// model's name, for the suggestion's tag. { id, keys }.
-export async function add(m, items, { by = '', hint = null } = {}) {
+// model's name, for the suggestion's tag; mine: you put it there, so it's no suggestion. { id, keys }.
+export async function add(m, items, { by = '', hint = null, mine = false } = {}) {
   const mid = m.id
   if (!items.length) return { id: await find(mid, hint), keys: [] }
   let id = await find(mid, hint)
@@ -182,8 +190,18 @@ export async function add(m, items, { by = '', hint = null } = {}) {
     // Its name and the headings, once: one you take away afterwards stays away.
     if (!ofMeeting(data, mid)) {
       const day = new Date(m.startedAt || Date.now()).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-      els.push(words({ x: 0, y: 0, text: `${String(m.title || 'Meeting').slice(0, 120)} · ${day}`, size: l.head + 8, font: l.font, roughness: l.roughness, customData: { bridge: { meeting: { id: mid, head: true } } } }))
-      for (const [part, x] of Object.entries(PARTS)) els.push(words({ x: x.col * COL, y: HEAD_Y, text: x.title, size: l.head, font: l.font, roughness: l.roughness, customData: { bridge: { meeting: { id: mid, heading: part } } } }))
+      els.push(words({ x: 0, y: 0, text: `${String(m.title || 'Meeting').slice(0, 120)} · ${day}`, size: l.head + 8, font: l.font, roughness: l.roughness, customData: { bridge: { meeting: { id: mid, head: true, parts: FIRST } } } }))
+      for (const part of FIRST) els.push(heading(part, PARTS[part].col * COL, HEAD_Y, l, mid))
+    }
+    // A part this board never had a heading for gets one, right of the last.
+    const top = live(data).find((e) => markOf(e)?.id === mid && markOf(e).head)
+    const had = () => (top ? markOf(top).parts || BEFORE : Object.keys(PARTS))
+    for (const part of new Set(items.map((x) => (PARTS[x.part] ? x.part : 'decision')))) {
+      if (had().includes(part)) continue
+      const heads = live(data).filter((e) => markOf(e)?.id === mid && markOf(e).heading)
+      els.push(heading(part, heads.length ? Math.max(...heads.map((e) => e.x)) + COL : PARTS[part].col * COL, heads.length ? heads[0].y : HEAD_Y, l, mid))
+      const now = { ...top, customData: { ...top.customData, bridge: { ...top.customData.bridge, meeting: { ...markOf(top), parts: [...had(), part] } } }, version: (top.version || 1) + 1, versionNonce: rnd(), updated: Date.now() }
+      Object.assign(top, now)
     }
     const at = new Date().toISOString()
     for (const it of items) {
@@ -195,7 +213,7 @@ export async function add(m, items, { by = '', hint = null } = {}) {
       const below = inCol.length ? Math.max(...inCol.map((e) => e.y + (e.height || 0))) : (head ? head.y + head.height : HEAD_Y + 24)
       const [fill, stroke] = plain ? ['transparent', INK] : PARTS[part].soft
       const key = it.key || crypto.randomBytes(5).toString('hex')
-      const mark = { id: `mb-${key}`, by, at, kind: 'add', style: 'solid' }
+      const mark = mine ? null : { id: `mb-${key}`, by, at, kind: 'add', style: 'solid' }
       els.push(...note({ ...it, part, key }, { x: x0, y: below + GAP, look, fill, stroke, mark, meeting: mid }))
       keys.push(key)
     }
@@ -203,6 +221,33 @@ export async function add(m, items, { by = '', hint = null } = {}) {
   })
   found.set(mid, { id, mtime: null }) // looked at again next time, as it is then
   return { id, keys }
+}
+
+// A suggestion that came up again with what it was missing (patches: [{ key, patch: { who, when } }],
+// meetrules.js): its words say so now, in the same note. Only while it's still a suggestion with
+// the words it was given: one kept, or changed on the board, is yours. The keys done.
+export async function update(mid, id, patches) {
+  const done = []
+  await boards.edit(id, (data) => {
+    const l = LOOKS[lookIn(data)]
+    for (const { key, patch } of patches) {
+      const box = live(data).find((e) => markOf(e)?.id === mid && markOf(e).key === key && e.customData.bridge.suggestion)
+      const text = box && live(data).find((e) => e.type === 'text' && e.containerId === box.id)
+      const was = box && markOf(box)
+      if (!text || String(text.originalText ?? '').trim() !== labelOf(was)) continue
+      const now = { ...was, ...patch }
+      const lines = wrap(labelOf(now), l.size, box.width - 16)
+      const th = lines.length * l.size * 1.25
+      const next = (e, o) => Object.assign(e, o, { version: (e.version || 1) + 1, versionNonce: rnd(), updated: Date.now() })
+      // As tall as it was where its words still fit, so it doesn't grow into the one below.
+      const h = Math.max(box.height, Math.ceil(th + 10))
+      next(box, { height: h, customData: { ...box.customData, bridge: { ...box.customData.bridge, meeting: now } } })
+      next(text, { text: lines.join('\n'), originalText: labelOf(now), width: Math.max(1, ...lines.map((x) => wide(x, l.size))), height: th, y: box.y + (h - th) / 2 })
+      done.push(key)
+    }
+    return done.length ? data : null
+  })
+  return done
 }
 
 // An item kept (its mark off, its own line back) or discarded (off the board, with its words); key

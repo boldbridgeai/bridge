@@ -3,7 +3,8 @@ import Icon from '../Icon.jsx'
 import { api, refetch } from '../../api.js'
 import { Menu } from '../FileExtras.jsx'
 import { TranscribeAgain } from './tools.jsx'
-import { ConfirmDelete, FolderPick, foldersOf, chiefSaid } from './actions.jsx'
+import { ConfirmDelete, FolderPick, foldersOf, chiefSaid, useDeleteWhere } from './actions.jsx'
+import { didArchive, didCombine, didFolder } from './undoing.js'
 import { ChiefMany, toChief, chiefPut, AT_MAX } from './several.jsx'
 import { ExportDialog, SmartMany } from '../../lazy.jsx'
 import { seriesOf } from '../../../shared/meetseries.js'
@@ -76,9 +77,6 @@ function useEscClears(selection) {
 function said(action, r) {
   const n = r.done.length
   const ok = {
-    delete: n === 1 ? t('Deleted {n} meeting.', { n }) : t('Deleted {n} meetings.', { n }),
-    archive: n === 1 ? t('Archived {n} meeting.', { n }) : t('Archived {n} meetings.', { n }),
-    unarchive: n === 1 ? t('{n} meeting back in the list.', { n }) : t('{n} meetings back in the list.', { n }),
     save: n === 1 ? t('Saved {n} meeting to your notes folder.', { n }) : t('Saved {n} meetings to your notes folder.', { n }),
     summarize: n === 1 ? t('Writing {n} summary again.', { n }) : t('Writing {n} summaries again.', { n }),
     chief: chiefSaid(r),
@@ -102,6 +100,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
   const [more, setMore] = useState(null) // where ⋯'s menu opens: { x, y }
   const [notSeries, setNotSeries] = useState('') // the selection a series' folder was put away for
   const moreRef = useRef(null)
+  const where = useDeleteWhere()
   useEscClears(selection)
   if (!selecting && !msg) return null
   const n = sel.size
@@ -118,7 +117,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
       if (!r.done.length) throw new Error(r.failed[0]?.error || t("Couldn't"))
       refetch('/meetings')
       clear()
-      setMsg({ text: t('In {folder}.', { folder }) })
+      didFolder(picked, r, folder)
     } catch (e) { setMsg({ text: e.message, error: true }) } finally { setBusy(null) }
   }
   const run = async (action) => {
@@ -126,9 +125,9 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
     setBusy(action); setMsg(null)
     try {
       const r = await api('/meetings/bulk', { method: 'POST', body: { ids, action } })
-      setMsg({ text: said(action, r), error: !r.done.length })
       refetch('/meetings')
-      if (action === 'archive' || action === 'unarchive') clear()
+      // (What can be taken back is said in the note, with Undo: undoing.js.)
+      if (r.done.length && (action === 'archive' || action === 'unarchive')) { didArchive(picked, r, action === 'archive'); clear() } else setMsg({ text: said(action, r), error: !r.done.length })
     } catch (e) { setMsg({ text: e.message, error: true }) } finally { setBusy(null) }
   }
   // Combine: the picked meetings as one, with a summary across them. Each stays as it is.
@@ -139,7 +138,7 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
       const r = await api('/meetings/combine', { method: 'POST', body: { ids } })
       refetch('/meetings')
       clear()
-      setMsg({ text: t('Combined {n} meetings into "{title}". Each one stays as it is.', { n: ids.length, title: r.title }) })
+      didCombine(r, ids.length, !where)
       onOpen?.(r.id)
     } catch (e) { setMsg({ text: e.message, error: true }) } finally { setBusy(null) }
   }
@@ -197,8 +196,8 @@ export function BulkBar({ selection, compact = false, onDeleted, onOpen, list = 
       {dialog === 'export' && <ExportDialog items={picked} onClose={() => setDialog(null)} />}
       {dialog === 'smart' && <SmartMany items={picked} onClose={() => setDialog(null)} />}
       {dialog === 'chief' && <ChiefMany items={picked} onClose={() => setDialog(null)} onSend={() => chief(true)} />}
-      {dialog === 'delete' && <ConfirmDelete items={picked} onClose={() => setDialog(null)} onDone={(action, r) => { setMsg({ text: said(action, r), error: !r.done.length }); if (action === 'delete') onDeleted?.(r.done); clear() }} />}
-      {(dialog === 'folder' || dialog === 'new') && <FolderPick items={picked} folders={foldersOf(list)} fresh={dialog === 'new'} name={dialog === 'new' ? seriesOf(picked)?.name || '' : ''} onClose={() => setDialog(null)} onDone={(text) => { setMsg({ text }); clear() }} />}
+      {dialog === 'delete' && <ConfirmDelete items={picked} onClose={() => setDialog(null)} onDone={(action, r) => { if (action === 'delete') onDeleted?.(r.done); clear() }} />}
+      {(dialog === 'folder' || dialog === 'new') && <FolderPick items={picked} folders={foldersOf(list)} fresh={dialog === 'new'} name={dialog === 'new' ? seriesOf(picked)?.name || '' : ''} onClose={() => setDialog(null)} onDone={clear} />}
       {msg && <p className={`small mt-bulk-msg ${msg.error ? 'error-text' : 'muted'}`} role="status">{msg.text}{!n && <> <button type="button" className="link-btn" onClick={() => setMsg(null)}>{t('OK')}</button></>}</p>}
     </div>
   )

@@ -885,7 +885,7 @@ try {
     ok(msg(v, 'error')?.code === 'trial' && /Remote Screen and Preview is off on Studio/.test(msg(v, 'error').why), 'nothing is seen, and the viewer is told why', msg(v, 'error'))
     const pv = await ph.request('GET', '/_preview/5173/')
     ok(pv.status === 404 && pv.json?.trial === 'remote-screen', 'nor any app', pv.json)
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
   })
 
   // ---------- a screen that doesn't start: self-healed, or said with the fix ----------
@@ -1080,7 +1080,7 @@ try {
       await desk.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
       await w4.wait((s) => s.closed, 4000)
       ok(msgs(w4, 'error').at(-1)?.code === 'off' && !!w4.closed && reopens() === r0, 'Remote Screen turned off: it ends, nothing carried out', msgs(w4, 'error').at(-1))
-      await desk.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+      await desk.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
       // Locked out meanwhile (wrong passwords from another session of its): its fix isn't carried out.
       const w5 = await waitingOn()
       const g = dp.socket(FX)
@@ -2188,7 +2188,7 @@ try {
     await p.context().close()
     // At a phone's width, dark: the card fits, and Block This Device.
     for (const mode of ['light', 'dark']) {
-      const d = await page(b, laptop.url, { phone: true, mode })
+      const d = await page(b, laptop.url, { phone: true, mode, before: (c) => asWindow(c, laptop.windowSecret) })
       errors.push(...d.errors)
       await ready(d.p)
       const v2 = ph.socket('/api/remote/view?source=screen:')
@@ -2606,7 +2606,7 @@ try {
       const offNow = pg.socket(VIEW)
       await offNow.wait((s) => msg(s, 'error'))
       ok(msg(a1, 'error')?.code === 'off' && msg(a2, 'error')?.code === 'off' && msg(offNow, 'error')?.code === 'trial' && !msg(offNow, 'locked'), 'Remote Screen turned off at Office: those waiting are told and go; one starting is told it\'s off, not that it\'s locked', [msg(a1, 'error'), msg(offNow, 'error')])
-      await office.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+      await office.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
       const v1 = pg.socket(VIEW)
       await v1.wait((s) => msg(s, 'locked') || msg(s, 'password') || msg(s, 'error'))
       await sleep(1500)
@@ -2867,7 +2867,7 @@ try {
     await studio.api('/settings', { remoteScreen: { on: false } }, 'PATCH')
     const ended = await until(async () => { const x = await p.locator('.rs-card').innerText().catch(() => ''); return x.trim() ? x : null }, 10000)
     ok(!!ended && /Bildschirm und Vorschau aus der Ferne wurde auf Studio ausgeschaltet/.test(ended), 'Remote Screen and Preview turned off at Studio mid-session: said in German', ended)
-    await studio.api('/settings', { remoteScreen: { on: true } }, 'PATCH')
+    await studio.you('/settings', { remoteScreen: { on: true } }, 'PATCH')
     await p.context().close()
   })
 

@@ -325,7 +325,8 @@ try {
     await row(/Zed: tell/).locator('.mt-held-told summary').click()
     ok(/An action item from one of my meetings/.test(await row(/Zed: tell/).locator('.mt-held-brief').innerText()), 'and what it will be told, to read first', await row(/Zed: tell/).locator('.mt-held-brief').innerText().catch(() => ''))
     ok(/Chief of Staff left it with you: It is their own errand/.test(await text(/Lee: renew/)), 'one left with you says why', await text(/Lee: renew/))
-    ok(/Start an agent/.test(await text(/Dana: pick/)), 'one you took back can be handed on again', await text(/Dana: pick/))
+    await row(/Dana: pick/).hover()
+    ok(await row(/Dana: pick/).locator('.mt-item-acts').evaluate((e) => getComputedStyle(e).opacity) === '1' && await row(/Dana: pick/).locator('.mt-to-agent[aria-label="Start an agent"]').count() === 1, 'one you took back can be handed on again', await text(/Dana: pick/))
     ok(/With payments › payments/.test(await text(/You: send the updated/)), 'yours, sent to Chief of Staff and placed by it, names its agent', await text(/You: send the updated/))
     await shot(p, `${tag}meeting-handoff`)
     // Redirect Lee's to a new helper, here.
@@ -369,7 +370,9 @@ try {
     // Undo, there.
     await item.locator('.mt-undo').click()
     ok(!!(await until(async () => { const x = await itemOf(M6.id, /^Rui/); return !x.chief && !x.handed }, 10000)), 'Undo on a phone takes it back')
-    ok(!!(await until(async () => /Start an agent/.test(await item.innerText().catch(() => '')), 8000)), 'and it can be handed on again', await item.innerText().catch(() => ''))
+    await until(() => item.locator('.mt-item-more').isVisible(), 8000)
+    await item.locator('.mt-item-text').tap({ timeout: 5000 }).catch(() => {})
+    ok(!!(await until(async () => /Start an agent/.test(await item.innerText().catch(() => '')), 8000)), 'and it can be handed on again, with a tap on it', await item.innerText().catch(() => ''))
     // The switch, in Settings' Chief of Staff, on the phone.
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-settings', { detail: { section: 'chief-meeting-items' } })))
     const box = p.locator('[data-setting="chief-meeting-items"]')

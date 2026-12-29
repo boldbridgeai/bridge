@@ -330,6 +330,13 @@ try {
     await kit.app(`/meetings/${C}`, null, 'DELETE')
     const r = await run()
     ok(c.length && r.marked >= 1 && c.every((x) => prop(read(x.file), 'bridge_deleted') && fs.existsSync(x.file)), 'a meeting deleted in Bridge AI: the plugin keeps its notes, marked bridge_deleted', { r0, r, c: c.map((x) => x.file) })
+    // Put back from Recently Deleted: its notes written again, not marked; deleted again, marked again.
+    await kit.app('/trash/restore', { ids: [(await kit.app('/trash')).items.find((x) => x.kind === 'meeting').id] }) // (the last one deleted)
+    const r1 = await run()
+    ok(c.every((x) => !prop(read(x.file), 'bridge_deleted') && prop(read(x.file), 'meeting_id') === C), 'restored: its notes are written again, not marked any more', { r1, text: c.map((x) => read(x.file).slice(0, 300)) })
+    await kit.app(`/meetings/${C}`, null, 'DELETE')
+    await run()
+    ok(c.every((x) => prop(read(x.file), 'bridge_deleted')), 'deleted again: marked again')
   })
 
   await part('dictations through the plugin', async () => {

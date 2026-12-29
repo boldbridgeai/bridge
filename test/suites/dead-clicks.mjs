@@ -157,12 +157,23 @@ const PLACES = [
   { name: 'an agent\'s Chat', open: agentView('chat'), scope: '.cmd .work .console', ready: '.console .msg, .console .composer' },
   { name: 'an agent\'s Terminal', open: agentView('terminal'), scope: '.cmd .work .console', ready: '.console .term-wrap:not([hidden])' },
   {
-    name: 'an agent\'s Files', open: agentView('files'), scope: '.cmd .work .console', ready: '.files-view .tree-row',
-    // Every folder closed (what the owner found: Collapse all then did nothing) and a file shown, so
-    // the viewer's buttons are there too.
+    name: 'an agent\'s Files', open: agentView('files'), scope: '.cmd .work .console', ready: '.files-view',
+    // The list of files, every folder closed (what the owner found: Collapse all then did nothing).
     prep: async (p) => {
+      const back = p.locator('.files-view .narrow-back:visible') // (beside the chat, a file has the list's place)
+      if (await back.count()) await back.first().click({ timeout: 3000 })
       if (await p.locator('.files-view .tree-row', { hasText: 'index.js' }).count()) await p.locator('.files-view .tree-row', { hasText: 'src' }).first().click({ timeout: 3000 })
-      if (!(await p.locator('.viewer-head .crumbs', { hasText: 'README.md' }).count())) await p.locator('.files-view .tree-row', { hasText: 'README.md' }).first().click({ timeout: 3000 })
+    },
+  },
+  {
+    // And a file shown, with the viewer's buttons.
+    name: 'a file in an agent\'s Files', open: agentView('files'), scope: '.cmd .work .console', ready: '.files-view',
+    prep: async (p) => {
+      if (!(await p.locator('.viewer-head .crumbs', { hasText: 'README.md' }).count())) {
+        const back = p.locator('.files-view .narrow-back:visible')
+        if (await back.count()) await back.first().click({ timeout: 3000 })
+        await p.locator('.files-view .tree-row', { hasText: 'README.md' }).first().click({ timeout: 3000 })
+      }
       await p.locator('.viewer-head').waitFor({ timeout: 5000 })
     },
   },

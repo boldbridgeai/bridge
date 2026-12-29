@@ -8,7 +8,8 @@
 // The spelling is the system's: macOS's own checker, and on Windows and Linux Chromium's, in the
 // languages your computer is set to (Chromium fetches those dictionaries once; no text goes with it).
 //
-// Also the menu bar's one key a page has a use for as well (pageFirst, below): ⌘R.
+// Also what the menu bar and a page both have a use for (below): ⌘R (pageFirst), and Edit › Undo and
+// Redo (editMenu).
 
 // What to show for a right-click (Electron's context-menu params): the menu's items, empty for none.
 // act: { replace(word), learn(word), copyLink(url) }.
@@ -84,4 +85,35 @@ function pageFirst(item, run, { ms = ASK_MS } = {}) {
   }
 }
 
-module.exports = { attach, menuFor, pageFirst, ASK_MS }
+// ---------- Edit ----------
+// The system's own Edit menu, but Undo and Redo picked in it are the page's to take first: what was
+// done in Bridge AI last (a meeting deleted, archived, moved: window.bridgeMenuUndo, src/undo.js),
+// unless something's being typed. By their keys the page has had its turn already (it hears ⌘Z before
+// the menu does), so what's left is the text's.
+async function pageUndoes(wc, what, ms = ASK_MS) {
+  if (!wc || wc.isDestroyed?.()) return false
+  let timer
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), ms) })
+  const asked = Promise.resolve()
+    .then(() => wc.executeJavaScript(`typeof window.bridgeMenuUndo === 'function' && window.bridgeMenuUndo(${JSON.stringify(what)}) === true`))
+    .then((took) => took === true, () => false)
+  try { return await Promise.race([asked, late]) } finally { clearTimeout(timer) }
+}
+function editMenu({ mac = process.platform === 'darwin', ms = ASK_MS } = {}) {
+  const item = (what, label, accelerator) => ({
+    label, accelerator,
+    click: async (_m, w, event) => {
+      const wc = w?.webContents
+      if (!byKey(event) && await pageUndoes(wc, what, ms)) return
+      if (wc && !wc.isDestroyed?.()) wc[what]()
+    },
+  })
+  return { role: 'editMenu', submenu: [
+    item('undo', 'Undo', 'CmdOrCtrl+Z'), item('redo', 'Redo', mac ? 'Shift+CmdOrCtrl+Z' : 'CmdOrCtrl+Y'),
+    { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+    ...(mac ? [{ role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }, { type: 'separator' }, { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] }]
+      : [{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }]),
+  ] }
+}
+
+module.exports = { attach, menuFor, pageFirst, editMenu, ASK_MS }

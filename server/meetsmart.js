@@ -27,6 +27,7 @@ import crypto from 'node:crypto'
 import { Worker } from 'node:worker_threads'
 import { DATA, writeFileAtomic } from './paths.js'
 import * as meetings from './meetings.js'
+import * as trash from './trash.js'
 import { imageSize } from '../shared/imagesize.js'
 import { onlyOf } from './aiconsent.js'
 import { picturesIn, prune } from '../shared/meetdoc.js'
@@ -538,11 +539,33 @@ export function renameFolder(from, to) {
   return { moved: true, kept: !!there?.markdown }
 }
 
-// A meeting deleted: the Smart Summaries across meetings it was in go with it (they hold its words).
-export function forget(id) {
+// A meeting deleted: the Smart Summaries across meetings it was in go with it (they hold its words),
+// to come back with it (dir: where it waits in Recently Deleted, meetings.js), or for good (null).
+export function forget(id, dir = null) {
   let names = []
   try { names = fs.readdirSync(MANY_DIR).filter((f) => f.endsWith('.json')) } catch { return }
-  for (const f of names) { const x = readJSON(path.join(MANY_DIR, f)); if (x?.ids?.includes(id)) fs.rmSync(path.join(MANY_DIR, f), { force: true }) }
+  for (const f of names) {
+    if (!readJSON(path.join(MANY_DIR, f))?.ids?.includes(id)) continue
+    if (!dir) { fs.rmSync(path.join(MANY_DIR, f), { force: true }); continue }
+    fs.mkdirSync(path.join(dir, 'many'), { recursive: true })
+    fs.renameSync(path.join(MANY_DIR, f), path.join(dir, 'many', f))
+  }
+}
+// Put back: each one all of whose meetings are here again, unless one was made for them meanwhile.
+// One with a meeting still in Recently Deleted goes on waiting, with that one.
+export function comeBack(dir) {
+  let names = []
+  try { names = fs.readdirSync(path.join(dir, 'many')) } catch { return }
+  const here = new Set(meetings.list().map((m) => m.id))
+  for (const f of names) {
+    const from = path.join(dir, 'many', f)
+    const away = (readJSON(from)?.ids || []).filter((x) => !here.has(x))
+    if (!away.length) { fs.mkdirSync(MANY_DIR, { recursive: true }); if (!fs.existsSync(path.join(MANY_DIR, f))) fs.renameSync(from, path.join(MANY_DIR, f)); continue }
+    const e = trash.find((x) => x.kind === 'meeting' && away.includes(x.data.id))
+    if (!e) continue
+    fs.mkdirSync(path.join(trash.folderOf(e), 'many'), { recursive: true })
+    fs.renameSync(from, path.join(trash.folderOf(e), 'many', f))
+  }
 }
 
 // ---------- Word files, made here ----------

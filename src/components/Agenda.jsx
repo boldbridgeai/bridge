@@ -3,7 +3,7 @@ import Icon from './Icon.jsx'
 import { Card, Updated } from './Trackers.jsx'
 import { api, refetch, usePoll, viaRelay } from '../api.js'
 import PermissionFix, { useFix, useRecheck } from './PermissionFix.jsx'
-import { openToday } from './today.js'
+import { openToday, todayMoved, todayMovedSeen } from './today.js'
 import { Guests } from './meetings/invite.jsx'
 import ReportThis from './ReportThis.jsx'
 import { t, locale, tn } from '../i18n/index.js'
@@ -220,24 +220,27 @@ function AgendaCard() {
   )
 }
 
-// Top-bar chip: the meeting you're in, or the next one with a countdown. The one recording
-// (`recording`, its title) is in the recording's own pill already: then the next one, if any.
 // A title kept short in words rather than cut by the chip it's in (the whole of it is in the tooltip).
 export const shortTitle = (s, n = 24) => { const x = String(s || '').trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x }
 
-// The top bar's meeting: the one on now, else the next one today. row: a row of the Status menu.
-// nowOnly: Focus is on (src/focusmode.js): a meeting that's on now, never the next one.
-export function NextMeetingChip({ onClick, recording = null, row = false, nowOnly = false }) {
+// The meeting you're in, or the next one today with a countdown. The one recording (its title) is in
+// the recording's own pill already: then the next one, if any. nowOnly: Focus is on
+// (src/focusmode.js): a meeting that's on now, never the next one.
+function useNextMeeting({ recording = null, nowOnly = false } = {}) {
   const { data } = useCalendar()
   const now = useNow()
-  if (!data) return null
+  if (!data) return { now }
   const today = split(data.today, now)
-  const cur = today.current.find((e) => e.title !== recording)
-  const next = nowOnly ? null : today.upcoming[0]
+  const cur = today.current.find((e) => e.title !== recording) || null
+  const next = cur || nowOnly ? null : today.upcoming[0] || null
+  const title = cur ? t('{title} until {time}', { title: cur.title, time: fmt(cur.end) }) : next ? t('{title} at {time}', { title: next.title, time: fmt(next.start) }) : null
+  return { now, cur, next, title, soon: !!next && new Date(next.start) - now < 10 * 6e4 }
+}
+// In the Status menu: a row of its own.
+export function NextMeetingRow({ onClick, recording = null }) {
+  const { now, cur, next, title } = useNextMeeting({ recording })
   if (!cur && !next) return null
-  const soon = next && new Date(next.start) - now < 10 * 6e4
-  const title = cur ? t('{title} until {time}', { title: cur.title, time: fmt(cur.end) }) : t('{title} at {time}', { title: next.title, time: fmt(next.start) })
-  if (row) return (
+  return (
     <button type="button" className="status-row meet-row" onClick={onClick} title={title}>
       <Icon name={cur ? 'video' : 'calendar'} size={14} />
       <span className="status-row-text">{cur ? <><b>{t('Now')}</b> {shortTitle(cur.title, 34)} <small>{t('{time} left', { time: dur(new Date(cur.end) - now) })}</small></>
@@ -245,11 +248,31 @@ export function NextMeetingChip({ onClick, recording = null, row = false, nowOnl
       <Icon name="chevron" size={13} className="status-go" />
     </button>
   )
+}
+// Today's button in the top bar, the one way in on a computer: the meeting on now or next, or just
+// Today, and Today beside the page when it's pressed. Always there, in the same place on every page.
+export function TodayButton({ open, onClick, recording = null, nowOnly = false }) {
+  const { now, cur, next, title, soon } = useNextMeeting({ recording, nowOnly })
+  const [moved, setMoved] = useState(todayMoved)
+  // (It's over a tab in a narrow window: away after half a minute in view, and there when Bridge AI is next opened.)
+  useEffect(() => {
+    if (!moved || open) return undefined
+    let left = 30
+    const id = setInterval(() => { if (!document.hidden && --left <= 0) setMoved(false) }, 1000)
+    return () => clearInterval(id)
+  }, [moved, open])
+  const press = () => { if (moved) { todayMovedSeen(); setMoved(false) } onClick() }
+  const what = t('Today: your schedule, mail, routines, usage and more')
   return (
-    <button className={`top-chip meet-chip ${cur ? 'live' : soon ? 'soon' : ''}`} onClick={onClick} title={title}>
-      <Icon name={cur ? 'video' : 'calendar'} size={14} />
-      {cur ? <span><b>{t('Now')}</b> <span className="meet-title">{shortTitle(cur.title)}</span> <small>{t('{time} left', { time: dur(new Date(cur.end) - now) })}</small></span>
-        : <span><b>{fmt(next.start)}</b> <span className="meet-title">{shortTitle(next.title)}</span> <small>{t('in {time}', { time: dur(new Date(next.start) - now) })}</small></span>}
-    </button>
+    <span className="today-btn">
+      <button type="button" className={`top-chip meet-chip ${cur ? 'live' : soon ? 'soon' : ''}`} data-tour="today" onClick={press} aria-expanded={!!open} aria-controls={open ? 'today' : undefined}
+        aria-label={title ? `${t('Today')}: ${title}` : t('Today')} title={title ? `${title}\n${what}` : what}>
+        <Icon name={cur ? 'video' : 'today'} size={14} />
+        {cur ? <span><b>{t('Now')}</b> <span className="meet-title">{shortTitle(cur.title)}</span> <small>{t('{time} left', { time: dur(new Date(cur.end) - now) })}</small></span>
+          : next ? <span><b>{fmt(next.start)}</b> <span className="meet-title">{shortTitle(next.title)}</span> <small>{t('in {time}', { time: dur(new Date(next.start) - now) })}</small></span>
+            : <span><b>{t('Today')}</b></span>}
+      </button>
+      {moved && !open && <span className="today-moved" role="status"><button type="button" onClick={() => { todayMovedSeen(); setMoved(false) }}>{t('Today is here now')}</button></span>}
+    </span>
   )
 }

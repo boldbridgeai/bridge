@@ -33,17 +33,17 @@ const STEPS = {
     CHIEF,
     { at: 'views', title: tx('Chat or terminal'), body: tx('Chat is the conversation. Terminal is the agent\'s real screen, live, and you can type in it.') },
     { at: 'composer', title: tx('Talk to it'), body: tx('Type here to send a message: @ adds a file, / runs a command. When an agent asks you something, its question shows up just above as a card you can click.') },
-    { at: 'changes', title: tx('Review and ship'), body: tx('Changes shows what the agent edited. Comment on any line to send it feedback, then commit, push and open a pull request from here.') },
+    { at: 'changes', title: tx('Review and ship'), body: tx('Changes opens beside the chat, with what the agent edited. Comment on any line to send it feedback, then commit, push and open a pull request from there.') },
     { at: 'usage', title: tx('Status at a glance'), body: tx('The ring is how much of your plan is left. Click it for this 5-hour window and this week, your accounts, updates, sounds, the weather and the time.') },
     { at: 'settings', title: tx('On your phone too, free'), place: 'phone', body: tx('In {place}, follow the steps and scan the QR code with your phone. Everything between your phone and this computer is end-to-end encrypted, and you get a ping when an agent needs you or finishes.'), link: { label: tx('Set up phone'), section: 'phone' } },
     { at: 'new-agent', title: tx('Your turn'), body: tx('Pick a folder and the agent to work in it, or start a chat with any model. Agents in the same project can each get their own copy, so they don\'t get in each other\'s way.'), last: true },
   ],
-  // The simple layout: what you need on day one.
-  simple: [
+  // Before your first agent: what you need on day one.
+  first: [
     CHIEF,
     { at: 'composer', title: tx('Talk to it'), body: tx('Type here and press Enter. When it asks you something, the question shows up just above as a card you can click.') },
     { at: 'agents', title: tx('Your agents'), body: tx('Everything you run is listed here. The dot shows what each one is doing: {legend}') },
-    { at: 'new-agent', title: tx('Your turn'), place: 'layout', body: tx('Start an agent in a project folder, or a chat with any model. {place} shows every panel when you want more.'), last: true },
+    { at: 'new-agent', title: tx('Your turn'), body: tx('Start an agent in a project folder, or a chat with any model. Your day (schedule, mail, routines) is behind the time at the top right.'), last: true },
   ],
   phone: [
     { at: 'agents', title: tx('Your agents'), body: tx('Every agent you run and what it\'s doing: {legend} The badge counts the ones waiting on you.') },
@@ -99,8 +99,8 @@ function place(hole, card, safe) {
   return { top: Math.round(p.top), left: Math.round(p.left) }
 }
 
-export default function Tour({ phone, simple, actionLabel, onAction, onClose }) {
-  const steps = STEPS[phone ? 'phone' : simple ? 'simple' : 'desktop']
+export default function Tour({ phone, first, actionLabel, onAction, onClose }) {
+  const steps = STEPS[phone ? 'phone' : first ? 'first' : 'desktop']
   const [at, setAt] = useState(() => steps.findIndex(showing))
   const [live, setLive] = useState({ avail: [], hole: null })
   const [pos, setPos] = useState(null)

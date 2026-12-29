@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { api, usePoll, refetch } from '../../api.js'
-import { usePersisted } from '../layout.jsx'
+import { usePersisted, useMedia } from '../layout.jsx'
 import { openSettings } from '../SignIn.jsx'
 import { md } from './ask.jsx'
 import { t, locale } from '../../i18n/index.js'
@@ -24,8 +24,6 @@ import { unpicturedNote } from '../../../shared/unpictured.js'
 const say = (fn) => (e) => { e?.preventDefault?.(); fn() }
 const openAgent = (paneId) => window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId } }))
 const day = (iso) => new Date(iso).toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' })
-// Code-shaped (a bug, a fix, a repo...): Start an agent leads; otherwise To Chief of Staff does.
-const CODE = /\b(bug|fix|test|tests|deploy|release|ship|merge|pr|pull request|repo|branch|endpoint|api|refactor|migrat\w*|build|crash|error|webhook|script|code|implement|prototype|feature|page|screen|database|schema|query|ci|lint)\b|\.(?:js|jsx|ts|tsx|py|go|rs|rb|java|swift|kt|css|html|md|json|ya?ml)\b/i
 
 // The words for an agent's state, a pull request and Chief of Staff's task.
 const agentSays = (a) => (a.status === 'working' ? t('working') : a.status === 'blocked' ? t('needs you') : a.status === 'closed' ? t('closed') : t('finished'))
@@ -292,13 +290,20 @@ export function StartAgent({ id, item, onStarted, onCancel }) {
 // language); fallback: the section as Markdown, until what became of them has loaded. On a Mac, the
 // ones that are yours can go to Apple Reminders (reminders.jsx): asked once, over the list, the first
 // time; each one says where it is there, and ticking one here ticks it there.
-export function ActionItems({ id, heading, fallback, onMsg }) {
+//   Over them, Send all to Chief of Staff, with how many (chief: when they last went, onChief sends
+// them). What else to do with one is on its own row: at its right end, while it's pointed at or a key
+// is on it, in room kept for it so nothing moves; on a touch screen under the one you tap (open).
+export function ActionItems({ id, heading, fallback, onMsg, chief = null, onChief = null, sending = false }) {
   const { data, refresh } = usePoll(`/meetings/${encodeURIComponent(id)}/work`, 8000)
   const [open, setOpen] = useState(null) // the item key being started
   const [moving, setMoving] = useState(null) // the item key being redirected
   const [busy, setBusy] = useState(null)
   const [ticks, setTicks] = useState({}) // ticked or unticked here, until the server says so too
+  const [tapped, setTapped] = useState(() => new Set()) // on a touch screen, the ones opened
+  const noPointer = useMedia('(hover: none)'), small = useMedia('(max-width: 760px)')
+  const touch = noPointer || small
   const items = data?.items
+  const unsent = (items || []).filter((x) => !(x.agent || x.chief || x.handed || x.done || x.ticked || x.state === 'done')).length
   const act = async (key, fn) => { setBusy(key); try { await fn() } catch (e) { onMsg?.({ error: true, text: e.message }) } finally { setBusy(null); refresh() } }
   const toChief = (x) => act(x.key, async () => { const r = await api(`/meetings/${encodeURIComponent(id)}/chief`, { method: 'POST', body: { items: [x.text] } }); refetch(`/meetings/${encodeURIComponent(id)}`); onMsg?.({ text: r.sent ? (r.queued ? t("Queued for Chief of Staff, after what it's doing now.") : t('Sent to Chief of Staff.')) : t("On Chief of Staff's task list. Start Chief of Staff and it picks it up.") }) })
   const tick = async (x, on) => {
@@ -330,22 +335,40 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
       {data?.handOn?.run && <HandOn id={id} run={data.handOn.run} onMsg={onMsg} onDone={refresh} />}
       {rem?.available && !rem.asked && rem.offer > 0 && <RemindersAsk id={id} r={rem} onMsg={onMsg} onDone={refresh} />}
       {rem?.available && <RemindersRun id={id} r={rem} onMsg={onMsg} />}
+      {onChief && items?.length > 0 && (unsent > 0 || chief) && (
+        <div className="mt-chief" role="group" aria-label={t('Chief of Staff')}>
+          <button type="button" className="btn small" onClick={onChief} disabled={sending}><Icon name="helm" size={13} /> {sending ? t('Sending…') : !unsent ? t('Send again') : unsent === 1 ? t('Send 1 to Chief of Staff') : t('Send all {n} to Chief of Staff', { n: unsent })}</button>
+          <span className="muted small">{chief
+            ? t('Sent to Chief of Staff on {when}. It tracks them on its task list and follows up.', { when: new Date(chief.at).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
+            : t('It hands yours to an agent and drafts follow-ups for the rest.')}</span>
+        </div>
+      )}
       {!items ? <div className="mt-summary md" dangerouslySetInnerHTML={{ __html: md(fallback) }} /> : (
-        <ul className="mt-items" aria-label={t('Action items')}>
+        <ul className={`mt-items${touch ? ' touch' : ''}`} aria-label={t('Action items')}>
           {items.map((x) => {
             const went = x.agent || x.chief || x.handed
             const ticked = x.key in ticks ? ticks[x.key] : !!(x.done || x.ticked)
             const done = x.key in ticks ? ticks[x.key] || (x.state === 'done' && !x.done) : x.state === 'done'
-            const code = CODE.test(x.text)
             // With Chief of Staff, or where it put it: yours to take back or send elsewhere.
             const movable = !done && !x.agent && !!(x.chief || x.handed) && x.handed?.to !== 'placing'
             const helper = x.chief?.helper
             const asked = x.handed?.to === 'ask' && x.chief?.status === 'waiting'
+            const canAct = !went && !done && open !== x.key
+            const up = tapped.has(x.key)
+            const tap = () => setTapped((s) => { const n = new Set(s); if (!n.delete(x.key)) n.add(x.key); return n })
+            const acts = canAct && (!touch || up) && (
+              <div className="mt-item-acts">
+                <button type="button" className="btn small mt-to-agent" onClick={() => setOpen(x.key)} title={t('Start an agent')} aria-label={t('Start an agent')}><Icon name="bot" size={14} /> <span>{t('Start an agent')}</span></button>
+                <button type="button" className="btn small mt-to-chief" disabled={busy === x.key} onClick={() => toChief(x)} title={t('To Chief of Staff')} aria-label={t('To Chief of Staff')}><Icon name="helm" size={14} /> <span>{t('To Chief of Staff')}</span></button>
+                {x.yours && !x.reminder && rem?.available && rem.asked && <button type="button" className="btn small mt-to-reminders" disabled={busy === x.key} onClick={() => toRem(x)} title={t('To Reminders')} aria-label={t('To Reminders')}><Icon name="clock" size={14} /> <span>{t('To Reminders')}</span></button>}
+                <button type="button" className="btn small mt-copy-item" onClick={() => copy(x)} aria-label={t('Copy')} title={t('Copy')}><Icon name="copy" size={13} /> <span>{t('Copy')}</span></button>
+              </div>
+            )
             return (
               <li key={x.key} className={`mt-item${done ? ' done' : ''}`} data-state={x.state} data-key={x.key}>
                 <label className="mt-tick-hit"><input type="checkbox" className="mt-item-tick" checked={ticked} disabled={busy === x.key || (x.ticked && !x.done)} onChange={(e) => tick(x, e.target.checked)} aria-label={t('Done: {item}', { item: x.text })} /></label>
                 <div className="mt-item-main">
-                  <div className="mt-item-text md" dangerouslySetInnerHTML={{ __html: md(visible(x.text)) }} />
+                  <div className="mt-item-text md" onClick={touch && canAct ? (e) => { if (!e.target.closest('a')) tap() } : undefined} dangerouslySetInnerHTML={{ __html: md(visible(x.text)) }} />
                   {went && <div className="mt-item-went"><WentTo x={x} /></div>}
                   {x.reminder && <div className="mt-item-went"><InReminders id={id} x={x} onMsg={onMsg} /></div>}
                   {asked && <Answer id={id} x={x} onMsg={onMsg} onSent={refresh} />}
@@ -364,14 +387,7 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
                     </div>
                   )}
                   {moving === x.key && <Redirect id={id} x={x} onMsg={onMsg} onCancel={() => setMoving(null)} onDone={() => { setMoving(null); refresh(); refetch(`/meetings/${encodeURIComponent(id)}`) }} />}
-                  {!went && !done && open !== x.key && (
-                    <div className="mt-item-acts">
-                      <button type="button" className={`btn small${code || x.yours ? ' lead' : ''} mt-to-agent`} onClick={() => setOpen(x.key)}><Icon name="bot" size={12} /> {t('Start an agent')}</button>
-                      <button type="button" className={`btn small${!code && !x.yours ? ' lead' : ''} mt-to-chief`} disabled={busy === x.key} onClick={() => toChief(x)}><Icon name="helm" size={12} /> {t('To Chief of Staff')}</button>
-                      {x.yours && !x.reminder && rem?.available && rem.asked && <button type="button" className="btn small mt-to-reminders" disabled={busy === x.key} onClick={() => toRem(x)}><Icon name="check" size={12} /> {t('To Reminders')}</button>}
-                      <button type="button" className="ghost-btn" onClick={() => copy(x)} aria-label={t('Copy')} title={t('Copy')}><Icon name="copy" size={12} /></button>
-                    </div>
-                  )}
+                  {touch && acts}
                   {open === x.key && (
                     <StartAgent id={id} item={x} onCancel={() => setOpen(null)} onStarted={(r) => {
                       setOpen(null); refresh()
@@ -379,6 +395,8 @@ export function ActionItems({ id, heading, fallback, onMsg }) {
                     }} />
                   )}
                 </div>
+                {!touch && acts}
+                {touch && canAct && <button type="button" className="ghost-btn mt-item-more" aria-expanded={up} onClick={tap} aria-label={t('What to do with it: {item}', { item: x.text })}><Icon name="chevron" size={13} className={up ? 'rot' : ''} /></button>}
               </li>
             )
           })}

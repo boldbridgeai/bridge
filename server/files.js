@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { execFile } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import { OFFICE } from './office.js'
@@ -13,6 +14,7 @@ import { loginPath } from './agents.js'
 import { git, files as onFiles, withFiles, yours, SKIPPED_WHY, remoteName, NOT_REPO } from './gitsafe.js'
 import { DATA } from './paths.js'
 import { openToRead } from './openread.js'
+import { tally } from './perf.js'
 import { isLockFile } from '../shared/lockfile.js'
 
 const HIDDEN = new Set(['.git', 'node_modules', '.DS_Store', '__pycache__', '.venv', 'venv', '.next', 'dist', '.cache', '.turbo'])
@@ -348,9 +350,18 @@ async function ownFilterOn(top, relTop, own) {
 export async function gitDiff(root, rel) {
   const { real, realRoot } = await safePath(root, rel)
   const relToRoot = path.relative(realRoot, real)
-  const d = await onFiles(realRoot, ['diff', 'HEAD', '--no-color', '-U3', '--', relToRoot])
-  const diff = d.ok ? d.out : null
-  if (diff) return { diff }
+  const st = await fsp.lstat(real).catch(() => null)
+  let d = null, tracked = true
+  // The file against its own last version, which gives the same words: git diff HEAD with a path reads
+  // its way through the whole repository (7 to 20 s of CPU in one of 100,000 files, each time asked).
+  if (st?.isFile() || st?.isSymbolicLink()) {
+    d = await onFiles(realRoot, ['diff', '--no-color', '-U3', `HEAD:./${relToRoot.split(path.sep).join('/')}`, '--', relToRoot])
+    if (d.ok) return { diff: d.out } // (none: it's as it was committed)
+    tracked = !!(await git(realRoot, ['ls-files', '--', `:(literal)${relToRoot.split(path.sep).join('/')}`])).out.trim()
+  }
+  // One that's deleted, or new and staged.
+  if (tracked) d = await onFiles(realRoot, ['diff', 'HEAD', '--no-color', '-U3', '--', relToRoot])
+  if (d?.ok && tracked && d.out) return { diff: d.out }
   // Untracked: show the whole file as added.
   const f = await readFile(root, rel)
   if (f.kind !== 'text') return { diff: '', note: `${f.kind} file` }
@@ -371,6 +382,23 @@ async function repoOf(root, rel) {
 // Undoing a change writes the file as git would check it out. One that goes through a program only
 // the repository's settings name (git-crypt, say) isn't, rather than being written wrong, and says so.
 const ownFilterRefused = (rel, name) => new Error(`Bridge AI didn't undo ${rel}: this repository's own git settings have a program of theirs write it (filter "${name}"), which Bridge AI doesn't run. Undo it in a terminal with git checkout -- ${rel}`)
+// The folder's changes for the windows showing them: one look shared by all who ask while it's going
+// (not one from before a commit or an undo here). every: when the next should be, in ms, when this one
+// was slow (100,000 files): ten times as long as it took, to a minute, instead of every 8 seconds; and
+// the same for one file's diff.
+const whenNext = (from) => { const wait = (performance.now() - from) * 10; return wait > 8000 ? { every: Math.min(64_000, 8000 * 2 ** Math.ceil(Math.log2(wait / 8000))) } : {} }
+export const diffOf = async (root, rel) => { const from = performance.now(); return { ...await gitDiff(root, rel), ...whenNext(from) } }
+const reading = new Map() // root -> the look going on
+export function changesOf(root) {
+  const going = reading.get(root)
+  if (going) return going
+  const from = performance.now()
+  tally('gitLists')
+  const p = gitStatus(root).then((st) => ({ ...st, ...whenNext(from) })).finally(() => { if (reading.get(root) === p) reading.delete(root) })
+  reading.set(root, p)
+  return p
+}
+
 // withFiles' answer when it couldn't read the folder at all, as an error.
 const unread = (r) => new Error(r.skipped || r.notRepo ? NOT_REPO(r) : r.err || "git couldn't read this folder")
 
@@ -396,6 +424,7 @@ export async function discardFile(root, rel) {
     }
     return { ok: true }
   })
+  reading.clear()
   if (!r.ok) throw unread(r)
   return { ok: true }
 }
@@ -418,6 +447,7 @@ export async function discardHunk(root, rel, hunk) {
     if (!ap.ok) throw new Error(`Couldn't undo that change: ${said(ap).slice(0, 200)}`)
     return { ok: true }
   })
+  reading.clear()
   if (!r.ok) throw unread(r)
   return { ok: true }
 }
@@ -434,6 +464,7 @@ export async function commit(root, { message, paths = null }) {
   if (!add.ok) throw new Error(said(add) || "Couldn't stage the files")
   const r = await yours(top, ['commit', '-m', msg, '--', ...list], { timeout: 120000 })
   if (!r.ok) throw new Error(said(r).slice(-600) || 'The commit failed')
+  reading.clear()
   const head = (await gitOut(top, ['log', '-1', '--format=%h']))?.trim()
   return { ok: true, hash: head, output: said(r).slice(-400) }
 }

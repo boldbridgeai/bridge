@@ -19,7 +19,8 @@ export function provenDevice(req) {
 }
 // Before anything here reads that header (index.js, requests and WebSockets alike): one that names a
 // device without the proof, from a program with the key, is from no device of yours. It's still not from
-// this computer's own page, so it may do less than that program could without it, never more.
+// this computer's own page, so it may do less than that program could without it, never more: what waits
+// for someone at the computer while an agent has the screen waits for it too (index.js agentHold).
 export function onlyProven(req) { if (req.headers['x-bridge-relay'] != null && !provenDevice(req)) req.headers['x-bridge-relay'] = 'unproven' }
 // What another of your computers' own Bridge AI asks of this one over their link (machines.js
 // Link.call there) carries ITSELF. Its /m/ proxy passes on only a few plain headers (PASS there),

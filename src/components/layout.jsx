@@ -7,8 +7,8 @@ import { machineId } from '../api.js'
 // devices (/m/<id>/) keeps its own open tabs and layout, so windows for two devices side by side
 // don't overwrite each other's (agents on two devices can even have the same id). Whether you've
 // seen the tour, the look you picked, °F or °C and what's pinned to the top bar are the same for all,
-// and so is the agent you looked at last (whichever device it's on: dictation/controller.js).
-const SHARED = new Set(['cc-toured', 'cc-appearance', 'cc-theme', 'cc-unit', 'cc-pins', 'cc-looked'])
+// and so is the agent you looked at last (whichever device it's on: dictation/controller.js), and whether you've been told where Today went.
+const SHARED = new Set(['cc-toured', 'cc-appearance', 'cc-theme', 'cc-unit', 'cc-pins', 'cc-looked', 'cc-today-moved'])
 const keyOf = (k) => (machineId && !SHARED.has(k) ? `${k}@${machineId}` : k)
 export const store = {
   get(k, d) { try { const v = localStorage.getItem(keyOf(k)); return v == null ? d : JSON.parse(v) } catch { return d } },
@@ -33,15 +33,17 @@ export function usePersisted(key, initial) {
 }
 
 // Drag handle between two panes. `axis` x resizes widths, y resizes heights.
-// `invert` when the sized pane sits after the handle (right or bottom).
-export function Handle({ axis = 'x', size, min, max, invert = false, onSize, onToggle, label }) {
+// `invert` when the sized pane sits after the handle (right or bottom). `measure`: its size as it's
+// taken hold of, for one the page sizes itself (Beside.jsx).
+export function Handle({ axis = 'x', size, measure, min, max, invert = false, onSize, onToggle, label }) {
+  const now = () => measure?.() || size
   const start = useRef(null)
   const [dragging, setDragging] = useState(false)
 
   const onPointerDown = (e) => {
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    start.current = { pos: axis === 'x' ? e.clientX : e.clientY, size }
+    start.current = { pos: axis === 'x' ? e.clientX : e.clientY, size: now() }
     setDragging(true)
   }
   const onPointerMove = (e) => {
@@ -58,7 +60,7 @@ export function Handle({ axis = 'x', size, min, max, invert = false, onSize, onT
     if (e.key === dec || e.key === inc) {
       e.preventDefault()
       const dir = (e.key === inc ? 1 : -1) * (invert ? -1 : 1)
-      onSize(Math.max(min, Math.min(max, size + dir * step)))
+      onSize(Math.max(min, Math.min(max, now() + dir * step)))
     }
     if (e.key === 'Enter' && onToggle) onToggle()
   }
@@ -70,6 +72,8 @@ export function Handle({ axis = 'x', size, min, max, invert = false, onSize, onT
       aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
       aria-label={label}
       aria-valuenow={size}
+      aria-valuemin={min}
+      aria-valuemax={max}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

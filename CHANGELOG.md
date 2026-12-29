@@ -35,6 +35,9 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **`bridge-ai pair`** asks to keep the phone on a computer with no app, and `bridge-ai phones keep <name>` does it later.
 - **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it. The notice to keep one shows as soon as it pairs: it could be up to a minute late.
 - **Subagents at work** count as work before Bridge AI restarts itself.
+- **Changes, Files and Preview open beside the chat** on a computer, from their buttons in the agent's header. Drag the edge to size them, or make one full size. What's open is kept for each agent. Where there's no room for both, it takes the chat's place, with the way back.
+- **Today opens from the top bar**, at your next meeting's time, or at Today when nothing's coming up. The strip of icons at the right is gone, and so is Settings › You › Layout: every computer is the same.
+- **An agent's branch and number of changed files** show again in the sidebar and in its header. They were missing since 3.8.2.
 - **A message that asked for the screen** and goes in without it says so.
 - **Model lists** show only what you can use now: signed in, with a key saved, or downloaded. Agents and accounts to set up or sign in to are under **+**. Models you downloaded are under **Open Models**.
 - **Switching to a model on this computer** in Bridge AI's own chat works again, from any model and back, in the same conversation. It starts to load as you pick it. One that isn't downloaded says so.
@@ -46,21 +49,34 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **A meeting recording on the phone** has Pause and Stop at the top. A view you tap scrolls into place, and the transcript follows what's being said.
 - **When a meeting ends**, it opens on Summary and says what it's waiting for. A meeting nobody was heard in, or that wasn't transcribed, says so.
 - **After a meeting**, Keep all and Discard all are above its suggestions and its board, My notes shows all of your notes, and Back from the whiteboard returns to the Board view.
+- **A meeting's live board** keeps to decisions, blockers and who does what, three new things at a time. What it left off is kept under a count, and goes on with a click.
+- **Suggest what to ask** gives one suggestion at a time, about every three minutes at Medium.
+- **Action items**: Send all to Chief of Staff is one button above the list, and takes up to 100. Each item's own buttons show on the one you're on.
+- **Meetings** opens with your meetings on the first screen: search, Ask and Since last time share a row.
+- **On a phone**, the meeting view you're on always shows its name.
+- **Undo**: after you delete, archive, move, combine, merge or separate meetings, a note offers Undo. ⌘Z takes back up to ten steps, and ⇧⌘Z does them again.
+- **Recently Deleted**: meetings you delete, and videos, pictures and files you take out of one, are kept for 30 days. Restore puts them back as they were. Delete Now, pressed a second time as Delete for Good, removes them at once.
+- **Removing a picture or a video** from a meeting no longer asks first. Undo puts it back.
 - **The recording bar** keeps its buttons in one row, with Stop last.
-- **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do.
+- **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do. Keys every app edits or closes with (⌘C, ⌘V, ⌘Q; Ctrl+C on Windows and Linux) can't be picked for either, nor for Ask. If you have one already, it stays.
 - **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.
+- **Before Talk sends** something to an agent, you hear all of it first. Then you have three seconds to stop it: say no, stop, wait or cancel, in any sentence. "Stopped" is said only once it was.
+- **Talk doesn't listen on by itself** after an answer while a meeting is recorded or a dictation goes, in any window or on a linked phone.
 - **Talk's voice** is a natural one. When it isn't downloaded yet, the card asks first, with its size, and shows the answer as text meanwhile. Settings › Meetings & Voice › Spoken Answers lists the voices by name, with a button to hear each, and the pace.
 - **Spoken answers** say versions, times, amounts and names as a person does, with even pauses and loudness.
 
 ### Security
 
 - **Your bots**: only you can let one do more, rename it, change what it's told, undo a change it made, or say yes to what it waits on: in Bridge AI's window, or on a phone you keep. Programs can propose. File changes, pushes and Share Links a bot asks for are approved on its own computer, or on a phone paired with it.
-- **Chief of Staff's playbook and ledger**: changes you didn't make wait in Memory › To Keep, and nothing you wrote there is lost. So does what it notes when you send it something while it's still at work on something you didn't send, or when your line has somebody else's words in it (an idea a program changed, a program's message you edit and send again, words a program left in its box). What you type in its terminal is as yours as what you send from Chat. Your answer to a task is yours, and what it notes on it stays.
-- **Your devices**: only you can keep a phone or computer that pairs, in Bridge AI's window or on a phone you already keep. A pairing code shows only where you asked for it. Once a device is kept, removing it, unlinking a computer, and changing or stopping the relay are yours alone.
-- **Your Bold Bridge account**: deleting it, or taking another device off it, is yours alone. So is signing out: always where there's an app, and on a computer with no app once it keeps a device.
+- **Chief of Staff's playbook and ledger**: changes you didn't make wait in Memory › To Keep, and nothing you wrote there is lost. So does what it notes when you send it something while it's still at work on something you didn't send, or when your line has somebody else's words in it (an idea a program changed, a program's message you edit and send again, words a program left in its box). What you type in its terminal is as yours as what you send from Chat, put right as you type too (Ctrl+W, Option+Delete, Option with the arrows and the like). Your answer to a task is yours, and what it notes on it stays.
+- **Your devices**: only you can keep a phone or computer that pairs, in Bridge AI's window or on a phone you already keep. A pairing code shows only where you asked for it. Once a device is kept, removing it, unlinking a computer, and changing or stopping the relay are yours alone. So is letting a device in, or shutting one out, in Which Devices May Connect.
+- **Your Bold Bridge account**: deleting it, taking another device off it, or signing another of your computers in to it is yours alone, and only a computer you keep can be signed in from here. So are signing out and moving it to another accounts service.
+- **On a computer with no app** that keeps a device or is signed in to your account: signing out, moving the account, changing or stopping the relay, removing a device, shutting one out or letting it back in, unlinking a computer and keeping another phone take a phone you keep there, or the code Bridge AI shows in its terminal (in Docker, in the container's log). Its page asks for the code, and so do `bridge-ai pair`, `bridge-ai relay` and `bridge-ai phones`. A phone it keeps can remove another, in Settings › Devices & Access › Phone.
 - **To Keep**: Keep all keeps the ones you were shown, and Keep or Send on what another app asked is yours alone. An idea changed after you were shown it isn't sent until you've seen it.
+- **The Talk key, the dictation key and Ask From Any App's keys** are changed only by you, and so is whether the first two work in other apps. Only you turn on what listens or shows the screen (Ask From Any App, dictation, listening for a follow-up, noticing calls, recording the other side of a call, Remote Screen and Preview), or turn off a recording's stopping by itself.
 - **Settings changed as a whole file, or from a backup**, pass the same checks as in Settings. A backup leaves out only the settings that are yours to turn on, and names them. Restoring Chief of Staff's files, starting restored bots and undoing a move take you.
 - **Bridge AI's key** goes from the app only to a server that has just proved it's the app's own, even when another program takes its port as the server ends.
+- **While an agent has the screen**, what's done only with someone at the computer (Full Access, setting up an agent) isn't done from a phone over Tailscale either, nor for a program that says it's one of your devices, nor from a phone you haven't kept yet. A phone you keep goes on as before.
 - **In a browser tab**, what only you can do offers Open in Bridge AI.
 
 ## 3.31.0-beta.2
