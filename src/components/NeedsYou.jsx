@@ -20,8 +20,7 @@ import { openToKeep } from './memory/open.js'
 import './needsyou.css'
 import { plainError } from '../../shared/failures.js'
 import { countOf, needWords, whereWords, ASK_KEY } from '../needs.js'
-import { undoable } from '../undoable.js'
-import { did } from '../undo.js'
+import { undoable, undoableAll } from '../undoable.js'
 
 // The needs-you inbox: everything waiting on you, on this computer, your other devices and the
 // cloud agents started from them (server/needsyou.js), in one list. Agents asking for permission or
@@ -938,14 +937,13 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   const clearQuiet = async (list) => {
     setGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [uid(i), Date.now()])) }))
     const missed = [], keys = []
-    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.id }).then((r) => { if (r?.undo) keys.push([i, r.undo]) }, () => missed.push(i))))
+    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.id }).then((r) => { if (r?.undo) keys.push([i, r.undo, (path, body) => onDevice(i.machine, path, body)]) }, () => missed.push(i))))
     if (missed.length) setGone((g) => { const n = { ...g }; for (const i of missed) delete n[uid(i)]; return n })
     const text = missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: list.length - missed.length, m: missed.length }) : t('Cleared {n}', { n: list.length })
     if (!keys.length) setNote({ text })
     else {
-      did({ text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), undo: async () => {
-        for (const [i, key] of keys) await onDevice(i.machine, '/undo', { key })
-        setGone((g) => { const n = { ...g }; for (const [i] of keys) delete n[uid(i)]; return n })
+      undoableAll(keys, { text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), changed: (done) => {
+        setGone((g) => { const n = { ...g }; for (const i of done) delete n[uid(i)]; return n })
         refresh('')
       } })
     }

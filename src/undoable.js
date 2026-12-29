@@ -19,3 +19,19 @@ export async function undoable(run, { text, back, changed = () => {}, ask = (pat
   })
   return r
 }
+
+// Several at once, each maybe on another computer: keys [[item, key, ask]], those that gave one. One
+// whose key is no good any more doesn't keep the others from coming back: changed(those that did).
+export function undoableAll(keys, { text, back, changed = () => {} }) {
+  did({
+    text,
+    back,
+    undo: async () => {
+      let failed = null
+      const done = []
+      for (const [it, key, ask] of keys) try { await ask('/undo', { key }); done.push(it) } catch (e) { failed = e }
+      if (done.length) await changed(done)
+      if (failed) throw failed
+    },
+  })
+}

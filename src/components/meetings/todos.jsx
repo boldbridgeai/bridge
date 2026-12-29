@@ -59,8 +59,7 @@ export function TodosView({ onOpen, onMeetings = null }) {
       if (r?.reminders?.error) setMsg({ error: true, text: t("Ticked here. Reminders couldn't be changed: {error}", { error: r.reminders.error }) })
       await refresh()
       refetch(`/meetings/${encodeURIComponent(x.meeting.id)}/work`)
-    } catch (e) { setMsg({ error: true, text: e.message }) }
-    setTicks((m) => { const n = { ...m }; delete n[k]; return n })
+    } catch (e) { if (quiet) throw e; setMsg({ error: true, text: e.message }) } finally { setTicks((m) => { const n = { ...m }; delete n[k]; return n }) }
   }
   const planDay = async (day) => {
     setBusy(day); setMsg(null)

@@ -32,7 +32,7 @@ import { useFocus, meetingNow } from '../focusmode.js'
 import { TalkButton } from '../voice/Talk.jsx'
 import './needshome.css'
 import './tiles/home.css'
-import { undoable } from '../undoable.js'
+import { undoable, undoableAll } from '../undoable.js'
 
 // Home (home.on, on unless you turn it off in Settings › You): tiles you arrange (tiles/Grid.jsx,
 // shared/homelayout.js), on a computer and a phone, where the app starts when there's nowhere to go
@@ -1032,11 +1032,13 @@ export default function NeedsHome({ phone = false, calendar = false, fleet = nul
   const clearAll = async (list) => {
     setSure(false)
     setHomeGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [i.uid, Date.now()])) }))
-    const missed = []
-    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.nid || i.id }).catch(() => missed.push(i))))
+    const missed = [], keys = []
+    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.nid || i.id }).then((r) => { if (r?.undo) keys.push([i, r.undo, (path, body) => onDevice(i.machine, path, body)]) }, () => missed.push(i))))
     if (missed.length) setHomeGone((g) => { const n = { ...g }; for (const i of missed) delete n[i.uid]; return n })
     const done = list.length - missed.length
-    setNote({ text: missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: done, m: missed.length }) : done === 1 ? t('Cleared 1') : t('Cleared {n}', { n: done }) })
+    const text = missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: done, m: missed.length }) : done === 1 ? t('Cleared 1') : t('Cleared {n}', { n: done })
+    if (!keys.length) setNote({ text })
+    else undoableAll(keys, { text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), changed: (back) => { setHomeGone((g) => { const n = { ...g }; for (const i of back) delete n[i.uid]; return n }); refresh() } })
     refresh()
   }
   const offline = devices.filter((d) => !d.online).length
