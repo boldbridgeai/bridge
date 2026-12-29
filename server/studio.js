@@ -14,6 +14,7 @@ import { safePath } from './files.js'
 import * as doctext from './doctext.js'
 import * as parts from './studioparts.js'
 import * as trash from './trash.js'
+import { undoable } from './undoonce.js'
 import { isLockFile } from '../shared/lockfile.js'
 import { DRAWN } from '../shared/deckdraw.js'
 import { butCode } from '../shared/unpictured.js'
@@ -462,9 +463,17 @@ async function remember(entry) {
 }
 export const recentFiles = recent
 export async function forget(root, rel) {
-  const files = (await recent()).filter((f) => !(f.root === root && f.path === slashed(rel)))
+  const was = await recent()
+  const n = was.findIndex((f) => f.root === root && f.path === slashed(rel))
+  const files = was.filter((f, i) => i !== n)
   writeFileAtomic(RECENT, JSON.stringify({ files }, null, 1))
-  return { files }
+  if (n < 0) return { files }
+  return undoable({ files }, async () => {
+    const now = await recent()
+    if (now.some((f) => f.root === was[n].root && f.path === was[n].path)) return
+    now.splice(Math.min(n, now.length), 0, was[n])
+    writeFileAtomic(RECENT, JSON.stringify({ files: now }, null, 1))
+  })
 }
 
 // A file opened: what it is, and its versions. A change since its newest version (made while it

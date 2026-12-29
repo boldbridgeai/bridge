@@ -7,6 +7,8 @@ import { t, tx, locale } from '../../i18n/index.js'
 import { where } from '../settings/search.js'
 import { openSettings } from '../SignIn.jsx'
 import './mynotes.css'
+import { undoable } from '../../undoable.js'
+import { did } from '../../undo.js'
 
 // Meetings › To-dos: your own to-dos, the action items that are yours in your meetings of the last two
 // months (server/todos.js), the soonest due first: overdue, today, this week, later, no date. Tick one
@@ -47,11 +49,13 @@ export function TodosView({ onOpen, onMeetings = null }) {
   const today = data.today || ymd(Date.now())
   const plan = data.plan
   const at = new Map((plan?.items || []).map((x) => [`${x.meeting.id}:${x.key}`, x]))
-  const tick = async (x, on) => {
+  const tick = async (x, on, { quiet = false } = {}) => {
     const k = `${x.meeting.id}:${x.key}`
     setTicks((m) => ({ ...m, [k]: on }))
     try {
       const r = await api(`/meetings/${encodeURIComponent(x.meeting.id)}/work/${encodeURIComponent(x.key)}/done`, { method: 'POST', body: { done: on } })
+      const name = plain(x.title || x.what || x.text)
+      if (!quiet) did({ text: on ? t('Done: {item}', { item: name }) : t('Not done: {item}', { item: name }), back: on ? t('{title} is back.', { title: name }) : t('Done: {item}', { item: name }), undo: () => tick(x, !on, { quiet: true }), redo: () => tick(x, on, { quiet: true }) })
       if (r?.reminders?.error) setMsg({ error: true, text: t("Ticked here. Reminders couldn't be changed: {error}", { error: r.reminders.error }) })
       await refresh()
       refetch(`/meetings/${encodeURIComponent(x.meeting.id)}/work`)
@@ -66,7 +70,7 @@ export function TodosView({ onOpen, onMeetings = null }) {
       if (!p.items.length) setMsg({ text: p.open ? (day === 'today' ? t("None of your {n} open to-dos fit in the free time left today. Plan tomorrow instead.", { n: p.open }) : t('None of your {n} open to-dos fit in the free time tomorrow.', { n: p.open })) : t('No open to-dos to plan.') })
     } catch (e) { setMsg({ error: true, text: e.message }) } finally { setBusy(null) }
   }
-  const unplan = async () => { setBusy('clear'); try { await api('/todos/plan', { method: 'DELETE' }); await refresh() } catch (e) { setMsg({ error: true, text: e.message }) } finally { setBusy(null) } }
+  const unplan = async () => { setBusy('clear'); try { await undoable(() => api('/todos/plan', { method: 'DELETE' }), { text: t('Cleared the plan.'), back: t('The plan is back.'), changed: refresh }) } catch (e) { setMsg({ error: true, text: e.message }) } finally { setBusy(null) } }
   const groups = GROUPS.map(([g, label]) => [g, label, data.open.filter((x) => groupOf(x, today) === g)]).filter(([, , xs]) => xs.length)
   const row = (x, done = false) => {
     const k = `${x.meeting.id}:${x.key}`

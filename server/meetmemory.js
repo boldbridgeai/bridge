@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { DATA, writeFileAtomic } from './paths.js'
+import { undoable } from './undoonce.js'
 
 const FILE = path.join(DATA, 'meetings', 'memory.json')
 const MAX = 2000
@@ -124,12 +125,22 @@ export function update(id, { term, heard, note, kind } = {}) {
   return t
 }
 export function remove(id) {
-  const n = load().length
-  terms = load().filter((t) => t.id !== id)
-  if (terms.length === n) throw new Error('No such name in memory')
+  const t = load().find((x) => x.id === id)
+  if (!t) throw new Error('No such name in memory')
+  const n = terms.indexOf(t)
+  const apart = rest.apart.filter((p) => p.includes(id))
+  terms = terms.filter((x) => x !== t)
   rest.apart = rest.apart.filter((p) => !p.includes(id))
   store()
-  return { ok: true }
+  // (Learned again meanwhile, it's that one that stays.)
+  return undoable({ ok: true }, () => {
+    const now = find(t.term)
+    if (now) throw new Error(`"${now.term}" is in memory already`)
+    terms = [...load()]
+    terms.splice(Math.min(n, terms.length), 0, t)
+    rest.apart = [...rest.apart, ...apart]
+    store()
+  })
 }
 // Several at once (the tidy-up): those still here, taken out.
 export function removeMany(ids) {

@@ -24,6 +24,7 @@ import { preview } from './transcripts.js'
 import { latest, rank } from '../shared/focus.js'
 import { detectLimitOrOffline } from '../shared/router.js'
 import { agentName } from '../shared/agentname.js'
+import { undoable } from './undoonce.js'
 
 const FILE = cacheFile('needs-you.json')
 const MAX = 60
@@ -214,7 +215,7 @@ export function make({ rt, fleet, engaged = null, exhaustedOf = null }) {
     forget()
     const k = String(id || '')
     if (k && !kept.cleared.includes(k)) { kept.cleared.push(k); save() }
-    return { ok: true }
+    return undoable({ ok: true }, () => { forget(); kept.cleared = kept.cleared.filter((x) => x !== k); save() })
   }
   const isCleared = (a) => kept.cleared.includes(`${a.paneId}@${a.seq ?? 0}`)
   return { items, answer, clear, forget, isCleared }

@@ -68,6 +68,7 @@ import ObsidianOffer from './obsidianoffer.jsx'
 import { diskLowWords, diskStopWords, sleptWords, napsWords, awakeWords } from './safe.js'
 import ReportThis, { Failure } from '../ReportThis.jsx'
 import ModelSelect from '../picker/ModelSelect.jsx'
+import { undoable } from '../../undoable.js'
 
 // The meeting pages: the list of meetings, and one meeting with your notes beside its transcript, the
 // summary, questions about it, and its action items for the Chief of Staff. The recording itself is
@@ -754,7 +755,7 @@ function SectionHead({ id, s, i, onChange, onError }) {
     if (cancel.current || !name.trim() || name.trim() === s.title) { cancel.current = false; setName(null); return }
     try { await api(`/meetings/${encodeURIComponent(id)}/sections/${i}`, { method: 'PATCH', body: { title: name } }); setName(null); onChange() } catch (e) { onError(e.message) }
   }
-  const remove = async () => { try { await api(`/meetings/${encodeURIComponent(id)}/sections/${i}`, { method: 'DELETE' }); onChange() } catch (e) { onError(e.message) } }
+  const remove = async () => { try { await undoable(() => api(`/meetings/${encodeURIComponent(id)}/sections/${i}`, { method: 'DELETE' }), { text: t('Removed {name}.', { name: s.title }), back: t('{title} is back.', { title: s.title }), changed: onChange }) } catch (e) { onError(e.message) } }
   return (
     <div className="mt-sec">
       <Icon name="flag" size={12} />

@@ -52,6 +52,7 @@ import { chatBlocks } from '../chatmd.js'
 import UsedMemories from './memory/UsedMemories.jsx'
 import { stepKind, stepsLine, stepText, planCount, plansIn, took, STEP_ICON } from '../steps.js'
 import { unpaste } from '../../shared/plaintext.js'
+import { undoable } from '../undoable.js'
 
 const KEYS = [
   ['1', '1'], ['2', '2'], ['3', '3'], ['enter', '⏎ Enter'], ['esc', 'Esc'],
@@ -1327,7 +1328,7 @@ function AgentConsole({ agent, variant = 'focus', controls = {}, onBack, onOpenI
   // A queued message, before it goes (QueuedMsg). A change that comes too late (it went as it was)
   // goes back in the message box, so what you wrote isn't lost.
   const queuedActions = {
-    remove: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }) } catch (e) { setFlash(e.message) } },
+    remove: async (qid) => { try { await undoable(() => api(`/agents/${pid}/queue/${qid}`, { method: 'DELETE' }), { text: t('Taken back: it won\'t be sent.'), back: t('It\'s waiting to be sent again.') }) } catch (e) { setFlash(e.message) } },
     now: async (qid) => { try { await api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { now: true } }) } catch (e) { setFlash(e.message) } },
     hold: (qid, on) => api(`/agents/${pid}/queue/${qid}`, { method: 'PATCH', body: { editing: on } }).catch(() => {}),
     edit: async (qid, text) => {

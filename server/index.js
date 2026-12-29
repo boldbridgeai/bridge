@@ -148,6 +148,7 @@ import * as meetPrep from './meetprep.js'
 import * as meetNotes from './meetnotes.js'
 import * as meetSmart from './meetsmart.js'
 import * as trash from './trash.js'
+import { undoable, undo as undoOnce } from './undoonce.js'
 import * as todos from './todos.js'
 import * as reminders from './reminders.js'
 import * as speech from './speech.js'
@@ -3133,7 +3134,19 @@ app.patch('/api/agents/:pane/queue/:id', wrap(async (req) => {
   pushFleet()
   return it
 }))
-app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => { queue.remove(req.params.pane, req.params.id); screenUse.forget(req.params.id); pushFleet(); return { ok: true } }))
+app.delete('/api/agents/:pane/queue/:id', wrap(async (req) => {
+  const pane = req.params.pane
+  const was = queue.remove(pane, req.params.id)
+  screenUse.forget(req.params.id)
+  pushFleet()
+  // (One that asked to use this screen isn't put back: it's asked for as it's sent.)
+  if ('asks' in was.it) return { ok: true }
+  return undoable({ ok: true }, async () => {
+    if (!(await fleetView())?.agents.some((a) => a.paneId === pane)) throw new Error('That agent is closed.')
+    queue.putBack(pane, was)
+    pushFleet()
+  })
+}))
 // The message box's model menu: what the agent is on, and switching it (models.js).
 // (A pick from its model menu goes in as a message does: in the agent's typing lock, held as a
 // message is, and checked as typing that could answer it is.)
@@ -3528,7 +3541,7 @@ app.get('/api/archive', wrap(async () => {
   const live = await liveBySession()
   return { items: archive.all().map((x) => ({ ...x, paneId: live[x.sessionId] || null, cwd: x.cwd?.replace(os.homedir(), '~'), fullCwd: x.cwd, ...(!live[x.sessionId] && written(x) === false ? { never: true } : {}) })) }
 }))
-app.delete('/api/archive/:id', wrap((req) => { archive.remove(req.params.id); return { ok: true } }))
+app.delete('/api/archive/:id', wrap((req) => archive.remove(req.params.id)))
 // Open a past conversation again, with its history: in its old space if that's still open. One
 // that never got as far as a conversation has none to resume (an agent closed before its first
 // message): it starts fresh under its name, and says so (fresh).
@@ -5015,6 +5028,8 @@ const trashIds = (req) => [...new Set([].concat(req.body?.ids || []).map(String)
 const { withUndo } = trash
 const byUndo = (req) => trash.hasKeys(trashIds(req), req.body?.keys)
 app.post('/api/trash/restore', wrap((req) => { if (!byUndo(req)) trashPerson(req); return eachTrashed(trashIds(req), async (id) => { const r = await trash.restore(id); if (r.dictation) toMemory({ kept: true, id: r.dictation }); return r }) }))
+// What isn't deleted, put back by the key its answer had (undoonce.js): whoever did it, that one thing.
+app.post('/api/undo', wrap((req) => undoOnce(req.body?.key)))
 app.post('/api/trash/delete', wrap(async (req) => {
   trashPerson(req)
   const went = new Set() // (with one before it: a picture of a meeting deleted for good just now)
@@ -9101,10 +9116,19 @@ app.delete('/api/agents/own/:kind', wrap((req) => {
   const mine = ownAgents().agents
   if (!mine.some((a) => a.kind === kind)) throw new Error('That isn\'t one of your own agents')
   const u = settings.readUser()
+  const n = mine.findIndex((a) => a.kind === kind)
   if (u.defaultAgent === kind) settings.setKey('defaultAgent', null)
   if (u.chief?.kind === kind) settings.patch({ chief: { kind: null } })
   saveOwn(otherOwn(kind))
-  return { ok: true, ...ownAgents() }
+  return undoable({ ok: true, ...ownAgents() }, () => {
+    const now = ownAgents().agents
+    if (now.some((a) => a.kind === kind)) throw new Error('There\'s another of your own agents by that name now.')
+    saveOwn([...now.slice(0, n), mine[n], ...now.slice(n)])
+    // (What started with it does again, unless you picked another since.)
+    const s = settings.readUser()
+    if (u.defaultAgent === kind && !s.defaultAgent) settings.setKey('defaultAgent', kind)
+    if (u.chief?.kind === kind && !s.chief?.kind) settings.patch({ chief: { kind } })
+  })
 }))
 
 // ---------- Recommended Settings ----------

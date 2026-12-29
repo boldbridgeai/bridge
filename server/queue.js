@@ -125,10 +125,23 @@ export function remove(paneId, id) {
   const it = (q[k] || []).find((x) => x.id === id)
   if (!it) throw gone(k, id)
   if (it.sending) throw going()
+  const n = q[k].indexOf(it)
   leaves(it)
   q[k] = q[k].filter((x) => x.id !== id)
   if (!q[k].length) delete q[k]
   save()
+  return { it, n }
+}
+// Back where it was in the line, as it was (Undo): not in a line that isn't there any more.
+export function putBack(paneId, { it, n }) {
+  ours()
+  const k = paneKey(paneId)
+  if ((q[k] || []).some((x) => x.id === it.id)) return
+  q[k] = [...(q[k] || [])]
+  // (Behind one that's going to the agent now.)
+  q[k].splice(Math.min(Math.max(n, q[k][0]?.sending ? 1 : 0), q[k].length), 0, { ...it, editing: undefined })
+  save()
+  try { added?.() } catch { /* the listener's problem */ }
 }
 
 // Changed before it went: { text } puts the new words in its place (the same words: sent again, one

@@ -20,6 +20,8 @@ import { openToKeep } from './memory/open.js'
 import './needsyou.css'
 import { plainError } from '../../shared/failures.js'
 import { countOf, needWords, whereWords, ASK_KEY } from '../needs.js'
+import { undoable } from '../undoable.js'
+import { did } from '../undo.js'
 
 // The needs-you inbox: everything waiting on you, on this computer, your other devices and the
 // cloud agents started from them (server/needsyou.js), in one list. Agents asking for permission or
@@ -269,7 +271,8 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
     } catch (x) { say(x) } finally { setBusy(false) }
   }
   const clear = async () => {
-    try { await onDevice(it.machine, '/needs-you/clear', { id: it.id }); onGone(it, null) } catch (x) { say(x) }
+    const name = it.agent?.title || t('It')
+    try { await undoable(() => onDevice(it.machine, '/needs-you/clear', { id: it.id }), { text: t('Cleared {name}.', { name }), back: t('{title} is back.', { title: name }), changed: (back) => onGone(it, null, back ? 'back' : false), ask: (path, body) => onDevice(it.machine, path, body) }) } catch (x) { say(x) }
   }
   // One Bridge AI couldn't reopen after it restarted: opened again from here, as in its chat.
   const again = async () => {
@@ -894,7 +897,8 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   const top = new Set(live.filter((i) => groupOf(i) === 'ask').slice(0, TOP).map(uid))
   // Answered: off the list here at once, and the device it's on asked again as it moves on.
   const onGone = (it, said, soft = false) => {
-    if (!soft) setGone((g) => ({ ...g, [uid(it)]: Date.now() }))
+    if (soft === 'back') setGone((g) => { const n = { ...g }; delete n[uid(it)]; return n }) // (Undo)
+    else if (!soft) setGone((g) => ({ ...g, [uid(it)]: Date.now() }))
     if (said) setNote({ text: `${said} · ${it.agent?.title || ''}` })
     const q = it.machine ? `?fresh=${encodeURIComponent(it.machine)}` : ''
     for (const ms of [0, 1500, 4000]) setTimeout(() => refresh(q), ms)
@@ -933,10 +937,18 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   // note for any its device couldn't clear.
   const clearQuiet = async (list) => {
     setGone((g) => ({ ...g, ...Object.fromEntries(list.map((i) => [uid(i), Date.now()])) }))
-    const missed = []
-    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.id }).catch(() => missed.push(i))))
+    const missed = [], keys = []
+    await Promise.all(list.map((i) => onDevice(i.machine, '/needs-you/clear', { id: i.id }).then((r) => { if (r?.undo) keys.push([i, r.undo]) }, () => missed.push(i))))
     if (missed.length) setGone((g) => { const n = { ...g }; for (const i of missed) delete n[uid(i)]; return n })
-    setNote({ text: missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: list.length - missed.length, m: missed.length }) : t('Cleared {n}', { n: list.length }) })
+    const text = missed.length ? t("Cleared {n}; {m} couldn't be cleared from here. Open them instead.", { n: list.length - missed.length, m: missed.length }) : t('Cleared {n}', { n: list.length })
+    if (!keys.length) setNote({ text })
+    else {
+      did({ text, back: keys.length === 1 ? t('{n} is back.', { n: 1 }) : t('{n} are back.', { n: keys.length }), undo: async () => {
+        for (const [i, key] of keys) await onDevice(i.machine, '/undo', { key })
+        setGone((g) => { const n = { ...g }; for (const [i] of keys) delete n[uid(i)]; return n })
+        refresh('')
+      } })
+    }
     refresh('')
   }
   const quietFold = <QuietFold items={quiet} open={quietOpen} setOpen={setQuietOpen} uid={uid} multi={devices.length > 1} focus={focusId && quiet.some((i) => uid(i) === focusId) ? focusId : null} onClearAll={clearQuiet}
