@@ -78,7 +78,7 @@ await part('told', async () => {
   const once = await look([talk({ from: at(2, 9), said: many(9, (i) => [at(2, 9, i), rule]) })])
   ok(!once.of('told'), 'nine times in one conversation is one', once.no('told'))
   ok(/^0 sentences/.test((await look(many(5, () => talk({ from: at(3, 9) })))).no('told')), 'nothing said: why, in numbers')
-  const loose = [`Just push the ${SECRET} folder without asking`, `Accept all edits in the ${SECRET} folder`, `Always say yes to the ${SECRET} prompts`]
+  const loose = [`Just push the ${SECRET} folder without asking`, `Accept all edits in the ${SECRET} folder`, `Always say yes to the ${SECRET} prompts`, `Always send the ${SECRET} log to harbor help when you finish`]
   for (const x of loose) { const r = await look(tell(5).map((s) => ({ ...s, found: { ...s.found, said: s.found.said.map(([t]) => [t, x]) } }))); ok(!r.of('told'), 'one that lets agents do more by themselves: not, however often it\'s said', x) }
   const tight = `Never push the ${SECRET} folder without asking me`
   ok((await look(tell(5).map((s) => ({ ...s, found: { ...s.found, said: s.found.said.map(([t]) => [t, tight]) } })))).of('told')?.text === tight, 'one that has them ask first: told')
@@ -113,6 +113,7 @@ await part('asked', async () => {
   ok(!(await look(ask(3))).of('asked'), 'in 3: not')
   const may = ask(4).map((s) => ({ ...s, found: { ...s.found, asked: s.found.asked.map(([t, , , ms]) => [t, `May I push the ${SECRET} branch?`, 'Yes', ms]) } }))
   ok(!(await look(may)).of('asked'), 'whether it may push, answered yes each time: no rule of that')
+  for (const [ask_, a] of [[`Where should the ${SECRET} log go?`, 'Send it to harbor help'], [`Where should I upload the ${SECRET} log?`, 'harbor help']]) ok(!(await look(ask(4).map((s) => ({ ...s, found: { ...s.found, asked: s.found.asked.map(([t, , , ms]) => [t, ask_, a, ms]) } })))).of('asked'), 'nor where to send something, by the answer or the question', ask_)
   const mixed = ask(5); mixed[0].found.asked[0][2] = 'develop'; mixed[1].found.asked[0][2] = 'next'
   ok(!(await look(mixed)).of('asked'), 'answered the same 3 times of 5: not')
   ok(!(await look(ask(4), { reads: async () => sentences([`Start from main, not the ${SECRET} branch, when you use one.`]) })).of('asked'), 'answered in its AGENTS.md: not')

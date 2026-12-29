@@ -25,7 +25,7 @@ import * as accounts from './accounts.js'
 import { plain } from './findread.js'
 import { says, answers } from './written.js'
 import { MAIN } from './sides.js'
-import { loosens } from './reportabout.js'
+import { leaves, loosens, notToTell } from './reportabout.js'
 
 const H = 3600000
 const DAY = 24 * H
@@ -138,8 +138,9 @@ const left = (n) => `${n.there} in the project's instructions or memory already,
 async function told(x) {
   const { sessions, now, acted, words } = x
   if (!words) return no(OFF)
-  // (None that would let agents do more by themselves, however often it was said: that's for you to set.)
-  const all = sessions.flatMap((s) => (s.found?.said || []).filter(([, text]) => !loosens(text)).map(([t, text]) => ({ t, text, s })))
+  // (None that would let agents do more by themselves, or send something somewhere, however often it was said:
+  // that's for you to set.)
+  const all = sessions.flatMap((s) => (s.found?.said || []).filter(([, text]) => !notToTell(text)).map(([t, text]) => ({ t, text, s })))
   if (!all.length) return no('0 sentences of yours read as a standing rule')
   const each = groups(all, (x) => x.text).map((g) => {
     const by = once(g.items.sort((a, b) => a.t - b.t), (x) => x.s.sessionId)
@@ -162,10 +163,10 @@ async function told(x) {
 }
 
 // The same question, and the same answer. (Not one asking whether it may: a rule of the answer would have
-// it do that without asking.)
+// it do that without asking. Nor one about sending something somewhere.)
 const MAY = /\b(?:push|merge|deploy|publish|release|delete|remove|erase|overwrite|reset|drop|install|approv\w*|allow\w*|permission|permit\w*|access|force|send|trust)\b/i
 const YES = /^\W*(?:yes|yep|yeah|y|ok(?:ay)?|sure|allow\w*|approv\w*|accept\w*|always|go ahead|proceed|do it|confirm\w*|continue)\b/i
-const letsIt = (q, a) => loosens(a) || (YES.test(a) && (MAY.test(q) || loosens(q)))
+const letsIt = (q, a) => notToTell(a) || leaves(q) || (YES.test(a) && (MAY.test(q) || loosens(q)))
 async function asked(x) {
   const { sessions, acted, words } = x
   if (!words) return no(OFF)

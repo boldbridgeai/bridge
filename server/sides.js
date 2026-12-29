@@ -54,11 +54,15 @@ export function sides() {
 // The side your default account is on: where what no space is known for goes, and your meetings.
 export const usual = (all = sides()) => { const d = accounts.defaultAccount('claude') || 'claude-default'; return all.find((x) => x.ids?.has(d))?.id || MAIN }
 
+// What's noted of a space with no account of its own (insights.js noteSpace): the one new agents start on.
+export const none = () => `~${accounts.defaultAccount('claude') || 'claude-default'}`
+
 // A function of a conversation (insights.js whose) to its side's id, or null; and .why, for one on neither:
 // 'two' (something says one side, and something another) or 'untold' (nothing says for certain). spacesOf: a
-// conversation to { spaces: [[key, name, the accounts it was kept on then]], whole: that's every one it was in }.
+// conversation to { spaces: [[key, name, the accounts it was kept on then, or none]], whole: that's every one it
+// was in }. .turned(s): the names of the spaces it was in that are on another side now than they were then.
 export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: false })) {
-  if (all.length === 1) return Object.assign(() => MAIN, { why: () => null })
+  if (all.length === 1) return Object.assign(() => MAIN, { why: () => null, turned: () => [] })
   const own = all.filter((x) => x.ids)
   const usually = usual(all)
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
@@ -94,6 +98,8 @@ export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: fal
     const first = accounts.defaultAccount(kind) // (null: whichever has the most left)
     return side === usually || (!!first && !own.find((g) => g.id === side).ids.has(first))
   }
+  // The sides of the accounts a space was kept on when a conversation was there, or of the one it went by.
+  const then = (on) => { if (!on) return []; const hit = String(on).replace(/^~/, '').split(',').map((id) => own.find((g) => g.ids.has(id))?.id).filter(Boolean); return hit.length ? hit : [MAIN] }
   const judge = (s) => {
     const accs = s.accounts || []
     const ran = accs.filter(([id, ms]) => real(id) && (ms > 0 || accs.length === 1)).map(([id]) => id)
@@ -102,8 +108,7 @@ export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: fal
     const [one] = on // (undefined: not known at all)
     const { spaces: list, whole } = spacesOf(s)
     // (One that was kept on another side's account when it was there is that side's too.)
-    const then = (on) => (on ? String(on).split(',').map((id) => own.find((g) => g.ids.has(id))?.id).filter(Boolean) : [])
-    const at = list.map(([key, name]) => spaceOf(String(key), name)), said = new Set([...at.map((x) => x.side), ...list.flatMap((x) => then(x[2]))].filter(Boolean))
+    const at = list.map(([key, name]) => spaceOf(String(key), name)), said = new Set([...at.map((x) => x.side), ...list.flatMap((x) => (/^~/.test(x[2]) ? [] : then(x[2])))].filter(Boolean))
     if (said.size > 1) return { why: 'two' }
     const [space] = said
     // Its account on one side and a space, or with none known its folder, on another, where that agent's
@@ -112,10 +117,12 @@ export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: fal
     if (at.some(against) || (!list.length && [folderOf(s.cwd)].some((x) => x && against(x)))) return { why: 'two' }
     const all_ = !accs.some(([id, ms]) => !real(id) && ms > 0)
     if (one && all_ && tells(s.kind, one) && (!space || space === one)) return { side: one }
-    if (space && whole && at.every((x) => x.side === space)) return { side: space }
+    // (And only spaces that were on this side then as well: one put on an account since was on another.)
+    if (space && whole && at.every((x) => x.side === space)) return list.every((x) => then(x[2]).length && then(x[2]).every((id) => id === space)) ? { side: space } : { why: list.every((x) => x[2]) ? 'two' : 'untold' }
     return { why: 'untold' }
   }
-  return Object.assign((s) => judge(s).side ?? null, { why: (s) => judge(s).why || null })
+  const turned = (s) => spacesOf(s).spaces.filter(([key, name, on]) => { const { side } = spaceOf(String(key), name), was = then(on); return side && was.length && !was.includes(side) }).map((x) => x[1])
+  return Object.assign((s) => judge(s).side ?? null, { why: (s) => judge(s).why || null, turned })
 }
 // Made on that side's own account, and no other's, whatever limit it's at (accounts.js withAccounts).
 export const onIt = (side, fn) => (side.claude && accounts.supports('claude') ? accounts.withAccounts({ claude: { id: side.claude, label: side.name, ...(accounts.has('claude', side.claude) || side.claude === 'claude-default' ? {} : { problem: `The Claude Code account ${side.name} was removed, so nothing was read or written on another.` }) } }, fn) : fn())
