@@ -14992,6 +14992,7 @@
   "{title} is back in the list.": "{title} 已移回列表。",
   "{title} is back where it was.": "{title} 已回到原处。",
   "{title} is back, paused. Connect it again in its Settings, then press Resume.": "{title} 已恢复，目前已暂停。请在它的设置中重新连接，然后按“继续”。",
+  "{title} is back, paused: it's now on {connection}, which it wasn't on before. To let it answer there, press Resume in its Settings.": "{title} 已恢复，目前已暂停：它现在使用的是 {connection}，之前并没有用过。要让它在那里回答，请在它的设置中按“继续”。",
   "{title} is back.": "{title} 已恢复。",
   "{title} is deleted for good.": "{title} 已彻底删除。",
   "{title} is recording.": "{title} 正在录制。",

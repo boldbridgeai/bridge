@@ -14992,6 +14992,7 @@
   "{title} is back in the list.": "{title} voltou para a lista.",
   "{title} is back where it was.": "{title} voltou para onde estava.",
   "{title} is back, paused. Connect it again in its Settings, then press Resume.": "{title} voltou, em pausa. Conecte de novo nas configurações dele e clique em Retomar.",
+  "{title} is back, paused: it's now on {connection}, which it wasn't on before. To let it answer there, press Resume in its Settings.": "{title} voltou, em pausa: agora está em {connection}, onde não estava antes. Para ele responder lá, clique em Retomar nas configurações dele.",
   "{title} is back.": "{title} voltou.",
   "{title} is deleted for good.": "{title} foi excluído definitivamente.",
   "{title} is recording.": "{title} está gravando.",

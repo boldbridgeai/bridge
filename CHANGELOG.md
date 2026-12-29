@@ -59,8 +59,8 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Undo**: after you delete, archive, move, combine, merge or separate meetings, a note offers Undo. ⌘Z takes back up to ten steps, and ⇧⌘Z does them again.
 - **Recently Deleted**: what you delete is kept for 30 days: meetings, and the videos, pictures and files in them, dictations, whiteboards, routines, ideas, prompts, design packs, widgets, reminders, pointers, notes, and bots with their memory. Restore puts it back as it was. Delete Now, pressed a second time as Delete for Good, removes it at once.
 - **Undo** is also offered after smaller things: clearing something from Needs You, taking a file or an agent off a list, ticking an action item, and taking back a message that waits to be sent.
-- **A bot restored from Recently Deleted** that had its own app comes back paused, to connect again. Its tokens are deleted with it.
-- **`!forget me`** also deletes what a bot's owner had already deleted about that person, and says when something couldn't be deleted.
+- **A bot restored from Recently Deleted** that had its own app comes back paused, to connect again. Its tokens are deleted with it. One that would be on a shared connection it wasn't on before is paused too, and says which.
+- **`!forget me`** also deletes what a bot's owner had already deleted about that person, and says when something couldn't be deleted. Deleting a bot's activity history also deletes what its helpers were asked and said from Bridge AI's record of them.
 - **A file linked to a meeting by its path** can't be one from Bridge AI's own folder or the folders that hold your keys, and those folders can't be Places.
 - **Removing a picture or a video** from a meeting no longer asks first. Undo puts it back.
 - **The recording bar** keeps its buttons in one row, with Stop last.
