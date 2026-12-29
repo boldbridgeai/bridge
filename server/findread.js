@@ -17,7 +17,7 @@ import { resetAt } from '../shared/limitreset.js'
 import { detectLimitOrOffline } from '../shared/router.js'
 import { STEP_MS } from './usagesplit.js'
 import { holds } from './secrets.js'
-import { ownWords, PASTED, personal } from './reportabout.js'
+import { allTyped, ownWords, PASTED, personal } from './reportabout.js'
 
 const MOST = 60
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
@@ -92,7 +92,8 @@ export const listen = () => ({ first: null, fixes: [], last: [], stopped: false 
 // (Told apart from others by how it begins, as the log has it: insights.js noteSent's marks.)
 export const markOf = (text) => crypto.createHash('sha1').update(unpaste(text).replace(INVISIBLE, '').replace(/\s+/g, ' ').trim().slice(0, 80)).digest('hex').slice(0, 12)
 // (One that's a paste from end to end: Bridge AI's own long messages reach an agent so, and what someone
-// else wrote does too. It's read as yours, and no rule is made of it: reportcheck.js.)
+// else wrote does too. It's read as yours, and no rule is made of it, nor of any that isn't plainly all typed
+// by you: reportcheck.js.)
 const ALL_PASTED = /^\s*<pasted_content\b[^<>\n]{0,200}>[\s\S]*<\/pasted_content\b[^<>\n]{0,200}>\s*$/
 export function heard(h, t, text, before) {
   if (!Number.isFinite(t) || ours(text)) return
@@ -103,7 +104,7 @@ export function heard(h, t, text, before) {
   h.stopped = false
 }
 export const talkOf = (h) => [h.first, ...h.fixes, ...h.last].filter(Boolean).sort((a, b) => a[0] - b[0])
-  .map(([t, text, before]) => { const all = ALL_PASTED.test(text); const s = plain(text) && short(ownWords(all ? unpaste(text) : text), MINE); return s && s !== PASTED && [t, s, (before && short(before, THEIRS)) || '', markOf(text), ...(all ? [1] : [])] }).filter(Boolean)
+  .map(([t, text, before]) => { const all = ALL_PASTED.test(text); const s = plain(text) && short(ownWords(all ? unpaste(text) : text), MINE); return s && s !== PASTED && [t, s, (before && short(before, THEIRS)) || '', markOf(text), ...(all || !allTyped(text) ? [1] : [])] }).filter(Boolean)
 
 // ---------- What stopped it ----------
 // The error of a step that failed, when it's one the computer or the project has: the line as it was

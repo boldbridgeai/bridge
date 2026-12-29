@@ -205,13 +205,25 @@ const random = (run) => {
 const anyRandom = (s) => (s.match(/[A-Za-z0-9+/_=-]{20,}/g) || []).some((run) => random(run) || (run.includes('/') && !isPath(run) && run.split('/').some((x) => x.length >= 24 && random(x))))
 const sumsUp = (d) => { let n = 0; for (let i = 0; i < d.length; i++) { let x = Number(d[d.length - 1 - i]); if (i % 2) { x *= 2; if (x > 9) x -= 9 } n += x } return n % 10 === 0 }
 const card = (s) => [...s.matchAll(/(?<![\d.-])(?:[3-6]\d{3}[ -]\d{4}[ -]\d{4}[ -]\d{4}|3[47]\d{2}[ -]\d{6}[ -]\d{5}|[4-6]\d{15}|3[47]\d{13})(?![\d.-])/g)].some((m) => sumsUp(m[0].replace(/\D/g, '')))
+// As people type one to an agent: "pw: …", "my pass is …", an email or a user name with its password after
+// it, a wallet's or an account's words and codes to get back in. Each asks for a value that isn't a word (a
+// digit in it, or a sign at its end), or for the name of what it is.
+const TYPED = /(?<![\p{L}\p{N}_./-])(?:(?:pass|pw|pwd|passwd|passphrase|password|passcode)["']?\s{0,3}(?:[:=]|\bis\b)\s{0,3}|(?:pw|pwd|passwd|password)\s{1,3})["'`]?([^\s"'`,;]{6,64})/giu
+const BY_EMAIL = /(?<![\w./-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}\s{0,3}[/|:,]?\s{0,3}(?:pass(?:word)?\s)?["'`]?([^\s"'`,;/]{8,64})/gi
+const BY_NAME = /(?<![\w./:@-])(?:[a-z][a-z.-]{1,30}:|(?:admin|root|user(?:name)?)\s?[:/]\s?)(?=[^\s]{0,63}[A-Z])(?=[^\s]{0,63}[a-z])(?=[^\s]{0,63}\d)[A-Za-z\d!@#$%^&*?_-]{8,64}(?=$|[\s,;.)])/
+const SEED = /\b(?:seed|recovery|mnemonic|backup|secret)\s(?:phrase|words?)\b[^\n]{0,20}?[:\s]\s{0,3}(?:\d{0,2}\.?\s?[a-z]{3,8}[ ,\n]{1,3}){11}\d{0,2}\.?\s?[a-z]{3,8}\b/i
+const CODES = /\b(?:recovery|backup)\scodes?\b\W{0,6}(?:[a-z\d]{4,6}-[a-z\d]{4,6}|\d{6,8})\b/i
+const DASHED = /\bpassphrase\b\s{0,3}(?:[:=]|is)\s{0,3}["'`]?(?:[a-z]{3,}-){2,}[a-z]{3,}/i
+const notPath = (v) => { const x = v.replace(/[.,;:!?)]+$/, ''); return x.length >= 6 && !/^(?:https?:|[~./]|\$|<|\{|\*+$|x+$)/i.test(x) && !/[/\\(){}[\]<>=]|\.\w{1,4}$/.test(x) }
+const valued = (v) => notPath(v) && ((/[a-z]/i.test(v) && /\d/.test(v)) || (/[a-z][!@#$%^&*]+$/i.test(v) && !/!$/.test(v)))
+const typed = (s) => [...s.matchAll(TYPED)].some((m) => valued(m[1])) || [...s.matchAll(BY_EMAIL)].some((m) => valued(m[1]) && /[A-Z]|[!@#$%^&*]/.test(m[1])) || BY_NAME.test(s) || SEED.test(s) || CODES.test(s) || DASHED.test(s)
 export function holds(text) {
   // (As a reader would have it: letters from another set made the usual ones, what can't be seen gone.)
   const s = String(text || '').normalize('NFKC').replace(INVISIBLE, '')
   const all = without(s)
   if (sure(all) || said(all)) return true
   const rest = all.length > MOST ? all.slice(0, MOST) : all
-  if (card(rest) || anyRandom(rest)) return true
+  if (typed(rest) || card(rest) || anyRandom(rest)) return true
   // One split over lines, each line a piece of it.
   const joined = rest.replace(/(?<=[A-Za-z0-9+/=_-]{4})[ \t]*\r?\n[ \t]*(?=[A-Za-z0-9+/=_-]{6,}[ \t]*(?:\r?\n|$))/g, '')
   return joined !== rest && (KNOWN.test(joined) || (joined.match(/[A-Za-z0-9+/=_]{24,}/g) || []).some((x) => /[a-z]/.test(x) && /[A-Z]/.test(x) && /\d/.test(x) && random(x)))
