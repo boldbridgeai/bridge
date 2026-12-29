@@ -247,7 +247,7 @@ const open = async (o = {}) => {
   const x = await page(b, o.road?.url || kit.url, { ...o, before: async (ctx) => { await noServiceWorker(ctx); await talkSound(ctx, { ...o.sound, voice, standIn }); if (o.quickOff) await ctx.route(/\/api\/talk\/quick\/[^/]+$/, (r) => r.fulfill({ json: { ready: false, why: 'kind' } })); await o.also?.(ctx) } })
   await x.p.waitForSelector(o.phone ? '.tabbar [role="tab"]' : '.rail-nav-btn', { timeout: 20000 })
   const p = x.p
-  if (process.env.TRACE) for (const ev of ['request', 'requestfinished']) p.on(ev, async (r) => { if (/talk\/quick|talk\/turn|voice\/speak|\/api\/talk(\?|$)/.test(r.url())) console.log(ev === 'request' ? '>' : '<', Math.round(await p.evaluate(() => performance.now()).catch(() => 0)), r.method(), r.url().replace(/.*\/api/, ''), ev === 'request' ? (r.postData() || '').slice(0, 90) : '') })
+  if (process.env.TRACE) for (const ev of ['request', 'requestfinished']) p.on(ev, async (r) => { if (/talk\/quick|talk\/turn|talk\/sends|voice\/speak|\/api\/talk(\?|$)/.test(r.url())) console.log(ev === 'request' ? '>' : '<', Math.round(await p.evaluate(() => performance.now()).catch(() => 0)), r.method(), r.url().replace(/.*\/api/, ''), ev === 'request' ? (r.postData() || '').slice(0, 90) : '') })
   const T = {
     ...x, voice, p,
     talk: p.locator(o.phone ? '.topbar .pt-btn' : '.topbar .talk-btn'),
@@ -545,17 +545,21 @@ try {
     const q = await T.sound(false, at - 400, 2000)
     ok(!!q && !!(await T.is('listening', 2000)), 'Talk tapped while it speaks: quiet, and listening', await T.state())
     // Something about to go: it waits till it's quiet and listening, then three seconds.
+    const c1 = chiefGot().length
+    await T.say('tell the payments agent to add a note'); await until(() => chiefGot().length > c1, 8000, 50)
+    await until(() => T.voice.asked.includes('Noted.'), 9000, 50); await T.hush()
     const saidIt = () => T.voice.asked.filter((x) => /^Sending to payments/.test(x)).length
+    const heardAfter = async (x, ms) => !!(await T.sound(true, x, ms))
     for (const [say, brief] of [['no, cancel that', 'Run it again'], [null, 'Run the export']]) {
       const k = saidIt()
       let done = null
       const sent = bridge('send', pay, brief).then(async (r) => { done = await T.now(); return r })
-      await until(() => saidIt() > k, 8000, 25)
+      ok(!!(await until(() => saidIt() > k, 8000, 25)), `a send${say ? '' : ', after one that was stopped'}: said first`, T.voice.asked.slice(-3))
       const quiet = await T.hush(await T.sound(true, await T.now() - 300, 8000))
       ok(done == null && !!(await until(async () => /Say "stop" to cancel it/.test(await T.line()), 3000, 50)), 'a send: it doesn\'t go while that\'s being said, and then it listens for "stop"', [await T.line(), done])
-      if (say) await T.say(say)
+      const w = say ? await T.say(say) : null
       const r = await sent
-      if (say) ok(/wasn't sent/.test(r.out) && !!(await until(() => T.voice.asked.includes('Stopped.'), 4000, 50)), '"no, cancel that" then: not sent, and it says so', [r.out.slice(0, 90), T.voice.asked.slice(-2)])
+      if (say) ok(/wasn't sent/.test(r.out) && !!(await until(() => T.voice.asked.includes('Stopped.'), 4000, 50)) && await heardAfter(w.to, 4000), '"no, cancel that" then: not sent, and it says so', [r.out.slice(0, 90), T.voice.asked.slice(-2)])
       else ok(/Queued|Sent/.test(r.out) && done - quiet > 2800 && done - quiet < 6500, `nothing said: it goes ${Math.round(done - quiet)} ms after it was quiet`, r.out.slice(0, 90))
       await T.hush()
     }
@@ -729,7 +733,7 @@ try {
     road.cut()
     await T.say('tell the payments agent to run the tests')
     await sleep(3500)
-    ok(chiefGot().length === c0 + 1 && await T.state() === 'away', 'said with no connection: nothing is lost, and it says why it waits', [await T.state(), await T.p.locator('.pt-line').innerText()])
+    ok(!!(await T.is('away', 3000)) && chiefGot().length === c0 + 1, 'said with no connection: nothing is lost, and it says why it waits', [await T.state(), await T.p.locator('.pt-line').innerText()])
     road.back()
     ok(!!(await until(() => chiefGot().length === c0 + 2, 12000, 50)), 'back: it goes by itself')
     await sleep(2500)
@@ -954,7 +958,7 @@ try {
     await T.p.evaluate(() => window.dispatchEvent(new Event('focus')))
     ok(!!(await T.is('listening', 3000)), 'back in Bridge AI: it goes on')
     await T.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'end' } })))
-    ok(!!(await until(async () => !(await T.p.locator('.talk-card').count()), 3000, 50)) && await mics() === 0 && await T.p.evaluate(() => window.__cards.at(-1)) === null, 'End on the card: over, and the card gone')
+    ok(!!(await until(async () => !(await T.p.locator('.talk-card').count()), 3000, 50)) && await mics() === 0 && !!(await until(() => T.p.evaluate(() => window.__cards.at(-1) === null), 2000, 50)), 'End on the card: over, and the card gone', [await mics(), await T.p.evaluate(() => window.__cards.at(-1))])
     await T.close()
   })
   await part('the card over other apps', async () => {

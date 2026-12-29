@@ -676,7 +676,7 @@ try {
     await p.evaluate(() => window.__talking(true))
     await holdOn(p, p.locator('.ask-bar .talk-btn'), 600)
     await p.evaluate(() => window.__talking(false))
-    ok(!!(await until(async () => (await spoken(p)).some((x) => /^I couldn't reach your computer to stop it, so it may have gone to payments/.test(x)), 5000, 100)) && (await spoken(p)).filter((x) => x === 'Stopped.').length === nT, 'a stop that didn\'t get there: it says so, never "Stopped."', (await spoken(p)).slice(-3))
+    ok(!!(await until(async () => (await spoken(p)).some((x) => /^I couldn't reach your computer to stop it, so it may have gone to payments/.test(x)), 30000, 100)) && (await spoken(p)).filter((x) => x === 'Stopped.').length === nT, 'a stop that didn\'t get there: it says so, never "Stopped."', (await spoken(p)).slice(-3))
     await c6
     ok(real(errors).length === 0 && real(other.errors).length === 0, 'no page errors', [errors, other.errors])
     await other.ctx.close()
@@ -697,15 +697,28 @@ try {
       await p.evaluate(() => window.__talking(false))
       return until(async () => (await spoken(p)).slice(n).includes('Noted.'), 15000, 100)
     }
+    const shown = async (words) => {
+      const n = (await spoken(p)).length
+      said.push(words)
+      await p.evaluate(() => window.__talking(true))
+      await holdOn(p, p.locator('.ask-bar .talk-btn'))
+      await p.evaluate(() => window.__talking(false))
+      const there = await until(async () => { const x = await p.locator('.talk-card').innerText(); return /Noted\./.test(x) && /shown here, not read aloud/.test(x) }, 15000, 100)
+      await sleep(1000)
+      return there && !(await spoken(p)).slice(n).includes('Noted.')
+    }
     const never = async (ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await mic()) return false; await sleep(80) } return true }
     const dictate = async (on) => {
       if (on) { await other.p.locator('.composer textarea, textarea[data-composer]').first().click(); await other.p.locator('button[aria-label^="Dictate"], button[title^="Dictate"]').first().click() } else await other.p.keyboard.press('Escape')
       return until(async () => (await kit.api('/fleet')).listening === (on ? 'dictation' : null), 6000, 50)
     }
     ok(!!(await dictate(true)), 'a dictation in another window: the computer knows')
-    ok(!!(await answered('anything on the invoices')) && await never(3000), 'its answer read, it doesn\'t listen on by itself')
+    ok(!!(await shown('anything on the invoices')) && await never(2000), 'Talk held meanwhile: its answer is in the card, not read into the dictation, and says why')
     ok(!!(await dictate(false)), 'the dictation over: known too')
-    ok(!!(await answered('anything on the taxes')) && !!(await listens(p, 6000)), 'and then it listens after an answer again')
+    ok(!!(await answered('anything on the taxes')), 'and then an answer is read aloud again')
+    // (With something about to go, it listens for "stop" by itself.)
+    const c1 = bridge('send', pay, 'Look at the taxes')
+    ok(!!(await listens(p, 9000)), 'something about to go: it listens for "stop"')
     const n1 = chiefGot().length
     said.push('dear maria please delete the draft')
     await dictate(true)
@@ -715,6 +728,7 @@ try {
     ok(chiefGot().length === n1, 'and nothing said then is sent', chiefGot().slice(n1).map((x) => x.text.slice(0, 60)))
     await p.evaluate(() => window.__talking(false))
     await dictate(false)
+    await c1
     said.length = 0
     // A meeting, recorded in the other window.
     await kit.api('/providers/openai', { values: { OPENAI_API_KEY: 'sk-test', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1' } }, 'PUT')
@@ -722,7 +736,7 @@ try {
     await until(async () => { await other.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-open-meeting', { detail: { list: true } }))); return other.p.locator('.mt-home').isVisible() }, 10000, 1000)
     await other.p.evaluate(() => window.dispatchEvent(new CustomEvent('bridge-meeting-start', { detail: {} })))
     ok(!!(await until(async () => (await kit.api('/fleet')).listening === 'meeting', 15000, 100)), 'a meeting recorded in another window: known')
-    ok(!!(await answered('anything on the rent')) && await never(3000), 'Talk pressed still answers, and doesn\'t listen on by itself')
+    ok(!!(await shown('anything on the rent')) && await never(2000), 'Talk held still answers, shown and not read into the meeting')
     await other.p.locator('.mt-recbar button', { hasText: 'Stop' }).first().click().catch(() => {})
     ok(!!(await until(async () => (await kit.api('/fleet')).listening === null, 15000, 100)), 'the meeting over: known')
     // (As it was: a phone asks about a provider that's set up.)

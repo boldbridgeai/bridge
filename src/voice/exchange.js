@@ -8,7 +8,7 @@
 import { apiUrl, viaRelay } from '../api.js'
 import { plainError } from '../../shared/failures.js'
 import { soundOf } from './player.js'
-import { linkUp, linkDown, untilThere } from './link.js'
+import { linkUp, linkDown, notThere, untilThere } from './link.js'
 import { RATE } from './hearing.js'
 
 const PIECE_MS = viaRelay ? 1000 : 500 // (through the relay, half as many messages against its allowance)
@@ -71,8 +71,8 @@ export function makeTurn(conv, { live = () => false, onLive = () => {} } = {}) {
     return out
   }
   const post = (head, sound, signal) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: ask(head, sound), signal })
-  // A piece, whenever there's a good deal of it not there yet. (It failing is no matter: the next one, or the look,
-  // has it too.)
+  // A piece, whenever there's a good deal of it not there yet. (It failing loses nothing: the next one, or the look,
+  // has it too. It's the first to know that the road is down.)
   async function send() {
     if (sending || over || total - have < PIECE_MS / 1000 * RATE) return
     sending = true
@@ -83,7 +83,7 @@ export function makeTurn(conv, { live = () => false, onLive = () => {} } = {}) {
       const r = await post({ at: from, base, live: live() }, slice(from, total), stop.signal)
       const j = await r.json()
       if (r.ok) { have = Math.max(have, j.have); linkUp(); if (j.live && !over) onLive(j.live) } else if (r.status === 409) have = j.have ?? base; else await new Promise((f) => { setTimeout(f, 500) })
-    } catch { await new Promise((f) => { setTimeout(f, 500) }) } finally { clearTimeout(k); sending = false }
+    } catch (e) { if (notThere(e)) linkDown(); await new Promise((f) => { setTimeout(f, 500) }) } finally { clearTimeout(k); sending = false }
     send()
   }
 

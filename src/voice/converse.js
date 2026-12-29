@@ -367,7 +367,7 @@ export function converse(o) {
     if (no === 'only' || (cut && saysStop(words))) {
       cutOff()
       me.look?.drop()
-      if (voice.busy()) o.stopVoice()
+      if (voice.busy()) o.stopVoice(); else voice.go() // (what it says to that is heard)
       show()
       return
     }
