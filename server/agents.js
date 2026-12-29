@@ -512,7 +512,7 @@ export const AGENTS = [
   // queued and taken in at its next step (internal/agent/agent.go): typeAhead.
   // Esc twice within 2 s stops a turn; one clears what's queued (internal/ui/model/ui.go): stop. Its
   // model list is Ctrl+L (internal/ui/model/keys.go): pickModel.
-  { kind: 'crush', label: 'Crush', dialog: /\bPermission Required\b|←\/→\s+choose\b/, install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
+  { kind: 'crush', label: 'Crush', dialog: /\besc deny\b|←\/→\s+choose\b/, install: { npm: '@charmland/crush' }, bin: ['crush'], start: () => [], busy: ESC_INTERRUPT, stop: ['esc', 'esc'], pickModel: { keys: ['ctrl+l'], label: 'Ctrl+L' }, login: ['login'], caps: { commands: true, typeAhead: true }, submit: { enterAfter: 300 } },
   // The ones below say how to go on with a folder's last conversation, but not by an id Bridge AI can
   // read: continues, so resume() takes no id, and a restart (built-in runtime) starts each again in
   // its folder's last conversation. No chat view yet: where they keep conversations isn't documented.
