@@ -686,7 +686,7 @@ try {
     ok(await p.locator('.modal.settings .rd').innerText({ timeout: 8000 }).then((x) => /Only you can see what was deleted/.test(x) && !/Weekly sync|Hiring plan/.test(x), () => false), 'and in Settings it says where it is seen')
     await ctx.close()
     // Another computer with a Bridge AI from before this: it says it's for good, before it is.
-    const o = await page(b, kit.url, { window: kit.windowSecret, before: (c) => c.route(/\/api\/meetings(\?|$)/, async (r) => { const a = await r.fetch(); const j = await a.json(); delete j.keepDays; delete j.deleted; await r.fulfill({ response: a, json: j }) }) })
+    const o = await page(b, kit.url, { window: kit.windowSecret, before: (c) => c.route(/\/api\/meetings(\?|$)/, async (r) => { try { const a = await r.fetch(); const j = await a.json(); delete j.keepDays; delete j.deleted; await r.fulfill({ response: a, json: j }) } catch { /* the page closed meanwhile */ } }) })
     await toMeetings(o.p)
     await choose(o.p, 'Quarterly review', 'Delete meeting')
     const w = await o.p.locator('.mt-dialog').innerText()

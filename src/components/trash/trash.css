@@ -25,7 +25,8 @@
 /* A meeting's line gives way to what stays, as its Delete Now does, and the row keeps its height. */
 .rd-line { display: grid; }
 .rd-line > span { grid-area: 1 / 1; }
-.rd-line > span[aria-hidden="true"] { visibility: hidden; }
+.rd-line > span + span, .rd-row:has(.rd-now.sure) .rd-line > span { visibility: hidden; }
+.rd-row:has(.rd-now.sure) .rd-line > span + span { visibility: visible; }
 /* The sidebar's way there, after Archived. */
 .rm-deleted { color: var(--ink-3); }
 @media (max-width: 640px) {

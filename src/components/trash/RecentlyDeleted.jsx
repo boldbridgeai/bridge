@@ -32,10 +32,9 @@ const SAVED = () => t('Notes you saved to your notes folder stay.')
 // pressing anywhere else, Esc or leaving it puts it back. A double click or a held key is one press.
 const SURE_MS = 5000
 const TWICE_MS = 500
-function DeleteNow({ name, disabled, about, onSure, onDelete }) {
+function DeleteNow({ name, disabled, about, onDelete }) {
   const [sure, setSure] = useState(0) // when it was first pressed
   const btn = useRef(null)
-  useEffect(() => { onSure(!!sure) }, [!!sure])
   useEffect(() => {
     if (!sure) return undefined
     const back = () => setSure(0)
@@ -63,7 +62,6 @@ export default function RecentlyDeleted({ kinds = null }) {
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
   const [all, setAll] = useState(false) // Delete All Now, asked
-  const [sure, setSure] = useState(null) // the one whose Delete Now was pressed once
   const rows = useId()
   if (!data) return error ? <p className="error-text small" role="alert">{/^No /.test(error) || /404/.test(error) ? t('Update Bridge AI on that computer to keep what you delete there.') : error}</p> : <div className="skeleton-rows"><div /><div /></div>
   if (data.can === false) {
@@ -101,13 +99,13 @@ export default function RecentlyDeleted({ kinds = null }) {
               <span className="rd-what">
                 <b title={nameOf(x)}>{nameOf(x)}</b>
                 {x.kind === 'meeting'
-                  ? <span className="muted small rd-line"><span aria-hidden={sure === x.id}>{what(x)}</span><span id={`${rows}${x.id}`} aria-hidden={sure !== x.id}>{SAVED()}</span></span>
+                  ? <span className="muted small rd-line"><span>{what(x)}</span><span id={`${rows}${x.id}`} aria-hidden="true">{SAVED()}</span></span>
                   : <span className="muted small">{what(x)}</span>}
                 {x.with?.map((w, i) => <span key={i} className="muted small">{t('With {title}, the combined meeting it was in', { title: w.title })}</span>)}
               </span>
               <span className="rd-acts">
                 <button type="button" className="btn small" disabled={!!busy} onClick={() => restore(x)} aria-label={t('Restore {title}', { title: nameOf(x) })}><Icon name={busy === x.id ? 'refresh' : 'undo'} size={12} className={busy === x.id ? 'spin' : ''} /> {t('Restore')}</button>
-                <DeleteNow name={nameOf(x)} disabled={!!busy} about={x.kind === 'meeting' ? `${rows}${x.id}` : undefined} onSure={(on) => setSure((id) => (on ? x.id : id === x.id ? null : id))} onDelete={() => run(x.id, async () => { await deleteKept({ ids: [x.id] }); say(t('{title} is deleted for good.', { title: nameOf(x) })) })} />
+                <DeleteNow name={nameOf(x)} disabled={!!busy} about={x.kind === 'meeting' ? `${rows}${x.id}` : undefined} onDelete={() => run(x.id, async () => { await deleteKept({ ids: [x.id] }); say(t('{title} is deleted for good.', { title: nameOf(x) })) })} />
               </span>
             </li>
           ))}
