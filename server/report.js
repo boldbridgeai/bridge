@@ -496,13 +496,14 @@ export async function weekly(now = Date.now()) {
   if (!scan) return false
   for (const x of [...all, ...keptSides().filter((id) => !all.some((y) => y.id === id)).map((id) => ({ id }))]) {
     const talks = talksOf(scan.sessions, x)
-    await prune(x, scan).catch(() => {})
+    // (Kept and nothing of it shown now: it isn't written over by itself either, as it may be back.)
+    const shown = await prune(x, scan).catch(() => true)
     const r = kept(x.id)
     const { left } = SET(x.id)
     if (!x.name) { if (!left) set(x.id, { left: now }); if (!talks.length && (!r || (left && now - left > 30 * DAY))) forgetSide(x.id); continue }
     if (left) set(x.id, { left: null })
     const s = SET(x.id), tried = s.tries?.n || 0
-    if (s.weekly !== true || !r || jobs.has(x.id) || now - Date.parse(r.at) < 7 * DAY) continue
+    if (s.weekly !== true || !r || !shown || jobs.has(x.id) || now - Date.parse(r.at) < 7 * DAY) continue
     if (tried > WAITS.length || (tried && now - s.tries.at < WAITS[tried - 1])) continue
     if (!talks.some((c) => c.end > Date.parse(r.at))) continue
     try { await begin({ side: x.id }, { alone: true }); begun = true } catch (e) {
