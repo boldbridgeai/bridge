@@ -224,6 +224,7 @@ export const labelOf = (s) => (s.conv?.asking && !s.ended ? t('Still talking?') 
 // The line under the state: what it's doing, or what you can do, never both.
 export function convLine(s, c, phone = false) {
   if (s.ended === 'quiet') return t('It was quiet for a while, so the microphone is off.')
+  if (s.ended === 'still' && (s.phase === 'asking' || s.phase === 'answering')) return t('It wasn\'t sure you were still there, so the microphone is off. The answer is shown here once it comes.')
   if (s.ended === 'still') return t('It wasn\'t sure you were still there, so the microphone is off.')
   if (s.ended === 'taken') return t('You started talking somewhere else, so this one has stopped listening.')
   if (s.ended === 'unsent') return t('The last thing you said didn\'t get to your computer, so nothing was done with it.')

@@ -261,6 +261,8 @@ const quiet = () => (others && !conv) || st.ended === 'taken'
 // Ended by itself, and only its card still there to say so.
 const isOver = () => !!st.ended && st.ended !== 'working'
 const talksOn = () => cfg.follow !== false
+// An answer still to come.
+const working = () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0
 export function setTalkMeeting(on) { meeting = !!on; if (on) stopVoice(); pauses() }
 function startTalking(pcm) {
   if (!st.open) openCard()
@@ -272,7 +274,7 @@ function startTalking(pcm) {
     ask, chief: () => st.chief,
     asking: () => (st.voice ? askWith(talkingVoice()) : null),
     asks: () => /[?？]\s*$/.test(st.answer) && Date.now() - quietAt < 8000,
-    working: () => asking > 0 || (!!turn && !turn.done && !turn.muted) || later.length > 0,
+    working,
     sends: () => going(),
     noTo,
     waitSends: () => waitFor(st.sends),
@@ -326,7 +328,17 @@ function ended(why) {
   if (why === 'taken') hush()
   else if (why !== 'working') unsure()
   // (With an answer still to come, the card stays for it.)
-  if (why !== 'working') { clearTimeout(closing); closing = setTimeout(() => { if (st.ended === why && !conv) endTalk() }, why === 'quiet' ? ENDED_MS : 30_000) }
+  // (Nor does it go before an answer that's still to come when nobody said they were there, or for a while after.)
+  let due = false
+  const close = () => {
+    clearTimeout(closing)
+    closing = setTimeout(() => {
+      if (st.ended !== why || conv) return
+      const now = working()
+      if (why === 'still' && (now || due)) { due = now; close() } else endTalk()
+    }, why === 'quiet' ? ENDED_MS : 30_000)
+  }
+  if (why !== 'working') close()
 }
 export const muteTalk = (on) => conv?.mute(on)
 export const stayTalking = () => conv?.stay()

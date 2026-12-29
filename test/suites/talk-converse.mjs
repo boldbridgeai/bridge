@@ -1264,6 +1264,46 @@ try {
     ok(!!(await T.is('ended', 32000)) && /wasn't sure you were still there/.test(await T.line()) && await T.p.evaluate(() => window.__talk.micsOn()) === 0, 'no answer: the microphone is off, and it says why', [await T.state(), await T.line()])
     await T.close()
   })
+  // Said just as the connection went: it goes once it's back, with no "Still talking?" in the way.
+  await part('said as the connection went', async () => {
+    const road = await makeRoad(kit.url)
+    const T = await open({ name: 'said as the connection went', road, also: (ctx) => ctx.route('**/api/config', async (r) => { const x = await r.fetch(); const j = await x.json(); return r.fulfill({ json: { ...j, talk: { ...j.talk, stillMs: 6000 } } }) }) })
+    await T.tap(); await sleep(3000)
+    const c0 = chiefGot().length
+    const n = T.voice.asked.length
+    road.cut()
+    await T.say('tell the payments agent to add a note about the refund'); await sleep(14000)
+    ok(/What you sa(y|id) is kept/.test(await T.line()), 'without the computer, past when it would ask: the card says it\'s kept', await T.line())
+    road.back()
+    const got = await until(() => chiefGot()[c0], 12000, 50)
+    ok(/add a note about the refund/.test(got?.text || '') && !T.voice.asked.slice(n).some((x) => /Still talking/.test(x)), 'back: it goes to the Chief of Staff, and nobody\'s asked whether they\'re there', [got?.text?.slice(0, 80), T.voice.asked.slice(n), await T.line()])
+    await T.close(); road.close()
+  })
+  // Nobody there for "Still talking?", with an answer still to come: it's there to read when they're back.
+  await part('an answer after "Still talking?"', async () => {
+    let done = false
+    const T = await open({ name: 'an answer after "Still talking?"', quickOff: true, also: async (ctx) => {
+      await ctx.route('**/api/config', async (r) => { const x = await r.fetch(); const j = await x.json(); return r.fulfill({ json: { ...j, talk: { ...j.talk, stillMs: 6000 } } }) })
+      await ctx.route(/\/api\/talk\?/, async (r) => { const x = await r.fetch(); const j = await x.json(); if (j.answer) j.answer = done ? { found: true, texts: ['The header is fixed.'] } : { found: true, texts: [], doing: { kind: 'work' } }; if (j.chief) j.chief.status = done ? 'idle' : 'working'; return r.fulfill({ json: j }) })
+    } })
+    await T.tap(); await sleep(400)
+    const c0 = chiefGot().length
+    await T.say('tell the payments agent to look at the header'); await until(() => chiefGot()[c0], 9000, 50)
+    ok(!!(await T.is('ended', 60000)) && /The answer is shown here once it comes/.test(await T.line()) && await T.p.evaluate(() => window.__talk.micsOn()) === 0, 'nobody says yes: the microphone is off, and the card says the answer is still to come', await T.line())
+    await shot(T.p, `${tag}talk-converse-still-working`)
+    await sleep(33000)
+    done = true
+    ok(!!(await until(async () => /The header is fixed/.test(await T.it()), 8000, 50)) && !!(await until(async () => !/once it comes/.test(await T.line()), 5000, 50)), 'half a minute on, it comes: in the card', [await T.it(), await T.line()])
+    // A send nobody was there to hear waits for a press.
+    let how = null
+    const sent = bridge('send', pay, 'Run the refund test').then((r) => { how = r })
+    await sleep(6000)
+    const s = ((await kit.api('/fleet')).talkSends || [])[0]
+    ok(!how && s?.waits === true, 'and a send then waits for a press', [how, s])
+    if (s) await person(`/talk/sends/${s.id}`, { do: 'stop' })
+    await sent
+    await T.close()
+  })
   // On a call nobody's recording: the others' voices aren't yours.
   if (process.platform !== 'win32') await part('a call meanwhile', async () => {
     const T = await open({ name: 'a call meanwhile', quickOff: true })

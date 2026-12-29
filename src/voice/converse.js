@@ -50,6 +50,7 @@ const LEAVE_MS = 10_000 // ...for this long, then it does
 const STILL_MS = 5 * 60_000 // nobody answered it or touched anything for this long: it asks whether you're there...
 const MOST_MS = 15 * 60_000 // ...or after this long in all
 const ASK_MS = 20_000 // no yes to that by then: the microphone goes off
+const BACK_MS = 30_000 // the computer there again: not asked for this long, as what was said meanwhile is still on its way
 const AWAY_MS = 5 * 60_000 // muted, or waiting for a meeting to end
 const QUICK_MS = 2600 // the most a quick answer's first words are waited for
 const PLAYED_MS = 2500 // how far back what it read may still be coming in
@@ -112,6 +113,7 @@ export function converse(o) {
   let there = Date.now() // when that last was
   let began = there // since when it has gone on
   let still = null // when it asked "Still talking?"
+  let goneAt = -Infinity // when the computer last couldn't be reached
   let pausedAt = 0
   const askStill = () => { still = Date.now(); o.say({ note: null }); o.add(t('Still talking?')) }
   const here = () => { there = Date.now(); if (still) { still = null; began = there; last = there; show() } }
@@ -488,6 +490,7 @@ export function converse(o) {
     // (Its hold on what waits to go lasts as long as their words do.)
     if (turn) o.waitSends()
     const gone = linkGone()
+    if (gone) goneAt = now
     if (gone > goneMs && pcm) letGo(t('Your computer couldn\'t be reached for five minutes, so the microphone is off. What you said is kept.'))
     if (still && now - still > ASK_MS + (turn ? 8000 : 0)) { o.end('still'); return }
     // (Nothing for longer than that: the computer was asleep, or the page.)
@@ -495,7 +498,7 @@ export function converse(o) {
     // (In a pause, but not for ever: a television leaves few.)
     const long = Math.max(now - there - stillMs, now - began - mostMs)
     // (Not with something about to go: a "no" then is for that. Nor with what they said still on its way there.)
-    if (!still && !muted && !paused && !held && !gone && !o.sends().length && long > (turn || voice.busy() ? 30_000 : 0)) {
+    if (!still && !muted && !paused && !held && now - goneAt > BACK_MS && !o.sends().length && long > (turn || voice.busy() ? 30_000 : 0)) {
       askStill()
     }
     // (Paused for something else, it waits for that to end.)
