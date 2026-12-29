@@ -594,9 +594,11 @@ await part('the window behind it', async () => {
   const did = [], told = [], notes = []
   class Tray extends EventEmitter { constructor(i) { super(); Tray.one = this; this.image = i; this.popped = []; this.set = 0 } setImage(i) { this.image = i } setTitle(t) { this.title = t } setToolTip(t) { this.tip = t } setIgnoreDoubleClickEvents() {} getBounds() { return at } setContextMenu() { this.set++ } popUpContextMenu(m) { this.popped.push(m) } destroy() {} }
   const img = (f) => ({ f: path.basename(f), setTemplateImage() {} })
+  // The app's main window, which a Mac would give the keyboard, and bring forward, as the card goes with it.
+  const main = { front: false, can: true, isDestroyed: () => false, isVisible: () => true, isFocusable() { return this.can }, setFocusable(v) { this.can = v } }
   let bar = null
   const card = cards.create({
-    BrowserWindow: pageWindow(ctx, ipc, log), platform: 'darwin', preload: 'preload.js', URL_BASE: kit.url,
+    BrowserWindow: Object.assign(pageWindow(ctx, ipc, log), { getAllWindows: () => [log.win, main], getFocusedWindow: () => (main.front ? main : null) }), platform: 'darwin', preload: 'preload.js', URL_BASE: kit.url,
     screen: { getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }), getCursorScreenPoint: () => ({ x: 5, y: 500 }) },
     ready: () => server, data: () => bar.snapshot(), fail: () => { log.fails++; bar.fail() }, hidden: () => hidden, shared: () => shared, now: () => Date.now() + later, get keep() { return keep },
   })
@@ -640,6 +642,20 @@ await part('the window behind it', async () => {
   press(); await until(isUp, 4000, 5); await log.win.page.keyboard.press('Escape')
   ok(!!(await until(() => !card.isOpen(), 3000, 20)), 'Esc closes it')
   await sleep(400)
+  {
+    const could = {}
+    for (const front of [false, true]) {
+      main.front = front
+      press(); await until(isUp, 4000, 5)
+      log.onHide = () => { could[front] = main.can }
+      await log.win.page.keyboard.press('Escape')
+      await until(() => !card.isOpen(), 3000, 20)
+      log.onHide = null
+      await sleep(400)
+    }
+    main.front = false
+    ok(could.false === false && could.true === true && main.can, "closed with the keyboard in it, over another app: Bridge AI's main window can't take it then, so it stays behind; where you were in that window, it has it again", { could, after: main.can })
+  }
   const n = asked.length
   await sleep(4500)
   ok(asked.length === n && !(await words()), 'closed, its page asks for nothing and draws nothing', asked.slice(n))

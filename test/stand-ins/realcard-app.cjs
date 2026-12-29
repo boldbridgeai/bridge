@@ -4,7 +4,8 @@
 //     menu bar and for the card's page (realcard-page.cjs), at no cost in time;
 //   - a screenshot's permission and the drag of macOS's own picker (globalThis.shooting): the picture is
 //     macOS's own, of the part of the real screen the script says, taken when the picker would have opened;
-//   - how much memory the computer has: a GitHub Mac has 7 GB, where the card's window isn't kept ready.
+//   - how much memory the computer has: a GitHub Mac has 7 GB, where the card's window isn't kept ready;
+//   - being left out of pictures of the screen, so the card is in this run's own.
 // What happened, and when (globalThis.seen), is kept for the script to ask. It opens windows and goes in
 // the menu bar, so it never runs on a computer someone uses.
 const { EventEmitter } = require('node:events')
@@ -40,6 +41,9 @@ app.on('browser-window-created', (_e, w) => {
   const { setOpacity } = w
   w.setOpacity = (v) => { setOpacity.call(w, v); if (v === 1) seen.painted = Date.now(); else seen.shown = Date.now() }
   w.createdAt = Date.now()
+  // Asked to be left out of pictures of the screen while it can't tell whether you share it (no helper
+  // here): not here, so it's in this run's pictures, and one it takes is without it only as it steps aside.
+  if (w.setContentProtection) w.setContentProtection = (v) => { w.leftOut = !!v }
 })
 
 const pathOf = (u) => { try { const x = new URL(String(u?.url || u)); return x.port === process.env.BRIDGE_PORT ? x.pathname.replace(/^\/api/, '') : null } catch { return null } }

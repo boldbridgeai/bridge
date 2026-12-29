@@ -116,6 +116,18 @@ function create(o = {}) {
     if (is && !wasShared && (shown || opening)) close()
     wasShared = is
   }
+  // A Mac gives the keyboard, as a panel that has it goes, to another of the app's windows, and brings that
+  // one forward, over the app you're in: Esc in the card put Bridge AI's main window in front of your work.
+  // So for that moment none of them can take it. Not where you were in one of them as it opened (from):
+  // that one has it again.
+  let from = null
+  function hide() {
+    let rest = []
+    try { if (MAC && !from && win.isFocused()) rest = BrowserWindow.getAllWindows().filter((w) => w !== win && !w.isDestroyed() && w.isVisible() && w.isFocusable()) } catch { /* not here */ }
+    for (const w of rest) w.setFocusable(false)
+    try { win.hide() } catch { /* gone */ }
+    for (const w of rest) try { w.setFocusable(true) } catch { /* gone meanwhile */ }
+  }
   let icon = null // the icon's bounds, as last opened from
   const overIcon = () => { try { const p = screen.getCursorScreenPoint(); return !!icon && p.x >= icon.x && p.x < icon.x + icon.width && p.y >= icon.y && p.y < icon.y + icon.height } catch { return false } }
 
@@ -129,6 +141,7 @@ function create(o = {}) {
     if (!warm()) { o.fail?.(); return false }
     const spot = at && at.width > 0 ? at : (() => { const p = screen.getCursorScreenPoint(); return { x: p.x, y: p.y, width: 1, height: 1 } })()
     icon = spot
+    try { const w = BrowserWindow.getFocusedWindow(); from = w && w !== win ? w : null } catch { from = null }
     n++
     leaveOut()
     const area = screen.getDisplayNearestPoint({ x: Math.round(spot.x + spot.width / 2), y: Math.round(spot.y + spot.height / 2) }).workArea
@@ -181,7 +194,7 @@ function create(o = {}) {
     last = null
     if (was) closedAt = now()
     n++
-    if (alive()) { send({ open: 0 }); try { win.hide() } catch { /* gone */ } }
+    if (alive()) { send({ open: 0 }); hide() }
   }
   const toggle = (at) => { if (shown || opening) { close(); return false } return open(at) }
   function letGo() {
