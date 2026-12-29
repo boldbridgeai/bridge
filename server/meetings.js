@@ -2833,9 +2833,12 @@ async function comeBack(e, dir) {
     if (fs.existsSync(path.join(dirOf(id), 'meeting.json'))) {
       id = `${e.data.id}-${crypto.randomBytes(3).toString('hex')}`
       trash.note(e.id, { as: id })
+    }
+    if (id !== e.data.id) {
       const m = readJSON(path.join(from, 'meeting.json'), {})
-      writeFileAtomic(path.join(from, 'meeting.json'), JSON.stringify({ ...m, id, title: `${m.title} (restored)`, partOf: null }, null, 2))
-    } else if (fs.existsSync(dirOf(id))) leftBehind(dirOf(id), from)
+      if (m.id !== id) writeFileAtomic(path.join(from, 'meeting.json'), JSON.stringify({ ...m, id, title: `${m.title} (restored)`, partOf: null }, null, 2))
+    }
+    if (fs.existsSync(dirOf(id))) leftBehind(dirOf(id), from)
     trash.move(from, dirOf(id))
   }
   metas.delete(id); heardLines.delete(id)
@@ -3154,7 +3157,7 @@ export function removeCapture(id, cid) {
   const notes = readText(path.join(dirOf(id), 'notes.md'))
   const left = withoutPicture(notes, c.file)
   const e = trash.put('picture', { title: c.note || '', data: { meeting: id, of: m.title, capture: c, n: m.captures.indexOf(c), files, ...(left !== notes ? { notes, left } : {}) } })
-  pictureGone(e)
+  trash.orNot(e, pictureGone)
   return { ok: true, kept: e.id }
 }
 const withoutPicture = (notes, file) => notes.replace(new RegExp(`\\n?!\\[[^\\]]*\\]\\(<?${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>?\\)`, 'g'), '')
@@ -3166,8 +3169,9 @@ function pictureGone(e) {
     const f = path.join(dirOf(id), 'notes.md')
     const notes = readText(f)
     const left = withoutPicture(notes, c.file)
-    if (left !== notes) writeFileAtomic(f, left)
     resave(id, 3000)
+    // (Deleted by now: your notes, when they can't be written just now, are done at the next start.)
+    try { if (left !== notes) writeFileAtomic(f, left) } catch (err) { console.log(`Meeting ${id}: a picture deleted is still in its notes (${err.code || 'no code'}): the next start does that.`); return }
   }
   trash.finished(e.id)
 }
@@ -3371,7 +3375,7 @@ export function removeLink(id, lid) {
   // A copy kept here goes (to Recently Deleted: trash.js); a file somewhere else stays where it is.
   const copy = l.kind === 'file' && l.path.startsWith(path.join(dirOf(id), 'files') + path.sep) && fs.existsSync(l.path) ? path.basename(l.path) : null
   const e = trash.put('file', { title: l.name || l.title || l.url || '', data: { meeting: id, of: m.title, link: l, n: m.links.indexOf(l), copy } })
-  linkGone(e)
+  trash.orNot(e, linkGone)
   return { ok: true, kept: e.id }
 }
 function linkGone(e) {

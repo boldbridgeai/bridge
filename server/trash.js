@@ -16,6 +16,7 @@
 //   going   nothing moved yet: it wasn't deleted, and stays where it is. Moved: finish does the rest.
 //   in      deleted, all done
 //   back    being put back: carried on
+//   done    put back, and only its folder is left to clear (something had it open): not here any more
 // Deleted for good: its folder is renamed out of the list first, then goes (a crash in between
 // leaves nothing to restore, and the next start clears it).
 //
@@ -54,11 +55,11 @@ const dirOf = (e) => path.join(kinds.get(e.kind).root(), e.id)
 // Every one there, whatever its state, newest first.
 function every() {
   const out = []
-  for (const root of roots()) for (const n of names(root)) if (ID.test(n)) { const e = read(path.join(root, n)); if (e) out.push(e) }
+  for (const root of roots()) for (const n of names(root)) if (ID.test(n)) { const e = read(path.join(root, n)); if (e && e.state !== 'done') out.push(e) }
   return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1))
 }
 function need(id) {
-  if (ID.test(String(id || ''))) for (const root of roots()) { const e = read(path.join(root, String(id))); if (e) return e }
+  if (ID.test(String(id || ''))) for (const root of roots()) { const e = read(path.join(root, String(id))); if (e && e.state !== 'done') return e }
   throw fail("That isn't in Recently Deleted any more: it was restored, or deleted for good.", 404, 'gone')
 }
 export const find = (fn) => every().find((e) => e.state !== 'back' && fn(e)) || null
@@ -106,6 +107,25 @@ export function put(kind, { title, data = {}, because = null }) {
   sizes.delete(id)
   return e
 }
+// What else changes as one goes (fn), once it's moved. When that can't be done it wasn't deleted: what
+// moved goes back where it was, and nothing of it stays here for the next start to delete after all.
+export function orNot(e, fn) {
+  try { fn(e) } catch (err) {
+    const dir = dirOf(e)
+    let whole = true
+    for (const f of kinds.get(e.kind).files(e)) { try { if (there(path.join(dir, f.to)) && !there(f.from)) move(path.join(dir, f.to), f.from) } catch { whole = false } }
+    if (whole) over(e)
+    throw fail(whole ? `It couldn't be deleted: ${whyNot(err)}.` : `Not all of it could be deleted (${whyNot(err)}). It's in Recently Deleted, to restore.`, noRoom(err) ? 507 : 500, 'trash')
+  }
+}
+// Nothing of it waits here any more: out of the list by a rename, then its folder goes. One that can't be
+// renamed now (something has it open) says it's done, so the next start doesn't put it back over what's
+// newer; what's left is cleared later (sweep).
+function over(e) {
+  let at = null
+  try { at = aside(e) } catch { try { save(dirOf(e), { ...e, state: 'done', data: {} }) } catch { /* no room to say so either */ } }
+  try { if (at) fs.rmSync(at, { recursive: true, force: true }) } catch { /* the next look */ }
+}
 export function finished(id) { try { const e = need(id); if (e.state === 'going') save(dirOf(e), { ...e, state: 'in' }) } catch { /* restored meanwhile, or no room to say so: the next start does it again */ } }
 
 // Put back as it was. -> what the kind says of it ({ title, ... }).
@@ -123,12 +143,13 @@ async function bringBack(id) {
   try { save(dir, { ...e, state: 'back' }) } catch (err) { if (!noRoom(err)) throw err } // (With no room to say so, it's still only a rename.)
   let r
   try { r = await k.back({ ...e, state: 'back' }, dir) } catch (err) {
-    // (Still here: as it was, to be tried again.)
-    if (k.files(e).some((f) => there(path.join(dir, f.to)))) { try { save(dir, e) } catch { /* no room */ } }
+    // (Still here, to be tried again: as it's written there by now, with the id it was given when its own
+    // was taken, or a second try would put it over the one that has it.)
+    const files = k.files(e)
+    if (!files.length || files.some((f) => there(path.join(dir, f.to)))) { try { save(dir, { ...(read(dir) || e), state: e.state === 'back' ? 'in' : e.state }) } catch { /* no room */ } }
     throw err.status ? err : fail(`It couldn't be put back: ${whyNot(err)}. It's still in Recently Deleted.`, 500, 'trash')
   }
-  fs.rmSync(dir, { recursive: true, force: true })
-  sizes.delete(id)
+  over(e)
   return { id, kind: e.kind, title: e.title, ...r }
 }
 
@@ -213,6 +234,7 @@ export async function sweep(now = Date.now()) {
     if (GONE.test(n)) { old.push(dir); continue }
     if (!ID.test(n)) continue
     const e = read(dir)
+    if (e?.state === 'done') { try { old.push(aside(e)) } catch { /* the next look */ } continue }
     let until = e ? Date.parse(e.until) : NaN
     if (!Number.isFinite(until)) { try { until = fs.statSync(dir).mtimeMs + KEEP_DAYS * DAY } catch { continue } }
     if (until > now || restoring.has(n)) continue
