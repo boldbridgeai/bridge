@@ -532,11 +532,14 @@ try {
       find().scrollIntoView({ block: 'center' })
       await new Promise((go) => setTimeout(go, 700))
       const was = y()
-      window.dispatchEvent(new Event('visibilitychange')); document.dispatchEvent(new Event('visibilitychange'))
-      const by = Date.now() + 8000
-      await new Promise((go) => { const t = setInterval(() => { if (Math.abs(y() - was) > 10 || Date.now() > by) { clearInterval(t); go() } }, 4) })
+      // (Looked at again each second: a look already on its way can have the list from before.)
+      const again = () => { window.dispatchEvent(new Event('visibilitychange')); document.dispatchEvent(new Event('visibilitychange')) }
+      again()
+      const by = Date.now() + 15000
+      let next = Date.now() + 1000
+      await new Promise((go) => { const t = setInterval(() => { if (Date.now() > next) { next += 1000; again() } if (Math.abs(y() - was) > 10 || Date.now() > by) { clearInterval(t); go() } }, 4) })
       find().querySelector('.ny-acts .btn').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-      return [was, y()]
+      return [was, y(), /Task 0/.test(document.querySelector('.ny-panel').innerText)]
     })
     await v.p.waitForTimeout(200)
     ok(Math.abs(moved[0] - moved[1]) > 10 && !sent.length, `${on}: a row that has just moved doesn't take a click`, { moved, sent })
@@ -764,7 +767,9 @@ try {
   // Nothing waits now, only finished work: the chip says so quietly, in a tinted theme too.
   await d.p.keyboard.press('Escape')
   ok(!!(await until(async () => /to review/.test(await d.p.locator('.top-right .needs-chip.quiet').innerText().catch(() => '')), 20000)), 'with nothing waiting, the chip says how much there is to review', await d.p.locator('.top-right').innerText().catch(() => ''))
-  const quietBg = await bg()
+  // (Its colour fades to the quiet one: read once it's there.)
+  let quietBg = null
+  await until(async () => (quietBg = await bg()) !== urgentBg, 3000, 50)
   ok(quietBg !== urgentBg, 'quietly: not in the colour of something waiting on you', { urgentBg, quietBg })
   await d.ctx.close()
 
