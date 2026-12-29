@@ -32,7 +32,7 @@ import path from 'node:path'
 import { xaiGrok, npmGrok, ownGrok } from '../lib/groks.mjs'
 import { openPicker, pickerRows, pickerSide } from '../lib/picker.mjs'
 import { startHub } from '../stand-ins/huggingface.mjs'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, noServiceWorker, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, browser, page, shot, listening, phoneFaults, browserNotice, phoneSaw, noServiceWorker, asPerson, TEST, IS_WIN, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, skip, done } = checks('agent-setup')
 const { b, which } = await browser()
@@ -61,7 +61,7 @@ const meeting = (data, id, title, day) => {
 }
 const FIRST = '20261201-120000-aaaaaa', SECOND = '20261202-120000-bbbbbb'
 
-const kit = await kitOf('agent-setup', { env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return {} } })
+const kit = await kitOf('agent-setup', { window: true, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return {} } })
 kit.program('open', standIn('open'))
 kit.program('npm', "console.log(process.argv[2] === 'prefix' ? process.env.HOME + '/npm-global' : '10.0.0')\n")
 kit.program('node', "console.log('v22.0.0')\n")
@@ -379,7 +379,7 @@ else console.log('1.0.116 (stand-in)')
     const eff = (await kit.api('/settings')).effective
     ok(eff.meetings?.detect === false && eff.routines?.on === true, 'Agents: calls aren\'t noticed any more, and what you turned on yourself stays', { meetings: eff.meetings, routines: eff.routines })
     await shot(q, `${tag}agent-setup-use`)
-    await kit.api('/setup/use', { use: 'both' })
+    await asPerson(kit, { testHeader: true })('/setup/use', { use: 'both' }) // (noticing calls: only a person turns it on)
     const back = (await kit.api('/settings')).effective
     ok(back.meetings?.detect !== false && back.routines?.on === true, 'and back: calls are noticed again', { meetings: back.meetings, routines: back.routines })
     ok(errs.length === 0, 'Settings › You: no page errors', errs)
