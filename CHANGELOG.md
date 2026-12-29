@@ -65,6 +65,10 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Bridge AI keeps its Dock icon and its menus** on a Mac when dictation, Ask From Any App, the floating meeting card or another small window opens over other apps.
 - **The menu bar icon** shows a number only when something needs you, the time while a meeting is recorded, and a dot while agents work. The iPhone app no longer puts a card on the lock screen, which macOS showed as a second icon.
 - **Yes and Allow** are given only under all of what they allow, in the card, Needs You, Chat, notifications and a cloud agent's page. What's too long to show whole opens in the Terminal.
+- **A message to an agent that's waiting for your answer** is held until you've answered, for every agent, and Chat says so. It could be taken for a yes.
+- **In Chat, a (y/n) question** shows the lines above it. No is answered there, Yes in the Terminal. Antigravity CLI's commands in Alt-Screen are approved in the Terminal too.
+- **What you've read to the end** in Chat stays read while a clock or a spinner on the agent's screen changes.
+- **A bot's change too long to show whole** can't be approved in Needs You: ask the bot for smaller parts.
 - **Talk to Chief of Staff is a conversation** at your computer: tap Talk once and talk back and forth. Talk over it to break in, and say "that's all" to end.
 - **What Talk is about to send** goes only once you've heard it to the end. Otherwise it waits for Send now or Stop.
 - **Talk pauses** while you dictate, a meeting is recorded or another app is on a call, and says so. On a call, Talk Anyway goes on, and what it's about to send then waits for Send now. What it reads aloud isn't taken for your words.
@@ -88,6 +92,7 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **Settings changed as a whole file, or from a backup**, pass the same checks as in Settings. A backup leaves out only the settings that are yours to turn on, and names them. Restoring Chief of Staff's files, starting restored bots and undoing a move take you.
 - **Bridge AI's key** goes from the app only to a server that has just proved it's the app's own, even when another program takes its port as the server ends.
 - **While an agent has the screen**, what's done only with someone at the computer (Full Access, setting up an agent) isn't done from a phone over Tailscale either, nor for a program that says it's one of your devices, nor from a phone you haven't kept yet. A phone you keep goes on as before.
+- **Adding an MCP server** waits for someone at the computer while an agent has the screen.
 - **In a browser tab**, what only you can do offers Open in Bridge AI.
 
 ## 3.31.0-beta.2
