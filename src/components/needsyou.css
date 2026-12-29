@@ -50,7 +50,14 @@
 .ny-text { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; font-weight: 550; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ny-text.said { font-weight: 450; color: var(--ink-2); }
 .ny-text.all { display: block; }
-.ny-about { display: block; margin-top: 5px; padding: 5px 8px; border-radius: 7px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5.8em; overflow: hidden; }
+.ny-about { display: block; margin-top: 5px; padding: 5px 8px; border-radius: 7px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8.7em; overflow: auto; }
+/* All of what its Yes is for (AllOf.jsx): twelve lines, then it scrolls in its own box. */
+.ny-item .gc-whole { margin-top: 5px; }
+.ny-about.gc-about { margin: 0; padding: 5px 4px 5px 8px; max-height: none; overflow: visible; }
+.ny-about.gc-about code { max-height: 17.4em; }
+.ny-lost { display: flex; align-items: center; gap: 8px; margin: 6px 2px 8px; padding: 8px 10px; border-radius: 9px; background: var(--pane-2); font-size: 13px; color: var(--ink); }
+.ny-lost > .icon { flex: none; color: var(--needs); }
+.ny-lost > span { flex: 1; min-width: 0; }
 .ny-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 7px; font-size: 12px; color: var(--ink-2); min-width: 0; }
 /* The agent's name and its branch, each a block with its icon in line (not a flex box, whose text
    can't end in "…"): cut short, one ends in "…" rather than mid-letter. */

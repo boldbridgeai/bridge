@@ -175,6 +175,23 @@ if (!own) {
   // The card is dragged from anywhere on it, and asks the main window to watch a screen.
   floatMove: (x, y) => ipcRenderer.send('bridge:float-move', x, y),
   floatWatch: (o) => ipcRenderer.invoke('bridge:float-watch', { video: o?.video === true }),
+  // The one card under Bridge AI's icon in the menu bar (desktop/card.js, ?card=1): its page says when
+  // it's there, hears when it opens ({ open, data, room }, 0: closed), shows ({ shown }) and closes,
+  // says how big the card is and when it's painted, closes it, and asks for what it does by name
+  // (menubar.js). Anywhere but that window, each is answered with nothing.
+  card: {
+    on: (fn) => {
+      if (typeof fn !== 'function') return () => {}
+      const heard = (_e, m) => { try { fn(m && typeof m === 'object' ? m : { open: 0 }) } catch { /* the page's */ } }
+      ipcRenderer.on('bridge:card', heard)
+      ipcRenderer.send('bridge:card-loaded')
+      return () => ipcRenderer.removeListener('bridge:card', heard)
+    },
+    size: (n, w, h) => ipcRenderer.send('bridge:card-size', Number(n), Number(w), Number(h)),
+    drawn: (n) => ipcRenderer.send('bridge:card-drawn', Number(n)),
+    close: () => ipcRenderer.send('bridge:card-close'),
+    do: (what, arg) => ipcRenderer.invoke('bridge:card-do', String(what), arg && typeof arg === 'object' ? { ...arg } : null),
+  },
   // Bridge AI in the menu bar all day (Settings › You): whether it can show on this computer, with
   // what it's called here (the system tray on Windows and Linux); look: it was turned on or off just
   // now, so the app goes by that at once.

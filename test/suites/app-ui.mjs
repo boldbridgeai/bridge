@@ -342,14 +342,14 @@ try {
     const { ctx, p, errors } = await page(b, kit.url, { ...look, phone: true, before: busy(more) })
     await p.setViewportSize({ width, height: 780 })
     await p.waitForSelector('.tabbar button', { timeout: 15000 }).catch(() => {})
-    await until(async () => (await p.locator('.topbar .needs-chip').count()) > 0, 10000)
+    await until(async () => (await p.locator('.topbar .card-btn-n').count()) > 0, 10000)
     let recording = false
     if (which === 'chromium' && width === 320) {
       // A recording too: from the Meetings tab, then back.
       await p.locator('.tabbar button', { hasText: 'Meetings' }).click()
       const start = p.locator('.m-meetings button', { hasText: 'Start recording' })
       if (await until(() => start.isVisible(), 10000)) await start.click()
-      recording = !!(await until(() => p.locator('.topbar .rec-pill').isVisible(), 15000))
+      recording = !!(await until(() => p.locator('.topbar .card-btn-time').isVisible(), 15000))
       ok(recording, `${t}: a recording shows in the bar`)
       await p.locator('.tabbar button', { hasText: 'Chief' }).click()
     }
@@ -358,7 +358,7 @@ try {
     ok(bar.wide <= 1, `${t}: nothing wider than the phone`, bar.wide)
     const names = bar.items.map((x) => x.name)
     ok(bar.items.every((x) => !x.bad.length), `${t}: every control in the top bar is whole, on top and at least 40px`, bar.items.filter((x) => x.bad.length))
-    ok(['Search and commands', 'Settings', '1 needs you'].every((x) => names.includes(x)), `${t}: it has search, Settings and the agent that needs you`, names)
+    ok(['Search and commands', 'Settings'].every((x) => names.includes(x)) && names.some((x) => /^Bridge AI: .*1 needs you/.test(x)), `${t}: it has search, Settings and Bridge AI's icon with the agent that needs you`, names)
     ok(await p.locator('.topbar').locator('.usage-chip, .wx-chip, .meet-chip, .clock, .update-chip, .setup-chip').count() === 0, `${t}: usage, the weather, the next meeting, the clock, setup, a restart and the update aren't in it`, names)
     const note = (await p.locator('.top-notes').innerText().catch(() => '')).trim()
     ok(more.setup === false ? /Bridge AI 3\.7\.0 is available/.test(note) : /^Setting up · 1 of 3/.test(note), `${t}: one line under it, the most pressing: ${more.setup === false ? 'the update' : 'setup'}`, note)

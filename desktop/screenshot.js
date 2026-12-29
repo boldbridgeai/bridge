@@ -177,6 +177,15 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     return kind === 'screen' ? aside(e, () => shot(id)) : shot(id)
   }
 
+  // An area, for the menu bar's card (main.js shotTake), which has had its click and gone: no window of
+  // ours is asked for or moved. { png }, { none } or { error, why, fix }.
+  async function areaNow() {
+    const no = await refusal()
+    if (no) return no
+    if (scroll) return { error: 'busy', why: 'A scrolling capture is going on.', fix: 'Stop it first.' }
+    return (await screenOk()) ? area() : noScreen()
+  }
+
   // ---------- a scrolling page ----------
   // The bar over everything while it goes: its words, and Stop.
   function openBar(at) {
@@ -332,7 +341,7 @@ function create({ helper = null, platform = process.platform, ipc = null, Browse
     ipc.handle('bridge:shot-bar', (_e, o) => (o?.op === 'stop' ? barStop() : barState()))
     ipc.handle('bridge:shot-allow', (e, what) => { if (!MAC || notHere(e)) return false; if (what === 'accessibility') allowControl(); else allowScreen(); return true })
   }
-  return { can, sources, take, scrollBegin, scrollFrame, scrollMove, scrollProgress, scrollEnd, barState, barStop, busy: () => !!scroll }
+  return { can, sources, take, area: areaNow, scrollBegin, scrollFrame, scrollMove, scrollProgress, scrollEnd, barState, barStop, busy: () => !!scroll }
 }
 
 module.exports = { create, ID, BAR_TITLE, FRAMES_MAX }

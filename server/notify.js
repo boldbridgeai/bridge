@@ -14,7 +14,8 @@ import crypto from 'node:crypto'
 import { cacheFile, writeFileAtomic } from './paths.js'
 import { paneKey, inView, paneOfKey, adopt } from './scope.js'
 import { agentName } from '../shared/agentname.js'
-import { parseScreen } from '../src/components/questionParse.js'
+import { parseScreen, markOf, lets, leftOut } from '../src/components/questionParse.js'
+import { shown, hasUnseen } from '../shared/unseen.js'
 
 const channels = new Set()
 export const use = (channel) => { channels.add(channel); return channel }
@@ -74,11 +75,28 @@ export function mute(paneId, on, live = []) {
 // ---------- What an agent is asking ----------
 // Read from its screen the way its question card is: the question in a line or two, and, when
 // it's simple (yes or no, or two short choices, all on one screen), the answers a notification
-// button can give. Anything else gets no buttons, and the notification opens the app.
+// button can give. Anything else gets no buttons, and the notification opens the app. One that lets
+// something happen has a Yes only where all of what it's about shows with it (whole): the command, or
+// the edit's own lines, not a line of it. A character that wouldn't show as it is shows as its code.
 const tidy = (s) => String(s || '').replace(/^[☐☒✔●❯›>\s]+/, '').replace(/\s+/g, ' ').trim()
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
-const yesNo = (label) => tidy(label).split(/[,(]/)[0].trim() // "No, and tell Claude what to do differently (esc)": No
+const yesNo = (label) => {
+  const l = tidy(label).replace(/\s*\((?:[a-z]|esc|enter|shift\+tab)\)$/i, '')
+  // "No, and tell Claude what to do differently (esc)": No. A Yes that does more than say yes says so
+  // ("Yes, and auto-accept edits"); "Yes, proceed" doesn't.
+  return /^yes\b/i.test(l) && !/^yes(?:, proceed)?$/i.test(l) ? l : l.split(/[,(]/)[0].trim()
+}
+// A plain No, which lets nothing happen: not "No sandbox", nor "Don't ask again".
+const isNo = (title) => /^(?:no|deny|cancel|reject|decline)$/i.test(String(title || '').trim())
 const arrowSteps = (q, o) => { const d = o.i - Math.max(0, q.at); return [...(d ? [{ keys: Array(Math.abs(d)).fill(d > 0 ? 'down' : 'up') }] : []), { keys: ['enter'] }] }
+// The first line of what it's about, past a heading of its panel's ("Edit file", "Ready to code?") or
+// Codex's reason: its command, where it has one.
+const firstOf = (shows) => { const ls = String(shows?.text || '').split('\n').map(tidy).filter(Boolean); return (shows?.codex && ls.find((l) => /^\$ /.test(l))) || ls.find((l, i) => !(i === 0 && ls.length > 1 && /^[A-Z][\w ]{1,30}\??$/.test(l))) || '' }
+export const MORE = 'Open to see all of it' // (a notification's last line, where it doesn't show whole)
+const WHOLE = { lines: 60, chars: 2000 } // longer than this is read in the agent's own view
+const ASK = 140 // (the question's own line)
+const BRIEF = { lines: 4, chars: 240 } // and longer than this doesn't show whole in a notification
+const within = (s, m) => s.length <= m.chars && s.split('\n').length <= m.lines
 export function question(ansi) {
   const q = parseScreen(ansi)
   if (!q) {
@@ -94,29 +112,40 @@ export function question(ansi) {
   // whole, else its end, never the conversation over it.
   const agy = !!q.roles
   const cmd = agy ? String(q.context || '').split('\n').map((l) => l.trim()).filter(Boolean) : null
-  const whole = agy && !q.terminal && cmd.length > 0 && cmd.length <= 4 && cmd.join('\n').length <= 240
-  const about = agy ? (q.terminal ? 'Open in Terminal to answer' : whole ? cmd.join('\n') : `…${cmd.join('\n').slice(-200)}\nOpen to see all of it`)
-    : lines.filter((l, i) => l !== ask && !(i === 0 && lines.length > 1 && /^[\w ]{1,30}$/.test(l)))[0]
-  const text = [clip(ask, 140), about && (agy ? about : clip(about, 100))].filter(Boolean).join('\n')
+  const whole = agy && !q.terminal && cmd.length > 0 && within(cmd.join('\n'), BRIEF) && !leftOut(cmd.join('\n')) && !hasUnseen(cmd.join('\n'))
+  // All of what it's about, where the screen is certain to show it all (questionParse.js wholeOf;
+  // Antigravity CLI's as above). may: it lets something happen, so it's answered only under all of it.
+  const own = agy ? (whole ? cmd.join('\n') : null) : q.shows?.all && ask.length <= ASK && within(q.shows.text, WHOLE) ? q.shows.text : null
+  const may = lets(q)
+  const about = agy ? (q.terminal ? 'Open in Terminal to answer' : whole ? cmd.join('\n') : `…${cmd.join('\n').slice(-200)}\n${MORE}`)
+    : may ? (own && within(own, BRIEF) ? own : [clip(firstOf(q.shows), 100), MORE].filter(Boolean).join('\n'))
+      : clip(firstOf(q.shows) || lines.filter((l, i) => l !== ask && !(i === 0 && lines.length > 1 && /^[\w ]{1,30}$/.test(l)))[0] || '', 100)
+  const text = shown([clip(ask, ASK), about].filter(Boolean).join('\n'))
   let simple = null
   if (q.kind !== 'review' && !q.multi && !q.tabs.length) {
     if (q.shortcuts) {
-      simple = q.options.slice(0, 3).map((o) => ({ n: o.key || o.n, title: o.label, steps: [{ keys: [o.key || o.n] }] }))
+      simple = q.options.slice(0, 3).map((o) => ({ n: o.key || o.n, title: shown(o.label), steps: [{ keys: [o.key || o.n] }], ...(isNo(o.label) ? { no: true } : {}) }))
     } else if (agy) {
       // Antigravity CLI's: Approve (its plain Yes) and Deny (its plain No), only where what it asks
       // about shows whole above them; its "always" answers are chosen in its terminal.
-      simple = whole && q.roles.approve && q.roles.deny ? [{ n: q.roles.approve, title: 'Approve' }, { n: q.roles.deny, title: 'Deny' }] : null
+      simple = whole && q.roles.approve && q.roles.deny ? [{ n: q.roles.approve, title: 'Approve' }, { n: q.roles.deny, title: 'Deny', no: true }] : null
     } else {
       const yes = q.options[0] && /^yes\b/i.test(q.options[0].label) ? q.options[0] : null
       const no = q.options.find((o) => /^no\b/i.test(o.label))
       const picks = yes && no ? [[yes, yesNo(yes.label)], [no, yesNo(no.label)]]
         : q.options.length === 2 && q.options.every((o) => o.label.length <= 24) ? q.options.map((o) => [o, tidy(o.label)]) : null
       // A menu without numbers is answered with its arrows and Enter.
-      simple = picks?.map(([o, title]) => (q.arrows ? { n: `@${o.i}`, title, steps: arrowSteps(q, o) } : { n: o.n, title })) || null
+      simple = picks?.map(([o, title]) => ({ ...(q.arrows ? { n: `@${o.i}`, steps: arrowSteps(q, o) } : { n: o.n }), title: shown(title), ...(isNo(title) ? { no: true } : {}) })) || null
     }
   }
-  const id = crypto.createHash('sha256').update(JSON.stringify([q.kind, q.title, q.ask, q.tabs.map((t) => t.label), q.options.map((o) => [o.n, o.label, o.desc]), !!q.other, !!q.chat])).digest('base64url').slice(0, 22)
-  return { text, id, simple }
+  // (All of it, what it's about included: two commands or two edits that end alike are two questions.)
+  const id = crypto.createHash('sha256').update(markOf(q)).digest('base64url').slice(0, 22)
+  // permission: it asks to go ahead. whole: all of what it's about; without it, a permission has only
+  // its No from here. brief: it shows whole in a notification too. may: its Yes needs all of it shown.
+  const first = simple?.[0]?.title || ''
+  const permission = /^(?:approve|allow)\b/i.test(first) || (/^yes\b/i.test(first) && simple.some((o) => /^no\b/i.test(o.title)))
+  const some = may && !own ? simple?.filter((o) => o.no) : simple
+  return { text, id, simple: some?.length ? some : null, permission, whole: own, may, brief: !may || (!!own && within(own, BRIEF)) }
 }
 // A cloud agent (cloud.js) has no screen: it says what it's waiting for itself. Nor does a
 // question Codex asked while working (asks.js): it's in its log, and it's answered in the app.
@@ -142,7 +171,7 @@ function claimsOf(t) {
   try { return JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) } catch { return null }
 }
 function buttons(a, q) {
-  if (!q?.simple) return []
+  if (!q?.simple || !q.brief) return []
   const claims = { p: a.paneId, s: a.seq, h: q.id, i: crypto.randomBytes(9).toString('base64url'), x: Date.now() + TOKEN_MS }
   return q.simple.map((o, j) => ({ action: `a${j}`, title: o.title, token: token({ ...claims, k: o.n }) }))
 }
@@ -184,20 +213,34 @@ export async function answer(t, ctx = {}) {
   if (c.x < now) return { ok: false, why: 'expired', url }
   if (used.has(c.i)) return { ok: false, why: 'used', url }
   used.set(c.i, c.x)
-  return { ...(await pick(c.p, { seq: c.s, qid: c.h, n: c.k })), url, paneId: c.p }
+  // (Its words were all of it: buttons.)
+  return { ...(await pick(c.p, { seq: c.s, qid: c.h, n: c.k }, { all: true })), url, paneId: c.p }
 }
 
 // Type one of a question's simple answers (n), if the agent is still waiting on that same question
 // (qid, and seq: the wait it was asked in). The needs-you inbox answers this way too (needsyou.js).
 // Turned down, it says what changed (what): the agent's gone, isn't waiting (its state), waits
 // anew, asks something else, or has no such answer.
-export async function pick(paneId, { seq, qid, n }) {
+// shown: all of what it's about, as the page had it on show (NeedsYou.jsx answerIt): an answer that
+// lets something happen is typed only with the words it's for. A page or a computer from before that
+// sends none, and it's opened to answer. all: a notification, which said all of it.
+// One at a time for each agent: it may ask its next question the moment this one's answered, in the
+// same wait, so an answer from another device at that moment is checked against what's up by then.
+const turns = new Map() // paneId -> the answer being typed
+export function pick(paneId, o, { all = false } = {}) {
+  const p = (turns.get(paneId) || Promise.resolve()).then(() => typeIt(paneId, o, all))
+  const over = p.catch(() => {}).then(() => { if (turns.get(paneId) === over) turns.delete(paneId) })
+  turns.set(paneId, over)
+  return p
+}
+async function typeIt(paneId, { seq, qid, n, shown: had }, all) {
   if (!rt) return { ok: false, why: 'changed', what: 'gone' }
   const a = (await rt.fleet()).agents.find((x) => x.paneId === paneId)
   if (!a || a.status !== 'blocked' || (seq != null && a.seq !== seq)) return { ok: false, why: 'changed', what: !a ? 'gone' : a.status !== 'blocked' ? a.status : 'another wait' }
   const q = question(await rt.read(paneId, 60))
   const o = q?.id === qid && q.simple?.find((x) => x.n === n)
   if (!o) return { ok: false, why: 'changed', what: q?.id !== qid ? 'another question' : 'no such answer' }
+  if (q.may && !o.no && !all && had !== q.whole) return { ok: false, why: 'open', message: 'Open it to answer.' }
   await rt.input(paneId, o.steps || [{ keys: [n] }])
   // Still asking the same thing a moment later: the keys didn't take. Over to the app.
   await new Promise((r) => setTimeout(r, 800))

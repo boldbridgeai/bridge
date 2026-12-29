@@ -9,6 +9,17 @@
 //                                                  any letters), inside the element named --within
 //                                                  if given; exit 0 once pressed, 1 if none was
 //   macdesk menu <app> <menu> <item>               a menu bar item's menu item (Quit Bridge AI)
+// And for the menu bar's card (scripts/realcard.mjs), which goes by where the pointer is and which
+// app has the keyboard, neither of which Accessibility's press moves: the mouse and a key, as from the
+// Mac's own (only ever on a GitHub Mac: they go to whatever is in front).
+//   macdesk click <x> <y> [--right] [--after <ms>]
+//                                                  the pointer there at once, pressed <ms> later (0),
+//                                                  let go 60 ms after: JSON { moved, down, up }, when
+//                                                  each was, in ms since 1970
+//   macdesk move <x> <y>                           the pointer there
+//   macdesk key <esc|down|up|enter>
+//   macdesk window <x> <y> <width> <height>        another app's window, one plain colour, until it's
+//                                                  ended (title: Another app)
 // In points, top-left origin, as CGWindowList gives windows (the main screen's top left is 0,0).
 import AppKit
 import ApplicationServices
@@ -42,7 +53,8 @@ func desk() {
       "frame": rect(r),
     ]
   }
-  out(["trusted": AXIsProcessTrusted(), "screens": screens, "windows": windows])
+  let front = NSWorkspace.shared.frontmostApplication
+  out(["trusted": AXIsProcessTrusted(), "screens": screens, "windows": windows, "front": ["pid": Int(front?.processIdentifier ?? 0), "name": front?.localizedName ?? ""]])
 }
 
 // ---------- Accessibility ----------
@@ -113,6 +125,48 @@ func menu(_ appName: String, _ top: String, _ item: String) -> Bool {
   return AXUIElementPerformAction(i, kAXPressAction as CFString) == .success
 }
 
+// ---------- The mouse and the keys ----------
+func ms() -> Double { (Date().timeIntervalSince1970 * 10000).rounded() / 10 }
+func mouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton) -> Bool {
+  guard let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button) else { return false }
+  if type != .mouseMoved { e.setIntegerValueField(.mouseEventClickState, value: 1) }
+  e.post(tap: .cghidEventTap)
+  return true
+}
+func click(_ p: CGPoint, right: Bool, after: Int) -> Bool {
+  let moved = ms()
+  guard mouse(.mouseMoved, p, .left) else { return false }
+  if after > 0 { usleep(UInt32(after) * 1000) }
+  let down = ms()
+  guard mouse(right ? .rightMouseDown : .leftMouseDown, p, right ? .right : .left) else { return false }
+  usleep(60_000)
+  let up = ms()
+  guard mouse(right ? .rightMouseUp : .leftMouseUp, p, right ? .right : .left) else { return false }
+  out(["moved": moved, "down": down, "up": up])
+  usleep(20_000) // (posted, before this process goes)
+  return true
+}
+func key(_ named: String) -> Bool {
+  guard let code = ["esc": 53, "down": 125, "up": 126, "enter": 36][named] else { return false }
+  for down in [true, false] {
+    guard let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: down) else { return false }
+    e.post(tap: .cghidEventTap)
+    usleep(30_000)
+  }
+  return true
+}
+func window(_ r: CGRect) {
+  let a = NSApplication.shared
+  a.setActivationPolicy(.regular)
+  let main = NSScreen.screens.first?.frame.height ?? 0
+  let w = NSWindow(contentRect: CGRect(x: r.minX, y: main - r.maxY, width: r.width, height: r.height), styleMask: [.titled], backing: .buffered, defer: false)
+  w.title = "Another app"
+  w.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
+  w.makeKeyAndOrderFront(nil)
+  a.activate(ignoringOtherApps: true)
+  a.run()
+}
+
 var args = Array(CommandLine.arguments.dropFirst())
 func option(_ flag: String) -> String? {
   guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
@@ -129,7 +183,21 @@ case "press":
 case "menu":
   guard args.count == 4 else { print("menu <app> <menu> <item>"); exit(2) }
   exit(menu(args[1], args[2], args[3]) ? 0 : 1)
+case "click", "move":
+  let after = Int(option("--after") ?? "") ?? 0
+  let right = args.contains("--right")
+  let n = args.dropFirst().compactMap { Double($0) }
+  guard n.count == 2 else { print("click|move <x> <y> [--right] [--after <ms>]"); exit(2) }
+  let p = CGPoint(x: n[0], y: n[1])
+  exit((args[0] == "move" ? mouse(.mouseMoved, p, .left) : click(p, right: right, after: after)) ? 0 : 1)
+case "key":
+  guard args.count == 2 else { print("key <esc|down|up|enter>"); exit(2) }
+  exit(key(args[1]) ? 0 : 1)
+case "window":
+  let n = args.dropFirst().compactMap { Double($0) }
+  guard n.count == 4 else { print("window <x> <y> <width> <height>"); exit(2) }
+  window(CGRect(x: n[0], y: n[1], width: n[2], height: n[3]))
 default:
-  print("macdesk desk | press <app> <name>... [--within <name>] | menu <app> <menu> <item>")
+  print("macdesk desk | press <app> <name>... [--within <name>] | menu <app> <menu> <item> | click | move | key | window")
   exit(2)
 }

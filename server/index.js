@@ -246,7 +246,7 @@ import * as needsYou from './needsyou.js'
 import * as agentMap from './agentmap.js'
 import * as home from './home.js'
 import * as engagedJs from './engaged.js'
-import { blocking, isQuiet, needsOf, HERE, compare as needsOrder } from '../shared/focus.js'
+import { blocking, isQuiet, needsOf, asItem, HERE, compare as needsOrder } from '../shared/focus.js'
 import { nowOf } from '../shared/now.js'
 import { parse as parseSchedule } from '../shared/schedule.js'
 import { isTile, USES } from '../shared/homelayout.js'
@@ -1336,7 +1336,9 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const steps = Array.isArray(req.body?.steps) ? req.body.steps.slice(0, 200) : []
   if (!req.body?.setup) answeredFrom(req, req.params.pane)
   if (req.body?.atPrompt && draftIn(await rt.read(req.params.pane, 30)) === null) return { ok: false, notAtPrompt: true }
-  if (req.body?.expect && typeof req.body.expect === 'object' && !sameQuestion(parseScreen(await rt.read(req.params.pane, 60)), req.body.expect)) return { ok: false, changed: true }
+  const expect = req.body?.expect && typeof req.body.expect === 'object' ? req.body.expect : null
+  const same = async () => !expect || sameQuestion(parseScreen(await rt.read(req.params.pane, 60)), expect)
+  if (!(await same())) return { ok: false, changed: true }
   if (req.body?.setup) {
     const was = answered.get(req.params.pane)
     if (was?.setup === req.body.setup && Date.now() - was.at < 4000) return { ok: false, already: true }
@@ -1351,6 +1353,7 @@ app.post('/api/panes/:pane/input', wrap(async (req) => {
   const lines = Math.min(Number(want?.lines) || 300, 20000)
   const before = want ? (await screenOf(req.params.pane, lines, '', { delta: want.delta === true }).catch(() => null))?.tag : null
   await inputHold(req, req.params.pane, { keys: steps.flatMap((s) => (Array.isArray(s?.keys) ? s.keys.map(String) : [])), text: steps.map((s) => (typeof s?.text === 'string' ? s.text : '')).join('') })
+  if (!(await same())) return { ok: false, changed: true } // (again, right before it's typed)
   // (Your line, typed in its terminal from Bridge AI's page and sent with Enter: runtime/origin.js.)
   // (setup: what a first-run screen asks, answered by the page itself or its card, isn't a line of yours,
   // so it doesn't make what the agent was started with yours. From anyone else it's typing like any other.)
@@ -7871,7 +7874,7 @@ app.get('/api/needs-you', wrap(async (req) => {
   const here = (await waiting.items()).map((i) => ({ ...i, machine: null, device: name, online: true }))
   // (What a computer that keeps the asking device out said is left out for it: machines.js list.)
   const linked = machines.list({ for: req.headers['x-bridge-relay'] || null }).filter((m) => m.state === 'linked')
-  const there = linked.flatMap((m) => (Array.isArray(m.needs) ? m.needs : needsYou.fromAgents(m.agents))
+  const there = linked.flatMap((m) => (Array.isArray(m.needs) ? m.needs.map(asItem).filter(Boolean) : needsYou.fromAgents(m.agents))
     .map((i) => ({ ...i, machine: m.id, device: m.name, online: !!m.online, asOf: m.at, old: !Array.isArray(m.needs) })))
   // (A cloud agent seen from two of your computers is one here, as it is on Home: home.js tidy.)
   const all = [...here, ...there]

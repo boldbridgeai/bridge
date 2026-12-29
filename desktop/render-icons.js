@@ -31,6 +31,20 @@ function sphereOf(svg) {
   return /"url\(#(bg|halo|rim)\)"|clip-path="url\(#pc\)"/.test(out) || !out.includes('viewBox="218 218 588 588"') ? svg : out
 }
 
+// The menu bar's and the tray's picture while agents or tools are at work: the same, with a small dot at
+// its lower right. The Mac's one colour glyph is clear around it, so it reads at 18 points; the
+// coloured sphere has a light ring there (desktop/menubar.js).
+function atWork(svg, fill, ring = null) {
+  const [, x, y, w] = /viewBox="([\d.]+) ([\d.]+) ([\d.]+) /.exec(svg).map(Number)
+  const k = (n) => Math.round(n * 10) / 10
+  const cx = k(x + w * 0.83), cy = k(y + w * 0.83)
+  const dot = `<circle cx="${cx}" cy="${cy}" r="${k(w * 0.15)}" fill="${fill}"${ring ? ` stroke="${ring}" stroke-width="${k(w * 0.06)}"` : ''}/>`
+  const from = svg.indexOf('>', svg.indexOf('<svg')) + 1, to = svg.lastIndexOf('</svg>')
+  if (ring) return `${svg.slice(0, to)}${dot}</svg>`
+  const box = `x="${x}" y="${y}" width="${w}" height="${w}"`
+  return `${svg.slice(0, from)}<mask id="room" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/><circle cx="${cx}" cy="${cy}" r="${k(w * 0.235)}" fill="#000"/></mask><g mask="url(#room)">${svg.slice(from, to)}</g>${dot}</svg>`
+}
+
 async function render(win, svg, size, bg = 'transparent') {
   const html = `<html><body style="margin:0;width:${size}px;height:${size}px;overflow:hidden;background:${bg}">${svg.replace('<svg ', `<svg width="${size}" height="${size}" style="display:block" `)}</body></html>`
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
@@ -63,6 +77,11 @@ app.whenReady().then(async () => {
   fs.writeFileSync(path.join(TRAY, 'menubarTemplate@2x.png'), await render(win, glyph, 36)) // private-ok: a picture's @2x name, not an address
   fs.writeFileSync(path.join(TRAY, 'orb.png'), await render(win, sphereOf(read('mark.svg')), 16))
   fs.writeFileSync(path.join(TRAY, 'orb@2x.png'), await render(win, sphereOf(read('mark.svg')), 32)) // private-ok: a picture's @2x name, not an address
+  // ...and each with its dot, while something's at work.
+  fs.writeFileSync(path.join(TRAY, 'menubarWorkTemplate.png'), await render(win, atWork(glyph, '#000'), 18))
+  fs.writeFileSync(path.join(TRAY, 'menubarWorkTemplate@2x.png'), await render(win, atWork(glyph, '#000'), 36)) // private-ok: a picture's @2x name, not an address
+  fs.writeFileSync(path.join(TRAY, 'orb-work.png'), await render(win, atWork(sphereOf(read('mark.svg')), '#8b6cf0', '#fff'), 16))
+  fs.writeFileSync(path.join(TRAY, 'orb-work@2x.png'), await render(win, atWork(sphereOf(read('mark.svg')), '#8b6cf0', '#fff'), 32)) // private-ok: a picture's @2x name, not an address
   app.quit()
 }).catch((e) => {
   // Fail rather than wait: an error here left Electron running with nothing to do, and the build

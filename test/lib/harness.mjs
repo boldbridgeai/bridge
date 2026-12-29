@@ -685,6 +685,19 @@ export async function startLocalModel(name, kind, list) {
   return { port, url, set, sent, stop: () => stopTree(p) }
 }
 
+// A press on an answer that waits for you (the inbox, the one card): on the screen first, and still for
+// a moment, as its buttons take no click just after they've moved (src/components/AllOf.jsx useStill).
+export async function press(btn, o = {}) {
+  await btn.scrollIntoViewIfNeeded(o)
+  let at = null, since = Date.now()
+  for (const by = Date.now() + 15000; Date.now() < by && Date.now() - since < 600;) {
+    const b = await btn.boundingBox().catch(() => null), now = JSON.stringify(b && [Math.round(b.x), Math.round(b.y)])
+    if (now !== at) { at = now; since = Date.now() }
+    await sleep(40)
+  }
+  await btn.click(o)
+}
+
 // The browser (Playwright's Chromium unless BRIDGE_TEST_BROWSER says webkit), with a fake mic.
 export async function browser() {
   const pw = await import('playwright-core')
@@ -786,6 +799,12 @@ export async function page(b, url, { mode = 'light', theme = 'sky', width = 1440
     throw e
   }
   return { ctx, p, errors }
+}
+// Needs You, from the top bar once something does: its chip on a computer; on a phone, the card under
+// Bridge AI's icon (src/card/PhoneButton.jsx), by its heading.
+export async function openNeeds(p, { timeout = 20000 } = {}) {
+  await p.locator('.top-right .needs-chip, .topbar .card-btn:has(.card-btn-n)').first().click({ timeout })
+  if (await p.locator('.card-btn').count()) await p.locator('.gcard .gc-head', { hasText: 'Needs You' }).click({ timeout })
 }
 // The first run (Onboarding.jsx, one page since 3.31): waits until it knows what's on this computer,
 // then presses its one button and waits for it to go. close: its X instead (nothing imported).

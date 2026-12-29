@@ -16,7 +16,7 @@ const origin = (u) => { try { return new URL(u).origin } catch { return null } }
 const busy = () => {
   const el = document.activeElement
   const typing = !!el && el !== document.body && (el.isContentEditable || (/^(TEXTAREA|INPUT)$/.test(el.tagName) && !!el.value))
-  return typing || !!document.querySelector('[role="dialog"], [aria-modal="true"], .rec-pill')
+  return typing || !!document.querySelector('[role="dialog"], [aria-modal="true"], .rec-pill, .card-btn.rec')
 }
 
 // The relay the phone page reaches this computer through.

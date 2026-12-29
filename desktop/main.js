@@ -28,6 +28,7 @@ const meetPowerDesk = require('./meetpower.js')
 const meetHoldDesk = require('./meethold.js')
 const footprintDesk = require('./footprint.js')
 const menuBarDesk = require('./menubar.js')
+const cardDesk = require('./card.js')
 const macModeDesk = require('./macmode.js')
 const talkKeyDesk = require('./talkkey.js')
 const { makeTalkCard } = require('./talkcard.js')
@@ -2276,7 +2277,7 @@ const floatShare = watchSharing({
   // (Asked each time it starts, so it's run only once the app's copy is as built: checkRoot.)
   bin: () => (!rootOk ? null : process.env.BRIDGE_CALLWATCH || (fs.existsSync(screenTool('callwatch')) ? screenTool('callwatch') : null)),
   mac: IS_MAC,
-  onChange: () => { if (float && !float.isDestroyed()) float.setContentProtection(floatShare.hidden()); floatLook?.() },
+  onChange: () => { if (float && !float.isDestroyed()) float.setContentProtection(floatShare.hidden()); card?.sharing(); floatLook?.() },
 })
 function floatAt(w, h) {
   try {
@@ -2352,6 +2353,8 @@ async function watchCalls() {
 // move its card up here. Made as the app is ready; told what /api/calls says (placeFloat, which asks
 // for the card anyway) and when agents start or stop waiting on you (onFleet), never on a timer.
 let menuBar = null
+let card = null // the one card's window, under the icon (card.js)
+let shotDesk = null // Screenshot Studio's captures (screenshot.js)
 // The menu bar's item while the meeting's time or Take notes? is up there (menubar.js live), else
 // null: something's going on, as the card's looks at /api/calls go by.
 let tray = null
@@ -2366,8 +2369,25 @@ async function ownApi(p, { method = 'GET', body } = {}) {
 function startMenuBar() {
   // (The app's own copy, once it's as built: rootImport.)
   rootImport(path.join('shared', 'places.js')).then((m) => { placeNames = m }, () => {})
+  card = cardDesk.create({
+    BrowserWindow, screen, preload: path.join(__dirname, 'preload.js'), URL_BASE, title: APP_NAME,
+    // (Ready for a click all day, which costs its page's memory: not where there's 8 GB in all.)
+    keep: os.totalmem() >= 12 * 2 ** 30,
+    ready: () => gate.proven, data: () => menuBar.snapshot(), fail: () => menuBar.fail(),
+    // (Asked to be left out of pictures of the screen, and closed as you start to share it.)
+    hidden: () => floatShare.hidden(), shared: () => floatShare.sharing(),
+  })
+  card.listen(ipc, { from: fromApp, act: (what, arg) => menuBar.do(what, arg) })
   menuBar = menuBarDesk.create({
-    Tray, Menu, nativeImage, appName: APP_NAME,
+    Tray, Menu, nativeImage, appName: APP_NAME, card,
+    // Talk to Chief of Staff, as its key tapped (startTalkKey), in the main window, where it shows that
+    // it's listening, with Stop.
+    talk: async () => {
+      const at = Date.now()
+      if (await tellMain(`window.dispatchEvent(new CustomEvent('bridge-talk-key', { detail: { type: 'down', at: ${at} } }))`, true, true) === null) return
+      toTalk({ type: 'up', at: at + 60 }).catch(() => {})
+    },
+    shot: IS_MAC ? { check: shotCheck, take: shotTake, allow: () => perms.ask('screen').catch(() => null) } : null,
     api: ownApi,
     tellMain,
     openLink: (u) => openOutside(u),
@@ -2380,8 +2400,16 @@ function startMenuBar() {
     look: () => floatLook?.(),
     quit: () => quitAs('you'),
     settingsAt: () => placeNames?.placeEn('you') || 'Settings › You',
-    notify: (title, body) => { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show() },
+    notify: (title, body, open) => notifyMenu(title, body, open),
   })
+}
+// Something the menu bar says once its menu or card has closed; a click does what it's about (open).
+const menuLive = new Set() // (kept so macOS doesn't drop the click handler)
+function notifyMenu(title, body, open = null) {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 300), silent: true })
+  if (open) { menuLive.add(n); n.on('click', () => { menuLive.delete(n); open() }); n.on('close', () => menuLive.delete(n)) }
+  n.show()
 }
 // Settings › You › Menu Bar (System Tray on Windows and Linux): whether it can show on this computer
 // (Linux: where the desktop has a tray), and when it's turned on or off there, looked at now rather
@@ -2391,6 +2419,25 @@ ipc.handle('bridge:menubar', async (e, o) => {
   if (o?.look === true) floatLook?.()
   return menuBar.status()
 })
+// Screenshot, from the card: an area dragged out with macOS's own picker, the card gone by then and the
+// main window left where it is, and the picture opened in Screenshot Studio. check: what's in the way
+// first, or null: this copy's screen tools, or Screen Recording not allowed yet (allow: the card offers
+// it).
+async function shotCheck() {
+  const c = await shotDesk?.can()
+  if (!c?.can) return { why: c?.why || 'Bridge AI\'s screen tools aren\'t ready yet.', fix: c?.fix || 'Try again in a moment.' }
+  return c.screen === 'ok' ? null : { allow: true }
+}
+async function shotTake() {
+  const wrong = (r) => { if (IS_MAC) app.focus({ steal: true }); dialog.showMessageBox({ type: 'warning', message: 'Couldn\'t take the picture', detail: [r?.why, r?.fix].filter(Boolean).join(' '), buttons: ['OK'] }) }
+  try {
+    const r = await shotDesk.area()
+    if (r?.none) return
+    if (!r?.png) { wrong(r); return }
+    const js = `window.dispatchEvent(new CustomEvent('bridge-tool', { detail: { id: 'screenshot', door: 'page', files: [new File([Uint8Array.from(atob('${r.png.toString('base64')}'), (c) => c.charCodeAt(0))], 'Screenshot.png', { type: 'image/png' })] } }))`
+    if (await tellMain(js, true) === null) wrong({ why: `${APP_NAME}'s window isn't ready, so the picture couldn't be opened.`, fix: 'Try again in a moment.' })
+  } catch (e) { wrong({ why: e?.message }) }
+}
 const fromFloat = (e) => !!float && !float.isDestroyed() && e.sender === float.webContents
 // As big as the card at its zoom, up to the screen's size (opened, with AI Assist's suggestion, it's
 // taller than a fixed 420 was, and was cut off; the card scrolls what's under its bar past that),
@@ -2860,7 +2907,7 @@ function transcribeOpened() {
 // (With no Dock icon, opening Bridge AI again brings it forward with its window: forward.)
 app.on('activate', () => { forward(); if (!mainMade) showOpening(); else if (!win || win.isDestroyed()) createWindow(); else { onscreen.keep(win, screen); win.show() } })
 app.on('window-all-closed', () => { win = null })
-app.on('will-quit', () => { clearTimeout(quitWatch); talkKey?.stop(); globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); bridgeScreen.stop() })
+app.on('will-quit', () => { clearTimeout(quitWatch); talkKey?.stop(); globalShortcut.unregisterAll(); floatShare.stop(); menuBar?.stop(); card?.stop(); bridgeScreen.stop() })
 
 // The computer is shutting down or restarting: the server keeps the open agents, and which were in
 // the middle of something, to reopen afterwards, before their terminals end (Windows warns Bridge
@@ -2985,13 +3032,13 @@ app.whenReady().then(async () => {
   // which refuses an agent's click there, and Windows doesn't say when a window is moved for it), but
   // for a screen in a window of its own, which is yours to move.
   onscreen.watch(screen, () => BrowserWindow.getAllWindows()
-    .filter((w) => !w.isDestroyed() && !w.webContents.isOffscreen?.() && !remote?.companions?.().includes(w) && !(remote?.windows?.().includes(w) && !remote?.isView?.(w)))
+    .filter((w) => !w.isDestroyed() && w !== card?.window() && !w.webContents.isOffscreen?.() && !remote?.companions?.().includes(w) && !(remote?.windows?.().includes(w) && !remote?.isView?.(w)))
     .map((w) => (w === float ? { win: w, slack: Math.round(12 * zoomOf(w)) } : w)))
   // Screenshot Studio's captures (screenshot.js): Bridge AI's own tools' pictures on a Mac, for the app's
   // own page only, in a window that has Screenshot Studio (the main window, or this computer in a
   // window of its own: not the floating card, an agent popped out, Remote Screen's or dictation's
   // windows); macOS asked about Screen Recording the first time someone captures, never before.
-  screenshotDesk.create({
+  shotDesk = screenshotDesk.create({
     helper: IS_MAC ? bridgeScreen : null, ipc, BrowserWindow, globalShortcut, screen, nativeTheme, URL_BASE, preload: path.join(__dirname, 'preload.js'),
     allowScreen: () => perms.ask('screen').catch(() => null), allowControl: () => perms.ask('accessibility').catch(() => null),
     studio: (wc) => !!wc && (wc === win?.webContents || wc === machineWins.get('')?.webContents),
@@ -3006,7 +3053,7 @@ app.whenReady().then(async () => {
   // Settings › About & Updates › What Bridge AI Uses, and so it does less in the background on battery.
   footprint = footprintDesk.create({
     app, powerMonitor, BrowserWindow, webContents: electron.webContents, fetch, URL_BASE,
-    kindOf: (w) => (w === win ? 'main' : [...pops.values()].includes(w) ? 'agent' : [...machineWins.values()].includes(w) ? 'computer' : w === float ? 'card' : w === tile?.win ? 'tile' : null),
+    kindOf: (w) => (w === win ? 'main' : [...pops.values()].includes(w) ? 'agent' : [...machineWins.values()].includes(w) ? 'computer' : w === float || w === card?.window() ? 'card' : w === tile?.win ? 'tile' : null),
   })
   // Bridge AI in the menu bar all day (menubar.js), there once /api/calls first answers.
   startMenuBar()

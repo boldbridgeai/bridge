@@ -26,6 +26,8 @@
 //   touched yesterday morning (1 + 1), and a task untouched for four days is quiet.
 // - The first TOP of them are said first and with why: blocking, and what was latest ("You were on
 //   this 12 min ago", "You were in shop 1 h ago", "You replied 20 min ago", "Asked 5 min ago").
+import { shown, hasUnseen } from './unseen.js'
+
 export const QUIET_DAYS = 3
 export const TOP = 3
 const HOUR = 36e5
@@ -39,6 +41,17 @@ export const latest = (...vs) => { const t = Math.max(0, ...vs.map(ms)); return 
 export const needOf = (i) => (i?.kind === 'task' || i?.kind === 'meeting' ? i.kind : i?.type || null)
 const WEIGHT = { permission: 3, question: 3, signin: 3, failed: 2, meeting: 2, task: 1 }
 export const blocking = (i) => needOf(i) === 'permission' || needOf(i) === 'question' || needOf(i) === 'signin'
+
+// An agent's item as another computer said it, held to its shape: that computer's Bridge AI may be of
+// another version, or unwell. What should be words and isn't is left out, one that's of no agent is
+// none, and what wouldn't show as it is shows as its code (unseen.js), with no Yes for it from here.
+const words = (v, n = 4000) => (typeof v === 'string' ? shown(v.slice(0, n)) : null)
+export function asItem(i) {
+  if (!i || typeof i !== 'object' || typeof i.id !== 'string' || typeof i.paneId !== 'string') return null
+  const plain = Object.fromEntries(Object.entries(i.agent && typeof i.agent === 'object' ? i.agent : {}).filter(([, v]) => v === null || typeof v !== 'object').map(([k, v]) => [k, typeof v === 'string' ? words(v, 300) : v]))
+  const answers = Array.isArray(i.answers) ? i.answers.filter((o) => o && (typeof o.n === 'string' || typeof o.n === 'number') && typeof o.title === 'string').map((o) => ({ ...o, title: words(o.title, 300) })) : null
+  return { ...i, type: words(i.type, 40), text: words(i.text), about: words(i.about), whole: typeof i.whole === 'string' && i.whole.length <= 20_000 && !hasUnseen(i.whole) ? i.whole : null, answers: answers?.length ? answers : null, agent: { ...plain, title: typeof plain.title === 'string' ? plain.title : null } }
+}
 
 // When it or you were last on it (ms), 0 when nothing says. (One from a computer too old to give a
 // time: when that computer last said it, so one that never comes back goes quiet like any other.)

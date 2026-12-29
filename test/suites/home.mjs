@@ -38,7 +38,7 @@
 // test, both servers and every page from then (testClock in the harness).
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, startRelay, checks, until, sleep, browser, page, shot, phoneFaults, noServiceWorker, changeAnswer, testClock, withoutCutOff, OUT, TEST } from '../lib/harness.mjs'
+import { startKit, startRelay, checks, until, sleep, press, browser, page, shot, phoneFaults, noServiceWorker, changeAnswer, testClock, withoutCutOff, OUT, TEST } from '../lib/harness.mjs'
 
 const { ok, done } = checks('home')
 const clock = testClock()
@@ -436,7 +436,8 @@ try {
     await taskCard.locator('button', { hasText: 'Send' }).click()
     ok(!!(await until(async () => /chief of staff isn't running/i.test(await hm.locator('.hm-toast').innerText().catch(() => '')), 6000)), "a reply with no Chief of Staff running says it isn't", await hm.locator('.hm-toast').innerText().catch(() => ''))
     // Yes, right there: the agent gets it and goes on.
-    await ask.locator('button', { hasText: 'Yes' }).click()
+    // (Pressed once it's still: the line that says why has just moved it down.)
+    await press(ask.locator('button', { hasText: 'Yes' }))
     ok(!!(await until(async () => !(await hm.locator('.ny-item.t-permission').count()) && /2 things need you/.test(await hm.innerText()), 15000)), 'Yes answers the agent in place, and it leaves the list', await hm.innerText().catch(() => ''))
     // To Chief of Staff: the meeting's two action items go on its list.
     // (On a computer, what you'd do with a row is on it while the pointer is.)
@@ -771,7 +772,7 @@ try {
   const minAgo = (m) => new Date(Date.now() - m * 6e4).toISOString()
   const busy = []
   const ask = (id, m, type, text, agent, more = {}) => busy.push({ id: `agent:${id}`, nid: id, kind: 'agent', group: 'needs', type, paneId: id.split('@')[0], seq: 1, since: minAgo(m), at: minAgo(m), text, agent: { kind: 'claude', kindLabel: 'Claude Code', ...agent }, ...on(more.machine ?? null), ...more })
-  ask('n1@1', 3, 'permission', 'Do you want to proceed?', { title: 'deploy', project: 'site' }, { about: 'npm run deploy -- --prod --all-regions --skip-cache-warmup', answers: [{ n: '1', title: 'Yes' }, { n: '2', title: 'No' }], qid: 'b1' })
+  ask('n1@1', 3, 'permission', 'Do you want to proceed?', { title: 'deploy', project: 'site' }, { about: 'npm run deploy -- --prod --all-regions --skip-cache-warmup', whole: 'npm run deploy -- --prod --all-regions --skip-cache-warmup', answers: [{ n: '1', title: 'Yes' }, { n: '2', title: 'No' }], qid: 'b1' })
   ask('n2@1', 9, 'question', 'Which of the three onboarding layouts should I keep for the first-run screens, now that pairing a phone comes first and the permissions screen moved to the end of the flow?', { title: 'onboarding', project: 'app', branch: 'first-run-layouts' }, { machine: deskId, qid: 'b2' })
   ask('n3@1', 14, 'question', 'Should the preview server use port 5173 or 8080? 5173 is taken by the docs site.', { title: 'preview', project: 'docs', kind: 'codex', kindLabel: 'Codex' }, { machine: 'travel-laptop' })
   ask('n4@1', 40, 'failed', 'npm ERR! code ELIFECYCLE: the build failed in packages/web after the type check found 14 errors in the new settings pages', { title: 'build', project: 'web' }, { machine: 'lab-mini' })
@@ -1043,7 +1044,7 @@ try {
   const mixDevs = [{ id: null, name: 'Studio', here: true, online: true }, { id: deskId, name: 'Desk', online: true, partial: false }]
   const waitOf = (id, type, since, agentOf, seen = {}, more = {}) => {
     const machine = more.machine ?? null
-    return { id, paneId: id.split('@')[0], seq: 1, type, since, seen, active: newest(since, seen.you, seen.project), text: more.text || `About ${agentOf.project || agentOf.title}?`, agent: { kind: 'claude', kindLabel: 'Claude Code', chief: false, ...agentOf }, machine, device: machine ? 'Desk' : 'Studio', online: true, ...(type === 'permission' ? { about: more.about || 'npm run deploy', qid: `q-${id}`, answers: [{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }] } : {}), ...more }
+    return { id, paneId: id.split('@')[0], seq: 1, type, since, seen, active: newest(since, seen.you, seen.project), text: more.text || `About ${agentOf.project || agentOf.title}?`, agent: { kind: 'claude', kindLabel: 'Claude Code', chief: false, ...agentOf }, machine, device: machine ? 'Desk' : 'Studio', online: true, ...(type === 'permission' ? { about: more.about || 'npm run deploy', whole: more.about || 'npm run deploy', qid: `q-${id}`, answers: [{ n: '1', title: 'Yes' }, { n: '3', title: 'No' }] } : {}), ...more }
   }
   const mixNeeds = [
     waitOf('m1@1', 'permission', mAgo(3), { title: 'deploy', project: 'shop' }, {}, { about: 'npm run deploy -- --prod' }),
@@ -1154,7 +1155,7 @@ try {
     ok(!!(await mixLoaded(hm)), `a mixed-age day, phone ${width}: Home opens with it`)
     await p.waitForTimeout(800)
     const tab = (await p.locator('.tabbar button', { hasText: 'Home' }).locator('.badge').innerText().catch(() => '')).trim()
-    ok(tab === '7' && /^6 things need you on Studio/.test(await hm.locator('.hm-title h2').innerText()) && /7 on all your computers/.test(await hm.locator('.hm-title').innerText()) && /^7$/.test((await p.locator('.top-right .needs-chip').innerText()).trim().split(/\s/)[0]), `phone ${width}: the Home tab and the chip count the seven, and the heading the six on Studio with the seven under it`, [tab, await hm.locator('.hm-title h2').innerText()])
+    ok(tab === '7' && /^6 things need you on Studio/.test(await hm.locator('.hm-title h2').innerText()) && /7 on all your computers/.test(await hm.locator('.hm-title').innerText()) && /^7$/.test((await p.locator('.topbar .card-btn-n').innerText()).trim()), `phone ${width}: the Home tab and Bridge AI's icon count the seven, and the heading the six on Studio with the seven under it`, [tab, await hm.locator('.hm-title h2').innerText()])
     await shot(p, `${tag}home-mixed-phone-${width}`)
     const waiting = hm.locator('.hm-sec[aria-label="Needs You"]')
     await waiting.locator('.ny-fold').click()

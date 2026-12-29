@@ -32,6 +32,7 @@
     },
     "files": [
       "main.js",
+      "card.js",
       "crashes.js",
       "preload.js",
       "tile.js",

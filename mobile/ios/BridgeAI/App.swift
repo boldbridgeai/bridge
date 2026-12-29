@@ -21,6 +21,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = controller
         window.makeKeyAndVisible()
         self.window = window
+        Task { await LiveCard.end() } // (one from before: iOS keeps it on the lock screen for hours)
         if let url = connectionOptions.urlContexts.first?.url { controller.loadViewIfNeeded(); controller.open(url) }
         if let link = connectionOptions.userActivities.first(where: { $0.activityType == NSUserActivityTypeBrowsingWeb })?.webpageURL { controller.loadViewIfNeeded(); controller.openLink(link) }
         if connectionOptions.shortcutItem?.type == Self.cloud { controller.loadViewIfNeeded(); controller.openCloud() }
@@ -50,23 +51,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         (window?.rootViewController as? WebViewController)?.openLink(link)
     }
 
-    // A little time in the background to carry the last changes to the lock screen card, then it
-    // says it's no longer current.
+    // The lock screen card goes as the app is left. A little time in the background, for that and for what
+    // the page is still sending: iOS stops the app soon after.
     private var background: UIBackgroundTaskIdentifier = .invalid
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endBackground() }
+        Task { await LiveCard.end() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.endBackground() }
     }
 
-    func sceneWillEnterForeground(_ scene: UIScene) {
-        guard background == .invalid else { return endBackground(freeze: false) }
-        LiveCard.thaw()
-    }
+    func sceneWillEnterForeground(_ scene: UIScene) { endBackground() }
 
-    private func endBackground(freeze: Bool = true) {
+    private func endBackground() {
         guard background != .invalid else { return }
-        if freeze { LiveCard.freeze() }
         UIApplication.shared.endBackgroundTask(background)
         background = .invalid
     }

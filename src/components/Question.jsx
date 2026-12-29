@@ -7,6 +7,7 @@ import { t } from '../i18n/index.js'
 // answered, so this reads the screen. Each click sends the same keys you'd press in a terminal.
 
 import { parseScreen } from './questionParse.js'
+import { shown as seen } from '../../shared/unseen.js' // (what wouldn't show as it is, as its code)
 
 // A menu's question ("Do you want to make this edit to cart.js?") sits just above it: its last line
 // that asks something, without what's in the box above it. A menu without numbers may run on
@@ -35,7 +36,7 @@ const SHOWN = 14
 // full: all of it, always (Antigravity CLI's command, which you approve as a whole).
 function Context({ text, full = false }) {
   const [all, setAll] = useState(false)
-  const lines = text.split('\n')
+  const lines = seen(text).split('\n')
   const kind = (l) => (/^\s*\d+\s+-(\s|$)|^-(\s|$)/.test(l) ? 'del' : /^\s*\d+\s+\+(\s|$)|^\+(\s|$)/.test(l) ? 'add' : '')
   const shown = all || full ? lines : lines.slice(0, SHOWN)
   return (
@@ -120,7 +121,7 @@ export default function Question({ q, send, busy, keysIn = null }) {
       <Tabs tabs={q.tabs} send={send} />
       {q.context && <Context text={q.context} full={!!q.full} />}
       {q.step && <div className="muted small">{t('Question {n} of {total}', { n: q.step.at, total: q.step.of })}</div>}
-      {(q.title || asked(q)) && <div className="q-title">{q.title || asked(q)}</div>}
+      {(q.title || asked(q)) && <div className="q-title">{seen(q.title || asked(q))}</div>}
       {q.write && (
         <form className="q-other" onSubmit={(e) => { e.preventDefault(); const w = text.trim(); if (w && !busy) { send([{ text: w, paste: true }, { keys: ['enter'] }], w); setText('') } }}>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Type your answer…')} disabled={busy} aria-label={t('Your answer')} />
@@ -132,11 +133,11 @@ export default function Question({ q, send, busy, keysIn = null }) {
           <button key={o.n ?? o.i} className={`q-opt ${o.checked ? 'on' : ''} ${o.terminal ? 'q-term' : ''}`} disabled={busy || o.terminal} onClick={() => send(pickKeys(q, o), o.label)}
             title={o.terminal ? t('Choose this in the Terminal') : undefined}>
             <span className="q-key">{q.multi ? (o.checked ? <Icon name="check" size={12} /> : '') : o.badge ?? o.n ?? o.i + 1}</span>
-            <span className="q-text"><b>{o.label}</b>{o.desc && o.desc !== o.label && <span>{o.desc}</span>}{o.terminal && !q.terminal && <span>{t('Choose this in the Terminal')}</span>}</span>
+            <span className="q-text"><b>{seen(o.label)}</b>{o.desc && o.desc !== o.label && <span>{seen(o.desc)}</span>}{o.terminal && !q.terminal && <span>{t('Choose this in the Terminal')}</span>}</span>
           </button>
         ))}
       </div>
-      {keysIn && !touch && !q.multi && q.options.some((o) => o.badge == null && !o.terminal) && <p className="q-keys muted small">{t('Press a number to answer, or Esc to say no.')}</p>}
+      {keysIn && !touch && !q.multi && !q.terminal && q.options.some((o) => o.badge == null && !o.terminal) && <p className="q-keys muted small">{t('Press a number to answer, or Esc to say no.')}</p>}
       {/* (What it asks about couldn't be read for certain from its own prompt: answered there.) */}
       {q.terminal && <p className="q-note muted small" role="note"><Icon name="terminal" size={12} /> {t('Open in Terminal to answer')}</p>}
       {no && (

@@ -1,5 +1,6 @@
 // Reads a blocked agent's screen into a question: tabs, title, options, review. Used by Question.jsx,
 // and by the server for notifications (server/notify.js), so both read a question the same way.
+import { hasUnseen } from '../../shared/unseen.js'
 // eslint-disable-next-line no-control-regex
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\r/g, '')
 const RULE = /^\s*[─━]{8,}\s*$/
@@ -32,6 +33,66 @@ function contextOf(lines, start) {
   return out.map((l) => l.slice(pad)).join('\n')
 }
 
+// A panel's own rule (Claude Code's): at the line's start and across it. What's in the panel is
+// indented, so a rule a command prints or holds isn't one.
+const PANEL = /^[─━]{20,}\s*$/
+// Every line of a menu's question, as it's drawn above its answers. It tells one question from another
+// (markOf): two that end alike are never taken for each other. From its own first line, so what moves in
+// the chat over it (a clock, a spinner) isn't part of it: under its panel's rule, at Codex's "Would you
+// like to" (codexTop), or where Antigravity CLI's own prompt starts (from: agyAbout). All that was read
+// where that can't be told (one longer than what's read).
+function aboveOf(lines, start, from = null) {
+  let top = from ?? codexTop(lines, start)
+  if (top < 0) for (let i = start - 1; i >= 0; i--) if (PANEL.test(lines[i])) { top = i + 1; break }
+  return lines.slice(Math.max(0, top), start).map((l) => l.replace(/\s+$/, ''))
+}
+// Whether where it starts is among the lines read (60): a line at the screen's edge is over it (the
+// chat's, or its panel's rule; a question's own lines are indented). Fewer lines than are read doesn't
+// say so: an agent in full screen has only its rows to read.
+const startsIn = (lines, start) => lines.slice(0, start).some((l) => /^[^\s│┃]/.test(l))
+
+// All of what a numbered menu asks about, as it shows it: { text, all, codex }. all: it's certain nothing of
+// it is missing, so a small view (the inbox, a notification) can take a Yes under it (server/notify.js
+// question); else it's answered where it shows, in the agent's own view. codex: it's Codex's. null where
+// it can't be told from what's over it. Certain:
+//   Claude Code's (its pointer is ❯): from its panel's own rule down to the question;
+//   Codex's (›): under its own words ("Would you like to run the following command?"), said once,
+//     with the chat's own lines over them (at the screen's edge; all of a question's are indented),
+//     so they aren't words in a longer command whose start is out of sight;
+//   and never one the agent itself cut (cutBy), nor, for a small view, one with a "…" of any kind in it
+//     or with characters that don't show as they are (shared/unseen.js).
+const CODEX_ASK = /^\s{0,2}Would you like to\b/
+function codexTop(lines, start) {
+  const said = []
+  for (let i = 0; i < start; i++) if (CODEX_ASK.test(lines[i])) said.push(i)
+  return said.length === 1 && lines.slice(start).some((l) => /^\s*›\s+\d+\.\s/.test(l)) && lines.slice(0, said[0]).some((l) => /^\S/.test(l)) ? said[0] : -1
+}
+// A line an agent put where it left some out: "… +12 lines", "(+12 lines)", "[… 41 lines] ctrl + a view
+// all", "... (press ctrl+o for all)", or one that ends in "…". (A "…" within a line is as often the
+// text's own: 'Loading…'; so is a "..." at its end: go test ./..., Python's def f(): ...)
+const CUT = /…\s*$|(?:…|\.{3})\s*\+?\s*[[(]?\d+\s+(?:more\s+)?(?:lines?|rows?|char)|[[(]\s*\+?\s*\d+\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:more|other|hidden)\s+(?:lines?|rows?|characters?)\b|\b\d+\s+(?:lines?|rows?|characters?)\s+(?:omitted|hidden|truncated|not shown|left out)\b|\bctrl\s*\+\s*\w+\s+(?:(?:to\s+)?(?:view|see|show|expand|open)|for)\b|[[(]truncated|truncated[\])]/i
+const cutBy = (text) => CUT.test(text)
+export const leftOut = (text) => /…/.test(text) || cutBy(text)
+function wholeOf(lines, start) {
+  let top = -1
+  const codex = lines.slice(start).some((l) => /^\s*›\s+\d+\.\s/.test(l))
+  if (codex) {
+    top = codexTop(lines, start)
+    if (top < 0 || !/\?\s*$/.test(lines[top])) return null
+  } else {
+    for (let i = start - 1; i >= 0; i--) if (PANEL.test(lines[i])) { top = i; break }
+    if (top < 0) return null
+  }
+  let own = blankEnds(lines.slice(top + 1, start).map((l) => (DASH.test(l) ? '' : l.replace(/\s+$/, ''))))
+  const all = !own.some((l) => leftOut(l) || hasUnseen(l))
+  // The question itself, and "Bash command" at its head, are said over it.
+  if (/\?$/.test(own.at(-1) || '')) own = blankEnds(own.slice(0, -1))
+  if (/^\s*Bash command$/.test(own[0] || '')) own = blankEnds(own.slice(1))
+  if (!own.length) return null
+  const pad = Math.min(...own.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length))
+  return { text: own.map((l) => l.slice(pad)).join('\n'), all, codex }
+}
+
 function arrowMenu(lines) {
   let c = -1
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) if (POINTER.test(lines[i])) { c = i; break }
@@ -57,7 +118,8 @@ function arrowMenu(lines) {
   if (options.length < 2 || !below || !HINT.test(below)) return null
   const ask = []
   for (let i = start - 1; i >= Math.max(0, start - 12) && !EDGE.test(lines[i]); i--) { const l = lines[i].replace(/[│┃]/g, '').trim(); if (l) ask.unshift(l) }
-  return { start, q: { kind: 'menu', arrows: true, at: options.findIndex((o) => o.selected), tabs: [], title: '', ask, context: contextOf(lines, start), multi: false, options, other: null, chat: null } }
+  const above = aboveOf(lines, start)
+  return { start, q: { kind: 'menu', arrows: true, at: options.findIndex((o) => o.selected), tabs: [], title: '', ask, above, ...(above.some(cutBy) || !startsIn(lines, start) ? { cut: true } : {}), context: contextOf(lines, start), multi: false, options, other: null, chat: null } }
 }
 
 // A keyboard-shortcut approval banner (e.g. Antigravity's subagent "ctrl+k approve · alt+j next"
@@ -106,7 +168,8 @@ function shortcutPrompt(lines) {
   const rawCtx = contextOf(lines, hit)
   const titleLine = ask.at(-1) || ''
   const context = rawCtx && rawCtx.trim() !== titleLine ? rawCtx : null
-  return { kind: 'menu', shortcuts: true, tabs: [], title: '', ask, context, multi: false, options, other: null, chat: null }
+  // (Its agent may still be at work over it, a clock ticking: what's right above it, no more.)
+  return { kind: 'menu', shortcuts: true, tabs: [], title: '', ask, above: ask, context, multi: false, options, other: null, chat: null }
 }
 
 // Antigravity CLI's permission prompts ("Run this command?", "Do you want to proceed?", "Accept this
@@ -139,31 +202,37 @@ function rolesOf(options) {
 const blankEnds = (ls) => { let a = 0, b = ls.length; while (a < b && !ls[a].trim()) a++; while (b > a && !ls[b - 1].trim()) b--; return ls.slice(a, b) }
 const atStart = (l) => /^\S/.test(l)
 // What its prompt is about, and whether it's certain (see above). lines: the screen's; at: its
-// question's line.
+// question's line. from: the prompt's own first line, where that's certain too (a command's is always
+// its "Requesting permission for:").
 function agyAbout(lines, at) {
   const heads = []
   for (let i = 0; i < at; i++) if (/^Requesting permission for:?\s*$/.test(lines[i])) heads.push(i)
   if (heads.length) {
     const body = blankEnds(lines.slice(heads.at(-1) + 1, at))
-    return { text: body.join('\n'), certain: heads.length === 1 && body.length > 0 }
+    const certain = heads.length === 1 && body.length > 0
+    return { text: body.join('\n'), certain, from: certain ? heads[0] : null }
   }
+  // (A command always has that line. With none in what's read, its start is out of sight, whatever a line
+  // of its own looks like: shown, and never as certain.)
+  if (/^Run this command\?/i.test(lines[at])) return { text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false, from: null }
   for (let i = at - 1; i >= Math.max(0, at - 40); i--) {
     // Its own box: a rule across the line, its title over it.
     if (/^[─━]{20,}\s*$/.test(lines[i])) {
       const body = blankEnds(lines.slice(i + 1, at)).filter((l) => !/shift\+tab to/i.test(l))
-      return { text: body.map((l) => l.trim()).join('\n'), certain: body.some((l) => /^\s*(?:Read|Write|Create|Edit|Delete|Path|URL|Tool|Server|Command):\s*\S/.test(l)) }
+      const certain = body.some((l) => /^\s*(?:Read|Write|Create|Edit|Delete|Path|URL|Tool|Server|Command):\s*\S/.test(l))
+      return { text: body.map((l) => l.trim()).join('\n'), certain, from: certain ? i : null }
     }
   }
   // A file edit's: "Edit src/date.js" and its changes under it.
   const edits = []
   for (let i = Math.max(0, at - 40); i < at; i++) if (/^(?:Edit|Create|Write|Overwrite) \S/.test(lines[i])) edits.push(i)
-  if (edits.length === 1) return { text: blankEnds(lines.slice(edits[0], at)).filter((l) => !/shift\+tab to/i.test(l)).join('\n'), certain: true }
+  if (edits.length === 1) return { text: blankEnds(lines.slice(edits[0], at)).filter((l) => !/shift\+tab to/i.test(l)).join('\n'), certain: true, from: edits[0] }
   // A tool's name alone on its line just over the question ("tool:search_web", "github/create_issue",
   // "search_threads (server: gmail)").
   let k = at - 1
   while (k >= 0 && !lines[k].trim()) k--
-  if (k >= 0 && atStart(lines[k]) && /^(?:tool:\S+|mcp\([^)\s]+\)|[\w.-]+\/[\w.-]+|[\w.-]+ \(server: [\w.-]+\))\s*$/.test(lines[k]) && (k === 0 || !lines[k - 1].trim())) return { text: lines[k].trim(), certain: true }
-  return { text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false }
+  if (k >= 0 && atStart(lines[k]) && /^(?:tool:\S+|mcp\([^)\s]+\)|[\w.-]+\/[\w.-]+|[\w.-]+ \(server: [\w.-]+\))\s*$/.test(lines[k]) && (k === 0 || !lines[k - 1].trim())) return { text: lines[k].trim(), certain: true, from: k }
+  return { text: blankEnds(lines.slice(Math.max(0, at - 12), at)).join('\n'), certain: false, from: null }
 }
 
 // Whether a question is up at the foot of the screen (Antigravity CLI's prompts, its own questions):
@@ -189,15 +258,51 @@ export function idleFoot(ansi) {
   return !/\b(?:approve|reject|proceed|confirm|allow|deny)\b|\?\s*$/im.test(foot.replace(/\?\s*for shortcuts/gi, '').replace(/\/artifact to review/gi, ''))
 }
 
+// All of a question, in one line: what it's about, what it asks and its answers. The same only for
+// the same question (server/notify.js makes its id from it).
+export const markOf = (q) => JSON.stringify([q.kind, q.title || '', q.above?.length ? q.above : q.ask || [], (q.tabs || []).map((t) => t.label), (q.options || []).map((o) => [o.n ?? null, o.label, o.desc || '']), !!q.other, !!q.chat])
+// Whether an answer lets something happen (a permission, a plan), rather than chooses.
+export const lets = (q) => q?.kind === 'menu' && (!!q.shortcuts || q.options.some((o) => /^(?:yes|approve|allow|accept|run|proceed|trust|continue)\b/i.test(o.label)))
+
+// A question as an agent's own Chat has it (Console.jsx): one that lets something happen with all of what
+// it's about, open. Where some of that is missing (cut: the agent left it out, or it's longer than what's
+// read), only its No is answered there, and the rest in its Terminal, where all of it can be read.
+// (A "(y/n)" line and a shortcut's banner have nothing over them to tell where they start: as they are.)
+export function inChat(q) {
+  if (!lets(q) || q.shortcuts) return q
+  const no = (o) => /^(?:no|deny|cancel|reject|decline)\b/i.test(o.label)
+  const off = q.cut && !q.terminal ? { terminal: true, options: q.options.map((o) => (no(o) ? o : { ...o, terminal: true })) } : {}
+  return { ...q, ...(q.roles ? {} : { context: q.shows?.text || aboutOf(q), full: true }), ...off }
+}
+// (Where there's no telling which of the lines over it are its own: all of them, but the question.)
+function aboutOf(q) {
+  let own = blankEnds((q.above || []).map((l) => (EDGE.test(l) ? '' : l.replace(/^(\s*)[│┃]\s?/, '$1').replace(/\s*[│┃]\s*$/, ''))))
+  if (/\?$/.test(own.at(-1) || '')) own = blankEnds(own.slice(0, -1))
+  const pad = Math.min(...own.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length))
+  return own.length ? own.map((l) => l.slice(pad)).join('\n') : null
+}
+
+// A card's key: another command or edit is another card, at its top again, not where you had scrolled the
+// last one. (Not where lines of the chat's may be among its own, which move.)
+export const newAt = (q) => (lets(q) && (q.shows || (q.roles && !q.terminal)) ? markOf(q) : q.kind)
+
 // What a card's answer was given for, sent with it: the input route (server/index.js) and the
-// phone's inbox (server/inbox.js) type it only while the same question is up, and, for keys that
-// move its pointer, with its pointer where it was.
+// phone's inbox (server/inbox.js) type it only while the same question is up, all of it, and, for
+// keys that move its pointer, with its pointer where it was. A page from before that sent all of it
+// (no mark) can choose, but lets something happen only where the words it did send have all of the
+// question in them (covers): a short command's do.
 export function expectOf(q, steps = []) {
   if (!q) return null
   const moves = steps.some((st) => (st.keys || []).some((k) => k === 'up' || k === 'down'))
-  return { title: q.title || '', ask: q.ask || [], options: q.options.map((o) => o.label), ...(q.arrows ? { at: q.at } : {}), ...(moves && !q.arrows ? { sel: q.options.findIndex((o) => o.selected) } : {}) }
+  return { title: q.title || '', ask: q.ask || [], options: q.options.map((o) => o.label), mark: markOf(q), ...(q.arrows ? { at: q.at } : {}), ...(moves && !q.arrows ? { sel: q.options.findIndex((o) => o.selected) } : {}) }
 }
-export const sameQuestion = (q, want) => !!q && !!want && JSON.stringify([q.title || '', q.ask || [], q.options.map((o) => o.label)]) === JSON.stringify([want.title || '', want.ask || [], want.options || []])
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+function covers(q, ask) {
+  const own = (q.above || []).map((l) => l.replace(/[│┃]/g, '').trim()).filter(Boolean)
+  return own.length > 0 && !q.shortcuts && !q.cut && !q.terminal && Array.isArray(ask) && ask.length >= own.length && same(ask.slice(-own.length), own)
+}
+export const sameQuestion = (q, want) => !!q && !!want && same([q.title || '', q.options.map((o) => o.label)], [want.title || '', want.options || []])
+  && (want.mark !== undefined ? markOf(q) === want.mark : lets(q) ? covers(q, want.ask) : same(q.ask || [], want.ask || []))
   && (want.at === undefined || q.at === want.at) // a menu without numbers: its pointer where it was
   && (want.sel === undefined || q.options.findIndex((o) => o.selected) === want.sel)
 
@@ -256,7 +361,7 @@ export function parseScreen(ansi) {
     const review = []
     body.forEach((l, i) => { const q = /^\s*●\s+(.*)$/.exec(l); if (q) review.push({ q: q[1].trim(), a: (/^\s*→\s+(.*)$/.exec(body[i + 1] || '') || [])[1] || '' }) })
     const opts = body.map((l) => OPTION.exec(l)).filter(Boolean).map((m) => ({ n: m[1], label: m[2].trim() }))
-    return { kind: 'review', tabs, review, options: opts }
+    return { kind: 'review', tabs, review, above: review.map((r) => `${r.q}\n${r.a}`), options: opts }
   }
 
   const title = []
@@ -296,11 +401,15 @@ export function parseScreen(ansi) {
     while (at > 0 && !lines[at].trim()) at--
     about = agyAbout(lines, at)
   }
+  const above = tabRow >= 0 ? title : aboveOf(lines, start, agy ? about.from ?? 0 : null)
+  const cut = tabRow < 0 && (agy ? above.some(cutBy) && about.certain : above.some(cutBy) || !startsIn(lines, start))
   return {
     kind: tabRow >= 0 ? 'question' : 'menu',
     tabs,
     title: title.slice(-3).join(' '),
     ask,
+    above,
+    shows: tabRow >= 0 || agy ? null : wholeOf(lines, start),
     context: tabRow >= 0 ? null : agy ? about.text || null : contextOf(lines, start),
     multi,
     // (Its "always" answers, and every answer where what it asks about isn't certain, in its terminal.)
@@ -309,5 +418,6 @@ export function parseScreen(ansi) {
     chat,
     ...(agy ? { roles: about.certain ? rolesOf(options) : { approve: null, deny: null }, full: true, ...(about.certain ? {} : { terminal: true }) } : {}),
     ...(amend && about?.certain ? { amend: true } : {}),
+    ...(cut ? { cut: true } : {}),
   }
 }

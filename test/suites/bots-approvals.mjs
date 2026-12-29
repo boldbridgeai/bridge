@@ -36,7 +36,7 @@
 //   stays that place's.
 import fs from 'node:fs'
 import path from 'node:path'
-import { checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, IS_WIN, asPerson } from '../lib/harness.mjs'
+import { checks, until, sleep, browser, page, shot, phoneFaults, rawFetch, IS_WIN, asPerson, openNeeds } from '../lib/harness.mjs'
 import { botKit, M, OWNER, openBot } from '../lib/bots.mjs'
 
 const { ok, done } = checks('bots-approvals')
@@ -396,7 +396,7 @@ try {
     await p.locator('.topbar, .tabbar').first().waitFor({ timeout: 20000 })
     await slack.ask({ user: 'U0DANA', text: `${M} Shorten the FAQ for a phone [work 16] [answer Shorter.]` })
     await slack.ask({ user: 'U0SAM', text: `${M} Check the FAQ links from a phone [work 30] [answer Fine.]` })
-    await p.locator('.needs-chip').click({ timeout: 15000 })
+    await openNeeds(p)
     const one = p.locator('.ny-item.t-limit', { hasText: 'Shorten the FAQ for a phone' })
     const two = p.locator('.ny-item.t-limit', { hasText: 'Check the FAQ links from a phone' })
     await one.waitFor({ timeout: 20000 })

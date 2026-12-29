@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon, { StatusDot } from './Icon.jsx'
 import Question, { parseScreen } from './Question.jsx'
-import { expectOf } from './questionParse.js'
+import { expectOf, inChat, lets, leftOut, markOf, newAt } from './questionParse.js'
+import { hasUnseen } from '../../shared/unseen.js'
 import { hostApi, machineId, feed } from '../api.js'
 import { ago } from './Machines.jsx'
 import { t, tx } from '../i18n/index.js'
 import { sentTo } from '../sendbox.js'
 import { consentAsked, settleConsent } from '../aiconsent.js'
 import { guardWhy } from './bots/access.js'
-import { split, reason, isQuiet, activeAt, projectOf, QUIET_DAYS, TOP, ASKS, HERE } from '../../shared/focus.js'
+import { split, reason, isQuiet, activeAt, projectOf, asItem, QUIET_DAYS, TOP, ASKS, HERE } from '../../shared/focus.js'
+import { howTo, isNo, LOST } from '../card/cardof.js'
+import { useStill, Whole } from './AllOf.jsx'
 import { FileRow } from './bots/BotFiles.jsx'
 import { where as placeIn } from './settings/search.js'
 import { plainOf, whole } from '../../shared/excerpt.js'
@@ -48,19 +51,34 @@ export async function onDevice(machine, path, body, asked = []) {
   return data
 }
 
+// An answer, a reply in words and Try Again, each to the device its agent is on: the inbox's and the
+// one card's (src/card/live.js), so there's one way to say yes. What it answers: { ok, why }. With it goes
+// what was on show (shown: all of what a Yes is for; a cloud agent's, that call's or plan's key), and
+// it's given only for that, looked at again there right before (server/notify.js pick, cloud.js).
+export const answerIt = (it, o) => (o.n === 'approve'
+  ? onDevice(it.machine, `/cloud/agents/${encodeURIComponent(it.paneId)}/approve`, { key: it.qid }).then(() => ({ ok: true }))
+  : onDevice(it.machine, '/needs-you/answer', { paneId: it.paneId, seq: it.seq, qid: it.qid, n: o.n, shown: it.whole || null }))
+export const replyIt = (it, text) => onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/prompt`, { text, typed: 'reply' })
+export const againIt = (it) => onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/restart`, {})
+
 const isAsk = (i) => i.type === 'permission' || i.type === 'question'
+// One question of one agent, and all of what it's about, as it's on show.
+const askKey = (i) => [i.machine || '', i.id, i.qid || '', i.whole || ''].join('|')
 
 // The list, from the device this page comes from: every few seconds while it's open, less often
-// otherwise, and straight away when this window's agents change. Where that device's feed says when
+// otherwise, and straight away when this window's agents change. failed: how many looks have failed since
+// the last that came (at): what isn't known is said, never shown as nothing. Where that device's feed says when
 // your other devices or what else waits on you change (this page's own device, api.js feed), it's
 // asked then, and once a minute meanwhile while it's closed.
 const told = () => !machineId && feed.tells('machines') && feed.tells('needs')
 export function useNeedsYou({ fleet, open = false, on = true }) {
   const [data, setData] = useState(null)
+  const [failed, setFailed] = useState(0)
+  const at = useRef(0)
   // While it's open, the other devices are asked for their news more often (live).
   const openRef = useRef(open)
   openRef.current = open
-  const load = useCallback((q = '') => hostApi(`/needs-you${q || (openRef.current ? '?live=1' : '')}`).then(setData).catch(() => {}), [])
+  const load = useCallback((q = '') => hostApi(`/needs-you${q || (openRef.current ? '?live=1' : '')}`).then((d) => { at.current = Date.now(); setData({ ...d, items: (d?.items || []).map(asItem).filter(Boolean) }); setFailed(0) }).catch(() => setFailed((n) => n + 1)), [])
   const [tells, setTells] = useState(told)
   useEffect(() => feed.subscribe(() => setTells(told())), [])
   useEffect(() => {
@@ -79,7 +97,7 @@ export function useNeedsYou({ fleet, open = false, on = true }) {
     const id = setTimeout(load, 300)
     return () => clearTimeout(id)
   }, [key, on]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { data, refresh: load }
+  return { data, refresh: load, failed, at: at.current }
 }
 
 // The top bar's chip: what waits on you on every computer (needs.js), the number Home's heading and
@@ -108,29 +126,37 @@ const TYPE = {
 const GROUPS = [['ask', tx('Waiting on you')], ['review', tx('To review')]]
 const groupOf = (i) => (i.type === 'review' ? 'review' : 'ask')
 const since = (i) => Date.parse(i.since || 0) || 0
-const why = (r, device) => (r?.why === 'not-taken' ? t("That didn't take. Open it to answer.")
+export const answerWhy = (r, device) => (r?.why === 'not-taken' ? t("That didn't take. Open it to answer.")
   : r?.why === 'changed' ? t("It isn't asking that any more.")
-    : r?.status === 404 ? t('Update Bridge AI on {name} to answer from here.', { name: device })
-      : r?.message || t("That didn't work. Open it to answer."))
+    : r?.why === 'open' ? t('Open it to answer: not all of it was on show here.')
+      : r?.status === 404 ? t('Update Bridge AI on {name} to answer from here.', { name: device })
+        : r?.message || t("That didn't work. Open it to answer."))
 
 // The question's own card (Question.jsx), read from the agent's screen wherever it is, for what a
 // Yes or No can't answer: a menu of choices, an answer of your own, a review of several answers.
-function LiveQuestion({ it, onDone }) {
+function LiveQuestion({ it, onDone, setNote }) {
   const [ansi, setAnsi] = useState(null)
   const [busy, setBusy] = useState(false)
+  const q = ansi == null ? null : parseScreen(ansi)
+  const still = useStill(q ? markOf(q) : '')
   const load = useCallback(() => onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/screen?lines=60`).then((d) => setAnsi(d.ansi || ''), () => setAnsi('')), [it.machine, it.paneId])
   useEffect(() => { load(); const id = setInterval(load, 1200); return () => clearInterval(id) }, [load])
   if (ansi == null) return <div className="ny-live muted small">{t('Loading…')}</div>
-  const q = parseScreen(ansi)
-  if (!q) return <div className="ny-live muted small">{t('Nothing to pick here. Open it to answer.')}</div>
+  // (One that lets something happen is answered here only under all of what it's about.)
+  const some = lets(q) && (q.roles ? leftOut(q.context) || hasUnseen(q.context) : !q.shows?.all)
+  if (!q || some) return <div className="ny-live muted small">{t('Nothing to pick here. Open it to answer.')}</div>
   const send = async (steps, picked) => {
+    if (!still.ok()) return
     setBusy(true)
     const label = picked || steps.map((st) => st.text || (st.keys || []).map((k) => q.options.find((o) => o.n === k)?.label || k).join(' ')).join(', ')
     const expect = expectOf(q, steps)
-    try { await onDevice(it.machine, `/panes/${encodeURIComponent(it.paneId)}/input`, { steps, expect, label }) } catch { /* the screen shows what happened */ }
+    try {
+      const r = await onDevice(it.machine, `/panes/${encodeURIComponent(it.paneId)}/input`, { steps, expect, label })
+      if (r?.changed) setNote({ id: it.id, text: answerWhy({ why: 'changed' }, it.device) })
+    } catch (e) { setNote({ id: it.id, text: answerWhy(e, it.device) }) }
     setTimeout(() => { load(); setBusy(false); onDone?.() }, 500)
   }
-  return <div className="ny-live"><Question q={q} send={send} busy={busy} /></div>
+  return <div className="ny-live" ref={still.ref}><Question key={newAt(q)} q={inChat(q)} send={send} busy={busy} /></div>
 }
 
 // Why one of the first few is there (shared/focus.js reason): it stops an agent until you answer,
@@ -230,9 +256,16 @@ export function QuietFold({ items, open, setOpen, card, uid, multi = false, onCl
 
 // One thing waiting, answered right there (the inbox, and Home: NeedsHome.jsx). pin: Home's Pin
 // button, at the end of its top line. top: one of the first few that need you now, said with why;
-// quiet: one in the quiet fold, which Clear can take off the list whatever it is.
-export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, top = false, quiet = false }) {
-  const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old ? 'live' : null) // 'reply' | 'live'
+// quiet: one in the quiet fold, which Clear can take off the list whatever it is. Answered by the one
+// card's rule (src/card/cardof.js howTo): a Yes under all of what it's for, once that has been on show
+// (onShown: it has); what doesn't all show here is read, and answered, in the agent's own view.
+export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, top = false, quiet = false, onShown = null }) {
+  const h = howTo(it)
+  const key = askKey(it)
+  const still = useStill(key)
+  const [seen, setSeen] = useState(null) // the one whose whole has been on show
+  const read = !h.all || seen === key
+  const [mode, setMode] = useState(focused && isAsk(it) && !it.answers?.length && !it.old && !h.cut ? 'live' : null) // 'reply' | 'live'
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   // The answer tapped, on its way: said so at once, in place of the question (over a slow link the
@@ -242,14 +275,12 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   useEffect(() => { if (focused) ref.current?.scrollIntoView({ block: 'nearest' }) }, [focused])
   const off = !it.online
   const ty = TYPE[it.type] || TYPE.question
-  const say = (r) => setNote({ id: it.id, text: why(r, it.device) })
+  const say = (r) => setNote({ id: it.id, text: answerWhy(r, it.device) })
   const answer = async (o) => {
     setBusy(true)
     setSending(o.title)
     try {
-      const r = o.n === 'approve'
-        ? await onDevice(it.machine, `/cloud/agents/${encodeURIComponent(it.paneId)}/approve`, {}).then(() => ({ ok: true }))
-        : await onDevice(it.machine, '/needs-you/answer', { paneId: it.paneId, seq: it.seq, qid: it.qid, n: o.n })
+      const r = await answerIt(it, o)
       if (r.ok) onGone(it, t('Answered {answer}', { answer: o.title }))
       else { setSending(null); say(r) }
     } catch (e) { setSending(null); say(e) } finally { setBusy(false) }
@@ -260,7 +291,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
     if (!v) return
     setBusy(true)
     try {
-      const r = await onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/prompt`, { text: v, typed: 'reply' })
+      const r = await replyIt(it, v)
       setText('')
       setMode(null)
       // In now, or held until it's free: as your computer answered.
@@ -274,7 +305,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
   // One Bridge AI couldn't reopen after it restarted: opened again from here, as in its chat.
   const again = async () => {
     setBusy(true)
-    try { await onDevice(it.machine, `/agents/${encodeURIComponent(it.paneId)}/restart`, {}); onGone(it, null) } catch (x) { say(x) } finally { setBusy(false) }
+    try { await againIt(it); onGone(it, null) } catch (x) { say(x) } finally { setBusy(false) }
   }
   // A reply for what a message answers: a question in words (Codex's, a cloud agent's), a failed
   // run, finished work. A menu on the screen is answered with its own choices.
@@ -301,27 +332,29 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
         {pin}
       </div>
       {top && <Why it={it} />}
-      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen ? 'all' : ''}`}>{what}</p>}
-      {it.about && <code className="ny-about">{it.about}</code>}
+      {what && <p className={`ny-text ${it.type === 'review' ? 'said' : it.reopen || h.how === 'pick' ? 'all' : ''}`}>{what}</p>}
+      {h.all ? <Whole key={key} text={h.all} className="ny-about" onSeen={() => { setSeen(key); onShown?.(key) }} /> : it.about && <code className="ny-about">{it.about}</code>}
       <div className="ny-meta">
         <b className="ny-agent">{a.chief && <Icon name="helm" size={11} />}{a.title}</b>
         {project && <span>{project}</span>}
         {a.branch && <span className="ny-branch"><Icon name="branch" size={10} />{a.branch}</span>}
         <span className="muted">{a.cloud ? t('{label} cloud', { label: a.cloud }) : a.kindLabel}{a.account ? ` · ${a.account}` : ''}</span>
       </div>
-      <div className="ny-acts">
-        {!off && it.answers?.map((o, i) => (
-          <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy} onClick={() => answer(o)}>{o.title}</button>
+      <div className="ny-acts" ref={still.ref}>
+        {h.how === 'pick' && it.answers.map((o, i) => (
+          <button key={o.n} type="button" className={`btn small ${i === 0 ? 'primary' : ''}`} disabled={busy || (!read && !isNo(o))} onClick={still.hold(() => answer(o))}>{o.title}</button>
         ))}
-        {!off && it.reopen && <button type="button" className="btn small primary" disabled={busy} onClick={again}>{busy ? t('Trying…') : t('Try Again')}</button>}
-        {!off && isAsk(it) && it.qid && !it.old && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
+        {h.how === 'open' && h.cut && <button type="button" className="btn small primary" onClick={() => onOpen(it, 'read')}>{t('Open to Read It All')}</button>}
+        {h.no && <button type="button" className="btn small" disabled={busy} onClick={still.hold(() => answer(h.no))}>{h.no.title}</button>}
+        {!off && it.reopen && <button type="button" className="btn small primary" disabled={busy} onClick={still.hold(again)}>{busy ? t('Trying…') : t('Try Again')}</button>}
+        {!off && isAsk(it) && it.qid && !it.old && !h.cut && !a.cloud && <button type="button" className="ghost-btn" aria-expanded={mode === 'live'} onClick={() => setMode(mode === 'live' ? null : 'live')}><Icon name="list" size={12} /> {it.answers?.length ? t('More answers…') : t('Answer here…')}</button>}
         {canReply && <button type="button" className="ghost-btn" aria-expanded={mode === 'reply'} onClick={() => setMode(mode === 'reply' ? null : 'reply')}><Icon name="chat" size={12} /> {t('Reply')}</button>}
         {!off && !it.machine && it.signIn?.kind === 'agy' && <SignInButton kind="agy" label={t('Sign In')} />}
         {!off && !it.machine && it.signIn && it.signIn.kind !== 'agy' && <button type="button" className="btn small primary" onClick={() => signInTo(it.signIn.kind, it.signIn)}><Icon name="users" size={12} /> {t('Sign In')}</button>}
         {it.pr && <a className="ghost-btn" href={it.pr} target="_blank" rel="noopener noreferrer"><Icon name="external" size={12} /> {t('Pull request')}</a>}
         <span className="ny-grow" />
         {!off && (it.type === 'review' || it.type === 'failed' || quiet) && !it.old && <button type="button" className="ghost-btn" onClick={clear} title={isAsk(it) ? t('Take it off the list until it has something new. The agent still waits, in the sidebar.') : t('Take it off the list until it has something new')}><Icon name="check" size={12} /> {t('Clear')}</button>}
-        <button type="button" className="ghost-btn strong" onClick={() => onOpen(it)} disabled={off}><Icon name="open" size={12} /> {t('Open')}</button>
+        {!(h.how === 'open' && h.cut) && <button type="button" className="ghost-btn strong" onClick={() => onOpen(it)} disabled={off}><Icon name="open" size={12} /> {t('Open')}</button>}
       </div>
       {mode === 'reply' && (
         <form className="ny-reply" onSubmit={reply}>
@@ -329,7 +362,7 @@ export function NeedsItem({ it, focused, onOpen, onGone, setNote, pin = null, to
           <button type="submit" className="btn small primary" disabled={busy || !text.trim()}><Icon name="send" size={12} /> {t('Send')}</button>
         </form>
       )}
-      {mode === 'live' && !off && <LiveQuestion it={it} onDone={() => onGone(it, null, true)} />}
+      {mode === 'live' && !off && <LiveQuestion it={it} onDone={() => onGone(it, null, true)} setNote={setNote} />}
     </article>
   )
 }
@@ -860,15 +893,17 @@ export function LetInItem({ it, onDone, setNote }) {
 // The inbox itself: a panel under the chip on a computer; on a phone, its Needs You tab (inline: the
 // tab's body, App.jsx), or the whole screen.
 // focus: { paneId, machine } to show first (from a notification).
-export function NeedsYouPanel({ data, refresh, phone: small = false, focus = null, onClose, onOpen, inline = false }) {
+// failed, heard: how many looks have failed since the last that came, and when that was (useNeedsYou).
+export function NeedsYouPanel({ data, refresh, failed = 0, heard = 0, phone: small = false, focus = null, onClose, onOpen, inline = false }) {
   const phone = small || inline
   const [by, setBy] = useState(() => { try { return localStorage.getItem('cc-needs-sort') || 'urgent' } catch { return 'urgent' } })
   const [device, setDevice] = useState('all')
   const [gone, setGone] = useState({}) // item id -> when it was answered here (hidden until the list catches up)
   const [note, setNote] = useState(null) // { id, text } or { text }
-  const [sure, setSure] = useState(false) // Yes to all, asked once more
+  const [sure, setSure] = useState(null) // Yes to all, asked once more: the ones it asked about
   const [busy, setBusy] = useState(false)
   const [quietOpen, setQuietOpen] = useState(false) // what has gone quiet, unfolded
+  const [read, setRead] = useState(() => new Set()) // the ones whose whole has been on show here (askKey)
   const box = useRef(null)
   useEffect(() => {
     if (inline) return undefined
@@ -899,20 +934,27 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
     const q = it.machine ? `?fresh=${encodeURIComponent(it.machine)}` : ''
     for (const ms of [0, 1500, 4000]) setTimeout(() => refresh(q), ms)
   }
-  // Yes to every permission asked here and now (each still checked against its own question); not
-  // one that has gone quiet, which you'd want to look at again first.
-  const yesable = items.filter((i) => i.type === 'permission' && i.online && !i.old && i.answers?.[0] && (i.answers[0].n === 'approve' || /^yes\b/i.test(i.answers[0].title)))
+  // Yes to every permission asked here and now, each by its own question, once all of each has been on
+  // show here; not one that has gone quiet, which you'd want to look at again first, nor one whose Yes
+  // does more than say yes ("Yes, and auto-accept edits"), nor a cloud agent's, answered on its own card.
+  // Only the ones it asked about: another that comes up meanwhile, or one that has moved on, and it
+  // asks again.
+  const yesable = items.filter((i) => i.type === 'permission' && howTo(i).all && !i.agent?.cloud && /^(?:yes|approve|allow)$/i.test(i.answers[0].title))
+  const unread = yesable.filter((i) => !read.has(askKey(i))).length
+  const listOf = (l) => l.map(askKey).sort().join('\n')
+  const moved = !!sure && listOf(sure) !== listOf(yesable)
+  const askAgain = () => { setSure(null); setNote({ text: t('What asks for permission has changed. Look again, then answer.') }) }
+  useEffect(() => { if (moved) askAgain() }, [moved]) // eslint-disable-line react-hooks/exhaustive-deps
   const yesAll = async () => {
+    if (moved) return askAgain()
     setBusy(true)
-    setSure(false)
+    setSure(null)
     let done = 0
     let missed = 0
-    for (const it of yesable) {
+    for (const it of sure) {
       const o = it.answers[0]
       try {
-        const r = o.n === 'approve'
-          ? await onDevice(it.machine, `/cloud/agents/${encodeURIComponent(it.paneId)}/approve`, {}).then(() => ({ ok: true }))
-          : await onDevice(it.machine, '/needs-you/answer', { paneId: it.paneId, seq: it.seq, qid: it.qid, n: o.n })
+        const r = await answerIt(it, o)
         if (r.ok) { done++; setGone((g) => ({ ...g, [uid(it)]: Date.now() })) } else missed++
       } catch { missed++ }
     }
@@ -928,7 +970,8 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
   // What needs you on the devices shown, as every count has it, and how much of it only Home lists.
   const waiting = picked === 'all' ? counted.total : counted.by[picked] || 0
   const onHome = Object.entries(data?.onHome || {}).reduce((n, [place, x]) => n + (picked === 'all' || picked === place ? x : 0), 0)
-  const list = (rows) => rows.map((it) => <NeedsItem key={uid(it)} it={it} focused={uid(it) === focusId} top={top.has(uid(it))} onOpen={onOpen} onGone={onGone} setNote={setNote} />)
+  const lost = data ? failed >= LOST : failed > 0
+  const list = (rows) => rows.map((it) => <NeedsItem key={uid(it)} it={it} focused={uid(it) === focusId} top={top.has(uid(it))} onOpen={onOpen} onGone={onGone} setNote={setNote} onShown={(k) => setRead((s) => new Set(s).add(k))} />)
   // Clear all that have gone quiet, each on its own device: off the list at once, and back with a
   // note for any its device couldn't clear.
   const clearQuiet = async (list) => {
@@ -965,13 +1008,14 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
       {yesable.length > 1 && (
         <div className="ny-batch">
           {sure
-            ? <><span>{t('Answer Yes to these {n}? Each goes ahead with what it asked.', { n: yesable.length })}</span><button type="button" className="btn small primary" disabled={busy} onClick={yesAll}>{t('Yes to all')}</button><button type="button" className="ghost-btn" onClick={() => setSure(false)}>{t('Cancel')}</button></>
-            : <><span className="muted">{t('{n} ask for permission', { n: yesable.length })}</span><button type="button" className="btn small" disabled={busy} onClick={() => setSure(true)}>{busy ? t('Answering…') : t('Yes to all {n}…', { n: yesable.length })}</button></>}
+            ? <><span>{unread ? t('Scroll to the end of each to answer Yes: {n} not on show yet.', { n: unread }) : t('Answer Yes to these {n}? Each goes ahead with what it asked.', { n: sure.length })}</span><button type="button" className="btn small primary" disabled={busy || unread > 0} onClick={yesAll}>{t('Yes to all')}</button><button type="button" className="ghost-btn" onClick={() => setSure(null)}>{t('Cancel')}</button></>
+            : <><span className="muted">{t('{n} ask for permission', { n: yesable.length })}</span><button type="button" className="btn small" disabled={busy} onClick={() => setSure(yesable)}>{busy ? t('Answering…') : t('Yes to all {n}…', { n: yesable.length })}</button></>}
         </div>
       )}
       {note && <p className="ny-note" role="status">{note.text}</p>}
       <div className="ny-list">
-        {!data && <div className="skeleton-rows pad"><div /><div /></div>}
+        {!data && !failed && <div className="skeleton-rows pad"><div /><div /></div>}
+        {lost && <p className="ny-lost" role="alert"><Icon name="alert" size={13} /><span>{data ? t("Couldn't check again. This is from {time}.", { time: new Date(heard).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }) : t("Couldn't check what needs you")}</span><button type="button" className="btn small" onClick={() => refresh('')}>{t('Try Again')}</button></p>}
         {letIn.length > 0 && (
           <section className="ny-group" aria-label={t('Waiting to Be Let In')}>
             <h3>{t('Waiting to Be Let In')}<span className="fcount">{letIn.length}</span></h3>
@@ -1002,7 +1046,7 @@ export function NeedsYouPanel({ data, refresh, phone: small = false, focus = nul
             {outside.map((x) => <OutsideItem key={x.id} it={x} setNote={setNote} onDone={(o) => { setGone((g) => ({ ...g, [`outside|${o.id}`]: Date.now() })); for (const ms of [0, 1500]) setTimeout(() => refresh(''), ms) }} />)}
           </section>
         )}
-        {data && !items.length && !onHome && !outside.length && !slack.length && !letIn.length && !folders.length && !security.length && (
+        {data && !lost && !items.length && !onHome && !outside.length && !slack.length && !letIn.length && !folders.length && !security.length && (
           <NextStep className="ny-empty" icon="check" color="green" title={t('Nothing needs you right now.')}
             actions={!quiet.length && <button type="button" className="btn small" onClick={() => { onClose?.(); window.dispatchEvent(new CustomEvent('bridge-open-agent', { detail: { paneId: 'view:new' } })) }}><Icon name="edit" size={12} /> {t('Start an agent')}</button>}>
             {quiet.length ? t('Only what has been quiet for a while, folded below.') : t('Questions, permissions, failed runs and finished work from all your devices show here.')}

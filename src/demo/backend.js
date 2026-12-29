@@ -1539,7 +1539,7 @@ export function createDemo({ everything = true } = {}) {
       // The Studio Mac (?m=studio) is the busy one, shown through this one.
       const head = { id: `${a.paneId}@${a.seq}`, paneId: a.paneId, seq: a.seq, agent, since: iso(d?.since || Date.now()), machine: all ? 'studio' : null, device: all ? 'Studio Mac' : HERE.name, online: true }
       if (a.status === 'blocked') {
-        if (a.cloud) return { ...head, type: a.cloud.canApprove ? 'permission' : 'question', text: a.cloud.ask, answers: a.cloud.canApprove ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null }
+        if (a.cloud) { const x = a.cloud.canApprove ? a.cloud.allows : null; return { ...head, type: a.cloud.canApprove ? 'permission' : 'question', text: a.cloud.ask, about: x?.text || null, whole: x?.text || null, qid: x?.key || null, answers: x ? [{ n: 'approve', title: a.cloud.approveLabel || 'Approve' }] : null } }
         return { ...head, type: 'question', text: d?.question?.text || null, qid: 'screen', answers: null }
       }
       if (a.cloud?.failed) return { ...head, type: 'failed', text: a.cloud.error || null }
@@ -1748,6 +1748,13 @@ export function createDemo({ everything = true } = {}) {
   on('GET', '/bots/assist', () => ({ messages: [], proposal: null, change: null, pending: { people: [], channels: [], defaults: [] }, platform: 'slack', draft: false, options: { folders: [], mcp: [], templates: [], answerers: [], connections: [], suggested: 'my_bot' }, assist: { model: { id: 'demo', label: 'AI Assist' } } }))
   on('POST', '/bots/assist', () => fail("In the demo there's no computer of yours for a bot to answer from: in Bridge AI, AI Assist would propose the whole bot from these words."))
   on('POST', '/tools/run', () => needs('Running a tool'))
+  // For the one card on a phone (src/card/): the calendar's meeting now and the next. No calls to hear.
+  on('GET', '/calls', () => {
+    const c = F.calendar(), now = Date.now()
+    const next = [...c.today, ...c.tomorrow].filter((e) => !e.canceled && !e.allDay && Date.parse(e.end) > now).slice(0, 2)
+    return { calendar: 'ok', next: next.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, join: e.join || null, now: Date.parse(e.start) <= now })), recording: null, prompt: null, menuBar: true, focus: S.cfg.focus?.on === true }
+  })
+  on('GET', '/tools/jobs', () => ({ running: [], awake: false }))
   on('GET', '/tools/jobs/:id', () => fail("That job isn't here any more", 404))
   on('POST', '/tools/jobs/:id/stop', () => ok)
   on('GET', '/push/key', () => needs('Notifications', 'need'))

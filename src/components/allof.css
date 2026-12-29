@@ -1,0 +1,18 @@
+/* All of what a Yes is for, wherever it's shown small (AllOf.jsx: the one card, the inbox, Home). */
+/* Where there's more, what scrolls fades into the edge rather than cutting a line in half. */
+.gc-fade { --gc-up: 0px; --gc-down: 0px; }
+.gc-fade.up { --gc-up: 34px; }
+.gc-fade.down { --gc-down: 44px; }
+.gc-fade:is(.up, .down) { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--gc-up), #000 calc(100% - var(--gc-down)), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 var(--gc-up), #000 calc(100% - var(--gc-down)), transparent 100%); }
+.gc-whole { display: grid; gap: 5px; min-width: 0; }
+.gc-about { min-width: 0; padding: 6px 4px 6px 9px; border-radius: 8px; background: var(--term-bg); color: var(--term-fg); font: 12px/1.45 var(--font-mono); }
+.gc-about code { display: block; max-height: 7.25em; padding-right: 5px; overflow: auto; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* (Its first line and its last, looked for on the screen.) */
+.gc-about code > i { display: block; height: 1px; }
+.gc-about code > i:first-child { margin-bottom: -1px; }
+.gc-about code > i:last-child { margin-top: -1px; }
+.gc-about .cut { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.gc-about .up { --gc-up: 18px; }
+.gc-about .down { --gc-down: 26px; }
+.gc-hint { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-2); }
+.gc-hint.done { visibility: hidden; }

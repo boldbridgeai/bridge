@@ -115,7 +115,7 @@ export const useSending = (pane) => useSyncExternalStore((fn) => { subs.add(fn);
 // What the last page left on its way: sent now (each agent's in order), or, too old to send safely,
 // put back in its message box.
 const draftKey = (pane) => `cc-draft-${pane}`
-function backInBox(x) {
+export function backInBox(x) {
   try {
     const d = JSON.parse(localStorage.getItem(draftKey(x.pane))) || { text: '', files: [] }
     const text = x.screen === false ? unasked(x.text) : x.text
