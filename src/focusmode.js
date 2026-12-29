@@ -17,7 +17,7 @@ import { t } from './i18n/index.js'
 //     that says Focus is on and turns it off (NeedsHome.jsx);
 //   - the top bar keeps what needs you, a recording and a meeting that's on now: the pinned extras
 //     (usage, the weather, the clock, updates, setup) wait in Status, uncounted on its button, and the
-//     next meeting shows only once it's on (App.jsx, Agenda.jsx NextMeetingChip nowOnly);
+//     next meeting shows only once it's on (App.jsx, Agenda.jsx TodayButton nowOnly);
 //   - counts other than what needs you go quiet: a space's and a tab's number of tabs in the sidebar,
 //     Today's mail count, the phone's More count (Rail.jsx, Dock.jsx, App.jsx);
 //   - the menu bar's menu leaves out later meetings and Pass to Your Devices (desktop/menubar.js).

@@ -38,6 +38,7 @@ export const TABS = {
   passit: ['devices', 'Pass It'],
   account: ['account-backup', 'Account'],
   backup: ['account-backup', 'Back Up & Move'],
+  deleted: ['account-backup', 'Recently Deleted'],
 }
 
 // The settings a message names, beside their place: [the tab or section they're in, their name].
@@ -107,7 +108,7 @@ export function placePath(id, { accounts = false } = {}) {
   const section = tab ? tab[0] : SECTIONS[at] ? at : null
   if (!section) return ['Settings']
   const out = ['Settings', (!accounts && NO_ACCOUNTS[section]) || SECTIONS[section]]
-  if (tab && (accounts || !NO_ACCOUNTS[section])) out.push(tab[1])
+  if (tab && (accounts || !NO_ACCOUNTS[section] || at === 'deleted')) out.push(tab[1])
   if (setting && setting[1] !== out[out.length - 1]) out.push(setting[1])
   return out
 }

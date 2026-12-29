@@ -5,9 +5,11 @@
 // And whatever way they come: under a name every object has already (__proto__), which is never a
 // setting's, or in a backup's settings, looked at as Settings' own are.
 //   Before: that name's settings were what every setting not said fell back on; a backup's, not looked at.
+// The Talk key and dictation's, which turn the microphone on from any app, are changed only by you, and
+// never to a key everybody edits with (⌘C). One set before stays, and works.
 import fs from 'node:fs'
 import path from 'node:path'
-import { startKit, checks, asPerson, rawFetch } from '../lib/harness.mjs'
+import { startKit, checks, asPerson, rawFetch, IS_MAC } from '../lib/harness.mjs'
 
 const { ok, done } = checks('settings-kept')
 let kit = null
@@ -59,6 +61,41 @@ try {
   ok(plain.every((r) => r.status === 200) && file().units === 'metric' && file().meetings.callVideo === true && file().meetings.screenWatch === false, 'control: the rest saves, whole or a setting at a time', plain)
   const mine = await raw({ mac: { quickActions: true } }, asPerson(kit))
   ok(mine.status === 200 && file().mac?.quickActions === true, 'control: the app\'s own window turns on what\'s yours to', mine)
+
+  const main = IS_MAC ? 'Command' : 'Control'
+  const byProg = []
+  for (const more of [{ talk: { key: 'Control+Alt+K' } }, { talk: { key: `${main}+C`, background: true } }, { talk: { background: !IS_MAC } }, { dictation: { key: 'Control+Alt+D' } }, { dictation: { background: true } }, { dictation: { background: false } }, { ask: { shortcut: 'Control+Alt+J' } }, { ask: { key: 'Control+Alt+H' } }]) for (const by of [kit.api, asPerson(kit, { cookieOnly: true })]) byProg.push(await same(() => patch(more, by)), await same(() => raw(more, by)))
+  ok(byProg.every((r) => r.status === 403 && r.code === 'person' && r.same), 'the Talk key, dictation\'s and Ask\'s, and whether other apps hear them: not changed by a program, nor a browser tab beside the app', byProg)
+  const taken = []
+  for (const k of [...'CVXZASQW'].map((x) => `${main}+${x}`).concat(`${main}+Tab`, 'Tab', 'K', 'Space', 'Return', 'Escape')) for (const [g, f] of [['talk', 'key'], ['dictation', 'key'], ['ask', 'shortcut'], ['ask', 'key']]) taken.push([k, await same(() => patch({ [g]: { [f]: k } }, asPerson(kit)))])
+  ok(taken.every(([k, r]) => r.status === 400 && r.same && (/\+[A-Z]$/.test(k) ? /^(⌘|Ctrl\+)[A-Z] can't be picked: every app uses it for editing or closing/ : /^Bridge AI can't use .+ as a key\. Pick a letter/).test(r.said)), 'nor to one everybody edits or closes with, or one that\'s typed, by anyone, saying why', taken)
+  const picked = await patch({ talk: { key: 'Control+Alt+K', background: true }, dictation: { key: 'Control+Alt+D', background: true }, ask: { shortcut: 'Control+Alt+J', key: 'Control+Alt+H' } }, asPerson(kit))
+  const keysNow = async () => { const c = await kit.api('/config'); return [c.talk.key, c.dictation.key, c.ask.shortcut, c.ask.key].join() }
+  ok(picked.status === 200 && await keysNow() === 'Control+Alt+K,Control+Alt+D,Control+Alt+J,Control+Alt+H' && file().dictation.background === true, 'control: any other, by you', { picked, now: await keysNow() })
+  await kit.restart(() => fs.writeFileSync(path.join(kit.data, 'config.json'), JSON.stringify({ ...file(), talk: { key: `${main}+S` }, dictation: { key: `${main}+W` }, ask: { shortcut: `${main}+X`, key: `${main}+Z` } })))
+  const kept = [await keysNow(), await patch({ talk: { follow: false } }), await raw({ units: 'metric' }), await keysNow()]
+  ok(kept[0] === `${main}+S,${main}+W,${main}+X,${main}+Z` && kept[1].status === 200 && kept[2].status === 200 && kept[3] === kept[0], 'one you had before is still your key, and the rest still saves', kept)
+  await patch({ talk: null, dictation: null, ask: null }, asPerson(kit))
+
+  // What turns a microphone, the screen or a key outside the app on, or keeps the microphone on longer: turned that
+  // way only by you, whichever way the settings are changed; the other way by anyone.
+  const listens = [['trials', 'ask-anywhere', true, false], ['dictation', 'on', true, false], ['talk', 'follow', true, false], ['meetings', 'detect', true, false], ['meetings', 'callAudio', true, false], ['meetings', 'autoStop', false, true], ['meetings', 'quietEnd', false, true], ['remoteScreen', 'on', true, false]]
+  const row = async ([g, f, yours, anyones]) => {
+    const [safe, again] = [{ [g]: { [f]: anyones } }, { [g]: { [f]: yours } }]
+    const out = { off: (await patch(safe)).status, back: [] }
+    for (const by of [kit.api, asPerson(kit, { cookieOnly: true })]) out.back.push(await same(() => patch(again, by)), await same(() => raw({ [g]: { ...file()[g], [f]: yours } }, by)), ...(yours && ['dictation', 'talk', 'meetings'].includes(g) ? [await same(() => patch({ [g]: { [f]: null } }, by))] : []))
+    out.you = (await patch(again, asPerson(kit))).status
+    out.now = file()[g]?.[f]
+    await patch(safe)
+    return [`${g}.${f}`, out, out.off === 200 && out.back.every((r) => r.status === 403 && r.code === 'person' && r.same) && out.you === 200 && out.now === yours]
+  }
+  const rows = []
+  for (const x of listens) rows.push(await row(x))
+  ok(rows.every((r) => r[2]), 'what turns a microphone, the screen or a key outside the app on, or on for longer: only by you, however it\'s changed; the other way by anyone', rows.filter((r) => !r[2]))
+  const use = [(await tried(kit.api('/setup/use', { use: 'agents' }))).status, await same(() => tried(kit.api('/setup/use', { use: 'both' }))), (await tried(asPerson(kit)('/setup/use', { use: 'both' }))).status, file().meetings.detect ?? null]
+  ok(use[0] === 200 && use[1].status === 403 && use[1].same && use[2] === 200, 'nor calls noticed again by a program saying what you use Bridge AI for', use)
+  await patch(Object.fromEntries(['talk', 'dictation', 'remoteScreen', 'trials'].map((k) => [k, null])), asPerson(kit))
+  await patch({ meetings: { detect: null, callAudio: null, autoStop: null, quietEnd: null } }, asPerson(kit))
 
   // Named __proto__, constructor or prototype, at any depth: never saved, nor taken as the settings'.
   const wide = { computerUse: { here: true }, remoteScreen: { on: true }, mcpServer: { on: true } }

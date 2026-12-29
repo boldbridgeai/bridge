@@ -597,9 +597,6 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .dock { height: 100%; }
 .dock-scroll { flex: 1; overflow-y: auto; padding: 8px; display: grid; gap: 8px; align-content: start; }
 .dock-scroll.wide { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; padding: 14px; gap: 12px; }
-.dock.is-min { width: 48px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; background: var(--pane); border: 1px solid var(--line); border-radius: var(--r); }
-.strip-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--ink-3); }
-.strip-btn:hover { background: var(--pane-3); color: var(--ink); }
 
 .card { border-radius: 14px; background: var(--pane-2); border: 1px solid var(--line); padding: 6px 14px; }
 .card.closed { padding-bottom: 4px; }
@@ -1807,7 +1804,6 @@ a.btn:not(.primary), a.btn:not(.primary):visited { color: var(--ink); text-decor
 .pane-head .today-tabs { margin-left: 8px; }
 .dock-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dock-body > .dock-scroll { flex: 1; }
-.strip-sep { width: 22px; height: 1px; background: var(--line-2); margin: 4px 0; }
 
 /* Inbox overview card */
 .mail-stats { grid-template-columns: repeat(4, 1fr); }
@@ -2820,7 +2816,7 @@ button.ue-row:hover { background: var(--pane-2); }
   --pane: var(--chrome-fill); --pane-2: var(--chrome-fill-2); --pane-3: var(--chrome-fill-3);
   --shadow: none; color: var(--ink);
 }
-:root[data-chrome] :is(.rail .menu, .topbar .menu, .hs-menu, .ws-tab.main, .ws-tab.side, .update-pop, .tour-card, .acct-pop, .rec-menu, .status-pop) {
+:root[data-chrome] :is(.rail .menu, .topbar .menu, .hs-menu, .ws-tab.main, .ws-tab.side, .update-pop, .tour-card, .acct-pop, .rec-menu, .status-pop, .today-moved) {
   --ink: var(--root-ink); --ink-2: var(--root-ink-2); --ink-3: var(--root-ink-3);
   --line: var(--root-line); --line-2: var(--root-line-2);
   --pane: var(--root-pane); --pane-2: var(--root-pane-2); --pane-3: var(--root-pane-3);
@@ -3153,7 +3149,7 @@ select.st-input:hover { border-color: var(--ink-3); }
 .app.wide .topbar.fit-11 .x-usage, .app.wide .topbar.fit-12 .x-update, .app.wide .topbar.fit-13 .x-fresh { display: none; }
 .app.wide .topbar.fit-14 .rec-name { display: none; }
 .app.wide .topbar.fit-15 .needs-word { display: none; }
-.app.wide .topbar.fit-16 .meet-chip { display: none; }
+.app.wide .topbar.fit-16 .meet-chip > span { display: none; }
 .app.wide .topbar.fit-17 .mc-chip .mc-name { display: none; }
 .app.wide .topbar.fit-18 { --search-min: 84px; }
 /* The speaker, muted: in the warning colour, so it shows. */

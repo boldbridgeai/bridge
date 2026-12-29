@@ -15,6 +15,9 @@
 // And your Bold Bridge account: signed out, a computer on Bridge AI's relay is reached by none of them, so
 // where there's an app that's yours to do, as deleting the account always is, and as where it's kept.
 //   Before: a program refused the one did the other; or it removed the devices first, then signed out.
+// On a server with no app, all of these are one rule: once it's signed in or keeps a device, a phone it keeps
+// or the code from its terminal, on its page or in bridge-ai; before that, nothing is asked.
+//   Before: a program made itself the page's cookie, removed the phone, then signed out and moved the account.
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -56,6 +59,21 @@ const pair = async (k, name, { about = { name }, code = null } = {}) => {
   return c
 }
 const keep = (id) => `/relay/devices/${id}/keep`
+// A server with no app: its page's cookie, as a program with the key gets one for itself (/api/browser-link).
+const cookieOf = async (k) => (await rawFetch((await k.api('/browser-link', {})).url, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0]
+const codes = (k, what = '') => [...k.log().matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\w{4} \w{4})/g)].filter((m) => m[1].startsWith(what)).map((m) => m[2])
+const withCookie = async (k, cookie, u, body, method = 'POST', pass = null) => {
+  const r = await rawFetch(`${k.url}/api${u}`, { method, headers: { 'content-type': 'application/json', cookie, ...(pass ? { 'x-bridge-code': pass } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  return { status: r.status, json: await r.json().catch(() => null) }
+}
+// ...asked for, then again with the code its terminal shows for it.
+const withCode = async (k, u, body, method) => {
+  const cookie = await cookieOf(k)
+  const asked = await withCookie(k, cookie, u, body, method)
+  if (asked.json?.code !== 'terminalCode') return { asked, yes: asked }
+  const { json } = await withCookie(k, cookie, '/terminal-code', { code: await until(() => codes(k, /^Only you can (.*?)\. Type the code/.exec(asked.json.error)?.[1]).at(-1), 5000, 50), ask: asked.json.ask })
+  return { asked, yes: await withCookie(k, cookie, u, body, method, json?.pass) }
+}
 // The screen asked for by a phone: the first thing it's told.
 const view = async (c) => {
   const id = 9001
@@ -70,7 +88,7 @@ const view = async (c) => {
 const PERSON = /^(Keep|Allow) it in the Bridge AI app on \w+, or on a phone it already keeps\. Not from a browser tab, a program or an agent\.$/
 
 try {
-  const [studio, desk, home] = [await kitWith('Studio'), await kitWith('Desk'), await kitWith('Home', { window: false })]
+  const [studio, desk, home] = [await kitWith('Studio'), await kitWith('Desk'), await kitWith('Home', { window: false, env: { BRIDGE_TEST_TERMINAL: '1' } })]
   ok(!!(await until(async () => (await Promise.all(kits.map((k) => k.api('/relay')))).every((x) => x.online), 20000)), 'each is connected to its relay')
   const tab = asPerson(studio, { cookieOnly: true })
   let mine = null
@@ -227,7 +245,27 @@ try {
   // bridge-ai pair, in a terminal (node-pty) and not in one.
   const cliEnv = (k) => ({ ...process.env, HOME: k.home, BRIDGE_HOME: k.data, BRIDGE_PORT: String(k.port), BRIDGE_URL: k.url })
   const CLI = path.join(ROOT, 'scripts', 'cli.js')
-  const inTerminal = async (k, name, answer, { first = null } = {}) => {
+  // bridge-ai in a terminal, answering what it asks, one after another: [what it asks, what's typed].
+  const typed = async (k, args, answers) => {
+    const pty = (await import('node-pty')).default
+    const t = pty.spawn(process.execPath, [CLI, ...args], { cwd: k.dir, env: cliEnv(k), cols: 240, rows: 60 })
+    let out = ''
+    let ended = null
+    t.onData((d) => { out += d })
+    t.onExit((e) => { ended = e.exitCode })
+    try {
+      let from = 0
+      for (const [q, a] of answers) {
+        const at = await until(() => { const m = q.exec(out.slice(from)); return m && from + m.index + m[0].length }, 15000, 50)
+        if (!at) break
+        from = at
+        t.write(`${typeof a === 'function' ? await a() : a}\r`)
+      }
+      await until(() => ended !== null, 15000, 50)
+      return { out, ended }
+    } finally { if (ended === null) t.kill() }
+  }
+  const inTerminal = async (k, name, answer, { first = null, code2 = false } = {}) => {
     const pty = (await import('node-pty')).default
     const t = pty.spawn(process.execPath, [CLI, 'pair'], { cwd: k.dir, env: cliEnv(k), cols: 200, rows: 60 })
     let out = ''
@@ -239,6 +277,7 @@ try {
       if (first) { await pair(k, first); await until(() => new RegExp(`Is ${first} yours\\? Keep it\\? \\(y/N\\)`).test(out), 15000, 100); t.write('n\r') }
       const c = await pair(k, name, { code })
       if (answer) { await until(() => new RegExp(`Is ${name} yours\\? Keep it\\? \\(y/N\\)`).test(out), 15000, 100); t.write(`${answer}\r`) }
+      if (code2) { await until(() => /Code: $/.test(out), 15000, 100); t.write(`${codes(k, `keep ${name}`).at(-1)}\r`) }
       await until(() => ended !== null, 15000, 100)
       return { c, out: out.slice(out.indexOf('Paired:')), ended }
     } finally { if (ended === null) t.kill() }
@@ -248,8 +287,9 @@ try {
     ok(/Not Mine is New: until you keep it/.test(no.out) && /Not kept\. To keep it later: bridge-ai phones keep/.test(no.out) && no.ended === 0 && (await device(home, no.c.deviceId))?.fresh === true, 'bridge-ai pair says the phone is New and asks: No leaves it so, saying how to later', no.out.slice(0, 600))
     const yes = await inTerminal(home, 'Handy', 'y')
     ok(/Kept: Handy\./.test(yes.out) && yes.ended === 0 && !(await device(home, yes.c.deviceId)).fresh, 'Yes keeps it, there in the terminal', yes.out.slice(0, 600))
+    ok(!codes(home).length && !/Code:/.test(yes.out), 'the first, on a computer signed in to no account: nothing more is asked', yes.out.slice(0, 600))
     // A program pairs one of its own, called as your phone might be, while the terminal waits for yours.
-    const both = await inTerminal(home, 'My Phone', 'y', { first: 'iPhone' })
+    const both = await inTerminal(home, 'My Phone', 'y', { first: 'iPhone', code2: true })
     ok(/Paired: iPhone\.\r?\nIt paired with a code that wasn't asked for here\. Keep it only if you did this\./.test(both.out) && !/Paired: My Phone\.\r?\nIt paired with a code/.test(both.out) && /Kept: My Phone\./.test(both.out) && (await devices(home)).find((d) => d.name === 'iPhone')?.fresh === true, 'one that pairs with another code while it waits: it says so, and goes on waiting for yours', both.out.slice(0, 900))
     const piped = spawnSync(process.execPath, [CLI, 'phones', 'keep', 'Not Mine'], { cwd: home.dir, env: cliEnv(home), encoding: 'utf8', timeout: 30000, input: 'y\n' })
     ok(/Keep it in a terminal, with bridge-ai phones keep/.test(piped.stdout) && (await device(home, no.c.deviceId))?.fresh === true, 'not in a terminal: nothing is kept, and it says where', piped.stdout + piped.stderr)
@@ -257,6 +297,16 @@ try {
     ok(/^Not Mine \(New\)/m.test(list) && /^Handy {2}/m.test(list), 'and bridge-ai phones says which are New', list)
     const beside = await inTerminal(studio, 'Side')
     ok(/Side is New: .* Keep it in the Bridge AI app on Studio, or on a phone it already keeps\./.test(beside.out) && !/Keep it\?/.test(beside.out) && (await device(studio, beside.c.deviceId))?.fresh === true, 'with the app here, it says where to keep it and doesn\'t ask', beside.out.slice(0, 600))
+  })
+
+  await part('a computer linked with one that has no app', async () => {
+    const m = (await home.api('/machines')).machines.find((x) => x.name === 'Studio')
+    const d = (await devices(home)).find((x) => x.name === 'Studio')
+    const cookie = await cookieOf(home)
+    if (d.fresh) await withCookie(home, cookie, keep(d.id), {})
+    const no = [await withCookie(home, cookie, `/machines/${m.id}`, null, 'DELETE'), await withCookie(home, cookie, `/relay/devices/${d.id}`, null, 'DELETE')]
+    const key = await tried(home.api(`/machines/${m.id}`, undefined, 'DELETE'))
+    ok(no.every((r) => r.status === 403 && r.json?.code === 'terminalCode') && /^Only you can unlink Studio\. Type the code/.test(no[0].json.error) && key.status === 403 && key.code === 'person' && !!(await device(home, d.id)), 'unlinked, or taken off, by its page: only with the code from its terminal', { no, key })
   })
 
   await part('taking one off', async () => {
@@ -284,12 +334,9 @@ try {
     ok(beside.status === 1 && /so remove Pocket in the Bridge AI app on Studio: Settings/.test(beside.said) && !!(await device(studio, mine.deviceId)), 'bridge-ai phones remove, with the app here: says where to do it', beside)
     const piped = cli(home, 'Handy')
     ok(piped.status === 1 && /so remove Handy by running this in a terminal yourself/.test(piped.said) && (await devices(home)).some((d) => d.name === 'Handy'), 'with no app and not in a terminal: the same', piped)
-    const pty = (await import('node-pty')).default
-    const t = pty.spawn(process.execPath, [CLI, 'phones', 'remove', 'Handy'], { cwd: home.dir, env: cliEnv(home), cols: 200, rows: 40 })
-    let out = ''
-    t.onData((d) => { out += d })
-    await until(() => /Removed|Bridge AI:|Error/.test(out), 20000, 100)
-    ok(/Removed Handy\./.test(out) && !(await devices(home)).some((d) => d.name === 'Handy'), 'and in a terminal there: removed', out)
+    const n = codes(home).length
+    const t = await typed(home, ['phones', 'remove', 'Handy'], [[/Code: /, '0000 0000'], [/Code: /, () => codes(home).at(-1)]])
+    ok(/Only you can remove Handy\. Type the code Bridge AI on Home shows in the terminal it runs in/.test(t.out) && /That isn't the code/.test(t.out) && /Removed Handy\./.test(t.out) && t.ended === 0 && codes(home).length === n + 1 && /is asked, on its page or with bridge-ai in a terminal, to remove Handy\./.test(home.log()) && !(await devices(home)).some((d) => d.name === 'Handy'), 'and in a terminal there: it asks for the code from Bridge AI\'s own terminal, once more for a wrong one, and removes it', t)
     const fresh = cli(home, 'Not Mine')
     ok(fresh.status === 0 && /^Removed Not Mine\./.test(fresh.said), 'control: one that\'s New, from anywhere', fresh)
   })
@@ -311,8 +358,27 @@ try {
     const c = await pair(home, 'Tablet')
     const no = await tried(home.api(keep(c.deviceId), {}))
     ok(no.status === 403 && no.code === 'person', 'a program with the key can\'t keep a phone there', no)
-    const page = await tried(asPerson(home, { cookieOnly: true })(keep(c.deviceId), {}))
-    ok(page.status === 200 && !(await device(home, c.deviceId)).fresh, 'its own signed-in page can: there\'s no app to do it in', page)
+    const { asked, yes } = await withCode(home, keep(c.deviceId), {})
+    ok(asked.json?.code === 'terminalCode' && /^Only you can keep Tablet\. Type the code Bridge AI on Home shows in the terminal it runs in, or do it on a phone paired with it\.$/.test(asked.json.error) && yes.status === 200 && !(await device(home, c.deviceId)).fresh, 'its own signed-in page can, with the code from its terminal once it keeps one: a phone kept is you there', { asked, yes })
+  })
+
+  // Started where nobody sees what it prints (a service): no code to show, so a phone it keeps, or a terminal.
+  await part('a server with no app, and no terminal', async () => {
+    const barn = await kitWith('Barn', { window: false, env: { BRIDGE_TEST_TERMINAL: '' } })
+    await until(async () => (await barn.api('/relay')).online, 20000)
+    const cookie = await cookieOf(barn)
+    const [a, b] = [await pair(barn, 'First'), await pair(barn, 'Lost')]
+    const first = await withCookie(barn, cookie, keep(a.deviceId), {})
+    ok(first.status === 200 && !(await device(barn, a.deviceId)).fresh, 'signed in to no account and keeping no device, its page is asked for nothing', first)
+    await a.request('POST', `/api${keep(b.deviceId)}`, {})
+    const no = [await withCookie(barn, cookie, `/relay/devices/${b.deviceId}`, null, 'DELETE'), await withCookie(barn, cookie, '/relay/forget', {})]
+    ok(no.every((r) => r.status === 403 && r.json?.code === 'person' && / it has no code to show: stop it and start it in a terminal \(bridge-ai start\), and it does\.$/.test(r.json.error)) && /so only you can remove Lost: .* or on a phone it keeps\./.test(no[0].json.error) && !/on a phone/.test(no[1].json.error) && (await devices(barn)).length === 2, 'its page can\'t remove a phone or stop the relay there: it says how to get a code', no)
+    const off = await a.request('DELETE', `/api/relay/devices/${b.deviceId}`)
+    ok(off.status === 200 && !(await device(barn, b.deviceId)), 'a phone it keeps removes another', { status: off.status })
+    await a.request('DELETE', `/api/relay/devices/${a.deviceId}`)
+    await until(async () => !(await devices(barn)).length, 5000, 100)
+    const free = [await tried(barn.api('/settings', { account: { url: 'http://127.0.0.1:9' } }, 'PATCH')), await tried(barn.api('/relay/forget', {}))]
+    ok(free.every((r) => r.status === 200) && !codes(barn).length, 'and with nothing kept again, none of it is asked about, as before', free)
   })
 
   await part('your account', async () => {
@@ -330,7 +396,7 @@ try {
       ok(person(early) && person(del) && await signedIn(pier), 'no device kept: a program signs in, as it could, and with the app here it doesn\'t sign out, or delete the account', { early, del })
       await pier.you('/account/signout', {})
       const moved = await tried(pier.api('/settings', { account: { url: 'http://127.0.0.1:9' } }, 'PATCH'))
-      ok(moved.status === 403 && /kept is changed in Bridge AI's own window/.test(moved.said) && !(await signedIn(pier)), 'nor, signed out, says where your account is kept', moved)
+      ok(person(moved) && /change where your Bold Bridge account is kept/.test(moved.said) && !(await signedIn(pier)), 'nor, signed out, says where your account is kept', moved)
       await signIn(pier.api)
       const c = await pair(pier, 'Pocket')
       await pier.you(keep(c.deviceId), {})
@@ -342,7 +408,18 @@ try {
       const at = [['/account/signout', {}], ['/account/followed', { keep: false }], [`/account/devices/${own.id}`, null, 'DELETE'], [`/account/devices/${old}`, null, 'DELETE'], ['/account/verify', { email: 'eve@example.com', code: '000000' }], ['/account/verify', { email, code: '000000', replace: old }], ['/account', { email }, 'DELETE'], ['/settings', { account: { url: 'http://127.0.0.1:9' } }, 'PATCH']]
       const no = []
       for (const as of [pier.api, asPerson(pier, { cookieOnly: true })]) for (const [u, body, m] of at) no.push([u, await tried(as(u, body || undefined, m))])
-      ok(!!old && no.every(([u, x]) => (u === '/settings' ? x.status === 403 : person(x))) && await signedIn(pier) && (await pier.api('/account')).devices.length === 2, 'a phone kept: a program or a browser tab can\'t sign out, turn down a sign-in from another computer, take a device off it, sign in as someone else, delete it, or send it elsewhere', no)
+      ok(!!old && no.every(([, x]) => person(x)) && await signedIn(pier) && (await pier.api('/account')).devices.length === 2, 'a phone kept: a program or a browser tab can\'t sign out, turn down a sign-in from another computer, take a device off it, sign in as someone else, delete it, or send it elsewhere', no)
+      // One of its own, linked by a program, signed in to your account from here: it could take this one off it.
+      await pier.api('/machines', { link: (await dock.api('/relay/pair', {})).pairing.link })
+      const there = await until(async () => { const x = (await pier.api('/machines')).machines.find((y) => y.name === 'Dock'); return x?.online && (await dock.api('/machines')).machines.some((y) => y.name === 'Pier') ? x : null }, 30000, 200)
+      const hand = [await tried(pier.api('/account/others', { ids: [there.id] })), await tried(asPerson(pier, { cookieOnly: true })('/account/others', { ids: [there.id] }))]
+      const mineToo = { offered: (await pier.you('/account/others')).others.length, handed: (await pier.you('/account/others', { ids: [there.id] })).results[0].ok }
+      ok(hand.every(person) && !mineToo.offered && mineToo.handed === false && !(await signedIn(dock)), 'nor sign a computer it linked itself in to your account, which isn\'t offered to you either until you keep it', { hand, mineToo })
+      await pier.you(keep((await until(async () => (await devices(pier)).find((d) => d.name === 'Dock'), 15000, 200)).id), {})
+      const handed = await pier.you('/account/others', { ids: [there.id] })
+      ok(handed.results[0].ok === true && await signedIn(dock), 'control: one you keep, from the app\'s own window', handed)
+      await withCode(dock, '/account/signout', {})
+      await pier.you(`/machines/${there.id}`, undefined, 'DELETE')
       const byPhone = await c.request('POST', '/api/account/signout', {})
       ok(byPhone.status === 200 && !(await signedIn(pier)), 'control: a phone it keeps can', byPhone)
       await signIn(pier.you)
@@ -355,17 +432,53 @@ try {
 
       const tablet = await pair(dock, 'Tablet')
       const page = asPerson(dock, { cookieOnly: true })
-      const codes = () => [...dock.log().matchAll(/type this code there: (\d{4} \d{4})/g)].map((m) => m[1])
       await page(keep(tablet.deviceId), {})
+      // (A program's own phone, kept with that cookie, would be you there: one more way to the same end.)
+      const theirs = await pair(dock, 'Theirs')
       await signIn(page, 'dana@example.com')
+      const n0 = codes(dock).length
       const prog = await tried(dock.api('/account/signout', {}))
-      ok(prog.status === 403 && prog.code === 'person' && !codes().length && await signedIn(dock), 'where there\'s no app, a program can\'t, and no code is shown for it', prog)
-      const from = async (u, body, method, pass) => { const x = await rawFetch(`${dock.url}/api${u}`, { method, headers: { 'content-type': 'application/json', cookie: `${dock.cookie.name}=${dock.cookie.value}`, ...(pass ? { 'x-bridge-code': pass } : {}) }, body: JSON.stringify(body) }); return { status: x.status, json: await x.json().catch(() => null) } }
-      const asked = await from('/account/signout', {}, 'POST')
-      const { pass } = await page('/terminal-code', { code: codes()[0], ask: asked.json?.ask })
-      const other = await from('/account', { email: 'dana@example.com' }, 'DELETE', pass)
-      const yes = await from('/account/signout', {}, 'POST', pass)
-      ok(asked.status === 403 && asked.json?.code === 'terminalCode' && /^Only you can sign this computer out of your Bold Bridge account\. Type the code/.test(asked.json.error) && other.json?.code === 'terminalCode' && yes.status === 200 && !(await signedIn(dock)), 'its own page can, with the code from the terminal, good for that alone', { asked, other, yes })
+      ok(prog.status === 403 && prog.code === 'person' && codes(dock).length === n0 && await signedIn(dock), 'where there\'s no app, a program can\'t, and no code is shown for it', prog)
+      // Everything that cuts it off, by a program: with the key, and with the page's cookie it makes itself.
+      // One of them done opens the way to the rest, so none is, whichever it tries first.
+      const cookie = await cookieOf(dock)
+      const own2 = (await dock.api('/account')).device
+      const file = JSON.parse((await dock.api('/settings')).raw || '{}')
+      const ways = [
+        ['POST', '/account/signout', {}], ['POST', '/remote/devices', { id: tablet.deviceId, allowed: false }], ['POST', '/remote/sessions/none/end', { block: true }], ['POST', keep(theirs.deviceId), {}], ['DELETE', `/relay/devices/${tablet.deviceId}`], ['POST', '/relay/forget', {}], ['POST', '/relay/deploy', { method: 'hosted' }], ['POST', '/relay/deploy', { method: 'token', token: 'cf-test-token-0000000000000000' }],
+        ['PATCH', '/settings', { account: { url: 'http://127.0.0.1:9' } }], ['PATCH', '/settings', { account: null }], ['PATCH', '/settings', { relay: { hostedUrl: 'http://127.0.0.1:9' } }], ['PUT', '/settings/raw', { text: JSON.stringify({ ...file, account: { ...account, url: 'http://127.0.0.1:9' } }) }],
+        ['DELETE', `/account/devices/${own2.id}`], ['POST', '/account/followed', { keep: false }], ['POST', '/account/verify', { email: 'eve@example.com', code: '000000' }],
+      ]
+      const letIn = async () => (await dock.api('/remote')).access.devices.map((d) => [d.name, d.allowed])
+      const state = async () => JSON.stringify([(await devices(dock)).map((d) => [d.name, !!d.fresh]), await letIn(), (await dock.api('/relay')).url, await signedIn(dock), JSON.parse(fs.readFileSync(path.join(dock.data, 'config.json'), 'utf8')).account])
+      const was = await state()
+      const byKey = []
+      for (const [m, u, body] of ways) byKey.push([m, u, await tried(dock.api(u, body, m))])
+      ok(byKey.every(([, , r]) => r.status === 403 && r.code === 'person') && codes(dock).length === n0 && await state() === was, 'signed in, with a phone kept: a program with the key does none of what cuts it off', byKey)
+      const byCookie = []
+      for (const [m, u, body] of ways) { const r = await withCookie(dock, cookie, u, body, m); byCookie.push([m, u, r.status, r.json?.code]) }
+      ok(byCookie.every(([, , status, code]) => status === 403 && code === 'terminalCode') && await state() === was, 'nor with the page\'s cookie it makes itself: each wants the code from the terminal, and nothing changed', byCookie)
+      // Asked for without end, by a program with that cookie: the same thing spelled each way an address may be,
+      // devices there aren't, the very thing you ask for. Yours comes at once, and works.
+      const shown0 = codes(dock).length
+      for (let i = 0; i < 24; i++) for (const [u, m] of [[`/account/${'signout'.replace(/./g, (c, j) => ((i >> (j % 5)) & 1 ? c.toUpperCase() : c))}`, 'POST'], [`/account/devices/made-up-${i}`, 'DELETE'], [`/relay/devices/${tablet.deviceId}`, 'DELETE']]) await withCookie(dock, cookie, u, m === 'POST' ? {} : undefined, m)
+      const t0 = Date.now()
+      const lost = await withCookie(dock, cookie, `/relay/devices/${tablet.deviceId}`, undefined, 'DELETE')
+      const typed = await withCookie(dock, cookie, '/terminal-code', { code: codes(dock, 'remove Tablet').at(-1), ask: lost.json?.ask })
+      ok(lost.json?.code === 'terminalCode' && typed.status === 200 && !!typed.json?.pass && Date.now() - t0 < 3000 && codes(dock).length - shown0 <= 3, 'a program asking for codes without end keeps yours from nobody: it comes at once', { lost, typed: typed.status, shown: codes(dock).length - shown0 })
+      // Which Devices May Connect there: out, and back in, by you, with the code each time.
+      const may = async () => (await tablet.request('GET', '/api/fleet')).status
+      const shut = [await withCode(dock, '/remote/devices', { id: tablet.deviceId, allowed: false }), await may()]
+      const back0 = [await tried(dock.api('/remote/devices', { id: tablet.deviceId, allowed: true })), (await withCookie(dock, cookie, '/remote/devices', { id: tablet.deviceId, allowed: true })).json?.code, await may()]
+      const back = [await withCode(dock, '/remote/devices', { id: tablet.deviceId, allowed: true }), await may()]
+      ok(shut[0].asked.json?.code === 'terminalCode' && shut[0].yes.status === 200 && shut[1] === 403 && back0[0].code === 'person' && back0[1] === 'terminalCode' && back0[2] === 403 && back[0].yes.status === 200 && back[1] === 200, 'a phone shut out in Which Devices May Connect there is let back in by you, with the code: not by a program', { shut, back0, back })
+      const itself = await theirs.request('POST', '/api/account/signout', {})
+      ok(itself.status === 403 && await signedIn(dock), 'nor does a phone it paired itself', itself)
+      const asked = await withCookie(dock, cookie, '/account/signout', {})
+      const { json: { pass } } = await withCookie(dock, cookie, '/terminal-code', { code: codes(dock, 'sign this computer out').at(-1), ask: asked.json?.ask })
+      const other = await withCookie(dock, cookie, '/account', { email: 'dana@example.com' }, 'DELETE', pass)
+      const yes = await withCookie(dock, cookie, '/account/signout', {}, 'POST', pass)
+      ok(asked.status === 403 && asked.json?.code === 'terminalCode' && /^Only you can sign this computer out of your Bold Bridge account\. Type the code/.test(asked.json.error) && other.status === 403 && yes.status === 200 && !(await signedIn(dock)), 'its own page can, with the code from the terminal, good for that alone', { asked, other, yes })
     } finally { acc.stop() }
   })
 } catch (e) { ok(false, `the suite stopped: ${e.stack}`) } finally {

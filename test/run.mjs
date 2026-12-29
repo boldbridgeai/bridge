@@ -117,6 +117,7 @@ const SUITES = [
   { name: 'meetings-ui', build: 'dist', browser: true, covers: [/^src\/components\/meetings\//, /^src\/components\/(Rail|Icon|FileExtras|layout)\.jsx$/, /^src\/(api|App|appearance)\.jsx?$/, /^server\/(meetings|meetwork|calendar|calls|index)\.js$/] },
   { name: 'meetings-screen', build: 'dist', browser: true, covers: [/^src\/components\/meetings\//, /^src\/(api|App)\.jsx?$/, /^server\/(meetings|calls|index)\.js$/] },
   { name: 'meetings-edges', build: 'dist', browser: true, covers: [/^src\/components\/meetings\/(recording|Meetings|merge|notesaver)\.jsx?$/, /^src\/components\/meetings\/meetings\.css$/, /^src\/api\.js$/, /^server\/(meetings|speech)\.js$/, /^shared\/notesmerge\.js$/] },
+  { name: 'undo', build: 'dist', browser: true, minutes: 6, covers: [/^server\/(trash|meetings|meetvideo|meetsmart|index)\.js$/, /^src\/(undo\.js|settled\.(jsx|css))$/, /^src\/components\/trash\//, /^src\/components\/meetings\/(undoing|actions|bulk|merge|Meetings|RailMeetings|player|context)\.jsx?$/, /^src\/components\/(Settings|Palette)\.jsx$/, /^test\/stand-ins\/clock\.mjs$/] },
   { name: 'scroll-ui', build: 'dist', browser: true, covers: [/^src\/styles\.css$/, /^src\/scrolling\.js$/, /^src\/main\.jsx$/, /^src\/components\/meetings\/meetings\.css$/] },
   { name: 'rail-ui', build: 'dist', browser: true, covers: [/^src\/components\/(Rail|Palette|Tour|Console)\.jsx$/, /^src\/components\/meetings\/(RailMeetings|bulk)\.jsx$/, /^src\/App\.jsx$/, /^src\/styles\.css$/, /^server\/(meetings|threads)\.js$/] },
   // Look and feel your way: an accent of any color, a wallpaper behind the frame, theme files and the
@@ -230,6 +231,8 @@ const SUITES = [
   // columns); then drag, resize, the keyboard, hide and add in the app, packed densely, at five widths,
   // kept per computer and per phone; and the sidebar's pins.
   { name: 'quick-open', build: 'dist', browser: true, covers: [/^src\/components\/(Rail|TabStrip|Board|Home|NewAgent|Console)\.jsx$/, /^src\/(App\.jsx|finder\.js|styles\.css)$/, /^server\/queue\.js$/] },
+  { name: 'git-cost', build: 'dist', browser: true, minutes: 3, covers: [/^server\/(places|gitsafe|perf)\.js$/, /^src\/folders\.js$/, /^src\/components\/(Rail|Console|ShellTab|Files)\.jsx$/] },
+  { name: 'right-side', build: 'dist', browser: true, minutes: 4, covers: [/^src\/components\/(Beside|Console|ShellTab|Dock|Agenda|Files|Tour|NeedsHome)\.jsx$/, /^src\/components\/(room|besideStore|today)\.js$/, /^src\/components\/beside\.css$/, /^src\/App\.jsx$/, /^server\/places\.js$/] },
   { name: 'fewer-buttons', build: 'dist', browser: true, covers: [/^src\/screenActions\.js$/, /^src\/components\/(Console|Composer|Board|Palette|NeedsHome|Rail)\.jsx$/, /^src\/components\/meetings\/(Meetings|TranscribeFiles)\.jsx$/, /^src\/components\/(needshome|meetings\/meetings)\.css$/, /^src\/App\.jsx$/, /^src\/styles\.css$/] },
   { name: 'home-tiles', build: 'dist', browser: true, minutes: 6, covers: [/^shared\/homelayout\.js$/, /^server\/(home|index)\.js$/, /^src\/components\/tiles\/(Grid|tiles|parts)\.jsx?$/, /^src\/components\/tiles\/home\.css$/, /^src\/components\/(NeedsHome|Rail|Home)\.jsx$/, /^src\/App\.jsx$/] },
   // Widgets you make (shared/widgets.js, server/widgets.js, tiles/Widgets.jsx): the schema fuzzed, made

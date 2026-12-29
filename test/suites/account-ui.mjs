@@ -73,7 +73,7 @@ try {
   ok(!(await pp.p.locator('.st-nav-item', { hasText: 'Account' }).count()) && (await plain.api('/account')).available === false && !(await plain.api('/config')).accounts, 'with no accounts service, Settings has no Account section, and nothing about accounts shows', await pp.p.locator('.st-nav').innerText())
   await pp.p.locator('.st-nav-item', { hasText: 'Back Up & Move' }).click()
   const backup = await pp.p.locator('.modal.settings [data-setting="backup"]').first().waitFor({ timeout: 10000 }).then(() => true, () => false)
-  ok(backup && !(await tabsOf(pp.p)).length && (await pp.p.locator('.st-head h3').innerText()) === 'Back Up & Move', 'and what would be Account & Backup is Back Up & Move, with no tabs (no Account tab)', { tabs: await tabsOf(pp.p), h3: await pp.p.locator('.st-head h3').innerText(), backup })
+  ok(backup && JSON.stringify(await tabsOf(pp.p)) === JSON.stringify(['Back Up & Move', 'Recently Deleted']) && (await pp.p.locator('.st-head h3').innerText()) === 'Back Up & Move', 'and what would be Account & Backup is Back Up & Move, with Recently Deleted beside it (no Account tab)', { tabs: await tabsOf(pp.p), h3: await pp.p.locator('.st-head h3').innerText(), backup })
   await pp.p.locator('.st-nav-item', { hasText: DEV }).click()
   ok(JSON.stringify(await tabsOf(pp.p)) === JSON.stringify(['Phone', 'Computers', 'Remote Access', 'Share Links', 'Pass It']) && (await pp.p.locator('.st-head h3').innerText()) === DEV, 'and Devices & Access has Phone, Computers, Remote Access, Share Links and Pass It', await tabsOf(pp.p))
   await pp.ctx.close()
@@ -87,6 +87,7 @@ try {
   await until(async () => (await studio.api('/relay')).online && (await desk.api('/relay')).online, 20000)
   await desk.you('/machines', { link: (await studio.api('/relay/pair', {})).pairing.link })
   ok(!!(await until(async () => (await studio.api('/machines')).machines.find((m) => m.name === 'Desk')?.online && (await desk.api('/machines')).machines.find((m) => m.name === 'Studio')?.online, 30000)), 'Studio and Desk are linked, each reaching the other')
+  await studio.you(`/relay/devices/${(await studio.api('/relay')).devices.find((d) => d.name === 'Desk').id}/keep`, {})
   // (No service worker: in WebKit what a page asks for once one has it skips the test's routes.)
   const s = await page(b, studio.url, { mode: 'light', theme: 'sky', before: noServiceWorker, window: studio.windowSecret })
   pages.push(s)
@@ -139,7 +140,7 @@ try {
 
   // ---------- Account & Backup, beside Devices & Access and Notifications ----------
   const navs = (await s.p.locator('.st-nav-item > span:not(.st-chip):not(.gi)').allInnerTexts()).map((x) => x.trim())
-  ok(navs.includes(ACCT) && navs.includes(DEV) && navs.includes('Notifications') && !navs.includes('Account') && !navs.includes('Back Up & Move') && !navs.includes('Account & Devices') && JSON.stringify(await tabsOf(s.p)) === JSON.stringify(['Account', 'Back Up & Move']) && (await s.p.locator('.st-head h3').innerText()) === ACCT, 'with accounts, Account is a tab of Account & Backup, with Back Up & Move, beside Devices & Access and Notifications', { navs, tabs: await tabsOf(s.p) })
+  ok(navs.includes(ACCT) && navs.includes(DEV) && navs.includes('Notifications') && !navs.includes('Account') && !navs.includes('Back Up & Move') && !navs.includes('Account & Devices') && JSON.stringify(await tabsOf(s.p)) === JSON.stringify(['Account', 'Back Up & Move', 'Recently Deleted']) && (await s.p.locator('.st-head h3').innerText()) === ACCT, 'with accounts, Account is a tab of Account & Backup, with Back Up & Move and Recently Deleted, beside Devices & Access and Notifications', { navs, tabs: await tabsOf(s.p) })
   const missedDesk = await lands(s.p, WAYS)
   ok(!missedDesk.length, 'every way in that went to Account or Devices (and each setting in them) lands on its place: Account & Backup, Devices & Access or Notifications', missedDesk)
   // From outside Settings too, and ⌘K: Delete account under the Account tab's Advanced.
@@ -258,9 +259,9 @@ try {
   const faults = await phoneFaults(ph.p, '.st-scroll')
   ok(!Object.keys(faults).length, 'on a phone: nothing past its edge or sideways, every button a whole 40 px target', faults)
   ok((await ph.p.locator('.st-bar h3').innerText()) === ACCT && await ph.p.locator('.st-back').count() === 1, 'under ‹ Settings and its name, Account & Backup', await ph.p.locator('.st-bar h3').innerText())
-  // Its two tabs across the top, each a whole 40 px target within the screen.
+  // Its three tabs across the top, each a whole 40 px target within the screen.
   const tabFit = await ph.p.evaluate(() => [...document.querySelectorAll('.modal.settings.phone .st-tabs [role="tab"]')].map((e) => { const r = e.getBoundingClientRect(); return { name: e.innerText.trim(), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth + 0.5, whole: e.scrollWidth <= e.clientWidth + 1 } }))
-  ok(tabFit.map((x) => x.name).join('|') === 'Account|Back Up & Move' && tabFit.every((x) => x.h >= 40 && x.inside && x.whole), 'on a phone, its two tabs are across the top, each a whole 40 px target, none cut off', tabFit)
+  ok(tabFit.map((x) => x.name).join('|') === 'Account|Back Up & Move|Recently Deleted' && tabFit.every((x) => x.h >= 40 && x.inside && x.whole), 'on a phone, its three tabs are across the top, each a whole 40 px target, none cut off', tabFit)
   await shot(ph.p, `${tag}account-phone-dark`)
   const missedPhone = await lands(ph.p, WAYS)
   ok(!missedPhone.length, 'on a phone too, every way in lands on its place, with ‹ Settings', missedPhone)
@@ -319,7 +320,7 @@ try {
     await sleep(500)
     await shot(x.p, `${tag}account-code-${mode}-${width}`)
     if (width < 700) {
-      await line.locator('input').fill([...dock.log().matchAll(/type this code there: (\d{4} \d{4})/g)].at(-1)[1])
+      await line.locator('input').fill([...dock.log().matchAll(/type this code there: (\w{4} \w{4})/g)].at(-1)[1])
       await line.getByRole('button', { name: 'Go on' }).click()
       ok(!!(await until(async () => !(await dock.api('/account')).signedIn, 10000)) && !(await line.count()), 'the code typed: deleted, by itself')
     }

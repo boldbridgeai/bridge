@@ -96,7 +96,7 @@ try {
     kits.push(kit)
     await useModel(kit)
     const tab = asPerson(kit, { cookieOnly: true })
-    const codes = () => [...kit.log().matchAll(/type this code there: (\d{4} \d{4})/g)].map((m) => m[1])
+    const codes = () => [...kit.log().matchAll(/type this code there: (\w{4} \w{4})/g)].map((m) => m[1])
     const id = await draftOn(kit, 'Atlas')
     const rev = (await kit.api(`/bots/${id}/assist`)).rev
     const prog = await tried(kit.api(`/bots/${id}/create`, { rev }))
@@ -110,12 +110,12 @@ try {
     ok(!(await kit.api('/bots')).bots.find((x) => x.id === id && !x.draft), 'and nothing made yet')
     await sleep(400)
     await shot(p, `${tag}in-a-tab-code-light-1280`)
-    const wrong = codes()[0] === '1234 5678' ? '8765 4321' : '1234 5678'
+    const wrong = 'WRNG 2222'
     await line.locator('input').fill(wrong)
     await line.getByRole('button', { name: 'Go on' }).click()
     ok(!!(await until(async () => /isn't the code shown/.test(await line.innerText()), 5000)) && (await kit.api(`/bots/${id}`)).draft, 'a wrong one: said, and nothing made')
     ok((await tried(kit.api('/terminal-code', { code: codes()[0] }))).status === 403, 'a program can\'t type it')
-    await line.locator('input').fill(codes()[0])
+    await line.locator('input').fill(codes()[0].toLowerCase())
     await line.getByRole('button', { name: 'Go on' }).click()
     ok(!!(await until(async () => !(await kit.api(`/bots/${id}`)).draft, 15000)) && !(await line.count()), 'the right one: made, by itself, and the line goes', await kit.api(`/bots/${id}`).then((x) => x.draft))
     // The same page again: not asked for a while.
@@ -125,27 +125,26 @@ try {
     ok(codes().length === n + 1, 'which is a new one', codes().length)
     ok(!errors.length, 'no page errors', errors)
     await ctx.close()
-    // Each who asks has five tries of their own, and what they're given is for what they asked.
+    // Whoever asks is shown the same code, no try of a program's uses it up, and what it gives is for what was asked.
     const NOTHING = { appToken: '', botToken: '' } // (refused by itself, once it's let in)
     const from = (to, body, pass) => rawFetch(`${kit.url}/api${to}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: `${kit.cookie.name}=${kit.cookie.value}`, ...(pass ? { 'x-bridge-code': pass } : {}) }, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json().catch(() => ({})); return { status: r.status, code: j.code, ask: j.ask } })
     const last = codes().at(-1).replace(' ', '')
-    const bad = last === '11111111' ? '22222222' : '11111111'
+    const bad = '22222222'
     const theirs = await from(`/bots/${id}/tokens`, NOTHING)
     const yours = await from(`/bots/${id}/tokens`, NOTHING)
-    ok(theirs.ask && yours.ask && theirs.ask !== yours.ask && codes().length === n + 1, 'asked for twice: one code, and each has its own go at it', { theirs, yours, shown: codes().length - n })
+    ok(theirs.ask && yours.ask && codes().length === n + 1, 'asked for twice: one code', { theirs, yours, shown: codes().length - n })
     const tries = []
-    for (let i = 0; i < 5; i++) tries.push(await tried(tab('/terminal-code', { code: bad, ask: theirs.ask })))
-    const after = await tried(tab('/terminal-code', { code: last, ask: theirs.ask }))
-    ok(tries.every((r) => r.status === 400) && after.status === 409 && after.code === 'codeOver', 'five wrong ones: over for whoever typed them, the right one too', { tries: tries.map((r) => r.code), after })
+    for (let i = 0; i < 20; i++) tries.push(await tried(tab('/terminal-code', { code: bad, ask: theirs.ask })))
+    ok(tries.every((r) => r.status === 400 && r.code === 'codeWrong'), 'twenty wrong ones: each said to be', tries.map((r) => r.code))
     ok((await tried(tab('/terminal-code', { code: last }))).status === 409, 'and the code by itself, from who wasn\'t asked for it, is nothing')
     const pass = (await tried(tab('/terminal-code', { code: last, ask: yours.ask }))).r?.pass
-    ok(!!pass, 'yours still works', pass)
+    ok(!!pass, 'and yours still works', pass)
     const spare = await draftOn(kit, 'Ledger')
     const beacon = (await kit.api('/bots', { name: 'Beacon', description: 'Prices' })).id
     const uses = { it: await from(`/bots/${id}/tokens`, NOTHING, pass), other: await from(`/bots/${beacon}/tokens`, NOTHING, pass), else: await from(`/bots/${spare}/create`, { rev: 1 }, pass), again: (await tried(tab('/terminal-code', { code: last, ask: yours.ask }))).status }
     ok(uses.it.code !== 'terminalCode' && uses.other.code === 'terminalCode' && uses.else.code === 'terminalCode' && uses.again === 409, 'for that bot\'s tokens, and nothing else; the code is good once', uses)
     const shown = kit.log()
-    ok(/asks to set its tokens \(Atlas\)/.test(shown) && /asks to make a bot from its draft \(Ledger\)/.test(shown) && /for that and nothing else/.test(shown), 'the terminal says what for, and which bot')
+    ok(/is asked, on its page or with bridge-ai in a terminal, to set its tokens \(Atlas\)\./.test(shown) && / to make a bot from its draft \(Ledger\)\./.test(shown) && /for that and nothing else/.test(shown), 'the terminal says what for, and which bot')
     for (const [mode, width] of [['dark', 1280], ['light', 390], ['dark', 390], ['light', 320]]) {
       const other = await draftOn(kit, `Tally ${width}`)
       const x = await page(b, kit.url, { mode, theme: 'sky', width, height: width < 700 ? 780 : 860 })
@@ -160,14 +159,16 @@ try {
       ok(!!(await until(async () => !(await l.count()), 4000)) && /Type the code/.test(await x.p.locator('.bc').innerText()), `${mode}, ${width} px: Not now: gone, and the chat says why it isn't made`)
       await x.ctx.close()
     }
-    // (No more than a few at once, however many are asked for: those shown stay good.)
+    // A program asking over and over, by bots there aren't and an address spelled another way, uses up nothing.
+    const at = codes().length
     const flood = []
-    for (let i = 0; i < 8; i++) flood.push((await from(`/bots/${await draftOn(kit, `Filler ${i}`)}/create`, { rev: 1 })).code)
-    ok(flood.includes('codeBusy') && codes().length <= n + 10, 'asked for many at once: the rest are told to wait', { flood, shown: codes().length })
+    for (let i = 0; i < 30; i++) flood.push((await from(i % 2 ? `/bots/made-up-${i}/tokens` : `/bots/${beacon}/${'tokens'.replace(/./g, (c, j) => ((i >> (j % 5)) & 1 ? c.toUpperCase() : c))}`, NOTHING)).code)
+    const mine = await from(`/bots/${await draftOn(kit, 'Yours')}/create`, { rev: 1 })
+    ok(codes().length <= at + 3 && mine.code === 'terminalCode' && !!(await tried(tab('/terminal-code', { code: codes().at(-1), ask: mine.ask }))).r?.pass, 'a program that asks for many, over and over: a code or two, and yours comes at once', { flood, shown: codes().length - at, mine })
   })
 
   await part('no app and no terminal', async () => {
-    const kit = await startKit('in-a-tab-none', { config: { trials: { 'slack-bot': true } } })
+    const kit = await startKit('in-a-tab-none', { config: { trials: { 'slack-bot': true } }, env: { BRIDGE_TEST_TERMINAL: '' } })
     kits.push(kit)
     await kit.api('/setup', { name: 'Tester' })
     const x = await kit.api('/bots', { name: 'Atlas' })

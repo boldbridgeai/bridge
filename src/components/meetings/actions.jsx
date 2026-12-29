@@ -6,6 +6,7 @@ import { Dialog, FixWord, TranscribeAgain, openMemory } from './tools.jsx'
 import { exportAndSay } from './exporting.js'
 import { canShareOut } from '../../share/out.js'
 import { ExportDialog, MergePick, ShareMeeting } from '../../lazy.jsx'
+import { didArchive, didDelete, didFolder, didMerge, didRenameFolder } from './undoing.js'
 import { t } from '../../i18n/index.js'
 
 // What can be done to a meeting from a list (right-click a meeting in the sidebar or on the
@@ -13,10 +14,9 @@ import { t } from '../../i18n/index.js'
 // with it, as a zip with everything or one document), save it (as Markdown, or as one file to share,
 // Word or PDF: exporting.js), fix a word, transcribe it again, merge it with another (merge.jsx), put it in a
 // folder, archive it, delete it.
-// Deleting asks first, and offers the archive instead.
+// Deleting asks first, and offers the archive instead. What can be taken back (deleted, archived, moved,
+// merged) is said in the note with Undo, and ⌘Z takes it back (undoing.js).
 
-const deleted = (n) => (n === 1 ? t('Deleted {n} meeting.', { n }) : t('Deleted {n} meetings.', { n }))
-const archivedN = (n) => (n === 1 ? t('Archived {n} meeting.', { n }) : t('Archived {n} meetings.', { n }))
 const live = (x) => x.status === 'recording' || x.status === 'paused'
 const tilde = (p) => String(p || '').replace(/^\/Users\/[^/]+/, '~')
 // The folders in use, by name.
@@ -37,6 +37,9 @@ export function useDeleteWhere() {
   const { data } = usePoll('/meetings', 60_000)
   return data?.canDelete === false ? { computer: data.computer || t('your computer'), keep: !!data.keepFirst } : null
 }
+// How many days what's deleted is kept in Recently Deleted (server/trash.js). None: a Bridge AI from
+// before it (another of your computers, not updated yet), where deleting is for good, and it says so.
+export const useKeepDays = () => usePoll('/meetings', 60_000).data?.keepDays || null
 // That, said: for what ('meetings', 'separate' or 'video').
 export function DeleteWhere({ where, what = 'meetings' }) {
   if (!where) return null
@@ -49,12 +52,14 @@ export function DeleteWhere({ where, what = 'meetings' }) {
   return <p className="small mt-delete-where" role="note"><Icon name="lock" size={12} /> <span>{said}</span></p>
 }
 
-// Delete one meeting or several, after saying what goes. Archive instead keeps them, out of the way.
+// Delete one meeting or several, after saying what goes, and that it's kept in Recently Deleted.
+// Archive instead keeps them, out of the way.
 // Where deleting isn't done (useDeleteWhere), it says where it is instead of a Delete.
 export function ConfirmDelete({ items, onClose, onDone }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const where = useDeleteWhere()
+  const days = useKeepDays()
   const n = items.length
   const one = n === 1 ? items[0] : null
   // The title in bold, where the language puts it.
@@ -69,6 +74,7 @@ export function ConfirmDelete({ items, onClose, onDone }) {
       const r = await api('/meetings/bulk', { method: 'POST', body: { ids: items.map((x) => x.id), action } })
       if (!r.done.length) throw new Error(r.failed[0]?.error || t("Couldn't"))
       refetch('/meetings')
+      if (action === 'delete') didDelete(items, r); else didArchive(items, r, true)
       onDone?.(action, r)
       onClose()
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
@@ -76,7 +82,7 @@ export function ConfirmDelete({ items, onClose, onDone }) {
   return (
     <Dialog title={whole ? t('Separate this combined meeting?') : one ? t('Delete this meeting?') : t('Delete {n} meetings?', { n })} onClose={onClose}>
       <div className="mt-fix mt-confirm">
-        <p>{whole ? <>{apart[0]}<b>{whole.title}</b>{apart[1]}</> : one ? <>{goes[0]}<b>{one.title}</b>{goes[1]}</> : t('{n} meetings go, with their recordings, transcripts, notes and summaries.', { n })} {t("This can't be undone.")}</p>
+        <p>{whole ? <>{apart[0]}<b>{whole.title}</b>{apart[1]}</> : one ? <>{goes[0]}<b>{one.title}</b>{goes[1]}</> : t('{n} meetings go, with their recordings, transcripts, notes and summaries.', { n })} {!days ? t("This can't be undone.") : one ? t('It stays in Recently Deleted for {n} days, where you can restore it.', { n: days }) : t('They stay in Recently Deleted for {n} days, where you can restore them.', { n: days })}</p>
         {!one && wholes > 0 && <p className="muted small">{t('A combined meeting among them is separated: the meetings in it stay, unless you picked them too.')}</p>}
         {one?.partOf && <p className="muted small">{t("It's taken out of the combined meeting it's part of.")}</p>}
         <p className="muted small">{t('Notes you saved to your notes folder stay.')} {one ? t('Archiving keeps it instead: out of the list and out of search, and back whenever you like.') : t('Archiving keeps them instead: out of the list and out of search, and back whenever you like.')}</p>
@@ -105,7 +111,8 @@ export function FolderPick({ items, folders, onClose, onDone, fresh = false, nam
       const r = await api('/meetings/bulk', { method: 'POST', body: { ids: items.map((x) => x.id), action: 'folder', folder } })
       if (!r.done.length) throw new Error(r.failed[0]?.error || t("Couldn't"))
       refetch('/meetings')
-      onDone?.(folder ? t('In {folder}.', { folder }) : t('Out of its folder.'))
+      didFolder(items, r, folder)
+      onDone?.()
       onClose()
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
@@ -136,7 +143,8 @@ export function FolderPick({ items, folders, onClose, onDone, fresh = false, nam
 }
 
 // A folder renamed: every meeting in it, archived ones too (meetings.js renameFolder). onDone(name).
-export function FolderRename({ folder, onClose, onDone }) {
+// list: every meeting, for Undo.
+export function FolderRename({ folder, list, onClose, onDone }) {
   const [name, setName] = useState(folder)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -145,7 +153,7 @@ export function FolderRename({ folder, onClose, onDone }) {
     const to = name.trim()
     if (!to || to === folder) { onClose(); return }
     setBusy(true); setErr(null)
-    try { await api('/meetings/folders/rename', { method: 'POST', body: { from: folder, to } }); refetch('/meetings'); onDone?.(to); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
+    try { await api('/meetings/folders/rename', { method: 'POST', body: { from: folder, to } }); refetch('/meetings'); didRenameFolder(list, folder, to); onDone?.(to); onClose() } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   return (
     <Dialog title={t('Rename "{folder}"', { folder })} onClose={onClose}>
@@ -200,8 +208,8 @@ export function useMeetingMenu({ list, onOpen, onGone, selection = null }) {
     'sep',
     { icon: 'folder', label: m.folder ? t('Move to another folder…') : t('Move to a folder…'), run: () => setDialog({ kind: 'folder', items: [m] }) },
     !live(m) && (m.archived
-      ? { icon: 'archive', label: t('Unarchive'), run: () => run(async () => { await api(`/meetings/${id(m)}`, { method: 'PATCH', body: { archived: false } }); refetch('/meetings'); say(t('{title} is back in the list.', { title: m.title })) }) }
-      : { icon: 'archive', label: t('Archive'), run: () => run(async () => { await api(`/meetings/${id(m)}`, { method: 'PATCH', body: { archived: true } }); refetch('/meetings'); say(t("Archived {title}. It's under Archived, and left out of search.", { title: m.title })) }) }),
+      ? { icon: 'archive', label: t('Unarchive'), run: () => run(async () => { await api(`/meetings/${id(m)}`, { method: 'PATCH', body: { archived: false } }); refetch('/meetings'); didArchive([m], { done: [m.id] }, false) }) }
+      : { icon: 'archive', label: t('Archive'), run: () => run(async () => { await api(`/meetings/${id(m)}`, { method: 'PATCH', body: { archived: true } }); refetch('/meetings'); didArchive([m], { done: [m.id] }, true) }) }),
     !live(m) && (m.parts
       ? { icon: 'split', label: t('Separate…'), danger: true, run: () => setDialog({ kind: 'delete', items: [m] }) }
       : { icon: 'trash', label: t('Delete meeting…'), danger: true, run: () => setDialog({ kind: 'delete', items: [m] }) }),
@@ -216,9 +224,9 @@ export function useMeetingMenu({ list, onOpen, onGone, selection = null }) {
       {dialog?.kind === 'share' && <ShareMeeting id={dialog.items[0].id} title={dialog.items[0].title} onClose={shut} />}
       {dialog?.kind === 'fix' && <FixWord id={dialog.items[0].id} onClose={shut} onDone={(text) => { say(text); refetch('/meetings') }} />}
       {dialog?.kind === 'again' && <TranscribeAgain ids={dialog.items.map((x) => x.id)} onClose={shut} onDone={say} />}
-      {dialog?.kind === 'folder' && <FolderPick items={dialog.items} folders={foldersOf(list)} onClose={shut} onDone={say} />}
-      {dialog?.kind === 'merge' && <MergePick m={dialog.items[0]} list={list} onClose={shut} onDone={(r) => { say(t('Merged into {title}. Separate on its page puts them back as two, for 7 days.', { title: r.title })); onOpen(r.id) }} />}
-      {dialog?.kind === 'delete' && <ConfirmDelete items={dialog.items} onClose={shut} onDone={(action, r) => { if (action === 'delete') { onGone?.(r.done); say(dialog.items.length === 1 && dialog.items[0].parts ? t('Separated. Its meetings are as they were.') : deleted(r.done.length)) } else say(archivedN(r.done.length)) }} />}
+      {dialog?.kind === 'folder' && <FolderPick items={dialog.items} folders={foldersOf(list)} onClose={shut} />}
+      {dialog?.kind === 'merge' && <MergePick m={dialog.items[0]} list={list} onClose={shut} onDone={(r) => { didMerge(r); onOpen(r.id) }} />}
+      {dialog?.kind === 'delete' && <ConfirmDelete items={dialog.items} onClose={shut} onDone={(action, r) => { if (action === 'delete') onGone?.(r.done) }} />}
     </>
   )
   return { open, node, msg, setDialog, clearMsg: () => setMsg(null) }

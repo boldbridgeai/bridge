@@ -94,9 +94,11 @@ export function NeedsModel({ what, className = '' }) {
 const kept = new Map()
 let asked = 0
 
+export const askedAlready = (path) => (kept.get(path) || []).length > 0
+
 // path: where to ask (/meetings/<id>/ask or /meetings/ask), body: what else to send (the picked
 // ids). suggestions: questions to tap before anything's been asked.
-export function AskPanel({ path, body, placeholder, suggestions = [], onOpen, className = '' }) {
+export function AskPanel({ path, body, placeholder, suggestions = [], onOpen, className = '', autoFocus = false }) {
   const [q, setQ] = useState('')
   const [answers, show] = useState(() => kept.get(path) || [])
   const here = useRef(true)
@@ -119,7 +121,7 @@ export function AskPanel({ path, body, placeholder, suggestions = [], onOpen, cl
       {answers.map((a) => <Answer key={a.key} a={a} onOpen={onOpen} />)}
       <form onSubmit={(e) => { e.preventDefault(); ask(q) }} className="mt-askbox">
         <Icon name="wand" size={14} className="mt-ask-wand" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus} />
         <button type="submit" className="ghost-btn" disabled={!q.trim()} aria-label={t('Ask')}><Icon name="send" size={14} /></button>
       </form>
       {!answers.length && suggestions.length > 0 && (

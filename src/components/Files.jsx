@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import StoodIn from '../stoodin.jsx'
 import { createPortal } from 'react-dom'
 import hljs from 'highlight.js/lib/core'
@@ -24,8 +24,10 @@ import Icon from './Icon.jsx'
 import CopyButton from './CopyButton.jsx'
 import { copyText } from '../copy.js'
 import { Handle, usePersisted, useWidth } from './layout.jsx'
+import { BesideHead } from './Beside.jsx'
 import { api, usePoll, BASE, machineId } from '../api.js'
 import { useFrameUrl } from '../frameurl.js'
+import { noteFolder } from '../folders.js'
 import PermissionFix, { InstallFix, protectedFolder } from './PermissionFix.jsx'
 import { OfficeView, Menu, menuItems, NameDialog, fileOp, onComputer } from './FileExtras.jsx'
 import { useTools, toolsMenuItems, shareSelection, dropSelection } from './tools/toolsapi.js'
@@ -527,6 +529,8 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
   // Phones and narrow panes: one column. The tree fills it; a file opens full width with a back button.
   const [boxRef, boxW] = useWidth()
   const narrow = boxW > 0 && boxW < 640
+  // Beside a chat (Beside.jsx) with a file open, its copies show under the file: the tree is out of sight.
+  const copiesHere = !!useContext(BesideHead) && narrow && !!selected
 
   const revealDirs = (p) => setExpanded((s) => {
     const n = new Set(s)
@@ -639,7 +643,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
     // (Studio had it already if it's there and Studio's to open: here, one looked for, or shown on purpose.)
     open(openPath.replace(/\/$/, ''), openPath.endsWith('/'), { here: true })
     onConsumed?.()
-  }, [openPath, pane]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [openPath, pane, placeId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onKey = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); setQuick(true) } }
     window.addEventListener('keydown', onKey)
@@ -669,7 +673,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
             <TreeNode key={e.path} pane={pane} entry={e} depth={0} selected={selected} onOpen={open} expanded={expanded} toggle={toggle} showHidden={showHidden} ver={ver} onMenu={onMenu} onDropIn={onDropIn} />
           ))}
         </div>
-        <TransferStrip />
+        {!copiesHere && <TransferStrip />}
         {toast && <div className="tree-toast" role="status">{toast}</div>}
         {automation && <div className="pad"><PermissionFix pane="automation" onCheck={() => setAutomation(false)}><p>{t('Moving to the Trash goes through Finder on this Mac, and macOS asks you to allow that once.')}</p></PermissionFix></div>}
       </aside>
@@ -696,6 +700,7 @@ export function FilesView({ agent, openPath, onConsumed, onMention }) {
               <p className="muted small mono">{cwd.replace(/^\/Users\/[^/]+/, '~')}</p>
             </div>
           )}
+        {copiesHere && <TransferStrip />}
       </section>
       {assist != null && (
         <div className="fa-dock">
@@ -778,7 +783,9 @@ function DiffView({ pane, filePath, onChanged, notes, onNote, onDrop }) {
   const [pick, setPick] = useState(null) // { a, b }: the lines you're commenting on
   const [text, setText] = useState('')
   // Hold the diff still while you write a comment, so the lines don't move under you.
-  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/diff?path=${enc(filePath)}`, 10000, { enabled: !pick })
+  const [every, setEvery] = useState(10000) // (longer where git is slow: server/files.js diffOf)
+  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/diff?path=${enc(filePath)}`, every, { enabled: !pick })
+  useEffect(() => { if (data) setEvery(data.every || 10000) }, [data])
   const [busy, setBusy] = useState(null)
   const [wrapRef, wrapW] = useWidth()
   // While you drag, the comment box waits: opening it under the first line would push the rest
@@ -984,13 +991,26 @@ export function PrDialog({ pane, branch, base: base0, uncommitted, onClose, onDo
   )
 }
 
+// A commit message being written, for each agent, kept while its Changes are closed (it opens and
+// closes beside the chat).
+const messages = new Map()
+
 export function ChangesView({ agent, onOpenFile, onSendReview }) {
-  const [message, setMessage] = useState('')
+  const [message, setMessageNow] = useState(() => messages.get(agent.paneId) || '')
+  const setMessage = (v) => { setMessageNow(v); if (v) messages.set(agent.paneId, v); else messages.delete(agent.paneId) }
   const [committing, setCommitting] = useState(false) // false, 'commit', 'commit+push' or 'push'
   const [note, setNote] = useState(null)
   const [prOpen, setPrOpen] = useState(false)
   const pane = agent.paneId
-  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/git`, 8000)
+  // (A folder that takes git long to read says how long to leave it: server/files.js changesOf.)
+  const [every, setEvery] = useState(8000)
+  const { data, error, refresh } = usePoll(`/agents/${enc(pane)}/git`, every)
+  useEffect(() => { if (data) setEvery(data.every || 8000) }, [data])
+  // The agent has just finished: what it changed, now.
+  const working = agent.status === 'working'
+  const wasWorking = useRef(working)
+  useEffect(() => { if (wasWorking.current && !working) refresh(); wasWorking.current = working }, [working, refresh])
+  useEffect(() => { noteFolder(agent.cwd, data) }, [agent.cwd, data])
   // The branch's pull request, when the remote is on GitHub and gh is installed. The server keeps
   // gh's answer a minute or more, so this stays cheap.
   const prs = usePoll(data?.repo && data.remote && !data.detached ? `/agents/${enc(pane)}/pr` : null, 60000)
@@ -1020,8 +1040,13 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
   const [sel, setSel] = useState(null)
   const [listW, setListW] = usePersisted('cc-changes-w', 280)
   const [boxRef, boxW] = useWidth()
-  const narrow = boxW > 0 && boxW < 640
+  // Beside a chat (Beside.jsx): the files over the one you're reading, and the branch in its title line.
+  const beside = useContext(BesideHead)
+  const stack = !!beside && (!boxW || boxW < 760)
+  const narrow = !stack && boxW > 0 && boxW < 640
   useEffect(() => { setSel(null) }, [pane])
+  // One that's no longer changed (committed or undone, here or by the agent) isn't left showing as new.
+  useEffect(() => { if (sel && data?.repo && !data.files.some((f) => f.path === sel)) setSel(null) }, [data, sel])
   useEffect(() => { if (!sel && !narrow && boxW && data?.files?.length) setSel(data.files[0].path) }, [data, sel, narrow, boxW])
   if (error) return <div className="viewer-empty"><p>{error}</p></div>
   if (!data) return <div className="pad"><div className="skeleton-rows"><div /><div /></div></div>
@@ -1048,15 +1073,19 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
   // Pull requests go through GitHub's gh: offer to install it, or to sign it in.
   const ghFix = prs.data?.github && !prs.data.gh ? 'gh' : prs.data?.signIn || note?.code === 'pushAuth' ? 'gh-login' : null
   const fileNotes = (p) => notes.filter((c) => c.path === p)
+  const branchLine = (
+    <>
+      <span className="tree-root" title={data.branch}><Icon name="branch" size={13} /> <span className="cut">{data.branch}</span></span>
+      {(data.ahead > 0 || data.behind > 0) && <span className="muted small">↑{data.ahead} ↓{data.behind}</span>}
+      <span className="chg-count"><span className="plus">+{adds}</span> <span className="minus">−{dels}</span></span>
+    </>
+  )
   return (
     <div className="changes-view">
-      <div className={`files-view ${narrow ? 'narrow' : ''}`} ref={boxRef}>
-        <aside className="tree" style={narrow ? undefined : { width: listW }} hidden={narrow && !!sel}>
-          <div className="tree-head changes-head">
-            <span className="tree-root"><Icon name="branch" size={13} /> {data.branch}</span>
-            {(data.ahead > 0 || data.behind > 0) && <span className="muted small">↑{data.ahead} ↓{data.behind}</span>}
-            <span className="chg-count"><span className="plus">+{adds}</span> <span className="minus">−{dels}</span></span>
-          </div>
+      {beside?.el && createPortal(branchLine, beside.el)}
+      <div className={`files-view ${narrow ? 'narrow' : ''} ${stack ? 'stack' : ''}`} ref={boxRef}>
+        <aside className="tree" style={narrow || stack ? undefined : { width: listW }} hidden={narrow && !!sel}>
+          {!beside && <div className="tree-head changes-head">{branchLine}</div>}
           {pr && (
             <a className={`pr-strip pr-${String(pr.state).toLowerCase()}`} href={pr.url} target="_blank" rel="noreferrer" title={`${pr.title}\n${t('Open on GitHub')}`}>
               <b>#{pr.number}</b>
@@ -1117,13 +1146,13 @@ export function ChangesView({ agent, onOpenFile, onSendReview }) {
           )}
           {data.lastCommit && data.files.length > 0 && <div className="tree-foot muted small">HEAD {data.lastCommit.hash} · {data.lastCommit.when}</div>}
         </aside>
-        {!narrow && <Handle axis="x" size={listW} min={180} max={520} onSize={setListW} label={t('Resize changes list')} />}
+        {!narrow && !stack && <Handle axis="x" size={listW} min={180} max={520} onSize={setListW} label={t('Resize changes list')} />}
         <section className="viewer-wrap" hidden={narrow && !sel}>
           {sel ? (
             <div className="viewer">
               <div className="viewer-head">
                 {narrow && <button className="win-btn narrow-back" onClick={() => setSel(null)} aria-label={t('Back to changes')}><Icon name="chevron" size={15} className="flip" /></button>}
-                <div className="crumbs"><b>{sel}</b></div>
+                <div className="crumbs"><b className="cut" title={sel}>{sel}</b></div>
                 <div className="viewer-tools">
                   <button className="ghost-btn" onClick={() => onOpenFile(sel)}><Icon name="file" size={12} /> {t('Open file')}</button>
                 </div>

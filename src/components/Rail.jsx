@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import Icon, { StatusDot, NavIcon } from './Icon.jsx'
 import { usePersisted } from './layout.jsx'
 import { api, usePoll, fmtRelative, openInTerminal, cloudOnly } from '../api.js'
+import { useFolders, useFolderShown } from '../folders.js'
 import { CloudMark, linkOf, whereOf } from './cloudBits.jsx'
 import SessionSwitcher from './Sessions.jsx'
 import RailMeetings from './meetings/RailMeetings.jsx'
@@ -76,12 +77,17 @@ const rowName = (r) => (r.kind === 'agent' ? agentName(r.agent) : (r.tab.label &
 
 // own: it works on its own branch, in a worktree Bridge AI made.
 function GitBit({ g, own }) {
-  if (!g) return null
+  if (!g?.branch) return null
   return (
-    <span className={`git-bit ${own ? 'own' : ''}`} title={`${own ? `${t('Own branch, in its own folder:')} ` : ''}${g.branch}${g.dirty ? `, ${g.dirty === 1 ? t('{n} uncommitted change', { n: g.dirty }) : t('{n} uncommitted changes', { n: g.dirty })}` : `, ${t('clean')}`}`}>
+    <span className={`git-bit ${own ? 'own' : ''}`} title={`${own ? `${t('Own branch, in its own folder:')} ` : ''}${g.branch}${g.dirty ? `, ${g.dirty === 1 ? t('{n} uncommitted change', { n: g.dirty }) : t('{n} uncommitted changes', { n: g.dirty })}` : g.dirty === 0 ? `, ${t('clean')}` : g.skipped ? `, ${t('changes not read')}` : ''}`}>
       <Icon name="branch" size={10} /><span className="gb-name">{g.branch}</span>{g.dirty > 0 && <b>+{g.dirty}</b>}
     </span>
   )
+}
+// A folder's branch and changes, asked for while they're on screen (src/folders.js).
+function FolderLine({ r, className = 'tab-path', children }) {
+  const pane = r.kind === 'agent' ? r.agent.paneId : (r.tab?.panes.find((p) => !p.agent) || r.tab?.panes[0])?.paneId
+  return <span ref={useFolderShown(pane, rowCwd(r))} className={className}>{children}</span>
 }
 // What a close did with the worktrees of the agents in it (server: worktrees.tidy).
 // And how its Conductor archive script went (conductor.js), or why it didn't run.
@@ -153,7 +159,7 @@ function HoverCard({ row, rect, git, preview }) {
       {preview?.text && <p className="hc-preview">{plainOf(preview.text)}</p>}
       {a?.cloud
         ? <div className="hc-path"><Icon name="cloud" size={11} /> <span>{a.cloud.label}{whereOf(a.cloud) ? ` · ${whereOf(a.cloud)}` : ''}</span></div>
-        : <div className="hc-path"><Icon name="folder" size={11} /> <span>{tildePath(cwd)}</span></div>}
+        : <div className="hc-path"><Icon name="folder" size={11} /> <FolderLine r={row} className="">{tildePath(cwd)}</FolderLine></div>}
       {git && <div className="hc-path"><GitBit g={git} own={!!rowTree(row)} /></div>}
     </div>,
     document.body,
@@ -255,7 +261,6 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
   // A space's rows, less the chief's; a space that held only the chief's isn't listed.
   const rowsOf = (g) => g.rows.filter((r) => !isChiefRow(r))
   const listed = (g) => !g.rows.length || g.rows.some((r) => !isChiefRow(r))
-  const places = usePoll('/places', 15000, { quiet: 60000 })
   // A space's way into its project's memory (BR-299): its ⋯ always has Project Memory. The project is
   // the one of its agents' folders with something in it, else the one they're in (openSpaceMemory),
   // with nothing in it yet. (The list is told again as memory changes: api.js, event memory.)
@@ -269,9 +274,9 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
     openSpaceMemory(g.label, [...new Set(g.rows.map((r) => rowTree(r)?.repo || rowCwd(r)).filter(Boolean))]).catch((e) => setError({ message: t("Project Memory can't be opened: {why}", { why: e.message }) }))
   }
   const previews = usePoll('/previews', 10000, { enabled: collapsed })
-  const git = (cwd) => places.data?.[cwd] || null
+  const git = useFolders()
   // An agent on its own branch shows it from the start, before the folder's git status is in.
-  const gitOf = (r) => git(rowCwd(r)) || (rowTree(r) ? { branch: rowTree(r).branch, dirty: 0 } : null)
+  const gitOf = (r) => git(rowCwd(r)) || (rowTree(r) ? { branch: rowTree(r).branch } : null)
   // Longer notes (what a close kept, and why) stay up long enough to read.
   useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), Math.max(2500, flash.length * 60)); return () => clearTimeout(t) }, [flash])
 
@@ -677,7 +682,7 @@ export default function Rail({ fleet, live, collapsed, onToggle, selected, onOpe
                             : r.agent?.plainChat
                               ? <span className="tab-path"><span className="tp-dir">{r.agent.kind === 'chat' ? t('Chat, any model') : t('Chat with {name}', { name: r.agent.kindLabel || r.agent.kind })}</span></span>
                               : awayWord(r.agent || tab?.panes?.[0]) ? <span className="tab-path"><span className={`tp-dir ${(r.agent || tab.panes[0]).cantReopen || r.agent?.signIn ? 'tp-away' : ''}`}>{awayWord(r.agent || tab.panes[0])}</span></span>
-                              : <span className="tab-path"><span className="tp-dir">{rowTree(r) ? rowTree(r).repo.split(/[\\/]/).pop() : shortPath(cwd)}</span><GitBit g={gitOf(r)} own={!!rowTree(r)} /></span>}
+                              : <FolderLine r={r}><span className="tp-dir">{rowTree(r) ? rowTree(r).repo.split(/[\\/]/).pop() : shortPath(cwd)}</span><GitBit g={gitOf(r)} own={!!rowTree(r)} /></FolderLine>}
                         </span>
                       </button>
                       <button className="tab-act" onClick={() => setMenu(menu === r.id ? null : r.id)} aria-label={t('{name} actions', { name: rowName(r) })} title={t('More')}><Icon name="more" size={13} /></button>

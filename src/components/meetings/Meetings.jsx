@@ -10,14 +10,17 @@ import { usePersisted, Handle, PaneHeader, NextStep, useMedia, store } from '../
 import { useMeetings, clock, length, ScreenButton, ScreenWhy, SectionButton, openMeeting, takeAt, useBars, useElapsed, strainWords, Tick } from './recording.jsx'
 import { openToKeep } from '../memory/open.js'
 import { byDay, day, timeOf, useSelection, BulkBar } from './bulk.jsx'
-import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, FolderRename, chiefSaid } from './actions.jsx'
+import { useMeetingMenu, foldersOf, ConfirmDelete, FolderPick, FolderRename, chiefSaid, useKeepDays } from './actions.jsx'
+import { didArchive, didMerge, didPart, takeOut as takenOut } from './undoing.js'
+import RecentlyDeleted, { MEETING_KINDS } from '../trash/RecentlyDeleted.jsx'
+import { openDeleted, peekDeleted, takeDeleted } from '../trash/kept.js'
 import { exportAndSay, saveTranscript, freshen } from './exporting.js'
 import ShareMeeting from './share.jsx'
 import ExportDialog from './exportall.jsx'
 import { canShareOut } from '../../share/out.js'
 import { useMeeting } from './meetingpoll.js'
 import { useNotes, edit as typeNotes, forget as forgetNotes } from './notesaver.js'
-import { AskPanel, NeedsModel, useAgentsHere, agentsWay, md } from './ask.jsx'
+import { AskPanel, NeedsModel, useAgentsHere, agentsWay, askedAlready, md } from './ask.jsx'
 import { FixWord, TranscribeAgain, useChatModels, NOTE_LANGS, Dialog, openMemory } from './tools.jsx'
 import { Menu as AtMenu } from '../FileExtras.jsx'
 import { FilesPane, linkFiles } from './context.jsx'
@@ -333,24 +336,24 @@ function useSearch(q, archived = false) {
   return hits?.archived === archived ? hits : null
 }
 
-// Meeting Insights turned itself on (5 meetings recorded here): said once, with the way to look
-// (Insights, at its Meetings section) and Turn off. Either, or OK, and it isn't said again on any
-// device.
+// Meeting Insights turned itself on (5 meetings recorded here): said once, in a line over the list,
+// with the way to look (Insights, at its Meetings section) and Turn off. Any of them, or ×, and it's
+// gone at once and isn't said again on any device. What it adds up, and that it's never sent, is in
+// its tooltip, and by its switch in Settings.
 function InsightsOn({ n, onShow }) {
-  const [busy, setBusy] = useState(false)
+  const [gone, setGone] = useState(false)
   const done = async (off = false) => {
-    setBusy(true)
-    try { await api('/meetings/auto-insights', { method: 'POST', body: { off } }); refetch('/meetings'); refetch('/config') } catch { setBusy(false) }
+    setGone(true)
+    try { await api('/meetings/auto-insights', { method: 'POST', body: { off } }); refetch('/meetings'); refetch('/config') } catch { if (off) setGone(false) /* it's still on: the way to turn it off stays */ }
   }
+  if (gone) return null
   return (
     <div className="mt-insights-on" role="status">
-      <Icon name="trend" size={15} />
-      <p className="small"><b>{t('Meeting Insights is on.')}</b> {t('With {n} meetings recorded on this computer, Insights and People add them up: the time you spend in meetings, when, in which series and with whom. Worked out here and never sent. Its switch is in {place}.', { place: where('meeting-insights'), n })}</p>
-      <div className="mt-insights-acts">
-        <button type="button" className="btn small primary" disabled={busy} onClick={() => { onShow(); done() }}>{t('Show Meeting Insights')}</button>
-        <button type="button" className="btn small" disabled={busy} onClick={() => done(true)}>{t('Turn off')}</button>
-        <button type="button" className="ghost-btn" disabled={busy} onClick={() => done()} aria-label={t('Got it')} title={t('Got it')}><Icon name="x" size={13} /></button>
-      </div>
+      <Icon name="trend" size={14} />
+      <span className="mt-insights-line" title={t('With {n} meetings recorded on this computer, Insights and People add them up: the time you spend in meetings, when, in which series and with whom. Worked out here and never sent. Its switch is in {place}.', { place: where('meeting-insights'), n })}><b>{t('Meeting Insights is on.')}</b> <span className="muted">{t('It adds up your meetings on this computer.')}</span></span>
+      <button type="button" className="link-btn" onClick={() => { onShow(); done() }} aria-label={t('Show Meeting Insights')}>{t('Show')}</button>
+      <button type="button" className="link-btn" onClick={() => done(true)}>{t('Turn off')}</button>
+      <button type="button" className="ghost-btn" onClick={() => done()} aria-label={t('Close')} title={t('Close')}><Icon name="x" size={13} /></button>
     </div>
   )
 }
@@ -387,22 +390,24 @@ export function MeetingsHome({ onOpen }) {
   const [nextNotes, setNextNotes] = useState(false)
   const narrow = useMedia('(max-width: 560px)') // a phone: the search box's shorter hint fits
   const touch = useMedia('(pointer: coarse)') // nothing to drop a file from
-  // Which meetings: every one that isn't archived, one folder's, or the archived ones. A folder's
+  // Which meetings: every one that isn't archived, one folder's, the archived ones, or what's in
+  // Recently Deleted (trash/RecentlyDeleted.jsx). A folder's
   // tab picked: its row under the filters (what it holds, Combined summary, Export…); a right-click on
   // its tab: Export… and Rename…; on a phone, Rename… under ⋯.
-  const [place, setPlace] = useState('') // '' | a folder's name | ':archived'
+  const [place, setPlace] = useState('') // '' | a folder's name | ':archived' | ':deleted'
   const [folderDo, setFolderDo] = useState(null) // { kind: 'export' | 'rename', folder }
   const [folderMenu, setFolderMenu] = useState(null) // where a folder tab's menu opens: { x, y, folder }
   const [smartOf, setSmartOf] = useState(null) // a folder, its Smart Summary open (smart.jsx)
   const all = data?.meetings || []
   const folders = foldersOf(all.filter((x) => !x.archived))
   const archivedN = all.filter((x) => x.archived).length
+  const deletedN = data?.deleted || 0
   // (A folder just renamed isn't in the list until it's asked for again: its tab stays picked.)
   const renamed = useRef(null)
   useEffect(() => {
     if (renamed.current && folders.includes(renamed.current)) renamed.current = null
-    if (data && place && place !== renamed.current && (place === ':archived' ? !archivedN : !folders.includes(place))) setPlace('')
-  }, [data, place, archivedN, folders.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (data && place && place !== renamed.current && (place === ':archived' ? !archivedN : place === ':deleted' ? !deletedN : !folders.includes(place))) setPlace('')
+  }, [data, place, archivedN, deletedN, folders.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useSearch(q, place === ':archived')
   // Memory beside the list (memory/Memory.jsx), what came up in your meetings to start with; People
   // too, with Meeting Insights on (people.jsx). ⌘K opens any of them, through the tab kept here and
@@ -435,6 +440,10 @@ export function MeetingsHome({ onOpen }) {
   // a note saying so until it's read.
   const autoOn = data?.insightsOn
   useEffect(() => { if (autoOn && !insightsOn) refetch('/config') }, [autoOn, insightsOn])
+  // Recently Deleted asked for from the sidebar.
+  const [toDeleted, setToDeleted] = useHanded(peekDeleted, takeDeleted)
+  useEffect(() => { if (toDeleted && deletedN) { setPlace(':deleted'); setToDeleted(null) } }, [toDeleted, deletedN]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const on = () => { if (takeDeleted()) setToDeleted(true) }; window.addEventListener('bridge-meetings-deleted', on); return () => window.removeEventListener('bridge-meetings-deleted', on) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Listening from as soon as the page is there; and a tab asked for while it was opening (after it
   // first read the kept one, before it listened: a phone's Meetings tapped again just after a reload)
   // is taken now, as the kept one says.
@@ -456,8 +465,8 @@ export function MeetingsHome({ onOpen }) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Which tab, for Back and Forward (src/backForward.js): Dictations, Memory, To-dos and People are places.
   useEffect(() => { sayPlace('view:meetings', dictations ? 'dictations' : tab, dictations ? t('Dictations') : tab === 'list' ? null : t(HOME_TABS.find(([v]) => v === tab)?.[2] || '')) }, [tab, dictations])
-  const inPlace = all.filter((x) => (place === ':archived' ? x.archived : !x.archived && (!place || x.folder === place)))
-  const inFolder = !!place && place !== ':archived' && folders.includes(place)
+  const inPlace = all.filter((x) => (place === ':deleted' ? false : place === ':archived' ? x.archived : !x.archived && (!place || x.folder === place)))
+  const inFolder = !!place && !place.startsWith(':') && folders.includes(place)
   const list = inPlace.filter((x) => !tag || (x.tags || []).some((y) => y.name.toLowerCase() === tag.toLowerCase())).filter((x) => !q.trim() || !hits || hits.results.has(x.id))
   // What was asked for last, to carry on once the mic is allowed (MicFix).
   const last = useRef(null)
@@ -470,6 +479,8 @@ export function MeetingsHome({ onOpen }) {
   // On a phone (or any touch screen) a row's box shows only while selecting (⋯ › Select), and a tap
   // on the row then selects it rather than opening it.
   const phoneList = narrow || touch
+  // Ask about your meetings, open under its button (as it was, when there are answers in it).
+  const [asking, setAsking] = useState(() => askedAlready('/meetings/ask'))
   const n = all.length - archivedN
   // Bring In From Granola (granola.jsx): opened from ⋯ here, the empty list or anywhere (openGranola).
   const [granola, setGranola] = useGranolaOpen()
@@ -521,10 +532,10 @@ export function MeetingsHome({ onOpen }) {
         </span>
       </PaneHeader>
     {dictations ? <Dictations /> : tab === 'memory' ? <Memory key={memFrom} from={memFrom} onFrom={anyDictation ? setMemFrom : null} /> : <div className={`mt-home${selection.selecting ? ' mt-selecting' : ''}${phoneList ? ' mt-touch' : ''}`}>
-      {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => openInsights('meetings')} />}
       {tab === 'people' && <PeopleView onOpen={onOpen} person={person} setPerson={setPerson} />}
       {tab === 'todos' && <TodosView onOpen={onOpen} onMeetings={() => setTab('list')} />}
       {tab === 'list' && <>
+      {autoOn && insightsOn && <InsightsOn n={autoOn.meetings} onShow={() => openInsights('meetings')} />}
       {first ? <MeetingsSetup onDone={doneSetup} /> : <SpeechSetup recording={!!m?.rec} />}
       <FilesPanel />
       <GranolaPanel open={granola} onClose={() => setGranola(false)} />
@@ -538,7 +549,6 @@ export function MeetingsHome({ onOpen }) {
         </div>
       )}
       {next && !m?.rec && nextNotes && <div className="mt-next-notes"><EarlyNotes event={next} onOpen={onOpen} heading={false} autoFocus /></div>}
-      {next && !m?.rec && <SinceLastTime className="mt-since-next" path={`/meetings/since?${new URLSearchParams({ title: next.title || '', people: (next.attendees || []).join(','), start: next.start || '' })}`} onOpen={onOpen} />}
       {err && (err.code === 'mic' ? <MicFix stale={err.stale} onClose={() => setErr(null)} onAllowed={() => go(last.current || {})} /> : <p className="error-text small" role="alert"><Failure error={err} /></p>)}
       {error && !data && <p className="error-text small">{error}</p>}
       {data && !all.length && !first && (
@@ -549,17 +559,28 @@ export function MeetingsHome({ onOpen }) {
           {!granola && <p className="muted small">{t('Coming from Granola?')} <button type="button" className="link-btn" onClick={openGranola}>{t('Bring In From Granola')}</button></p>}
         </NextStep>
       )}
-      {n > 0 && (models?.length === 0 ? <NeedsModel className="mt-askall" what={t('Questions about your meetings need a model.')} /> : (
-        <AskPanel path="/meetings/ask" body={sel.size ? { ids: [...sel] } : null} onOpen={onOpen} className="mt-askall"
-          placeholder={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
-      ))}
-      {(folders.length > 0 || archivedN > 0) && (
+      {/* Search, Ask and Since last time (for what's next), in one row: the last two open under it, so
+          the first meeting is on the screen as the page opens. */}
+      {place !== ':deleted' && (all.length > 0 || (next && !m?.rec)) && (
+        <div className="mt-findrow">
+          {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
+          {n > 0 && <button type="button" className={`btn small mt-ask-open${asking ? ' on' : ''}`} aria-expanded={asking} onClick={() => setAsking(!asking)} title={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} aria-label={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')}><Icon name="wand" size={13} className="mt-ask-wand" /> {t('Ask')}{sel.size > 0 && ` · ${sel.size}`}</button>}
+          {next && !m?.rec && <SinceLastTime className="mt-since-next" path={`/meetings/since?${new URLSearchParams({ title: next.title || '', people: (next.attendees || []).join(','), start: next.start || '' })}`} onOpen={onOpen} />}
+          {n > 0 && asking && (models?.length === 0 ? <NeedsModel className="mt-askall" what={t('Questions about your meetings need a model.')} /> : (
+            <AskPanel path="/meetings/ask" body={sel.size ? { ids: [...sel] } : null} onOpen={onOpen} className="mt-askall" autoFocus={!phoneList}
+              placeholder={sel.size ? t('Ask about the {n} selected', { n: sel.size }) : t('Ask about your meetings')} suggestions={ASK_ALL} />
+          ))}
+        </div>
+      )}
+      {(folders.length > 0 || archivedN > 0 || deletedN > 0) && (
         <div className="mt-places" role="tablist" aria-label={t('Which meetings')}>
           <button type="button" role="tab" aria-selected={!place} className={!place ? 'on' : ''} onClick={() => setPlace('')}>{t('All')}</button>
           {folders.map((f) => <button key={f} type="button" role="tab" data-folder={f} aria-selected={place === f} className={place === f ? 'on' : ''} onClick={() => setPlace(f)} onContextMenu={(e) => { e.preventDefault(); setFolderMenu({ x: e.clientX, y: e.clientY, folder: f }) }}><Icon name="folder" size={12} /> {f}</button>)}
           {archivedN > 0 && <button type="button" role="tab" aria-selected={place === ':archived'} className={place === ':archived' ? 'on' : ''} onClick={() => setPlace(':archived')} title={t('Left out of search and of questions about your meetings')}><Icon name="archive" size={12} /> {t('Archived')} · {archivedN}</button>}
+          {deletedN > 0 && <button type="button" role="tab" data-deleted aria-selected={place === ':deleted'} className={place === ':deleted' ? 'on' : ''} onClick={() => setPlace(':deleted')} title={t('Kept for {n} days, to restore', { n: data.keepDays })}><Icon name="trash" size={12} /> {t('Recently Deleted')} · {deletedN}</button>}
         </div>
       )}
+      {place === ':deleted' && <RecentlyDeleted kinds={MEETING_KINDS} />}
       {/* A folder picked (a workshop over three days): what it holds, then its Combined summary
           across its meetings (smart.jsx) and Export… (exportall.jsx), in one row under the filters. */}
       {inFolder && (
@@ -576,15 +597,14 @@ export function MeetingsHome({ onOpen }) {
         { icon: 'edit', label: t('Rename…'), run: () => setFolderDo({ kind: 'rename', folder: folderMenu.folder }) },
       ]} />}
       {folderDo?.kind === 'export' && <ExportDialog folder={folderDo.folder} onClose={() => setFolderDo(null)} />}
-      {folderDo?.kind === 'rename' && <FolderRename folder={folderDo.folder} onClose={() => setFolderDo(null)} onDone={(to) => { if (place === folderDo.folder) { renamed.current = to; setPlace(to) } }} />}
+      {folderDo?.kind === 'rename' && <FolderRename folder={folderDo.folder} list={all} onClose={() => setFolderDo(null)} onDone={(to) => { if (place === folderDo.folder) { renamed.current = to; setPlace(to) } }} />}
       {smartOf && <SmartMany folder={smartOf} onClose={() => setSmartOf(null)} />}
       <TagFilter meetings={inPlace} tag={tag} onTag={setTag} />
-      {all.length > 0 && <input className="mt-search" type="search" placeholder={place === ':archived' ? t('Search the archive') : narrow ? t('Search meetings') : t('Search what was said, your notes and summaries')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search meetings')} />}
-      {q.trim() && hits?.q === q && !list.length && (
+      {q.trim() && hits?.q === q && !list.length && place !== ':deleted' && (
         <NextStep inline className="mt-filter-empty" icon="search" color="gray" title={t('Nothing matches "{q}".', { q: q.trim() })}
           actions={<button type="button" className="btn small" onClick={() => setQ('')}><Icon name="x" size={12} /> {t('Clear search')}</button>} />
       )}
-      {tag && !q.trim() && !list.length && (
+      {tag && !q.trim() && !list.length && place !== ':deleted' && (
         <NextStep inline className="mt-filter-empty" icon="tag" color="gray" title={t('No meetings with {name} here.', { name: tag })}
           actions={<button type="button" className="btn small" onClick={() => setTag(null)}>{t('Show all meetings')}</button>} />
       )}
@@ -758,7 +778,8 @@ function Picture({ id, c, onOpen, onChange, onError }) {
     if (cancel.current || note === c.note) { cancel.current = false; setNote(null); return }
     try { await api(`/meetings/${encodeURIComponent(id)}/captures/${c.id}`, { method: 'PATCH', body: { note } }); setNote(null); onChange() } catch (e) { onError(e.message) }
   }
-  const remove = async () => { if (!window.confirm(t('Remove this picture from the meeting?'))) return; try { await api(`/meetings/${encodeURIComponent(id)}/captures/${c.id}`, { method: 'DELETE' }); onChange() } catch (e) { onError(e.message) } }
+  const keepDays = useKeepDays()
+  const remove = async () => { if (!keepDays && !window.confirm(t('Remove this picture from the meeting?'))) return; try { await takenOut(() => api(`/meetings/${encodeURIComponent(id)}/captures/${c.id}`, { method: 'DELETE' }), { text: t('Picture removed.'), back: t('The picture is back.') }, onChange) } catch (e) { onError(e.message) } }
   return (
     <figure className="mt-pic">
       <button type="button" className="mt-pic-img" onClick={onOpen} aria-label={t('The screen at {time}, larger', { time: clock(c.t) })}><img src={pictureUrl(id, c)} alt={c.note || t('The screen at {time}', { time: clock(c.t) })} loading="lazy" /></button>
@@ -864,6 +885,7 @@ const VIEWS = [['summary', 'sparkle', tx('Summary')], ['assist', 'bulb', tx('Sug
 const KIND_NAMES = { general: tx('Any meeting'), one_on_one: tx('1:1'), standup: tx('Standup'), customer: tx('Customer call'), interview: tx('Interview'), brainstorm: tx('Brainstorm') }
 // The least the meeting's name (with its icon) keeps in the header before the views go to icons.
 const TITLE_ROOM = 140
+const WHO_ROOM = 120 // of the names of who was there, a first name and some
 // Resume recording is offered in the header for this long after a meeting ended (stopped by
 // mistake, or by itself); after, it's in ⋯.
 const RESUME_MS = 4 * 3600e3
@@ -886,6 +908,7 @@ function MeetingGone({ id, list, onBack }) {
           <div className="mt-gone-acts">
             {into && <button type="button" className="btn small primary" onClick={() => { onBack?.(); openMeeting(into.id) }}>{t('Open it')}</button>}
             <button type="button" className="btn small" onClick={() => onBack?.()}>{t('All meetings')}</button>
+            {!into && list?.deleted > 0 && <button type="button" className="btn small" onClick={() => { onBack?.(); openDeleted() }}><Icon name="trash" size={12} /> {t('Recently Deleted')}</button>}
           </div>
         </div>
       </div>
@@ -1026,11 +1049,13 @@ export function MeetingPage({ id, onBack }) {
   // squeezed out of the header: in a longer language (German, French) or a narrower window, before
   // the pane's own width says so (styles.css, at 880 px), as the header has more in it than most.
   // Their names come back once there's room for them and the meeting's name.
-  // On a phone (meetings.css), once a view's name would be crowded: in the views' row, beside AI
-  // Assist, when a meeting has more of them than that takes with their names (a video, Suggestions
-  // and the Board besides the rest; a narrow phone), or beside the name on a phone on its side. Where
-  // even their icons would be under a whole 44 px target, AI Assist goes up beside ⋯ (aiUp). Looked
-  // at again as the phone turns, or the views change (a recording ending, its video coming in).
+  // On a phone (meetings.css): each view with its name under its icon while they all fit; when they
+  // would with AI Assist up beside ⋯, it goes there (aiUp). Where they don't even then (a video,
+  // Suggestions and the Board besides the rest; a narrow phone), the one you're on keeps its name and
+  // the others are their icons, a whole 44 px each, with AI Assist up when it takes its room for
+  // that. Worked out from the names, whichever is picked, so nothing moves as you go from one to the
+  // next. On a phone on its side the views are beside the meeting's name, by their icons once names
+  // don't fit. Looked at again as the phone turns, or the views change.
   const [tight, setTight] = useState(false)
   const [aiUp, setAiUp] = useState(false)
   // Resume recording in a word, and with tight by its icon alone.
@@ -1044,6 +1069,19 @@ export function MeetingPage({ id, onBack }) {
     if (!seg || !w) return
     const n = seg.children.length
     const now = head.parentElement.classList
+    if (!matchMedia('(orientation: landscape) and (max-height: 520px)').matches) {
+      const hs = getComputedStyle(head)
+      const room = w - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight) - 8
+      const pen = document.createElement('canvas').getContext('2d')
+      pen.font = `500 11px ${getComputedStyle(seg).fontFamily}`
+      const names = [...seg.children].map((b) => Math.ceil(pen.measureText(b.textContent.trim()).width) + 1)
+      const all = names.reduce((s, x) => s + Math.max(44, x + 8), 0)
+      const one = (n - 1) * 44 + Math.max(...names) + 8
+      const named = all <= room
+      setTight(!named)
+      setAiUp(named ? all > room - 50 : one > room - 50)
+      return
+    }
     if (tightAt.current && (w > tightAt.current.w || n < tightAt.current.n)) { tightAt.current = 0; setTight(false); setAiUp(false) } else if (!now.contains('tight')) {
       if ([...seg.querySelectorAll(':scope > button > span')].some((s) => s.scrollWidth > s.clientWidth + 1)) { tightAt.current = { w, n }; setTight(true) }
     } else if (!now.contains('ai-up') && [...seg.children].some((b) => b.offsetWidth < 44)) { tightAt.current = { w, n }; setAiUp(true) }
@@ -1058,10 +1096,16 @@ export function MeetingPage({ id, onBack }) {
     setTighter(false)
     setAiUp(false)
     if (!title || typeof ResizeObserver === 'undefined') return
+    // (Looked at again once the views are icons: a name still at its narrowest hasn't changed its
+    // width, so nothing else says so.)
+    let again = 0
     const look = phone ? phoneViews : () => {
       const w = head.clientWidth
       if (!w) return
-      if (!tightAt.current && title.clientWidth < TITLE_ROOM) { tightAt.current = w + TITLE_ROOM - title.clientWidth; setTight(true); return }
+      // Who was there, readable under the name, comes before the views' words too: they have icons.
+      const who = title.querySelector('.mt-people > span')
+      const room = Math.max(TITLE_ROOM, who ? who.getBoundingClientRect().left - title.getBoundingClientRect().left + Math.min(WHO_ROOM, who.scrollWidth) + 8 : 0)
+      if (!tightAt.current && title.clientWidth < room) { tightAt.current = w + room - title.clientWidth; setTight(true); again = requestAnimationFrame(look); return }
       if (tightAt.current && w >= tightAt.current) { tightAt.current = 0; setTight(false) }
       // The name itself, without its icon: Resume recording's words give way to it before the views' do.
       const name = title.querySelector('.pane-titles')?.clientWidth ?? TITLE_ROOM
@@ -1070,7 +1114,7 @@ export function MeetingPage({ id, onBack }) {
     const ro = new ResizeObserver(look)
     ro.observe(head)
     ro.observe(title)
-    return () => ro.disconnect()
+    return () => { ro.disconnect(); cancelAnimationFrame(again) }
   }, [loaded, phone, phoneViews])
   // Voices in a room: whether they can be told apart here, and Who spoke's answer once it's done.
   const { data: vst } = usePoll(data ? '/meetings/voices' : null, 60_000)
@@ -1247,12 +1291,14 @@ export function MeetingPage({ id, onBack }) {
     try { await m.recordAgain(id); refresh() } catch (e) { if (e.code === 'mic') setMicErr(e); else setMsg({ error: true, text: e.message }) } finally { setBusy(null) }
   }
   // A combined meeting's meetings: one more, or one taken out (it stays as it is, on its own).
-  const addPart = (pid) => act('parts', async () => { await api(`/meetings/${encodeURIComponent(id)}/parts`, { method: 'POST', body: { id: pid } }); refetch('/meetings') })
+  const keepDays = list?.keepDays || null
+  const addPart = (p) => act('parts', async () => { await api(`/meetings/${encodeURIComponent(id)}/parts`, { method: 'POST', body: { id: p.id } }); refetch('/meetings'); didPart(id, p, true) })
   const takeOut = (p) => {
-    if (data.partList.length <= 2 && !window.confirm(t('With one meeting left, this combined meeting is separated: its combined summary and your notes on it go, and the meetings stay as they are. Take it out?'))) return
+    if (!keepDays && data.partList.length <= 2 && !window.confirm(t('With one meeting left, this combined meeting is separated: its combined summary and your notes on it go, and the meetings stay as they are. Take it out?'))) return
     act('parts', async () => {
       const r = await api(`/meetings/${encodeURIComponent(id)}/parts/${encodeURIComponent(p.id)}`, { method: 'DELETE' })
       refetch('/meetings')
+      if (keepDays) didPart(id, p, false, r)
       if (r.separated) onBack?.()
     })
   }
@@ -1260,11 +1306,12 @@ export function MeetingPage({ id, onBack }) {
   // with its summary being written or out of date. When that's the other one, this one has gone into
   // it, so it opens in this one's place.
   const merged = (r) => {
+    didMerge(r)
     if (r.id === id) { refresh(); return }
     onBack?.()
     openMeeting(r.id)
   }
-  const archive = (on) => act('archive', async () => { await api(`/meetings/${encodeURIComponent(id)}`, { method: 'PATCH', body: { archived: on } }); setMsg({ text: on ? t("Archived. It's under Archived in the list, and left out of search.") : t('Back in the list.') }) })
+  const archive = (on) => act('archive', async () => { await api(`/meetings/${encodeURIComponent(id)}`, { method: 'PATCH', body: { archived: on } }); didArchive([data], { done: [id] }, on) })
   // Who said a line: a name (null: back to You or Them). The first one named offers the same name
   // for every line from the call (a call with one other person).
   const nameLine = (l, name) => act('who', async () => {
@@ -1509,7 +1556,7 @@ export function MeetingPage({ id, onBack }) {
     { label: t('Add an API key'), hint: where('providers'), run: () => openSettings('providers') },
   ] : [
     recording && { label: t('Suggest what to ask'), hint: t('While it records: what to ask, raise or check next, from what\'s said, the invite and the files'), on: !!data.assist, run: suggesting },
-    recording && lb && { label: t('Keep a live board'), hint: t('While it records: what\'s decided, a timeline, who does what and open questions, on a whiteboard of its own'), on: !!lb.on, run: boarding },
+    recording && lb && { label: t('Keep a live board'), hint: t('While it records: what\'s decided, what\'s blocked and who does what, on a whiteboard of its own'), on: !!lb.on, run: boarding },
     !recording && lb?.id && { label: t('Open the board'), hint: t('The whiteboard AI Assist kept of this meeting'), run: () => openBoard(lb.id) },
     !recording && (lines.length > 0 || combined) && { label: data.summary ? t('Write the summary again') : t('Write the summary'), hint: combined ? t('An overview across its meetings, from their summaries and notes') : t('With the language, model and template under Summary'), disabled: busy === 'summary' || data.summarizing, run: summarize },
     done && !combined && !fromFile && lines.length > 0 && String(notes ?? data.notes ?? '').trim() && { label: data.filled?.lines ? t('Fill in my notes again') : t('Fill in my notes'), hint: t('Each line you typed kept, with what the meeting said about it under it'), disabled: busy === 'fill' || !!data.filled?.working, run: fillIn },
@@ -1777,13 +1824,7 @@ export function MeetingPage({ id, onBack }) {
       {data.summary ? (todo ? (
         <>
           {todo.head.trim() && <div className="mt-summary md" dangerouslySetInnerHTML={{ __html: md(todo.head) }} />}
-          <ActionItems id={id} heading={todo.heading} fallback={todo.items} onMsg={setMsg} />
-          <div className="mt-chief" role="group" aria-label={t('Chief of Staff')}>
-            <button type="button" className="btn small" onClick={toChief} disabled={busy === 'chief'}><Icon name="helm" size={13} /> {data.chief ? t('Send again') : t('Send action items to Chief of Staff')}</button>
-            <span className="muted small">{data.chief
-              ? t('Sent to Chief of Staff on {when}. It tracks them on its task list and follows up.', { when: new Date(data.chief.at).toLocaleString(locale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })
-              : t('Chief of Staff tracks them on its task list and follows up: it hands yours to an agent and drafts follow-ups for the rest.')}{!data.chief && ` ${t("Ones already handed on aren't sent again.")}`}</span>
-          </div>
+          <ActionItems id={id} heading={todo.heading} fallback={todo.items} onMsg={setMsg} chief={data.chief} onChief={toChief} sending={busy === 'chief'} />
           {todo.tail.trim() && <div className="mt-summary md" dangerouslySetInnerHTML={{ __html: md(todo.tail) }} />}
         </>
       ) : (
@@ -1880,13 +1921,13 @@ export function MeetingPage({ id, onBack }) {
             <PermissionFix pane="calendars" onCheck={() => { setCalAgain((n) => n + 1); refetch('/calendar') }}><p className="small">{t('With your calendar, a meeting takes its name and people from its invite as it starts recording, so the transcript can say who said what. Your events stay on this Mac.')}</p></PermissionFix>
           </Dialog>
         )}
-        {dialog === 'delete' && <ConfirmDelete items={[data]} onClose={() => setDialog(null)} onDone={(action) => { if (action === 'delete') onBack?.(); else { refresh(); setMsg({ text: t("Archived. It's under Archived in the list, and left out of search.") }) } }} />}
+        {dialog === 'delete' && <ConfirmDelete items={[data]} onClose={() => setDialog(null)} onDone={(action) => { if (action === 'delete') onBack?.(); else refresh() }} />}
         {dialog === 'add' && (
           <Dialog title={t('Add a meeting')} onClose={() => setDialog(null)}>
             <div className="mt-fix mt-add-part">
               {addable.length ? (
                 <div className="mt-pick-list" role="menu" aria-label={t('Add a meeting')}>
-                  {addable.slice(0, 60).map((x) => <button key={x.id} type="button" role="menuitem" className="mt-pick-opt" onClick={() => { setDialog(null); addPart(x.id) }}><Icon name="meeting" size={16} /><span>{x.title} <small className="muted">{day(x.startedAt)}, {timeOf(x.startedAt)} · {length(x.seconds)}</small></span></button>)}
+                  {addable.slice(0, 60).map((x) => <button key={x.id} type="button" role="menuitem" className="mt-pick-opt" onClick={() => { setDialog(null); addPart(x) }}><Icon name="meeting" size={16} /><span>{x.title} <small className="muted">{day(x.startedAt)}, {timeOf(x.startedAt)} · {length(x.seconds)}</small></span></button>)}
                 </div>
               ) : <p className="muted small">{t('No other meeting can be added: each one is recording, archived, or part of a combined meeting already.')}</p>}
               <div className="mt-dialog-acts"><button type="button" className="ghost-btn" onClick={() => setDialog(null)}>{t('Cancel')}</button></div>
@@ -1895,7 +1936,7 @@ export function MeetingPage({ id, onBack }) {
         )}
         {dialog === 'share' && <ShareMeeting id={id} title={data.title} onClose={() => setDialog(null)} />}
         {dialog === 'export' && <ExportDialog items={[data]} onClose={() => setDialog(null)} />}
-        {dialog === 'folder' && <FolderPick items={[data]} folders={foldersOf(list?.meetings)} onClose={() => setDialog(null)} onDone={(t) => { setMsg({ text: t }); refresh() }} />}
+        {dialog === 'folder' && <FolderPick items={[data]} folders={foldersOf(list?.meetings)} onClose={() => setDialog(null)} onDone={refresh} />}
         {dialog === 'merge' && <MergePick m={data} list={list?.meetings} onClose={() => setDialog(null)} onDone={merged} />}
         {whoAt && (sheet
           ? <PickSheet title={t('Who said it?')} items={whoItems(whoAt.l)} onClose={() => setWhoAt(null)} />

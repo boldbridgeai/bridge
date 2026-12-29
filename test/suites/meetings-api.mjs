@@ -25,12 +25,12 @@ try { process.stdout.write(fs.readFileSync(path.join(__dirname, 'ocr.txt'), 'utf
   fs.writeFileSync(path.join(bin, 'bridgeocr'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'ocr.cjs')}" "$@"\n`, { mode: 0o755 })
   return path.join(bin, 'bridgeocr')
 }
-// BRIDGE_BOARD_MS: the live board's minute, 2 s here. BRIDGE_PERPLEXITY_URL: the stand-in model,
+// BRIDGE_BOARD_MS and BRIDGE_ASSIST_MS: the live board's minute and AI Assist's, 2 s here. BRIDGE_PERPLEXITY_URL: the stand-in model,
 // answering as Perplexity's Sonar does. "Studio", its app's window stood in for (window: true:
 // deleting a meeting is done there), on a relay stand-in for its phones.
 const model = await startModel('meetings-api')
 const relay = await startRelay('meetings-api')
-const kit = await startKit('meetings-api', { window: true, env: ({ bin, data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_CALL_QUIET_MS: '2500', BRIDGE_BOARD_MS: '2000', BRIDGE_PERPLEXITY_URL: `${model.url}/v1`, ...(IS_WIN ? {} : { BRIDGE_OCR: ocr(bin) }) } } })
+const kit = await startKit('meetings-api', { window: true, env: ({ bin, data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(relay.relayFile)); return { BRIDGE_COMPUTER_NAME: 'Studio', BRIDGE_CALL_QUIET_MS: '2500', BRIDGE_BOARD_MS: '2000', BRIDGE_ASSIST_MS: '2000', BRIDGE_PERPLEXITY_URL: `${model.url}/v1`, ...(IS_WIN ? {} : { BRIDGE_OCR: ocr(bin) }) } } })
 const RATE = 16000
 // Seconds of audio: a tone where say is true (loud enough to count as speech), else silence.
 const pcm = (seconds, say) => {
@@ -267,7 +267,10 @@ try {
   const aask = model.asked(/This meeting is going on now/).slice(a0)[0] || ''
   ok(/helping the interviewer/.test(aask) && /Led the move to electric vans at Northwind Traders/.test(aask), 'Assist knows it\'s an interview, and what the resume says', aask.slice(0, 600))
   let J1 = await kit.api(`/meetings/${J.id}`)
-  ok(J1.assistItems.length === 2 && J1.assistItems[0].kind === 'question' && /Mara Lind - Resume/.test(J1.assistItems[0].why), 'its suggestions, each with what it\'s based on', J1.assistItems)
+  ok(/One suggestion at most/.test(aask) && J1.assistItems.length === 1 && J1.assistItems[0].kind === 'question' && /Mara Lind - Resume/.test(J1.assistItems[0].why), 'one suggestion at a time, of the two the model had, with what it\'s based on', J1.assistItems)
+  await kit.api(`/meetings/${J.id}/assist`, {})
+  J1 = await kit.api(`/meetings/${J.id}`)
+  ok(J1.assistItems.length === 2 && J1.assistItems[1].kind === 'check', 'asked again, the model says the same first: the next one comes, never the same twice', J1.assistItems)
   await kit.api(`/meetings/${J.id}/assist/${J1.assistItems[0].id}`, { state: 'kept' }, 'PATCH')
   await kit.api(`/meetings/${J.id}/assist/${J1.assistItems[1].id}`, { state: 'dismissed' }, 'PATCH')
   J1 = await kit.api(`/meetings/${J.id}`)
@@ -283,7 +286,7 @@ try {
   await kit.api(`/meetings/${SC.id}/assist`, {})
   const lowAsk = model.asked(/This meeting is going on now/).slice(a3)[0] || ''
   const lowItems = (await kit.api(`/meetings/${SC.id}`)).assistItems
-  ok(/At most one suggestion/.test(lowAsk) && lowItems.length === 1, 'low: one suggestion at most, of the two the model had', lowItems)
+  ok(/only when something clearly stands out\. None is usually right/.test(lowAsk) && lowItems.length === 1, 'low: only when something clearly stands out', lowItems)
   await kit.api(`/meetings/${SC.id}/stop`, {})
   await kit.api(`/meetings/${J.id}/assist`, { level: 'medium' })
   // By itself, after a line comes in, once enough more has been said.
@@ -380,15 +383,55 @@ try {
   const three = allAnswers(QA.id).slice(had)
   ok(had === 5 && three.length === 2 && /ISO 27001/.test(three[0].q) && /GDPR/.test(three[1].q) && allAnswers(QA.id).every((x, i, all) => all.findIndex((y) => y.q === x.q) === i), 'at most two answers a look, besides the suggestions; each question once', allAnswers(QA.id).map((x) => x.q))
   await kit.api(`/meetings/${QA.id}/stop`, {})
+  // By itself: a suggestion about every three minutes at Medium (a minute is BRIDGE_ASSIST_MS's 2 s
+  // here), but a question raised is answered within the minute, by a look that suggests nothing.
+  const QB = await kit.api('/meetings', { title: 'Security questions', call: false })
+  await kit.api(`/meetings/${QB.id}/assist`, { on: true })
+  const PLAN = 'The team went through the plan for the next two weeks in some detail, step by step, so that everyone knows where things stand. '
+  said(QB.id, [['them', 2, PLAN.repeat(5)]])
+  await kit.api(`/meetings/${QB.id}/assist`, {})
+  const goes = () => model.asked(/This meeting is going on now/)
+  let gn = goes().length
+  const tipsOf = async () => (await kit.api(`/meetings/${QB.id}`)).assistItems.filter((x) => x.kind !== 'answer').length
+  const tips0 = await tipsOf()
+  said(QB.id, [['them', 9, 'What is a penetration test?']])
+  await send(QB.id, Buffer.concat([pcm(2, true), pcm(1.5)]))
+  const quick = await until(() => goes().slice(gn)[0], 5500)
+  ok(!!quick && /No suggestion this time, only answers/.test(quick) && !!(await until(async () => (await answersOf(QB.id)).some((x) => /penetration test/.test(x.q)), 4000)) && await tipsOf() === tips0, 'a question raised is answered within the minute, and no suggestion comes with it', quick ? quick.slice(-700) : 'not asked')
+  await kit.api('/settings', { meetings: { answers: false } }, 'PATCH')
+  await kit.api(`/meetings/${QB.id}/assist`, {})
+  const lookAt = () => JSON.parse(fs.readFileSync(path.join(dirOf(QB.id), 'assist.json'), 'utf8')).tipAt
+  const t1 = Date.parse(lookAt())
+  gn = goes().length
+  said(QB.id, [['them', 40, PLAN.repeat(5)]])
+  await send(QB.id, Buffer.concat([pcm(2, true), pcm(1.5)]))
+  const next = await until(() => goes().length > gn && Date.now(), 12000)
+  ok(!!next && next - t1 >= 5900, 'a suggestion comes about every three minutes (6 s here), not each minute', next && next - t1)
+  await kit.api(`/meetings/${QB.id}/stop`, {})
   await kit.api(`/meetings/${QA.id}/assist`, { on: false })
   await kit.api('/settings', { meetings: { answers: false } }, 'PATCH')
 
+  // ---------- What goes on the board, and what's the same thing (server/meetrules.js) ----------
+  const rules = await import('../../server/meetrules.js')
+  const same = (a, b, wa, wb) => rules.sameItem({ text: a, who: wa }, { text: b, who: wb })
+  ok(same('Fix the login timeout', 'Finish fixing the login page timeout') && same('Send the pricing deck', 'Sending the pricing deck to Northwind', 'Priya', 'Priya Shah'), 'the same thing in other words is one')
+  const two = [['Review ticket 31', 'Review ticket 32'], ['Update the staging config', 'Update the production config'], ['Ship the beta on Friday', "Don't ship the beta on Friday"], ['Send the deck to Northwind', 'Send the deck to Fabrikam'], ['Fix the login', 'Redesign the login page'], ['Update the tickets', 'Update the tickets', 'Ravi', 'Mina']].filter((x) => same(...x))
+  ok(!two.length, 'other numbers, other names, other people\'s, and the opposite are never merged', two)
+  const updates = ['Finished the export', 'Still on the login bug', 'Continue with the migration', 'Is working on the docs'], work = ['Send the deck', 'Start the migration', 'Keep the old price', 'Close ticket 12', 'Test the labels', 'Wait for legal']
+  ok(updates.every((text) => rules.isUpdate({ text })) && !work.some((text) => rules.isUpdate({ text })), 'how it\'s going is an update; what to do is work', { updates: updates.filter((text) => !rules.isUpdate({ text })), work: work.filter((text) => rules.isUpdate({ text })) })
+  const keptOne = rules.sortHeard([{ part: 'action', text: 'Send the deck', who: 'Priya', when: 'Monday' }], { on: [{ key: 'k', part: 'action', text: 'Send the deck', who: 'Priya', when: 'Friday', state: 'kept' }] })
+  ok(keptOne.add.length === 1 && !keptOne.merge.length, 'one you kept is yours as it is: another date is a note of its own', keptOne)
+  const many = rules.sortHeard(Array.from({ length: 12 }, (_, i) => ({ part: 'action', text: `Write part ${i} of the handbook`, who: 'Dan' })).concat([{ part: 'blocker', text: 'No certificate for staging' }]))
+  ok(many.add.length === 3 && many.add.some((x) => x.part === 'blocker') && many.left.length === 10 && many.left.every((x) => x.why === 'more'), 'thirteen things in one look: three go up, the only blocker among them, and ten are kept', many)
+
   // ---------- AI Assist's live board (a beta feature) ----------
   // Off as a beta feature: its routes say so, and a meeting with it on sends nothing. On: as lines
-  // come in, a batch at a time (a minute, here BRIDGE_BOARD_MS's 2 s, and longer at AI Assist's Low),
-  // the model that writes the notes is asked what's new and it goes on a whiteboard of the meeting's
-  // own, each in its part's column as a suggestion. What's on the board (yours too) and what was
-  // taken off it aren't added again, and nothing on it is moved or taken away. Kept and discarded
+  // come in, a batch at a time (two minutes, a minute here being BRIDGE_BOARD_MS's 2 s, and longer at
+  // AI Assist's Low), the model that writes the notes is asked what's new and it goes on a whiteboard
+  // of the meeting's own, each in its part's column as a suggestion: at most three a look, decisions,
+  // blockers and work given to someone, the rest kept with why (server/meetrules.js). What's on the
+  // board (yours too) and what was taken off it aren't added again; the same thing said again gives
+  // the one that's there its date; and nothing on it is moved or taken away. Kept and discarded
   // from the meeting; its action items onto Chief of Staff's task list once; a last look when it
   // stops; and with a model on this computer, its looks stay here.
   const boardAsks = () => model.asked(/^Keep a live board of a meeting/)
@@ -414,27 +457,29 @@ try {
   r = await kit.api(`/meetings/${LB.id}/board`, { on: true })
   ok(r.on === true && (await kit.api('/settings')).user?.meetings?.board === true, 'turned on for a meeting, and remembered for the next ones', r)
   ok((await kit.api(`/meetings/${LB.id}`)).liveBoard?.id === null && !boardAsks().slice(b0).length, 'no board until there\'s something to put on it')
-  // The board fills in as lines come: a decision, a step with its owner and date, an action item
-  // and an open question, each in its column, dashed as a suggestion with the model's name.
-  said(LB.id, [['them', 2, `We decided to ship the beta to ten customers first. Priya will send the pricing deck by Friday. ${WORDS}`], ['you', 9, "Priya's beta ships on 24 Nov. Who owns the migration?"]])
+  // The board fills in as lines come: a decision, a blocker and work given to someone, each in its
+  // column, dashed as a suggestion with the model's name. A plain update and work nobody was given,
+  // which this model gives as actions too, are left off, and kept with why.
+  said(LB.id, [['them', 2, `We decided to ship the beta to ten customers first. Priya will send the pricing deck by Friday. ${WORDS}`], ['you', 9, 'Ravi is blocked by the staging certificate. Dan finished the export. Someone should order the lunch.']])
   await send(LB.id, Buffer.concat([pcm(2, true), pcm(1.5)]))
-  ok(!!(await until(async () => (await kit.api(`/meetings/${LB.id}`)).liveBoard?.items?.length === 4, 10000)), 'as lines come in, the board fills in by itself', (await kit.api(`/meetings/${LB.id}`)).liveBoard)
+  ok(!!(await until(async () => (await kit.api(`/meetings/${LB.id}`)).liveBoard?.items?.length === 3, 10000)), 'as lines come in, the board fills in by itself', (await kit.api(`/meetings/${LB.id}`)).liveBoard)
   let lb = (await kit.api(`/meetings/${LB.id}`)).liveBoard
   const ask1 = boardAsks().slice(b0)
-  ok(ask1.length === 1 && /Said since the board was last updated:\n[\s\S]*ship the beta to ten customers[\s\S]*Who owns the migration\?/.test(ask1[0]) && /The board is empty so far/.test(ask1[0]), 'it was asked once, with what was said since', ask1.map((x) => x.slice(0, 300)))
+  ok(ask1.length === 1 && /Said since the board was last updated:\n[\s\S]*ship the beta to ten customers[\s\S]*staging certificate/.test(ask1[0]) && /The board is empty so far/.test(ask1[0]), 'it was asked once, with what was said since', ask1.map((x) => x.slice(0, 300)))
   const byPart = Object.fromEntries(lb.items.map((x) => [x.part, x]))
-  ok(byPart.decision?.label === 'Ship the beta to ten customers first' && byPart.step?.label === 'Beta ships · Priya · 24 Nov' && byPart.action?.label === 'Priya: Send the pricing deck · Friday' && byPart.question?.label === 'Who owns the migration?' && lb.items.every((x) => x.state === 'suggested'), 'what was decided, the timeline with its owner and date, who does what, and the open question, each a suggestion', lb.items)
+  ok(byPart.decision?.label === 'Ship the beta to ten customers first' && byPart.blocker?.label === 'Ravi: Blocked by the staging certificate' && byPart.action?.label === 'Priya: Send the pricing deck · Friday' && lb.items.every((x) => x.state === 'suggested'), 'what was decided, what\'s blocked and who does what by when, each a suggestion', lb.items)
+  ok(JSON.stringify(lb.left.map((x) => [x.why, x.who || null, x.text])) === JSON.stringify([['update', 'Dan', 'Finished the export'], ['nobody', null, 'Order the lunch']]), 'a plain update, and work nobody was given, aren\'t put up; they\'re kept, with why', lb.left)
   let els = boardEls(lb.id)
   const heads = els.filter((e) => e.customData?.bridge?.meeting?.heading).map((e) => [e.text, e.x])
-  ok(fs.existsSync(boardFile(lb.id)) && /^Launch sync, /.test(lb.id) && JSON.stringify(heads) === JSON.stringify([['Decisions', 0], ['Timeline', 300], ['Who does what', 600], ['Open questions', 900]]), 'a whiteboard of its own, named after the meeting, with a column for each part', { id: lb.id, heads })
-  ok(lb.items.every((x) => { const n = noteOf(els, x.key); return n && n.strokeStyle === 'dashed' && n.customData.bridge.suggestion?.by === 'GPT-5' && n.x === { decision: 0, step: 300, action: 600, question: 900 }[x.part] }), 'each note in its column, dashed and marked as a suggestion from the model, by name', els.filter((e) => e.type === 'rectangle').map((e) => [e.x, e.strokeStyle, e.customData?.bridge?.suggestion?.by]))
+  ok(fs.existsSync(boardFile(lb.id)) && /^Launch sync, /.test(lb.id) && JSON.stringify(heads) === JSON.stringify([['Decisions', 0], ['Blockers', 300], ['Who does what', 600]]), 'a whiteboard of its own, named after the meeting, with a column for each part', { id: lb.id, heads })
+  ok(lb.items.every((x) => { const n = noteOf(els, x.key); return n && n.strokeStyle === 'dashed' && n.customData.bridge.suggestion?.by === 'GPT-5' && n.x === { decision: 0, blocker: 300, action: 600 }[x.part] }), 'each note in its column, dashed and marked as a suggestion from the model, by name', els.filter((e) => e.type === 'rectangle').map((e) => [e.x, e.strokeStyle, e.customData?.bridge?.suggestion?.by]))
   ok((await kit.api(`/meetings/${LB.id}`)).boardId === lb.id, 'and the meeting links to it')
 
-  // Batching: lines that come within its minute (2 s here) wait, then go in one look, with only
+  // Batching: lines that come within its two minutes (4 s here) wait, then go in one look, with only
   // what was said since; what's on the board, yours too, is sent so it isn't said again; and the
   // model saying something that's there already doesn't put it there twice.
   const mine = { type: 'text', id: 'by-hand', x: 0, y: 900, width: 200, height: 20, text: 'Pricing page copy by Monday', originalText: 'Pricing page copy by Monday', fontSize: 16, fontFamily: 6, version: 3 }
-  const moved = { ...noteOf(els, byPart.question.key), x: 960, y: 420, version: 9 }
+  const moved = { ...noteOf(els, byPart.blocker.key), x: 360, y: 420, version: 9 }
   await kit.api(`/boards/${encodeURIComponent(lb.id)}`, { text: JSON.stringify({ type: 'excalidraw', version: 2, elements: [...els.map((e) => (e.id === moved.id ? moved : e)), mine], appState: {}, files: {} }), force: true }, 'PUT')
   const before = new Map(boardEls(lb.id).map((e) => [e.id, JSON.stringify(e)]))
   const lookedAt = () => Date.parse(JSON.parse(fs.readFileSync(path.join(dirOf(LB.id), 'board.json'), 'utf8')).at)
@@ -446,49 +491,72 @@ try {
   await send(LB.id, Buffer.concat([pcm(2, true), pcm(1.5)]))
   ok(!!(await until(() => boardAsks().length > b0, 8000)) && !await until(() => boardAsks().length > b0 + 1, 2500), 'lines that come close together go in one look, not one each', boardAsks().length - b0)
   const at2 = lookedAt()
-  ok(at2 - at1 >= 2000, 'and not before its minute (2 s here) since the last look', at2 - at1)
+  ok(at2 - at1 >= 4000, 'and not before its two minutes (4 s here) since the last look', at2 - at1)
   const ask2 = boardAsks()[b0] || ''
   const since2 = ask2.split('Said since the board was last updated:')[1] || ''
   ok(/migration plan/.test(since2) && /old pricing/.test(since2) && !/ten customers/.test(since2) && /Said before \(already looked at, for context\):[\s\S]*ten customers/.test(ask2), 'that look has what was said since the last, and the lines before only as context', ask2.slice(-900))
   ok(/On the board already[^\n]*:\n- Decision: Ship the beta to ten customers first\n[\s\S]*- Written on the board: Pricing page copy by Monday/.test(ask2), 'it knows what\'s on the board already, yours too', ask2.slice(0, 900))
-  lb = await until(async () => { const x = (await kit.api(`/meetings/${LB.id}`)).liveBoard; return x.items.length === 6 && x }, 6000)
+  lb = await until(async () => { const x = (await kit.api(`/meetings/${LB.id}`)).liveBoard; return x.items.length === 5 && x }, 6000)
   ok(!!lb && lb.items.filter((x) => /ten customers/.test(x.label)).length === 1 && lb.items.some((x) => x.label === 'Dan: Write the migration plan · Monday') && lb.items.some((x) => x.label === 'Keep the old pricing for existing customers'), 'what\'s new is added; the model saying again what\'s there doesn\'t put it there twice', (lb || {}).items)
   els = boardEls(lb.id)
   const changed = [...before].filter(([id, was]) => { const now = els.find((e) => e.id === id); return !now || JSON.stringify(now) !== was })
-  ok(!changed.length && noteOf(els, byPart.question.key).x === 960, 'nothing on the board is moved, changed or taken away: a note you moved and words you wrote stay as they are', changed.map(([id]) => id))
+  ok(!changed.length && noteOf(els, byPart.blocker.key).x === 360, 'nothing on the board is moved, changed or taken away: a note you moved and words you wrote stay as they are', changed.map(([id]) => id))
   const dan = noteOf(els, lb.items.find((x) => /Dan/.test(x.label)).key)
   const priya = noteOf(els, byPart.action.key)
   ok(dan.x === 600 && dan.y > priya.y + priya.height, 'a new note goes under the last in its column', { dan: [dan.x, dan.y], priya: [priya.x, priya.y, priya.height] })
 
-  // How often: never more than AI Assist's level has it look. At Low, three times the wait.
+  // How often: by AI Assist's level. At Low, five minutes.
   await kit.api(`/meetings/${LB.id}/assist`, { level: 'low' })
   b0 = boardAsks().length
   said(LB.id, [['them', 60, `What about the support rota over the holidays? ${WORDS}`]])
   await send(LB.id, Buffer.concat([pcm(2, true), pcm(1.5)]))
-  const at3 = await until(() => { const x = lookedAt(); return x > at2 && x }, 12000)
-  ok(!!at3 && at3 - at2 >= 6000, 'at AI Assist\'s Low, three times its minute after the last look', at3 - at2)
+  const at3 = await until(() => { const x = lookedAt(); return x > at2 && x }, 16000)
+  ok(!!at3 && at3 - at2 >= 10_000, 'at AI Assist\'s Low, five of its minutes after the last look', at3 - at2)
   await kit.api(`/meetings/${LB.id}/assist`, { level: 'medium' })
 
   // Keep and Discard from the meeting: kept, its own line back and no mark; discarded, off the
   // board with its words, and not suggested again, though the model says it again.
   lb = (await kit.api(`/meetings/${LB.id}`)).liveBoard
   const keepIt = lb.items.find((x) => x.part === 'decision' && /ten customers/.test(x.label))
-  const dropIt = lb.items.find((x) => x.part === 'question' && /migration/.test(x.label))
+  const dropIt = lb.items.find((x) => x.part === 'blocker')
   await kit.api(`/meetings/${LB.id}/board/${keepIt.key}`, { state: 'kept' }, 'PATCH')
   await kit.api(`/meetings/${LB.id}/board/${dropIt.key}`, { state: 'dismissed' }, 'PATCH')
   els = boardEls(lb.id)
   const keptNote = noteOf(els, keepIt.key)
   ok(keptNote && keptNote.strokeStyle === 'solid' && !keptNote.customData.bridge.suggestion && !els.some((e) => e.containerId === keptNote.id && e.customData?.bridge?.suggestion), 'Keep: its mark comes off, and its own line is back', keptNote)
-  ok(!noteOf(els, dropIt.key) && !els.some((e) => /Who owns the migration/.test(e.text || '')), 'Discard: it\'s off the board, with its words')
+  ok(!noteOf(els, dropIt.key) && !els.some((e) => /staging certificate/.test(e.text || '')), 'Discard: it\'s off the board, with its words')
   lb = (await kit.api(`/meetings/${LB.id}`)).liveBoard
   ok(lb.items.find((x) => x.key === keepIt.key)?.state === 'kept' && !lb.items.some((x) => x.key === dropIt.key), 'the meeting says so too')
   b0 = boardAsks().length
   said(LB.id, [['you', 80, `I'll book the launch review by Thursday. ${WORDS}`]])
   await kit.api(`/meetings/${LB.id}/board`, {})
   const ask3 = boardAsks()[b0] || ''
-  ok(/Taken off the board by the user[^\n]*:\n- Open question: Who owns the migration\?/.test(ask3), 'Update now looks straight away, and is told what was taken off', ask3.slice(0, 1200))
+  ok(/Taken off the board by the user[^\n]*:\n- Blocker: Blocked by the staging certificate/.test(ask3), 'Update now looks straight away, and is told what was taken off', ask3.slice(0, 1200))
   lb = (await kit.api(`/meetings/${LB.id}`)).liveBoard
-  ok(!lb.items.some((x) => /Who owns the migration/.test(x.label)) && lb.items.some((x) => /^You: Book the launch review/.test(x.label)), 'what was taken off isn\'t put back, though the model says it again', lb.items.map((x) => x.label))
+  ok(!lb.items.some((x) => /staging certificate/.test(x.label)) && lb.items.some((x) => /^You: Book the launch review/.test(x.label)), 'what was taken off isn\'t put back, though the model says it again', lb.items.map((x) => x.label))
+  // At most three a look, in turn from each part, and the rest kept; the same thing said again with a
+  // date goes with the one that's there; hello and yes are no reason to ask; and one left off goes on
+  // the board with a click, as yours.
+  said(LB.id, [['them', 82, `We decided to drop the old login page. We agreed to test on Mondays. Mia will draft the release notes. Tom will order the badges. Zoe will call the printer. ${WORDS}`]])
+  await kit.api(`/meetings/${LB.id}/board`, {})
+  const lb4 = (await kit.api(`/meetings/${LB.id}`)).liveBoard
+  const newOnes = lb4.items.filter((x) => !lb.items.some((y) => y.key === x.key)).map((x) => x.label)
+  ok(JSON.stringify(newOnes) === JSON.stringify(['Drop the old login page', 'Mia: Draft the release notes', 'Test on Mondays']) && lb4.left.filter((x) => x.why === 'more').map((x) => x.text).join() === 'Order the badges,Call the printer', 'five things in one look: three go up, in turn from each part, and the other two are kept', { newOnes, left: lb4.left })
+  said(LB.id, [['them', 84, 'Mia will draft the release notes by Thursday. Good morning, yes, okay, thanks everyone.']])
+  await kit.api(`/meetings/${LB.id}/board`, {})
+  const lb5 = (await kit.api(`/meetings/${LB.id}`)).liveBoard
+  const mia = lb5.items.filter((x) => /release notes/.test(x.label))
+  ok(mia.length === 1 && mia[0].label === 'Mia: Draft the release notes · Thursday' && mia[0].key === lb4.items.find((x) => /release notes/.test(x.label)).key && lb5.items.length === lb4.items.length, 'said again with a date: the one that\'s there gets it, and there\'s no second one', mia)
+  b0 = boardAsks().length
+  const at4 = lookedAt()
+  said(LB.id, [['them', 86, 'Good morning everyone. Yes, yeah, okay, great, thanks. Can you hear me? Yes, sounds good, perfect. Okay, right, sure, cool, thank you so much. Good morning. Yes, okay, great, thanks everyone. Hello, hello, can you hear me? Yeah, yes, you are on mute.']])
+  await send(LB.id, Buffer.concat([pcm(2, true), pcm(1.5)]))
+  ok(!await until(() => boardAsks().length > b0, 6000) && lookedAt() === at4, 'greetings, yes and thank you, however many: nothing new to read, so the model isn\'t asked', boardAsks().length - b0)
+  r = await kit.api(`/meetings/${LB.id}/board/left/${lb5.left.find((x) => /badges/.test(x.text)).key}`, {})
+  const lb6 = (await kit.api(`/meetings/${LB.id}`)).liveBoard
+  ok(lb6.items.find((x) => x.label === 'Tom: Order the badges')?.state === 'kept' && !lb6.left.some((x) => /badges/.test(x.text)) && lb6.left.some((x) => /printer/.test(x.text)), 'one that was left off, put on the board: there as yours, and off the list', { r, left: lb6.left })
+  ok(/put on the board, or let go/.test(await err(`/meetings/${LB.id}/board/left/${lb5.left.find((x) => /badges/.test(x.text)).key}`, {}) || ''), 'a second click says it\'s there already')
+
   await kit.api(`/meetings/${LB.id}/board`, { state: 'kept' }, 'PATCH')
   ok(!boardEls(lb.id).some((e) => e.customData?.bridge?.suggestion) && (await kit.api(`/meetings/${LB.id}`)).liveBoard.items.every((x) => x.state === 'kept'), 'Keep all: none waits any more')
   ok(/That isn't on the board any more/.test(await err(`/meetings/${LB.id}/board/${dropIt.key}`, { state: 'kept' }, 'PATCH') || ''), 'one that\'s gone says so')
@@ -496,7 +564,7 @@ try {
   // Its action items onto Chief of Staff's task list, once.
   r = await kit.api(`/meetings/${LB.id}/board/tasks`, {})
   const titles = ((await kit.api('/chief/tasks')).items || []).map((x) => x.title)
-  ok(r.added === 3 && titles.includes('Priya: Send the pricing deck · Friday') && titles.includes('Dan: Write the migration plan · Monday'), 'its action items go onto Chief of Staff\'s task list with one click', { r, titles })
+  ok(r.added === 5 && titles.includes('Priya: Send the pricing deck · Friday') && titles.includes('Dan: Write the migration plan · Monday'), 'its action items go onto Chief of Staff\'s task list with one click', { r, titles })
   ok(/on the task list already/.test(await err(`/meetings/${LB.id}/board/tasks`, {}) || '') && (await kit.api(`/meetings/${LB.id}`)).liveBoard.items.filter((x) => x.part === 'action').every((x) => x.tasked), 'and only once')
 
   // A last look once it stops, at what was said since.

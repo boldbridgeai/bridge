@@ -1548,7 +1548,7 @@ function forksOf(file, size) {
 // Words as they're compared, whoever wrote them down: without spaces and line ends (an agent wraps
 // and trims), attachments (each agent writes those its own way), the tags a paste comes in, or what
 // can't be seen (taken out of a message on its way to a command line: shared/plaintext.js).
-export const words = (text) => plainText(text).replace(/<\/?image\b[^>]*>/g, '').replace(/\[Image (?:#\d+|: source: [^\]\n]+)\]/g, '').replace(/<\/?pasted_content\b[^>]*>/g, '').replace(/(^|\n)[ \t]*Attached:[^\n]*/gi, '').normalize('NFC').replace(/\s+/g, '').toLowerCase()
+export const words = (text) => unpaste(plainText(text)).replace(/<\/?image\b[^>]*>/g, '').replace(/\[Image (?:#\d+|: source: [^\]\n]+)\]/g, '').replace(/(^|\n)[ \t]*Attached:[^\n]*/gi, '').normalize('NFC').replace(/\s+/g, '').toLowerCase()
 // A command to Claude Code, as its log has it: /clear for whichever begins a new conversation.
 const COMMAND_LOGGED = /<command-name>(\/[\w:.-]+)<\/command-name>/
 // What a line of a log says you said: { t (ms), w (words), first (its first line's) }, or null. One

@@ -217,7 +217,7 @@ try {
       // in, in place of everything, and nothing more comes to the phone.
       await openShare(f)
       const before = await f.evaluate(() => window.__shared.length)
-      await api('/remote/devices', { id, allowed: false })
+      await kit.you('/remote/devices', { id, allowed: false })
       const out = await until(async () => { const x = await f.locator('.letin-screen').innerText().catch(() => ''); return /Studio hasn't let this device in/.test(x) && x }, 30000, 200)
       ok(!!out && !(await sheet(f).isVisible().catch(() => false)) && (await f.evaluate(() => window.__shared.length)) === before, 'a phone kept out: the app says Studio hasn\'t let it in, the sheet goes, and nothing more is shared', out)
     }
@@ -439,7 +439,7 @@ try {
       await kit.you(`/relay/devices/${c.deviceId}/keep`, {})
       const b2 = await sound()
       ok(b2.status === 206, 'kept: the sound', b2.status)
-      await api('/remote/devices', { id: c.deviceId, allowed: false })
+      await kit.you('/remote/devices', { id: c.deviceId, allowed: false })
       const c3 = await sound()
       const cv = await video()
       ok(c3.status === 403 && c3.json?.code === 'notLetIn' && cv.status === 403 && cv.json?.code === 'notLetIn', 'kept out: neither, each refused saying it isn\'t let in', { c3, cv })

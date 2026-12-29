@@ -176,11 +176,15 @@ async function call(url, { asked = [], ...opts } = {}) {
 // The device this page comes from, whichever one it shows: its list of your devices says where
 // each one is (/m/<id>/ here).
 export async function hostApi(path, { asked = [], ...opts } = {}) {
-  const res = await fetch(`/api${path}`, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined }).catch((e) => { throw noAnswer('/api', e) })
+  const res = await fetch(`/api${path}`, { ...opts, headers: { 'Content-Type': 'application/json', ...codeHeaders(`/api${path}`), ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined }).catch((e) => { throw noAnswer('/api', e) })
   const data = await jsonOf(res).catch((e) => { throw noAnswer('/api', e) })
   if (consentAsked(res.status, data, asked)) {
     await settleConsent(`/api${path}`, data)
     return hostApi(path, { ...opts, asked: [...asked, data.consent.provider.id] })
+  }
+  if (codeAsked(res.status, data, asked)) {
+    await settleCode(data)
+    return hostApi(path, { ...opts, asked: [...asked, 'terminalCode'] })
   }
   if (res.status === 403) shutOut(`/api${path}`, data)
   if (!res.ok) throw Object.assign(failedAnswer('/api', res, data), { code: typeof data.code === 'string' ? data.code : undefined })

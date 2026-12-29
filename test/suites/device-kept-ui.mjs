@@ -5,6 +5,8 @@
 // a name you have already is said to. And the code that pairs a device shows only where it was asked for.
 //   Before: the refusal said to keep it on a phone paired with this computer, which had no Keep, and a
 //   tab's Keep and Allow were always refused.
+// On a server with no app: what cuts it off asks its page for the code from its terminal, and goes on by
+// itself once it's typed; a phone it keeps removes the others.
 import fs from 'node:fs'
 import path from 'node:path'
 import { startKit, startRelay, checks, until, browser, page, shot, asPerson, noServiceWorker, withoutCutOff } from '../lib/harness.mjs'
@@ -16,10 +18,10 @@ const tag = which === 'webkit' ? 'webkit-' : ''
 const relays = []
 const kits = []
 const links = []
-const kitWith = async (name) => {
+const kitWith = async (name, { window = true, env = {} } = {}) => {
   const rel = await startRelay(`kept-ui-${name.toLowerCase()}`)
   relays.push(rel)
-  const k = await startKit(`kept-ui-${name.toLowerCase()}`, { window: true, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name } } })
+  const k = await startKit(`kept-ui-${name.toLowerCase()}`, { window, env: ({ data }) => { fs.writeFileSync(path.join(data, 'relay.json'), JSON.stringify(rel.relayFile)); return { BRIDGE_COMPUTER_NAME: name, ...env } } })
   kits.push(k)
   k.rel = rel
   await k.api('/setup', { name: 'Tester' })
@@ -38,20 +40,20 @@ const NAMED = 'Another device here is already called Pocket. If you didn\'t just
 try {
   const [studio, desk] = [await kitWith('Studio'), await kitWith('Desk')]
   ok(!!(await until(async () => (await Promise.all(kits.map((k) => k.api('/relay')))).every((x) => x.online), 20000)), 'each is connected to its relay')
-  const list = async () => (await studio.api('/relay')).devices
+  const list = async (k = studio) => (await k.api('/relay')).devices
   // (by: who asks for the code it pairs with: a program, or the app's window.)
-  const pair = async (name, by = studio.api) => {
-    const c = await linkAs(studio.rel.url, { code: (await by('/relay/pair', {})).pairing.code, name, about: { name } })
+  const pair = async (name, by = studio.api, k = studio) => {
+    const c = await linkAs(k.rel.url, { code: (await by('/relay/pair', {})).pairing.code, name, about: { name } })
     links.push(c)
-    await until(async () => (await list()).some((d) => d.id === c.deviceId), 10000, 100)
+    await until(async () => (await list(k)).some((d) => d.id === c.deviceId), 10000, 100)
     return c
   }
   const mine = await pair('Pocket')
   await studio.you(`/relay/devices/${mine.deviceId}/keep`, {})
   // A phone's page, as the relay page shows it: what it asks about your devices goes as that phone.
-  const onPhone = async (c, { width = 390, mode = 'light' } = {}) => {
+  const onPhone = async (c, { width = 390, mode = 'light', k = studio } = {}) => {
     let turn = Promise.resolve()
-    const x = await page(b, `${studio.url}/api/config`, {
+    const x = await page(b, `${k.url}/api/config`, {
       phone: true, mode,
       before: async (cx) => {
         await noServiceWorker(cx)
@@ -73,7 +75,7 @@ try {
       document.open()
       document.write('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style><iframe id="app" src="/"></iframe>')
       document.close()
-    }, studio.rel.url)
+    }, k.rel.url)
     return { ...x, app: x.p.frameLocator('#app'), inApp: () => x.p.frames().find((f) => f !== x.p.mainFrame()) }
   }
   const row = (p, name) => p.locator('.ask-banner .new-device', { hasText: name })
@@ -211,6 +213,83 @@ try {
   ok(!errors.length, 'no page errors', errors)
   await w.ctx.close()
   await t.ctx.close()
+
+  // ---------- a server with no app ----------
+  const cove = await kitWith('Cove', { window: false, env: { BRIDGE_TEST_TERMINAL: '1' } })
+  const its = asPerson(cove, { cookieOnly: true })
+  await until(async () => (await cove.api('/relay')).online, 20000)
+  const code4 = (what) => [...cove.log().matchAll(/ in a terminal, to (.*)\.\nIf that's you, type this code there: (\w{4} \w{4})/g)].filter((m) => m[1].startsWith(what)).at(-1)?.[2]
+  const [one, two, three] = [await pair('Harbour', cove.api, cove), await pair('Lost Phone', cove.api, cove), await pair('Old Phone', cove.api, cove)]
+  await its(`/relay/devices/${one.deviceId}/keep`, {})
+  for (const c of [two, three]) await one.request('POST', `/api/relay/devices/${c.deviceId}/keep`, {})
+  for (const [name, mode, width] of [['Lost Phone', 'light', 1280], ['Old Phone', 'dark', 390]]) {
+    const n = await page(b, cove.url, { mode, ...(width < 700 ? { phone: true } : { width, height: 860 }), before: noServiceWorker })
+    n.p.on('dialog', (y) => y.accept())
+    await n.p.waitForSelector(width < 700 ? '.tabbar button' : '.rail-nav-btn', { timeout: 15000 })
+    await settings(n.p, 'phone')
+    const its1 = n.p.locator('.ph-devices li', { hasText: name })
+    await its1.waitFor({ timeout: 10000 })
+    await its1.getByRole('button', { name: 'Remove' }).click()
+    const line = n.p.locator('[data-terminal-code]')
+    ok(await line.waitFor({ timeout: 10000 }).then(() => true, () => false) && (await words(line)).startsWith(`Only you can remove ${name}. Type the code Bridge AI on Cove shows in the terminal it runs in, or do it on a phone paired with it.`) && (await list(cove)).length === (name === 'Lost Phone' ? 3 : 2), `no app, ${mode}, ${width} px: Remove asks for the code, saying where it shows, and nothing's gone yet`, await words(line))
+    await n.p.waitForTimeout(400)
+    await shot(n.p, `${tag}kept-noapp-${mode}-${width}`)
+    await line.locator('input').fill('0000 0000')
+    await line.getByRole('button', { name: 'Go on' }).click()
+    await line.locator('[role="alert"]').waitFor({ timeout: 10000 })
+    ok((await list(cove)).some((d) => d.name === name) && await fits(line), 'a wrong one: said, and it stays', await words(line))
+    await line.locator('input').fill(code4(`remove ${name}`) || '')
+    await line.getByRole('button', { name: 'Go on' }).click()
+    ok(!!(await until(async () => !(await list(cove)).some((d) => d.name === name) && !(await its1.count()) && !(await line.count()), 10000, 100)), 'the code typed: removed, by itself')
+    await n.ctx.close()
+  }
+  // (Which Devices May Connect, in Settings › Devices & Access › Remote Access: one shut out, and let back in.)
+  const w5 = await page(b, cove.url, { width: 1280, height: 860, before: noServiceWorker })
+  await w5.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await settings(w5.p, 'remote')
+  const tick = w5.p.locator('[data-setting="remote-devices"] li', { hasText: 'Harbour' }).locator('input')
+  await tick.waitFor({ timeout: 15000 })
+  const l5 = w5.p.locator('[data-terminal-code]')
+  const said5 = []
+  for (const [what, to] of [['stop Harbour connecting', false], ['let Harbour connect', true]]) {
+    await tick.click()
+    said5.push(await l5.waitFor({ timeout: 10000 }).then(() => words(l5), () => null))
+    await l5.locator('input').fill(code4(what) || '')
+    if (!to) await shot(w5.p, `${tag}kept-noapp-shut-out`)
+    await l5.getByRole('button', { name: 'Go on' }).click()
+    said5.push(!!(await until(async () => (await cove.api('/remote')).access.devices.find((d) => d.name === 'Harbour')?.allowed === to && await tick.isChecked() === to && !(await l5.count()), 10000, 100)))
+  }
+  ok(/^Only you can stop Harbour connecting\. Type the code/.test(said5[0] || '') && said5[1] && /^Only you can let Harbour connect\. Type the code/.test(said5[2] || '') && said5[3], 'Which Devices May Connect there: a phone unticked, and ticked again, each with the code', said5)
+  await w5.ctx.close()
+  // (A computer, in Settings › Devices & Access › Computers.)
+  await its('/machines', { link: (await desk.you('/relay/pair', {})).pairing.link })
+  await until(async () => (await cove.api('/machines')).machines.some((x) => x.name === 'Desk' && x.online), 20000, 200)
+  const g = await page(b, cove.url, { width: 1280, height: 860, before: noServiceWorker })
+  g.p.on('dialog', (y) => y.accept())
+  await g.p.waitForSelector('.rail-nav-btn', { timeout: 15000 })
+  await settings(g.p, 'machines')
+  const gr = g.p.locator('.mch-row', { hasText: 'Desk' })
+  await gr.waitFor({ timeout: 10000 })
+  await gr.getByRole('button', { name: 'Unlink' }).click()
+  const gl = g.p.locator('[data-terminal-code]')
+  const gs = await gl.waitFor({ timeout: 10000 }).then(() => words(gl), () => null)
+  await gl.locator('input').fill(code4('unlink Desk') || '')
+  await gl.getByRole('button', { name: 'Go on' }).click()
+  ok(/^Only you can unlink Desk\. Type the code/.test(gs || '') && !!(await until(async () => !(await cove.api('/machines')).machines.length && !(await gr.count()), 10000, 100)), 'Unlink, for a computer among your devices: the same', gs)
+  await g.ctx.close()
+  const spare = await pair('Spare', cove.api, cove)
+  await one.request('POST', `/api/relay/devices/${spare.deviceId}/keep`, {})
+  const m = await onPhone(one, { k: cove })
+  m.p.on('dialog', (y) => y.accept())
+  await m.app.locator('.tabbar button').first().waitFor({ timeout: 20000 })
+  await settings(m.inApp(), 'phone')
+  const rows = m.app.locator('.modal.settings .ph-devices li')
+  await rows.first().waitFor({ timeout: 10000 })
+  ok(await rows.count() === 1 && /Spare/.test(await words(rows)) && await rows.getByRole('button', { name: 'Remove' }).count() === 1 && await fits(rows) && /To add phones, use Bridge AI on the computer\./.test(await words(m.app.locator('[data-setting="relay"]'))), 'on a phone it keeps: the others, each with Remove, and not itself', await words(m.app.locator('[data-setting="relay"]')))
+  await shot(m.p, `${tag}kept-noapp-phone`)
+  await rows.getByRole('button', { name: 'Remove' }).tap()
+  ok(!!(await until(async () => !(await list(cove)).some((d) => d.name === 'Spare') && !(await rows.count()), 10000, 100)), 'and Remove there takes one off, with no code')
+  await m.ctx.close()
 } catch (e) { ok(false, `the suite stopped: ${e.stack}`) } finally {
   await b.close().catch(() => {})
   for (const c of links) try { c.close() } catch { /* closed */ }

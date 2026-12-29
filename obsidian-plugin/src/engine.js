@@ -142,7 +142,9 @@ export async function sync({ client, vault, state, settings = DEFAULTS, full = f
     } catch (e) { out.failed.push({ id: m.id, title: m.title, why: e.message }) }
   }
 
-  // Meetings deleted or merged away in Bridge AI: their notes marked, once, never deleted.
+  // Meetings deleted or merged away in Bridge AI: their notes marked, once, never deleted. (One put back
+  // from Recently Deleted has its notes written again above, unmarked, and may be deleted again.)
+  for (const m of list.meetings || []) delete state.gone[m.id]
   for (const g of list.gone || []) {
     if (state.gone[g.id]) continue
     for (const type of ['note', 'transcript']) {
