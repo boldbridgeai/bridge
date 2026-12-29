@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
+import { useShown, Exact } from './AllOf.jsx'
 import { t } from '../i18n/index.js'
 
 // Turn what a blocked agent shows (Claude's question picker, a permission prompt, any numbered
 // menu) into something you can click. Claude only writes the question to its log after it's
 // answered, so this reads the screen. Each click sends the same keys you'd press in a terminal.
 
-import { parseScreen } from './questionParse.js'
+import { parseScreen, lets, turnsDown } from './questionParse.js'
 import { shown as seen } from '../../shared/unseen.js' // (what wouldn't show as it is, as its code)
 
 // A menu's question ("Do you want to make this edit to cart.js?") sits just above it: its last line
@@ -33,15 +34,18 @@ export { parseScreen }
 // file it'd write, the edit it'd make): the first lines, and the rest on Show all. An edit's
 // removed and added lines are coloured as in a diff.
 const SHOWN = 14
-// full: all of it, always (Antigravity CLI's command, which you approve as a whole).
-function Context({ text, full = false }) {
+// full: all of it, always (what you approve as a whole), and onSeen(text) once all of it has been on show.
+function Context({ text, full = false, onSeen = null }) {
   const [all, setAll] = useState(false)
-  const lines = seen(text).split('\n')
+  const about = seen(text)
+  const show = useShown(about, { onSeen: () => onSeen?.(text), needs: !!onSeen })
+  const lines = about.split('\n')
   const kind = (l) => (/^\s*\d+\s+-(\s|$)|^-(\s|$)/.test(l) ? 'del' : /^\s*\d+\s+\+(\s|$)|^\+(\s|$)/.test(l) ? 'add' : '')
   const shown = all || full ? lines : lines.slice(0, SHOWN)
   return (
     <div className="q-context">
-      <pre>{shown.map((l, i) => <span key={i} className={kind(l)}>{l || ' '}{'\n'}</span>)}</pre>
+      <pre {...show.box} className={show.cls}>{show.top}{shown.map((l, i) => <span key={i} className={kind(l)}><Exact text={l || ' '} />{'\n'}</span>)}{show.end}</pre>
+      {show.hint}
       {!full && lines.length > SHOWN && <button type="button" className="link-btn" onClick={() => setAll(!all)}>{all ? t('Show less') : t('Show all {n} lines', { n: lines.length })}</button>}
     </div>
   )
@@ -90,12 +94,17 @@ function useAnswerKeys(keysIn, q, pick, esc) {
 export default function Question({ q, send, busy, keysIn = null }) {
   const [text, setText] = useState('')
   const [instead, setInstead] = useState('')
+  // An answer that lets something happen waits until all of what it's about has been on show, however it's
+  // given (a click, a number, Enter); one that turns it down never does.
+  const [shownAll, setShownAll] = useState(null)
+  const waits = lets(q) && !!q.context && shownAll !== q.context
+  const held = (o) => waits && !turnsDown(q, o)
   // (Its No with what to do instead, where its prompt takes that: tab Amend.)
   const no = q.amend && q.roles?.deny ? q.options.find((o) => o.n === q.roles.deny) : null
   const escOpt = q.options.find((o) => o.key === 'esc')
   // (A phone or tablet has no keys to press: the card doesn't say so there.)
   const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
-  useAnswerKeys(keysIn, q, (o) => { if (!busy) send(pickKeys(q, o), o.label) },
+  useAnswerKeys(keysIn, q, (o) => { if (!busy && !held(o)) send(pickKeys(q, o), o.label) },
     q.kind === 'review' || no ? null : () => { if (!busy) send(escOpt ? pickKeys(q, escOpt) : [{ keys: ['esc'] }], escOpt?.label) })
   if (q.kind === 'review') {
     return (
@@ -119,7 +128,7 @@ export default function Question({ q, send, busy, keysIn = null }) {
   return (
     <div className="qcard">
       <Tabs tabs={q.tabs} send={send} />
-      {q.context && <Context text={q.context} full={!!q.full} />}
+      {q.context && <Context text={q.context} full={!!q.full || lets(q)} onSeen={lets(q) ? setShownAll : null} />}
       {q.step && <div className="muted small">{t('Question {n} of {total}', { n: q.step.at, total: q.step.of })}</div>}
       {(q.title || asked(q)) && <div className="q-title">{seen(q.title || asked(q))}</div>}
       {q.write && (
@@ -130,8 +139,8 @@ export default function Question({ q, send, busy, keysIn = null }) {
       )}
       <div className={`q-options ${q.multi ? 'multi' : ''}`}>
         {q.options.map((o) => (
-          <button key={o.n ?? o.i} className={`q-opt ${o.checked ? 'on' : ''} ${o.terminal ? 'q-term' : ''}`} disabled={busy || o.terminal} onClick={() => send(pickKeys(q, o), o.label)}
-            title={o.terminal ? t('Choose this in the Terminal') : undefined}>
+          <button key={o.n ?? o.i} className={`q-opt ${o.checked ? 'on' : ''} ${o.terminal ? 'q-term' : ''}`} disabled={busy || o.terminal || held(o)} onClick={() => send(pickKeys(q, o), o.label)}
+            title={o.terminal ? t('Choose this in the Terminal') : held(o) ? t('Scroll to the end to answer Yes') : undefined}>
             <span className="q-key">{q.multi ? (o.checked ? <Icon name="check" size={12} /> : '') : o.badge ?? o.n ?? o.i + 1}</span>
             <span className="q-text"><b>{seen(o.label)}</b>{o.desc && o.desc !== o.label && <span>{seen(o.desc)}</span>}{o.terminal && !q.terminal && <span>{t('Choose this in the Terminal')}</span>}</span>
           </button>

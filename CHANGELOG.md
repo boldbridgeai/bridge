@@ -8,6 +8,19 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 
 ### Changes
 
+- **Insights › Overview is a report on your last 30 days**: what's working, what's getting in your way, a quick win and a bigger idea; what you worked on; what went well; where things go wrong, with what you said and the conversations it's from; rules to add, things worth trying and prompts written for your projects; and what your meetings left open.
+- **It's filled in on this computer first**, with no model asked: a rule you keep telling agents, a question they keep stopping at, a file they keep having conflicts in, an error that keeps coming back, long conversations that use most of your tokens, a limit that stopped one account while another had room. Two weeks after a rule was saved, it says whether it helped.
+- **Write the Full Report** has a model you pick read a little of each conversation and write the rest. It says first who's given what and about how many tokens it takes, runs while you do something else, can be stopped, and says why when it can't be written. What doesn't check out against your conversations is left out, and so is anything that names a person. The next one reads only what's new, and it can be brought up to date each week once you say so.
+- **The report is written by the model you pick or by none.** If that model isn't running, the page says so, and nothing goes to another. Only models that can be asked with no tools are offered.
+- **Work and personal stay apart in the report.** With a space kept on an account of its own, Overview has a picker with your accounts' names: each has its own report, made from its own conversations and on its own account only.
+- **More keys and passwords are recognized**, in the languages Bridge AI is in, in addresses and in commands: in what the report's model is given, a bot's own answers, the files it sends, notes kept in memory and an MCP server's settings as they're shown.
+- **Each point has a button that does it**: Add a rule to the project's memory, start an agent with the prompt and project filled in, set up the handoff or a routine for tonight, hand an action item to an agent, write to the person who has it. Not Now puts one away for four weeks.
+- **The report takes the place of the write-up** and its Propose to Memory. One you have is in the page's menu until your first report is written.
+- **Insights › Usage has its year of activity back**, first and across the page, then the totals and streak, each day by model, and models, accounts, projects, weekdays and hours, with a click on a model or project to show it alone.
+- **Your Year in Overview** is the whole year, across the page.
+- **Insights follows your theme** on every tab: its charts and squares are in your accent, and change with it at once. Models and accounts keep colors of their own.
+- **Insights opens on Meetings** when meetings are most of what there is. With nothing to tell yet, or after a quiet month, it says so in a line.
+- **Codex's tokens in Insights › Usage** are under the folder each conversation ran in, with Claude Code's.
 - **Subagents on your other agents**: an agent on Claude Code, Codex or Antigravity CLI can hand parts of its job to your Claude Code or Codex, on a model you pick. It's off until you turn it on for an agent: in New Agent, at Home, or under Subagents in its model menu.
 - **Each subagent works in a copy** of the agent's folder. Its changes reach yours only when they're applied, to exactly the files they were made to. When one of those has changed since, nothing is applied: the card says which, and can ask your agent to redo that part.
 - **The Subagents card** has all of a change to read before it's applied, and names every settings or instructions file in it. A check a subagent wants to run waits for your OK. On a phone too, subagents can be followed, stopped, applied and discarded.
@@ -22,7 +35,9 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **`bridge-ai pair`** asks to keep the phone on a computer with no app, and `bridge-ai phones keep <name>` does it later.
 - **A new device** that uses the name of one you have is pointed out, and one that paired with a code you didn't ask for says so before you keep it. The notice to keep one shows as soon as it pairs: it could be up to a minute late.
 - **Subagents at work** count as work before Bridge AI restarts itself.
-- **Changes, Files and Preview open beside the chat** on a computer, from their buttons in the agent's header. Drag the edge to size them, or make one full size. What's open is kept for each agent. Where there's no room for both, it takes the chat's place, with the way back.
+- **Changes and Files open beside the chat** on a computer, from their buttons in the agent's header. Drag the edge to size them, or make one full size. What's open is kept for each agent. Where there's no room for both, it takes the chat's place, with the way back. Preview has the chat's place.
+- **An app in Preview, an HTML file or a PDF** gets the keyboard when you click in it or Tab into it. One that takes it by itself no longer gets what you're typing in the chat or an address. In Safari, one that keeps trying is closed, with a button to open it again.
+- **A picture from Preview** goes in the message box of the agent it was taken for, also when you've gone to another meanwhile.
 - **Today opens from the top bar**, at your next meeting's time, or at Today when nothing's coming up. The strip of icons at the right is gone, and so is Settings › You › Layout: every computer is the same.
 - **An agent's branch and number of changed files** show again in the sidebar and in its header. They were missing since 3.8.2.
 - **A message that asked for the screen** and goes in without it says so.
@@ -43,12 +58,20 @@ An agent can hand parts of its job to subagents on your other agents, what your 
 - **On a phone**, the meeting view you're on always shows its name.
 - **Undo**: after you delete, archive, move, combine, merge or separate meetings, a note offers Undo. ⌘Z takes back up to ten steps, and ⇧⌘Z does them again.
 - **Recently Deleted**: meetings you delete, and videos, pictures and files you take out of one, are kept for 30 days. Restore puts them back as they were. Delete Now, pressed a second time as Delete for Good, removes them at once.
+- **A file linked to a meeting by its path** can't be one from Bridge AI's own folder or the folders that hold your keys, and those folders can't be Places.
 - **Removing a picture or a video** from a meeting no longer asks first. Undo puts it back.
 - **The recording bar** keeps its buttons in one row, with Stop last.
+- **One card under Bridge AI's icon in the menu bar**: what needs you, your meeting, what's working, a line to your Chief of Staff, and New Agent, Start Recording, Screenshot and Pass It. Start Recording is there at all times and is Stop Recording while a meeting is recorded. A right-click opens the menu as before. On a phone, the icon at the top left opens the same card.
+- **The menu bar icon** shows a number only when something needs you, the time while a meeting is recorded, and a dot while agents work. The iPhone app no longer puts a card on the lock screen, which macOS showed as a second icon.
+- **Yes and Allow** are given only under all of what they allow, in the card, Needs You, Chat, notifications and a cloud agent's page. What's too long to show whole opens in the Terminal.
+- **Talk to Chief of Staff is a conversation** at your computer: tap Talk once and talk back and forth. Talk over it to break in, and say "that's all" to end.
+- **What Talk is about to send** goes only once you've heard it to the end. Otherwise it waits for Send now or Stop.
+- **Talk pauses** while you dictate or a meeting is recorded, and says so. What it reads aloud isn't taken for your words.
+- **Talk's small card over other apps** shows that it's listening, with End.
+- **On a phone**, Talk is at the top of every tab and opens a screen of its own. It asks one thing at a time. Pulled down, it goes on in a small bar.
 - **The Talk key** can be any key, picked as the dictation key is, including one key on its own. One that clashes with dictation's, Computer Use's, Ask's or Tools' says so beside both, with what to do. Keys every app edits or closes with (⌘C, ⌘V, ⌘Q; Ctrl+C on Windows and Linux) can't be picked for either, nor for Ask. If you have one already, it stays.
 - **The Talk and dictation keys** work again by themselves if what listens for them stops. If they can't, Settings says so, with Try again.
 - **Before Talk sends** something to an agent, you hear all of it first. Then you have three seconds to stop it: say no, stop, wait or cancel, in any sentence. "Stopped" is said only once it was.
-- **Talk doesn't listen on by itself** after an answer while a meeting is recorded or a dictation goes, in any window or on a linked phone.
 - **Talk's voice** is a natural one. When it isn't downloaded yet, the card asks first, with its size, and shows the answer as text meanwhile. Settings › Meetings & Voice › Spoken Answers lists the voices by name, with a button to hear each, and the pace.
 - **Spoken answers** say versions, times, amounts and names as a person does, with even pauses and loudness.
 

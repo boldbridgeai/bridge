@@ -789,6 +789,10 @@ async function createWindow() {
   if (saved.maximized) win.maximize()
   win.once('ready-to-show', () => { win.show(); closeOpening() })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
+  for (const ev of ['minimize', 'restore', 'hide', 'show']) win.on(ev, () => cardMoved())
+  // (Its page gone, so is the conversation.)
+  win.on('closed', () => talkCard?.close())
+  win.webContents.on('render-process-gone', () => talkCard?.close())
   win.on('close', (e) => { if (recording && !quitting) { e.preventDefault(); win.hide() } })
   // With an agent open in its own window, closing this one doesn't end the app; forget it so the
   // Dock icon, the shortcut or Bring back opens a new one.
@@ -1936,8 +1940,9 @@ function startTalkKey() {
     down: (at, key) => {
       here = pages(key)
       if (here) return
-      desktopLog(`Talk key: down${oursInFront() ? ' in Bridge AI' : ''}.`)
-      toTalk({ type: 'down', at, away: !oursInFront() }, true).then((r) => { if (r === null) desktopLog('Talk key: Bridge AI\'s window wasn\'t up to hear it.') }, () => {})
+      const away = !cardOver().front()
+      desktopLog(`Talk key: down${away ? '' : ' in Bridge AI'}.`)
+      toTalk({ type: 'down', at, away }, true).then((r) => { if (r === null) desktopLog('Talk key: Bridge AI\'s window wasn\'t up to hear it.') }, () => {})
     },
     up: (at, { gone = false }) => { if (gone) desktopLog('Talk key: put away while it was held.'); if (!here) toTalk({ type: 'up', at }).catch(() => {}) },
     cancel: () => { if (!here) toTalk({ type: 'cancel' }).catch(() => {}) },
@@ -1950,16 +1955,17 @@ function startTalkKey() {
   talkKey.ready.catch((e) => console.error('talk key:', e.message))
   floatLook?.()
 }
-// Its card over other apps, while its microphone is on and Bridge AI isn't in front (talkcard.js).
+// Its card over other apps, while its microphone is on and the main window isn't in front (talkcard.js).
 let talkCard = null
-const cardOver = () => (talkCard ||= makeTalkCard({ BrowserWindow, screen, onscreen, preload: path.join(__dirname, 'preload.js'), URL_BASE, inFront: oursInFront, tellPage: (d) => toTalk(d).catch(() => {}), log: desktopLog }))
+const cardOver = () => (talkCard ||= makeTalkCard({ BrowserWindow, screen, onscreen, preload: path.join(__dirname, 'preload.js'), URL_BASE, main: () => win, tellPage: (d) => toTalk(d).catch(() => {}), log: desktopLog }))
 ipc.handle('bridge:talk-card', async (e, o) => {
   if (!fromApp(e)) return null
   if (talkCard?.owns(e.sender)) { talkCard.pressed(o); return null }
   if (!win || win.isDestroyed() || e.sender !== win.webContents) return null
   return o || talkCard ? cardOver().show(o) : { seen: true }
 })
-for (const ev of ['browser-window-focus', 'browser-window-blur']) app.on(ev, () => setTimeout(() => talkCard?.moved().catch(() => {}), 150))
+const cardMoved = () => setTimeout(() => talkCard?.moved().catch(() => {}), 150)
+for (const ev of ['browser-window-focus', 'browser-window-blur']) app.on(ev, cardMoved)
 // From Settings and the Talk button, in the app's own pages: how the key stands; look: it was just
 // changed, so what the server says now is taken first; retry: Try Again, or Input Monitoring allowed.
 ipc.handle('bridge:talk-key', async (e, { op } = {}) => {

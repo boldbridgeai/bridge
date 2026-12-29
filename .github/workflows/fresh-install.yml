@@ -1582,15 +1582,16 @@ jobs:
           npx playwright-core install chromium
           swiftc -swift-version 5 -O scripts/macdesk.swift -o "$RUNNER_TEMP/macdesk"
 
+      # The suites' own Electron parts, which are left out where Electron isn't installed. (First: the
+      # clicks after them move the Mac's own pointer and leave another app's window up.)
+      - name: The card's suites
+        run: node test/run.mjs smart-card menu-bar float-card-window --lanes 1 --browser chromium
+
       - name: Clicked in the menu bar, timed, and looked at
+        if: ${{ !cancelled() }}
         env:
           MACDESK: ${{ runner.temp }}/macdesk
         run: node scripts/realcard.mjs
-
-      # The suites' own Electron parts, which are left out where Electron isn't installed.
-      - name: The card's suites
-        if: ${{ !cancelled() }}
-        run: node test/run.mjs smart-card menu-bar float-card-window --lanes 1 --browser chromium
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -1600,6 +1601,7 @@ jobs:
             out
             test/.out/**/*.log
           if-no-files-found: ignore
+          include-hidden-files: true # (test/.out)
           retention-days: 14
 
   summary:

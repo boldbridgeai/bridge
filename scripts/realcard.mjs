@@ -91,6 +91,9 @@ async function click(after = 0) {
   const s = await seen()
   return painted ? { down: Math.round(painted - down), up: Math.round(painted - up), heard: Math.round(painted - s.clicked), over: s.entered ? Math.round(down - s.entered) : null } : null
 }
+// Which is in front of which: the other app's window and Bridge AI's main one (0 is the front).
+let where = null
+const order = (d) => ({ other: d.windows.findIndex((w) => w.pid === other.pid && w.layer === 0), main: d.windows.findIndex((w) => w.layer === 0 && same(w.frame, where, 2)) })
 const isShut = () => until(async () => { const c = await cardNow(); return !c || !c.up || null }, 3000, 40)
 const shut = async () => { if ((await cardNow())?.up) { mac('key', 'esc'); if (!(await isShut())) { mac('click', away.x, away.y); await isShut() } } await park() }
 
@@ -123,7 +126,8 @@ try {
     const d = desk()
     console.log(JSON.stringify({ trusted: d.trusted, screens: d.screens, front: d.front, icon: s?.icon, title: s?.title, main: m }))
     check(!!s && !!m, 'its icon is up there and its main window is open', { s, m })
-    check(s?.title?.trim() === '3', 'the icon says how many need you', s?.title)
+    const title = await until(async () => { const x = (await seen()).title?.trim(); return x === '3' && x }, 20_000, 200)
+    check(!!title, 'the icon says how many need you', (await seen()).title)
     const work = d.screens[0].work
     away = { x: work.x + 60, y: work.y + work.height - 90 }
     // The icon as the window server has it, which is what a click goes by.
@@ -173,7 +177,8 @@ try {
 
   await part('Open: where it is, and what stays put', async () => {
     await park()
-    const was = await mainNow(), order = (d) => ({ other: d.windows.findIndex((w) => w.pid === other.pid && w.layer === 0), main: d.windows.findIndex((w) => w.layer === 0 && same(w.frame, was?.bounds, 2)) })
+    const was = await mainNow()
+    where = was?.bounds
     const o0 = order(desk())
     await click()
     await sleep(400)
@@ -192,6 +197,10 @@ try {
     mac('key', 'esc')
     check(await isShut(), 'Esc closes it', await cardNow())
     check(desk().front.pid === other.pid, 'and the other app is in front as before', desk().front)
+    await sleep(400)
+    const o2 = order(desk()), after = await mainNow()
+    check(o2.other >= 0 && o2.other < o2.main && !after?.focused, "with Bridge AI's main window still behind it", { order: o2, main: after })
+    picture('3-closed-with-esc')
     await park()
     await click()
     mac('click', away.x, away.y)
@@ -212,7 +221,7 @@ try {
     // (While a menu is open the app may answer nothing else: looked at from outside.)
     mac('click', icon.x, icon.y, '--right')
     const open = await until(() => menus().length > none && menus(), 4000, 200)
-    picture('3-menu')
+    picture('4-menu')
     mac('key', 'esc')
     const gone = await until(() => menus().length === none, 4000, 200)
     const s = await seen(), labels = s.menus.at(-1)?.labels || []
@@ -235,13 +244,15 @@ try {
     await press()
     const words = await until(() => inCard("/screen tools|Screen Recording/.test(document.querySelector('.gcard')?.innerText || '') && document.querySelector('.gcard').innerText"), 5000, 100)
     check(!!words && (await cardNow())?.up, "what's in the way is said in the card, which stays", (words || await inCard("document.querySelector('.gcard')?.innerText").catch(() => '')).slice(-300))
-    picture('4-screenshot-in-the-way')
+    picture('5-screenshot-in-the-way')
     const area = ['-x', '-R', [at.x, at.y, at.width, at.height].join(',')]
     const f = (n) => path.join(OUT, n)
     execFileSync('screencapture', [...area, f('area-with-the-card.png')], { timeout: 20_000 })
     await shut()
     await sleep(500)
     execFileSync('screencapture', [...area, f('area-without.png')], { timeout: 20_000 })
+    const o3 = order(desk())
+    check(o3.other >= 0 && o3.other < o3.main, 'closed, what was in front still is', o3)
     await E((_e, s) => { globalThis.shooting = s }, { ...at, to: f('area-screenshot.png') })
     await click()
     await sleep(300)
@@ -261,7 +272,7 @@ try {
     check(shot && shot.args.includes('-i'), "taken with macOS's own picker, as the app asks for it", shot)
     const opened = await until(async () => { const m = await mainNow(); return m?.focused && m }, 8000, 200)
     await sleep(1500)
-    picture('5-after-the-screenshot')
+    picture('6-after-the-screenshot')
     check(!!opened, "then Bridge AI's window comes forward, with the picture in Screenshot Studio", await mainNow())
   })
 

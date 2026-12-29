@@ -49,7 +49,7 @@ export function whatGoes(feature) {
     case 'search':
       return t('A question asked in the meeting, on its own, to look up on the web.')
     case 'insights':
-      return t("What your agents worked on in their recent sessions, for Insights to sum up.")
+      return t("A little of each conversation with your agents over the last 30 days, the names of your projects and files, and your meetings' names, people and action items, for Insights' report.")
     case 'bot': case 'bots':
       return t('What you write to the bot, and the files you attach to it.')
     case 'meetings': case 'notes': case 'live':

@@ -68,6 +68,8 @@ const skip = (p) => {
     r.startsWith(path.join(HOME, 'Library') + path.sep) || // apps' own folders (Claude's scratch spaces)
     [DATA, SUBAGENTS].some((d) => under(r, path.resolve(d))) || r.includes(`${path.sep}.t3${path.sep}`)
 }
+// Whether a folder can't be a project at all: your home folder, a temporary one, Bridge AI's own.
+export const cantBe = (dir) => !dir || skip(path.resolve(expand(String(dir))))
 
 // Its git remote ("owner/name" on GitHub and the like), or null; and whether it's a copy made for a branch.
 function gitOf(dir) {

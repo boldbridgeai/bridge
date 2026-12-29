@@ -145,7 +145,7 @@ async function deliver(plain, device, base, itself) {
     const want = plain.b?.expect
     const steps = Array.isArray(plain.b?.steps) ? plain.b.steps : null
     if (!want || !steps || agent.status !== 'blocked') return fail('question')
-    const screen = await call('GET', `/api/agents/${encodeURIComponent(pane)}/screen?lines=60`)
+    const screen = await call('GET', `/api/agents/${encodeURIComponent(pane)}/screen?lines=60&ask=1`)
     if (!sameQuestion(parseScreen(screen.json?.ansi), want)) return fail('question')
     // (Checked again there, right before it's typed.)
     r = await call('POST', `/api/panes/${encodeURIComponent(pane)}/input`, { steps, expect: want })

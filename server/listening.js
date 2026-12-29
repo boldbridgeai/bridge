@@ -1,5 +1,6 @@
 // What else has a microphone open now, anywhere this computer knows of: a dictation, in any window (the one over
-// other apps too) or on a paired phone, whose page says so for as long as it goes; or a meeting being recorded.
+// other apps too) or on a paired phone, whose page says so for as long as it goes; or a meeting being recorded,
+// its recording paused (off the record) too.
 // Talk to Chief of Staff listens for nobody meanwhile: those words aren't for it (src/voice/talk.js).
 const STALE_MS = 10_000 // a page that went away without a word (it says so again every four seconds)
 
@@ -8,7 +9,7 @@ export function makeListening({ meeting = () => null, changed = () => {}, now = 
   let told = null
   const what = () => {
     for (const [id, p] of pages) if (now() - p.at > STALE_MS) pages.delete(id)
-    return meeting()?.status === 'recording' ? 'meeting' : [...pages.values()].at(-1)?.what || null
+    return meeting() ? 'meeting' : [...pages.values()].at(-1)?.what || null
   }
   const look = () => { const w = what(); if (w !== told) { told = w; changed(w) } return w }
   return {

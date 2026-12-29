@@ -42,6 +42,52 @@ function projectPath(id) {
   names.set(id, cwd)
   return cwd
 }
+// Codex's logs aren't in a folder a project: each says at its top where it ran. A log's never changes.
+const ranIn = new Map()
+async function codexFolder(id) {
+  if (ranIn.has(id)) return ranIn.get(id)
+  let cwd = null
+  const fh = await fs.promises.open(path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'sessions', `${id}.jsonl`), 'r').catch(() => null)
+  if (fh) {
+    try {
+      const buf = Buffer.alloc(16 * 1024)
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0)
+      const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buf.toString('utf8', 0, bytesRead))
+      if (m) cwd = insights.folderOf(JSON.parse(`"${m[1]}"`))
+    } catch { /* not known */ } finally { await fh.close() }
+  }
+  ranIn.set(id, cwd)
+  return cwd
+}
+// ccusage has Codex's tokens by day, and by conversation: each day's shared out to the folders by what the
+// conversations at work that day used (one over several days, the same on each). The days' totals stay
+// ccusage's. -> { folder id: rows }, as Claude Code's come; NONE for what no log says a folder of.
+const NONE = 'none'
+async function byFolder(rows, quiet) {
+  const got = await ccusage(['codex', 'session'], quiet).catch(() => null)
+  const days = new Map() // day -> { folder id: tokens }
+  for (const s of got?.sessions || []) {
+    const from = /rollout-(\d{4}-\d\d-\d\d)T/.exec(s.sessionFile || '')?.[1]
+    const last = Date.parse(s.lastActivity)
+    if (!from || !(s.totalTokens > 0) || !Number.isFinite(last)) continue
+    const cwd = await codexFolder(s.sessionId)
+    // (Named as Claude Code names its log folders, so a folder both worked in is one project.)
+    const id = cwd ? cwd.replace(/[^a-zA-Z0-9]/g, '-') : NONE
+    if (cwd) names.set(id, cwd)
+    const on = []
+    for (let d = new Date(`${from}T12:00`); ymd(d) <= ymd(new Date(last)) && on.length < 60; d = new Date(d.getTime() + 864e5)) on.push(ymd(d))
+    if (!on.length) on.push(ymd(new Date(last)))
+    for (const d of on) { const x = days.get(d) || days.set(d, {}).get(d); x[id] = (x[id] || 0) + s.totalTokens / on.length }
+  }
+  const out = {}
+  const part = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? v * f : v && typeof v === 'object' && !Array.isArray(v) ? part(v, f) : v]))
+  for (const r of rows) {
+    const x = days.get(r.date) || { [NONE]: 1 }
+    const all = Object.values(x).reduce((a, b) => a + b, 0)
+    for (const [id, n] of Object.entries(x)) (out[id] ||= []).push(part(r, n / all))
+  }
+  return out
+}
 const tilde = (p) => (p === HOME ? '~' : p.startsWith(HOME + '/') ? `~${p.slice(HOME.length)}` : p)
 
 // A model by the one name it has everywhere (src/models.js); what isn't a model's id is as it was.
@@ -108,7 +154,7 @@ async function combined(force) {
   for (const v of got) {
     const mi = v.models.map((m) => { const i = models.indexOf(m); return i < 0 ? models.push(m) - 1 : i })
     const pi = v.projects.map((p) => {
-      const q = p.id === 'all' ? { id: `${v.provider}:all`, path: `${LABEL[v.provider]}, every folder`, name: LABEL[v.provider] } : p
+      const q = p.id === 'all' ? { id: NONE, path: '', name: '' } : p
       const i = projects.findIndex((x) => x.id === q.id)
       return i < 0 ? projects.push(q) - 1 : i
     })
@@ -194,12 +240,12 @@ async function workOut(provider, { quiet, last, moved }) {
   const first = sc?.firstSessionDate ? new Date(sc.firstSessionDate) : new Date(Date.now() - 365 * 864e5)
   const since = ymd(first).replaceAll('-', '')
 
-  // By project and model, per day. Codex has no per-project split, so it falls back to one bucket.
+  // By project and model, per day. (Codex's by day alone: byFolder shares them out.)
   let raw = await ccusage([provider, 'daily', '--since', since, '--instances', '--breakdown'], quiet).catch(() => null)
   let projectsRaw = raw?.projects
   if (!projectsRaw) {
     raw = await ccusage([provider, 'daily', '--since', since, '--breakdown'], quiet).catch((e) => { tell(e); throw e })
-    projectsRaw = { all: raw.daily || [] }
+    projectsRaw = provider === 'codex' ? await byFolder(raw.daily || [], quiet) : { all: raw.daily || [] }
   }
 
   const days = new Map()
@@ -213,8 +259,8 @@ async function workOut(provider, { quiet, last, moved }) {
   const projects = []
   const cells = []
   for (const [id, rows] of Object.entries(projectsRaw)) {
-    const p = id === 'all' ? null : projectPath(id)
-    const pi = projects.push({ id, path: p ? tilde(p) : 'All', name: p ? path.basename(p) || p : 'All' }) - 1
+    const p = id === 'all' || id === NONE ? null : projectPath(id)
+    const pi = projects.push({ id, path: p ? tilde(p) : id === NONE ? '' : 'All', name: p ? path.basename(p) || p : id === NONE ? '' : 'All' }) - 1
     for (const r of rows) {
       const d = day(r.date)
       const cost = r.totalCost ?? r.costUSD ?? 0 // Claude's rows say totalCost, Codex's costUSD

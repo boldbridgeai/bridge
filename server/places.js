@@ -9,8 +9,8 @@ import { performance } from 'node:perf_hooks'
 import { gitReady } from './gitready.js'
 import { git, withFiles } from './gitsafe.js'
 import { tally, peak } from './perf.js'
-import { DATA, dataFile, ensureDir, writeFileAtomic } from './paths.js'
-import { holding } from './holding.js'
+import { dataFile, ensureDir, writeFileAtomic } from './paths.js'
+import { holding, KEPT_OUT } from './holding.js'
 
 // Each agent's folder: its branch and how many files changed, as its Changes lists them (each new
 // file; under that folder), through gitsafe.js (nothing the repository's settings name is run).
@@ -212,12 +212,14 @@ const tilde = (p) => (p === HOME || p.startsWith(HOME + path.sep) ? `~${p.slice(
 const shown = (x) => ({ id: x.id, name: x.name, path: tilde(x.path), addedAt: x.addedAt })
 export const pickedPlaces = () => loadPicked().map(shown)
 export const placeOf = (id) => loadPicked().find((x) => x.id === id) || null
-// Never Bridge AI's own folder or one in it, however it's spelled (holding.js): it holds your keys, your
-// meetings and what you deleted. Asked again each time one is opened: one added before this, or made a
+// Never Bridge AI's own folder, your keys' folders or one in them, however it's spelled (holding.js): it
+// holds your keys, your meetings and what you deleted. Asked again each time one is opened: one added before this, or made a
 // link to it since, stops working and says why. (Files' other roots keep out of it in files.js.)
-const isOwn = async (p) => (await holding(p, [DATA])).length > 0
+const keptIn = async (p) => (await holding(p, KEPT_OUT))[0] || null
+const OWN = KEPT_OUT[0]
 export async function openPlace(x) {
-  if (await isOwn(x.path)) throw Object.assign(new Error(`${x.name} can't be opened as a place: it's in Bridge AI's own folder, which holds your keys, your meetings and what you deleted. Take it out of Files.`), { status: 403, code: 'keptOut' })
+  const kept = await keptIn(x.path)
+  if (kept) throw Object.assign(new Error(`${x.name} can't be opened as a place: it's in ${kept === OWN ? 'Bridge AI\'s own folder, which holds your keys, your meetings and what you deleted' : 'a folder that holds your keys'}. Take it out of Files.`), { status: 403, code: 'keptOut' })
   return x.path
 }
 // A folder you picked, or one inside it: Bridge AI may look there without macOS asking again.
@@ -230,7 +232,8 @@ export async function addPlace(p) {
   const st = await fs.promises.stat(full).catch((e) => e)
   if (st?.code === 'EPERM' || st?.code === 'EACCES') throw Object.assign(new Error(`macOS hasn't let Bridge AI into ${tilde(full)}`), { code: 'EPERM' })
   if (!st?.isDirectory?.()) throw new Error(`Folder not found: ${tilde(full)}`)
-  if (await isOwn(full)) throw new Error('That\'s Bridge AI\'s own folder, or in it: it holds your keys, your meetings and what you deleted, so it can\'t be a place. Pick another.')
+  const kept = await keptIn(full)
+  if (kept) throw new Error(`${kept === OWN ? 'That\'s Bridge AI\'s own folder, or in it: it holds your keys, your meetings and what you deleted' : 'That folder holds your keys'}, so it can't be a place. Pick another.`)
   const list = loadPicked()
   const had = list.find((x) => x.path === full)
   if (had) return { place: shown(had), places: pickedPlaces() }

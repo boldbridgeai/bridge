@@ -16,7 +16,7 @@ import { SubagentModelsMenu, useSubagentProviders, summarizeWorkers } from './Su
 import { t, tn } from '../i18n/index.js'
 import { where } from './settings/search.js'
 import { notHere } from '../notHere.js'
-import StartBox, { useStartBox } from './StartBox.jsx'
+import StartBox, { useStartBox, lend } from './StartBox.jsx'
 import { Failure } from './ReportThis.jsx'
 import { noBranchWhy, useLookAgain } from '../ownbranch.js'
 
@@ -31,6 +31,8 @@ export default function NewAgent({ fleet, initial = {}, onClose, onLaunched, onC
   const [kinds, setKinds] = useState(() => known('/agent-kinds'))
   // The first message: typed, said or attached, kept when this closes (StartBox.jsx).
   const first = useStartBox()
+  // Asked for with one written (Insights' findings): in the box, yours to change.
+  useEffect(() => (initial.prompt ? lend(initial.prompt) : undefined), []) // eslint-disable-line react-hooks/exhaustive-deps
   const coarse = useRef(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches).current // (a phone: its keyboard would cover the rest)
   const [recent, setRecent] = usePersisted('cc-recent-dirs', [])
   // The agent you last started, and when it isn't here any more, that one's kind until you've been

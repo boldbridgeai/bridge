@@ -4,7 +4,6 @@
 // until you answer its prompt, and a blocking one would freeze the whole server meanwhile.
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { execFile } from 'node:child_process'
@@ -13,7 +12,7 @@ import { OFFICE } from './office.js'
 import { loginPath } from './agents.js'
 import { git, files as onFiles, withFiles, yours, SKIPPED_WHY, remoteName, NOT_REPO } from './gitsafe.js'
 import { DATA } from './paths.js'
-import { holding } from './holding.js'
+import { holding, KEPT_OUT, DELETED } from './holding.js'
 import { openToRead } from './openread.js'
 import { tally } from './perf.js'
 import { isLockFile } from '../shared/lockfile.js'
@@ -33,11 +32,17 @@ export const typeOf = (name) => { const ext = path.extname(String(name)).toLower
 // of them (the chief of staff's folder is in Bridge AI's) still has its own folder.
 // Asked of the disk, so no other way to spell one gets in (holding.js).
 // And what you deleted (Recently Deleted, trash.js), from any root at all: only you see that, there.
-const HOME = os.homedir()
-const KEPT_OUT = [DATA, ...['.ssh', '.gnupg', path.join('Library', 'Keychains')].map((d) => path.join(HOME, d))]
-const DELETED = path.join(DATA, 'meetings', '.trash')
 const keepsOut = (message) => Object.assign(new Error(message), { code: 'keptOut' })
-export const isDeleted = async (p) => (await holding(p, [DELETED])).length > 0
+const isDeleted = async (p) => (await holding(p, [DELETED])).length > 0
+// A file asked for by its path alone, with no folder it's in (one linked to a meeting): refused in any
+// of them, whether it's there or not.
+export async function refuseKept(p) {
+  const kept = await holding(p, [DELETED, ...KEPT_OUT])
+  if (!kept.length) return
+  throw Object.assign(keepsOut(kept.includes(DELETED) ? 'That\'s in Recently Deleted: restore it first.'
+    : kept.includes(DATA) ? 'That\'s in Bridge AI\'s own folder, which holds your keys and your meetings, so it can\'t be linked or opened from here.'
+      : 'That\'s in a folder that holds your keys, so it can\'t be linked or opened from here.'), { status: 403 })
+}
 const within = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep)
 
 export async function safePath(root, rel = '') {

@@ -318,7 +318,8 @@ try {
     // Restoring it, stopped before the move, and after it.
     await kit.crash(() => { fs.writeFileSync(path.join(TRASH, k, 'entry.json'), JSON.stringify({ ...entryOf(k), state: 'back' })) })
     ok(await until(() => fs.existsSync(dirOf(W)) && metaOf(A).partOf === W && metaOf(B).partOf === W, 8000, 100), 'stopped before it moved back: the next start restores it, and the combined meeting', entries())
-    ok(!entries().length, 'and nothing of it is left there', entries())
+    // (The meetings are back in place a moment before the restore is done and its entry goes.)
+    ok(await until(() => !entries().length, 8000, 100), 'and nothing of it is left there', entries())
     k = (await app(`/meetings/${A}`, null, 'DELETE')).kept
     await settled(k)
     await kit.crash(() => { fs.writeFileSync(path.join(TRASH, k, 'entry.json'), JSON.stringify({ ...entryOf(k), state: 'back' })); fs.renameSync(path.join(TRASH, k, 'meeting'), dirOf(A)) })

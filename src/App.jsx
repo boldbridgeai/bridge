@@ -51,7 +51,7 @@ import { TodayButton } from './components/Agenda.jsx'
 import { TodayTabs, TodayBody, openToday, todayTabOf } from './components/Dock.jsx'
 import { mailDo } from './components/today.js'
 import { shareRoom } from './components/room.js'
-import { tellRoom, useBesideOf, wishFile } from './components/besideStore.js'
+import { tellRoom, useBesideOf, wishFile, isAlone } from './components/besideStore.js'
 import { Handle, usePersisted, useMedia, useHotkey, useWidth, useShared, store } from './components/layout.jsx'
 import { api, useFleet, usePoll, relayActivity, clearLockCard, cloudOnly, refetch, viaRelay, machineId, signsLive } from './api.js'
 import { SettleHost, PinsSaid } from './settled.jsx'
@@ -611,7 +611,7 @@ function App() {
   const besideNow = useBesideOf(inFront) // what the agent in front has open beside its chat
   const share = {
     width: cmdW, railW: L.railW, railOpen: L.railOpen, railKept: !!L.railKept, todayW: dockW, today: !!todayWas && (onHome ? todayHere : !L.max), todayAsked: !!L.todayT,
-    beside: !!besideNow.at && besideNow.over !== 'full' && (!L.max || L.max === 'main'), besideLast: (besideNow.t || 0) > (L.todayT || 0),
+    beside: !!besideNow.at && !isAlone(besideNow.at) && besideNow.over !== 'full' && (!L.max || L.max === 'main'), besideLast: (besideNow.t || 0) > (L.todayT || 0),
   }
   const room = shareRoom(share)
   const roomIf = shareRoom({ ...share, beside: true, besideLast: true }).beside
@@ -1500,7 +1500,7 @@ function App() {
       {!cloudOnly && <Dictation conf={conf?.dictation} onScreen={onScreen} looking={looking} agentAt={(id) => agentIn(fleetRef.current, id)} list />}
       {/* Talk to Chief of Staff (voice/Talk.jsx): its key anywhere here, and its card over whatever's on screen. */}
       {!cloudOnly && <TalkKeys conf={conf?.talk} />}
-      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} keys={conf?.talk} sends={fleet?.talkSends} elsewhere={fleet?.listening} by={fleet?.listeningBy} talking={fleet?.talking} meeting={!!meetings?.rec && !meetings.rec.paused} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
+      {!cloudOnly && <ErrorBoundary name="Talk"><TalkCard phone={!wide} keys={conf?.talk} sends={fleet?.talkSends} elsewhere={fleet?.listening} by={fleet?.listeningBy} talking={fleet?.talking} meeting={!!meetings?.rec} onOpenChief={talkChief ? () => openAgent(talkChief) : null} /></ErrorBoundary>}
       {screenOf && <ErrorBoundary name="Remote screen" resetKey={screenOf.machine}><ScreenView key={screenOf.machine || 'here'} machine={screenOf.machine} name={screenOf.name} pilot={screenOf.pilot} onClose={() => setScreenOf(null)} /></ErrorBoundary>}
       {pilotOpen && <ErrorBoundary name="Computer Use"><ScreenPilot standalone aside={!!settings} phone={!wide} name={hereName} onClose={() => setPilotOpen(false)} /></ErrorBoundary>}
       {palette && <Palette fleet={fleet} activeId={wide ? W.active : mobileAgent} screenId={wide ? W.active : mtab === 'meetings' ? mobileMeeting || 'view:meetings' : mtab === 'mate' ? mateShown?.paneId : mtab === 'agents' ? mobileAgent : null} onClose={() => setPalette(false)} onOpen={openAgent} onOpenOn={openOn} onOpenFile={openFiles} actions={actions} initial={typeof palette === 'string' ? palette : ''} />}
