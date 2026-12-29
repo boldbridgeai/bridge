@@ -38,6 +38,9 @@ import { attributor, STEP_MS } from './usagesplit.js'
 import * as mytime from './mytime.js'
 import * as projMemory from './projmemory.js'
 import { describe as treeOf } from './worktrees.js'
+import * as sides from './sides.js'
+import * as spaceAccounts from './spaceaccounts.js'
+import { paneKey } from './scope.js'
 
 const HOME = os.homedir()
 const CLAUDE = path.join(HOME, '.claude', 'projects')
@@ -83,10 +86,66 @@ function flush() {
   dirty = false
   const cut = Date.now() - KEEP
   act.runs = runs().filter((r) => r.last >= cut).slice(-MAX_RUNS)
+  const all = Object.entries(where())
+  if (all.length > MAX_WHERE) act.where = Object.fromEntries(all.sort((a, b) => a[1].at - b[1].at).slice(-MAX_WHERE))
   writeJSON(ACT, act)
 }
 setInterval(flush, 60 * 1000).unref()
 process.on('exit', flush)
+
+// ---------- Every space a conversation was in ----------
+// Which side of your work one is on goes by this where its account doesn't tell (sides.js), so it's every
+// space it was ever seen in, by its id, kept long after its runs: { from: since when it has been watched, at:
+// last seen, s: [[space, name, the accounts it was kept on then]] }. One that was already going when it was first seen may have been anywhere
+// before, and is never taken as known (whole, below).
+const MAX_WHERE = 4000
+const SOON = 2 * 60 * 1000 // from an agent starting to the next look at it
+const where = () => { runs(); return (act.where && typeof act.where === 'object' && !Array.isArray(act.where) ? act.where : (act.where = {})) }
+const putIn = (list, [key, name, on]) => { if (!list.some((x) => x[0] === key && x[1] === name && (x[2] || '') === (on || ''))) list.push([key, name, ...(on ? [on] : [])]) }
+// sid: the conversation the agent is on at this look, before the run says so. (Its first one: watched since
+// the agent started, and in every space the agent was. A run from before spaces were noted has none.)
+function noteSpace(r, a, now) {
+  const sid = a.sessionId, key = `${r.kind}:${sid}`, first = !!r.spaces && !r.session
+  const w = sid ? (where()[key] ||= { from: first ? r.start : now, at: now, s: [] }) : null
+  if (w) w.at = now
+  if (a.workspaceId) {
+    const id = String(a.workspaceId), name = String(a.workspace || (r.space === id && r.spaceName) || '').slice(0, 80), space = paneKey(id)
+    // (The one it's in now, by another name: renamed, for all that were in it.)
+    const was = r.space === id && r.spaceName !== name ? r.spaceName : null
+    if (was) for (const list of [...runs().map((x) => x.spaces), ...Object.values(where()).map((x) => x.s)]) for (const x of list || []) if (x[0] === space && x[1] === was) x[1] = name
+    r.space = id; r.spaceName = name
+    const own = spaceAccounts.all().find((x) => x.key === space)
+    const at = [space, name, own ? Object.values(own.accounts).map((x) => x.id).sort().join() : '']
+    if (r.spaces) putIn(r.spaces, at)
+    if (w) putIn(w.s, at)
+  }
+  if (w && first) for (const x of r.spaces) putIn(w.s, x)
+}
+// A function of a conversation to { spaces: [[key, name, accounts]], whole: it's been watched since it began, so
+// that's all of them }. Runs from before every space was noted say only the last one each was in; an agent
+// whose conversation couldn't be told, in the same folder at the time, may have been on this one.
+function spacesOf() {
+  const by = new Map(), ids = new Map(), untold = []
+  for (const r of runs()) {
+    ids.set(r.id, r)
+    if (r.session) by.set(`${r.kind}:${r.session}`, [...(by.get(`${r.kind}:${r.session}`) || []), r])
+    else if (LOGGED.has(r.kind)) untold.push(r)
+  }
+  const kept = where()
+  return (s) => {
+    const own = s.fromBridge ? ids.get(s.sessionId) : null
+    const keys = s.fromBridge ? (own?.session ? [`${s.kind}:${own.session}`] : []) : [s.sessionId, ...(s.forks || [])].map((id) => `${s.kind}:${id}`)
+    const spaces = []
+    for (const r of [...(own ? [own] : []), ...keys.flatMap((k) => by.get(k) || []), ...untold.filter((r) => r.kind === s.kind && r.cwd === s.cwd && r.last >= s.start && r.start <= s.end)]) for (const x of r.spaces || (r.space ? [[paneKey(r.space), r.spaceName || '']] : [])) putIn(spaces, x)
+    // (One made from another, or gone on from one whose log isn't read any more: in its spaces too, and not
+    // known from its beginning.)
+    const from = [...(s.from || []), s.parent].filter((id) => id && !keys.includes(`${s.kind}:${id}`)).map((id) => `${s.kind}:${id}`)
+    for (const k of [...keys, ...from]) for (const x of kept[k]?.s || []) putIn(spaces, x)
+    return { spaces, whole: s.fromBridge ? !!own?.spaces : !from.length && kept[keys[0]]?.from <= s.start + SOON }
+  }
+}
+// Whose each conversation is (sides.js sorter), by what's known of it now.
+export const whose = (all = sides.sides()) => sides.sorter(all, spacesOf())
 
 const keepPrompt = (r, text) => {
   const t = clip(text, 300)
@@ -121,7 +180,7 @@ export function observe(agents, now = Date.now()) {
       // After a restart: the same agent, still running, carries on its run.
       r = runs().findLast((x) => x.pane === a.paneId && x.kind === a.kind && x.cwd === (a.cwd || null) && now - x.last < 10 * 60 * 1000)
       if (!r) {
-        r = { v: 2, id: crypto.randomBytes(4).toString('hex'), pane: a.paneId, kind: a.kind, cwd: a.cwd || null, start: now, last: now, working: 0, needs: 0, asks: 0, sent: 0, prompts: [], status: a.status }
+        r = { v: 2, id: crypto.randomBytes(4).toString('hex'), pane: a.paneId, kind: a.kind, cwd: a.cwd || null, start: now, last: now, working: 0, needs: 0, asks: 0, sent: 0, prompts: [], spaces: [], status: a.status }
         const e = early.get(a.paneId)
         if (e) { if (e.by) r.by = e.by; if (e.theirs?.length) r.theirs = e.theirs; if (e.prompt) keepPrompt(r, e.prompt); for (const t of e.sent) { r.sent++; keepPrompt(r, t) } early.delete(a.paneId) }
         runs().push(r)
@@ -140,10 +199,9 @@ export function observe(agents, now = Date.now()) {
     if (a.status === 'blocked' && r.status !== 'blocked') { r.asks++; more(r, 'asked', d, 1) }
     r.status = a.status
     r.last = now
+    noteSpace(r, a, now)
     if (a.sessionId) r.session = a.sessionId
     if (a.accountId) r.account = a.accountId
-    if (a.workspaceId) r.space = String(a.workspaceId)
-    if (a.workspace) r.spaceName = String(a.workspace).slice(0, 80)
     if (a.chief) r.chief = true
     if (a.helper) r.by ||= 'helper'
     dirty = true
@@ -286,6 +344,7 @@ async function readClaude(file) {
     }
     let e
     try { e = JSON.parse(line) } catch { return }
+    if (e.type === 'derived-from') { for (const x of Array.isArray(e.sessions) ? e.sessions : []) carries(s, x?.id); return }
     if (e.type === 'system' && e.subtype === 'compact_boundary' && !e.isSidechain) { found.packed(s.found, Date.parse(e.timestamp), e.compactMetadata?.preTokens, e.compactMetadata?.postTokens); return }
     if ((e.type !== 'user' && e.type !== 'assistant') || e.isSidechain) return
     const now = Date.parse(e.timestamp)
@@ -366,6 +425,9 @@ function codexResult(output) {
   return { text: String(text), failed: failed || /(?:exited with code|exit code:?) (?!0\b)-?\d+/i.test(String(text).slice(0, 400)) }
 }
 
+// Another conversation this one was made from, with what was said in it: whose this is goes by both (whose).
+const carries = (s, id) => { if (typeof id === 'string' && id && id !== s.sessionId && !s.from?.includes(id)) s.from = [...(s.from || []), id].slice(-20) }
+
 // Codex starts a new file when you edit or rewind a message ("<old id>_<new id>"), with the
 // conversation so far in it: entries up to `after` were counted in the old file already.
 async function readCodex(file, after = null, parent = null) {
@@ -384,7 +446,7 @@ async function readCodex(file, after = null, parent = null) {
     let e
     try { e = JSON.parse(line) } catch { return }
     const p = e.payload || {}
-    if (e.type === 'session_meta') { s.cwd = p.cwd || s.cwd; return }
+    if (e.type === 'session_meta') { s.cwd = p.cwd || s.cwd; for (const id of [p.id, p.forked_from_id, p.parent_thread_id]) carries(s, id); return }
     if (e.type === 'turn_context') { if (p.model) s.model = p.model; if (!s.cwd && p.cwd) s.cwd = p.cwd; return }
     if (after != null && Date.parse(e.timestamp) <= after) return
     if (e.timestamp) prev = tick(s, e.timestamp, prev)
@@ -469,8 +531,8 @@ function codexFiles(since) {
 
 // Each log is read once: what it said is kept until the file changes (or how it's read does: V).
 const CACHE = () => path.join(DIR(), 'sessions.json')
-const V = 10
-const BEFORE = 7 // the one before: its numbers still open the page, without what findings go by, until the logs are read again
+const V = 11
+const BEFORE = [7, 10] // the ones before: their numbers still open the page, without what's new since, until the logs are read again
 // The words findings go by (findread.js) are kept as the record of your time is: while it's on, and only
 // from when it was last deleted or turned on again (insights/words.json; no file: all the logs have).
 // Checked again at each write, so a long read that began before a Delete puts nothing back. (While whether
@@ -489,7 +551,7 @@ function forgetNow(now) {
   if (kept?.files) writeFileAtomic(CACHE(), JSON.stringify({ ...kept, files: keptOnly(kept.files) }), { mode: 0o600 })
   if (!keptStats()) return
   keptOnly(stats.sessions.map((s) => ({ s })))
-  if (fs.existsSync(STATS())) writeFileAtomic(STATS(), JSON.stringify({ v: stats.moved ? BEFORE : V, zone: zone(), at: stats.at, value: stats.value, sessions: stats.sessions }), { mode: 0o600 })
+  if (fs.existsSync(STATS())) writeFileAtomic(STATS(), JSON.stringify({ v: stats.moved ? BEFORE[0] : V, zone: zone(), at: stats.at, value: stats.value, sessions: stats.sessions }), { mode: 0o600 })
 }
 async function readAll(since) {
   const kept = readJSON(CACHE(), {})
@@ -583,6 +645,7 @@ async function gather(since) {
     if (r.ever) r.ever = [...new Set([...r.ever, ...(s.ever || [])])]
     if (s.end > r.end) { r.end = s.end; if (s.prompts.length) r.prompts[Math.min(3, r.prompts.length)] = s.prompts.at(-1) }
     r.forks = [...(r.forks || []), s.sessionId]
+    for (const id of s.from || []) carries(r, id)
     index.set(`${s.kind}:${s.sessionId}`, r)
     s.merged = true
   }
@@ -606,8 +669,7 @@ async function gather(since) {
     const hit = r.session && index.get(`${r.kind}:${r.session}`)
     if (hit) {
       hit.needs += r.needs; hit.asks += r.asks; hit.seen = true
-      // (The space it was last in: a conversation opened again in another counts there.)
-      if (r.space) { hit.space = r.space; hit.spaceName = r.spaceName || null }
+      if (r.space) hit.space = r.space // (the last one; all of them: spacesOf)
       if (r.by || r.chief) hit.auto = true
       if (r.theirs) hit.theirs = [...(hit.theirs || []), ...r.theirs]
       if (hit.waits) waitsOf(r, hit)
@@ -620,7 +682,7 @@ async function gather(since) {
     const days = daysOf(r.slots, seen)
     const rest = r.working - sum(days)
     if (Object.keys(days).length && rest > 60000) more({ days }, 'days', day(r.start), rest)
-    sessions.push({ ...blank(r.kind, null), ...waitsOf(r, { waits: {}, asked: {} }), days, slots: { ...r.slots }, space: r.space || null, spaceName: r.spaceName || null, ...(r.by || r.chief || inData(r.cwd) ? { auto: true } : {}), ...(r.theirs ? { theirs: r.theirs } : {}), sessionId: r.id, cwd: r.cwd, start: r.start, end: r.last, active: r.working, you: r.sent, prompts: r.prompts.slice(0, 4), needs: r.needs, asks: r.asks, seen: true, fromBridge: true })
+    sessions.push({ ...blank(r.kind, null), ...waitsOf(r, { waits: {}, asked: {} }), days, slots: { ...r.slots }, space: r.space || null, ...(r.by || r.chief || inData(r.cwd) ? { auto: true } : {}), ...(r.theirs ? { theirs: r.theirs } : {}), sessionId: r.id, cwd: r.cwd, start: r.start, end: r.last, active: r.working, you: r.sent, prompts: r.prompts.slice(0, 4), needs: r.needs, asks: r.asks, seen: true, fromBridge: true })
   }
   return sessions.sort((a, b) => b.end - a.end)
 }
@@ -646,7 +708,7 @@ const FRESH = 10 * 60 * 1000
 function keptStats() {
   if (stats !== undefined) return stats
   const j = readJSON(STATS(), null)
-  stats = [V, BEFORE].includes(j?.v) && Number.isFinite(j.at) && j.at <= Date.now() && j.value?.totals && Array.isArray(j.sessions) ? { at: j.at, value: j.value, sessions: j.sessions, moved: j.zone !== zone() || j.v !== V } : null
+  stats = [V, ...BEFORE].includes(j?.v) && Number.isFinite(j.at) && j.at <= Date.now() && j.value?.totals && Array.isArray(j.sessions) ? { at: j.at, value: j.value, sessions: j.sessions, moved: j.zone !== zone() || j.v !== V } : null
   return stats
 }
 export const updating = () => !!scanning

@@ -119,7 +119,7 @@ export function routes(app, wrap, o) {
     // (With more than one side, the numbers under the report are its own side's, as far back as the logs go;
     // the weeks kept are every account's together, and so is what's worked out from those.)
     const all = sides.sides(), side = sideOf(req), split = all.length > 1
-    const sorted = split && sides.sorter(all)
+    const sorted = split && insights.whose(all)
     const own = split ? myweeks.only(b, (s) => sorted(s) === side.id, { met: usual(side) }) : b
     const there = split && new Set(own.all.sessions.map((s) => insights.placeName(s.cwd)))
     const ours = (w) => { const x = show(w); return split ? { ...x, projects: x.projects.filter((p) => there.has(p.name)), ...(usual(side) ? {} : { meetings: null }) } : x }
@@ -242,7 +242,7 @@ export function routes(app, wrap, o) {
     const old = insights.readAt() !== null && Date.now() - insights.readAt() > 864e5
     const [s, meetings, can] = await Promise.all([insights.scan({ last: !old }), o.meetings(), o.can()])
     const { on, from } = insights.words()
-    const all = sides.sides(), at = sides.sorter(all)
+    const all = sides.sides(), at = insights.whose(all)
     const mine = all.length > 1 ? s.sessions.filter((x) => at(x) === side.id) : s.sessions
     const out = await findings.find({ side: side.id, wordsFrom: from, sessions: mine, meetings: usual(side) ? meetings : null, can, away: myweeks.yours().away, earlier: myweeks.earlier(Date.now() - 30 * 864e5), words: on, reads: readsNow(), rule: noteOf, project: isProject })
     if (r !== round) return look(side)

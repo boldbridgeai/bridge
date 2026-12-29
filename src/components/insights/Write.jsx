@@ -54,9 +54,19 @@ export function Where({ by, reader, on: at }) {
   return says && <span data-where>{says}</span>
 }
 
+// How many conversations are on neither side of your work, and why (sides.js): two of them were on both.
+const leftOut = (n, two) => {
+  const rest = n - two
+  return [
+    n === 1 ? t('1 conversation isn\'t in any report, so nothing from one side of your work gets into the other\'s.') : t('{n} conversations aren\'t in any report, so nothing from one side of your work gets into the other\'s.', { n: num(n) }),
+    two > 0 && (two === 1 ? t('1 was in spaces or on accounts of more than one side.') : t('{n} were in spaces or on accounts of more than one side.', { n: num(two) })),
+    rest > 0 && (rest === 1 ? t('Bridge AI can\'t be certain which side 1 is on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.') : t('Bridge AI can\'t be certain which side {n} are on. That\'s so for an agent with one sign-in for both, run outside Bridge AI or before it noted every space.', { n: num(rest) })),
+  ].filter(Boolean).join(' ')
+}
+
 // Who wrote it, when and from what; or what the page goes by without one.
 export function By({ r, writing: { data, plan, press, setAsking } }) {
-  const lost = data.unknown > 0 && data.sides?.length > 1 && <p className="rp-by" data-unknown>{data.unknown === 1 ? t('1 conversation isn\'t in any report: it ran on two accounts, or Bridge AI can\'t tell which.') : t('{n} conversations aren\'t in any report: they ran on two accounts, or Bridge AI can\'t tell which.', { n: num(data.unknown) })}</p>
+  const lost = data.unknown > 0 && <p className="rp-by" data-unknown>{leftOut(data.unknown, data.two || 0)}</p>
   if (!r.by) return <>{counted(r.n) && <p className="rp-by">{t('From {what}, counted on this computer.', { what: counted(r.n) })}</p>}{lost}</>
   const again = !data.job && data.words && data.new > 0 && plan?.ok
   return <>

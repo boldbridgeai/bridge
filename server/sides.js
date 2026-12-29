@@ -7,15 +7,17 @@
 // everything else is one more (MAIN), as it always was: the accounts new agents start on. With no space on
 // an account of its own there's only that one, and nothing here shows.
 //
-// Whose a conversation is: the side of the account it ran on and of its space (or, with no space known, its
-// folder), which have to agree. An agent with no account of its own in that space tells nothing by the one
-// it ran on (one login of Codex does for work and personal; Antigravity, Grok and one of your own have none
-// here): it's its space's side then. Any that ran on two sides, at any time, whose space and account say two
-// different ones, or that nothing tells, is on neither (null): it's in no report, and the page says how many
-// there are.
+// Whose a conversation is: nobody's (null), until something says so for certain and nothing says otherwise.
+// Two things can. The account it ran on, all of it, where that agent's accounts tell your sides apart. Or
+// every space it was in, when it's been watched since it began (insights.js spacesOf): that's what tells for
+// an agent with one login for all of them (Codex, often; Antigravity, Grok and one of your own have none
+// here). One that was in spaces of two sides, on two accounts, or in a space that isn't its account's, is on
+// neither, and so is one nothing tells: run in a terminal, say, by an agent with one login, whatever its
+// folder. It's in no report, and the page says how many there are, and why.
 import * as accounts from './accounts.js'
 import * as spaceAccounts from './spaceaccounts.js'
 import * as spaceMemory from './spacememory.js'
+import { paneKey } from './scope.js'
 
 export const MAIN = 'main'
 const real = (id) => !!id && id !== '?'
@@ -52,9 +54,11 @@ export function sides() {
 // The side your default account is on: where what no space is known for goes, and your meetings.
 export const usual = (all = sides()) => { const d = accounts.defaultAccount('claude') || 'claude-default'; return all.find((x) => x.ids?.has(d))?.id || MAIN }
 
-// A function of a conversation (insights.js) to its side's id, or null.
-export function sorter(all = sides()) {
-  if (all.length === 1) return () => MAIN
+// A function of a conversation (insights.js whose) to its side's id, or null; and .why, for one on neither:
+// 'two' (something says one side, and something another) or 'untold' (nothing says for certain). spacesOf: a
+// conversation to { spaces: [[key, name, the accounts it was kept on then]], whole: that's every one it was in }.
+export function sorter(all = sides(), spacesOf = () => ({ spaces: [], whole: false })) {
+  if (all.length === 1) return Object.assign(() => MAIN, { why: () => null })
   const own = all.filter((x) => x.ids)
   const usually = usual(all)
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
@@ -65,39 +69,53 @@ export function sorter(all = sides()) {
   // Found by its name (its number can change, and one that's closed has none). Two of one name on two sides,
   // or one with the number and another name (renamed, or a new space with a closed one's number), can't be
   // told: side null.
-  const spaceOf = (id, name) => {
-    const numbered = (x) => id != null && x.s.ids.includes(String(id)), of = name ? spaces.filter((x) => same(x.s.name, name)) : spaces
+  const spaceOf = (key, name) => {
+    const at = /^@[^/]*\//.exec(key)?.[0] || '' // (which herdr session it's in: each has a w1)
+    const numbered = (x) => x.s.ids.includes(key), of = name ? spaces.filter((x) => x.s.at === at && same(x.s.name, name)) : spaces
     const hit = of.find(numbered) || (name && new Set(of.map((x) => x.side)).size === 1 ? of[0] : null)
     if (hit) return { side: hit.side, has: (kind) => !!hit.s.accounts[kind] }
-    if (!name) return null
-    return { side: of.length || spaces.some(numbered) ? null : usually, has: anyHas }
+    return { side: !name || of.length || spaces.some(numbered) ? null : usually, has: anyHas }
   }
-  // (A folder that was open in several: theirs, when it's one side. has: all of those that are on a side.)
+  // (A folder never says whose one is: only the spaces it was last open in are known. It can say another's.)
   const folders = new Map()
   const folderOf = (dir) => {
     if (!dir) return null
     if (!folders.has(dir)) {
-      const at = (spaceMemory.lastOf(dir) || []).map((w) => spaceOf(w.id, w.label) || { side: usually, has: anyHas })
+      const at = (spaceMemory.lastOf(dir) || []).map((w) => spaceOf(paneKey(String(w.id)), w.label))
       const on = new Set(at.map((x) => x.side))
-      const kept = at.filter((x) => x.side !== MAIN)
-      folders.set(dir, at.length ? { side: on.size === 1 ? at[0].side : null, has: (kind) => kept.length > 0 && kept.every((x) => x.has(kind)) } : null)
+      folders.set(dir, on.size === 1 && at[0].side ? { side: at[0].side, has: (kind) => at.every((x) => x.has(kind)) } : null)
     }
     return folders.get(dir)
   }
-  return (s) => {
+  // An account tells whose something is: one of a side's own (unless it's also what new agents of that kind
+  // start on, for spaces of another side), or any other's where every space on a side has its own for it.
+  const tells = (kind, side) => {
+    if (side === MAIN) return spaces.every((x) => !!x.s.accounts[kind])
+    const first = accounts.defaultAccount(kind) // (null: whichever has the most left)
+    return side === usually || (!!first && !own.find((g) => g.id === side).ids.has(first))
+  }
+  const judge = (s) => {
     const accs = s.accounts || []
     const ran = accs.filter(([id, ms]) => real(id) && (ms > 0 || accs.length === 1)).map(([id]) => id)
     const on = new Set([...ran, ...(s.ever || [])].map((id) => own.find((g) => g.ids.has(id))?.id || MAIN))
-    if (on.size > 1) return null
-    const kept = (s.space || s.spaceName ? spaceOf(s.space, s.spaceName) : null) || folderOf(s.cwd)
-    if (!on.size) return kept?.side ?? null
-    const [one] = on
-    // (Its account is on no side: that tells something only where that agent has accounts to tell apart.)
-    if (!kept) return one !== MAIN || usually === MAIN || anyHas(s.kind) ? one : null
-    if (kept.side === one) return one
-    if (one === MAIN && !kept.has(s.kind)) return kept.side
-    return kept.side === null && !accs.some(([id, ms]) => !real(id) && ms > 0) ? one : null
+    if (on.size > 1) return { why: 'two' }
+    const [one] = on // (undefined: not known at all)
+    const { spaces: list, whole } = spacesOf(s)
+    // (One that was kept on another side's account when it was there is that side's too.)
+    const then = (on) => (on ? String(on).split(',').map((id) => own.find((g) => g.ids.has(id))?.id).filter(Boolean) : [])
+    const at = list.map(([key, name]) => spaceOf(String(key), name)), said = new Set([...at.map((x) => x.side), ...list.flatMap((x) => then(x[2]))].filter(Boolean))
+    if (said.size > 1) return { why: 'two' }
+    const [space] = said
+    // Its account on one side and a space, or with none known its folder, on another, where that agent's
+    // account would have told: one of them is wrong.
+    const against = (x) => x.side && one && x.side !== one && (one !== MAIN || x.has(s.kind))
+    if (at.some(against) || (!list.length && [folderOf(s.cwd)].some((x) => x && against(x)))) return { why: 'two' }
+    const all_ = !accs.some(([id, ms]) => !real(id) && ms > 0)
+    if (one && all_ && tells(s.kind, one) && (!space || space === one)) return { side: one }
+    if (space && whole && at.every((x) => x.side === space)) return { side: space }
+    return { why: 'untold' }
   }
+  return Object.assign((s) => judge(s).side ?? null, { why: (s) => judge(s).why || null })
 }
 // Made on that side's own account, and no other's, whatever limit it's at (accounts.js withAccounts).
 export const onIt = (side, fn) => (side.claude && accounts.supports('claude') ? accounts.withAccounts({ claude: { id: side.claude, label: side.name, ...(accounts.has('claude', side.claude) || side.claude === 'claude-default' ? {} : { problem: `The Claude Code account ${side.name} was removed, so nothing was read or written on another.` }) } }, fn) : fn())

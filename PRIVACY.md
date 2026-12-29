@@ -832,10 +832,12 @@ It stays on your own computers unless you press one of these:
     its place. Only models that can do nothing but answer are offered: ones
     on your computer, a provider's by your key, and Claude Code with its tools off.
   - **Which account.** Where some of your spaces stay on an account of their own, their conversations are in a
-    report of their own, made on that account and no other, also when it's at its limit. A conversation that ran
-    on two, whose space and account don't agree, or that nothing tells the account of, is in neither. One with
-    an agent that has no account of its own in its space (Codex with one login, Antigravity, Grok, one of
-    your own) is with that space's.
+    report of their own, made on that account and no other, also when it's at its limit. A conversation is
+    in one only when it's certain whose it is: by the account it ran on or, for an agent with one sign-in for
+    all your spaces (Codex, often; Antigravity, Grok, one of your own), by every space it was ever in, when
+    Bridge AI has seen it from its beginning. One that was in spaces or on accounts of both, or that nothing
+    tells, is in neither, and the page says how many there are. Which spaces each conversation was in is kept
+    in `activity.json`, by their names, on your computer.
   - **What's kept elsewhere.** The company behind the model has what it was given, under its own terms, and an
     agent keeps its own log of it, as with anything you ask it (Claude Code's are in `~/.claude`). Delete This
     Record doesn't delete those.
@@ -843,7 +845,7 @@ It stays on your own computers unless you press one of these:
     as the last one. If it fails it's tried again after 1, 3 and 7 days, then not until you do it yourself.
   - What comes back is checked on your computer. A sentence that names a person Bridge AI knows of, or says
     anything about someone's character, health, family, pay or work, isn't shown, nor a rule about approving,
-    pushing, keys or sending something somewhere, nor anything with a web address, a command, something to
+    pushing, keys or sending something somewhere, or that lets an agent do more without asking, nor anything with a web address, a command, something to
     install or delete, or a password asked for.
 
   Your minutes and weeks aren't in any of it.

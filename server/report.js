@@ -94,7 +94,7 @@ const readable = (sessions, { on, from } = insights.words()) => sessions.flatMap
   if (!(s.active >= 60000) || !(s.you >= 2) || talk.length < 2) return []
   return [{ s, key: `${s.kind}:${s.sessionId}`, sid: s.sessionId, kind: s.kind, label: insights.labelOf(s.kind), place: s.place || insights.placeName(s.cwd), dir: insights.folderOf(s.cwd), cwd: s.cwd, file: s.file || null, start: s.start, end: s.end, active: s.active, name: clip(plain(s.prompts?.[0]) || s.place, 90), talk, mergedIds: Object.keys(s.made?.m || {}), merged: Object.keys(s.made?.m || {}).length, prs: Object.keys(s.made?.o || {}).length, commits: Object.keys(s.made?.c || {}).length }]
 })
-const talksOf = (sessions, side) => { const at = sides.sorter(); return readable(sessions).filter((c) => at(c.s) === side.id).sort((a, b) => a.end - b.end).map(({ s, ...c }, i) => ({ ...c, id: `c${i + 1}` })) }
+const talksOf = (sessions, side) => { const at = insights.whose(); return readable(sessions).filter((c) => at(c.s) === side.id).sort((a, b) => a.end - b.end).map(({ s, ...c }, i) => ({ ...c, id: `c${i + 1}` })) }
 // (Your words are read with their times from 3.31 on: a list kept from before has none of them yet.)
 const sigOf = (c) => crypto.createHash('sha1').update(JSON.stringify(c.talk.map((x) => [x[1], x[2]]))).digest('hex').slice(0, 16)
 const unread = (talks, all) => talks.filter((c) => all[c.key]?.sig !== sigOf(c))
@@ -365,16 +365,19 @@ const tidyNotes = (all, talks) => { const here = new Set(talks.map((c) => c.key)
 // The report without what cites something that's gone, or r itself when nothing is. A conversation is gone
 // when its log is. (One that ended over 30 days ago, whose agent tidied its log away as it does, isn't one
 // you deleted: its words go, and it can't be opened, but what was written of it stays.)
-export function without(r, { meetings, sids, now = Date.now(), there = (f) => fs.existsSync(f) }) {
+// other: the conversations that aren't on this side of your work (any more, or for certain): what was written
+// of one goes.
+export function without(r, { meetings, sids, other = null, now = Date.now(), there = (f) => fs.existsSync(f) }) {
   const cites = {}, lost = new Set(), quiet = new Set()
   for (const [id, x] of Object.entries(r.cites || {})) {
     if (x.meeting) { if (meetings && !meetings.has(x.meeting)) lost.add(id); else cites[id] = x; continue }
+    if (other?.has(x.sid)) { lost.add(id); continue }
     if (sids.has(x.sid) || !x.file || there(x.file)) { cites[id] = x; continue }
     if (now - Date.parse(x.at) > 30 * DAY) { quiet.add(id); cites[id] = x.gone ? x : { ...x, name: x.place, gone: true, file: null } } else lost.add(id)
   }
   // (A finding is a count of conversations: with one of them gone it's no longer what was found.)
   const findings = {}, less = new Set()
-  for (const [k, f] of Object.entries(r.findings || {})) if ((f.from || []).some((x) => x.sid && x.file && !sids.has(x.sid) && !there(x.file))) less.add(k); else findings[k] = f
+  for (const [k, f] of Object.entries(r.findings || {})) if ((f.from || []).some((x) => other?.has(x.sid) || (x.sid && x.file && !sids.has(x.sid) && !there(x.file)))) less.add(k); else findings[k] = f
   const words = [...quiet].some((id) => [...(r.wrong || []), ...(r.rules || [])].some((x) => (x.examples || []).some((q) => q.cite === id && q.quote)))
   if (!lost.size && !less.size && !words) return r
   const from = (x) => [...(x.cites || []), ...(x.examples || []).map((q) => q.cite)]
@@ -393,7 +396,8 @@ async function prune(side, scan, talks) {
   const r = kept(side.id)
   if (!r) return null
   const list = o.met() ? await o.meetings() : []
-  const now = without(r, { meetings: list && new Set(list.map((m) => m.id)), sids: new Set() })
+  const at = sides.sides().length > 1 ? insights.whose() : null
+  const now = without(r, { meetings: list && new Set(list.map((m) => m.id)), sids: new Set(), other: at && new Set(scan.sessions.filter((s) => at(s) !== side.id).map((s) => s.sessionId)) })
   if (now === r) return r
   if (now) save(side.id, now); else drop(['story.json'], side.id)
   return now
@@ -415,16 +419,17 @@ export async function view({ side: at = null, acted = [] } = {}) {
   for (const x of r?.rules || []) if (x.finding && !x.saved) { const a = acted.find((y) => `${y.id}:${y.key}` === x.finding); if (a) x.saved = { text: a.rule || a.text, at: a.at } }
   const is = SET(side.id)
   // Which sides there are to choose between: those with a conversation or a report on them.
-  const at_ = sides.sorter(all), readsAll = all.length > 1 ? readable(scan.sessions) : []
+  const at_ = insights.whose(all), readsAll = all.length > 1 ? readable(scan.sessions) : []
   const n = new Map()
-  for (const c of readsAll) { const k = at_(c.s); n.set(k, (n.get(k) || 0) + 1) }
+  let two = 0
+  for (const c of readsAll) { const k = at_(c.s); n.set(k, (n.get(k) || 0) + 1); if (k === null && at_.why(c.s) === 'two') two++ }
   const list = all.length > 1 ? all.filter((x) => x.id === side.id || n.get(x.id) || kept(x.id)).map((x) => ({ id: x.id, name: x.name })) : []
   return {
     report: r, job: state(side.id), error: jobs.has(side.id) ? null : is.error || null, weekly: is.weekly === true, asked: is.asked === true, who: r?.who || null,
     ...(is.weekly && (is.tries?.n || 0) > WAITS.length && !jobs.has(side.id) ? { gaveUp: is.tries.at } : {}),
     ...(r ? { with: { who: o.ai.name(r.who), takes: r.takes ? o.ai.name(r.takes.id, r.takes.model) : null, on: { writes: r.ran?.writes.on || null, takes: r.ran?.takes.on || null } } } : {}),
     words: insights.words().on, reads: mine.length, new: r ? mine.filter((c) => c.end > Date.parse(r.at)).length : null, old: side.id === sides.MAIN && before ? { at: before.generatedAt } : null,
-    side: side.id, sides: list.length > 1 ? list : [], ...(all.length > 1 && n.get(null) ? { unknown: n.get(null) } : {}),
+    side: side.id, sides: list.length > 1 ? list : [], ...(all.length > 1 && n.get(null) ? { unknown: n.get(null), two } : {}),
   }
 }
 export function choice({ side = null, weekly, asked } = {}) {
